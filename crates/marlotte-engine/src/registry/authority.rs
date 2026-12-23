@@ -949,6 +949,18 @@ fn pick(conn: &Connection, role: &str, capability: &str, scope: &str, now: i64) 
     Ok(best(held).map_or(Pick::None, Pick::Held))
 }
 
+/// Whether the caller may read a Voyage now: the owner, or a role whose standing `voyage.read` covers it.
+pub(crate) fn reads_voyage(conn: &Connection, caller: &Caller, voyage: &str, now: i64) -> Result<bool, EngineError> {
+    if is_owner(caller) {
+        return Ok(true);
+    }
+    let Some(role) = caller_role(conn, caller)? else { return Ok(false) };
+    Ok(match pick(conn, &role.id, "voyage.read", &format!("voyage:{voyage}"), now)? {
+        Pick::Live(a) => matches!(a.mode(), Some(Mode::Automatic | Mode::Notify)),
+        Pick::Held(_) | Pick::None => false,
+    })
+}
+
 /// The part of a subject that names the thing, without the detail an allowance fixes: a merge's pull request
 /// without its head commit, a paid session's id, an operation's name.
 fn identity(capability: &str, subject: &Value) -> Value {
@@ -1171,11 +1183,16 @@ fn target(conn: &Connection, caller: &Caller, role: &RoleInfo, op: &str, input: 
         // First mate's Ship work covers its Pages and the owner's reports, so a First mate limited to messaging, or
         // held, has neither. Another role reaches only a Page revision the owner shared, which no capability governs.
         "reports.list" | "reports.show" | "pages.list" if role.name == FIRST_MATE => Some(("voyage.read", ship)),
-        "pages.save" if role.name == FIRST_MATE => Some(("voyage.write", ship)),
+        "looks.list" | "layouts.list" if role.name == FIRST_MATE => Some(("voyage.read", ship)),
+        "pages.save" | "pages.arrange" | "looks.set" | "layouts.set" | "reports.resolve" if role.name == FIRST_MATE => Some(("voyage.write", ship)),
         "pages.read" if role.name == FIRST_MATE => {
             let Ok(read) = serde_json::from_value(input.clone()) else { return Ok(None) };
             (!crate::engine::pages::shared(conn, caller, &read)?).then_some(("voyage.read", ship))
         }
+        // At the caller's own Ship. `rules::role` refuses any other, so a messaging-only role can do none of these.
+        "rules.list" | "rules.ready" | "decisions.list" | "decisions.read" | "decisions.drafts" => Some(("voyage.read", ship)),
+        "rules.submit" | "rules.answer" | "decisions.draft" => Some(("voyage.write", ship)),
+        "rules.plan" => Some(("assignments.manage", ship)),
         o if o.starts_with("threads.") => Some(("threads", ship)),
         "crew.register" => input.pointer("/scope/ship").and_then(Value::as_str).map(|s| ("crew.roles", format!("ship:{s}"))),
         "crew.bind" => {

@@ -31,8 +31,8 @@ impl<T, E: Display> Internal<T> for Result<T, E> {
 const MIGRATIONS: &[(u32, &str)] = SHIPPED;
 
 /// The shipped migrations, then the crew-messaging pilot's schema 5, its narratives and ledger at 6, the authority
-/// store at 7 (A-011), the crew structure at 8 and the Ship's Pages at 9 (both experimental, their numbers
-/// provisional). Only a `crew_messaging` build, for the dogfood Engine and disposable homes, takes a store past 4; a
+/// store at 7 (A-011), the crew structure at 8, the Ship's Pages at 9, its rules at 10, and where Pages belong at 11 (all four
+/// experimental, their numbers provisional). Only a `crew_messaging` build, for the dogfood Engine and disposable homes, takes a store past 4; a
 /// default build stays at 4 and refuses a store at 5 or above. One lineage: each number means the same tables in every build, and when the pilot is
 /// promoted the default build takes these same migrations in this order.
 #[cfg(crew_messaging)]
@@ -45,6 +45,8 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (7, AUTHORITY),
     (8, STRUCTURE),
     (9, PAGES),
+    (10, RULES),
+    (11, PLACES),
 ];
 
 /// The migrations every build has.
@@ -708,14 +710,270 @@ CREATE TRIGGER page_receipt_never_goes BEFORE DELETE ON page_receipt
 BEGIN SELECT RAISE(ABORT, 'Page receipts are append-only.'); END;
 "#;
 
+/// Schema 10, what a Ship has decided and its rules: every revision of each decision, each draft of one, every revision
+/// of each rule and of each assignment's plan, each exact piece of work presented, and each answer. Nothing here is
+/// edited or removed, so what a result answered stays readable.
+///
+/// Frozen from the first upgrade of a home anyone uses. The store records this text's digest, comments included, and an
+/// Engine with any other text refuses to open it. A later change is then schema 11
+/// (docs/amendments/draft-ship-rules.md).
+#[cfg(crew_messaging)]
+const RULES: &str = r#"
+-- WITHOUT ROWID, so nothing replaces a row by a number no trigger sees.
+-- One row per change to a decision, numbered from 1 with no gaps. `content` is the decision as JSON, with the owner's
+-- exact words. `replaces` names another decision of the Ship, at its last revision. That one then changes no more.
+-- Rules and plans name a decision and revision in their own content.
+CREATE TABLE ship_decision (
+    ship TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    content TEXT NOT NULL CHECK (json_valid(content)),
+    replaces TEXT,
+    replaces_revision INTEGER,
+    saved_by TEXT NOT NULL,
+    receipt TEXT NOT NULL,
+    saved_at INTEGER NOT NULL,
+    PRIMARY KEY (ship, decision, revision),
+    CHECK ((replaces IS NULL) = (replaces_revision IS NULL)),
+    CHECK (json_extract(content, '$.decision') IS decision AND json_extract(content, '$.revision') IS revision)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX ship_decision_replaces ON ship_decision (ship, replaces);
+CREATE TRIGGER ship_decision_in_order BEFORE INSERT ON ship_decision
+WHEN NEW.revision <> 1 + (SELECT coalesce(max(revision), 0) FROM ship_decision WHERE ship = NEW.ship AND decision = NEW.decision)
+BEGIN SELECT RAISE(ABORT, 'A decision revision follows the last one.'); END;
+CREATE TRIGGER ship_decision_replaced_once BEFORE INSERT ON ship_decision
+WHEN EXISTS (SELECT 1 FROM ship_decision WHERE ship = NEW.ship AND replaces IN (NEW.decision, NEW.replaces))
+  OR NEW.replaces = NEW.decision
+  OR (NEW.replaces IS NOT NULL AND NEW.replaces_revision IS NOT
+      (SELECT max(revision) FROM ship_decision WHERE ship = NEW.ship AND decision = NEW.replaces))
+BEGIN SELECT RAISE(ABORT, 'A decision is replaced once, at its last revision, by another.'); END;
+CREATE TRIGGER ship_decision_never_changes BEFORE UPDATE ON ship_decision
+BEGIN SELECT RAISE(ABORT, 'Decision revisions are append-only.'); END;
+CREATE TRIGGER ship_decision_never_goes BEFORE DELETE ON ship_decision
+BEGIN SELECT RAISE(ABORT, 'Decision revisions are append-only.'); END;
+
+-- What crew members propose. Not a decision: only a row in ship_decision is one. `base` is the revision it would follow.
+CREATE TABLE decision_draft (
+    seq INTEGER PRIMARY KEY CHECK (seq > 0),
+    id TEXT UNIQUE NOT NULL,
+    ship TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    base INTEGER NOT NULL CHECK (base >= 0),
+    content TEXT NOT NULL CHECK (json_valid(content)),
+    drafted_by TEXT NOT NULL,
+    binding TEXT NOT NULL REFERENCES crew_binding(id),
+    receipt TEXT NOT NULL,
+    drafted_at INTEGER NOT NULL,
+    CHECK (json_extract(content, '$.decision') IS decision AND json_extract(content, '$.base') IS base)
+) STRICT;
+CREATE INDEX decision_draft_latest ON decision_draft (ship, decision, seq);
+CREATE TRIGGER decision_draft_never_replaced BEFORE INSERT ON decision_draft
+WHEN EXISTS (SELECT 1 FROM decision_draft WHERE seq = NEW.seq OR id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'Decision drafts are append-only.'); END;
+CREATE TRIGGER decision_draft_leaves_no_gap AFTER INSERT ON decision_draft
+WHEN NEW.seq > 1 AND NOT EXISTS (SELECT 1 FROM decision_draft WHERE seq = NEW.seq - 1)
+BEGIN SELECT RAISE(ABORT, 'Decision drafts are numbered with no gaps.'); END;
+CREATE TRIGGER decision_draft_never_changes BEFORE UPDATE ON decision_draft
+BEGIN SELECT RAISE(ABORT, 'Decision drafts are append-only.'); END;
+CREATE TRIGGER decision_draft_never_goes BEFORE DELETE ON decision_draft
+BEGIN SELECT RAISE(ABORT, 'Decision drafts are append-only.'); END;
+
+-- One row per change to a rule, numbered from 1 with no gaps. `content` is the rule as JSON.
+CREATE TABLE ship_rule (
+    ship TEXT NOT NULL,
+    rule TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    content TEXT NOT NULL CHECK (json_valid(content)),
+    saved_by TEXT NOT NULL,
+    saved_at INTEGER NOT NULL,
+    PRIMARY KEY (ship, rule, revision)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER ship_rule_in_order BEFORE INSERT ON ship_rule
+WHEN NEW.revision <> 1 + (SELECT coalesce(max(revision), 0) FROM ship_rule WHERE ship = NEW.ship AND rule = NEW.rule)
+BEGIN SELECT RAISE(ABORT, 'A rule revision follows the last one.'); END;
+CREATE TRIGGER ship_rule_never_changes BEFORE UPDATE ON ship_rule
+BEGIN SELECT RAISE(ABORT, 'Rule revisions are append-only.'); END;
+CREATE TRIGGER ship_rule_never_goes BEFORE DELETE ON ship_rule
+BEGIN SELECT RAISE(ABORT, 'Rule revisions are append-only.'); END;
+
+-- The Ship whose rules an assignment follows, kept beside its journal entry and set once with it.
+CREATE TABLE assignment_ship (
+    assignment TEXT PRIMARY KEY NOT NULL REFERENCES voyage_entries (id),
+    ship TEXT NOT NULL
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER assignment_ship_never_replaced BEFORE INSERT ON assignment_ship
+WHEN EXISTS (SELECT 1 FROM assignment_ship WHERE assignment = NEW.assignment)
+BEGIN SELECT RAISE(ABORT, 'An assignment keeps its Ship.'); END;
+CREATE TRIGGER assignment_ship_never_changes BEFORE UPDATE ON assignment_ship
+BEGIN SELECT RAISE(ABORT, 'An assignment keeps its Ship.'); END;
+CREATE TRIGGER assignment_ship_never_goes BEFORE DELETE ON assignment_ship
+BEGIN SELECT RAISE(ABORT, 'An assignment keeps its Ship.'); END;
+
+-- What an assignment may do, the same way. `assignment` is a voyage_entries id.
+CREATE TABLE rule_plan (
+    ship TEXT NOT NULL,
+    assignment TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    content TEXT NOT NULL CHECK (json_valid(content)),
+    saved_by TEXT NOT NULL,
+    saved_at INTEGER NOT NULL,
+    PRIMARY KEY (ship, assignment, revision)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER rule_plan_in_order BEFORE INSERT ON rule_plan
+WHEN NEW.revision <> 1 + (SELECT coalesce(max(revision), 0) FROM rule_plan WHERE ship = NEW.ship AND assignment = NEW.assignment)
+BEGIN SELECT RAISE(ABORT, 'A plan revision follows the last one.'); END;
+CREATE TRIGGER rule_plan_never_changes BEFORE UPDATE ON rule_plan
+BEGIN SELECT RAISE(ABORT, 'Plan revisions are append-only.'); END;
+CREATE TRIGGER rule_plan_never_goes BEFORE DELETE ON rule_plan
+BEGIN SELECT RAISE(ABORT, 'Plan revisions are append-only.'); END;
+
+-- Each piece of work presented. `exact` is the digest of all of it, `touched` of its items alone.
+CREATE TABLE rule_work (
+    seq INTEGER PRIMARY KEY CHECK (seq > 0),
+    ship TEXT NOT NULL,
+    assignment TEXT NOT NULL,
+    exact TEXT NOT NULL,
+    touched TEXT NOT NULL,
+    content TEXT NOT NULL CHECK (json_valid(content)),
+    submitted_by TEXT NOT NULL,
+    binding TEXT NOT NULL REFERENCES crew_binding(id),
+    submitted_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX rule_work_latest ON rule_work (ship, assignment, seq);
+CREATE TRIGGER rule_work_never_replaced BEFORE INSERT ON rule_work
+WHEN EXISTS (SELECT 1 FROM rule_work WHERE seq = NEW.seq)
+BEGIN SELECT RAISE(ABORT, 'Presented work is append-only.'); END;
+CREATE TRIGGER rule_work_leaves_no_gap AFTER INSERT ON rule_work
+WHEN NEW.seq > 1 AND NOT EXISTS (SELECT 1 FROM rule_work WHERE seq = NEW.seq - 1)
+BEGIN SELECT RAISE(ABORT, 'Presented work is numbered with no gaps.'); END;
+CREATE TRIGGER rule_work_never_changes BEFORE UPDATE ON rule_work
+BEGIN SELECT RAISE(ABORT, 'Presented work is append-only.'); END;
+CREATE TRIGGER rule_work_never_goes BEFORE DELETE ON rule_work
+BEGIN SELECT RAISE(ABORT, 'Presented work is append-only.'); END;
+
+-- Each answer. It counts only where both digests match: `asks`, what the rule said and how it is held, and
+-- `basis`, the work it was given for. `binding` is null for the owner.
+CREATE TABLE rule_answer (
+    seq INTEGER PRIMARY KEY CHECK (seq > 0),
+    id TEXT UNIQUE NOT NULL,
+    ship TEXT NOT NULL,
+    assignment TEXT NOT NULL,
+    rule TEXT NOT NULL,
+    asks TEXT NOT NULL,
+    basis TEXT NOT NULL,
+    outcome TEXT NOT NULL CHECK (outcome IN ('holds', 'broken', 'not_run')),
+    content TEXT NOT NULL CHECK (json_valid(content)),
+    answered_by TEXT NOT NULL,
+    binding TEXT REFERENCES crew_binding(id),
+    receipt TEXT NOT NULL,
+    answered_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX rule_answer_for ON rule_answer (ship, rule, asks, basis, seq);
+CREATE TRIGGER rule_answer_never_replaced BEFORE INSERT ON rule_answer
+WHEN EXISTS (SELECT 1 FROM rule_answer WHERE seq = NEW.seq OR id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'Rule answers are append-only.'); END;
+CREATE TRIGGER rule_answer_leaves_no_gap AFTER INSERT ON rule_answer
+WHEN NEW.seq > 1 AND NOT EXISTS (SELECT 1 FROM rule_answer WHERE seq = NEW.seq - 1)
+BEGIN SELECT RAISE(ABORT, 'Rule answers are numbered with no gaps.'); END;
+CREATE TRIGGER rule_answer_never_changes BEFORE UPDATE ON rule_answer
+BEGIN SELECT RAISE(ABORT, 'Rule answers are append-only.'); END;
+CREATE TRIGGER rule_answer_never_goes BEFORE DELETE ON rule_answer
+BEGIN SELECT RAISE(ABORT, 'Rule answers are append-only.'); END;
+"#;
+
+/// Schema 11, over the records of 1 to 10: where each Page belongs and whether it is archived, whether each report is
+/// open, the chosen look of a Ship or Voyage, and how each Voyage's overview is arranged. Each is a history of numbered changes, and the last one holds. It only
+/// adds tables, so a rollback to 9 or 10 can keep every other record in the store ([`upgrade::KEEPS_FROM`]).
+///
+/// Frozen from the first upgrade of a home anyone uses, as [`RULES`] is.
+#[cfg(crew_messaging)]
+const PLACES: &str = r#"
+-- A Page with no row belongs to its Ship and is not archived. `place_id` is a Mission's or Voyage's slug.
+CREATE TABLE page_arrangement (
+    ship TEXT NOT NULL,
+    page TEXT NOT NULL,
+    number INTEGER NOT NULL CHECK (number > 0),
+    place TEXT NOT NULL CHECK (place IN ('ship', 'mission', 'voyage')),
+    place_id TEXT CHECK ((place = 'ship') = (place_id IS NULL)),
+    archived INTEGER NOT NULL CHECK (archived IN (0, 1)),
+    changed_by TEXT NOT NULL,
+    changed_at INTEGER NOT NULL,
+    PRIMARY KEY (ship, page, number)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER page_arrangement_in_order BEFORE INSERT ON page_arrangement
+WHEN NEW.number <> 1 + (SELECT coalesce(max(number), 0) FROM page_arrangement WHERE ship = NEW.ship AND page = NEW.page)
+BEGIN SELECT RAISE(ABORT, 'A Page arrangement follows the last one.'); END;
+CREATE TRIGGER page_arrangement_has_a_page BEFORE INSERT ON page_arrangement
+WHEN NOT EXISTS (SELECT 1 FROM page_version WHERE ship = NEW.ship AND page = NEW.page)
+BEGIN SELECT RAISE(ABORT, 'A Page arrangement needs its Page.'); END;
+CREATE TRIGGER page_arrangement_never_changes BEFORE UPDATE ON page_arrangement
+BEGIN SELECT RAISE(ABORT, 'Page arrangements are append-only.'); END;
+CREATE TRIGGER page_arrangement_never_goes BEFORE DELETE ON page_arrangement
+BEGIN SELECT RAISE(ABORT, 'Page arrangements are append-only.'); END;
+
+-- A report with no row is open.
+CREATE TABLE report_state (
+    report INTEGER NOT NULL REFERENCES reports(number),
+    number INTEGER NOT NULL CHECK (number > 0),
+    resolved INTEGER NOT NULL CHECK (resolved IN (0, 1)),
+    set_by TEXT NOT NULL,
+    set_at INTEGER NOT NULL,
+    PRIMARY KEY (report, number)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER report_state_in_order BEFORE INSERT ON report_state
+WHEN NEW.number <> 1 + (SELECT coalesce(max(number), 0) FROM report_state WHERE report = NEW.report)
+BEGIN SELECT RAISE(ABORT, 'A report state follows the last one.'); END;
+CREATE TRIGGER report_state_never_changes BEFORE UPDATE ON report_state
+BEGIN SELECT RAISE(ABORT, 'Report states are append-only.'); END;
+CREATE TRIGGER report_state_never_goes BEFORE DELETE ON report_state
+BEGIN SELECT RAISE(ABORT, 'Report states are append-only.'); END;
+
+-- `voyage` is empty for the Ship's own look. `content` is the look as JSON, and null once the choice was cleared.
+CREATE TABLE ship_look (
+    ship TEXT NOT NULL,
+    voyage TEXT NOT NULL,
+    number INTEGER NOT NULL CHECK (number > 0),
+    content TEXT CHECK (content IS NULL OR (json_valid(content) AND length(content) <= 4096)),
+    set_by TEXT NOT NULL,
+    set_at INTEGER NOT NULL,
+    PRIMARY KEY (ship, voyage, number)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER ship_look_in_order BEFORE INSERT ON ship_look
+WHEN NEW.number <> 1 + (SELECT coalesce(max(number), 0) FROM ship_look WHERE ship = NEW.ship AND voyage = NEW.voyage)
+BEGIN SELECT RAISE(ABORT, 'A look follows the last one.'); END;
+CREATE TRIGGER ship_look_never_changes BEFORE UPDATE ON ship_look
+BEGIN SELECT RAISE(ABORT, 'Looks are append-only.'); END;
+CREATE TRIGGER ship_look_never_goes BEFORE DELETE ON ship_look
+BEGIN SELECT RAISE(ABORT, 'Looks are append-only.'); END;
+
+-- `voyage` is empty for the layout new Voyages in the Ship start from. `content` is the layout as JSON, and null once
+-- it went back to the default.
+CREATE TABLE voyage_layout (
+    ship TEXT NOT NULL,
+    voyage TEXT NOT NULL,
+    number INTEGER NOT NULL CHECK (number > 0),
+    content TEXT CHECK (content IS NULL OR (json_valid(content) AND length(content) <= 16384)),
+    set_by TEXT NOT NULL,
+    set_at INTEGER NOT NULL,
+    PRIMARY KEY (ship, voyage, number)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER voyage_layout_in_order BEFORE INSERT ON voyage_layout
+WHEN NEW.number <> 1 + (SELECT coalesce(max(number), 0) FROM voyage_layout WHERE ship = NEW.ship AND voyage = NEW.voyage)
+BEGIN SELECT RAISE(ABORT, 'A layout follows the last one.'); END;
+CREATE TRIGGER voyage_layout_never_changes BEFORE UPDATE ON voyage_layout
+BEGIN SELECT RAISE(ABORT, 'Layouts are append-only.'); END;
+CREATE TRIGGER voyage_layout_never_goes BEFORE DELETE ON voyage_layout
+BEGIN SELECT RAISE(ABORT, 'Layouts are append-only.'); END;
+"#;
+
 /// The schema this Engine writes.
 pub(crate) const LATEST: u32 = MIGRATIONS[MIGRATIONS.len() - 1].0;
 
 /// `user_version` 3 belongs to the isolated qualified-read (Q2) store (A-005). A v1 store never takes it, so a
 /// number alone never mixes the two up. Until the crew-messaging pilot is promoted, a default build never migrates
-/// past 4, so a store at 5 to 9 was made by the crew build, and a default build refuses it by name.
+/// past 4, so a store at 5 to 11 was made by the crew build, and a default build refuses it by name.
 #[cfg(not(crew_messaging))]
-const RESERVED: &[u32] = &[3, 5, 6, 7, 8, 9];
+const RESERVED: &[u32] = &[3, 5, 6, 7, 8, 9, 10, 11];
 #[cfg(crew_messaging)]
 const RESERVED: &[u32] = &[3];
 
@@ -727,6 +985,8 @@ fn reserved_for(version: u32) -> &'static str {
         7 => "the authority store",
         8 => "the crew structure",
         9 => "the Pages tables",
+        10 => "the Ship rules tables",
+        11 => "the Page places tables",
         _ => "the crew-messaging pilot",
     }
 }
@@ -880,6 +1140,8 @@ fn migration_name(id: u32) -> &'static str {
         7 => "authority",
         8 => "crew_structure",
         9 => "pages",
+        10 => "ship_rules",
+        11 => "page_places",
         _ => "unnamed",
     }
 }
@@ -1290,6 +1552,13 @@ pub(crate) fn remembered(
         })
     })
     .transpose()
+}
+
+/// Drops the kept answer to a call, so the reply made in its place can be kept.
+#[cfg(crew_messaging)]
+pub(crate) fn forget(conn: &Connection, caller: &Caller, key: &str) -> Result<(), EngineError> {
+    let (kind, id) = idempotency_id(caller);
+    conn.execute("DELETE FROM idempotency WHERE caller_kind = ?1 AND caller_id = ?2 AND key = ?3", params![kind, id, key]).map(drop).internal()
 }
 
 pub(crate) fn remember(

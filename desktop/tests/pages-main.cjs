@@ -736,7 +736,7 @@ test('every Pages request goes through the trusted gate', async () => {
   const handlers = new Map(), reached = [], url = 'development://local/index.html'
   const frame = { url }, sender = { mainFrame: frame }
   const names = ['list', 'latest', 'page', 'draft', 'keep', 'discard', 'useSaved', 'save']
-  vm.runInNewContext(gate + wiring, { Error, url, views: new Set([sender]), ipcMain: { handle: (key, fn) => handlers.set(key, fn) },
+  vm.runInNewContext(gate + wiring, { Error, url, log: { traced: (_, run) => run() }, views: new Set([sender]), ipcMain: { handle: (key, fn) => handlers.set(key, fn) },
     crewHost: { hasPages: true }, followLink: () => reached.push('link'), runtime: { pages: Object.fromEntries(names.map(name => [name, () => reached.push(name)])) } })
   // The eight, and the one that opens a link.
   assert.equal(handlers.size, 9)

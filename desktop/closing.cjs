@@ -9,7 +9,7 @@
 // confirmation, and a sheet that shows what a quit would stop now asks again.
 // Pending journal work drains before that last look, and the crew starts to
 // stop in the same turn as it.
-function closer({ app, views, windowOf, crew, voyage, work, chat }) {
+function closer({ app, views, windowOf, crew, voyage, work, chat, why }) {
   let closing = false
   let asked = []
   let confirmed = false
@@ -54,7 +54,8 @@ function closer({ app, views, windowOf, crew, voyage, work, chat }) {
         app.exit(0)
       }
       return true
-    } catch {
+    } catch (error) {
+      why?.('Marlotte did not close cleanly', error)
       exiting = true
       app.exit(1)
       return false

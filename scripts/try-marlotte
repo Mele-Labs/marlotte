@@ -13,8 +13,9 @@
 // WHERE THE WRITING LIVES. The live Engine is in `~/.marlotte-trial/d21-crew-<name>`, the one folder
 // outside /private/tmp that a disposable build accepts, because macOS clears /private/tmp at every
 // restart. `~/Marlotte Trial/<name>/copies` holds checked copies of it: the Engine's store, the
-// unsaved drafts, the conversations with the crew and the app's own settings. One is made when it opens, each minute that anything was
-// written, and when it closes. The live folder is only ever built from the newest good copy, and
+// unsaved drafts, the conversations with the crew, what the owner's reports attach, those not sent yet, and
+// the app's own settings. One is made when it opens, each minute that anything was written, and when it
+// closes. The live folder is only ever built from the newest good copy, and
 // `ready` is written into it last, so one that was half built is built again.
 //
 // One command at a time holds `lock`, from its first look at the live folder to its last, and `open`
@@ -30,6 +31,7 @@ const { parseArgs } = require('node:util')
 const quiet = process.emitWarning
 process.emitWarning = () => {} // node:sqlite says it is experimental
 const { DatabaseSync } = require('node:sqlite')
+const { wrong: damage } = require('../desktop/archive-check.cjs')
 process.emitWarning = quiet
 process.umask(0o077)
 
@@ -56,8 +58,10 @@ const WRITING = [
   [`fixture.crew-hosts/${SHIP}/page-drafts-v1`, /^[0-9a-f-]{36}\.json$/],
   // What the owner and the crew said and did, and which session and project each belongs to.
   [`fixture.crew-hosts/${SHIP}`, /^(own-project\.json|[a-z-]+\.conversation(-unread-\d+|-earlier)?\.jsonl?)$/],
+  [`fixture.crew-hosts/${SHIP}/report-outbox-v1`, /^[0-9a-f-]{36}\.json$/],
+  [`fixture.crew-hosts/${SHIP}/report-drafts-v1`, /^drafts\.json$/],
   [`fixture.crew-hosts/${SHIP}/voyage-drafts-v1`, /^drafts\.json$/],
-  ['test/records', /^conversation-id$/], ['test/records/draft', /^[a-z]+$/], ['test/records/preferences', /^[a-z]+$/],
+  ['test/records', /^(?:conversation-id|sections)$/], ['test/records/draft', /^[a-z]+$/], ['test/records/preferences', /^[a-z]+$/],
 ]
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const wait = ms => new Promise(go => setTimeout(go, ms))
@@ -75,20 +79,30 @@ function tied(file, args, env = {}, output = 'pipe') {
 const names = dir => { try { return fs.readdirSync(dir).sort() } catch (error) { if (error.code === 'ENOENT') return []; throw error } }
 const text = file => { try { return fs.readFileSync(file, 'utf8') } catch (error) { if (error.code === 'ENOENT') return ''; throw error } }
 
-// Every saved revision of every Page, in one digest.
-function saved(file) {
+// What the store holds of the owner's, in one digest: every saved revision of every Page and, from the
+// second kind of copy on, every report and every message. A copy is always checked as it was made.
+const KIND = 2
+const READ = [
+  [1, 'page_version', 'SELECT ship, page, revision, content, saved_by, saved_at FROM page_version ORDER BY ship, page, revision'],
+  [2, 'reports', 'SELECT number, note, attached, expired_at FROM reports ORDER BY number'],
+  [2, 'crew_message', 'SELECT id, body FROM crew_message ORDER BY id'],
+]
+function saved(file, kind = KIND) {
   const db = new DatabaseSync(file, { readOnly: true })
   try {
     const [{ integrity_check: whole }] = db.prepare('PRAGMA integrity_check').all()
     if (whole !== 'ok') throw Object.assign(Error('The store is damaged'), { errcode: 11 })
     const hash = createHash('sha256')
     let count = 0
-    const has = db.prepare(`SELECT 1 FROM sqlite_schema WHERE name = 'page_version'`).get()
-    if (has) for (const row of db.prepare('SELECT ship, page, revision, content, saved_by, saved_at FROM page_version ORDER BY ship, page, revision').iterate()) { hash.update(JSON.stringify(row)); count++ }
+    for (const [since, table, rows] of READ) {
+      if (since > kind || !db.prepare('SELECT 1 FROM sqlite_schema WHERE name = ?').get(table)) continue
+      for (const row of db.prepare(rows).iterate()) { hash.update(JSON.stringify(row)); if (table === 'page_version') count++ }
+    }
     return { digest: hash.digest('hex'), count }
   } finally { db.close() }
 }
-const beside = from => Object.fromEntries(WRITING.flatMap(([dir, wanted]) => names(path.join(from, dir)).filter(file => wanted.test(file))
+// The Engine keeps what a report attaches in a folder for that report.
+const beside = from => Object.fromEntries([...WRITING, ...names(path.join(from, 'fixture/reports')).filter(n => /^\d+$/.test(n)).map(n => ['fixture/reports/' + n, /^[\w-]+\.[a-z]+$/])].flatMap(([dir, wanted]) => names(path.join(from, dir)).filter(file => wanted.test(file))
   .map(file => [path.join(dir, file), fs.readFileSync(path.join(from, dir, file))])))
 const digest = (pages, files) => sha(JSON.stringify([pages.digest, Object.entries(files).map(([file, bytes]) => [file, sha(bytes)]).sort()]))
 
@@ -103,8 +117,8 @@ const inCopy = (copy, file = 'fleet.sqlite') => path.join(copies, copy, file)
 const all = () => names(copies).filter(copy => /^copy-\d{6}-/.test(copy))
 function good(copy) {
   try {
-    const { files, digest: whole } = manifest(copy), at = file => path.join(copies, copy, file)
-    return Object.entries(files).every(([file, hash]) => sha(fs.readFileSync(at(file))) === hash) && digest(saved(at('fleet.sqlite')), beside(at('.'))) === whole
+    const { version, files, digest: whole } = manifest(copy), at = file => path.join(copies, copy, file)
+    return Object.entries(files).every(([file, hash]) => sha(fs.readFileSync(at(file))) === hash) && digest(saved(at('fleet.sqlite'), version), beside(at('.'))) === whole
   } catch { return false }
 }
 function newest() {
@@ -143,7 +157,7 @@ function put(from, files) {
     for (const file of Object.keys(files)) listed[file] = sha(fs.readFileSync(path.join(partial, file)))
     fs.chmodSync(target, 0o600)
     sync(target)
-    write(path.join(partial, 'manifest.json'), JSON.stringify({ version: 1, digest: digest(pages, files), revisions: pages.count, drafts: Object.keys(files).filter(f => f.includes('page-drafts')).length, files: listed }))
+    write(path.join(partial, 'manifest.json'), JSON.stringify({ version: KIND, digest: digest(pages, files), revisions: pages.count, drafts: Object.keys(files).filter(f => f.includes('page-drafts')).length, files: listed }))
     sync(partial)
     fs.renameSync(partial, path.join(copies, copy))
     sync(copies)
@@ -157,7 +171,7 @@ function put(from, files) {
 function copyNow() {
   const files = beside(base), last = newest(), wrong = trouble(store, last)
   if (wrong) throw Object.assign(Error('The store ' + wrong), { stop: true })
-  return last && manifest(last).digest === digest(saved(store), files) ? last : put(store, files)
+  return last && manifest(last).version === KIND && manifest(last).digest === digest(saved(store), files) ? last : put(store, files)
 }
 
 // Which code the parts came from, uncommitted changes included.
@@ -193,7 +207,7 @@ async function build() {
 
 const bundle = slot => path.join(base, slot, 'Marlotte Development.app')
 const engineEnv = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
-const holds = copy => digest(saved(store), beside(base)) === manifest(copy).digest
+const holds = copy => digest(saved(store, manifest(copy).version), beside(base)) === manifest(copy).digest
 // A new base from the parts, holding what `copy` holds. The old one goes only once this one stands.
 async function lay(copy, keepOld) {
   // One that was never finished holds nothing that its copy does not.
@@ -240,12 +254,15 @@ function settle() {
   const last = newest(), whole = fs.existsSync(ready), there = whole && fs.existsSync(store)
   if (!last && all().length && !there) throw Error('No copy in ' + copies + ' can be read. Nothing was changed.')
   if (!whole) return { last, usable: false }
-  const usable = works(path.join(parts, 'desktop-enrollment'), '--verify') &&
-    works('/usr/bin/codesign', '--verify', '--deep', '--strict', bundle(hidden ? 'hidden' : 'real'))
+  // The signature can cover an archive that was already short when it was signed, so its files are read too.
+  const app = bundle(hidden ? 'hidden' : 'real')
+  const damaged = damage(path.join(app, 'Contents/Resources/app.asar')) ??
+    (works('/usr/bin/codesign', '--verify', '--deep', '--strict', app) ? undefined : 'its signature does not hold')
+  const usable = !damaged && works(path.join(parts, 'desktop-enrollment'), '--verify')
   // Its Engine has never run.
-  if (!last && !there) return { usable }
+  if (!last && !there) return { usable, damaged }
   const wrong = trouble(store, last)
-  if (!wrong) return { last: copyNow(), usable }
+  if (!wrong) return { last: copyNow(), usable, damaged }
   if (!last) throw Error(`The store in ${base} ${wrong}, and there is no copy that can be read. Nothing was changed.`)
   return { last: put(inCopy(last), both(beside(path.join(copies, last)), beside(base))), usable: false, wrong }
 }
@@ -329,7 +346,10 @@ async function keep() {
   }
   let engine, app, ending = false, told = false, lost = false, closed = false
   const begin = () => {
-    engine = spawn(path.join(base, 'marlotte-fleetd'), { env: engineEnv, stdio: ['ignore', 'ignore', 'inherit'] })
+    // Beside its store, where an installed Engine keeps it, so a report can show its last lines.
+    const said = fs.openSync(path.join(home, 'fleet.log'), engine ? 'a' : 'w', 0o600)
+    engine = spawn(path.join(base, 'marlotte-fleetd'), { env: engineEnv, stdio: ['ignore', 'ignore', said] })
+    fs.closeSync(said)
     engine.once('error', error => say('The Engine did not run: ' + error.message))
     engine.once('exit', code => { if (!ending) { say('The Engine stopped, ' + code + '. Starting it again.'); setTimeout(() => { if (!ending) begin() }, 1000) } })
   }
@@ -392,10 +412,10 @@ const commands = {
   async open() {
     built()
     await alone('opening')
-    const { last, usable, wrong } = settle()
+    const { last, usable, wrong, damaged } = settle()
     if (!usable) {
       const what = last ? ': ' + tally(last) : ''
-      console.log(wrong ? `The store in ${base} ${wrong}. Putting it back from the last copy, with any newer drafts${what}.` : `Putting Marlotte back together${what}.`)
+      console.log(wrong ? `The store in ${base} ${wrong}. Putting it back from the last copy, with any newer drafts${what}.` : damaged ? `The Marlotte app in ${base} is damaged: ${damaged}. Making it again${what}.` : `Putting Marlotte back together${what}.`)
       await build(); await lay(last, wrong)
     }
     if (hidden) return keep()

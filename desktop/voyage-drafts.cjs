@@ -16,23 +16,24 @@ const valid = kept => plain(kept) && Object.keys(kept).sort().join() === 'fields
   Object.values(kept.talk).every(d => plain(d) && typeof d.text === 'string' && typeof d.revision === 'string' && typeof d.passage === 'string') &&
   Buffer.byteLength(JSON.stringify(kept)) <= LARGEST
 
-function open(parent) {
-  const folder = join(parent, FOLDER), file = join(folder, 'drafts.json')
+// Other unsent words are kept the same way, in a folder of their own: see report-store.cjs.
+function open(parent, { name = FOLDER, ok = valid, none = { fields: {}, talk: {} } } = {}) {
+  const folder = join(parent, name), file = join(folder, 'drafts.json')
   return {
     // Nothing kept yet is empty. A file that can't be read throws, so it is never written over.
     read() {
       let row
       try { row = readJson(file) } catch (error) {
-        if (error.code === 'ENOENT') return { fields: {}, talk: {} }
+        if (error.code === 'ENOENT') return structuredClone(none)
         throw error
       }
       const { at, ...kept } = row
-      if (!Number.isSafeInteger(at) || !valid(kept)) throw Error('Unreadable drafts')
+      if (!Number.isSafeInteger(at) || !ok(kept)) throw Error('Unreadable drafts')
       return kept
     },
     // False when they couldn't be kept.
     keep(kept) {
-      if (!valid(kept)) return false
+      if (!ok(kept)) return false
       try {
         try { fs.mkdirSync(folder, { mode: 0o700 }); syncFolder(parent) } catch (error) { if (error.code !== 'EEXIST') throw error }
         const st = fs.lstatSync(folder)

@@ -49,7 +49,7 @@ const check = (name, ok, seen) => { results.push(ok); console.log((ok ? 'PASS ' 
 const scenarios = []
 const part = (name, fn) => scenarios.push(async () => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n')[0]) } })
 
-async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, kept, own = false } = {}) {
+async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, feedback, sections, kept, own = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -60,8 +60,9 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
   if (readDialogue) await context.exposeFunction('readDialogueView', readDialogue)
   if (pages) await context.exposeFunction('pagesHost', pages)
   if (layouts) await context.exposeFunction('layoutsHost', layouts)
+  if (feedback) await context.exposeFunction('feedbackHost', feedback)
   if (sendDraft) await context.exposeFunction('sendDialogueDraft', sendDraft)
-  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, layouts, kept, own }) => {
+  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, layouts, feedback, sections, kept, own }) => {
     // The real preload stands between the page and the fake host, so a press here
     // passes the same one-use permit the app's does.
     const permitted = host => {
@@ -77,18 +78,26 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     window.__heard = {}
     const listeners = {}, sub = k => fn => { (listeners[k] ??= []).push(fn); return () => {} }
     const blank = { text: '', start: 0, end: 0 }
-    let profile = { schema: 1, revision: 0, application: {}, device: {} }
+    let profile = { schema: 1, revision: 0, application: { theme }, device: {} }
     let draft = { schema: 1, revision: 0, place: 'home', home: { text: 'An example private note.', start: 0, end: 0 }, conversations: blank }
-    const p = window.__press = { journal, chosen: [], sent: [], errors: [], crew: view, acts: [], menu: id => { window.__heard.menu?.forEach(f => f(null, id)); listeners.menu?.forEach(f => f(id)) }, setArt: on => { profile = { ...profile, revision: profile.revision + 1, application: { theme, art: on } }; listeners.changed?.forEach(f => f(structuredClone(profile))) }, setCrew: next => { p.crew = next; listeners.crew?.forEach(f => f()) }, change: next => { p.journal = next; listeners['voyage-changed']?.forEach(f => f()) } }
+    const p = window.__press = { journal, chosen: [], sent: [], errors: [], crew: view, acts: [], tell: name => listeners[name]?.forEach(f => f()), menu: id => { window.__heard.menu?.forEach(f => f(null, id)); listeners.menu?.forEach(f => f(id)) }, setArt: on => { profile = { ...profile, revision: profile.revision + 1, application: { theme, art: on } }; listeners.changed?.forEach(f => f(structuredClone(profile))) }, setCrew: next => { p.crew = next; listeners.crew?.forEach(f => f()) }, change: next => { p.journal = next; listeners['voyage-changed']?.forEach(f => f()) } }
     window.addEventListener('error', e => p.errors.push(e.message))
     window.addEventListener('unhandledrejection', e => p.errors.push(String(e.reason)))
     window.development = {
-      read: async () => ({ profile }), commit: async () => ({ profile }), subscribe: sub('changed'),
+      read: async () => ({ profile }), commit: async () => ({ profile: structuredClone(profile) }), subscribe: sub('changed'),
+      sections: { read: async () => sections ?? '', save: async text => { p.kept = text; return true }, changed: sub('sections-changed') },
       draft: async () => ({ profile: draft }), displayed: async () => {}, save: async () => ({ profile: draft }),
       follow: sub('saved'), menu: sub('menu'),
       history: async () => ({ history: '', ship: { id: 'ship', name: 'Example Ship', destinations: ['home', 'conversations'], history: '' } }),
       readTurn: async () => undefined, submit: async () => false, interrupt: async () => {}, observe: sub('turn-changed'), ready: () => {},
     }
+    // Reports, notes and Below Deck, as the preload names them.
+    // Notes and reports pass the preload's own check of a press.
+    if (feedback) new Function('require', 'process', preload)(() => ({
+      contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'development') window.development.reports = { ...value.reports, changed: sub('reports-changed') } } },
+      ipcRenderer: { invoke: (channel, ...args) => window.feedbackHost(channel.replace('report-', ''), ...args), on() {}, removeListener() {}, send() {} },
+    }), { argv: ['--reports'] })
+    if (feedback) window.development.deck = new Proxy({}, { get: (_, name) => (...args) => window.feedbackHost('deck-' + name, ...args) })
     window.offlineVoyage = { buildPlan: true, operator: true, journal: true,
       observe: async () => ({ journal: p.journal }), answer: async r => { p.sent.push(r); return true },
       choose: async slug => { p.chosen.push(slug); if (refuse) return false
@@ -100,6 +109,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     if (kept) window.offlineVoyage.drafts = { read: async () => ({ fields: {}, talk: kept }), keep: async () => true }
     if (statusOnly) window.offlineVoyage.roster = async () => { p.checks=(p.checks||0)+1; return null }
     if (view) window.offlineVoyage.crew = permitted(window.offlineVoyage.crew)
+    else if (pages) permitted({})
     if (layouts) window.offlineVoyage.layouts = { list: voyage => window.layoutsHost('list', voyage), set: change => window.layoutsHost('set', change) }
     // First mate's own session, idle, with one reply already in it, or the lines given.
     if (own) {
@@ -108,7 +118,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
         page: async () => ({ rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
           copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(i => i.id), items }) }
     }
-  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, layouts: !!layouts, kept, own })
+  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, layouts: !!layouts, feedback: !!feedback, sections, kept, own })
   const page = await context.newPage()
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')

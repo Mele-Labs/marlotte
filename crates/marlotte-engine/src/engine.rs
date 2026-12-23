@@ -34,6 +34,15 @@ mod narratives;
 #[cfg(crew_messaging)]
 #[path = "pages.rs"]
 pub(crate) mod pages;
+#[cfg(crew_messaging)]
+#[path = "places.rs"]
+pub(crate) mod places;
+#[cfg(crew_messaging)]
+#[path = "rules.rs"]
+mod rules;
+#[cfg(crew_messaging)]
+#[path = "decisions.rs"]
+mod decisions;
 
 #[cfg(voyage_offline)]
 mod crew;
@@ -129,6 +138,12 @@ fn op_reading<O: Operation>(handler: fn(&mut Ctx<'_>, Value) -> Result<O::Output
     }
 }
 
+/// The names of the operations that change something, for the test that holds a rollback to them.
+#[cfg(all(test, crew_messaging))]
+pub(crate) fn mutating() -> std::collections::BTreeSet<&'static str> {
+    operations().iter().filter(|op| op.mutating).map(|op| op.name).collect()
+}
+
 /// Every operation `dispatch` serves. A test holds it to the API crate's catalogue.
 fn operations() -> Vec<Op> {
     vec![
@@ -137,6 +152,12 @@ fn operations() -> Vec<Op> {
         op::<ReportsCreate>(reports::create),
         op::<ReportsList>(reports::list),
         op::<ReportsShow>(reports::show),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::ReportsListV2>(reports::list_v2),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::ReportsShowV2>(reports::show_v2),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::ReportsResolve>(reports::resolve),
         op::<EventsSinceOp>(events::since),
         op::<SettingsGet>(settings::get),
         op::<SettingsSet>(settings::set),
@@ -249,6 +270,45 @@ fn operations() -> Vec<Op> {
         op::<marlotte_engine_api::PagesList>(pages::list_v1),
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::PagesListV2>(pages::list),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::PagesReadV3>(places::read),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::PagesListV3>(places::list),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::PagesArrange>(places::arrange),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::LooksSet>(places::looks::set),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::LooksList>(places::looks::list),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::LayoutsSet>(places::layouts::set),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::LayoutsList>(places::layouts::list),
+        // What a Ship has decided, and its rules: crew build only, not approved for real data (schema 10).
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::DecisionsSave>(decisions::save),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::DecisionsConfirm>(decisions::confirm),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::DecisionsDraft>(decisions::draft),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::DecisionsList>(decisions::list),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::DecisionsRead>(decisions::read),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::DecisionsDrafts>(decisions::drafts),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::RulesSave>(rules::save),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::RulesList>(rules::list),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::RulesPlan>(rules::plan),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::RulesSubmit>(rules::submit),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::RulesAnswer>(rules::answer),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::RulesReady>(rules::ready),
     ]
 }
 
@@ -505,6 +565,10 @@ impl Engine {
         if let Err(error) = pages::authorize(caller, presented.credential.is_some(), op.name) {
             return refuse(&conn, receipt, error, now);
         }
+        #[cfg(crew_messaging)]
+        if let Err(error) = rules::authorize(caller, presented.credential.is_some(), op.name) {
+            return refuse(&conn, receipt, error, now);
+        }
         // Registration can invalidate an asserted label after a successful
         // call. A cached reply must not bypass the in-transaction guard.
         #[cfg(crew_messaging)]
@@ -523,7 +587,7 @@ impl Engine {
         #[cfg(not(voyage_offline))]
         let early_key = key;
         #[cfg(crew_messaging)]
-        let early_key = early_key.filter(|_| op.name != "pages.save");
+        let early_key = early_key.filter(|_| !pages::private(op.name));
         let canonical = key.map(|_| store::canonical(op.name, op.v, &call.input));
         if let (Some(key), Some(canonical)) = (early_key, &canonical) {
             match store::remembered(&conn, caller, key) {
@@ -545,6 +609,14 @@ impl Engine {
                     );
                     return refuse(&conn, receipt, error, now);
                 }
+                #[cfg(crew_messaging)]
+                Ok(Some(first)) => match crate::journal::answer_lost_its_ship(&conn, op.name, &call.input, &first.reply) {
+                    Ok(false) => return first.reply,
+                    // The journal puts the Ship back, and that reply replaces this one.
+                    Ok(true) => {}
+                    Err(error) => return refuse(&conn, receipt, error, now),
+                },
+                #[cfg(not(crew_messaging))]
                 Ok(Some(first)) => return first.reply,
                 Err(error) => return refuse(&conn, receipt, error, now),
             }
@@ -595,7 +667,7 @@ impl Engine {
         #[cfg(crew_messaging)]
         crate::registry::not_a_registered_role(&tx, caller, op.name)?;
         #[cfg(crew_messaging)]
-        if matches!(op.name, "pages.save" | "pages.read" | "pages.list") {
+        if pages::private(op.name) {
             if let Some(existing) = pages::replay(&tx, presented, caller, op.name, key)? {
                 return Ok((existing, Vec::new()));
             }
@@ -906,11 +978,11 @@ mod tests {
         );
     }
 
-    /// The Pages operations are the crew build's alone.
+    /// The Pages, rules and decisions operations are the crew build's alone.
     #[cfg(not(crew_messaging))]
     #[test]
-    fn a_default_build_has_no_pages_operations() {
-        assert!(!catalogue().operations.iter().any(|op| op.name.starts_with("pages.")));
+    fn a_default_build_has_no_pages_rules_or_decisions_operations() {
+        assert!(!catalogue().operations.iter().any(|op| ["pages.", "rules.", "decisions."].iter().any(|p| op.name.starts_with(p))));
     }
 
     #[cfg(crew_messaging)]

@@ -27,6 +27,9 @@ const P = {
   file: '<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/>',
   doc: '<path d="M4 2.5h8v11H4zM6 5.5h4M6 8h4M6 10.5h2.5"/>',
   page: '<path d="M4 2.5h8v11H4zM6 5.5h4M6 8h4M6 10.5h2.5"/>',
+  note: '<path d="M3 3h10v6.5L9.5 13H3z"/><path d="M13 9.5H9.5V13"/>',
+  layers: '<path d="M8 2.5 13.5 5.7 8 8.9 2.5 5.7z"/><path d="M2.5 8.5 8 11.7l5.5-3.2M2.5 11.2 8 14.2l5.5-3"/>',
+  flag: '<path d="M4 14V2.5h8.5l-2.2 3 2.2 3H4"/>',
   folder: '<path d="M2.5 4h3.8l1.4 1.5h5.8v7H2.5z"/>',
   repo: '<path d="M4 2.5h8.5v9H4.8A1.3 1.3 0 0 0 3.5 12.8V3A.5.5 0 0 1 4 2.5z"/><path d="M3.5 12.8a1.3 1.3 0 0 0 1.3 1.2h7.7v-2.5"/>',
   artifacts:

@@ -101,10 +101,10 @@ const isolated = Object.assign(new EventEmitter(), {
   protocol: { handle() {} }, webRequest: { onBeforeRequest() {} },
 })
 const electron = {
-  app, BrowserWindow, protocol: { registerSchemesAsPrivileged() {} }, session: { fromPartition: () => isolated },
+  app, BrowserWindow, protocol: { registerSchemesAsPrivileged() {} }, session: { fromPartition() { if (process.env.FAKE_START) throw Error(process.env.FAKE_START); return isolated } },
   ipcMain: { handle: key => record.handlers.push(key), on() {} },
   Menu: { setApplicationMenu(menu) { record.menus = menu }, buildFromTemplate: t => t.map(x => x.label ?? x.role) },
-  dialog: { showMessageBox: async (...args) => { record.notices.push(args.at(-1).message); return { response: 0 } } },
+  dialog: { showMessageBox: async (...args) => { record.notices.push(args.at(-1).message); record.detail = args.at(-1).detail; return { response: 0 } } },
 }
 const load = Module._load
 Module._load = (name, ...rest) => name === 'electron' ? electron : load(name, ...rest)
@@ -116,12 +116,13 @@ function launch(src, resources, env = {}, args = []) {
     encoding: 'utf8', timeout: 20_000, env: { PATH: '/usr/bin:/bin', HOME: root, ...env },
   })
   assert.ok(done.stdout, done.stderr)
-  return JSON.parse(done.stdout)
+  return { ...JSON.parse(done.stdout), said: done.stderr }
 }
 const refused = (result, message = /couldn’t verify this crew build/) => {
   assert.deepEqual(result.windows, [])
   assert.equal(result.notices.length, 1)
   assert.match(result.notices[0], message)
+  assert.match(result.said, /^Marlotte did not open: \w*Error\b[^]*\n +at /)
   assert.equal(result.code, 1)
 }
 const opened = result => {
@@ -166,6 +167,14 @@ test('missing thread operations refuse startup before consuming the enrolled ser
   const result = launch(inApp, built.resources, { FAKE_MISSING_METHOD: '1' })
   refused(result)
   assert.equal(result.taken, undefined)
+})
+
+test('a start that fails says why in the notice and on stderr', () => {
+  const result = launch(inApp, built.resources, { FAKE_START: 'the partition is gone' })
+  refused(result, /^Marlotte couldn’t open$/)
+  assert.equal(result.detail, 'the partition is gone')
+  assert.match(result.said, /the partition is gone/)
+  assert.match(launch(inApp, built.resources, { FAKE_ENGINE: 'down' }).said, /Crew Engine unavailable/)
 })
 
 test('a build without the bridge starts as before and never asks for the native service', () => {

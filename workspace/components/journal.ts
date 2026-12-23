@@ -107,7 +107,7 @@ export type JournalView =
       sitting?: Record<string, Sitting>
     }
 
-const statusText = new Map([
+export const statusText = new Map([
   ['waiting', 'Not started'], ['queued', 'Queued'], ['running', 'In progress'],
   ['done', 'Done'], ['failed', 'Failed'], ['held', 'On hold'],
 ])

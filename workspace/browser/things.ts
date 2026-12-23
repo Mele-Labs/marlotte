@@ -1,0 +1,232 @@
+import { person, statusText as stepStatus, type JournalView } from '../components/journal'
+
+// What a press landed on: a record the Engine keeps, a Page, or a named part of the screen.
+// `key` finds it again after a redraw or a restart. `name` is what the owner is shown.
+export type Kind = 'step' | 'decision' | 'handback' | 'role' | 'mission' | 'voyage' | 'page' | 'item' | 'part' | 'screen'
+// Where a note or a report was written: the thing, the smaller part of it that was pressed, and the window.
+export type Place = { key: string; kind: Kind; name: string; quote: string; was: string; part: string; path: string; screen: string; marks: string[][]
+  width: number; height: number; theme: string; voyage: { title: string; slug: string } | null }
+// On a Page, `quote` is the paragraph it landed on.
+export type Thing = { key: string; kind: Kind; name: string; quote?: string }
+type Ready = Extract<JournalView, { state: 'ready' }>
+export const ready = (view: JournalView | null): Ready | undefined => view?.state === 'ready' ? view : undefined
+
+export const short = (s: string, most = 80) => s.length > most ? s.slice(0, most - 1).trimEnd() + '…' : s
+// The words of an element as a reader sees them, without its counts, states and hidden text.
+export function wordsOf(el: Element | null | undefined): string {
+  if (!el) return ''
+  const copy = el.cloneNode(true) as Element
+  copy.querySelectorAll('.visually-hidden,svg,kbd,small,[data-count],[data-home-state],[data-face],[data-monogram],[role=group]').forEach(x => x.remove())
+  return (copy.textContent ?? '').replace(/\s+/g, ' ').trim()
+}
+export function labelOf(el: Element): string {
+  const by = el.getAttribute('aria-labelledby')?.split(' ').map(id => wordsOf(document.getElementById(id))).join(' ').trim()
+  return short(by || el.getAttribute('aria-label') || wordsOf(el.querySelector('h1,h2,h3')))
+}
+export const shown = (el: Element) => el.checkVisibility({ visibilityProperty: true })
+
+const main = (root: HTMLElement) => root.querySelector('main')!
+const sectionShown = (root: HTMLElement) => [...main(root).children].find((el): el is HTMLElement => el instanceof HTMLElement && el.tagName === 'SECTION' && shown(el))
+// The part of the window that says where the owner is, for a report and for a note on a whole screen.
+export function screenOf(root: HTMLElement, view: JournalView | null, step: string | undefined): Thing {
+  const el = sectionShown(root), named = el && labelOf(el)
+  if (!el || el.matches('.private')) return { key: 'screen:home', kind: 'screen', name: 'Home' }
+  const page = el.querySelector<HTMLElement>('[data-page-editor]')
+  if (page) return pageOf(page)
+  if (el.matches('.pages')) return { key: 'screen:pages', kind: 'screen', name: 'Pages' }
+  const role = el.querySelector<HTMLElement>('[data-crew-page]')?.dataset.crewPage ?? el.dataset.crewPage
+  if (role) return { key: 'role:' + role, kind: 'role', name: person(role) }
+  const v = ready(view), at = el.querySelector<HTMLElement>('[data-view]')?.dataset.view ?? el.dataset.view
+  if (v && el.matches('.journey')) {
+    if (at === 'step' && step) return stepOf(v, step)
+    if (at && at !== 'overview') return { key: `screen:${at}:${v.voyage.slug}`, kind: 'screen', name: named || v.voyage.title }
+    return { key: 'voyage:' + v.voyage.slug, kind: 'voyage', name: v.voyage.title }
+  }
+  return { key: 'screen:' + (el.id || el.className || 'other'), kind: 'screen', name: named || 'This screen' }
+}
+
+const stepOf = (v: Ready, id: string): Thing =>
+  ({ key: `step:${v.voyage.slug}:${id}`, kind: 'step', name: v.steps.find(s => s.id === id)?.title ?? id })
+function pageOf(el: HTMLElement): Thing {
+  const d = el.dataset, id = d.pageOf || d.pageEditor || d.page || d.draft!
+  const title = el.querySelector<HTMLInputElement | HTMLTextAreaElement>('[aria-label="Page title"]')?.value ?? wordsOf(el.querySelector('strong') ?? el)
+  return { key: 'page:' + id, kind: 'page', name: short(title.trim()) || 'Untitled' }
+}
+
+const quoteOf = (block: Element) => (block.querySelector('[data-words]')?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
+
+// One element's own meaning, or nothing: then the element around it is asked.
+function own(el: HTMLElement, root: HTMLElement, view: JournalView | null, step: string | undefined): Thing | undefined {
+  const d = el.dataset, v = ready(view)
+  const entry = d.decision || d.need || d.openSitting || d.openHandback || d.evidence
+  if (v && entry) {
+    const asked = v.decisions.find(x => x.entry === entry)
+    if (asked) return { key: `decision:${v.voyage.slug}:${entry}`, kind: 'decision', name: short(asked.question) }
+    const from = v.steps.find(s => s.assignment?.handback?.entry === entry)
+    if (from) return { key: `handback:${v.voyage.slug}:${entry}`, kind: 'handback', name: 'Work on ' + from.title }
+  }
+  const role = d.dutyRole || d.crewPage || d.crewRail || d.homeRole
+  if (role) return { key: 'role:' + role, kind: 'role', name: person(role) }
+  if (v && ('homeVoyage' in d || 'journeyRow' in d)) return { key: 'voyage:' + v.voyage.slug, kind: 'voyage', name: v.voyage.title }
+  const id = d.routeStep || d.openStep || (el.matches('article') ? d.step : undefined) || (d.view === 'step' && !el.closest('nav') ? step : undefined)
+  if (v && id) return stepOf(v, id)
+  const mission = d.railMission || d.mission
+  if (mission) return { key: 'mission:' + mission, kind: 'mission', name: v?.voyages?.find(x => x.scope === 'mission:' + mission)?.missionTitle || short(wordsOf(el.querySelector('[data-row]') ?? el)) || mission }
+  if (d.slug) return { key: 'voyage:' + d.slug, kind: 'voyage', name: v?.voyages?.find(x => x.slug === d.slug)?.title ?? (short(wordsOf(el)) || d.slug) }
+  if (d.pageBlock) {
+    const page = el.closest<HTMLElement>('[data-page-editor]'), quote = quoteOf(el)
+    return page ? { ...pageOf(page), ...(quote ? { quote } : {}) } : undefined
+  }
+  if (d.pageEditor || d.page || d.draft) return pageOf(el)
+  if (el.matches('nav [role=treeitem], [data-ship-tools] button')) {
+    const name = short(wordsOf(el))
+    if (name) return { key: 'item:' + (d.place || d.view || name), kind: 'item', name }
+  }
+  const is = (selector: string): boolean => el.matches(selector)
+  if (is('nav')) return { key: 'part:nav', kind: 'part', name: 'Sidebar' }
+  if (is('main-host > header')) return { key: 'part:header', kind: 'part', name: 'Top bar' }
+  // The section with the screen's own title is the screen, not a part of it.
+  if (is('main section') && el.parentElement !== main(root) && !el.querySelector('h1')) {
+    const name = labelOf(el), mark = Object.keys(d)[0]
+    if (name && mark) return { key: `part:${screenOf(root, view, step).key}:${mark}`, kind: 'part', name }
+  }
+}
+export function thingAt(hit: Element, root: HTMLElement, view: JournalView | null, step: string | undefined): Thing {
+  for (let el: Element | null = hit; el && el !== root; el = el.parentElement) {
+    const found = el instanceof HTMLElement && own(el, root, view, step)
+    if (found) return found
+    // A dialog is its own thing. What lies under it is not what was pressed.
+    if (el.matches('dialog')) { const name = labelOf(el) || 'Dialog'; return { key: 'part:dialog:' + name, kind: 'part', name } }
+  }
+  return screenOf(root, view, step)
+}
+
+// A scene takes no presses, so one on it lands on what it is drawn in.
+export function sceneAt(hit: Element, x: number, y: number): Element {
+  if (!hit.matches('main,section')) return hit
+  return [...hit.querySelectorAll('[data-life]:not([data-life=mark],[data-life=place])')].find(el => {
+    const r = el.getBoundingClientRect()
+    return shown(el) && x >= r.left && x < r.right && y >= r.top && y < r.bottom
+  }) ?? hit
+}
+
+// The marks an element and those around it carry, nearest first, for finding the code that drew it.
+export function marksOf(hit: Element, root: HTMLElement): string[][] {
+  const found: string[][] = []
+  for (let el: Element | null = hit; el && el !== root && found.length < 6; el = el.parentElement) {
+    const names = [...el.attributes].flatMap(({ name, value }) => name.startsWith('data-') ? [name] : name === 'id' ? ['#' + value]
+      : name === 'class' ? value.split(/\s+/).filter(Boolean).map(c => '.' + c) : []).filter(s => s.length <= 80).slice(0, 24)
+    if (names.length) found.push(names)
+  }
+  return found
+}
+
+// Where a thing is drawn now, the main part of the window before the sidebar. Nothing when it isn't.
+export function find(at: { key: string; quote: string }, root: HTMLElement, view: JournalView | null, step: string | undefined): HTMLElement | undefined {
+  const [kind, ...rest] = at.key.split(':'), v = ready(view), id = (s: string) => CSS.escape(s)
+  const pick = (selector: string) => {
+    const all = [...root.querySelectorAll<HTMLElement>(selector)].filter(shown)
+    return all.find(el => el.closest('main')) ?? all[0]
+  }
+  if (kind === 'step' || kind === 'decision' || kind === 'handback') {
+    const [slug, which] = rest
+    if (v?.voyage.slug !== slug) return
+    if (kind === 'step') return (step === which ? pick('main [data-view=step]') : undefined) ??
+      pick(`article[data-step="${id(which)}"],[data-route-step="${id(which)}"]:not([data-duty-role]),[data-open-step="${id(which)}"]`)
+    return pick(['decision', 'need', 'evidence'].map(a => `[data-${a}="${id(which)}"]`).join()) ??
+      pick(['open-sitting', 'open-handback'].map(a => `[data-${a}="${id(which)}"]`).join())
+  }
+  if (kind === 'role') return pick(['crew-page', 'duty-role', 'home-role', 'crew-rail'].map(a => `[data-${a}="${id(rest[0])}"]`).join())
+  if (kind === 'mission') return pick(`[data-mission="${id(rest[0])}"],[data-rail-mission="${id(rest[0])}"]`)
+  if (kind === 'voyage') return pick((v?.voyage.slug === rest[0] ? '[data-home-voyage],[data-view=overview]:not(nav *),[data-journal=ready]:not([data-view]),[data-journey-row],' : '') + `button[data-slug="${id(rest[0])}"]`)
+  if (kind === 'page') {
+    const page = pick(`[data-page-of="${id(rest[0])}"],[data-page-editor="${id(rest[0])}"]`)
+    if (page && at.quote) {
+      // The same words, or the paragraph they were added to or cut from.
+      const blocks = [...page.querySelectorAll<HTMLElement>('[data-page-block]')], words = (b: Element) => quoteOf(b)
+      return blocks.find(b => words(b) === at.quote) ?? blocks.find(b => words(b).includes(at.quote) || (words(b).length > 11 && at.quote.includes(words(b)))) ?? page
+    }
+    if (page) return page
+    return pick(`[data-page="${id(rest[0])}"],[data-draft="${id(rest[0])}"]`)
+  }
+  if (kind === 'item') return [...root.querySelectorAll<HTMLElement>('nav [role=treeitem],[data-ship-tools] button')].filter(shown)
+    .find(el => own(el, root, view, step)?.key === at.key)
+  if (at.key === 'part:nav') return pick('nav')
+  if (at.key === 'part:header') return pick('main-host > header')
+  if (at.key.startsWith('part:dialog:')) return [...root.querySelectorAll<HTMLElement>('dialog')].filter(shown).find(el => (labelOf(el) || 'Dialog') === at.key.slice(12))
+  const here = screenOf(root, view, step).key
+  if (kind === 'screen') return here === at.key ? sectionShown(root) : undefined
+  // A part is named by the screen it is on, then by its own mark.
+  const cut = at.key.lastIndexOf(':'), mark = at.key.slice(cut + 1)
+  if (kind === 'part' && here === at.key.slice(5, cut)) return pick(`main [data-${mark.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}]`)
+}
+
+const status = (s: string) => stepStatus.get(s) ?? s
+// What a thing says of itself now, kept with a note so a later change can be told.
+export function saying(thing: Thing, view: JournalView | null): string {
+  const v = ready(view), [, slug, id] = thing.key.split(':')
+  if (thing.kind !== 'step' || v?.voyage.slug !== slug) return ''
+  const s = v.steps.find(x => x.id === id)
+  return s ? status(s.status) : ''
+}
+export type Standing = { state: 'same' | 'changed' | 'gone'; said: string }
+const same: Standing = { state: 'same', said: '' }
+// Whether what a note is about has changed or gone. Only a whole record can say that something is gone.
+export function standing(n: { key: string; kind: Kind; name: string; was: string; quote: string }, root: HTMLElement, view: JournalView | null, pages?: Map<string, string>): Standing {
+  const v = ready(view), [, a, b] = n.key.split(':')
+  const gone = (said: string): Standing => ({ state: 'gone', said }), changed = (said: string): Standing => ({ state: 'changed', said })
+  const renamed = (now: string | undefined, what: string) => now && now.trim() && short(now) !== short(n.name) ? changed(`This ${what} was “${n.name}”. It’s “${short(now)}” now.`) : same
+  if (n.kind === 'page') {
+    const open = root.querySelector(`[data-page-of="${CSS.escape(a)}"],[data-page-editor="${CSS.escape(a)}"]`)
+    if (open && n.quote && ![...open.querySelectorAll('[data-page-block]')].some(x => quoteOf(x) === n.quote)) return changed(`The words it was on have changed. They were “${short(n.quote)}”`)
+    if (pages && !pages.has(a) && !open) return gone('This Page isn’t here any more.')
+    return renamed(pages?.get(a), 'Page')
+  }
+  if (!v || v.lost || v.partial || (v.omitted && !v.reconciled)) return same
+  if (n.kind === 'step' && v.voyage.slug === a) {
+    const s = v.steps.find(x => x.id === b)
+    if (!s) return gone('This step is no longer in the plan.')
+    if (n.was && status(s.status) !== n.was) return changed(`It was “${n.was}” when you wrote this. It’s “${status(s.status)}” now.`)
+    return renamed(s.title, 'step')
+  }
+  if (n.kind === 'decision' && v.voyage.slug === a) {
+    const d = v.decisions.find(x => x.entry === b)
+    return d ? renamed(d.question, 'question') : changed('This question isn’t waiting any more.')
+  }
+  if (n.kind === 'handback' && v.voyage.slug === a)
+    return v.steps.some(s => s.assignment?.handback?.entry === b) ? same : gone('Newer work has taken its place.')
+  if (n.kind === 'voyage' && v.voyages) {
+    const x = v.voyages.find(x => x.slug === a)
+    return x ? renamed(x.title, 'Voyage') : gone('This Voyage is no longer in the Ship.')
+  }
+  if (n.kind === 'mission' && v.voyages && !v.voyages.some(x => x.scope === 'mission:' + a)) return gone('This Mission is no longer in the Ship.')
+  if (n.kind === 'role' && root.querySelector('[data-crew-rail]') && !root.querySelector(`[data-crew-rail="${CSS.escape(a)}"]`)) return gone('This role is no longer in the crew.')
+  return same
+}
+
+const PARTS = 'button,a,summary,label,input,textarea,select,h1,h2,h3,p,li,dt,dd,pre,article,img,table,[role=treeitem],[role=menuitem],[role=tab],[role=group],[data-page-block],dialog,nav,header,footer,section,aside,main,[data-life]'
+// The element a press is about, smaller than its thing where it can be, and how to find it again.
+export function partAt(hit: Element, root: HTMLElement): { el: Element; name: string; path: string } {
+  const near = hit.closest(PARTS), el = near && near !== root && root.contains(near) ? near : hit
+  const field = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.placeholder : ''
+  const name = el === root ? '' : short(el.getAttribute('aria-label') || field || (el.matches('section,article,main,nav,header,footer,aside,dialog') ? labelOf(el) : wordsOf(el)))
+  return { el, name, path: el === root ? '' : pathOf(el, root) }
+}
+// The shortest way to say which element it is, from the marks the app draws it with.
+function pathOf(el: Element, root: HTMLElement): string {
+  const own = (x: Element) => {
+    if (x.id && !/\d{3}/.test(x.id)) return '#' + CSS.escape(x.id)
+    const mark = [...x.attributes].find(a => a.name.startsWith('data-'))
+    return x.tagName.toLowerCase() + (mark ? `[${mark.name}${mark.value && mark.value.length <= 60 ? `="${CSS.escape(mark.value)}"` : ''}]` : '')
+  }
+  let path = ''
+  for (let x: Element | null = el; x && x !== root; x = x.parentElement) {
+    let step = own(x)
+    const beside = [...x.parentElement!.children]
+    if (beside.filter(y => y.matches(step)).length > 1) step = x.tagName.toLowerCase() + `:nth-of-type(${beside.filter(y => y.tagName === x!.tagName).indexOf(x) + 1})`
+    path = path ? step + ' > ' + path : step
+    if (path.length > 900) return ''
+    if (root.querySelectorAll(path).length === 1) return path
+  }
+  return path
+}

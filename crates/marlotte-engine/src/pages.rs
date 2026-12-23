@@ -8,8 +8,8 @@ use std::collections::HashSet;
 use marlotte_engine_api::{
     Caller, CallerKind, EngineError, Operation, PageChange, PageConflict, PageList, PageListing,
     PageListingV2, PageParagraph, PageRead, PageReader, PageReceipt, PageRow, PageRowV2, PageSave,
-    PageShown, PageVersion, PagesList,
-    PagesRead, PagesSave,
+    LayoutsList, LayoutsSet, LooksList, LooksSet, PageShown, PageVersion, PagesArrange, PagesList,
+    PagesRead, PagesSave, ReportsResolve,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -55,7 +55,7 @@ fn validate(change: &PageChange) -> Result<()> {
 }
 type Result<T> = std::result::Result<T, EngineError>;
 
-fn owner(caller: &Caller) -> bool {
+pub(crate) fn owner(caller: &Caller) -> bool {
     registry::is_owner(caller)
         && caller.kind == CallerKind::Person
         && caller.id == "owner"
@@ -73,8 +73,8 @@ fn live(db: &Connection, ship: &str, reader: &PageReader, caller: Option<&str>) 
     .internal()
 }
 
-/// Who may list and save.
-const WRITERS: &str = "the authenticated owner or this Ship's First mate";
+/// Who may list, save and arrange.
+pub(super) const WRITERS: &str = "the authenticated owner or this Ship's First mate";
 
 fn missing() -> EngineError {
     EngineError::not_found("Page or revision unavailable.")
@@ -92,9 +92,14 @@ fn version(db: &Connection, ship: &str, page: &str, revision: Option<u64>) -> Re
     Ok(v)
 }
 
+/// Refuses a Page the Ship does not have.
+pub(super) fn exists(db: &Connection, ship: &str, page: &str) -> Result<()> {
+    version(db, ship, page, None).map(drop)
+}
+
 /// The live First mate of `ship`, proved by its binding. Any other role, another Ship's First mate, an ended
 /// binding and a caller that only gives the name are not.
-fn first_mate(db: &Connection, ship: &str, caller: &Caller) -> Result<bool> {
+pub(crate) fn first_mate(db: &Connection, ship: &str, caller: &Caller) -> Result<bool> {
     let (CallerKind::Agent, Some(binding), Some(epoch)) =
         (caller.kind, &caller.binding, caller.epoch)
     else {
@@ -182,6 +187,16 @@ pub(crate) fn list_v1(ctx: &mut Ctx<'_>, input: PageList) -> Result<PageListing>
     Ok(PageListing { pages, next_before })
 }
 
+pub(super) fn limit(asked: Option<u32>) -> Result<u32> {
+    match asked.unwrap_or(PageList::DEFAULT_LIMIT) {
+        limit @ 1..=PageList::MAX_LIMIT => Ok(limit),
+        _ => Err(EngineError::bad_input(
+            "limit",
+            format!("limit must be from 1 to {}.", PageList::MAX_LIMIT),
+        )),
+    }
+}
+
 /// The Ship's Pages at their newest revision, newest Page first. The order is
 /// the id's, which an edit never moves, so paging skips and repeats nothing.
 pub(crate) fn list(ctx: &mut Ctx<'_>, input: PageList) -> Result<PageListingV2> {
@@ -189,15 +204,7 @@ pub(crate) fn list(ctx: &mut Ctx<'_>, input: PageList) -> Result<PageListingV2> 
         return Err(EngineError::forbidden(PagesList::NAME, WRITERS));
     }
     registry::slug("ship", &input.ship)?;
-    let limit = match input.limit.unwrap_or(PageList::DEFAULT_LIMIT) {
-        limit @ 1..=PageList::MAX_LIMIT => limit,
-        _ => {
-            return Err(EngineError::bad_input(
-                "limit",
-                format!("limit must be from 1 to {}.", PageList::MAX_LIMIT),
-            ))
-        }
-    };
+    let limit = limit(input.limit)?;
     let mut stmt = ctx
         .db
         .prepare_cached(
@@ -403,10 +410,20 @@ fn apply(ctx: &Ctx<'_>, ship: &str, change: PageChange) -> Result<PageReceipt> {
     Ok(receipt(&next))
 }
 
+/// The operations only the owner and First mate have, apart from a shared read. Dispatch answers a repeat of one inside
+/// its transaction, once the caller is proved again.
+pub(super) fn private(op: &str) -> bool {
+    matches!(
+        op,
+        PagesSave::NAME | PagesRead::NAME | PagesList::NAME | PagesArrange::NAME | LooksSet::NAME | LooksList::NAME
+            | LayoutsSet::NAME | LayoutsList::NAME | ReportsResolve::NAME
+    )
+}
+
 /// Refuses, before any replay, a caller that no Page call could admit. The Ship a call names is checked in its
 /// transaction.
 pub(super) fn authorize(caller: &Caller, proved: bool, op: &str) -> Result<()> {
-    if !matches!(op, PagesSave::NAME | PagesRead::NAME | PagesList::NAME) {
+    if !private(op) {
         return Ok(());
     }
     let crew = caller.binding.is_some()
@@ -442,6 +459,7 @@ pub(super) fn replay(
     }
     if let Some((id, canonical)) = key {
         if let Some(first) = crate::store::remembered(db, caller, id)? {
+            // Each of these writes has one version.
             if first.op != op || first.v != PagesSave::V || first.call.as_deref() != Some(canonical)
             {
                 return Err(EngineError::refused(

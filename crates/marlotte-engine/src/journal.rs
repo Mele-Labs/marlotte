@@ -36,6 +36,9 @@ struct Head {
     supersedes: Option<String>,
     #[serde(default)]
     refs: Vec<EvidenceRef>,
+    #[cfg(crew_messaging)]
+    #[serde(default)]
+    ship: Option<String>,
 }
 
 fn body(kind: EntryKind, value: Value) -> Result<Body, EngineError> {
@@ -113,7 +116,27 @@ fn record_at(ctx: &mut Ctx<'_>, mut input: Value, v: u32) -> Result<Recorded, En
                 format!("The idempotency key {key} was already used for another entry, {id}."),
             ));
         }
-        return Ok(Recorded { id, seq: seq as u64 });
+        // The entry outlives a rollback to a schema without assignments' Ships. This is the call it was checked and
+        // recorded for, so its Ship is put back rather than asked for again.
+        #[cfg(crew_messaging)]
+        let ship_restored = match input.get("ship").and_then(Value::as_str) {
+            Some(ship) => {
+                // An answer kept before this call began is of a store without the Ship.
+                crate::store::forget(ctx.db, caller, key)?;
+                let lost = lost_its_ship(ctx.db, &id)?;
+                if lost {
+                    ctx.db.execute("INSERT INTO assignment_ship (assignment, ship) VALUES (?1, ?2)", [&id, ship]).internal()?;
+                }
+                lost.then(|| ship.to_owned())
+            }
+            None => None,
+        };
+        return Ok(Recorded {
+            id,
+            seq: seq as u64,
+            #[cfg(crew_messaging)]
+            ship_restored,
+        });
     }
 
     // Pre-split entries prove only the display label. Never infer that today's
@@ -254,6 +277,8 @@ fn record_at(ctx: &mut Ctx<'_>, mut input: Value, v: u32) -> Result<Recorded, En
             ));
         }
     }
+    #[cfg(crew_messaging)]
+    let ship = ship_of(db, caller, &head)?;
     if let Body::Return(r) = &body {
         if let Some(earlier) = &head.supersedes {
             same_return(db, earlier, r)?;
@@ -286,6 +311,10 @@ fn record_at(ctx: &mut Ctx<'_>, mut input: Value, v: u32) -> Result<Recorded, En
     )
     .internal()?;
     let seq = db.last_insert_rowid() as u64;
+    #[cfg(crew_messaging)]
+    if let Some(ship) = &ship {
+        db.execute("INSERT INTO assignment_ship (assignment, ship) VALUES (?1, ?2)", params![id, ship]).internal()?;
+    }
     let data = VoyageRecordedData {
         entry: id.clone(),
         seq,
@@ -302,7 +331,65 @@ fn record_at(ctx: &mut Ctx<'_>, mut input: Value, v: u32) -> Result<Recorded, En
     // `kind` is a closed list, so the event for the kind version 2 added is version 2 of `voyage.recorded`.
     let v = if head.kind == EntryKind::Return { 2 } else { 1 };
     ctx.emit_about(VOYAGE_RECORDED, v, Some(&about), &data)?;
-    Ok(Recorded { id, seq })
+    Ok(Recorded {
+        id,
+        seq,
+        #[cfg(crew_messaging)]
+        ship_restored: None,
+    })
+}
+
+/// Whether this assignment has no Ship and nothing replaced it. A replacement may be in another Ship, and putting the
+/// first one's back would leave the line in two.
+#[cfg(crew_messaging)]
+fn lost_its_ship(db: &Connection, assignment: &str) -> Result<bool, EngineError> {
+    db.query_row(
+        "SELECT NOT EXISTS (SELECT 1 FROM assignment_ship WHERE assignment = ?1)
+            AND NOT EXISTS (SELECT 1 FROM voyage_entries WHERE supersedes = ?1)",
+        [assignment],
+        |r| r.get(0),
+    )
+    .internal()
+}
+
+/// Whether a kept answer is to an assignment whose named Ship a repeat puts back. An Engine at schema 9 keeps such an
+/// answer when the call is repeated there.
+#[cfg(crew_messaging)]
+pub(crate) fn answer_lost_its_ship(db: &Connection, op: &str, input: &Value, reply: &marlotte_engine_api::Reply) -> Result<bool, EngineError> {
+    if op != "voyage.record" || !input.get("ship").is_some_and(Value::is_string) {
+        return Ok(false);
+    }
+    match reply.result.as_ref().and_then(|r| r["id"].as_str()) {
+        Some(id) => lost_its_ship(db, id),
+        None => Ok(false),
+    }
+}
+
+/// The Ship an assignment belongs to, if anything says. A bound role assigns only in its own, and a replacement stays
+/// in the first one's, so no assignment leaves its Ship's rules by naming another.
+#[cfg(crew_messaging)]
+fn ship_of(db: &Connection, caller: &marlotte_engine_api::Caller, head: &Head) -> Result<Option<String>, EngineError> {
+    let mut ship = head.ship.clone();
+    if head.kind != EntryKind::Assignment {
+        return match ship {
+            Some(_) => Err(EngineError::bad_input("ship", "Only an assignment names a Ship.")),
+            None => Ok(None),
+        };
+    }
+    let before: Option<String> = db
+        .query_row("SELECT ship FROM assignment_ship WHERE assignment = ?1", [&head.supersedes], |r| r.get(0))
+        .optional()
+        .internal()?;
+    let own = caller.binding.as_ref().and_then(|_| caller.id.split_once('@')).map(|(_, ship)| ship.to_owned());
+    for known in [before, own].into_iter().flatten() {
+        if *ship.get_or_insert_with(|| known.clone()) != known {
+            return Err(EngineError::refused("other_ship", format!("This assignment belongs to the Ship {known}.")).with("ship", known));
+        }
+    }
+    if let Some(ship) = &ship {
+        crate::registry::slug("ship", ship)?;
+    }
+    Ok(ship)
 }
 
 /// A return that supersedes another changes only its reason: one that names another handback is another return.

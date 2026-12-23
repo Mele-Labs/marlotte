@@ -121,5 +121,5 @@ export function preferences(host: PreferenceHost, seed?: Profile) {
 export type Preferences = ReturnType<typeof preferences>
 export { change, fresh, parse, type PreferenceHost } from '../model/preferences'
 
-export { rail, scale } from '../model/preferences'
+export { arrangements, rail, scale, sectionSizes, type Arrangement, type Arrangements, type Look } from '../model/preferences'
 export { notices } from '../model/notices'

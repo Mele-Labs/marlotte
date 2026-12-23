@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use marlotte_engine::api::ErrorCode;
 #[cfg(crew_messaging)]
-use marlotte_engine::upgrade::{self, Rollback, Upgrade};
+use marlotte_engine::upgrade::{self, Records, Rollback, Upgrade};
 use marlotte_engine::{default_home, Engine};
 use marlotte_engine_client::{build_of, sha256_hex, REFUSED_FILE, SOCKET_PATH_MAX};
 use marlotte_engined::{install, log, uninstall, Instance, Server};
@@ -89,7 +89,7 @@ fn main() -> ExitCode {
         #[cfg(crew_messaging)]
         ["rollback", "--home", home, "--to", backup, "--export", export] => stopped(home, |home| {
             match upgrade::rollback(home, Path::new(backup), Path::new(export))? {
-                Rollback::RolledBack { schema, export, kept, returned, earlier, reports } => {
+                Rollback::RolledBack { schema, export, kept, returned, earlier, reports, records } => {
                     let mut said = format!(
                         "Rolled the store back to schema {schema}. Run the Engine that matches it.\nExport: {}\nUpgraded store kept: {}",
                         export.display(),
@@ -107,14 +107,16 @@ fn main() -> ExitCode {
                         ));
                     }
                     said.push_str(&later_reports(reports));
+                    said.push_str(&kept_records(&records));
                     Ok(said)
                 }
-                Rollback::Already { schema, export, kept, reports, moved } => Ok(format!(
-                    "The store was already rolled back to schema {schema}. {}\nExport: {}\nUpgraded store kept: {}{}",
+                Rollback::Already { schema, export, kept, reports, moved, records } => Ok(format!(
+                    "The store was already rolled back to schema {schema}. {}\nExport: {}\nUpgraded store kept: {}{}{}",
                     if moved { "Only the files of later reports were moved." } else { "Nothing was changed." },
                     export.display(),
                     kept.display(),
-                    later_reports(reports)
+                    later_reports(reports),
+                    kept_records(&records)
                 )),
             }
         }),
@@ -138,6 +140,25 @@ fn later_reports(moved: Option<upgrade::LaterReports>) -> String {
         at.display(),
         upgrade::list(&numbers)
     )
+}
+
+/// Says what a rollback that kept the store's records left out of sight.
+#[cfg(crew_messaging)]
+fn kept_records(records: &Records) -> String {
+    let Records::Kept { age_was } = records else { return String::new() };
+    let mut said = "\nEvery Page, message, Voyage and report is still in the store, those made after the upgrade too. The older Engine \
+                    cannot show where Pages belong, which are archived, which reports are resolved, the chosen looks, how each Voyage's overview is arranged, or the \
+                    Ship's decisions and rules. Those are in the export, archived Pages show in its lists again, and nothing \
+                    puts them back in a later upgrade."
+        .to_owned();
+    if let Some(days) = age_was {
+        said.push_str(&format!(
+            "\nThe older Engine removes any report past its age limit, open or not, so the limit was raised from {days} days to \
+             its largest. Events are kept as long. It stays raised after a later upgrade. Set it back then, not before: marlotte call \
+             settings.set --input '{{\"key\":\"retention.report_max_age_days\",\"value\":{days}}}'"
+        ));
+    }
+    said
 }
 
 /// The command that undoes this upgrade, whole, to keep and paste.

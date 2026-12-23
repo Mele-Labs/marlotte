@@ -4,7 +4,7 @@ This runbook puts an Engine home's `fleet.sqlite` back to the copy the Engine ma
 
 It is a guide. It decides nothing: the Engine's behaviour is in [api.md](api.md#where-the-engine-lives) and the migration rules in [A-009](../amendments/A-009-voyage-journal.md). A test in the Engine, `store::recovery`, runs every block marked `runbook:` below, in order, against a disposable home. If you change a block, run `scripts/heavy cargo test -p marlotte-engine recovery`.
 
-**From schema 9 back to 8, use `marlotte-fleetd rollback` instead.** Steps 1 to 6 are for the default build, whose stores go from schema 2 to 4. A crew store upgraded with `marlotte-fleetd upgrade` has a proven backup under `upgrade/`, and one command does the rest: stop the Engine (step 2), then follow [With `marlotte-fleetd upgrade` and `rollback`](#with-marlotte-fleetd-upgrade-and-rollback). Do not run steps 3 to 5 as well.
+**From schema 11, 10 or 9 back to an earlier crew schema, use `marlotte-fleetd rollback` instead.** Steps 1 to 6 are for the default build, whose stores go from schema 2 to 4. A crew store upgraded with `marlotte-fleetd upgrade` has a proven backup under `upgrade/`, and one command does the rest: stop the Engine (step 2), then follow [With `marlotte-fleetd upgrade` and `rollback`](#with-marlotte-fleetd-upgrade-and-rollback). Do not run steps 3 to 5 as well.
 
 ## Whose home is it
 
@@ -170,7 +170,7 @@ test "$(/usr/bin/sqlite3 -readonly "$FLEET/fleet.sqlite" 'PRAGMA user_version;')
 
 A newer Engine that opens the restored store migrates it again and makes another backup. Make sure only the older build can start on this home.
 
-**Which build.** After `marlotte-fleetd rollback`, use the older build named [there](#from-9-back-to-8), not the one below. Schema 2 is what every Nightly before migration 4 knows. The newest of them is `build-22-c1877de`, a GitHub prerelease published on 17 Dec 2026, UTC. [nightly.yml](../../.github/workflows/nightly.yml) publishes a prerelease for each push to `main` that changes code, tagged `build-<run>-<sha7>`, with `Marlotte-<tag>.zip`, its `.sha256` and `manifest.json`. No workflow deletes releases, but nothing guarantees they are kept: a person can delete one. The app does not fetch updates by itself yet, so nothing replaces the older app behind you.
+**Which build.** After `marlotte-fleetd rollback`, use the older build named [there](#from-11-10-or-9-back-to-an-earlier-schema), not the one below. Schema 2 is what every Nightly before migration 4 knows. The newest of them is `build-22-c1877de`, a GitHub prerelease published on 17 Dec 2026, UTC. [nightly.yml](../../.github/workflows/nightly.yml) publishes a prerelease for each push to `main` that changes code, tagged `build-<run>-<sha7>`, with `Marlotte-<tag>.zip`, its `.sha256` and `manifest.json`. No workflow deletes releases, but nothing guarantees they are kept: a person can delete one. The app does not fetch updates by itself yet, so nothing replaces the older app behind you.
 
 **The everyday home.** It needs the installed app of the older build, because only an installed `Marlotte.app` runs as the login item.
 
@@ -294,6 +294,10 @@ The crew-messaging pilot build has these two commands, and the default build has
 
 **Pages.** Schema 9, for [Pages](api.md#pages), is built on a branch and not approved for real data. Its build refuses a populated store at 8 as it does any older one, and `upgrade` takes it to 9. `rollback` restores 8, which has no Pages: every Page revision, sharing decision and save reply goes to the export as `page_version.jsonl`, `page_access.jsonl` and `page_receipt.jsonl`, and a later upgrade starts with no Pages.
 
+**Ship decisions and rules.** Schema 10, for [Ship decisions](api.md#ship-decisions) and [rules](api.md#ship-rules), is on a branch too. A build with it takes a store from 8 or 9 to 10 in one `upgrade`. Going back to 9 or earlier takes them out of the store, and the export holds `ship_decision.jsonl`, `decision_draft.jsonl`, `ship_rule.jsonl`, `assignment_ship.jsonl`, `rule_plan.jsonl`, `rule_work.jsonl` and `rule_answer.jsonl` whole. A later upgrade starts with none of them, so save each decision again from its export before relying on it. The first call sent again under its own key saves it too: going back also takes out [the answers kept for those calls](#back-to-9-or-10-keeps-the-records). A Voyage's own decisions are in the journal and are not affected. An assignment made before the upgrade has no Ship, so planning it is refused with `needs_ship`: unless its work is handed back, record one that replaces it and names the Ship. One that lost its Ship by going back [gets it back](#back-to-9-or-10-keeps-the-records) instead. Two builds with different text for schema 10 refuse each other's stores.
+
+**Where Pages belong, resolved reports, looks and layouts.** Schema 11 is on a branch too. `upgrade` takes a store from 4 to 10 there in one step, so a home at 9 gets schemas 10 and 11 together or neither. Going back from it to 9 or 10 is different from going back to an earlier schema: [the store keeps its records](#back-to-9-or-10-keeps-the-records).
+
 **Crew authority.** Under [A-011](../amendments/A-011-delegated-authority.md), only the owner may run `upgrade` or `rollback`, from the app or outside any agent session. Rollback can restore broader privileges. The amendment requires both deny rules and sandbox read restrictions for protected paths. K6 remains open. The [API note](api.md#crew-authority) explains when these guarantees apply.
 
 The command tests are `store::upgrade` in `marlotte-engine` and `tests/upgrade.rs` in `marlotte-engined`.
@@ -303,7 +307,7 @@ The command tests are `store::upgrade` in `marlotte-engine` and `tests/upgrade.r
 1. It runs `PRAGMA integrity_check` on the store and stops if it fails.
 2. It writes `H/upgrade/<at>/store.backup` with `VACUUM INTO` and takes its SHA-256.
 3. It copies the backup into a fresh scratch folder, opens it there, and compares it with the store: integrity, schema, the set of tables, and each table's row count and the SHA-256 of its rows read in primary-key order. A copy that differs in any of them stops the upgrade with `Upgrade stopped: the backup did not verify. Nothing was changed.`, and removes `H/upgrade/<at>` and the scratch folder, which is a copy of the owner's records; it prints the scratch folder's path.
-4. It writes `H/upgrade/<at>/manifest.json`: the schemas it goes from and to, the backup's SHA-256 as `store_backup_sha256`, and each table's rows, largest rowid and hash.
+4. It writes `H/upgrade/<at>/manifest.json`: the schemas it goes from and to, the backup's SHA-256 as `store_backup_sha256`, and each table's rows, largest rowid and hash. A table without rowids, as the rules' are, has null there.
 5. It migrates under the Engine's own rules: one transaction, the usual copy in `backups/`, and a refusal that leaves the old schema and every record. Making that copy can fold the log a killed Engine left into the store, which changes its files and none of its records. Run it again once the cause is fixed; it proves a new backup.
 
 When it finishes it prints the backup, and the exact command that goes back, with this build's own path. If that build's files move, run the same command from their new place. If rollbacks in this home kept any `store.post-upgrade`, it also says that Pages, messages, reports and other records made between an upgrade and its rollback may not be in the store now, and names each kept file. It opens none of them.
@@ -344,20 +348,32 @@ If you decide not to finish a stopped rollback, look for `H/upgrade/<at>/reports
 
 If the rollback already finished, it checks that the store is still the backup and the export still checks out; if the store changed since, it refuses and names the first difference.
 
+### Back to 9 or 10 keeps the records
+
+Every schema after 9 only adds tables. So when the backup is at 9 or 10, the same command does not put the backup in place. It copies the upgraded store, drops the added tables from the copy, checks that every other table still holds exactly what it held, and puts that copy in place in the same one step. The steps above differ in this:
+
+- Every Page, message, Voyage, decision in a Voyage and report is still there, those made after the upgrade too. Sessions stay bound, report files stay in `H/reports` and numbers carry on. A repeat of a call whose record is still there gets its first reply.
+- `DIR` holds `settings` and the added tables whole: `page_arrangement`, `report_state`, `ship_look` and `voyage_layout`, and from 9 also those of the Ship's decisions and rules. The whole upgraded store is kept as `store.post-upgrade`.
+- The answers kept for the calls that wrote those tables go too, to `idempotency.jsonl`: `pages.arrange`, `reports.resolve`, `looks.set` and `layouts.set`, and from 9 also `decisions.save`, `decisions.draft`, `decisions.confirm`, `rules.save`, `rules.plan`, `rules.submit` and `rules.answer`, and `voyage.record` where it named a Ship. After the next upgrade, a repeat under the same key is made again as a new call, with the usual check of its `base`, so a success always means it is saved. An assignment stays in its Voyage without the Ship it named. The exact call that named it, sent again with its key, puts the Ship back on that assignment, handed back or not, and says so in `ship_restored`. It changes nothing once another assignment replaced that one. Only the caller that recorded it can send it, so once that crew member is released, record a replacement that names the Ship, unless the work is handed back.
+- The older Engine can't show what was in them. The owner loses sight of which Mission or Voyage each Page belongs to, which Pages are archived (they are in its lists again), which reports are resolved, the chosen looks, how each Voyage's overview is arranged, and from 9 also the Ship's decisions and rules and which Ship each assignment named. Upgrading again starts with none of them. Nothing imports them back.
+- The older Engine removes any report past `retention.report_max_age_days`, open or resolved, however new it is on the day you go back. So while the store keeps any report, the rollback raises that setting to 36500 and says what it was. Events are kept as long. It stays raised after a later upgrade: set it back then, with the command the rollback prints, not while the older Engine runs.
+
 ### After an older build's rollback
 
 An older crew build such as `882a95a` has a `rollback` too. It stages its copy in the home, as `H/fleet.sqlite.restoring`, and leaves the files of later reports in `H/reports`, where its Engine deletes them as it gives their numbers out again. On a home this build upgraded:
 
 | The store | What `882a95a`'s `rollback` does |
 |---|---|
-| At 9, with any upgrade's backup | Refuses and changes no record. It calls this build's manifest incomplete, and an earlier upgrade's goes to 8, not 9 |
+| At 9 or 10, with any upgrade's backup | Refuses and changes no record. It calls this build's manifest incomplete, and an earlier upgrade's goes to 8, not 9 or 10 |
 | Back at 8, with this upgrade's backup | Refuses the same way |
 | Back at 8, with the backup of an earlier upgrade it made itself, such as 4 to 8 | Rolls back to 4, its ordinary operation, and leaves later reports' files in `H/reports` |
 
 The first row has two exceptions:
 
-- Never put a `fleet.sqlite.restoring` in a home at 9 by hand, and if one is there do not run the older rollback: given the backup of an earlier 4 to 8 upgrade already rolled back once, and that rollback's export folder, `882a95a` takes the store from 9 to 4 and leaves later reports' files in `H/reports`.
-- A manifest with the old `backup_sha256` key, as earlier development builds at schema 9 wrote, is one `882a95a` accepts: it goes back to 8 and leaves later reports' files in `H/reports`.
+- Never put a `fleet.sqlite.restoring` in a home at 9 or 10 by hand, and if one is there do not run the older rollback: given the backup of an earlier 4 to 8 upgrade already rolled back once, and that rollback's export folder, `882a95a` takes the store from 9 or 10 to 4 and leaves later reports' files in `H/reports`.
+- A manifest with the old `backup_sha256` key, as earlier development builds at schema 9 wrote, is one `882a95a` accepts: it goes back to 8, from 9 or 10, and leaves later reports' files in `H/reports`.
+
+The Pages build, `4aee9d4b` at schema 9, is safe here: it took a store at 10 back to 8, exported every table and moved the later reports' files. Use the build that did the upgrade all the same.
 
 **If an older build's rollback finished**, start no Engine on `H`. Run the same rollback once with this build, with the same `--to` and `--export`. It moves the files of later reports out of `H/reports` to `H/upgrade/<at>/reports`. If an Engine has written to the store since, it refuses, because the store is no longer the backup, and changes nothing. The numbers used since then have lost the earlier reports' files. Move every folder in `H/reports` that belongs to a later report and is still there to a folder where you will keep it, before the next report takes its number.
 
@@ -381,6 +397,8 @@ A store already at this build's schema opens with the file there. Only `rollback
 
 ### What leaves the live store
 
+This is for going back to 8 or earlier. For 9 or 10 see [above](#back-to-9-or-10-keeps-the-records).
+
 Everything recorded since the upgrade: messages and threads, reports, crew bindings, Voyage entries, approvals, settings changes, events and receipts, as well as Pages. All of it is in the export and in `store.post-upgrade`, except report files, which are in `H/upgrade/<at>/reports`. Nothing imports any of it back.
 
 - A request made after the upgrade and sent again is new work: the message is posted twice, once in the export and once in the live store. If you do not know whether a request went through, look in the export and do not send it again.
@@ -394,13 +412,23 @@ Measured on a made-up home with 12,002 messages and a 125 MB store. Free this mu
 
 | Step | Free space it needs | What stays |
 |---|---|---|
-| `upgrade` | 2 times the store | `store.backup`, and the copy in `backups/` |
+| `upgrade` | 3 times the store | `store.backup`, and the copy in `backups/` |
 | `rollback` | 1 time the store, plus the export | `store.post-upgrade` and the export |
 | Upgrade, rollback and upgrade again | | The home is about 6.2 times the store |
 
 Moving report files takes no space. Nothing prunes `upgrade/` or `backups/`.
 
-### From 9 back to 8
+### From 11, 10 or 9 back to an earlier schema
+
+The older build must know the schema the upgrade started from. `upgrade` prints it, and it is `from` in `H/upgrade/<at>/manifest.json`.
+
+| Going back | The older build |
+|---|---|
+| 11 to 10 | One at 10, with [Ship rules](api.md#ship-rules) and without `pages.arrange` |
+| 11 or 10 to 9 | The Pages build, `4aee9d4b`. `882a95a` refuses a store at 9 |
+| 11, 10 or 9 to 8 | One that knows 8, such as `882a95a` |
+
+A home that went 8 to 9 to 10 in two upgrades goes back to 8 in two rollbacks, both with the newest build: first with the backup of the upgrade from 9, then with the one from 8.
 
 Set `MARLOTTE_FLEET_HOME` in every shell you use here, as each block does. Unset, `marlotte` and `marlotte-fleetd` use the everyday home. `rollback` and `upgrade` use only the `--home` they are given.
 
@@ -418,7 +446,7 @@ Set `MARLOTTE_FLEET_HOME` in every shell you use here, as each block does. Unset
    /path/to/newer/marlotte-fleetd rollback --home "$MARLOTTE_FLEET_HOME" --to "$MARLOTTE_FLEET_HOME/upgrade/<at>/store.backup" --export /path/to/new/folder
    ```
 
-3. Get the older crew build for `H`, one that knows schema 8, such as `882a95a`. The steps for `c1877de` and `build-22` above are for schema 2: those builds refuse a store at 8. From source, build it in a worktree of its own with the crew setting:
+3. Get the older crew build for `H` from the table above. The steps for `c1877de` and `build-22` above are for schema 2: those builds refuse a store at 8 or 9. From source, build it in a worktree of its own with the crew setting. This is for 8; for 9 put `4aee9d4b` in place of `882a95a`:
 
    ```sh
    git worktree add ../marlotte-882a95a 882a95a
@@ -426,7 +454,7 @@ Set `MARLOTTE_FLEET_HOME` in every shell you use here, as each block does. Unset
    RUSTFLAGS="--cfg crew_messaging" scripts/heavy cargo build --release -p marlotte-engined -p marlotte-cli
    ```
 
-4. Start it on `H` from that worktree, and check it. `reports list` starts the `marlotte-fleetd` beside that `marlotte`. `engine status` starts nothing: with no Engine it prints that none is running and exits 2. The Home line must name `H`, and the Build line must end in `schema 8`. A build from source has a Build line too: it reads `dev dev, commit dev, schema 8`, so it does not say which commit runs. Then open a report from before the upgrade and check that its files are there.
+4. Start it on `H` from that worktree, and check it. `reports list` starts the `marlotte-fleetd` beside that `marlotte`. `engine status` starts nothing: with no Engine it prints that none is running and exits 2. The Home line must name `H`, and the Build line must end in the schema you went back to. A build from source has a Build line too: it reads, for example, `dev dev, commit dev, schema 8`, so it does not say which commit runs. Then open a report from before the upgrade and check that its files are there.
 
    ```sh
    export MARLOTTE_FLEET_HOME=/path/to/home
@@ -444,7 +472,7 @@ export MARLOTTE_FLEET_HOME=/path/to/home
 /path/to/newer/marlotte engine status
 ```
 
-It makes a new `H/upgrade/<at>` with a new backup and prints a new rollback command. Use that one from then on: an earlier `<at>` is refused while the store is at 9. The Build line then ends in `schema 9`. What was recorded at 9 before the rollback does not come back: it stays in that export and that `store.post-upgrade`. Follow events again from a fresh read.
+It makes a new `H/upgrade/<at>` with a new backup and prints a new rollback command. Use that one from then on: an earlier `<at>` is refused while the store is at the newer schema. The Build line then ends in the newer build's schema, 11 for one with `pages.arrange`. What the older store could not hold does not come back: it stays in that export and that `store.post-upgrade`. Follow events again from a fresh read.
 
 The crew build keeps the owner's credential in `H/private/owner.token` (0600), in a directory accessible only to the owner (0700). Use the real home directory. A linked home is refused before acquiring a lock. Only the app's main process presents the owner credential. Crew commands require role bindings except for the initial claim.
 

@@ -69,6 +69,41 @@ impl Harness {
     }
 }
 
+/// Why a report past the age limit is removed. In the crew build only a resolved one is, by when it was resolved.
+#[allow(unexpected_cfgs)]
+const AGED: &str = if cfg!(crew_messaging) { "resolved more than 90 days ago" } else { "older than 90 days" };
+
+/// Resolves a report in the crew build, whose sweep leaves open ones alone. The default build has no states.
+#[allow(unexpected_cfgs)]
+fn settle(#[allow(unused_variables)] h: &Harness, #[allow(unused_variables)] report: u64) {
+    #[cfg(crew_messaging)]
+    {
+        let token = std::fs::read(h.home().join("private/owner.token")).unwrap();
+        let token_sha256 = marlotte_engine::registry::sha256_hex(&token);
+        let owner = Caller::presenting(marlotte_engine_api::Credential::Owner { token_sha256 }, Some(501));
+        let call = Call::new("reports.resolve", json!({ "report": report, "resolved": true }));
+        let reply = h.engine.dispatch(call.with_idempotency_key(format!("resolve-{report}")), &owner);
+        assert!(reply.ok, "{:?}", reply.error);
+    }
+}
+
+/// The newest `reports.list` and `reports.show`, which a call that names no version gets.
+#[allow(unexpected_cfgs)]
+const REPORTS_V: u32 = if cfg!(crew_messaging) { 2 } else { 1 };
+
+/// What the crew build's newest version adds to a report nobody has resolved.
+#[allow(unexpected_cfgs)]
+fn opened(mut report: Value) -> Value {
+    if cfg!(crew_messaging) {
+        report.as_object_mut().unwrap().extend([
+            ("state".to_owned(), json!("open")),
+            ("state_by".to_owned(), Value::Null),
+            ("state_at".to_owned(), Value::Null),
+        ]);
+    }
+    report
+}
+
 fn owner() -> Caller {
     Caller::socket(CallerKind::Person, "owner", Some(501))
 }
@@ -118,10 +153,11 @@ fn create_list_show_round_trip_with_every_field_and_a_screenshot() {
     assert_eq!(reply.receipt.at, "2026-12-10T21:04:11Z");
     assert!(reply.receipt.id.starts_with("rc_"));
 
-    let list: ReportList = serde_json::from_value(h.ok("reports.list", json!({}))).unwrap();
+    let list = h.ok("reports.list", json!({}));
+    serde_json::from_value::<ReportList>(list.clone()).unwrap();
     assert_eq!(
-        serde_json::to_value(&list).unwrap(),
-        json!({ "reports": [{
+        list,
+        json!({ "reports": [opened(json!({
             "report": 1,
             "created_at": "2026-12-10T21:04:11Z",
             "channel": "dev",
@@ -131,14 +167,14 @@ fn create_list_show_round_trip_with_every_field_and_a_screenshot() {
             "has_screenshot": true,
             "expired": false,
             "note": null,
-        }], "next_before": null })
+        }))], "next_before": null })
     );
 
     let shown = h.ok("reports.show", json!({ "report": 1 }));
     let home = h.home().to_string_lossy().into_owned();
     assert_eq!(
         shown,
-        json!({
+        opened(json!({
             "report": 1,
             "created_at": "2026-12-10T21:04:11Z",
             "note": "The Voyage row clips its title\nSecond line with detail",
@@ -156,7 +192,7 @@ fn create_list_show_round_trip_with_every_field_and_a_screenshot() {
                   "path": format!("{home}/reports/1/fleet-log.txt"), "pruned": null },
             ],
             "expired": false,
-        })
+        }))
     );
     assert_eq!(std::fs::read(h.home().join("reports/1/screenshot.png")).unwrap(), PNG);
     assert_eq!(
@@ -268,6 +304,8 @@ fn numbers_are_never_reused_after_expiry_and_an_expired_report_keeps_its_note() 
     assert_eq!(h.create(minimal()), 1);
     assert_eq!(h.create(json!({ "build": build(), "fleet_log": "log" })), 2);
     assert!(h.home().join("reports/2/fleet-log.txt").exists());
+    settle(&h, 1);
+    settle(&h, 2);
 
     h.clock.advance(Duration::days(90) + Duration::hours(1));
     let swept = h.engine.sweep().unwrap();
@@ -283,13 +321,13 @@ fn numbers_are_never_reused_after_expiry_and_an_expired_report_keeps_its_note() 
             "created_at": "2026-12-10T21:04:11Z",
             "expired_at": "2027-03-10T22:04:11Z",
             "expired": true,
-            "note": "Report 1 was removed on 10 Mar 2027 because it was older than 90 days.",
+            "note": format!("Report 1 was removed on 10 Mar 2027 because it was {AGED}."),
         })
     );
     let list: ReportList = serde_json::from_value(h.ok("reports.list", json!({}))).unwrap();
     let rows: Vec<(u64, bool, Option<String>, Option<String>)> =
         list.reports.into_iter().map(|row| (row.report, row.expired, row.channel, row.note)).collect();
-    let removed = |n: u64| Some(format!("Report {n} was removed on 10 Mar 2027 because it was older than 90 days."));
+    let removed = |n: u64| Some(format!("Report {n} was removed on 10 Mar 2027 because it was {AGED}."));
     assert_eq!(
         rows,
         [(3, false, Some("dev".into()), None), (2, true, None, removed(2)), (1, true, None, removed(1))],
@@ -306,13 +344,45 @@ fn numbers_are_never_reused_after_expiry_and_an_expired_report_keeps_its_note() 
     assert_eq!(
         expired,
         [
-            json!({ "report": 1, "note": "Report 1 was removed on 10 Mar 2027 because it was older than 90 days." }),
-            json!({ "report": 2, "note": "Report 2 was removed on 10 Mar 2027 because it was older than 90 days." }),
+            json!({ "report": 1, "note": format!("Report 1 was removed on 10 Mar 2027 because it was {AGED}.") }),
+            json!({ "report": 2, "note": format!("Report 2 was removed on 10 Mar 2027 because it was {AGED}.") }),
         ]
     );
 
     let status = h.ok("fleet.status", json!({}));
     assert_eq!(status["reports"], json!({ "latest": 3, "count": 1 }));
+}
+
+/// An open report never goes. A resolved one goes 90 days after it was last resolved, not after it was made.
+#[test]
+#[allow(unexpected_cfgs)]
+#[cfg(crew_messaging)]
+fn only_a_resolved_report_expires_and_opening_it_again_keeps_it() {
+    let h = Harness::new();
+    for _ in 0..3 {
+        h.create(json!({ "build": build(), "fleet_log": "log" }));
+    }
+    settle(&h, 2);
+    let token = std::fs::read(h.home().join("private/owner.token")).unwrap();
+    let token_sha256 = marlotte_engine::registry::sha256_hex(&token);
+    let owner = Caller::presenting(marlotte_engine_api::Credential::Owner { token_sha256 }, Some(501));
+    let reopen = Call::new("reports.resolve", json!({ "report": 2, "resolved": false })).with_idempotency_key("reopen");
+    assert!(h.engine.dispatch(reopen, &owner).ok);
+    h.clock.advance(Duration::days(400));
+    assert!(h.engine.sweep().unwrap().expired.is_empty(), "all three are open");
+
+    settle(&h, 3);
+    h.clock.advance(Duration::days(89));
+    assert!(h.engine.sweep().unwrap().expired.is_empty(), "resolved 89 days ago");
+    h.clock.advance(Duration::days(2));
+    assert_eq!(h.engine.sweep().unwrap().expired, [3]);
+    assert!(h.home().join("reports/1/fleet-log.txt").exists() && !h.home().join("reports/3").exists());
+
+    let rows = h.ok("reports.list", json!({}))["reports"].clone();
+    let states: Vec<_> = rows.as_array().unwrap().iter().map(|r| r["state"].clone()).collect();
+    assert_eq!(states, [Value::Null, json!("open"), json!("open")]);
+    let again = Call::new("reports.resolve", json!({ "report": 3, "resolved": false })).with_idempotency_key("gone");
+    assert_eq!(h.engine.dispatch(again, &owner).error.unwrap().details["reason"], "report_removed");
 }
 
 #[test]
@@ -535,17 +605,17 @@ fn unknown_op_and_versions() {
     assert_eq!(code, ErrorCode::UnknownOp);
     assert_eq!(message, "There is no operation reports.delete.");
 
-    let mut call = Call::new("reports.list", json!({}));
+    let mut call = Call::new("reports.create", json!({}));
     call.v = Some(2);
     let reply = h.engine.dispatch(call, &owner());
     let (code, message, _) = error(&reply);
     assert_eq!(code, ErrorCode::UnknownOp);
-    assert_eq!(message, "There is no operation reports.list version 2. This Engine runs version 1.");
+    assert_eq!(message, "There is no operation reports.create version 2. This Engine runs version 1.");
     assert_eq!(reply.error.as_ref().unwrap().details["accepted"], json!([1]));
     assert_eq!(reply.receipt.v, Some(2));
 
     let newest = h.call("reports.list", json!({}));
-    assert_eq!(newest.receipt.v, Some(1));
+    assert_eq!(newest.receipt.v, Some(REPORTS_V));
 }
 
 #[test]
@@ -570,6 +640,12 @@ fn catalogue_lists_every_operation_with_schemas() {
             ("reports.create".into(), 1, json!("reports.write")),
             ("reports.list".into(), 1, json!("reports.read")),
             ("reports.show".into(), 1, json!("reports.read")),
+            #[cfg(crew_messaging)]
+            ("reports.list".into(), 2, json!("reports.read")),
+            #[cfg(crew_messaging)]
+            ("reports.show".into(), 2, json!("reports.read")),
+            #[cfg(crew_messaging)]
+            ("reports.resolve".into(), 1, Value::Null),
             ("events.since".into(), 1, json!("events.read")),
             ("settings.get".into(), 1, json!("settings.read")),
             ("settings.set".into(), 1, json!("settings.write")),
@@ -681,12 +757,51 @@ fn catalogue_lists_every_operation_with_schemas() {
             ("pages.list".into(), 1, Value::Null),
             #[cfg(crew_messaging)]
             ("pages.list".into(), 2, Value::Null),
+            #[cfg(crew_messaging)]
+            ("pages.read".into(), 3, Value::Null),
+            #[cfg(crew_messaging)]
+            ("pages.list".into(), 3, Value::Null),
+            #[cfg(crew_messaging)]
+            ("pages.arrange".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("looks.set".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("looks.list".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("layouts.set".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("layouts.list".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("decisions.save".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("decisions.confirm".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("decisions.draft".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("decisions.list".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("decisions.read".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("decisions.drafts".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("rules.save".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("rules.list".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("rules.plan".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("rules.submit".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("rules.answer".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("rules.ready".into(), 1, Value::Null),
         ]
     );
     let create = &catalogue["operations"][2]["input_schema"];
     // Rust names can evolve independently of the v1 schema consumed by older tools.
     assert_eq!(catalogue["operations"][1]["result_schema"]["title"], "FleetStatus");
-    assert!(catalogue["operations"][5]["result_schema"]["$defs"]["FleetState"].is_object());
+    let events = catalogue["operations"].as_array().unwrap().iter().find(|op| op["name"] == "events.since").unwrap();
+    assert!(events["result_schema"]["$defs"]["FleetState"].is_object());
     assert!(create["properties"]["fleet_log"].is_object());
     assert!(create["properties"].get("engine_log").is_none());
     assert!(create.get("required").is_none(), "a report needs nothing: {create}");
@@ -767,6 +882,8 @@ fn a_cursor_older_than_retention_kept_gets_a_gap_with_current_state() {
     h.create(minimal());
     let after_second = h.events(None).next_cursor.to_string();
     assert!(h.events(Some(&after_first)).gap.is_none());
+    settle(&h, 1);
+    settle(&h, 2);
 
     h.clock.advance(Duration::days(91));
     // Its sweep expires reports 1 and 2 and removes their 91-day-old report.created events.
