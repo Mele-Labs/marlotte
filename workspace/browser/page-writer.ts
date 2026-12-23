@@ -231,6 +231,8 @@ function readRows(raw: string): Row[] | undefined {
 }
 // The Engine's own limits, with room for what it stores beside the text.
 const BLOCKS = 256, BYTES = 65536 - 512
+// How long it is shown who changed something.
+export const SIGNED = 8000
 const bytes = (doc: PageDocument) => new TextEncoder().encode(JSON.stringify([doc.title,
   ...pageParts(doc).map((p) => ({ id: 'para_' + 'x'.repeat(26), text: p.text }))])).length
 export const tooLong = (doc: PageDocument) => doc.blocks.length > BLOCKS || bytes(doc) > BYTES
@@ -1706,5 +1708,52 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     const b = now().blocks.at(-1)!
     select(caret(b.key, b.text.length))
   }
-  return { title, body, tools, focus, end, reveal, undo, redo, where, select, name, turns, turn: turnTo, composing: () => composing }
+  // In the middle of something that another's words must not land in.
+  const busy = () => composing || pressing || !!menu || !!drag || (!bar.hidden && bar.contains(document.activeElement))
+  // The same Page with someone else's edit in it. His caret stays by the same letter, and what he
+  // is looking at stays where it is on screen. `find` is where a place is, if its block is gone.
+  function takeIn(next: Editing, find: (at: Place) => Place) {
+    const was = new Map(now().blocks.map((b) => [b.key, b.text])), into = new Map(next.doc.blocks.map((b) => [b.key, b.text]))
+    // Past the words that changed in its own block, a place moves with the words around it.
+    const spot = (p: Point): Point => {
+      const from = was.get(p.key), to = into.get(p.key)
+      if (from === undefined || to === undefined || from === to) return p
+      let head = 0
+      while (head < from.length && from[head] === to[head]) head++
+      return { key: p.key, at: p.at <= head ? p.at : Math.min(to.length, Math.max(head, p.at + to.length - from.length)) }
+    }
+    const moves = (at: Place) => { const to = find(at); return { anchor: spot(to.anchor), focus: spot(to.focus) } }
+    const here = document.activeElement === body ? place() : undefined, pane = scroller()
+    const view = pane?.getBoundingClientRect(), seen = (el: Element) => { const r = el.getBoundingClientRect(); return r.bottom > view!.top && r.top < view!.bottom }
+    // The line he is writing in, or the first one in view.
+    const lines = now().blocks.filter((b) => into.has(b.key)).map((b) => shown.get(b.key)!.line)
+    const still = view && [...(here ? [shown.get(here.focus.key)!.line] : []), ...lines].find((x) => lines.includes(x) && seen(x)), top = still?.getBoundingClientRect().top
+    Object.assign(on, { doc: next.doc, past: next.past, ahead: next.ahead })
+    if (title.value !== on.doc.title) {
+      const { selectionStart: a, selectionEnd: b } = title
+      title.value = on.doc.title
+      title.setSelectionRange(a, b)
+    }
+    run = undefined
+    styling.next = undefined
+    if (rests) hideBar()
+    draw()
+    if (here) select(moves(here), true)
+    if (left) left = moves(left)
+    if (still) pane!.scrollTop += still.getBoundingClientRect().top - top!
+    beside()
+  }
+  // Who wrote these blocks, beside the first of each run of them, for a moment.
+  let fading = 0
+  function sign(keys: string[], who: string) {
+    clearTimeout(fading)
+    const lines = now().blocks.map((b) => ({ line: shown.get(b.key)!.line, on: keys.includes(b.key) }))
+    lines.forEach(({ line, on }, i) => {
+      line.toggleAttribute('data-fresh', on)
+      if (on && !lines[i - 1]?.on) line.dataset.by = who
+      else delete line.dataset.by
+    })
+    if (keys.length) fading = setTimeout(() => sign([], ''), SIGNED)
+  }
+  return { title, body, tools, busy, takeIn, sign, focus, end, reveal, undo, redo, where, select, name, turns, turn: turnTo, composing: () => composing }
 }

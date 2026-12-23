@@ -30,7 +30,7 @@ fn told<T>(read: Result<T, PageError>, ok: impl FnOnce(T) -> Value) -> napi::Res
 
 #[napi]
 impl NativeCrew {
-    /// `{state: "ok", list}`, or `{state: "unavailable" | "unsupported" | "refused"}`.
+    /// `{state: "ok", list}`, whose rows have `saved_by` when the Engine can say, or `{state: "unavailable" | "unsupported" | "refused"}`.
     #[napi]
     pub async fn list_pages(&self, before: Option<String>) -> napi::Result<Value> {
         told(
@@ -39,7 +39,7 @@ impl NativeCrew {
         )
     }
 
-    /// `{state: "ok", version}`, or as `listPages`. No revision means the latest.
+    /// `{state: "ok", version, saved_by}`, or as `listPages`. `saved_by` is null from an older Engine. No revision means the latest.
     #[napi]
     pub async fn read_page(&self, page: String, revision: Option<f64>) -> napi::Result<Value> {
         let revision = match revision {
@@ -52,7 +52,7 @@ impl NativeCrew {
         };
         told(
             self.host.read_page(page, revision).await,
-            |version| json!({ "state": "ok", "version": version }),
+            |found| json!({ "state": "ok", "version": found.version, "saved_by": found.saved_by }),
         )
     }
 

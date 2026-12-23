@@ -3586,6 +3586,13 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-page-list] strong { font-weight:500; }
 .development [data-page-list] small { color:var(--ink-2); }
 .development [data-page-list] small[data-unsaved] { color:var(--ink); }
+/* What someone else has just changed, and who, for a moment. It takes no room, so nothing moves. */
+.development [data-page-block][data-fresh] { --fresh:color-mix(in srgb,var(--primary) 12%,transparent); border-image:linear-gradient(var(--fresh),var(--fresh)) fill 0 / 0 / 0 var(--talk-space-8); }
+.development [data-page-block][data-by]:not([data-held])::after { content:attr(data-by); position:absolute; right:var(--talk-space-4); bottom:100%; margin-bottom:calc(-1 * var(--talk-space-8)); padding:0 var(--talk-space-6); border-radius:var(--r-sm); background:var(--primary); color:var(--canvas); font:var(--desk-label); font-weight:500; line-height:1.5; letter-spacing:0; white-space:nowrap; pointer-events:none; }
+.development [data-page-list] [data-by-row] { background:color-mix(in srgb,var(--primary) 12%,transparent); box-shadow:0 0 0 var(--talk-space-8) color-mix(in srgb,var(--primary) 12%,transparent); clip-path:inset(0 calc(-1 * var(--talk-space-8))); }
+.development [data-page-list] [data-by-row] small { display:none; }
+.development [data-page-list] [data-by-row]::after { content:attr(data-by-row) ', just now'; color:var(--primary); font-size:.85em; }
+.development .nav[data-by-row]::after { content:attr(data-by-row); margin-left:auto; color:var(--primary); font:var(--desk-label); font-weight:400; white-space:nowrap; }
 /* Home's Pages follow the briefing. On an empty Ship they are the page, and New Page its one main action. */
 .development [data-home-pages] { max-width:var(--desk-width); margin-top:var(--talk-space-24); }
 .development [data-home-pages] h2 { font:var(--desk-label); font-weight:600; color:var(--ink-2); }

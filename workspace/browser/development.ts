@@ -59,6 +59,7 @@ let pages: ReturnType<typeof attachPages> | undefined
 // The Ship's Voyages a Page can link to, and the way to one, false when it is not there.
 let shipVoyages = (): { slug: string; title: string }[] => []
 let toVoyage = (_slug: string) => false
+let pagesHeard = async () => {}
 // The selected open Voyage and the work its chat would address, as the Voyage
 // page draws it. Home's messaging-only chat opens only when the role's own
 // message scope names exactly this Voyage and work key.
@@ -1228,7 +1229,7 @@ async function start() {
     journey?.leave()
     crew?.leave()
     return true
-  })
+  }, () => pagesHeard())
   if (journey) refresh()
   const toolbar = root.querySelector<HTMLButtonElement>('[data-do=settings]')!
   toolbar.onclick = () => panel.open(undefined, toolbar)
@@ -1756,6 +1757,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     paintPages()
   }
   if (port.journal && port.pages) {
+    pagesHeard = readPages
     ownPages.dataset.homePages = ''
     ownPages.setAttribute('aria-labelledby', 'home-pages')
     ownPages.hidden = true

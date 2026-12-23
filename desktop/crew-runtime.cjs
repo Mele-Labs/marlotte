@@ -442,6 +442,7 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
   if (runtime.pages) {
     const { pages } = runtime
     handle('pages-list', pages.list)
+    handle('pages-latest', pages.latest)
     handle('pages-read', pages.page)
     handle('pages-draft', pages.draft)
     handle('pages-keep', pages.keep)

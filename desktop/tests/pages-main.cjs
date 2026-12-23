@@ -650,6 +650,54 @@ test('a view names a draft and text, never a Ship, key, operation or path', asyn
   assert.equal(version.paragraphs[0].text, '<script>one</script>')
 })
 
+test('a draft moves to a newer revision only from the one it stands on', async t => {
+  const f = setup(t), host = f.host(), { version } = await host.save(null, write('Plan', 'One', 'Two'))
+  const mine = from(version, 'One, mine', 'Two'), on = (base, ...texts) => ({ ...from({ ...version, revision: base }, ...texts), id: mine.id })
+  assert.deepEqual(host.keep(null, mine), { state: 'kept' })
+  f.engine.mate(version.page, p => ({ paragraphs: [p.paragraphs[0], { ...p.paragraphs[1], text: 'Two, hers' }] }))
+  const next = on(2, 'One, mine', 'Two, hers')
+  assert.deepEqual(host.keep(null, next), { state: 'stale' }, 'not without saying so')
+  for (const wrong of [0, 2, 3, null, '1']) assert.deepEqual(host.keep(null, next, wrong), { state: 'stale' }, String(wrong))
+  assert.equal(host.draft(null, mine.id).draft.base, 1)
+  assert.deepEqual(host.keep(null, next, 1), { state: 'kept' })
+  assert.deepEqual(host.draft(null, mine.id).draft, next)
+  assert.deepEqual(host.keep(null, on(3, 'x', 'y'), 1), { state: 'stale' }, 'it stands on 2 now')
+  const said = await host.save(null, next)
+  assert.equal(said.state, 'saved')
+  assert.deepEqual(said.version.paragraphs.map(p => p.text), ['One, mine', 'Two, hers'])
+  assert.deepEqual(f.files(), [])
+})
+
+test('a conflict says who saved and what it began from, and joining it answers it', async t => {
+  const f = setup(t), host = f.host(), { version } = await host.save(null, write('Plan', 'One', 'Two')), mine = from(version, 'One, mine', 'Two')
+  f.engine.mate(version.page, p => ({ paragraphs: [p.paragraphs[0], { ...p.paragraphs[1], text: 'Two, hers' }] }))
+  const said = await host.save(null, mine)
+  assert.deepEqual([said.state, said.by, said.from, said.current.revision], ['conflict', 'agent:first-mate@demo', version, 2])
+  assert.equal(host.draft(null, mine.id).conflict.revision, 2)
+  const next = { ...from(said.current, 'One, mine', 'Two, hers'), id: mine.id }
+  assert.deepEqual(host.keep(null, next, 1), { state: 'kept' })
+  assert.equal(host.draft(null, mine.id).conflict, null)
+  assert.equal((await host.save(null, next)).version.revision, 3)
+})
+
+test('a draft with a save that may have been made is not moved', async t => {
+  const f = setup(t), host = f.host(), { version } = await host.save(null, write('Plan', 'One')), mine = from(version, 'Mine')
+  f.engine.lose = 'reply'
+  assert.equal((await host.save(null, mine)).state, 'unknown')
+  assert.deepEqual(host.keep(null, { ...from({ ...version, revision: 2 }, 'Mine'), id: mine.id }, 1), { state: 'stale' })
+  assert.equal(host.draft(null, mine.id).pending, true)
+})
+
+test('the saved Pages are listed with who saved them, and without drafts', async t => {
+  const f = setup(t), host = f.host(), page = f.engine.mateWrites('Hers', 'x')
+  host.keep(null, write('Mine', 'y'))
+  const said = await host.latest()
+  assert.deepEqual([Object.keys(said), said.pages.map(p => [p.page, p.by])], [['state', 'pages'], [[page, 'agent:first-mate@demo']]])
+  assert.equal((await host.page(null, page)).by, 'agent:first-mate@demo')
+  f.engine.off = true
+  assert.deepEqual(await host.latest(), { state: 'unavailable' })
+})
+
 test('every Pages request goes through the trusted gate', async () => {
   const main = fs.readFileSync(join(__dirname, '..', 'main.cjs'), 'utf8')
   const gate = main.slice(main.indexOf('  const trusted = (e) =>'), main.indexOf('  const broadcast = '))
@@ -658,11 +706,11 @@ test('every Pages request goes through the trusted gate', async () => {
   assert(gate && wiring)
   const handlers = new Map(), reached = [], url = 'development://local/index.html'
   const frame = { url }, sender = { mainFrame: frame }
-  const names = ['list', 'page', 'draft', 'keep', 'discard', 'useSaved', 'save']
+  const names = ['list', 'latest', 'page', 'draft', 'keep', 'discard', 'useSaved', 'save']
   vm.runInNewContext(gate + wiring, { Error, url, views: new Set([sender]), ipcMain: { handle: (key, fn) => handlers.set(key, fn) },
     crewHost: { hasPages: true }, followLink: () => reached.push('link'), runtime: { pages: Object.fromEntries(names.map(name => [name, () => reached.push(name)])) } })
-  // The seven, and the one that opens a link.
-  assert.equal(handlers.size, 8)
+  // The eight, and the one that opens a link.
+  assert.equal(handlers.size, 9)
   assert(handlers.has('page-link'))
   const stranger = { mainFrame: frame }
   for (const [key, fn] of handlers) {

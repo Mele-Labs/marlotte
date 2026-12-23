@@ -49,6 +49,14 @@ A paragraph can also be a heading of three sizes (`# `, `## `, `### `), a divide
 
 While saving goes well the corner says "Saved" or nothing. It speaks when there is something to do or know: a Page with no title, a draft waiting for Save, a save that failed, or words still unsaved after three minutes.
 
+### Two writers
+
+First mate can save a Page too, and a save emits no event. So the app asks the Engine for the list of saved Pages: every 4 seconds while Pages or Home is shown and there was some input in the last 10 minutes, every 20 seconds otherwise or when the Engine is away, and never while the window is hidden. Each question leaves a receipt that the Engine keeps for 90 days. At 4 seconds that is 900 an hour. An event for a saved Page would end the asking, and needs a change to the Engine's contract.
+
+A newer revision of the open Page is joined into it (`workspace/model/page-join.ts`), before a save or when a save meets it. Changes to different blocks are joined. If both changed one block or the title, one took out a block the other changed, or both moved blocks, nothing is joined: the text stays as it is, and the save leads to the choice between two versions. Undo takes back only the owner's edits, and ends at a step that can't be joined.
+
+The draft on this Mac then moves to the new revision in one write (`keep` with the revision it stood on). The host refuses that while a save may still be made. When a save meets another edit, the preload keeps the permit of the edit it was for, so the joined text can go out by itself. As before, that is only from the editor on screen, and only what it shows. That text can hold words First mate wrote, which the Engine already has.
+
 ## Not tested
 
 Real macOS dictation and Writing Tools, VoiceOver, and the packaged app. The corrections have had no second review.

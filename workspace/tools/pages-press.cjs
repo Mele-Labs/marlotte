@@ -27,9 +27,9 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
   // One window: its own host over a shared or separate Engine and folder of drafts.
   const visit = async ({ engine = pagesEngine(), hostDir = folder(), width = 1440, theme = 'midnight' } = {}) => {
     const h = host({ native: engine.native, ship: 'demo', hostDir, submit: write => write(), check() {}, stopped: () => false })
-    const names = { list: h.list, read: h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save, link: (_, address) => { went.push(address); return went.opens } }
+    const names = { list: h.list, latest: h.latest, read: h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save, link: (_, address) => { went.push(address); return went.opens } }
     const went = Object.assign([], { opens: true }), sender = {}, keeps = { count: 0, after: undefined }
-    names.keep = (from, sent) => { const said = h.keep(from, sent); if (said.state === 'kept') keeps.after?.(sent); return said }
+    names.keep = (from, sent, stood) => { const said = h.keep(from, sent, stood); if (said.state === 'kept') keeps.after?.(sent); return said }
     const { page, context } = await open(browser, { width, height: width < 700 ? 844 : 800, theme, journal: showing(voyages, 'harbor'),
       records: { state: 'ready', read: '2026-12-20T09:00:00Z', voyages: [harbor] }, pages: (name, ...args) => names[name](sender, ...args.map(x => x ?? undefined)) })
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
@@ -40,7 +40,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       idle: () => page.waitForFunction(() => { const p = document.querySelector('section.pages:not([hidden]) [role=status]'); return p && !/Reading|Saving/.test(p.textContent) }),
       told: text => page.waitForFunction(t => document.querySelector('section.pages [role=status]')?.textContent.includes(t), text).then(() => true, async () => { console.log('  said: ' + await pane.locator('[role=status]').innerText().catch(() => '')); return false }),
       // Every word is on this Mac, and he is told of it only when it can't be saved.
-      kept: () => page.waitForFunction(() => document.querySelector('[data-page-editor]')?.dataset.draft === 'kept' && /^($|Add a title to save\.|Draft on this Mac)/.test(document.querySelector('section.pages [role=status]').textContent)).then(() => true, async () => { console.log('  said: ' + await pane.locator('[role=status]').innerText().catch(() => '')); return false }),
+      kept: () => page.waitForFunction(() => document.querySelector('[data-page-editor]')?.dataset.draft === 'kept' && /^($|Add a title to save\.|Draft on this Mac|First mate changed this Page$)/.test(document.querySelector('section.pages [role=status]').textContent)).then(() => true, async () => { console.log('  said: ' + await pane.locator('[role=status]').innerText().catch(() => '')); return false }),
       rows: () => pane.locator('[data-page-list] li').allInnerTexts().then(a => a.map(x => x.replace(/\s+/g, ' ').trim())),
       title: pane.locator('[aria-label="Page title"]'), block: pane.locator('[data-words]'), press: pane.locator('[data-page-save]'), save: () => page.keyboard.press('Meta+s'),
       // Each block's kind, tick and text, as the owner sees them.
@@ -1019,7 +1019,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     // Two versions, and back to the very place he was writing at.
     for (const [width, height] of [[1440, 800], [390, 844]]) await part('compared, and back ' + width, async () => {
       const lines = Array.from({ length: 60 }, (_, i) => `Entry ${i + 1} of the harbor log.`), n = name => `${width}: ${name}`
-      const written = async (theirs = lines.with(2, 'Theirs')) => {
+      const written = async (theirs = lines.with(2, 'Theirs').with(44, 'Entry 45, as they have it.')) => {
         const s = await visit({ width }), { page, engine } = s, at = engine.write('Log', ...lines)
         await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
         await s.block.nth(44).scrollIntoViewIfNeeded(); await s.pick(44, 5); await page.keyboard.type('!'); engine.edit(at, 'Log', ...theirs)
@@ -1917,6 +1917,121 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       return Object.assign(s, { id, texts: () => engine.pages.get(id).map(x => x.version.paragraphs.map(p => p.text).join('|')) })
     }
     const said = (s, text) => s.page.waitForFunction(t => document.querySelector('section.pages [role=status]')?.textContent === t, text).then(() => true, () => false)
+
+    // A Page two people write. First mate saves in the Engine, and the clock is moved on to when it is asked what is new.
+    const shared = async (texts, options = {}) => {
+      const engine = pagesEngine(), id = engine.write('Rota', ...texts), s = await visit({ engine, ...options })
+      await s.page.clock.install(); await s.list(); await s.pane.locator('[data-page]').first().click(); await s.told('Saved')
+      const drawn = () => s.block.evaluateAll(a => a.map(x => x.textContent).join('|'))
+      const drafts = () => { const at = path.join(s.hostDir, 'page-drafts-v1'); return fs.existsSync(at) ? fs.readdirSync(at).filter(f => f.endsWith('.json')).map(f => JSON.parse(fs.readFileSync(path.join(at, f), 'utf8')).draft) : [] }
+      return Object.assign(s, { id, drawn, drafts, look: async () => { await later(s, 5); await s.page.waitForTimeout(150) },
+        mate: change => { const said = engine.mate(id, p => ({ title: p.title, paragraphs: change(p.paragraphs) ?? p.paragraphs })); if (said.state !== 'saved') throw Error('First mate: ' + JSON.stringify(said)) },
+        texts: () => engine.pages.get(id).at(-1).version.paragraphs.map(p => p.text).join('|'),
+        by: () => s.pane.locator('[data-by]').evaluateAll(a => a.map(x => x.dataset.by + ':' + x.querySelector('[data-words]').textContent).join('|')) })
+    }
+    const set = (i, text) => all => { all[i].text = text }
+    for (const width of [1440, 390]) await part('two writers, he only reads ' + width, async () => {
+      const s = await shared(Array.from({ length: 60 }, (_, i) => 'Line ' + i), { width }), n = name => `${width} First mate saves: ${name}`, main = s.page.locator('main')
+      await s.block.nth(30).click(); await s.page.keyboard.press('Meta+ArrowLeft'); for (let i = 0; i < 4; i++) await s.page.keyboard.press('ArrowRight')
+      const top = () => s.page.evaluate(() => { const r = getSelection().getRangeAt(0).getBoundingClientRect(); return Math.round(r.top) }), was = await top(), at = await s.at()
+      s.mate(all => { all[31].text = 'Hers'; all.splice(2, 0, { id: null, text: 'New at the top\nand two lines' }); all.splice(50, 3) })
+      await s.look()
+      check(n('it is in the open Page'), await s.drawn() === s.texts(), [await s.drawn(), s.texts()])
+      check(n('his caret is by the same letter'), await s.at() === at.replace('31', '32'), [at, await s.at()])
+      check(n('and nothing under it moved'), Math.abs(await top() - was) <= 1, [was, await top()])
+      check(n('the changed blocks say who'), await s.by() === 'First mate:New at the top\nand two lines|First mate:Hers', await s.by())
+      check(n('so does the corner'), await s.told('First mate changed this Page')); await s.shoot('shared-' + width)
+      const { past } = await s.page.evaluate(() => ({ past: document.querySelectorAll('[data-fresh]').length })); check(n('only those are marked'), past === 2, past)
+      await later(s, 9); check(n('and it all goes quiet again'), !await s.by() && await said(s, 'Saved') && !await s.pane.locator('[data-fresh]').count())
+      check(n('nothing was sent or kept for it'), !calls(s).length && !s.drafts().length, [calls(s).length, s.drafts()])
+      await s.page.keyboard.type('!'); await s.kept(); await later(s, 11); await s.page.waitForTimeout(100); check(n('what he writes next is saved on top'), s.texts().split('|')[31] === 'Line! 30' && s.texts().includes('Hers'), s.texts()); await s.close()
+    })
+    await part('two writers, different blocks', async () => {
+      const s = await shared(['One', 'Two', 'Three']), { page } = s, keys = page.keyboard
+      await s.block.first().click(); await keys.press('End'); await keys.type(' mine'); s.mate(set(2, 'Three hers')); await s.look(); await keys.type(' too')
+      check('both are there, and he types on', await s.drawn() === 'One mine too|Two|Three hers' && await s.at() === 'Paragraph 1,12,12', [await s.drawn(), await s.at()])
+      await s.kept(); check('and on this Mac, as one draft of the new revision', s.drafts().length === 1 && s.drafts()[0].base === 2 && s.drafts()[0].parts.map(p => p.text).join('|') === 'One mine too|Two|Three hers', s.drafts())
+      await later(s, 11); await page.waitForTimeout(100); check('they save together, by themselves', s.texts() === 'One mine too|Two|Three hers' && await said(s, 'Saved') && !s.drafts().length, [s.texts(), await s.pane.locator('[role=status]').innerText()])
+      await keys.press('Meta+z'); await keys.press('Meta+z'); check('undo takes back only his', await s.drawn() === 'One|Two|Three hers', await s.drawn())
+      await keys.press('Meta+Shift+z'); await keys.press('Meta+Shift+z'); check('and redo puts it back', await s.drawn() === 'One mine too|Two|Three hers', await s.drawn()); await s.close()
+    })
+    await part('two writers, one block', async () => {
+      const s = await shared(['One', 'Two']), keys = s.page.keyboard
+      await s.block.first().click(); await keys.press('End'); await keys.type(' mine'); s.mate(set(0, 'One hers')); await s.look()
+      check('his words are not touched', await s.drawn() === 'One mine|Two', await s.drawn()); await later(s, 11); await s.told('saved somewhere else')
+      check('the save finds it, and he can compare', await s.press.innerText() === 'Compare versions' && s.texts() === 'One hers|Two', s.texts())
+      await s.press.click(); const both = await s.pane.locator('article').allInnerTexts(); check('with both texts', /One mine/.test(both[0]) && /One hers/.test(both[1]), both)
+      await s.look(); check('which stay while he chooses', await s.pane.locator('article').count() === 2)
+      await s.pane.locator('[data-mine]').click(); await s.told('Saved'); check('and neither is lost', s.texts() === 'One mine|Two' && s.drafts().some(d => d.parts[0].text === 'One hers'), s.drafts()); await s.close()
+    })
+    await part('two writers, blocks taken out and moved', async () => {
+      const cases = {
+        'hers goes, his stays': [all => { all.splice(1, 1) }, async s => { await s.block.nth(0).click(); await s.page.keyboard.press('End'); await s.page.keyboard.type('!') }, 'One!|Three|Four'],
+        'she moves the block he writes in': [all => { all.unshift(...all.splice(2, 1)) }, async s => { await s.block.nth(2).click(); await s.page.keyboard.press('End'); await s.page.keyboard.type('!') }, 'Three!|One|Two|Four'],
+        'he moves one she writes in': [set(0, 'One hers'), async s => { await s.block.nth(0).click(); await s.page.keyboard.press('Meta+Shift+ArrowDown') }, 'Two|One hers|Three|Four'],
+        'he splits one, she adds after it': [all => { all.splice(1, 0, { id: null, text: 'Hers' }) }, async s => { await s.block.nth(0).click(); await s.page.keyboard.press('Home'); await s.page.keyboard.press('ArrowRight'); await s.page.keyboard.press('Enter') }, 'O|ne|Hers|Two|Three|Four'],
+        'she takes out the one he writes in': [all => { all.splice(1, 1) }, async s => { await s.block.nth(1).click(); await s.page.keyboard.press('End'); await s.page.keyboard.type('!') }],
+        'he takes out the one she writes in': [set(1, 'Two hers'), async s => { await s.block.nth(1).click({ clickCount: 3 }); await s.page.keyboard.press('Backspace'); await s.page.keyboard.press('Backspace') }],
+        'both move some': [all => { all.unshift(...all.splice(3, 1)) }, async s => { await s.block.nth(0).click(); await s.page.keyboard.press('Meta+Shift+ArrowDown') }],
+      }
+      for (const [name, [hers, his, want]] of Object.entries(cases)) for (const first of ['asked', 'saved']) {
+        const s = await shared(['One', 'Two', 'Three', 'Four']); await his(s); const own = await s.drawn(); s.mate(hers); const theirs = s.texts()
+        // Heard of before the save, or found out by it.
+        if (first === 'asked') await s.look(); else { await s.page.keyboard.press('Meta+s'); await s.page.waitForTimeout(150) }
+        const n = `${name}, ${first} first: `
+        if (want) { check(n + 'joined', await s.drawn() === want, await s.drawn()); await later(s, 12); await s.page.waitForTimeout(150); check(n + 'and saved', s.texts() === want && await said(s, 'Saved') && !s.drafts().length, [s.texts(), await s.pane.locator('[role=status]').innerText(), s.drafts().length]) }
+        else { check(n + 'his text is as he left it', await s.drawn() === own, await s.drawn()); await later(s, 12); await s.page.waitForTimeout(150); check(n + 'and he is asked', await s.press.innerText() === 'Compare versions' && s.texts() === theirs, s.texts()) }
+        await s.close()
+      }
+    })
+    await part('two writers, while he is busy', async () => {
+      let s = await shared(['One', 'Two']), keys = s.page.keyboard
+      // His save is on its way as hers lands, and he types on.
+      let go; s.engine.during = () => new Promise(done => { go = done }); await s.block.first().click(); await keys.press('End'); await keys.type(' a'); await s.page.keyboard.press('Meta+s'); await s.page.waitForTimeout(80)
+      s.engine.during = undefined; s.mate(set(1, 'Two hers')); await keys.type('b'); await s.look(); check('a save under way is left alone', await s.drawn() === 'One ab|Two', await s.drawn()); go(); await s.page.waitForTimeout(200); await keys.type('c')
+      check('its answer joins them, with what he wrote since', await s.drawn() === 'One abc|Two hers', await s.drawn()); await s.kept(); await later(s, 12); await s.page.waitForTimeout(150); check('and it all saves', s.texts() === 'One abc|Two hers' && !s.drafts().length, s.texts()); await s.close()
+      s = await shared(['One', 'Two']); keys = s.page.keyboard; await s.block.first().click(); await keys.press('End'); await keys.press('Enter'); await keys.type('/'); s.mate(set(1, 'Two hers')); await s.look()
+      check('a menu he has open stays', await s.pane.locator('[data-block-menu]').count() === 1 && await s.drawn() === 'One|/|Two', await s.drawn()); await keys.press('Escape'); await s.look(); check('and it comes in after', await s.drawn() === 'One|/|Two hers', await s.drawn()); await s.close()
+      s = await shared(['One', 'Two']); const cdp = await s.page.context().newCDPSession(s.page); await s.block.first().click(); await s.page.keyboard.press('End'); await cdp.send('Input.imeSetComposition', { text: 'か', selectionStart: 1, selectionEnd: 1 }); s.mate(set(1, 'Two hers')); await s.look()
+      check('a word being composed is not broken off', await s.drawn() === 'Oneか|Two', await s.drawn()); await cdp.send('Input.insertText', { text: '缶' }); await s.look(); check('and is there with hers after', await s.drawn() === 'One缶|Two hers', await s.drawn()); await s.close()
+      // Killed before it is saved, both are on this Mac.
+      s = await shared(['One', 'Two']); await s.block.first().click(); await s.page.keyboard.press('End'); await s.page.keyboard.type('!'); await s.kept(); s.mate(set(1, 'Two hers')); await s.look(); const kept = s.drafts(); check('at once on this Mac', kept.length === 1 && kept[0].base === 2 && kept[0].parts.map(p => p.text).join('|') === 'One!|Two hers', kept); await s.close()
+    })
+    await part('two writers, the lists', async () => {
+      const s = await shared(['One']), other = s.engine.mateWrites('Hers', 'x'); await s.look()
+      check('the sidebar says who, while a Page is open', await s.page.locator('[data-ship-pages]').getAttribute('data-by-row') === 'First mate'); await s.shoot('shared-rail')
+      await s.pane.locator('[data-back]').click(); await s.idle(); await later(s, 9); s.engine.mate(other, p => ({ title: 'Hers, renamed', paragraphs: p.paragraphs })); const third = s.engine.mateWrites('A third', 'x'); await s.look()
+      const rows = await s.pane.locator('[data-by-row]').evaluateAll(a => a.map(x => x.querySelector('strong').textContent + ':' + x.dataset.byRow)); check('new and changed Pages show in the list, with who', rows.sort().join() === 'A third:First mate,Hers, renamed:First mate', rows); await s.shoot('shared-list')
+      await later(s, 9); check('for a moment', !await s.pane.locator('[data-by-row]').count() && await s.pane.locator(`[data-page="${third}"]`).count() === 1); await s.close()
+    })
+    await part('two writers, the asking', async () => {
+      const s = await shared(['One']), asked = () => s.engine.calls.filter(c => c[0] === 'list').length, count = async seconds => { const was = asked(); for (let i = 0; i < seconds; i++) { await later(s, 1); await s.page.waitForTimeout(15) } return asked() - was }
+      const often = await count(20); check('every few seconds while he looks', often >= 4 && often <= 6, often)
+      await s.page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }); const hidden = await count(60); check('never while the window is hidden', hidden === 0, hidden)
+      s.mate(set(0, 'One hers')); await s.page.evaluate(() => { delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')) }); await later(s, 0.1); await s.page.waitForTimeout(150); check('and at once when he is back', await s.drawn() === 'One hers', await s.drawn())
+      s.engine.off = true; await count(5); const off = await count(60); check('seldom from an Engine that is away', off <= 4, off); s.engine.off = false; await s.close()
+    })
+    // First mate and he both write, in any order, and every word either wrote is there in the end.
+    for (let seed = +(process.env.PAGES_SEED ?? 1), last = seed + +(process.env.PAGES_RUNS ?? 6); seed < last; seed++) await part('two writers, any order ' + seed, async () => {
+      let r = seed * 7919; const n = most => { r = (r * 1103515245 + 12345) & 0x7fffffff; return Math.floor(r / 65536) % most }
+      const s = await shared(['w1 ', '- w2 ', '## w3 ', '- [ ] w4 ', 'w5 ']), keys = s.page.keyboard, log = []; let word = 10, asked = 0
+      const his = new Set(), hers = new Set(), wrote = to => { const w = 'q' + ++word + 'q'; to.add(w); return w }
+      for (let step = 0; step < 40; step++) {
+        const what = n(9), blocks = await s.block.count()
+        if (what < 4) { const i = n(blocks); await s.block.nth(i).click(); await keys.press('End'); if (what === 3) await keys.press('Enter'); const w = wrote(his); await keys.type(w + ' '); log.push('he ' + w + ' in ' + i) }
+        else if (what === 4) { await s.block.nth(n(blocks)).click(); await keys.press(n(2) ? 'Meta+Shift+ArrowDown' : 'Meta+Shift+ArrowUp'); log.push('he moves') }
+        else if (what < 7) s.mate(all => { const w = wrote(hers), i = n(all.length || 1), how = n(4); log.push(`she ${w} ${how} at ${i}`); if (how === 0 || !all.length) all.splice(i, 0, { id: null, text: w }); else if (how === 3) { all.push(...all.splice(i, 1)); all.push({ id: null, text: w }) } else all[i].text += ' ' + w })
+        else if (what === 7) { await s.look(); log.push('look') } else { await later(s, 12); await s.page.waitForTimeout(120); log.push('wait') }
+        if (await s.press.isVisible() && await s.press.innerText() === 'Compare versions' && n(2)) { asked++; await s.press.click(); const pick = n(2) ? '[data-mine]' : '[data-use-saved]'
+          // Asked again if she has saved since.
+          for (let i = 0; i < 4 && await s.pane.locator(pick).count(); i++) { await s.pane.locator(pick).click(); await s.page.waitForTimeout(200) }
+          await s.page.waitForSelector('[data-page-text]'); log.push('chose ' + pick) }
+        const got = await s.drawn(), of = [...his].filter(w => got.split(w).length > 2); if (of.length) { check('no word is there twice', false, { log, of, got }); break }
+      }
+      for (let i = 0; i < 6 && !(await s.pane.locator('[role=status]').innerText()).startsWith('Saved'); i++) { if (await s.press.isVisible()) { await s.press.click(); if (await s.pane.locator('[data-mine]').count()) await s.pane.locator('[data-mine]').click() } await later(s, 12); await s.page.waitForTimeout(150) }
+      const everywhere = JSON.stringify([[...s.engine.pages.values()].map(v => v.at(-1).version), s.drafts()]), lost = [...his, ...hers].filter(w => !everywhere.includes(w))
+      check(`seed ${seed}: no word of either is lost, asked ${asked} times`, !lost.length, { lost, log }); check(`seed ${seed}: the screen shows what is saved`, await s.drawn() === s.engine.pages.get(s.id).at(-1).version.paragraphs.map(p => pageText.readText(p.text).text).join('|'), [await s.drawn(), s.texts()]); await s.close()
+    })
 
     await part('unsent for long', async () => {
       const s = await opened(); await s.page.keyboard.type(' and Ben'); s.engine.during = () => new Promise(() => {}); await later(s, 11); await s.kept(); await later(s, 120)

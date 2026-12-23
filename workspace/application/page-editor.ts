@@ -38,6 +38,7 @@ export {
   type PageVersion,
 } from '../model/page'
 
+export { joinPage } from '../model/page-join'
 export {
   cutRich,
   DEEPEST,
@@ -66,7 +67,7 @@ export {
 // The owner's Pages through the trusted host, which holds the keys, the drafts on this
 // Mac and every unanswered save. This view names a draft and sends its text.
 export type PageDraft = { id: string; page: string | null; base: number; title: string; parts: PagePart[] }
-export type ListedPage = { page: string; title: string; revision: number; saved_at: string }
+export type ListedPage = { page: string; title: string; revision: number; saved_at: string; by?: string }
 export type ListedDraft = { id: string; page: string | null; title: string; at: number; pending: boolean; conflict: boolean }
 export type PageTrouble = 'unavailable' | 'unsupported' | 'refused'
 export type PageList = { state: 'ok' | PageTrouble; pages?: ListedPage[]; drafts: ListedDraft[]; unreadable: number | null }
@@ -78,16 +79,23 @@ export type PageSaid = {
   version?: PageVersion
   keys?: string[]
   current?: PageVersion
+  // With `current`, the revision this text began from.
+  from?: PageVersion
+  by?: string
   // An automatic save asked for too soon: how long until one may go, in milliseconds.
   wait?: number
 }
 export type PageUnread = { state: PageTrouble; code?: string }
-export type PageFound = { state: 'ok'; version: PageVersion } | PageUnread
+// `by` is who saved it, as `kind:id`. An older Engine doesn't say.
+export type PageFound = { state: 'ok'; version: PageVersion; by?: string } | PageUnread
 export type PagesPort = {
   list(): Promise<PageList>
+  // The saved Pages alone, without the drafts.
+  latest(): Promise<{ state: 'ok'; pages: ListedPage[] } | PageUnread>
   read(page: string, revision?: number): Promise<PageFound>
   draft(id: string): Promise<{ state: 'ok'; draft: PageDraft; pending: boolean; conflict: PageVersion | null } | { state: 'gone' | 'failed' }>
-  keep(draft: PageDraft): Promise<{ state: 'kept' | 'stale' | 'failed' }>
+  // `from` is the revision the draft stood on, once a newer one was joined into it.
+  keep(draft: PageDraft, from?: number): Promise<{ state: 'kept' | 'stale' | 'failed' }>
   // `agreed` is the revision the owner was asked about, or true to discard whatever the Engine has.
   discard(id: string, agreed?: number | true): Promise<{ state: 'dropped'; version?: PageVersion } | { state: 'earlier'; version: PageVersion } | { state: 'held' | 'failed' } | PageUnread>
   useSaved(draft: PageDraft): Promise<{ state: 'ok' | 'earlier'; version: PageVersion } | { state: 'failed' } | PageUnread>

@@ -278,6 +278,10 @@ if (process.argv.includes('--operator-view')) {
         // The same words may be asked about again.
         edited ??= editor
         if (!more) leave(draft.id, asked(draft))
+      } else if (said.from) {
+        // Someone else's edit may yet be joined with his, which is then still to be saved. That
+        // is only while its editor is up, and only as it shows then.
+        edited ??= editor
       }
       return said
     }
@@ -306,9 +310,10 @@ if (process.argv.includes('--operator-view')) {
         return pressed ? ipc.invoke('page-link', address) : Promise.resolve(false)
       },
       list: () => ipc.invoke('pages-list'),
+      latest: () => ipc.invoke('pages-latest'),
       read: (page, revision) => ipc.invoke('pages-read', page, revision),
       draft: id => ipc.invoke('pages-draft', id),
-      keep: draft => ipc.invoke('pages-keep', draft),
+      keep: (draft, from) => ipc.invoke('pages-keep', draft, from),
       discard: (id, agreed) => ipc.invoke('pages-discard', id, agreed),
       useSaved: draft => ipc.invoke('pages-use-saved', draft),
       save: async (draft, mine = false) => {
