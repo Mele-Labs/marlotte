@@ -4,7 +4,8 @@
 // what it asks, writes while it works, stops it, and finds it all again after a restart.
 const test = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
-const { spawn } = require('node:child_process')
+const { spawn, execFileSync } = require('node:child_process')
+const { quiz } = require('./fixtures/quiz-journal.cjs')
 if (!process.argv[2]) return test('conversation', { skip: 'not run: needs the desktop and Engine that scripts/check-conversation builds' })
 const [electron, fleetd, base, enrollment, shots] = process.argv.slice(2)
 const home = path.join(base, 'fixture')
@@ -53,6 +54,14 @@ async function open(stage) {
     },
   }
   return me
+}
+async function owner(op, input) {
+  const data = JSON.stringify({ op, v: 1, input, idempotency_key: require('node:crypto').randomUUID() })
+  const reply = await new Promise((resolve, reject) => require('node:http').request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST',
+    headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), 'marlotte-owner': fs.readFileSync(path.join(home, 'private', 'owner.token'), 'utf8').trim() } }, async res => {
+    const parts = []; for await (const part of res) parts.push(part); resolve(JSON.parse(Buffer.concat(parts)))
+  }).on('error', reject).end(data))
+  assert.ok(reply.ok, JSON.stringify(reply.error))
 }
 test('conversation', { timeout: 240_000 }, async t => {
   t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
@@ -167,6 +176,70 @@ test('conversation', { timeout: 240_000 }, async t => {
   const told = (await idle()).items.at(-1).text
   for (const words of ['Hello', 'change notes', 'ask me']) assert.match(told, new RegExp('^- ' + words + '$', 'm'))
   await me.shot('7-again')
+
+  // A quiz on a Voyage. First mate asks with its own tool under its own role, the owner answers, and all of it is the Engine's.
+  const { cli } = JSON.parse(fs.readFileSync(path.join(base, 'own/src/package.json'), 'utf8')).buildPlan.journal, V = 'reminders'
+  const marlotte = (...args) => JSON.parse(execFileSync(cli, ['--json', ...args], { env, encoding: 'utf8' })).result
+  const journal = () => marlotte('--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage: V })).entries
+  const waiting = () => marlotte('--caller', 'app:observer', 'call', 'voyage.list', '--op-version', '1', '--input', '{}').voyages[0].waiting
+  const asked = () => journal().filter(x => x.body.status === 'requested'), given = () => journal().filter(x => x.kind === 'decision' && x.body.status === 'resolved')
+  marlotte('--caller', 'person:owner', 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', 'voyage-1', '--input',
+    JSON.stringify({ voyage: V, kind: 'voyage', level: 'recorded', body: { title: 'Remind students before class', goal: 'Nobody forgets a class.', scope: 'ship', status: 'open' } }))
+  await owner('crew.register', { scope: { ship: 'marlotte' }, role: 'first-mate', title: 'First mate' })
+  const { claim, code } = marlotte('crew', 'claim', '--ship', 'marlotte', '--role', 'first-mate', '--provider', 'claude', '--harness', 'claude-code', '--label', 'Stand-in')
+  await owner('crew.bind', { claim, code })
+  fs.writeFileSync(path.join(base, 'quiz-tool.json'), JSON.stringify({ questions: quiz, command: [process.execPath, path.join(__dirname, 'fakes/quiz-ask.cjs'), cli, home, path.join(home, 'bindings', claim + '.token')] }))
+  const voyage = async () => { await me.evaluate(`document.querySelector('[data-place=home]').click()`); await me.click('[data-journey-row]'); await me.says('Nobody forgets a class.') }
+  // Offered only once First mate's session says it has the tool.
+  await voyage()
+  assert.equal(await me.evaluate(`document.querySelectorAll('[data-quiz-ask]').length`), 0)
+  await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
+  await me.click('[data-own-open=first-mate]')
+  await say('Hello, tools'); await idle()
+  await voyage()
+  await me.click('[data-quiz-ask]')
+  await me.says('Three things would change the plan.')
+  await me.says('3 questions for you')
+  await me.shot('10-quiz-asked')
+  assert.deepEqual(asked().map(x => [x.caller, x.trust, x.body.question, x.body.waiting_on]), quiz.map(q => ['agent:first-mate@marlotte', 'authenticated', q.question, 'owner']))
+  assert.equal(waiting(), 3)
+  await me.click('[data-own=first-mate] [data-quiz-open]')
+  const heading = words => me.until(`document.querySelector('#quiz-title')?.textContent === ${JSON.stringify(words)}`, words)
+  await heading(quiz[0].question)
+  await me.click('[data-quiz-choice]')
+  await me.write('[data-quiz-form] textarea', 'Not in August')
+  await me.shot('11-quiz')
+  await me.click('[data-quiz-answer]')
+  await heading(quiz[1].question)
+  // What is typed is a draft on this Mac, never an answer, and it is still there after a restart.
+  await me.write('[data-quiz-form] textarea', 'By post')
+  await wait(1200)
+  await me.quit()
+  assert.equal(given().length, 1)
+  me = await open('own')
+  await voyage()
+  await me.click('#open-quiz')
+  await heading(quiz[1].question)
+  await me.until(`document.querySelector('[data-quiz-form] textarea').value === 'By post'`, 'the words typed before')
+  await me.click('[data-quiz-answer]')
+  await heading(quiz[2].question)
+  await me.click('[data-quiz-skip]')
+  await heading('Your answers')
+  await me.says('Skipped, still open')
+  // Read back by anyone else: both answers replace their questions, and the skipped one still waits.
+  const [first, second, ...more] = given(), questions = asked()
+  assert.deepEqual([more.length, first.caller, first.supersedes, first.body.resolution, second.supersedes, second.body.resolution],
+    [0, 'person:owner', questions[0].id, quiz[0].choices[0] + '\nNot in August', questions[1].id, 'By post'])
+  assert.equal(waiting(), 1)
+  if (shots) fs.writeFileSync(path.join(shots, 'journal.json'), JSON.stringify({ waiting: waiting(), entries: journal() }, null, 1))
+  // First mate is told, in the owner's own message.
+  await me.says('First mate has them')
+  await me.shot('12-quiz-answers')
+  await me.click('[data-quiz-talk]')
+  await me.says('My answers for')
+  await me.says('Skipped. You recommended')
+  await idle()
+  await me.shot('13-quiz-told')
 
   // Its program gone: the cause, and the way on.
   await say('crash')

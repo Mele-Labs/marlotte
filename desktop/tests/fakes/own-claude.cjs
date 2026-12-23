@@ -51,6 +51,8 @@ async function tool(name, input, { suggestions, run, free }) {
   }
   try { const [content, more] = await run(input); result(content, more); return content } catch (error) { result(error.message, undefined, true) }
 }
+// The command that asks a quiz, once the test has given this session one.
+const quizTool = () => { try { return JSON.parse(fs.readFileSync(join(process.env.HOME, 'quiz-tool.json'), 'utf8')) } catch { /* none */ } }
 const EDITS = [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }]
 async function edit() {
   const file = resolve('notes.txt')
@@ -69,7 +71,7 @@ async function turn(content) {
   heard.push(t)
   fs.mkdirSync(dirname(memory(session)), { recursive: true })
   fs.writeFileSync(memory(session), JSON.stringify(heard))
-  say(row({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Edit', 'Read'], mcp_servers: [], model, permissionMode: mode }))
+  say(row({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Edit', 'Read', ...(quizTool() ? ['mcp__marlotte__quiz_ask'] : [])], mcp_servers: [], model, permissionMode: mode }))
   if (/^send a helper/.test(t)) {
     await tool('Agent', { description: 'Change the notes', prompt: 'change notes', subagent_type: 'general-purpose' }, { free: () => true, run: async () => {
       helper = `toolu_${n}`
@@ -90,6 +92,10 @@ async function turn(content) {
     const out = await tool('AskUserQuestion', { questions: [{ question: 'Who gets a reminder?', header: 'Who', multiSelect: false, options: [{ label: 'Everyone', description: 'Anyone with a class' }, { label: 'Only people who ask', description: 'They turn it on' }] }] },
       { run: input => [Object.entries(input.answers).map(([q, a]) => `"${q}"="${a}"`).join()] })
     if (!stopped) await words('You answered ' + (out ?? 'nothing'))
+  } else if (/Quiz me on/.test(t)) {
+    const { command, questions } = quizTool(), voyage = /Voyage "[^"]*" open, id "([^"]+)"/.exec(t)[1]
+    await tool('mcp__marlotte__quiz_ask', { voyage, questions }, { free: () => true, run: input => [execFileSync(command[0], [...command.slice(1), JSON.stringify(input)], { encoding: 'utf8' })] })
+    await words('Three things would change the plan.')
   } else if (/^list the work/.test(t)) {
     await tool('TodoWrite', { todos: [{ content: 'Read the notes', status: 'completed' }, { content: 'Change them', status: 'in_progress' }, { content: 'Check the result', status: 'pending' }] }, { free: () => true, run: () => ['ok'] })
     await words('That is the list.')
