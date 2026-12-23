@@ -54,6 +54,7 @@ const STOCK = '6ccded869a1211225ae94258a0988429fe02aedbdafd979e09fb91c9445a01b3/
 // What is copied beside the store: a folder of the live base, and which of its files.
 const WRITING = [
   [`fixture.crew-hosts/${SHIP}/page-drafts-v1`, /^[0-9a-f-]{36}\.json$/],
+  [`fixture.crew-hosts/${SHIP}/voyage-drafts-v1`, /^drafts\.json$/],
   ['test/records', /^conversation-id$/], ['test/records/draft', /^[a-z]+$/], ['test/records/preferences', /^[a-z]+$/],
 ]
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
