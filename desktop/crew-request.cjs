@@ -40,6 +40,7 @@ async function crewRequest({ signal, request, earlier = [], titles = new Map(), 
   signal?.throwIfAborted()
   const client = createThreadClient(pins)
   const { subject } = await client.attach()
+  const proposals = new Map()
   const groups = new Map(), seen = new Set(), rows = []
   // A selected excerpt cannot silently omit a later correction or include
   // a correction without the original. Require full history in those cases.
@@ -57,7 +58,7 @@ async function crewRequest({ signal, request, earlier = [], titles = new Map(), 
         corrected.add(m.message)
       }
       if (selected.has(m.message) || selected.has(m.answers))
-        rows.push([m.message,m.seq,m.answers,m.body,m.fromBinding,m.fromEpoch])
+        rows.push([m.message,m.seq,m.answers,m.body,m.fromBinding,m.fromEpoch,m.kind])
       if (selected.has(m.message)) {
         check(m.kind === 'request' && m.from === 'me' && !m.earlierHolder)
         groups.set(m.message, { question:m, replies:[] })
@@ -68,7 +69,10 @@ async function crewRequest({ signal, request, earlier = [], titles = new Map(), 
         const original = m.fromBinding === engineer.binding
         check(original === (m.fromEpoch === engineer.epoch))
         excerpt.add(m.message)
-        group.replies.push({ text: m.body, original })
+        const proposal = m.kind === 'proposal'
+        if (proposal && original && m.answers === request)
+          proposals.set(m.message,m.body)
+        group.replies.push({ text: m.body, original, ...(proposal ? {proposal:true} : {}) })
       }
     }
     after = page.nextAfter
@@ -92,13 +96,24 @@ async function crewRequest({ signal, request, earlier = [], titles = new Map(), 
   for (const [index,group] of [...groups.values()].reverse().entries()) {
     const id = group.question.message
     for (const reply of exchanges[index].replies) {
+      if (reply.proposal) continue
       for (const prefix of ['Received ', 'Handback for ']) {
         if (reply.text.startsWith(prefix + id) && /^[. :\n(]|^$/.test(reply.text.slice(prefix.length+id.length)))
           reply.text = prefix + 'this request' + reply.text.slice(prefix.length + id.length)
       }
     }
   }
-  verified.set(result,{ship:pins.ship,route,rows,data})
+  verified.set(result,{ship:pins.ship,route,rows,data,proposals})
   return result
 }
-module.exports = { crewRequest, forDisplay }
+// Only a trusted caller with the current route and selected request may
+// attribute this text. It conveys no approval, workspace access or execution.
+function proposalText(result, expected) {
+  const snapshot = verified.get(result)
+  const {ship,voyage,thread,role,binding,epoch,peer,engineer,request,question,proposal} = expected
+  check(snapshot && role.name === 'first-mate' && isDeepStrictEqual(snapshot.route,
+    [ship,voyage,thread,role.id,binding,epoch,peer,engineer.binding,engineer.epoch,[...(expected.earlier ?? []),request]]))
+  check(snapshot.data.question === question && snapshot.proposals.has(proposal))
+  return snapshot.proposals.get(proposal)
+}
+module.exports = { crewRequest, forDisplay, proposalText }

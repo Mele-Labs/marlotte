@@ -3118,6 +3118,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-review-line] p { word-break:normal; tab-size:2; }
 .development [data-review-line] strong { color:var(--primary); font-size:.92em; }
 .development [data-review-line] p { white-space:pre-wrap; overflow-wrap:anywhere; margin:var(--talk-space-4) 0 0; line-height:1.45; }
+/* An Engineer proposal: marked by a rule and its note, still plain text with no control. */
+.development [data-review-proposal] > div { padding-inline-start:var(--talk-space-12); border-inline-start:var(--talk-rule) solid var(--divider); }
+.development [data-review-proposal] [data-proposal-note] { display:block; color:var(--ink-2); font-size:.9em; margin-block-start:var(--talk-space-2); }
 .development [data-saved-review] summary { color:var(--primary); padding-block:var(--talk-space-12); cursor:pointer; }
 .development [data-saved-line] { padding-inline-start:var(--talk-space-16); border-inline-start:var(--talk-rule) solid var(--divider); }
 .development [data-saved-line] p { white-space:pre-wrap; overflow-wrap:anywhere; margin:var(--talk-space-4) 0 var(--talk-space-12); }

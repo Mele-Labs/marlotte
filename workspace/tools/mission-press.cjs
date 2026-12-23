@@ -1255,6 +1255,103 @@ if (require.main === module) (async () => {
       await context.close()
     })
 
+    // Replies the host marks proposal:true are the Engineer's proposal for discussion: named as such,
+    // the session told apart, escaped, with no control and nothing read as approved.
+    for (const width of [390, 1440]) part('Engineer proposal replies ' + width, async () => {
+      const at_ = `at ${width}: `
+      const proposal = 'When the quiz reopens, keep every fully saved answer and pick up at the first unanswered question, saying how many carried over. ' +
+        'If the quiz changed or the saved answers can’t be confirmed, say so and let the player start fresh or continue with only the answers that still match.'
+      const ordinary = 'Saved answers are written once per question, so a half-written answer never counts.'
+      const crewReview = { voyage: 'alpha-one', connected: true, subject: 'First mate and Engineer', title: 'Quiz resume',
+        question: 'Propose in two plain sentences how a quiz should resume after an interruption when some answers are already saved.',
+        replies: [{ text: proposal, original: true, proposal: true }, { text: ordinary, original: true }, { text: 'A different session suggests ' + hostile, original: false, proposal: true }],
+        history: [{ title: 'Earlier request', question: 'Where are answers saved?', replies: [{ text: 'With the quiz, one per question.', original: true }] }] }
+      const journal = showing(mixed, 'alpha-one', { decisions: [], steps: [going], crewReview })
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+      const thread = page.locator('[data-review-thread]')
+      await thread.waitFor()
+      const titles = await texts(page, '[data-review-thread] > [data-review-line] > div > strong, [data-review-thread] > [role=group] > [data-review-line] > div > strong')
+      check(at_ + 'authorship and session are clear', JSON.stringify(titles) === JSON.stringify(['First mate', 'Engineer proposal', 'Engineer', 'Engineer proposal · Different session']), titles)
+      check(at_ + 'each proposal says it is for discussion, the ordinary reply says nothing extra',
+        JSON.stringify(await texts(page, '[data-review-proposal] [data-proposal-note]')) === JSON.stringify(['For discussion. Nothing is approved or changed.', 'For discussion. Nothing is approved or changed.']) &&
+        await page.locator('[data-review-line]:not([data-review-proposal]) [data-proposal-note]').count() === 0)
+      check(at_ + 'the proposal reads word for word', (await texts(page, '[data-review-proposal] p')).join('|') === proposal + '|A different session suggests ' + hostile)
+      // Role avatars are the only images: each a face directly in its line, never in a reply body.
+      const inert = await page.evaluate(() => {
+        const t = document.querySelector('[data-review-thread]'), lines = t.querySelectorAll('[data-review-line]')
+        const imgs = [...t.querySelectorAll('img')]
+        return { hit: !!window.__hit,
+          strayImages: imgs.filter(i => !(i.matches('img.face[data-face][alt=""]') && i.parentElement.matches('[data-review-line]') && i === i.parentElement.firstElementChild)).length,
+          tooMany: imgs.length > lines.length,
+          bodyElements: [...t.querySelectorAll('[data-review-line] p')].reduce((n, p) => n + p.childElementCount, 0),
+          unexpected: [...t.querySelectorAll('[data-review-line] > div *')].filter(x => !x.matches('strong, small[data-proposal-note], p, details, summary')).map(x => x.tagName),
+          handlers: [...t.querySelectorAll('*')].flatMap(x => [...x.attributes].filter(a => /^on/i.test(a.name)).map(a => x.tagName + '[' + a.name + ']')) } })
+      check(at_ + 'hostile text stays inert: only expected avatars, nothing injected in reply bodies, no handlers',
+        !inert.hit && !inert.strayImages && !inert.tooMany && !inert.bodyElements && !inert.unexpected.length && !inert.handlers.length, inert)
+      check(at_ + 'no control on any reply', await thread.locator('button, a, form, input, textarea, select, [data-sitting-action], [data-recheck], [data-open-step]').count() === 0)
+      check(at_ + 'no proposal text kept in any attribute', await page.evaluate(() => ![...document.querySelectorAll('[data-review-thread] *')].some(el =>
+        [...el.attributes].some(a => a.value.includes('quiz reopens') || a.value.includes('onerror')))))
+      await thread.locator('[data-review-proposal] p').first().click()
+      check(at_ + 'reading a proposal sends nothing', !(await pressed(page)).acts.length && !(await pressed(page)).sent.length && !(await pressed(page)).chosen.length)
+      const fit = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth,
+        wide: [...document.querySelectorAll('[data-review-thread] *')].filter(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1).length }))
+      check(at_ + 'it fits', fit.over <= 0 && !fit.wide, fit)
+      await thread.scrollIntoViewIfNeeded(); await shoot(page, `engineer-proposal-${width}`)
+      // Only proposal:true marks a proposal; absent or another value is an ordinary reply.
+      await change(page, { ...journal, crewReview: { ...crewReview, replies: [{ text: proposal, original: true }, { text: ordinary, original: false, proposal: 'true' }] }, read: '2026-12-16T21:31:00Z' })
+      await page.locator('[data-review-proposal]').first().waitFor({ state: 'detached' })
+      check(at_ + 'without the flag, replies are ordinary', JSON.stringify(await texts(page, '[data-review-thread] > [role=group] > [data-review-line] > div > strong')) === JSON.stringify(['Engineer', 'Engineer · Different session']) &&
+        await page.locator('[data-proposal-note]').count() === 0)
+      check(at_ + 'no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
+
+    // A proposal arriving on the same selected conversation: the owner keeps their place, what they
+    // opened and their focus, and sees the new reply. Another selection starts as drawn.
+    for (const width of [390, 1440]) part('Proposal arrives in place ' + width, async () => {
+      const at_ = `at ${width}: `
+      const long = n => Array.from({ length: 18 }, (_, i) => `${n}.${i + 1} Saved answers stay with the quiz, one per question, written once.`).join('\n')
+      const earlier = n => ({ title: `Earlier request ${n}`, question: `Earlier question ${n} about the quiz.`, replies: [{ text: long(n), original: true }] })
+      const question = 'Propose how a quiz should resume after an interruption when some answers are already saved. ' + 'Keep the saved answers exactly as recorded. '.repeat(5)
+      const crewReview = { voyage: 'alpha-one', connected: true, selection: 'sel-quiz', subject: 'First mate and Engineer', title: 'Quiz resume', question,
+        replies: [{ text: 'Looking at how answers are saved first.', original: true }], history: [earlier(1), earlier(2), earlier(3)] }
+      const arrived = { ...crewReview, replies: [...crewReview.replies, { text: 'Resume at the first unanswered question and say how many answers carried over.', original: true, proposal: true }] }
+      const journal = showing(mixed, 'alpha-one', { decisions: [], workKey: 'quiz-work', crewReview })
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+      const thread = page.locator('[data-review-thread]')
+      await thread.waitFor()
+      const history = n => thread.locator('details[data-review-history] > summary').nth(n)
+      const opened = () => thread.locator('details').evaluateAll(a => a.map(d => d.open).join())
+      const focused = () => page.evaluate(() => [...document.querySelectorAll('[data-review-thread] summary')].indexOf(document.activeElement))
+      const place = () => history(1).evaluate(s => Math.round(s.getBoundingClientRect().top - document.querySelector('main').getBoundingClientRect().top))
+      // Reading the second earlier request, opened, with focus on it, held a little below the top.
+      await history(1).click()
+      await history(1).evaluate(s => { const m = document.querySelector('main'); m.scrollTop += s.getBoundingClientRect().top - m.getBoundingClientRect().top - 96; s.focus({ preventScroll: true }) })
+      const before = { open: await opened(), focus: await focused(), at: await place() }
+      check(at_ + 'reading the second earlier request, opened and focused', before.focus >= 0 && before.open.split(',').filter(x => x === 'true').length === 1, before)
+
+      await change(page, { ...journal, crewReview: arrived, read: '2026-12-16T21:31:00Z' })
+      await page.locator('[data-review-thread] [data-review-proposal]').waitFor()
+      const after = { open: await opened(), focus: await focused(), at: await place() }
+      check(at_ + 'the proposal shows as the newest reply', (await texts(page, '[data-review-thread] > [role=group] > [data-review-line] > div > strong')).join('|') === 'Engineer|Engineer proposal')
+      check(at_ + 'what was open stays open', after.open === before.open, [before, after])
+      check(at_ + 'focus stays on the same summary', after.focus === before.focus, [before, after])
+      check(at_ + 'the place being read holds on screen', Math.abs(after.at - before.at) <= 2, [before, after])
+      check(at_ + 'nothing was sent', !(await pressed(page)).acts.length && !(await pressed(page)).sent.length)
+      await shoot(page, `proposal-in-place-${width}`)
+
+      // Another selection with the same words starts as drawn.
+      await change(page, { ...journal, crewReview: { ...arrived, selection: 'sel-other' }, read: '2026-12-16T21:32:00Z' })
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-review-thread] details')].every(d => !d.open))
+      check(at_ + 'another selection keeps nothing', (await opened()).split(',').every(x => x === 'false') && (await focused()) === -1)
+      check(at_ + 'no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
+
     part('Live session hold', async () => {
       const journal=showing([v('crew-conversations','Crew conversations','mission:development',{started:true})],
         'crew-conversations',{workKey:'private',steps:[{...going,title:'Review the proposed changes',assignment:{...going.assignment,holder:{role:'engineer'}}}],decisions:[]})

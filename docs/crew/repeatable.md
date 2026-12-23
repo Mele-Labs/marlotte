@@ -133,6 +133,10 @@ Expect the original exchange in the selecting window only. Switching away must c
 
 For a new message, the trusted host calls `refreshConversation(sender)` on the existing selection. Treat the wake only as a hint. Read the thread again through the bound role, verifying both seats around the read. Concurrent hints during a fetch share one trailing read. A request change, missing earlier reply or verification failure clears the excerpt. A fresh selection gets a new opaque identity, including when the wording is identical. The identity is for preserving reading position only. It grants no authority. The packaged app does not start this listener.
 
+Run `node --test desktop/tests/crew-request.cjs` to verify proposal attribution. The host matches the selected question and reply to the pinned thread and both bindings. A replacement's proposal can appear as a different session but cannot be attributed to the original Engineer. The renderer receives escaped discussion text and a proposal label. It cannot approve a change, stage a copy or start a check from that text.
+
+In the staged Mission browser checks, look for “Engineer proposal” and the discussion note at 390 and 1440 pixels. An arriving proposal must preserve the open assignment, focus and reading position within the same selection. Switching selections clears reading state even if the question is identical. These are simulated exchanges.
+
 ### Review a change across several files
 
 Run `node --test desktop/tests/pilot-review.cjs` on macOS. The local pilot shares four review screens per selected file across the entire group. Two files may use five and three screens. Five and four must fail before the first sheet or write. Every changed file must be represented. A single file still has a four-screen limit.

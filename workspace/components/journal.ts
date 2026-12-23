@@ -68,7 +68,7 @@ export type Listed = {
   slug: string; title: string; scope?: string; status: string; recorded: string; started?: boolean; waiting?: number; oldest?: { question: string; recommendation?: string } }
 // A resolved decision. `said` is the record's own free-text claim of how it was made.
 type Ruling = Source & { question: string; resolution: string; said?: string }
-type CrewExchange = { title?: string; question: string; receipt?: 'sent' | 'delivered' | 'read'; replies: { text: string; original: boolean }[] }
+type CrewExchange = { title?: string; question: string; receipt?: 'sent' | 'delivered' | 'read'; replies: { text: string; original: boolean; proposal?: boolean }[] }
 export type JournalView =
   | { state: 'empty' | 'unreachable' | 'unavailable' | 'outdated'; read?: string; lost?: undefined; voyages?: Listed[] }
   | {
@@ -1365,8 +1365,10 @@ export function crewReviewKey(v: JournalView | null): string {
   if (v?.state !== 'ready' || !review) return ''
   // Only main's verified selection guarantees append-only replies and stable
   // request order. A new selection resets reading state even for identical text.
+  // A reply arriving on the same selection, proposal or not, keeps the owner's place; its flag
+  // comes with it as its text does, so only the snapshot key below needs it.
   if (review.selection) return JSON.stringify([v.voyage.slug, v.workKey, review.connected, review.selection])
-  const exchange = (x: CrewExchange) => [x.title ?? null, x.question, x.replies.map(r => [r.text, r.original])]
+  const exchange = (x: CrewExchange) => [x.title ?? null, x.question, x.replies.map(r => [r.text, r.original, r.proposal === true])]
   return JSON.stringify([v.voyage.slug, v.workKey ?? null, review.connected, review.subject ?? null, exchange(review), (review.history ?? []).map(exchange)])
 }
 
@@ -1387,15 +1389,19 @@ function crewReview(v: Ready): string {
   const status = !review.connected ? 'Disconnected · Last update' : replies.length ? (replies.length === 1 ? '1 reply' : replies.length + ' replies')
     : review.receipt === 'read' ? 'Marked read' : review.receipt === 'delivered' ? 'Delivered'
     : review.receipt === 'sent' ? 'Sent' : 'Awaiting reply'
-  const line = (role: string, title: string, text: string, fold = false) => {
+  // A reply the host marks as a proposal is the Engineer's suggestion for discussion: plain,
+  // escaped text with no control, and never read as approved or applied.
+  const line = (role: string, title: string, text: string, fold = false, proposal = false) => {
     const body = `<p>${e(text)}</p>`
     const message = fold && text.length > 240
       ? `<details><summary>View assignment</summary>${body}</details>` : body
-    return `<div data-review-line>${face(role)}<div><strong>${title}</strong>${message}</div></div>`
+    return `<div data-review-line${proposal ? ' data-review-proposal' : ''}>${face(role)}<div><strong>${title}</strong>${proposal
+      ? '<small data-proposal-note>For discussion. Nothing is approved or changed.</small>' : ''}${message}</div></div>`
   }
+  const engineer = (r: CrewExchange['replies'][number]) => (r.proposal === true ? 'Engineer proposal' : 'Engineer') + (r.original ? '' : ' · Different session')
   const exchange = (x: CrewExchange, latest: boolean) => `
     ${line('first-mate', 'First mate', x.question, latest && x.replies.length > 0)}
-    <div aria-label="Replies" role="group">${x.replies.map(r => line('engineer', r.original ? 'Engineer' : 'Engineer · Different session', r.text)).join('')}</div>`
+    <div aria-label="Replies" role="group">${x.replies.map(r => line('engineer', engineer(r), r.text, false, r.proposal === true)).join('')}</div>`
   const history = review.history || []
   return `<section data-review-thread aria-label="Crew conversation">
     <div data-review-heading><h2>${e(review.subject || 'Crew conversation')}</h2><span role="status">${review.connected ? 'Snapshot · ' : ''}${status}</span></div>

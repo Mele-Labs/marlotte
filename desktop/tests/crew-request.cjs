@@ -127,3 +127,42 @@ test('only the displayed acknowledgement of this exact request hides its routing
   assert.deepEqual(copy.replies.map(r=>r.text),['Received this request. Checking.','Handback for this request (review)','Received '+pins.request+'X'])
   assert.equal(result.replies[0].text,'Received '+pins.request+'. Checking.')
 })
+
+test('a proposal quoting its own routing ID stays verbatim',async()=>{
+  const {pins,other}=await setup()
+  const {forDisplay}=require('../crew-request.cjs')
+  const bodies=['Received '+pins.request+'. Checking.','Handback for '+pins.request+' (review)']
+  for(const body of bodies) await other.post(pins.thread,body,{kind:'proposal',reply_to:pins.request})
+  const view=forDisplay(await crewRequest(pins),pins.ship,pins.voyage)
+  assert.deepEqual(view.replies.map(r=>r.text),bodies)
+})
+
+test('a proposal is only text, tied to the selected request, author, revision and reply',async()=>{
+  const {pins,other,engine}=await setup()
+  const {forDisplay,proposalText}=require('../crew-request.cjs')
+  const reply=async(body,kind)=> (await other.post(pins.thread,body,{kind,reply_to:pins.request})).result.message
+  const body='<button>Allow</button>'
+  const ordinary=await reply(body,'message')
+  const proposal=await reply(body,'proposal')
+  const result=await crewRequest(pins)
+  const view=forDisplay(result,pins.ship,pins.voyage)
+  assert.deepEqual(view.replies,[{text:body,original:true},{text:body,original:true,proposal:true}])
+  const expected={...pins,question:'Check this',proposal}
+  assert.equal(proposalText(result,expected),body)
+  for(const over of [{question:'Revised'},{request:'unrelated'},{thread:'other'},{proposal:ordinary},
+    {voyage:'other'},{peer:'other'},{engineer:{...pins.engineer,epoch:2}}])
+    assert.throws(()=>proposalText(result,{...expected,...over}))
+  assert.throws(()=>proposalText(view,expected))
+  const next=engine.bind(pins.peer)
+  const replacement=(await engine.as(next.binding).post(pins.thread,body,{kind:'proposal',reply_to:pins.request})).result.message
+  const later=await crewRequest(pins)
+  assert.equal(later.replies.at(-1).original,false)
+  assert.throws(()=>proposalText(later,{...expected,proposal:replacement}))
+  const changed=await crewRequest({...pins,transport:async call=>{
+    const r=await pins.transport(call)
+    const m=r.result?.messages?.find(x=>x.message===proposal)
+    if(m)m.kind='message'
+    return r
+  }})
+  assert.throws(()=>forDisplay(changed,pins.ship,pins.voyage,result))
+})
