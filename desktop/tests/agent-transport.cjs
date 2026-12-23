@@ -298,6 +298,20 @@ for (const variation of ['orphan','silent','cancel','timeout','failure']) {
   })
 }
 
+test('a group that macOS cannot yet say is gone is asked about again, not failed', async t => {
+  const f = fixture('claude')
+  const original = process.kill
+  let probes = 0
+  t.mock.method(process,'kill',function(pid, signal) {
+    if (pid >= 0 || ++probes > 3) return original.call(process,pid,signal)
+    assert.equal(signal,0)
+    throw Object.assign(Error('synthetic'), {code:'EPERM'})
+  })
+  assert.equal(await observe(f),'connected')
+  assert(probes > 3)
+  assert.deepEqual(fs.readdirSync(f.custody.dir),['ready'])
+})
+
 test('unconfirmed group holds the enrollment against another check', async t => {
   const {image,enrollment,profile,custody} = fixture('claude')
   // A single stand-in exits normally. Simulate loss of group observation
