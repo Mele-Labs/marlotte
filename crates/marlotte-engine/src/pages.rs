@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use marlotte_engine_api::{
     Caller, CallerKind, EngineError, Operation, PageChange, PageConflict, PageList, PageListing,
     PageListingV2, PageParagraph, PageRead, PageReader, PageReceipt, PageRow, PageRowV2, PageSave,
-    LooksList, LooksSet, PageShown, PageVersion, PagesArrange, PagesList,
+    LayoutsList, LayoutsSet, LooksList, LooksSet, PageShown, PageVersion, PagesArrange, PagesList,
     PagesRead, PagesSave, ReportsResolve,
 };
 use rusqlite::{params, Connection, OptionalExtension};
@@ -415,7 +415,8 @@ fn apply(ctx: &Ctx<'_>, ship: &str, change: PageChange) -> Result<PageReceipt> {
 pub(super) fn private(op: &str) -> bool {
     matches!(
         op,
-        PagesSave::NAME | PagesRead::NAME | PagesList::NAME | PagesArrange::NAME | LooksSet::NAME | LooksList::NAME | ReportsResolve::NAME
+        PagesSave::NAME | PagesRead::NAME | PagesList::NAME | PagesArrange::NAME | LooksSet::NAME | LooksList::NAME
+            | LayoutsSet::NAME | LayoutsList::NAME | ReportsResolve::NAME
     )
 }
 

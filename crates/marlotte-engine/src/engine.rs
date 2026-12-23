@@ -280,6 +280,10 @@ fn operations() -> Vec<Op> {
         op::<marlotte_engine_api::LooksSet>(places::looks::set),
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::LooksList>(places::looks::list),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::LayoutsSet>(places::layouts::set),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::LayoutsList>(places::layouts::list),
         // What a Ship has decided, and its rules: crew build only, not approved for real data (schema 10).
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::DecisionsSave>(decisions::save),

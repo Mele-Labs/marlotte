@@ -684,7 +684,7 @@ fn every_schema_upgrade_starts_from_reaches_11_and_rolls_back() {
         assert_eq!(tables.iter().any(|t| t.starts_with("crew_structure")), from >= 8, "{from}: {tables:?}");
         assert_eq!(tables.iter().any(|t| t.starts_with("page_")), from >= 9, "{from}: {tables:?}");
         assert_eq!(tables.iter().any(|t| t.starts_with("rule_") || t == "ship_rule" || t == "ship_decision" || t == "assignment_ship"), from >= 10, "{from}: {tables:?}");
-        assert!(!tables.iter().any(|t| ["page_arrangement", "report_state", "ship_look"].contains(&&**t)), "{from}: {tables:?}");
+        assert!(!tables.iter().any(|t| ["page_arrangement", "report_state", "ship_look", "voyage_layout"].contains(&&**t)), "{from}: {tables:?}");
 
         // Simulate the restored schema-6 Engine making a new legacy file because
         // the old one is gone. The private file belongs to the pre-rollback store.
@@ -778,7 +778,7 @@ fn a_schema_8_store_with_rows_in_every_table_reaches_11_unchanged() {
         }
     }
     let new: Vec<_> = after.keys().filter(|t| !before.contains_key(*t)).collect();
-    assert_eq!(new, ["assignment_ship", "decision_draft", "page_access", "page_arrangement", "page_receipt", "page_version", "report_state", "rule_answer", "rule_plan", "rule_work", "ship_decision", "ship_look", "ship_rule"]);
+    assert_eq!(new, ["assignment_ship", "decision_draft", "page_access", "page_arrangement", "page_receipt", "page_version", "report_state", "rule_answer", "rule_plan", "rule_work", "ship_decision", "ship_look", "ship_rule", "voyage_layout"]);
     for table in new {
         assert_eq!(after[table]["rows"], 0, "{table}");
     }
@@ -1410,6 +1410,8 @@ fn uses() -> Vec<(&'static str, Value)> {
         ("pages.arrange", json!({"ship": "marlotte", "page": "pg_0", "base": 1, "change": {"kind": "archive"}})),
         ("reports.resolve", json!({"report": 1, "resolved": true})),
         ("looks.set", json!({"ship": "marlotte", "voyage": "after", "base": 0, "look": look})),
+        ("layouts.set", json!({"ship": "marlotte", "voyage": "after", "base": 0, "layout": {"v": 1, "blocks": [
+            {"id": "b1", "kind": "page", "shows": {"page": "pg_0"}, "column": 0, "order": 0, "width": 1, "height": 1}]}})),
         ("decisions.save", json!({"ship": "marlotte", "decision": "house", "base": 0,
             "from": {"kind": "owner", "question": "How?", "words": "Plainly."}})),
         ("rules.save", json!({"ship": "marlotte", "rule": "plain", "base": 0, "statement": "Write plainly.",
@@ -1496,7 +1498,7 @@ fn going_back_to_9_keeps_every_record_9_can_hold_and_exports_the_rest() {
     let held = rows_in(&backup);
     let added: Vec<&String> = before.keys().filter(|t| ["idempotency", "settings"].contains(&t.as_str()) || !held.contains_key(*t)).collect();
     assert_eq!(exported, added);
-    for (table, holds) in [("page_arrangement", "\"place_id\":\"after\""), ("report_state", "person:owner"), ("ship_look", "space"), ("ship_decision", "Plainly."), ("idempotency", "decisions.save")] {
+    for (table, holds) in [("page_arrangement", "\"place_id\":\"after\""), ("report_state", "person:owner"), ("ship_look", "space"), ("voyage_layout", "pg_0"), ("ship_decision", "Plainly."), ("idempotency", "decisions.save")] {
         let text = fs::read_to_string(export.join(format!("{table}.jsonl"))).unwrap();
         assert!(text.contains(holds), "{table}: {text}");
     }
@@ -1515,11 +1517,12 @@ fn going_back_to_9_keeps_every_record_9_can_hold_and_exports_the_rest() {
         ("looks.list", json!({"ship": "marlotte"})),
         ("voyage.brief", json!({"voyage": "after"})),
         ("pages.arrange", json!({"ship": "marlotte", "page": "pg_0", "base": 0, "change": {"kind": "archive"}})),
+        ("layouts.list", json!({"ship": "marlotte"})),
     ]);
     let pages = listed[0]["pages"].as_array().unwrap();
     assert_eq!((pages.len(), pages.iter().all(|p| p["arrangement"]["number"] == 0)), (2, true));
     assert!(listed[1]["reports"].as_array().unwrap().iter().all(|r| r["state"] == "open"));
-    assert_eq!(listed[2]["looks"], json!([]));
+    assert_eq!((&listed[2]["looks"], &listed[5]["layouts"]), (&json!([]), &json!([])));
     assert!(listed[3].to_string().contains("After"));
     assert_eq!(listed[4]["arrangement"]["number"], 1);
     let before = rows_in(&home.join(STORE));
@@ -1593,12 +1596,12 @@ fn a_call_repeated_after_going_back_is_saved_again_or_answered_from_a_record_tha
         store.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get::<_, u32>(0)).unwrap()
     };
     let old = ["page_version", "voyage_entries", "reports"];
-    let new = ["page_arrangement", "report_state", "ship_look", "ship_decision", "ship_rule"];
+    let new = ["page_arrangement", "report_state", "ship_look", "voyage_layout", "ship_decision", "ship_rule"];
     let made = (old.map(count), new.map(count));
-    assert_eq!(made.1, [2, 1, 1, 1, 1]);
+    assert_eq!(made.1, [2, 1, 1, 1, 1, 1]);
     rollback(&home, &backup, &dir.path().join("export")).unwrap();
     upgraded_from_9(&home);
-    assert_eq!((old.map(count), new.map(count)), (made.0, [0; 5]));
+    assert_eq!((old.map(count), new.map(count)), (made.0, [0; 6]));
     let again = calls(&home, "use", uses());
     assert_eq!((old.map(count), new.map(count)), made);
     // And once more, now from the kept answers.

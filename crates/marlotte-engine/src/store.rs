@@ -882,7 +882,7 @@ BEGIN SELECT RAISE(ABORT, 'Rule answers are append-only.'); END;
 "#;
 
 /// Schema 11, over the records of 1 to 10: where each Page belongs and whether it is archived, whether each report is
-/// open, and the chosen look of a Ship or Voyage. Each is a history of numbered changes, and the last one holds. It only
+/// open, the chosen look of a Ship or Voyage, and how each Voyage's overview is arranged. Each is a history of numbered changes, and the last one holds. It only
 /// adds tables, so a rollback to 9 or 10 can keep every other record in the store ([`upgrade::KEEPS_FROM`]).
 ///
 /// Frozen from the first upgrade of a home anyone uses, as [`RULES`] is.
@@ -945,6 +945,25 @@ CREATE TRIGGER ship_look_never_changes BEFORE UPDATE ON ship_look
 BEGIN SELECT RAISE(ABORT, 'Looks are append-only.'); END;
 CREATE TRIGGER ship_look_never_goes BEFORE DELETE ON ship_look
 BEGIN SELECT RAISE(ABORT, 'Looks are append-only.'); END;
+
+-- `voyage` is empty for the layout new Voyages in the Ship start from. `content` is the layout as JSON, and null once
+-- it went back to the default.
+CREATE TABLE voyage_layout (
+    ship TEXT NOT NULL,
+    voyage TEXT NOT NULL,
+    number INTEGER NOT NULL CHECK (number > 0),
+    content TEXT CHECK (content IS NULL OR (json_valid(content) AND length(content) <= 16384)),
+    set_by TEXT NOT NULL,
+    set_at INTEGER NOT NULL,
+    PRIMARY KEY (ship, voyage, number)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER voyage_layout_in_order BEFORE INSERT ON voyage_layout
+WHEN NEW.number <> 1 + (SELECT coalesce(max(number), 0) FROM voyage_layout WHERE ship = NEW.ship AND voyage = NEW.voyage)
+BEGIN SELECT RAISE(ABORT, 'A layout follows the last one.'); END;
+CREATE TRIGGER voyage_layout_never_changes BEFORE UPDATE ON voyage_layout
+BEGIN SELECT RAISE(ABORT, 'Layouts are append-only.'); END;
+CREATE TRIGGER voyage_layout_never_goes BEFORE DELETE ON voyage_layout
+BEGIN SELECT RAISE(ABORT, 'Layouts are append-only.'); END;
 "#;
 
 /// The schema this Engine writes.

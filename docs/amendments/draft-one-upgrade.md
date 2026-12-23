@@ -1,4 +1,4 @@
-# Draft: One upgrade for Pages, places, notes, looks, decisions and rules
+# Draft: One upgrade for Pages, places, notes, looks, layouts, decisions and rules
 
 | Field | Value |
 |---|---|
@@ -15,9 +15,9 @@ It takes over the storage, upgrade and way-back parts of [draft-ship-rules.md](d
 
 | | In plain words |
 |---|---|
-| **What the upgrade adds** | Pages with every version kept. Each Page can sit under the Ship, a Mission or a Voyage, and can be archived and brought back. Notes and reports stay open until resolved, and can be reopened. A chosen look for the Ship and each Voyage. The Ship's decisions in your own words, and rules that follow them. Rules report. They don't block anything yet |
+| **What the upgrade adds** | Pages with every version kept. Each Page can sit under the Ship, a Mission or a Voyage, and can be archived and brought back. Notes and reports stay open until resolved, and can be reopened. A chosen look for the Ship and each Voyage. How you arrange each Voyage's overview. The Ship's decisions in your own words, and rules that follow them. Rules report. They don't block anything yet |
 | **What stays the same** | Your messages, Voyages, reports and crew. Nothing is deleted by the upgrade |
-| **Going back, for the trial home, which starts at 9** | Every Page, message, Voyage and report stays, those made after the upgrade too. You lose sight of where Pages belong, which are archived (they show in lists again), which notes are resolved, the looks, and the Ship's decisions and rules |
+| **Going back, for the trial home, which starts at 9** | Every Page, message, Voyage and report stays, those made after the upgrade too. You lose sight of where Pages belong, which are archived (they show in lists again), which notes are resolved, the looks, how each Voyage's overview is arranged, and the Ship's decisions and rules |
 | **Going back, for a home that starts at 8 or earlier. Not asked for here** | The home returns to how it was just before the upgrade. **Everything made since is out of sight**: Pages, messages, Voyage entries and reports. It's kept, but nothing puts it back |
 | **What is kept where** | In the home's `upgrade` folder: the backup from before, and after going back the whole upgraded store. In the export folder you name: what the older version can't show, as readable text. Nothing cleans these up |
 | **Old reports** | After the upgrade, an open report never expires, and a resolved one goes 90 days after it was resolved. Going back to 9 or 10 lifts the 90-day limit, so the older version removes none |
@@ -32,7 +32,7 @@ Upgrading again after going back does not bring back what went out of sight. Bot
 |---|---|---|
 | 9 | `page_version`, `page_access`, `page_receipt` | [Pages](../fleet/api.md#pages) |
 | 10 | `ship_decision`, `decision_draft`, `ship_rule`, `assignment_ship`, `rule_plan`, `rule_work`, `rule_answer` | [Ship decisions](../fleet/api.md#ship-decisions), [Ship rules](../fleet/api.md#ship-rules) |
-| 11 | `page_arrangement`, `report_state`, `ship_look` | [`pages.arrange`](../fleet/api.md#pagesarrange), [Open and resolved reports](../fleet/api.md#open-and-resolved-reports), [Looks](../fleet/api.md#looks) |
+| 11 | `page_arrangement`, `report_state`, `ship_look`, `voyage_layout` | [`pages.arrange`](../fleet/api.md#pagesarrange), [Open and resolved reports](../fleet/api.md#open-and-resolved-reports), [Looks](../fleet/api.md#looks), [Layouts](../fleet/api.md#layouts) |
 
 - Each table is append-only and none changes an earlier table. In the Page tables a program writing to the file directly can still replace a row by its hidden row number. The Engine never does.
 - The text of each schema can't change once a home the owner uses has it. An Engine with other text refuses the store.
@@ -252,7 +252,7 @@ Old:
 
 New:
 
-> | `voyage.read` | `reports.list` and `reports.show` of reports that name its own Ship or none, `pages.list` and `pages.read` of every revision, and `looks.list`, in its own Ship |
+> | `voyage.read` | `reports.list` and `reports.show` of reports that name its own Ship or none, `pages.list` and `pages.read` of every revision, and `looks.list` and `layouts.list`, in its own Ship |
 
 **Line 350**
 
@@ -262,7 +262,7 @@ Old:
 
 New:
 
-> | `voyage.write` | `pages.save` in its own Ship to create, edit and restore, `pages.arrange` and `looks.set` there, and `reports.resolve` of a report it can read. Sharing a Page stays the owner's |
+> | `voyage.write` | `pages.save` in its own Ship to create, edit and restore, `pages.arrange`, `looks.set` and `layouts.set` there, and `reports.resolve` of a report it can read. Sharing a Page stays the owner's |
 
 ## What it adds to A-009
 
@@ -284,8 +284,8 @@ New:
 
 **Added after line 54**
 
-> | `looks.list` | `voyage.read` on its Ship |
-> | `pages.arrange`, `looks.set`, `reports.resolve` | `voyage.write` on its Ship |
+> | `looks.list`, `layouts.list` | `voyage.read` on its Ship |
+> | `pages.arrange`, `looks.set`, `layouts.set`, `reports.resolve` | `voyage.write` on its Ship |
 
 **Added after line 117**
 
@@ -314,6 +314,7 @@ New:
 
 > | `pages.arrange` | 1 | none; see [Pages](../fleet/api.md#pagesarrange) | Moves, archives or unarchives a Page. Crew-messaging build only |
 > | `looks.set`, `looks.list` | 1 | none; see [Looks](../fleet/api.md#looks) | The chosen look of a Ship and its Voyages. Crew-messaging build only |
+> | `layouts.set`, `layouts.list` | 1 | none; see [Layouts](../fleet/api.md#layouts) | How each Voyage's overview is arranged. Crew-messaging build only |
 
 **Line 263**
 
@@ -361,7 +362,7 @@ New:
 
 > `pages.list`, `pages.arrange` |
 
-**Added after line 459**, whole: [pages.arrange](../fleet/api.md#pagesarrange), [Looks](../fleet/api.md#looks), [Ship decisions](../fleet/api.md#ship-decisions), [Ship rules](../fleet/api.md#ship-rules). That text is the proposed text.
+**Added after line 459**, whole: [pages.arrange](../fleet/api.md#pagesarrange), [Looks](../fleet/api.md#looks), [Layouts](../fleet/api.md#layouts), [Ship decisions](../fleet/api.md#ship-decisions), [Ship rules](../fleet/api.md#ship-rules). That text is the proposed text.
 
 And before them:
 
@@ -375,7 +376,7 @@ Old:
 
 New:
 
-> The local experimental build also includes provisional schema 8 for crew structure and provisional schema 9 for [Pages](../fleet/api.md#pages) and provisional schema 10 for [Ship decisions](../fleet/api.md#ship-decisions) and [rules](../fleet/api.md#ship-rules), both built on a branch and not approved for real data. Provisional schema 11, on a branch too, adds `page_arrangement`, `report_state` and `ship_look`, each an append-only history with who and when, and changes no existing table.
+> The local experimental build also includes provisional schema 8 for crew structure and provisional schema 9 for [Pages](../fleet/api.md#pages) and provisional schema 10 for [Ship decisions](../fleet/api.md#ship-decisions) and [rules](../fleet/api.md#ship-rules), both built on a branch and not approved for real data. Provisional schema 11, on a branch too, adds `page_arrangement`, `report_state`, `ship_look` and `voyage_layout`, each an append-only history with who and when, and changes no existing table.
 
 ## Lines that change in recovery.md
 
@@ -404,7 +405,7 @@ New:
 **Added after line 296**
 
 > **Ship decisions and rules.** Schema 10, for [Ship decisions](../fleet/api.md#ship-decisions) and [rules](../fleet/api.md#ship-rules), is on a branch too. A build with it takes a store from 8 or 9 to 10 in one `upgrade`. Going back to 9 or earlier takes them out of the store, and the export holds `ship_decision.jsonl`, `decision_draft.jsonl`, `ship_rule.jsonl`, `assignment_ship.jsonl`, `rule_plan.jsonl`, `rule_work.jsonl` and `rule_answer.jsonl` whole. A later upgrade starts with none of them, so save each decision again from its export before relying on it. The first call sent again under its own key saves it too: going back also takes out [the answers kept for those calls](../fleet/recovery.md#back-to-9-or-10-keeps-the-records). A Voyage's own decisions are in the journal and are not affected. An assignment made before the upgrade has no Ship, so planning it is refused with `needs_ship`: record one that replaces it and names the Ship. Two builds with different text for schema 10 refuse each other's stores.
-> **Where Pages belong, resolved reports and looks.** Schema 11 is on a branch too. `upgrade` takes a store from 4 to 10 there in one step, so a home at 9 gets schemas 10 and 11 together or neither. Going back from it to 9 or 10 is different from going back to an earlier schema: [the store keeps its records](../fleet/recovery.md#back-to-9-or-10-keeps-the-records).
+> **Where Pages belong, resolved reports, looks and layouts.** Schema 11 is on a branch too. `upgrade` takes a store from 4 to 10 there in one step, so a home at 9 gets schemas 10 and 11 together or neither. Going back from it to 9 or 10 is different from going back to an earlier schema: [the store keeps its records](../fleet/recovery.md#back-to-9-or-10-keeps-the-records).
 
 **Line 306**
 

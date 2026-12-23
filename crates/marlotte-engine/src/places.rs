@@ -15,6 +15,7 @@ use crate::registry;
 use crate::store::Internal;
 
 #[path = "places/looks.rs"]
+pub(super) mod layouts;
 pub(super) mod looks;
 
 type Result<T> = std::result::Result<T, EngineError>;

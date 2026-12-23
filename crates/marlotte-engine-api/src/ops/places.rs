@@ -258,8 +258,8 @@ pub struct SetLook {
     pub look: Option<Look>,
 }
 
-/// An optional value whose field must be there, so leaving it out never clears a look.
-fn sent<'de, D: Deserializer<'de>>(de: D) -> Result<Option<Look>, D::Error> {
+/// An optional value whose field must be there, so leaving it out never clears a look or a layout.
+fn sent<'de, D: Deserializer<'de>, T: Deserialize<'de>>(de: D) -> Result<Option<T>, D::Error> {
     Option::deserialize(de)
 }
 
@@ -318,6 +318,124 @@ pub struct Looks {
     pub next_after: Option<String>,
 }
 
+/// The largest layout, as JSON.
+pub const LAYOUT_MAX_BYTES: usize = 16 * 1024;
+/// The most blocks a layout has, and the most things one block names.
+pub const LAYOUT_MAX_BLOCKS: usize = 32;
+/// The largest column, order, width or height.
+pub const LAYOUT_MAX_CELL: u32 = 9_999;
+
+/// How a Voyage's overview is arranged. The Engine checks its shape and size and never reads a name or value in it, so
+/// a new kind of block needs no new Engine. It gives no access: what a block shows is read with the usual calls.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Layout {
+    /// The arrangement's own version, from 1. The app decides what it means.
+    pub v: u32,
+    /// None is a layout too: an overview with no blocks.
+    pub blocks: Vec<LayoutBlock>,
+}
+
+/// One block. The app decides what the four numbers count and what to do where two blocks meet.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LayoutBlock {
+    /// Its own name in this layout. No two blocks share one.
+    pub id: String,
+    /// Such as `page`, `pull-requests`, `plan` or `conversation`.
+    pub kind: String,
+    /// By name, what it shows, such as a `page` and its `paragraphs`. Empty when the kind says it all. Whether any of it
+    /// exists is not checked.
+    pub shows: BTreeMap<String, LayoutShows>,
+    pub column: u32,
+    pub order: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// One name, or a list such as a Page's paragraph ids.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum LayoutShows {
+    One(String),
+    Each(Vec<String>),
+}
+
+/// `layouts.set` input.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetLayout {
+    pub ship: String,
+    /// The Voyage's slug; left out for the layout new Voyages in the Ship start from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voyage: Option<String>,
+    /// The `number` the change was made from; 0 when no layout was ever saved.
+    pub base: u64,
+    /// Null returns to the default. It must be sent.
+    #[serde(deserialize_with = "sent")]
+    #[schemars(required)]
+    pub layout: Option<Layout>,
+}
+
+/// One saved layout.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SavedLayout {
+    /// Null for the one new Voyages start from.
+    pub voyage: Option<String>,
+    /// One more with each change; 0 when none was ever saved. Send it as `base`.
+    pub number: u64,
+    /// Null when the default holds.
+    pub layout: Option<Layout>,
+    pub by: Option<String>,
+    pub at: Option<String>,
+}
+
+/// `layouts.set` result. With a `conflict`, nothing was changed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LayoutSet {
+    pub id: String,
+    /// What holds now.
+    pub saved: SavedLayout,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflict: Option<LayoutConflict>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LayoutConflict {
+    pub base: SavedLayout,
+    pub proposed: Option<Layout>,
+}
+
+/// `layouts.list` input.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListLayouts {
+    pub ship: String,
+    /// Only this Voyage's, with the Ship's own before it: all one overview needs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voyage: Option<String>,
+    /// At most this many rows; default 20, at most 100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    /// The last reply's `next_after`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+}
+
+impl ListLayouts {
+    pub const DEFAULT_LIMIT: u32 = 20;
+    pub const MAX_LIMIT: u32 = 100;
+}
+
+/// `layouts.list` result: the Ship's own first, then its Voyages' by slug. A Voyage nobody ever arranged is left out,
+/// and one returned to the default has a null `layout`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Layouts {
+    pub layouts: Vec<SavedLayout>,
+    /// Send this as `after` for the next page; null when none follows.
+    pub next_after: Option<String>,
+}
+
 operation!(
     /// Version 2, with where the Page belongs and whether it is archived.
     PagesReadV3, "pages.read", 3, None, false, PageRead, PageShownV3
@@ -350,6 +468,14 @@ operation!(
     /// The chosen looks in one Ship.
     LooksList, "looks.list", 1, None, false, ListLooks, Looks
 );
+operation!(
+    /// Saves how a Voyage's overview is arranged, or what new Voyages in the Ship start from, or returns to the default.
+    LayoutsSet, "layouts.set", 1, None, true, SetLayout, LayoutSet
+);
+operation!(
+    /// The saved layouts in one Ship.
+    LayoutsList, "layouts.list", 1, None, false, ListLayouts, Layouts
+);
 
 #[cfg(test)]
 mod tests {
@@ -375,5 +501,13 @@ mod tests {
         assert!(from_value::<SetLook>(json!({"ship":"atlas","base":0})).is_err(), "leaving look out clears nothing");
         let required = to_value(schemars::schema_for!(SetLook)).unwrap()["required"].clone();
         assert!(required.as_array().unwrap().contains(&json!("look")), "{required}");
+
+        let set = json!({"ship":"atlas","voyage":"v","base":0,"layout":{"v":1,"blocks":[
+            {"id":"b1","kind":"page","shows":{"page":"pg_1","paragraphs":["p_1","p_2"]},"column":0,"order":0,"width":2,"height":3},
+            {"id":"b2","kind":"plan","shows":{},"column":2,"order":0,"width":1,"height":1}]}});
+        assert_eq!(to_value(from_value::<SetLayout>(set.clone()).unwrap()).unwrap(), set);
+        assert!(from_value::<SetLayout>(json!({"ship":"atlas","base":0})).is_err(), "leaving layout out clears nothing");
+        let required = to_value(schemars::schema_for!(SetLayout)).unwrap()["required"].clone();
+        assert!(required.as_array().unwrap().contains(&json!("layout")), "{required}");
     }
 }

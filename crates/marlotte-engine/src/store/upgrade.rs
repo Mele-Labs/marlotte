@@ -77,6 +77,7 @@ const ANSWERS: &[(u64, &str)] = &[
     (10, "rules.answer"),
     (11, "pages.arrange"),
     (11, "looks.set"),
+    (11, "layouts.set"),
     (11, "reports.resolve"),
 ];
 
