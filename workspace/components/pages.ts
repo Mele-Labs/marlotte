@@ -103,7 +103,7 @@ const styledHTML = (all: Stretch[]) => all.map(({ text, kinds }) => MARKS.reduce
 export function wroteIt(by: string | undefined): string {
   if (by?.startsWith('agent:first-mate@')) return 'Written by First mate'
   if (by?.startsWith('agent:')) return 'Written by a crew member'
-  return by === 'person:owner' ? 'Written by you, somewhere else' : 'Saved somewhere else'
+  return by === 'person:owner' ? 'Also written by you' : 'Saved somewhere else'
 }
 function versionHTML(name: string, title: string, retitled: boolean, texts: readonly string[], marks: number[]): string {
   const read = texts.map(readBlock), counts = ordinals(read), blocks = read.map((b, i) =>
@@ -118,18 +118,21 @@ function versionHTML(name: string, title: string, retitled: boolean, texts: read
   const heading = `<h3>${e(named(title))}</h3>`
   return `<article aria-label="${name}"><h2>${name}</h2>${retitled ? differs(heading, 1) : heading}${html}</article>`
 }
-// Why there are two versions.
-export function twoVersions(base: number, saved: PageVersion): string {
+// Why there are two versions, naming who saved the other when that is known.
+export function twoVersions(base: number, saved: PageVersion, by?: string): string {
   // An Engine put back to an older copy can have less than the draft began from.
   if (saved.revision < base) return 'The Engine now has an older version of this Page than the one you began from.'
   // At the revision the draft began from, it can only have taken the place of one shown before.
-  return saved.revision === base ? 'The Engine now has a different version of this Page than the one shown before.' : 'This Page was saved somewhere else after you began.'
+  if (saved.revision === base) return 'The Engine now has a different version of this Page than the one shown before.'
+  if (by === 'person:owner') return 'You saved another version of this Page after you began.'
+  const who = by?.startsWith('agent:first-mate@') ? 'First mate' : by?.startsWith('agent:') ? 'A crew member' : ''
+  return who ? who + ' saved this Page after you began.' : 'This Page was saved somewhere else after you began.'
 }
 export function conflictHTML(id: string, title: string, texts: readonly string[], base: number, saved: PageVersion, by?: string): string {
   const older = saved.revision < base, its = older ? 'older' : 'saved'
   const theirs = saved.paragraphs.map(p => p.text), retitled = title !== saved.title, [a, b, places] = differing(texts, theirs, retitled)
   return `<div data-page-versions><h1 tabindex="-1">Choose a version</h1>
-    <p>${twoVersions(base, saved)}${places ? '' : ' Both versions read the same.'}</p>
+    <p><span data-why>${twoVersions(base, saved, by)}</span>${places ? '' : ' Both versions read the same.'}</p>
     <ul data-choices><li><h2>Your draft</h2><small>Written by you</small><button type="button" data-page-save="${e(id)}" data-mine="true" aria-describedby="keep-mine">Save my draft</button>
       <p id="keep-mine">Replaces the ${its} text. The ${its} version becomes a separate draft Page named “(other version)”.</p></li>
     <li><h2>${older ? 'Older version' : 'Saved version'}</h2><small data-wrote>${wroteIt(by)}</small><button type="button" data-use-saved aria-describedby="keep-saved">Use the ${its} version</button>

@@ -279,7 +279,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
       await me.list(); await me.page('Aft stores'); await me.focus(0)
       await me.key('a', 'meta'); await me.evaluate(`getSelection().selectAllChildren(document.querySelector('[data-words]'))`); await me.type(mine); await me.kept()
       assert.equal(copy('Aft stores', [theirs]).state, 'saved')
-      await me.save(); await me.told('saved somewhere else'); await me.click('[data-page-save]')
+      await me.save(); await me.told('saved another version'); await me.click('[data-page-save]')
       await me.until(`document.querySelector('[data-page-versions]')?.getClientRects().length`, 'the conflict')
       const both = await me.evaluate(`document.querySelector('section.pages:not([hidden])').innerText`)
       assert.ok(both.includes(mine) && both.includes(theirs), both)

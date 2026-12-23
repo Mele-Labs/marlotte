@@ -891,7 +891,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.page.keyboard.press('Meta+s')
       check('a lost request is in doubt', await s.told('Not confirmed as saved'))
       s.engine.edit(page, 'Rota', 'Ana, then Cal')
-      await s.page.keyboard.press('Meta+s'); await s.told('saved somewhere else'); await s.press.click()
+      await s.page.keyboard.press('Meta+s'); await s.told('You saved another version of this Page'); await s.press.click()
       await s.page.waitForSelector('[data-page-versions]')
       const settled = async (s, when) => {
         const said = await s.pane.locator('[role=status]').innerText()
@@ -904,7 +904,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const next = await visit({ engine: s.engine, hostDir: s.hostDir })
       await next.list(); await next.pane.locator('[data-draft]').first().waitFor()
       check('nor in the list after a restart', !/confirm|second copy/i.test((await next.rows()).join()), await next.rows())
-      await next.pane.locator('[data-draft]').click(); await next.told('saved somewhere else'); await next.press.click(); await next.page.waitForSelector('[data-page-versions]')
+      await next.pane.locator('[data-draft]').click(); await next.told('You saved another version of this Page'); await next.press.click(); await next.page.waitForSelector('[data-page-versions]')
       await settled(next, 'after a restart,')
       await next.pane.locator('[data-mine]').click()
       check('and the choice still saves', await next.told('Saved. The other version is a draft') && s.engine.pages.get(page).at(-1).version.paragraphs[0].text === 'Dee, then Ben')
@@ -917,7 +917,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       for (const s of [one, two]) { await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved') }
       await one.write(0, 'Ana, then Cal'); await one.save(); await one.told('Saved')
       await two.write(0, 'Dee, then Ben ' + markup)
-      await two.page.keyboard.press('End'); await two.page.keyboard.press('Enter'); await two.page.keyboard.type('- Post it'); await two.save(); await two.told('saved somewhere else'); await two.press.click()
+      await two.page.keyboard.press('End'); await two.page.keyboard.press('Enter'); await two.page.keyboard.type('- Post it'); await two.save(); await two.told('You saved another version of this Page'); await two.press.click()
       await two.page.waitForSelector('[data-page-versions]')
       const text = await two.pane.innerText()
       check(choice + ': a conflict shows both and never Saved', text.includes('Dee, then Ben ' + markup) && text.includes('Ana, then Cal') && await two.pane.locator('[role=status]').innerText() !== 'Saved')
@@ -931,7 +931,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         const at = await two.page.evaluate(() => [...document.querySelectorAll('[data-page-versions] :is([data-mine], [data-use-saved], article)')].map(x => { const r = x.getBoundingClientRect(); return [x.tagName, r.top, r.bottom] }))
         const heads = await two.page.evaluate(() => [...document.querySelectorAll('[data-choices] li, [data-page-versions] article')].map(x => Math.round(x.getBoundingClientRect().left)))
         check(`${choice}: at ${width} each choice heads its own text`, heads[0] === heads[2] && heads[1] === heads[3] && (width < 700) === (heads[0] === heads[1]), heads)
-        check(`${choice}: at ${width} each says who wrote it`, (await two.pane.locator('[data-choices] small').allInnerTexts()).join('|') === 'Written by you|Written by you, somewhere else', await two.pane.locator('[data-choices]').innerText())
+        check(`${choice}: at ${width} each says who wrote it`, (await two.pane.locator('[data-choices] small').allInnerTexts()).join('|') === 'Written by you|Also written by you', await two.pane.locator('[data-choices]').innerText())
         check(`${choice}: at ${width} both choices are above the texts and in view`, at.map(x => x[0]).join() === 'BUTTON,BUTTON,ARTICLE,ARTICLE' && at[1][2] <= at[2][1] && at[1][2] < 844, at)
       }
       await two.page.setViewportSize({ width: 1440, height: 800 })
@@ -965,7 +965,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.title.fill('Log, winter'); await s.write(19, 'Mine at twenty'); await s.write(49, 'Mine at fifty')
       const theirs = [...all]; theirs[19] = 'Theirs at twenty'; theirs.splice(35, 0, 'Only theirs')
       engine.edit(page, 'Log', ...theirs)
-      await keys.press('Meta+s'); await s.told('saved somewhere else'); await s.press.click(); await s.page.waitForSelector('[data-page-versions]')
+      await keys.press('Meta+s'); await s.told('You saved another version of this Page'); await s.press.click(); await s.page.waitForSelector('[data-page-versions]')
       const bar = s.pane.locator('[data-places]'), next = bar.getByRole('button', { name: 'Next difference' })
       const seen = await bar.boundingBox(), first = await s.pane.locator('h1').boundingBox()
       check(width + ': it opens at the choices, however far down the text was', first.y > 0 && first.y < 300 && seen.y > first.y, [first, seen])
@@ -1007,7 +1007,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const steps = s.pane.locator('[data-step]'), shown = async () => (await steps.evaluateAll(a => a.filter(x => x.getClientRects().length).length)), name = `${width} ${theme} short conflict: `
       await size(1000); await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
       await s.write(0, 'Dee, then Ben'); engine.edit(page, 'Rota', 'Ana, then Cal', 'Low water at six')
-      await s.page.keyboard.press('Meta+s'); await s.told('saved somewhere else'); await s.press.click(); await s.page.waitForSelector('[data-page-versions]'); await s.page.waitForTimeout(100)
+      await s.page.keyboard.press('Meta+s'); await s.told('You saved another version of this Page'); await s.press.click(); await s.page.waitForSelector('[data-page-versions]'); await s.page.waitForTimeout(100)
       const bar = s.pane.locator('[data-places]')
       check(name + 'one difference in view has its count and no steps', (await bar.innerText()).trim() === '1 place differs' && await shown() === 0, await bar.innerText())
       check(name + 'only the two choices look like buttons', await s.pane.locator('[data-page-versions] button:visible').count() === 2)
@@ -1028,7 +1028,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         const s = await visit({ width }), { page, engine } = s, at = engine.write('Log', ...lines)
         await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
         await s.block.nth(44).scrollIntoViewIfNeeded(); await s.pick(44, 5); await page.keyboard.type('!'); engine.edit(at, 'Log', ...theirs)
-        await page.keyboard.press('Meta+s'); await s.told('saved somewhere else')
+        await page.keyboard.press('Meta+s'); await s.told('You saved another version of this Page')
         const scroll = () => page.evaluate(() => document.querySelector('main').scrollTop), was = await scroll()
         const inView = () => page.evaluate(() => { const r = getSelection().getRangeAt(0).getBoundingClientRect(), bar = document.querySelector('[data-pages-bar]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && (bar.bottom <= r.top || bar.top >= r.bottom) })
         // Playwright's own click would scroll to the button first.
@@ -1040,9 +1040,9 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         if (how === 'Escape') await page.keyboard.press('Escape'); else await s.pane.getByRole('button', { name: 'Keep writing' }).click()
         await s.back(`Keep writing, by ${how}, goes back to where he was`, 'Paragraph 45,6,6')
         await page.keyboard.type('?'); check(n('and he writes on there'), await s.block.nth(44).textContent() === 'Entry!? 45 of the harbor log.', await s.block.nth(44).textContent())
-        check(n('with nothing chosen, and still told'), await s.told('saved somewhere else') && await s.press.innerText() === 'Compare versions' && s.engine.pages.get(s.at0).length === 2)
+        check(n('with nothing chosen, and still told'), await s.told('You saved another version of this Page') && await s.press.innerText() === 'Compare versions' && s.engine.pages.get(s.at0).length === 2)
         await s.told('Your draft is safe'); await s.pane.locator('[data-back]').click(); await s.pane.locator('[data-draft]').first().waitFor(); await s.pane.locator('[data-draft]').click()
-        check(n('opened again it is his text, not the choice'), await s.block.count() === 60 && await s.told('saved somewhere else'))
+        check(n('opened again it is his text, not the choice'), await s.block.count() === 60 && await s.told('You saved another version of this Page'))
         await sound(n('back from two versions'), s); await s.close()
       }
       let s = await written(); await s.pane.locator('[data-mine]').click(); await s.told('The other version is a draft')
@@ -1238,7 +1238,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       s.engine.edit(s.at, 'Night orders', 'Theirs'); await s.press.click(); await s.page.waitForSelector('[data-page-versions]')
       return Object.assign(s, { status: s.pane.locator('[role=status]'), texts: () => s.drafts().map(d => d.parts[0].text).sort().join() })
     }
-    const FROM = { older: 'The Engine now has an older version of this Page than the one you began from.', other: 'This Page was saved somewhere else after you began.', same: 'The Engine now has a different version of this Page than the one shown before.' }
+    const FROM = { older: 'The Engine now has an older version of this Page than the one you began from.', other: 'You saved another version of this Page after you began.', same: 'The Engine now has a different version of this Page than the one shown before.' }
     const TOLD = { older: 'The Engine now has only an older version. The one shown before is a draft on this Mac.', other: 'The Engine now has a different version. The one shown before is a draft on this Mac.' }
     // The draft began from 2 and was shown 3. The Engine goes back, and may be saved to again.
     const moves = { older: [1, [], TOLD.older, FROM.older], base: [2, [], TOLD.older, FROM.same], same: [2, ['Different'], TOLD.other, FROM.other], higher: [2, ['Different', 'Different again'], TOLD.other, FROM.other] }
@@ -1626,7 +1626,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         'the Engine is away': [s => { s.engine.off = true }, 'isn’t answering', 'Save'],
         'the Engine is too old': [s => { s.engine.old = true }, 'needs an update', ''],
         'the answer is lost': [s => { s.engine.lose = 'reply' }, 'Not confirmed as saved', 'Try again'],
-        'the Page was saved elsewhere': [s => s.engine.edit(s.at0, 'Harbor notes', 'Theirs'), 'saved somewhere else after you began', 'Compare versions'],
+        'the Page was saved elsewhere': [s => s.engine.edit(s.at0, 'Harbor notes', 'Theirs'), 'You saved another version of this Page after you began', 'Compare versions'],
         'it has no title': [async s => { await s.title.fill(''); await s.click(1, 5) }, 'Add a title to save.', ''],
       }
       for (const [name, [make, said, button]] of Object.entries(cases)) {
@@ -2098,7 +2098,7 @@ on a second line with snake_case_name and 2 * 3 * 4</p>
     await part('two writers, one block', async () => {
       const s = await shared(['One', 'Two']), keys = s.page.keyboard
       await s.block.first().click(); await keys.press('End'); await keys.type(' mine'); s.mate(set(0, 'One hers')); await s.look()
-      check('his words are not touched', await s.drawn() === 'One mine|Two', await s.drawn()); await later(s, 11); await s.told('saved somewhere else')
+      check('his words are not touched', await s.drawn() === 'One mine|Two', await s.drawn()); await later(s, 11); await s.told('First mate saved this Page after you began')
       check('the save finds it, and he can compare', await s.press.innerText() === 'Compare versions' && s.texts() === 'One hers|Two', s.texts())
       await s.press.click(); const both = await s.pane.locator('article').allInnerTexts(); check('with both texts', /One mine/.test(both[0]) && /One hers/.test(both[1]), both)
       await s.look(); check('which stay while he chooses', await s.pane.locator('article').count() === 2)
@@ -2139,7 +2139,7 @@ on a second line with snake_case_name and 2 * 3 * 4</p>
     })
     // A script, once a conflict over one block has been found, with no act of his since.
     await part('two writers, a script and one block', async () => {
-      const s = await shared(['One', 'Two']); await s.block.first().click(); await s.page.keyboard.press('End'); await s.page.keyboard.type(' mine'); s.mate(set(0, 'One hers')); await later(s, 12); await s.told('saved somewhere else')
+      const s = await shared(['One', 'Two']); await s.block.first().click(); await s.page.keyboard.press('End'); await s.page.keyboard.type(' mine'); s.mate(set(0, 'One hers')); await later(s, 12); await s.told('First mate saved this Page after you began')
       const got = await s.page.evaluate(async () => { const e = document.querySelector('[data-page-editor]'), [page] = e.dataset.page.split(':'), P = window.offlineVoyage.pages
         const parts = [...e.querySelectorAll('[data-page-block]')].map(b => ({ key: b.dataset.pageBlock, id: b.dataset.paragraph || null, text: b.querySelector('[data-words]').textContent })), d = { id: e.dataset.pageEditor, page, base: 2, title: 'Rota', parts }
         const kept = await P.keep(d, 1), moved = e.dataset.page; e.dataset.page = page + ':2'; P.joined(d); const said = [kept.state, (await P.save(d)).state, (await P.save({ ...d, base: 1 })).state]; e.dataset.page = moved; return said })
@@ -2158,6 +2158,15 @@ on a second line with snake_case_name and 2 * 3 * 4</p>
       if (s.engine.off) { check(when + ': on this Mac till then', s.drafts().length === 1); s.engine.off = false; for (let i = 0; i < 6; i++) { await later(s, 60); await s.page.waitForTimeout(120) } }
       check(when + ': it is joined and saved without him', s.texts() === want && !s.drafts().length, [s.texts(), s.drafts()]); check(when + ': the list says so', !await s.pane.locator('[data-draft]').count(), await s.rows())
       await s.pane.locator('[data-page]').first().click(); await s.block.first().waitFor(); check(when + ': and it is there', await s.drawn() === want, await s.drawn()); const e = await s.errors(); check(when + ': no error', !e[0].length && !e[1], e); await s.close()
+    })
+    await part('who saved the other version', async () => {
+      for (const [by, why, column] of [['agent:first-mate@example', 'First mate saved this Page after you began.', 'Written by First mate'], ['person:owner', 'You saved another version of this Page after you began.', 'Also written by you'], [undefined, 'This Page was saved somewhere else after you began.', 'Saved somewhere else']]) {
+        const s = await shared(['One', 'Two']); await s.block.first().click(); await s.page.keyboard.press('End'); await s.page.keyboard.type(' mine'); s.engine.edit(s.id, 'Rota', 'One hers', 'Two'); s.engine.pages.get(s.id).at(-1).saved_by = by
+        await s.page.keyboard.press('Meta+s'); check(`${by}: the bar says so`, await s.told('Not saved. ' + why)); await s.press.click(); await s.page.waitForSelector('[data-page-versions]')
+        const words = async () => [await s.pane.locator('[data-why]').innerText(), await s.pane.locator('[data-wrote]').innerText()]; check(`${by}: so do both versions`, (await words()).join('|') === [why, column].join('|'), await words()); const { hostDir, engine } = s; await s.close()
+        // The app opens again, where nothing has said yet who it was.
+        const again = await visit({ engine, hostDir }); await again.list(); await again.pane.locator('[data-draft]').first().click(); check(`${by}: and when it is opened again`, await again.told('Not saved. ' + why)); await again.close()
+      }
     })
     await part('two writers, he leaves a clash', async () => {
       const s = await shared(['One', 'Two']); await s.block.first().click(); await s.page.keyboard.press('End'); await s.page.keyboard.type(' mine'); s.mate(set(0, 'One hers')); await s.pane.locator('[data-back]').click(); for (let i = 0; i < 4; i++) { await later(s, 20); await s.page.waitForTimeout(120) }
@@ -2196,7 +2205,7 @@ on a second line with snake_case_name and 2 * 3 * 4</p>
       const e = await s.errors(); check(n('no error'), !e[0].length && !e[1], e); await s.close()
     })
     await part('two writers, an editor that is gone', async () => {
-      const s = await shared(['One', 'Two', 'Three']), keys = s.page.keyboard; s.mate(set(1, 'Two hers')); await s.look(); await s.block.first().click(); await keys.press('End'); await keys.type(' mine'); s.mate(set(0, 'One hers')); await keys.press('Meta+s'); await s.told('saved somewhere else')
+      const s = await shared(['One', 'Two', 'Three']), keys = s.page.keyboard; s.mate(set(1, 'Two hers')); await s.look(); await s.block.first().click(); await keys.press('End'); await keys.type(' mine'); s.mate(set(0, 'One hers')); await keys.press('Meta+s'); await s.told('First mate saved this Page after you began')
       if (await s.press.isVisible()) await s.press.click(); await s.pane.locator('[data-mine]').click(); await s.block.nth(2).click(); await keys.press('Home'); await keys.press('ArrowRight'); await keys.press('Enter'); await later(s, 9); await s.page.waitForTimeout(100)
       const e = await s.errors(); check('its marks end with it', !e[0].length && !e[1], e); await s.close()
     })
@@ -2324,7 +2333,7 @@ on a second line with snake_case_name and 2 * 3 * 4</p>
       const s = await opened(), { page, engine } = s, keys = page.keyboard
       await keys.type(' and Ben'); engine.edit(s.id, 'Rota', 'Cal'); let go; engine.during = () => new Promise(done => { go = done })
       await later(s, 11); await page.waitForTimeout(60); await keys.type(', mid'); engine.during = undefined; go()
-      check('a save never goes over another version', await s.told('saved somewhere else') && s.texts().join('/') === 'Ana/Cal', s.texts())
+      check('a save never goes over another version', await s.told('You saved another version of this Page') && s.texts().join('/') === 'Ana/Cal', s.texts())
       await keys.type('-word'); check('and he keeps writing, in the same place', await s.block.first().textContent() === 'Ana and Ben, mid-word' && !await page.locator('[data-page-versions]').isVisible())
       const n = calls(s).length; await later(s, 600); await s.pane.locator('[data-back]').click(); await page.waitForTimeout(200)
       check('and it is not tried again', calls(s).length === n && s.texts().length === 2); check('the draft has it all', JSON.parse(fs.readFileSync(path.join(s.hostDir, 'page-drafts-v1', fs.readdirSync(path.join(s.hostDir, 'page-drafts-v1'))[0]), 'utf8')).draft.parts[0].text === 'Ana and Ben, mid-word'); await s.close()
@@ -2410,7 +2419,7 @@ on a second line with snake_case_name and 2 * 3 * 4</p>
     })
     await part('stopped while comparing', async () => {
       const engine = pagesEngine(), id = engine.write('Rota', 'Ana'), s = await visit({ engine })
-      await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved'); await s.write(0, 'Dee'); engine.edit(id, 'Rota', 'Cal'); await s.save(); await s.told('saved somewhere else'); await s.press.click(); await s.page.waitForSelector('[data-page-versions]')
+      await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved'); await s.write(0, 'Dee'); engine.edit(id, 'Rota', 'Cal'); await s.save(); await s.told('You saved another version of this Page'); await s.press.click(); await s.page.waitForSelector('[data-page-versions]')
       await s.page.evaluate(() => window.__press.menu('lost'))
       check('stopped while comparing: his text is there to copy, with nothing to press', await s.told('Marlotte has stopped saving') && await s.block.first().textContent() === 'Dee' && !await s.press.isVisible() && !await s.pane.locator('[data-mine]').count()); await s.close()
     })
@@ -2471,13 +2480,13 @@ on a second line with snake_case_name and 2 * 3 * 4</p>
       await s.pane.locator('[data-new-page]').click(); await s.write(0, 'Night orders'); await s.told('Add a title to save.')
       await s.pane.locator('[data-back]').click(); await s.pane.locator('[data-draft]').first().waitFor(); await s.shoot(name('list')); await sound(name('list'), s)
       await s.pane.locator(`[data-page="${asked}"]`).click(); await s.told('Saved'); await s.shoot(name('long-title'))
-      await s.block.last().click(); await s.page.keyboard.press('End'); await s.page.keyboard.type(' Bring lamps.'); engine.edit(asked, 'Asked', 'Theirs'); await s.page.keyboard.press('Meta+s'); await s.told('saved somewhere else'); await s.shoot(name('elsewhere')); await sound(name('elsewhere'), s)
+      await s.block.last().click(); await s.page.keyboard.press('End'); await s.page.keyboard.type(' Bring lamps.'); engine.edit(asked, 'Asked', 'Theirs'); await s.page.keyboard.press('Meta+s'); await s.told('You saved another version of this Page'); await s.shoot(name('elsewhere')); await sound(name('elsewhere'), s)
       await s.pane.locator('[data-back]').click(); await s.idle()
       await s.pane.locator(`[data-page="${rota}"]`).click(); await s.told('Saved'); await s.shoot(name('page')); await sound(name('page'), s)
       await s.write(1, 'Ana has the first watch and Dee has the second.')
       engine.edit(rota, 'Watch rota', 'This week', 'Ana has the first watch and Cal has the second.')
       await s.kept(); await s.shoot(name('draft'))
-      await s.save(); await s.told('saved somewhere else'); await s.press.click(); await s.page.waitForSelector('[data-page-versions]')
+      await s.save(); await s.told('You saved another version of this Page'); await s.press.click(); await s.page.waitForSelector('[data-page-versions]')
       await s.shoot(name('conflict')); await sound(name('conflict'), s)
       const last = engine.write('Lamp room', 'Wicks trimmed.'); await s.pane.locator('[data-back]').click(); await s.idle(); await s.pane.locator(`[data-page="${last}"]`).click(); await s.told('Saved')
       await s.write(0, 'Wicks trimmed. Oil is low.'); engine.pages.delete(last); await s.save(); await s.told('no longer has this Page. Your draft is safe'); await s.shoot(name('gone')); await sound(name('gone'), s)

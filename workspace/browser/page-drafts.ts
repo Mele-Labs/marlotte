@@ -347,6 +347,22 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   let list: PageList | undefined
   let asked = 0, turn = 0
   let refreshStatus = () => {}
+  // Who saved each version that met a draft. The version itself doesn't say, so it is asked for once.
+  const writers = new Map<string, string | undefined>()
+  function wrote(w: Writing): string | undefined {
+    const { page, revision } = w.conflict!, key = page + ':' + revision
+    const by = writers.get(key) ?? list?.pages?.find((p) => p.page === page && p.revision === revision)?.by
+    if (by || writers.has(key)) return by
+    writers.set(key, undefined)
+    void port.read(page, revision).then((said) => {
+      if (said.state !== 'ok' || !said.by) return
+      writers.set(key, said.by)
+      if (w !== shown || w.conflict?.page !== page || w.conflict.revision !== revision) return
+      refreshStatus()
+      const why = pane.querySelector('[data-why]'), who = pane.querySelector('[data-wrote]')
+      if (why && who) [why.textContent, who.textContent] = [twoVersions(w.base, w.conflict, said.by), wroteIt(said.by)]
+    }, () => {})
+  }
   let steps: Omit<ReturnType<typeof writer>, 'title' | 'body' | 'tools'> | undefined
 
   // Drafts are kept one at a time, in order.
@@ -556,6 +572,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
         // The desktop gives what the two began from only when they join.
         w.conflict = said.state === 'conflict' ? (said.from && !from ? undefined : said.current) : ['unsent', 'unkept', 'stale'].includes(said.state) ? from : undefined
         w.pending = said.pending ?? w.pending
+        if (said.state === 'conflict' && said.current && said.by) writers.set(said.current.page + ':' + said.current.revision, said.by)
         w.note = w.missed = said.state === 'conflict' ? '' : notSaved(said)
         w.old = said.state === 'unsupported'
         w.gone = false
@@ -614,7 +631,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     if (w.old) return (w.pending ? 'Not confirmed as saved. ' : '') + 'This Engine needs an update before it can save Pages.' +
       (onMac(w) ? ' Your draft is safe on this Mac.' : '') + ' After the update, open this Page again to save.'
     if (w.pending) return (w.note || 'Not confirmed as saved.') + (onMac(w) ? ' Your text is safe on this Mac. Trying again won’t make a second copy.' : '')
-    if (w.conflict && steps) return 'Not saved. ' + twoVersions(w.base, w.conflict) + (onMac(w) ? ' Your draft is safe on this Mac.' : '')
+    if (w.conflict && steps) return 'Not saved. ' + twoVersions(w.base, w.conflict, wrote(w)) + (onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (w.note) return w.note + (missed(w) && onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (over(w)) return 'This Page is too long to save. Shorten it or split it in two.' + (onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (asks(w)) return 'Draft on this Mac. Press Save to save this Page.'
@@ -783,10 +800,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     box.append(bar)
     if (compared && w.conflict) {
       const choice = element('div')
-      const { page, revision } = w.conflict, by = list?.pages?.find((p) => p.page === page && p.revision === revision)?.by
-      choice.innerHTML = conflictHTML(w.id, w.doc.title, pageParts(w.doc).map((p) => p.text), w.base, w.conflict, by)
-      // The version itself doesn't say who wrote it.
-      if (!by) void port.read(page, revision).then((said) => { if (said.state === 'ok') choice.querySelector('[data-wrote]')!.textContent = wroteIt(said.by) }, () => {})
+      choice.innerHTML = conflictHTML(w.id, w.doc.title, pageParts(w.doc).map((p) => p.text), w.base, w.conflict, wrote(w))
       choice.querySelector<HTMLButtonElement>('[data-page-save]')!.onclick = () => save(w, true)
       choice.querySelector<HTMLButtonElement>('[data-use-saved]')!.onclick = () => void takeSaved(w)
       // Down the Page a place at a time, in your draft and then in the saved version.
