@@ -7,6 +7,9 @@
 - The app and production CLI reach the Engine only through marlotte-engine-api and marlotte-engine-client.
 
 - Every workspace member is classified below. A new crate fails the check until it is.
+- The desktop app keeps no store of its own that is not listed in APP_WRITES. The Engine owns shared
+  state, so a new file, database or browser store in the app fails until it moves to the Engine or its
+  reason to stay on this Mac is written below.
 
 Reads `cargo metadata --locked --features marlotte-crew-bridge/node` unless --metadata names a saved copy.
 The saved graph must also include the desktop bridge feature.
@@ -21,8 +24,12 @@ What it cannot see. A pass means only that no declared dependency breaks these r
 - Dev-dependencies of a crate's own dependencies are skipped: they never reach it.
 - The CLI starts integration servers only in tests. Skip its dev edges at the root.
 - Delivery has no contract for this boundary.
+- App stores are found by the name of the call that writes, in desktop/ and workspace/, tests and tools
+  aside. A write by another name, or a new kind of record sent through a listed call, is not seen.
 """
 import json
+import pathlib
+import re
 import subprocess
 import sys
 
@@ -31,6 +38,21 @@ APP = {"marlotte", "marlotte-app", "marlotte-approvals", "marlotte-crew-bridge"}
 ENGINE_ONLY = {"marlotte-engine", "marlotte-engined"}
 CLI = {"marlotte-cli"}
 UNCHECKED = {"marlotte-delivery"}
+
+# File: (how many writing calls it has, why they stay on this Mac). "Earlier" was there before this
+# check and has not been judged against the rule; the check only stops it growing.
+WRITES = re.compile(r"\b(?:writeJson|writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|writeSync)\(|\bDatabaseSync\b|\blocalStorage\b|\bindexedDB\b")
+APP_WRITES = {
+    "desktop/pages-main.cjs": (1, "a Page draft the Engine has not accepted yet"),
+    "desktop/private-files.cjs": (3, "the shared helper itself"),
+    "desktop/development-bundle.mjs": (1, "builds the app"),
+    "desktop/package.mjs": (2, "builds the app"),
+    **{f"desktop/{name}.cjs": (count, "Earlier") for name, count in {
+        "agent-custody": 2, "assignment": 1, "attended": 2, "build": 2, "crew-host": 4, "crew-review": 1,
+        "crew-supervisor": 2, "dialogue-outbox": 1, "inspection": 2, "opening-store": 3, "operator": 1,
+        "pilot-change": 3, "pilot-evidence": 1, "pilot-suite-history": 1, "profile": 2, "review-broker": 1,
+        "review-recovery": 2, "sitting": 1, "voyage-evidence": 1}.items()},
+}
 
 
 def ui_toolkit(name):
@@ -88,6 +110,22 @@ for crate in sorted((APP | CLI) & members.keys()):
         if names[pkg] in ENGINE_ONLY:
             problems.append(f"{crate}: links {names[pkg]} via {' -> '.join(path)}; use marlotte-engine-client")
             break
+
+root = pathlib.Path(__file__).resolve().parent.parent
+found = {}
+for file in [*root.glob("desktop/*.cjs"), *root.glob("desktop/*.mjs"), *root.glob("workspace/**/*.ts"), *root.glob("workspace/**/*.cjs")]:
+    name = file.relative_to(root).as_posix()
+    if "node_modules" in name or "/tests/" in name or name.startswith("workspace/tools/"):
+        continue
+    if count := sum(len(WRITES.findall(line)) for line in file.read_text().splitlines()):
+        found[name] = count
+for name in sorted(found.keys() | APP_WRITES.keys()):
+    have, listed = found.get(name, 0), APP_WRITES.get(name, (0,))[0]
+    if have > listed:
+        problems.append(f"{name}: writes its own records in {have} places, {listed} listed. The Engine owns shared state: "
+                        "record it there, or say in APP_WRITES why it stays on this Mac")
+    elif have < listed:
+        problems.append(f"{name}: writes in {have} places, {listed} listed; lower it in APP_WRITES")
 
 for p in problems:
     print(p)
