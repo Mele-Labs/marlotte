@@ -1,6 +1,6 @@
 //! U2-U12 of the crew-messaging plan (§5, U table), against disposable homes. U1, the lock, is held by
-//! `marlotte-fleetd` and tested there. The tests move a store from 7, the dogfood store's schema, to 8, and
-//! `every_schema_upgrade_starts_from_reaches_8_and_rolls_back` moves stores at 4, 5 and 6 there too.
+//! `marlotte-fleetd` and tested there. The tests move a store from 8, the schema before this build's, to 9, and
+//! `every_schema_upgrade_starts_from_reaches_9_and_rolls_back` moves stores at 4, 5, 6 and 7 there too.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -11,10 +11,10 @@ use serde_json::Value;
 use super::super::{LATEST, MIGRATIONS};
 use super::*;
 
-/// The schema the U-tests upgrade from: 7, where the dogfood store is. An Engine's start refuses a store below 8
-/// that holds anything, so `upgrade` is the way forward from each of 4, 5, 6 and 7.
+/// The schema the U-tests upgrade from: 8, the crew structure's. An Engine's start refuses a store below 9 that
+/// holds anything, so `upgrade` is the way forward from each of 4, 5, 6, 7 and 8.
 fn previous() -> u32 {
-    7
+    8
 }
 
 /// Applies this build's migrations up to `to`, with the ledger rows each writes from 6 on.
@@ -259,6 +259,21 @@ fn a_store_from_a_newer_engine_or_no_store_is_refused_untouched() {
 /// Writes a record in every table the upgrade left, and changes a setting and an old report. The crew build's
 /// owner row is written by the migration itself, so it is changed rather than added.
 fn write_after_upgrade(home: &Path) {
+    write_up_to_schema_8(home);
+    Connection::open(home.join(STORE))
+        .unwrap()
+        .execute_batch(
+            r#"INSERT INTO page_version (ship, page, revision, content, saved_by, saved_at)
+                 VALUES ('marlotte', 'pg_1', 1, '{"title":"Kept"}', 'person:owner', 4);
+             INSERT INTO page_access (ship, page, revision, binding, epoch, allowed) VALUES ('marlotte', 'pg_1', 1, 'bd_1', 1, 1);
+             INSERT INTO page_receipt (key, receipt, recorded_at, writer, call, result)
+                 VALUES ('k', 'rc_2', 4, 'person:owner', '{}', '{}');"#,
+        )
+        .unwrap();
+}
+
+/// A record in every table a store at 8 has, beside those [`home_at`] wrote.
+fn write_up_to_schema_8(home: &Path) {
     let conn = Connection::open(home.join(STORE)).unwrap();
     conn.execute_batch(&format!(
         "INSERT INTO reports (created_at, note) VALUES (2, 'after');
@@ -311,7 +326,7 @@ fn write_after_upgrade(home: &Path) {
 
 #[test]
 fn u10_every_record_written_after_the_upgrade_is_in_the_checked_export() {
-    for from in [6, previous()] {
+    for from in [6, 7, previous()] {
         let (dir, home) = home_at(from);
         let Upgrade::Upgraded { backup, .. } = upgrade(&home).unwrap() else { panic!("{from}: not upgraded") };
         write_after_upgrade(&home);
@@ -356,7 +371,7 @@ fn u10_every_record_written_after_the_upgrade_is_in_the_checked_export() {
             "crew_owner", "crew_owner_replaced", "crew_role", "crew_claim", "crew_binding", "crew_thread", "crew_thread_party", "crew_message",
             "crew_message_state", "crew_agreement", "authority_authorization", "authority_consumed", "authority_request",
             "authority_use", "authority_outcome", "authority_usage", "authority_log", "authority_consequential_path",
-            "crew_structure", "crew_structure_role",
+            "crew_structure", "crew_structure_role", "page_version", "page_access", "page_receipt",
         ] {
             assert_eq!(rows(table).len(), 1, "{table}");
         }
@@ -661,12 +676,12 @@ fn an_engine_refuses_the_old_store_until_upgrade_runs_and_then_starts() {
     assert_eq!(version(&home.join(STORE)), LATEST);
 }
 
-/// A-011: migration, rollback and upgrading again from 4, 5, 6 and 7. At 6 and 7 a First mate is bound. From 6 its
+/// A-011: migration, rollback and upgrading again from 4, 5, 6, 7 and 8. From 6 a First mate is bound. At 6 its
 /// authorizations come up held, and the rollback puts the store back without them. From 7 the authority store is
 /// already there, and the crew structure's migration adds nothing to it.
 #[test]
-fn every_schema_upgrade_starts_from_reaches_8_and_rolls_back() {
-    for from in [4, 5, 6, 7] {
+fn every_schema_upgrade_starts_from_reaches_9_and_rolls_back() {
+    for from in [4, 5, 6, 7, 8] {
         let (dir, home) = home_at(from);
         if from >= 6 {
             Connection::open(home.join(STORE))
@@ -689,7 +704,7 @@ fn every_schema_upgrade_starts_from_reaches_8_and_rolls_back() {
         let conn = Connection::open(home.join(STORE)).unwrap();
         let ledger: Vec<u32> =
             conn.prepare("SELECT id FROM schema_migrations ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
-        assert_eq!(ledger, [1, 2, 4, 5, 6, 7, 8], "{from}");
+        assert_eq!(ledger, [1, 2, 4, 5, 6, 7, 8, 9], "{from}");
         let (held, live): (i64, i64) = conn
             .query_row("SELECT count(*) FILTER (WHERE held = 1), count(*) FILTER (WHERE held = 0) FROM authority_authorization", [], |r| {
                 Ok((r.get(0)?, r.get(1)?))
@@ -707,7 +722,8 @@ fn every_schema_upgrade_starts_from_reaches_8_and_rolls_back() {
         assert_eq!(version(&home.join(STORE)), from);
         let tables = super::tables(&read_only(&home.join(STORE)).unwrap()).unwrap();
         assert_eq!(tables.iter().any(|t| t.starts_with("authority_")), from >= 7, "{from}: {tables:?}");
-        assert!(!tables.iter().any(|t| t.starts_with("crew_structure")), "{from}: {tables:?}");
+        assert_eq!(tables.iter().any(|t| t.starts_with("crew_structure")), from >= 8, "{from}: {tables:?}");
+        assert!(!tables.iter().any(|t| t.starts_with("page_")), "{from}: {tables:?}");
 
         // Simulate the restored schema-6 Engine making a new legacy file because
         // the old one is gone. The private file belongs to the pre-rollback store.
@@ -760,10 +776,112 @@ fn chart_upgrade_and_rollback_preserve_both_live_and_held_authorizations() {
     };
     let before = rows();
     assert_eq!(before.len(), 2);
-    let Upgrade::Upgraded { from: 7, to: 8, backup, .. } = upgrade(&home).unwrap() else { panic!("expected 7 to 8") };
+    let Upgrade::Upgraded { from: 7, to: 9, backup, .. } = upgrade(&home).unwrap() else { panic!("expected 7 to 9") };
     assert_eq!(rows(), before);
     assert!(matches!(rollback(&home, &backup, &dir.path().join("export")).unwrap(), Rollback::RolledBack { schema: 7, .. }));
     assert_eq!(rows(), before);
-    assert!(matches!(upgrade(&home).unwrap(), Upgrade::Upgraded { from: 7, to: 8, .. }));
+    assert!(matches!(upgrade(&home).unwrap(), Upgrade::Upgraded { from: 7, to: 9, .. }));
     assert_eq!(rows(), before);
+}
+
+/// A schema 8 store holding rows in every table goes to 9 with each of them as it was, and the Pages tables empty.
+#[test]
+fn a_schema_8_store_with_rows_in_every_table_reaches_9_unchanged() {
+    let (_dir, home) = home_at(8);
+    write_up_to_schema_8(&home);
+    Connection::open(home.join(STORE))
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO narratives (id, subject, caller_kind, caller_id, binding, recorded_at, basis_seq, body, key, call)
+             VALUES ('nr_1', 'ship', 'agent', 'first-mate@marlotte', 'bd_1', 3, 1, '{}', 'k1', '{}')",
+        )
+        .unwrap();
+    // The rows above left the owner's row unlike the token beside the store, which an upgrade settles by replacing
+    // the owner. Put them back in step, so only the migration can change a row.
+    let token = fs::read(home.join("owner.token")).unwrap();
+    Connection::open(home.join(STORE))
+        .unwrap()
+        .execute("UPDATE crew_owner SET token_sha256 = ?1", [crate::registry::sha256_hex(&token)])
+        .unwrap();
+    let before = summarize(&read_only(&home.join(STORE)).unwrap()).unwrap();
+    for (table, summary) in &before {
+        assert!(summary["rows"].as_u64().unwrap() > 0, "{table} holds a row");
+    }
+
+    upgraded(&home);
+    let conn = read_only(&home.join(STORE)).unwrap();
+    let after = summarize(&conn).unwrap();
+    for (table, summary) in &before {
+        if table != "schema_migrations" {
+            assert_eq!(&after[table], summary, "{table} kept as it was");
+        }
+    }
+    let new: Vec<_> = after.keys().filter(|t| !before.contains_key(*t)).collect();
+    assert_eq!(new, ["page_access", "page_receipt", "page_version"]);
+    for table in new {
+        assert_eq!(after[table]["rows"], 0, "{table}");
+    }
+    let mut stmt = conn.prepare("SELECT id FROM schema_migrations ORDER BY id").unwrap();
+    let ledger: Vec<u32> = stmt.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    assert_eq!(ledger, [1, 2, 4, 5, 6, 7, 8, 9]);
+}
+
+/// A stop at the backup or the manifest leaves the store at 8 as it was, and a rerun finishes. `u6` covers the
+/// migration itself.
+#[test]
+fn an_upgrade_stopped_at_the_backup_or_the_manifest_leaves_8_and_a_rerun_finishes() {
+    for faults in [
+        Faults { backup_write: true, ..Faults::default() },
+        Faults { manifest_write: true, ..Faults::default() },
+    ] {
+        let (_dir, home) = home_at(8);
+        write_up_to_schema_8(&home);
+        let before = summarize(&read_only(&home.join(STORE)).unwrap()).unwrap();
+        let error = upgrade_with(&home, &faults).unwrap_err();
+        assert!(error.contains("Nothing was changed") || error.contains("The store was not changed"), "{error}");
+        assert_eq!(version(&home.join(STORE)), 8);
+        assert_eq!(summarize(&read_only(&home.join(STORE)).unwrap()).unwrap(), before);
+        upgraded(&home);
+        assert_eq!(version(&home.join(STORE)), 9);
+    }
+}
+
+/// Pages saved through the Engine after the upgrade: the rollback exports them, checked, and puts 8 back without
+/// them. Upgrading again works, and starts with no Pages.
+#[test]
+fn pages_saved_after_the_upgrade_are_in_the_checked_export_and_8_is_restored() {
+    use marlotte_engine_api::{Call, Caller, Credential};
+    use serde_json::json;
+    let (dir, home) = home_at(8);
+    let (backup, _) = upgraded(&home);
+    let engine = crate::Engine::open(&home).unwrap();
+    let token = fs::read(home.join("private/owner.token")).unwrap();
+    let owner = Caller::presenting(Credential::Owner { token_sha256: crate::registry::sha256_hex(&token) }, Some(501));
+    let change = json!({"kind": "create", "title": "Kept", "paragraphs": ["Written after the upgrade"]});
+    let saved = engine.dispatch(
+        Call::new("pages.save", json!({"ship": "marlotte", "change": change})).with_idempotency_key("save"),
+        &owner,
+    );
+    assert!(saved.ok, "{:?}", saved.error);
+    drop(engine);
+
+    let export = dir.path().join("export");
+    assert!(matches!(rollback(&home, &backup, &export).unwrap(), Rollback::RolledBack { schema: 8, .. }));
+    let manifest: Value = serde_json::from_slice(&fs::read(export.join(MANIFEST)).unwrap()).unwrap();
+    for (table, holds) in [("page_version", "Written after the upgrade"), ("page_receipt", "Written after the upgrade")] {
+        let bytes = fs::read(export.join(format!("{table}.jsonl"))).unwrap();
+        assert_eq!(manifest["tables"][table]["rows"], 1, "{table}");
+        assert_eq!(manifest["tables"][table]["sha256"], hex(&Sha256::digest(&bytes)), "{table}");
+        assert!(String::from_utf8(bytes).unwrap().contains(holds), "{table}");
+    }
+    let restored = read_only(&home.join(STORE)).unwrap();
+    assert_eq!(version(&home.join(STORE)), 8);
+    assert_eq!(summarize(&restored), summarize(&read_only(&backup).unwrap()));
+    assert!(!super::tables(&restored).unwrap().iter().any(|t| t.starts_with("page_")));
+    drop(restored);
+
+    upgraded(&home);
+    assert_eq!(version(&home.join(STORE)), 9);
+    assert_eq!(summarize(&read_only(&home.join(STORE)).unwrap()).unwrap()["page_version"]["rows"], 0);
+    drop(crate::Engine::open(&home).expect("starts after upgrading again"));
 }

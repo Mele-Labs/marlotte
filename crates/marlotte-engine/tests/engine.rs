@@ -671,6 +671,12 @@ fn catalogue_lists_every_operation_with_schemas() {
             ("authority.outcome".into(), 1, Value::Null),
             #[cfg(crew_messaging)]
             ("authority.usage".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("pages.read".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("pages.save".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("pages.list".into(), 1, Value::Null),
         ]
     );
     let create = &catalogue["operations"][2]["input_schema"];
