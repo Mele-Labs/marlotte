@@ -5,6 +5,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { finished } from 'node:stream/promises'
 import assert from 'node:assert/strict'
 
 const run = (c, ...args) => execFileSync(c, args, { encoding: 'utf8' }).trim()
@@ -54,7 +55,8 @@ export async function prepareBundle({ out, stage, name, profile, silent, STOCK_Z
   fs.unlinkSync(c + '/Resources/default_app.asar')
   const a = c + '/Resources/app.asar'
   async function archive() {
-    await asar.createPackage(stage, a)
+    // It resolves before the last files are written. Sealed then, they can be blank for good.
+    await finished(await asar.createPackage(stage, a))
     if (pb('Print').includes('ElectronAsarIntegrity')) pb('Delete :ElectronAsarIntegrity')
     pb('Add :ElectronAsarIntegrity dict')
     pb('Add :ElectronAsarIntegrity:Resources/app.asar dict')
