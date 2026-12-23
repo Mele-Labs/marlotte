@@ -317,9 +317,10 @@ async function start(root) {
   process.on('SIGTERM', () => void closing.close([...views], true))
   // scripts/try-marlotte says that the folder a disposable build saves in is gone.
   if (pkg.base) process.on('SIGUSR2', () => { for (const v of views) v.send('menu', 'lost') })
+  // Pages drafts rely on one window: see ONE WINDOW ONLY in pages-main.cjs before raising this.
+  const windows = codex || work || journey ? 1 : 2
   function windowForDraft() {
-    // Pages drafts rely on one window: see ONE WINDOW ONLY in pages-main.cjs before raising this.
-    if (views.size >= (codex || work || journey ? 1 : 2) || closing.closing) return
+    if (views.size >= windows || closing.closing) return
     const win = new BrowserWindow({
       show: false,
       focusable: !silent,
@@ -387,7 +388,8 @@ async function start(root) {
         {
           label: 'File',
           submenu: [
-            { label: 'New Window', accelerator: 'Cmd+N', click: windowForDraft },
+            // Left out where the app keeps to one window.
+            ...(windows > 1 ? [{ label: 'New Window', accelerator: 'Cmd+N', click: windowForDraft }] : []),
             { role: 'close' },
           ],
         },

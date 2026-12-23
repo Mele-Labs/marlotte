@@ -4559,15 +4559,27 @@ function crewChart(port: StructurePort, roster: () => CrewView, visit: (name: st
     dirty = false
     body.replaceChildren()
     say('Reading the crew…')
+    if (await read(mine) || generation !== mine || !page.isConnected) return
+    say('Couldn’t verify the crew structure.')
+    body.append(button('Try again', load))
+    // Every other page comes back by itself once the Engine answers, and so does this one.
+    const again = () => void window.setTimeout(async () => {
+      if (generation === mine && page.isConnected && !await read(mine)) again()
+    }, 3000)
+    again()
+  }
+  async function read(mine: number) {
     try {
       const chart = await port.read()
-      if (!validateChart(chart)) throw Error()
-      if (generation === mine && page.isConnected) { say(''); show(chart) }
-    } catch {
-      if (generation !== mine || !page.isConnected) return
-      say('Couldn’t verify the crew structure.')
-      body.append(button('Try again', load))
-    }
+      if (!validateChart(chart)) return false
+      if (generation === mine && page.isConnected) {
+        const held = page.contains(document.activeElement)
+        say('')
+        show(chart)
+        if (held && !page.contains(document.activeElement)) page.querySelector<HTMLElement>('h1')!.focus({ preventScroll: true })
+      }
+      return true
+    } catch { return false }
   }
   return { page, load, refresh }
 }
