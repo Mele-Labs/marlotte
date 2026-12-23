@@ -1,6 +1,11 @@
 // Node 24. No browser, Engine, external packages, or data files.
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
+require('node:module').registerHooks({
+  resolve(id, ctx, next) {
+    return next(ctx.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, ctx)
+  },
+})
 const {
   newPage,
   editPage,
@@ -19,6 +24,7 @@ const {
   settleLists,
   settlePage,
 } = require('../model/page.ts')
+const { MARKS, readRich, readText, rich, stretches, writeText } = require('../model/page-text.ts')
 const version = {
   ship: 'atlas',
   page: 'pg_1',
@@ -112,6 +118,22 @@ test('numbers and levels: read as written, saved as they were, and settled after
   assert.deepEqual(texts(settleLists(removeBlock(tree, 'para_0'), tree)), ['1. b', '\t- c', '2. d', '2. e'])
   const odd = list('- a', '\t\t\t- b', 'c')
   assert.equal(settleLists(changeBlock(odd, 'para_2', 'paragraph', 'd'), odd).blocks[1], odd.blocks[1])
+})
+
+test('styles: Markdown reads back as it was written, and no word is ever lost', () => {
+  const seen = (source) => stretches(readRich(source)).map((x) => (x.kinds.length ? x.kinds.join('+') + (x.href ? '>' + x.href : '') + ':' : '') + x.text).join('|')
+  for (const [source, want] of [['a **b** *c* ~~d~~ `e`', 'a |bold:b| |italic:c| |strike:d| |code:e'], ['***a* b**', 'bold+italic:a|bold: b'], ['[a **b**](https://x.y/z_(q)) c', 'link>https://x.y/z_(q):a |link+bold>https://x.y/z_(q):b| c'],
+    ['2 * 3 * 4', '2 * 3 * 4'], ['5*3*2', '5*3*2'], ['a_b_c', 'a_b_c'], ['\\*a\\*', '*a*'], ['C:\\dir \\[x\\]', 'C:\\dir \\[x\\]'], ['[a](javascript:x)', '[a](javascript:x)'], ['``a`b``', 'code:a`b'], ['** a **', '** a **']]) assert.equal(seen(source), want, source)
+  let r = 7
+  const below = (n) => { r = (r + 0x6d2b79f5) | 0; let t = Math.imul(r ^ (r >>> 15), 1 | r); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * n) }
+  const bits = ['a', 'b ', ' ', '*', '**', '~~', '`', '``', '[', ']', '(', '\\', '\n', '[a](https://x.y)', '- ', '1. ', '3', 'é']
+  for (let i = 0; i < 20000; i++) {
+    const text = Array.from({ length: 1 + below(9) }, () => bits[below(bits.length)]).join('')
+    const marks = Array.from({ length: below(4) }, () => { const from = below(text.length), kind = MARKS[below(5)]; return { kind, from, to: from + 1 + below(text.length - from), ...(kind === 'link' ? { href: 'https://x.y/' + below(2) } : {}) } })
+    const made = rich(text, marks), kind = ['paragraph', 'bullet', 'number', 'to-do', 'quote', 'heading'][below(6)], block = { ...made, kind, done: false, level: 0, number: 1 }
+    assert.equal(made.text, text)
+    assert.deepEqual(readText(writeText(block)), block)
+  }
 })
 
 test('text brought back after a save asks for a new paragraph where its own is gone', () => {

@@ -3605,6 +3605,23 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-box] input { font:inherit; width:1em; height:1em; margin:0; accent-color:var(--primary); }
 .development [data-box] input:not(:checked) { appearance:none; border:var(--talk-rule) solid var(--control-border); border-radius:var(--r-sm); }
 /* Beside the text: the handles of one block, the menu, and where a drag will land. They take no room, so the text never moves for them. */
+/* What is styled in the words, and the bar that styles them. */
+.development [data-words] strong { font-weight:680; }
+.development [data-words] code { font-family:var(--mono); font-size:.88em; font-weight:inherit; padding:.12em .34em; border-radius:var(--r-sm); background:color-mix(in srgb,var(--ink) 9%,transparent); -webkit-box-decoration-break:clone; box-decoration-break:clone; }
+.development [data-words] [role=link] { color:var(--primary); text-decoration:underline; text-decoration-color:color-mix(in srgb,var(--primary) 45%,transparent); text-underline-offset:.2em; cursor:pointer; }
+.development [data-words] s, .development [data-words] s [role=link] { text-decoration:line-through; }
+.development ::highlight(page-link) { background:color-mix(in srgb,var(--primary) 32%,transparent); }
+.development [data-format-bar] { position:absolute; z-index:2; display:flex; flex-wrap:wrap; align-items:center; gap:var(--talk-space-2); max-width:100%; padding:var(--talk-space-4); background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--control-border); border-radius:var(--talk-space-10); box-shadow:var(--desk-shadow); }
+.development [data-format-bar]:has(input:focus) { border-color:var(--primary); }
+.development [data-format-bar][hidden] { display:none; }
+.development .pages [data-format-bar] button { display:grid; place-items:center; min-width:var(--desk-row); min-height:var(--desk-row); padding:0 var(--talk-space-6); color:var(--ink); background:none; border-radius:var(--r-sm); }
+.development .pages [data-format-bar] button:hover { background:var(--selection); }
+.development .pages [data-format-bar] button[aria-pressed=true] { color:var(--primary); background:var(--selection); }
+.development [data-format-bar] svg { width:var(--desk-glyph); height:var(--desk-glyph); }
+.development .pages [data-format-bar] input { width:16em; max-width:100%; min-height:var(--desk-row); padding:0 var(--talk-space-8); font:inherit; color:var(--ink); background:none; border:0; outline:none; }
+.development .pages [data-format-bar] input + button { color:var(--primary); font-weight:600; }
+.development [data-format-bar] small { flex-basis:100%; padding:var(--talk-space-2) var(--talk-space-8); color:var(--ink-2); }
+.development [data-format-bar] small:empty { display:none; }
 .development [data-block-gutter] { position:absolute; position-anchor:--block; top:anchor(top); right:calc(100% - var(--page-in) + var(--talk-space-4) - var(--level,0) * var(--page-indent)); display:flex; align-items:center; height:1lh; font-size:calc(var(--page-text) * var(--scale)); line-height:1.5; opacity:0; }
 .development [data-block-gutter][data-beside-kind=Heading] { font-size:calc(var(--page-heading) * var(--scale)); line-height:1.3; }
 .development [data-page-text]:is(:focus,:hover) ~ [data-block-tools] [data-block-gutter], .development [data-block-gutter]:is(:hover,:focus-within,:has([aria-expanded=true])) { opacity:1; }
@@ -3633,7 +3650,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development .pages [data-block-gutter] [data-block-add] { display:none; }
   .development .pages [data-block-gutter] { right:calc(100% - var(--page-in) - var(--level,0) * var(--page-indent)); }
   .development .pages [data-block-gutter] button { width:var(--desk-pad); }
-  .development .pages :is([data-block-gutter],[data-block-menu]) button { min-height:var(--desk-target); }
+  .development .pages :is([data-block-gutter],[data-block-menu],[data-format-bar]) button { min-height:var(--desk-target); }
+  .development .pages [data-format-bar] button { min-width:var(--desk-target); }
+  .development .pages [data-format-bar] input { min-height:var(--desk-target); }
 }
 .development [data-page-versions] > div { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 16em), 1fr)); gap:var(--talk-space-24); margin-top:var(--talk-space-24); }
 .development [data-page-versions] [data-choices] { display:grid; gap:var(--talk-space-12); list-style:none; margin:0; padding:0; }

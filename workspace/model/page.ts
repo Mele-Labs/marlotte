@@ -1,6 +1,7 @@
 // Editable projection of pages.read v1. The Engine stores plain paragraph
 // text, using the same Markdown shortcuts as the editor. No UI component
 // definitions or actions are parsed from a Page.
+import { readText, rich, writeText, type BlockKind, type BlockText, type Rich } from './page-text'
 export type PageVersion = Readonly<{
   ship: string
   page: string
@@ -8,18 +9,7 @@ export type PageVersion = Readonly<{
   title: string
   paragraphs: readonly Readonly<{ id: string; text: string }>[]
 }>
-export type BlockKind = 'paragraph' | 'heading' | 'bullet' | 'number' | 'to-do' | 'quote'
-export type PageBlock = Readonly<{
-  key: string
-  id: string | null
-  kind: BlockKind
-  text: string
-  done: boolean
-  // How far in a list item stands, and the number a numbered one was written with.
-  level: number
-  number: number
-  original?: string
-}>
+export type PageBlock = BlockText & Readonly<{ key: string; id: string | null; original?: string }>
 export type PageDocument = Readonly<{
   ship: string
   title: string
@@ -55,43 +45,10 @@ function validate(v: PageVersion) {
   check(v.paragraphs.every((p) => p.id && typeof p.text === 'string'))
 }
 
-// Preserve untouched source verbatim, including escaped prefixes and uppercase checks.
-const prefix = /^(?:## |> |([\t ]*)(?:- (?:\[([ xX])\] )?|(\d{1,3})\. ))/
-// A list item whose own words start like a to-do's box is escaped after its dash.
-const box = /^\[[ xX]\] /
-const escaped = (text: string, mark: RegExp) => text.startsWith('\\') && (text[1] === '\\' || mark.test(text.slice(1)))
-const escape = (text: string, mark: RegExp) => (mark.test(text) || text.startsWith('\\') ? '\\' : '') + text
-// How far in a list goes. A tab is one level, which other Markdown writes as two spaces or more.
-export const DEEPEST = 8
-export const levelOf = (space: string) => Math.min(DEEPEST, [...space].filter((x) => x === '\t').length + Math.floor([...space].filter((x) => x === ' ').length / 2))
 export const isListed = (kind: BlockKind) => kind === 'bullet' || kind === 'number' || kind === 'to-do'
-function decode(id: string, original: string): PageBlock {
-  const mark = original.match(prefix)
-  const kind = !mark ? 'paragraph' : mark[2] ? 'to-do' : mark[3] ? 'number' : mark[1] !== undefined ? 'bullet' : mark[0] === '> ' ? 'quote' : 'heading'
-  const text = original.slice(mark ? mark[0].length : 0)
-  const literal = (kind === 'paragraph' && escaped(text, prefix)) || (kind === 'bullet' && escaped(text, box))
-  return {
-    key: id,
-    id,
-    original,
-    kind,
-    done: mark?.[2]?.toLowerCase() === 'x',
-    level: levelOf(mark?.[1] ?? ''),
-    number: Number(mark?.[3] ?? 1),
-    text: literal ? text.slice(1) : text,
-  }
-}
-function encode(block: PageBlock) {
-  if (block.original !== undefined) return block.original
-  const { kind, text, done, level, number } = block, space = '\t'.repeat(level)
-  if (kind === 'heading') return '## ' + text
-  if (kind === 'to-do') return space + (done ? '- [x] ' : '- [ ] ') + text
-  if (kind === 'quote') return '> ' + text
-  if (kind === 'bullet') return space + '- ' + escape(text, box)
-  if (kind === 'number') return space + number + '. ' + text
-  check(kind === 'paragraph')
-  return escape(text, prefix)
-}
+// Preserve untouched source verbatim, including escaped prefixes and uppercase checks.
+const decode = (id: string, original: string): PageBlock => ({ ...readText(original), key: id, id, original })
+const encode = (block: PageBlock) => block.original ?? writeText(block)
 export function newPage(ship: string, title = ''): PageDocument {
   check(ship)
   return { ship, title, blocks: [], next: 1 }
@@ -138,7 +95,7 @@ export function insertBlock(
   doc: PageDocument,
   index: number,
   kind: BlockKind,
-  text = '',
+  text: string | Rich = '',
   done = false,
   level = 0,
   number = 1,
@@ -148,14 +105,14 @@ export function insertBlock(
   // Editor-only keys never appear in a save or a durable link.
   const key = 'draft:' + doc.next
   check(!blocks.some((b) => b.key === key))
-  blocks.splice(index, 0, { key, id: null, kind, text, done: kind === 'to-do' && done, level: isListed(kind) ? level : 0, number })
+  blocks.splice(index, 0, { key, id: null, kind, ...(typeof text === 'string' ? { text, marks: [] } : rich(text.text, text.marks)), done: kind === 'to-do' && done, level: isListed(kind) ? level : 0, number })
   return { ...doc, blocks, next: doc.next + 1 }
 }
 export function changeBlock(
   doc: PageDocument,
   key: string,
   kind: BlockKind,
-  text: string,
+  text: string | Rich,
   done?: boolean,
   level?: number,
   number?: number,
@@ -163,7 +120,9 @@ export function changeBlock(
   const blocks = doc.blocks.slice()
   const i = find(doc, key)
   const was = blocks[i]
-  blocks[i] = { key, id: was.id, kind, text, done: kind === 'to-do' && (done ?? was.done), level: isListed(kind) ? level ?? was.level : 0, number: number ?? was.number }
+  // The same words keep their marks.
+  const words = typeof text !== 'string' ? rich(text.text, text.marks) : { text, marks: text === was.text ? was.marks : [] }
+  blocks[i] = { key, id: was.id, kind, text: words.text, marks: words.marks, done: kind === 'to-do' && (done ?? was.done), level: isListed(kind) ? level ?? was.level : 0, number: number ?? was.number }
   return { ...doc, blocks }
 }
 export function moveBlock(doc: PageDocument, key: string, index: number): PageDocument {

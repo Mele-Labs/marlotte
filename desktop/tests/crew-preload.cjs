@@ -10,7 +10,7 @@ const fs = require('node:fs')
 const vm = require('node:vm')
 const { join } = require('node:path')
 
-const source = ['preload.cjs', 'inspection-preload.cjs'].map(f => fs.readFileSync(join(__dirname, '..', f), 'utf8')).join('\n')
+const source = require('../preload-source.cjs').inspectionPreload()
 
 function load(chart = false, status = false, pages = false) {
   const listeners = { click: [], keydown: [], beforeinput: [], paste: [], cut: [] }, sent = [], timers = []

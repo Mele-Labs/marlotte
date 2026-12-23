@@ -19,10 +19,8 @@ export type PageHost = {
 export {
   changeBlock,
   editPage,
-  DEEPEST,
   insertBlock,
   isListed,
-  levelOf,
   moveBlock,
   newPage,
   numeral,
@@ -35,11 +33,33 @@ export {
   restorePage,
   settleLists,
   settlePage,
-  type BlockKind,
   type PageDocument,
   type PagePart,
   type PageVersion,
 } from '../model/page'
+
+export {
+  cutRich,
+  DEEPEST,
+  hasStyle,
+  joinRich,
+  linkTo,
+  MARKS,
+  readRich,
+  restyle,
+  retype,
+  rich,
+  stretches,
+  styled,
+  stylesAt,
+  writeRich,
+  type BlockKind,
+  type Mark,
+  type MarkKind,
+  type Rich,
+  type Stretch,
+  type Style,
+} from '../model/page-text'
 
 // The owner's Pages through the trusted host, which holds the keys, the drafts on this
 // Mac and every unanswered save. This view names a draft and sends its text.
