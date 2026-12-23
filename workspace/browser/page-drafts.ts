@@ -656,9 +656,27 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       choice.innerHTML = conflictHTML(w.id, w.doc.title, pageParts(w.doc).map((p) => p.text), w.conflict)
       choice.querySelector<HTMLButtonElement>('[data-page-save]')!.onclick = () => save(w, true)
       choice.querySelector<HTMLButtonElement>('[data-use-saved]')!.onclick = () => void takeSaved(w)
+      // Down the Page a place at a time, in your draft and then in the saved version.
+      const [, saved] = choice.querySelectorAll('article'), mine = (el: Element) => !saved.contains(el)
+      const passages = [...choice.querySelectorAll<HTMLElement>('[data-differs]')].sort((a, b) => Number(a.dataset.differs) - Number(b.dataset.differs) || Number(mine(b)) - Number(mine(a)))
+      let at = -1
+      for (const step of choice.querySelectorAll<HTMLButtonElement>('[data-step]')) step.onclick = () => {
+        passages[at]?.removeAttribute('data-current')
+        at = at < 0 && step.dataset.step === '-1' ? passages.length - 1 : (at + Number(step.dataset.step) + passages.length) % passages.length
+        const passage = passages[at]
+        passage.dataset.current = ''
+        passage.scrollIntoView({ block: 'start' })
+        const text = element('span', ': ' + [...passage.children].slice(1).map((x) => x.textContent).join(' '))
+        text.className = 'visually-hidden'
+        choice.querySelector('[data-place-said]')!.replaceChildren(`Place ${passage.dataset.differs} of ${passages.at(-1)!.dataset.differs}, ${mine(passage) ? 'your draft' : 'saved version'}`, text)
+      }
       box.append(choice)
       pane.replaceChildren(box)
-      if (focus) choice.querySelector<HTMLElement>('h1')!.focus({ preventScroll: true })
+      if (focus) {
+        // The text may have been scrolled far down.
+        main.scrollTop = 0
+        choice.querySelector<HTMLElement>('h1')!.focus({ preventScroll: true })
+      }
     } else {
       const { title, body, add, ...own } = writer(w, () => {
         w.note = ''

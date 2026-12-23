@@ -53,41 +53,47 @@ export function listTold(list: PageList | undefined, rows: number): string[] {
   ].filter(Boolean)
 }
 
-// Which blocks of each version the other doesn't have, in order.
-function differing(a: readonly string[], b: readonly string[]): [boolean[], boolean[]] {
+// The place each block differs at, counted down both versions together, or 0 where they agree.
+function differing(a: readonly string[], b: readonly string[], retitled: boolean): [number[], number[], number] {
   const same = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1))
   for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--)
     same[i][j] = a[i] === b[j] ? same[i + 1][j + 1] + 1 : Math.max(same[i + 1][j], same[i][j + 1])
-  const mine = a.map(() => true), theirs = b.map(() => true)
-  for (let i = 0, j = 0; i < a.length && j < b.length;) {
-    if (a[i] === b[j]) mine[i++] = theirs[j++] = false
-    else if (same[i + 1][j] >= same[i][j + 1]) i++
-    else j++
+  const mine = a.map(() => 0), theirs = b.map(() => 0)
+  let places = retitled ? 1 : 0, agreed = true
+  for (let i = 0, j = 0; i < a.length || j < b.length;) {
+    if (i < a.length && a[i] === b[j]) { i++; j++; agreed = true; continue }
+    if (agreed) places++
+    agreed = false
+    if (j === b.length || (i < a.length && same[i + 1][j] >= same[i][j + 1])) mine[i++] = places
+    else theirs[j++] = places
   }
-  return [mine, theirs]
+  return [mine, theirs, places]
 }
-const differs = (html: string) => `<div data-differs role="group" aria-label="Different"><small aria-hidden="true">Different</small>${html}</div>`
-function versionHTML(name: string, title: string, retitled: boolean, texts: readonly string[], marks: boolean[]): string {
+const differs = (html: string, place: number) => `<div data-differs="${place}" role="group" aria-label="Different"><small aria-hidden="true">Different</small>${html}</div>`
+function versionHTML(name: string, title: string, retitled: boolean, texts: readonly string[], marks: number[]): string {
   const blocks = texts.map(readBlock).map(b =>
     `<p data-kind="${b.kind}">${b.kind === 'to-do' ? `<span role="img" aria-label="${b.done ? 'Done' : 'To do'}">${b.done ? '☑' : '☐'}</span> ` : ''}${e(b.text)}</p>`)
   // Neighbours that differ are marked once, together.
   let html = '', run = ''
   blocks.forEach((block, i) => {
     if (marks[i]) run += block
-    if (run && !marks[i + 1]) { html += differs(run); run = '' }
+    if (run && !marks[i + 1]) { html += differs(run, marks[i]); run = '' }
     if (!marks[i]) html += block
   })
   const heading = `<h3>${e(named(title))}</h3>`
-  return `<article><h2>${name}</h2>${retitled ? differs(heading) : heading}${html}</article>`
+  return `<article><h2>${name}</h2>${retitled ? differs(heading, 1) : heading}${html}</article>`
 }
 export function conflictHTML(id: string, title: string, texts: readonly string[], saved: PageVersion): string {
-  const theirs = saved.paragraphs.map(p => p.text), [a, b] = differing(texts, theirs), retitled = title !== saved.title
+  const theirs = saved.paragraphs.map(p => p.text), retitled = title !== saved.title, [a, b, places] = differing(texts, theirs, retitled)
   return `<div data-page-versions><h1 tabindex="-1">Choose a version</h1>
-    <p>This Page was saved somewhere else after you began.${retitled || a.includes(true) || b.includes(true) ? '' : ' Both versions read the same.'}</p>
+    <p>This Page was saved somewhere else after you began.${places ? '' : ' Both versions read the same.'}</p>
     <ul data-choices><li><button type="button" data-page-save="${e(id)}" data-mine="true" aria-describedby="keep-mine">Save my draft</button>
       <p id="keep-mine">Replaces the saved text. The saved version becomes a separate draft Page named “(other version)”.</p></li>
     <li><button type="button" data-use-saved aria-describedby="keep-saved">Use the saved version</button>
       <p id="keep-saved">Leaves the saved text as it is. Your draft becomes a separate draft Page named “(other version)”.</p></li></ul>
+    ${places ? `<p data-places role="group" aria-label="Differences"><strong>${places === 1 ? '1 place differs' : places + ' places differ'}</strong>
+      <button type="button" data-step="-1" aria-label="Previous difference">Previous</button><button type="button" data-step="1" aria-label="Next difference">Next</button>
+      <span data-place-said aria-live="polite"></span></p>` : ''}
     <div>${versionHTML('Your draft', title, retitled, texts, a)}
     ${versionHTML('Saved version', saved.title, retitled, theirs, b)}</div></div>`
 }

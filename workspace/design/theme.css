@@ -3520,6 +3520,13 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-page-versions] [data-choices] li { display:flex; flex-direction:column; align-items:flex-start; gap:var(--talk-space-4); }
 .development .pages [data-choices] button { padding-inline:var(--talk-space-12); border:var(--talk-rule) solid var(--control-border); color:var(--ink); font-size:1em; }
 .development [data-page-versions] [data-choices] p { margin:0; color:var(--ink-2); }
+/* In reach from far down a long Page, across its top edge. */
+.development [data-page-versions] [data-places] { position:sticky; top:calc(-1 * var(--desk-top)); z-index:1; display:flex; flex-wrap:wrap; align-items:center; gap:var(--talk-space-4) var(--talk-space-12); margin:var(--talk-space-16) 0 0; padding-block:var(--talk-space-8); background:var(--canvas); border-bottom:var(--talk-rule) solid var(--divider); }
+.development .pages [data-places] button { padding-inline:var(--talk-space-12); border:var(--talk-rule) solid var(--control-border); color:var(--ink); }
+.development [data-places] [data-place-said] { color:var(--ink-2); }
+.development [data-places] .visually-hidden { position:absolute; width:var(--talk-rule); height:var(--talk-rule); overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.development [data-page-versions] [data-differs] { scroll-margin-top:8em; }
+.development [data-page-versions] [data-current] { background:color-mix(in srgb,var(--primary) 18%,transparent); }
 .development [data-page-versions] [data-differs] { border-left:solid var(--primary); padding-left:var(--talk-space-10); margin-block:var(--talk-space-8); }
 .development [data-page-versions] [data-differs] small { color:var(--ink-2); }
 .development [data-page-versions] article { min-width:0; border:0; padding:0; }

@@ -485,6 +485,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         && text.includes('Leaves the saved text as it is. Your draft becomes a separate draft Page named “(other version)”.'), text)
       const marks = await two.pane.locator('[data-differs]').allInnerTexts()
       check(choice + ': only what differs is marked, in words', marks.length === 2 && marks.every(x => /^different/i.test(x)) && !marks.some(x => x.includes('Low water')), marks)
+      check(choice + ': the count is in words', (await two.pane.locator('[data-places] strong').innerText()) === '1 place differs', await two.pane.locator('[data-places]').innerText())
       for (const width of [1440, 390]) {
         await two.page.setViewportSize({ width, height: 844 })
         const at = await two.page.evaluate(() => [...document.querySelectorAll('[data-page-versions] :is([data-mine], [data-use-saved], article)')].map(x => { const r = x.getBoundingClientRect(); return [x.tagName, r.top, r.bottom] }))
@@ -512,6 +513,37 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await two.pane.locator('[data-draft]').click()
       check(choice + ': the version not chosen is whole', (await two.block.first().inputValue()).startsWith(choice === 'mine' ? 'Ana, then Cal' : 'Dee, then Ben ' + markup))
       await one.close(); await two.close()
+    })
+
+    for (const [width, theme] of [[1440, 'midnight'], [390, 'fieldnotes']]) await part('long conflict ' + width, async () => {
+      const engine = pagesEngine(), all = Array.from({ length: 60 }, (_, i) => `Entry ${i + 1}: the tide table was checked against the harbor log and signed.`)
+      const page = engine.write('Log', ...all), s = await visit({ engine, width, theme }), keys = s.page.keyboard
+      await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      await s.title.fill('Log, winter'); await s.block.nth(19).fill('Mine at twenty'); await s.block.nth(49).fill('Mine at fifty')
+      const theirs = [...all]; theirs[19] = 'Theirs at twenty'; theirs.splice(35, 0, 'Only theirs')
+      engine.edit(page, 'Log', ...theirs)
+      await keys.press('Meta+s'); await s.page.waitForSelector('[data-page-versions]')
+      const bar = s.pane.locator('[data-places]'), next = bar.getByRole('button', { name: 'Next difference' })
+      const seen = await bar.boundingBox(), first = await s.pane.locator('h1').boundingBox()
+      check(width + ': it opens at the choices, however far down the text was', first.y > 0 && first.y < 300 && seen.y > first.y, [first, seen])
+      check(width + ': the first screen says how many places differ, and how to reach them', (await bar.innerText()).startsWith('4 places differ') && seen.y + seen.height < 800, [seen, await bar.innerText()])
+      await s.shoot(`conflict-long-${width}-${theme}`)
+      const now = () => s.page.evaluate(() => { const [x, ...more] = document.querySelectorAll('[data-current]'), r = x.getBoundingClientRect(), b = document.querySelector('[data-places]').getBoundingClientRect()
+        return { text: x.lastElementChild.textContent, said: document.querySelector('[data-place-said]').firstChild.textContent, whole: document.querySelector('[data-place-said]').textContent, clear: !more.length && r.top >= b.bottom && r.bottom <= innerHeight && b.top >= 0 && getComputedStyle(x).backgroundColor !== 'rgba(0, 0, 0, 0)', focus: document.activeElement.textContent, at: [r.top, r.bottom, b.top, b.bottom] } })
+      await s.pane.locator('[data-use-saved]').focus(); await keys.press('Tab'); await keys.press('Tab')
+      const stops = [['Log, winter', 'Place 1 of 4, your draft'], ['Log', 'Place 1 of 4, saved version'], ['Mine at twenty', 'Place 2 of 4, your draft'], ['Theirs at twenty', 'Place 2 of 4, saved version'],
+        ['Only theirs', 'Place 3 of 4, saved version'], ['Mine at fifty', 'Place 4 of 4, your draft'], [all[49], 'Place 4 of 4, saved version'], ['Log, winter', 'Place 1 of 4, your draft']]
+      for (const [i, [text, said]] of stops.entries()) {
+        await keys.press(i % 2 ? 'Space' : 'Enter')
+        const x = await now()
+        check(`${width}: Next ${i + 1} shows ${said}`, x.text === text && x.said === said && x.whole === said + ': ' + text && x.clear && x.focus === 'Next', x)
+        if (i === 3) await s.shoot(`conflict-place-${width}-${theme}`)
+      }
+      await bar.getByRole('button', { name: 'Previous difference' }).click()
+      check(width + ': Previous goes back, round the start', (await now()).said === 'Place 4 of 4, saved version', await now())
+      await next.click(); check(width + ': and the pointer works as well', (await now()).said === 'Place 1 of 4, your draft')
+      check(width + ': moving chooses nothing', engine.pages.get(page).length === 2)
+      await sound(width + ' long conflict', s); await s.close()
     })
 
     await part('trouble', async () => {
