@@ -1355,6 +1355,107 @@ if (require.main === module) (async () => {
       check(`handback cases send nothing and raise no errors ${at}`, !(await pressed(page)).sent.length && !(await pressed(page)).acts.length && !(await pressed(page)).errors.length, await pressed(page))
       await context.close()
     })
+    // The same four actions on the decision in the Sitting: one draft, panel and dismissal shared
+    // with the Overview, after the answer and outside it, so nothing in them can record an answer
+    // or hide the decision; the question isn't repeated, and the phone stays one column.
+    for (const width of [390, 1440]) part('Sitting discussion ' + width, async () => {
+      const theme = width === 390 ? 'midnight' : 'fieldnotes'
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme })
+      const at = `at ${width}`, D = 'decision-ve_7'
+      const card = page.locator('[data-sitting-card]'), talk = card.locator('[data-talk-card]'), form = card.locator('form[data-answer]')
+      const field = p => page.locator(`#talk-field-${p}-${D}`)
+      const quiet = async () => { const p = await pressed(page); return !p.sent.length && !p.acts.length }
+      const toOverview = async () => {
+        if (width < 1024) await page.locator('[data-rail-toggle]').click()
+        await page.locator('#rail-mission-example-alpha [data-view=overview]').click()
+        await page.locator('li[data-need=ve_7]').waitFor()
+      }
+      const fits = name => page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth,
+        wide: [...document.querySelectorAll('[data-sitting-card] *')].filter(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1).map(x => x.id || x.tagName),
+        small: [...document.querySelectorAll('[data-sitting-card] [data-talk-card] button, [data-sitting-card] [data-talk-card] select')]
+          .filter(x => x.getClientRects().length && x.getBoundingClientRect().height < 44).map(x => x.id || x.dataset.talk) }))
+        .then(seen => check(`${name}: fits, with full-size targets`, seen.over <= 0 && !seen.wide.length && !seen.small.length, seen))
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await page.locator(mission('example-alpha')).click(); await until(page, 'mission-title')
+      await page.locator('#group-voyage-alpha-one').click(); await until(page, 'journal-title')
+
+      // A Discuss draft written on the Overview, then Open.
+      await page.locator(`#talk-discuss-${D}`).click(); await until(page, `talk-field-discuss-${D}`)
+      await page.keyboard.type('Overview words')
+      await page.locator('#open-ve_7').click()
+      await card.waitFor()
+      check(`the Sitting decision offers the four actions, naming its question ${at}`,
+        (await talk.locator('[data-talk-actions] button').evaluateAll(a => a.map(b => b.textContent.trim()).join())) === 'Explain,Discuss,Clarify,Dismiss'
+        && (await page.locator(`#talk-discuss-${D}`).getAttribute('aria-describedby')) === 'q-ve_7')
+      check(`the actions follow the answer and sit outside it ${at}`, await page.evaluate(() => {
+        const f = document.querySelector('[data-sitting-card] form[data-answer]'), t = document.querySelector('[data-sitting-card] [data-talk-card]')
+        return !!f && !!t && !f.contains(t) && !t.contains(f) && !!(f.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)
+          && t.getBoundingClientRect().top >= f.getBoundingClientRect().bottom - 1 && !t.querySelector('[data-sitting-action], [data-draft]')
+      }))
+      check(`the Overview draft and its open panel come along ${at}`, (await field('discuss').inputValue()) === 'Overview words', await field('discuss').inputValue().catch(() => ''))
+      check(`the Sitting doesn't repeat the question ${at}`, !(await card.locator('blockquote[data-talk-passage]').count())
+        && (await card.innerText()).split('Keep the example?').length === 2, await card.innerText())
+      await fits(`Sitting discuss open ${at}`)
+
+      // An answer in progress, then the talk field: ⌘↵ there records nothing and the answer stays.
+      await page.locator('label:has(#answer-ve_7-1)').click()
+      check(`choosing an option selects it ${at}`,await page.locator('#answer-ve_7-1').isChecked())
+      await page.locator('#answer-ve_7-text').fill('Answer in progress')
+      check(`custom text replaces the selection ${at}`,!(await form.locator('input:checked').count()))
+      await field('discuss').evaluate(f => { f.focus(); f.setSelectionRange(f.value.length, f.value.length) })
+      await page.keyboard.type(' and Sitting words')
+      await page.keyboard.press('Meta+Enter'); await page.waitForTimeout(150)
+      check(`⌘↵ in a discussion draft records no answer ${at}`, await quiet() && (await field('discuss').inputValue()) === 'Overview words and Sitting words', await pressed(page))
+      check(`the answer in progress is untouched ${at}`, !(await form.locator('input:checked').count()) && (await page.locator('#answer-ve_7-text').inputValue()) === 'Answer in progress')
+      check(`Discuss offers no Send here either ${at}`, !(await talk.getByRole('button', { name: /send/i }).count()))
+      await page.keyboard.press('Escape'); await until(page, `talk-discuss-${D}`)
+      check(`Escape closes back to its action ${at}`, !(await talk.locator('[data-talk-panel]').count()))
+
+      await page.locator(`#talk-explain-${D}`).click(); await until(page, `talk-title-${D}`)
+      const labels = await talk.locator('dt').allInnerTexts(), explainedHere = await page.locator(`#talk-panel-${D}`).innerText()
+      check(`Explain leaves out the options and recommendation already on the card ${at}`, !labels.includes('Options') && !labels.includes('Recommended')
+        && ['Source', 'No reasoning was recorded', 'Draft only · Nothing is sent'].every(x => explainedHere.includes(x)), [labels, explainedHere])
+      await fits(`Sitting explain open ${at}`)
+      await page.locator(`#talk-clarify-${D}`).click(); await until(page, `talk-field-clarify-${D}`)
+      check(`Clarify drafts a request without quoting the question again ${at}`, (await field('clarify').inputValue()).includes('reword this question')
+        && !(await card.locator('blockquote[data-talk-passage]').count()))
+      await fits(`Sitting clarify open ${at}`)
+
+      // Dismiss doesn't hide a pending decision: the card, its answer and its row stay, with Reopen.
+      await page.locator(`#talk-dismiss-${D}`).click(); await until(page, `talk-reopen-${D}`)
+      check(`Dismiss in the Sitting keeps the decision, its answer and a way back ${at}`, (await talk.getAttribute('data-dismissed')) !== null
+        && (await talk.innerText()).includes('Dismissed for now. Still waiting on you.') && await form.isVisible()
+        && await page.locator('[data-sitting-action=answer]').isVisible() && !(await form.locator('input:checked').count())
+        && (await page.locator('#answer-ve_7-text').inputValue()) === 'Answer in progress' && (await card.locator('h2').innerText()).includes('Keep the example?') && !(await talk.locator('[data-talk-panel]').count()) && await quiet())
+      await fits(`Sitting dismissed ${at}`)
+      await shoot(page, `sitting-discussion-dismissed-${width}-${theme}`)
+
+      // The Overview shares it: the row is dismissed there too, and Reopen brings back the draft.
+      await toOverview()
+      const row = page.locator('li[data-need=ve_7]')
+      check(`a Sitting dismissal shows on the Overview, row kept ${at}`, (await row.getAttribute('data-dismissed')) !== null && await page.locator('#open-ve_7').isVisible())
+      await page.locator(`#talk-reopen-${D}`).click(); await until(page, `talk-dismiss-${D}`)
+      await page.locator(`#talk-discuss-${D}`).click(); await until(page, `talk-field-discuss-${D}`)
+      check(`words added in the Sitting are the Overview's draft ${at}`, (await field('discuss').inputValue()) === 'Overview words and Sitting words')
+      check(`the Overview still quotes the question in its panel ${at}`, (await page.locator(`#talk-panel-${D} blockquote[data-talk-passage]`).innerText()) === 'Keep the example?', await page.locator(`#talk-panel-${D}`).innerText())
+
+      // Back in the Sitting: still offered, and the answer in progress is still there.
+      await page.locator('#open-ve_7').click(); await card.waitFor()
+      check(`returning to the Sitting keeps the answer in progress and the draft ${at}`, (await page.locator('#answer-ve_7-text').inputValue()) === 'Answer in progress'
+        && (await field('discuss').inputValue()) === 'Overview words and Sitting words')
+      await fits(`Sitting returned ${at}`)
+      await shoot(page, `sitting-discussion-${width}-${theme}`)
+
+      // Answered: no discussion actions remain on a decision that no longer waits.
+      await page.locator('[data-sitting-action=answer]').click()
+      await page.waitForFunction(() => window.__press.sent.length === 1)
+      check(`only the answer action records the answer ${at}`, (await pressed(page)).sent.length === 1)
+      await change(page, showing(mixed, 'alpha-one', { revision: 2, decisions: [] }))
+      await page.waitForFunction(() => !document.querySelector('[data-sitting-card] [data-talk-card]'))
+      check(`no actions once the decision isn't waiting ${at}`, !(await page.locator(`#talk-discuss-${D}`).count()))
+      check(`no page errors in the Sitting ${at}`, !(await pressed(page)).errors.length && !(await pressed(page)).acts.length, await pressed(page))
+      await context.close()
+    })
     async function worker() {
       while (scenarios.length) await scenarios.shift()()
     }

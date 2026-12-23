@@ -984,8 +984,21 @@ const rowGlyph: Record<RowState, [string, string]> = {
   waiting: [diamond, ''], recording: [icon('pending'), 'Recording'], held: [icon('pause'), 'Not recorded yet'], refused: [icon('refused'), 'Not recorded'],
 }
 
+// Explain, Discuss, Clarify and Dismiss on the chosen decision, with the same subject, drafts and
+// dismissal as its row under Needs you, so work carries between the two. They sit after the answer
+// form, outside it: no discussion action records an answer, and ⌘↵ in a discussion field does
+// nothing. Dismissed, the card, its form and its row stay; only the actions fold to Reopen. The
+// heading is the question and the form shows the options and recommendation, so the panel
+// doesn't repeat them.
+function cardTalk(s: Subject, talk: Talk | undefined, said: string): string {
+  const { collapsed, returned } = talkState(talk, s)
+  const note = collapsed ? 'Dismissed for now. Still waiting on you.' : returned ? 'Changed since you dismissed it.' : ''
+  return `<div data-talk-card${collapsed ? ' data-dismissed' : ''}>${note ? `<p class="journey-note">${note}</p>` : ''}${collapsed ? talkCollapsed(s, said)
+    : talkActions(s, talk, said) + talkPanel(s, talk, { passage: true, explains: ['Options', 'Recommended'] })}</div>`
+}
+
 // The decision card: the question as its heading, the answer form, and the note.
-function sittingCard(v: Ready, entry: string): string {
+function sittingCard(v: Ready, entry: string, talk?: Talk): string {
   const shared = sharedSource(records(v))
   const p = v.sitting?.[entry]
   const listed = v.decisions.find(d => d.entry === entry)
@@ -994,12 +1007,16 @@ function sittingCard(v: Ready, entry: string): string {
   const id = e(d.entry)
   const asks = !!v.sitting && yours(d)
   const open = asks && !!listed && (!p || p.state === 'refused')
+  // Open under Needs you is open here: still waiting, or refused and open again; read only, anything waiting.
+  const pending = yours(d) && !!listed && (!p || p.state === 'refused')
+  const talked = pending ? cardTalk(subject({ seq: d.seq, at: d.at, decision: d }, shared, v.voyage.slug), talk, 'q-' + d.entry) : ''
   return `<article data-decision="${id}" data-sitting-card aria-labelledby="q-${id}">
     <h2 id="q-${id}" tabindex="-1">${e(d.question)}</h2>
     <p data-source>${meta([shared ? '' : source(d), d.at && when(d.at) ? 'Asked ' + when(d.at) : ''])}</p>
     ${d.recommendation && recommended(d) < 0 ? '<p data-recommendation>Recommended: ' + e(d.recommendation) + '</p>' : ''}
     ${asks ? answer(d, p, open) : d.options.length ? '<ul>' + d.options.map((o, i) => '<li>' + e(o) + mark(d, i) + '</li>').join('') + '</ul>' : ''}
     ${asks ? '<p class="journey-note" data-asserted>Marlotte records this as your answer. Work won’t start or stop when you answer.</p>' : ''}
+    ${talked}
   </article>`
 }
 
@@ -1020,7 +1037,7 @@ function nothing(v: Ready): string {
 // decision's card on the right. With nothing listed, "Nothing needs you", beside the card of
 // the last answer given here, so what became of it stays in view. At a narrow width the
 // list folds into one row naming the chosen question and the count; `unfolded` opens it.
-export function sittingHTML(v: JournalView | null, chosen?: string, unfolded = false): string {
+export function sittingHTML(v: JournalView | null, chosen?: string, unfolded = false, talk?: Talk): string {
   if (v?.state !== 'ready') return journalHTML(v)
   const rows = sittingRows(v)
   const pick = sittingChosen(v, chosen)
@@ -1035,7 +1052,7 @@ export function sittingHTML(v: JournalView | null, chosen?: string, unfolded = f
       return `<li><button type="button" data-choose="${e(r.d.entry)}" data-row-state="${r.state}" tabindex="${here ? 0 : -1}"${here ? ' aria-current="true"' : ''}>${glyph}<span>${e(r.d.question)}</span>${word ? `<span class="visually-hidden">, ${word}</span>` : ''}</button></li>`
     }).join('')}</ol>`
     : nothing(v)
-  const card = pick ? sittingCard(v, pick) : ''
+  const card = pick ? sittingCard(v, pick, talk) : ''
   return `<section class="journey" data-journal="ready" data-view="sitting" tabindex="-1" aria-labelledby="sitting-title">
     <h1 id="sitting-title" class="visually-hidden" tabindex="-1">Sitting</h1>
     ${lostLine(v)}

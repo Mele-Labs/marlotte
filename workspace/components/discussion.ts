@@ -116,8 +116,12 @@ function field(s: Subject, t: Talk | undefined, p: Panel, label: string): string
     <label for="${id}">${label}</label><textarea id="${id}" rows="3" data-talk-field="${k}" data-talk-for="${p}" aria-describedby="${described}">${e(text)}</textarea>`
 }
 
+// What the host already shows beside the panel, so the panel doesn't repeat it: the passage, as a
+// card's heading, and Explain's parts by label, such as options offered as the answer's choices.
+export type Seen = { passage?: boolean; explains?: string[] }
+
 // The open panel, under the actions. Closing it returns focus to its action and keeps the draft.
-export function talkPanel(s: Subject, t: Talk | undefined): string {
+export function talkPanel(s: Subject, t: Talk | undefined, seen: Seen = {}): string {
   const p = shownPanel(s, t)
   if (!p) return ''
   const k = e(s.key)
@@ -125,7 +129,8 @@ export function talkPanel(s: Subject, t: Talk | undefined): string {
   const title = { explain: 'What the record says', discuss: who ? 'Discuss with ' + who : 'Discuss', clarify: who ? 'Ask ' + who + ' to clarify' : 'Ask to clarify' }[p]
   let body = ''
   if (p === 'explain') {
-    body = (s.explains.length ? '<dl>' + s.explains.map(x => `<dt>${e(x.label)}</dt><dd>${x.html}</dd>`).join('') + '</dl>' : '') +
+    const explains = s.explains.filter(x => !seen.explains?.includes(x.label))
+    body = (explains.length ? '<dl>' + explains.map(x => `<dt>${e(x.label)}</dt><dd>${x.html}</dd>`).join('') + '</dl>' : '') +
       (s.missing !== undefined ? `<p data-talk-missing>No reasoning was recorded.</p>${field(s, t, p, who ? 'Question for ' + who : 'Question for whoever raised this')}` : '')
   } else {
     // Who raised it, as the record says. Nothing here is addressed or delivered to them. With no
@@ -134,7 +139,7 @@ export function talkPanel(s: Subject, t: Talk | undefined): string {
     const { about } = drafted(s, t, p)
     const choices = p === 'clarify' && s.about.length > 1 ? `<label for="talk-about-${k}">Ask about</label><select id="talk-about-${k}" data-talk-about="${k}">${s.about.map((a, i) =>
       `<option value="${i}"${i === about ? ' selected' : ''}>${e(a.label)}</option>`).join('')}</select>` : ''
-    body = quote(s.passage) + `<p class="journey-note">${e(s.where)}</p>` + audience + choices +
+    body = (seen.passage ? '' : quote(s.passage)) + `<p class="journey-note">${e(s.where)}</p>` + audience + choices +
       field(s, t, p, p === 'discuss' ? 'Your message' : 'Your request') +
       (p === 'clarify' ? '<p class="journey-note">A revised question needs a fresh answer.</p>' : '')
   }

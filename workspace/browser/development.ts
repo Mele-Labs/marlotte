@@ -1749,9 +1749,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         if (button?.dataset.mission) return void go({ view: 'mission', mission: button.dataset.mission }, 'group-voyage-' + shownSlug())
         if (button?.id === 'mission-home' && place.view === 'mission') return void backHome(place.mission)
       }
-      // Explain, Discuss, Clarify, Dismiss and Reopen under Needs you act in place.
+      // Explain, Discuss, Clarify, Dismiss and Reopen under Needs you, and on the Sitting's chosen
+      // decision, act in place, with one state for both. None of them records an answer.
       const talking = (event.target as Element).closest<HTMLButtonElement>('button[data-talk]')
-      if (talking && port.journal && place.view === 'overview') return void discuss(talking)
+      if (talking && port.journal && (place.view === 'overview' || place.view === 'sitting')) return void discuss(talking)
       // A handback's Open, in Needs you or the Sitting, opens its step, where it is judged.
       const named = (event.target as Element).closest<HTMLButtonElement>('button[data-open-handback]')
       if (named && port.journal) {
@@ -1971,9 +1972,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     let unfolded = false
     // A decision answered in the Sitting, until the Engine says what became of it.
     let advancing: string | undefined
-    // Explain, Discuss, Clarify and Dismiss under Needs you: the open panel, what the owner
-    // dismissed at which revision, and each panel's draft, all kept per Voyage and item. Held
-    // in this window only. Nothing here sends, answers or changes what the Engine counts.
+    // Explain, Discuss, Clarify and Dismiss under Needs you and on the Sitting's chosen decision:
+    // the open panel, what the owner dismissed at which revision, and each panel's draft, all kept
+    // per Voyage and item and shared by both places. Held in this view only. Nothing here sends,
+    // answers or changes what the Engine counts.
     const talk: Talk = { dismissed: new Map(), drafts: new Map() }
     // The revision acted on is the one the host last read, not the one the markup was drawn from.
     const subjectOf = (key: string | undefined) => discussed(lastView).find(s => s.key === key)
@@ -2247,7 +2249,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       const card = focusedCard && (focusedCard.dataset.decision ? `[data-decision="${CSS.escape(focusedCard.dataset.decision)}"]` : `[data-accept="${CSS.escape(focusedCard.dataset.accept!)}"]`)
       closePlayer()
       pane.innerHTML = place.view === 'mission' ? missionHTML(view, place.mission)
-        : place.view === 'sitting' ? sittingHTML(view, place.chosen, unfolded)
+        : place.view === 'sitting' ? sittingHTML(view, place.chosen, unfolded, talk)
         : place.view === 'review' ? reviewHTML(view)
         : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk)
       if (place.view === 'overview' || place.view === 'step') sessionActivity(pane, crew?.snapshot())
