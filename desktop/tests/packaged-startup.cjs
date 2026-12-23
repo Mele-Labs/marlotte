@@ -146,6 +146,14 @@ function altered(change) {
   return launch(at('app.asar'), resources)
 }
 
+test('the staged crew app can load the selected conversation reader and its dependencies', () => {
+  assert.ok(built.ok,built.stderr)
+  const reader=require(join(built.src,'crew-request.cjs'))
+  assert.equal(typeof reader.crewRequest,'function')
+  assert.equal(typeof reader.forDisplay,'function')
+  assert.throws(()=>reader.forDisplay({},'demo','review-changes'))
+})
+
 test('a packaged app with the reviewed bridge opens its enrolled Ship through the native binding', () => {
   assert.ok(built.ok, built.stderr)
   const result = launch(inApp, built.resources)
