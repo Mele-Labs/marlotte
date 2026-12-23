@@ -335,33 +335,7 @@ const messageSteps = new WeakMap() // validated steps → immutable plan entry, 
 function pastRecord(slug, brief, pages) {
   const detail = require('./past-voyages.cjs').detail(slug, { brief, pages })
   if (!detail.record.complete) return null
-  const judgments = [], rows = []
-  for (const { seq, kind, body: b, refs, replaced_by, recorded } of detail.entries) {
-    let title = 'Journal entry', lines = []
-    switch (kind) {
-      case 'voyage': title = 'Voyage · ' + b.status; lines = [b.title]; break
-      case 'plan': title = 'Plan · Revision ' + b.revision; lines = b.steps.map(s => s.title); break
-      case 'assignment': title = 'Assigned to ' + b.holder.role; lines = [b.step]; break
-      case 'decision': title = 'Decision · ' + b.status; lines = [b.question, b.resolution]; break
-      case 'verification': title = 'Check · exit ' + b.exit_code; lines = [b.command, b.candidate]; break
-      case 'handback': title = 'Work returned'; lines = [b.outcome, ...b.claims]; break
-      case 'handoff': title = 'Handoff'; lines = [...b.in_flight, b.next, ...b.questions]; break
-      case 'return': title = 'Returned for changes'; lines = [b.reason]; break
-      case 'acceptance':
-        title = b.assignment ? 'Assignment accepted' : 'Voyage accepted'
-        lines = [b.judgment, ...b.residual]
-        if (!replaced_by.length) judgments.push({ title, text: b.judgment, remaining: b.residual })
-        break
-    }
-    const evidence = refs.map(r => {
-      if (r.kind === 'file') return r.id.split('/').at(-1)
-      if (r.kind === 'commit' && /^[0-9a-f]{40}$/.test(r.id)) return 'Commit ' + r.id.slice(0, 8)
-      const pr = r.kind === 'pr' && r.exact && /^https:\/\/github[.]com\/([a-z0-9_.-]+\/[a-z0-9_.-]+)\/pull\/([0-9]+)$/i.exec(r.id)
-      return pr ? pr[1] + ' PR #' + pr[2] : r.kind + ' reference'
-    })
-    rows.push({ seq, recorded, title, replaced: !!replaced_by.length, lines: lines.filter(Boolean), evidence })
-  }
-  return { rows, judgments }
+  return require('./past-voyages.cjs').history(detail)
 }
 
 // The Engine trims the tail of each brief list to fit its byte budget.
@@ -1010,6 +984,19 @@ async function open(pkg, handle, broadcast, options = {}) {
     revalidate()
     await refresh(true)
     return view?.state === 'ready' && view.voyage.slug === slug
+  })
+  // Every Voyage's records, for Search. It takes nothing from the page, and asks only
+  // what observe() asks.
+  const search = require('./ship-search.cjs').open({ mark, offline: error => error instanceof Unreachable || error instanceof Outdated,
+    list: async () => (await choose(cfg)).all,
+    read: async voyage => {
+      const [brief, { pages }] = await Promise.all([send(cfg, 'voyage.brief', { voyage }), entries(cfg, voyage)])
+      return { brief, pages }
+    } })
+  handle('journal-records', async () => {
+    need(!closed)
+    try { return { state: 'ready', read: new Date().toISOString(), voyages: await search() } }
+    catch (error) { return { state: error instanceof Unreachable ? 'unreachable' : error instanceof Outdated ? 'outdated' : 'unavailable' } }
   })
   if (sitting) handle('sitting-act', (sender, request) => {
     need(view?.state === 'ready')

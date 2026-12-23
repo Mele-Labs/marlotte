@@ -144,6 +144,20 @@ test('this Mac’s own Engine home is refused, also through a link', () => {
   assert.throws(() => journal.validate({ ...binding(), voyage: '../x' }))
 })
 
+test('Search reads every Voyage through the journal, and an absent Engine is said', async () => {
+  fixture(); mode('')
+  const { handlers } = await opened()
+  const read = handlers['journal-records']
+  const [first, second] = await Promise.all([read(), read()])
+  assert.deepEqual([first.state, second.state], ['ready', 'ready'])
+  assert.deepEqual(first.voyages.map(v => [v.slug, v.state, v.records.length]), [['build-marlotte', 'whole', entries.length]])
+  fixture({ voyages: [{ ...summary, through: summary.through + 1 }], fail: { 'build-marlotte': 'garbled' } })
+  assert.deepEqual((await read()).voyages.map(v => [v.state, v.records.length]), [['unreadable', 0]])
+  fixture({ voyages: [{ ...summary, through: summary.through + 2 }], fail: { 'build-marlotte': 'unreachable' } })
+  assert.equal((await read()).state, 'unreachable')
+  fixture()
+})
+
 test('the journal reads as the Engine recorded it, no stronger', async () => {
   fixture(); mode('')
   const { read } = await opened()

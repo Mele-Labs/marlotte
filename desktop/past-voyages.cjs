@@ -302,6 +302,38 @@ function detail(slug, { summary: listed, brief, pages }) {
   }
 }
 
+// One readable row for each entry of a detail, and the judgments that still
+// stand. The Voyage's history and Search both show these.
+function history(detail) {
+  const judgments = [], rows = []
+  for (const { seq, kind, body: b, refs, replaced_by, recorded } of detail.entries) {
+    let title = 'Journal entry', lines = []
+    switch (kind) {
+      case 'voyage': title = 'Voyage · ' + b.status; lines = [b.title]; break
+      case 'plan': title = 'Plan · Revision ' + b.revision; lines = b.steps.map(s => s.title); break
+      case 'assignment': title = 'Assigned to ' + b.holder.role; lines = [b.step]; break
+      case 'decision': title = 'Decision · ' + b.status; lines = [b.question, b.resolution]; break
+      case 'verification': title = 'Check · exit ' + b.exit_code; lines = [b.command, b.candidate]; break
+      case 'handback': title = 'Work returned'; lines = [b.outcome, ...b.claims]; break
+      case 'handoff': title = 'Handoff'; lines = [...b.in_flight, b.next, ...b.questions]; break
+      case 'return': title = 'Returned for changes'; lines = [b.reason]; break
+      case 'acceptance':
+        title = b.assignment ? 'Assignment accepted' : 'Voyage accepted'
+        lines = [b.judgment, ...b.residual]
+        if (!replaced_by.length) judgments.push({ title, text: b.judgment, remaining: b.residual })
+        break
+    }
+    const evidence = refs.map(r => {
+      if (r.kind === 'file') return r.id.split('/').at(-1)
+      if (r.kind === 'commit' && /^[0-9a-f]{40}$/.test(r.id)) return 'Commit ' + r.id.slice(0, 8)
+      const pr = r.kind === 'pr' && r.exact && /^https:\/\/github[.]com\/([a-z0-9_.-]+\/[a-z0-9_.-]+)\/pull\/([0-9]+)$/i.exec(r.id)
+      return pr ? pr[1] + ' PR #' + pr[2] : r.kind + ' reference'
+    })
+    rows.push({ seq, recorded, title, replaced: !!replaced_by.length, lines: lines.filter(Boolean), evidence })
+  }
+  return { rows, judgments }
+}
+
 // The ordinary overview and rail accompany the past record over IPC. Apply
 // the same display rules without altering the main process's journal or pins.
 function historicalDisplay(value) {
@@ -326,4 +358,4 @@ function display(journal) {
   return { ...(historical(rest.voyage) ? historicalDisplay(rest) : rest),
     ...(voyages ? { voyages: voyages.map(row => historical(row) ? historicalDisplay(row) : row) } : {}) }
 }
-module.exports = { index, detail, PAGE, MAX_ENTRIES, display }
+module.exports = { index, detail, history, PAGE, MAX_ENTRIES, display }
