@@ -354,6 +354,11 @@ An older crew build such as `882a95a` has a `rollback` too. It stages its copy i
 | Back at 8, with this upgrade's backup | Refuses the same way |
 | Back at 8, with the backup of an earlier upgrade it made itself, such as 4 to 8 | Rolls back to 4, its ordinary operation, and leaves later reports' files in `H/reports` |
 
+The first row has two exceptions:
+
+- Never put a `fleet.sqlite.restoring` in a home at 9 by hand, and if one is there do not run the older rollback: given the backup of an earlier 4 to 8 upgrade already rolled back once, and that rollback's export folder, `882a95a` takes the store from 9 to 4 and leaves later reports' files in `H/reports`.
+- A manifest with the old `backup_sha256` key, as earlier development builds at schema 9 wrote, is one `882a95a` accepts: it goes back to 8 and leaves later reports' files in `H/reports`.
+
 **If an older build's rollback finished**, start no Engine on `H`. Run the same rollback once with this build, with the same `--to` and `--export`. It moves the files of later reports out of `H/reports` to `H/upgrade/<at>/reports`. If an Engine has written to the store since, it refuses, because the store is no longer the backup, and changes nothing. The numbers used since then have lost the earlier reports' files. Move every folder in `H/reports` that belongs to a later report and is still there to a folder where you will keep it, before the next report takes its number.
 
 **If it was stopped partway**, `H/fleet.sqlite.restoring` is still in the home. While it is, `upgrade` refuses, and so does an Engine of this build that would make a new store: run again, the older rollback would go on over whatever store it found. [Restoring by hand](#5-put-it-in-place) makes a file of that name too: if that is where it came from, finish that restore instead.
@@ -361,6 +366,14 @@ An older crew build such as `882a95a` has a `rollback` too. It stages its copy i
 1. Run the older rollback again with the build that started it, with the same `--to` and `--export`. If it says the export folder is not empty, give it a new, empty `--export`.
 2. Before any Engine runs, run that same command once with this build. It moves the files of later reports.
 3. Run `upgrade`.
+
+You can give that rollback up instead, but only if `H/fleet.sqlite` is still the store it was rolling back. Look in the folder that its `--to` backup is in:
+
+| `H/fleet.sqlite` | `store.post-upgrade` in that folder | What to do |
+|---|---|---|
+| There, at the newer schema | No | Finish the rollback, or give it up: move `H/fleet.sqlite.restoring` to a folder where you will keep it, never delete it, and run `upgrade`. Every record and report file stays |
+| There | Yes | Finish the rollback. Your records are in `store.post-upgrade`, and an Engine made the store in the home since |
+| Not there, or empty | Either | Finish the rollback |
 
 If an Engine made a new, empty store in the home after the older rollback stopped, that Engine numbered its reports from 1 and cleared each number's folder first. Open the earlier reports with those numbers and check their files. A deleted file is not in the export or the backup.
 

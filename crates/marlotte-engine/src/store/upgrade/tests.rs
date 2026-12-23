@@ -1188,7 +1188,8 @@ fn a_rollback_never_takes_an_older_upgrade_with_a_kept_store_for_its_own() {
 }
 
 /// An older build's rollback stopped, whatever store it left in the home: this build makes no store there, moves none
-/// to 9 and rolls none back, and changes nothing, even a killed Engine's log.
+/// to 9 and rolls none back, and changes nothing, even a killed Engine's log. Only with a
+/// store there does it say the rollback can be given up, and when not to.
 #[test]
 fn a_home_with_an_older_builds_unfinished_rollback_is_refused_untouched() {
     let stores: [(&str, fn(&Path)); 4] = [
@@ -1208,12 +1209,51 @@ fn a_home_with_an_older_builds_unfinished_rollback_is_refused_untouched() {
         let before = files(&home);
         let said = upgrade(&home).unwrap_err();
         assert!(said.contains("fleet.sqlite.restoring is from an older build's rollback that did not finish"), "{what}: {said}");
+        assert!(said.contains("run that rollback again with the build that started it"), "{what}: {said}");
+        if matches!(what, "the store, with a killed Engine's log" | "a store its Engine made") {
+            assert!(said.contains("only if the folder its --to backup is in holds no store.post-upgrade"), "{what}: {said}");
+            assert!(said.contains("Move fleet.sqlite.restoring to a folder where you will keep it, do not delete it"), "{what}: {said}");
+        } else {
+            assert!(said.ends_with("out of the way. Then run this again."), "{what}: {said}");
+        }
         assert_same(&files(&home), &before, what);
         let refused = super::super::open(&store).unwrap_err();
         assert_eq!((refused.message, refused.code), (said, marlotte_engine_api::ErrorCode::Refused), "{what}");
         assert!(crate::Engine::open(&home).is_err(), "{what}");
         assert_same(&files(&home), &before, what);
     }
+}
+
+/// The older rollback stopped before it set the store aside, and is given up as the refusal says: every record and
+/// report file is there at 9, and the older build's copy is kept.
+#[test]
+fn an_older_builds_rollback_that_never_set_the_store_aside_can_be_given_up() {
+    let (dir, home) = home_at_previous();
+    let store = home.join(STORE);
+    leave_a_log(&store, "INSERT INTO reports (created_at, note) VALUES (9, 'later')");
+    for n in ["1", "2"] {
+        fs::create_dir_all(home.join(REPORTS).join(n)).unwrap();
+        fs::write(home.join(REPORTS).join(n).join("screenshot.png"), format!("files of {n}")).unwrap();
+    }
+    fs::write(home.join(RESTORING), b"theirs").unwrap();
+    assert!(upgrade(&home).unwrap_err().contains("Or give that rollback up"));
+
+    let aside = dir.path().join("theirs");
+    fs::rename(home.join(RESTORING), &aside).unwrap();
+    upgraded(&home);
+    drop(crate::Engine::open(&home).expect("the home opens"));
+    assert_eq!(version(&store), LATEST);
+    let notes: Vec<String> = Connection::open(&store)
+        .unwrap()
+        .prepare("SELECT note FROM reports ORDER BY rowid")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(notes, ["before", "later"]);
+    assert_eq!((files_of(&home.join(REPORTS), "1"), files_of(&home.join(REPORTS), "2")), ("files of 1".to_owned(), "files of 2".to_owned()));
+    assert_eq!(fs::read(&aside).unwrap(), b"theirs");
 }
 
 /// With the store already at 9 the stray file locks nobody out. A rollback neither uses nor deletes it.

@@ -761,15 +761,25 @@ pub(crate) fn open_upgrading(path: &Path) -> Result<Connection, EngineError> {
 #[cfg(crew_messaging)]
 pub(crate) const RESTORING: &str = "fleet.sqlite.restoring";
 
-/// What to do about [`RESTORING`] before this build makes or migrates a store.
+/// What to do about [`RESTORING`] before this build makes or migrates a store. With a store in the home the rollback
+/// can also be given up, but only if it had not set the real store aside: an Engine may have made this one since, and
+/// the upgrade's folder tells the two apart.
 #[cfg(crew_messaging)]
-pub(crate) fn unfinished_rollback(staged: &Path) -> String {
+pub(crate) fn unfinished_rollback(staged: &Path, store_schema: Option<u32>) -> String {
+    let give_up = if store_schema.is_some_and(|version| version > 0) {
+        " Or give that rollback up, but only if the folder its --to backup is in holds no store.post-upgrade: fleet.sqlite \
+         is then still the store it was rolling back. Move fleet.sqlite.restoring to a folder where you will keep it, do \
+         not delete it, and run marlotte-fleetd upgrade. If that folder does hold a store.post-upgrade, your records are \
+         in it, so finish the rollback."
+    } else {
+        ""
+    };
     format!(
         "{} is from an older build's rollback that did not finish, or from a restore by hand. Nothing was changed. If you \
          are restoring a backup by hand, finish that first. Otherwise run that rollback again with the build that started \
          it, with the same --to and --export. If it says the export folder is not empty, give it a new, empty --export. \
          Then, before any Engine runs, run that same command once with this build, which moves the files of later reports \
-         out of the way. Then run this again.",
+         out of the way. Then run this again.{give_up}",
         staged.display()
     )
 }
@@ -782,10 +792,12 @@ pub(crate) fn no_unfinished_rollback(store: &Path) -> Result<(), EngineError> {
     if staged.symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
         return Ok(());
     }
-    if store.is_file() && schema(&upgrade::read_unfolded(store).map_err(EngineError::internal)?)? >= LATEST {
+    let store_schema =
+        if store.is_file() { Some(schema(&upgrade::read_unfolded(store).map_err(EngineError::internal)?)?) } else { None };
+    if store_schema.is_some_and(|version| version >= LATEST) {
         return Ok(());
     }
-    Err(EngineError::refused("rollback_unfinished", unfinished_rollback(&staged)))
+    Err(EngineError::refused("rollback_unfinished", unfinished_rollback(&staged, store_schema)))
 }
 
 /// While `keep`, closing `conn` leaves a log a killed Engine left beside the store as it is, rather than folding it

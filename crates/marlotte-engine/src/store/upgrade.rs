@@ -445,7 +445,7 @@ fn rollback_with(home: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
                 foreign.display()
             )
         } else {
-            unfinished_rollback(&foreign)
+            unfinished_rollback(&foreign, store_schema)
         });
     }
     // An earlier run stopped after it gave the store its kept name and before the backup took its place: one file
