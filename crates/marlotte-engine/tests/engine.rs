@@ -681,6 +681,30 @@ fn catalogue_lists_every_operation_with_schemas() {
             ("pages.list".into(), 1, Value::Null),
             #[cfg(crew_messaging)]
             ("pages.list".into(), 2, Value::Null),
+            #[cfg(crew_messaging)]
+            ("decisions.save".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("decisions.confirm".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("decisions.draft".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("decisions.list".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("decisions.read".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("decisions.drafts".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("rules.save".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("rules.list".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("rules.plan".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("rules.submit".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("rules.answer".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("rules.ready".into(), 1, Value::Null),
         ]
     );
     let create = &catalogue["operations"][2]["input_schema"];

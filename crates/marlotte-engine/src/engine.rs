@@ -34,6 +34,12 @@ mod narratives;
 #[cfg(crew_messaging)]
 #[path = "pages.rs"]
 pub(crate) mod pages;
+#[cfg(crew_messaging)]
+#[path = "rules.rs"]
+mod rules;
+#[cfg(crew_messaging)]
+#[path = "decisions.rs"]
+mod decisions;
 
 #[cfg(voyage_offline)]
 mod crew;
@@ -249,6 +255,31 @@ fn operations() -> Vec<Op> {
         op::<marlotte_engine_api::PagesList>(pages::list_v1),
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::PagesListV2>(pages::list),
+        // What a Ship has decided, and its rules: crew build only, not approved for real data (schema 10).
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::DecisionsSave>(decisions::save),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::DecisionsConfirm>(decisions::confirm),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::DecisionsDraft>(decisions::draft),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::DecisionsList>(decisions::list),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::DecisionsRead>(decisions::read),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::DecisionsDrafts>(decisions::drafts),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::RulesSave>(rules::save),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::RulesList>(rules::list),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::RulesPlan>(rules::plan),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::RulesSubmit>(rules::submit),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::RulesAnswer>(rules::answer),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::RulesReady>(rules::ready),
     ]
 }
 
@@ -503,6 +534,10 @@ impl Engine {
         // Even a replay of a private Page conflict requires a freshly resolved identity.
         #[cfg(crew_messaging)]
         if let Err(error) = pages::authorize(caller, presented.credential.is_some(), op.name) {
+            return refuse(&conn, receipt, error, now);
+        }
+        #[cfg(crew_messaging)]
+        if let Err(error) = rules::authorize(caller, presented.credential.is_some(), op.name) {
             return refuse(&conn, receipt, error, now);
         }
         // Registration can invalidate an asserted label after a successful
@@ -906,11 +941,11 @@ mod tests {
         );
     }
 
-    /// The Pages operations are the crew build's alone.
+    /// The Pages, rules and decisions operations are the crew build's alone.
     #[cfg(not(crew_messaging))]
     #[test]
-    fn a_default_build_has_no_pages_operations() {
-        assert!(!catalogue().operations.iter().any(|op| op.name.starts_with("pages.")));
+    fn a_default_build_has_no_pages_rules_or_decisions_operations() {
+        assert!(!catalogue().operations.iter().any(|op| ["pages.", "rules.", "decisions."].iter().any(|p| op.name.starts_with(p))));
     }
 
     #[cfg(crew_messaging)]
