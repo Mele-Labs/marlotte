@@ -56,7 +56,7 @@ export function pageRows(list: PageList, held: HeldDraft[]): ListRow[] {
 }
 export function pageRowsHTML(rows: ListRow[]): string {
   return rows.map(r => `<li><button type="button" ${r.draft ? `data-draft="${e(r.draft)}"` : `data-page="${e(r.page!)}"`}>
-    <strong>${e(named(r.title))}</strong><small${r.draft ? ' data-unsaved' : ''}>${e(r.note)}</small></button></li>`).join('')
+    <strong>${e(named(r.title))}</strong><small${r.draft ? ' data-unsaved' : ''}${/^Not /.test(r.note) ? ' data-trouble' : ''}>${e(r.note)}</small></button></li>`).join('')
 }
 // What the list can't show, or that there is nothing yet. Empty when the list is whole.
 export function listTold(list: PageList | undefined, rows: number): string[] {

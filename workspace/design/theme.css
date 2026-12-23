@@ -3529,6 +3529,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 /* Unsaved text has a mark as well as stronger ink. */
 .development .pages [role=status][data-unsaved]:not([data-long]) { font-weight:600; }
 .development .pages [data-unsaved]::before { content:'●' / ''; color:var(--primary); margin-right:var(--talk-space-4); }
+.development .pages [data-trouble]::before { color:var(--attention); }
 .development .pages [role=status][data-long] { order:1; flex-basis:100%; text-align:left; }
 .development .pages [data-pages-bar]:has([data-long]) [data-back] { margin-right:auto; }
 /* Too narrow for the bar on one line: where the text stands gets its own, whatever it says. */
@@ -3543,7 +3544,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .pages :is([data-back],[data-draft-does],[data-draft-does] > button) { align-self:flex-start; }
 .development .pages [data-draft-does] { display:contents; }
 .development .pages [data-draft-does]:has([data-new]) { display:flex; flex:1; flex-wrap:wrap-reverse; justify-content:flex-end; gap:var(--talk-space-4) var(--talk-space-8); }
-.development .pages [data-ask] { display:flex; flex-wrap:wrap; flex-basis:100%; align-items:center; justify-content:flex-end; order:2; color:var(--ink); font-size:var(--desk-label); }
+.development .pages [data-ask] { display:flex; flex-wrap:wrap; flex-basis:100%; align-items:center; justify-content:flex-end; order:2; color:var(--ink); font:var(--desk-label); font-weight:400; }
 .development .pages [data-ask] span { margin-right:.6em; }
 .development .pages [data-ask] > div { display:flex; margin-right:calc(-1 * var(--talk-space-8)); }
 .development .pages [data-ask] button[aria-disabled=true] { cursor:default; opacity:.5; }

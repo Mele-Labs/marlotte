@@ -5,6 +5,7 @@
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/pages-press.cjs [render folder]
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
+// PAGES_ONLY, a pattern, runs only the parts it names.
 const path = require('node:path'), fs = require('node:fs'), os = require('node:os')
 const { open, showing, v, pw, EXE } = require('./mission-press.cjs')
 const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs')
@@ -79,7 +80,8 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         small: [...document.querySelectorAll('section.pages button')].filter(x => x.getClientRects().length && x.getBoundingClientRect().height < (innerWidth < 768 ? 44 : 28)).map(x => x.innerText) })) }
     return s
   }
-  const part = async (name, fn) => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3).join(' ')) } }
+  const only = process.env.PAGES_ONLY && RegExp(process.env.PAGES_ONLY)
+  const part = async (name, fn) => { if (only && !only.test(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3).join(' ')) } }
   const sound = async (name, s) => { const f = await s.fits(); check(name + ' fits, with full-size targets', f.over <= 0 && !f.wide.length && !f.small.length, f)
     const e = await s.errors(); check(name + ' raises no error', !e[0].length && !e[1], e) }
   try {
@@ -867,7 +869,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const next = await visit({ engine: s.engine, hostDir: s.hostDir })
       await next.list(); await next.page.waitForSelector('[data-draft]')
       check('nor in the list after a restart', !/confirm|second copy/i.test((await next.rows()).join()), await next.rows())
-      await next.pane.locator('[data-draft]').click(); await next.page.waitForSelector('[data-page-versions]')
+      await next.pane.locator('[data-draft]').click(); await next.told('saved somewhere else'); await next.press.click(); await next.page.waitForSelector('[data-page-versions]')
       await settled(next, 'after a restart,')
       await next.pane.locator('[data-mine]').click()
       check('and the choice still saves', await next.told('Saved. The other version is a draft') && s.engine.pages.get(page).at(-1).version.paragraphs[0].text === 'Dee, then Ben')
@@ -979,6 +981,55 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.pane.evaluate(x => { x.closest('main').scrollTop = 0 }); await size(1000); await s.page.waitForTimeout(100)
       check(name + 'and stay, with focus, once shown', await shown() === 2 && await s.page.evaluate(() => document.activeElement.textContent) === 'Next')
       await s.close()
+    })
+
+    // Two versions, and back to the very place he was writing at.
+    for (const [width, height] of [[1440, 800], [390, 844]]) await part('compared, and back ' + width, async () => {
+      const lines = Array.from({ length: 60 }, (_, i) => `Entry ${i + 1} of the harbor log.`), n = name => `${width}: ${name}`
+      const written = async (theirs = lines.with(2, 'Theirs')) => {
+        const s = await visit({ width }), { page, engine } = s, at = engine.write('Log', ...lines)
+        await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+        await s.block.nth(44).scrollIntoViewIfNeeded(); await s.pick(44, 5); await page.keyboard.type('!'); engine.edit(at, 'Log', ...theirs)
+        await page.keyboard.press('Meta+s'); await s.told('saved somewhere else')
+        const scroll = () => page.evaluate(() => document.querySelector('main').scrollTop), was = await scroll()
+        const inView = () => page.evaluate(() => { const r = getSelection().getRangeAt(0).getBoundingClientRect(), bar = document.querySelector('[data-pages-bar]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && (bar.bottom <= r.top || bar.top >= r.bottom) })
+        // Playwright's own click would scroll to the button first.
+        const compare = await s.press.boundingBox(); await page.mouse.click(compare.x + 20, compare.y + 10); await page.waitForSelector('[data-page-versions]')
+        return Object.assign(s, { at0: at, back: async (name, want) => { await s.block.first().waitFor(); const now = await scroll(); check(n(name), await s.at() === want && Math.abs(now - was) < 120 && await inView(), [await s.at(), want, was, now, await inView()]) } })
+      }
+      for (const how of ['the button', 'Escape']) {
+        const s = await written(), { page } = s
+        if (how === 'Escape') await page.keyboard.press('Escape'); else await s.pane.getByRole('button', { name: 'Keep writing' }).click()
+        await s.back(`Keep writing, by ${how}, goes back to where he was`, 'Paragraph 45,6,6')
+        await page.keyboard.type('?'); check(n('and he writes on there'), await s.block.nth(44).textContent() === 'Entry!? 45 of the harbor log.', await s.block.nth(44).textContent())
+        check(n('with nothing chosen, and still told'), await s.told('saved somewhere else') && await s.press.innerText() === 'Compare versions' && s.engine.pages.get(s.at0).length === 2)
+        await s.told('Your draft is safe'); await s.pane.locator('[data-back]').click(); await s.page.waitForSelector('[data-draft]'); await s.pane.locator('[data-draft]').click()
+        check(n('opened again it is his text, not the choice'), await s.block.count() === 60 && await s.told('saved somewhere else'))
+        await sound(n('back from two versions'), s); await s.close()
+      }
+      let s = await written(); await s.pane.locator('[data-mine]').click(); await s.told('The other version is a draft')
+      await s.back('his draft saved, he is where he was', 'Paragraph 45,6,6'); await s.close()
+      s = await written(); await s.pane.locator('[data-use-saved]').click(); await s.told('Your version is a draft')
+      await s.back('the saved version taken, he is at the same block', 'Paragraph 45,6,6'); await s.close()
+      s = await written(lines.slice(0, 44)); await s.pane.locator('[data-use-saved]').click(); await s.told('Your version is a draft')
+      const last = await s.at(); check(n('and at the nearest when that block is gone'), last === `Paragraph 44,${lines[43].length},${lines[43].length}`, last); await s.close()
+      void height
+    })
+    await part('trouble has its own colour', async () => {
+      const s = await noted(), { page } = s, dot = () => page.evaluate(() => getComputedStyle(document.querySelector('.pages [role=status]'), '::before').color)
+      const ink = name => page.evaluate(name => { const x = document.createElement('i'); x.style.color = `var(${name})`; document.querySelector('.pages').append(x); const c = getComputedStyle(x).color; x.remove(); return c }, name)
+      s.engine.off = true; await s.click(1, 5); await page.keyboard.type('x'); await page.keyboard.press('Meta+s'); await s.told('Not saved.')
+      check('“Not saved” has the warning colour', await dot() === await ink('--attention') && await dot() !== await ink('--primary'), await dot()); await s.close()
+    })
+    await part('Up to the title', async () => {
+      for (const [title, name] of [['Harbor notes for the north wall', 'one line'], ['What the harbor office asked us for last winter, what we told them, and what is still open with the pilots this spring', 'two']]) {
+        const s = await visit(), { page } = s, keys = page.keyboard; s.engine.write(title, 'Buoys are out along the north wall, all the way to the outer pier. '.repeat(4)); await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+        const x = () => page.evaluate(() => getSelection().getRangeAt(0).getBoundingClientRect().left), line = await s.title.evaluate(x => parseFloat(getComputedStyle(x).fontSize))
+        await s.block.first().click({ position: { x: 5, y: 8 } }); await keys.press('Home'); for (let i = 0; i < 12; i++) await keys.press('ArrowRight'); const from = await x(); await keys.press('ArrowUp'); const [where, at] = (await s.at()).split(',')
+        const to = await s.title.evaluate((t, at) => { const m = document.createElement('div'), c = getComputedStyle(t); m.style.cssText = `position:absolute;white-space:pre-wrap;overflow-wrap:anywhere;width:${t.clientWidth}px;font:${c.font};letter-spacing:${c.letterSpacing}`; m.textContent = t.value; document.querySelector('.pages').append(m); const r = document.createRange(); r.setStart(m.firstChild, at); const b = r.getBoundingClientRect(), all = document.createRange(); all.selectNodeContents(m); const last = [...all.getClientRects()].at(-1); m.remove(); return [t.getBoundingClientRect().left + b.left - m.getBoundingClientRect().left, b.top === last.top, b.left] }, +at)
+        check(`one Up from the middle of the first line goes to the title’s last line, same column (${name})`, where === 'Page title' && +at > 0 && to[1] && Math.abs(to[2] - from) < line, [where, at, from, to])
+        await keys.press('ArrowDown'); await keys.press('ArrowDown'); await keys.press('ArrowUp'); check('Up from a lower line stays in the text', (await s.at()).startsWith('Paragraph 1,'), await s.at()); await s.close()
+      }
     })
 
     await part('gone', async () => {
@@ -1460,8 +1511,8 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const s = await noted(), { page } = s
       await s.click(1, 5)
       // Made by hand, as nothing the owner does should come to this.
-      await page.evaluate(() => { const lines = document.querySelectorAll('[data-page-block]'); lines[4].append('and trim them'); lines[2].remove(); document.querySelector('[data-page-text]').append('Loose words') })
-      const want = [...SHOWN.with(4, 'To-do:Count the lampsand trim them').toSpliced(2, 1), 'Paragraph:Loose words'].join('|')
+      await page.evaluate(() => { const lines = document.querySelectorAll('[data-page-block]'); lines[4].append('and trim them'); lines[2].remove(); lines[1].before(lines[7]); document.querySelector('[data-page-text]').append('Loose words') })
+      const want = [SHOWN[0], SHOWN[7], ...SHOWN.slice(0, 7).with(4, 'To-do:Count the lampsand trim them').toSpliced(2, 1).slice(1), 'Paragraph:Loose words'].join('|')
       check('text the Page was not given is kept as it shows', await s.kinds() === want, await s.kinds())
       check('and is never called Saved', await s.told('Draft on this Mac'))
       await page.keyboard.press('Meta+s'); await s.told('Saved'); check('and saves', s.stored().map(p => reads(p.text)).join('|') === want, s.stored())
@@ -1663,6 +1714,6 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     await browser.close()
     for (const dir of dirs) fs.rmSync(dir, { recursive: true })
   }
-  console.log(failed ? failed + ' failed' : 'all passed')
+  console.log(failed ? failed + ' failed' : only ? 'all passed, of the parts asked for' : 'all passed')
   process.exit(failed ? 1 : 0)
 })()

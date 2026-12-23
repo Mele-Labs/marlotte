@@ -15,7 +15,7 @@ import {
   type PageVersion,
 } from '../application/page-editor'
 import { rove } from '../components/rail'
-import { element, tooLong, writer, type Editing, type Step } from './page-writer'
+import { element, tooLong, writer, type Editing, type Place, type Step } from './page-writer'
 import { backHTML, conflictHTML, discardAsk, isGone, listTold, LOOKING, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
 const button = (name: string, run: () => void) => {
   const b = element('button', name)
@@ -169,6 +169,27 @@ type Writing = Editing & {
   // The owner is discarding it, or taking the saved version.
   leaving?: boolean
   conflict?: PageVersion
+  // The two versions are shown in place of the text.
+  comparing?: boolean
+  // Where he was writing when they were.
+  left?: Left
+}
+// A place in the text, and the blocks it was among, by which it is found again in another version.
+type Left = { place?: Place; blocks: PageDocument['blocks']; scroll: number }
+function find({ place, blocks }: Left, doc: PageDocument): Place | undefined {
+  if (!place) return
+  const spot = ({ key, at }: Place['focus']) => {
+    if (!key) return { key, at }
+    const i = blocks.findIndex((b) => b.key === key)
+    // The same block, or else the nearest that is still there, the one before first.
+    for (let by = 0; by < blocks.length; by++) for (const b of by ? [blocks[i - by], blocks[i + by]] : [blocks[i]]) {
+      const to = b && (doc.blocks.find((x) => x.key === b.key) ?? doc.blocks.find((x) => b.id && x.id === b.id))
+      if (to) return { key: to.key, at: by ? (blocks.indexOf(b) < i ? to.text.length : 0) : Math.min(at, to.text.length) }
+    }
+    const to = doc.blocks[Math.min(Math.max(i, 0), doc.blocks.length - 1)]
+    return { key: to.key, at: Math.min(at, to.text.length) }
+  }
+  return { anchor: spot(place.anchor), focus: spot(place.focus) }
 }
 type Back = { label: string; run: () => void }
 const wording = (title: string, texts: readonly string[]) => JSON.stringify([title, texts])
@@ -412,7 +433,9 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       }
       // The host may have moved the draft on, so this text is kept again.
       if (dirty(w) && !w.conflict) w.kept = undefined
-      if (w === shown && (from || (w.conflict && !writingNow()))) draw(true)
+      const asks = !!w.conflict && !from && !writingNow()
+      w.comparing = !!w.conflict && (asks || w.comparing)
+      if (w === shown && (from || asks)) draw(true)
       void keep(w)
       if (!shown && !pane.hidden) void refresh()
     })
@@ -450,6 +473,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   }
   const barSize = new ResizeObserver(makeRoom)
   function drawPage(w: Writing, focus: boolean) {
+    const compared = !!w.conflict && !!w.comparing
+    if (compared && steps) w.left = { place: steps.where(), blocks: w.doc.blocks, scroll: main.scrollTop }
     steps = undefined
     const box = element('div')
     const bar = element('div')
@@ -461,7 +486,17 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     const status = element('p')
     status.setAttribute('role', 'status')
     status.id = 'page-status'
-    const press = button('Save', () => (w.conflict ? draw(true) : save(w, false, w.gone)))
+    const press = button('Save', () => {
+      if (!w.conflict) return save(w, false, w.gone)
+      w.comparing = true
+      draw(true)
+    })
+    // Nothing is chosen, and the text is as it was left.
+    const resume = button('Keep writing', () => {
+      if (w.sending || w.leaving) return
+      w.comparing = false
+      draw(true)
+    })
     // Asked first, on a line of its own. The button's place stays empty until it is answered,
     // so nothing is ever under the press that asked.
     const drop = button('Discard draft', () => {
@@ -516,10 +551,11 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     }
     // Escape is Keep draft, and goes no further. While the draft is going it does nothing.
     box.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || e.isComposing || !ask.isConnected) return
+      if (e.key !== 'Escape' || e.isComposing || !(compared || ask.isConnected)) return
       e.preventDefault()
       e.stopPropagation()
-      if (!w.leaving) closeAsk()
+      if (compared) resume.click()
+      else if (!w.leaving) closeAsk()
     })
     let field: HTMLElement | undefined
     const write = () => (field?.matches('textarea') ? field.focus({ preventScroll: true }) : steps?.focus(0, true))
@@ -546,6 +582,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       const turned = status.hasAttribute('data-long') !== long
       status.toggleAttribute('data-long', long)
       status.toggleAttribute('data-unsaved', dirty(w) && !w.sending)
+      // A draft that is only waiting is safe. One that could not be saved is trouble.
+      status.toggleAttribute('data-trouble', dirty(w) && !w.sending && (w.failed || w.pending || !!w.old || missed(w) || !!w.gone || !!w.conflict || over(w)))
       box.dataset.pageEditor = press.dataset.pageSave = w.id
       press.textContent = w.pending ? 'Try again' : w.conflict ? 'Compare versions' : w.gone ? 'Save as a new Page' : 'Save'
       press.toggleAttribute('data-new', !!w.gone || !!w.conflict)
@@ -568,14 +606,14 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     }
     const does = element('div')
     does.dataset.draftDoes = ''
-    does.append(drop, press)
+    does.append(...(compared ? [resume] : [drop, press]))
     bar.append(leave, status, does)
     // More presses where the button was leave focus on the answer.
     bar.addEventListener('mousedown', (e) => { if (ask.isConnected && !(e.target as Element).closest('button')) e.preventDefault() })
     box.append(bar)
     barSize.disconnect()
     barSize.observe(bar)
-    if (w.conflict) {
+    if (compared && w.conflict) {
       const choice = element('div')
       choice.innerHTML = conflictHTML(w.id, w.doc.title, pageParts(w.doc).map((p) => p.text), w.base, w.conflict)
       choice.querySelector<HTMLButtonElement>('[data-page-save]')!.onclick = () => save(w, true)
@@ -623,7 +661,14 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       steps = own
       box.append(title, body)
       pane.replaceChildren(box)
-      if (focus) w.doc.title ? own.focus(0, true) : title.focus({ preventScroll: true })
+      const { left } = w
+      w.left = undefined
+      const place = left && find(left, w.doc)
+      if (left) main.scrollTop = left.scroll
+      if (focus && place) {
+        own.select(place, true)
+        own.reveal()
+      } else if (focus) w.doc.title ? own.focus(0, true) : title.focus({ preventScroll: true })
     }
     refreshStatus()
   }
@@ -676,6 +721,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       if (w !== shown) return
       const next = writing(said.version)
       next.note = 'Your version is a draft on this Mac.'
+      next.left = w.left
       return show(next)
     }
     if (said?.state === 'earlier') {
@@ -702,10 +748,11 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   function show(w: Writing) {
     w.old = false
     w.told = undefined
+    w.comparing = false
     live.set(w.id, w)
     shown = w
+    if (!w.left) main.scrollTop = 0
     draw(true)
-    main.scrollTop = 0
   }
   function putAway() {
     const w = shown
@@ -713,6 +760,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     refreshStatus = () => {}
     steps = undefined
     if (!w) return
+    w.left = undefined
     void now(w)
   }
   // Shows this pane, or false when the page shown must stay or something newer was opened.

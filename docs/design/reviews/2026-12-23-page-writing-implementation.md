@@ -37,4 +37,4 @@ Real macOS input methods, dictation and Writing Tools; dragging text with a real
 
 ## Resolution
 
-Open. The next change to the Page editor takes all five.
+All five are corrected on `desktop/page-saving`, each held by a check in `workspace/tools/pages-press.cjs` that failed before. A draft with two versions now opens as his text with the notice, and shows both when he asks. Not yet confirmed by a UX reviewer.

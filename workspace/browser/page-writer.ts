@@ -1,6 +1,7 @@
 import {
   changeBlock,
   insertBlock,
+  moveBlock,
   pageParts,
   removeBlock,
   renamePage,
@@ -23,7 +24,7 @@ export const element = <K extends keyof HTMLElementTagNameMap>(tag: K, label = '
 // A Page's own undo: the text before each change, with the selection on both sides of it.
 // The title's key is ''.
 type Point = { key: string; at: number }
-type Place = { anchor: Point; focus: Point }
+export type Place = { anchor: Point; focus: Point }
 export type Step = { doc: PageDocument; before: Place; after: Place }
 export type Editing = { doc: PageDocument; past: Step[]; ahead: Step[] }
 const STEPS = 500, PAUSE = 1000
@@ -456,8 +457,9 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     let doc = now()
     for (const b of doc.blocks) if (!all.some((x) => x.key === b.key)) doc = removeBlock(doc, b.key)
     all.forEach(({ key, kind, text }, i) => {
-      if (key === undefined) doc = insertBlock(doc, i, kind, text)
-      else if (doc.blocks[i].text !== text) doc = changeBlock(doc, key, kind, text)
+      if (key === undefined) return void (doc = insertBlock(doc, i, kind, text))
+      if (doc.blocks[i].key !== key) doc = moveBlock(doc, key, i)
+      if (doc.blocks[i].text !== text) doc = changeBlock(doc, key, kind, text)
     })
     if (!doc.blocks.length) doc = insertBlock(doc, 0, 'paragraph')
     const at = held < 0 ? caret(doc.blocks[0].key, 0) : caret(doc.blocks[held].key, range.toString().length)
@@ -553,15 +555,28 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     free = e.key === 'Escape'
   })
   body.addEventListener('mousedown', () => { free = false })
-  // From the start of the text, Left and Up go on to the title.
+  // Where the caret is on screen, if that is the first line of the first block.
+  function onFirstLine({ key }: Point) {
+    const { words } = shown.get(key)!, first = document.createRange()
+    first.setStart(words.firstChild ?? words, 0)
+    const [top] = first.getClientRects(), now = [...document.getSelection()!.getRangeAt(0).getClientRects()].at(-1)
+    return !top || !now ? words.getBoundingClientRect() : now.top < top.bottom ? now : undefined
+  }
+  // From the start of the text Left goes on to the title, and Up from anywhere on its first line.
   body.addEventListener('keydown', (e) => {
     const at = plain(e) && (e.key === 'ArrowLeft' || e.key === 'ArrowUp') && place()
-    if (!at || !collapsed(at) || at.focus.at || at.focus.key !== now().blocks[0].key) return
+    if (!at || !collapsed(at) || at.focus.key !== now().blocks[0].key) return
+    const from = e.key === 'ArrowUp' ? onFirstLine(at.focus) : undefined
+    if (e.key === 'ArrowUp' ? !from : at.focus.at) return
     e.preventDefault()
     run = undefined
     select(caret('', title.value.length))
-    // Up goes to the start of its last line.
-    if (e.key === 'ArrowUp') document.getSelection()!.modify('move', 'backward', 'lineboundary')
+    if (!from) return
+    // Up goes to the same column of its last line.
+    const box = title.getBoundingClientRect(), last = box.bottom - parseFloat(getComputedStyle(title).lineHeight) / 2
+    const spot = document.caretPositionFromPoint(Math.min(Math.max(from.left, box.left + 1), box.right - 1), last)
+    if (spot?.offsetNode === title) title.setSelectionRange(spot.offset, spot.offset)
+    else document.getSelection()!.modify('move', 'backward', 'lineboundary')
   })
   body.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.isComposing) return
@@ -646,9 +661,14 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     const known = left && [left.anchor, left.focus].every((p) => index(now(), p.key) >= 0)
     select(known ? left! : caret(b.key, b.text.length), still)
   }
+  // The place he was last writing at, in the title or the text, and a way back to one.
+  let inTitleLast = false
+  title.addEventListener('focus', () => { inTitleLast = true })
+  body.addEventListener('focus', () => { inTitleLast = false })
+  const where = () => (inTitleLast ? inTitle() : place() ?? left)
   function end() {
     const b = now().blocks.at(-1)!
     select(caret(b.key, b.text.length))
   }
-  return { title, body, focus, end, reveal, undo, redo }
+  return { title, body, focus, end, reveal, undo, redo, where, select }
 }

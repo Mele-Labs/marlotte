@@ -20,6 +20,7 @@ export {
   changeBlock,
   editPage,
   insertBlock,
+  moveBlock,
   newPage,
   removeBlock,
   renamePage,
