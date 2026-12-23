@@ -138,6 +138,12 @@ fn op_reading<O: Operation>(handler: fn(&mut Ctx<'_>, Value) -> Result<O::Output
     }
 }
 
+/// The names of the operations that change something, for the test that holds a rollback to them.
+#[cfg(all(test, crew_messaging))]
+pub(crate) fn mutating() -> std::collections::BTreeSet<&'static str> {
+    operations().iter().filter(|op| op.mutating).map(|op| op.name).collect()
+}
+
 /// Every operation `dispatch` serves. A test holds it to the API crate's catalogue.
 fn operations() -> Vec<Op> {
     vec![

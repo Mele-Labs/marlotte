@@ -52,12 +52,8 @@ The owner is needed to change or relax a rule, to let a plan do more, or to over
 
    Any of them can be avoided today by a caller the Engine cannot prove, while [K6](../SOURCES.md) is open. So refusing also needs `voyage.record` to turn away unproved callers for these assignments. That changes a fourth line: the [desktop journal](../fleet/api.md#voyagebrief) sends the owner's acceptance as an asserted `person:owner`. The desktop must present the owner's credential first, or the owner is locked out. Nobody has traced whether it can today. An assignment that names no Ship can't be planned, so it is never ready, and refusing must cover it too.
 2. **Who judges old evidence.** [agents.md](../contracts/agents.md) says First mate judges which evidence still applies. For rules, the Engine would decide. First mate would still judge everything else.
-3. **Storage.** Schema 10 adds seven tables: two for decisions and five for rules. One of them, `assignment_ship`, holds an assignment's Ship beside its journal entry, so typed readers of the journal see no change. An assignment made before the upgrade has no Ship, and the upgrade doesn't guess one. Planning it is refused with `needs_ship`. Record one that replaces it, and that one takes the Ship it names, or the Ship of the bound role that records it.
-
-   **Schema 10 can't change once a home anyone uses has it.** The store records the digest of the SQL, comments included, and an Engine with other text refuses to open it. The decision record is in it for that reason.
-
-   **A gap in schema 9.** In the Page tables, a program that writes to the file directly can still replace a row by its hidden row number, past the append-only triggers. The Engine never does. Homes already use schema 9, so closing it takes a later schema. The rules tables don't have the gap. One `upgrade` run goes from 8 to 10, so Pages and rules can share one request, if rules land before the owner is asked. They keep separate numbers because a store may already hold 9, and its SQL is frozen.
-4. **One decision record.** Built, see below. It is new shared state, so the owner accepts it with the numbered record.
+3. **Storage.** See 4.
+4. **One decision record.** Both are now asked for in [draft-one-upgrade.md](draft-one-upgrade.md), with the upgrade and the way back. The decision record is described below.
 5. **Who runs checks.** A new trust boundary. See below.
 
 ## What the design needs that is not built
@@ -143,4 +139,4 @@ Measured by First mate: 50,800 starting tokens for a general agent, 12,700 to 17
 
 ## Compatibility and migration
 
-The default build serves none of this and stays at schema 4. `rollback` from 10 restores the earlier store and exports the rules tables whole. Nothing is imported back.
+In [draft-one-upgrade.md](draft-one-upgrade.md#which-homes-it-accepts), which replaces what this section said.
