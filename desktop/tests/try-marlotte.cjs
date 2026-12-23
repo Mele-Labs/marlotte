@@ -67,6 +67,7 @@ async function open() {
     until: text => until(text, () => evaluate(`Boolean(${text})`)),
     status: () => evaluate(`document.querySelector('${pane}[role=status]').textContent`),
     async click(selector) { await me.until(shown(selector)); await step('click', selector) },
+    kept: () => me.until(`document.querySelector('${pane}[data-page-editor]')?.dataset.draft === 'kept'`),
     async told(text) { try { await me.until(`document.querySelector('${pane}[role=status]')?.textContent.includes(${JSON.stringify(text)})`) } catch { throw Error(`not told ${text} but ${await me.status()}`) } },
     async list() {
       await me.click('[data-ship-pages]'); await me.until(shown(pane))
@@ -81,7 +82,7 @@ async function open() {
       await me.until(`document.activeElement?.getAttribute('aria-label') === 'Page title'`)
       await me.type(title)
       await evaluate(`document.querySelector('[data-page-text]').focus(); getSelection().selectAllChildren(document.querySelector('[data-words]')); getSelection().collapseToEnd()`)
-      await me.type(text); await me.told('Draft on this Mac')
+      await me.type(text); await me.kept()
     },
     async save() { await step('key', ['s', 'meta']); await me.told('Saved') },
     async quit() { step('quit').catch(() => {}); return child.ended },

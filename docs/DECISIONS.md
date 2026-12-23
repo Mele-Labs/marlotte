@@ -172,7 +172,7 @@ He also showed a hovered row in the Pages list whose text touches the edges of i
 - Needs you offers Discuss, which opens First mate with the question, and Dismiss in a menu. Words already drafted in Explain or Clarify stay readable.
 - A Mission's page is built like a Voyage's: its place in the Ship, a scene, what it is for, its Voyages on the cards Home uses, New Voyage and a way to ask First mate about it. The counts line and "Start here" are gone. The sidebar marks the Mission alone.
 - A Voyage's goal no longer has a line under it for who reported it. A record that came another way still says so.
-- After an independent design review: Home's scene is lower in a lower window, so the work starts on screen, and Needs you shows three with a way to the rest. The Sitting and Review keep the Voyage's title, with its Mission in the path. A new Voyage isn't sent until the owner says what it is. A crew member without a portrait wears one plain mark, and initials show only for someone who chose them.
+- After an independent design review: Home's scene is lower in a lower window, so the work starts on screen, and Needs you shows three with a way to the rest. The Sitting and Review keep the Voyage's title, with its Mission in the path. A new Voyage isn't sent until the owner says what it is. Every crew member shows its own portrait wherever it appears, and initials show only for someone who chose them.
 
 The design records say what this replaces: [`home-briefing`](design/design-ledger.md#home-briefing), [`voyage-overview-briefing`](design/design-ledger.md#voyage-overview-briefing) and [`sitting-in-rail`](design/design-ledger.md#sitting-in-rail).
 

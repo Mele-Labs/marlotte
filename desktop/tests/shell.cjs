@@ -257,7 +257,7 @@ test('a plan row’s holder: its own portrait or its monogram, never another rol
   const step = { level: 'recorded', by: 'first-mate', at, id: 's1', title: 'Build it', status: 'running',
     assignment: { level: 'recorded', by: 'first-mate', at, entry: 'a1', step: 's1', holder: { role: 'desktop-implementer', provider: 'openai' }, checks: [] } }
   const html = journalHTML(view({ steps: [step] }))
-  assert.match(html, /<div data-holder><span class="face" data-face data-monogram aria-hidden="true"><svg [^>]*>.*?<\/svg><span>DI<\/span><\/span><p data-assignment>/)
+  assert.match(html, /<div data-holder><span class="face" data-face data-monogram aria-hidden="true">DI<\/span><p data-assignment>/)
   assert.doesNotMatch(html, /<img/)
   global.art = { 'art/surveyor.neutral.png': 'data:image/png;base64,AA' }
   try {

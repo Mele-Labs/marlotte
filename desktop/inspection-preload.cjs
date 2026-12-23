@@ -177,11 +177,11 @@ if (process.argv.includes('--operator-view')) {
     // This does not show that he wrote those words. A script in the page can change what an
     // editor shows, or which Page it names, and have that go out with his next edit, as it can
     // put a Save button under his next press. The Engine keeps every version.
-    // A block: its kind and tick, its level and number, and its words with their marks.
+    // A block: its kind and tick, its level and number, what its code is in, and its words with their marks.
     const stretched = all => all.map(({ text, kinds, href }) => [text, kinds.join(), href ?? ''])
     function stored(text) {
       const b = pageText.readText(text)
-      return [b.kind + (b.kind === 'to-do' ? b.done : ''), b.level + (b.kind === 'number' ? ':' + b.number : ''), stretched(pageText.stretches(b))]
+      return [b.kind + (b.kind === 'to-do' ? b.done : ''), b.level + (b.kind === 'number' ? ':' + b.number : ''), b.info ?? '', stretched(pageText.stretches(b))]
     }
     const MARKS = { A: 'link', STRONG: 'bold', EM: 'italic', S: 'strike', CODE: 'code' }
     // The words as they are drawn, each stretch with the marks around it.
@@ -200,9 +200,9 @@ if (process.argv.includes('--operator-view')) {
     function showing(editor) {
       const blocks = [...editor.querySelectorAll('[data-page-block]')].map(b => [b.dataset.pageBlock, b.dataset.paragraph ?? '',
         b.dataset.blockKind.toLowerCase() + (b.querySelector('input')?.checked ?? ''),
-        (b.dataset.level ?? 0) + (b.dataset.number ? ':' + b.dataset.number : ''), drawn(b.querySelector('[data-words]'))])
+        (b.dataset.level ?? 0) + (b.dataset.number ? ':' + b.dataset.number : ''), b.dataset.info ?? '', drawn(b.querySelector('[data-words]'))])
       // Words outside the blocks are in no draft.
-      if (editor.querySelector('[data-page-text]')?.textContent === blocks.flatMap(b => b[4].map(x => x[0])).join(''))
+      if (editor.querySelector('[data-page-text]')?.textContent === blocks.flatMap(b => b[5].map(x => x[0])).join(''))
         return { at: editor.dataset.page, title: editor.querySelector('[aria-label="Page title"]').value, blocks }
     }
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -241,7 +241,7 @@ if (process.argv.includes('--operator-view')) {
       if (styles || (event.key === 'Enter' && event.target.closest?.('[data-page-editor] [data-format-bar] input'))) edit(event.target)
     }, true)
     window.addEventListener('click', event => {
-      const button = event.isTrusted && event.target.closest?.('[data-format-bar] button:enabled')
+      const button = event.isTrusted && event.target.closest?.('[data-format-bar] button:enabled:not([data-href])')
       if (button) edit(button)
     }, true)
     // His acts on whole blocks: a choice from their menu, "+", the keys that move or nest them, and a
@@ -286,6 +286,12 @@ if (process.argv.includes('--operator-view')) {
         // The same words may be asked about again.
         edited ??= editor
         if (!more) leave(draft.id, asked(draft))
+      } else if (said.joined) {
+        // The desktop found that someone else's edit joins with his, which is then still to be saved:
+        // as its editor shows it, or as the desktop joined it once he has left. When the two can't be
+        // joined nothing more goes out until he has chosen.
+        edited ??= editor
+        if (!more) leave(draft.id, asked(said.joined))
       }
       return said
     }
@@ -301,11 +307,30 @@ if (process.argv.includes('--operator-view')) {
       if (tokens < 1) return { state: 'unsent', wait: Math.ceil((1 - tokens) * EVERY) }
       tokens--
     }
+    // A link opens from a real press on it, or on its address over it, once, and only where it says.
+    let link
+    window.addEventListener('click', event => {
+      link = event.isTrusted ? event.target.closest?.('[data-page-text] a[data-href], [data-format-bar] button[data-href]:enabled')?.dataset.href : undefined
+      setTimeout(() => { link = undefined }, 0)
+    }, true)
     actions.pages = {
+      follow: address => {
+        const pressed = link !== undefined && link === address
+        link = undefined
+        return pressed ? ipc.invoke('page-link', address) : Promise.resolve(false)
+      },
+      changed: fn => subscribe('pages-changed', fn),
+      // Another revision was just joined into the text he is editing, which may go out as it now
+      // shows once he has left it, too.
+      joined: draft => {
+        const editor = editorOnScreen()
+        if (editor && editor === edited && editor.dataset.pageEditor === draft?.id && same(asked(draft), showing(editor))) leave(leftAs = draft.id, asked(draft))
+      },
       list: () => ipc.invoke('pages-list'),
+      latest: () => ipc.invoke('pages-latest'),
       read: (page, revision) => ipc.invoke('pages-read', page, revision),
       draft: id => ipc.invoke('pages-draft', id),
-      keep: draft => ipc.invoke('pages-keep', draft),
+      keep: (draft, from) => ipc.invoke('pages-keep', draft, from),
       discard: (id, agreed) => ipc.invoke('pages-discard', id, agreed),
       useSaved: draft => ipc.invoke('pages-use-saved', draft),
       save: async (draft, mine = false) => {
