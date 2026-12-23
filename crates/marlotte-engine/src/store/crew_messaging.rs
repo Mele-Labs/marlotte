@@ -633,6 +633,17 @@ fn expected_ledger() -> Vec<(u32, String, String)> {
     MIGRATIONS.iter().zip(names).map(|((id, sql), name)| (*id, name.to_owned(), migration_digest(sql))).collect()
 }
 
+/// A store records the digest of the SQL that made it, comments included, and is refused by a build whose SQL differs.
+#[test]
+fn schema_10_is_frozen() {
+    let (_, sql) = MIGRATIONS.iter().find(|(id, _)| *id == 10).unwrap();
+    assert_eq!(
+        migration_digest(sql),
+        "c972c78e8abf6889adea0be45dc7b7846fc0825fb93e8bd748ce966c39667894",
+        "schema 10's SQL is frozen, comments included: every store at 10 would be refused. Restore it, and add a new migration instead"
+    );
+}
+
 /// Architecture's ruling on the first upgrade to 7: every migrated authorization and every default is created
 /// held, each claim becomes a `bind` request, and nothing is rebound, removed or changed.
 #[test]

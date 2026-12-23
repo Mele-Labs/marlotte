@@ -443,7 +443,7 @@ What the owner has decided for a Ship, recorded once. Rules and plans point to i
 | `decisions.save` | Owner | `{ ship, decision, base, from, replaces? }`. `base` is 0 for a new decision. Returns a record |
 | `decisions.draft` | Crew, with `voyage.write` | `{ ship, decision, base, question, words, asked_in?, replaces? }`. Returns `{ draft, proposes, drafted_by, drafted_at }`. It is not a decision |
 | `decisions.confirm` | Owner | `{ ship, draft }`. Saves exactly what was drafted. Returns a record |
-| `decisions.list` | Owner, or `voyage.read` | `{ ship, after? }`. The latest revision of each decision that nothing has replaced, by name, 50 at a time: `{ decisions, next_after }` |
+| `decisions.list` | Owner, or `voyage.read` | `{ ship, after? }`. The latest revision of each decision that nothing has replaced, by name, 50 at a time: `{ decisions, unreadable?, next_after }`. `unreadable` names, as `{ decision, revision }`, any whose stored record is damaged |
 | `decisions.read` | Owner, or `voyage.read` | `{ ship, decision, revision? }`. Any revision, replaced or not. Returns a record |
 | `decisions.drafts` | Owner, or `voyage.read` | `{ ship, before? }`. Drafts waiting for the owner, newest first, 50 at a time: `{ drafts, next_before }` |
 

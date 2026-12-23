@@ -344,20 +344,32 @@ pub(crate) fn read(ctx: &mut Ctx<'_>, input: ReadDecision) -> Result<DecisionRec
 
 pub(crate) fn list(ctx: &mut Ctx<'_>, input: ListDecisions) -> Result<DecisionList> {
     role(ctx.caller, &input.ship)?;
-    let rows: Vec<String> = ctx
+    let mut rows: Vec<(DecisionRef, String)> = ctx
         .db
         .prepare_cached(
-            "SELECT content FROM ship_decision d WHERE ship = ?1 AND decision > ?2
+            "SELECT decision, revision, content FROM ship_decision d WHERE ship = ?1 AND decision > ?2
                AND revision = (SELECT max(revision) FROM ship_decision WHERE ship = d.ship AND decision = d.decision)
                AND NOT EXISTS (SELECT 1 FROM ship_decision WHERE ship = d.ship AND replaces = d.decision)
              ORDER BY decision LIMIT ?3",
         )
-        .and_then(|mut q| q.query_map(params![input.ship, input.after.unwrap_or_default(), PAGE as i64 + 1], |r| r.get(0))?.collect())
+        .and_then(|mut q| {
+            q.query_map(params![input.ship, input.after.unwrap_or_default(), PAGE as i64 + 1], |r| {
+                Ok((DecisionRef { decision: r.get(0)?, revision: r.get(1)? }, r.get(2)?))
+            })?
+            .collect()
+        })
         .internal()?;
-    let mut decisions = rows.into_iter().map(|content| seen(ctx, parse(content)?)).collect::<Result<Vec<_>>>()?;
-    let more = decisions.len() > PAGE;
-    decisions.truncate(PAGE);
-    Ok(DecisionList { next_after: decisions.last().filter(|_| more).map(|d| d.decision.clone()), decisions })
+    let more = rows.len() > PAGE;
+    rows.truncate(PAGE);
+    let next_after = rows.last().filter(|_| more).map(|(row, _)| row.decision.clone());
+    let (mut decisions, mut unreadable) = (Vec::new(), Vec::new());
+    for (row, content) in rows {
+        match parse(content) {
+            Ok(decision) => decisions.push(seen(ctx, decision)?),
+            Err(_) => unreadable.push(row),
+        }
+    }
+    Ok(DecisionList { decisions, unreadable, next_after })
 }
 
 pub(crate) fn drafts(ctx: &mut Ctx<'_>, input: ListDrafts) -> Result<DraftList> {

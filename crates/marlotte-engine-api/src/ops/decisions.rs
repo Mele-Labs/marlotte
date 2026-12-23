@@ -163,6 +163,9 @@ pub struct ListDecisions {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DecisionList {
     pub decisions: Vec<ShipDecision>,
+    /// Those on this page whose stored record cannot be read. The Engine writes none: something else did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unreadable: Vec<DecisionRef>,
     /// Null when nothing follows.
     pub next_after: Option<String>,
 }

@@ -830,15 +830,17 @@ impl Asking<'_> {
         let mut found = Verdict::default();
         let mut now_asked = None;
         for (given, holds, owner) in answers(&mut rows, [self.ship, &asked.rule, &asked.asks, basis(&asked.held_by, work)])? {
+            // A yes to a plan that follows other decisions answers that plan, and leaves the yes to this one standing.
+            let elsewhere = holds && !self.same_follows(asked, &given)?;
             let ends = |other: &Given| owner || other.by == given.by || (ran && holds);
             found.against.retain(|no| !ends(no));
-            found.holds = found.holds.filter(|yes| !ends(yes) && !(ran && !holds));
+            found.holds = found.holds.filter(|yes| elsewhere || !(ends(yes) || (ran && !holds)));
             if asked.answerer.as_ref().map(agent).as_ref() == Some(&given.by) {
                 now_asked = holds.then_some(given.seq);
             }
             if !holds {
                 found.against.push(given);
-            } else if (owner || asks_now.contains(&given.by)) && self.same_follows(asked, &given)? {
+            } else if !elsewhere && (owner || asks_now.contains(&given.by)) {
                 found.holds = Some(given);
             }
         }
