@@ -1,10 +1,12 @@
 //! A single conversation selected by trusted main. Never hand a generic
 //! authenticated EngineClient to the window. Errors never imply safe retry.
+mod watch;
 use super::{call::by_owner, OwnerCalls};
 use crate::EngineClient;
 use marlotte_engine_api::{Call, Reply};
 use serde_json::{json, Value};
 use std::time::Duration;
+pub use watch::{Wake, Watch};
 
 /// The request shape, recipient and thread are fixed before any message is sent.
 pub struct OwnerDialogue {
@@ -12,6 +14,7 @@ pub struct OwnerDialogue {
     expected: Value,
     open_key: Option<String>,
     thread: Option<String>,
+    watch: Option<std::sync::Arc<Watch>>,
 }
 
 fn identifier(s: &str, prefix: &str) -> bool {
@@ -73,6 +76,7 @@ impl OwnerDialogue {
             expected: json!({"ship":ship,"voyage":voyage,"role":role,"binding":binding,"epoch":epoch}),
             open_key: None,
             thread: None,
+            watch: None,
         })
     }
 

@@ -243,7 +243,7 @@ mod owner_calls {
 #[allow(unexpected_cfgs)]
 pub mod owner_dialogue {
     #[cfg(crew_messaging)]
-    pub use super::owner_calls::dialogue::OwnerDialogue;
+    pub use super::owner_calls::dialogue::{OwnerDialogue,Wake,Watch};
 }
 
 fn transport(e: hyper::Error) -> ClientError {

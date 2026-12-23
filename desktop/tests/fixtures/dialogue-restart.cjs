@@ -62,6 +62,7 @@ createInterface({input:engine.stdout}).on('line',line=>{
     console.log('PASS Engine reopened the persisted store and confirmed the same role, binding and epoch')
   }
   if(line.startsWith('DONE '))done=JSON.parse(line.slice(5))
+  if(native && /^(WAKE |CONNECTED$|DISCONNECTED )/.test(line))return
   if(/^(WAKE |CONNECTED$|DISCONNECTED |SEAT |RESULT |REFUSED |DONE )/.test(line))deliver(line)
 })
 engine.on('close',()=>current?.stdin.end())

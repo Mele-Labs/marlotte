@@ -85,7 +85,7 @@ async function serveDialogue({ target, handle, pinDialogue, accepts, changed, su
     }
     return drain()
   }
-  try { await read() } catch (error) { close(); throw error }
+  try { if (connected) await read() } catch (error) { close(); throw error }
   finally { busy = false }
   if (dirty) await refresh()
   handle('crew-read',sender => {

@@ -1,18 +1,80 @@
 'use strict'
 // Main only. A role already held outside the desktop. No CLI or unguarded
 // fallback, and no credential, Engine path or operation selected by IPC.
+const THREAD=/^th_[0-9A-HJKMNP-TV-Z]{26}$/
+// Reconnect after a recoverable loss only, never while the stream is healthy.
+const FIRST_RETRY=500, LAST_RETRY=30_000
 async function connect(host,voyage,role,{binding,epoch}){
   const route=await host.ownerDialogue(voyage,role,binding,epoch)
-  return async ({op,v,input,idempotency_key})=>{
+  // Wakes only once this conversation's thread is open and attached.
+  let opened=false,attached=false,subscribed=false
+  async function transport({op,v,input,idempotency_key}){
     const payload=JSON.stringify({op:'',v,input,idempotency_key})
     switch(op){
       case 'crew.roles': return JSON.parse(await route.roster(payload))
-      case 'threads.open': return JSON.parse(await route.open(payload))
-      case 'threads.list': return JSON.parse(await route.list(payload))
+      case 'threads.open': {
+        const reply=JSON.parse(await route.open(payload))
+        if(reply?.ok===true)opened=true
+        return reply
+      }
+      case 'threads.list': {
+        const ready=opened
+        const reply=JSON.parse(await route.list(payload))
+        if(ready && reply?.ok===true)attached=true
+        return reply
+      }
       case 'threads.read': return JSON.parse(await route.read(payload))
       case 'threads.post_to_holder': return JSON.parse(await route.postToHolder(payload))
       default: throw Error('Conversation unavailable')
     }
   }
+  // As voyage-dialogue-host.cjs expects: hint(thread) asks for a verified
+  // re-read and carries nothing else; online(false) until the socket opens,
+  // online(true) once it has. Returns synchronous cleanup.
+  transport.subscribe=(hint,online)=>{
+    if(subscribed || !opened || !attached || typeof hint!=='function' || typeof online!=='function')
+      throw Error('Conversation unavailable')
+    subscribed=true
+    let closed=false,live=false,delay=0,timer,watch
+    const stop=()=>{
+      if(closed)return
+      closed=true
+      clearTimeout(timer)
+      try { watch?.close() } catch {}
+    }
+    // Stale callbacks stay silent after close.
+    const offline=()=>{ if(!closed)online(false) }
+    const fail=()=>{
+      const was=!closed
+      stop()
+      if(was) try { online(false) } catch {}
+    }
+    online(false)
+    try {
+      watch=route.watch()
+      if(!watch || typeof watch.next!=='function' || typeof watch.close!=='function')throw Error()
+    } catch { fail(); return stop }
+    async function pump(){
+      while(!closed){
+        const event=await watch.next()
+        if(closed)return
+        if(event==='connected' && !live){
+          live=true
+          delay=0
+          online(true)
+        } else if(event==='lost'){
+          live=false
+          offline()
+          delay=Math.min(delay ? delay*2 : FIRST_RETRY,LAST_RETRY)
+          await new Promise(resume=>{ timer=setTimeout(resume,delay) })
+        } else if(live && typeof event==='string' && THREAD.test(event)){
+          hint(event)
+        } else return fail() // 'ended', malformed or out of order
+      }
+    }
+    void pump().catch(fail)
+    return stop
+  }
+  return Object.freeze(transport)
 }
 module.exports={connect}

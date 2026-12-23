@@ -13,7 +13,7 @@ exports.reopened=process.env.DIALOGUE_PHASE==='reopen'
 let ask,closed=false,posts=0,offline=false,online=true,generation=0
 const ended=Promise.withResolvers(),posted=Promise.withResolvers(),release=Promise.withResolvers()
 exports.posted=posted.promise
-let native
+let native, direct, hints=0, opened=0
 exports.enroll=({home,repo,dialogueStorage,nativeFixture})=>{
   const settings={home,repo,ship:'marlotte'}
   const state=require('./crew-state.cjs')
@@ -26,10 +26,19 @@ exports.enroll=({home,repo,dialogueStorage,nativeFixture})=>{
   state.verify(storage)
   return storage
 }
-exports.subscribe=(fn,online)=>{
+exports.subscribe=(fn,status)=>{
+  if(direct){
+    const stop=direct.subscribe(thread=>{hints++;fn(thread)},connected=>{
+      if(connected)opened++
+      else generation++
+      online=connected
+      status(connected)
+    })
+    return ()=>{closed=true;stop()}
+  }
   events.on('posted',fn)
-  events.on('connection',online)
-  return ()=>{closed=true;events.off('posted',fn);events.off('connection',online)}
+  events.on('connection',status)
+  return ()=>{closed=true;events.off('posted',fn);events.off('connection',status)}
 }
 exports.target=async(storage,journal)=>{
   const workKey=journal.dialogueKey()
@@ -88,7 +97,7 @@ exports.target=async(storage,journal)=>{
     await assert.rejects(probe(roster))
     console.log('PASS native refusal of unguarded post, foreign Ship and replaced project; retired handle stayed closed')
   }
-  const direct=native && await require('./native-owner-dialogue.cjs').connect(native,'review','engineer',seat.holder)
+  direct=native && await require('./native-owner-dialogue.cjs').connect(native,'review','engineer',seat.holder)
   if(direct)console.log('PASS native host opened restricted conversation after enrollment and catalogue checks')
   return {ship:storage.ship,voyage:'review',name:'engineer',title:'Engineer',since:seat.holder.since,
     peer:seat.role.id,binding:seat.holder.binding,epoch:seat.holder.epoch,conversation:exports.reopened?8:7,roleHistory:true,
@@ -113,6 +122,10 @@ exports.target=async(storage,journal)=>{
     }}
 }
 exports.finish=async()=>{
+  if(direct){
+    assert.ok(opened>=1 && hints>=1)
+    console.log('PASS native owner stream opened and delivered a pinned thread hint without the supervisor')
+  }
   if(!exports.reopened){
     assert.equal(posts,2)
     assert.ok(closed)

@@ -36,6 +36,10 @@ async function exercise(win){
   await evaluate('(()=>{const s='+box+'.querySelector("select");s.selectedIndex=1;s.dispatchEvent(new Event("change"))})()')
   const field=box+'.querySelector("textarea")'
   await until(field)
+  assert.equal(await evaluate(field+'.getAttribute("aria-describedby")'),'voyage-role-history')
+  assert.ok(await evaluate('document.querySelector("#voyage-role-history")?.checkVisibility()'))
+  assert.match(await evaluate('document.querySelector("#voyage-role-history").innerText'),/takes over this role can read this chat/)
+  console.log('PASS role history disclosure visible and associated with the composer before sending')
   const painted=()=>evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))')
   if(driver.reopened===true)return reopened(win,{evaluate,until,click,box,field,painted})
   await evaluate(field+'.focus()')

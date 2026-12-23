@@ -88,3 +88,59 @@ impl NativeDialogue {
         self.one("threads.post_to_holder", payload).await
     }
 }
+
+use marlotte_engine_client::owner_dialogue::{Wake, Watch};
+
+#[napi]
+pub struct NativeOwnerWatch {
+    host: Arc<DesktopHost>,
+    feed: Arc<Watch>,
+}
+#[napi]
+impl NativeDialogue {
+    #[napi]
+    pub fn watch(&self) -> napi::Result<NativeOwnerWatch> {
+        self.host.verify().map_err(fault)?;
+        let feed = self
+            .route
+            .lock()
+            .map_err(fault)?
+            .as_mut()
+            .and_then(OwnerDialogue::watch)
+            .ok_or_else(|| fault(()))?;
+        Ok(NativeOwnerWatch {
+            host: self.host.clone(),
+            feed,
+        })
+    }
+}
+impl Drop for NativeOwnerWatch {
+    fn drop(&mut self) {
+        self.feed.close()
+    }
+}
+#[napi]
+impl NativeOwnerWatch {
+    #[napi]
+    pub fn close(&self) {
+        self.feed.close()
+    }
+    #[napi]
+    pub async fn next(&self) -> String {
+        if self.host.verify().is_err() {
+            self.close();
+            return "ended".into();
+        }
+        let signal = self.feed.next().await;
+        if self.host.verify().is_err() {
+            self.close();
+            return "ended".into();
+        }
+        match signal {
+            Wake::Connected => "connected".into(),
+            Wake::Lost => "lost".into(),
+            Wake::Ended => "ended".into(),
+            Wake::Hint(thread) => thread,
+        }
+    }
+}
