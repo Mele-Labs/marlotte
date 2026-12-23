@@ -44,6 +44,7 @@ UNCHECKED = {"marlotte-delivery"}
 WRITES = re.compile(r"\b(?:writeJson|writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|writeSync)\(|\bDatabaseSync\b|\blocalStorage\b|\bindexedDB\b")
 APP_WRITES = {
     "desktop/pages-main.cjs": (2, "a Page draft the Engine has not accepted yet, and whether his typing lets it out"),
+    "desktop/main.cjs": (1, "writes to stderr why the app closed, and keeps nothing"),
     "desktop/voyage-drafts.cjs": (1, "answers and reasons the owner has not sent yet"),
     "desktop/private-files.cjs": (3, "the shared helper itself"),
     "desktop/development-bundle.mjs": (1, "builds the app"),
