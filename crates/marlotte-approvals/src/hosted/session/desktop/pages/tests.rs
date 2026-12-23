@@ -20,17 +20,35 @@ fn refusal(op: &str, code: &str) -> Value {
     said.as_object_mut().unwrap().remove("result");
     said
 }
-/// An Engine from before places: it refuses version 3 of the list, then answers version 1.
-fn without_places(then: Value) -> impl Fn() -> Value + Send + 'static {
-    let first = std::sync::atomic::AtomicBool::new(true);
+/// An answer to version 2 of a read, signed by whoever saved it.
+fn signed(op: &str, mut result: Value) -> Value {
+    let row = if op == "pages.list" {
+        &mut result["pages"][0]
+    } else {
+        &mut result
+    };
+    row["saved_by"] = json!(format!("agent:first-mate@{SHIP}"));
+    row["saved_at"] = json!("2026-12-23T00:00:00Z");
+    let mut said = reply(op, result);
+    said["receipt"]["v"] = json!(2);
+    said
+}
+/// An Engine from before some versions: it refuses each from `newest` down to the one `then` answers.
+fn older(op: &'static str, newest: u64, then: Value) -> impl Fn() -> Value + Send + 'static {
+    let calls = std::sync::atomic::AtomicU64::new(0);
+    let refused = newest - then["receipt"]["v"].as_u64().unwrap();
     move || {
-        if !first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        let at = calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) % (refused + 1);
+        if at == refused {
             return then.clone();
         }
-        let mut said = refusal("pages.list", "unknown_op");
-        said["receipt"]["v"] = json!(3);
+        let mut said = refusal(op, "unknown_op");
+        said["receipt"]["v"] = json!(newest - at);
         said
     }
+}
+fn listing() -> Value {
+    json!({ "pages": [{ "page": "pg_a", "title": "Plan", "revision": 3, "saved_at": "2026-12-23T00:00:00Z" }], "next_before": null })
 }
 fn edit() -> PageChange {
     serde_json::from_value(json!({
@@ -129,29 +147,64 @@ async fn a_refusal_is_a_code_and_an_engine_without_pages_is_named() {
     let base = Base::new();
     let host = owner(&base);
     // The refusal of version 1 is the one that says there are no Pages at all.
-    stand_in(
+    let asked = stand_in(
         &base.home(),
-        without_places(refusal("pages.list", "unknown_op")),
+        older("pages.list", 3, refusal("pages.list", "unknown_op")),
     );
     assert_eq!(host.list_pages(None).await, Err(PageError::Unsupported));
+    assert_eq!(asked.lock().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_list_says_who_saved_each_revision_and_an_older_engine_still_lists_and_reads() {
+    let base = Base::new();
+    let host = owner(&base);
+    stand_in(
+        &base.home(),
+        older("pages.list", 3, signed("pages.list", listing())),
+    );
+    let said = serde_json::to_value(host.list_pages(None).await.unwrap()).unwrap();
+    assert_eq!(
+        said["pages"][0]["saved_by"],
+        format!("agent:first-mate@{SHIP}")
+    );
+
+    let base = Base::new();
+    let host = owner(&base);
+    let asked = stand_in(
+        &base.home(),
+        older("pages.list", 3, reply("pages.list", listing())),
+    );
+    let said = serde_json::to_value(host.list_pages(None).await.unwrap()).unwrap();
+    assert_eq!(said, listing());
+    let versions: Vec<_> = asked
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|call| call["v"].clone())
+        .collect();
+    assert_eq!(versions, [3, 2, 1]);
+
+    let base = Base::new();
+    let host = owner(&base);
+    stand_in(
+        &base.home(),
+        older("pages.read", 2, reply("pages.read", version(3))),
+    );
+    let found = host.read_page("pg_a".into(), None).await.unwrap();
+    assert_eq!((found.version.revision, found.saved_by), (3, None));
 }
 
 #[tokio::test]
 async fn a_read_is_of_the_page_and_revision_asked_for() {
     let base = Base::new();
     let host = owner(&base);
-    stand_in(&base.home(), || reply("pages.read", version(3)));
-    assert_eq!(
-        host.read_page("pg_a".into(), Some(3))
-            .await
-            .unwrap()
-            .revision,
-        3
-    );
-    assert_eq!(
-        host.read_page("pg_a".into(), None).await.unwrap().revision,
-        3
-    );
+    stand_in(&base.home(), || signed("pages.read", version(3)));
+    for revision in [Some(3), None] {
+        let found = host.read_page("pg_a".into(), revision).await.unwrap();
+        assert_eq!(found.version.revision, 3);
+        assert_eq!(found.saved_by, Some(format!("agent:first-mate@{SHIP}")));
+    }
     assert_eq!(
         host.read_page("pg_a".into(), Some(2)).await,
         Err(PageError::Unavailable)
@@ -302,28 +355,4 @@ async fn the_list_has_places_where_the_engine_holds_them_and_is_whole_where_it_d
         (&call["v"], &call["input"]["archived"]),
         (&json!(3), &json!("include"))
     );
-}
-
-#[tokio::test]
-async fn an_engine_without_places_still_lists_its_pages() {
-    let base = Base::new();
-    let host = owner(&base);
-    let asked = stand_in(
-        &base.home(),
-        without_places(reply(
-            "pages.list",
-            json!({ "pages": [], "next_before": null }),
-        )),
-    );
-    assert!(matches!(
-        host.list_pages(None).await,
-        Ok(ListedPages::Plain(_))
-    ));
-    let versions: Vec<Value> = asked
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|c| c["v"].clone())
-        .collect();
-    assert_eq!(versions, [3, 1]);
 }

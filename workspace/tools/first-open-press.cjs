@@ -35,7 +35,7 @@ const settled = (browser, renamed, scale) => ({ newContext: async options => {
   const visit = async ({ engine = pagesEngine('demo', 9), journal = empty, crew: view = none, width = 1440, theme = 'midnight', renamed, scale } = {}) => {
     const hostDir = fs.mkdtempSync(path.join(os.tmpdir(), 'first-open-')); fs.chmodSync(hostDir, 0o700); dirs.push(hostDir)
     const h = host({ native: engine.native, ship: 'demo', hostDir, submit: write => write(), check() {}, stopped: () => false })
-    const names = { list: h.list, read: h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save }
+    const names = { list: h.list, latest: h.latest, read: h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save }
     const { page, context } = await open(renamed || scale ? settled(browser, renamed, scale) : browser, { width, height: width < 700 ? 844 : 800, theme, journal, crew: view,
       records: { state: 'ready', read: '2026-12-20T09:00:00Z', voyages: [] }, pages: (name, ...args) => names[name]({}, ...args.map(x => x ?? undefined)) })
     const home = page.locator('.private'), section = page.locator('[data-home-pages]'), menu = page.locator('#destinations')

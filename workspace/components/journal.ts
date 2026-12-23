@@ -1,7 +1,7 @@
 import { emptyPlace, voyageArt, voyageThumb } from './life'
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { begun, talkActions, talkCollapsed, talkPanel, talkState, type Subject, type Talk } from './discussion'
-import { escape as e, icon, plainFace, roleFace, type Icon } from '../design/ui'
+import { escape as e, icon, roleFace, type Icon } from '../design/ui'
 
 // The desktop's projection of one Voyage's Engine journal, and the Sitting's two
 // answers: a decision resolved and a handback accepted. The host validates every
@@ -208,7 +208,7 @@ function holder(h: Holder): string {
 
 function face(role: string, atWork = false): string {
   const initials = person(role).split(' ').filter(w => /^\p{L}/u.test(w)).slice(0, 2).map(w => w[0].toUpperCase()).join('')
-  return roleFace(role, `<span class="face" data-face data-monogram aria-hidden="true">${plainFace(e(initials))}</span>`, '', atWork)
+  return roleFace(role, `<span class="face" data-face data-monogram aria-hidden="true">${e(initials)}</span>`, '', atWork)
 }
 // A Voyage's own scene. Its ship moves on steps that are done, not on ones reported done.
 const sceneOf = (v: Ready) => voyageArt({ slug: v.voyage.slug,
@@ -2007,7 +2007,7 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
       <button type="button" data-slug="${e(r.slug)}" data-voyage-row id="need-voyage-${e(r.slug)}" aria-label="Open ${e(named(r))}" aria-describedby="need-ask-${e(r.slug)}"${!i && !asks ? ' class="primary"' : ''}>Open</button></li>`
   }).join('')
   const total = actionable ? open.length + others.reduce((n,r) => n + r.waiting!,0) : 0
-  const needsYou = total ? `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span><span data-count>${total}</span></h2><ul>${asks}${elsewhere}</ul>${open.length + others.length > 3 ? `<button type="button" data-needs-all>Show all ${total}</button>` : ''}</section>` : ''
+  const needsYou = total ? `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span><span data-count>${total}</span></h2><ul>${asks}${elsewhere}</ul>${open.length + others.length > 2 ? `<button type="button" data-needs-all="${open.length + others.length}">Show all ${total}</button>` : ''}</section>` : ''
   if (shipHome && v.voyage.status === 'open' && !actionable) {
     const assigned = freshRead(v) && v.steps.some(s => !!inHand(s))
     const selection = v.voyages?.find(r => r.slug === v.voyage.slug)

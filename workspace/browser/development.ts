@@ -12,7 +12,7 @@ import { harborScene } from '../components/life'
 import { life } from './life'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
-import { onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
+import { onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
 import { draftOf, drafted, itemOf, panels, templates, type Draft as TalkDraft, type Talk } from '../components/discussion'
 import { crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
@@ -68,6 +68,9 @@ let placing: ReturnType<typeof pagePlaces> | undefined
 let filed: ReturnType<typeof railPages>['filed'] | undefined
 // The Mission or Voyage a Page belongs to, by name.
 const whereName = (place: PagePlace) => placing?.name(place) ?? ''
+// The Ship's Voyages a Page can link to, and the way to one, false when it is not there.
+let shipVoyages = (): { slug: string; title: string }[] => []
+let toVoyage = (_slug: string) => false
 // The selected open Voyage and the work its chat would address, as the Voyage
 // page draws it. Home's messaging-only chat opens only when the role's own
 // message scope names exactly this Voyage and work key.
@@ -1330,14 +1333,15 @@ async function start() {
   const store = host?.journal && host.pages ? pageStore(host.pages) : undefined
   journey = attachJourney(root, canLeave, store)
   crew = attachCrew(root, canLeave)
-  if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, async () => {
+  if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug) }, async () => {
     root.querySelector<HTMLElement>('#destinations')!.hidden = true
     root.querySelector('.ship')!.setAttribute('aria-expanded', 'false')
     if (!(await canLeave())) return false
     journey?.leave()
     crew?.leave()
     return true
-  }, whereName)
+  }, (listed) => store?.hear(listed), whereName)
+  host?.pages?.changed(() => pages?.changed())
   if (store && pages) {
     const own = pages
     store.hold(own.held)
@@ -2131,8 +2135,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // Home's briefing opens the same places the Voyage's own pages do.
     duties.onclick = brief.onclick = event => {
       if ((event.target as Element).closest('[data-needs-all]')) {
+        const more = [...brief.querySelectorAll<HTMLElement>('[data-home-needs] li button')].find(b => !b.checkVisibility())
         brief.toggleAttribute('data-needs-shown', true)
-        return brief.querySelector<HTMLElement>('[data-home-needs] li:nth-child(4) button')?.focus()
+        return more?.focus()
       }
       const button = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
       if (!button) return
@@ -2152,6 +2157,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     const openListed = (slug: string, record?: Found) => {
       found = record
       return lastView?.state === 'ready' && lastView.voyage.slug === slug ? go({ view: 'overview' }) : choose(slug, false, record)
+    }
+    shipVoyages = () => (lastView?.state === 'ready' ? lastView.voyages ?? [] : []).map(v => ({ slug: v.slug, title: v.displayTitle?.trim() || v.title }))
+    toVoyage = slug => {
+      const known = shipVoyages().some(v => v.slug === slug)
+      if (known) void openListed(slug)
+      return known
     }
     library.el.onclick = event => {
       const row = (event.target as Element).closest<HTMLButtonElement>('button[data-voyage-row]:enabled')
@@ -2497,9 +2508,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       // With no Voyage recorded there is none to list, and its label goes with it.
       rail.hidden = view?.state === 'empty'
       railMissions.hidden = !missions.length
-      // With no Voyage at all, the group still says so, and offers the first.
+      // With no Voyage outside a Mission the group still offers a new one, and with none at all it says so.
       railNone.hidden = view?.state !== 'empty'
-      railLabel.hidden = railNone.hidden && !ship.some(li => !li.hidden)
+      railLabel.hidden = false
       railOther.hidden = !other.length
       // A Voyage newly shown is never folded away.
       if (!directory && railShown !== shown && mission) expand(missionItems.get(mission)!, true)
@@ -4507,6 +4518,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       // A messaging-only inbox proves nothing after a failed read, idle or not: its page says so.
       ...(r.messagingOnly ? { unavailable: true } : {}),
     })) }
+    if (seated(view)) root.querySelectorAll<HTMLImageElement>('img[data-drawn]').forEach(face => { face.src = roleArt(face.dataset.drawn!)! })
     sessionActivity(root, view)
     paintRail()
     render()

@@ -93,6 +93,7 @@ Every entry has these fields:
 | 29 | `crew-conversation` | amendment | approved | Nothing | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, approved by the owner the same day |
 | 29 | `crew-permission-in-conversation` | amendment | approved | Nothing | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, approved by the owner the same day with Always allow as their change |
 | 29 | `quit-with-crew-working` | amendment | approved | Nothing | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, approved by the owner the same day |
+| 30 | `crew-role-portraits-drawn` | clarification | approved | Nothing | The owner's choice in `crew-role-portraits`, 17 Dec 2026 |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -955,6 +956,24 @@ Settled on 17 Dec 2026, relayed by First mate: the crew uses the owner's own Cla
 Settled on 17 Dec 2026 by the owner: the source line reads "Hosted on this Mac", not the D3 plan's "Hosted in this desktop". The same day First mate accepted the five places this entry departs from the D3 plan: that label; claims approved in Needs you behind "Go to Needs you"; Interrupted drawn with the Blocked slash; Resume offered after Stop; Lost drawn with the new Unknown glyph. The owner asked for the review's refinements before approving; they are folded in, and the four entries stay open until the owner approves them.
 
 Still open, and not for code to settle: where Always allow rules are kept (Architecture); whether the role-less Conversations route stays in the rail; portraits for roles that have none.
+
+## Crew portraits (version 30)
+
+### `crew-role-portraits-drawn`
+
+On 17 Dec 2026 the owner chose "Each role gets its own (Recommended)", described as "New portraits drawn in the same style. Until they exist, a role shows its initials." ([`crew-role-portraits`](#crew-role-portraits)). They now exist. The coordinating session read that choice as covering them on 23 Dec 2026. The owner has not reviewed the drawings.
+
+In effect:
+
+- Every role has a portrait of its own, and it replaces the role's initials. Initials show only when Crew portraits is set to Initials.
+- The eight roles in the crew pack keep the pack's portraits. Any other role's is drawn in the app from its id, with the generated crew's animals and hats, in the pack's style.
+- No two roles of a Ship look alike at 24 px. Two of one animal differ clearly in hat, coat and colour. There is always room for fifteen drawn roles in a Ship; past that two may come close.
+- Roles are seated in the order the Engine registered them, so a newcomer never changes a known face. A role that only a Voyage's record names comes after them, and may change when it is registered.
+- Only First mate wears the peaked cap.
+
+It supersedes nothing. No role borrows another's portrait, as before.
+
+Still open in [`crew-and-voyage-art-generation`](#crew-and-voyage-art-generation): animation, pictures made by a model, and custom roles.
 
 ## Focus validation (version 1)
 

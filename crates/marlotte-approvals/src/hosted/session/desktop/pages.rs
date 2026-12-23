@@ -4,9 +4,9 @@
 use super::DesktopHost;
 use marlotte_engine_api::{
     ArchivedPages, ArrangeChange, Call, CallerKind, ErrorCode, Operation, PageArrange,
-    PageArranged, PageChange, PageList, PageListV3, PageListing, PageListingV3, PageRead,
-    PageReceipt, PageSave, PageVersion, PagesArrange, PagesList, PagesListV3, PagesRead, PagesSave,
-    Reply, Via,
+    PageArranged, PageChange, PageList, PageListV3, PageListing, PageListingV2, PageListingV3,
+    PageRead, PageReceipt, PageSave, PageShown, PageVersion, PagesArrange, PagesList, PagesListV2,
+    PagesListV3, PagesRead, PagesReadV2, PagesSave, Reply, Via,
 };
 use marlotte_engine_client::ClientError;
 use serde::Serialize;
@@ -35,8 +35,32 @@ pub enum PageError {
 pub enum ListedPages {
     /// With where each Page belongs, archived ones included.
     Placed(PageListingV3),
-    /// From an Engine whose Pages have no places.
+    /// From an Engine whose Pages have no places, with who saved each revision.
+    Signed(PageListingV2),
+    /// From an older one, which can't say who.
     Plain(PageListing),
+}
+
+/// A revision, and who saved it when the Engine can say.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageFound {
+    pub version: PageVersion,
+    pub saved_by: Option<String>,
+}
+
+impl From<PageShown> for PageFound {
+    fn from(shown: PageShown) -> Self {
+        Self {
+            version: PageVersion {
+                ship: shown.ship,
+                page: shown.page,
+                revision: shown.revision,
+                title: shown.title,
+                paragraphs: shown.paragraphs,
+            },
+            saved_by: Some(shown.saved_by),
+        }
+    }
 }
 
 impl DesktopHost {
@@ -54,13 +78,18 @@ impl DesktopHost {
         if !matches!(placed, Err(PageError::Unsupported)) {
             return placed.map(ListedPages::Placed);
         }
-        self.read_page_op::<PagesList>(PageList {
+        let input = PageList {
             ship: self.app.ship.clone(),
             limit: Some(PageList::MAX_LIMIT),
             before,
-        })
-        .await
-        .map(ListedPages::Plain)
+        };
+        match self.read_page_op::<PagesListV2>(input.clone()).await {
+            Err(PageError::Unsupported) => self
+                .read_page_op::<PagesList>(input)
+                .await
+                .map(ListedPages::Plain),
+            said => said.map(ListedPages::Signed),
+        }
     }
 
     /// Moves, archives or unarchives a Page from the arrangement numbered `base`. An answer with a
@@ -91,18 +120,24 @@ impl DesktopHost {
         &self,
         page: String,
         revision: Option<u64>,
-    ) -> Result<PageVersion, PageError> {
-        let read = self
-            .read_page_op::<PagesRead>(PageRead {
-                ship: self.app.ship.clone(),
-                page: page.clone(),
-                revision,
-            })
-            .await?;
+    ) -> Result<PageFound, PageError> {
+        let input = PageRead {
+            ship: self.app.ship.clone(),
+            page: page.clone(),
+            revision,
+        };
+        let found = match self.read_page_op::<PagesReadV2>(input.clone()).await {
+            Err(PageError::Unsupported) => PageFound {
+                version: self.read_page_op::<PagesRead>(input).await?,
+                saved_by: None,
+            },
+            said => said?.into(),
+        };
+        let read = &found.version;
         let asked = read.ship == self.app.ship
             && read.page == page
             && revision.is_none_or(|revision| read.revision == revision);
-        asked.then_some(read).ok_or(PageError::Unavailable)
+        asked.then_some(found).ok_or(PageError::Unavailable)
     }
 
     /// A receipt may hold a conflict, in which case nothing was saved. Once sent, the outcome is

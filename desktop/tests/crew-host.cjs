@@ -160,6 +160,9 @@ test('the roster lists each role of the Ship; nothing is started until the owner
   const h = host()
   await until(() => h.view().state === 'ready')
   assert.deepEqual(h.view().roles.map(r => [r.name, r.title, r.status]), [['first-mate', 'First mate', 'nobody'], ['architecture', 'Architecture', 'nobody']])
+  // The page learns each role's place by its id, whatever order the list came in, and never the id.
+  assert.deepEqual(h.view().roles.map(r => r.seat), [1, 0])
+  assert(!JSON.stringify(h.view()).includes('cr_'))
   assert.equal(h.view().login, 'shared')
   assert.equal(h.made.length, 0)
   // Each call is an observer read through the pinned copy, with no inherited environment.

@@ -13,6 +13,7 @@ const { pagesEngine } = require('./fakes/pages-engine.cjs')
 require('node:module').registerHooks({ resolve: (id, context, next) =>
   next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
 const { pageReader, search: find } = require('../../workspace/components/ship-search.ts')
+const { joinDraft } = require('../../workspace/model/page-join.ts')
 // Search, as the view reads it through the host.
 const searching = host => pageReader({ list: () => host.list(), read: (page, revision) => host.page(null, page, revision), draft: id => host.draft(null, id) })
 
@@ -23,7 +24,7 @@ function setup(t, engine = pagesEngine()) {
   const f = { engine, hostDir, stopped: false }
   // A second call is the same Mac after a restart.
   f.host = () => pages({ native: engine.native, ship: 'demo', hostDir, submit: write => write(),
-    check() { if (f.revoked) throw Error('Scope changed') }, stopped: () => f.stopped })
+    check() { if (f.revoked) throw Error('Scope changed') }, stopped: () => f.stopped, join: joinDraft })
   f.files = () => { try { return fs.readdirSync(join(hostDir, 'page-drafts-v1')) } catch { return [] } }
   f.saves = () => engine.calls.filter(c => c[0] === 'save')
   return f
@@ -731,6 +732,80 @@ test('a view names a draft and text, never a Ship, key, operation or path', asyn
   assert.equal(version.paragraphs[0].text, '<script>one</script>')
 })
 
+test('a draft moves to a newer revision only from the one it stands on', async t => {
+  const f = setup(t), host = f.host(), { version } = await host.save(null, write('Plan', 'One', 'Two'))
+  const mine = from(version, 'One, mine', 'Two'), on = (base, ...texts) => ({ ...from({ ...version, revision: base }, ...texts), id: mine.id })
+  assert.deepEqual(host.keep(null, mine), { state: 'kept' })
+  f.engine.mate(version.page, p => ({ paragraphs: [p.paragraphs[0], { ...p.paragraphs[1], text: 'Two, hers' }] }))
+  const next = on(2, 'One, mine', 'Two, hers')
+  assert.deepEqual(host.keep(null, next), { state: 'stale' }, 'not without saying so')
+  for (const wrong of [0, 2, 3, null, '1']) assert.deepEqual(host.keep(null, next, wrong), { state: 'stale' }, String(wrong))
+  assert.equal(host.draft(null, mine.id).draft.base, 1)
+  assert.deepEqual(host.keep(null, next, 1), { state: 'kept' })
+  assert.deepEqual(host.draft(null, mine.id).draft, next)
+  assert.deepEqual(host.keep(null, on(3, 'x', 'y'), 1), { state: 'stale' }, 'it stands on 2 now')
+  const said = await host.save(null, next)
+  assert.equal(said.state, 'saved')
+  assert.deepEqual(said.version.paragraphs.map(p => p.text), ['One, mine', 'Two, hers'])
+  assert.deepEqual(f.files(), [])
+})
+
+test('a save that meets an edit of another block is given both, joined, and no conflict is filed', async t => {
+  const f = setup(t), host = f.host(), { version } = await host.save(null, write('Plan', 'One', 'Two')), mine = from(version, 'One, mine', 'Two')
+  f.engine.mate(version.page, p => ({ paragraphs: [p.paragraphs[0], { ...p.paragraphs[1], text: 'Two, hers' }] }))
+  const said = await host.save(null, mine)
+  assert.deepEqual([said.state, said.by, said.from, said.current.revision], ['conflict', 'agent:first-mate@demo', version, 2])
+  assert.deepEqual([said.joined.id, said.joined.base, said.joined.parts.map(p => p.text)], [mine.id, 2, ['One, mine', 'Two, hers']])
+  assert.deepEqual(host.draft(null, mine.id), { state: 'ok', draft: mine, pending: false, conflict: null })
+  assert.deepEqual(host.keep(null, said.joined, 1), { state: 'kept' })
+  assert.equal((await host.save(null, said.joined)).version.revision, 3)
+})
+
+test('only his choice settles a conflict over one block', async t => {
+  const f = setup(t), host = f.host(), { version } = await host.save(null, write('Plan', 'One', 'Two')), mine = from(version, 'One, mine', 'Two')
+  const hers = text => f.engine.mate(version.page, p => ({ paragraphs: [{ ...p.paragraphs[0], text }, p.paragraphs[1]] }))
+  hers('One, hers')
+  const said = await host.save(null, mine)
+  assert.deepEqual([said.state, 'from' in said, 'joined' in said], ['conflict', false, false])
+  hers('One, hers again')
+  for (const [base, before] of [[2, 1], [3, 1], [3, 2]]) {
+    const next = { ...mine, base }
+    assert.deepEqual(host.keep(null, next, before), { state: 'stale' })
+    assert.equal((await host.save(null, next)).state, 'stale')
+  }
+  assert.equal((await host.save(null, mine)).state, 'conflict')
+  assert.equal(f.saves().length, 2, 'the Engine was not asked again')
+  assert.equal(host.draft(null, mine.id).conflict.revision, 2)
+  // His press goes over the version he was shown, and a newer one is asked about in its turn, never joined.
+  const over = await host.save(null, mine, true)
+  assert.deepEqual([over.state, 'joined' in over, host.draft(null, mine.id).conflict.revision], ['conflict', false, 3])
+})
+
+test('text that would be too long joined is his to choose about', async t => {
+  const f = setup(t), host = f.host(), { version } = await host.save(null, write('Plan', 'One', 'Two')), mine = from(version, 'a'.repeat(40000), 'Two')
+  f.engine.mate(version.page, p => ({ paragraphs: [p.paragraphs[0], { ...p.paragraphs[1], text: 'b'.repeat(40000) }] }))
+  const said = await host.save(null, mine)
+  assert.deepEqual([said.state, 'joined' in said, host.draft(null, mine.id).conflict.revision], ['conflict', false, 2])
+})
+
+test('a draft with a save that may have been made is not moved', async t => {
+  const f = setup(t), host = f.host(), { version } = await host.save(null, write('Plan', 'One')), mine = from(version, 'Mine')
+  f.engine.lose = 'reply'
+  assert.equal((await host.save(null, mine)).state, 'unknown')
+  assert.deepEqual(host.keep(null, { ...from({ ...version, revision: 2 }, 'Mine'), id: mine.id }, 1), { state: 'stale' })
+  assert.equal(host.draft(null, mine.id).pending, true)
+})
+
+test('the saved Pages are listed with who saved them, and without drafts', async t => {
+  const f = setup(t), host = f.host(), page = f.engine.mateWrites('Hers', 'x')
+  host.keep(null, write('Mine', 'y'))
+  const said = await host.latest()
+  assert.deepEqual([Object.keys(said), said.pages.map(p => [p.page, p.by])], [['state', 'pages'], [[page, 'agent:first-mate@demo']]])
+  assert.equal((await host.page(null, page)).by, 'agent:first-mate@demo')
+  f.engine.off = true
+  assert.deepEqual(await host.latest(), { state: 'unavailable' })
+})
+
 test('every Pages request goes through the trusted gate', async () => {
   const main = fs.readFileSync(join(__dirname, '..', 'main.cjs'), 'utf8')
   const gate = main.slice(main.indexOf('  const trusted = (e) =>'), main.indexOf('  const broadcast = '))
@@ -739,13 +814,15 @@ test('every Pages request goes through the trusted gate', async () => {
   assert(gate && wiring)
   const handlers = new Map(), reached = [], url = 'development://local/index.html'
   const frame = { url }, sender = { mainFrame: frame }
-  const names = ['list', 'page', 'draft', 'keep', 'discard', 'useSaved', 'save', 'arrange', 'place']
+  const names = ['list', 'latest', 'page', 'draft', 'keep', 'discard', 'useSaved', 'save', 'arrange', 'place']
   vm.runInNewContext(gate + wiring, { Error, url, views: new Set([sender]), ipcMain: { handle: (key, fn) => handlers.set(key, fn) },
-    runtime: { pages: Object.fromEntries(names.map(name => [name, () => reached.push(name)])) } })
-  assert.equal(handlers.size, 9)
+    crewHost: { hasPages: true }, followLink: () => reached.push('link'), runtime: { pages: Object.fromEntries(names.map(name => [name, () => reached.push(name)])) } })
+  // The ten, and the one that opens a link.
+  assert.equal(handlers.size, 11)
+  assert(handlers.has('page-link'))
   const stranger = { mainFrame: frame }
   for (const [key, fn] of handlers) {
-    assert.match(key, /^pages-/)
+    assert.match(key, /^(pages-|page-link$)/)
     for (const event of [{ sender: stranger, senderFrame: frame }, { sender, senderFrame: { url } },
       { sender: { ...sender }, senderFrame: frame }]) assert.throws(() => fn(event), /unbound view/)
   }
@@ -754,5 +831,5 @@ test('every Pages request goes through the trusted gate', async () => {
   assert.deepEqual(reached, [])
   frame.url = url
   for (const fn of handlers.values()) fn({ sender, senderFrame: frame })
-  assert.deepEqual(reached.sort(), names.sort())
+  assert.deepEqual(reached.sort(), [...names, 'link'].sort())
 })

@@ -38,11 +38,14 @@ export {
   type PageVersion,
 } from '../model/page'
 
+export { joinPage } from '../model/page-join'
 export {
   cutRich,
   DEEPEST,
   hasStyle,
   joinRich,
+  HEADINGS,
+  linksTo,
   linkTo,
   MARKS,
   readRich,
@@ -70,7 +73,7 @@ export type PageChange = { kind: 'move'; place: PagePlace } | { kind: 'archive' 
 export type Arranged = { state: 'arranged' | 'conflict' | 'unknown' | PageTrouble; code?: string; arrangement?: { number: number; place: PagePlace; archived: boolean } }
 // Where it is and the number a change is made from, when the Engine can hold that.
 type Placed = { place?: PagePlace; number?: number; archived?: boolean }
-export type ListedPage = Placed & { page: string; title: string; revision: number; saved_at: string }
+export type ListedPage = Placed & { page: string; title: string; revision: number; saved_at: string; by?: string }
 export type ListedDraft = { id: string; page: string | null; title: string; at: number; pending: boolean; conflict: boolean; place?: PagePlace }
 export type PageTrouble = 'unavailable' | 'unsupported' | 'refused'
 export type PageList = { state: 'ok' | PageTrouble; pages?: ListedPage[]; places?: boolean; drafts: ListedDraft[]; unreadable: number | null }
@@ -82,16 +85,23 @@ export type PageSaid = {
   version?: PageVersion
   keys?: string[]
   current?: PageVersion
+  // With `current`, the revision this text began from.
+  from?: PageVersion
+  by?: string
   // An automatic save asked for too soon: how long until one may go, in milliseconds.
   wait?: number
 }
 export type PageUnread = { state: PageTrouble; code?: string }
-export type PageFound = { state: 'ok'; version: PageVersion } | PageUnread
+// `by` is who saved it, as `kind:id`. An older Engine doesn't say.
+export type PageFound = { state: 'ok'; version: PageVersion; by?: string } | PageUnread
 export type PagesPort = {
   list(): Promise<PageList>
+  // The saved Pages alone, without the drafts.
+  latest(): Promise<{ state: 'ok'; pages: ListedPage[] } | PageUnread>
   read(page: string, revision?: number): Promise<PageFound>
   draft(id: string): Promise<{ state: 'ok'; draft: PageDraft; pending: boolean; conflict: PageVersion | null } | { state: 'gone' | 'failed' }>
-  keep(draft: PageDraft): Promise<{ state: 'kept' | 'stale' | 'failed' }>
+  // `from` is the revision the draft stood on, once a newer one was joined into it.
+  keep(draft: PageDraft, from?: number): Promise<{ state: 'kept' | 'stale' | 'failed' }>
   // `agreed` is the revision the owner was asked about, or true to discard whatever the Engine has.
   discard(id: string, agreed?: number | true): Promise<{ state: 'dropped'; version?: PageVersion } | { state: 'earlier'; version: PageVersion } | { state: 'held' | 'failed' } | PageUnread>
   useSaved(draft: PageDraft): Promise<{ state: 'ok' | 'earlier'; version: PageVersion } | { state: 'failed' } | PageUnread>
@@ -101,6 +111,12 @@ export type PagesPort = {
   arrange?(page: string, base: number, change: PageChange): Promise<Arranged>
   // Where a Page not yet saved will belong.
   place?(draft: string, place: PagePlace): Promise<{ state: 'kept' | 'failed' }>
+  // Opens a web or email address outside Marlotte. False for any address but the one just pressed.
+  follow(address: string): Promise<boolean>
+  // Told at once when another revision was joined into the text on screen.
+  joined(draft: PageDraft): void
+  // Called when the desktop knows that a Page was saved, as by First mate's session in this app.
+  changed(fn: (page: string) => void): () => void
 }
 
 export type Page = {

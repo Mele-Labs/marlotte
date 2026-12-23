@@ -1,3 +1,5 @@
+import { rolePicture, seatRoles } from './scenery/role'
+
 declare const art: Record<string, string>
 export function emblem(mode: string) {
   return '<img alt="" width="22" src="' + art[mode === 'midnight' ? 'art/emblem-dark.svg' : 'art/emblem-light.svg'] + '">'
@@ -76,17 +78,24 @@ export function escape(s: string) {
 export function button(action: string, content: string, label = '', cls = '') {
   return `<button type="button" data-do="${escape(action)}" class="${cls}" ${label ? 'aria-label="' + escape(label) + '" title="' + escape(label) + '"' : ''}>${content}</button>`
 }
-export function portrait(id: string, name: string, enabled = false, attrs = '') {
+export function portrait(id: string, name: string, enabled = false) {
   return enabled
-    ? `<img class="face"${attrs} alt="" src="${art['art/' + id + '.neutral.png']}">`
+    ? `<img class="face" alt="" src="${art['art/' + id + '.neutral.png']}">`
     : `<span class="face">${escape(name[0])}</span>`
 }
-// One without a portrait wears the crew's own mark. Its letters show only when the owner chose initials.
-export const plainFace = (letters: string) => `${icon('person')}<span>${letters}</span>`
-// A role's face: its monogram, after its own portrait when it has one. No role borrows
-// another's. The page's `data-art` says which of the two shows, so changing the setting
-// repaints nothing. One at work nods over its task (browser/life.ts). Any other is still.
+/** A role's portrait: the crew pack's own, or one drawn from the role's id. With no pack here, nothing. */
+export function roleArt(role: string): string | undefined {
+  if (typeof art === 'undefined') return
+  const own = 'art/' + role + '.neutral.png'
+  return Object.hasOwn(art, own) ? art[own] : rolePicture(role)
+}
+/** Tells the portraits who is in the Ship, in the order they were registered, so no two look alike. Says
+ * whether a portrait already shown may have changed. */
+export const seatCrew = (roles: string[]): boolean =>
+  typeof art !== 'undefined' && seatRoles(roles.filter(r => !Object.hasOwn(art, 'art/' + r + '.neutral.png')))
+// A role's face: its monogram, after its own portrait. No role borrows another's.
+// The page's `data-art` says which of the two shows, so changing the setting repaints nothing. One at work nods over its task (browser/life.ts). Any other is still.
 export function roleFace(role: string, monogram: string, attrs = '', atWork = false): string {
-  const own = typeof art !== 'undefined' && Object.hasOwn(art, 'art/' + role + '.neutral.png')
-  return (own ? portrait(role, role, true, ' data-face' + attrs + (atWork ? ' data-loop="nod"' : '')) : '') + monogram
+  const own = roleArt(role)
+  return (own ? `<img class="face" data-face${own.startsWith('data:image/svg') ? ` data-drawn="${escape(role)}"` : ''}${attrs}${atWork ? ' data-loop="nod"' : ''} alt="" src="${own}">` : '') + monogram
 }

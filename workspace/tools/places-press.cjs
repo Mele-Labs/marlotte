@@ -25,7 +25,7 @@ const dirs = []
     const host = pagesHost({ native: engine.native, ship: 'demo', hostDir, submit: w => w(), check() {}, stopped: () => false })
     const id = {}
     for (const t of ['Pricing', 'Reading list', 'Interview notes']) id[t] = engine.write(t, 'Words in ' + t)
-    const names = { list: host.list, read: host.page, draft: host.draft, keep: host.keep, discard: host.discard, 'use-saved': host.useSaved, save: host.save, arrange: host.arrange, place: host.place }
+    const names = { list: host.list, latest: host.latest, read: host.page, draft: host.draft, keep: host.keep, discard: host.discard, 'use-saved': host.useSaved, save: host.save, arrange: host.arrange, place: host.place }
     const { page, context } = await open(browser, { width, height: width < 700 ? 844 : 900, theme, journal: showing(list, 'flags'), crew, records: { state: 'ready', read: new Date().toISOString(), voyages: [] },
       pages: (n, ...a) => names[n]({}, ...a.map(x => x ?? undefined)) })
     page.setDefaultTimeout(6000)

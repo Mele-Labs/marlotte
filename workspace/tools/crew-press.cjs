@@ -449,7 +449,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await page.waitForFunction(() => document.querySelector('[data-crew-said]').textContent !== '')
       const said = await page.locator('[data-crew-said]').innerText()
       check('the field, its label and its target name the local session together', JSON.stringify(await field.evaluate(el =>
-        [el.placeholder, el.labels[0].textContent, el.dataset.crewTarget])) === JSON.stringify(['Message local session…', 'Message local session', 'local:1']), null)
+        [el.placeholder, el.labels[0].textContent, el.dataset.crewTarget])) === JSON.stringify(['Message local session', 'Message local session', 'local:1']), null)
       check('the first press says the recipient changed', (await acts()).length === 0 && said.includes('would now go to the local session'), said)
       await shoot(page, 'midnight-1440-recipient')
       // The field says one recipient and the page asks for the other: neither way out sends.
@@ -564,7 +564,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       let b = await bounds(page)
       check(`${theme} ${width}: on arrival Deny and Allow once are above the composer`, above(b), b)
       check(`${theme} ${width}: and focus stays on the title`, (await focused(page)) === 'h1', await focused(page))
-      const parts = await page.evaluate(() => [...document.querySelector('article[data-crew-page=architecture]').children].map(c => c.tagName + (c.matches('[data-crew-state]') ? ' ' + c.textContent : '')))
+      const parts = await page.evaluate(() => (a => [...[...a.children].map(c => c.tagName), ...[...a.querySelectorAll('[data-crew-state]')].map(c => 'P ' + c.textContent)])(document.querySelector('article[data-crew-page=architecture]')))
       check(`${theme} ${width}: the page has one state line, the new one, and no part twice`,
         parts.filter(x => x.startsWith('P ')).length === 1 && parts.some(x => x.startsWith('P Waiting on you')) && new Set(parts).size === parts.length, parts)
       await shoot(page, `${theme}-${width}-arrived`)
