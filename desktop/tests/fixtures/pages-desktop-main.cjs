@@ -2,7 +2,7 @@
 // The hidden entry of a staged desktop, for tests/pages-desktop.cjs. It supplies the crew bridge
 // that a packaged build pins, never shows or activates a window, and then runs the real main.
 // Each line on stdin is one step for the page; each line on stdout is its outcome.
-const { app } = require('electron')
+const { app, dialog } = require('electron')
 const { createHash } = require('node:crypto')
 const fs = require('node:fs'), path = require('node:path')
 const sleep = require('node:timers/promises').setTimeout
@@ -20,6 +20,10 @@ if (require('./crew-pins.cjs') === null) require('./crew-runtime.cjs').supplyOff
   journalDigest: sha(JSON.stringify(journal)), launcherDigest: sha(fs.readFileSync(journal.crew.claude)),
 })
 const say = x => process.stdout.write('@' + JSON.stringify(x) + '\n')
+// A native question is recorded and answered here, never shown.
+const questions = []
+let answer = 0
+dialog.showMessageBox = async ({ message }) => { questions.push(message); return { response: answer } }
 app.once('browser-window-created', (_, win) => {
   win.show = win.focus = () => {}
   const wc = win.webContents
@@ -38,6 +42,8 @@ app.once('browser-window-created', (_, win) => {
     state: () => ({ visible: win.isVisible(), focused: win.isFocused(), version: process.versions.electron }),
     size([width, height]) { win.setSize(width, height) },
     quit() { app.quit() },
+    questions: () => questions,
+    answer(n) { answer = n },
   }
   wc.once('did-finish-load', () => {
     say({ ready: true })

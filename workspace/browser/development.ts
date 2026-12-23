@@ -47,6 +47,7 @@ declare global {
       ready(): void
     }
     prepareClose(): Promise<boolean>
+    unkept(): boolean
   }
 }
 let journey: ReturnType<typeof attachJourney>
@@ -1125,6 +1126,8 @@ function capture() {
   data[data.place] = next
   save()
 }
+// Whether a Page has words that this Mac could not keep.
+window.unkept = () => pages?.unkept() ?? false
 window.prepareClose = async () => {
   if (composing || (dialog.open && dialog.querySelector('[data-alias]'))) return false
   capture()
@@ -1351,6 +1354,7 @@ async function start() {
       if (!pages?.undo(id === 'redo')) document.execCommand(id)
       return
     }
+    if (id === 'lost') return pages?.lost()
     if (id === 'resume') {
       frozen = false
       editor.readOnly = blocked

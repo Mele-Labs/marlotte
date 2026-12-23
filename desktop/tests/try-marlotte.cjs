@@ -3,7 +3,9 @@
 //
 //     TRY_PACKAGING=<folder> node desktop/tests/try-marlotte.cjs
 //
-// The folder is `packaging` from an earlier prepare, copied and never changed. D3_INPUTS does as well.
+// The folder is `packaging` in the kept folder of any earlier prepare (`~/Marlotte Trial/<name>`). It is
+// copied and never changed. Without one, set D3_INPUTS to the seed that scripts/d3-c2/README.md makes.
+// With neither, nothing here runs, and it says so. It also needs `cargo` and `tsc` on PATH.
 // It builds the Engine and the crew bridge, and needs macOS. The full disk is a small image of its own.
 // The alert itself is not shown here: a hidden run writes its words to the log.
 const test = require('node:test'), assert = require('node:assert/strict')
@@ -11,9 +13,13 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const { spawn, spawnSync, execFileSync } = require('node:child_process')
 const { DatabaseSync } = require('node:sqlite')
 const { TRY_PACKAGING, D3_INPUTS } = process.env
-if (!TRY_PACKAGING && !D3_INPUTS) return test('try-marlotte', { skip: 'not run: needs TRY_PACKAGING or D3_INPUTS' })
+if (!TRY_PACKAGING && !D3_INPUTS) {
+  console.error('\nNOT RUN: every test of scripts/try-marlotte. Set TRY_PACKAGING or D3_INPUTS. The top of this file says to what.\n')
+  return test('try-marlotte: NOT RUN', { skip: 'needs TRY_PACKAGING or D3_INPUTS' })
+}
 
-const name = 'trytest' + process.pid, script = path.join(__dirname, '../../scripts/try-marlotte')
+const name = 'trytest' + process.pid, root = path.join(__dirname, '../..')
+let script = path.join(root, 'scripts/try-marlotte')
 const user = os.userInfo().homedir, trials = path.join(user, '.marlotte-trial')
 const base = path.join(trials, 'd21-crew-' + name), before = '/private/tmp/d21-crew-' + name
 const HOME = fs.mkdtempSync('/private/tmp/try-test-'), kept = path.join(HOME, 'Marlotte Trial', name), copies = path.join(kept, 'copies')
@@ -57,7 +63,7 @@ async function open() {
   const shown = selector => `document.querySelector(${JSON.stringify(selector)})?.getClientRects().length`
   const pane = 'section.pages:not([hidden]) '
   const me = {
-    child, evaluate,
+    child, evaluate, step,
     until: text => until(text, () => evaluate(`Boolean(${text})`)),
     status: () => evaluate(`document.querySelector('${pane}[role=status]').textContent`),
     async click(selector) { await me.until(shown(selector)); await step('click', selector) },
@@ -65,13 +71,13 @@ async function open() {
     async list() {
       await me.click('[data-ship-pages]'); await me.until(shown(pane))
       if (await evaluate(`Boolean(${shown(pane + '[data-back]')})`)) await me.click(pane + '[data-back]')
-      await me.until(shown('[data-new-page]'))
+      await me.until(shown(pane + '[data-new-page]'))
       await me.until(`!/Reading/.test(document.querySelector('${pane}[role=status]')?.textContent ?? 'Reading')`)
     },
     rows: async () => { await me.list(); return evaluate(`document.querySelector('${pane}').innerText`) },
     type: text => step('type', text),
     async write(title, text) {
-      await me.list(); await me.click('[data-new-page]')
+      await me.list(); await me.click(pane + '[data-new-page]')
       await me.until(`document.activeElement?.getAttribute('aria-label') === 'Page title'`)
       await me.type(title)
       await evaluate(`document.querySelector('[data-page-text]').focus(); getSelection().selectAllChildren(document.querySelector('[data-words]')); getSelection().collapseToEnd()`)
@@ -85,7 +91,7 @@ async function open() {
   return me
 }
 const revisions = file => { const db = new DatabaseSync(file, { readOnly: true }); try { return db.prepare(`SELECT json_extract(content, '$.title') AS title FROM page_version`).all().map(row => row.title) } finally { db.close() } }
-const tree = at => execFileSync('/usr/bin/find', [at, '-type', 'f', '-exec', '/usr/bin/shasum', '{}', '+'], { encoding: 'utf8', maxBuffer: 1 << 28 }).split('\n').sort().join('\n')
+const changes = at => execFileSync('/usr/bin/find', [at, '-exec', '/usr/bin/stat', '-f', '%N %m %c %z', '{}', '+'], { encoding: 'utf8', maxBuffer: 1 << 28 })
 let image
 const eject = () => { if (image) spawnSync('/usr/bin/hdiutil', ['detach', '-force', copies]); image = undefined }
 function sweep() {
@@ -116,7 +122,7 @@ test.before(async () => {
 test.beforeEach(async () => {
   if (!good().length) return
   await does('stop')
-  for (const at of [base, before, copies, path.join(kept, 'closed'), path.join(kept, 'checked')]) fs.rmSync(at, { recursive: true, force: true })
+  for (const at of [base, before, copies]) fs.rmSync(at, { recursive: true, force: true })
   others()
   await does('prepare')
 })
@@ -185,36 +191,45 @@ it('1. the process that open leaves behind holds the lock until the window close
   assert.notEqual(plain('keep').code, 0)
 })
 
-it('2. a store deleted under the window: no more is taken as saved, he is told, and the rest comes back', async () => {
-  const me = await open()
-  await me.write('Watch', 'Saved words'); await me.save()
-  await until('a copy', () => good().some(copy => revisions(path.join(copies, copy, 'fleet.sqlite')).length === 1), 1400)
-  for (const end of ['', '-wal', '-shm']) fs.rmSync(store + end, { force: true })
-  await until('told', () => me.child.err.includes('Marlotte has stopped saving'), 1400)
-  assert.notEqual(await me.child.ended, 0)
-  const again = await open()
-  assert.match(again.child.out, /is gone\. Putting it back/)
-  assert.match(await again.rows(), /Watch/)
-  assert.equal(await again.quit(), 0)
-})
+const STOPPED = 'Marlotte has stopped saving. Copy your text before you quit.'
+for (const [what, remove] of [['the store', () => { for (const end of ['', '-wal', '-shm']) fs.rmSync(store + end, { force: true }) }], ['the whole folder', () => fs.renameSync(base, base + '-moved')]])
+  it(`2. ${what} deleted under the window: it stays open with the words, says so, and only the owner can quit it`, async () => {
+    const me = await open()
+    await me.write('Watch', 'Saved words'); await me.save()
+    await until('a copy', () => good().some(copy => revisions(path.join(copies, copy, 'fleet.sqlite')).length === 1), 1400)
+    await me.type(' and newer ones'); await me.save()
+    remove()
+    await me.told(STOPPED)
+    assert.match(me.child.err, /Marlotte has stopped saving/)
+    await me.type(' typed after')
+    await wait(1500)
+    assert.equal(await me.status(), STOPPED)
+    for (let i = 0; i < 2; i++) {
+      const { code, said } = await run('stop')
+      assert.notEqual(code, 0); assert.match(said, /still open because it has words it can’t save\. Copy them out, then quit its window\./)
+    }
+    assert.equal(await me.evaluate(`document.querySelector('[data-words]').textContent`), 'Saved words and newer ones typed after')
+    assert.deepEqual(await me.step('questions'), [])
+    await me.step('quit')
+    await until('asked', async () => (await me.step('questions')).length === 1)
+    assert.equal(await me.status(), STOPPED)
+    await me.step('answer', 1)
+    assert.notEqual(await me.quit(), 0)
+    const again = await open()
+    assert.match(again.child.out, /Putting (it|Marlotte) back/)
+    assert.match(await again.rows(), /Watch/)
+    assert.equal(await again.quit(), 0)
+  })
 
-it('2. the whole folder deleted under the window: the window does not claim to have saved', async () => {
+it('2. words that cannot be kept survive every stop', async () => {
   const me = await open()
   await me.write('Watch', 'Saved words'); await me.save()
-  await until('a copy', () => good().some(copy => revisions(path.join(copies, copy, 'fleet.sqlite')).length === 1), 1400)
-  // Typed as it goes, so these words are nowhere but in the window.
-  fs.renameSync(base, base + '-old-moved'); await me.type(' and more')
-  await until('told', () => me.child.err.includes('Marlotte has stopped saving'), 1400)
-  await wait(1500)
-  assert.match(await me.status(), /^Not saved, .*Copy your text before you quit/)
-  // Its words are only in the window, so it stays until he says to stop.
-  assert.equal(me.child.exitCode, null)
-  const stopped = await run('stop')
-  console.log('# stop says: ' + stopped.code + ' ' + stopped.said.trim())
-  sweep(); await wait(500)
-  const again = await open()
-  assert.match(await again.rows(), /Watch/)
-  assert.equal(await again.quit(), 0)
+  fs.chmodSync(drafts, 0o500)
+  await me.type(' and newer ones'); await me.told('Not saved, and Marlotte couldn’t keep a draft')
+  for (let i = 0; i < 2; i++) assert.match((await run('stop')).said, /words it can’t save/)
+  fs.chmodSync(drafts, 0o700)
+  await does('stop')
+  assert.match(fs.readFileSync(path.join(drafts, names(drafts)[0]), 'utf8'), /and newer ones/)
 })
 
 it('2. a full disk: he is told once, writing goes on, nothing partial stays, and copies start again', async () => {
@@ -249,7 +264,7 @@ it('3. a store put back to an earlier time is not taken for the newest', async (
   const early = path.join(HOME, 'early.sqlite')
   fs.copyFileSync(store, early)
   me = await open(); await me.write('Late', 'Two'); await me.save(); await me.write('Unsaved', 'Three'); assert.equal(await me.quit(), 0)
-  fs.copyFileSync(early, store); fs.rmSync(path.join(kept, 'closed'), { force: true })
+  fs.copyFileSync(early, store)
   me = await open()
   assert.match(me.child.out, /older than the last copy/)
   const rows = await me.rows()
@@ -262,7 +277,7 @@ it('3. a command killed while it lays the folder down loses no draft', async () 
   let me = await open()
   await me.write('Page', 'One'); await me.save(); await me.write('Unsaved', 'Two'); assert.equal(await me.quit(), 0)
   // By hand, at the worst moment: the store is down and the drafts are not.
-  fs.rmSync(drafts, { recursive: true }); for (const file of [ready, path.join(kept, 'closed')]) fs.rmSync(file, { force: true })
+  fs.rmSync(drafts, { recursive: true }); fs.rmSync(ready)
   me = await open(); assert.match(await me.rows(), /Unsaved/); assert.equal(await me.quit(), 0)
   // And for real.
   const preparing = start('prepare')
@@ -308,22 +323,60 @@ it('restore puts an earlier copy back, and what was there stays in copies', asyn
   assert.ok(good().some(copy => revisions(path.join(copies, copy, 'fleet.sqlite')).length === 2))
 })
 
-it('the first version’s folder in /private/tmp is moved once, with everything, and left as it was', async () => {
-  let me = await open(); await me.write('A', 'One'); await me.save(); assert.equal(await me.quit(), 0)
-  const early = good().at(-1)
-  me = await open(); await me.write('B', 'Two'); await me.save(); await me.write('Unsaved', 'Three'); assert.equal(await me.quit(), 0)
-  // As that version left it after being killed: one copy, behind what is in the folder, and no `ready`.
-  execFileSync('/bin/cp', ['-Rc', base, before]); fs.rmSync(path.join(before, 'ready')); fs.rmSync(base, { recursive: true })
-  for (const copy of good()) if (copy !== early) fs.rmSync(path.join(copies, copy), { recursive: true })
-  fs.renameSync(path.join(copies, early), path.join(copies, early.replace(/^copy-\d+-/, '')))
-  const was = tree(before)
-  me = await open()
-  assert.match(me.child.out, /Moving Marlotte out of a folder that macOS clears/)
-  const rows = await me.rows()
-  for (const title of ['A', 'B', 'Unsaved']) assert.match(rows, new RegExp(title))
-  await me.write('C', 'Four'); await me.save(); assert.equal(await me.quit(), 0)
-  assert.equal(tree(before), was)
-  // It is never read again, even if the new folder goes.
-  fs.rmSync(base, { recursive: true })
-  me = await open(); assert.match(await me.rows(), /\bC\b/); assert.equal(await me.quit(), 0)
+// Used through the script itself, with only its folder changed, so this is a home really laid there.
+async function atOldPath(use) {
+  const at = path.join(root, 'scripts', '.' + name), text = fs.readFileSync(script, 'utf8')
+  fs.writeFileSync(at, text.replace(/^const trials = .*$/m, `const trials = '/private/tmp'`).replace('[trials, base]', '[base]'))
+  script = at
+  try { await does('prepare'); const me = await open(); await use(me); assert.equal(await me.quit(), 0) } finally { script = path.join(root, 'scripts/try-marlotte'); fs.rmSync(at) }
+}
+const afresh = () => { for (const at of [base, copies]) fs.rmSync(at, { recursive: true, force: true }) }
+it('a home at the first version’s path is left alone: passed over when empty, refused when it holds words', async () => {
+  const refuses = async () => {
+    afresh()
+    const was = changes(before)
+    for (const command of ['open', 'prepare']) {
+      const { code, said } = await run(command)
+      assert.notEqual(code, 0); assert.match(said, /An earlier Marlotte left writing in .*nothing was changed/)
+    }
+    assert.ok(!fs.existsSync(base)); assert.equal(changes(before), was)
+  }
+  await atOldPath(me => me.list())
+  afresh()
+  const empty = changes(before)
+  const me = await open()
+  await me.write('New', 'Here'); await me.save(); assert.equal(await me.quit(), 0)
+  assert.equal(changes(before), empty)
+
+  afresh()
+  await atOldPath(me => me.write('Unsaved', 'Only a draft'))
+  await refuses()
+  fs.rmSync(before, { recursive: true })
+  await atOldPath(async me => { await me.write('Saved', 'A Page'); await me.save() })
+  await refuses()
+  fs.writeFileSync(path.join(before, 'fixture/fleet.sqlite'), 'not a store')
+  await refuses()
+  fs.rmSync(before, { recursive: true })
+  await does('prepare')
+})
+
+it('5. what a killed command was running ends with it', async () => {
+  fs.rmSync(path.join(kept, 'parts'), { recursive: true, force: true })
+  const running = () => spawnSync('/bin/ps', ['-axo', 'command='], { encoding: 'utf8' }).stdout.split('\n').filter(line => line.includes(`build ${base} marlotte`))
+  for (const signal of ['SIGKILL', 'SIGTERM']) {
+    const preparing = start('prepare')
+    await until('it builds', () => running().length, 600)
+    preparing.kill(signal)
+    await until('the build ended', () => !running().length, 100)
+    await preparing.ended
+  }
+  await does('prepare')
+})
+
+it('5. a folder that others can write to is refused', async () => {
+  // The folder above is the owner's too, so it is only tried while nothing else is in it.
+  for (const at of names(trials).every(entry => entry.startsWith('d21-crew-' + name)) ? [trials, base] : [base]) {
+    fs.chmodSync(at, 0o777)
+    try { const { code, said } = await run('open'); assert.notEqual(code, 0); assert.match(said, /Others can write to/) } finally { fs.chmodSync(at, 0o700) }
+  }
 })

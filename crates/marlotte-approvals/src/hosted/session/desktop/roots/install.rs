@@ -76,6 +76,12 @@ pub(super) fn target(home: &Path, ship: &str, repo: &Path) -> Result<(), Outcome
     )?;
     let base = home.parent().ok_or(Outcome::Storage)?;
     require(!base.starts_with(repo) && !repo.starts_with(home))?;
+    // A trial lives beside the user's own files, so nobody else may put anything in it.
+    #[cfg(any(test, feature = "disposable-desktop"))]
+    if let Some(folder) = base.parent().filter(|p| trials(p)) {
+        identity(folder, true)?;
+        identity(base, true)?;
+    }
     identity(base, false)?;
     identity(home, true)?;
     identity(repo, false)?;

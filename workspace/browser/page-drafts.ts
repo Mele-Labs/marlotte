@@ -215,6 +215,7 @@ function fit({ doc, past, ahead }: Editing) {
 // the text rests before the status speaks of it, so that doesn't change on every key.
 const KEEP = 1000
 const KEEPING = 'Keeping a draft…'
+const STOPPED = 'Marlotte has stopped saving. Copy your text before you quit.'
 
 // The owner's Pages in the main area: the list, and one Page being written. `leaving`
 // puts the page shown away, or refuses.
@@ -423,7 +424,10 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     if (shown) drawPage(shown, focus)
     else drawList(focus)
   }
+  // Nothing saved or kept since is on this Mac, whatever was answered at the time.
+  let stopped = false
   function statusOf(w: Writing) {
+    if (stopped) return STOPPED
     // Trouble with the text itself is never hidden.
     const trouble = w.failed || w.old || w.pending || missed(w)
     return w.told && !w.sending ? w.told + (trouble ? ' ' + standing(w) : '') : standing(w)
@@ -531,7 +535,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     let heard = ''
     refreshStatus = () => {
       const said = statusOf(w)
-      const long = !w.sending && (w.failed || w.pending || !!w.old || !!w.told || missed(w) || !!w.gone || (!!w.conflict && (!!steps || !!w.note)) || over(w))
+      const long = stopped || !w.sending && (w.failed || w.pending || !!w.old || !!w.told || missed(w) || !!w.gone || (!!w.conflict && (!!steps || !!w.note)) || over(w))
       // While typing, a notice says less than it did but takes the same room, so the text holds still.
       if (!long || onMac(w)) status.style.minHeight = ''
       else if (status.hasAttribute('data-long')) status.style.minHeight ||= status.offsetHeight + 'px'
@@ -542,7 +546,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         if (!quiet) heard = said
         status.textContent = said
       }
-      status.toggleAttribute('data-note', !w.sending && (w.failed || w.pending || !!w.old || !!w.note || !!w.told || (!!w.conflict && !!steps) || over(w)))
+      status.toggleAttribute('data-note', stopped || !w.sending && (w.failed || w.pending || !!w.old || !!w.note || !!w.told || (!!w.conflict && !!steps) || over(w)))
       const turned = status.hasAttribute('data-long') !== long
       status.toggleAttribute('data-long', long)
       status.toggleAttribute('data-unsaved', dirty(w) && !w.sending)
@@ -744,7 +748,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       if (at) row(at.draft, at.page)?.focus({ preventScroll: true })
     }
     box.hidden = !rows.length
-    const told = listTold(list, rows.length).join(' '), said = pane.querySelector<HTMLElement>('[role=status]')!
+    const told = stopped ? STOPPED : listTold(list, rows.length).join(' '), said = pane.querySelector<HTMLElement>('[role=status]')!
     if (said.textContent !== told) said.textContent = told
     pane.querySelector<HTMLElement>('[data-again]')!.hidden = !list || list.state === 'unsupported' || (list.state === 'ok' && list.unreadable === 0)
   }
@@ -899,7 +903,13 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     // Nothing typed after the last keep can be lost to a quit.
     async close() {
       pane.inert = true
-      return flush()
+      return (await flush()) && !stopped
+    },
+    unkept: () => stopped || [...live.values()].some((w) => w.failed),
+    lost() {
+      stopped = true
+      if (shown) refreshStatus()
+      else if (!pane.hidden) drawRows()
     },
     // A quit that stopped because a draft couldn't be kept shows that draft.
     resume() {
