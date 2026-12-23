@@ -105,10 +105,10 @@ test('a card shows each field of the request under its name, exactly as the host
   const spaced = c.crewPageHTML(role({ thread: [card({ fields: [{ name: 'command', text: 'a  b\\n\n c' }] })] }), false, now)
   assert.match(spaced, /<pre data-card-subject dir="ltr">a  b\\n\n c<\/pre>/)
   // Right-to-left words are set apart, so they can't reorder the code between them.
-  const rtl = c.crewPageHTML(role({ thread: [card({ tool: 'Edit', fields: [{ name: 'new_string', text: "a != 'א' && 'שלום עולם' < 1" }] })] }), false, now)
+  const rtl = c.crewPageHTML(role({ thread: [card({ tool: 'Edit', fields: [{ name: 'new_string', prose: true, text: "a != 'א' && 'שלום עולם' < 1" }] })] }), false, now)
   assert.match(rtl, /a != &#39;<bdi dir="rtl">א<\/bdi>&#39; &amp;&amp; &#39;<bdi dir="rtl">שלום עולם<\/bdi>&#39; &lt; 1/)
   // A joiner inside a word doesn't split it, and one inside an emoji stays there.
-  const joined = c.crewPageHTML(role({ thread: [card({ tool: 'Edit', fields: [{ name: 'new_string', text: 'می\u200cخواهم 👩\u200d🚀' }] })] }), false, now)
+  const joined = c.crewPageHTML(role({ thread: [card({ tool: 'Edit', fields: [{ name: 'new_string', prose: true, text: 'می\u200cخواهم 👩\u200d🚀' }] })] }), false, now)
   assert.match(joined, /<bdi dir="rtl">می\u200cخواهم<\/bdi> 👩\u200d🚀</)
 })
 
@@ -124,6 +124,15 @@ test('a command or path marks every character outside ASCII, a word at a time, a
   ]) assert.equal(subject(t), html)
   assert.equal(text(drawn('é', 'ü')).match(/can look like others/g).length, 1)
   assert.doesNotMatch(c.crewPageHTML(role({ thread: [card()] }), false, now), /can look like others|<mark>/)
+})
+
+test('a card not yet read to its end keeps Allow once off, and Deny on', () => {
+  const page = read => c.crewPageHTML(role({ status: 'waiting', thread: [card()] }), false, now, undefined, read)
+  const off = html => buttons(html).filter(b => /data-crew-action="answer"/.test(b)).map(b => / disabled/.test(b))
+  assert.deepEqual(off(page(() => false)), [false, true])
+  assert.match(text(page(() => false)), /Read to the end of this request to turn on Allow once\./)
+  assert.deepEqual(off(page(id => id === 'c1')), [false, false])
+  assert.doesNotMatch(text(page(() => true)), /Read to the end/)
 })
 
 test('a quoted reason is set apart, so it cannot move its own quote marks', () => {

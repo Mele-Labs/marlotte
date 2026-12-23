@@ -8,8 +8,9 @@ import { when } from './journal'
 
 // A field of the tool's input as the host shows it: exact, with hidden and
 // control characters already spelled out (first-mate-protocol.cjs shown()).
-// `mark`: a command or path with characters outside ASCII.
-export type CrewField = { name: string; text: string; mark?: boolean; empty?: boolean; cut?: boolean }
+// `prose`: file content or a prompt, which scrolls in a box of its own; anything else
+// is a command or path, always drawn whole. `mark`: one with characters outside ASCII.
+export type CrewField = { name: string; text: string; prose?: boolean; mark?: boolean; empty?: boolean; cut?: boolean }
 export type CrewCard = {
   kind: 'card'; id: string; tool: string; fields?: CrewField[]; reason?: string; unclear?: string
   state: 'waiting' | 'allowing' | 'denying' | 'sent' | 'allowed' | 'denied' | 'withdrawn' | 'changed' | 'unknown'
@@ -320,14 +321,16 @@ const marked = (text: string) => text.split(/((?:[!-~]\p{M}|[^\0-\x7f])+)/u)
 function field(f: CrewField): string {
   const note = f.empty ? '<small>Empty</small>' : f.cut ? '<small>Shown in part</small>' : ''
   return `<div data-card-field><p data-card-label>${e(Object.hasOwn(labels, f.name) ? labels[f.name] : f.name)}${note}</p>`
-    + (f.empty ? '' : `<pre data-card-subject dir="ltr">${(f.mark ? marked : exact)(f.text)}</pre>`) + '</div>'
+    + (f.empty ? '' : `<pre data-card-subject dir="ltr"${f.prose ? ' data-card-prose' : ''}>${(f.prose ? exact : marked)(f.text)}</pre>`) + '</div>'
 }
 // Why Allow once is off: the request can't be shown exactly, so it can only be denied.
 const unclearWords = (why: string) => why === 'long'
   ? 'This request is too long to show in full, so Allow once is off.'
   : why === 'use' ? "Marlotte can't tie this request to its result, so Allow once is off."
   : "Marlotte can't show this request exactly, so Allow once is off."
-function card(c: CrewCard, role: CrewRole, now: Date): string {
+// `read`: whether a card has been seen to its end; until then it can only be denied.
+type Read = (card: string) => boolean
+function card(c: CrewCard, role: CrewRole, now: Date, read: Read): string {
   const t = e(role.title), at = when(c.answeredAt, now)
   const waiting = c.state === 'waiting', pressed = c.state === 'allowing' || c.state === 'denying'
   const question = waiting && !c.unclear && /^bash$/i.test(c.tool)
@@ -343,8 +346,10 @@ function card(c: CrewCard, role: CrewRole, now: Date): string {
     const going = pressed ? (c.state === 'allowing' ? 'allow' : 'deny') : undefined
     const answer = (b: 'deny' | 'allow', words: string, off: boolean) => act('answer', role.name, words, false,
       ` data-crew-id="${e(c.id)}" data-crew-behavior="${b}"${off ? ' disabled' : ''}${b === going ? ' data-pressed' : ''}`)
+    const unread = waiting && !c.unclear && !read(c.id)
     foot = (c.unclear ? `<p data-card-unclear>${icon('refused')}${unclearWords(c.unclear)}</p>` : '')
-      + `<div data-card-actions>${answer('deny', 'Deny', pressed)}${answer('allow', 'Allow once', pressed || !!c.unclear)}</div>`
+      + `<div data-card-actions>${answer('deny', 'Deny', pressed)}${answer('allow', 'Allow once', pressed || !!c.unclear || unread)}`
+      + (unread ? '<small>Read to the end of this request to turn on Allow once.</small>' : '') + '</div>'
       + (pressed ? `<p data-card-outcome tabindex="-1">${icon('running')}${c.state === 'allowing' ? 'Allowing…' : 'Denying…'}</p>` : '')
   } else {
     const outcome: Record<string, [Icon, string]> = {
@@ -393,7 +398,7 @@ export function corrections(thread: readonly CrewItem[]): Corrections {
   return { replaces, replacedBy }
 }
 
-function item(i: CrewItem, role: CrewRole, now: Date, at: number, links: Corrections): string {
+function item(i: CrewItem, role: CrewRole, now: Date, at: number, links: Corrections, read: Read): string {
   const body = (line: Said) => {
     const original = links.replaces.get(at)
     const label = !links.replaces.has(at) ? '' : !original ? 'Correction · Original unavailable'
@@ -423,7 +428,7 @@ function item(i: CrewItem, role: CrewRole, now: Date, at: number, links: Correct
         : i.event === 'inbox' ? 'Checking a crew message' : i.event === 'stopping' ? `Stopping ${e(role.title)}` : i.event === 'stopped-by-you' ? 'Stopped by you' : 'You pressed Stop'
       return `<li data-crew-event${i.live ? ' aria-live="polite"' : ''}><span>${words}</span>${time}</li>`
     }
-    case 'card': return card(i, role, now)
+    case 'card': return card(i, role, now, read)
   }
 }
 
@@ -586,9 +591,9 @@ function roleMeasures(m: CrewRole['measures']) {
     (partial ? '<br>Some usage was not reported.' : '') + '</dd>'
 }
 
-export function crewPageHTML(role: CrewRole, open = false, now = new Date(), said = ''): string {
+export function crewPageHTML(role: CrewRole, open = false, now = new Date(), said = '', read: Read = () => true): string {
   const t = e(role.title), n = role.name, g = crewGlyph(role.status)
-  if (role.messagingOnly) return inboxPageHTML(role, open, now)
+  if (role.messagingOnly) return inboxPageHTML(role, open, now, read)
   const stop = role.running && role.status !== 'stopping'
     ? act('stop', n, icon('stop') + (localTarget(role) ? 'Stop local session' : 'Stop'), false, ` data-crew-stop aria-label="Stop ${localTarget(role) ? 'local session' : t}"`) : ''
   const head = `<div data-crew-head>${face(role, 'page')}${stop}<h1 tabindex="-1">${t}</h1></div>`
@@ -613,14 +618,14 @@ export function crewPageHTML(role: CrewRole, open = false, now = new Date(), sai
   const after = role.status === 'stopped' && !box
     ? `<div data-crew-actions data-crew-after>${role.resumable ? act('resume', n, 'Resume', true) : ''}${act('new', n, 'Start a new session', !role.resumable)}</div>` : ''
   const links = corrections(role.thread)
-  const thread = `<ol data-crew-thread role="log" aria-label="Conversation with ${t}">${role.thread.map((i, at) => item(i, role, now, at, links)).join('')}</ol>`
+  const thread = `<ol data-crew-thread role="log" aria-label="Conversation with ${t}">${role.thread.map((i, at) => item(i, role, now, at, links, read)).join('')}</ol>`
   const composer = crewComposer(role, said)
   return `<article data-crew-page="${e(n)}" data-status="${e(role.status)}">${head}${state}${turnUsage(role)}${source}${boxed}${nobody}${reviews(role, now)}${gap(role, !!box)}${thread}${after}${composer}</article>`
 }
 
 // A bound messaging-only role proves no running agent, and its page can't send unscoped:
 // the thread stays readable, and the way to write is its scoped chat on Home or a Voyage.
-function inboxPageHTML(role: CrewRole, open: boolean, now: Date): string {
+function inboxPageHTML(role: CrewRole, open: boolean, now: Date, read: Read): string {
   const t = e(role.title), n = role.name, label = inboxLabel(role) ?? 'Message inbox'
   const head = `<div data-crew-head>${face(role, 'page')}<h1 tabindex="-1">${t}</h1></div>`
   const state = `<p data-crew-state>${inboxMark}<strong>${label}</strong>${assignmentLine(role)}</p>`
@@ -631,7 +636,7 @@ function inboxPageHTML(role: CrewRole, open: boolean, now: Date): string {
   const boxed = role.unavailable ? `<section data-crew-notice="engine" role="status"><p data-crew-notice-title>${inboxMark}<strong>Inbox unverified</strong></p>`
     + '<p>Marlotte couldn’t verify this inbox. Messages shown here may be out of date.</p></section>' : ''
   const links = corrections(role.thread)
-  const thread = `<ol data-crew-thread role="log" aria-label="Conversation with ${t}">${role.thread.map((i, at) => item(i, role, now, at, links)).join('')}</ol>`
+  const thread = `<ol data-crew-thread role="log" aria-label="Conversation with ${t}">${role.thread.map((i, at) => item(i, role, now, at, links, read)).join('')}</ol>`
   const route = `<p data-crew-inbox-route>To message ${t}, open ${n===firstMate?'Home or the linked Voyage':'the linked Voyage'}.</p>`
   return `<article data-crew-page="${e(n)}" data-status="${e(role.status)}" data-crew-inbox>${head}${state}${source}${boxed}${role.reviews?.state === 'held' ? '' : reviews(role, now)}${gap(role, true)}${thread}${route}</article>`
 }

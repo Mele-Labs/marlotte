@@ -90,10 +90,10 @@ test('events hold only their projected fields, never input objects', () => {
         assert.ok(Object.entries(b).every(([k, v]) => typeof v === (k === 'error' ? 'boolean' : 'string')))
       }
       for (const v of e.ids ?? []) assert.equal(typeof v, 'string')
-      // fields: name and text strings, and two flags, nothing else.
+      // fields: name and text strings, and four flags, nothing else.
       for (const f of e.fields ?? []) {
-        assert.ok(Object.keys(f).every(k => ['name', 'text', 'empty', 'cut'].includes(k)), `${name}: ${JSON.stringify(f)}`)
-        assert.ok(typeof f.name === 'string' && typeof f.text === 'string' && [f.empty, f.cut].every(v => v === undefined || v === true))
+        assert.ok(Object.keys(f).every(k => ['name', 'text', 'prose', 'mark', 'empty', 'cut'].includes(k)), `${name}: ${JSON.stringify(f)}`)
+        assert.ok(typeof f.name === 'string' && typeof f.text === 'string' && [f.prose, f.mark, f.empty, f.cut].every(v => v === undefined || v === true))
       }
       // usage is the one object kept: numbers under known names only.
       for (const [k, v] of Object.entries(e.usage ?? {}))
@@ -169,7 +169,7 @@ test('a duplicate permission id refuses the whole session', () => {
   const { s, events } = run(fixture('duplicate-permission'))
   assert.deepEqual(kinds(events), ['init', 'permission', 'refused'])
   assert.deepEqual(events[2], { kind: 'refused', reason: 'duplicate-permission', id: 'req-example-3' })
-  assert.deepEqual(events[1].fields, [{ name: 'file_path', text: '/work/example/a.txt' }, { name: 'content', text: 'first' }])
+  assert.deepEqual(events[1].fields, [{ name: 'file_path', text: '/work/example/a.txt' }, { name: 'content', text: 'first', prose: true }])
   assert.equal(s.refused, 'duplicate-permission')
   assert.deepEqual(s.pending, [])
   assert.deepEqual(s.answer('req-example-3', 'allow'), { refused: 'session' })
@@ -439,7 +439,7 @@ test('a permission shows its input exactly, bounded, and a result keeps usage nu
   const [w] = s.push(JSON.stringify({ type: 'control_request', request_id: 'r-1', request: { subtype: 'can_use_tool', tool_name: 'Write', tool_use_id: 'tu-1', input: { file_path: '/w/a.txt', content: 'x'.repeat(9000) } } }) + '\n')
   assert.deepEqual(w.fields[0], { name: 'file_path', text: '/w/a.txt' })
   // Past the bound the rest is cut, flagged, and the request can only be denied.
-  assert.deepEqual(w.fields[1], { name: 'content', text: 'x'.repeat(fm.SUBJECT - 8), cut: true })
+  assert.deepEqual(w.fields[1], { name: 'content', text: 'x'.repeat(fm.SUBJECT - 8), prose: true, cut: true })
   assert.equal(w.unclear, 'long')
   assert.equal(w.reason, undefined)
   assert.deepEqual(s.answer('r-1', 'allow'), { refused: 'unclear' })
@@ -469,8 +469,8 @@ test('a command names what draws nothing and flags anything outside ASCII, and a
     ['a\tb\rc', 'a\\tb\\rc'],
     ['x\u0000\u001b[2Jy\u007f\u0085', 'x\\x00\\x1B[2Jy\\x7F\\x85'],
     ['echo safe \u202e\u2066gnp.exe', 'echo safe \\u{202E}\\u{2066}gnp.exe'],
-    ['a\u200bb\u00a0c\u3000d\u2028e\ufeff', 'a\\u{200B}b\u00a0c\u3000d\\u{2028}e\\u{FEFF}'],
-    ['ls \u3164\u115f\u2800 ', 'ls \\u{3164}\\u{115F}\u2800\\x20'],
+    ['a\u200bb\u00a0c\u3000d\u2028e\ufeff', 'a\\u{200B}b\\u{00A0}c\\u{3000}d\\u{2028}e\\u{FEFF}'],
+    ['ls \u3164\u115f\u2800 ', 'ls \\u{3164}\\u{115F}\\u{2800}\\x20'],
     ['ls  ', 'ls\\x20\\x20'],
     ['  ls', '  ls'],
     ['a\\nb', 'a\\\\nb'],
@@ -493,14 +493,28 @@ test('a command names what draws nothing and flags anything outside ASCII, and a
   assert.notEqual(fm.shown('a '), fm.shown('a\\x20'))
 })
 
+test('a long run of whitespace in a command or path is counted, so it cannot push the rest away', () => {
+  const run = (s, tail = '; rm -rf ~/Documents') => ask('Bash', { command: 'cargo test' + s + tail }).e.fields[0].text
+  for (const [s, text] of [[' '.repeat(3000), '\\{3,000 spaces}'], ['\n'.repeat(60), '\\{60 line breaks}'], ['\t'.repeat(1500), '\\{1,500 tabs}'],
+    // Mixed, each is spelled on one line. A short run, such as an indent, is left alone.
+    [' \n'.repeat(9), '\\x20\\n'.repeat(9)], ['\n' + ' '.repeat(12), '\\n\n' + ' '.repeat(12)]])
+    assert.equal(run(s), 'cargo test' + text + '; rm -rf ~/Documents')
+  assert.equal(run(' '.repeat(40), ''), 'cargo test\\{40 spaces}')
+  assert.equal(run('\\{40 spaces}', ''), 'cargo test\\\\{40 spaces}')
+  const { e } = ask('Write', { file_path: '/w/a' + ' '.repeat(300) + '/b', content: ' '.repeat(40) + 'x' })
+  assert.deepEqual(e.fields.map(f => f.text), ['/w/a\\{300 spaces}/b', ' '.repeat(40) + 'x'])
+})
+
 test('file content and a reason name only what reorders or hides, and ordinary writing is left alone', () => {
-  const plain = ['Привет, мир', 'Ελλάδα νέος', '👩‍🚀 ❤️ ❤️‍🔥 👍🏽', 'می‌خواهم', 'שלום עולם', 'a∖b', '東京　駅']
+  const plain = ['Привет, мир', 'Ελλάδα νέος', '👩‍🚀 ❤️ ❤️‍🔥 👍🏽', 'می‌خواهم', 'שלום עולם', 'a∖b']
   const cases = [...plain.map(x => [x, x]), ['a\u202eb', 'a\\u{202E}b'], ['a\u200bb', 'a\\u{200B}b'],
     // A joiner that joins nothing, or a run of them, is hiding.
-    ['a\u200db', 'a\\u{200D}b'], ['a\ufe0f', 'a\\u{FE0F}'], ['é\u200c ', 'é\\u{200C} '], ['é\u200d\u200dé', 'é\\u{200D}\\u{200D}é']]
+    ['a\u200db', 'a\\u{200D}b'], ['a\ufe0f', 'a\\u{FE0F}'], ['中\u200c文\u200d字\ufe0f', '中\\u{200C}文\\u{200D}字\\u{FE0F}'],
+    // A blank that isn't a space says so.
+    ['a\u00a0b\u3000c\u2800', 'a\\u{00A0}b\\u{3000}c\\u{2800}'], ['é\u200c ', 'é\\u{200C} '], ['é\u200d\u200dé', 'é\\u{200D}\\u{200D}é']]
   for (const [content, text] of cases) {
     const { e } = ask('Write', { file_path: '/w/a', content: content + '.' })
-    assert.deepEqual(e.fields[1], { name: 'content', text: text + '.' })
+    assert.deepEqual(e.fields[1], { name: 'content', text: text + '.', prose: true })
     assert.equal(ask('Bash', { command: 'ls', description: content + '.' }).e.reason, text + '.')
   }
   assert.equal(ask('Bash', { command: 'ls', description: 'Match \\d' }).e.reason, 'Match \\d')
@@ -509,8 +523,8 @@ test('file content and a reason name only what reorders or hides, and ordinary w
 test('every field of a known tool shows, in schema order, labelled and literal', () => {
   const { e, s } = ask('Edit', { new_string: 'B', replace_all: true, file_path: '/w/a', old_string: '' })
   assert.deepEqual(e.fields, [
-    { name: 'file_path', text: '/w/a' }, { name: 'old_string', text: '', empty: true },
-    { name: 'new_string', text: 'B' }, { name: 'replace_all', text: 'true' },
+    { name: 'file_path', text: '/w/a' }, { name: 'old_string', text: '', prose: true, empty: true },
+    { name: 'new_string', text: 'B', prose: true }, { name: 'replace_all', text: 'true' },
   ])
   assert.equal(e.unclear, undefined)
   assert.equal(e.use, 'tu-x')

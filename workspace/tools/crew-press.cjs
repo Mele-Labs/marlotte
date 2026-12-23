@@ -666,7 +666,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       const rtl = "if (role != 'א' && 1 < 2 || 'ב') { grant() }", gap = 'x' + ' '.repeat(300) + 'rm()'
       const { page, context } = await open(browser, { width, height: 844, theme: 'midnight', wait: false,
         crew: crewOf(arch({ status: 'waiting', busy: true, composer: 'busy',
-          thread: [card('waiting', { tool: 'Edit', fields: [{ name: 'old_string', text: rtl }, { name: 'new_string', text: gap }] })] })) })
+          thread: [card('waiting', { tool: 'Edit', fields: [{ name: 'old_string', prose: true, text: rtl }, { name: 'new_string', prose: true, text: gap }] })] })) })
       await page.waitForSelector('nav li[data-crew-rail=architecture]', { state: 'attached' })
       await visit(page)
       await page.waitForSelector('[data-crew-card=waiting]')
@@ -689,11 +689,11 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
     const text = Array.from({ length: 90 }, (_, i) => `export const line${i} = ${i}\\n\n`).join('')
     const file = { name: 'file_path', text: '/Users/me/marlotte/crates/marlotte-engine-api/src/ԁеѵ/binding.rs', mark: true }
     const tall = {
-      write: { tool: 'Write', reason: undefined, fields: [file, { name: 'content', text }] },
-      edit: { tool: 'Edit', reason: undefined, fields: [file, { name: 'old_string', text }, { name: 'new_string', text }] },
+      write: { tool: 'Write', reason: undefined, fields: [file, { name: 'content', prose: true, text }] },
+      edit: { tool: 'Edit', reason: undefined, fields: [file, { name: 'old_string', prose: true, text }, { name: 'new_string', prose: true, text }] },
       command: { fields: [{ name: 'command', mark: true, text: 'mv אלף בית && cat /ԁеѵ/x a∖n a\u00a0b' }], reason: 'Привет, \\u{202E}שלום' },
     }
-    for (const [width, height] of [[1440, 900], [390, 844]]) for (const [name, extra] of Object.entries(tall)) await part(`tall ${name} ${width}`, async () => {
+    for (const [width, height] of [[1440, 900], [390, 844], [1440, 600], [390, 600]]) for (const [name, extra] of Object.entries(tall)) await part(`tall ${name} ${width}x${height}`, async () => {
       const { page, context } = await open(browser, { width, height, wait: false,
         crew: crewOf(arch({ status: 'waiting', busy: true, composer: 'busy', thread: [...long, card('waiting', extra)] })) })
       await page.waitForSelector('nav li[data-crew-rail=architecture]', { state: 'attached' })
@@ -705,7 +705,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
         return { question: r(card.querySelector('[data-card-question]')).top, first: r(pres[0]).top, scrolls: pres.at(-1).scrollHeight > pres.at(-1).clientHeight + 1,
           words: [...card.querySelectorAll('pre bdi')].map(x => r(x).left), marks: [...card.querySelectorAll('mark')].map(x => r(x).width) }
       })
-      check(`${width} ${name}: the question, the first field and both answers are in view`, above(b) && got.question >= b.view && got.first >= b.view, { b, got })
+      check(`${width}x${height} ${name}: the question, the first field and both answers are in view`, above(b) && !(await page.locator('[data-crew-behavior=allow]').isDisabled()) && got.question >= b.view && got.first >= b.view, { b, got })
       check(`${width} ${name}: every marked character takes room`, got.marks.length > 0 && got.marks.every(w => w >= 4), got.marks)
       if (name === 'command') check(`${width}: right-to-left names keep their order`, got.words.length === 2 && got.words[0] < got.words[1], got.words)
       else {
@@ -718,7 +718,50 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
         check(`${width} ${name}: and by keyboard`, await last.evaluate(el => el.scrollTop > 0), await focused(page))
         await last.evaluate(el => { el.scrollTop = 0 })
       }
-      await shoot(page, `midnight-${width}-tall-${name}`)
+      await shoot(page, `midnight-${width}x${height}-tall-${name}`)
+      await context.close()
+    })
+    // What the protocol spells for a padded command shows its end; one still too long
+    // for the window opens at its question, with Allow once off until its end is in view.
+    const { shown } = require('../../desktop/first-mate-protocol.cjs')
+    const tail = '; rm -rf ~/Documents'
+    const commands = { spaces: ' '.repeat(3000), breaks: '\n'.repeat(60), tabs: '\t'.repeat(1500), words: ' # ' + 'x '.repeat(1900) }
+    for (const [width, height] of [[1440, 900], [390, 600]]) for (const [name, pad] of Object.entries(commands)) await part(`padded ${name} ${width}`, async () => {
+      const crew = crewOf(arch({ status: 'waiting', busy: true, composer: 'busy',
+        thread: [...long, card('waiting', { fields: [{ name: 'command', text: shown('cargo test' + pad + tail) }] })] }))
+      const { page, context } = await open(browser, { width, height, wait: false, crew })
+      await page.waitForSelector('nav li[data-crew-rail=architecture]', { state: 'attached' })
+      await visit(page)
+      await page.waitForTimeout(100)
+      const allow = page.locator('[data-crew-behavior=allow]'), deny = page.locator('[data-crew-behavior=deny]')
+      const look = () => page.evaluate(() => {
+        const pre = document.querySelector('[data-crew-card=waiting] pre'), r = document.createRange()
+        r.setStart(pre.lastChild, pre.lastChild.length - 1); r.setEnd(pre.lastChild, pre.lastChild.length)
+        return { end: r.getBoundingClientRect().bottom, question: document.querySelector('[data-crew-card=waiting] [data-card-question]').getBoundingClientRect().top,
+          view: document.querySelector('main').getBoundingClientRect().top, floor: document.querySelector('[data-crew-compose]').getBoundingClientRect().top, inner: pre.scrollHeight - pre.clientHeight }
+      })
+      let at = await look()
+      const seen = at.end <= at.floor
+      check(`${width} ${name}: it opens at its question, and nothing of it is boxed away`, at.question >= at.view && at.question < at.floor && at.inner <= 1, at)
+      check(`${width} ${name}: Allow once is on only if the end shows`, (await allow.isDisabled()) === !seen && !(await deny.isDisabled()), at)
+      if (name !== 'words') check(`${width} ${name}: the end shows`, seen, at)
+      if (width === 390 && name === 'words') {
+        check('the long command does not fit', !seen, at)
+        await shoot(page, 'midnight-390x600-unread')
+        await page.evaluate(v => window.__crew.set(v), { ...crew })
+        await page.waitForTimeout(50)
+        check('a redraw does not turn it on', await allow.isDisabled(), null)
+        await page.evaluate(() => { document.querySelector('main').scrollTop += 100 })
+        await page.waitForTimeout(50)
+        check('nor does part of the way', await allow.isDisabled(), await look())
+        await page.evaluate(() => { document.querySelector('main').scrollTop = 1e6 })
+        await page.waitForTimeout(50)
+        at = await look()
+        check('at its end Allow once turns on', at.end <= at.floor && !(await allow.isDisabled()), at)
+        await page.evaluate(() => { document.querySelector('main').scrollTop = 0 })
+        await page.waitForTimeout(50)
+        check('and stays on', !(await allow.isDisabled()), null)
+      }
       await context.close()
     })
     await part('Resized from 1440', async () => {

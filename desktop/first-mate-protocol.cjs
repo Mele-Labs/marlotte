@@ -207,10 +207,16 @@ const TOOLS = {
 // are controls, and any that this Unicode doesn't know. A backslash doubles, so no
 // name can be forged. A line break shows as \n and still breaks the line; spaces
 // that end the text show as \x20, since nothing after them shows where they stop.
-// Prose keeps one joiner between two characters it joins (Persian, emoji).
-const HIDDEN = '\\p{C}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}'
-const JOINED = `(?<=[^\\0-\\x7f${HIDDEN}])(?:\\ufe0f?[\\u200c\\u200d](?=[^\\0-\\x7f${HIDDEN}])|\\ufe0f)`
-const CODE = new RegExp(`[${HIDDEN}]`, 'gu'), PROSE = new RegExp(`(${JOINED})|[${HIDDEN}]`, 'gu')
+// A blank other than a space is named too. Prose keeps the joiners that Persian,
+// Arabic and emoji are written with; anywhere else a joiner shows nothing.
+const HIDDEN = /(?! )[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu
+const JOINED = /(?<=(?=\p{L})\p{scx=Arabic})[\u200c\u200d](?=(?=\p{L})\p{scx=Arabic})|(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}])(?:\ufe0f?\u200d(?=\p{Extended_Pictographic})|\ufe0f)/u
+const PROSE = new RegExp(`(${JOINED.source})|${HIDDEN.source}`, 'gu')
+// In a command or path, a long run of whitespace is counted instead, so it can't
+// push what follows out of sight. A mixed run is spelled out on one line.
+const RUN = /[ \t\r\n]{17,}/g, BLANKS = { ' ': 'spaces', '\t': 'tabs', '\n': 'line breaks', '\r': 'carriage returns' }
+const counted = run => run.replace(/([^])\1*/g, (same, ch) => same.length > 3
+  ? `\\{${same.length.toLocaleString('en-US')} ${BLANKS[ch]}}` : (ch === ' ' ? '\\x20' : named(ch).trimEnd()).repeat(same.length))
 const SPELT = { '\n': '\\n\n', '\t': '\\t', '\r': '\\r' }
 const hex = (c, n) => c.toString(16).toUpperCase().padStart(n, '0')
 function named(ch) {
@@ -220,7 +226,7 @@ function named(ch) {
 const prose = s => s.replace(PROSE, (ch, joined) => joined ?? named(ch))
 const shown = (s, kind) => {
   const t = s.replaceAll('\\', '\\\\')
-  return (kind === 'prose' ? prose(t) : t.replace(CODE, named)).replace(/ +$/, x => '\\x20'.repeat(x.length))
+  return (kind === 'prose' ? prose(t) : t.replace(RUN, counted).replace(HIDDEN, named)).replace(/ +$/, x => '\\x20'.repeat(x.length))
 }
 
 function subject(tool, input) {
@@ -247,6 +253,7 @@ function subject(tool, input) {
     const chars = Array.from(v)
     const f = { name: k, text: shown(chars.slice(0, Math.max(left, 0)).join(''), kind) }
     if (kind === 'text' && /[^\0-\x7f]/.test(v)) f.mark = true
+    if (kind === 'prose') f.prose = true
     if (!chars.length) f.empty = true
     if (chars.length > left) { f.cut = true; unclear = 'long' }
     left -= chars.length
