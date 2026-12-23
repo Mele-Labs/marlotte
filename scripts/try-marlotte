@@ -102,7 +102,7 @@ function copyNow() {
   const now = live()
   if (!now) throw Error('the live store cannot be read')
   const last = all().at(-1)
-  if (last && manifest(last).digest === now) { fs.writeFileSync(checked, ''); return last }
+  if (last && good(last) && manifest(last).digest === now) { fs.writeFileSync(checked, ''); return last }
   const partial = path.join(copies, '.partial-' + randomUUID())
   fs.mkdirSync(partial, { recursive: true, mode: 0o700 })
   const files = beside(base)
@@ -193,8 +193,8 @@ function settle() {
   const now = live(), last = newest()
   if (!now) return { last, usable: false, lost: fs.existsSync(base) }
   if (fs.existsSync(closed)) {
-    // Nothing has run since the last copy, so a difference is something macOS cleared.
-    if (last && manifest(last).digest !== now) return { last, usable: false, lost: true }
+    // Nothing has run since it closed, so a difference is something macOS cleared.
+    if (last && text(closed) !== now) return { last, usable: false, lost: true }
   } else if (last && Date.now() - (fs.statSync(checked, { throwIfNoEntry: false })?.mtimeMs ?? 0) > 2 * DAY) {
     // It stopped without a last copy, long enough ago for macOS to have cleared a draft.
     for (const file of Object.keys(manifest(last).files)) if (file !== 'fleet.sqlite' && !fs.existsSync(path.join(base, file))) write(path.join(base, file), fs.readFileSync(path.join(copies, last, file)))
@@ -259,7 +259,7 @@ async function keep() {
   ending = true
   const stopped = engine.exitCode === null && engine.signalCode === null ? new Promise(go => engine.once('exit', go)) : undefined
   engine.kill('SIGTERM'); await stopped
-  try { copyNow(); fs.writeFileSync(closed, '') } finally { fs.rmSync(running, { force: true }) }
+  try { copyNow(); fs.writeFileSync(closed, live()) } finally { fs.rmSync(running, { force: true }) }
   say('Closed, ' + code)
   process.exit(code === 0 ? 0 : 1)
 }
@@ -274,7 +274,7 @@ const commands = {
     const { last, lost } = settle()
     lay(last, lost)
     // Whatever laid it, the live base and the newest copy now agree.
-    if (last) fs.writeFileSync(closed, ''); else fs.rmSync(closed, { force: true })
+    if (last) fs.writeFileSync(closed, live()); else fs.rmSync(closed, { force: true })
     console.log('Ready' + (last ? ', with ' + tally(last) : '') + '. To open it: ' + path.join(root, 'scripts/try-marlotte') + ' open')
   },
   async open() {
@@ -308,7 +308,7 @@ const commands = {
       for (let i = 0; i < 300 && keeper(); i++) await wait(100)
       if (keeper()) fail('Marlotte has not closed. Look at its window: it may be asking something. Nothing was forced.')
     } else await clear()
-    if (!fs.existsSync(closed) && fs.existsSync(store)) { copyNow(); fs.writeFileSync(closed, '') }
+    if (!fs.existsSync(closed) && fs.existsSync(store)) { copyNow(); fs.writeFileSync(closed, live()) }
     const last = all().at(-1)
     console.log('Stopped.' + (last ? ` The last copy, ${last}, has ${tally(last)}.` : ''))
   },
@@ -320,7 +320,7 @@ const commands = {
     const { lost } = settle()
     lay(which, lost)
     fs.rmSync(closed, { force: true })
-    copyNow(); fs.writeFileSync(closed, '')
+    copyNow(); fs.writeFileSync(closed, live())
     console.log('Put back: ' + tally(which) + '. What was there before is still in copies.')
   },
   keep,
