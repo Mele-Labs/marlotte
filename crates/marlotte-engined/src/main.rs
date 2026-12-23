@@ -66,8 +66,8 @@ fn main() -> ExitCode {
             let mut message = match result {
                 Upgrade::Current(schema) => format!("The store is already at schema {schema}."),
                 Upgrade::Upgraded { from, to, backup, manifest } => format!(
-                    "Upgraded the store from schema {from} to {to}.\nBackup: {}\nManifest: {}",
-                    backup.display(), manifest.display()
+                    "Upgraded the store from schema {from} to {to}.\nBackup: {}\nManifest: {}\n{}",
+                    backup.display(), manifest.display(), way_back(home, &backup)
                 ),
             };
             if let Some(reason) = replacement {
@@ -82,7 +82,7 @@ fn main() -> ExitCode {
         #[cfg(crew_messaging)]
         ["rollback", "--home", home, "--to", backup, "--export", export] => stopped(home, |home| {
             match upgrade::rollback(home, Path::new(backup), Path::new(export))? {
-                Rollback::RolledBack { schema, export, kept, returned, made } => {
+                Rollback::RolledBack { schema, export, kept, returned, earlier, reports } => {
                     let mut said = format!(
                         "Rolled the store back to schema {schema}. Run the Engine that matches it.\nExport: {}\nUpgraded store kept: {}",
                         export.display(),
@@ -93,19 +93,21 @@ fn main() -> ExitCode {
                             "\n{returned} rows the upgraded store no longer held, deleted or changed since the upgrade, are back as they were; each <table>.removed.jsonl in the export lists them."
                         ));
                     }
-                    if let Some((store, its_export)) = made {
+                    if let Some(earlier) = earlier {
                         said.push_str(&format!(
-                            "\nAn Engine made a store while an earlier rollback was unfinished. Kept: {}\nIts export: {}",
-                            store.display(),
-                            its_export.display()
+                            "\nThe store changed after an earlier rollback was stopped. That run's export was kept: {}",
+                            earlier.display()
                         ));
                     }
+                    said.push_str(&later_reports(reports));
                     Ok(said)
                 }
-                Rollback::Already { schema, export, kept } => Ok(format!(
-                    "The store was already rolled back to schema {schema}. Nothing was changed.\nExport: {}\nUpgraded store kept: {}",
+                Rollback::Already { schema, export, kept, reports, moved } => Ok(format!(
+                    "The store was already rolled back to schema {schema}. {}\nExport: {}\nUpgraded store kept: {}{}",
+                    if moved { "Only the files of later reports were moved." } else { "Nothing was changed." },
                     export.display(),
-                    kept.display()
+                    kept.display(),
+                    later_reports(reports)
                 )),
             }
         }),
@@ -118,6 +120,32 @@ fn main() -> ExitCode {
             ExitCode::from(64)
         }
     }
+}
+
+/// Says where a rollback put the files of reports made after the upgrade.
+#[cfg(crew_messaging)]
+fn later_reports(moved: Option<upgrade::LaterReports>) -> String {
+    let Some(upgrade::LaterReports { at, numbers }) = moved else { return String::new() };
+    format!(
+        "\nFiles attached to reports made after the upgrade were moved to: {}\nReport numbers: {}. The older Engine will use these numbers again for new reports. The export has the reports' text but not these files.",
+        at.display(),
+        upgrade::list(&numbers)
+    )
+}
+
+/// The command that undoes this upgrade, whole, to keep and paste.
+#[cfg(crew_messaging)]
+fn way_back(home: &Path, backup: &Path) -> String {
+    let whole = |path: &Path| std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+    let quoted = |path: &Path| format!("'{}'", whole(path).display().to_string().replace('\'', r"'\''"));
+    let fleetd = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("marlotte-fleetd"));
+    format!(
+        "To go back, stop the Engine and run this, with this build:\n  {} rollback --home {} --to {} --export {}\nDo not use the older build's rollback. It refuses this backup, and with an earlier upgrade's backup it can lose the files attached to reports.",
+        quoted(&fleetd),
+        quoted(home),
+        quoted(backup),
+        quoted(&backup.with_file_name("export"))
+    )
 }
 
 /// Runs `step` on a home only while no Engine runs on it: it holds the home's lock throughout, and refuses, changing

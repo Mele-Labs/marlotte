@@ -208,3 +208,126 @@ fn a_linked_home_is_rejected_before_lock_chmod_or_store_open() {
     assert_eq!(std::fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o755);
     assert_same(&snapshot(&target), &before, "linked home untouched");
 }
+
+/// A home this build's Engine made, taken back to schema 8 and upgraded with the built command: reports 1 and 2 from
+/// before the upgrade and 3 to 42 from after, each with a file. Returns the backup.
+async fn home_with_later_reports(home: &Path) -> PathBuf {
+    let client = EngineClient::at(home);
+    let engine = match client.start_if_missing(Some(Path::new(ENGINED))).await.unwrap() {
+        Started::Spawned { pid } => Running(pid),
+        Started::AlreadyRunning => panic!("an Engine was already running on {}", home.display()),
+    };
+    stop(&engine, home);
+    let reports = |from: u32, to: u32| {
+        let conn = rusqlite::Connection::open(home.join("fleet.sqlite")).unwrap();
+        for n in from..=to {
+            conn.execute("INSERT INTO reports (created_at, note) VALUES (unixepoch() * 1000, 'made up')", []).unwrap();
+            std::fs::create_dir_all(home.join(format!("reports/{n}"))).unwrap();
+            std::fs::write(home.join(format!("reports/{n}/fleet-log.txt")), format!("files of {n}")).unwrap();
+        }
+        conn
+    };
+    reports(1, 2)
+        .execute_batch(
+            "DROP TABLE page_access; DROP TABLE page_receipt; DROP TABLE page_version;
+             DELETE FROM schema_migrations WHERE id = 9; PRAGMA user_version = 8;",
+        )
+        .unwrap();
+    let upgraded = fleetd(&["upgrade", "--home", home.to_str().unwrap()]);
+    assert!(upgraded.status.success(), "{}", text(&upgraded.stderr));
+    drop(reports(3, 42));
+    let made = std::fs::read_dir(home.join("upgrade")).unwrap().next().unwrap().unwrap().path();
+    made.join("store.backup")
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    assert!(Command::new("/bin/cp").arg("-R").arg(from).arg(to).status().unwrap().success());
+}
+
+/// The numbers of the report folders at `at`, each checked to hold its own file.
+fn report_files(at: &Path) -> Vec<u32> {
+    let Ok(entries) = std::fs::read_dir(at) else { return Vec::new() };
+    let mut out: Vec<u32> = entries.map(|e| e.unwrap().file_name().to_str().unwrap().parse().unwrap()).collect();
+    out.sort();
+    for n in &out {
+        assert_eq!(std::fs::read_to_string(at.join(format!("{n}/fleet-log.txt"))).unwrap(), format!("files of {n}"));
+    }
+    out
+}
+
+/// SIGKILL at 24 moments spread over a whole rollback. After each, the home has a store, and if it is the old one no
+/// later report's folder is beside it. The same command then finishes, with every file in one place or the other.
+#[tokio::test]
+async fn a_rollback_killed_at_any_moment_is_safe_for_the_old_engine_and_finishes_on_a_rerun() {
+    let (dir, home) = short_home();
+    let backup = home_with_later_reports(&home).await;
+    let at = backup.parent().unwrap().strip_prefix(&home).unwrap().to_owned();
+    let run = |home: &Path, export: &Path| {
+        let mut command = Command::new(ENGINED);
+        command.args(["rollback", "--home"]).arg(home).arg("--to").arg(home.join(&at).join("store.backup"));
+        command.arg("--export").arg(export).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        command
+    };
+    let whole = dir.path().join("whole");
+    copy_tree(&home, &whole);
+    let since = Instant::now();
+    let done = run(&whole, &dir.path().join("whole-export")).output().unwrap();
+    let takes = since.elapsed();
+    assert!(done.status.success(), "{}", text(&done.stderr));
+    let said = text(&done.stdout);
+    assert!(said.contains(&format!("were moved to: {}", whole.join(&at).join("reports").display())), "{said}");
+    assert!(said.contains("Report numbers: 3, 4, 5"), "{said}");
+
+    for i in 1..=24u32 {
+        let (killed, export) = (dir.path().join(format!("k{i}")), dir.path().join(format!("e{i}")));
+        copy_tree(&home, &killed);
+        let mut child = run(&killed, &export).spawn().unwrap();
+        std::thread::sleep(takes * i / 24);
+        let _ = child.kill();
+        child.wait().unwrap();
+
+        let store = killed.join("fleet.sqlite");
+        assert!(store.is_file(), "kill {i}: the home has a store");
+        let schema: u32 =
+            rusqlite::Connection::open(&store).unwrap().query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
+        let mut all = report_files(&killed.join("reports"));
+        assert!(schema == 9 || all == [1, 2], "kill {i}: schema {schema} beside the folders of {all:?}");
+        all.extend(report_files(&killed.join(&at).join("reports")));
+        all.sort();
+        assert_eq!(all, (1..=42).collect::<Vec<_>>(), "kill {i}: every file is in one place or the other");
+
+        let finished = run(&killed, &export).output().unwrap();
+        assert!(finished.status.success(), "kill {i}: {}", text(&finished.stderr));
+        assert_eq!(report_files(&killed.join("reports")), [1, 2], "kill {i}");
+        assert_eq!(report_files(&killed.join(&at).join("reports")), (3..=42).collect::<Vec<_>>(), "kill {i}");
+    }
+}
+
+/// `upgrade` prints a command that goes back as it stands, from any folder, on a home whose path needs quoting.
+#[tokio::test]
+async fn the_rollback_command_an_upgrade_prints_runs_as_printed() {
+    let (dir, made) = short_home();
+    home_with_later_reports(&made).await;
+    let home = dir.path().join("the owner's home");
+    copy_tree(&made, &home);
+    std::fs::remove_dir_all(home.join("upgrade")).unwrap();
+    rusqlite::Connection::open(home.join("fleet.sqlite"))
+        .unwrap()
+        .execute_batch(
+            "DROP TABLE page_access; DROP TABLE page_receipt; DROP TABLE page_version;
+             DELETE FROM schema_migrations WHERE id = 9; PRAGMA user_version = 8;",
+        )
+        .unwrap();
+    // A home given by a relative path is printed whole.
+    let upgraded = Command::new(ENGINED).current_dir(dir.path()).args(["upgrade", "--home", "the owner's home"]).output().unwrap();
+    let said = text(&upgraded.stdout);
+    assert!(upgraded.status.success(), "{}", text(&upgraded.stderr));
+    assert!(said.contains("Do not use the older build's rollback"), "{said}");
+    let command = said.lines().find(|line| line.contains(" rollback --home ")).unwrap();
+    let back = Command::new("/bin/sh").current_dir("/").args(["-c", command]).output().unwrap();
+    assert!(back.status.success(), "{command}\n{}", text(&back.stderr));
+    assert!(text(&back.stdout).contains("Rolled the store back to schema 8. Run"), "{}", text(&back.stdout));
+    assert!(!text(&back.stdout).contains("WARNING"), "{}", text(&back.stdout));
+    let conn = rusqlite::Connection::open(home.join("fleet.sqlite")).unwrap();
+    assert_eq!(conn.query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0)).unwrap(), 8);
+}

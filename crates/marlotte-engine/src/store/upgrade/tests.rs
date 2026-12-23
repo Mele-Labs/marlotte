@@ -132,7 +132,9 @@ fn the_backup_is_verified_and_recorded_before_the_store_migrates() {
     let (backup, manifest) = upgraded(&home);
     assert_eq!(version(&home.join(STORE)), LATEST);
     assert_eq!(version(&backup), previous());
-    assert_eq!(manifest["backup_sha256"], sha256_file(&backup).unwrap());
+    assert_eq!(manifest["store_backup_sha256"], sha256_file(&backup).unwrap());
+    // 882a95a's rollback goes ahead on a manifest with this key, and refuses one without it.
+    assert!(manifest.get("backup_sha256").is_none());
     assert_eq!(manifest["from"], previous());
     assert_eq!(manifest["to"], LATEST);
     assert_eq!(manifest["tables"]["reports"]["rows"], 1);
@@ -409,6 +411,40 @@ fn a_rollback_refuses_a_backup_that_changed_since_the_upgrade() {
     assert_same(&snapshot(&home), &before, "unchanged");
 }
 
+/// Opening the backup replays a journal beside it: this one is a real hot journal, which would cut it to 0 bytes.
+#[test]
+fn a_rollback_refuses_a_backup_with_a_journal_beside_it_before_opening_it() {
+    let (dir, home) = home_at_previous();
+    let (backup, _) = upgraded(&home);
+    write_after_upgrade(&home);
+    let export = dir.path().join("export");
+    // A journal's header for a database that was empty when its transaction began: magic, then no pages to restore.
+    let mut journal = vec![0u8; 512];
+    journal[..8].copy_from_slice(&[0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7]);
+    journal[20..24].copy_from_slice(&512u32.to_be_bytes());
+    journal[24..28].copy_from_slice(&4096u32.to_be_bytes());
+    let copy = dir.path().join("opened.backup");
+    fs::copy(&backup, &copy).unwrap();
+    fs::write(dir.path().join("opened.backup-journal"), &journal).unwrap();
+    let _ = read_only(&copy).and_then(|c| schema(&c).map_err(|e| e.message));
+    assert_eq!(fs::metadata(&copy).unwrap().len(), 0, "the journal is one SQLite replays");
+
+    for kind in ["journal", "wal"] {
+        let stray = PathBuf::from(format!("{}-{kind}", backup.display()));
+        fs::write(&stray, &journal).unwrap();
+        let before = snapshot(&home);
+        let why = rollback(&home, &backup, &export).unwrap_err();
+        assert!(why.contains(&format!("store.backup-{kind} is beside the backup")), "{why}");
+        assert!(why.ends_with("Nothing was changed."), "{why}");
+        assert_same(&snapshot(&home), &before, "the refusal left every file as it was");
+        assert!(!export.exists());
+        // What the message says to do.
+        fs::rename(&stray, dir.path().join(format!("aside-{kind}"))).unwrap();
+    }
+    rollback(&home, &backup, &export).unwrap();
+    assert_eq!(version(&home.join(STORE)), previous());
+}
+
 #[test]
 fn u9_an_export_that_fails_its_check_stops_before_the_restore() {
     let (dir, home) = home_at_previous();
@@ -427,40 +463,6 @@ fn u9_an_export_that_fails_its_check_stops_before_the_restore() {
     assert!(rollback(&home, &backup, &export).unwrap_err().contains("not empty"));
     assert_eq!(fs::read_to_string(export.join("mine.txt")).unwrap(), "keep");
     assert_same(&snapshot(&home), &before, "unchanged");
-}
-
-#[test]
-fn u11_a_rollback_stopped_after_setting_the_store_aside_finishes_on_the_next_run() {
-    let (dir, home) = home_at_previous();
-    let (backup, _) = upgraded(&home);
-    write_after_upgrade(&home);
-    let export = dir.path().join("export");
-    let error = rollback_with(&home, &backup, &export, &Faults { stop_after_set_aside: true, ..Faults::default() }).unwrap_err();
-    assert!(error.contains("Run it again"), "{error}");
-    let kept = backup.parent().unwrap().join(KEPT);
-    assert!(!home.join(STORE).exists() && kept.is_file() && backup.is_file());
-
-    let Rollback::RolledBack { kept: again, .. } = rollback(&home, &backup, &export).unwrap() else { panic!() };
-    assert_eq!(again, kept);
-    assert_eq!(version(&home.join(STORE)), previous());
-    assert_eq!(version(&kept), LATEST, "never deleted");
-    assert!(backup.is_file(), "never deleted");
-}
-
-#[test]
-fn u11_a_rollback_stopped_with_the_log_still_in_the_home_moves_it_with_the_store() {
-    let (dir, home) = home_at_previous();
-    let (backup, _) = upgraded(&home);
-    write_after_upgrade(&home);
-    let export = dir.path().join("export");
-    rollback_with(&home, &backup, &export, &Faults { stop_after_set_aside: true, ..Faults::default() }).unwrap_err();
-    // As if the run stopped after the first rename: the log is back beside where the store was.
-    let kept = backup.parent().unwrap().join(KEPT);
-    fs::write(kept.with_file_name(format!("{KEPT}-wal")), b"").unwrap();
-    fs::rename(kept.with_file_name(format!("{KEPT}-wal")), home.join(format!("{STORE}-wal"))).unwrap();
-    rollback(&home, &backup, &export).unwrap();
-    assert!(kept.with_file_name(format!("{KEPT}-wal")).exists(), "the log went with the kept store");
-    assert_eq!(version(&home.join(STORE)), previous());
 }
 
 #[test]
@@ -492,15 +494,6 @@ fn fresh_store_at_previous(path: &Path) {
     conn.execute_batch("INSERT INTO reports (created_at, note) VALUES (9, 'made in the window')").unwrap();
 }
 
-/// This build's Engine starting on a home with no store: a fresh store at [`LATEST`], holding one report.
-fn fresh_store_at_latest(path: &Path) {
-    drop(super::super::open(path).unwrap());
-    Connection::open(path)
-        .unwrap()
-        .execute_batch("INSERT INTO reports (created_at, note) VALUES (9, 'made in the window')")
-        .unwrap();
-}
-
 /// The files in `dir` whose names start with `prefix`.
 fn named(dir: &Path, prefix: &str) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = fs::read_dir(dir)
@@ -510,51 +503,6 @@ fn named(dir: &Path, prefix: &str) -> Vec<PathBuf> {
         .collect();
     out.sort();
     out
-}
-
-/// Review B1: a rollback stopped in its window, then an Engine started on the home and made a store from nothing.
-/// The rerun must neither call that store the rollback, nor drop what was written into it: it keeps it, exports
-/// what it holds that the backup does not, and then puts the backup in place.
-fn an_engine_start_in_the_rollback_window(make: fn(&Path)) {
-    let (dir, home) = home_at_previous();
-    let (backup, _) = upgraded(&home);
-    write_after_upgrade(&home);
-    let export = dir.path().join("export");
-    rollback_with(&home, &backup, &export, &Faults { stop_after_set_aside: true, ..Faults::default() }).unwrap_err();
-    make(&home.join(STORE));
-
-    let outcome = rollback(&home, &backup, &export);
-    assert!(matches!(outcome, Ok(Rollback::RolledBack { .. })), "{outcome:?}");
-    let restored = read_only(&home.join(STORE)).unwrap();
-    assert_eq!(summarize(&restored), summarize(&read_only(&backup).unwrap()), "the store is the backup");
-
-    let upgrade_dir = backup.parent().unwrap();
-    let made = named(upgrade_dir, "store.made-during-rollback");
-    let main: Vec<_> = made
-        .iter()
-        .filter(|p| !SIDE.iter().any(|side| p.to_string_lossy().ends_with(side)))
-        .collect();
-    assert_eq!(main.len(), 1, "the store made in the window is kept: {made:?}");
-    let note: String = read_only(main[0]).unwrap().query_row("SELECT note FROM reports", [], |r| r.get(0)).unwrap();
-    assert_eq!(note, "made in the window");
-    assert!(upgrade_dir.join(KEPT).is_file(), "the post-upgrade store is still kept");
-
-    let exported = named(&export, "made-during-rollback");
-    assert_eq!(exported.len(), 1, "an export of the store made in the window: {exported:?}");
-    check_export(&exported[0]).unwrap();
-    let reports = fs::read_to_string(exported[0].join("reports.jsonl")).unwrap();
-    assert!(reports.contains("made in the window"), "{reports}");
-    check_export(&export).unwrap();
-}
-
-#[test]
-fn b1_an_older_engine_start_in_the_rollback_window_is_kept_and_the_backup_put_back() {
-    an_engine_start_in_the_rollback_window(fresh_store_at_previous);
-}
-
-#[test]
-fn b1_this_builds_engine_start_in_the_rollback_window_is_kept_and_the_backup_put_back() {
-    an_engine_start_in_the_rollback_window(fresh_store_at_latest);
 }
 
 #[test]
@@ -884,4 +832,470 @@ fn pages_saved_after_the_upgrade_are_in_the_checked_export_and_8_is_restored() {
     assert_eq!(version(&home.join(STORE)), 9);
     assert_eq!(summarize(&read_only(&home.join(STORE)).unwrap()).unwrap()["page_version"]["rows"], 0);
     drop(crate::Engine::open(&home).expect("starts after upgrading again"));
+}
+
+/// A home upgraded from 8 with report 1's files from before and reports 2 and 3 made after, plus a folder that is
+/// not a report's.
+fn home_with_later_reports() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let (dir, home) = home_at(8);
+    let (backup, _) = upgraded(&home);
+    let conn = Connection::open(home.join(STORE)).unwrap();
+    // Made now, so an Engine's start does not take them for reports old enough to remove.
+    conn.execute_batch(
+        "UPDATE reports SET created_at = unixepoch() * 1000;
+         INSERT INTO reports (created_at, note) VALUES (unixepoch() * 1000, 'two'), (unixepoch() * 1000, 'three')",
+    )
+    .unwrap();
+    for name in ["1", "2", "3", "notes"] {
+        let folder = home.join(REPORTS).join(name);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("screenshot.png"), format!("files of {name}")).unwrap();
+    }
+    (dir, home, backup)
+}
+
+fn report_folders(at: &Path) -> Vec<String> {
+    let mut names: Vec<_> =
+        fs::read_dir(at).map(|e| e.map(|e| e.unwrap().file_name().into_string().unwrap()).collect()).unwrap_or_default();
+    names.sort();
+    names
+}
+
+fn files_of(at: &Path, name: &str) -> String {
+    fs::read_to_string(at.join(name).join("screenshot.png")).unwrap()
+}
+
+#[test]
+fn a_rollback_moves_later_reports_files_beside_the_upgrade_and_leaves_the_rest() {
+    let (dir, home, backup) = home_with_later_reports();
+    let export = dir.path().join("export");
+    let Rollback::RolledBack { reports: Some(moved), .. } = rollback(&home, &backup, &export).unwrap() else { panic!("not rolled back") };
+    let at = backup.parent().unwrap().join(REPORTS);
+    assert_eq!(moved, LaterReports { at: at.clone(), numbers: vec![2, 3] });
+    assert_eq!(report_folders(&home.join(REPORTS)), ["1", "notes"]);
+    assert_eq!(files_of(&home.join(REPORTS), "1"), "files of 1");
+    assert_eq!((files_of(&at, "2"), files_of(&at, "3")), ("files of 2".to_owned(), "files of 3".to_owned()));
+
+    // A finished rollback says the same again and moves nothing.
+    let before = snapshot(dir.path());
+    let Rollback::Already { reports: Some(again), moved: false, .. } = rollback(&home, &backup, &export).unwrap() else {
+        panic!("not already")
+    };
+    assert_eq!(again, moved);
+    assert_same(&snapshot(dir.path()), &before, "unchanged");
+}
+
+/// Stopped at every step, with and without an Engine started and a report made before the rerun: the restored store
+/// is never in the home beside a later report's folder, the home always has a store, and the same command finishes.
+#[test]
+fn a_rollback_stopped_at_any_step_never_leaves_the_old_store_beside_later_reports_and_finishes_on_a_rerun() {
+    use marlotte_engine_api::{Call, Caller, CallerKind};
+    use serde_json::json;
+    for step in ["exported", "staged", "published", "marked", "one moved", "all moved", "linked", "in place"] {
+        for engine_between in [false, true] {
+            let what = format!("{step}, Engine between: {engine_between}");
+            let (dir, home, backup) = home_with_later_reports();
+            let (export, at) = (dir.path().join("export"), backup.parent().unwrap().join(REPORTS));
+            let error = rollback_with(&home, &backup, &export, &Faults { stop_at: Some(step), ..Faults::default() }).unwrap_err();
+            assert!(error.contains(&format!("stopped at {step}")), "{what}: {error}");
+
+            assert!(!home.join(RESTORING).exists(), "{what}: nothing an older build's rollback would go on from");
+            let restored = version(&home.join(STORE)) == 8;
+            assert_eq!(restored, step == "in place", "{what}");
+            if restored {
+                assert_eq!(report_folders(&home.join(REPORTS)), ["1", "notes"], "{what}");
+            }
+            let mut later = 3;
+            if engine_between && !restored {
+                let engine = crate::Engine::open(&home).unwrap();
+                let made = engine.dispatch(
+                    Call::new("reports.create", json!({"note": "between", "screenshot": {"data": "iVBORw0KGgo=", "media_type": "image/png"}}))
+                        .with_idempotency_key("between"),
+                    &Caller::socket(CallerKind::Person, "owner", Some(501)),
+                );
+                assert!(made.ok, "{what}: {:?}", made.error);
+                later = 4;
+            }
+
+            let reports = match rollback(&home, &backup, &export).unwrap_or_else(|e| panic!("{what}: {e}")) {
+                Rollback::RolledBack { reports, earlier, .. } => {
+                    // The store changed after a whole export was published, so both exports stay.
+                    let published = matches!(step, "published" | "marked" | "one moved" | "all moved" | "linked");
+                    assert_eq!(earlier.is_some(), engine_between && published, "{what}");
+                    if let Some(earlier) = earlier {
+                        check_export(&earlier).unwrap();
+                    }
+                    reports
+                }
+                Rollback::Already { reports, moved: false, .. } if restored => reports,
+                other => panic!("{what}: {other:?}"),
+            };
+            assert_eq!(reports, Some(LaterReports { at: at.clone(), numbers: (2..=later).collect() }), "{what}");
+            assert_eq!(version(&home.join(STORE)), 8, "{what}");
+            assert_eq!(version(&backup.with_file_name(KEPT)), 9, "{what}");
+            assert_eq!(report_folders(&home.join(REPORTS)), ["1", "notes"], "{what}");
+            assert_eq!(files_of(&home.join(REPORTS), "1"), "files of 1", "{what}");
+            assert_eq!((files_of(&at, "2"), files_of(&at, "3")), ("files of 2".to_owned(), "files of 3".to_owned()), "{what}");
+            if later == 4 {
+                assert_eq!(fs::read(at.join("4/screenshot.png")).unwrap(), b"\x89PNG\r\n\x1a\n", "{what}");
+            }
+            check_export(&export).unwrap();
+            let manifest: Value = serde_json::from_slice(&fs::read(export.join(MANIFEST)).unwrap()).unwrap();
+            assert_eq!(manifest["tables"]["reports"]["rows"], later, "{what}: every report made or changed since the upgrade");
+            assert!(named(dir.path(), "export.partial").is_empty() && named(&home, "fleet.sqlite.").is_empty(), "{what}");
+        }
+    }
+}
+
+#[test]
+fn a_rollback_that_cannot_move_later_reports_safely_refuses_and_changes_nothing() {
+    use std::os::unix::fs::symlink;
+    type Arrange = fn(&Path, &Path, &Path);
+    let cases: [(&str, Arrange, &str); 7] = [
+        ("the place exists", |_, at, _| fs::create_dir(at).unwrap(), "already exists and no rollback made it"),
+        ("the place is a link", |_, at, else_| symlink(else_, at).unwrap(), "already exists and no rollback made it"),
+        ("a folder is a link", |home, _, else_| {
+            fs::rename(home.join("reports/3"), else_.join("3")).unwrap();
+            symlink(else_.join("3"), home.join("reports/3")).unwrap();
+        }, "reports/3 is a symbolic link"),
+        ("reports is a link", |home, _, else_| {
+            fs::rename(home.join("reports"), else_.join("reports")).unwrap();
+            symlink(else_.join("reports"), home.join("reports")).unwrap();
+        }, "home/reports is a symbolic link"),
+        ("our place holds a folder", |home, at, _| {
+            fs::write(at.with_file_name(MOVING), b"{}").unwrap();
+            fs::create_dir_all(at.join("3")).unwrap();
+            assert!(home.join("reports/3").exists());
+        }, "neither is written over"),
+        ("our place became a link", |_, at, else_| {
+            fs::write(at.with_file_name(MOVING), b"{}").unwrap();
+            symlink(else_, at).unwrap();
+        }, "is a symbolic link"),
+        ("another disk", |_, _, _| {}, "is on another disk"),
+    ];
+    for (what, arrange, says) in cases {
+        let (dir, home, backup) = home_with_later_reports();
+        let elsewhere = dir.path().join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        arrange(&home, &backup.with_file_name(REPORTS), &elsewhere);
+        drop(read_only(&home.join(STORE)).unwrap());
+        let before = snapshot(dir.path());
+        let faults = Faults { other_disk: what == "another disk", ..Faults::default() };
+        let error = rollback_with(&home, &backup, &dir.path().join("export"), &faults).unwrap_err();
+        assert!(error.contains(says) && error.contains("Nothing was changed"), "{what}: {error}");
+        assert_same(&snapshot(dir.path()), &before, what);
+    }
+}
+
+/// With no later report's folder there is nothing to move, so nothing about folders can stop a rollback.
+#[test]
+fn a_rollback_with_no_later_report_files_moves_nothing_and_makes_no_place() {
+    let (dir, home) = home_at(8);
+    let (backup, _) = upgraded(&home);
+    assert!(matches!(rollback(&home, &backup, &dir.path().join("export")).unwrap(), Rollback::RolledBack { reports: None, .. }));
+    assert!(!backup.with_file_name(REPORTS).exists() && !backup.with_file_name(MOVING).exists());
+}
+
+/// A build before this one put the backup back and left later reports' folders: running it again moves them.
+#[test]
+fn a_rollback_an_older_build_finished_has_its_later_reports_moved_on_the_next_run() {
+    let (dir, home, backup) = home_with_later_reports();
+    let export = dir.path().join("export");
+    rollback(&home, &backup, &export).unwrap();
+    let at = backup.with_file_name(REPORTS);
+    for name in ["2", "3"] {
+        fs::rename(at.join(name), home.join(REPORTS).join(name)).unwrap();
+    }
+    fs::remove_dir(&at).unwrap();
+    fs::remove_file(at.with_file_name(MOVING)).unwrap();
+    let Rollback::Already { reports: Some(moved), moved: true, .. } = rollback(&home, &backup, &export).unwrap() else {
+        panic!("not moved")
+    };
+    assert_eq!(moved.numbers, [2, 3]);
+    assert_eq!(report_folders(&home.join(REPORTS)), ["1", "notes"]);
+    assert_eq!(files_of(&at, "2"), "files of 2");
+}
+
+#[test]
+fn a_rollback_refuses_an_export_inside_a_folder_of_report_files() {
+    let (dir, home, backup) = home_with_later_reports();
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(home.join(REPORTS), &link).unwrap();
+    let before = snapshot(dir.path());
+    for export in [
+        home.join("reports/9"),
+        home.join("reports"),
+        home.join("none/../reports/9"),
+        link.join("new/9"),
+        backup.with_file_name("reports").join("export"),
+    ] {
+        let error = rollback(&home, &backup, &export).unwrap_err();
+        assert!(error.contains("where a rollback moves report files") && error.contains("Nothing was changed."), "{error}");
+        assert_same(&snapshot(dir.path()), &before, &export.display().to_string());
+    }
+    rollback(&home, &backup, &home.join("reports-export")).unwrap();
+}
+
+/// Runs `sql` on the store and leaves its files as a kill does, the change still in the log.
+fn leave_a_log(store: &Path, sql: &str) {
+    let conn = Connection::open(store).unwrap();
+    conn.pragma_update(None, "journal_mode", "wal").unwrap();
+    conn.execute_batch(sql).unwrap();
+    // Copied while the store is open, then put back once it has closed.
+    let held = ["", "-wal", "-shm"].map(|side| {
+        let at = PathBuf::from(format!("{}{side}", store.display()));
+        let bytes = fs::read(&at).unwrap();
+        (at, bytes)
+    });
+    drop(conn);
+    for (at, bytes) in held {
+        fs::write(at, bytes).unwrap();
+    }
+}
+
+/// [`snapshot`] without `-shm`, SQLite's index of the log, which any reader rebuilds.
+fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut all = snapshot(dir);
+    all.retain(|path, _| !path.to_string_lossy().ends_with("-shm"));
+    all
+}
+
+/// A killed Engine leaves its log beside the store. A refusal leaves both as they are, and a rollback then keeps
+/// what the log held.
+#[test]
+fn a_refusal_after_a_killed_engine_leaves_its_log_and_a_rollback_keeps_what_it_held() {
+    let (dir, home, backup) = home_with_later_reports();
+    let store = home.join(STORE);
+    leave_a_log(&store, "INSERT INTO reports (created_at, note) VALUES (9, 'in the log')");
+    let before = files(dir.path());
+    assert!(before.keys().any(|path| path.to_string_lossy().ends_with("sqlite-wal")));
+
+    let full = dir.path().join("full");
+    fs::create_dir(&full).unwrap();
+    fs::write(full.join("mine"), b"x").unwrap();
+    let before_full = files(dir.path());
+    assert!(rollback(&home, &backup, &full).unwrap_err().contains("is not empty"));
+    assert_same(&files(dir.path()), &before_full, "the export is not empty");
+
+    let at = backup.with_file_name(REPORTS);
+    fs::create_dir(&at).unwrap();
+    assert!(rollback(&home, &backup, &dir.path().join("export")).unwrap_err().contains("no rollback made it"));
+    fs::remove_dir(&at).unwrap();
+    let faults = Faults { export_changed: true, ..Faults::default() };
+    assert!(rollback_with(&home, &backup, &dir.path().join("export"), &faults).unwrap_err().contains("Nothing was changed."));
+    assert_same(&files(dir.path()), &before_full, "a folder in the way, and an export that fails its check");
+
+    rollback(&home, &backup, &dir.path().join("export")).unwrap();
+    let kept = read_only(&backup.with_file_name(KEPT)).unwrap();
+    let count: i64 = kept.query_row("SELECT count(*) FROM reports WHERE note = 'in the log'", [], |r| r.get(0)).unwrap();
+    assert_eq!(count, 1);
+    assert!(!home.join("fleet.sqlite-wal").exists());
+}
+
+/// Every refusal of `upgrade` that says nothing was changed leaves a killed Engine's log unfolded.
+#[test]
+fn an_upgrade_refused_after_a_killed_engine_leaves_its_log_and_a_rerun_keeps_what_it_held() {
+    let cases: [(&str, &str, Faults); 5] = [
+        ("a newer store", "PRAGMA user_version = 99", Faults::default()),
+        ("the backup's write", "", Faults { backup_write: true, ..Faults::default() }),
+        ("a backup that differs", "", Faults { tamper: Some("DELETE FROM idempotency"), ..Faults::default() }),
+        ("the scratch copy", "", Faults { scratch_unreadable: true, ..Faults::default() }),
+        ("the migration", "CREATE TABLE page_version (x)", Faults::default()),
+    ];
+    for (what, sql, faults) in cases {
+        let (_dir, home) = home_at_previous();
+        let store = home.join(STORE);
+        leave_a_log(&store, &format!("INSERT INTO reports (created_at, note) VALUES (9, 'in the log'); {sql}"));
+        let before = files(&home);
+        let error = upgrade_with(&home, &faults).unwrap_err();
+        if what == "the migration" {
+            // The Engine's own backup folds the log in first, and the message claims only the records.
+            assert!(error.contains("Nothing was changed in its records."), "{error}");
+            assert_eq!(version(&store), previous());
+            assert_eq!(in_the_log(&store), 1);
+            continue;
+        }
+        assert!(error.contains("Nothing was changed."), "{what}: {error}");
+        assert_same(&files(&home), &before, what);
+        if sql.is_empty() {
+            upgraded(&home);
+            assert_eq!(in_the_log(&store), 1, "{what}");
+        }
+    }
+}
+
+fn in_the_log(store: &Path) -> i64 {
+    let conn = read_only(store).unwrap();
+    conn.query_row("SELECT count(*) FROM reports WHERE note = 'in the log'", [], |r| r.get(0)).unwrap()
+}
+
+fn edit_manifest(backup: &Path, edit: impl FnOnce(&mut Value)) {
+    let at = backup.with_file_name(MANIFEST);
+    let mut manifest = serde_json::from_slice(&fs::read(&at).unwrap()).unwrap();
+    edit(&mut manifest);
+    fs::write(at, manifest.to_string()).unwrap();
+}
+
+#[test]
+fn a_rollback_reads_the_older_builds_key_and_refuses_two_that_differ() {
+    let (dir, home) = home_at_previous();
+    let (backup, manifest) = upgraded(&home);
+    let hash = manifest[SHA256].clone();
+    edit_manifest(&backup, |m| m[OLD_SHA256] = json!("0".repeat(64)));
+    let before = snapshot(dir.path());
+    let error = rollback(&home, &backup, &dir.path().join("export")).unwrap_err();
+    assert!(error.contains("two different SHA-256s") && error.contains("Nothing was changed."), "{error}");
+    assert_same(&snapshot(dir.path()), &before, "unchanged");
+
+    edit_manifest(&backup, |m| drop(m.as_object_mut().unwrap().remove(SHA256)));
+    let error = rollback(&home, &backup, &dir.path().join("export")).unwrap_err();
+    assert!(error.contains("its manifest recorded"), "the old key alone is still checked: {error}");
+    edit_manifest(&backup, |m| m[OLD_SHA256] = hash);
+    assert!(matches!(rollback(&home, &backup, &dir.path().join("export")).unwrap(), Rollback::RolledBack { .. }));
+    assert_eq!(version(&home.join(STORE)), previous());
+}
+
+/// A home an older build upgraded from 4 to 8, rolled back once and upgraded again, then this build took to 9: its
+/// older upgrade has a kept store beside it, and is not the one that made this store.
+#[test]
+fn a_rollback_never_takes_an_older_upgrade_with_a_kept_store_for_its_own() {
+    let (dir, home) = home_at_previous();
+    let (backup, _) = upgraded(&home);
+    let older = home.join(UPGRADES).join("20260101T000000Z-OLDER1");
+    fs::create_dir(&older).unwrap();
+    let (_four, from_4) = home_at(4);
+    fs::copy(from_4.join(STORE), older.join(BACKUP)).unwrap();
+    fs::write(older.join(KEPT), b"kept by the older build").unwrap();
+    let sha = sha256_file(&older.join(BACKUP)).unwrap();
+    fs::write(older.join(MANIFEST), json!({ "from": 4, "to": 8, "backup": BACKUP, OLD_SHA256: sha, "tables": {} }).to_string()).unwrap();
+    let export = dir.path().join("export");
+
+    let before = snapshot(dir.path());
+    let error = rollback(&home, &older.join(BACKUP), &export).unwrap_err();
+    assert!(error.contains("The store is at schema 9") && error.contains("Nothing was changed."), "{error}");
+    assert_same(&snapshot(dir.path()), &before, "at 9");
+
+    // This build's own rollback, stopped and finished, touches nothing beside the older upgrade.
+    let theirs = snapshot(&older);
+    rollback_with(&home, &backup, &export, &Faults { stop_at: Some("linked"), ..Faults::default() }).unwrap_err();
+    assert!(rollback(&home, &older.join(BACKUP), &export).unwrap_err().contains("The store is at schema 9"));
+    rollback(&home, &backup, &export).unwrap();
+    assert_same(&snapshot(&older), &theirs, "the older upgrade's folder");
+    let before = snapshot(dir.path());
+    let error = rollback(&home, &older.join(BACKUP), &export).unwrap_err();
+    assert!(error.contains("The store is at schema 8") && error.contains("already kept at"), "{error}");
+    assert_same(&snapshot(dir.path()), &before, "at 8");
+}
+
+/// An older build's rollback stopped, whatever store it left in the home: this build makes no store there, moves none
+/// to 9 and rolls none back, and changes nothing, even a killed Engine's log. Only with a
+/// store there does it say the rollback can be given up, and when not to.
+#[test]
+fn a_home_with_an_older_builds_unfinished_rollback_is_refused_untouched() {
+    let stores: [(&str, fn(&Path)); 4] = [
+        ("the store, with a killed Engine's log", |store| leave_a_log(store, "INSERT INTO reports (created_at, note) VALUES (9, 'x')")),
+        ("no store", |store| fs::remove_file(store).unwrap()),
+        ("an empty store", |store| fs::write(store, b"").unwrap()),
+        ("a store its Engine made", |store| {
+            fs::remove_file(store).unwrap();
+            fresh_store_at_previous(store);
+        }),
+    ];
+    for (what, arrange) in stores {
+        let (_dir, home) = home_at_previous();
+        let store = home.join(STORE);
+        arrange(&store);
+        fs::write(home.join(RESTORING), b"theirs").unwrap();
+        let before = files(&home);
+        let said = upgrade(&home).unwrap_err();
+        assert!(said.contains("fleet.sqlite.restoring is from an older build's rollback that did not finish"), "{what}: {said}");
+        assert!(said.contains("run that rollback again with the build that started it"), "{what}: {said}");
+        if matches!(what, "the store, with a killed Engine's log" | "a store its Engine made") {
+            assert!(said.contains("only if the folder its --to backup is in holds no store.post-upgrade"), "{what}: {said}");
+            assert!(said.contains("Move fleet.sqlite.restoring to a folder where you will keep it, do not delete it"), "{what}: {said}");
+        } else {
+            assert!(said.ends_with("out of the way. Then run this again."), "{what}: {said}");
+        }
+        assert_same(&files(&home), &before, what);
+        let refused = super::super::open(&store).unwrap_err();
+        assert_eq!((refused.message, refused.code), (said, marlotte_engine_api::ErrorCode::Refused), "{what}");
+        assert!(crate::Engine::open(&home).is_err(), "{what}");
+        assert_same(&files(&home), &before, what);
+    }
+}
+
+/// The older rollback stopped before it set the store aside, and is given up as the refusal says: every record and
+/// report file is there at 9, and the older build's copy is kept.
+#[test]
+fn an_older_builds_rollback_that_never_set_the_store_aside_can_be_given_up() {
+    let (dir, home) = home_at_previous();
+    let store = home.join(STORE);
+    leave_a_log(&store, "INSERT INTO reports (created_at, note) VALUES (9, 'later')");
+    for n in ["1", "2"] {
+        fs::create_dir_all(home.join(REPORTS).join(n)).unwrap();
+        fs::write(home.join(REPORTS).join(n).join("screenshot.png"), format!("files of {n}")).unwrap();
+    }
+    fs::write(home.join(RESTORING), b"theirs").unwrap();
+    assert!(upgrade(&home).unwrap_err().contains("Or give that rollback up"));
+
+    let aside = dir.path().join("theirs");
+    fs::rename(home.join(RESTORING), &aside).unwrap();
+    upgraded(&home);
+    drop(crate::Engine::open(&home).expect("the home opens"));
+    assert_eq!(version(&store), LATEST);
+    let notes: Vec<String> = Connection::open(&store)
+        .unwrap()
+        .prepare("SELECT note FROM reports ORDER BY rowid")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(notes, ["before", "later"]);
+    assert_eq!((files_of(&home.join(REPORTS), "1"), files_of(&home.join(REPORTS), "2")), ("files of 1".to_owned(), "files of 2".to_owned()));
+    assert_eq!(fs::read(&aside).unwrap(), b"theirs");
+}
+
+/// With the store already at 9 the stray file locks nobody out. A rollback neither uses nor deletes it.
+#[test]
+fn a_stray_restoring_file_at_this_schema_stops_only_a_rollback_until_it_is_moved() {
+    let (dir, home) = home_at_previous();
+    let (backup, _) = upgraded(&home);
+    fs::write(home.join(RESTORING), b"theirs").unwrap();
+    assert!(matches!(upgrade(&home).unwrap(), Upgrade::Current(9)));
+    drop(crate::Engine::open(&home).expect("the home still opens"));
+    let export = dir.path().join("export");
+    let before = snapshot(dir.path());
+    let error = rollback(&home, &backup, &export).unwrap_err();
+    assert!(error.contains("neither used nor deleted") && error.contains("Nothing was changed."), "{error}");
+    assert_same(&snapshot(dir.path()), &before, "unchanged");
+    fs::rename(home.join(RESTORING), dir.path().join("theirs")).unwrap();
+    rollback(&home, &backup, &export).unwrap();
+    assert_eq!(version(&home.join(STORE)), previous());
+}
+
+/// The store is kept and replaced across the home and the upgrade's folder, so both must be one disk's real folders,
+/// with or without later reports to move.
+#[test]
+fn a_rollback_refuses_an_upgrade_folder_that_is_a_link_or_on_another_disk() {
+    use std::os::unix::fs::symlink;
+    for what in ["upgrade is a link", "the upgrade's folder is a link", "another disk"] {
+        let (dir, home) = home_at_previous();
+        let (backup, _) = upgraded(&home);
+        let moved = match what {
+            "upgrade is a link" => Some(home.join(UPGRADES)),
+            "the upgrade's folder is a link" => Some(backup.parent().unwrap().to_owned()),
+            _ => None,
+        };
+        if let Some(from) = moved {
+            fs::rename(&from, dir.path().join("elsewhere")).unwrap();
+            symlink(dir.path().join("elsewhere"), &from).unwrap();
+        }
+        let before = snapshot(dir.path());
+        let faults = Faults { upgrade_elsewhere: what == "another disk", ..Faults::default() };
+        let error = rollback_with(&home, &backup, &dir.path().join("export"), &faults).unwrap_err();
+        let says = if what == "another disk" { "is on another disk than" } else { "is a symbolic link" };
+        assert!(error.contains(says) && error.contains("Nothing was changed."), "{what}: {error}");
+        assert_same(&snapshot(dir.path()), &before, what);
+    }
 }
