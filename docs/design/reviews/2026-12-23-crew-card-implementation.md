@@ -5,17 +5,19 @@
 | Date | 2026-12-23 |
 | Stage | `implementation` |
 | Owning Job | The desktop/crew-line builder |
-| Build | `desktop/crew-line`. Pass 1: `b2521468`. Pass 2: `27a46f41`. Pass 3: `bc2034aa`. The fixes in `a94f3264` have not been rechecked |
+| Build | `desktop/crew-line`. Pass 1: `b2521468`. Pass 2: `27a46f41`. Pass 3: `bc2034aa`. Pass 4, an independent UX review: `e2509438`. The fixes in `a94f3264` and `fc5b7c64` have not been rechecked |
 | Reviewer | An independent review, sent on by the coordinating session. This record was filed by the builder from those messages, not written by the reviewer |
 | Input | The coordinator's messages, outside the repository |
 
 ## Summary
 
-The card could show one thing and stand for another, through lookalike letters, reordering and padding. Those cases are fixed. One low item is open.
+The card could show one thing and stand for another, through lookalike letters, reordering and padding. Those cases are fixed. A UX review of `e2509438` then found the card safe but hard to read; its five findings, 11 to 15, are fixed too. One low item is open.
 
 ## Verdict
 
-The code review's last verdict, on `bc2034aa`, was changes required, for finding 8 only. Findings 8 and 9 were fixed after it. First mate reran finding 8's example and seven other paddings on `a94f3264`; the end stayed visible in each. The reviewer has not seen that commit, and this is not a UX review.
+The code review's last verdict, on `bc2034aa`, was changes required, for finding 8 only. Findings 8 and 9 were fixed after it. First mate reran finding 8's example and seven other paddings on `a94f3264`; the end stayed visible in each. That reviewer has not seen that commit, and that was not a UX review.
+
+The independent UX review of `e2509438` required findings 11 to 15. They are fixed in `fc5b7c64`, which the UX reviewer has not seen.
 
 ## Findings
 
@@ -141,6 +143,66 @@ Severities are this index's. "Relayed" is the word the message used. The authori
 | Status | open |
 | Design system gap | No |
 
+### UXR-20261223-crew-card-11: Spelled-out line breaks and tabs crowd an ordinary file
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Major |
+| Surface | crew-permission-in-conversation |
+| Issue | Every `\n` and `\t` drew as strongly as the text, and a tab took two characters, so indentation did not show. |
+| Correction | Both are drawn in 55% `--on-code` over `--code`, and a tab mark is at least 4ch wide. |
+| Status | resolved in `fc5b7c64` |
+| Design system gap | No |
+
+### UXR-20261223-crew-card-12: Counted blank space looks like part of the request
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Major |
+| Surface | crew-permission-in-conversation |
+| Issue | `\{3,000 spaces}` drew as plain text, in commands and in content, with nothing saying what it was. |
+| Correction | It is marked in both, and the card adds "Long blank space is counted above." |
+| Status | resolved in `fc5b7c64` |
+| Design system gap | No |
+
+### UXR-20261223-crew-card-13: Marks are faint in Fieldnotes
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Minor |
+| Surface | crew-permission-in-conversation |
+| Issue | The underline and fill of a marked character barely showed on the dark code box. |
+| Correction | The underline is 60% `--attention` mixed with `--on-code`, the fill 45%. As in the reviewer's prototype, one rule serves both themes. |
+| Status | resolved in `fc5b7c64` |
+| Design system gap | No |
+
+### UXR-20261223-crew-card-14: The composer asks for an answer that is still off
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Minor |
+| Surface | crew-permission-in-conversation |
+| Issue | While a long command's end was unread, the placeholder said "Answer the request above first". |
+| Correction | It says "Read to the end of the request to answer" until the end has been in view. |
+| Status | resolved in `fc5b7c64` |
+| Design system gap | No |
+
+### UXR-20261223-crew-card-15: The marked-character sentence is hard to follow
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Minor |
+| Surface | crew-permission-in-conversation |
+| Issue | "This contains characters that can look like others, marked or spelled out above." |
+| Correction | "Marked characters may not be the letters they look like." |
+| Status | resolved in `fc5b7c64` |
+| Design system gap | No |
+
 ## Art direction within DC09
 
 No art is affected.
@@ -176,11 +238,13 @@ This is the builder's own coverage. The reviewer's was not relayed.
 
 | Area | Checked | How | Not checked, and why |
 |---|---|---|---|
-| Themes | Midnight | `workspace/tools/crew-press.cjs` pictures | Fieldnotes for the new states: no picture was looked at |
+| Themes | Midnight; Fieldnotes for a file, a padded command and forged marks | `workspace/tools/crew-press.cjs` pictures | Fieldnotes for the other states: no picture was looked at |
 | Widths | 390 and 1440, at 600 px and full height | `crew-press.cjs` | |
 | Interaction states | Waiting, and Allow once off until read | `crew-press.cjs` | |
 | Assembled composition and long content | Long Write, Edit and command | `crew-press.cjs` | |
-| Visible copy | The two new sentences | Pictures and tests | |
+| Forged marks | Text that spells a mark, with 0 to 5 backslashes before it, and 4,000 random mixes read back to the request | `desktop/tests/crew-conversation.cjs`, `crew-press.cjs` | The UX reviewer did not test forged input |
+| Copying | A copy is what the card shows, except a last line feed, which Chromium leaves off with or without marks | `crew-press.cjs` | |
+| Visible copy | The new sentences and placeholder | Pictures and tests | |
 | Contrast | | | The mark's contrast was not measured |
 | Keyboard and focus | A content box is reached and scrolled by keyboard | `crew-press.cjs` | Finding 10 |
 | Names and roles | | | Not reviewed |
@@ -196,8 +260,8 @@ Describe finding 10, then decide it.
 
 ## Independence
 
-The findings came from an independent review. The builder wrote this record and never saw the reviewer's own report.
+Findings 1 to 10 came from an independent review, and 11 to 15 from a separate independent UX review of `e2509438`. The builder wrote this record and never saw either reviewer's own report.
 
 ## Resolution
 
-Findings 1 to 4 are resolved in `27a46f41`, 5 to 7 in `bc2034aa`, and 8 and 9 in `a94f3264`. Finding 10 is open.
+Findings 1 to 4 are resolved in `27a46f41`, 5 to 7 in `bc2034aa`, 8 and 9 in `a94f3264`, and 11 to 15 in `fc5b7c64`. Finding 10 is open.
