@@ -1,5 +1,6 @@
-// The one line at the foot of the window that says what was just done and takes it back. It goes after
-// five seconds, and stays while the pointer or the keyboard is on it. Trouble stays until it is over.
+// The one line that says what was just done and takes it back. It stands in the window's bar, or under
+// the page when the bar is narrow, so it covers nothing. It goes after five seconds, or when the pointer
+// or the keyboard leaves it. Trouble stays until it is over.
 type Act = [name: string, run: () => void, key?: string]
 // `back` takes the keyboard when the button it was on goes.
 export function toaster(root: HTMLElement, back: () => void) {
@@ -8,6 +9,9 @@ export function toaster(root: HTMLElement, back: () => void) {
   el.setAttribute('role', 'group')
   el.setAttribute('aria-label', 'Last change')
   let timer = 0, kind = 'done'
+  const narrow = matchMedia('(max-width: 47.99em)')
+  const stand = () => narrow.matches ? root.append(el) : root.querySelector('header [data-do=settings]')!.before(el)
+  narrow.addEventListener('change', () => { if (el.isConnected) stand() })
   const wait = () => {
     clearTimeout(timer)
     if (kind === 'done') timer = window.setTimeout(() => el.matches(':hover, :focus-within') ? wait() : el.remove(), 5000)
@@ -29,7 +33,7 @@ export function toaster(root: HTMLElement, back: () => void) {
         b.onclick = () => { el.remove(); run(); if (document.activeElement === document.body) back() }
         return b
       }))
-      if (!el.isConnected) root.append(el)
+      if (!el.isConnected) stand()
       wait()
     },
     hide(only = 'done') { if (kind === only) { clearTimeout(timer); el.remove(); kind = 'done' } },

@@ -3,7 +3,7 @@ const { test } = require('node:test'), assert = require('node:assert/strict')
 require('node:module').registerHooks({ resolve: (id, c, next) => next(c.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, c) })
 const a = require('./arrangement.ts'), { keeper } = require('./keep.ts')
 const wide = { talk: 5 }, least = kind => wide[kind] ?? 3
-const b = (id, kind = 'x') => ({ id, kind, shows: {}, height: 0 }), col = (width, ...blocks) => ({ width, blocks })
+const b = (id, kind = 'x') => ({ id, kind, shows: {}, height: 0, place: 0 }), col = (width, ...blocks) => ({ width, blocks })
 const start = [[col(0, b('n'), b('p'), b('u')), col(0, b('c'))]]
 const ids = x => x.map(row => row.map(c => c.blocks.map(y => y.id).join('')).join('|')).join(' / ')
 const sums = x => x.every(row => row.length === 1 || a.widths(row).reduce((s, w) => s + w, 0) === 12)
@@ -61,18 +61,30 @@ test('with room for one column the default reads as it does today', () => {
   assert.equal(ids(a.stacked(start)), 'ncpu')
 })
 
+test('an order given in one column is kept beside the wide page, and changes nothing there', () => {
+  const x = a.reorder(start, ['p', 'c', 'n', 'u'])
+  assert.equal(ids(a.stacked(x)), 'pcnu'); assert.equal(ids(x), ids(start))
+  const back = a.fromLayout(JSON.parse(JSON.stringify(a.toLayout(x)))); assert.deepEqual(back, x)
+  assert.ok(a.toLayout(x).blocks.every(y => y.order <= 9999))
+  assert.deepEqual(a.reorder(x, ['n', 'c', 'p', 'u']), start, 'the usual order is no order of his')
+  // A block moved on the wide page follows what now stands above it. The rest stay where he put them.
+  assert.equal(ids(a.stacked(a.move(x, 'u', { in: 'column', row: 0, column: 1, at: 1 }, least))), 'pucn')
+  assert.equal(ids(a.stacked(a.remove(x, 'c'))), 'pnu')
+  assert.deepEqual(a.stacked([]), [])
+})
+
 const port = (replies, sent = []) => ({ sent, list: async () => ({ state: 'ok', layouts: [{ number: 2, layout: { v: 1, blocks: [] } }, { voyage: 'v', number: 5, layout: null }] }), set: async c => (sent.push(c), replies.shift()(c)) })
 const saved = number => () => ({ state: 'saved', saved: { voyage: 'v', number, layout: null } }), L = n => ({ v: 1, blocks: [n] })
 const later = () => new Promise(r => setTimeout(r, 5))
 test('changes made while one is being saved go as one, from the number the Engine gave', async () => {
   const p = port([saved(6), saved(7)]), told = [], k = keeper(p, 'v', s => told.push(s))
-  await k.read(); k.save(L(1)); k.save(L(2)); k.save(L(3)); await later()
+  await k.read('v'); k.save(L(1)); k.save(L(2)); k.save(L(3)); await later()
   assert.deepEqual(p.sent.map(s => [s.base, s.layout.blocks[0]]), [[5, 1], [6, 3]])
   assert.deepEqual(told, ['kept']); assert.ok(k.settled())
 })
 test('another window’s change is never written over, and his is offered again', async () => {
   const p = port([() => ({ state: 'conflict', saved: { voyage: 'v', number: 9, layout: L(8) } }), saved(10)]), told = [], k = keeper(p, 'v', s => told.push(s))
-  await k.read(); k.save(L(1)); await later()
+  await k.read('v'); k.save(L(1)); await later()
   assert.deepEqual(told, ['conflict']); assert.ok(!k.settled())
   k.save(L(2)); await later(); assert.equal(p.sent.length, 1, 'nothing goes until he answers')
   k.mine(); await later()
@@ -80,12 +92,12 @@ test('another window’s change is never written over, and his is offered again'
 })
 test('taking the other arrangement sends nothing, and the next change starts from it', async () => {
   const p = port([() => ({ state: 'conflict', saved: { voyage: 'v', number: 9, layout: L(8) } }), saved(10)]), k = keeper(p, 'v', () => {})
-  await k.read(); k.save(L(1)); await later()
+  await k.read('v'); k.save(L(1)); await later()
   assert.deepEqual(k.others(), L(8)); assert.equal(p.sent.length, 1)
   k.save(L(3)); await later(); assert.equal(p.sent[1].base, 9)
 })
 test('an Engine that isn’t answering leaves the change unsaved and says so', async () => {
   const p = port([() => { throw Error('gone') }, saved(6)]), told = [], k = keeper(p, 'v', s => told.push(s))
-  await k.read(); k.save(L(1)); await later(); assert.deepEqual(told, ['unsaved'])
+  await k.read('v'); k.save(L(1)); await later(); assert.deepEqual(told, ['unsaved'])
   k.mine(); await later(); assert.deepEqual(p.sent[1], { voyage: 'v', base: 5, layout: L(1) }); assert.equal(told.at(-1), 'kept')
 })

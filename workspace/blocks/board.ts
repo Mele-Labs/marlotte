@@ -1,6 +1,6 @@
 import { menuUnder } from '../browser/page-list'
 import { icon } from '../design/ui'
-import { all, find, fromLayout, home, move, MOST, newId, put, reach, remove, roomBeside, stacked, step, tall, toLayout, TWELFTHS, widen, widths, type Arrangement, type Layout, type Spot } from './arrangement'
+import { all, find, fromLayout, home, move, MOST, newId, put, reach, remove, reorder, roomBeside, stacked, step, tall, toLayout, TWELFTHS, widen, widths, type Arrangement, type Layout, type Spot } from './arrangement'
 import type { Host, Kind } from './block'
 import { drag, type Drag } from './drag'
 import { keeper, type LayoutsPort, type Standing } from './keep'
@@ -23,7 +23,7 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, what: string, html 
   return el
 }
 type Item = { el: HTMLElement; body: HTMLElement; inner: HTMLElement; handle: HTMLButtonElement; shows: ReturnType<Kind['show']> }
-type Voyage = { now: Arrangement; start: Arrangement; past: Arrangement[]; ahead: Arrangement[]; read: boolean; standing: Standing; keep?: ReturnType<typeof keeper> }
+type Voyage = { now: Arrangement; start: Arrangement; past: Arrangement[]; ahead: Arrangement[]; read: boolean; own: boolean; standing: Standing; keep?: ReturnType<typeof keeper> }
 
 export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'part'>, port?: LayoutsPort) {
   const grid = make('div', 'board'), line = make('div', 'boardLine'), said = make('p', 'boardSaid'), tools = make('div', 'boardTools')
@@ -41,11 +41,20 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   let at: Voyage | undefined, slug = '', parts: Element[] = [], held: Drag | undefined, run = { id: '', at: 0 }, last = ''
   const host: Host = { ...lent, part: name => parts.find(el => el.hasAttribute('data-' + name)) }
   const say = (words: string) => { said.textContent = words }
-  const can = () => !!port && !!at?.read && !narrow.matches
+  const can = () => !!port && !!at?.read
 
   // A block with nothing to show takes no room, and has no handle.
   // Out of sight, nothing has a height, and what was known still holds.
-  const mark = () => { if (grid.getClientRects().length) for (const { el, inner } of items.values()) el.toggleAttribute('data-unseen', !inner.offsetHeight) }
+  const mark = () => {
+    if (!grid.getClientRects().length) return
+    for (const [id, { el, inner }] of items) {
+      const kind = kindOf(el.dataset.kind!), none = inner.querySelector(':scope > [data-board-empty]')
+      none?.remove()
+      // One he put there himself says that it is empty.
+      if (kind?.empty && !inner.offsetHeight && !find(usual, id)) inner.append(none ?? make('div', 'boardEmpty', `<h2>${kind.name}</h2><p>${kind.empty}</p>`))
+      el.toggleAttribute('data-unseen', !inner.offsetHeight)
+    }
+  }
   let marking = 0
   const seen = new ResizeObserver(() => { marking ||= requestAnimationFrame(() => { marking = 0; mark() }) })
   // What he calls it: a Page's block by its Page, any other by its kind.
@@ -92,6 +101,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     if (!at) return
     const shown = narrow.matches ? stacked(at.now) : at.now, fresh: Item[] = []
     grid.toggleAttribute('data-fixed', !can())
+    grid.toggleAttribute('data-one', narrow.matches)
     shown.forEach((row, r) => {
       let rowEl = grid.querySelectorAll<HTMLElement>(':scope > [data-board-row]')[r]
       if (!rowEl) grid.insertBefore(rowEl = make('div', 'boardRow'), line)
@@ -142,7 +152,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
         it.el.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)`, zIndex: id === from?.id ? 1 : 0 }, { transform: 'none', zIndex: id === from?.id ? 1 : 0 }], timing)
     }
   }
-  const save = () => at!.keep?.save(same(at!.now, at!.start) ? null : toLayout(at!.now))
+  const save = () => { at!.own = !same(at!.now, at!.start); at!.keep?.save(at!.own ? toLayout(at!.now) : null) }
   function set(next: Arrangement, from?: Parameters<typeof slide>[1]) {
     at!.now = next
     slide(() => void place(), from)
@@ -186,16 +196,17 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
 
   // ---- Moving ----
   function begin(id: string, by: Drag['by'], ev?: PointerEvent) {
-    const block = find(at!.now, id)!, rest = remove(at!.now, id), it = items.get(id)!, name = called(id)
+    const one = narrow.matches, list = one ? stacked(at!.now) : at!.now
+    const block = find(list, id)!, rest = remove(list, id), it = items.get(id)!, name = called(id)
     toast.hide()
     held = drag({
-      by, id, el: it.el, grid, line, scroller, rest, start: home(at!.now, id), pointer: ev,
+      by, one, id, el: it.el, grid, line, scroller, rest, start: home(list, id), pointer: ev,
       block: other => items.get(other)?.el, unseen,
       room: row => roomBeside(row, block.kind, least),
       aimed: spot => { if (by === 'keys') say(describe(spot, rest)) },
       end(spot, from) {
         held = undefined
-        const next = spot ? move(at!.now, id, spot, least) : at!.now
+        const next = !spot || JSON.stringify(spot) === JSON.stringify(home(list, id)) ? at!.now : one ? reorder(at!.now, all(put(rest, block, spot, least)).map(b => b.id)) : move(at!.now, id, spot, least)
         if (same(next, at!.now)) {
           slide(() => {}, from && { id, rect: from })
           say(spot ? `${name} stays where it was` : 'Cancelled')
@@ -231,7 +242,10 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       if (held.by !== 'keys') { if (ev.key === 'Escape') held.cancel(); return }
       if (ev.key === ' ' || ev.key === 'Enter') { if (!ev.repeat) held.drop() }
       else if (ev.key === 'Escape') held.cancel()
-      else if (arrow) held.aim(step(held.rest, block.kind, held.spot, arrow, least, unseen))
+      else if (arrow) {
+        const to = step(held.rest, block.kind, held.spot, arrow, least, unseen)
+        if (!narrow.matches || to.in === 'column' && (arrow === 'up' || arrow === 'down')) held.aim(to)
+      }
       return
     }
     if (ev.key === ' ') { done(); if (!ev.repeat) { begin(id, 'keys'); say(`${name} picked up. Arrows move it, Space puts it down, Escape cancels.`) } return }
@@ -243,14 +257,15 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       const height = Math.max(kind?.height.least ?? 80, now + (arrow === 'up' ? -1 : 1) * (ev.shiftKey ? 40 : 4))
       return change(tall(at!.now, id, height), `Height ${height}`, { run: 'height ' + id })
     }
-    const spot = where(id), row = at!.now[spot.row], w = widths(row)[spot.column]
+    if (narrow.matches) return say('Widths change in a wider window')
+    const spot = where(at!.now, id), row = at!.now[spot.row], w = widths(row)[spot.column]
     change(widen(at!.now, spot.row, spot.column, w + (arrow === 'left' ? -1 : 1), least), 'Width changed', { run: 'width ' + id })
     const wide = widths(at!.now[spot.row])[spot.column]
     say(wide === w ? 'As far as it goes' : `Width ${wide} of ${TWELFTHS}`)
   }
-  function where(id: string) {
-    const row = at!.now.findIndex(r => r.some(c => c.blocks.some(b => b.id === id)))
-    return { row, column: at!.now[row].findIndex(c => c.blocks.some(b => b.id === id)) }
+  function where(a: Arrangement, id: string) {
+    const row = a.findIndex(r => r.some(c => c.blocks.some(b => b.id === id)))
+    return { row, column: a[row].findIndex(c => c.blocks.some(b => b.id === id)) }
   }
 
   // ---- Sizing ----
@@ -314,23 +329,37 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   async function add(kind: Kind, after?: string) {
     const voyage = at, shows = kind.choose ? await kind.choose(host) : {}
     if (!shows || !at || at !== voyage) return
-    const id = newId(at.now), next = put(at.now, { id, kind: kind.kind, shows, height: kind.height.first }, after && find(at.now, after) ? below(after) : roomiest(), least)
+    // One that is there with nothing to show gives way to the one he asked for.
+    const old = kind.once && all(at.now).find(b => b.kind === kind.kind), base = old ? remove(at.now, old.id) : at.now, id = newId(at.now)
+    const under = after && find(base, after) ? after : undefined
+    let next = put(base, { id, kind: kind.kind, shows, height: kind.height.first, place: 0 }, under ? below(base, under) : roomiest(base), least)
+    if (narrow.matches) {
+      const order = all(stacked(next)).map(b => b.id).filter(x => x !== id)
+      order.splice(under ? order.indexOf(under) + 1 : order.length, 0, id)
+      next = reorder(next, order)
+    }
     change(next, `${kind.name} added`, { undo: `Added “${kind.name}”` })
     const it = items.get(id)!
     it.el.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' })
     it.handle.focus({ preventScroll: true })
   }
-  const below = (id: string): Spot => { const { row, column } = where(id); return { in: 'column', row, column, at: at!.now[row][column].blocks.findIndex(b => b.id === id) + 1 } }
+  const below = (a: Arrangement, id: string): Spot => { const { row, column } = where(a, id); return { in: 'column', row, column, at: a[row][column].blocks.findIndex(b => b.id === id) + 1 } }
   // The end of the last row's shortest column, which is where there is room.
-  function roomiest(): Spot {
-    const row = at!.now.length - 1, ends = at!.now[row].map(c => Math.max(0, ...c.blocks.map(b => items.get(b.id)!.el.getBoundingClientRect().bottom))), column = ends.indexOf(Math.min(...ends))
-    return { in: 'column', row, column, at: at!.now[row][column].blocks.length }
+  function roomiest(a: Arrangement): Spot {
+    if (!a.length) return { in: 'row', row: 0 }
+    const row = a.length - 1, ends = a[row].map(c => Math.max(0, ...c.blocks.map(b => items.get(b.id)!.el.getBoundingClientRect().bottom))), column = ends.indexOf(Math.min(...ends))
+    return { in: 'column', row, column, at: a[row][column].blocks.length }
   }
   function adding(button: HTMLElement, after?: string) {
-    const have = new Set(all(at!.now).map(b => b.kind)), full = all(at!.now).length >= MOST
+    const have = new Set(all(at!.now).filter(b => !unseen(b.id)).map(b => b.kind)), full = all(at!.now).length >= MOST
     const more = kinds.filter(k => !(k.once && have.has(k.kind)) && (!k.choose || lent.pages))
     menuUnder(root, button, 'Add a block', [...more.map(k => [k.name, () => void add(k, after), full, icon(k.icon)] as Parameters<typeof menuUnder>[3][number]),
-      ...(after ? [] : [['Return to the default', () => change(at!.start, 'Back to the default', { undo: 'Back to the default' }), same(at!.now, at!.start), icon('reset')] as Parameters<typeof menuUnder>[3][number]])])
+      ...(after ? [] : [
+        ['Return to the default', () => change(at!.start, 'Back to the default', { undo: 'Back to the default' }), same(at!.now, at!.start), icon('reset')],
+        // Once this Ship has a default of its own, the design's is still here.
+        ...(same(at!.start, usual) ? [] : [['Use Marlotte’s arrangement', () => change(usual, 'Marlotte’s arrangement', { undo: 'Back to Marlotte’s arrangement' }), same(at!.now, usual), icon('reset')]]),
+        ['Make this the Ship’s default', () => makeDefault(at!.now), same(at!.now, at!.start), icon('check')],
+      ] as Parameters<typeof menuUnder>[3])])
   }
   plus.onclick = () => adding(plus)
   function more(id: string) {
@@ -345,9 +374,41 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   }
 
   // ---- Keeping it ----
+  // What every Voyage he hasn't arranged shows. It changes here once the Engine has it.
+  let shipNow: Standing = 'kept', asked: { next: Arrangement; before: Arrangement } | undefined
+  const ship = port && keeper(port, undefined, now => {
+    shipNow = now
+    if (now !== 'kept') return trouble()
+    toast.hide('trouble')
+    const { next, before } = asked!
+    begins(next)
+    toast.show('Voyages you haven’t arranged now start like this', [['Undo', () => makeDefault(before)]])
+    say('Made the Ship’s default')
+    trouble()
+  })
+  function makeDefault(next: Arrangement) {
+    asked = { next, before: at!.start }
+    ship!.save(same(next, usual) ? null : toLayout(next))
+  }
+  // A new default. This Voyage stays as it is on screen, which may now be its own.
+  function begins(start: Arrangement) {
+    if (same(start, at!.start)) return
+    at!.start = start
+    if (!at!.own && !same(at!.now, start)) save()
+  }
   function told(voyage: Voyage, now: Standing) {
     voyage.standing = now
-    if (voyage !== at) return
+    if (voyage === at) trouble()
+  }
+  // One thing at a time: this Voyage's, then the Ship's.
+  function trouble() {
+    const voyage = at!, now = voyage.standing
+    if (now === 'kept' && shipNow === 'conflict') return toast.show('The Ship’s default was changed somewhere else too.', [['Use mine', () => ship!.mine()], ['Keep theirs', () => {
+      const theirs = ship!.others()
+      shipNow = 'kept'
+      begins(theirs ? whole(theirs) : usual)
+    }]], 'trouble')
+    if (now === 'kept' && shipNow === 'unsaved') return toast.show('The Ship’s default isn’t saved. The Engine isn’t answering.', [['Try again', () => ship!.mine()]], 'trouble')
     if (now === 'kept') return toast.hide('trouble')
     if (now === 'unsaved') return toast.show('This arrangement isn’t saved. The Engine isn’t answering.', [['Try again', () => voyage.keep!.mine()]], 'trouble')
     toast.show('This page was arranged somewhere else too.', [['Keep mine', () => voyage.keep!.mine()], ['Use theirs', () => {
@@ -355,6 +416,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       voyage.standing = 'kept'
       voyage.past.push(voyage.now)
       voyage.ahead = []
+      voyage.own = !!layout
       voyage.now = layout ? whole(layout) : voyage.start
       slide(() => void place())
       say('Now arranged as it is elsewhere')
@@ -363,7 +425,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   // What must always be there is, whoever wrote the arrangement.
   function whole(layout: Layout): Arrangement {
     let a = fromLayout(layout)
-    for (const k of kinds) if (k.stays && !all(a).some(b => b.kind === k.kind)) a = put(a, { id: newId(a), kind: k.kind, shows: {}, height: 0 }, { in: 'row', row: 0 }, least)
+    for (const k of kinds) if (k.stays && !all(a).some(b => b.kind === k.kind)) a = put(a, { id: newId(a), kind: k.kind, shows: {}, height: 0, place: 0 }, { in: 'row', row: 0 }, least)
     return a
   }
   function open(next: string) {
@@ -375,8 +437,11 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     toast.hide()
     slug = next
     at = voyages.get(next)
-    if (at) return void (at.standing !== 'kept' && told(at, at.standing))
-    const voyage: Voyage = at = { now: usual, start: usual, past: [], ahead: [], read: false, standing: 'kept' }
+    if (at) {
+      trouble()
+      return look(at)
+    }
+    const voyage: Voyage = at = { now: usual, start: usual, past: [], ahead: [], read: false, own: false, standing: 'kept' }
     voyages.set(next, voyage)
     if (port) voyage.keep = keeper(port, next, now => told(voyage, now))
     look(voyage)
@@ -389,10 +454,12 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       grid.dataset.reading = ''
       setTimeout(() => delete grid.dataset.reading, 300)
     }
-    void voyage.keep.read().then(kept => {
+    void voyage.keep.read(slug).then(kept => {
       if (voyage === at) delete grid.dataset.reading
       if (!kept || held || !voyage.keep!.settled()) return
       voyage.read = true
+      voyage.own = !!kept.own
+      ship!.from(kept.shipNumber)
       voyage.start = kept.ship ? whole(kept.ship) : usual
       const next = kept.own ? whole(kept.own) : voyage.start
       if (voyage !== at) { voyage.now = next; return }
@@ -419,6 +486,8 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
 
   return {
     undo,
+    // The crew came, went or changed. A block that shows one of them looks again.
+    refresh() { if (grid.getClientRects().length) for (const it of items.values()) it.shows.draw() },
     // Draws the overview around the blocks. Anything else in the pane replaces them.
     draw(html: string, voyage?: string) {
       const t = document.createElement('template')

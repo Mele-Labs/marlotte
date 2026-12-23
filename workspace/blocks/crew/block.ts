@@ -4,5 +4,6 @@ import { part, type Kind } from '../block'
 export const crew: Kind = {
   kind: 'crew', name: 'Crew', icon: 'person',
   width: 3, height: { least: 120, first: 0 }, once: true,
+  empty: 'Nothing from the crew yet.',
   show: part('side'),
 }

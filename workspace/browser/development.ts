@@ -1884,6 +1884,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   let paintBrief = () => {}
   // Takes back his last change to the overview's blocks. False when there is none to take back.
   let undo = (_again: boolean) => false
+  let crewSeen = () => {}
   tree.append(railLabel, rail)
   if (port.journal) {
     railLabel.before(railMissions)
@@ -2888,9 +2889,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // The overview's blocks. A block asks for the conversation only while the overview is on screen.
     const overview = board(root, pane, {
       conversation(name, el) {
-        if (!crew?.own(name)) return false
-        if (!pane.hidden) crew.place(name, el)
-        return true
+        if (crew?.own(name)) {
+          if (!pane.hidden) crew.place(name, el)
+          return 'here'
+        }
+        const { state } = crew?.snapshot() ?? { state: 'none' }
+        return state === 'loading' ? 'loading' : state === 'unreachable' || state === 'unavailable' ? 'unreachable' : 'none'
       },
       ...(store ? { pages: {
         rows: store.rows, read: (page: string) => store.port.read(page), changed: store.listen,
@@ -2898,6 +2902,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       } } : {}),
     }, port.layouts)
     undo = overview.undo
+    crewSeen = overview.refresh
     const render = (view: JournalView | null) => {
       if (!port.journal) return
       // A step no longer in the plan falls back to the overview; the Sitting keeps a decision chosen.
@@ -3120,6 +3125,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       // What the crew can take decides whether a new Voyage can start from here.
       crewChanged() {
         paintBrief()
+        crewSeen()
         const view = crew?.snapshot()
         for (const add of tree.querySelectorAll<HTMLElement>('[data-rail-add=voyage]')) add.hidden = !view || !canStart(view)
       } }

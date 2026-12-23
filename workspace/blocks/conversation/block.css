@@ -1,6 +1,7 @@
 /* The conversation fills its block: what was said scrolls inside, and the box stays at the foot. */
 .development [data-kind=conversation] [data-board-body] { overflow: hidden; }
 .development [data-kind=conversation] [data-board-inner] { box-sizing: border-box; height: 100%; padding-top: var(--talk-space-24); }
+.development [data-kind=conversation] [data-board-inner] > [role=status]:first-child { margin: 0; }
 .development [data-journal] [data-kind=conversation] [data-own] { display: flex; border: 0; padding: 0; }
 .development [data-journal] [data-kind=conversation] [data-own-thread] { padding-inline-start: 0; }
 .development [data-journal] [data-kind=conversation] [data-own-thread] > li { margin-bottom: 0; }

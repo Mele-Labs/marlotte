@@ -11,7 +11,7 @@ import { update } from './update/block'
 // Every kind of block, in the Add menu's order.
 export const kinds: readonly Kind[] = [page, conversation, plan, needsYou, crew, update, decided]
 
-const b = (id: string, kind: Kind) => ({ id, kind: kind.kind, shows: {}, height: 0 })
+const b = (id: string, kind: Kind) => ({ id, kind: kind.kind, shows: {}, height: 0, place: 0 })
 // What a Voyage shows until he arranges it.
 export const usual: Arrangement = [[
   { width: 0, blocks: [b('needs', needsYou), b('plan', plan), b('update', update), b('decided', decided)] },

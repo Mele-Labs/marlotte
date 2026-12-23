@@ -9,7 +9,7 @@
   --board-line: 2px;
   --board-lift: 220px;
   --board-in: 12px;
-  --board-wide: 100vw;
+  --board-add: 148px;
 }
 .development [data-board][data-columns] { display: block; position: relative; }
 .development [data-board][data-reading] { visibility: hidden; }
@@ -41,7 +41,17 @@
 /* The room beside a block counts as the block, so the handle doesn't leave as the pointer goes to it. */
 .development [data-board-block]::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: calc(-1 * var(--board-gutter) - var(--talk-space-4)); width: calc(var(--board-gutter) + var(--talk-space-4)); }
 .development [data-board-block][data-unseen] > :is([data-board-handle], [data-board-edge]), .development [data-board-block][data-unseen]::before,
-.development [data-board][data-fixed] :is([data-board-handle], [data-board-edge], [data-board-split], [data-board-tools]) { display: none; }
+.development [data-board][data-fixed] :is([data-board-handle], [data-board-edge], [data-board-split], [data-board-tools]),
+.development [data-board][data-one] [data-board-split] { display: none; }
+
+/* With no gutter beside the page, the handle ends the heading's line. */
+@media (max-width: 47.99em) {
+  .development [data-journal] [data-board-handle] { inset-inline: auto 0; margin: 0; }
+  .development [data-board-block]::before { display: none; }
+  .development [data-kind=page] h2, .development [data-journal] [data-kind=conversation] [data-own-head] { padding-inline-end: var(--board-gutter); }
+}
+.development [data-board-empty] h2 { margin-block: var(--talk-space-24) var(--talk-space-8); }
+.development [data-board-empty] p { margin: 0; color: var(--ink-2); }
 
 /* Edges to size by: under a block for its height, after a column for its width. */
 .development [data-board-edge] { position: absolute; z-index: 1; inset-inline: 0; bottom: calc(-1 * var(--board-hit)); height: var(--board-hit); cursor: ns-resize; touch-action: none; }
@@ -74,20 +84,27 @@
 .development [data-board-line] { position: absolute; z-index: 7; top: calc(-1 * var(--board-line) / 2); left: 0; width: var(--long); height: var(--board-line); border-radius: var(--board-line); background: var(--primary); pointer-events: none; will-change: transform; }
 .development [data-board-line][data-way=down] { width: var(--board-line); height: var(--long); }
 
-/* Add: on the goal's line, where the page is empty, while the pointer or the keyboard is on the page. */
-.development [data-board-tools] { position: absolute; z-index: 2; inset-inline-end: 0; bottom: calc(100% + var(--talk-space-8)); opacity: 0; }
-.development .journey:is(:hover, :focus-within) [data-board-tools], .development [data-board-tools]:has(:focus-visible) { opacity: 1; }
-.development .journey:focus-within:not(:hover) [data-board-tools]:not(:has(:focus-visible)) { opacity: 0; }
+/* Add: quiet, on the goal's line, which leaves it room. In a narrow window it follows the last block. */
+.development [data-board-tools] { position: absolute; z-index: 2; inset-inline-end: 0; bottom: calc(100% + var(--talk-space-8)); }
+.development .journey:has(> [data-board]:not([data-fixed])) > :is(.voyage-goal, [data-plan-note]) { padding-inline-end: var(--board-add); }
+@media (max-width: 47.99em) {
+  .development .journey:has(> [data-board]:not([data-fixed])) > :is(.voyage-goal, [data-plan-note]) { padding-inline-end: 0; }
+  .development [data-board][data-columns] { display: flex; flex-direction: column; }
+  .development [data-board-tools] { position: static; order: 1; margin: var(--talk-space-24) 0 0 calc(-1 * var(--talk-space-8)); }
+}
 .development [data-journal] [data-board-add] { display: inline-flex; align-items: center; gap: var(--talk-space-6); min-height: var(--home-open); padding: 0 var(--talk-space-8); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); font: inherit; cursor: pointer; }
 .development [data-journal] [data-board-add]:hover { background: var(--selection); color: var(--ink); }
 .development [data-journal] [data-board-add]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
 .development [data-module-menu] button > svg { vertical-align: -.2em; margin-inline-end: var(--talk-space-10); color: var(--ink-2); }
 .development [data-module-menu] button:disabled { color: var(--muted); }
 
-.development [data-board-toast] {
-  position: fixed; z-index: 9; bottom: var(--talk-space-24); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--talk-space-12);
-  max-width: calc(var(--board-wide) - var(--desk-gap)); padding: var(--talk-space-6) var(--talk-space-6) var(--talk-space-6) var(--talk-space-16); background: var(--elevated); color: var(--ink); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg);
-}
+/* What was just done, in the window's bar, where nothing is under it. A narrow bar has no room, so there
+   it takes a line of its own at the foot of the window. */
+.development [data-board-toast] { flex: 0 1 auto; display: flex; align-items: center; gap: var(--talk-space-10); min-width: 0; color: var(--ink-2); }
+.development > [data-board-toast] { flex: none; justify-content: space-between; padding: var(--talk-space-6) var(--talk-space-16); background: var(--elevated); border-top: var(--talk-rule) solid var(--divider); }
+.development header > [data-board-toast] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .development [data-board-toast] button { flex: none; display: inline-flex; align-items: center; gap: var(--talk-space-8); min-height: var(--home-open); padding: 0 var(--talk-space-10); border: 0; border-radius: var(--r-sm); background: var(--selection); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
 .development [data-board-toast] button:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
 .development [data-board-toast] kbd { font: var(--desk-keycap); color: var(--ink-2); }
+/* A block with only something to say stands as far from the one above as any heading does. */
+.development [data-board-inner] > [role=status]:first-child { margin: var(--talk-space-24) 0 0; color: var(--ink-2); }

@@ -1,11 +1,12 @@
 import type { Arrangement, Column, Spot } from './arrangement'
 
+// `one` is a page with room for one column, where a block only goes up and down.
 // A block picked up, by the pointer or the keyboard, until it is put down. Every place it can go is
 // measured once when it is picked up; after that a frame only moves the copy under the pointer and one line.
 export type Drag = { by: 'pointer' | 'keys'; rest: Arrangement; spot: Spot; to(x: number, y: number): void; aim(spot: Spot): void; drop(): void; cancel(): void }
 type Box = { left: number; right: number; top: number; bottom: number }
 type Given = {
-  by: Drag['by']; id: string; el: HTMLElement; grid: HTMLElement; line: HTMLElement; scroller: HTMLElement
+  by: Drag['by']; one: boolean; id: string; el: HTMLElement; grid: HTMLElement; line: HTMLElement; scroller: HTMLElement
   // The arrangement without the block, and where the block stands in it.
   rest: Arrangement; start: Spot; pointer?: PointerEvent
   block(id: string): HTMLElement | undefined; unseen(id: string): boolean; room(row: Column[]): boolean
@@ -28,15 +29,16 @@ export function drag(on: Given): Drag {
       return { left: own.left, right: own.right, blocks, bottom: Math.max(own.top, ...blocks.map(b => b.box.bottom)), top: own.top }
     })
     const frame = box(on.block(row[0].blocks[0].id)!.closest('[data-board-row]')!)
-    return { ...frame, columns: columns.map((c, n) => ({ ...c, n })), room: on.room(row) }
+    return { ...frame, columns: columns.map((c, n) => ({ ...c, n })), room: !on.one && on.room(row) }
   })
   const same = (a: Spot, b: Spot) => JSON.stringify(a) === JSON.stringify(b)
 
   function near(x: number, y: number): Spot {
-    let r = rows.findIndex(row => y < row.bottom + AIR)
+    if (!rows.length) return on.start
+    const r = on.one ? 0 : rows.findIndex(row => y < row.bottom + AIR)
     if (r < 0) return { in: 'row', row: rows.length }
     const row = rows[r]
-    if (y < row.top + (r ? AIR : -AIR)) return { in: 'row', row: r }
+    if (!on.one && y < row.top + (r ? AIR : -AIR)) return { in: 'row', row: r }
     const shown = row.columns.filter(c => c.blocks.length), last = shown.at(-1) ?? row.columns[0]
     if (row.room && x < row.left - OUTSIDE) return { in: 'side', row: r, column: 0 }
     if (row.room && x > last.right - Math.max(40, (last.right - last.left) * .15)) return { in: 'side', row: r, column: row.columns.length }

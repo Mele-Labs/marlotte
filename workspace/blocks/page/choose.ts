@@ -40,7 +40,7 @@ export function choosePart(host: Host): Promise<Shows | undefined> {
         <div data-foot><button type="button" data-all>Add the whole Page</button><button type="button" class="primary" data-add disabled>Add this part</button></div>`
       const add = box.querySelector<HTMLButtonElement>('[data-add]')!, all = [...box.querySelectorAll<HTMLElement>('[data-at]')]
       const some = (i: number, j: number) => close({ page, paragraphs: ends(paragraphs.slice(i, j + 1).map(p => p.id)) })
-      box.querySelector<HTMLButtonElement>('[data-all]')!.onclick = () => some(0, paragraphs.length)
+      box.querySelector<HTMLButtonElement>('[data-all]')!.onclick = () => close({ page })
       add.onclick = () => some(first, last)
       box.querySelector('ol')!.onclick = ev => {
         const at = (ev.target as Element).closest<HTMLElement>('[data-at]')

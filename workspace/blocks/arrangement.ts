@@ -3,8 +3,9 @@
 // the keyboard choose from the same `Spot`s, so neither can reach a place the other can't.
 
 export type Shows = Record<string, string | string[]>
-// `height` is in points, or 0 to fit what the block shows.
-export type Placed = { id: string; kind: string; shows: Shows; height: number }
+// `height` is in points, or 0 to fit what the block shows. `place` is where it comes from the top when
+// there is room for one column, counted from 1, or 0 until he orders that himself.
+export type Placed = { id: string; kind: string; shows: Shows; height: number; place: number }
 // `width` is in twelfths of the row, or 0 for the width the design gives it.
 export type Column = { width: number; blocks: Placed[] }
 export type Arrangement = Column[][]
@@ -12,7 +13,8 @@ export type Spot = { in: 'column'; row: number; column: number; at: number } | {
 // What an arrangement needs to know of a kind: its narrowest width in twelfths.
 export type Narrowest = (kind: string) => number
 
-// As the Engine keeps it: `column` is ten times the row plus the column.
+// As the Engine keeps it: `column` is ten times the row plus the column, and `order` a hundred times the
+// place plus the order in the column.
 export type Layout = { v: 1; blocks: { id: string; kind: string; shows: Shows; column: number; order: number; width: number; height: number }[] }
 export const MOST = 32
 export const TWELFTHS = 12
@@ -24,13 +26,13 @@ const narrow = (c: Column, least: Narrowest) => Math.max(1, ...c.blocks.map(b =>
 
 export function toLayout(a: Arrangement): Layout {
   return { v: 1, blocks: a.flatMap((row, r) => row.flatMap((c, n) => c.blocks.map((b, order) =>
-    ({ id: b.id, kind: b.kind, shows: b.shows, column: r * 10 + n, order, width: c.width, height: b.height })))) }
+    ({ id: b.id, kind: b.kind, shows: b.shows, column: r * 10 + n, order: b.place * 100 + order, width: c.width, height: b.height })))) }
 }
 export function fromLayout(l: Layout): Arrangement {
   const columns = new Map<number, Column>()
-  for (const b of [...l.blocks].sort((x, y) => x.column - y.column || x.order - y.order)) {
+  for (const b of [...l.blocks].sort((x, y) => x.column - y.column || x.order % 100 - y.order % 100)) {
     const c = columns.get(b.column) ?? { width: b.width, blocks: [] }
-    c.blocks.push({ id: b.id, kind: b.kind, shows: b.shows, height: b.height })
+    c.blocks.push({ id: b.id, kind: b.kind, shows: b.shows, height: b.height, place: Math.floor(b.order / 100) })
     columns.set(b.column, c)
   }
   const rows = new Map<number, Column[]>()
@@ -85,9 +87,10 @@ export function home(a: Arrangement, id: string): Spot {
   if (a[r][n].blocks.length > 1) return { in: 'column', row: r, column: n, at: a[r][n].blocks.findIndex(b => b.id === id) }
   return a[r].length > 1 ? { in: 'side', row: r, column: n } : { in: 'row', row: r }
 }
-// The same arrangement back when it stays where it was.
+// The same arrangement back when it stays where it was. One that moves takes its place in one column from
+// where it now stands.
 export function move(a: Arrangement, id: string, spot: Spot, least: Narrowest): Arrangement {
-  return same(spot, home(a, id)) ? a : put(remove(a, id), find(a, id)!, spot, least)
+  return same(spot, home(a, id)) ? a : put(remove(a, id), { ...find(a, id)!, place: 0 }, spot, least)
 }
 // Whether a new column fits beside a row.
 export function roomBeside(row: Column[], kind: string, least: Narrowest) {
@@ -140,8 +143,17 @@ export function tall(a: Arrangement, id: string, height: number): Arrangement {
 
 // One column's order when there is room for only one: what stands higher on the page comes first,
 // and of two side by side, the left.
+const byDepth = (a: Arrangement) => a.flatMap(row => Array.from({ length: Math.max(...row.map(c => c.blocks.length)) }, (_, i) => row.flatMap(c => c.blocks[i] ?? [])).flat())
+// Or the order he gave it there, with anything placed since after the block it follows on the page.
 export function stacked(a: Arrangement): Arrangement {
-  return [[{ width: 0, blocks: a.flatMap(row => Array.from({ length: Math.max(...row.map(c => c.blocks.length)) }, (_, i) => row.flatMap(c => c.blocks[i] ?? [])).flat()) }]]
+  const depth = byDepth(a), blocks = depth.filter(b => b.place).sort((x, y) => x.place - y.place)
+  depth.forEach((b, i) => { if (!b.place) blocks.splice(i ? blocks.indexOf(depth[i - 1]) + 1 : 0, 0, b) })
+  return blocks.length ? [[{ width: 0, blocks }]] : []
+}
+// Orders the one column, and leaves the wide page as it is.
+export function reorder(a: Arrangement, ids: string[]): Arrangement {
+  const usual = byDepth(a).every((b, i) => b.id === ids[i])
+  return a.map(row => row.map(c => ({ ...c, blocks: c.blocks.map(b => ({ ...b, place: usual ? 0 : ids.indexOf(b.id) + 1 })) })))
 }
 export function newId(a: Arrangement): string {
   let n = 1

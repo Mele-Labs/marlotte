@@ -20,11 +20,12 @@ export type Kind = {
   once?: true
   // He can move it and never remove it.
   stays?: true
+  // Said in a block he added himself while it has nothing to show. The design's own take no room then.
+  empty?: string
   // Asks him what a new one shows. Nothing chosen, nothing added.
   choose?(host: Host): Promise<Shows | undefined>
   // Fills `el`. `draw` runs when the block is made, whenever the Voyage is read again, and when the
   // overview comes back on screen; `away` when it leaves; `close` when the block is removed.
-  // A block that draws nothing takes no room.
   show(el: HTMLElement, host: Host, shows: Shows): { draw(): void; away?(): void; close?(): void }
 }
 
@@ -39,11 +40,12 @@ export type Host = {
     changed(run: () => void): () => void
     open(page: string, paragraph?: string): void
   }
-  // Puts the one conversation with a crew member in `el`. False when there is none here.
-  conversation(role: string, el: HTMLElement): boolean
+  // Puts the one conversation with a crew member in `el`, or says why it can't.
+  conversation(role: string, el: HTMLElement): 'here' | 'loading' | 'none' | 'unreachable'
 }
 // A section of the Voyage as it is already drawn.
 export const part = (name: string): Kind['show'] => (el, host) => ({ draw() {
   const now = host.part(name)
-  el.replaceChildren(...(now ? [now] : []))
+  // The same section again stays put, with the caret and what is open in it.
+  if (now ? now.parentElement !== el : el.firstChild) el.replaceChildren(...(now ? [now] : []))
 } })

@@ -4,5 +4,6 @@ import { part, type Kind } from '../block'
 export const needsYou: Kind = {
   kind: 'needs-you', name: 'Needs you', icon: 'diamond',
   width: 4, height: { least: 120, first: 0 }, once: true, stays: true,
+  empty: 'Nothing needs you in this Voyage.',
   show: part('lead'),
 }

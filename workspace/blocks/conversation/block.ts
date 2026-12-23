@@ -1,5 +1,11 @@
 import type { Kind } from '../block'
 
+export const said = {
+  loading: 'Looking for First mate',
+  none: 'First mate isn’t running in this Ship yet.',
+  unreachable: 'The Engine isn’t answering, so this conversation can’t be shown.',
+}
+
 // The one conversation with First mate: the same one as on their page, with the same words in its box.
 // It can only be in one place, so it leaves here while it is open there and comes back with the Voyage.
 export const conversation: Kind = {
@@ -7,9 +13,15 @@ export const conversation: Kind = {
   width: 5, height: { least: 280, first: 440 }, once: true,
   show(el, host) {
     const none = document.createElement('p')
-    none.textContent = 'First mate isn’t running in this Ship yet.'
+    none.setAttribute('role', 'status')
     return {
-      draw() { if (!host.conversation('first-mate', el)) el.replaceChildren(none) },
+      draw() {
+        const now = host.conversation('first-mate', el)
+        // One already here says for itself that the Engine has gone, and keeps the words in its box.
+        if (now === 'here' || now === 'unreachable' && el.querySelector('[data-own]')) return
+        if (none.textContent !== said[now]) none.textContent = said[now]
+        if (el.firstChild !== none) el.replaceChildren(none)
+      },
       // Let go of, it finds its last line again when it is back.
       away() { el.replaceChildren() },
     }

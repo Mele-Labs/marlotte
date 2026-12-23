@@ -1557,7 +1557,9 @@ if (require.main === module) (async () => {
       const link = page.locator('[data-read-thread][data-selected-discussion]')
       const said = (await link.innerText()).replace(/\s+/g, ' ').trim()
       check(at_ + 'the selected discussion is named, attributed and never called latest or active', said === 'Selected discussion Example discussion First mate and Engineer', said)
-      check(at_ + 'the selected discussion comes before held work, then the plan', await before('[data-selected-discussion]', '[data-held-list]') && await before('[data-held-list]', '[data-plan] [data-step]') &&
+      // Two columns read the left one down and then the right. One column reads by what stands higher.
+      check(at_ + (width < 1200 ? 'the selected discussion comes before held work, then the plan' : 'the plan comes first, then the selected discussion before held work'), await before('[data-selected-discussion]', '[data-held-list]') &&
+        await (width < 1200 ? before('[data-held-list]', '[data-plan] [data-step]') : before('[data-plan] [data-step]', '[data-selected-discussion]')) &&
         await page.locator('[data-plan] [data-step]').count() === 8)
       check(at_ + 'no empty Nothing needs you, and no extra toggle or card', await page.locator('section.journey[data-journal] [data-needs-you]').count() === 0 && !(await journalText()).includes('Nothing needs you') &&
         await page.locator('[data-columns] > details, [data-briefing] [data-plan-summary] details, [data-columns] > [data-review-thread]').count() === 0)

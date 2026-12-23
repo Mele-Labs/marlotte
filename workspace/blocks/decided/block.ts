@@ -4,5 +4,6 @@ import { part, type Kind } from '../block'
 export const decided: Kind = {
   kind: 'decided', name: 'Decided', icon: 'done',
   width: 3, height: { least: 80, first: 0 }, once: true,
+  empty: 'Nothing decided yet.',
   show: part('decided'),
 }
