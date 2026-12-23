@@ -42,7 +42,15 @@ const asked = (state) => ({ state, kind: 'decision', said: 'Yes' })
 const listed = { ...view({}, { ve_8: asked('sending'), ve_9: asked('held'), ve_10: asked('refused') }),
   decisions: [ask('ve_7', 'Keep the rail?'), ask('ve_8', 'Publish?'), ask('ve_9', 'Rename?'), ask('ve_10', 'Split?')] }
 
-async function open(browser, { width = 1180, theme = 'fieldnotes', next, journal = offered } = {}) {
+// Questions about a plan, and one of the plan that replaced it.
+const plan = (entry, revision, current = true) => ({ entry, revision, current })
+const first = { ...ask('ve_7', 'Approve this plan?'), options: ['Approve', 'Ask for changes'], plan: plan('ve_2', 1) }
+const other = { ...ask('ve_9', 'Keep the rail?'), plan: plan('ve_8', 2) }
+const deciding = (decisions, sitting = {}, decided = []) => ({ ...view({}, sitting), decisions, decided })
+const mine = p => ({ ve_7: { kind: 'decision', said: 'Approve', question: first.question, decision: first, ...p } })
+const outrun = { ...first, plan: { ...plan('ve_2', 1, false), changed: at } }
+
+async function open(browser, { width = 1180, theme = 'fieldnotes', next, journal = offered, reply = true } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 820 }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -50,12 +58,12 @@ async function open(browser, { width = 1180, theme = 'fieldnotes', next, journal
     if (!r.request().url().startsWith(ORIGIN) || !type) return r.abort()
     r.fulfill({ status: 200, contentType: type + '; charset=utf-8', body: fs.readFileSync(path.join(src, name)) })
   })
-  await context.addInitScript(({ journal, next }) => {
+  await context.addInitScript(({ journal, next, reply }) => {
     const listeners = {}, sub = k => fn => { (listeners[k] ??= []).push(fn); return () => {} }
     const blank = { text: '', start: 0, end: 0 }
     const profile = { schema: 1, revision: 0, application: {}, device: {} }
     const draft = { schema: 1, revision: 0, place: 'home', home: blank, conversations: blank }
-    window.__press = { journal, sent: [] }
+    window.__press = { journal, sent: [], reply, fire: () => listeners['voyage-changed']?.forEach(f => f()) }
     window.development = {
       read: async () => ({ profile }), commit: async () => ({ profile }), subscribe: sub('changed'),
       draft: async () => ({ profile: draft }), displayed: async () => {}, save: async () => ({ profile: draft }),
@@ -67,10 +75,12 @@ async function open(browser, { width = 1180, theme = 'fieldnotes', next, journal
     window.offlineVoyage = { buildPlan: true, operator: true, journal: true,
       observe: async () => ({ journal: window.__press.journal }),
       answer: async r => { window.__press.sent.push(r)
+        if (window.__press.reply === 'throw') throw new Error('no')
+        if (window.__press.reply !== true) return window.__press.reply
         setTimeout(() => { window.__press.journal = next[r.action]; listeners['voyage-changed']?.forEach(f => f()) }, 800)
         return true },
       changed: sub('voyage-changed') }
-  }, { journal, next: next ?? after })
+  }, { journal, next: next ?? after, reply })
   const page = await context.newPage()
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')
@@ -177,6 +187,107 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
         check(`${theme} ${action}: after the redraw, focus is on what became of the press`, (await focused(page)) === 'p[data-sitting-state=recorded]', await focused(page))
         await context.close()
       })
+
+    // A press the host couldn't write down, or refused, stays where it is and says so.
+    const push = (page, journal) => page.evaluate(j => { if (j) window.__press.journal = j; window.__press.fire() }, journal)
+    const sent = page => page.evaluate(() => window.__press.sent.length)
+    const sitting = async page => { await page.locator('nav li[data-view=sitting]').click(); await page.waitForSelector('[data-sitting-card]') }
+    const card = page => page.locator('[data-sitting-card]').getAttribute('data-decision')
+    const told = page => page.evaluate(() => { const a = document.activeElement; return a?.matches('[data-sitting-state]') && a.getClientRects().length ? a.textContent : 'focus: ' + (a?.id || a?.tagName) })
+    const why = { 'not-saved': 'Not recorded. This Mac couldn’t save your answer. Try again.', false: 'Not recorded. Try again.', throw: 'Not recorded. Try again.' }
+    const text = '#answer-ve_7-text', record = '[data-sitting-action=answer]'
+    for (const reply of ['not-saved', false, 'throw']) for (const count of [1, 2]) for (const own of [true, false]) {
+      const name = `${reply}, ${count} open, ${own ? 'own words' : 'an option'}`
+      await part(name, async () => {
+        const { page, context } = await open(browser, { journal: deciding([first, other].slice(0, count)), reply, next: { answer: deciding([other].slice(0, count - 1), mine({ state: 'recorded' })) } })
+        await sitting(page)
+        if (own) await page.locator(text).fill(said); else await page.locator('#answer-ve_7-0').check()
+        const kept = async () => own ? await page.locator(text).inputValue() === said : await page.locator('#answer-ve_7-0').isChecked()
+        const label = await page.locator(record).innerHTML()
+        await page.locator(record).focus()
+        await page.keyboard.press('Space')
+        await page.waitForTimeout(80)
+        check(`${name}: stays on the question, focus on why`, await card(page) === 've_7' && await told(page) === why[reply], [await card(page), await told(page)])
+        check(`${name}: the answer is kept and can be pressed again`, await kept() && await page.locator(record).innerHTML() === label &&
+          !await page.locator(record).getAttribute('aria-disabled') && await page.locator(text).isEditable())
+        await push(page); await page.waitForTimeout(80)
+        check(`${name}: and after the journal is read again`, await card(page) === 've_7' && await told(page) === why[reply] && await kept(), await told(page))
+        if (own) await page.locator(text).fill(said + ' Twice.'); else await page.locator('#answer-ve_7-1').check()
+        check(`${name}: gone once the answer changes`, await page.locator('[data-sitting-card] [data-sitting-state]').count() === 0)
+        await page.evaluate(() => { window.__press.reply = true })
+        await page.locator(record).click()
+        await page.waitForTimeout(1000)
+        check(`${name}: pressed again, it goes`, await sent(page) === 2 && (count === 1 ? await page.locator('[data-view=sitting] >> text=/Recorded|Nothing needs you/').count() > 0 : await card(page) === 've_9'), await sent(page))
+        await context.close()
+      })
+    }
+    for (const reply of ['not-saved', 'throw']) for (const action of ['accept', 'return']) await part(`${reply} ${action}`, async () => {
+      const { page, context } = await open(browser, { reply })
+      await openStep(page)
+      await page.locator('[data-accept] textarea').fill(said)
+      const button = page.locator(`[data-accept] button[data-sitting-action=${action}]`), label = await button.innerHTML()
+      await button.focus()
+      await page.keyboard.press('Space')
+      await page.waitForTimeout(80)
+      check(`${reply} ${action}: focus on why`, await told(page) === why[reply], await told(page))
+      check(`${reply} ${action}: the words are kept and both buttons work`, await page.locator('[data-accept] textarea').inputValue() === said &&
+        await button.innerHTML() === label && await page.locator('[data-accept] button[data-sitting]:enabled:not([aria-disabled=true])').count() === 2)
+      await push(page); await page.waitForTimeout(80)
+      check(`${reply} ${action}: and after the journal is read again`, await told(page) === why[reply], await told(page))
+      await context.close()
+    })
+    // Only a recorded answer moves on by itself.
+    const gone = { state: 'stale', reason: 'plan_replaced', at }
+    for (const [name, now, later, words] of [
+      ['a new plan, its question at once', deciding([outrun, other], mine(gone)), undefined, /^Not recorded\. The plan changed .*before your answer was recorded\.$/],
+      ['a new plan, its question later', deciding([first, other], mine(gone)), deciding([outrun, other, { ...other, entry: 've_11', seq: 11 }], mine(gone)), /^Not recorded\. The plan changed .*before your answer was recorded\.$/],
+      ['a plan that can’t be found', deciding([{ ...first, plan: { entry: 've_2', missing: true, current: false } }, other], mine({ ...gone, reason: 'plan_missing' })), undefined, /^Not recorded\. Its plan can’t be found/],
+      ['the connection lost', deciding([first, other], mine({ state: 'held' })), undefined, /^Not recorded yet\. It will be sent/],
+    ]) await part(name, async () => {
+      const { page, context } = await open(browser, { journal: deciding([first, other]), next: { answer: now } })
+      await sitting(page)
+      await page.locator('#answer-ve_7-0').check()
+      await page.locator(record).focus()
+      await page.keyboard.press('Space')
+      await page.waitForTimeout(1000)
+      if (later) { await push(page, later); await page.waitForTimeout(80) }
+      check(`${name}: stays on the card, focus on why`, await card(page) === 've_7' && words.test(await told(page)), [await card(page), await told(page)])
+      await context.close()
+    })
+    await part('recorded, with another open', async () => {
+      const { page, context } = await open(browser, { journal: deciding([first, other]), next: { answer: deciding([other], mine({ state: 'recorded' })) } })
+      await sitting(page)
+      await page.locator('#answer-ve_7-0').check()
+      await page.locator(record).click()
+      await page.waitForTimeout(1000)
+      check('recorded, with another open: moves on to it', await card(page) === 've_9' && await page.evaluate(() => document.activeElement?.id) === 'answer-ve_9-0', await card(page))
+      await context.close()
+    })
+    await part('an earlier answer recorded', async () => {
+      const ruled = { ...by, entry: 've_12', by: 'owner', question: first.question, resolution: 'Ask for changes', asked: 've_7' }
+      const { page, context } = await open(browser, { journal: deciding([], mine({ ...gone, reason: 'earlier_recorded' }), [ruled]) })
+      await page.locator('[data-settled] button >> visible=true').click()
+      await page.waitForSelector('[data-sitting-card]')
+      const html = await page.locator('[data-sitting-card]').innerText()
+      check('an earlier answer recorded: its line opens the card with both answers', await card(page) === 've_7' && html.includes('“Ask for changes”') && html.includes('“Approve”'), html)
+      await context.close()
+    })
+    // Refused, then outrun by a plan: quoted, not in a box, and back in the form if the plan returns.
+    await part('refused, then a new plan', async () => {
+      const no = p => deciding([p], mine({ state: 'refused', reason: 'conflict', said }))
+      const { page, context } = await open(browser, { journal: deciding([first]), next: { answer: no(first) } })
+      await sitting(page)
+      await page.locator(text).fill(said)
+      await page.locator(record).click()
+      await page.waitForSelector('text=The Engine refused it')
+      await push(page, no(outrun)); await page.waitForSelector('text=no longer applies')
+      check('refused, then a new plan: the words are a quote, once, with no box',
+        await page.locator('[data-sitting-card] [data-said]').innerText() === `“${said}”` && !await page.locator(text).isVisible() &&
+        await page.locator('[data-sitting-card] [data-said]').evaluate(x => getComputedStyle(x).userSelect !== 'none'))
+      await push(page, no(first)); await page.waitForSelector(record)
+      check('refused, then a new plan: back in the field if the plan returns', await page.locator(text).inputValue() === said, await page.locator(text).inputValue())
+      await context.close()
+    })
   } finally { await browser.close() }
   console.log(`${results.filter(Boolean).length}/${results.length} passed`)
   if (results.some(r => !r)) process.exitCode = 1

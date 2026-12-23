@@ -2447,9 +2447,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 /* In the Sitting's empty state, a handback lines up under "No open decisions", its glyph at the line's edge. */
 .development [data-view=sitting] [data-sitting-side] [data-waiting-handback] { margin: 0; padding: var(--talk-space-6) var(--talk-space-10) var(--talk-space-6) calc(var(--talk-space-10) + var(--desk-glyph) + var(--talk-space-8)); }
 .development [data-view=sitting] [data-sitting-side] [data-waiting-handback] > svg { inset-inline-start: var(--talk-space-10); top: calc(var(--talk-space-6) + (1lh - var(--desk-glyph)) / 2); width: var(--desk-glyph); height: var(--desk-glyph); }
-.development [data-journal] [data-waiting-handback] button { min-height: 0; padding: 0; font: inherit; color: var(--ink); text-align: start; background: none; border: 0; }
-.development [data-journal] [data-settled] [data-waiting-handback] button { color: inherit; }
-.development [data-journal] [data-waiting-handback] button:hover { text-decoration: underline; text-underline-offset: .2em; }
+.development [data-journal] :is([data-waiting-handback], [data-settled] > li) button { min-height: 0; padding: 0; font: inherit; color: var(--ink); text-align: start; background: none; border: 0; }
+.development [data-journal] [data-settled] :is(li, [data-waiting-handback]) button { display: inline; color: inherit; }
+.development [data-journal] :is([data-waiting-handback], [data-settled] > li) button:hover { text-decoration: underline; text-underline-offset: .2em; }
 .development [data-journal] [data-sitting-state] { margin-top: var(--talk-space-12); color: var(--ink); }
 .development [data-journal] :is([data-sitting-state=held], [data-sitting-state=unknown], [data-sitting-state=refused], [data-sitting-state=stale]) strong { color: var(--attention); }
 .development [data-journal] [data-sitting-state][data-final] strong { color: var(--failure); }
