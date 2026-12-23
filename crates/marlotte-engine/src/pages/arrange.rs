@@ -293,3 +293,122 @@ fn a_look_is_bounded_and_its_names_are_never_read() {
     let new = json!({"v":7,"parts":{"weather":{"choice":{"storm":"très fort"},"locked":true},"world":{"choice":"desert","locked":false}}});
     assert_eq!(ok(set(new.clone(), "new"))["saved"]["look"], new);
 }
+
+fn block(id: &str, kind: &str, shows: Value) -> Value {
+    json!({"id":id,"kind":kind,"shows":shows,"column":0,"order":0,"width":2,"height":3})
+}
+
+#[test]
+fn an_overview_keeps_its_layout_until_it_goes_back_to_the_default() {
+    let f = Fixture::new();
+    let (mate, _) = bind(&f, "ship", "first-mate", "mate");
+    voyage(&f, &f.owner, "sail", "ship");
+    voyage(&f, &f.owner, "other", "ship");
+    let set = |who: &Caller, voyage: Value, base: u64, layout: Value, key: &str| {
+        run(&f.engine, who, "layouts.set", json!({"ship":"ship","voyage":voyage,"base":base,"layout":layout}), key)
+    };
+    let list = |mut more: Value| {
+        more["ship"] = json!("ship");
+        ok(run(&f.engine, &mate, "layouts.list", more, ""))
+    };
+    let of = |kind: &str| json!({"v":1,"blocks":[block("b1", kind, json!({}))]});
+    assert_eq!(list(json!({})), json!({"layouts":[],"next_after":null}));
+    let first = ok(set(&mate, json!("sail"), 0, of("plan"), "a"));
+    let sail = first["saved"].clone();
+    let own = ok(set(&f.owner, Value::Null, 0, of("page"), "b"))["saved"].clone();
+    let other = ok(set(&f.owner, json!("other"), 0, json!({"v":1,"blocks":[]}), "o"))["saved"].clone();
+    assert_eq!((&own["voyage"], &own["layout"], &own["by"]), (&Value::Null, &of("page"), &json!("person:owner")));
+    assert_eq!((&sail["voyage"], &sail["number"], &sail["by"]), (&json!("sail"), &json!(1), &json!("agent:first-mate@ship")));
+    assert!(sail["at"].is_string());
+    assert_eq!(list(json!({}))["layouts"], json!([own, other, sail]));
+    assert_eq!(list(json!({"voyage":"sail"})), json!({"layouts":[own, sail],"next_after":null}), "all one overview needs");
+    assert_eq!(list(json!({"limit":1})), json!({"layouts":[own],"next_after":""}));
+    assert_eq!(list(json!({"limit":1,"after":""})), json!({"layouts":[other],"next_after":"other"}));
+    assert_eq!(list(json!({"after":"other"})), json!({"layouts":[sail],"next_after":null}));
+
+    let stale = ok(set(&f.owner, json!("sail"), 0, of("page"), "c"));
+    assert_eq!((&stale["saved"], &stale["conflict"]["base"]["number"], &stale["conflict"]["proposed"]), (&sail, &json!(0), &of("page")));
+    assert_eq!(ok(set(&f.owner, json!("sail"), 1, of("plan"), "same"))["saved"], sail, "what already holds records nothing");
+    let back = ok(set(&f.owner, json!("sail"), 1, Value::Null, "d"))["saved"].clone();
+    assert_eq!((&back["number"], &back["layout"]), (&json!(2), &Value::Null));
+    assert_eq!(ok(set(&mate, json!("sail"), 0, of("plan"), "a")), first, "an exact repeat gets its first reply");
+    assert_eq!(list(json!({"voyage":"sail"}))["layouts"][1], back, "its number is there to start the next change from");
+    assert_eq!(f.count("voyage_layout"), 4);
+    for limit in [0, 101] {
+        assert_eq!(reason(run(&f.engine, &mate, "layouts.list", json!({"ship":"ship","limit":limit}), "")), "bad_input");
+    }
+}
+
+#[test]
+fn a_layout_is_bounded_and_what_its_blocks_name_is_never_read() {
+    let f = Fixture::new();
+    let set = |layout: Value, key: &str| {
+        run(&f.engine, &f.owner, "layouts.set", json!({"ship":"ship","base":0,"layout":layout}), key)
+    };
+    let of = |blocks: Vec<Value>| json!({"v":1,"blocks":blocks});
+    let one = |shows: Value| of(vec![block("b1", "page", shows)]);
+    let with = |field: &str, value: Value| {
+        let mut b = block("b1", "page", json!({}));
+        b[field] = value;
+        of(vec![b])
+    };
+    let blocks = |n: usize| of((0..n).map(|n| block(&format!("b{n}"), "plan", json!({}))).collect());
+    let names: serde_json::Map<_, _> = (0..33).map(|n| (format!("n{n}"), json!("x"))).collect();
+    // The byte limit itself, met and passed by one byte.
+    let sized = |bytes: usize| {
+        let texts = |n: usize, last: usize| {
+            let mut list = vec!["x".repeat(256); n];
+            list.push("x".repeat(last));
+            one(json!({"list":list}))
+        };
+        let short = bytes - texts(60, 1).to_string().len() + 1;
+        texts(60 + (short - 1) / 259, (short - 1) % 259 + 1)
+    };
+    assert_eq!(sized(16_384).to_string().len(), 16_384);
+    for (n, (bad, why)) in [
+        (json!({"v":0,"blocks":[]}), "bad_input"),
+        (json!({"v":1}), "bad_input"),
+        (json!({"v":1,"blocks":[],"more":1}), "bad_input"),
+        (blocks(33), "bad_input"),
+        (of(vec![block("b1", "page", json!({})), block("b1", "plan", json!({}))]), "bad_input"),
+        (with("id", json!("")), "bad_input"),
+        (with("id", json!("x".repeat(65))), "bad_input"),
+        (with("kind", json!("a page")), "bad_input"),
+        (with("width", json!(-1)), "bad_input"),
+        (with("width", json!(1.5)), "bad_input"),
+        (with("height", json!(10_000)), "bad_input"),
+        (with("more", json!(1)), "bad_input"),
+        (one(json!({"a page":"x"})), "bad_input"),
+        (one(json!({"page":""})), "bad_input"),
+        (one(json!({"page":"a\nb"})), "bad_input"),
+        (one(json!({"page":"x".repeat(257)})), "bad_input"),
+        (one(json!({"page":{"deep":"er"}})), "bad_input"),
+        (one(json!({"page":7})), "bad_input"),
+        (one(json!(names)), "bad_input"),
+        (sized(16_385), "too_large"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(reason(set(bad.clone(), &format!("bad-{n}"))), why, "{bad}");
+    }
+    for call in ["layouts.set", "layouts.list"] {
+        let mut input = json!({"ship":"ship","voyage":"none"});
+        if call == "layouts.set" {
+            input["base"] = json!(0);
+            input["layout"] = blocks(1);
+        }
+        assert_eq!(reason(run(&f.engine, &f.owner, call, input, "v")), "not_found", "{call}");
+    }
+    assert_eq!(f.count("voyage_layout"), 0);
+    // A Page and a conversation that aren't there, and a kind no Engine has heard of, are kept as they are.
+    let new = of(vec![
+        block("b1", "page", json!({"page":"pg_gone","paragraphs":["para_1","para_2"]})),
+        block("b2", "conversation", json!({"conversation":"th_gone"})),
+        block("b3", "weather", json!({"storm":"très fort"})),
+    ]);
+    for (n, fits) in [new, blocks(32), sized(16_384)].into_iter().enumerate() {
+        let input = json!({"ship":"ship","base":n,"layout":fits});
+        assert_eq!(ok(run(&f.engine, &f.owner, "layouts.set", input, &format!("fits-{n}")))["saved"]["layout"], fits);
+    }
+}

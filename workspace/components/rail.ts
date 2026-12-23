@@ -1,9 +1,13 @@
 // The rail: a tree of the Ship's places and Voyages, one tab stop with a roving tabindex.
 import { icon } from '../design/ui'
 
-// The open Voyage's row, until the journal names it, and its one view.
-export const railOpen = () => '<span data-row>' + icon('voyage') + '<span>Voyage</span></span><ul role="group"></ul>'
+// The open Voyage's row, until the journal names it, and its first view.
+export const railOpen = () => '<span data-row>' + icon('voyage') + '<span>Voyage</span></span>'
 export const railOverview = () => icon('overview') + '<span>Overview</span>'
+
+// A group's name, and the button that adds to it.
+export const railHeadHTML = (id: string, name: string, add = '', says = '') =>
+  `<span id="${id}" aria-hidden="true">${name}</span>${add ? `<button type="button" data-rail-add="${add}" aria-label="${says}" title="${says}">${icon('plus')}</button>` : ''}`
 
 // A visible row as the keys see it: its parent's index among the visible rows (-1 at the
 // top), and whether it can expand (undefined), is expanded (true) or collapsed (false).

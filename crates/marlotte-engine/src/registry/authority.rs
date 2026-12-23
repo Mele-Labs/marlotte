@@ -1183,8 +1183,8 @@ fn target(conn: &Connection, caller: &Caller, role: &RoleInfo, op: &str, input: 
         // First mate's Ship work covers its Pages and the owner's reports, so a First mate limited to messaging, or
         // held, has neither. Another role reaches only a Page revision the owner shared, which no capability governs.
         "reports.list" | "reports.show" | "pages.list" if role.name == FIRST_MATE => Some(("voyage.read", ship)),
-        "looks.list" if role.name == FIRST_MATE => Some(("voyage.read", ship)),
-        "pages.save" | "pages.arrange" | "looks.set" | "reports.resolve" if role.name == FIRST_MATE => Some(("voyage.write", ship)),
+        "looks.list" | "layouts.list" if role.name == FIRST_MATE => Some(("voyage.read", ship)),
+        "pages.save" | "pages.arrange" | "looks.set" | "layouts.set" | "reports.resolve" if role.name == FIRST_MATE => Some(("voyage.write", ship)),
         "pages.read" if role.name == FIRST_MATE => {
             let Ok(read) = serde_json::from_value(input.clone()) else { return Ok(None) };
             (!crate::engine::pages::shared(conn, caller, &read)?).then_some(("voyage.read", ship))

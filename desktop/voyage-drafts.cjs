@@ -50,6 +50,7 @@ function ready(parent, folder) {
   return st.isDirectory() && st.uid === process.getuid() && !(st.mode & 0o077)
 }
 
+// The report store keeps its own unsent words the same way: see report-store.cjs.
 function open(parent, { folder: name, none, old, valid: fits } = voyages) {
   const valid = kept => fits(kept) && Buffer.byteLength(JSON.stringify(kept)) <= LARGEST
   const folder = join(parent, name), file = join(folder, 'drafts.json')

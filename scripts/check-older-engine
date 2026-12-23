@@ -174,6 +174,9 @@ def arrange(page, label):
     assert call("reports.resolve", {"report": 1, "resolved": True}, mate, f"resolve-{label}")["state"] == "resolved"
     look = {"v": 1, "parts": {"world": {"choice": "space", "locked": True}}}
     call("looks.set", {"ship": "demo", "voyage": voyage, "base": 0, "look": look}, "owner", f"look-{label}")
+    block = {"id": "b1", "kind": "page", "shows": {"page": page}, "column": 0, "order": 0, "width": 1, "height": 1}
+    layout = {"v": 1, "blocks": [block]}
+    call("layouts.set", {"ship": "demo", "voyage": voyage, "base": 0, "layout": layout}, mate, f"layout-{label}")
 
 
 def killed(what, start, args, engines):
@@ -249,12 +252,13 @@ def across_an_upgrade(old_schema, new_schema):
         use("older")
         older = everything()
         assert [r["report"] for r in older["reports"]] == [3, 2, 1]
-    for table, holds in (("page_arrangement", "sail-after"), ("report_state", "first-mate@demo"), ("ship_look", "space")):
+    for table, holds in (("page_arrangement", "sail-after"), ("report_state", "first-mate@demo"), ("ship_look", "space"), ("voyage_layout", "b1")):
         with open(f"{work}/export/{table}.jsonl") as f:
             assert holds in f.read(), table
     run("upgrade")
     with Running(new):
         assert everything() == older, "the second upgrade changed a record"
+        assert call("layouts.list", {"ship": "demo"}, "owner")["layouts"] == []
         assert all(p["arrangement"]["number"] == 0 for p in call("pages.list", {"ship": "demo"}, "owner")["pages"])
         # The first calls again, under their first keys. Going back took their records, so each must be made again.
         arrange(page, "before")
@@ -262,6 +266,7 @@ def across_an_upgrade(old_schema, new_schema):
         assert again["number"] == 2 and again["archived"], "a repeat was answered as saved and is not"
         assert call("reports.show", {"report": 1}, "owner")["state"] == "resolved"
         assert len(call("looks.list", {"ship": "demo"}, "owner")["looks"]) == 1
+        assert len(call("layouts.list", {"ship": "demo"}, "owner")["layouts"]) == 1
     print(f"older Engine: ok (schema {old_schema} to {new_schema}, back and up again; every Page, message, Voyage and report read by both)")
     print(killed("the upgrade", f"{work}/older", lambda: ("upgrade",), engines))
     print(killed("the rollback", f"{work}/newer", lambda: ("rollback", "--to", backup(home), "--export", f"{work}/ke"), engines))

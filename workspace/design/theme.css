@@ -171,7 +171,7 @@ button,
 }
 header {
   background: var(--window);
-  min-height: 48px;
+  min-height: var(--palette-field);
   padding: 0 16px;
   border-bottom: 1px solid var(--divider);
 }
@@ -190,7 +190,8 @@ button {
   line-height: 18px;
   overflow-wrap: anywhere;
 }
-button:hover {
+/* What is selected looks it under the pointer too. */
+button:where(:not([aria-current], [aria-pressed=true], [aria-checked=true], [aria-selected=true])):hover {
   background: var(--elevated);
   color: var(--ink);
 }
@@ -340,7 +341,7 @@ textarea {
   overflow-y: auto;
   border: 0;
   font: inherit;
-  min-height: 52px;
+  min-height: calc(var(--desk-target) + var(--talk-space-8));
   padding: 12px 8px 4px;
 }
 /* Let system contrast modes choose their own highlight and text pair. */
@@ -404,7 +405,8 @@ details > .row + small {
 .nav svg {
   color: var(--muted);
 }
-[aria-current] svg,
+[aria-current]:where(:not([aria-expanded])) svg,
+[aria-current] > :where([data-row]) svg,
 .return {
   color: var(--primary);
 }
@@ -479,10 +481,10 @@ dialog::backdrop {
     gap: 2px;
   }
 }
-[data-theme='fieldnotes'] button:not(.primary):hover {
+[data-theme='fieldnotes'] button:not(.primary):where(:not([aria-current], [aria-pressed=true], [aria-checked=true], [aria-selected=true])):hover {
   background: #e8e1d2;
 }
-[data-theme='fieldnotes'] button:not(.primary):active {
+[data-theme='fieldnotes'] button:not(.primary):where(:not([aria-current], [aria-pressed=true], [aria-checked=true], [aria-selected=true])):active {
   background: #e5ddcd;
 }
 [data-theme='fieldnotes'] button[aria-current] {
@@ -806,7 +808,7 @@ main button {
 }
 
 :root {
-  --talk-column: 824px;
+  --talk-column: 920px;
   --talk-space-24: 24px;
   --talk-space-8: 8px;
   --talk-space-16: 16px;
@@ -1288,7 +1290,6 @@ main-host.development {
   --desk-action: 18em;
   --desk-subtle: 0 0 0 2px var(--primary);
   --desk-overview: 1120px;
-  --desk-columns: minmax(0, 1.25fr) minmax(360px, 1fr);
   --desk-gap: 40px;
   --desk-face: 24px;
   --desk-scrim: #0004;
@@ -1315,10 +1316,17 @@ main-host.development {
   --page-column: 700px;
   --home-title: 40px;
   --home-voyage: 26px;
-  --home-portrait: 152px;
+  --home-portrait: 108px;
+  --home-heading: 17px;
+  --home-open: 28px;
+  --home-open-wide: 68px;
+  --home-side: 240px;
+  --home-views: 36px;
+  --home-row: 40px;
+  --home-radius: 12px;
+  --palette-field: 48px;
   --desk-fold: 90deg;
-  --home-gap: 40px;
-  --home-light: 380px;
+  --home-gap: 28px;
   --home-measure: 62ch;
   --crew-face-rail: 22px;
   --crew-face-thread: 28px;
@@ -1336,6 +1344,7 @@ main-host.development {
   --crew-gutter: 28px;
   overflow: hidden;
 }
+@media (max-width: 47.99em) { main-host.development { --home-portrait: 84px; --home-title: 30px; --home-gap: 28px; } }
 .development header {
   -webkit-app-region: drag;
   min-height: var(--desk-path);
@@ -2165,8 +2174,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 
 /* The shell: the top row's path and the rail's tree. */
 .development header .current { color: var(--ink); outline: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.development header [data-crumb] { color: var(--ink-2); font-size: inherit; min-width: 0; max-width: 42vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
-.development header [data-crumb]:hover { color: var(--ink); }
+.development header :is([data-crumb], [data-crumb-mission]) { color: var(--ink-2); font-size: inherit; min-width: 0; max-width: 42vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.development header :is([data-crumb], [data-crumb-mission]):hover { color: var(--ink); }
 /* Even space around each "/": the buttons' padding counts on one side, so the plain
    place matches it, and the separator after the Ship takes back the chevron's blank edge. */
 .development header .ship + span { margin-inline-start: calc(-1 * var(--talk-space-4)); }
@@ -2228,14 +2237,17 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .journey[data-journal=ready] { width: min(100%, var(--desk-overview)); }
 .development .journey[data-journal=ready] > :is([data-eyebrow], h1, .voyage-goal, [data-meta], [data-lost]) { max-width: var(--desk-width); }
 .development [data-journal] [data-eyebrow] { margin: 0 0 var(--talk-space-4); color: var(--ink-2); font: var(--desk-label); }
-.development [data-columns] { display: grid; grid-template-columns: var(--desk-columns); grid-template-rows: repeat(6, auto) 1fr; column-gap: var(--desk-gap); align-items: start; }
-.development [data-columns] > :not([data-plan-column]) { grid-column: 1; }
-.development [data-columns] > [data-plan-column] { grid-column: 2; grid-row: 1 / -1; }
+.development [data-columns] { display: grid; grid-template-columns: minmax(0, 1fr) var(--home-side); grid-template-rows: auto 1fr; column-gap: var(--desk-gap); align-items: start; }
+.development [data-columns] > * { grid-column: 1; min-width: 0; }
+.development [data-columns] > [data-side] { grid-column: 2; grid-row: 1 / 3; }
+.development [data-columns]:not(:has(> [data-side] > :not([data-needs-you=none]:has(> [data-nothing]:only-child)))) { grid-template-columns: minmax(0, 1fr); }
+/* With nothing waiting, the place ⌘⇧D goes to is said only when it is reached. */
+.development [data-columns] [data-needs-you=none]:has(> [data-nothing]:only-child):not(:focus-within) { position: absolute; clip-path: inset(50%); }
 @media (max-width: 74.99em) {
   .development [data-columns] { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
-  .development [data-columns] > :is(:not([data-plan-column]), [data-plan-column]) { grid-column: auto; grid-row: auto; }
+  .development [data-columns] > :is(*, [data-side]) { grid-column: auto; grid-row: auto; }
 }
-.development [data-columns] > section > h2, .development [data-columns] > div > section > h2 { margin-top: var(--desk-top); }
+.development [data-columns] > section > h2, .development [data-columns] > div > section > h2, .development .journey [data-columns] [data-progress-view] > h2 { margin-block: var(--talk-space-24) var(--talk-space-8); }
 .development [data-journal] [data-nothing] { display: flex; align-items: center; gap: var(--talk-space-8); margin: 0; color: var(--ink-2); }
 .development [data-journal] [data-waiting] > [data-nothing] { margin-top: var(--desk-top); }
 .development [data-journal] [data-nothing]:focus { outline: 0; }
@@ -2254,36 +2266,36 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   display: grid; grid-template-columns: var(--desk-glyph) minmax(0, 1fr) auto; gap: var(--talk-space-12); align-items: start;
   margin: 0; padding-block: var(--talk-space-12); border-bottom: var(--talk-rule) solid var(--divider);
 }
-.development [data-journal] [data-needs] [data-diamond] { padding-top: calc((1lh - var(--desk-glyph)) / 2); }
+/* The question's first line sits on its buttons' line, however many lines follow. */
+.development [data-journal] [data-needs] > li { --needs-line: var(--desk-row); }
+@media (max-width: 47.99em) { .development [data-journal] [data-needs] > li { --needs-line: var(--desk-target); } }
+.development [data-journal] [data-needs] > li > div:not([data-talk-actions]) { padding-top: calc((var(--needs-line) - 1lh) / 2); }
+.development [data-journal] [data-needs] [data-diamond] { padding-top: calc((var(--needs-line) - var(--desk-glyph)) / 2); }
 .development [data-journal] [data-needs] li p { margin: 0; }
 .development [data-journal] [data-needs] li p:first-child { color: var(--ink); }
 .development [data-journal] [data-needs] li .journey-note { margin-top: var(--talk-space-4); }
-.development [data-journal] [data-needs] button { align-self: center; }
+.development [data-journal] [data-needs] button { align-self: start; min-height: var(--needs-line); }
+@media (min-width: 48em) { .development [data-journal] [data-needs] button[id^='open-'] { height: var(--home-open); min-height: 0; margin-block: calc((var(--needs-line) - var(--home-open)) / 2); } }
 .development [data-journal] [data-needs] button:not(.primary) { border: var(--talk-rule) solid var(--control-border); }
-/* Explain, Discuss, Clarify and Dismiss: quiet text actions under the ask, then one panel at a time,
-   both in the text column so the diamond keeps its slot. They wrap rather than widen the row. */
-.development [data-journal] [data-needs] :is([data-talk-actions], [data-talk-panel]) { grid-column: 2 / -1; min-width: 0; }
+/* Discuss and More: quiet, in the question's own row after Open. On a phone they go under the question,
+   which needs the width. */
+.development [data-journal] [data-needs] > li { grid-template-columns: var(--desk-glyph) minmax(0, 1fr) auto auto; }
 /* Asking First mate something, only where they can be asked. */
 .development:not([data-mate-talk]) [data-ask-mate] { display: none !important; }
-.development [data-journal] [data-talk-actions] { display: flex; flex-wrap: wrap; gap: var(--talk-space-4); margin-inline-start: calc(-1 * var(--talk-space-10)); }
+.development [data-journal] [data-talk-actions] { display: flex; flex-wrap: wrap; gap: var(--talk-space-4); }
+.development [data-journal] [data-needs] [data-talk-actions] { margin-inline-start: calc(-1 * var(--talk-space-8)); }
+.development [data-journal] [data-sitting-card] [data-talk-actions] { margin-inline-start: calc(-1 * var(--talk-space-10)); }
+@media (max-width: 47.99em) {
+  .development [data-journal] [data-needs] > li { grid-template-columns: var(--desk-glyph) minmax(0, 1fr) auto; row-gap: 0; }
+  .development [data-journal] [data-needs] [data-talk-actions] { grid-column: 2 / -1; margin-inline-start: calc(-1 * var(--talk-space-10)); }
+}
 .development [data-journal] :is([data-needs], [data-sitting-card]) [data-talk-actions] button {
   align-self: start; min-height: var(--desk-target); padding: var(--talk-space-4) var(--talk-space-10);
   color: var(--ink-2); background: none; border: 0; border-radius: var(--r-sm); cursor: pointer;
 }
-.development [data-journal] :is([data-needs], [data-sitting-card]) [data-talk-actions] button:hover, .development [data-journal] [data-talk-actions] button[aria-expanded=true] { color: var(--ink); background: var(--selection); }
-.development [data-journal] [data-talk-panel] { display: grid; gap: var(--talk-space-8); padding: var(--talk-space-12); background: var(--elevated); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
-.development [data-journal] [data-talk-panel] > * { margin: 0; }
-.development [data-journal] [data-talk-panel] h3 { font: inherit; font-weight: 600; color: var(--ink); }
-.development [data-journal] [data-talk-panel] h3:focus { outline: 0; }
-.development [data-journal] [data-talk-panel] h3:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-space-2); }
-.development [data-journal] [data-talk-panel] :is(dl, dd, ul) { margin: 0; }
-.development [data-journal] [data-talk-panel] dl { display: grid; gap: var(--talk-space-4); }
-.development [data-journal] [data-talk-panel] dt { color: var(--ink-2); font-size: .91em; }
-.development [data-journal] [data-talk-panel] dd + dt { margin-top: var(--talk-space-4); }
-.development [data-journal] [data-talk-panel] ul { padding-inline-start: 1.2em; }
-.development [data-journal] [data-talk-panel] [data-talk-missing] { color: var(--ink-2); font-size: .91em; }
-.development [data-journal] :is([data-needs], [data-sitting-card]) [data-talk-panel] > button { justify-self: start; min-height: var(--desk-target); }
-/* On the Sitting's chosen decision: after the answer form, in its one column, actions then panel. */
+.development [data-journal] [data-needs] [data-talk-actions] button { min-height: var(--needs-line); }
+.development [data-journal] :is([data-needs], [data-sitting-card]) [data-talk-actions] button:hover { color: var(--ink); background: var(--selection); }
+/* On the Sitting's chosen decision: after the answer form, in its one column. */
 .development [data-view=sitting] [data-sitting-card] [data-talk-card] { display: grid; gap: var(--talk-space-8); min-width: 0; margin-top: var(--talk-space-16); padding-top: var(--talk-space-12); border-top: var(--talk-rule) solid var(--divider); }
 .development [data-view=sitting] [data-sitting-card] [data-talk-card] > p { margin: 0; }
 /* Dismissed: still listed and counted, its words quieter, Open and Reopen kept. */
@@ -2310,7 +2322,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 @media (max-width: 47.99em) {
   .development [data-journal] kbd[data-keycap] { display: none; }
   /* A phone's top row keeps the place; the Voyage's title heads the page below it. */
-  .development header :is([data-crumb], [data-crumb-gap]) { display: none; }
+  .development header :is([data-crumb], [data-crumb-gap], [data-crumb-mission], [data-crumb-mission-gap]) { display: none; }
   /* The step title already heads the page. Keep the way back to its Voyage. */
   .development:has(.journey:not([hidden]) > [data-view=step]) header [data-crumb]:not([hidden]) {
     display:block; max-width:42vw; color:var(--primary); min-height:var(--desk-target);
@@ -2353,8 +2365,6 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development :is([data-journal] > [data-back], [data-found-bar] [data-back]) > span { min-width: 0; overflow-wrap: anywhere; }
 .development :is([data-journal] > [data-back], [data-found-bar] [data-back]):hover { color: var(--ink); }
 .development [data-voyage-row] strong { overflow-wrap: anywhere; }
-.development [data-journal=mission] > [data-voyage-waiting] { padding-inline: 0; }
-.development [data-journal=mission] [data-voyage-list] > :first-child { border-top: 0; }
 [data-theme] .development [data-voyage-row][aria-current] { background: transparent; outline: 0; box-shadow: inset var(--talk-space-2) 0 0 var(--primary); }
 [data-theme] .development [data-voyage-row][aria-current]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-space-2); }
 /* Beside the briefing, the status keeps the title's row only: the lines under the title
@@ -2566,13 +2576,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-view=sitting] [data-sitting-card] [data-asserted] { margin-top: var(--talk-space-16); }
 .development [data-view=sitting] [data-sitting-side] [data-nothing] { padding: var(--talk-space-6) var(--talk-space-10); }
 /* The rail's Sitting: its count where a row's trailing mark goes. */
-.development nav [data-view=sitting] [data-count] { color: var(--ink-2); font: var(--desk-label); }
+.development [data-voyage-views] [data-count] { color: var(--ink-2); font: var(--desk-label); }
 
-.development [data-current-work] { display: flex; align-items: center; gap: var(--talk-space-12); flex-wrap: wrap; padding-block: var(--talk-space-12); }
-.development [data-current-work] > span { display: inline-flex; align-items: center; gap: var(--talk-space-6); color: var(--primary); font-weight: 600; }
-.development [data-current-work] button { text-align: start; overflow-wrap: anywhere; }
 .development [data-step-chat]:not(:empty) { display: block; font-size: var(--desk-min-type); font-weight: 400; color: var(--ink-2); margin-top: .25em; }
-.development [data-current-work] button svg { width: 1em; vertical-align: middle; }
 .development [data-review-action] { color: var(--primary); font-weight: 600; }
 .development [data-journal] [data-accept] form > .journey-note { margin-block: var(--talk-space-6); }
 /* The plan remains readable with the illustration and motion disabled. */
@@ -2580,10 +2586,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-progress-track] { display: flex; gap: var(--talk-space-4); margin-block: var(--talk-space-10) var(--talk-space-16); overflow: hidden; }
 .development [data-segment] { flex: 1; height: var(--talk-space-4); background: var(--divider); border-radius: var(--r-md); }
 .development [data-progress-track]:empty { display: none; }
-.development [data-segment=reported] { background: repeating-linear-gradient(to right, var(--ink-2) 0 var(--talk-space-6), transparent var(--talk-space-6) var(--talk-space-10)); }
-.development [data-segment=running] { background: var(--primary); }
+/* Only what is verified fills it: the label over it counts nothing else. */
 .development [data-segment=verified] { background: var(--ink); }
-.development [data-segment=review] { background: var(--attention); }
 .development [data-segment=failed] { background: var(--failure); }
 .development [data-session-readout] { width: 100%; }
 .development [data-session-readout]:empty { display: none; }
@@ -2664,11 +2668,14 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-crew-glyph] { display: inline-flex; color: var(--muted); }
 .development [data-crew-glyph=ink] { color: var(--ink); }
 .development [data-crew-glyph=ink-2] { color: var(--ink-2); }
+.development [data-crew-glyph=success] { color: var(--success); }
 .development [data-crew-glyph=attention] { color: var(--attention); }
 .development [data-crew-glyph] svg { color: inherit; }
 .development [data-crew-glyph=failure] { color: var(--failure); }
 .development .crew {
-  width: min(100%, var(--desk-width));
+  width: 100%;
+  max-width: var(--talk-column);
+  margin-inline: auto;
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
@@ -2680,22 +2687,22 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .crew h1 { margin: var(--talk-space-16) 0 var(--talk-space-4); }
 .development .crew h1:focus { outline: none; }
 .development article[data-crew-page] { border-top: 0; padding-bottom: 0; }
-.development [data-crew-head] { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; }
-.development [data-crew-head] h1 { flex-basis: 100%; margin: var(--talk-space-16) 0 var(--talk-space-4); }
-.development [data-crew-head] [data-crew-stop] { order: 0; border: var(--talk-rule) solid var(--control-border); }
+.development [data-crew-head] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--talk-space-12); align-items: center; margin-bottom: var(--talk-space-24); }
+.development [data-crew-head] > :is(img, .crew-face) { grid-area: 1 / 1 / 3; align-self: start; }
+.development [data-crew-head] h1 { grid-column: 2; margin: 0; font-size: 1.22em; }
+.development [data-crew-head] [data-crew-stop] { grid-area: 1 / 3; border: var(--talk-rule) solid var(--control-border); }
 .development [data-crew-head] [data-crew-stop] svg { width: var(--crew-mark); height: var(--crew-mark); }
-.development [data-crew-state] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--talk-space-6); margin: 0 0 var(--talk-space-16); color: var(--muted); }
+.development [data-crew-state] { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--talk-space-6); width: fit-content; min-height: var(--desk-row); color: var(--ink-2); font-size: max(.91em, var(--desk-min-type)); cursor: pointer; list-style: none; }
 .development [data-crew-state] strong { font-weight: 600; }
 .development [data-role-holder] { flex-basis: 100%; overflow-wrap: anywhere; color: var(--ink-2); }
 .development article[data-status=waiting] [data-crew-state] strong { color: var(--attention); }
 .development article[data-status=didnt-start] [data-crew-state] strong { color: var(--failure); }
 .development article:is([data-status=idle], [data-status=working], [data-status=starting], [data-status=stopping]) [data-crew-state] strong { color: var(--ink); }
-.development [data-crew-source] { color: var(--muted); font-size: max(.91em, var(--desk-min-type)); margin-bottom: var(--talk-space-24); }
-.development [data-crew-source] summary { color: var(--ink-2); display: inline-flex; align-items: center; gap: var(--talk-space-4); cursor: pointer; list-style: none; }
+.development [data-crew-source] { grid-column: 2 / -1; color: var(--muted); }
 .development [data-crew-source] summary::-webkit-details-marker { display: none; }
-.development [data-crew-source] summary svg { width: var(--crew-mark); height: var(--crew-mark); transform: rotate(var(--talk-collapsed)); }
-.development [data-crew-source][open] summary svg { transform: none; }
-.development [data-crew-source] dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--talk-space-6) var(--talk-space-16); margin: var(--talk-space-12) 0 0; }
+.development [data-crew-source] summary > svg { width: var(--crew-mark); height: var(--crew-mark); transform: rotate(var(--talk-collapsed)); }
+.development [data-crew-source][open] summary > svg { transform: none; }
+.development [data-crew-source] dl { font-size: max(.91em, var(--desk-min-type)); display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--talk-space-6) var(--talk-space-16); margin: var(--talk-space-12) 0 0; }
 .development [data-crew-source] :is(dt, dd) { margin: 0; }
 .development [data-crew-source] dt { color: var(--ink-2); }
 .development :is([data-crew-notice], [data-crew-nobody]) { border: var(--talk-rule) solid var(--divider); border-radius: var(--r-md); padding: var(--talk-space-16); margin-bottom: var(--talk-space-24); background: var(--block-bg); }
@@ -2722,6 +2729,11 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-crew-message] :is([data-correction-label],[data-correction-note]) { display:block; color:var(--ink-2); white-space:pre-wrap; overflow-wrap:anywhere; }
 .development [data-crew-message] { margin-top: var(--talk-space-16); }
 .development [data-crew-who] { display: flex; align-items: center; gap: var(--talk-space-8); margin: 0 0 var(--talk-space-6); }
+/* A message that waits for the turn to end, and the way to take it back. */
+.development [data-crew-held] { display: flex; align-items: center; gap: var(--talk-space-4); margin: var(--talk-space-4) 0 0; color: var(--ink-2); font-size: max(.91em, var(--desk-min-type)); }
+.development [data-crew-held] button { min-height: var(--desk-row); padding: 0 var(--talk-space-8); border-radius: var(--r-sm); color: var(--ink); }
+.development [data-crew-held] button:hover { background: var(--selection); }
+@media (max-width: 47.99em) { .development [data-crew-held] button { min-height: var(--desk-target); } }
 .development [data-crew-message=role] [data-crew-who] { margin-left: calc(-1 * var(--crew-gutter)); }
 .development [data-crew-body] { white-space: pre-wrap; line-height: 1.55; }
 .development [data-crew-tool] { display: grid; grid-template-columns: var(--desk-glyph) minmax(0, 1fr) auto; align-items: center; gap: var(--talk-space-8); color: var(--muted); font-size: max(.91em, var(--desk-min-type)); }
@@ -2803,71 +2815,24 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 
 /* Home on a Ship with a journal: First mate stands at the composer, then what needs the
    owner, the Voyage shown, who is at work, and the owner's own notes. One column (v28). */
-.development .private.home-brief { width: 100%; max-width: calc(var(--desk-width) * 1.45); container: briefing / inline-size; }
-.development main:has(> .home-brief:not([hidden])) { padding-top: var(--talk-space-12); }
-.development .private.home-brief [data-home-title] { padding-block: var(--talk-space-8); }
-.development .private.home-brief [data-home-portrait] { height: calc(var(--home-portrait) * .68); width: calc(var(--home-portrait) * .68); }
+.development .private.home-brief { width: 100%; max-width: var(--desk-overview); container: briefing / inline-size; }
 .development [data-decision-count] { display: inline-flex; align-items: center; gap: var(--talk-space-4); color: var(--ink); }
 .development [data-home-needs] button[data-voyage-row] { display: inline-flex; padding: var(--talk-space-8); width: auto; }
-.development [data-plan-track] { display: flex; flex-wrap: wrap; gap: var(--talk-rule); }
-.development [data-plan-track] button { transition: none; flex: 1 1 9em; min-width: 0; background: var(--elevated); color: var(--ink); padding: var(--talk-space-12); display: flex; flex-direction: column; align-items: start; justify-content: start; gap: var(--talk-space-6); text-align: start; white-space: normal; overflow-wrap: anywhere; border-radius: 0; border-top: var(--talk-space-2) solid var(--divider); }
-.development [data-plan-track] button small { display: flex; gap: var(--talk-space-4); align-items: center; flex-wrap: wrap; color: var(--ink-2); }
-.development [data-plan-track] button small { min-height: var(--talk-space-24); }
-.development [data-plan-track] [data-home-holder] { color: var(--ink); }
-.development [data-plan-track] button strong { font-size: var(--talk-space-15); font-weight: 600; }
-.development [data-plan-track] [data-mark=running] { background: var(--selection); border-color: var(--primary); }
-.development [data-plan-track] [data-mark=running] .phase { color: var(--primary); }
-.development [data-plan-track] [data-mark=ask] { border-color: var(--attention); }
-.development [data-plan-track] button:hover { background: var(--selection); text-decoration: underline; }
 .development [data-home-brief] > section { min-width: 0; }
 .development [data-home-brief] > section:first-child { grid-column: 1/-1; }
-.development [data-home-brief] [data-plan-strip] { min-width: 0; }
-@container briefing (min-width: 46em) {
-  .development .home-brief [data-home-hero] { grid-template-columns: auto minmax(0,1fr) minmax(0, 1.18fr); align-items: center; column-gap: var(--talk-space-12); }
-  .development .home-brief [data-home-portrait] { grid-column: 1; grid-row: 1; margin: 0; }
-  .development .home-brief [data-home-title] { grid-column: 2; grid-row: 1; }
-  .development .home-brief [data-home-ask] { grid-column: 3; grid-row: 1; }
-  .development .home-brief [data-home-crew] { padding-top: 0; border-block: var(--talk-rule) solid var(--divider); }
-  .development .home-brief [data-home-brief] { margin-top: var(--talk-space-16); }
-  .development .home-brief [data-home-voyage] :is([data-plan-strip],[role=status]) { grid-column: 1/-1; }
-
-  .development [data-plan-track][data-charted] button { flex: 1 1 0; }
-}
-@container briefing (max-width: 45.99em) {
-  .development [data-plan-track] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12em), 1fr)); }
-}
 /* The rail reaches Conversations; Home doesn't repeat it. */
 .development .home-brief > [data-return] { display: none; }
-/* Evening light behind First mate, from the theme's own tokens, fading into the page. */
-.development main:has(> .home-brief:not([hidden])) { background-image: linear-gradient(color-mix(in srgb, var(--selection) 70%, var(--canvas)), var(--canvas) var(--home-light)); background-repeat: no-repeat; }
 .development .home-brief :is(ul, figure, blockquote) { list-style: none; margin: 0; padding: 0; }
 .development .home-brief :is(p, h2) { margin: 0; overflow-wrap: anywhere; }
 .development .home-brief [data-diamond] { color: var(--attention); }
-.development [data-home-hero] { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--talk-space-24); align-items: end; }
-.development [data-home-title] { padding-block: var(--talk-space-24) var(--talk-space-16); }
-.development [data-home-title] h1 { font-family: var(--font-display); font-size: calc(var(--home-title) * var(--scale)); line-height: 1.1; margin: 0 0 var(--talk-space-8); color: var(--ink); outline: none; }
-/* The portrait's own flat edge meets the composer, so First mate reads as standing behind it. */
-.development [data-home-portrait] { width: var(--home-portrait); height: var(--home-portrait); object-fit: contain; object-position: bottom; margin-block-end: calc(var(--home-portrait) * -.034); margin-inline-end: var(--talk-space-16); }
-.development [data-home-ask] { grid-column: 1 / -1; position: relative; }
-.development [data-home-ask] [data-crew-compose] { position: relative; padding: var(--talk-space-8); margin: 0; border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: var(--elevated); align-items: center; }
-.development [data-home-ask] [data-crew-compose] textarea { border: 0; background: none; padding: var(--talk-space-10); }
-/* With no composer, the portrait stands on a rule. */
-.development [data-home-hero]:has([data-home-ask]:empty) { border-block-end: var(--talk-rule) solid var(--control-border); }
-.development [data-home-ask] [data-crew-said]:empty { display: none; }
 .development [data-home-role] strong { white-space: nowrap; }
-.development [data-home-ask] [data-crew-compose]:focus-within { border-color: var(--focus); }
 .development .home-brief [data-home-role] { display: flex; align-items: center; gap: var(--talk-space-8); min-height: var(--desk-row); padding: 0 var(--talk-space-10); border-radius: var(--r-sm); text-align: start; color: var(--ink); background: none; }
 .development .home-brief :is([data-home-role], [data-open-step]):hover { background: var(--elevated); }
 .development [data-home-mate] > button { margin-inline-start: calc(-1 * var(--talk-space-10)); }
 .development [data-home-mate] > p { color: var(--ink-2); }
 .development [data-home-state] { display: inline-flex; align-items: center; gap: var(--talk-space-4); color: var(--ink-2); font-size: max(.91em, var(--desk-min-type)); }
-.development [data-home-crew] { grid-column: 1 / -1; padding-top: var(--talk-space-8); }
-.development [data-home-crew] ul { display: flex; flex-wrap: wrap; gap: var(--talk-space-4); }
-.development [data-home-brief] { display: grid; gap: var(--talk-space-16); margin-top: var(--talk-space-24); }
 .development nav :is([data-row], button[data-voyage-row]):has([data-rail-work]) { row-gap: 0; padding-block: var(--talk-space-6); }
 .development nav [data-rail-work] { grid-column: 2 / -1; font: var(--desk-label); color: var(--ink-2); overflow-wrap: anywhere; }
-.development [data-plan-strip] { width: 100%; color: var(--ink-2); font: var(--desk-label); }
-.development [data-plan-strip] strong { color: var(--ink); }
 .development [data-home-brief] > section > h2:has([data-count]) { display: flex; align-items: center; gap: var(--talk-space-8); font: var(--desk-label); font-weight: 600; margin-bottom: var(--talk-space-10); }
 .development [data-home-brief] [data-count] { display: inline-grid; place-content: center; min-width: var(--talk-space-24); height: var(--talk-space-24); padding-inline: var(--talk-space-6); border-radius: var(--talk-space-12); background: var(--elevated); border: var(--talk-rule) solid var(--divider); color: var(--ink-2); }
 .development [data-home-needs] ul { border: var(--talk-rule) solid var(--divider); border-radius: var(--r-md); background: var(--elevated); }
@@ -2875,24 +2840,11 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-home-needs] li + li { border-top: var(--talk-rule) solid var(--divider); }
 .development [data-home-needs] li button:not(.primary), .development [data-home-continue]:not(.primary) { border: var(--talk-rule) solid var(--control-border); }
 .development [data-home-needs] li > p, .development [data-home-needs] li p:first-child { font-weight: 600; }
-.development [data-home-note], .development [data-home-voyage] figcaption { color: var(--ink-2); font-size: max(.91em, var(--desk-min-type)); }
-.development [data-home-label], .development [data-home-label] button { color: var(--ink-2); font: var(--desk-label); }
-.development [data-home-label] button { display: inline-flex; align-items: center; gap: var(--talk-space-6); padding: 0; min-height: var(--talk-space-24); }
-.development [data-home-label] button:hover { color: var(--ink); text-decoration: underline; }
-.development [data-home-voyage] > :is(figure, p, [data-plan-strip]) { grid-column: 1 / -1; }
-.development [data-home-voyage] figure { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--talk-space-12); }
-.development [data-home-voyage] figcaption { font-weight: 600; }
-.development [data-home-voyage] blockquote { flex: 1 1 20em; }
-.development [data-home-voyage] [data-home-continue] { justify-self: end; }
-.development [data-home-voyage] { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: var(--talk-space-8); justify-items: start; }
+.development [data-home-note]{ color: var(--ink-2); font-size: max(.91em, var(--desk-min-type)); }
 .development #home-voyage { display: block; font-family: var(--font-display); font-size: calc(var(--home-voyage) * var(--scale)); line-height: 1.2; }
 .development [data-home-goal] { color: var(--ink-2); max-width: var(--home-measure); }
-.development [data-home-voyage] blockquote { max-width: var(--home-measure); overflow-wrap: anywhere; }
 .development [data-home-continue] { margin-top: var(--talk-space-4); }
 .development .home-brief .phase { display: inline-flex; align-items: center; gap: var(--talk-space-6); color: var(--ink-2); font-size: max(.91em, var(--desk-min-type)); }
-.development [data-home-holder] { display: flex; align-items: center; gap: var(--talk-space-8); min-width: 0; }
-.development [data-home-holder] .face { flex: none; width: var(--crew-face-sheet); height: var(--crew-face-sheet); border-radius: 0; object-fit: contain; }
-.development [data-home-holder] .face[data-monogram] { border-radius: 50%; display: grid; place-content: center; background: var(--selection); color: var(--ink-2); font-size: var(--crew-face-type-sheet); }
 .development .home-brief > details { margin-top: var(--home-gap); border-top: var(--talk-rule) solid var(--divider); padding-top: var(--talk-space-8); }
 .development .home-brief > details > summary { cursor: pointer; color: var(--ink-2); padding-block: var(--talk-space-6); }
 .development .home-brief .save-line { width: 100%; overflow-wrap: anywhere; }
@@ -2900,10 +2852,6 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development [data-home-hero] { column-gap: var(--talk-space-8); --home-portrait: 112px; }
   .development [data-home-portrait] { margin-inline-end: 0; }
   .development .home-brief :is(button, summary, [data-home-role]) { min-height: var(--desk-target); }
-  .development [data-home-voyage] { grid-template-columns: minmax(0,1fr); }
-  .development [data-home-voyage] [data-home-continue] { justify-self: start; }
-  .development [data-home-needs] li { grid-template-columns: auto minmax(0, 1fr); }
-  .development [data-home-needs] li button { grid-column: 2; justify-self: start; }
 }
 
 .development .crew:has([data-org-chart]) { width: min(100%, var(--talk-column)); }
@@ -3020,9 +2968,6 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-home-ask] [data-chat-work] strong { color:var(--ink); font-weight:600; }
 .development [data-home-ask] #voyage-role-history { color:var(--ink-2); line-height:1.4; overflow-wrap:anywhere; }
 .development [data-home-ask] [data-home-new-mate] { border:var(--talk-rule) solid var(--control-border); color:var(--ink); background:var(--elevated); }
-.development .journey [data-columns] [data-progress-view] > h2 { margin-block:var(--talk-space-16) var(--talk-space-4); }
-.development .journey [data-current-work] { margin-block:0; gap:0; }
-.development .journey [data-current-work] button { justify-content:space-between; text-align:left; }
 
 /* Local change review */
 [data-pilot-review] { container: pilot-review / inline-size; min-width: 0; color: var(--ink); line-height: 1.5; overflow-wrap: anywhere; }
@@ -3073,10 +3018,6 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .journey [data-pilot-review] h3 { margin-block: var(--talk-space-12) var(--talk-space-4); }
 
 /* Keep the current task together. Keyboard destinations remain available on focus. */
-.development .journey [data-current-work] { padding-block:var(--talk-space-4); column-gap:var(--talk-space-8); }
-.development .journey [data-current-work] > button { flex-basis:100%; font-weight:600; padding-inline:0; }
-.development .journey [data-current-work] > :is(span,[data-local-change]) { margin:0; font-size:.9em; }
-.development .journey [data-current-work] > [data-local-change] { color:var(--muted); }
 /* A pending proposal: one direct link to its diff, and the project unchanged. */
 .development .journey :is([data-proposal-review],[data-checks-review]) { flex-basis:100%; display:grid; gap:var(--talk-space-2); margin-block-start:var(--talk-space-4); }
 .development .journey :is([data-proposal-review] [data-review-changes],[data-checks-review] [data-view-checks]) { display:inline-flex; align-items:center; justify-content:space-between; gap:var(--talk-space-6); min-height:var(--desk-target); color:var(--primary); font-weight:600; padding-inline:0; }
@@ -3088,7 +3029,6 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .journey [data-check-summary] :is([data-file-check=failed],[data-mixed]) strong,
 .development .journey [data-check-summary] [data-visibility-check]:has(ul) > strong { color:var(--attention); }
 .development .journey [data-check-summary] li ul { margin-block:var(--talk-space-4); padding-inline-start:1.25em; }
-.development .journey [data-single-active]:not(:focus-within) { position:absolute; clip-path:inset(50%); width:1em; height:1em; overflow:hidden; }
 .development :is([data-inconsistent] strong,[data-failed-requirements] strong,[data-history-unavailable] strong,[data-history-unavailable]:not([role])) { color:var(--attention); }
 .development :is([data-failed-requirements],[data-inconsistent]) ul { margin-block:var(--talk-space-4); padding-inline-start:1.25em; }
 .development [data-repeat-syntax] { display:grid; gap:var(--talk-space-8); margin-block:var(--talk-space-12); }
@@ -3239,14 +3179,6 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-selected-discussion] strong { color:var(--ink); overflow-wrap:anywhere; }
 .development [data-selected-discussion] small { color:var(--ink-2); font-size:1em; }
 /* Mission detail: the outcome, a one-line summary, and what each Voyage contributes. */
-.development [data-journal=mission] > [data-mission-goal] { max-width:var(--desk-width); margin:var(--talk-space-8) 0 var(--talk-space-16); overflow-wrap:anywhere; }
-.development [data-journal=mission] > [data-mission-goal] > span { display:block; color:var(--ink-2); font:var(--desk-label); margin-bottom:var(--talk-space-4); }
-.development [data-journal=mission] [data-mission-summary] { margin:0 0 var(--talk-space-8); color:var(--ink-2); overflow-wrap:anywhere; }
-.development [data-journal=mission] [data-voyage-row] [data-contribution] { overflow-wrap:anywhere; }
-.development [data-journal=mission] [data-voyage-row] [data-contribution=active] { color:var(--ink); }
-.development [data-journal=mission] [data-voyage-row] [data-current] { display:block; margin-top:var(--talk-space-4); }
-.development [data-journal=mission] [data-voyage-row] small[data-lead-tag] { color:var(--primary); font-weight:600; }
-[data-theme] .development [data-journal=mission] [data-voyage-row][data-mission-lead]:not([aria-current]) { box-shadow:inset var(--talk-space-2) 0 0 var(--primary); }
 
 .development [data-plan-summary] [data-progress-track] { margin:0; }
 .development [data-plan-summary] summary { cursor:pointer; min-height:var(--desk-target); padding-block:var(--talk-space-10); color:var(--primary); }
@@ -3291,22 +3223,21 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
     min-height:var(--desk-target); padding-block:var(--talk-space-10);
     grid-template-columns:var(--talk-space-24) minmax(0,1fr); color:var(--ink-2);
   }
-  .development nav [data-journey-row][aria-expanded=true] > [data-row] { color:var(--primary); }
-  .development nav [data-journey-row] > [role=group]:not([hidden]) {
-    flex-direction:row; flex-wrap:wrap; gap:var(--talk-space-4);
-    margin:0 var(--talk-space-8) var(--talk-space-8); background:var(--sidebar);
-    border-radius:var(--r-md); padding:var(--talk-space-4);
-  }
-  .development nav [data-journey-row] [data-view]:not([hidden]) {
-    display:flex; width:auto; flex:1 1 auto; justify-content:center; min-height:var(--desk-target); gap:var(--talk-space-6);
-  }
 
   .development nav [data-rail-fold] { margin-inline-end:0; }
   .development nav [data-glyph-slot] { display:grid; place-items:center; }
   .development nav [data-glyph-slot]::before { content:''; width:var(--talk-space-6); height:var(--talk-space-6); border-radius:50%; background:var(--muted); }
 }
 
-.development header [data-crumb][data-mission-parent]:not([hidden]) { display:block; min-height:var(--desk-target); max-width:none; color:var(--primary); }
+.development header [data-crumb-mission][hidden] { display: none; }
+.development header [data-crumb-mission]:not([hidden]) ~ [data-crumb] { max-width: 30vw; }
+.development header [data-crumb-mission] { max-width: 20vw; }
+.development header [data-crumb][data-mission-parent]:not([hidden]) { display:block; min-height:var(--desk-target); color:var(--primary); }
+@media (max-width: 47.99em) {
+  .development header [data-crumb][data-mission-parent]:not([hidden]) { width: var(--talk-space-24); flex: none; padding: 0; overflow: hidden; text-overflow: clip; white-space: nowrap; text-indent: var(--talk-space-6); }
+  .development header [data-crew-crumb] { display: none; }
+  .development header [data-crumb][data-mission-parent]::before { content: '‹'; padding-inline-end: 2em; }
+}
 .development [data-holds] p { color:var(--ink-2); margin-block:var(--talk-space-8); }
 .development [data-holds] button { width:100%; text-align:left; display:grid; grid-template-columns:1fr auto; align-items:center; gap:var(--talk-space-8); border:0; border-top:var(--talk-rule) solid var(--divider); border-radius:0; padding:var(--talk-space-12) 0; }
 .development [data-holds] button small { display:block; color:var(--ink-2); margin-top:var(--talk-space-4); font-size:1em; }
@@ -3314,34 +3245,10 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 
 /* Mission-first Home: the selected Mission, its outcome and its open Voyages as plain full-width rows.
    Short lines first; nothing here is a toggle, grid of counts or raw ID. */
-.development .home-brief [data-home-mission], .development .home-brief [data-home-missions] { display: grid; gap: var(--talk-space-8); min-width: 0; }
-.development .home-brief [data-home-eyebrow] { color: var(--ink-2); font: var(--desk-label); }
-.development .home-brief #home-focus { font-family: var(--font-display); font-size: calc(var(--home-voyage) * var(--scale)); line-height: 1.2; }
-.development .home-brief #home-focus button { display: inline-flex; align-items: center; gap: var(--talk-space-6); padding: 0; min-height: var(--desk-target); color: var(--ink); background: none; border: 0; font: inherit; text-align: start; }
-.development .home-brief #home-focus button:hover > span { text-decoration: underline; }
-.development .home-brief #home-focus svg { flex: none; color: var(--ink-2); }
-.development .home-brief [data-home-lead] { color: var(--ink-2); max-width: var(--home-measure); }
-.development .home-brief [data-home-mission] h3, .development .home-brief [data-home-missions] > h2 { margin: var(--talk-space-8) 0 0; font: var(--desk-label); font-weight: 600; color: var(--ink-2); }
-.development .home-brief :is([data-home-rows], [data-home-missions] ul) { display: grid; border: var(--talk-rule) solid var(--divider); border-radius: var(--r-md); background: var(--elevated); overflow: hidden; }
-.development .home-brief :is([data-home-rows], [data-home-missions] ul) li + li { border-top: var(--talk-rule) solid var(--divider); }
-.development .home-brief :is([data-home-rows], [data-home-missions] ul) button {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--talk-space-10);
-  width: 100%; min-height: var(--desk-target); margin: 0; padding: var(--talk-space-10) var(--talk-space-16);
-  border: 0; border-radius: 0; background: none; color: var(--ink); text-align: start; font: inherit;
-}
-.development .home-brief :is([data-home-rows], [data-home-missions] ul) button:hover { background: var(--canvas); }
-.development .home-brief :is([data-home-rows], [data-home-missions] ul) button:focus-visible { outline: var(--talk-rule) solid var(--focus); outline-offset: calc(-2 * var(--talk-rule)); }
-.development .home-brief :is([data-home-rows], [data-home-missions] ul) button > span { display: grid; gap: var(--talk-space-4); min-width: 0; }
-.development .home-brief :is([data-home-rows], [data-home-missions] ul) strong { overflow-wrap: anywhere; }
-.development .home-brief :is([data-home-rows], [data-home-missions] ul) small { color: var(--ink-2); font-size: max(.91em, var(--desk-min-type)); overflow-wrap: anywhere; }
-.development .home-brief :is([data-home-rows], [data-home-missions] ul) svg { flex: none; color: var(--ink-2); }
-.development .home-brief [data-home-rows] [aria-current=true] strong { color: var(--primary); }
-.development .home-brief [data-home-reported] { max-width: var(--home-measure); }
+
 @media (max-width: 47.99em) {
-  .development .home-brief :is([data-home-rows], [data-home-missions] ul) button { padding-inline: var(--talk-space-12); column-gap: var(--talk-space-8); }
 }
 
-.development header .current #mission-home { min-height:var(--desk-target); color:var(--primary); background:none; border:0; padding:0; font:inherit; }
 
 
 .development [data-plan-tools] {
@@ -3383,33 +3290,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-evidence-view] summary { cursor:pointer; padding-block:var(--talk-space-10); }
 .development [data-ship-sheet]::backdrop { background:color-mix(in srgb,var(--canvas) 72%,transparent); }
 /* Search: the field and filters stay put while the results scroll. */
-.development [data-ship-sheet]:has([data-ship-search]) { width:min(60em,94vw); height:85dvh; }
-.development [data-ship-sheet]:has([data-ship-search])[open] { display:flex; flex-direction:column; }
-.development [data-ship-sheet]:has([data-ship-search]) > button { float:none; position:relative; z-index:1; align-self:flex-end; margin-bottom:calc(-1 * var(--desk-target)); }
-.development [data-ship-search] { display:flex; flex-direction:column; flex:1; min-height:0; }
-.development [data-ship-search] h2 { font:var(--desk-label); color:var(--ink-2); min-height:var(--desk-target); margin:0 0 var(--talk-space-8); display:flex; align-items:center; }
-.development [data-ship-search] input { width:100%; min-height:var(--desk-target); color:var(--ink); background:var(--canvas); border:var(--talk-rule) solid var(--divider); border-radius:var(--r-md); padding:var(--talk-space-10); }
-.development [data-ship-search] [data-filters] { display:flex; flex-wrap:wrap; gap:var(--talk-space-2); margin-block:var(--talk-space-10) var(--talk-space-4); }
-.development [data-ship-search] [data-filters] button { min-height:var(--desk-target); padding-inline:var(--talk-space-8); color:var(--ink-2); border-radius:var(--r-md); }
-.development [data-ship-search] [data-filters] button:hover { color:var(--ink); }
-.development [data-ship-search] [data-filters] button[aria-pressed=true] { color:var(--ink); background:var(--elevated); }
-.development [data-ship-search] [data-filters] span { color:var(--ink-2); font-variant-numeric:tabular-nums; }
+
 /* Its line stays while the count is only spoken, so the list never jumps. */
-.development [data-ship-search] [data-told] { min-height:1lh; }
-.development [data-ship-search] [data-count] { margin:0; }
-.development [data-ship-search] :is([data-told],[data-gaps]) { color:var(--ink-2); margin:0 0 var(--talk-space-8); }
-.development [data-ship-search] [data-gaps] p { margin:0; color:var(--ink); overflow-wrap:anywhere; }
-.development [data-ship-search] :is([data-gaps] button,[data-more]) { color:var(--primary); min-height:var(--desk-target); }
-.development [data-ship-search] .visually-hidden { position:absolute; width:var(--talk-rule); height:var(--talk-rule); margin:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-.development [data-found-list] { flex:1; min-height:0; overflow-y:auto; }
-.development [data-found-list] ul { list-style:none; margin:0; padding:0; }
-.development [data-found-list] li { border-top:var(--talk-rule) solid var(--divider); }
-.development [data-found-list] li button { display:grid; gap:var(--talk-space-4); width:100%; padding:var(--talk-space-12) var(--talk-space-8); text-align:left; color:var(--ink); overflow-wrap:anywhere; }
-.development [data-found-list] li button:hover { background:var(--elevated); }
-.development [data-found-list] :is(small,[data-passage]) { color:var(--ink-2); }
-.development [data-found-list] [data-passage] { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
-.development [data-found-list] button:focus-visible { outline:var(--pref-ring) solid var(--focus); outline-offset:calc(-1 * var(--pref-ring)); }
-.development [data-found-list] mark { color:var(--ink); background:color-mix(in srgb,var(--primary) 30%,transparent); }
+
 .development [data-found] { border:var(--talk-rule) solid var(--divider); border-radius:var(--r-md); padding:var(--talk-space-16); margin-block:var(--talk-space-10) var(--home-gap); overflow-wrap:anywhere; }
 /* In reach from a record far down a long history: a bar across the page's own top edge. */
 .development [data-found-bar] { position:sticky; top:calc(-1 * var(--desk-top)); z-index:1; margin:calc(-1 * var(--desk-top)) calc(-1 * var(--desk-pad)) var(--talk-space-12); padding:var(--talk-space-4) var(--desk-pad); background:var(--canvas); border-bottom:var(--talk-rule) solid var(--divider); }
@@ -3434,16 +3317,12 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 @media (prefers-reduced-motion:no-preference) {
   main-host.development:not([data-reduce=on]) [data-duty=assigned] strong::before { animation:crew-breathe var(--t-crew-signal) steps(9) infinite; }
 }
-.development [data-home-voyage] > [data-home-underway] { grid-column:1/-1; width:100%; }
 .development .home-brief [data-voyage-heading] { font-size:1.3em; line-height:1.25; }
 .development :is([data-home-underway],[data-home-waits]) ul { list-style:none; margin:0; padding:0; }
 .development :is([data-home-underway],[data-home-waits]) button { display:flex; align-items:center; justify-content:space-between; gap:var(--talk-space-12); text-align:left; width:100%; min-height:var(--desk-target); padding-block:var(--talk-space-8); }
 .development :is([data-home-underway],[data-home-waits]) button:hover strong { color:var(--primary); }
 .development [data-home-waits] li { border-top:var(--talk-rule) solid var(--divider); }
 .development :is([data-home-underway],[data-home-waits],[data-held-step]) small, .development [data-home-tally] { display:block; color:var(--ink-2); font-size:max(.92em,var(--desk-min-type)); }
-.development .home-brief [data-home-voyage] > :is([data-home-eyebrow],[data-home-label]) { grid-column:1/-1; }
-.development .home-brief [data-home-voyage] > [data-voyage-heading] { grid-column:1; grid-row:auto; margin:0; }
-.development .home-brief [data-home-voyage] > [data-home-continue] { grid-column:2; grid-row:auto; }
 .development .private[data-ship-home] > h1 { font-family:var(--font-display); font-size:1.75em; margin:var(--talk-space-12) 0; }
 .development [data-ship-home] [data-home-brief] { display:contents; }
 .development [data-ship-focus] { display:grid; grid-template-columns: minmax(0,1fr); overflow:hidden; border-radius:var(--talk-space-12); background:var(--elevated); }
@@ -3476,20 +3355,93 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-ship-home] [data-home-waits] strong { font-weight:500; line-height:1.45; }
 .development [data-ship-home] [data-prerequisite] { display:block; line-height:1.45; }
 .development [data-ship-home] [data-prerequisite] span { white-space:nowrap; }
-.development :is([data-module-menu],[data-inspector],[data-page-library]) { background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--control-border); border-radius:var(--talk-space-12); max-height:90dvh; padding:var(--talk-space-16); margin:auto; width:min(38em,94vw); overflow:auto; }
-.development dialog[data-module-menu] { position:fixed; padding:var(--talk-space-6); width:min(18em,92vw); margin:0; }
+.development [data-page-library] { background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--control-border); border-radius:var(--talk-space-12); max-height:90dvh; padding:var(--talk-space-16); margin:auto; width:min(38em,94vw); overflow:auto; }
+.development [data-page-library] button { padding:var(--talk-space-10); text-align:left; border-radius:var(--r-md); min-height:var(--desk-target); }
+.development [data-page-library] button:is(:focus-visible,:hover,[aria-current]) { background:var(--selection); color:var(--primary); }
+/* The menu on any part of the window, at the size of a Mac's own. */
+.development { --menu-row:26px; --menu-width:216px; --menu-widest:300px; --menu-shadow:0 8px 28px #0005, 0 1px 3px #0003; --panel-width:420px; --panel-inset:20px; --panel-picture:128px; --panel-lines:200px; }
+.development dialog[data-module-menu] { position:fixed; margin:0; padding:var(--talk-space-5); width:max-content; min-width:var(--menu-width); max-width:min(var(--menu-widest),92vw); overflow:visible; background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--divider); border-radius:var(--talk-space-10); box-shadow:var(--menu-shadow); outline:none; }
 .development [data-module-menu]::backdrop { background:transparent; }
-.development [data-module-menu] strong { display:block; color:var(--ink-2); padding:var(--talk-space-12); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.development :is([data-module-menu],[data-inspector],[data-page-library]) button { padding:var(--talk-space-10); text-align:left; border-radius:var(--r-md); min-height:var(--desk-target); }
-.development [data-module-menu] button { display:block; width:100%; }
-.development :is([data-module-menu],[data-inspector],[data-page-library]) button:is(:focus-visible,:hover,[aria-current]) { background:var(--selection); color:var(--primary); }
-.development [data-inspector] small { color:var(--ink-2); margin-left:var(--talk-space-16); }
-.development [data-inspector] h2 { margin-block:var(--talk-space-16); }
-.development [data-inspector] dl { display:grid; grid-template-columns:1fr 2fr; gap:var(--talk-space-12); overflow-wrap:anywhere; }
-.development [data-inspector] dt { color:var(--ink-2); }
-.development [data-inspector] dd { margin:0; }
-.development [data-module-size=large] { font-size:1.15em; }
-.development [data-module-size=small] { font-size:.95em; }
+.development [data-module-menu] > [role=menu] { position:static; width:auto; padding:0; border:0; background:none; box-shadow:none; }
+.development [data-module-menu] > p { margin:0; padding:var(--talk-space-4) var(--talk-space-8) var(--talk-space-5); color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.development [data-module-menu] button { display:flex; align-items:center; gap:var(--talk-space-8); width:100%; min-height:var(--menu-row); padding:0 var(--talk-space-8); border:0; border-radius:var(--r-md); background:none; font-size:calc(var(--talk-label) * var(--scale,1)); text-align:left; outline:none; transition:none; }
+.development [data-module-menu] button svg { color:var(--ink-2); flex:none; }
+.development [data-module-menu] button:focus { background:var(--selection); }
+.development [data-module-menu] button:focus-visible { outline:var(--pref-ring) solid var(--focus); outline-offset:calc(-1 * var(--pref-ring)); }
+.development [data-module-menu] hr { margin:var(--talk-space-5) var(--talk-space-8); border:0; border-top:var(--talk-rule) solid var(--divider); }
+/* A panel beside the screen it is about, which stays in view and in use. */
+.development dialog[data-panel] { position:fixed; inset:auto var(--panel-inset) var(--panel-inset) auto; margin:0; padding:0; width:min(var(--panel-width),calc(100vw - 2 * var(--panel-inset))); max-height:calc(100dvh - 4 * var(--panel-inset)); z-index:20; background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--divider); border-radius:var(--talk-space-12); box-shadow:var(--desk-shadow); overflow:hidden; }
+.development dialog[data-panel][open] { display:flex; flex-direction:column; }
+.development [data-panel] > header { background:none; border:0; min-height:0; height:auto; color:var(--ink); font:inherit; display:flex; align-items:center; justify-content:space-between; padding:var(--talk-space-10) var(--talk-space-10) var(--talk-space-6) var(--talk-space-16); }
+.development [data-panel] h2 { margin:0; font-family:var(--font); font-size:1.07em; font-weight:600; outline:none; }
+.development [data-panel] h3 { margin:var(--talk-space-16) 0 var(--talk-space-4); font-size:max(.86em,var(--desk-min-type)); font-weight:600; color:var(--ink-2); }
+.development [data-panel] :is(button,summary) { cursor:default; }
+.development [data-panel] button { min-height:var(--desk-row); padding:0 var(--talk-space-12); border:var(--talk-rule) solid var(--control-border); border-radius:var(--r-md); background:none; }
+.development [data-panel] button:hover { background:var(--selection); }
+.development [data-panel] button.primary { background:var(--primary); color:var(--on-primary); border-color:transparent; font-weight:600; }
+.development [data-panel] button:disabled { opacity:.45; }
+.development [data-panel] > header button { display:grid; place-items:center; width:var(--desk-row); padding:0; border:0; color:var(--ink-2); }
+.development [data-panel-body] { flex:1; min-height:0; overflow:auto; padding:var(--talk-space-4) var(--talk-space-16) var(--talk-space-12); }
+.development [data-panel-body] > p { margin:var(--talk-space-4) 0 var(--talk-space-8); }
+.development [data-panel] > footer { display:flex; align-items:center; justify-content:flex-end; gap:var(--talk-space-8); padding:var(--talk-space-10) var(--talk-space-16) var(--talk-space-12); border-top:var(--talk-rule) solid var(--divider); }
+.development [data-panel] > footer:empty { display:none; }
+.development [data-panel] > footer p { flex:1; margin:0; min-width:0; color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); overflow-wrap:anywhere; }
+.development [data-panel] > footer button { flex:none; }
+.development [data-panel] code { font-family:var(--mono); user-select:text; }
+.development [data-panel] textarea { display:block; width:100%; min-height:6lh; max-height:14lh; field-sizing:content; resize:none; padding:var(--talk-space-10); color:var(--ink); background:var(--canvas); font:inherit; border:var(--talk-rule) solid var(--control-border); border-radius:var(--r-md); }
+.development [data-panel] :is([data-quiet],small) { color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); }
+.development [data-panel] [data-failed] { color:var(--failure); }
+.development [data-panel] ul { list-style:none; margin:0; padding:0; }
+.development [data-panel] li + li { border-top:var(--talk-rule) solid var(--divider); }
+.development [data-panel] :is(strong,small) { display:block; overflow-wrap:anywhere; }
+.development [data-panel] strong { font-weight:500; }
+.development [data-report-parts] li { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:0 var(--talk-space-12); padding-block:var(--talk-space-8); }
+.development [data-report-parts] label { min-width:0; font:inherit; color:inherit; display:flex; gap:var(--talk-space-10); align-items:baseline; }
+.development [data-report-parts] input { accent-color:var(--primary); flex:none; width:var(--talk-space-14); height:var(--talk-space-14); min-height:0; padding:0; margin:0; translate:0 var(--talk-space-2); }
+.development [data-report-parts] [data-out] :is(strong,small,button,details) { opacity:.45; }
+.development [data-report-parts] details[open] { grid-column:1/-1; min-width:0; }
+.development [data-panel] summary { color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); border-radius:var(--r-sm); }
+.development [data-report-parts] summary { list-style:none; color:var(--primary); padding:var(--talk-space-4) var(--talk-space-6); }
+.development [data-report-parts] details[open] summary { width:max-content; margin-left:auto; margin-top:calc(-1 * var(--desk-row)); margin-bottom:var(--talk-space-6); }
+.development [data-panel] pre { margin:var(--talk-space-6) 0 0; padding:var(--talk-space-10); max-height:var(--panel-lines); overflow:auto; background:var(--code); color:var(--on-code); border-radius:var(--r-md); font:var(--desk-min-type)/1.5 var(--mono); user-select:text; }
+.development [data-panel] button[data-picture] { padding:0; height:auto; width:var(--panel-picture); overflow:hidden; border-color:var(--divider); }
+.development [data-panel] button[data-picture][data-large] { width:100%; grid-column:1/-1; margin-top:var(--talk-space-8); }
+.development [data-panel] [data-picture] img { display:block; width:100%; }
+.development [data-report-list] li { padding-block:var(--talk-space-4); }
+.development [data-report-list] li > details > summary { display:flex; align-items:center; justify-content:space-between; gap:var(--talk-space-12); list-style:none; padding:var(--talk-space-6) 0; color:var(--ink); font-size:1em; }
+.development [data-report-list] summary strong { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.development [data-report-list] details > div { display:grid; gap:var(--talk-space-10); padding-block:var(--talk-space-4) var(--talk-space-10); }
+.development [data-report-state] { flex:none; color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); }
+/* The owner's notes: a marker over each thing, and the note beside it. */
+.development { --note-width:300px; --note-mark:20px; }
+.development [data-module-menu] button small { margin-left:auto; color:var(--ink-2); }
+.development [data-note-marks] button { position:fixed; z-index:6; display:flex; align-items:center; justify-content:center; gap:var(--talk-space-2); min-width:var(--note-mark); height:var(--note-mark); min-height:0; padding:0 var(--talk-space-4); background:var(--primary); color:var(--on-primary); border:0; border-radius:var(--r-sm); font-size:var(--desk-min-type); font-weight:600; }
+.development [data-note-marks] button[hidden] { display:none; }
+.development [data-note-marks] button[data-changed] { background:var(--elevated); color:var(--attention); box-shadow:inset 0 0 0 var(--talk-rule) var(--attention); }
+.development [data-note-marks] svg { width:var(--talk-space-14); height:var(--talk-space-14); }
+.development [data-note-pop] { position:fixed; inset:auto; margin:0; padding:var(--talk-space-10) var(--talk-space-12); width:min(var(--note-width),calc(100vw - 2 * var(--talk-space-8))); max-height:60dvh; overflow:auto; background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--divider); border-radius:var(--talk-space-10); box-shadow:var(--menu-shadow); }
+.development [data-note-marks] button:hover { filter:brightness(1.12); background:var(--primary); }
+.development [data-note-marks] button[data-changed]:hover { background:var(--elevated); }
+.development [data-note-pop] p { margin:0; }
+.development [data-note-pop] article { margin:0; padding:0; border:0; background:none; box-shadow:none; }
+.development [data-note-pop] :is([data-note-on],small), .development [data-note-changed] { color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); }
+.development [data-note-pop] [data-note-on] { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-bottom:var(--talk-space-4); }
+.development :is([data-note-pop],[data-panel]) [data-note-changed] { color:var(--attention); overflow-wrap:anywhere; }
+.development [data-note-pop] [data-note-changed] { margin-bottom:var(--talk-space-6); }
+.development [data-note-pop] article + article { margin-top:var(--talk-space-8); padding-top:var(--talk-space-8); border-top:var(--talk-rule) solid var(--divider); }
+.development [data-note-pop] footer { display:flex; align-items:center; gap:var(--talk-space-4); min-height:var(--menu-row); margin-top:var(--talk-space-4); }
+.development [data-note-pop] button { min-height:var(--menu-row); margin-left:calc(-1 * var(--talk-space-6)); padding:0 var(--talk-space-6); border:0; border-radius:var(--r-sm); background:none; color:var(--primary); font-size:max(.86em,var(--desk-min-type)); }
+.development [data-note-pop] button:hover { background:var(--selection); }
+.development [data-note-changed]:empty { display:none; }
+.development [data-panel] [data-does] { display:flex; align-items:center; gap:var(--talk-space-8); }
+.development [data-panel] [data-note-changed] + [data-does] { margin-top:var(--talk-space-6); }
+.development [data-note-words] { margin:0; }
+@media (max-width: 47.99em) {
+  .development dialog[data-panel] { inset:auto 0 0 0; width:100%; max-width:none; max-height:88dvh; border-radius:var(--talk-space-12) var(--talk-space-12) 0 0; }
+  .development [data-panel] :is(button,summary):not([data-picture]), .development [data-report-parts] label, .development [data-module-menu] button { min-height:var(--desk-target); }
+  .development [data-panel] > header button { width:var(--desk-target); }
+  .development [data-report-parts] summary { display:flex; align-items:center; }
+}
 .development dialog[data-page-library][open] { width:min(70em,94vw); height:82dvh; display:grid; grid-template-columns:minmax(12em,25%) 1fr; grid-template-rows:auto 1fr; gap:var(--talk-space-16); background:var(--canvas); }
 .development [data-page-library] > header { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; color:var(--ink-2); }
 .development [data-page-library] :is(aside,section) { padding:var(--talk-space-12); min-width:0; overflow:auto; }
@@ -3593,24 +3545,10 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .pages [data-ask] span { margin-right:.6em; }
 .development .pages [data-ask] > div { display:flex; margin-right:calc(-1 * var(--talk-space-8)); }
 .development .pages [data-ask] button[aria-disabled=true] { cursor:default; opacity:.5; }
-.development [data-page-list] { list-style:none; margin:0; padding:0; }
-.development [data-page-list] li + li { border-top:var(--talk-rule) solid var(--divider); }
-.development [data-page-list] button { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:var(--talk-space-4) var(--talk-space-16); width:100%; padding:var(--talk-space-12) 0; text-align:left; color:var(--ink); border-radius:0; }
-.development [data-page-list] strong { font-weight:500; }
-.development [data-page-list] small { color:var(--ink-2); }
-.development [data-page-list] small[data-unsaved] { color:var(--ink); }
 /* What someone else has just changed, and who, for a moment. It takes no room, so nothing moves. */
 .development [data-page-block][data-fresh] { --fresh:color-mix(in srgb,var(--primary) 12%,transparent); border-image:linear-gradient(var(--fresh),var(--fresh)) fill 0 / 0 / 0 var(--talk-space-8); }
 .development [data-page-block][data-by]:not([data-held])::after { content:attr(data-by); position:absolute; right:var(--talk-space-4); bottom:100%; margin-bottom:calc(-1 * var(--talk-space-8)); padding:0 var(--talk-space-6); border-radius:var(--r-sm); background:var(--primary); color:var(--canvas); font:var(--desk-label); font-weight:500; line-height:1.5; letter-spacing:0; white-space:nowrap; pointer-events:none; }
-.development [data-page-list] [data-by-row] { background:color-mix(in srgb,var(--primary) 12%,transparent); box-shadow:0 0 0 var(--talk-space-8) color-mix(in srgb,var(--primary) 12%,transparent); clip-path:inset(0 calc(-1 * var(--talk-space-8))); }
-.development [data-page-list] [data-by-row] small { display:none; }
-.development [data-page-list] [data-by-row]::after { content:attr(data-by-row) ', just now'; color:var(--primary); font-size:.85em; }
 .development .nav[data-by-row]::after { content:attr(data-by-row); margin-left:auto; color:var(--primary); font:var(--desk-label); font-weight:400; white-space:nowrap; }
-/* Home's Pages follow the briefing. On an empty Ship they are the page, and New Page its one main action. */
-.development [data-home-pages] { max-width:var(--desk-width); margin-top:var(--talk-space-24); }
-.development [data-home-pages] h2 { font:var(--desk-label); font-weight:600; color:var(--ink-2); }
-.development [data-home-pages] [role=status] { margin-top:var(--talk-space-8); color:var(--ink-2); }
-.development [data-home-pages] .primary { margin-top:var(--talk-space-16); }
 /* With no crew, Conversations says so in place of the thread and its message box. */
 .development .page[data-no-crew] > .talk { display:none; }
 .development [data-crew-none] h1:focus { outline:none; }
@@ -3717,6 +3655,22 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 @media(max-width: 42em) {
   /* The place has its line before the first press, which then moves nothing. */
   .development [data-places]:has([data-step]:not([hidden])) [data-place-said] { flex-basis:100%; min-height:1lh; } }
+/* Leaving notes: an outline on what the pointer is on, over whatever is showing. */
+[data-noting], [data-noting] * { cursor:crosshair !important; }
+.development [data-note-mode] { position:fixed; inset:0; width:100%; height:100%; max-width:none; max-height:none; margin:0; padding:0; border:0; background:none; overflow:hidden; pointer-events:none; color:var(--ink); font:400 calc(var(--talk-label) * var(--scale,1))/1.45 var(--font); }
+.development [data-note-mode] > * { position:absolute; margin:0; }
+.development [data-note-mode] [hidden] { display:none; }
+.development [data-note-ring] { border:var(--pref-ring) solid var(--attention); border-radius:var(--r-md); background:color-mix(in srgb,var(--attention) 10%,transparent); }
+.development [data-note-tag] { max-width:min(var(--menu-widest),80vw); padding:var(--talk-space-2) var(--talk-space-6); border-radius:var(--r-sm); background:var(--attention); color:var(--canvas); font-size:var(--desk-min-type); font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.development [data-note-bar] { left:50%; bottom:var(--talk-space-24); transform:translateX(-50%); width:max-content; max-width:calc(100% - 2 * var(--talk-space-16)); padding:var(--talk-space-8) var(--talk-space-16); border:var(--talk-rule) solid var(--divider); border-radius:var(--talk-space-24); background:var(--elevated); box-shadow:var(--menu-shadow); }
+.development [data-note-write] { display:grid; gap:var(--talk-space-4); width:min(var(--note-width),calc(100% - 2 * var(--talk-space-8))); padding:var(--talk-space-10); border:var(--talk-rule) solid var(--divider); border-radius:var(--talk-space-10); background:var(--elevated); box-shadow:var(--menu-shadow); pointer-events:auto; }
+.development [data-note-write] textarea { display:block; width:100%; min-height:1lh; max-height:12lh; margin:0; padding:0; border:0; outline:none; resize:none; field-sizing:content; background:none; color:var(--ink); font:inherit; cursor:text !important; }
+.development [data-note-mode] [data-note-write] > small { margin:0; padding:0; max-width:none; color:var(--ink-2); font-size:var(--desk-min-type); }
+.development [data-note-mode] [data-note-write] > small[data-failed] { color:var(--failure); }
+.development :is([data-note-pop],[data-report-list]) [data-reply] { display:grid; margin:var(--talk-space-6) 0; padding-left:var(--talk-space-8); border-left:var(--pref-ring) solid var(--primary); overflow-wrap:anywhere; }
+.development [data-reply] small { color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); }
+.development [data-note-words] { white-space:pre-wrap; overflow-wrap:anywhere; }
+.development [data-note-marks] button[data-answered]:not([data-changed]) { background:var(--elevated); color:var(--primary); box-shadow:inset 0 0 0 var(--talk-rule) var(--primary); }
 
 /* First mate's quiz on a Voyage (goal-to-result, the quiz step), and its line on the overview. */
 .development .journey[data-view=quiz] { width: 100%; scroll-margin-top: var(--desk-top); }
@@ -3812,6 +3766,338 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 @keyframes quiz-on { from { opacity: 0; translate: 1.5em 0; } }
 @keyframes quiz-back { from { opacity: 0; translate: -1.5em 0; } }
 @keyframes quiz-settle { from { opacity: 0; scale: .4; } }
+/* Home: the harbor across the page, First mate's box, what needs the owner, then the work beside the Pages. */
+.development main:has(> .home-brief:not([hidden])) > .home-brief { overflow: visible; }
+.development [data-home-hero] { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--talk-space-16); align-items: end; }
+.development [data-home-hero] > [data-home-duties] { grid-column: 1 / -1; }
+.development [data-home-portrait] { grid-area: 1 / 1; position: relative; z-index: 1; width: var(--home-portrait); height: var(--home-portrait); object-fit: contain; object-position: bottom; margin-bottom: calc(var(--home-portrait) * -.034); }
+.development [data-home-title] { grid-area: 1 / 2; position: relative; z-index: 1; padding-bottom: var(--talk-space-12); }
+.development [data-home-title]:not(:has(~ [data-home-portrait])) { grid-column: 1 / -1; }
+.development [data-home-title] h1 { font-family: var(--font-display); font-size: calc(var(--home-title) * var(--scale)); line-height: 1.1; margin: 0; color: var(--ink); outline: none; }
+.development :is([data-home-ask], article[data-crew-page]) [data-crew-compose] { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; padding: var(--talk-space-8); margin: 0; border: var(--talk-rule) solid var(--control-border); border-radius: var(--home-radius); background: var(--elevated); }
+.development :is([data-home-ask], article[data-crew-page]) [data-crew-compose] textarea { grid-column: 1 / -1; border: 0; background: none; padding: var(--talk-space-10); min-height: 3.6em; field-sizing: content; max-height: 14em; resize: none; outline: none; box-shadow: none; }
+.development :is([data-home-ask], article[data-crew-page]) [data-crew-compose] [data-crew-action=send] { grid-column: 2; padding-inline: var(--talk-space-16); min-height: var(--desk-row); border-radius: var(--r-md); }
+.development :is([data-home-ask], article[data-crew-page]) [data-crew-compose]:has(textarea:not(:placeholder-shown)) [data-crew-action=send]:enabled { background: var(--primary); color: var(--on-primary); }
+.development :is([data-home-ask], article[data-crew-page]) [data-crew-compose] [data-crew-said] { grid-area: 2 / 1; align-self: center; padding-inline: var(--talk-space-10); }
+.development :is([data-home-ask], article[data-crew-page]) [data-crew-said]:empty { display: none; }
+/* The same box at the foot of a conversation, with what was said passing behind it. */
+.development article[data-crew-page] > [data-crew-compose] { position: sticky; margin-top: auto; box-shadow: 0 var(--talk-space-12) 0 var(--talk-space-12) var(--canvas); }
+.development :is([data-home-ask], article[data-crew-page]) [data-crew-compose]:focus-within { border-color: var(--focus); }
+.development [data-home-brief] { display: grid; gap: var(--home-gap); margin-top: var(--home-gap); align-content: start; }
+.development .home-brief > :is([data-home-brief], [data-home-pages]) { min-width: 0; }
+.development [data-home-head] { display: flex; align-items: center; justify-content: space-between; gap: var(--talk-space-12); min-height: var(--desk-row); margin-bottom: var(--talk-space-8); }
+.development .home-brief :is([data-home-head] h2, [data-home-needs] > h2, [data-home-waits] > h2) { font: 600 calc(var(--home-heading) * var(--scale))/1.4 var(--font-display); color: var(--ink); }
+.development .home-brief [data-count] { font: var(--desk-label); }
+.development [data-home-head] button { display: inline-flex; align-items: center; gap: var(--talk-space-6); min-height: var(--desk-row); padding: 0 var(--talk-space-10); margin-inline-end: calc(-1 * var(--talk-space-10)); border-radius: var(--r-sm); color: var(--ink-2); font-size: inherit; }
+.development [data-home-head] button:hover { background: var(--elevated); color: var(--ink); }
+.development [data-home-head] small { color: var(--ink-2); text-align: end; }
+.development [data-home-work] h3 { margin: var(--talk-space-24) 0 var(--talk-space-8); font: inherit; color: var(--ink-2); }
+.development [data-home-work] [data-home-head] + h3 { margin-top: 0; }
+.development [data-home-work] h3 button { display: inline-flex; align-items: center; gap: var(--talk-space-8); min-height: var(--desk-row); padding: 0 var(--talk-space-8); margin-inline-start: calc(-1 * var(--talk-space-8)); border-radius: var(--r-sm); color: var(--ink); font-weight: 600; text-align: start; }
+.development [data-home-work] h3 button:hover { background: var(--elevated); }
+.development [data-home-work] h3 small { color: var(--ink-2); font-weight: 400; }
+.development [data-home-work] [data-home-goal] { margin-bottom: var(--talk-space-12); }
+.development [data-home-work] ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17em), 1fr)); gap: var(--talk-space-12); }
+.development [data-home-work] li > button { display: grid; grid-template: auto auto 1fr / minmax(0, 1fr) auto; font: inherit; gap: var(--talk-space-4) var(--talk-space-8); align-items: start; width: 100%; height: 100%; padding: 0 var(--talk-space-14) var(--talk-space-14); overflow: hidden; text-align: start; white-space: normal; color: var(--ink); background: var(--elevated); border: var(--talk-rule) solid var(--divider); border-radius: var(--home-radius); }
+.development [data-home-work] li > button:hover { border-color: var(--control-border); background: var(--selection); }
+.development [data-home-work] li > button:active { background: var(--elevated); }
+.development [data-home-work] strong { font-weight: 600; overflow-wrap: anywhere; }
+.development [data-voyage-state] { display: inline-flex; align-items: center; gap: var(--talk-space-4); color: var(--ink-2); white-space: nowrap; }
+.development [data-voyage-state][data-asks] { color: var(--attention); }
+.development [data-home-report] { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--talk-space-8); color: var(--ink-2); overflow-wrap: anywhere; }
+.development [data-home-report] > span:last-child { min-width: 0; }
+.development [data-home-pages] { margin-top: var(--home-gap); }
+.development [data-home-pages] [role=status] { color: var(--ink-2); }
+/* One column for Home, the conversation and a Voyage, so the message box and everything over it share their edges. */
+.development main > :is(.home-brief, .journey):not([hidden]) { width: 100%; max-width: var(--talk-column); margin-inline: auto; }
+.development main > .pages:not([hidden], :has([data-page-text])) { width: 100%; max-width: var(--talk-column); margin-inline: auto; }
+.development .home-brief:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; }
+
+/* First mate's box, docked at the foot of Home on the conversation's own column, so opening the conversation leaves it where it is. */
+.development main > .home-brief:not([hidden]) { flex: 1 0 auto; grid-template-rows: auto auto 1fr auto; }
+.development [data-home-ask] { position: sticky; bottom: calc(-1 * var(--talk-space-12)); z-index: 3; align-self: end; margin: var(--home-gap) calc(-1 * var(--desk-pad)) calc(-1 * var(--talk-space-12)); padding: var(--talk-space-24) var(--desk-pad) 0; background: linear-gradient(transparent, var(--canvas) var(--talk-space-24)); pointer-events: none; }
+.development [data-home-ask]:empty { display: none; }
+.development [data-home-ask][data-home-ask]:not(:has(> [data-own])) { padding-bottom: var(--talk-space-12); }
+.development [data-home-ask] > * { max-width: var(--talk-column); margin-inline: auto; pointer-events: auto; }
+
+/* A Page's row, the same wherever Pages are listed. Its text keeps the heading's edge, and the highlight reaches past it. */
+.development [data-page-list] { list-style: none; margin: 0 calc(-1 * var(--talk-space-10)); padding: 0; }
+.development [data-page-list] li { position: relative; }
+.development [data-page-list] li > button:first-child { display: grid; grid-template-columns: var(--desk-glyph) minmax(0, auto) auto minmax(max-content, 1fr); gap: var(--talk-space-2) var(--talk-space-10); align-items: center; width: 100%; min-height: var(--home-row); padding: var(--talk-space-6) calc(var(--desk-row) + var(--talk-space-8)) var(--talk-space-6) var(--talk-space-10); text-align: start; color: var(--ink); background: none; border-radius: var(--r-md); }
+.development [data-page-list] li:is(:hover, :has(:focus-visible)) > button:first-child { background: var(--elevated); }
+.development [data-page-list] li > button:first-child:active { background: var(--selection); }
+.development [data-page-list] li > button:first-child:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--pref-ring)); }
+.development [data-page-list] svg { color: var(--ink-2); }
+.development [data-page-list] strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development [data-page-list] :is([data-edited], [data-note]) { grid-column: 4; justify-self: end; color: var(--ink-2); padding-inline-end: var(--talk-space-4); }
+.development [data-page-list] [data-note] { grid-column: 2 / -1; justify-self: start; }
+.development [data-page-list] li > [data-by-row]:first-child { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.development [data-page-list] [data-by-row] small { display: none; }
+.development [data-page-list] [data-by-row]::after { content: attr(data-by-row) ', just now'; grid-column: 4; justify-self: end; color: var(--primary); font: var(--desk-label); font-weight: 400; padding-inline-end: var(--talk-space-4); }
+.development .pages [data-unsaved]:not([role=status])::before { content: none; }
+.development small[data-unsaved] { justify-self: start; padding: 0 var(--talk-space-6); border-radius: var(--r-sm); background: var(--selection); color: var(--ink-2); font-size: var(--desk-min-type); }
+.development [data-page-list] [data-page-actions] { position: absolute; inset-block-start: calc((var(--home-row) - var(--desk-row)) / 2); inset-inline-end: var(--talk-space-6); }
+.development [data-page-actions][data-page-actions] { display: grid; place-items: center; width: var(--desk-row); height: var(--desk-row); min-height: 0; padding: 0; border-radius: var(--r-sm); color: var(--ink-2); background: var(--elevated); opacity: 0; }
+.development :is(li, [role=treeitem]):is(:hover, :focus-within, :focus-visible) > [data-page-actions] { opacity: 1; }
+.development [data-page-actions]:hover { color: var(--ink); background: var(--selection); }
+
+/* The Pages put away, under the list. */
+.development .pages [data-archived] { margin-top: var(--home-gap); }
+.development [data-archived] summary { display: flex; align-items: center; gap: var(--talk-space-8); width: fit-content; min-height: var(--desk-row); padding: 0 var(--talk-space-8); margin-inline-start: calc(-1 * var(--talk-space-8)); border-radius: var(--r-sm); color: var(--ink-2); cursor: pointer; }
+.development [data-archived] summary:hover { background: var(--elevated); color: var(--ink); }
+.development [data-archived] summary::before { content: '›'; width: var(--desk-glyph); text-align: center; }
+.development [data-archived][open] summary::before { rotate: .25turn; }
+.development [data-archived] li > button:first-child { padding-inline-end: 7em; color: var(--ink-2); }
+.development [data-restore][data-restore] { position: absolute; inset-block: 0; margin-block: auto; height: fit-content; inset-inline-end: var(--talk-space-6); min-height: var(--desk-row); padding: 0 var(--talk-space-10); border-radius: var(--r-sm); color: var(--ink-2); background: none; }
+.development [data-restore]:hover { background: var(--selection); color: var(--ink); }
+.development [data-page-away] { display: inline-flex; align-items: center; gap: var(--talk-space-4); color: var(--ink-2); }
+.development [data-page-away]:empty { display: none; }
+.development [data-page-away] [data-restore] { position: static; margin: 0; }
+/* A Page held over a place in the sidebar. Everywhere it can't go steps back. */
+.development nav [data-drop]:not([data-rail-mission]), .development nav [data-rail-mission][data-drop] > [data-row] { background: var(--selection); color: var(--ink); outline: var(--pref-ring) solid var(--primary); outline-offset: calc(-1 * var(--pref-ring)); border-radius: var(--r-md); }
+.development[data-page-held] nav :is([data-crew-rail], [data-place=home], [data-ship-find]) { opacity: .5; }
+/* What a move or an archive did, and the way back. */
+.development [data-page-told] { position: fixed; z-index: 5; inset-block-end: var(--talk-space-24); inset-inline: 0; width: fit-content; max-width: 92vw; margin-inline: auto; display: flex; align-items: center; gap: var(--talk-space-12); padding: var(--talk-space-6) var(--talk-space-6) var(--talk-space-6) var(--talk-space-16); min-height: var(--desk-target); color: var(--ink); background: var(--elevated); border: var(--talk-rule) solid var(--control-border); border-radius: var(--talk-space-12); box-shadow: var(--desk-shadow); }
+.development [data-page-told][hidden] { display: none; }
+/* Clear of the message box, where there is one. */
+.development:has(main > :is(.home-brief, .crew):not([hidden])) [data-page-told] { inset-block-end: 9em; }
+.development [data-page-told] p { margin: 0; overflow-wrap: anywhere; }
+.development [data-page-told] button { min-height: var(--desk-row); padding: 0 var(--talk-space-10); border-radius: var(--r-sm); color: var(--primary); background: none; font-weight: 600; }
+.development [data-page-told] button:hover { background: var(--selection); }
+/* Clear of the word at the bar's end that says how the Page stands. */
+@media (max-width: 47.99em) { .development [data-page-away] { margin-inline-end: 5em; } }
+@media (max-width: 47.99em) { .development :is([data-page-told] button, [data-restore], [data-archived] summary) { min-height: var(--desk-target); } }
+/* On a phone it has the foot of the window to itself, and the page ends above it. */
+@media (max-width: 47.99em) {
+  .development [data-page-told][data-page-told][data-page-told] { inset: auto 0 0; width: auto; max-width: none; justify-content: space-between; border-width: var(--talk-rule) 0 0; border-radius: 0; box-shadow: none; min-height: var(--told-bar); }
+  .development:has([data-page-told]:not([hidden])) main { margin-block-end: var(--told-bar); }
+}
+
+/* The sidebar's groups, each with what it adds. */
+.development nav [data-rail-label] { display: flex; align-items: center; justify-content: space-between; min-height: var(--talk-space-24); }
+.development nav [data-rail-add] { display: grid; place-items: center; width: var(--talk-space-24); height: var(--talk-space-24); min-height: 0; padding: 0; margin-inline-end: calc(-1 * var(--talk-space-4)); border-radius: var(--r-sm); color: var(--ink-2); }
+.development nav [data-rail-add]:hover { background: var(--elevated); color: var(--ink); }
+.development nav [data-rail-none] { padding: var(--talk-space-4) var(--talk-space-10); color: var(--muted); font-size: max(.91em, var(--desk-min-type)); }
+.development nav [data-rail-page] { position: relative; grid-template-columns: var(--talk-space-24) minmax(0, 1fr); }
+.development nav [data-rail-page]:has(> [data-unsaved]) { grid-template-columns: var(--talk-space-24) minmax(0, 1fr) auto; }
+.development nav [data-rail-page]:is(:hover, :focus-visible, :focus-within) { padding-inline-end: calc(var(--talk-space-24) + var(--talk-space-10)); }
+.development nav [data-rail-page] [data-page-actions] { position: absolute; inset-block-start: calc(50% - var(--talk-space-24) / 2); inset-inline-end: var(--talk-space-6); width: var(--talk-space-24); height: var(--talk-space-24); background: none; }
+/* A Page filed in a Mission or a Voyage, a step in from it. */
+.development nav [data-filed^='voyage '] { padding-inline-start: calc(var(--talk-space-10) + var(--talk-space-16)); }
+.development nav [data-ship-pages] { color: var(--ink-2); }
+.development kbd { font: var(--desk-keycap); color: var(--muted); }
+
+/* The command palette. */
+.development [data-palette] { width: min(40em, 92vw); max-height: min(34em, 76dvh); margin: 12dvh auto auto; padding: 0; overflow: hidden; color: var(--ink); background: var(--elevated); border: var(--talk-rule) solid var(--divider); border-radius: var(--talk-space-12); box-shadow: var(--desk-shadow); }
+.development [data-palette][open] { display: flex; flex-direction: column; }
+.development [data-palette]::backdrop { background: var(--desk-scrim); }
+.development [data-palette] label { display: flex; align-items: center; gap: var(--talk-space-10); padding: 0 var(--talk-space-16); border-bottom: var(--talk-rule) solid var(--divider); color: var(--ink-2); }
+.development [data-palette] input { flex: 1; min-width: 0; margin: 0; min-height: var(--palette-field); padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 1.1em; outline: none; box-shadow: none; }
+.development [data-palette] input::placeholder { color: var(--muted); opacity: 1; }
+.development [data-palette] [role=listbox] { flex: 1; min-height: 0; overflow-y: auto; padding: var(--talk-space-6); scroll-padding-block: var(--talk-space-6); }
+.development [data-palette] [role=listbox] h3 { margin: 0; padding: var(--talk-space-8) var(--talk-space-10) var(--talk-space-4); font: var(--desk-label); color: var(--muted); }
+.development [data-palette] [role=listbox] [role=option] { display: grid; grid-template-columns: var(--desk-glyph) minmax(0, auto) minmax(0, 1fr); gap: 0 var(--talk-space-10); align-items: center; width: 100%; min-height: var(--desk-row); padding: var(--talk-space-4) var(--talk-space-10); text-align: start; border-radius: var(--r-md); color: var(--ink); background: none; scroll-margin-block: var(--talk-space-6); outline: none; transition: none; }
+.development [data-palette] [role=listbox] [aria-selected=true] { background: var(--selection); }
+.development [data-palette] [role=listbox] svg { color: var(--ink-2); width: var(--desk-glyph); }
+.development [data-palette] [role=listbox] [data-diamond] { display: contents; }
+.development [data-palette] [role=listbox] [data-diamond] svg { color: var(--attention); }
+.development [data-palette] [role=listbox] strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development [data-palette] [role=listbox] :is(small:not([data-unsaved]), kbd) { grid-column: 3; justify-self: end; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.development [data-palette] [role=listbox] [data-unsaved] + small { display: none; }
+.development [data-palette] [role=listbox] [data-passage] { grid-column: 2 / -1; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development [data-palette] [role=listbox] mark { background: none; color: var(--primary); font-weight: 600; }
+.development [data-palette] [data-told] { margin: 0; padding: var(--talk-space-8) var(--talk-space-16); border-top: var(--talk-rule) solid var(--divider); color: var(--ink-2); font-size: var(--desk-min-type); }
+.development [data-palette] [data-told]:empty { display: none; }
+
+@media (max-width: 47.99em) {
+  .development [data-page-actions][data-page-actions] { opacity: 1; }
+  .development nav [data-rail-add] { width: var(--desk-target); height: var(--desk-target); margin-block: calc(-1 * var(--talk-space-10)); }
+  .development nav [data-rail-page][data-rail-page] { padding-inline-end: var(--desk-target); }
+  .development nav [data-rail-page] [data-page-actions] { inset-block-start: 0; inset-inline-end: 0; width: var(--desk-target); height: 100%; }
+  .development [data-page-list] li > button:first-child { grid-template-columns: var(--desk-glyph) minmax(0, max-content) auto; justify-content: start; min-height: calc(var(--desk-target) + var(--talk-space-8)); padding-inline-end: var(--desk-target); }
+  .development [data-page-list] :is([data-edited], [data-note]), .development [data-page-list] [data-by-row]::after { grid-column: 2 / -1; justify-self: start; }
+  .development [data-page-list] [data-page-actions] { inset-block-start: var(--talk-space-4); background: none; width: var(--desk-target); height: var(--desk-target); }
+  .development [data-palette] { width: 96vw; margin-top: 4dvh; max-height: 84dvh; }
+  .development [data-palette] [role=listbox] [role=option] { min-height: var(--desk-target); }
+  .development .home-brief [data-home-ask] [data-crew-compose] [data-crew-action=send], .development :is(.home-brief, .journey) :is([data-home-head], h3) button { min-height: var(--desk-target); }
+}
+/* The crew in the sidebar: a face, a name and what each is doing. */
+.development nav [data-crew-rail] { position: relative; grid-template-columns: var(--crew-face-sheet) minmax(0, 1fr) auto; row-gap: 0; padding-block: var(--talk-space-6); }
+.development nav [data-crew-rail] > :is(.crew-face, img[data-face]) { grid-row: 1 / 3; width: var(--crew-face-sheet); height: var(--crew-face-sheet); font-size: var(--crew-face-type-sheet); }
+.development nav [data-crew-rail] > [data-crew-glyph] { grid-area: 1 / 3 / 3; }
+.development nav [data-crew-rail]:not(:has(> [data-rail-work])) > span { grid-row: 1 / 3; }
+/* The sidebar's list goes under its foot, never cut by it. */
+.development nav::after { content: ''; position: sticky; bottom: calc(-1 * var(--talk-space-12)); flex: none; height: var(--talk-space-24); margin-top: auto; margin-bottom: calc(-1 * var(--talk-space-12)); background: linear-gradient(transparent, var(--sidebar)); pointer-events: none; }
+.development nav [data-crew-rail] > [data-rail-work] { grid-area: 2 / 2; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A Voyage's card opens on its own scene, as wide as the card. */
+.development [data-home-work] li > button > [data-life=mark] { grid-column: 1 / -1; width: auto; height: auto; aspect-ratio: 27 / 10; margin: 0 calc(-1 * var(--talk-space-14)) var(--talk-space-8); border-radius: 0; }
+/* The open Voyage's row, like any other Voyage's. */
+.development nav [data-journey-row]:has(> [data-row]) { display: block; padding: 0; }
+.development nav [data-journey-row]:has(> [data-row])[hidden] { display: none; }
+.development nav [data-journey-row] [data-rail-work] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The conversation's last words, by First mate's face. */
+.development [data-home-mate] > button { max-width: 100%; }
+.development [data-home-mate] [data-home-said] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.development [data-home-mate] button:hover [data-home-said] { color: var(--ink); }
+/* Nothing here yet: who keeps the place, and what starts it. */
+.development [data-empty-place] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--talk-space-16) var(--talk-space-24); padding: var(--talk-space-24); border: var(--talk-rule) solid var(--divider); border-radius: var(--home-radius); background: var(--elevated); }
+.development [data-empty-place] > [data-life=place] { flex: none; margin: 0; }
+.development [data-empty-place] > div:last-child { flex: 1 1 18em; display: grid; gap: var(--talk-space-16); justify-items: start; }
+.development [data-empty-place] :is(p, small) { margin: 0; max-width: 34em; font-size: 1.1em; color: var(--ink); }
+.development [data-empty-place] button { display: inline-flex; align-items: center; gap: var(--talk-space-6); min-height: var(--desk-row); padding: 0 var(--talk-space-16); border-radius: var(--r-md); background: var(--primary); color: var(--on-primary); font-weight: 600; }
+.development [data-empty-place] button:hover { background: color-mix(in srgb, var(--primary) 88%, var(--ink)); }
+/* A card is a card whichever Voyage is open, and its mark takes the state's colour. */
+:root[data-theme] .development .home-brief [data-home-work] [data-home-continue] { margin: 0; outline: 0; box-shadow: none; border: var(--talk-rule) solid var(--divider); justify-content: initial; }
+:root[data-theme] .development .home-brief [data-home-work] [data-home-continue]:hover { border-color: var(--control-border); }
+.development :is(.home-brief, .journey) [data-home-work] li > button > [data-voyage-state] { display: inline-flex; align-items: center; margin: 0; line-height: inherit; }
+.development :is(.home-brief, .journey) [data-home-work] li > button > [data-home-report] { display: flex; margin: 0; }
+.development :is(.home-brief, .journey) [data-home-report] > [data-monogram] { flex: none; align-self: flex-start; height: var(--desk-face); width: var(--desk-face); border-radius: 50%; background: var(--selection); }
+.development :is(.home-brief, .journey) [data-home-work] [data-voyage-state] :is(svg, [data-diamond]) { color: inherit; }
+/* Three of what needs the owner, two in a low window, then the rest when asked for. */
+.development [data-home-brief]:not([data-needs-shown]) [data-home-needs] li:nth-child(n+4), .development [data-needs-shown] [data-needs-all] { display: none; }
+@media (min-width: 48em) and (max-height: 52em) { .development [data-home-brief]:not([data-needs-shown]) [data-home-needs] li:nth-child(3) { display: none; } }
+@media not ((min-width: 48em) and (max-height: 52em)) { .development [data-needs-all="3"] { display: none; } }
+.development .home-brief [data-home-needs] li button { box-sizing: border-box; height: var(--home-open); min-height: 0; min-width: var(--home-open-wide); padding: 0 var(--talk-space-12); font-weight: 600; }
+.development [data-needs-all] { min-height: var(--desk-row); margin: var(--talk-space-6) 0 0 calc(-1 * var(--talk-space-10)); padding: 0 var(--talk-space-10); border-radius: var(--r-sm); color: var(--ink-2); }
+.development [data-needs-all]:hover { background: var(--elevated); color: var(--ink); }
+/* A Mission's name and what it is for, on one line. */
+.development [data-home-mission] { display: flex; align-items: center; gap: var(--talk-space-4) var(--talk-space-12); margin: var(--talk-space-24) 0 var(--talk-space-8); }
+.development [data-home-work] [data-home-head] + [data-home-mission] { margin-top: 0; }
+.development [data-home-work] [data-home-mission] h3 { flex: none; max-width: 60%; margin: 0; }
+.development [data-home-work] [data-home-mission] [data-home-goal] { flex: 1; min-width: 0; max-width: none; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 47.99em) {
+  .development [data-home-mission] { display: block; }
+  .development [data-home-work] [data-home-mission] h3 { max-width: none; }
+  .development [data-home-work] [data-home-mission] [data-home-goal] { white-space: normal; }
+  .development .home-brief [data-home-needs] li button, .development [data-needs-all] { height: auto; min-height: var(--desk-target); }
+}
+/* The app puts focus on a heading so it is read out. Nobody can press it, so it has no outline. */
+.development h1[tabindex="-1"]:focus { outline: 0; }
+.development .private.home-brief [data-home-needs][data-home-needs] > h2 { font: 600 calc(var(--home-heading) * var(--scale))/1.4 var(--font-display); display: flex; align-items: center; gap: var(--talk-space-8); min-height: var(--desk-row); margin-bottom: var(--talk-space-8); }
+/* The open Voyage's views, over its scene. */
+.development [data-voyage-views] { position: relative; z-index: 4; align-self: flex-start; margin-inline-start: max(0%, (100% - var(--talk-column)) / 2); display: flex; gap: var(--talk-space-2); padding: var(--talk-space-2); margin-top: calc(var(--talk-space-16) - var(--desk-top)); margin-bottom: calc(var(--desk-top) - var(--talk-space-16) - var(--home-views)); border-radius: var(--r-md); background: var(--elevated); box-shadow: 0 0 0 var(--talk-rule) var(--divider); }
+.development .journey [data-voyage-views] { margin: 0 0 var(--talk-space-16); width: fit-content; }
+.development [data-voyage-views]:is([hidden], :not(:has(button:not([hidden]) ~ button:not([hidden])))) { display: none; }
+.development [data-voyage-views] button { display: inline-flex; align-items: center; gap: var(--talk-space-6); height: calc(var(--home-views) - var(--talk-space-4)); min-height: 0; padding: 0 var(--talk-space-10); border-radius: var(--r-sm); color: var(--ink-2); }
+.development [data-voyage-views] button[hidden] { display: none; }
+.development [data-voyage-views] button:hover { color: var(--ink); }
+.development [data-voyage-views] [aria-current] { color: var(--ink); background: var(--selection); }
+.development main:has(> [data-voyage-views]:not([hidden])) > .journey:not(:has([data-life=voyage])) { padding-top: calc(var(--home-views) + var(--talk-space-16)); }
+.development [data-pick] { position: relative; display: grid; }
+.development [data-pick] select { appearance: none; padding-inline-end: var(--talk-space-24); }
+.development [data-pick] svg { position: absolute; inset-inline-end: var(--talk-space-8); align-self: center; pointer-events: none; color: var(--ink-2); }
+.development [data-journal] article[data-step] [data-verification] > svg { color: var(--success); vertical-align: middle; margin-inline-end: var(--talk-space-6); width: var(--desk-glyph); height: var(--desk-glyph); }
+/* The step being worked on is marked where it stands in the plan. */
+.development .journey article[data-current-work][data-current-work] { display: grid; margin: 0 calc(-1 * var(--talk-space-12)); padding: var(--talk-space-12); gap: 0 var(--talk-space-12); border-radius: var(--r-md); background: var(--elevated); }
+.development article[data-current-work] [data-local-change] { margin: 0; color: var(--ink-2); font-size: .9em; }
+/* What goes with a Voyage, beside its plan. */
+.development [data-voyage-ask] > button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--talk-space-10); width: 100%; padding: var(--talk-space-12); text-align: start; white-space: normal; color: var(--ink); border: var(--talk-rule) solid var(--divider); border-radius: var(--home-radius); background: var(--elevated); }
+.development [data-voyage-ask] > button:hover { border-color: var(--control-border); background: var(--selection); }
+.development [data-talk-actions] > [data-talk=more] { display: inline-grid; place-items: center; }
+.development .journey[data-journal=mission] { width: 100%; }
+.development [data-journal=mission] > [data-home-work] { margin-top: var(--home-gap); }
+.development [data-journal=mission] [data-home-head] h2 { margin: 0; }
+.development [data-journal=mission] [data-home-work] ul { margin: 0; padding: 0; list-style: none; }
+.development [data-mission-with] { display: grid; grid-template-columns: minmax(0, 1fr) var(--home-side); gap: var(--home-gap) var(--desk-gap); align-items: start; margin-top: var(--home-gap); }
+.development [data-mission-with]:has(> [hidden]) { grid-template-columns: minmax(0, 28em); }
+@media (max-width: 47.99em) { .development [data-mission-with][data-mission-with] { grid-template-columns: minmax(0, 1fr); } }
+.development [data-mission-with] h2 { margin-top: 0; }
+/* The Pages that belong to a Mission or a Voyage. Beside a plan there is only room for a name over its date. */
+.development [data-place-pages] [data-home-head] h2 { margin: 0; }
+.development .journey [data-place-pages] [data-page-list] { margin: 0 calc(-1 * var(--talk-space-10)); padding: 0; list-style: none; }
+.development [data-side] [data-place-pages] { margin-top: var(--home-gap); }
+.development [data-side] [data-page-list] li > button:first-child { grid-template-columns: var(--desk-glyph) minmax(0, 1fr) auto; }
+.development [data-side] [data-page-list] :is([data-edited], [data-note]) { grid-column: 2 / -1; justify-self: start; }
+.development [data-side] [data-page-list] li:is(:hover, :has([data-page-actions]:focus-visible)) [data-edited][data-edited] { visibility: visible; }
+/* Selecting a Mission marks its own row, not everything inside it. */
+[data-theme='fieldnotes'] .development nav [role=treeitem][aria-expanded][aria-current] { outline: 0; }
+.development nav [role=treeitem][aria-expanded][aria-current] > [role=group] { font-weight: 400; }
+[data-theme] .development nav [role=treeitem][aria-expanded][aria-current]:focus-visible > [data-row], :root[data-theme] .development .home-brief [data-home-work] [data-home-continue]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--pref-ring)); }
+:root[data-theme] .development .journey [data-home-work] li > [data-voyage-row][aria-current] { background: var(--elevated); box-shadow: none; }
+/* The app's scenery (components/life.ts). A host clips a picture that covers it. A picture is a stack
+   of layers, each its own surface, so moving one redraws nothing. browser/life.ts moves them. */
+:root {
+  --harbor: 212px;
+  --harbor-mid: 160px;
+  --harbor-low: 96px;
+  --harbor-over: 8px;
+  --harbor-lead: 204px;
+  --harbor-strip: 88px;
+  --voyage-art: 272px;
+  --place: 176px;
+  --voyage-mark: 56px;
+  --menu-drop: -6px;
+  --told-bar: 60px;
+}
+.development .life { position: relative; overflow: hidden; container-type: size; pointer-events: none; }
+.development .life[hidden], :root[data-art=initials] .development .life { display: none; }
+.development .life-picture { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: var(--picture); font-size: calc(var(--picture) / 100); }
+.development .life-picture > div { position: absolute; }
+.development .life-picture > div > div, .development .life-picture svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.development .life-picture [data-loop] { will-change: transform, opacity; transform-origin: 50% 100%; }
+.development .life-picture [data-loop=needle] { transform-origin: 50% 50%; }
+.development .life-picture [data-loop=pennant] { transform-origin: 0 50%; }
+.development .life-picture [data-loop=quill] { transform-origin: 10% 100%; }
+.development img[data-loop=nod] { transform-origin: 50% 100%; }
+/* Home opens on the harbor: across the whole pane, under the page, and gone into it at the foot. */
+.development main > .life { display: none; }
+.development main:has(> .home-brief:not([hidden])) { position: relative; }
+.development main:has(> .home-brief:not([hidden])) > [data-life=harbor] { display: block; position: absolute; inset: 0 0 auto; height: var(--harbor); }
+/* The page's own colour over the picture's foot, which costs less to move under than a mask. */
+.development :is([data-life=harbor], [data-life=voyage])::after { content: ''; position: absolute; inset: 0; background: linear-gradient(transparent 52%, color-mix(in srgb, var(--canvas) 72%, transparent) 74%, var(--canvas) 88%); }
+.development [data-life=voyage]::after { background: linear-gradient(transparent 70%, color-mix(in srgb, var(--canvas) 70%, transparent) 90%, var(--canvas) 99%); }
+.development [data-life=harbor] .life-picture { top: 0; transform: translate(-50%, -3%); --picture: max(100cqw, 100cqh * 720 / 206); aspect-ratio: 720 / 220; }
+/* Home in another world is one of its scenes, wide like a Voyage's. In a narrow pane it moves over to keep the ship in view. */
+.development [data-life=harbor][data-world] .life-picture { left: calc(50% + min((var(--picture) - 100cqw) / 2, var(--picture) * .13)); transform: translate(-50%, -14%); --picture: max(100cqw, 100cqh * 3.6); aspect-ratio: 3; }
+/* A short scene keeps its whole ship, so it goes into the page lower down. It is as tall as its host, wherever that is. */
+.development .life[data-height=short] .life-picture { left: calc(50% + var(--picture) * var(--strip-over, 0)); top: 0; transform: translateX(-50%); --picture: max(100cqw, 100cqh * 2100 / 248); aspect-ratio: 2100 / 248; }
+.development .life[data-height=short]:is([data-world], [data-life=mission]) .life-picture { --picture: max(100cqw, 100cqh * 3400 / 470); aspect-ratio: 3400 / 470; }
+/* A Mission's place heads its page, as a Voyage's scene does. */
+.development { --mission-art: 232px; }
+.development main:has(> .journey:not([hidden]) > [data-journal=mission] > [data-life=mission]) { position: relative; }
+:root:not([data-art=initials]) .development .journey[data-journal=mission]:has(> [data-life=mission]) { padding-top: calc(var(--mission-art) * .88 - var(--desk-top)); }
+.development .journey[data-journal=mission] { isolation: isolate; }
+.development .journey[data-journal=mission] > [data-life=mission] { position: absolute; inset: 0 0 auto; z-index: -1; height: var(--mission-art); }
+.development .life[data-height=short]::after { content: ''; position: absolute; inset: 0; background: linear-gradient(transparent 70%, color-mix(in srgb, var(--canvas) 72%, transparent) 86%, var(--canvas) 98%); }
+@media (max-width: 47.99em) { .development .life[data-height=short]:is([data-world], [data-life=mission]) { --strip-over: .076; } }
+:root:not([data-art=initials]) .development main:has(> .home-brief:not([hidden])) { background-image: none; padding-top: var(--harbor-lead); }
+.development main > .home-brief { position: relative; }
+/* A lower window gives the scene less, so the work under it starts on screen. */
+@media (min-width: 48em) and (max-height: 60em) { :root { --harbor: var(--harbor-mid); --harbor-lead: calc(var(--harbor-mid) - var(--harbor-over)); } }
+@media (min-width: 48em) and (max-height: 52em) { :root { --harbor: var(--harbor-low); --harbor-lead: calc(var(--harbor-low) - var(--harbor-over)); }
+  .development main > [data-life=harbor][data-height=short]:not([data-world]) .life-picture { top: calc(-1 * var(--harbor-over)); }
+  .development main > [data-life=harbor][data-height=short]::after { background: linear-gradient(transparent 84%, var(--canvas)); } }
+/* A Voyage opens on its own scene the same way. On Home it heads the Voyage's plan. */
+.development main:has(> .journey:not([hidden]) > [data-journal=ready] > [data-life=voyage]) { position: relative; }
+:root:not([data-art=initials]) .development .journey[data-journal=ready]:has(> [data-life=voyage]):not(:has(> [data-found])) { padding-top: calc(var(--voyage-art) - var(--desk-top)); }
+.development .journey[data-journal=ready] > [data-life=voyage] { position: absolute; inset: 0 0 auto; }
+/* A record opened from Search leads the page, and the scene gives way. */
+.development .journey[data-journal=ready]:has(> [data-found]) > [data-life=voyage] { display: none; }
+.development [data-life=voyage] { height: var(--voyage-art); }
+.development [data-plan-strip] > [data-life=voyage] { --voyage-art: 180px; border-radius: var(--r-md) var(--r-md) 0 0; }
+.development [data-life=voyage] .life-picture { --picture: max(100cqw, 100cqh * 3); aspect-ratio: 3; }
+/* On a phone the ship clears the Voyage's views. */
+@media (max-width: 540px) { .development .journey > [data-life=voyage] .life-picture { top: 60%; --picture: calc(100cqh * 3.6); } }
+/* A Voyage's mark: the same ship and water, small enough for a row. */
+.development [data-life=mark] { flex: none; width: var(--voyage-mark); height: calc(var(--voyage-mark) * .72); border-radius: var(--r-sm); }
+.development [data-life=mark] .life-picture { --picture: 100cqw; aspect-ratio: 840 / 600; }
+/* On a card the ship sits higher, with its whole hull and the water under it. */
+.development [data-home-work] [data-life=mark] .life-picture { top: 32%; }
+/* An empty place, small, beside the action that starts things. */
+.development [data-life=place] { width: var(--place); height: calc(var(--place) * .7); margin-block: var(--talk-space-12); }
+.development [data-life=place] .life-picture { --picture: 100cqw; aspect-ratio: 200 / 140; }
+/* What comes on screen fades in, and a menu drops the last few points. Both are over before a hand gets there. */
+@keyframes view-arrival { from { opacity: 0; } }
+@keyframes menu-arrival { from { opacity: 0; transform: translateY(var(--menu-drop)); } }
+@media (prefers-reduced-motion: no-preference) {
+  .development:not([data-reduce=on]):not([data-no-identity]) main > * { animation: view-arrival var(--t-standard) var(--ease-enter); }
+  .development:not([data-reduce=on]):not([data-no-identity]) :is([role=menu], dialog[open]) { animation: menu-arrival var(--t-fast) var(--ease-enter); }
+}
+.development[data-reduce=off]:not([data-no-identity]) main > * { animation: view-arrival var(--t-standard) var(--ease-enter); }
+.development[data-reduce=off]:not([data-no-identity]) :is([role=menu], dialog[open]) { animation: menu-arrival var(--t-fast) var(--ease-enter); }
+@media (max-width: 47.99em) {
+  :root { --harbor: 200px; --harbor-lead: 196px; --harbor-strip: 72px; --voyage-art: 170px; --place: 156px; }
+}
 /* The owner's conversation with a crew member (components/own-session.ts). */
 .development main:has(> section.crew:not([hidden]) > [data-own]) { overflow: hidden; padding-block: 0; }
 .development section.crew:has(> [data-own]) { box-sizing: border-box; height: 100%; max-width: none; margin: 0; padding: 0; }
@@ -3835,6 +4121,16 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development main:has(~ [data-beside]:not([hidden])) { visibility: hidden; }
   .development [data-beside-edge] { display: none; }
 }
+/* A strip of the harbor, then who the owner is talking to, then what was said. */
+.development main:has(> .crew:not([hidden]) > [data-own]) { position: relative; }
+.development main:has(> .crew:not([hidden]) > [data-own]) > [data-life=harbor] { display: block; flex: none; height: var(--harbor-strip); margin-inline: calc(-1 * var(--desk-pad)); }
+.development main:has(> .crew:not([hidden]) > [data-own]) > [data-life=harbor] .life-picture { transform: translate(-50%, -34%); }
+.development main:has(> .crew:not([hidden]) > [data-own]) > section.crew { flex: 1; width: 100%; height: auto; min-height: 0; animation: none; }
+.development .crew [data-own-scroll] > [data-own-head] { position: sticky; top: 0; z-index: 1; padding-block: var(--talk-space-8); background: var(--canvas); }
+.development [data-own] [data-own-head] button { min-height: var(--desk-row); }
+.development .crew [data-own-thread] { padding-top: var(--talk-space-16); }
+.development [data-own-item=role] > .rich-body { max-width: 46em; }
+.development [data-own-box][data-own-box] textarea { min-height: 0; }
 .development [data-own-about]:not(:empty) { padding-bottom: var(--talk-space-8); }
 .development [data-about] { display: inline-flex; align-items: center; gap: var(--talk-space-6); max-width: 100%; color: var(--ink-2); font-size: max(.91em, var(--desk-min-type)); }
 .development [data-about] b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--ink); }
@@ -3856,7 +4152,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own] :is(button, summary, pre, select, input):focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
 .development [data-own] pre { font-family: var(--mono); font-size: max(.86em, var(--desk-min-type)); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24em; overflow: auto; margin: 0; padding: var(--talk-space-8) var(--talk-space-12); border-radius: var(--r-sm); background: var(--sidebar); }
 .development [data-own] small { color: var(--ink-2); font-size: max(.86em, var(--desk-min-type)); }
-.development [data-own-thread] { list-style: none; flex: 1; margin: 0; padding: 0 0 var(--talk-space-24); display: flex; flex-direction: column; gap: var(--talk-space-16); }
+.development [data-own-thread] { list-style: none; flex: 1; margin-block: 0; padding: 0 0 var(--talk-space-24); display: flex; flex-direction: column; gap: var(--talk-space-16); }
 .development [data-own-thread] > [data-own-item=tool] + [data-own-item=tool] { margin-top: calc(-1 * var(--talk-space-14)); }
 .development [data-own-thread] > li { min-width: 0; }
 .development [data-own-item=you] { align-self: flex-end; max-width: 85%; display: flex; flex-direction: column; align-items: flex-end; gap: var(--talk-space-4); }
@@ -3950,70 +4246,115 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-list] button > span:not(.crew-face) { flex: 1; min-width: 0; display: grid; gap: var(--talk-space-2); }
 .development [data-own-list] button > span > span { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* The app's scenery (components/life.ts). A host clips a picture that covers it. A picture is a stack
-   of layers, each its own surface, so moving one redraws nothing. browser/life.ts moves them. */
-:root {
-  --harbor: 324px;
-  --harbor-lead: 250px;
-  --voyage-art: 272px;
-  --place: 176px;
-  --voyage-mark: 56px;
-  --menu-drop: -6px;
+/* Customize (browser/customize.ts). A Voyage's sections are placed by order, and the keys and readers follow it. */
+.development [data-home-brief] > [data-home-pages] { margin-top:var(--talk-space-8); }
+.development[data-arranged~=voyage] [data-columns], .development[data-arranged~=voyage] [data-side] { reading-flow:grid-order; }
+.development[data-arranged~=voyage] [data-lead] { display:contents; }
+.development[data-arranged~=voyage] :is([data-columns] > *,[data-lead] > *,[data-side] > *) { order:var(--unplaced); grid-column:1; min-width:0; }
+.development { --unplaced:99; --arranged-rows:repeat(5,auto) 1fr; }
+@media (min-width:75em) {
+  .development[data-arranged~=voyage] [data-columns] { grid-template-rows:var(--arranged-rows); }
+  .development[data-arranged~=voyage] [data-side] { display:grid; align-content:start; grid-column:2; grid-row:1 / -1; }
+  .development[data-arranged~=side-first] [data-columns]:has(> [data-side] > :not([hidden],[data-needs-you=none])) { grid-template-columns:var(--home-side) minmax(0,1fr); }
+  .development[data-arranged~=side-first] :is([data-columns] > *,[data-lead] > *) { grid-column:2; }
+  .development[data-arranged~=side-first] [data-columns] > [data-side] { grid-column:1; }
 }
-.development .life { position: relative; overflow: hidden; container-type: size; pointer-events: none; }
-.development .life[hidden], :root[data-art=initials] .development .life { display: none; }
-.development .life-picture { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: var(--picture); font-size: calc(var(--picture) / 100); }
-.development .life-picture > div { position: absolute; }
-.development .life-picture > div > div, .development .life-picture svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.development .life-picture [data-loop] { will-change: transform, opacity; transform-origin: 50% 100%; }
-.development .life-picture [data-loop=needle] { transform-origin: 50% 50%; }
-.development .life-picture [data-loop=pennant] { transform-origin: 0 50%; }
-.development .life-picture [data-loop=quill] { transform-origin: 10% 100%; }
-.development img[data-loop=nod] { transform-origin: 50% 100%; }
-/* Home opens on the harbor: across the whole pane, under the page, and gone into it at the foot. */
-.development main > .life { display: none; }
-.development main:has(> .home-brief:not([hidden])) { position: relative; }
-.development main:has(> .home-brief:not([hidden])) > [data-life=harbor] { display: block; position: absolute; inset: 0 0 auto; height: var(--harbor); }
-/* The page's own colour over the picture's foot, which costs less to move under than a mask. */
-.development :is([data-life=harbor], [data-life=voyage])::after { content: ''; position: absolute; inset: 0; background: linear-gradient(transparent 48%, color-mix(in srgb, var(--canvas) 66%, transparent) 76%, var(--canvas) 99%); }
-.development [data-life=voyage]::after { background: linear-gradient(transparent 70%, color-mix(in srgb, var(--canvas) 70%, transparent) 90%, var(--canvas) 99%); }
-.development [data-life=harbor] .life-picture { top: 0; transform: translate(-50%, -3%); --picture: max(100cqw, 100cqh * 720 / 206); aspect-ratio: 720 / 220; }
-/* Home in another world is one of its scenes, wide like a Voyage's. In a narrow pane it moves over to keep the ship in view. */
-.development [data-life=harbor][data-world] .life-picture { left: calc(50% + min((var(--picture) - 100cqw) / 2, var(--picture) * .13)); transform: translate(-50%, -14%); --picture: max(100cqw, 100cqh * 3.6); aspect-ratio: 3; }
-:root:not([data-art=initials]) .development main:has(> .home-brief:not([hidden])) { background-image: none; padding-top: var(--harbor-lead); }
-.development main > .home-brief { position: relative; }
-/* A Voyage opens on its own scene the same way. On Home it heads the Voyage's plan. */
-.development main:has(> .journey:not([hidden]) > [data-journal=ready] > [data-life=voyage]) { position: relative; }
-:root:not([data-art=initials]) .development .journey[data-journal=ready]:has(> [data-life=voyage]):not(:has(> [data-found])) { padding-top: calc(var(--voyage-art) - var(--desk-top)); }
-.development .journey[data-journal=ready] > [data-life=voyage] { position: absolute; inset: 0 0 auto; }
-/* A record opened from Search leads the page, and the scene gives way. */
-.development .journey[data-journal=ready]:has(> [data-found]) > [data-life=voyage] { display: none; }
-.development [data-current-work] > span:has(> .face) { display: flex; align-items: center; gap: var(--talk-space-8); }
-.development [data-life=voyage] { height: var(--voyage-art); }
-.development [data-plan-strip] > [data-life=voyage] { --voyage-art: 180px; border-radius: var(--r-md) var(--r-md) 0 0; }
-.development [data-life=voyage] .life-picture { --picture: max(100cqw, 100cqh * 3); aspect-ratio: 3; }
-/* A Voyage's mark: the same ship and water, small enough for a row. */
-.development [data-life=mark] { flex: none; width: var(--voyage-mark); height: calc(var(--voyage-mark) * .72); border-radius: var(--r-sm); }
-.development [data-life=mark] .life-picture { --picture: 100cqw; aspect-ratio: 840 / 600; }
-/* An empty place, small, beside the action that starts things. */
-.development [data-life=place] { width: var(--place); height: calc(var(--place) * .7); margin-block: var(--talk-space-12); }
-.development [data-life=place] .life-picture { --picture: 100cqw; aspect-ratio: 200 / 140; }
-.development [data-home-pages]:has(> [data-life=place]) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--talk-space-24); justify-items: start; }
-.development [data-home-pages]:has(> [data-life=place]) > h2 { grid-column: 1 / -1; }
-.development [data-home-pages] > [data-life=place] { grid-row: 2 / span 2; margin-block: 0; }
-.development [data-home-pages] > [data-life=place] + p { align-self: end; margin: 0 0 var(--talk-space-12); }
-.development [data-home-pages] > [data-life=place] ~ button { align-self: start; }
-/* What comes on screen fades in, and a menu drops the last few points. Both are over before a hand gets there. */
-@keyframes view-arrival { from { opacity: 0; } }
-@keyframes menu-arrival { from { opacity: 0; transform: translateY(var(--menu-drop)); } }
-@media (prefers-reduced-motion: no-preference) {
-  .development:not([data-reduce=on]):not([data-no-identity]) main > * { animation: view-arrival var(--t-standard) var(--ease-enter); }
-  .development:not([data-reduce=on]):not([data-no-identity]) :is([role=menu], dialog[open]) { animation: menu-arrival var(--t-fast) var(--ease-enter); }
+@media (max-width:74.99em) { .development[data-arranged~=voyage] [data-side] { display:contents; } }
+@media (min-width:48em) { .development dialog[data-customize] { width:var(--customize-width); } }
+.development [data-customize] ul { list-style:none; margin:0; padding:0; }
+.development [data-customize] li { padding:var(--talk-space-2) 0; }
+.development [data-customize] li + li { border-top:var(--talk-rule) solid var(--divider); }
+.development [data-customize] li > div:first-child { display:flex; align-items:center; gap:var(--talk-space-8); }
+.development [data-customize] li > div:first-child button { border:0; }
+.development [data-customize] button[aria-expanded] { flex:1; min-width:0; margin-left:calc(-1 * var(--talk-space-8)); padding-inline:var(--talk-space-8); text-align:left; }
+.development [data-customize] button[aria-expanded=true] { font-weight:600; }
+.development [data-customize] button[data-hidden] { color:var(--ink-2); }
+.development [data-customize] [data-eye] { color:var(--ink-2); }
+.development [data-customize-controls] { display:grid; gap:var(--talk-space-8); padding:var(--talk-space-4) 0 var(--talk-space-12); }
+.development [data-customize-controls] > div { display:grid; grid-template-columns:var(--customize-name) minmax(0,1fr); align-items:center; }
+.development [data-customize-controls] > div > span { color:var(--ink-2); }
+.development [data-customize-controls] [role=group] { display:flex; align-items:center; gap:var(--talk-space-4); }
+.development [data-customize-controls] button { padding-inline:var(--talk-space-8); }
+.development [data-customize-controls] output { min-width:var(--desk-target); text-align:center; font-variant-numeric:tabular-nums; }
+.development [data-customize-controls] button[aria-pressed=true] { background:var(--selection); color:var(--ink); font-weight:600; }
+.development [data-customize] > footer [role=status] { flex:1; color:var(--ink-2); }
+@media (max-width:47.99em) { .development:has(> dialog[data-customize]) main { padding-bottom:75dvh; }
+  .development [data-customize] button { min-height:var(--desk-target); min-width:var(--desk-target); } }
+.development { --customize-width:308px; --customize-name:64px; }
+
+/* Below Deck: docked beside the screen, which makes room for it where there is room. */
+.development { --deck-width:440px; --deck-name:104px; }
+.development [data-deck] { position:fixed; inset:0 0 0 auto; z-index:15; width:min(var(--deck-width),100vw); display:flex; flex-direction:column; background:var(--elevated); color:var(--ink); border-left:var(--talk-rule) solid var(--divider); box-shadow:var(--desk-shadow); -webkit-app-region:no-drag; }
+.development [data-deck] > header { flex:none; background:none; border:0; min-height:var(--desk-path); height:auto; color:var(--ink); font:inherit; display:flex; align-items:center; gap:var(--talk-space-4); padding:0 var(--talk-space-10) 0 var(--talk-space-16); }
+.development [data-deck] h2 { flex:1; margin:0; font-family:var(--font); font-size:1.07em; font-weight:600; outline:none; }
+.development [data-deck] h3 { margin:var(--talk-space-16) 0 var(--talk-space-4); font-family:var(--font); font-size:max(.86em,var(--desk-min-type)); font-weight:600; color:var(--ink-2); }
+.development [data-deck] button { flex:none; min-height:var(--menu-row); padding:0 var(--talk-space-8); border:0; border-radius:var(--r-md); background:none; color:var(--ink-2); font-size:max(.93em,var(--desk-min-type)); }
+.development [data-deck] button:hover { background:var(--selection); }
+.development [data-deck] button[aria-pressed=true], .development [data-deck-tabs] button[aria-selected=true] { background:var(--selection); color:var(--ink); }
+.development [data-deck] > header button[aria-label] { display:grid; place-items:center; width:var(--desk-row); min-height:var(--desk-row); padding:0; }
+.development [data-deck] p { margin:0; }
+.development [data-deck-on] { flex:none; padding:0 var(--talk-space-16); color:var(--ink-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* The open tab is marked at once, not after a fade from the last one. */
+.development [data-deck] button { transition:none; }
+.development [data-deck-tabs] button:not([aria-selected=true]):hover { background:none; color:var(--ink); }
+.development [data-deck-tabs] { flex:none; display:flex; gap:var(--talk-space-4); padding:var(--talk-space-8) var(--talk-space-8); border-bottom:var(--talk-rule) solid var(--divider); }
+.development [data-deck-body] { flex:1; min-height:0; overflow:auto; padding:var(--talk-space-12) var(--talk-space-16) var(--talk-space-16); overflow-anchor:none; }
+.development [data-deck] :is([data-quiet],small) { color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); }
+.development [data-deck] [data-quiet]:empty { display:none; }
+.development [data-deck] [data-failed]:not(li), .development [data-deck] li[data-failed] small { color:var(--failure); }
+.development [data-deck] code { font:max(.86em,var(--desk-min-type))/1.45 var(--mono); user-select:text; overflow-wrap:anywhere; background:none; padding:0; }
+.development [data-deck] pre { margin:var(--talk-space-6) 0 0; padding:var(--talk-space-10); max-height:var(--deck-width); overflow:auto; background:var(--code); color:var(--on-code); border-radius:var(--r-md); font:var(--desk-min-type)/1.5 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
+.development [data-deck] dl { display:grid; grid-template-columns:var(--deck-name) minmax(0,1fr); gap:var(--talk-space-4) var(--talk-space-12); margin:0 0 var(--talk-space-12); }
+.development [data-deck] dt { color:var(--ink-2); }
+.development [data-deck] dd { margin:0; overflow-wrap:anywhere; user-select:text; font-variant-numeric:tabular-nums; }
+.development [data-deck] :is(dt,dd) { font-size:max(.93em,var(--desk-min-type)); }
+.development [data-deck] select { max-width:100%; min-height:var(--desk-row); padding:0 var(--talk-space-8); font:inherit; color:var(--ink); background:var(--canvas); border:var(--talk-rule) solid var(--control-border); border-radius:var(--r-md); }
+.development [data-deck-words] { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
+.development [data-deck-body] > [data-deck-words] { margin-bottom:var(--talk-space-12); }
+.development [data-deck] ul { list-style:none; margin:0 calc(-1 * var(--talk-space-8)); padding:0; }
+.development [data-deck] li { margin:0; }
+.development [data-deck-list] button { display:grid; grid-template-columns:auto minmax(0,1fr); gap:0 var(--talk-space-8); width:100%; padding:var(--talk-space-6) var(--talk-space-8); text-align:left; color:var(--ink); }
+.development [data-deck-list] strong, .development [data-deck-log] strong { color:var(--ink); font-weight:600; }
+.development [data-deck-state] + [data-quiet] + details { margin-bottom:var(--talk-space-8); }
+.development [data-deck-state] ~ [data-deck-filters] { position:sticky; top:calc(-1 * var(--talk-space-12)); z-index:1; padding:var(--talk-space-6) var(--talk-space-8); background:var(--elevated); }
+.development [data-deck-list] span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.development [data-deck-list] small { grid-column:1/-1; }
+.development [data-deck-list] [data-replaced] :is(strong,span) { color:var(--ink-2); text-decoration:line-through; }
+.development [data-deck] button[data-deck-back] { display:flex; align-items:center; gap:var(--talk-space-4); margin:calc(-1 * var(--talk-space-4)) calc(-1 * var(--talk-space-6)) 0; }
+.development [data-deck-body] > [data-deck-back] + h3 { margin-top:var(--talk-space-8); color:var(--ink); font-size:1.07em; }
+.development [data-deck-filters] { display:flex; flex-wrap:wrap; gap:var(--talk-space-4); margin:0 calc(-1 * var(--talk-space-8)) var(--talk-space-6); }
+.development [data-deck-filters][hidden] { display:none; }
+.development [data-deck-state] { display:flex; align-items:center; gap:var(--talk-space-8); margin-bottom:var(--talk-space-12); }
+.development [data-deck-state] span::before { content:""; display:inline-block; width:var(--talk-space-8); height:var(--talk-space-8); margin-right:var(--talk-space-6); border-radius:50%; background:var(--ink-2); }
+.development [data-deck-state] span:is([data-busy],:only-of-type:not([data-bad]):has(+ small))::before { background:var(--primary); }
+.development [data-deck-state] span[data-bad]::before { background:var(--failure); }
+.development [data-deck-log] summary { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:baseline; gap:var(--talk-space-8); padding:var(--talk-space-4) var(--talk-space-8); border-radius:var(--r-md); list-style:none; cursor:default; }
+.development [data-deck-log] summary::-webkit-details-marker { display:none; }
+.development [data-deck-log] summary:hover, .development [data-deck-log] details[open] > summary { background:var(--selection); }
+.development [data-deck-log] summary > :is(span,code) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink-2); }
+.development [data-deck-log] li:is([data-kind=you],[data-kind=says]) summary > span { color:var(--ink); }
+.development [data-deck-log] details > :not(summary) { margin:var(--talk-space-6) var(--talk-space-8) var(--talk-space-12); }
+.development [data-deck-log] small { font-variant-numeric:tabular-nums; }
+.development [data-deck-log] li[data-running] small { color:var(--primary); }
+.development [data-deck-log] li > p { display:grid; padding:var(--talk-space-4) var(--talk-space-8); }
+.development [data-deck-log] [data-does] { display:flex; flex-wrap:wrap; margin:var(--talk-space-6) calc(-1 * var(--talk-space-8)) 0; }
+.development [data-deck-log] [data-does] pre { flex:1 0 100%; box-sizing:border-box; max-width:calc(100% - 2 * var(--talk-space-8)); margin-inline:var(--talk-space-8); }
+.development [data-deck-body] > details > summary { padding:var(--talk-space-4) 0; color:var(--ink-2); }
+@media (min-width:68em) {
+  .development[data-below] { padding-right:var(--deck-width); }
+  .development [data-deck] { box-shadow:none; }
+  .development[data-below] dialog[data-panel] { right:calc(var(--deck-width) + var(--panel-inset)); }
 }
-.development[data-reduce=off]:not([data-no-identity]) main > * { animation: view-arrival var(--t-standard) var(--ease-enter); }
-.development[data-reduce=off]:not([data-no-identity]) :is([role=menu], dialog[open]) { animation: menu-arrival var(--t-fast) var(--ease-enter); }
-@media (max-width: 47.99em) {
-  :root { --harbor: 216px; --harbor-lead: 172px; --voyage-art: 170px; --place: 156px; }
+@media (max-width:47.99em) {
+  .development [data-deck] { inset:auto 0 0; width:auto; height:75%; border-left:0; border-top:var(--talk-rule) solid var(--divider); border-radius:var(--talk-space-12) var(--talk-space-12) 0 0; }
+  .development [data-deck] :is(button,summary,select) { min-height:var(--desk-target); }
+  .development [data-deck] summary { align-content:center; }
+  .development [data-deck] > header button[aria-label] { width:var(--desk-target); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .development:not([data-reduce=on]) [data-deck] { animation:reply-arrival var(--t-arrival) var(--ease-enter); }
+  .development:not([data-reduce=on]) [data-deck-log] [data-new] { animation:reply-arrival var(--t-arrival) var(--ease-enter); }
+  .development:not([data-reduce=on]) [data-deck-state] [data-busy]::before { animation:crew-breathe var(--t-crew-signal) steps(9) infinite; }
 }
 
 /* A link in a message to something in Marlotte. */

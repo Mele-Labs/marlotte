@@ -703,8 +703,8 @@ test('read only, a handback the Engine shows waiting is listed and counted, as q
   const html = pages(v)
   assert.match(html, /<li data-need="[^"]+"><span data-diamond><svg[^>]*>.*?<\/svg><\/span>\s*<div><p id="need-[^"]+">Review step 1, Decide in the desktop<\/p><\/div>\s*<button type="button" id="open-[^"]+" data-open-handback=/s)
   // The only buttons open a view or choose a decision to read; none records.
-  // Explain, Discuss, Clarify and Dismiss only draft or fold what is shown, and Clear filters the plan.
-  assert.doesNotMatch(html, /<button(?! type="button" (?:data-open-(?:step|sitting)=|data-choose=|data-plan-clear |id="sitting-fold"|id="talk-[^"]+" data-talk="(?:explain|discuss|clarify|dismiss)"|id="open-[^"]+" data-open-(?:sitting|handback)=))|data-sitting=|data-asserted|<form/)
+  // Discuss only drafts, More folds what is shown, and Clear filters the plan.
+  assert.doesNotMatch(html, /<button(?! type="button" (?:data-open-(?:step|sitting)=|data-choose=|data-plan-clear |id="sitting-fold"|id="talk-[^"]+" data-talk="(?:discuss|more)"|id="open-[^"]+" data-open-(?:sitting|handback)=))|data-sitting=|data-asserted|<form/)
   // Nothing here can be answered, so nothing claims to wait on the owner; the count is under its own heading.
   assert.equal(journalWaiting(v), '')
   assert.match(html, /<h2 id="journal-waiting"><span>Pending work<\/span><span data-count>3<\/span><\/h2>/)

@@ -303,6 +303,46 @@ These checks run on Linux and macOS without Electron or packaging. Set `TMPDIR` 
 
 `node --test 'desktop/tests/*.cjs'` runs the rest, with `tsc` on `PATH` and macOS for the sandbox tests. Files that need more than the source say so and are reported as skipped, which means not run, never passed: six run only inside a packaged test build, which `desktop/package.mjs` makes on macOS only, and seven need a built Engine or example, `scripts/check-pages-desktop`, `scripts/check-conversation`, or for `try-marlotte.cjs` the packaging seed it names.
 
+### The owner's notes and reports
+
+A note (⌥⌘N, then click anything) and an issue (⇧⌘R, or the right-click menu) are each one `reports.create` in the Engine ([api.md](fleet/api.md)). The app keeps no copy. One the Engine hasn't confirmed waits in `report-outbox-v1`, in the Ship's host folder, and is sent again with the same idempotency key. The app shows a number only after the Engine's receipt. A note on a Page that isn't saved yet waits there too, because a sent report never changes. It goes with the Page's own ID as soon as the Page has one.
+
+What the owner has written and not sent is kept as they type in `report-drafts-v1`, in the same folder, by the thing each note is on. It is there when they open that thing or the app again, and it is listed as Not finished. Only a real press in the box or on its button sends it: the preload allows one send for each, of the words the box held at the press. The native host refuses a report that names only other Ships. Resolve and Reopen are `reports.resolve`, shown only when the Engine's catalogue lists it. A resolved note leaves its marker and stays in the list.
+
+`note` holds the owner's words, `part` what was clicked and the source line that draws it, `voyage` the one in view. The picture, the app's log and the Engine's log are attachments. What looks like a secret is taken out of what the app collects. The owner's own words are never changed. `attached` says the rest, in this order:
+
+| `kind` | `id` | `title` |
+|---|---|---|
+| `note` or `issue` | the idempotency key | |
+| `screen` | the screen's name | |
+| the thing's kind, such as `step` or `page` | its key, such as `step:<voyage>:<step>` | its name |
+| `ship` | the Ship | |
+| `window` | its size, `1440x900` | the theme |
+| `element`, when a smaller part was clicked | its path in the window | its name |
+| `quote`, on a paragraph | its words then | |
+| `was`, on a step | its status then | |
+| `source`, for each further line | `file:line` | |
+
+First mate reads and answers them with its own binding, once the owner has bound it:
+
+```sh
+export MARLOTTE_BINDING_FILE=<token file from `marlotte crew claim`> MARLOTTE_FLEET_HOME=<the Engine's home>
+marlotte --json call reports.list
+marlotte --json call reports.show --input '{"report":12}'    # `attachments` gives the picture's path
+marlotte threads open --ship marlotte --with owner --subject "Notes and reports"
+marlotte threads post th_… --body "Report 12: Fixed in build abc123."
+```
+
+The `Report 12:` at the start puts the answer on that note within a few seconds, while the app is open. `marlotte reports list` and `reports show` ignore the binding. A report has no state, so it can't be edited or resolved, and it expires with the others ([api.md](fleet/api.md)). Never commit a report's contents: this repository is public.
+
+### Below Deck
+
+Right-click anything and choose Below Deck, or press ⌥⌘I. It only reads: a Voyage's entries and `fleet.status` from the Engine, a Page's saved versions, the end of `fleet.log`, and the record Claude Code keeps in `~/.claude/projects` of a session that the app's own host folder names. A view asks for a Voyage or a role, never a path. Each question to the Engine leaves a receipt, so the Engine tab and a Page ask every ten seconds, and only while they are open.
+
+### Customize
+
+Right-click a section of Home, a Voyage or the sidebar and choose Customize to hide it, move it, or change its size and spacing. Each choice shows at once. It is kept for that Ship on this Mac, in a `sections` file of its own beside the preferences (`desktop/profile.cjs`), so an older build still opens those and ignores this. Needs you and what waits on you can be moved and sized but not hidden.
+
 ## Speeds
 
 [AGENTS.md](../AGENTS.md#development-discipline) defines four speeds. Each runs only its own checks.

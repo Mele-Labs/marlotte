@@ -1292,6 +1292,8 @@ function open(cfg, options = {}) {
   }
 
   function view() {
+    // A role's id begins with when it was registered. The page gets only its place in that order.
+    const seats = roster.list.filter(x => typeof x.id === 'string').map(x => x.id).sort()
     const names = [...roster.list.map(x => x.name), ...[...roles.keys()].filter(n => !listed(n))]
     return {
       state: roster.state, login: simulated ? 'offline' : 'shared',
@@ -1306,7 +1308,7 @@ function open(cfg, options = {}) {
           : l.holder ? { harness: l.holder.harness, label: l.holder.label } : 'vacant'
         const matches = roster.state === 'ready' && r.sup?.matchesHolder?.(l?.holder, l?.id)
         const holding = matches ? l.holder.since : undefined
-        return { name, title: title(name), ...(simulated ? { offline: true } : {}), assignment, since: p.status === 'starting' && r.preparing ? r.preparing : r.since, ...p, ...(hosted ? { hosted: true, unavailable: !!r.unavailable } : {}), ...(holding ? { holding, conversation: r.conversation } : {}),
+        return { name, title: title(name), ...(typeof l?.id === 'string' ? { seat: seats.indexOf(l.id) } : {}), ...(simulated ? { offline: true } : {}), assignment, since: p.status === 'starting' && r.preparing ? r.preparing : r.since, ...p, ...(hosted ? { hosted: true, unavailable: !!r.unavailable } : {}), ...(holding ? { holding, conversation: r.conversation } : {}),
           ...(r.recoveryChecked ? { recoveryChecked: true } : {}),
           ...(providerBlocked ? { providerBlocked: true } : {}),
           ...(r.resumeBlocked ? { resumeBlocked: true } : {}), ...(r.interrupted ? { interruptedAt: r.interrupted.at } : {}), resumable: !!r.session,

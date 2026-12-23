@@ -93,6 +93,7 @@ Every entry has these fields:
 | 29 | `crew-conversation` | amendment | approved | Nothing | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, approved by the owner the same day |
 | 29 | `crew-permission-in-conversation` | amendment | approved | Nothing | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, approved by the owner the same day with Always allow as their change |
 | 29 | `quit-with-crew-working` | amendment | approved | Nothing | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, approved by the owner the same day |
+| 30 | `crew-role-portraits-drawn` | clarification | approved | Nothing | The owner's choice in `crew-role-portraits`, 17 Dec 2026 |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -687,6 +688,8 @@ The owner answered these questions to First mate on 17 Dec 2026. They are record
 
 ### `sitting-in-rail`
 
+Changed in part on 23 Dec 2026, on First mate's reading of [the owner's note on the message box](../DECISIONS.md), "The message box, and where the conversation opens". Overview, Sitting and Review are chosen at the top of the Voyage. The sidebar opens the Voyage.
+
 The question (seq 361, `ve_01MA1ZYRSGA3ASBY08Y81QMAV2`): "Where should the Sitting (the page for answering decisions) live in the desktop app?" The owner chose "Rail item (Recommended)", described as "A 'Sitting' entry in the left rail under Overview, with a count of open decisions. It shows only while something waits. The Needs you band and ⌘⇧D also lead there." The owner rejected "From the band only", described as "No rail item. You reach it only from the Needs you band at the top of the overview. Quieter, but harder to find again." The option description had the word Sitting in double quotes; it is shown here in single quotes.
 
 The Sitting is one of the open Voyage's views in the rail, under Overview, with a count of the Voyage's open decisions. It shows only while something waits. The path reads Ship / Voyage / Sitting. The Needs you band and ⌘⇧D lead there too; where ⌘⇧D goes is settled in [`sitting-shortcut`](#sitting-shortcut). It supersedes nothing: V-04's "Consultation" rail view is a step-5 source.
@@ -745,6 +748,8 @@ Everything below is the UX Principal's translation of that direction into the es
 
 ### `home-briefing`
 
+Changed in part on 23 Dec 2026, on First mate's reading of [the owner's note on the message box](../DECISIONS.md), "The message box, and where the conversation opens". Home no longer says "Nothing needs you", and no longer repeats the crew or one Voyage's plan. Its message box is docked at the foot, and sending opens the conversation around it. The owner has not yet seen the result.
+
 Home is First mate's briefing. From the top:
 
 1. The eyebrow "What we're building", the mission as the title, and one line of what it is for.
@@ -765,6 +770,8 @@ The byline is First mate's recorded words. Everything else is live from the Engi
 It supersedes `desktop-target`'s Ship study as the source for Home's content. The Ship study still governs Home's rail and top row, through [`desktop-navigation`](#desktop-navigation) and [`ship-switcher`](#ship-switcher).
 
 ### `voyage-overview-briefing`
+
+Changed in part on 23 Dec 2026, on First mate's reading of [the owner's note on the message box](../DECISIONS.md), "The message box, and where the conversation opens". The plan takes the main column under Needs you, with what is in progress beside it. Search and filters show on a plan of more than six steps. A plan row says who checked and who accepted, and the step's page keeps the commit and the reporter.
 
 The Voyage overview opens the same way as Home: the eyebrow "Voyage", the title, the objective in one line, and First mate's byline. The byline is one short sentence, such as "On track.", followed by "First mate" and the time. Then come two columns within `--desk-overview`, 1120 pt: a wider left column and a right column of at least 360 pt, 40 pt apart. In a window narrower than 1200 pt they stack as one column in this order: Needs you, the plan, Outcomes so far, Decided, so the live plan comes before the history.
 
@@ -949,6 +956,24 @@ Settled on 17 Dec 2026, relayed by First mate: the crew uses the owner's own Cla
 Settled on 17 Dec 2026 by the owner: the source line reads "Hosted on this Mac", not the D3 plan's "Hosted in this desktop". The same day First mate accepted the five places this entry departs from the D3 plan: that label; claims approved in Needs you behind "Go to Needs you"; Interrupted drawn with the Blocked slash; Resume offered after Stop; Lost drawn with the new Unknown glyph. The owner asked for the review's refinements before approving; they are folded in, and the four entries stay open until the owner approves them.
 
 Still open, and not for code to settle: where Always allow rules are kept (Architecture); whether the role-less Conversations route stays in the rail; portraits for roles that have none.
+
+## Crew portraits (version 30)
+
+### `crew-role-portraits-drawn`
+
+On 17 Dec 2026 the owner chose "Each role gets its own (Recommended)", described as "New portraits drawn in the same style. Until they exist, a role shows its initials." ([`crew-role-portraits`](#crew-role-portraits)). They now exist. The coordinating session read that choice as covering them on 23 Dec 2026. The owner has not reviewed the drawings.
+
+In effect:
+
+- Every role has a portrait of its own, and it replaces the role's initials. Initials show only when Crew portraits is set to Initials.
+- The eight roles in the crew pack keep the pack's portraits. Any other role's is drawn in the app from its id, with the generated crew's animals and hats, in the pack's style.
+- No two roles of a Ship look alike at 24 px. Two of one animal differ clearly in hat, coat and colour. There is always room for fifteen drawn roles in a Ship; past that two may come close.
+- Roles are seated in the order the Engine registered them, so a newcomer never changes a known face. A role that only a Voyage's record names comes after them, and may change when it is registered.
+- Only First mate wears the peaked cap.
+
+It supersedes nothing. No role borrows another's portrait, as before.
+
+Still open in [`crew-and-voyage-art-generation`](#crew-and-voyage-art-generation): animation, pictures made by a model, and custom roles.
 
 ## Focus validation (version 1)
 

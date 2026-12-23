@@ -1,4 +1,6 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
+import { menuUnder } from './page-list'
+import { onlyVoyageWords } from '../components/crew-conversation'
 import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnDraft, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
 
 // The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
@@ -126,8 +128,8 @@ export function ownConversation(port: OwnPort, name: string) {
 
   const busy = () => !!page && ['starting', 'working', 'waiting'].includes(page.state)
   function controls() {
-    const words = !!field.value.trim() || images.length > 0
-    sendButton.disabled = !words || !page
+    const words = !!field.value.trim() || images.length > 0, unsaid = onlyVoyageWords(field.value) && !images.length
+    sendButton.disabled = !words || unsaid || !page
     // One button: Stop while it works, until there are words to send.
     sendButton.hidden = busy() && !words
     stopButton.hidden = !busy() || words
@@ -148,7 +150,7 @@ export function ownConversation(port: OwnPort, name: string) {
     if (!await act(request)) for (const x of parts) x.disabled = false
   }
   async function send() {
-    if ((!field.value.trim() && !images.length) || !page) return
+    if ((!field.value.trim() && !images.length) || (onlyVoyageWords(field.value) && !images.length) || !page) return
     // Pressed again before main has answered the last one: it goes next.
     if (pressing) { pressed = true; return }
     // Sending is reason enough to ask where. The words wait in the box.
@@ -354,6 +356,7 @@ export function ownConversation(port: OwnPort, name: string) {
     if (action === 'about') { removed = open ? key(open) : ''; say(undefined); return field.focus() }
     if (action === 'leave') return then?.()
     if (action === 'send') return void send()
+    if (action === 'more') return menuUnder(document.querySelector<HTMLElement>('main-host')!, b, 'Conversation', [['New conversation', () => void act({ action: 'new' }), busy()]])
     if (action === 'answers' && id) {
       const i = items.get(id), answers: Record<string, string> = {}
       const all = i?.kind === 'tool' && Array.isArray(i.input.questions) ? i.input.questions as Array<{ question: string }> : []

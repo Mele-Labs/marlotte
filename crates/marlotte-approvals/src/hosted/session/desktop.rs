@@ -5,11 +5,13 @@ mod left_over;
 mod pages;
 mod recipient;
 mod release;
+mod reports;
 mod roots;
 mod structure;
 use super::{threads::outbox::Store, Approvals, Outcome, Session, Start};
-pub use pages::PageError;
+pub use pages::{ListedPages, PageError};
 pub use release::HolderError;
+pub use reports::{Answer, Answers};
 use std::{path::Path, sync::Arc};
 
 pub struct DesktopHost {

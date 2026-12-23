@@ -1,3 +1,5 @@
+import { rolePicture, seatRoles } from './scenery/role'
+
 declare const art: Record<string, string>
 export function emblem(mode: string) {
   return '<img alt="" width="22" src="' + art[mode === 'midnight' ? 'art/emblem-dark.svg' : 'art/emblem-light.svg'] + '">'
@@ -14,6 +16,7 @@ const P = {
   terminal:
     '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="m4.6 6.4 2 1.6-2 1.6M8.2 10h3"/>',
   search: '<circle cx="7" cy="7" r="4"/><path d="m10 10 3.5 3.5"/>',
+  more: '<g fill="currentColor" stroke="none"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></g>',
   plus: '<path d="M8 3v10M3 8h10"/>',
   at: '<circle cx="8" cy="8" r="2.4"/><path d="M10.4 8v.9a1.8 1.8 0 0 0 3.6 0V8a6 6 0 1 0-2.4 4.8"/>',
   send: '<path d="M8 13V3.5M4 7.2 8 3.2l4 4"/>',
@@ -24,6 +27,9 @@ const P = {
   file: '<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/>',
   doc: '<path d="M4 2.5h8v11H4zM6 5.5h4M6 8h4M6 10.5h2.5"/>',
   page: '<path d="M4 2.5h8v11H4zM6 5.5h4M6 8h4M6 10.5h2.5"/>',
+  note: '<path d="M3 3h10v6.5L9.5 13H3z"/><path d="M13 9.5H9.5V13"/>',
+  layers: '<path d="M8 2.5 13.5 5.7 8 8.9 2.5 5.7z"/><path d="M2.5 8.5 8 11.7l5.5-3.2M2.5 11.2 8 14.2l5.5-3"/>',
+  flag: '<path d="M4 14V2.5h8.5l-2.2 3 2.2 3H4"/>',
   folder: '<path d="M2.5 4h3.8l1.4 1.5h5.8v7H2.5z"/>',
   repo: '<path d="M4 2.5h8.5v9H4.8A1.3 1.3 0 0 0 3.5 12.8V3A.5.5 0 0 1 4 2.5z"/><path d="M3.5 12.8a1.3 1.3 0 0 0 1.3 1.2h7.7v-2.5"/>',
   artifacts:
@@ -57,7 +63,7 @@ const P = {
   blocked: '<circle cx="8" cy="8" r="5.25"/><path d="m4.3 11.7 7.4-7.4"/>',
   // v29 additions: Idle is live and doing nothing until you write, with no centre dot so it
   // can't read as Running; Unknown is an outcome Marlotte doesn't know.
-  idle: '<circle cx="8" cy="8" r="5.25"/><path d="M5.6 8h4.8"/>',
+  idle: '<circle cx="8" cy="8" r="3.5" fill="currentColor" stroke="none"/>',
   unknown: '<circle cx="8" cy="8" r="5.25"/><path d="M6.6 6.7a1.45 1.45 0 1 1 2 1.3c-.4.2-.6.5-.6.9M8 10.8h.01"/>',
 }
 export type Icon = keyof typeof P
@@ -75,15 +81,24 @@ export function escape(s: string) {
 export function button(action: string, content: string, label = '', cls = '') {
   return `<button type="button" data-do="${escape(action)}" class="${cls}" ${label ? 'aria-label="' + escape(label) + '" title="' + escape(label) + '"' : ''}>${content}</button>`
 }
-export function portrait(id: string, name: string, enabled = false, attrs = '') {
+export function portrait(id: string, name: string, enabled = false) {
   return enabled
-    ? `<img class="face"${attrs} alt="" src="${art['art/' + id + '.neutral.png']}">`
+    ? `<img class="face" alt="" src="${art['art/' + id + '.neutral.png']}">`
     : `<span class="face">${escape(name[0])}</span>`
 }
-// A role's face: its monogram, after its own portrait when it has one. No role borrows
-// another's. The page's `data-art` says which of the two shows, so changing the setting
-// repaints nothing. One at work nods over its task (browser/life.ts). Any other is still.
+/** A role's portrait: the crew pack's own, or one drawn from the role's id. With no pack here, nothing. */
+export function roleArt(role: string): string | undefined {
+  if (typeof art === 'undefined') return
+  const own = 'art/' + role + '.neutral.png'
+  return Object.hasOwn(art, own) ? art[own] : rolePicture(role)
+}
+/** Tells the portraits who is in the Ship, in the order they were registered, so no two look alike. Says
+ * whether a portrait already shown may have changed. */
+export const seatCrew = (roles: string[]): boolean =>
+  typeof art !== 'undefined' && seatRoles(roles.filter(r => !Object.hasOwn(art, 'art/' + r + '.neutral.png')))
+// A role's face: its monogram, after its own portrait. No role borrows another's.
+// The page's `data-art` says which of the two shows, so changing the setting repaints nothing. One at work nods over its task (browser/life.ts). Any other is still.
 export function roleFace(role: string, monogram: string, attrs = '', atWork = false): string {
-  const own = typeof art !== 'undefined' && Object.hasOwn(art, 'art/' + role + '.neutral.png')
-  return (own ? portrait(role, role, true, ' data-face' + attrs + (atWork ? ' data-loop="nod"' : '')) : '') + monogram
+  const own = roleArt(role)
+  return (own ? `<img class="face" data-face${own.startsWith('data:image/svg') ? ` data-drawn="${escape(role)}"` : ''}${attrs}${atWork ? ' data-loop="nod"' : ''} alt="" src="${own}">` : '') + monogram
 }

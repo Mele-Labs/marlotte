@@ -12,7 +12,7 @@ export function frame(root: HTMLElement, name: string) {
     <button class="ship" aria-haspopup="menu" aria-expanded="false" aria-controls="destinations">
       <span class="mark">${emblem('midnight')}${emblem('fieldnotes')}</span>${e(name)}${icon('chevd')}
     </button>
-    <span aria-hidden="true">/</span><button data-crumb hidden></button><span aria-hidden="true" data-crumb-gap hidden>/</span><span class="current" aria-current="page"></span>
+    <span aria-hidden="true">/</span><button data-crumb-mission hidden></button><span aria-hidden="true" data-crumb-mission-gap hidden>/</span><button data-crumb hidden></button><span aria-hidden="true" data-crumb-gap hidden>/</span><span class="current" aria-current="page"></span>
     <span class="grow"></span><button data-beside-toggle aria-label="Message First mate" title="Message First mate (⌘J)" aria-expanded="false" aria-keyshortcuts="Meta+J" hidden>${icon('conversation')}</button><button data-do="settings">${icon('settings')}</button>
     <div role="menu" id="destinations" hidden>
       <h3>${e(name)}</h3>${routes(true)}

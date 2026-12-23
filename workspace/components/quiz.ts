@@ -50,7 +50,7 @@ export function quizLine(q: Quiz | undefined, asking?: Asking): string {
   return `<section data-quiz-line${open ? ' data-open' : ''} aria-labelledby="quiz-line">
     <div><p id="quiz-line">${open ? given ? 'First mate’s quiz' : `First mate has ${n === 1 ? 'a question' : n + ' questions'}` : skipped ? `${skipped === 1 ? 'A question is' : skipped + ' questions are'} still open` : 'Quiz finished'}</p>
     <p class="journey-note">${open && !given ? e(z.questions[0].question) : open ? `${given} of ${n} answered or skipped` : `${n - skipped} of ${n} answered`}${waiting ? ' · Not all recorded yet' : ''}</p></div>
-    <button type="button" id="open-quiz" data-open-quiz${open ? ' class="primary"' : ''}>${open ? given ? 'Continue' : 'Answer' : 'See answers'}</button></section>`
+    <button type="button" id="open-quiz" data-open-quiz${!open && skipped ? `="${z.answers.findIndex(a => !answered(a))}"` : ''}${open ? ' class="primary"' : ''}>${open ? given ? 'Continue' : 'Answer' : skipped ? skipped === 1 ? 'Answer it' : 'Answer them' : 'See answers'}</button></section>`
 }
 
 const standings = { no: 'First mate doesn’t have them yet.', sending: 'Sending them to First mate…', waiting: 'First mate gets them when it finishes what it’s writing.', sent: 'First mate has them.', changed: 'First mate doesn’t have your change yet.' }
@@ -78,8 +78,10 @@ export function quizCard(q: QuizCard): string {
   return `<section data-quiz-line data-quiz-card${left ? ' data-open' : ''}><div><p><strong>${left ? n === 1 ? 'A question for you' : `${n} questions for you` : 'Quiz finished'}</strong></p>${under ? `<p class="journey-note">${under}</p>` : ''}</div>
     <button type="button"${left ? ' class="primary"' : ''} data-quiz-open="${e(q.voyage)}">${!left ? 'See answers' : given ? 'Continue' : 'Answer'}</button></section>`
 }
-// The Voyage's row for it in the rail, while a question waits. The Sitting beside it counts them.
-export const railQuiz = () => icon('sitting') + '<span>Quiz</span>'
+// The Voyage's view for it, with how many of its questions still wait on the owner.
+const left = (q?: Quiz) => askedQuiz(q)?.answers.filter(a => !answered(a)).length ?? 0
+export const railQuiz = (q?: Quiz) => icon('sitting') + '<span>Quiz</span>' + (left(q) ? `<span data-count aria-hidden="true">${left(q)}</span>` : '')
+export const quizName = (q?: Quiz) => left(q) ? `Quiz, ${left(q)} open question${left(q) === 1 ? '' : 's'}` : 'Quiz'
 
 export function quizHTML(q: Quiz | undefined, place: QuizPlace, of: Of, lost = false): string {
   const z = askedQuiz(q)

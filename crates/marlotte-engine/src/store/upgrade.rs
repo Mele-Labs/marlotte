@@ -77,6 +77,7 @@ const ANSWERS: &[(u64, &str)] = &[
     (10, "rules.answer"),
     (11, "pages.arrange"),
     (11, "looks.set"),
+    (11, "layouts.set"),
     (11, "reports.resolve"),
 ];
 
@@ -85,7 +86,7 @@ fn undone(from: u64) -> String {
     let ops: Vec<String> = ANSWERS.iter().filter(|(added, _)| *added > from).map(|(_, op)| format!("'{op}'")).collect();
     let mut sql = format!("op IN ({})", ops.join(", "));
     if from < 10 {
-        // The entry stays, and the Ship it named for its assignment goes. The journal then refuses the repeat.
+        // The entry stays, and the Ship it named for its assignment goes. The journal then puts it back on the repeat.
         sql.push_str(" OR (op = 'voyage.record' AND call IS NOT NULL AND json_extract(call, '$.input.ship') IS NOT NULL)");
     }
     format!("({sql})")

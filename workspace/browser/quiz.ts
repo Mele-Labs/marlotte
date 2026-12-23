@@ -67,7 +67,12 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     const b = (event.target as Element).closest<HTMLButtonElement>('button')
     if (!b) return
     const d = b.dataset
-    if (d.openQuiz !== undefined) { place = {}; return void host.open() }
+    // With a number, straight to that question, and then back to the summary.
+    if (d.openQuiz !== undefined) {
+      shown = askedQuiz(host.now()?.quiz)?.id
+      place = d.openQuiz ? { at: Number(d.openQuiz), from: -1 } : {}
+      return void host.open()
+    }
     if (d.quizAsk !== undefined) {
       const slug = host.now()?.slug
       if (!slug || !port.quiz || asked?.now === 'asking') return

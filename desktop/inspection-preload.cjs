@@ -115,12 +115,17 @@ if (process.argv.includes('--operator-view')) {
       crewPressed = undefined
       return ok
     }
+    // A press of Send while the role is busy keeps its permit: these words, to this recipient, once.
+    const crewHeld = []
+    const permitOf = request => JSON.stringify([request.action, request.role, request.id ?? '', request.behavior ?? '', request.action === 'send' ? [request.text, request.conversation === undefined ? null : String(request.conversation), request.local === true ? `local:${request.generation ?? ''}` : 'role', request.workKey ?? null] : null])
+    const crewRelease = permit => { const at = crewHeld.indexOf(permit); return at >= 0 && !!crewHeld.splice(at, 1) }
     actions.crew = {
       read: () => ipc.invoke('crew-read'),
       cancelCheck: id => typeof id === 'string' ? ipc.invoke('crew-cancel-check', id) : Promise.resolve(false),
-      act: request => request && typeof request === 'object' &&
-        crewConsume(JSON.stringify([request.action, request.role, request.id ?? '', request.behavior ?? '', request.action === 'send' ? [request.text, request.conversation === undefined ? null : String(request.conversation), request.local === true ? `local:${request.generation ?? ''}` : 'role', request.workKey ?? null] : null]))
+      act: request => request && typeof request === 'object' && (crewConsume(permitOf(request)) || crewRelease(permitOf(request)))
         ? ipc.invoke('crew-act', request) : Promise.resolve(false),
+      hold: request => request?.action === 'send' && crewConsume(permitOf(request)) && !!crewHeld.push(permitOf(request)),
+      release: request => { crewRelease(permitOf(request)) },
       quit: () => crewConsume(JSON.stringify(['quit', '', '', '', null])) ? ipc.invoke('crew-quit') : Promise.resolve(false),
       changed: fn => subscribe('crew-changed', fn),
     }
@@ -325,6 +330,9 @@ if (process.argv.includes('--operator-view')) {
       if (tokens < 1) return { state: 'unsent', wait: Math.ceil((1 - tokens) * EVERY) }
       tokens--
     }
+    // A Page moves only on a real press, or where a real drag let it go.
+    let dropped = -Infinity
+    window.addEventListener('drop', event => { if (event.isTrusted) dropped = performance.now() }, true)
     // A link opens from a real press on it, or on its address over it, once, and only where it says.
     let link
     window.addEventListener('click', event => {
@@ -332,6 +340,9 @@ if (process.argv.includes('--operator-view')) {
       setTimeout(() => { link = undefined }, 0)
     }, true)
     actions.pages = {
+      arrange: (page, base, change) => navigator.userActivation.isActive || performance.now() - dropped < 1000
+        ? ipc.invoke('pages-arrange', page, base, change) : Promise.resolve({ state: 'unavailable' }),
+      place: (id, place) => ipc.invoke('pages-place', id, place),
       follow: address => {
         const pressed = link !== undefined && link === address
         link = undefined
@@ -362,6 +373,7 @@ if (process.argv.includes('--operator-view')) {
   contextBridge.exposeInMainWorld('offlineVoyage', {
     ...actions, buildPlan: true, operator: true, journal: process.argv.includes('--journal-view'),
     observe: () => ipc.invoke('operator-read'),
+    refresh: () => ipc.invoke('operator-refresh'),
     changed: (fn) => subscribe('voyage-changed', fn),
   })
 }
