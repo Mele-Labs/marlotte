@@ -5,16 +5,12 @@
 // 'silent' says nothing and records nothing.
 const fs = require('node:fs'), { join } = require('node:path'), { createHash } = require('node:crypto')
 
-const quiz = { questions: [
-  { question: 'Who should get a reminder?', why: 'This decides what the settings page needs.', reason: 'Most people forget at least one class, and turning it off takes one press.', choices: [
-    { choice: 'Everyone with a class', about: 'They can turn it off in Settings.', recommended: true },
-    { choice: 'Only people who ask', about: 'They turn it on in Settings.' }] },
-  { question: 'How should it arrive?', why: 'This decides the cost and who can get one.', reason: 'It costs nothing and is hard to miss.', choices: [
-    { choice: 'On the lock screen', about: 'Free. Students need the app.', recommended: true },
-    { choice: 'As a text message', about: 'About 4¢ each. Needs a phone number.' }, { choice: 'By email', about: 'Free. Easy to miss.' }] },
-  { question: 'Which classes should send one?', why: 'Each kind keeps its own schedule.', several: true, choices: [
-    { choice: 'Weekly classes', recommended: true }, { choice: 'Workshops' }, { choice: 'Private lessons' }] },
-] }
+// As First mate's own quiz_ask takes them.
+const quiz = [
+  { question: 'Who should get a reminder?', recommended: 'Everyone with a class. They can turn it off', choices: ['Everyone with a class. They can turn it off', 'Only people who ask for one'] },
+  { question: 'How should it arrive?', recommended: 'On the lock screen, free with the app', choices: ['On the lock screen, free with the app', 'As a text message, about 4¢ each', 'By email, free and easy to miss'] },
+  { question: 'Which classes should send one first?', recommended: 'Weekly classes', choices: ['Weekly classes', 'Workshops', 'Private lessons'] },
+]
 
 function journal(dir) {
   const home = join(dir, 'engine'), state = join(dir, 'state'), cli = join(dir, 'fake'), store = join(home, 'entries.json')
@@ -24,11 +20,12 @@ function journal(dir) {
 const fs = require('node:fs'), store = ${JSON.stringify(store)}, args = process.argv
 const at = n => args.includes(n) ? args[args.indexOf(n) + 1] : undefined
 const op = at('call'), key = at('--idempotency-key'), input = JSON.parse(at('--input')), v = Number(at('--op-version'))
+const [kind, id] = at('--caller').split(':')
 const mode = fs.existsSync(${JSON.stringify(join(home, 'mode'))}) ? fs.readFileSync(${JSON.stringify(join(home, 'mode'))}, 'utf8') : ''
 if (mode === 'down') process.exit(2)
 if (mode === 'silent') process.exit(9)
 const all = JSON.parse(fs.readFileSync(store, 'utf8'))
-const say = (ok, x) => { console.log(JSON.stringify({ ok, ...x, receipt: { op, v, caller: { kind: 'person', id: 'owner' } } })); process.exit(ok ? 0 : 1) }
+const say = (ok, x) => { console.log(JSON.stringify({ ok, ...x, receipt: { op, v, caller: { kind, id } } })); process.exit(ok ? 0 : 1) }
 if (op === 'voyage.entries') say(true, { result: { entries: all.filter(x => x.key === input.key) } })
 let entry = all.find(x => x.key === key)
 if (!entry) {
@@ -39,8 +36,31 @@ if (!entry) {
 if (mode === 'lost') process.exit(9)
 say(true, { result: { id: entry.id, seq: entry.seq } })
 `, { mode: 0o700 })
-  const entries = () => JSON.parse(fs.readFileSync(store, 'utf8'))
-  return { binding: { cli, cliHash: createHash('sha256').update(fs.readFileSync(cli)).digest('hex'), home, state }, entries,
-    mode: m => fs.writeFileSync(join(home, 'mode'), m), read: async () => ({ all: entries(), partial: false }) }
+  const entries = () => JSON.parse(fs.readFileSync(store, 'utf8')), put = all => fs.writeFileSync(store, JSON.stringify(all))
+  // What quiz_ask records, under First mate's binding.
+  const ask = (voyage, questions = quiz) => put([...entries(), ...questions.map(({ question, choices, recommended }, i) => {
+    const n = entries().length + i + 1
+    return { id: 've_' + n, seq: n, key: 'tool-' + n, voyage, kind: 'decision', level: 'recorded', caller: 'agent:first-mate@marlotte',
+      body: { question, options: choices, ...(recommended ? { recommendation: recommended } : {}), status: 'requested', waiting_on: 'owner' } }
+  })])
+  // The Sitting and the quiz over it, joined the way journal.cjs joins them. A record is read back by refresh().
+  function start(voyage, changed = () => {}) {
+    const binding = { cli, cliHash: createHash('sha256').update(fs.readFileSync(cli)).digest('hex'), home, state }
+    let shown
+    const refresh = async () => {
+      const all = entries(), live = all.filter(x => !all.some(y => y.supersedes === x.id))
+      shown = { all, view: { state: 'ready', voyage: { status: 'open', ...voyage, through: all.length }, steps: [], earlier: [],
+        decisions: live.filter(x => x.body.status === 'requested').map(x => ({ entry: x.id, seq: x.seq, by: 'first-mate', question: x.body.question, options: x.body.options ?? [], recommendation: x.body.recommendation, waiting: x.body.waiting_on })),
+        decided: live.filter(x => x.body.status === 'resolved').map(x => ({ question: x.body.question, resolution: x.body.resolution })) } }
+      host.follow()
+    }
+    const sitting = require('../../sitting.cjs').open(binding, { read: async () => ({ all: entries(), partial: false }),
+      changed: s => { changed(); if (s === 'recorded' || s === 'stale') void refresh().then(changed) } })
+    const host = require('../../quiz.cjs').open({ sitting, now: () => shown, changed })
+    void refresh()
+    const idle = async () => { await sitting.idle(); await refresh(); await new Promise(go => setImmediate(go)) }
+    return { host, sitting, refresh, idle, view: () => ({ ...shown.view, sitting: sitting.view(shown.view), quiz: host.view(voyage.slug) }), resume: async () => { await sitting.resume(shown.view); await idle() } }
+  }
+  return { state, start, entries, put, ask, mode: m => fs.writeFileSync(join(home, 'mode'), m) }
 }
 module.exports = { quiz, journal }

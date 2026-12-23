@@ -3655,7 +3655,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 /* First mate's quiz on a Voyage (goal-to-result, the quiz step), and its line on the overview. */
 .development .journey[data-view=quiz] { width: 100%; scroll-margin-top: var(--desk-top); }
 .development [data-quiz].journey { max-width: none; }
-.development [data-quiz-scene] [data-voyage-scene] { max-height: none; height: 11em; margin: 0; }
+.development main:has(> .journey:not([hidden]) > [data-quiz]) { --voyage-art: 13em; }
 .development [data-quiz-stage] { display: grid; grid-template-columns: 9em minmax(0, 1fr); column-gap: calc(2 * var(--talk-space-16)); max-width: calc(var(--desk-width) + 9em); margin-inline: auto; }
 .development [data-quiz-portrait] { position: relative; margin-top: -4em; }
 .development .journey [data-quiz-portrait] :is(.face, [data-monogram]) { width: 9em; height: 9em; border: var(--talk-space-4) solid var(--canvas); border-radius: 50%; background: var(--selection); object-fit: cover; }
@@ -3713,7 +3713,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-quiz-line] #quiz-line { font-weight: 600; }
 .development [data-quiz-line] button { flex: none; }
 @media (max-width: 47.99em) {
-  .development [data-quiz-scene] [data-voyage-scene] { height: 7em; }
+  .development main:has(> .journey:not([hidden]) > [data-quiz]) { --voyage-art: 9em; }
   .development [data-quiz-stage] { grid-template-columns: minmax(0, 1fr); }
   .development [data-quiz-portrait] { margin-top: -3em; }
   .development .journey [data-quiz-portrait] :is(.face, [data-monogram]) { width: 6em; height: 6em; }

@@ -436,7 +436,7 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
   // The owner's own sessions, when the packager turned them on.
   const own = journal.crew.own === undefined ? undefined : require('./own-session.cjs').serve(journal, handle, broadcast)
   const crew = require('./crew-host.cjs').serve(journal, own?.handle ?? handle, broadcast, quit, runtime?.hosting, pinMessage)
-  const host = !own ? crew : { ...crew, hasOwn: true, busy: () => [...crew.busy(), ...own.busy()],
+  const host = !own ? crew : { ...crew, hasOwn: true, join: own.join, busy: () => [...crew.busy(), ...own.busy()],
     close: () => Promise.all([crew.close(), own.close()]), quit: () => Promise.all([crew.quit(), own.close()]) }
   if (!runtime) return host
   if (runtime.structure) {

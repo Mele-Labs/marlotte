@@ -2001,8 +2001,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   if (port.journal) pane.oninput = event => {
     const field = event.target as HTMLInputElement | HTMLTextAreaElement
     const form = answering(field)
-    // The quiz keeps both on a pick-several question, and sets words aside on the rest.
-    if (!form || form.hasAttribute('data-quiz-form') || !field.hasAttribute('data-draft')) return
+    if (!form || !field.hasAttribute('data-draft')) return
     const text = form.querySelector('textarea')!
     clear(text)
     both(text)
@@ -2742,7 +2741,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       }
       if (!pane.hidden) main.scrollTop = top
     }
-    let sittingItem = '', quizItem = ''
+    let sittingItem = ''
     // Which crew snapshot the pane was last drawn with, exactly (crewReviewKey); kept here, never in the page.
     let reviewShown = ''
     // In a snapshot: its disclosures by position, which summary had focus, and the first line
@@ -2786,7 +2785,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       now: () => lastView?.state === 'ready' ? { slug: lastView.voyage.slug, quiz: lastView.quiz } : undefined,
       draw: () => render(lastView), read: () => observe(),
       open: () => go({ view: 'quiz' }), leave: () => void go({ view: 'overview' }),
-      converse: () => void crew?.talk(firstMate),
+      converse: () => void crew?.start(),
       openIn: async slug => {
         if (!(lastView?.state === 'ready' && lastView.voyage.slug === slug)) await choose(slug)
         if (lastView?.state === 'ready' && lastView.voyage.slug === slug) await go({ view: 'quiz' })
@@ -2805,9 +2804,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       viewTitle = place.view === 'mission' ? (grouped(view?.voyages ?? []).missions.get(place.mission)?.[0]?.missionTitle || place.mission) : step?.title ?? { overview: 'Overview', sitting: 'Sitting', review: 'Review', step: 'Overview', quiz: 'Quiz' }[place.view]
       // The Sitting is listed while a decision waits or an answer is in flight, and while it is shown.
       views.sitting.hidden = !(view?.state === 'ready' && (sittingListed(view) || place.view === 'sitting'))
-      const asks = view?.state === 'ready' ? view.quiz : undefined, quizRow = railQuiz(asks)
+      const asks = view?.state === 'ready' ? view.quiz : undefined
       views.quiz.hidden = !(quizOpen(asks) || place.view === 'quiz')
-      if (quizRow !== quizItem) views.quiz.innerHTML = quizItem = quizRow
+      if (!views.quiz.innerHTML) views.quiz.innerHTML = railQuiz()
       // Redrawn only when it changes: a click on it must still find its row, so the narrow rail closes.
       const item = railSitting(view)
       if (item !== sittingItem) views.sitting.innerHTML = sittingItem = item
@@ -2847,7 +2846,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       pane.innerHTML = place.view === 'mission' ? missionHTML(view, place.mission)
         : place.view === 'sitting' ? sittingHTML(view, place.chosen, unfolded, talk)
         : place.view === 'review' ? reviewHTML(view)
-        : place.view === 'quiz' && view?.state === 'ready' ? quizHTML(view.quiz, quiz.place(view.quiz), view.voyage.title, !!view.lost)
+        : place.view === 'quiz' && view?.state === 'ready' ? quizHTML(view.quiz, quiz.place(view.quiz), view.voyage, !!view.lost)
         : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk, quiz.asking(shownSlug()))
       explore(pane, view)
       if (place.view === 'overview' || place.view === 'step') sessionActivity(pane, crew?.snapshot())

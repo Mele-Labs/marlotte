@@ -1085,6 +1085,9 @@ const answeredGone = (v: Ready) => Object.entries(v.sitting ?? {}).filter(([k, p
 // Nothing waits on the owner, and nothing answered here is still listed.
 const quiet = (v: Ready) => { const { open, settled } = needs(v); return !open.length && !settled.length && !answeredGone(v).length }
 
+// On the overview the quiz's own line stands for its questions. The Sitting still lists each one.
+const inQuiz = (v: Ready, entry: string) => v.voyage.status === 'open' && !!v.quiz?.covers?.includes(entry)
+
 // Where ⌘⇧D moves focus on the overview: the first Open under Needs you, or the calm line
 // when nothing waits. When the app can't tell whether anything waits, the overview's status
 // line, which says why.
@@ -1093,6 +1096,7 @@ export function needsYouFocus(v: JournalView | null): string {
   const first = needs(v).open[0]
   // The calm line isn't drawn on an old or partial read, which can't say that nothing waits.
   if (!first) return briefing(v) || (!freshRead(v) && quiet(v)) ? 'journal-title' : pendingProposal(v) ? 'review-changes' : 'journal-waiting'
+  if ('decision' in first && inQuiz(v, first.decision.entry)) return 'open-quiz'
   return 'open-' + ('decision' in first ? first.decision.entry : first.a.entry)
 }
 
@@ -1722,9 +1726,10 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking)
       <h1 id="journal-title" tabindex="-1">Voyage</h1><p id="journal-status" tabindex="-1" role="status">${body}</p></section>`
   }
   const others = v.decisions.filter(d => !yours(d))
-  const { open, settled } = needs(v)
+  const listed = (x: Need) => !('decision' in x && inQuiz(v, x.decision.entry))
+  const all = needs(v), open = all.open.filter(listed), settled = all.settled.filter(listed)
   const sitting = v.sitting
-  const gone = answeredGone(v)
+  const gone = answeredGone(v).filter(([entry]) => !inQuiz(v, entry))
   // When every record came the same way, say it once under the title instead of on each row.
   const shared = sharedSource(records(v))
   const stood = (entry: string, p?: Sitting) => {

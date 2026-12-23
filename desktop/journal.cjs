@@ -152,7 +152,8 @@ function checker(repo) {
   return check
 }
 
-const who = caller => caller.slice(caller.indexOf(':') + 1)
+// A role's own session is named with its Ship, `agent:first-mate@marlotte`. It is still that role.
+const who = caller => caller.slice(caller.indexOf(':') + 1).replace(/@[a-z0-9-]+$/, '')
 const refs = (rs, check) => (rs ?? []).map(r => ({ kind: r.kind, id: r.id, label: check.label?.(r),
   ...(r.sha256 ? { sha256: r.sha256, hash: check(r) } : {}) }))
 
@@ -346,6 +347,7 @@ function oldestAsk(v, brief) {
 const consistent = new WeakMap()
 const consistentReports = new WeakSet()
 const checkArchives = new WeakMap()
+const journals = new WeakMap() // validated steps → the whole journal they were read from
 const messageSteps = new WeakMap() // validated steps → immutable plan entry, or null when unplanned
 // Reuse the observer's read. Only display text crosses to the renderer.
 // Never derive a destination or runnable action from a historical reference.
@@ -428,6 +430,7 @@ async function observe(binding, check, chosen, proof) {
     ...(x.kind === 'handback' && Array.isArray(x.body.commits) ? x.body.commits.filter(c => typeof c === 'string').map(id => ({ kind: 'commit', id })) : [])]))
   const result = { state:'ready', ...fold(v, brief, journal, check) }
   const all = journal.all
+  if (!journal.partial) journals.set(result.steps, all)
   if (v.status === 'done' || v.status === 'archived') {
     result.past = null
     if (!journal.partial && mark(chosen) === mark(v) && chosen.status === v.status) {
@@ -612,8 +615,8 @@ async function open(pkg, handle, broadcast, options = {}) {
     changed: state => { if (!closed) { broadcast('voyage-changed'); if (state === 'recorded' || state === 'stale') void readBack() } },
   })
 
-  const quiz = Sitting && require('./quiz.cjs').open(cfg, { read: voyage => entries(cfg, voyage), changed: () => { if (!closed) broadcast('voyage-changed') },
-    here: () => view?.state === 'ready' && view.voyage.status === 'open' ? { slug: view.voyage.slug, title: view.voyage.title, goal: view.voyage.goal } : undefined })
+  const quiz = Sitting && require('./quiz.cjs').open({ sitting, changed: () => { if (!closed) broadcast('voyage-changed') },
+    now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { view, all: journals.get(view.steps) } : undefined })
 
   // Main-only selection lifetime. This pins what was observed, never grants
   // an Engine capability or substitutes for the host's workspace lease.
@@ -856,7 +859,8 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (changed || replayChanged || withdrawn) broadcast('voyage-changed')
     sitting?.keep()
     // Once the Engine answers, held and unknown answers go again, each looked up first.
-    if (sitting && !next.lost && next.state === 'ready') { void sitting.resume(next); void quiz.resume() }
+    if (sitting && !next.lost && next.state === 'ready') { void sitting.resume(next); quiz.follow() }
+    if (quiz && changed) quiz.moved()
     timer = setTimeout(refresh, poll)
     if (!next.lost && next.state === 'ready') void peek()
     return true
@@ -1054,12 +1058,11 @@ async function open(pkg, handle, broadcast, options = {}) {
     }
     return true
   })
-  if (quiz) handle('quiz-act', async (sender, request) => {
+  if (quiz) handle('quiz-act', async (_, request) => {
     need(view?.state === 'ready' && request && request.voyage === view.voyage.slug)
-    if (request.action === 'ask') return quiz.startQuiz(request.voyage, sender)
-    if (request.action === 'tell') return quiz.finish(request.voyage, sender, true)
-    if (request.action === 'claim') return quiz.claim(request.voyage, request.at)
-    try { quiz.act(request, request.voyage); quiz.finish(request.voyage, sender).catch(() => {}) } catch (error) {
+    if (request.action === 'ask') return quiz.startQuiz(request.voyage)
+    if (request.action === 'tell') return quiz.send(request.voyage)
+    try { quiz.act(request, request.voyage) } catch (error) {
       if (error instanceof Sitting.TooLong) return 'too-long'
       if (error instanceof Sitting.Unsaved) return 'not-saved'
       throw error
@@ -1144,8 +1147,8 @@ async function open(pkg, handle, broadcast, options = {}) {
     // First mate's conversation joins it with connect(). See quiz.cjs.
     quiz,
     // Pending journal work finished, the journal still open: a quit can be cancelled.
-    idle: () => Promise.all([sitting?.idle(), quiz?.idle()]),
-    async close() { closed = true; forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await sitting?.idle(); await quiz?.idle() },
+    idle: () => sitting?.idle(),
+    async close() { closed = true; forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await sitting?.idle() },
   }
 }
 

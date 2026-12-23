@@ -1,8 +1,8 @@
 // The quiz in the Voyage pane: which question is on show, the owner's press and the keys.
 // The pane draws it with quizHTML and keeps what is typed, as it does for every [data-draft] field.
-import { askedQuiz, firstOpen, said, type Asking, type Quiz, type QuizPlace } from '../components/quiz'
+import { askedQuiz, firstOpen, type Asking, type Quiz, type QuizPlace } from '../components/quiz'
 
-type Send = (request: Record<string, unknown>) => Promise<boolean | 'too-long' | 'not-saved'>
+type Send = (request: Record<string, unknown>) => Promise<boolean | 'too-long' | 'not-saved' >
 export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   now: () => { slug: string; quiz?: Quiz } | undefined
   draw: () => void
@@ -14,8 +14,6 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   openIn: (slug: string) => Promise<void>
 }) {
   let place: QuizPlace = {}, shown: string | undefined, sending = false, asked: { slug: string; now: Asking } | undefined
-  // Words a choice replaced, by field, until the owner takes them back.
-  const aside = new Map<string, string>()
   const title = () => pane.querySelector<HTMLElement>('#quiz-title')
   const field = () => pane.querySelector<HTMLTextAreaElement>('[data-quiz-form] textarea')
   const boxes = () => [...pane.querySelectorAll<HTMLInputElement>('[data-quiz-form] input')]
@@ -30,33 +28,33 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     title()?.focus({ preventScroll: true })
   }
   // Said in the place, so the pane drawn again still says it.
-  const say = (text: string, { problem = false, aside = false } = {}) => {
-    Object.assign(place, { said: text, problem, aside })
+  const say = (text: string, problem = false) => {
+    Object.assign(place, { said: text, problem })
     const line = pane.querySelector<HTMLElement>('#quiz-said')
     if (!line) return
     line.toggleAttribute('data-problem', problem)
-    line.innerHTML = said(place)
+    line.textContent = text
   }
 
   async function send(action: 'answer' | 'skip') {
     const now = host.now(), z = askedQuiz(now?.quiz)
     if (!z || !port.quiz || sending) return
     const i = current(), text = field()
-    const picks = boxes().filter(b => b.checked).map(b => Number(b.value)), words = text?.value.trim() ?? ''
-    if (action === 'answer' && !picks.length && !words) {
+    const pick = boxes().find(b => b.checked)?.value, words = text?.value.trim() ?? ''
+    if (action === 'answer' && pick === undefined && !words) {
       say(place.from === undefined && !z.answers[i] ? 'Choose one, write your own or skip.' : 'Choose one or write your own.')
       return boxes()[0]?.focus()
     }
     sending = true
     const was = place
-    let result: boolean | 'too-long' | 'not-saved' = false
-    try { result = await port.quiz({ action, voyage: now!.slug, quiz: z.id, question: i, ...(action === 'answer' ? { picks, words } : {}) }) } catch {}
+    let result: Awaited<ReturnType<Send>> = false
+    try { result = await port.quiz({ action, voyage: now!.slug, question: z.questions[i].entry, ...(action === 'answer' ? { ...(pick === undefined ? {} : { pick: Number(pick) }), words } : {}) }) } catch {}
     if (result === true) await host.read()
     sending = false
     // The owner went elsewhere, or another quiz arrived meanwhile.
     if (place !== was || !pane.querySelector('[data-quiz]')) return
     if (result !== true) {
-      say(result === 'too-long' ? 'Not saved. It’s too long, so shorten it.' : 'Not saved. Your answer is still here. Try again.', { problem: true })
+      say(result === 'too-long' ? 'Not saved. It’s too long, so shorten it.' : 'Not saved. Your answer is still here. Try again.', true)
       return pane.querySelector<HTMLElement>('#quiz-said')?.focus()
     }
     const fresh = askedQuiz(host.now()?.quiz)
@@ -97,41 +95,19 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       if (text) text.value = text.defaultValue
       show({ at: place.from }, 'back')
     } else if (d.quizGo !== undefined) show({ at: Number(d.quizGo), from: pane.querySelector('[data-question]') ? current() : -1 })
-    else if (d.quizWords !== undefined) {
-      const text = field()
-      if (!text) return
-      text.value = aside.get(text.id) ?? ''
-      for (const box of boxes()) box.checked = false
-      say('')
-      text.focus()
-    }
   })
-  // The card under First mate's words. One that has no Voyage yet is given the open one by this press.
+  // The card where First mate asked, in its conversation.
   document.addEventListener('click', event => {
     const b = (event.target as Element).closest?.<HTMLButtonElement>('button[data-quiz-open]')
     if (!b) return
-    const slug = b.dataset.quizOpen!, at = b.dataset.quizClaim
+    const slug = b.dataset.quizOpen!
     place = {}
-    if (at === undefined) return void host.openIn(slug)
-    void port.quiz?.({ action: 'claim', voyage: slug, at }).catch(() => false).then(async ok => { if (ok === true) { await host.read(); await host.openIn(slug) } })
+    void host.openIn(slug)
   })
   // The ring on a choice is for the keyboard. A pointer's press already shows what it chose.
   pane.addEventListener('keydown', () => pane.toggleAttribute('data-keys', true), true)
   pane.addEventListener('pointerdown', () => pane.removeAttribute('data-keys'), true)
-  // On a choose-one question a choice and words can't both be the answer. Words are set aside, not lost.
-  pane.addEventListener('input', event => {
-    const at = event.target as HTMLElement, text = field()
-    if (!text || !at.closest('[data-quiz-form]')) return
-    const one = boxes()[0]?.type === 'radio', picked = boxes().find(b => b.checked), replaced = 'Your words replace the choice.'
-    if (one && at === text && picked && text.value.trim()) {
-      picked.checked = false
-      say(replaced)
-    } else if (one && at !== text && text.value.trim()) {
-      aside.set(text.id, text.value)
-      text.value = ''
-      say('Your choice replaces your words.', { aside: true })
-    } else if (at === text ? place.said !== replaced : !place.aside) say('')
-  })
+  pane.addEventListener('input', event => { if (place.said && (event.target as Element).closest('[data-quiz-form]')) say('') })
   pane.addEventListener('keydown', event => {
     const at = event.target as HTMLElement
     if (!at.closest('[data-quiz]') || event.isComposing) return

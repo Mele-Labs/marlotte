@@ -4,6 +4,7 @@
 import { escape as e, icon, type Icon } from '../design/ui'
 import { face, type CrewRole } from './crew-conversation'
 import { messageBody } from './presentation'
+import { quizCard, type QuizCard } from './quiz'
 
 export type OwnQuestion = { question: string; header?: string; multiSelect?: boolean; options?: Array<{ label: string; description?: string }> }
 type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; why?: string; path?: string; always?: string; said?: string }
@@ -15,7 +16,7 @@ export type OwnItem = { id: string; at: string; rev: number } & (
   | { kind: 'event'; event: string; text?: string }
   | OwnTool)
 export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; error?: boolean; parent?: string
-  output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string> }
+  output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string>; quiz?: QuizCard }
 export type OwnPage = {
   rev: number; name: string; title: string; state: 'off' | 'starting' | 'idle' | 'working' | 'waiting'; since: string; stopping: boolean; sample: boolean
   project?: string; name_of_project?: string; folder?: string; copy: boolean; session: boolean; trouble?: { why: string; said?: string }
@@ -132,6 +133,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
     case 'event': return li('event', eventWords(i, page.title))
     case 'tool': {
       const waiting = i.ask?.state === 'waiting'
+      if (i.quiz) return li('quiz', quizCard(i.quiz))
       if (i.name === 'TodoWrite') return li('todos', todos(i))
       if (i.name === 'AskUserQuestion') return li('ask', `<section aria-label="Question"${waiting ? ' data-waiting' : ''}>${question(i)}</section>`)
       const line = toolLine(i, page), delta = changes[i.name] && !i.error ? changed(i) : ''
