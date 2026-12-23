@@ -1,7 +1,7 @@
 import { emptyPlace, voyageArt, voyageThumb } from './life'
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { begun, talkActions, talkCollapsed, talkPanel, talkState, type Subject, type Talk } from './discussion'
-import { escape as e, icon, plainFace, roleFace, type Icon } from '../design/ui'
+import { escape as e, icon, roleFace, type Icon } from '../design/ui'
 
 // The desktop's projection of one Voyage's Engine journal, and the Sitting's two
 // answers: a decision resolved and a handback accepted. The host validates every
@@ -208,7 +208,7 @@ function holder(h: Holder): string {
 
 function face(role: string, atWork = false): string {
   const initials = person(role).split(' ').filter(w => /^\p{L}/u.test(w)).slice(0, 2).map(w => w[0].toUpperCase()).join('')
-  return roleFace(role, `<span class="face" data-face data-monogram aria-hidden="true">${plainFace(e(initials))}</span>`, '', atWork)
+  return roleFace(role, `<span class="face" data-face data-monogram aria-hidden="true">${e(initials)}</span>`, '', atWork)
 }
 // A Voyage's own scene. Its ship moves on steps that are done, not on ones reported done.
 const sceneOf = (v: Ready) => voyageArt({ slug: v.voyage.slug,

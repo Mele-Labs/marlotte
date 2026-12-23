@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 29,
+  "version": 30,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; a clarification explains what an existing decision means and supersedes nothing; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -893,6 +893,17 @@
       "supersedes": "Nothing",
       "rests_on": "First mate relayed the owner's direction to the UX Principal on 2026-12-17: \"I should be able to interact and talk with any of the crew in the dogfood\", and the hosting ruling the same day: one hosted session per role with its own session, worktree and identity, one shared provider login, slice 1 the live session only. The UX Principal designed the surface from that, First mate's D3 host plan, DP-6 and the enrollment record. An independent UX review shaped it (reviews/2026-12-17-crew-conversation-v29.md). First mate accepted its departures from the D3 host plan on 2026-12-17. The owner asked for the review's refinements before approving (2026-12-17); they are folded in. The owner approved this design on 2026-12-17 (\"Approve with changes\"), with Always allow as their change",
       "decision": "Quitting asks first in a sheet whenever a role is starting, working, waiting on you or has an answer in flight: \"Quit Marlotte?\", how many are busy, that quitting stops them now and each can be resumed on reopen, then each role with its state words and time (a waiting role adds \"Its request closes unanswered.\"; an answer in flight reads \"Allowed once at 11:35, not yet confirmed. Quitting may leave its outcome unknown.\"). Cancel is the default and Escape cancels, both returning focus to what had it before; focus stays in the sheet; the other button is \"Stop crew and quit\". With none busy, Marlotte quits without asking. On reopen those roles read Interrupted."
+    },
+    {
+      "id": "crew-role-portraits-drawn",
+      "version": 30,
+      "date": "2026-12-23",
+      "kind": "clarification",
+      "status": "approved",
+      "supersedes": "Nothing. It says that what crew-role-portraits asked for now exists, so its stand-in, the monogram, no longer shows for a role without a pack portrait",
+      "rests_on": "crew-role-portraits, 17 Dec 2026: the owner chose \"Each role gets its own (Recommended)\", described as \"New portraits drawn in the same style. Until they exist, a role shows its initials.\" The coordinating session read that choice as covering these portraits on 23 Dec 2026; the owner has not reviewed the drawings",
+      "decision": "Every crew role has a portrait of its own, and it replaces the role's initials. The eight roles in the crew pack keep the pack's portraits. Any other role's is drawn in the app from its id, with the generated crew's animals and hats, in the pack's style. No two roles of a Ship look alike at 24 px: two of one animal differ clearly in hat, coat and colour. Roles are seated in the order the Engine registered them, so a newcomer never changes a known face. Only First mate wears the peaked cap. Initials show only when Crew portraits is set to Initials. Still open in crew-and-voyage-art-generation: animation, pictures made by a model, and custom roles.",
+      "bound_in": "621778c9 and dfa39188: workspace/design/scenery/role.ts, held by desktop/tests/role-portrait.cjs"
     }
   ]
 }

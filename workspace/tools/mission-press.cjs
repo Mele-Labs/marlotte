@@ -414,7 +414,7 @@ if (require.main === module) (async () => {
         const field = page.locator('[data-home-ask] textarea')
         await is('portraits by default: Home shows First mate once', '[data-home-hero]', 'art')
         await is('portraits: a step First mate holds', '[data-home-report]', 'art')
-        if (width > 390) await is('portraits: the rail', 'nav [data-crew-rail]', 'art mark mark')
+        if (width > 390) await is('portraits: the rail', 'nav [data-crew-rail]', 'art art art')
         await field.fill('Half a message')
         await set(false)
         check(`changing it keeps the words and focus, ${width} ${theme}`, (await field.inputValue()) === 'Half a message' && (await focus(page)) === 'crew-say-first-mate', await focus(page))
@@ -437,10 +437,17 @@ if (require.main === module) (async () => {
         await shoot(page, `art-portraits-home-${width}-${theme}`)
         if (width < 1024) await page.locator('[data-rail-toggle]').click()
         await page.locator('nav [data-crew-rail]').nth(1).click(); await page.waitForSelector('[data-crew-page=architecture] >> visible=true')
-        await is('portraits: a role without its own wears the crew mark', '[data-crew-page=architecture]', 'mark mark')
+        await is('portraits: a role the pack has none for is drawn', '[data-crew-page=architecture]', 'art art')
         check(`nothing failed, ${width} ${theme}`, (await pressed(page)).errors.length === 0, (await pressed(page)).errors)
         await context.close()
       }
+      // These two would look alike by their ids alone. The one registered second gives way, wherever it shows.
+      const two = { ...crew, roles: [crewRole('example-role', 'Example role', 'idle', { seat: 1 }), crew.roles[0], crewRole('pilot-engineer', 'Pilot engineer', 'idle', { seat: 0 })] }
+      const { page, context } = await open(browser, { journal: showing(mixed, 'alpha-one', { handoff, steps: [step, going] }), crew: two })
+      const drawn = await page.evaluate(() => [...document.querySelectorAll('img[data-drawn]')].map(x => [x.dataset.drawn, x.src.length + x.src.slice(-900)]))
+      const of = role => [...new Set(drawn.filter(([r]) => r === role).map(([, src]) => src))]
+      check('a role looks the same in the rail and in a step, and no two roles share a look', drawn.filter(([r]) => r === 'example-role').length > 1 && of('example-role').length === 1 && of('pilot-engineer').length === 1 && of('example-role')[0] !== of('pilot-engineer')[0], drawn.map(([r]) => r))
+      await context.close()
     })
     part('Requirement and evidence', async () => {
       const proof = { ...by, ranBy: 'example-role', candidate: 'a'.repeat(40), exit: 0, independent: false,
