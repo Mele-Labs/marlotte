@@ -583,7 +583,8 @@ impl Asking<'_> {
     }
 
     /// The same words are the same question, whichever assignment asks it. The Engine itself checks the areas, so
-    /// listing them again does not ask anew. Following another decision, or another revision of one, does.
+    /// listing them again does not ask anew. What the plan follows is not part of it either, or following one more
+    /// decision would leave a "broken" behind. A yes counts only while the plan follows the same (`same_follows`).
     fn plan_question(&self) -> Result<Question> {
         let held_by = HeldBy::Reviewer { role: self.plan.reviewer.clone() };
         let (first, answerer) = self.to(&held_by)?;
@@ -597,7 +598,7 @@ impl Asking<'_> {
             rule: PLAN_RULE.to_owned(),
             revision: self.plan.revision,
             statement,
-            asks: if follows.is_empty() { digest(does)? } else { digest(&(does, follows))? },
+            asks: digest(does)?,
             held_by,
             first,
             answerer,
@@ -741,6 +742,8 @@ struct Given {
     by: String,
     at: i64,
     why: String,
+    /// The assignment it was given under, and the revision of the rule or plan that was read.
+    under: (String, u32),
 }
 
 /// What the answers to a question about this work come to, under whichever assignments they were given.
@@ -752,16 +755,16 @@ struct Verdict {
 }
 
 /// What an answer's giver saw, or what failed, in a few words.
-fn why(content: String) -> Result<String> {
-    let text = match read::<AnswerRule>(content)?.evidence {
+fn why(evidence: Evidence) -> String {
+    let text = match evidence {
         Evidence::Judged { note } => note,
         Evidence::Ran { checked, failing, .. } if failing.is_empty() => format!("The run checked {checked}."),
         Evidence::Ran { checked, failing, .. } => format!("{} of {checked} failed: {}", failing.len(), failing.join(", ")),
     };
-    Ok(match text.char_indices().nth(MAX_WHY) {
+    match text.char_indices().nth(MAX_WHY) {
         Some((cut, _)) => format!("{}…", &text[..cut]),
         None => text,
-    })
+    }
 }
 
 const ANSWER: &str = "seq, id, answered_by, answered_at, content";
@@ -769,13 +772,15 @@ const ANSWER: &str = "seq, id, answered_by, answered_at, content";
 fn answers(rows: &mut rusqlite::CachedStatement<'_>, with: impl rusqlite::Params) -> Result<Vec<(Given, bool, bool)>> {
     let rows = rows
         .query_map(with, |r| {
-            let given = Given { seq: r.get(0)?, id: r.get(1)?, by: r.get(2)?, at: r.get(3)?, why: r.get(4)? };
-            Ok((given, r.get::<_, bool>(5)?, r.get::<_, bool>(6)?))
+            let given = Given { seq: r.get(0)?, id: r.get(1)?, by: r.get(2)?, at: r.get(3)?, why: String::new(), under: Default::default() };
+            Ok((given, r.get::<_, String>(4)?, r.get::<_, bool>(5)?, r.get::<_, bool>(6)?))
         })
         .internal()?;
     rows.map(|row| {
-        let (mut given, holds, owner) = row.internal()?;
-        given.why = why(given.why)?;
+        let (mut given, content, holds, owner) = row.internal()?;
+        let answer: AnswerRule = read(content)?;
+        given.why = why(answer.evidence);
+        given.under = (answer.assignment, answer.revision);
         Ok((given, holds, owner))
     })
     .collect()
@@ -788,6 +793,23 @@ fn short(by: &str) -> &str {
 }
 
 impl Asking<'_> {
+    /// Whether an answer about a plan was given when it followed the decisions this one does. Rules have none.
+    fn same_follows(&self, asked: &Question, given: &Given) -> Result<bool> {
+        if asked.rule != PLAN_RULE {
+            return Ok(true);
+        }
+        let (assignment, revision) = &given.under;
+        let content: String = self
+            .db
+            .query_row(
+                "SELECT content FROM rule_plan WHERE ship = ?1 AND assignment = ?2 AND revision = ?3",
+                params![self.ship, assignment, revision],
+                |r| r.get(0),
+            )
+            .internal()?;
+        Ok(read::<Plan>(content)?.follows == self.plan.follows)
+    }
+
     /// A yes counts from whoever this assignment asks. A judged no counts from everyone who was asked about this work
     /// anywhere, so asking someone friendlier gets nowhere. It ends when they take it back or the owner answers. Where
     /// its giver did some of the work and so can answer no more, a later yes from the one asked now ends it too: that
@@ -816,7 +838,7 @@ impl Asking<'_> {
             }
             if !holds {
                 found.against.push(given);
-            } else if owner || asks_now.contains(&given.by) {
+            } else if (owner || asks_now.contains(&given.by)) && self.same_follows(asked, &given)? {
                 found.holds = Some(given);
             }
         }

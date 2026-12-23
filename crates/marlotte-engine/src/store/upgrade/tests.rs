@@ -270,9 +270,9 @@ fn write_after_upgrade(home: &Path) {
              INSERT INTO page_access (ship, page, revision, binding, epoch, allowed) VALUES ('marlotte', 'pg_1', 1, 'bd_1', 1, 1);
              INSERT INTO page_receipt (key, receipt, recorded_at, writer, call, result)
                  VALUES ('k', 'rc_2', 4, 'person:owner', '{}', '{}');
-             INSERT INTO ship_decision (ship, decision, revision, content, saved_by, receipt, saved_at) VALUES ('marlotte', 'd', 1, '{}', 'person:owner', 'rc_2', 4);
+             INSERT INTO ship_decision (ship, decision, revision, content, saved_by, receipt, saved_at) VALUES ('marlotte', 'd', 1, '{"decision":"d","revision":1}', 'person:owner', 'rc_2', 4);
              INSERT INTO decision_draft (id, ship, decision, base, content, drafted_by, binding, receipt, drafted_at)
-                 VALUES ('dd_1', 'marlotte', 'd', 1, '{}', 'agent:a', 'bd_1', 'rc_2', 4);
+                 VALUES ('dd_1', 'marlotte', 'd', 1, '{"decision":"d","base":1}', 'agent:a', 'bd_1', 'rc_2', 4);
              INSERT INTO ship_rule (ship, rule, revision, content, saved_by, saved_at) VALUES ('marlotte', 'r', 1, '{}', 'person:owner', 4);
              INSERT INTO assignment_ship (assignment, ship) VALUES ('ve_2', 'marlotte');
              INSERT INTO rule_plan (ship, assignment, revision, content, saved_by, saved_at) VALUES ('marlotte', 've_2', 1, '{}', 'person:owner', 4);

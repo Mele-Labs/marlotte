@@ -399,3 +399,45 @@ fn lists_page_and_limits_are_exact() {
     let house = f.read("house");
     assert_eq!((house["followed_by"].as_array().unwrap().len(), &house["followers"]), (200, &json!(201)));
 }
+
+/// Where the crew can read the Voyage, a draft names the entry and they see it. A question's one live decision may be
+/// recorded from its later entry, also after it took another's place.
+#[test]
+fn a_question_keeps_its_place_for_those_who_can_read_it() {
+    let f = Fixture::with(&["cafe"]);
+    let checker = f.crew("cafe", "checker");
+    let body = |status: &str| json!({ "question": "Which?", "status": status, "resolution": "All.", "source": "owner in chat" });
+    let open = f.asked(&f.owner, None, body("requested"));
+    let mut draft = draft_input("allergens", 0, "All.");
+    draft["asked_in"] = open.clone();
+    let drafted = ok(f.run(&checker, "decisions.draft", draft));
+    let waiting = ok(f.run(&f.crew("cafe", "maker"), "decisions.drafts", json!({ "ship": "cafe" })));
+    assert_eq!(waiting["drafts"][0]["proposes"]["asked_in"], open);
+    ok(f.owner("decisions.confirm", json!({ "ship": "cafe", "draft": drafted["draft"] })));
+    let read = ok(f.run(&checker, "decisions.read", json!({ "ship": "cafe", "decision": "allergens" })));
+    assert_eq!(read["decision"]["asked_in"], json!({ "voyage": "work", "entry": open }));
+
+    let settled = f.asked(&f.owner, Some(&open), body("resolved"));
+    let from = |decision: &str, base: u32| {
+        f.owner("decisions.save", json!({ "ship": "cafe", "decision": decision, "base": base, "from": { "kind": "voyage", "entry": settled } }))
+    };
+    ok(from("allergens", 1));
+    ok(f.replace("labels", named("allergens", 2)));
+    ok(from("labels", 1));
+    let other = from("other", 0);
+    assert_eq!(other.error.as_ref().unwrap().details["decision"], "labels", "names the one in force");
+    assert_eq!(reason(other), "already_recorded");
+}
+
+/// A Voyage a role cannot read and an entry that does not exist get the same refusal.
+#[test]
+fn an_entry_a_role_cannot_read_is_refused_like_one_that_is_not_there() {
+    let f = Fixture::new();
+    let hidden = f.asked(&f.owner, None, json!({ "question": "Which?", "status": "requested" }));
+    let refusal = |entry: Value| {
+        let mut draft = draft_input("new", 0, "Mine.");
+        draft["asked_in"] = entry;
+        f.run(&f.crew("cafe", "checker"), "decisions.draft", draft).error.unwrap()
+    };
+    assert_eq!(refusal(hidden), refusal(json!("ve_none")));
+}

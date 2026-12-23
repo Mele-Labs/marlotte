@@ -943,6 +943,18 @@ fn pick(conn: &Connection, role: &str, capability: &str, scope: &str, now: i64) 
     Ok(best(held).map_or(Pick::None, Pick::Held))
 }
 
+/// Whether the caller may read a Voyage now: the owner, or a role whose standing `voyage.read` covers it.
+pub(crate) fn reads_voyage(conn: &Connection, caller: &Caller, voyage: &str, now: i64) -> Result<bool, EngineError> {
+    if is_owner(caller) {
+        return Ok(true);
+    }
+    let Some(role) = caller_role(conn, caller)? else { return Ok(false) };
+    Ok(match pick(conn, &role.id, "voyage.read", &format!("voyage:{voyage}"), now)? {
+        Pick::Live(a) => matches!(a.mode(), Some(Mode::Automatic | Mode::Notify)),
+        Pick::Held(_) | Pick::None => false,
+    })
+}
+
 /// The part of a subject that names the thing, without the detail an allowance fixes: a merge's pull request
 /// without its head commit, a paid session's id, an operation's name.
 fn identity(capability: &str, subject: &Value) -> Value {

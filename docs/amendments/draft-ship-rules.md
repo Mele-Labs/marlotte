@@ -78,7 +78,7 @@ The design shows an unheld rule as unchecked and lets it pass. Here `watching` d
 The goal-to-result design (branch `design/goal-to-result`, `f4ec9e77`) and rules need the same thing: a decision that outlives its Voyage. It is built, append-only:
 
 - **Written** only with the owner's credential. A crew member can draft one, such as a finished quiz answer. The owner confirms a draft exactly as it stands, or saves other words. Drafts have a table of their own, so none can be read as a decision by mistake.
-- **From a Voyage.** A decision the owner resolved there with their credential becomes the Ship's with the same words and the entry it came from. One recorded for the owner by anyone else is refused, and the owner can save it themselves and name that entry. Each entry becomes one decision, so nothing is recorded twice.
+- **From a Voyage.** A decision the owner resolved there with their credential becomes the Ship's with the same words and the entry it came from. One recorded for the owner by anyone else is refused, and the owner can save it themselves and name that entry. A question becomes one decision, however often its entry is superseded, so nothing is recorded twice. Crew who can't read that Voyage don't see where it was asked.
 - **Replaced** by its next revision, or by another decision that names it. Every one stays readable.
 - **Followed** by name and revision, from a rule or a plan. When one is replaced, reading it lists the rules and plans still behind. The Engine changes none of them, and nothing new may follow an old revision. Moving a plan on is the owner's, and its reviewer is then asked again.
 
@@ -121,6 +121,7 @@ The Engine must not refuse work on these answers until each of these holds:
 4. The one who did the work and the one who answers for it are provably separate sessions.
 5. Each check has been shown to fail on a known bad example.
 6. Callers the Engine cannot prove are turned away, and the desktop presents the owner's credential, so the owner is not locked out.
+7. A "broken" about the plan can't be shed by rewording. Today a new assignment for the same work with other words in `does` is asked about anew.
 
 ## Known limits
 
@@ -130,7 +131,7 @@ The Engine must not refuse work on these answers until each of these holds:
 | A run's result is what a crew member reports | Yes | The separate runner below reports it |
 | One provider session can hold two roles, so another role is proved and another reviewer is not | Yes, for reviews | Refuse when both bindings come from one provider session. This needs a session identity the Engine can prove. Nobody has checked that one exists |
 | A check may be unable to fail | Per program rule, not for judged rules | Don't enforce a program rule until its check has failed on a known bad example |
-| An unrelated new assignment escapes the plan, and any answer about the plan, of the one it really continues. "Broken" still follows the exact work there, but not changed work | No | Show plans that touch the same areas side by side. Its plan is still on record, and its reviewer still compares the work with it |
+| An unrelated new assignment escapes the plan, and any answer about the plan, of the one it really continues. "Broken" still follows the exact work there, but not changed work, nor other words in `does` | The rewording, yes: 7 above | Show plans that touch the same areas side by side. Its plan is still on record, and its reviewer still compares the work with it |
 | Work passed on without ever being presented hides who made it | With the first | The host names the author of each change it computes |
 
 Also open: results that depend on the date or on system files; a flaky check, whose failure clears with a later pass and stays shown; two items whose names differ only by case, which count as one, as on this Mac. Finding who did the work reads everything the asked role ever presented in the Ship, which will need an index before a Ship's history is long.

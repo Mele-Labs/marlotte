@@ -524,7 +524,7 @@ fn rule_rows_cannot_be_edited_deleted_replaced_or_saved_out_of_order() {
     let decision = |verb: &str, decision: &str, revision: u32, replaces: &str| {
         format!(
             "{verb} INTO ship_decision (ship, decision, revision, content, replaces, replaces_revision, saved_by, receipt, saved_at)
-             VALUES ('marlotte', '{decision}', {revision}, '{{}}', {replaces}, 'x', 'rc_1', 1)"
+             VALUES ('marlotte', '{decision}', {revision}, '{{\"decision\":\"{decision}\",\"revision\":{revision}}}', {replaces}, 'x', 'rc_1', 1)"
         )
     };
     let none = "NULL, NULL";
@@ -549,7 +549,7 @@ fn rule_rows_cannot_be_edited_deleted_replaced_or_saved_out_of_order() {
     let draft = |verb: &str, seq: i32, id: &str| {
         format!(
             "{verb} INTO decision_draft (seq, id, ship, decision, base, content, drafted_by, binding, receipt, drafted_at)
-             VALUES ({seq}, '{id}', 'marlotte', 'a', 0, '{{}}', 'x', 'bd_1', 'rc_1', 1)"
+             VALUES ({seq}, '{id}', 'marlotte', 'a', 0, '{{\"decision\":\"a\",\"base\":0}}', 'x', 'bd_1', 'rc_1', 1)"
         )
     };
     conn.execute_batch(&draft("INSERT", 1, "dd_1")).unwrap();
@@ -584,6 +584,28 @@ fn rule_rows_cannot_be_edited_deleted_replaced_or_saved_out_of_order() {
     }
     conn.execute_batch(&work("INSERT").replace("(seq, ", "(").replace("(1, 'marlotte'", "('marlotte'")).unwrap();
     conn.execute_batch(&answer("INSERT", 1, "ra_1")).unwrap();
+    // A high number would leave SQLite to number the next rows at random, and their order for good.
+    for seq in ["3", "9223372036854775807"] {
+        refused(&conn, &answer("INSERT", 2, "ra_3").replace("(2, ", &format!("({seq}, ")), "Rule answers are numbered with no gaps.");
+        refused(&conn, &draft("INSERT", 2, "dd_3").replace("(2, ", &format!("({seq}, ")), "Decision drafts are numbered with no gaps.");
+    }
+    refused(&conn, &work("INSERT").replace("(1, 'marlotte'", "(4, 'marlotte'"), "Presented work is numbered with no gaps.");
+    // Content that no reader could parse, or that names another row, would stay for good.
+    let row = |table: &str, named: &str, content: &str| {
+        format!("INSERT INTO {table} (ship, {named}, revision, content, saved_by, saved_at) VALUES ('marlotte', 'bad', 1, '{content}', 'x', 1)")
+    };
+    for sql in [
+        row("ship_rule", "rule", "{"),
+        row("rule_plan", "assignment", "{"),
+        work("INSERT").replace("(1, 'marlotte'", "(3, 'marlotte'").replace("'{}'", "'{'"),
+        answer("INSERT", 2, "ra_4").replace("'{}'", "'{'"),
+        decision("INSERT", "bad", 1, none).replace("\"revision\"", "\"revision"),
+        decision("INSERT", "bad", 1, none).replace("\"bad\"", "\"other\""),
+        draft("INSERT", 2, "dd_4").replace("{", "[").replace("}", "]"),
+        draft("INSERT", 2, "dd_4").replace("\"base\":0", "\"base\":1"),
+    ] {
+        assert!(conn.execute_batch(&sql).unwrap_err().to_string().contains("CHECK constraint failed"), "{sql}");
+    }
     refused(&conn, &answer("INSERT OR REPLACE", 1, "ra_2"), "Rule answers are append-only.");
     refused(&conn, &answer("INSERT OR REPLACE", 2, "ra_1"), "Rule answers are append-only.");
     for (table, says) in [

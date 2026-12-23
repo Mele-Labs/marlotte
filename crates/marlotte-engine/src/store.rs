@@ -726,14 +726,15 @@ CREATE TABLE ship_decision (
     ship TEXT NOT NULL,
     decision TEXT NOT NULL,
     revision INTEGER NOT NULL CHECK (revision > 0),
-    content TEXT NOT NULL,
+    content TEXT NOT NULL CHECK (json_valid(content)),
     replaces TEXT,
     replaces_revision INTEGER,
     saved_by TEXT NOT NULL,
     receipt TEXT NOT NULL,
     saved_at INTEGER NOT NULL,
     PRIMARY KEY (ship, decision, revision),
-    CHECK ((replaces IS NULL) = (replaces_revision IS NULL))
+    CHECK ((replaces IS NULL) = (replaces_revision IS NULL)),
+    CHECK (json_extract(content, '$.decision') IS decision AND json_extract(content, '$.revision') IS revision)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX ship_decision_replaces ON ship_decision (ship, replaces);
 CREATE TRIGGER ship_decision_in_order BEFORE INSERT ON ship_decision
@@ -757,16 +758,20 @@ CREATE TABLE decision_draft (
     ship TEXT NOT NULL,
     decision TEXT NOT NULL,
     base INTEGER NOT NULL CHECK (base >= 0),
-    content TEXT NOT NULL,
+    content TEXT NOT NULL CHECK (json_valid(content)),
     drafted_by TEXT NOT NULL,
     binding TEXT NOT NULL REFERENCES crew_binding(id),
     receipt TEXT NOT NULL,
-    drafted_at INTEGER NOT NULL
+    drafted_at INTEGER NOT NULL,
+    CHECK (json_extract(content, '$.decision') IS decision AND json_extract(content, '$.base') IS base)
 ) STRICT;
 CREATE INDEX decision_draft_latest ON decision_draft (ship, decision, seq);
 CREATE TRIGGER decision_draft_never_replaced BEFORE INSERT ON decision_draft
 WHEN EXISTS (SELECT 1 FROM decision_draft WHERE seq = NEW.seq OR id = NEW.id)
 BEGIN SELECT RAISE(ABORT, 'Decision drafts are append-only.'); END;
+CREATE TRIGGER decision_draft_leaves_no_gap AFTER INSERT ON decision_draft
+WHEN NEW.seq > 1 AND NOT EXISTS (SELECT 1 FROM decision_draft WHERE seq = NEW.seq - 1)
+BEGIN SELECT RAISE(ABORT, 'Decision drafts are numbered with no gaps.'); END;
 CREATE TRIGGER decision_draft_never_changes BEFORE UPDATE ON decision_draft
 BEGIN SELECT RAISE(ABORT, 'Decision drafts are append-only.'); END;
 CREATE TRIGGER decision_draft_never_goes BEFORE DELETE ON decision_draft
@@ -777,7 +782,7 @@ CREATE TABLE ship_rule (
     ship TEXT NOT NULL,
     rule TEXT NOT NULL,
     revision INTEGER NOT NULL CHECK (revision > 0),
-    content TEXT NOT NULL,
+    content TEXT NOT NULL CHECK (json_valid(content)),
     saved_by TEXT NOT NULL,
     saved_at INTEGER NOT NULL,
     PRIMARY KEY (ship, rule, revision)
@@ -808,7 +813,7 @@ CREATE TABLE rule_plan (
     ship TEXT NOT NULL,
     assignment TEXT NOT NULL,
     revision INTEGER NOT NULL CHECK (revision > 0),
-    content TEXT NOT NULL,
+    content TEXT NOT NULL CHECK (json_valid(content)),
     saved_by TEXT NOT NULL,
     saved_at INTEGER NOT NULL,
     PRIMARY KEY (ship, assignment, revision)
@@ -828,7 +833,7 @@ CREATE TABLE rule_work (
     assignment TEXT NOT NULL,
     exact TEXT NOT NULL,
     touched TEXT NOT NULL,
-    content TEXT NOT NULL,
+    content TEXT NOT NULL CHECK (json_valid(content)),
     submitted_by TEXT NOT NULL,
     binding TEXT NOT NULL REFERENCES crew_binding(id),
     submitted_at INTEGER NOT NULL
@@ -837,6 +842,9 @@ CREATE INDEX rule_work_latest ON rule_work (ship, assignment, seq);
 CREATE TRIGGER rule_work_never_replaced BEFORE INSERT ON rule_work
 WHEN EXISTS (SELECT 1 FROM rule_work WHERE seq = NEW.seq)
 BEGIN SELECT RAISE(ABORT, 'Presented work is append-only.'); END;
+CREATE TRIGGER rule_work_leaves_no_gap AFTER INSERT ON rule_work
+WHEN NEW.seq > 1 AND NOT EXISTS (SELECT 1 FROM rule_work WHERE seq = NEW.seq - 1)
+BEGIN SELECT RAISE(ABORT, 'Presented work is numbered with no gaps.'); END;
 CREATE TRIGGER rule_work_never_changes BEFORE UPDATE ON rule_work
 BEGIN SELECT RAISE(ABORT, 'Presented work is append-only.'); END;
 CREATE TRIGGER rule_work_never_goes BEFORE DELETE ON rule_work
@@ -853,7 +861,7 @@ CREATE TABLE rule_answer (
     asks TEXT NOT NULL,
     basis TEXT NOT NULL,
     outcome TEXT NOT NULL CHECK (outcome IN ('holds', 'broken', 'not_run')),
-    content TEXT NOT NULL,
+    content TEXT NOT NULL CHECK (json_valid(content)),
     answered_by TEXT NOT NULL,
     binding TEXT REFERENCES crew_binding(id),
     receipt TEXT NOT NULL,
@@ -863,6 +871,9 @@ CREATE INDEX rule_answer_for ON rule_answer (ship, rule, asks, basis, seq);
 CREATE TRIGGER rule_answer_never_replaced BEFORE INSERT ON rule_answer
 WHEN EXISTS (SELECT 1 FROM rule_answer WHERE seq = NEW.seq OR id = NEW.id)
 BEGIN SELECT RAISE(ABORT, 'Rule answers are append-only.'); END;
+CREATE TRIGGER rule_answer_leaves_no_gap AFTER INSERT ON rule_answer
+WHEN NEW.seq > 1 AND NOT EXISTS (SELECT 1 FROM rule_answer WHERE seq = NEW.seq - 1)
+BEGIN SELECT RAISE(ABORT, 'Rule answers are numbered with no gaps.'); END;
 CREATE TRIGGER rule_answer_never_changes BEFORE UPDATE ON rule_answer
 BEGIN SELECT RAISE(ABORT, 'Rule answers are append-only.'); END;
 CREATE TRIGGER rule_answer_never_goes BEFORE DELETE ON rule_answer

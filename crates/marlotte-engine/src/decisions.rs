@@ -16,7 +16,7 @@ use super::rules::{read as parse, role, stale, text};
 use crate::clock::rfc3339;
 use crate::engine::Ctx;
 use crate::ids::ulid;
-use crate::registry::{caller_name, is_owner, owner_only, slug};
+use crate::registry::{caller_name, is_owner, owner_only, reads_voyage, slug};
 use crate::store::Internal;
 
 type Result<T> = std::result::Result<T, EngineError>;
@@ -92,29 +92,62 @@ pub(super) fn followed(db: &Connection, ship: &str, wanted: &DecisionRef, kept: 
     current(db, ship, &wanted.decision, wanted.revision)
 }
 
-/// The entry where a decision was asked. One entry asks one question, so it becomes at most one decision, and a second
-/// record of it is refused with the name of the first.
-fn asked(db: &Connection, ship: &str, decision: &str, replaces: Option<&DecisionRef>, entry: String) -> Result<AskedIn> {
-    let voyage: Option<String> = db
-        .query_row("SELECT voyage FROM voyage_entries WHERE id = ?1 AND kind = 'decision'", [&entry], |r| r.get(0))
+/// An entry and every one it supersedes or is superseded by, as the table `question`.
+const QUESTION: &str = "WITH RECURSIVE earlier(id) AS (
+        SELECT ?1 UNION SELECT e.supersedes FROM voyage_entries e JOIN earlier ON e.id = earlier.id WHERE e.supersedes IS NOT NULL),
+    question(id) AS (SELECT id FROM earlier UNION SELECT e.id FROM voyage_entries e JOIN question ON e.supersedes = question.id)";
+
+/// The Voyage of a decision entry, if there is such an entry and the caller may read that Voyage. Otherwise the answer
+/// is the same, so nobody learns which ids exist.
+fn voyage_of(ctx: &Ctx<'_>, entry: &str) -> Result<Option<String>> {
+    let voyage: Option<String> = ctx
+        .db
+        .query_row("SELECT voyage FROM voyage_entries WHERE id = ?1 AND kind = 'decision'", [entry], |r| r.get(0))
         .optional()
         .internal()?;
-    let voyage = voyage.ok_or_else(|| EngineError::not_found(format!("No decision entry {entry} in any Voyage.")))?;
+    Ok(match voyage {
+        Some(voyage) if reads_voyage(ctx.db, ctx.caller, &voyage, ctx.now_unix())? => Some(voyage),
+        _ => None,
+    })
+}
+
+/// The entry where a decision was asked. An entry and those that supersede it ask one question, which has one decision
+/// in a Ship, whether or not that has been replaced. Only that decision, or one that takes its place, records it again.
+fn asked(ctx: &Ctx<'_>, new: &New, entry: &str) -> Result<AskedIn> {
+    let db = ctx.db;
+    let voyage = voyage_of(ctx, entry)?.ok_or_else(|| EngineError::not_found("There is no decision entry with that id that you can read."))?;
     let already: Option<String> = db
         .query_row(
-            "SELECT decision FROM ship_decision d WHERE ship = ?1 AND decision <> ?2 AND decision IS NOT ?3
-               AND json_extract(content, '$.asked_in.entry') = ?4
-               AND NOT EXISTS (SELECT 1 FROM ship_decision WHERE ship = d.ship AND replaces = d.decision) LIMIT 1",
-            params![ship, decision, replaces.map(|r| &r.decision), entry],
+            &format!(
+                "{QUESTION}, mine(name) AS (
+                     SELECT ?3 UNION SELECT ?4 WHERE ?4 IS NOT NULL
+                     UNION SELECT replaces FROM ship_decision JOIN mine ON decision = name WHERE ship = ?2 AND replaces IS NOT NULL)
+                 SELECT decision FROM ship_decision WHERE ship = ?2 AND decision NOT IN (SELECT name FROM mine)
+                   AND json_extract(content, '$.asked_in.entry') IN (SELECT id FROM question) LIMIT 1"
+            ),
+            params![entry, new.ship, new.decision, new.replaces.as_ref().map(|r| &r.decision)],
             |r| r.get(0),
         )
         .optional()
         .internal()?;
-    if let Some(already) = already {
+    if let Some(mut already) = already {
+        while let Some(by) = head(db, &new.ship, &already)?.and_then(|h| h.replaced_by) {
+            already = by.decision;
+        }
         return Err(EngineError::refused("already_recorded", format!("That question is already answered by the decision {already}. Change it there."))
             .with("decision", already));
     }
-    Ok(AskedIn { voyage, entry })
+    Ok(AskedIn { voyage, entry: entry.to_owned() })
+}
+
+/// A decision as the caller may see it: where it was asked only if they can read that Voyage.
+fn seen(ctx: &Ctx<'_>, mut decision: ShipDecision) -> Result<ShipDecision> {
+    if let Some(asked) = &decision.asked_in {
+        if !reads_voyage(ctx.db, ctx.caller, &asked.voyage, ctx.now_unix())? {
+            decision.asked_in = None;
+        }
+    }
+    Ok(decision)
 }
 
 /// The question and resolution of a Voyage's decision, word for word. One that a crew member recorded on the owner's
@@ -151,7 +184,8 @@ struct New {
 
 impl New {
     /// Everything a decision must meet, which a draft meets too, so a draft is refused when it is written.
-    fn check(&self, db: &Connection) -> Result<Option<AskedIn>> {
+    fn check(&self, ctx: &Ctx<'_>) -> Result<Option<AskedIn>> {
+        let db = ctx.db;
         slug("ship", &self.ship)?;
         slug("decision", &self.decision)?;
         text("question", &self.question)?;
@@ -164,7 +198,7 @@ impl New {
             }
             followed(db, &self.ship, other, &[])?;
         }
-        self.asked_in.clone().map(|entry| asked(db, &self.ship, &self.decision, self.replaces.as_ref(), entry)).transpose()
+        self.asked_in.as_deref().map(|entry| asked(ctx, self, entry)).transpose()
     }
 }
 
@@ -176,7 +210,7 @@ impl From<DraftDecision> for New {
 }
 
 fn write(ctx: &mut Ctx<'_>, new: New, draft: Option<String>) -> Result<DecisionRecord> {
-    let asked_in = new.check(ctx.db)?;
+    let asked_in = new.check(ctx)?;
     let New { ship, decision, base, question, words, replaces, .. } = new;
     let saved = ShipDecision { decision, revision: base + 1, question, words, asked_in, replaces, draft, decided_at: rfc3339(ctx.now_unix()) };
     ctx.db
@@ -232,7 +266,7 @@ pub(crate) fn draft(ctx: &mut Ctx<'_>, input: DraftDecision) -> Result<DecisionD
     if role(ctx.caller, &input.ship)?.is_none() {
         return Err(EngineError::refused("not_a_draft", "The owner saves a decision with decisions.save. A draft is a crew member's."));
     }
-    New::from(input.clone()).check(ctx.db)?;
+    New::from(input.clone()).check(ctx)?;
     let by = caller_name(ctx.caller);
     let content = serde_json::to_string(&input).internal()?;
     // The same draft again, after its first reply was lost and the key forgotten, is the one already waiting.
@@ -305,7 +339,7 @@ pub(crate) fn read(ctx: &mut Ctx<'_>, input: ReadDecision) -> Result<DecisionRec
     let wanted = input.revision.unwrap_or(latest);
     let decision = at(ctx.db, &input.ship, &input.decision, wanted)?
         .ok_or_else(|| EngineError::not_found(format!("The decision {} has no revision {wanted}. The latest is {latest}.", input.decision)))?;
-    record(ctx.db, &input.ship, decision)
+    record(ctx.db, &input.ship, seen(ctx, decision)?)
 }
 
 pub(crate) fn list(ctx: &mut Ctx<'_>, input: ListDecisions) -> Result<DecisionList> {
@@ -320,7 +354,7 @@ pub(crate) fn list(ctx: &mut Ctx<'_>, input: ListDecisions) -> Result<DecisionLi
         )
         .and_then(|mut q| q.query_map(params![input.ship, input.after.unwrap_or_default(), PAGE as i64 + 1], |r| r.get(0))?.collect())
         .internal()?;
-    let mut decisions = rows.into_iter().map(parse::<ShipDecision>).collect::<Result<Vec<_>>>()?;
+    let mut decisions = rows.into_iter().map(|content| seen(ctx, parse(content)?)).collect::<Result<Vec<_>>>()?;
     let more = decisions.len() > PAGE;
     decisions.truncate(PAGE);
     Ok(DecisionList { next_after: decisions.last().filter(|_| more).map(|d| d.decision.clone()), decisions })
@@ -353,7 +387,15 @@ pub(crate) fn drafts(ctx: &mut Ctx<'_>, input: ListDrafts) -> Result<DraftList> 
     let drafts = rows
         .into_iter()
         .take(PAGE)
-        .map(|(draft, content, drafted_by, at)| Ok(DecisionDraft { draft, proposes: parse(content)?, drafted_by, drafted_at: rfc3339(at) }))
+        .map(|(draft, content, drafted_by, at)| {
+            let mut proposes: DraftDecision = parse(content)?;
+            if let Some(entry) = &proposes.asked_in {
+                if voyage_of(ctx, entry)?.is_none() {
+                    proposes.asked_in = None;
+                }
+            }
+            Ok(DecisionDraft { draft, proposes, drafted_by, drafted_at: rfc3339(at) })
+        })
         .collect::<Result<Vec<_>>>()?;
     Ok(DraftList { next_before: drafts.last().filter(|_| more).map(|d| d.draft.clone()), drafts })
 }
@@ -361,3 +403,7 @@ pub(crate) fn drafts(ctx: &mut Ctx<'_>, input: ListDrafts) -> Result<DraftList> 
 #[cfg(test)]
 #[path = "decisions/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "decisions/review.rs"]
+mod review;
