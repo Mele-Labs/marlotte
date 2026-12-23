@@ -18,7 +18,7 @@ import {
   type PageVersion,
 } from '../application/page-editor'
 import { rove } from '../components/rail'
-import { backHTML, conflictHTML, discardAsk, isGone, listTold, LOOKING, notSaved, pageRows, pageRowsHTML, pagesRailHTML, unread } from '../components/pages'
+import { backHTML, conflictHTML, discardAsk, isGone, listTold, LOOKING, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, unread } from '../components/pages'
 const labels: Record<BlockKind, string> = {
   paragraph: 'Paragraph',
   heading: 'Heading',
@@ -387,10 +387,11 @@ const dirty = (w: Writing) => w.pending || !!w.conflict || w.saved !== textOf(w)
 const safe = (w: Writing) => !w.sending && (!dirty(w) || w.kept === textOf(w))
 const sent = ({ id, page, base, doc }: Writing): PageDraft => ({ id, page, base, title: doc.title, parts: pageParts(doc) })
 // There is no saved text to go back to, so all of it is a draft.
-const markGone = (w: Writing) => {
+const markGone = (w: Writing, both = false) => {
   w.gone = true
   w.saved = undefined
   w.note = w.missed = notSaved({ state: 'refused', code: 'not_found' })
+  if (both) w.note += ' Both versions are drafts on this Mac.'
 }
 // What is said now is why a save failed.
 const missed = (w: Writing) => !!w.note && w.note === w.missed
@@ -503,11 +504,13 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   // Back to the saved text: no draft is left behind, once the Engine shows it still has that
   // Page. Nothing waits for its answer, and until then the text is on this Mac.
   function tidy(w: Writing) {
+    const { page, base } = w
     w.tidying ??= port.discard(w.id).catch(() => undefined).then((said) => {
       w.tidying = undefined
       if (said?.state === 'dropped') renew(w)
-      else if (isGone(said)) markGone(w)
-      else if (said?.state === 'earlier') w.saved = undefined
+      // A save made meanwhile can have put the text on another Page, or a later revision.
+      else if (isGone(said) && w.page === page) markGone(w)
+      else if (said?.state === 'earlier' && w.page === page && w.base === base) w.saved = undefined
       // A draft that stays is the text on screen.
       else if (!dirty(w) && w.kept !== textOf(w)) w.kept = ''
       if (w.kept !== textOf(w) && (dirty(w) || w.kept !== undefined)) void keep(w)
@@ -605,7 +608,14 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         w.note = w.missed = said.state === 'conflict' ? '' : notSaved(said)
         w.old = said.state === 'unsupported'
         w.gone = false
-        if (w.page && isGone(said)) markGone(w)
+        // The version shown is a draft by now, so the owner is told why they are asked again.
+        if (from && said.state === 'conflict' && said.current) w.note = replaced(from, said.current)
+        if (w.page && isGone(said)) markGone(w, !!from)
+        // It was to be a new Page, and its own came back.
+        if (w.anew && w.page) {
+          w.anew = false
+          w.note = w.missed = 'Not saved. The Engine has this Page again, so you can save to it.'
+        }
       }
       // The host may have moved the draft on, so this text is kept again.
       if (dirty(w) && !w.conflict) w.kept = undefined
@@ -687,7 +697,9 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     stay.setAttribute('aria-describedby', 'discard-question')
     const ask = element('div')
     ask.dataset.ask = ''
-    ask.append(question, stay, out)
+    const answers = element('div')
+    answers.append(stay, out)
+    ask.append(question, answers)
     const settleAsk = () => {
       drop.style.visibility = ''
       for (const b of [stay, out]) b.removeAttribute('aria-disabled')
@@ -698,6 +710,13 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       settleAsk()
       if (held) drop.focus()
     }
+    // Escape is Keep draft, and goes no further. While the draft is going it does nothing.
+    box.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || e.isComposing || !ask.isConnected) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (!w.leaving) closeAsk()
+    })
     let field: HTMLElement | undefined
     box.addEventListener('focusout', (e) => { if ((e.target as Element).matches('textarea,[aria-label="Page title"]')) field = e.target as HTMLElement })
     // Leaving the text keeps it at once.
@@ -707,7 +726,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     let heard = ''
     refreshStatus = () => {
       const said = statusOf(w)
-      const long = !w.sending && (w.failed || w.pending || !!w.old || !!w.told || missed(w) || !!w.gone)
+      const long = !w.sending && (w.failed || w.pending || !!w.old || !!w.told || missed(w) || !!w.gone || (!!w.conflict && !!w.note))
       // While typing, a notice says less than it did but takes the same room, so the text holds still.
       if (!long || onMac(w)) status.style.minHeight = ''
       else if (status.hasAttribute('data-long')) status.style.minHeight ||= status.offsetHeight + 'px'
@@ -764,7 +783,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         passage.scrollIntoView({ block: 'start' })
         const text = element('span', ': ' + [...passage.children].slice(1).map((x) => x.textContent).join(' '))
         text.className = 'visually-hidden'
-        choice.querySelector('[data-place-said]')!.replaceChildren(`Place ${passage.dataset.differs} of ${passages.at(-1)!.dataset.differs}, ${mine(passage) ? 'your draft' : w.conflict!.revision < w.base ? 'earlier version' : 'saved version'}`, text)
+        choice.querySelector('[data-place-said]')!.replaceChildren(`Place ${passage.dataset.differs} of ${passages.at(-1)!.dataset.differs}, ${mine(passage) ? 'your draft' : w.conflict!.revision < w.base ? 'older version' : 'saved version'}`, text)
       }
       // One difference in view as this opens needs no steps. Once shown they stay, so none goes from under a hand.
       const stepping = [...choice.querySelectorAll<HTMLElement>('[data-step]')]
@@ -830,7 +849,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     if (isGone(said)) markGone(w)
     else if (!changed) {
       if (!said || said.state === 'held' || said.state === 'failed') w.note = 'Couldn’t discard this draft. Try again.'
-      else if (said.state !== 'dropped') w.told = said.state === 'earlier' ? 'The Engine now has an earlier version of this Page.' : unread(said.state)
+      else if (said.state !== 'dropped') w.told = said.state === 'earlier' ? 'The Engine now has an older version of this Page.' : unread(said.state)
     }
     await keep(w)
     if (w.told && onMac(w)) w.told += ' Your draft is safe on this Mac.'
@@ -852,12 +871,11 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       return show(next)
     }
     if (said?.state === 'earlier') {
+      w.note = replaced(w.conflict!, said.version)
       w.conflict = said.version
-      w.note = 'The Engine now has only an earlier version. The one shown before is a draft on this Mac.'
     } else if (isGone(said)) {
       w.conflict = undefined
-      markGone(w)
-      w.note += ' Both versions are drafts on this Mac.'
+      markGone(w, true)
     } else {
       if (!said || said.state === 'failed') w.note = 'Couldn’t keep your draft on this Mac, so nothing changed. Try again.'
       else w.told = unread(said.state) + ' Nothing changed.' + (said.state === 'unsupported' ? '' : ' Try again.')
@@ -971,12 +989,23 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     const said = pane.querySelector<HTMLElement>('[role=status]')
     if (!shown && said) said.textContent = text
   }
+  // A Page that was gone may be back by the time its text is opened again.
+  async function found(w: Writing) {
+    const { page } = w
+    if ((await port.read(page!).catch(() => undefined))?.state !== 'ok' || !w.gone || w.page !== page) return
+    w.gone = false
+    w.note = ''
+    if (w === shown) refreshStatus()
+  }
   async function openDraft(id: string, from?: Back) {
     const held = live.get(id), mine = turn
     const said = held ? undefined : await port.draft(id).catch(() => ({ state: 'failed' as const }))
     if (mine !== turn || !(await enter())) return
     back = from
-    if (held) return show(held)
+    if (held) {
+      show(held)
+      return held.gone ? found(held) : undefined
+    }
     if (said?.state !== 'ok') {
       draw(true)
       await refresh()

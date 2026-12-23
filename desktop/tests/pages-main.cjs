@@ -368,6 +368,129 @@ test('an earlier version than the one shown is not taken in its place', async t 
   assert.deepEqual(await texts(host), ['Plan (other version): Theirs', 'Plan: One, again'])
 })
 
+// A draft from the first revision, shown "Theirs" at the second, on an Engine then put back to
+// the first and saved to again: `later` are the texts it has had since.
+async function replaced(f, ...later) {
+  const at = await drafted(f), { host, version, draft } = at
+  f.engine.edit(version.page, 'Plan', 'Theirs')
+  assert.equal((await host.save(null, draft)).state, 'conflict')
+  f.engine.putBack(version.page, 1)
+  for (const words of later) f.engine.edit(version.page, 'Plan', words)
+  return { ...at, now: f.engine.pages.get(version.page).at(-1).version }
+}
+for (const later of [['Different'], ['Different', 'Different again']])
+  test(`a version replaced under ${later.length > 1 ? 'a higher' : 'the same'} number is not taken in place of the one shown`, async t => {
+    const f = setup(t), { host, draft, now } = await replaced(f, ...later)
+    assert.deepEqual(await host.useSaved(null, draft), { state: 'earlier', version: now })
+    assert.deepEqual([host.draft(null, draft.id).draft, f.host().draft(null, draft.id).conflict], [draft, now])
+    assert.deepEqual(await texts(host), ['Plan (other version): Theirs', 'Plan: One, again'])
+    assert.deepEqual(await host.useSaved(null, draft), { state: 'ok', version: now }, 'the owner has now been shown this one')
+    assert.deepEqual(await texts(host), ['Plan (other version): One, again', 'Plan (other version): Theirs'])
+  })
+
+for (const answer of [{ state: 'unavailable' }, { state: 'unsupported' }, { state: 'refused', code: 'refused' }])
+  test(`when the version shown can’t be looked up (${answer.state}), nothing changes`, async t => {
+    const f = setup(t), { host, draft } = await replaced(f, 'Different', 'Different again'), { readPage } = f.engine.native
+    const { draft: was, conflict } = host.draft(null, draft.id)
+    f.engine.native.readPage = async (page, at) => at ? answer : readPage(page)
+    assert.deepEqual(await host.useSaved(null, draft), answer)
+    const { draft: is, conflict: still } = host.draft(null, draft.id)
+    assert.deepEqual([is, still, await texts(host)], [was, conflict, ['Plan: One, again']])
+  })
+
+test('a version the owner was never shown is not saved over', async t => {
+  const f = setup(t), { host, version, draft, now } = await replaced(f, 'Different'), sent = f.saves().length
+  const said = await host.save(null, draft, true)
+  assert.deepEqual([said.state, said.pending, said.current, f.saves().length], ['conflict', false, now, sent])
+  assert.deepEqual([host.draft(null, draft.id).draft, host.draft(null, draft.id).conflict], [draft, now])
+  assert.deepEqual(await texts(host), ['Plan (other version): Theirs', 'Plan: One, again'])
+  assert.equal((await host.save(null, draft, true)).version.revision, 3)
+  assert.deepEqual(f.engine.pages.get(version.page).map(p => p.version.paragraphs[0].text), ['One', 'Different', 'One, again'])
+  assert.deepEqual(await texts(host), ['Plan (other version): Different', 'Plan (other version): Theirs'])
+})
+
+test('a choice met by an older version keeps the revision the draft began from', async t => {
+  const f = setup(t, pagesEngine()), { host, version, draft } = await drafted(f)
+  f.engine.edit(version.page, 'Plan', 'Theirs')
+  await host.save(null, draft)
+  f.engine.putBack(version.page, 1)
+  const sent = f.saves().length, said = await host.save(null, draft, true)
+  assert.deepEqual([said.state, said.pending, said.current.revision, f.saves().length], ['conflict', false, 1, sent])
+  assert.equal(host.draft(null, draft.id).draft.base, draft.base)
+  assert.deepEqual(await texts(host), ['Plan (other version): Theirs', 'Plan: One, again'])
+})
+
+test('text kept while a choice is looked up survives it', async t => {
+  for (const choose of ['useSaved', 'save']) {
+    const f = setup(t, pagesEngine()), { host, version, draft } = await drafted(f), later = { ...draft, title: 'Plan B' }
+    f.engine.edit(version.page, 'Plan', 'Theirs')
+    await host.save(null, draft)
+    f.engine.reading = () => { host.keep(null, later) }
+    assert.equal((await host[choose](null, draft, true)).state, choose === 'save' ? 'unsent' : 'failed')
+    f.engine.reading = undefined
+    assert.deepEqual([host.draft(null, draft.id).draft, host.draft(null, draft.id).conflict?.revision], [later, 2], choose)
+    assert.deepEqual(await texts(host), ['Plan B: One, again'])
+  }
+})
+
+// Two writes in one millisecond leave a file that reads the same, so the file alone can't tell.
+test('a draft is not discarded while its save is still looking for the Page', async t => {
+  const f = setup(t), { host, draft } = await putBack(f), waits = []
+  t.mock.method(Date, 'now', () => 1)
+  host.keep(null, draft)
+  f.engine.reading = () => new Promise(go => waits.push(go))
+  const dropping = host.discard(null, draft.id, 1), saving = host.save(null, draft)
+  while (waits.length < 2) await new Promise(setImmediate)
+  waits[0]()
+  assert.deepEqual(await dropping, { state: 'held' })
+  waits[1]()
+  assert.equal((await saving).state, 'conflict')
+  assert.deepEqual(host.draft(null, draft.id).draft, draft)
+})
+
+test('a draft with two versions to choose from is not discarded', async t => {
+  const f = setup(t), { host, version, draft } = await drafted(f)
+  f.engine.edit(version.page, 'Plan', 'Theirs')
+  await host.save(null, draft)
+  for (const agreed of [undefined, 1, 2, true]) assert.deepEqual(await host.discard(null, draft.id, agreed), { state: 'held' })
+  assert.equal(host.draft(null, draft.id).conflict?.revision, 2)
+})
+
+test('a Page that came back is not made a second time', async t => {
+  const f = setup(t), { host, version, draft } = await drafted(f), was = f.engine.pages.get(version.page)
+  f.engine.pages.clear()
+  assert.equal((await host.save(null, draft)).code, 'not_found')
+  f.engine.pages.set(version.page, was)
+  assert.equal((await host.page(null, version.page)).state, 'ok')
+  const { state, draft: stands } = await host.save(null, { ...asNew(draft), title: 'Plan B' })
+  assert.deepEqual([state, stands, f.engine.pages.size], ['stale', draft, 1], 'and the view is told where its draft stands')
+  assert.equal((await host.save(null, { ...draft, title: 'Plan B' })).version.revision, 2)
+})
+
+test('a choice pressed again after a failed write adds no second copy', async t => {
+  for (const [kind, lose, choose] of [
+    ['saved', () => {}, 'useSaved'],
+    ['gone', e => e.pages.clear(), 'useSaved'],
+    ['earlier', (e, page) => e.putBack(page, 1), 'useSaved'],
+    ['mine', () => {}, 'save'],
+  ]) for (let at = 1; at <= 4; at++) {
+    const f = setup(t, pagesEngine()), { host, version, draft } = await drafted(f)
+    f.engine.edit(version.page, 'Plan', 'Theirs')
+    await host.save(null, draft)
+    lose(f.engine, version.page)
+    let writes = 0
+    const { renameSync, unlinkSync } = fs, failing = real => (...args) => { if (++writes === at) throw Error('disk'); return real(...args) }
+    fs.renameSync = failing(renameSync)
+    fs.unlinkSync = path => (path.endsWith('.json') ? failing(unlinkSync) : unlinkSync)(path)
+    try { await host[choose](null, draft, true) } finally { Object.assign(fs, { renameSync, unlinkSync }) }
+    await host[choose](null, host.draft(null, draft.id).draft ?? draft, true)
+    const left = await texts(host)
+    assert.equal(new Set(left).size, left.length, `${kind}, write ${at}: ${left}`)
+    assert.ok(kind === 'mine' || left.some(x => x.endsWith('One, again')), `${kind}, write ${at}: ${left}`)
+    assert.ok(kind === 'saved' || left.some(x => x.endsWith('Theirs')), `${kind}, write ${at}: ${left}`)
+  }
+})
+
 test('a new Page that could not be sent or kept loses nothing', async t => {
   const f = setup(t), { host, draft, fresh } = await orphan(f)
   f.revoked = true

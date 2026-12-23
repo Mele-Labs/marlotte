@@ -24,12 +24,15 @@ export function notSaved(said: Pick<PageSaid, 'state' | 'code' | 'pending'>): st
 export const isGone = (said?: { state: string; code?: string }) => said?.state === 'refused' && said.code === 'not_found'
 export const LOOKING = 'Looking for the saved version…'
 export function discardAsk(said: PageFound | undefined, base: number): string {
-  if (said?.state === 'ok') return said.version.revision < base ? 'The Engine has an earlier version of this Page. Discard this draft and go back to it?' : 'Go back to the saved version?'
+  if (said?.state === 'ok') return said.version.revision < base ? 'The Engine has an older version of this Page. Discard this draft and go back to it?' : 'Go back to the saved version?'
   if (!said || isGone(said)) return 'Discard this draft?'
-  return ({ unavailable: 'The Engine isn’t answering, so there may be no saved version to go back to.',
-    unsupported: 'This Engine can’t show saved Pages until it’s updated, so there may be none to go back to.',
-    refused: 'The Engine couldn’t show the saved version, so there may be none to go back to.' })[said.state] + ' Discard this draft anyway?'
+  return ({ unavailable: 'The Engine isn’t answering, so this draft may be the only copy.',
+    unsupported: 'This Engine can’t show saved Pages until it’s updated, so this draft may be the only copy.',
+    refused: 'The Engine couldn’t show the saved version, so this draft may be the only copy.' })[said.state] + ' Discard it anyway?'
 }
+// The Engine no longer has the version to choose from as it was shown, but `now`.
+export const replaced = (shown: PageVersion, now: PageVersion) =>
+  `The Engine now has ${now.revision < shown.revision ? 'only an older' : 'a different'} version. The one shown before is a draft on this Mac.`
 // Why the saved version could not be shown.
 export const unread = (state: PageTrouble) => state === 'refused' ? 'The Engine couldn’t show the saved version.' : trouble[state]
 
@@ -98,10 +101,13 @@ function versionHTML(name: string, title: string, retitled: boolean, texts: read
 }
 export function conflictHTML(id: string, title: string, texts: readonly string[], base: number, saved: PageVersion): string {
   // An Engine put back to an older copy can have less than the draft began from.
-  const earlier = saved.revision < base, its = earlier ? 'earlier' : 'saved'
+  const older = saved.revision < base, its = older ? 'older' : 'saved'
+  // At the revision the draft began from, it can only have taken the place of one shown before.
+  const why = older ? 'The Engine now has an older version of this Page than the one you began from.'
+    : saved.revision === base ? 'The Engine now has a different version of this Page than the one shown before.' : 'This Page was saved somewhere else after you began.'
   const theirs = saved.paragraphs.map(p => p.text), retitled = title !== saved.title, [a, b, places] = differing(texts, theirs, retitled)
   return `<div data-page-versions><h1 tabindex="-1">Choose a version</h1>
-    <p>${earlier ? 'The Engine has only an earlier version of this Page than the one you began from.' : 'This Page was saved somewhere else after you began.'}${places ? '' : ' Both versions read the same.'}</p>
+    <p>${why}${places ? '' : ' Both versions read the same.'}</p>
     <ul data-choices><li><button type="button" data-page-save="${e(id)}" data-mine="true" aria-describedby="keep-mine">Save my draft</button>
       <p id="keep-mine">Replaces the ${its} text. The ${its} version becomes a separate draft Page named “(other version)”.</p></li>
     <li><button type="button" data-use-saved aria-describedby="keep-saved">Use the ${its} version</button>
@@ -110,5 +116,5 @@ export function conflictHTML(id: string, title: string, texts: readonly string[]
       <button type="button" data-step="-1"${places > 1 ? '' : ' hidden'} aria-label="Previous difference">Previous</button><button type="button" data-step="1"${places > 1 ? '' : ' hidden'} aria-label="Next difference">Next</button>
       <span data-place-said aria-live="polite"></span></p>` : ''}
     <div>${versionHTML('Your draft', title, retitled, texts, a)}
-    ${versionHTML(earlier ? 'Earlier version' : 'Saved version', saved.title, retitled, theirs, b)}</div></div>`
+    ${versionHTML(older ? 'Older version' : 'Saved version', saved.title, retitled, theirs, b)}</div></div>`
 }

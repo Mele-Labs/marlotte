@@ -156,7 +156,10 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
     try {
       const said = await native.readPage(id, at)
       if (said?.state === 'ok' && version(said.version, ship) && said.version.page === id &&
-        (at === undefined || said.version.revision === at)) return { state: 'ok', version: said.version }
+        (at === undefined || said.version.revision === at)) {
+        gone.delete(id)
+        return { state: 'ok', version: said.version }
+      }
       if (said?.state === 'refused') {
         if (said.code === 'not_found' && at === undefined) gone.add(id)
         return { state: 'refused', code: said.code }
@@ -185,13 +188,13 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
     } catch { return { state: 'failed' } }
   }
 
-  // The Page a draft stands on, read now. `same` says the draft did not change meanwhile.
-  async function beneath(row) {
-    const said = await page(undefined, row.draft.page)
-    return { said, same: !busy.has(row.draft.id) && isDeepStrictEqual(load(row.draft.id), row) }
-  }
+  const missing = said => said.state === 'refused' && said.code === 'not_found'
+  // Whether a draft is as it was before the Engine was asked. Two writes in one millisecond
+  // can leave the same file, so a save still under way is asked about too.
+  const unchanged = row => !busy.has(row.draft.id) && isDeepStrictEqual(load(row.draft.id), row)
 
-  // Never while a save may still have been made: only the draft can tell. A draft of a saved
+  // Never while a save may still have been made: only the draft can tell. Nor while there are
+  // two versions to choose from, as the other may be nowhere else. A draft of a saved
   // Page goes only once that Page was read, and its text comes back with the answer. An Engine
   // put back to an older copy may have only an earlier version than the draft began from: the
   // owner must have `agreed` to that revision. `true` is to discard it whatever the Engine has.
@@ -200,11 +203,11 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
     try {
       open()
       const row = load(id), saved = {}
-      if (row?.pending) return { state: 'held' }
+      if (row?.pending || row?.conflict) return { state: 'held' }
       if (row?.draft.page && agreed !== true) {
-        const { said, same } = await beneath(row)
+        const said = await page(undefined, row.draft.page)
         if (said.state !== 'ok') return said
-        if (!same) return { state: 'held' }
+        if (!unchanged(row)) return { state: 'held' }
         if (said.version.revision < row.draft.base && said.version.revision !== agreed) return { state: 'earlier', version: said.version }
         saved.version = said.version
       }
@@ -213,11 +216,22 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
     } catch { return { state: 'failed' } }
   }
 
-  const other = (title, texts) => store({ pending: null, conflict: null, draft: newDraft(otherTitle(title), texts) })
+  // A press repeated after a failed write finds the draft the first one made.
+  function other(title, texts) {
+    const made = newDraft(otherTitle(title), texts), words = d => [d.title, d.parts.map(p => p.text)]
+    const same = ({ draft: d, pending, conflict }) => d.page === null && !pending && !conflict && isDeepStrictEqual(words(d), words(made))
+    if (!drafts().drafts.some(d => same(load(d.id)))) store({ pending: null, conflict: null, draft: made })
+  }
+  // The version the owner was shown becomes a draft, and `now` is the one to choose about.
+  function shownAnother(row, now) {
+    other(row.conflict.title, row.conflict.paragraphs.map(p => p.text))
+    store({ ...row, conflict: now })
+  }
 
   // The owner takes the saved version, as it is now. Their own text becomes a draft of a new
-  // Page first. If the Page is gone, both versions are left as drafts. If the Engine now has
-  // only an earlier one than was shown, that one becomes a draft too and the choice is asked again.
+  // Page first. If the Page is gone, both versions are left as drafts. An Engine put back to an
+  // older copy may no longer have the version that was shown, even when it has that number or a
+  // higher one. Then the one shown becomes a draft too and the choice is asked again: `earlier`.
   async function useSaved(_sender, sent) {
     if (!draft(sent) || busy.has(sent.id)) return { state: 'failed' }
     try {
@@ -225,27 +239,44 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
       const merge = merged(sent)
       if (!merge?.conflict || merge.pending) return { state: 'failed' }
       store(merge)
-      const row = load(sent.id), { said, same } = await beneath(row)
-      if (!same) return { state: 'failed' }
-      const missing = said.state === 'refused' && said.code === 'not_found'
-      const earlier = said.state === 'ok' && said.version.revision < row.conflict.revision
-      if (missing || earlier) {
-        other(row.conflict.title, row.conflict.paragraphs.map(p => p.text))
-        store({ ...row, conflict: earlier ? said.version : null })
+      const row = load(sent.id), shown = row.conflict, said = await page(undefined, row.draft.page)
+      const then = said.state === 'ok' && said.version.revision > shown.revision ? await page(undefined, shown.page, shown.revision) : said
+      if (!unchanged(row)) return { state: 'failed' }
+      if (said.state !== 'ok') {
+        if (missing(said)) shownAnother(row, null)
+        return said
       }
-      if (earlier) return { state: 'earlier', version: said.version }
-      if (said.state !== 'ok') return said
+      if (then.state !== 'ok' && !missing(then)) return then
+      if (!isDeepStrictEqual(then.version, shown)) {
+        shownAnother(row, said.version)
+        return { state: 'earlier', version: said.version }
+      }
       other(sent.title, sent.parts.map(p => p.text))
       drop(sent.id, { page: null, base: -1 })
       return said
     } catch { return { state: 'failed' } }
   }
 
+  // The Engine saves over a revision by its number alone. When it has other text under the
+  // number the owner was shown, or only a lower one, nothing is sent and the choice is asked again.
+  async function replaced(sent) {
+    open()
+    const merge = merged(sent)
+    if (!merge?.conflict || merge.pending) return
+    store(merge)
+    const row = load(sent.id), said = await page(undefined, row.draft.page)
+    if (!isDeepStrictEqual(load(sent.id), row)) return { state: 'unsent' }
+    if (said.state !== 'ok' || said.version.revision > row.conflict.revision || isDeepStrictEqual(said.version, row.conflict)) return
+    shownAnother(row, said.version)
+    return { state: 'conflict', pending: false, current: said.version }
+  }
+
   // `mine` answers a conflict: this text goes over the version it met, which becomes a draft first.
   function prepare(sent, mine) {
     open()
     const row = merged(sent)
-    if (!row) return { state: 'stale' }
+    // A Page thought gone that is there after all: the view goes back to standing on it.
+    if (!row) return { state: 'stale', ...(sent.page === null && { draft: load(sent.id)?.draft }) }
     const again = !!row.pending
     if (stopped()) return { state: 'unavailable', pending: again }
     if (!again) {
@@ -269,7 +300,7 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
     try {
       let ready
       // Nothing is sent that this Mac could not ask about again.
-      try { ready = prepare(sent, mine) } catch { return { state: 'unkept' } }
+      try { ready = mine === true && await replaced(sent) || prepare(sent, mine) } catch { return { state: 'unkept' } }
       if (!ready.row) return ready
       const at = { draft: ready.row.draft }
       try { return { ...await sending(ready.row, ready.again), ...at } }

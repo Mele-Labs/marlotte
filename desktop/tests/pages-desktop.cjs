@@ -374,7 +374,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     note(await me.rows())
     await me.shoot('rolled-back')
     await me.page('Storm log'); await tap('Discard draft')
-    await asks('This Engine can’t show saved Pages until it’s updated, so there may be none to go back to. Discard this draft anyway?')
+    await asks('This Engine can’t show saved Pages until it’s updated, so this draft may be the only copy. Discard it anyway?')
     await me.shoot('rolled-back-discard')
     await tap('Keep draft')
     await everything(); await me.quit()
