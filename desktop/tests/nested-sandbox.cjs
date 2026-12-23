@@ -106,7 +106,7 @@ function supervised(offline, saved = { expectedRoleId: 'cr_fm', expectedBinding:
       fs.rmSync(late, { force: true })
     }
   }
-  return { turn, start: options => s.start(options) }
+  return { turn, start: options => s.start(options), stop: () => s.stop() }
 }
 
 const blocked = code => code === 'EPERM' || code === 'EACCES'
@@ -158,8 +158,10 @@ for (const offline of [false, true]) {
   })
 }
 
-test('without the saved role, a hosted Resume is refused before anything starts', mac, async () => {
-  assert.deepEqual(await supervised(false, {}).start({ resume: SESSION }), { refused: 'identity' })
+test('without the saved role, a hosted Resume is refused before anything starts', { ...mac, timeout: 15000 }, async () => {
+  const s = supervised(false, {})
+  try { assert.deepEqual(await s.start({ resume: SESSION }), { refused: 'identity' }) }
+  finally { await s.stop() }
 })
 
 test('one outer rule is enough to refuse a second sandbox, unless it is the same profile', mac, () => {

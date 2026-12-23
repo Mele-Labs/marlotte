@@ -1975,11 +1975,13 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
     return `<li>${diamond}<div><p id="need-ask-${e(r.slug)}">${q && count > 1 ? 'Oldest: ' : ''}${e(q || named(r))}</p><p data-home-note>${e(source)}</p></div>
       <button type="button" data-slug="${e(r.slug)}" data-voyage-row id="need-voyage-${e(r.slug)}" aria-label="Open ${e(named(r))}" aria-describedby="need-ask-${e(r.slug)}"${!i && !asks ? ' class="primary"' : ''}>Open</button></li>`
   }).join('')
-  // Said for the whole Ship (v28 home-briefing), so only once every other Voyage says that nothing in it waits.
-  const calm = freshRead(v) && !open.length && !pendingProposal(v) && (v.voyages ?? []).every(r => r.slug === v.voyage.slug || r.waiting === 0)
+  // v28 home-briefing says this for the whole Ship. Another Voyage's `waiting` counts only decisions, never
+  // acceptances (docs/fleet/api.md), so with other Voyages it speaks for this one until the Engine counts both.
+  const calm = freshRead(v) && !open.length && !pendingProposal(v) && !others.length
+  const alone = v.voyages?.every(r => r.slug === v.voyage.slug)
   const total = actionable ? open.length + others.reduce((n,r) => n + r.waiting!,0) : 0
   const needsYou = total ? `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span><span data-count>${total}</span></h2><ul>${asks}${elsewhere}</ul></section>`
-    : calm ? '<p data-home-note>Nothing needs you. The crew will ask here when something does.</p>' : ''
+    : calm ? `<p data-home-note>${alone ? 'Nothing needs you. The crew will ask here when something does.' : 'Nothing needs you in this Voyage.'}</p>` : ''
   if (shipHome && v.voyage.status === 'open' && !actionable) {
     const assigned = freshRead(v) && v.steps.some(s => !!inHand(s))
     const scene = assigned ? harbor : harbor.replace('class="ml-harbor"', 'class="ml-harbor ml-harbor--still"')
