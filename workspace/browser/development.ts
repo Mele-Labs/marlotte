@@ -19,7 +19,7 @@ import { frame } from '../components/desktop'
 import { conversation, type Conversation } from '../application/turn'
 import type { Question, Snapshot, ComposerDraft } from '../application/turn'
 import { thread, renderThread, inspect, pendingTurn } from '../components/turn'
-import { rail, scale, notices, preferences, type PreferenceHost } from '../application/preferences'
+import { rail, scale, notices, english, preferences, type PreferenceHost } from '../application/preferences'
 import { settings } from '../components/settings'
 
 type Place = 'home' | 'conversations'
@@ -194,6 +194,8 @@ const p = preferences({
     })
   },
 })
+// Renaming is left out until it covers every label, so a name given before is kept but not shown.
+p.word = id => english[id]
 function focusEditor() {
   if (journey?.visible()) return journey.focus()
   if (crew?.visible()) return crew.focus()
@@ -1364,7 +1366,8 @@ async function start() {
     }
     // Quitting with the crew busy asks here first, whatever else is open.
     if (id === 'crew-quit') return void crew?.quit()
-    if (dialog.open || scope.open || journey?.inspecting() || composing || frozen) return
+    const size = ['larger', 'smaller', 'normal'].includes(id)
+    if ((dialog.open && !size) || scope.open || journey?.inspecting() || composing || frozen) return
     if (id === 'settings' || id === 'search') {
       const origin = document.activeElement
       panel.open(undefined, origin instanceof HTMLElement && root.contains(origin) ? origin : toolbar)

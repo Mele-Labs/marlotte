@@ -371,6 +371,8 @@ async function start(root) {
   function menu() {
     const p = port.preferences.snapshot().profile
     const value = (id) => model.inspect(p, id, 'device').effective
+    // The desktop renames nothing yet, so a menu says each name as it was written.
+    const name = id => model.catalog['word.' + id].initial
     const action = (label, key, id) => ({
       label,
       accelerator: key,
@@ -380,7 +382,7 @@ async function start(root) {
       Menu.buildFromTemplate([
         {
           label: app.name,
-          submenu: [action(value('word.settings'), 'Cmd+,', 'settings'), { role: 'quit' }],
+          submenu: [action(name('settings'), 'Cmd+,', 'settings'), { role: 'quit' }],
         },
         {
           label: 'File',
@@ -405,7 +407,7 @@ async function start(root) {
           label: 'View',
           submenu: model.commands.map((id) =>
             action(
-              value('word.' + model.catalog[id].label),
+              name(model.catalog[id].label),
               'Cmd+' + (value(id) === '+' ? 'Plus' : value(id)),
               id,
             ),

@@ -122,4 +122,5 @@ export type Preferences = ReturnType<typeof preferences>
 export { change, fresh, parse, type PreferenceHost } from '../model/preferences'
 
 export { rail, scale } from '../model/preferences'
+export { english } from '../model/words'
 export { notices } from '../model/notices'
