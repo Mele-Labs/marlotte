@@ -2374,7 +2374,7 @@ if (require.main === module) (async () => {
       check(at_ + 'hostile names are only text', !(await page.evaluate(() => window.__hit)) && !(await brief.locator('img:not([data-face])').count()))
       check(at_ + 'fits, with full-size targets', await page.evaluate(() => { const b = document.querySelector('[data-home-brief]')
         return document.documentElement.scrollWidth <= innerWidth && ![...b.querySelectorAll('*')].some(x => !x.closest('.life') && x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1) &&
-          (innerWidth >= 768 || [...b.querySelectorAll('button')].every(x => x.getBoundingClientRect().height >= 44)) }))
+          (innerWidth >= 768 || [...b.querySelectorAll('button')].filter(x => x.getClientRects().length).every(x => x.getBoundingClientRect().height >= 44)) }))
       await shoot(page, 'mission-first-home-' + width)
       await work.locator('[data-slug=sign-berths]').click(); await until(page, 'journal-title')
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
