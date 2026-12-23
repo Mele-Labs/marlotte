@@ -313,7 +313,7 @@ Input, all fields at the top level; an unknown one is `bad_input`:
 
 The call must carry an `idempotency_key` (`marlotte call --idempotency-key`) of 1 to 128 printable ASCII characters with no spaces; without one, or with another, it is `bad_input` with `field` `idempotency_key`. The same caller sending the same key and call again gets the first result and nothing new is recorded. The same key with a different call is `refused` with `reason` `idempotency_key_reused`.
 
-The result is `{ id, seq }`: `id` is `ve_<ulid>`, and `seq` is the entry's place in the whole journal, which only grows.
+The result is `{ id, seq }`: `id` is `ve_<ulid>`, and `seq` is the entry's place in the whole journal, which only grows. In the crew-messaging build it also has `ship_restored`, the Ship's name, when a repeat put back a Ship that [going back to an older schema](recovery.md#back-to-9-or-10-keeps-the-records) had dropped from its assignment.
 
 Entry kinds and their bodies (`?` marks an optional field; an optional list may be left out):
 

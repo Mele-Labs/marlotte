@@ -795,7 +795,12 @@ fn an_assignment_is_planned_only_in_the_ship_it_names() {
     assert_eq!(reason(f.plans("app", &a, &["menu"], "checker")), "other_ship");
     let nowhere = ok(f.owner("voyage.record", assignment_input(None, None, "maker")))["id"].as_str().unwrap().to_owned();
     assert_eq!(reason(f.plans("cafe", &nowhere, &["menu"], "checker")), "needs_ship");
-    assert!(f.ready("cafe", &nowhere)["needs"][0].as_str().unwrap().contains("names no Ship"));
+    let needs = |f: &Fixture| f.ready("cafe", &nowhere)["needs"][0].as_str().unwrap().to_owned();
+    assert!(needs(&f).contains("names no Ship") && needs(&f).contains("replaces it"));
+    // Replacing one that was handed back would detach the finished work.
+    let voyage: String = f.engine.lock_db().query_row("SELECT voyage FROM voyage_entries WHERE id = ?1", [&nowhere], |r| r.get(0)).unwrap();
+    ok(f.owner("voyage.record", json!({"voyage": voyage, "kind": "handback", "level": "recorded", "body": {"assignment": nowhere, "outcome": "done"}})));
+    assert!(needs(&f).contains("handed back") && !needs(&f).contains("replaces it"));
     assert_eq!(reason(f.owner("voyage.record", assignment_input(Some(&a), Some("app"), "maker"))), "other_ship");
     // A replacement keeps the Ship without being told.
     let next = ok(f.owner("voyage.record", assignment_input(Some(&a), None, "maker")))["id"].as_str().unwrap().to_owned();
