@@ -295,7 +295,9 @@ const commands = {
     const child = spawn(process.execPath, [__filename, 'keep', '--name', name], { detached: true, stdio: ['ignore', out, out] })
     child.unref()
     fs.writeFileSync(running, String(child.pid))
-    for (let i = 0; i < 300 && !fs.existsSync(path.join(kept, 'opened')) && keeper(); i++) await wait(100)
+    // Asked to quit before its page is up, the app would not.
+    const page = () => spawnSync('/bin/ps', ['-axo', 'command='], { encoding: 'utf8' }).stdout.split('\n').some(line => line.startsWith(bundle('real')) && line.includes('--type=renderer'))
+    for (let i = 0; i < 300 && !(fs.existsSync(path.join(kept, 'opened')) && page()) && keeper(); i++) await wait(100)
     await wait(1500)
     if (!keeper()) { fs.rmSync(running, { force: true }); fail('Marlotte did not open.\n' + text(log)) }
     console.log('Marlotte is open. What you write is copied to ' + copies)
@@ -306,7 +308,7 @@ const commands = {
     if (pid) {
       process.kill(pid, 'SIGTERM')
       for (let i = 0; i < 300 && keeper(); i++) await wait(100)
-      if (keeper()) fail('Marlotte has not closed. Look at its window: it may be asking something. Nothing was forced.')
+      if (keeper()) fail('Marlotte has not closed. Look at its window: it may be asking something. Nothing was forced. Running stop again forces it.')
     } else await clear()
     if (!fs.existsSync(closed) && fs.existsSync(store)) { copyNow(); fs.writeFileSync(closed, live()) }
     const last = all().at(-1)
