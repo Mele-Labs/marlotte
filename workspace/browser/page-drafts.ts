@@ -351,7 +351,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
 
   // Drafts are kept one at a time, in order.
   let keeping = Promise.resolve()
-  let timer = 0, rest = 0
+  let timer = 0, rest = 0, timed: Writing | undefined
   const keep = (w: Writing) => (keeping = keeping.then(async () => {
     const text = textOf(w)
     if ((w.kept !== text || w.from !== undefined) && (dirty(w) || w.kept !== undefined)) {
@@ -409,12 +409,16 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     if (w === shown) refreshStatus()
     else if (!shown && !pane.hidden) drawRows()
   }
-  const hush = () => {
+  // Only for the draft being typed in: another one's save leaves its words to be kept.
+  const hush = (w = timed) => {
+    if (w !== timed) return
     clearTimeout(timer)
     clearTimeout(rest)
     timer = rest = 0
   }
   const soon = (w: Writing) => {
+    if (timed !== w) hush()
+    timed = w
     timer ||= setTimeout(() => {
       timer = 0
       void keep(w)
@@ -426,7 +430,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     }, KEEP)
   }
   const now = (w: Writing) => {
-    hush()
+    hush(w)
     return keep(w)
   }
   const cancel = (w: Writing) => {
@@ -505,7 +509,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       }
       if (!dirty(w)) return
     }
-    hush()
+    hush(w)
     cancel(w)
     w.since = undefined
     if (w.gone) {
@@ -971,7 +975,10 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       more = false
       const said = await port.latest().catch(() => undefined)
       looked = Date.now()
-      if (said?.state === 'ok' && !stopped) await hear(said.pages).catch(() => {})
+      if (said?.state === 'ok' && !stopped) {
+        await hear(said.pages).catch(() => {})
+        void takeUp()
+      }
     } while (more)
     asking = false
     pace()
@@ -1179,13 +1186,49 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   }
   // The Page each draft was saved as.
   const made = new Map<string, string>()
+  function drafted({ draft: d, pending, conflict, his }: Extract<Awaited<ReturnType<PagesPort['draft']>>, { state: 'ok' }>): Writing {
+    const doc = blank(restorePage('draft', d.title, d.parts))
+    const w: Writing = { ...d, doc, past: [], ahead: [], filed: true, note: '', failed: false, pending, misses: 0, after: 0, conflict: conflict ?? undefined, asks: !his }
+    w.kept = textOf(w)
+    return w
+  }
+  // What he wrote before the app last closed goes out by itself, once the Engine answers.
+  let waiting = true
+  async function takeUp() {
+    if (!waiting || stopped || pane.inert) return
+    const now = await port.list().catch(() => undefined)
+    if (now?.state !== 'ok' || !waiting) return
+    waiting = false
+    let some = false
+    for (const d of now.drafts) {
+      const busy = () => live.has(d.id) || (d.page !== null && [...live.values()].some((w) => w.page === d.page))
+      if (!d.his || d.conflict || !d.title.trim() || busy()) continue
+      const said = await port.draft(d.id).catch(() => undefined)
+      // He may have opened it meanwhile, and then it goes from there.
+      if (said?.state !== 'ok' || !said.his || said.conflict || busy() || stopped || pane.inert) continue
+      const w = drafted(said)
+      live.set(w.id, w)
+      auto(w)
+      await w.sending
+      if (!w.sending) settled(w)
+      some = true
+      // The Engine has gone again. That one is tried again by itself, and the rest after the next answer.
+      if (w.misses) {
+        waiting = true
+        break
+      }
+    }
+    if (some) void heard().then(signRows)
+  }
   async function openDraft(id: string, from?: Back): Promise<void> {
-    const held = live.get(id), mine = turn
+    const mine = turn
+    let held = live.get(id)
     const said = held ? undefined : await port.draft(id).catch(() => ({ state: 'failed' as const }))
     // A row can outlast its draft: one just saved opens as its Page.
     if (mine === turn && said?.state === 'gone' && made.has(id)) return openPage(made.get(id)!, from)
     if (mine !== turn || !(await enter())) return
     back = from
+    held ??= live.get(id)
     if (held) {
       show(held)
       void look()
@@ -1196,11 +1239,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       await refresh()
       return lost(said?.state === 'gone' ? 'That draft is gone. It was saved or discarded.' : 'Couldn’t open that draft. Try again.')
     }
-    const { draft: d, pending, conflict } = said
-    const doc = blank(restorePage('draft', d.title, d.parts))
-    const w: Writing = { ...d, doc, past: [], ahead: [], filed: true, note: '', failed: false, pending, misses: 0, after: 0, conflict: conflict ?? undefined, asks: true }
-    w.kept = textOf(w)
-    show(recall(w))
+    show(recall(drafted(said)))
     void look()
   }
   // A Page with a draft on this Mac opens that draft, so there is never a second one.

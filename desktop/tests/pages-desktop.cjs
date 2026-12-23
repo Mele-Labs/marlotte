@@ -360,19 +360,34 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     assert.equal((await me.rows()).filter(row => row.startsWith('Storm log')).length, 1)
   })
 
-  await step('4b. the app is force-stopped mid-edit: what it had kept is a draft, not Saved', async () => {
+  await step('4b. the app is force-stopped mid-edit: what it had kept is saved when it opens again', async () => {
+    const was = copy('Storm log').revision
     await me.page('Storm log'); await me.focus(-1); await me.type(' Kept words.')
     await me.kept(); await wait(1500)
     await me.type(' Last words.'); await me.kill()
     me = await open(); await me.list()
-    note(await me.rows())
+    for (let i = 0; i < 100 && copy('Storm log').revision === was; i++) await wait(100)
+    await me.until(`!document.querySelector('section.pages [data-draft]')`, 'no draft is left')
     await me.page('Storm log')
     const [[, , back]] = (await me.shows()).blocks
     note({ back, status: await me.status() })
     assert.ok(back.startsWith('Wind rising. Reefed the main at two. Kept words.'), back)
-    assert.deepEqual(texts('Storm log'), ['Wind rising. Reefed the main at two.'])
-    await me.save(); await me.told('Saved')
-    assert.deepEqual(texts('Storm log'), [back])
+    assert.deepEqual([copy('Storm log').revision, texts('Storm log')], [was + 1, [back]])
+  })
+
+  await step('4e. force-stopped at any moment of a save or a join: every word is saved once, with no press', async () => {
+    await me.list(); await write(me, 'Tally', ['Ours', 'Theirs']); await me.save(); await me.told('Saved')
+    let ours = 'Ours', theirs = 'Theirs'
+    for (const [i, after] of [0, 10, 30, 60, 100, 200, 500, 1200].entries()) for (const joins of [false, true]) {
+      await me.list(); await me.page('Tally'); await me.focus(0); const word = ' ' + (joins ? 'j' : 'e') + i
+      await me.type(word); await me.kept(); await wait(1200); const was = copy('Tally').revision
+      if (joins) assert.equal(copy('Tally', [ours, theirs += word]).state, 'saved')
+      ours += word
+      me.save().catch(() => {}); await wait(after); await me.kill(); me = await open()
+      for (let n = 0; n < 100 && copy('Tally').paragraphs[0].text !== ours; n++) await wait(100)
+      await me.list(); await me.until(`!document.querySelector('section.pages [data-draft]')`, 'no draft is left')
+      assert.deepEqual([copy('Tally').revision, texts('Tally')], [was + (joins ? 2 : 1), [ours, theirs]], `stopped ${after} ms after ⌘S`)
+    }
   })
 
   await step('4c. a save lands but its answer never does: the Page is made once', async () => {
@@ -384,12 +399,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     assert.equal(copy('Dawn').revision, 1, 'the Engine has the save')
     await me.kill()
     me = await open(); await me.list()
-    await me.until(`[...document.querySelectorAll('section.pages [data-page-list] li')].filter(x => x.innerText.trim().startsWith('Dawn')).length === 2`, 'the saved Page and the unconfirmed draft')
-    note(await me.rows())
-    await me.shoot('unconfirmed')
-    await me.click('section.pages [data-draft]'); await me.until(`document.querySelector('[aria-label="Page title"]')?.value === 'Dawn'`)
-    note(await me.status())
-    await me.save(); await me.told('Saved')
+    await me.until(`document.querySelector('section.pages [data-page-list] li') && !document.querySelector('section.pages [data-draft]')`, 'it is asked about again by itself')
     await me.list(); await wait(500)
     assert.equal((await me.rows()).filter(row => row.startsWith('Dawn')).length, 1)
     assert.deepEqual([copy('Dawn').revision, texts('Dawn')], [1, ['First light.']])
@@ -429,9 +439,11 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
   const asks = question => me.until(`document.querySelector('#discard-question')?.textContent === ${JSON.stringify(question)}`, question)
   const out = at('export')
   await step('5b. rolled back: messages stay, Pages says so, and the Pages are in the export', async () => {
-    // Closing or leaving would save these, so the app is stopped before it can.
+    // Closing or leaving would save these, so the app is stopped before it can, and they lose their
+    // permits: drafts as a build from before permits left them, which wait for his press.
     for (const [title, words] of [['Night watch', ' Unsaved.'], ['Storm log', ' Only here.']]) {
       await me.page(title); await me.focus(-1); await me.type(words); await me.kept(); await wait(1500); await me.kill()
+      fs.rmSync(at('fixture.crew-hosts', 'fixture', 'page-permits-v1'), { recursive: true })
       me = await open(); await me.list(); await me.until(`document.querySelector('[data-page-list] li')`)
     }
     await me.quit(); await stop()
