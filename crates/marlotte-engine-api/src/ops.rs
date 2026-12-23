@@ -297,9 +297,13 @@ pub fn catalogue() -> Catalogue {
             #[cfg(crew_messaging)]
             OpInfo::of::<PagesRead>(),
             #[cfg(crew_messaging)]
+            OpInfo::of::<PagesReadV2>(),
+            #[cfg(crew_messaging)]
             OpInfo::of::<PagesSave>(),
             #[cfg(crew_messaging)]
             OpInfo::of::<PagesList>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<PagesListV2>(),
         ],
     }
 }

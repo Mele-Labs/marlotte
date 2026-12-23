@@ -571,7 +571,7 @@ test('offline hold: the answer is held, not counted, listed as not recorded yet,
   assert.match(sittingHTML(view({ sitting: { d1: pressed('held') }, decisions: [d] })), /Not recorded yet\.<\/strong> It will be sent when the connection is back/)
   // Refused: the outcome sits just above Record answer, beside the press it answers.
   assert.match(sittingHTML(view({ sitting: { d1: pressed('refused', 'Yes', { reason: 'not_found' }) }, decisions: [d] })),
-    /<\/fieldset>\s*<label for="answer-d1-text">[\s\S]*<\/textarea>\s*<p data-sitting-state="refused"[^>]*><strong>Not recorded\.<\/strong>[^<]*<\/p>\s*<button type="button" data-sitting="d1" data-sitting-action="answer"/)
+    /<\/fieldset>\s*<label for="answer-d1-text">[\s\S]*<\/textarea>\s*<p data-replaced role="status"><\/p>\s*<p data-sitting-state="refused"[^>]*><strong>Not recorded\.<\/strong>[^<]*<\/p>\s*<button type="button" data-sitting="d1" data-sitting-action="answer"/)
   // Unchecked for good: listed as not recorded, and can't be sent again.
   const final = view({ sitting: { d1: pressed('unchecked', 'Yes', { final: true }) }, decisions: [d] })
   assert.match(list(sittingHTML(final)), /data-row-state="refused"/)
@@ -604,8 +604,8 @@ test('focus after recording: the next open decision, or "Nothing needs you" besi
 
 test('empty: "Nothing needs you", focusable, with no glyph, no list and no count', () => {
   const html = sittingHTML(view({ sitting: {} }))
-  // The calm line takes no status glyph (design ledger v28, status glyphs).
-  assert.match(html, /<div data-sitting-columns="1"><div data-sitting-side><p id="sitting-nothing" data-nothing tabindex="-1"><span>Nothing needs you<\/span><\/p><\/div><\/div>/)
+  // The calm line takes no status glyph (design ledger v28, status glyphs). The Lookout keeps it company.
+  assert.match(html, /<div data-sitting-columns="1"><div data-sitting-side><div class="life" data-life="place" data-of="calm" aria-hidden="true"><\/div><p id="sitting-nothing" data-nothing tabindex="-1"><span>Nothing needs you<\/span><\/p><\/div><\/div>/)
   assert.doesNotMatch(html, /sitting-list|data-sitting-fold|data-count|data-sitting-main/)
   // A handback alone waits: no open decisions, but not "Nothing needs you". It is judged
   // in its step, so the Sitting links there and offers no form of its own.

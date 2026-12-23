@@ -52,7 +52,7 @@ function load(chart = false, status = false, pages = false) {
     target: { closest: sel => (/textarea\[data-crew-composer\]/.test(sel) ? { dataset: { crewComposer: role, conversation, crewTarget: target === null ? undefined : target }, value } : null) },
   })
   const tick = () => timers.splice(0).forEach(fn => fn())
-  return { pages: exposed.offlineVoyage.pages, roster: exposed.offlineVoyage.roster, crew: exposed.offlineVoyage.crew, fire, press, enter, tick, sent, composers, page }
+  return { answer: exposed.offlineVoyage.answer, pages: exposed.offlineVoyage.pages, roster: exposed.offlineVoyage.roster, crew: exposed.offlineVoyage.crew, fire, press, enter, tick, sent, composers, page }
 }
 const allow = { crewAction: 'answer', crewRole: 'architecture', crewId: 'c1', crewBehavior: 'allow' }
 const request = { action: 'answer', role: 'architecture', id: 'c1', behavior: 'allow' }
@@ -414,4 +414,30 @@ test('⌘S from outside the Page saves only the one Page on screen, once', async
   key({ key: 'S' })
   await pages.save(draft)
   assert.deepEqual(sent, [['pages-save', draft, false], ['pages-save', draft, false]], 'Caps Lock is no different')
+})
+
+test('⌘↵ in an answer is one press of its own Record answer, and only a real one', async () => {
+  const p = load(), request = { action: 'answer', target: 've_7', answer: 'Keep it' }
+  // The answer's form, or one with no Record answer, such as a result's.
+  const keys = (extra = {}, form = { querySelector: sel => (assert.equal(sel, 'button[data-sitting-action=answer]:enabled'), { dataset: { sitting: 've_7' } }) }) =>
+    p.fire('keydown', { isTrusted: true, key: 'Enter', metaKey: true, ...extra, target: { closest: sel => (sel === 'form[data-answer]' ? form : null) } })
+  // The page's own click on the button follows in the same turn.
+  const scripted = () => p.fire('click', { isTrusted: false, target: { closest: () => null } })
+  keys(); scripted()
+  await p.answer(request)
+  assert.deepEqual(p.sent, [['sitting-act', request]])
+  assert.equal(await p.answer(request), false, 'once')
+  for (const extra of [{ isTrusted: false }, { repeat: true }, { isComposing: true }, { metaKey: false }, { shiftKey: true }, { key: 'a' }]) {
+    keys(extra)
+    assert.equal(await p.answer(request), false, JSON.stringify(extra))
+  }
+  keys({}, null)
+  assert.equal(await p.answer(request), false, 'outside an answer')
+  keys({}, { querySelector: () => null })
+  assert.equal(await p.answer(request), false, 'nothing to press')
+  keys()
+  assert.equal(await p.answer({ ...request, target: 've_8' }), false, 'another question')
+  keys(); p.tick()
+  assert.equal(await p.answer(request), false, 'later')
+  assert.equal(p.sent.length, 1)
 })

@@ -172,6 +172,7 @@ He also showed a hovered row in the Pages list whose text touches the edges of i
 
 - A First mate session in the app has the tools, project access, settings, instructions, skills, connected servers and permission modes that Claude Code gives him on this Mac. Marlotte adds no limit of its own on what a session he starts may use.
 - Marlotte's own features are tools First mate can use on top: Pages, Missions, Voyages, plans, quizzes, decisions, annotations, reports and other crew.
+- In the Engine this means First mate can list, read, make and save its own Ship's Pages, recorded as the writer, and read notes and reports. Other crew still see only a Page revision he shared with them. Unsaved drafts stay his alone.
 - It replaces the earlier rule of no live crew tools for sessions he starts in the app. Crew proposing new limits bring them to him before building them.
 
 **Notes in the app are how the owner reviews it.** "As long as I can quickly annotate and send feedback to you then let's keep moving and I'll leave notes when I try it out." First mate's reading of it, for the next copy:
@@ -187,6 +188,7 @@ He also showed a hovered row in the Pages list whose text touches the edges of i
 
 - It builds on [Blocks of a kind](#blocks-of-a-kind) and [the design library](#the-next-interchange-version-takes-the-design-library).
 - Codex's experiment 026 (21 Dec 2026, uncommitted) described three small blocks as data. An author given the exact recipe passed on the first try. Given only a goal, the author scored 0 of 2 on format. It ran in a terminal with fixtures, so it shows nothing about real screens or composition.
+- "We could even track analytics and build metrics around specific blocks to get real insights into where inefficiencies in the app are." Each block would carry its own numbers: what it costs to build, how it runs and how it is used. Where usage numbers are kept, and whether they ever leave the Mac, is not decided.
 - First mate's proposal: after the next copy, rebuild the quiz as one block, use the same block in a Voyage, a conversation and a Page, and compare files touched, lines written and time to a visible change. Nothing is built until then.
 
 **Programs catch drift.** "I'm sick of constantly reminding agents that what they're building is not part of the agreed plan or deviates from the plan. There has to be a deterministic way to enforce and check these things." The owner named a Lookout, static analysis, linting and tests, and named build metrics, code modularity, settings and earlier decisions as likely misses. This covers the development of any Ship.

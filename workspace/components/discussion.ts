@@ -39,8 +39,8 @@ export type Panel = 'explain' | 'discuss' | 'clarify'
 // while the text is still a drafted template, which a new revision regenerates. `about` and
 // `topic` are Clarify's choice, by place and by name.
 export type Draft = { revision: string; passage: string; facts?: Fact[]; text: string; edited: boolean; about: number; topic: string }
-// The owner's local state for these controls, held in this view only: one panel open at a time,
-// what they dismissed at which revision, and each panel's draft.
+// The owner's local state for these controls: one panel open at a time, what they dismissed at
+// which revision, and each panel's draft. Only the drafts are kept on this Mac, the rest in this view.
 export type Talk = {
   open?: { item: string; panel: Panel }
   dismissed: Map<string, string>

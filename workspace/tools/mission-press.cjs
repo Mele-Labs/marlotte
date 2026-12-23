@@ -1419,7 +1419,7 @@ if (require.main === module) (async () => {
       check(at_+'search combines with the status', !(await matches()).length && await page.locator('[data-plan-result]').innerText()==='No matching steps')
       await filter.selectOption({label:'In progress'})
       check(at_+'search keeps the active step', (await matches()).join()==='m4')
-      const moving = () => page.locator('[data-step=m4] .phase svg').evaluate(el=>el.getAnimations().length)
+      const moving = () => page.locator('[data-step=m4] .phase [data-glyph]').evaluate(el=>el.getAnimations().length)
       await page.emulateMedia({reducedMotion:'no-preference'})
       check(at_+'current plan activity has motion',await moving()>0)
       await page.emulateMedia({reducedMotion:'reduce'})
@@ -2006,8 +2006,8 @@ if (require.main === module) (async () => {
       await page.waitForSelector('[data-session-readout] [data-signal]')
       check('context and turn counts are separate and keep zero', (await info.innerText()).includes('1,240 in · 0 out') &&
         await info.locator('meter').getAttribute('value') === '48000')
-      check('only a working session moves its signal, never the step', await motion() === 'crew-signal' &&
-        await page.locator('[data-progress-view] [data-cutter]').evaluate(el => getComputedStyle(el).animationName === 'none'), await motion())
+      check('only a working session moves its signal, never the ship', await motion() === 'crew-signal' &&
+        await page.locator('.journey [data-life=voyage]').evaluate(el => [...el.querySelectorAll('.life-picture > div')].every(piece => !piece.getAnimations().length)), await motion())
       const signalLine = page.locator('[data-role-session] strong')
       const read = {kind:'tool',name:'Read',running:true,subject:'private-path'}
       await refresh({thread:[read,{kind:'tool',name:'Bash',running:false}]})
@@ -2072,15 +2072,14 @@ if (require.main === module) (async () => {
           return low
         }, theme)
         check('route text stays legible during the switch to ' + theme, Number.isFinite(minimum) && minimum >= 4.5, minimum)
-        check('one sailing ship marks only the active step in ' + theme, (await page.locator('[data-home-brief] [data-cutter]').count()) === 1)
+        check('one scene of its own for the Voyage in ' + theme, (await page.locator('[data-home-brief] [data-life=voyage]').count()) === 1)
       }
       await page.locator(mission('example-alpha')).click()
       await until(page, 'mission-title')
       await page.locator('#group-voyage-alpha-one').click()
       await until(page, 'journal-title')
-      check('one ship in the Voyage with its own gradients', await page.locator('[data-progress-view] [data-cutter]:visible').count() === 1 &&
-        await page.evaluate(() => [...document.querySelectorAll('[data-chart] [id]')].every(node =>
-          document.getElementById(node.id) === node && node.closest('svg').querySelector('[fill="url(#' + node.id + ')"]'))))
+      check('one scene in the Voyage, with names of its own', await page.locator('.journey [data-life=voyage]:visible').count() === 1 &&
+        await page.evaluate(() => [...document.querySelectorAll('[data-life=voyage] [id]')].every(node => document.getElementById(node.id) === node)))
       const live = page.locator('[data-current-work] button').first()
       const name = await live.innerText()
       await live.focus()
@@ -2089,7 +2088,7 @@ if (require.main === module) (async () => {
       check('active work opens the correct step by keyboard', name.includes(await page.locator('#step-title').innerText()))
       await goHome(page)
       await change(page, showing(mixed, 'alpha-one', { steps: [] }))
-      await page.waitForSelector('[data-chart]', {state: 'detached'})
+      await page.waitForSelector('[data-plan-track]', {state: 'detached'})
       check('open-ended work has no ship or track', !(await page.locator('[data-plan-track]').count()))
       await context.close()
     })
@@ -2272,7 +2271,7 @@ if (require.main === module) (async () => {
         const fits = async name => {
           const seen = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth,
             bar: [...document.querySelectorAll('header > button')].filter(x => x.getClientRects().length && (x.getBoundingClientRect().width < 28 || x.getBoundingClientRect().right > innerWidth)).length,
-            wide: [...document.querySelectorAll('main *')].filter(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1).length,
+            wide: [...document.querySelectorAll('main *')].filter(x => !x.closest('.life') && x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1).length,
             small: innerWidth >= 768 ? [] : [...document.querySelectorAll('[data-voyage-row],[data-back],.home-brief button,.home-brief summary,nav [role=treeitem] > [data-row],nav [role=treeitem]:not([aria-expanded])')].filter(x => x.getClientRects().length && x.getBoundingClientRect().height < 44).map(x => x.id || x.dataset.slug) }))
           check(`${name} fits at ${width}, ${theme}`, seen.over <= 0 && !seen.wide && !seen.bar && !seen.small.length, seen)
           await shoot(page, `${name}-${width}-${theme}`)
@@ -2383,7 +2382,7 @@ if (require.main === module) (async () => {
         await words('[data-home-reported]') === 'Step counts are crew reports, not verified checks.')
       check(at_ + 'no toggles, grids, plan breakdown or Open Voyage', !(await brief.locator('details, summary, [role=switch], input[type=checkbox], [data-plan-summary], [data-progress-track], [data-plan-strip], [data-route-step], [data-home-voyage]').count()) &&
         !/Open Voyage|verified ·/.test(all))
-      check(at_ + 'the harbor stays, without the unrelated crew update or its time', await brief.locator('[data-home-harbor] svg').count() === 1 &&
+      check(at_ + 'the harbor stays, without the unrelated crew update or its time', await page.locator('[data-life=harbor] svg').count() > 1 && !(await brief.locator('[data-life=harbor]').count()) &&
         !/Crew update|Unrelated crew task|Checked/.test(all))
       check(at_ + 'no raw IDs or record titles where a name exists', !/mission:|map-routes|loose-ends/.test(all))
       check(at_ + 'a clear path to other Missions, by title', JSON.stringify(await brief.locator('[data-home-missions] button').evaluateAll(a => a.map(b => [b.id, b.dataset.mission, b.textContent.replace(/\s+/g, ' ').trim()]))) ===
