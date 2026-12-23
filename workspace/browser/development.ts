@@ -48,13 +48,14 @@ let crew: ReturnType<typeof attachCrew>
 // The selected open Voyage and the work its chat would address, as the Voyage
 // page draws it. Home's messaging-only chat opens only when the role's own
 // message scope names exactly this Voyage and work key.
-type Scope = { slug: string; workKey: string; step: string }
+type Scope = { slug: string; workKey: string; step: string; title: string }
 let homeScope: Scope | undefined
 function scopeOf(view: JournalView | null): Scope | undefined {
   if (view?.state !== 'ready' || !view.workKey || view.lost || view.partial || (view.omitted && !view.reconciled) ||
     view.voyage.status !== 'open') return
   const one = view.steps.length === 1 ? view.steps[0] : undefined
-  return { slug: view.voyage.slug, workKey: one?.messageKey ?? view.workKey, step: one?.id ?? '' }
+  const title = view.voyages?.find(x => x.slug === view.voyage.slug)?.displayTitle?.trim() || view.voyage.title
+  return { slug: view.voyage.slug, workKey: one?.messageKey ?? view.workKey, step: one?.id ?? '', title }
 }
 
 function vacantMate(view?: CrewView) {
@@ -2842,7 +2843,7 @@ function voyageComposer(port: CrewPort) {
     const blocked = mates.length === 1 ? heldSession(mates[0]) : undefined
     // Changes to other recipients only update the picker. Keep this
     // conversation's DOM, draft, focus and history position intact.
-    const stamp = JSON.stringify([slug,workKey,to,setup,blocked,view.state,!!ready.length,r?.title,r?.assignment,r?.offline,r?.messagingOnly])
+    const stamp = JSON.stringify([slug,workKey,to,setup,blocked,view.state,!!ready.length,r?.title,r?.assignment,r?.offline,r?.messagingOnly,host.dataset.homeTitle])
     if (host.dataset.options !== stamp) {
       const focused = host.contains(document.activeElement)
       host.dataset.options = stamp
@@ -2879,14 +2880,38 @@ function voyageComposer(port: CrewPort) {
         saved.dataset.detachedDraft = ''
         saved.innerHTML = '<summary></summary><p></p>'
         host.append(note,saved)
+        // Home has no picker: a replaced First mate is written to only on the owner's
+        // press, never while the earlier message awaits delivery, and no draft moves.
+        if (pinned) {
+          const fresh = document.createElement('button')
+          fresh.type = 'button'
+          fresh.dataset.homeNewMate = ''
+          fresh.hidden = true
+          fresh.onclick = () => {
+            const next = fresh.dataset.to
+            if (fresh.hidden || !next || !host.isConnected || !latest) return
+            choice.set(slug,next)
+            paint(host,latest)
+            host.querySelector('textarea')?.focus()
+          }
+          host.append(fresh)
+        }
       }
-      if (ready.length) {
+      // Home's chat has one pinned recipient, already named and pictured above it, so it shows
+      // no picker, portrait or inbox label: only the Voyage the messages are about. A chat with
+      // no recipient to show is not drawn at all.
+      if (ready.length && (r || !pinned)) {
         const box = document.createElement('section')
         box.dataset.voyageChat = ''
-        box.setAttribute('aria-label','Ship conversation')
-        box.innerHTML = '<header><span data-recipient-art></span><label class="visually-hidden" for="voyage-recipient">Message to</label><select id="voyage-recipient" aria-label="Message recipient"></select><span data-availability></span></header><div data-exchange role="log" aria-label="Recent messages about this work"></div>'
-        const pick = box.querySelector('select')!
-        pick.onchange = () => {
+        const about = pinned ? host.dataset.homeTitle?.trim() : ''
+        box.setAttribute('aria-label',about ? 'Messages about ' + about : 'Ship conversation')
+        box.innerHTML = (pinned ? '<header>' + (about ? '<p data-chat-work><span>About</span> <strong></strong></p>' : '') + '<span data-availability></span></header>'
+          : '<header><span data-recipient-art></span><label class="visually-hidden" for="voyage-recipient">Message to</label><select id="voyage-recipient" aria-label="Message recipient"></select><span data-availability></span></header>')
+          + '<div data-exchange role="log" aria-label="Recent messages about this work"></div>'
+        const work = box.querySelector('[data-chat-work] strong')
+        if (work && about) work.textContent = about
+        const pick = box.querySelector('select')
+        if (pick) pick.onchange = () => {
           if (!pick.value || !host.isConnected || !latest) return
           choice.set(slug,pick.value)
           paint(host,latest)
@@ -2894,7 +2919,8 @@ function voyageComposer(port: CrewPort) {
         }
         host.append(box)
         if (r) {
-          box.querySelector('[data-recipient-art]')!.innerHTML = face(r,'page')
+          const art = box.querySelector('[data-recipient-art]')
+          if (art) art.innerHTML = face(r,'page')
           const id = draftKey(r)
           const get = () => drafts.get(id)
           const recovered = r.recoveredDraft
@@ -2996,7 +3022,7 @@ function voyageComposer(port: CrewPort) {
           field.onkeydown = ev => {
             if (ev.isComposing) return
             if (ev.repeat && ev.key === 'Enter') { ev.preventDefault(); return }
-            if (ev.key === '@' && !field.value && pick.options.length > 1) {
+            if (ev.key === '@' && !field.value && pick && pick.options.length > 1) {
               ev.preventDefault()
               pick.focus()
               try { pick.showPicker() } catch { /* use the native keyboard selection */ }
@@ -3036,14 +3062,23 @@ function voyageComposer(port: CrewPort) {
       // Keep the previous recipient's text separate from the picker and
       // any new composer. A late send result can settle while disconnected.
       const saved = host.querySelector<HTMLDetailsElement>('[data-detached-draft]')
+      const draft = to ? drafts.get(JSON.stringify([addressFor(to),workKey])) : undefined
+      const awaiting = !!draft?.pending && !draft.changed && !draft.unknown && !draft.recovered
       if (saved && to) {
-        const draft = drafts.get(JSON.stringify([addressFor(to),workKey]))
         saved.hidden = !draft?.text.trim()
         const label = draft?.unknown || draft?.recovered ? 'Delivery unconfirmed' :
-          draft?.pending && !draft.changed ? 'Waiting for confirmation' : 'Unsent draft'
+          awaiting ? 'Waiting for confirmation' : 'Unsent draft'
         saved.querySelector('summary')!.textContent = label + ' · View text'
         const text = saved.querySelector('p')!
         if (text.textContent !== (draft?.text ?? '')) text.textContent = draft?.text ?? ''
+      }
+      const fresh = host.querySelector<HTMLButtonElement>('[data-home-new-mate]')
+      if (fresh) {
+        const next = ready.find(x => x.name === firstMate)
+        fresh.dataset.to = next ? key(next) : ''
+        fresh.hidden = !next || awaiting
+        const words = next ? 'New message to ' + next.title : ''
+        if (fresh.textContent !== words) fresh.textContent = words
       }
       return
     }
@@ -3064,7 +3099,7 @@ function voyageComposer(port: CrewPort) {
     host.querySelector('[data-crew-said]')!.toggleAttribute('data-restored',restored)
     updateCrewDraft(field,restored ? 'Draft recovered. Review before sending.' : draft?.error ?? '',busy || !field.value.trim() || !!draft?.pending)
     const live = !draft?.changed && !r.messagingOnly && activity(r)
-    const status = draft?.changed ? 'Disconnected' : r.messagingOnly ? 'Test inbox' : (r.offline ? 'Test chat · ' : 'Ship chat · ') + (r.status === 'waiting' ? 'Needs a decision' : live || (busy ? 'Unavailable' : 'Available'))
+    const status = draft?.changed ? 'Disconnected' : pinned ? '' : r.messagingOnly ? 'Test inbox' : (r.offline ? 'Test chat · ' : 'Ship chat · ') + (r.status === 'waiting' ? 'Needs a decision' : live || (busy ? 'Unavailable' : 'Available'))
     const state = host.querySelector<HTMLElement>('[data-availability]')!
     if (state.textContent !== status) {
       state.innerHTML = live ? activitySignal : ''
@@ -3291,7 +3326,11 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     // while the role's scope names exactly the selected open Voyage and its work.
     if (mate.messagingOnly) {
       const scope = homeScope, own = mate.messageScope
-      const exact = view.state === 'ready' && !!scope && !!own && own.voyage === scope.slug && own.workKey === scope.workKey &&
+      // After a failed read the chat already shown for this exact work stays, so a draft
+      // or a message awaiting delivery is still in view; it sends nothing until a read proves the role.
+      const kept = prev instanceof HTMLElement && prev.dataset.homeScope !== undefined && !!scope &&
+        prev.dataset.voyageContact === scope.slug && prev.dataset.workKey === scope.workKey
+      const exact = (view.state === 'ready' || kept) && !!scope && !!own && own.voyage === scope.slug && own.workKey === scope.workKey &&
         view.roles.filter(r => r.name === firstMate).length === 1
       if (!exact || !scope) {
         const words = 'To message ' + mate.title + ', open the Voyage its inbox is for.'
@@ -3311,6 +3350,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       host.dataset.voyageContact = scope.slug
       host.dataset.workKey = scope.workKey
       host.dataset.draftStep = scope.step
+      host.dataset.homeTitle = scope.title
       return voyage(host, view)
     }
     // Back from a messaging-only First mate, the ordinary composer starts fresh.
@@ -3710,6 +3750,8 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       ...r, assignment: 'unknown' as const, holding: undefined,
       ...(['held', 'nobody', 'given', 'released', 'ended', 'checking', 'not-held'].includes(r.status)
         ? { status: 'engine', notice: 'engine', unavailable: true } : {}),
+      // A messaging-only inbox proves nothing after a failed read, idle or not: its page says so.
+      ...(r.messagingOnly ? { unavailable: true } : {}),
     })) }
     sessionActivity(root, view)
     paintRail()

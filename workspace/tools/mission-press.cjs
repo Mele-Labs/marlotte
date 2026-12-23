@@ -91,7 +91,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
         const x = p.journal.voyages.find(x => x.slug === slug)
         p.journal = { ...p.journal, voyage: { slug, title: x.title, status: x.status, recorded: x.recorded } }; return true },
       changed: sub('voyage-changed'), dismissed: sub('dismissed'),
-      ...(view ? { crew: { read: async () => structuredClone(p.crew), act: async r => { p.acts.push(r); if (dialogue) return window.sendDialogueDraft(r); if (p.changedRecipient) return {refused:'recipient_changed'}; if (p.refused) return {refused:p.refused}; if (p.defer) await new Promise(resolve => { window.finishSend = resolve }); return { ok: true } }, quit: async () => {}, changed: sub('crew') } } : {}) }
+      ...(view ? { crew: { read: async () => { if (p.failRead) throw Error('crew read failed'); return structuredClone(p.crew) }, act: async r => { p.acts.push(r); if (dialogue) return window.sendDialogueDraft(r); if (p.changedRecipient) return {refused:'recipient_changed'}; if (p.refused) return {refused:p.refused}; if (p.defer) await new Promise(resolve => { window.finishSend = resolve }); return { ok: true } }, quit: async () => {}, changed: sub('crew') } } : {}) }
     if (view) window.offlineVoyage.crew = permitted(window.offlineVoyage.crew)
   }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft })
   const page = await context.newPage()
@@ -737,7 +737,7 @@ if (require.main === module) (async () => {
         (await page.locator('#home-crew-first-mate').innerText()).includes('Test inbox') &&
         !/available|working|running|stopp|repl/i.test(await page.locator('#home-crew-first-mate').innerText()))
       check('home inbox: one scoped field, no unscoped form, First mate only',await fields()===1 &&
-        await ask.locator(':scope > form').count()===0 && await chat.locator('option').count()===1 &&
+        await ask.locator(':scope > form').count()===0 && await chat.locator('select,option').count()===0 &&
         await field.getAttribute('placeholder')==='Message First mate…' && await field.isEnabled())
       await shoot(page,'home-scoped-inbox')
       await field.fill('Draft from Home')
@@ -752,7 +752,7 @@ if (require.main === module) (async () => {
       await goHome(page)
       await field.waitFor()
       check('home inbox: Engineer picked in the Voyage never becomes Home’s recipient',
-        await chat.locator('option').count()===1 && await field.getAttribute('data-crew-composer')==='first-mate' &&
+        await chat.locator('select,option').count()===0 && await field.getAttribute('data-crew-composer')==='first-mate' &&
         await field.inputValue()==='Draft from Home' && await fields()===1)
       await field.press('Enter')
       await sends(1)
@@ -815,6 +815,83 @@ if (require.main === module) (async () => {
       check('home inbox: back on Home, the draft is still there',await field.inputValue()==='Keep me' && await fields()===1 &&
         (await acts()).length===4)
       check('home inbox: no page errors',!(await pressed(page)).errors.length,(await pressed(page)).errors)
+      await context.close()
+    })
+
+    // Home's scoped chat: one pinned recipient already pictured and named above it, so the chat
+    // names only the work. A replaced First mate is never written to silently or through a dead
+    // picker, and a failed read leaves the draft in view and the inbox page saying it is unverified.
+    for (const width of [390,1440]) part('Home scoped inbox safeguards '+width, async () => {
+      const listed=v('crew-conversations','crew-conversations-2','mission:development',{started:true,displayTitle:'Crew chats'})
+      const journal=showing([listed],'crew-conversations',{workKey:'overview',steps:[{...going,title:'Recover replies after a restart'}],decisions:[]})
+      const mate=crewRole('first-mate','First mate','idle',{running:false,conversation:1,offline:true,messagingOnly:true,
+        assignment:{harness:'Fixture',label:'Test'},messageScope:{voyage:'crew-conversations',workKey:'overview'},
+        thread:[{kind:'role',text:'Ready for questions about this Voyage.',topic:{workKey:'overview',conversation:1}}]})
+      const {page,context}=await open(browser,{journal,width,height:width<500?844:900,theme:width<500?'midnight':'fieldnotes',crew:{state:'ready',roles:[mate]}})
+      const at_='home inbox guard '+width+': '
+      const ask=page.locator('[data-home-ask]'), chat=ask.locator('[data-voyage-contact]'), field=chat.locator('textarea')
+      const saved=chat.locator('[data-detached-draft]'), fresh=chat.locator('[data-home-new-mate]')
+      const acts=async()=>(await pressed(page)).acts
+      const sends=n=>page.waitForFunction(n=>window.__press.acts.length===n,n)
+      await field.waitFor()
+      check(at_+'the chat header names the selected Voyage, by its owner-friendly name',(await chat.locator('header [data-chat-work]').innerText()).replace(/\s+/g,' ').trim()==='About Crew chats' &&
+        (await chat.locator('[data-voyage-chat]').getAttribute('aria-label'))==='Messages about Crew chats')
+      check(at_+'no picker, portrait or inbox label repeated in the chat',await chat.locator('select,option,[data-recipient-art],img,.face').count()===0 &&
+        (await chat.locator('[data-availability]').textContent())==='' && (await page.locator('[data-home-hero]').innerText()).split('Test inbox').length===2)
+      check(at_+'the role history note stays readable',await page.evaluate(()=>{
+        const note=document.querySelector('[data-home-ask] #voyage-role-history'), box=note?.getBoundingClientRect(), style=note&&getComputedStyle(note)
+        return !!note && note.textContent==='Anyone who takes over this role can read this chat.' && box.width>0 && box.height>0 && box.right<=innerWidth &&
+          parseFloat(style.fontSize)>=12 && style.color===getComputedStyle(document.querySelector('[data-home-ask] [data-chat-work]')).color &&
+          document.querySelector('[data-home-ask] textarea').getAttribute('aria-describedby')==='voyage-role-history'
+      }))
+      check(at_+'fits',await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
+        ![...document.querySelectorAll('[data-home-ask] *')].some(x=>x.getClientRects().length && x.getBoundingClientRect().right>innerWidth+1)))
+      await shoot(page,'home-inbox-guard-'+width)
+      // First mate is replaced while a message awaits delivery.
+      await page.evaluate(()=>{ window.__press.defer=true })
+      await field.fill('Awaiting delivery')
+      await field.press('Enter')
+      await sends(1)
+      const next={...mate,conversation:3,holding:'2026-12-16T22:00:00Z',thread:[]}
+      await page.evaluate(r=>window.__press.setCrew({state:'ready',roles:[r]}),next)
+      await saved.waitFor()
+      check(at_+'a replaced First mate takes nothing while the message awaits delivery',await chat.locator('textarea,select').count()===0 &&
+        (await chat.locator('[role=status]').allInnerTexts()).join()==='Conversation unavailable.' &&
+        (await saved.locator('summary').innerText())==='Waiting for confirmation · View text' && (await saved.locator('p').textContent())==='Awaiting delivery' &&
+        await fresh.isHidden() && (await acts()).length===1)
+      await page.evaluate(()=>{ window.finishSend(); window.__press.defer=false })
+      await fresh.waitFor()
+      check(at_+'once settled, the new First mate is offered by name and not chosen for you',(await fresh.innerText())==='New message to First mate' &&
+        await chat.locator('textarea,select').count()===0 && await saved.isHidden() && (await acts()).length===1)
+      await fresh.click()
+      await field.waitFor()
+      check(at_+'pressing it opens an empty chat to the new session and resends nothing',await field.inputValue()==='' &&
+        (await field.getAttribute('data-conversation'))==='3' && await chat.locator('select,[data-home-new-mate]').count()===0 && (await acts()).length===1)
+      await field.fill('To the new session')
+      await field.press('Enter')
+      await sends(2)
+      const sent=(await acts())[1]
+      check(at_+'the next message goes to the new session only',sent.role==='first-mate' && sent.conversation===3 && sent.workKey==='overview' && sent.text==='To the new session',sent)
+      // A failed read: the draft stays in view, nothing can be sent, and the inbox says it is unverified.
+      await page.waitForFunction(()=>document.querySelector('[data-home-ask] textarea')?.value==='')
+      await field.fill('Kept through a failed read')
+      await page.evaluate(()=>{ const p=window.__press; p.failRead=true; p.setCrew(p.crew) })
+      await saved.waitFor()
+      check(at_+'after a failed read the draft stays in view and nothing can be sent',await chat.locator('textarea,select').count()===0 &&
+        (await saved.locator('summary').innerText())==='Unsent draft · View text' && (await saved.locator('p').textContent())==='Kept through a failed read' &&
+        await fresh.isHidden() && (await acts()).length===2)
+      await page.locator('#home-crew-first-mate').click()
+      const rolePage=page.locator('[data-crew-page=first-mate]'), warning=rolePage.locator('[data-crew-notice=engine]')
+      await warning.waitFor()
+      check(at_+'the idle inbox reads as unverified after a failed read',(await warning.innerText()).includes('Inbox unverified'))
+      await page.evaluate(()=>{ const p=window.__press; p.failRead=false; p.setCrew(p.crew) })
+      await warning.waitFor({state:'detached'})
+      if (width < 1024) await page.locator("[data-rail-toggle]").click()
+      await goHome(page)
+      await field.waitFor()
+      check(at_+'a good read again restores the draft to the same session',await field.inputValue()==='Kept through a failed read' &&
+        (await field.getAttribute('data-conversation'))==='3' && (await acts()).length===2)
+      check(at_+'no page errors',!(await pressed(page)).errors.length,(await pressed(page)).errors)
       await context.close()
     })
 
