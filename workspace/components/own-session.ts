@@ -23,7 +23,7 @@ export type OwnPage = {
   order: string[]; items: OwnItem[]
 }
 // What the owner has open beside the conversation. First mate is told its name and id.
-export type OwnAbout = { kind: 'Mission' | 'Voyage' | 'Page' | 'Decision'; id: string; name: string }
+export type OwnAbout = { kind: 'Mission' | 'Voyage' | 'Page' | 'Decision' | 'Result'; id: string; name: string }
 export type OwnPort = {
   page(role: string, since?: number): Promise<OwnPage>
   files(role: string, query: string): Promise<string[]>

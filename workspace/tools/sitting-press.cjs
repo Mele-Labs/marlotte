@@ -360,76 +360,29 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
       check('two in flight: the second moves on when it is recorded', await card(page) === 've_11' && await live(page) === 'Recorded.', [await card(page), await live(page)])
       await context.close()
     })
-    // Clarify under the answered question: words to the crew aren't interrupted either.
-    await part('recorded, writing to the crew', async () => {
-      const { page, context } = await open(browser, { journal: deciding(all), next: { answer: deciding([other, third], mine({ state: 'recorded' })) } })
-      await sitting(page)
-      await answerFirst(page)
-      const clarify = page.locator('[data-sitting-card] button >> text=Clarify')
-      if (await clarify.count()) {
-        await clarify.click()
-        await page.locator('[data-sitting-card] [data-talk-field]').first().focus()
-        await page.keyboard.type('Keep')
-        await page.waitForTimeout(1000)
-        await page.keyboard.type(' it')
-        const k = await kept(page)
-        check('recorded, writing to the crew: nothing is ticked and the card stays', k.card === 've_7' && k.ticked === 0, k)
-        check('recorded, writing to the crew: the words go on in the note', k.focus === 'talk-field-clarify-decision-ve_7' && k.words.startsWith('Keep it'), k)
-        check('recorded, writing to the crew: said, with its question', await live(page) === 'Approve this plan? Recorded.', await live(page))
-      }
-      await context.close()
-    })
-    // A note begun before the press is the owner's, whatever becomes of the answer.
-    const note = '#talk-field-clarify-decision-ve_7'
     const answered = p => deciding([other, third], mine(p)), flying = p => deciding(all, mine(p))
-    const noted = async page => {
-      await sitting(page)
-      await page.locator('[data-sitting-card] [data-talk=clarify]').click()
-      await page.locator(note).fill('Keep')
-      await page.locator('#answer-ve_7-0').check()
-      await page.locator(record).click()
-    }
-    const reads = page => page.locator(note).inputValue({ timeout: 300 }).catch(() => 'no note')
-    for (const [name, states] of [
-      ['recorded', [flying({ state: 'sending' }), answered({ state: 'recorded' })]],
-      ['unknown, then recorded', [flying({ state: 'unknown' }), answered({ state: 'recorded' })]],
-      ['held', [flying({ state: 'held' })]],
-      ['answered elsewhere', [flying({ state: 'sending' }), answered({ state: 'stale' })]],
-    ]) await part(`a note, ${name}`, async () => {
+    // Explain open on the question is the owner's to close, whatever becomes of the answer.
+    await part('Explain left open', async () => {
       const { page, context } = await open(browser, { journal: deciding(all) })
       await page.evaluate(() => { window.offlineVoyage.answer = async () => true })
-      await noted(page)
-      let words = 'Keep'
-      for (const [i, state] of states.entries()) {
-        await push(page, state); await page.waitForTimeout(80)
-        check(`a note, ${name}: still there at step ${i + 1}`, await card(page) === 've_7' && await reads(page) === words, [await card(page), await reads(page)])
-        await page.locator(note).evaluate(x => { x.focus(); x.setSelectionRange(x.value.length, x.value.length) })
-        await page.keyboard.type(' it'); words += ' it'
-        check(`a note, ${name}: can be written in at step ${i + 1}`, await reads(page) === words, await reads(page))
+      await sitting(page)
+      await page.locator('[data-sitting-card] [data-talk=explain]').click()
+      await page.locator('#answer-ve_7-0').check(); await page.locator(record).click()
+      for (const [state, journal] of [['sending', deciding(all, mine({ state: 'sending' }))], ['recorded', deciding([other, third], mine({ state: 'recorded' }))]]) {
+        await page.locator('#talk-title-decision-ve_7').focus()
+        await push(page, journal); await page.waitForTimeout(80)
+        const panel = page.locator('[data-sitting-card] [data-talk-card]')
+        check('Explain left open, ' + state + ': still there', await card(page) === 've_7' && await panel.locator('[data-talk-panel]').count() === 1, await card(page))
+        check('Explain left open, ' + state + ': nothing says it changed, waits or can be dismissed', !/Changed since|Still waiting|Dismiss/.test(await panel.innerText()), await panel.innerText())
       }
-      const shown = await page.locator('[data-sitting-card] [data-talk-card]').innerText()
-      check(`a note, ${name}: nothing says it changed, waits or can be dismissed`, !/Changed since|Still waiting|Dismiss/.test(shown), shown)
-      await page.locator('[data-sitting-card] [data-talk=close]').click()
-      await page.locator('[data-sitting-card] [data-talk=clarify]').click()
-      check(`a note, ${name}: closed, it opens again with its words`, await reads(page) === words, await reads(page))
       await context.close()
     })
-    await part('a note left behind', async () => {
-      const { page, context } = await open(browser, { journal: deciding(all), next: { answer: answered({ state: 'recorded' }) } })
-      await noted(page)
-      await page.waitForTimeout(1000)
-      check('a note left behind: focus was on the card, so it moves on', await card(page) === 've_9', await card(page))
-      await page.locator('nav [data-view=overview]').click()
-      await page.locator('[data-settled] [data-open-sitting=ve_7] >> visible=true').click()
-      check('a note left behind: the answered card still has it', await reads(page) === 'Keep', await reads(page))
-      await context.close()
-    })
-    await part('answered, with no note', async () => {
+    await part('answered, with nothing open', async () => {
       const { page, context } = await open(browser, { journal: deciding([first]), next: { answer: deciding([], mine({ state: 'recorded' })) } })
       await sitting(page)
       await answerFirst(page)
       await page.waitForTimeout(1000)
-      check('answered, with no note: the card has no discussion', await card(page) === 've_7' && await page.locator('[data-sitting-card] [data-talk-card]').count() === 0)
+      check('answered, with nothing open: the card has no discussion', await card(page) === 've_7' && await page.locator('[data-sitting-card] [data-talk-card]').count() === 0)
       await context.close()
     })
     // It moves on only from the answered card. Anywhere else, focus stays and the outcome is said.

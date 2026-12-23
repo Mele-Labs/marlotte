@@ -1103,11 +1103,12 @@ main button {
 [data-reduce='off'] .direct button:active:not(:disabled) {
   transform: translateY(var(--pref-press));
 }
-/* Every desktop button gives a little under a press. `translate` leaves a button's own transform alone. */
+/* Every desktop button gives a little under a press. `translate` leaves a button's own
+   transform alone. A button whose press reaches over its whole row stays put, or that reach would move with it. */
 @media (prefers-reduced-motion: no-preference) {
-  .development:not([data-reduce='on'], [data-no-press]) button:active:not(:disabled, .direct *) { translate: 0 var(--pref-press); }
+  .development:not([data-reduce='on'], [data-no-press]) button:active:not(:disabled, .direct *, [data-settled] *, [data-step] *, [data-review] h2 *) { translate: 0 var(--pref-press); }
 }
-.development[data-reduce='off']:not([data-no-press]) button:active:not(:disabled, .direct *) { translate: 0 var(--pref-press); }
+.development[data-reduce='off']:not([data-no-press]) button:active:not(:disabled, .direct *, [data-settled] *, [data-step] *, [data-review] h2 *) { translate: 0 var(--pref-press); }
 [data-reduce='off'] .thread article:last-child .answer.arrived,
 [data-reduce='off'] .response[data-activity='started'] .identity {
   animation: reply-arrival var(--t-arrival) var(--ease-enter);
@@ -2257,6 +2258,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 /* Explain, Discuss, Clarify and Dismiss: quiet text actions under the ask, then one panel at a time,
    both in the text column so the diamond keeps its slot. They wrap rather than widen the row. */
 .development [data-journal] [data-needs] :is([data-talk-actions], [data-talk-panel]) { grid-column: 2 / -1; min-width: 0; }
+/* Asking First mate something, only where they can be asked. */
+.development:not([data-mate-talk]) [data-ask-mate] { display: none !important; }
 .development [data-journal] [data-talk-actions] { display: flex; flex-wrap: wrap; gap: var(--talk-space-4); margin-inline-start: calc(-1 * var(--talk-space-10)); }
 .development [data-journal] :is([data-needs], [data-sitting-card]) [data-talk-actions] button {
   align-self: start; min-height: var(--desk-target); padding: var(--talk-space-4) var(--talk-space-10);
@@ -2273,19 +2276,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-journal] [data-talk-panel] dt { color: var(--ink-2); font-size: .91em; }
 .development [data-journal] [data-talk-panel] dd + dt { margin-top: var(--talk-space-4); }
 .development [data-journal] [data-talk-panel] ul { padding-inline-start: 1.2em; }
-.development [data-journal] [data-talk-panel] blockquote { margin: 0; padding-inline-start: var(--talk-space-10); border-inline-start: var(--talk-rule) solid var(--divider); color: var(--ink); overflow-wrap: anywhere; }
-.development [data-journal] [data-talk-panel] :is(label, [data-talk-audience], [data-talk-missing]) { color: var(--ink-2); font-size: .91em; }
-.development [data-journal] [data-talk-panel] :is(textarea, select) {
-  width: 100%; min-width: 0; font: inherit; color: var(--ink); background: var(--window);
-  border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-sm); padding: var(--talk-space-8) var(--talk-space-10);
-}
-.development [data-journal] [data-talk-panel] select { min-height: var(--desk-target); }
-.development [data-journal] [data-talk-panel] textarea { min-height: 4.5em; resize: vertical; }
-.development [data-journal] [data-talk-panel] :is(textarea, select):focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
-.development [data-journal] [data-talk-panel] [data-talk-unsent] { color: var(--ink-2); font-size: .91em; }
-.development [data-journal] [data-talk-panel] [data-talk-changed] { display: grid; gap: var(--talk-space-4); }
-.development [data-journal] [data-talk-panel] [data-talk-changed] p { margin: 0; }
-.development [data-journal] :is([data-needs], [data-sitting-card]) [data-talk-panel] > button[data-talk=close] { justify-self: start; min-height: var(--desk-target); }
+.development [data-journal] [data-talk-panel] [data-talk-missing] { color: var(--ink-2); font-size: .91em; }
+.development [data-journal] :is([data-needs], [data-sitting-card]) [data-talk-panel] > button { justify-self: start; min-height: var(--desk-target); }
 /* On the Sitting's chosen decision: after the answer form, in its one column, actions then panel. */
 .development [data-view=sitting] [data-sitting-card] [data-talk-card] { display: grid; gap: var(--talk-space-8); min-width: 0; margin-top: var(--talk-space-16); padding-top: var(--talk-space-12); border-top: var(--talk-rule) solid var(--divider); }
 .development [data-view=sitting] [data-sitting-card] [data-talk-card] > p { margin: 0; }

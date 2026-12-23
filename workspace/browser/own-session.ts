@@ -274,7 +274,7 @@ export function ownConversation(port: OwnPort, name: string) {
     // Ready to write in, about something if it is given. Words already there are kept, below the new ones.
     start({ text, about }: { text?: string; about?: OwnAbout } = {}) {
       if (about) say(about)
-      if (text) field.value = [text, field.value].filter(Boolean).join('\n')
+      if (text && !field.value.includes(text)) field.value = [text, field.value].filter(Boolean).join('\n')
       controls()
       field.focus()
       field.setSelectionRange(field.value.length, field.value.length)

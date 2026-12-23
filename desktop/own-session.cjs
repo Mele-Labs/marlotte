@@ -421,7 +421,7 @@ function open(cfg, o) {
   }
 
   // ---- What the owner does ----
-  const KINDS = ['Mission', 'Voyage', 'Page', 'Decision']
+  const KINDS = ['Mission', 'Voyage', 'Page', 'Decision', 'Result']
   async function send(r, { text = '', images = [], about }) {
     need(typeof text === 'string' && text.length <= 1_000_000 && text.isWellFormed() && Array.isArray(images) && images.length <= 20 && (text.trim() || images.length))
     need(about === undefined || (KINDS.includes(about?.kind) && [about.id, about.name].every(s => typeof s === 'string' && s && s.length <= 500)))
