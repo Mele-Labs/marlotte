@@ -4366,7 +4366,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // Escape goes back to Home, once it has nothing of the conversation's own left to close or stop.
   pane.addEventListener('keydown', ev => {
     const own = pane.querySelector<HTMLElement>(':scope > [data-own]')
-    if (ev.key !== 'Escape' || ev.isComposing || !own || own.dataset.state !== 'idle' && own.dataset.state !== 'off' || own.querySelector('[data-own-offers]:not([hidden])')) return
+    if (ev.key !== 'Escape' || ev.isComposing || !own || own.dataset.state !== 'idle' && own.dataset.state !== 'off' || own.querySelector('[data-own-offers]:not([hidden]), [role=menu]')) return
     ev.preventDefault()
     ev.stopPropagation()
     toHome()
