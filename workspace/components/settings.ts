@@ -4,7 +4,6 @@ import {
   ids,
   operations,
   commands,
-  retention,
   type Id,
   type Edit,
   type Scope,
@@ -26,6 +25,18 @@ const actions: Record<string, Word> = {
   settings: 'settings',
 }
 const groups = ['appearance', 'labels', 'motion', 'keys', 'behavior'] as const
+// The words the desktop shows, and those it shows only with a crew. Labels lists no others,
+// so every rename there changes something on screen. first-open-press.cjs holds both lists.
+const shown: readonly Word[] = [
+  'home', 'conversations', 'settings', 'message', 'appearance', 'labels', 'motion', 'keys', 'art', 'scale', 'focus',
+  'reduce', 'feedback', 'press', 'answer', 'identity', 'open', 'larger', 'smaller', 'normal', 'midnight', 'fieldnotes', 'portraits',
+  'initials', 'standard', 'strong', 'system', 'on', 'off', 'application', 'device', 'factory', 'reset', 'inherited', 'effective',
+  'save', 'cancel', 'rename', 'previous', 'filter', 'scopeName', 'profile', 'saved', 'none', 'label', 'renameHint', 'done', 'pin',
+  'shadow', 'after', 'live', 'editLabel',
+]
+const withCrew: readonly Word[] = [
+  'title', 'scope', 'send', 'behavior', 'evidence', 'next',
+]
 export function settings(root: HTMLElement, p: Preferences, profile: string, draft: () => void) {
   const w = p.word,
     text = (id: Word) => e(w(id))
@@ -39,9 +50,12 @@ export function settings(root: HTMLElement, p: Preferences, profile: string, dra
     query = '',
     pending = false
   const desktop = root.classList.contains('development')
-  const sections = [...groups, 'retention'] as const
-  let section: typeof sections[number] = 'appearance'
-  const symbols = ['palette', 'doc', 'overview', 'workspace', 'conversation', 'engine'] as const
+  let section: typeof groups[number] = 'appearance'
+  let crewed = true
+  const offered = () => groups.filter(id => crewed || id !== 'behavior')
+  const listed = (id: Id) => !desktop || catalog[id].section !== 'labels' ||
+    shown.includes(catalog[id].label) || (crewed && withCrew.includes(catalog[id].label))
+  const symbols = ['palette', 'doc', 'overview', 'workspace', 'conversation'] as const
   function samples() {
     return '<div class="samples">' + (['midnight', 'fieldnotes'] as const).map(mode =>
       `<button data-mode="${mode}" aria-pressed="${p.get('theme') === mode}" data-theme="${mode}">
@@ -99,11 +113,11 @@ export function settings(root: HTMLElement, p: Preferences, profile: string, dra
   }
   function list() {
     const needle = query.trim().toLocaleLowerCase()
-    const rows = groups
+    const rows = offered()
       .map((group) => {
         const found = ids.filter(
           (id) =>
-            catalog[id].section === group &&
+            catalog[id].section === group && listed(id) &&
             (!needle ||
               [english[catalog[id].label], w(catalog[id].label), w(group)].some((name) =>
                 name.toLocaleLowerCase().includes(needle),
@@ -120,9 +134,6 @@ export function settings(root: HTMLElement, p: Preferences, profile: string, dra
           : ''
       })
       .join('')
-    if (desktop && (!needle ? section === 'retention' : w('retention').toLowerCase().includes(needle)))
-      return rows + '<h2>' + text('retention') + '</h2><small>' + text('readOnly') + '</small>' +
-        retention.map(([, label, value]) => '<p>' + text(label) + ' · ' + value + '</p>').join('')
     return rows || '<p>' + text('none') + '</p>'
   }
   function draw(focus = '', notice = '') {
@@ -136,13 +147,12 @@ export function settings(root: HTMLElement, p: Preferences, profile: string, dra
       <div class="tools">${button('cancel', 'cancel')}<button class="primary" data-cfg="save">${text('save')}</button></div>`
       : `<small>${text('profile')} · ${e(profile)}</small><input type="search" data-filter aria-label="${text('filter')}" placeholder="${text('filter')}">
       <div data-list>${list()}</div>
-      <details><summary>${text('retention')}</summary><small>${text('readOnly')}</small>${retention.map(([, label, value]) => '<p>' + text(label) + ' · ' + value + '</p>').join('')}</details>
       ${button('back', 'back')}`
     if (desktop && !editing) {
       const previous = el.querySelector('[data-list]')?.scrollTop ?? 0
       el.innerHTML = `<aside><h2 id="pref-title">${text('settings')}</h2>
         <input type="search" data-filter aria-label="${text('filter')}" placeholder="${text('filter')}">
-        ${sections.map((id,i) => `<button data-section="${id}" ${id === section && !query ? 'aria-current="true"' : ''}>${icon(symbols[i])}<span>${text(id)}</span></button>`).join('')}
+        ${offered().map(id => `<button data-section="${id}" ${id === section && !query ? 'aria-current="true"' : ''}>${icon(symbols[groups.indexOf(id)])}<span>${text(id)}</span></button>`).join('')}
         <small>${text('profile')} · ${text('application')}</small></aside>
         <div data-list>${list()}</div>
         <button data-cfg="close" aria-label="${text('close')}">${icon('close')}</button>
@@ -446,6 +456,18 @@ export function settings(root: HTMLElement, p: Preferences, profile: string, dra
       )
     }
   }
+  // Without a crew there are no Conversation defaults to set.
+  function crew(has: boolean) {
+    if (crewed === has) return
+    crewed = has
+    if (!has && section === 'behavior') section = 'appearance'
+    if (!box().open || pending || editing) return
+    const focused = box().querySelector<HTMLElement>(':focus')
+    remember()
+    draw(focused?.dataset.control ? '[data-control="' + focused.dataset.control + '"]' :
+      focused?.dataset.section ? '[data-section="' + focused.dataset.section + '"]' :
+        focused?.hasAttribute('data-filter') ? '[data-filter]' : '[data-section="' + section + '"]')
+  }
   function invoke(node: Element) {
     const el =
       node.closest<HTMLElement>('button')?.querySelector<HTMLElement>('[data-word]') ??
@@ -503,5 +525,5 @@ export function settings(root: HTMLElement, p: Preferences, profile: string, dra
     },
     true,
   )
-  return { attach, apply, open, update, forgetSelection }
+  return { attach, apply, open, update, forgetSelection, crew }
 }

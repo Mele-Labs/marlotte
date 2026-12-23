@@ -370,3 +370,8 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-goal-to-result-7 | Blocking | Voyage, Decisions: changing a choice erases the approved plan and work under way | resolved | design/goal-to-result designer | [Review](2026-12-23-goal-to-result-review.md) |
 | UXR-20261223-goal-to-result-8 | Major | Decisions: an answer in his own words loses its question | resolved | design/goal-to-result designer | [Review](2026-12-23-goal-to-result-review.md) |
 | UXR-20261223-goal-to-result-9 | Minor | Decisions: "Not checked" and "Not tested yet" read alike | resolved | design/goal-to-result designer | [Review](2026-12-23-goal-to-result-review.md) |
+| UXR-20261223-first-open-1 | Major | Settings, Labels: offers renames that do nothing | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |
+| UXR-20261223-first-open-2 | Minor | Rail, Home and Conversations with no crew: no crew is said more than once | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |
+| UXR-20261223-first-open-3 | Minor | Headings that use `--desk-label`: Pages and Crew headings ignore text size | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |
+| UXR-20261223-first-open-4 | Minor | Settings, Conversation defaults: conversation defaults with nobody to talk to | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |
+| UXR-20261223-first-open-5 | Suggestion | Search: search names Voyages when there are none | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |

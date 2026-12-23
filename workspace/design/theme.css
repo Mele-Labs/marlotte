@@ -1285,7 +1285,7 @@ main-host.development {
   --desk-scrim: #0004;
   --desk-row: 32px;
   --desk-indent: 18px;
-  --desk-label: 600 12px/16px var(--font);
+  --desk-label: 600 max(var(--desk-min-type), calc(12px * var(--scale)))/calc(16px * var(--scale)) var(--font);
   --desk-band-radius: 10px;
   --desk-band-title: 15px;
   --desk-glyph: 16px;
@@ -3553,6 +3553,15 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-page-list] strong { font-weight:500; }
 .development [data-page-list] small { color:var(--ink-2); }
 .development [data-page-list] small[data-unsaved] { color:var(--ink); }
+/* Home's Pages follow the briefing. On an empty Ship they are the page, and New Page its one main action. */
+.development [data-home-pages] { max-width:var(--desk-width); margin-top:var(--talk-space-24); }
+.development [data-home-pages] h2 { font:var(--desk-label); font-weight:600; color:var(--ink-2); }
+.development [data-home-pages] [role=status] { margin-top:var(--talk-space-8); color:var(--ink-2); }
+.development [data-home-pages] .primary { margin-top:var(--talk-space-16); }
+/* With no crew, Conversations says so in place of the thread and its message box. */
+.development .page[data-no-crew] > .talk { display:none; }
+.development [data-crew-none] h1:focus { outline:none; }
+.development [data-kept-draft] { white-space:pre-wrap; overflow-wrap:anywhere; }
 .development [data-page-editor] [aria-label="Page title"] { color:var(--ink); font:inherit; line-height:1.3; flex:none; max-height:none; field-sizing:content; resize:none; overflow:hidden; background:transparent; border:0; border-radius:0; padding:0; min-width:0; min-height:0; }
 /* In a text field the caret shows where the keyboard is. */
 .development [data-page-editor] [aria-label="Page title"] { width:100%; outline:none; box-shadow:none; }

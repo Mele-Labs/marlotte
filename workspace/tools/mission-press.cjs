@@ -102,7 +102,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')
   await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
-  await page.waitForFunction(() => document.querySelector('[data-home-brief]')?.childElementCount)
+  await page.waitForFunction(() => document.querySelector('[data-home-brief]')?.childElementCount || document.querySelector('[data-home-pages]:not([hidden])'))
   return { page, context }
 }
 const shoot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, name + '.png') }) }
@@ -125,7 +125,7 @@ const fitsTalk = async (page, name) => {
   check(`${name}: fits, with full-size targets`, seen.over <= 0 && !seen.wide.length && !seen.small.length, seen)
 }
 
-module.exports = { open, showing, v, crewRole, mission, until, pw, EXE }
+module.exports = { open, showing, crew, v, crewRole, mission, until, pw, EXE }
 if (require.main === module) (async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   try {

@@ -69,6 +69,16 @@ export function listTold(list: PageList | undefined, rows: number): string[] {
   ].filter(Boolean)
 }
 
+// Home's Pages: the latest few. `lead` is a Ship with nothing else in it, where starting one is the main action.
+export function homePagesHTML(list: PageList | undefined, lead: boolean): string {
+  const rows = pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, []).slice(0, 5)
+  if (!lead && !rows.length) return ''
+  const told = lead ? listTold(list, rows.length).join(' ') : ''
+  return '<h2 id="home-pages">Pages</h2>' + (told ? `<p role="status">${told}</p>` : '')
+    + (rows.length ? `<ul data-page-list>${pageRowsHTML(rows)}</ul>` : '')
+    + (lead ? '<button type="button" class="primary" id="home-new-page" data-new-page>New Page</button>' : '')
+}
+
 // The place each block differs at, counted down both versions together, or 0 where they agree.
 function differing(a: readonly string[], b: readonly string[], retitled: boolean): [number[], number[], number] {
   const same = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1))
