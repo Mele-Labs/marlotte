@@ -63,7 +63,8 @@ function otherTitle(title) {
 const final = new Set(['too_large', 'bad_input', 'not_found'])
 
 // `join` puts a draft and a newer revision together, or says no when both changed one thing.
-function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft }) {
+// `placed` hears which Page a draft became, or null when it was discarded, before its file goes.
+function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft, placed = () => {} }) {
   if (!['listPages', 'readPage', 'savePage'].every(name => typeof native[name] === 'function')) return
   const folder = join(hostDir, FOLDER)
   const file = id => join(folder, id + '.json')
@@ -105,6 +106,18 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft 
     try { fs.unlinkSync(file(id)); syncFolder(folder) }
     catch (error) { if (error.code !== 'ENOENT') throw error }
     settled.set(id, standing)
+  }
+  // Drafts whose notes have not heard which Page they are on. A later save, joined or not, tells them again.
+  const untold = new Set()
+  function tell(id, page) {
+    try { placed(id, page); untold.delete(id); return true } catch { untold.add(id); return false }
+  }
+  // The Page a draft stands on, 'draft' while it has none, or null once it was discarded.
+  // Undefined for one that this run has not seen and that has no file.
+  function standing(id) {
+    open()
+    const row = load(id)
+    return row ? row.draft.page ?? 'draft' : settled.get(id)?.page
   }
   // ONE WINDOW ONLY. Two views on one draft would each write over the other's text here, and
   // neither would be told. main.cjs allows one window; before it allows a second, a draft
@@ -229,6 +242,7 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft 
         if (said.version.revision < row.draft.base && said.version.revision !== agreed) return { state: 'earlier', version: said.version }
         saved.version = said.version
       }
+      if (row && !row.draft.page) tell(id, null)
       drop(id, { page: null, base: -1 })
       return { state: 'dropped', ...saved }
     } catch { return { state: 'failed' } }
@@ -372,11 +386,13 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft 
     const same = d.title === saved.title && parts.length === saved.paragraphs.length &&
       parts.every((p, i) => p.id === saved.paragraphs[i].id && p.text === saved.paragraphs[i].text)
     const standing = { page: saved.page, base: saved.revision }
-    if (same) drop(id, standing)
+    // A draft that notes could not be told of keeps its file, which says what it became.
+    const told = (d.page && !untold.has(id)) || tell(id, saved.page)
+    if (same && told) drop(id, standing)
     else store({ pending: null, conflict: null, draft: { ...d, ...standing, parts } })
     return pending.keys
   }
 
-  return { list, latest, page, draft: draftOf, keep, discard, useSaved, save }
+  return { list, latest, page, draft: draftOf, keep, discard, useSaved, save, standing }
 }
 module.exports = { pages }
