@@ -240,6 +240,23 @@ test('a long title is cut between whole characters, so the other version can be 
   }
 })
 
+test('a start clears only what its own interrupted writes left', async t => {
+  const f = setup(t), draft = write('Good', 'x')
+  f.host().keep(null, draft)
+  const dir = join(f.hostDir, 'page-drafts-v1'), left = `${draft.id}.json.${randomUUID()}.tmp`
+  const others = [`${randomUUID()}.json`, 'notes.tmp', `${draft.id}.json.tmp`, `other.json.${randomUUID()}.tmp`, `${left}.old`]
+  for (const name of [left, ...others]) fs.writeFileSync(join(dir, name), 'half a dra', { mode: 0o600 })
+  const folder = `${draft.id}.json.${randomUUID()}.tmp`
+  fs.mkdirSync(join(dir, folder))
+  const host = f.host()
+  assert.deepEqual((await host.list()).drafts.map(d => d.title), ['Good'])
+  assert.deepEqual(f.files().sort(), [`${draft.id}.json`, folder, ...others].sort())
+  // Only at the start: later a name like this may be a write under way.
+  fs.writeFileSync(join(dir, left), 'half a dra', { mode: 0o600 })
+  await host.list()
+  assert.ok(f.files().includes(left))
+})
+
 test('every Pages request goes through the trusted gate', async () => {
   const main = fs.readFileSync(join(__dirname, '..', 'main.cjs'), 'utf8')
   const gate = main.slice(main.indexOf('  const trusted = (e) =>'), main.indexOf('  const broadcast = '))

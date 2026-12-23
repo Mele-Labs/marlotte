@@ -64,6 +64,7 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
   const settled = new Map()
   const busy = new Set()
   let read = new Map()
+  let tidied = false
 
   function open() {
     check()
@@ -71,6 +72,17 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
     catch (error) { if (error.code !== 'EEXIST') throw error }
     const st = fs.lstatSync(folder)
     if (!st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o077)) throw Error('Unsafe draft folder')
+    if (!tidied) tidy()
+    tidied = true
+  }
+  // A crash between writing and renaming leaves a draft's text under a name nothing reads.
+  // Only names this file's own writes make are removed, once, before this run writes any.
+  function tidy() {
+    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+      const [id, json, mark, tmp, ...more] = entry.name.split('.')
+      if (!entry.isFile() || !uuid(id) || json !== 'json' || !uuid(mark) || tmp !== 'tmp' || more.length) continue
+      try { fs.unlinkSync(join(folder, entry.name)) } catch { /* tried again at the next start */ }
+    }
   }
   function load(id) {
     let row

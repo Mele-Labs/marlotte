@@ -44,7 +44,8 @@ export function listTold(list: PageList | undefined, rows: number): string[] {
   const n = list.unreadable
   return [
     list.state === 'ok' ? rows || n !== 0 ? '' : 'No Pages yet.' : trouble[list.state] + ' Saved Pages can’t be shown.',
-    n === null ? 'Drafts on this Mac couldn’t be read.' : n ? `${n} ${n > 1 ? 'drafts' : 'draft'} on this Mac couldn’t be read.` : '',
+    n === null ? 'Drafts on this Mac couldn’t be read.' : n === 1 ? 'A draft on this Mac couldn’t be read. Its file is still there, unchanged.'
+      : n ? `${n} drafts on this Mac couldn’t be read. Their files are still there, unchanged.` : '',
   ].filter(Boolean)
 }
 
