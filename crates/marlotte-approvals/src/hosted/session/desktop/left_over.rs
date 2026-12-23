@@ -74,7 +74,10 @@ mod tests {
         // The app that made it stops, and its worker with it, before anyone answers.
         let (host, pid) = (base.host(client.clone()), child.id());
         let (claim, request) = tokio::task::spawn_blocking(move || {
-            let app = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let app = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
             app.block_on(async {
                 let session = host.prepare("first-mate".into(), fresh()).await.unwrap();
                 session.record_process(Some(pid)).await.unwrap();
@@ -86,12 +89,19 @@ mod tests {
 
         let at = |name: &str| base.0.path().join(name);
         let app = Approvals::reopen_desktop(client, SHIP.into(), &at("project")).unwrap();
-        let (hosts, trees) = (at("fixture.crew-hosts/fixture"), at("fixture.crew-worktrees/fixture"));
+        let (hosts, trees) = (
+            at("fixture.crew-hosts/fixture"),
+            at("fixture.crew-worktrees/fixture"),
+        );
         let host = DesktopHost::open_enrolled(app.into(), &hosts, &at("project"), &trees).unwrap();
-        let left = |claim: &str| host.interrupted("first-mate".into(), claim.into(), request.clone());
+        let left =
+            |claim: &str| host.interrupted("first-mate".into(), claim.into(), request.clone());
         assert!(host.prepare("first-mate".into(), fresh()).await.is_err());
         assert!(left("cl_other").is_err());
-        assert!(left(&claim).unwrap().unwrap().settle().await.is_err(), "still running");
+        assert!(
+            left(&claim).unwrap().unwrap().settle().await.is_err(),
+            "still running"
+        );
         child.kill().unwrap();
         child.wait().unwrap();
         left(&claim).unwrap().unwrap().settle().await.unwrap();

@@ -42,8 +42,12 @@ impl NativeCrew {
         told(
             self.host.read_conversation(role, after).await,
             |read| match read {
-                Some(read) => json!({ "state": "ok", "thread": read.thread, "messages": read.messages, "next_after": read.next_after }),
-                None => json!({ "state": "ok", "thread": null, "messages": [], "next_after": null }),
+                Some(read) => {
+                    json!({ "state": "ok", "thread": read.thread, "messages": read.messages, "next_after": read.next_after })
+                }
+                None => {
+                    json!({ "state": "ok", "thread": null, "messages": [], "next_after": null })
+                }
             },
         )
     }
