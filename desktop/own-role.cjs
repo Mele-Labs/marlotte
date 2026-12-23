@@ -38,6 +38,13 @@ function agreed(role, facts) {
 
 const wait = ms => new Promise(go => setTimeout(go, ms))
 const gone = group => { try { process.kill(-group, 0); return false } catch (error) { return error.code === 'ESRCH' } }
+// macOS can answer EPERM for a moment for a group that has just ended, so that alone is asked again.
+async function ended(group) {
+  for (let n = 0; ; n++) {
+    try { process.kill(-group, 0); return false } catch (error) { if (error.code !== 'EPERM' || n === 20) return error.code === 'ESRCH' }
+    await wait(25)
+  }
+}
 
 // `engine` is own-engine.cjs. `show` is the runtime's sheet and `submit` its drained write.
 function roles({ ship, native, engine, show, check, submit }) {
@@ -48,7 +55,7 @@ function roles({ ship, native, engine, show, check, submit }) {
   async function settled(probe, settle) {
     if (probe == null) return true
     try {
-      if (!gone(probe.group)) return false
+      if (!await ended(probe.group)) return false
       await submit(() => settle(probe))
       return true
     } finally { probe.cancel() }
@@ -71,10 +78,15 @@ function roles({ ship, native, engine, show, check, submit }) {
     finally { if (card.ticket && !used) await native.cancel(card.ticket) }
   }
 
-  // Readies the role for one process. `held` is what `keep` was last given. Resolves to {refused}, or
-  // to the claim and what to do with the process once there is one.
-  async function take(name, { win, held, keep }) {
+  // Readies the role for one process. `held` is what `keep` was last given, and `readying` what `mark`
+  // was. Resolves to {refused}, or to the claim and what to do with the process once there is one.
+  async function take(name, { win, held, keep, readying, mark }) {
     check()
+    // The app stopped partway through this. Its program waits to be told its role is held, so it never ran.
+    if (readying) {
+      try { await submit(() => native.neverRan(name)) } catch { return { refused: 'role' } }
+      mark(false)
+    }
     let saved
     if (held) {
       const now = await engine.holder(held.claim, ship, name)
@@ -91,8 +103,9 @@ function roles({ ship, native, engine, show, check, submit }) {
       if (said !== 'agreed') return { refused: said }
     }
     let handle
+    mark(true)
     try { handle = await hosting.prepare({ ship, role: name, ...LABELS, resume: !!saved, move: false, ...(saved ? { saved } : {}) }) } catch { return { refused: 'role' } }
-    if (handle.refused) return { refused: 'still-running' }
+    if (handle.refused) { mark(false); return { refused: 'still-running' } }
     const { claim, request } = handle
     let group, ended
     // Kept before anything is started, so a stop between here and the binding can be put right.
@@ -102,6 +115,7 @@ function roles({ ship, native, engine, show, check, submit }) {
       // The process it was readied for, which leads its own group, or null when it never started.
       async started(pid) {
         await handle.recordProcess(pid)
+        mark(false)
         if (pid === null) return 'gone'
         group = pid
         handle.activate()

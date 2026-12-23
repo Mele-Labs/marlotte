@@ -10,13 +10,14 @@ const usual = () => Object.entries(AGREE['first-mate'].usual).map(([capability, 
 
 // `press` answers each sheet in turn. `now` is what the Engine says of the role's holder.
 function setup({ press = [1], rules = usual(), holder = null, existing = false, now = {}, left, ...options } = {}) {
-  const log = [], sheets = [], kept = []
+  const log = [], sheets = [], kept = [], marks = []
   const labels = { provider: 'Anthropic', harness: 'Claude Code', label: 'Marlotte on this Mac' }
   let bound
   const native = {
     firstMate: async () => { if (options.offline) throw Error('offline'); return { ship: 'test', role: 'first-mate', existing, ticket: existing ? undefined : 't1' } },
     register: async t => { log.push('register ' + t) }, cancel: async t => { log.push('cancel ' + t) },
     interrupted: () => left && { group: left, confirmExit: async () => { log.push('confirmed') }, cancel() {} },
+    neverRan: async role => { log.push('never ran ' + role); if (options.stuck) throw Error('stuck') },
     leftOver: () => left && { group: left, settle: async () => { log.push('settled') }, cancel() {} },
     async prepare(input) {
       log.push('prepare')
@@ -33,7 +34,7 @@ function setup({ press = [1], rules = usual(), holder = null, existing = false, 
   const engine = { holder: async claim => now[claim] ?? (bound && claim === 'cl_new' ? { state: 'ok', holder: { binding: 'bd_1', epoch: 1, ...labels, since: '2026-12-01T00:00:00Z' } } : { state: 'ended' }) }
   const show = async (win, sheet) => { sheets.push(sheet); return { response: press.shift() ?? 0 } }
   const seats = roles({ ship: 'test', native, engine, show, check() {}, submit: fn => fn() })
-  return { log, sheets, kept, take: more => seats.take('first-mate', { win: window(), keep: ids => { log.push('keep'); kept.push(ids) }, ...more }), stop: seats.stop }
+  return { log, sheets, kept, marks, take: more => seats.take('first-mate', { win: window(), keep: ids => { log.push('keep'); kept.push(ids) }, mark: on => marks.push(on), ...more }), stop: seats.stop }
 }
 const child = () => spawn('/bin/sleep', ['60'], { detached: true, stdio: 'ignore' })
 
@@ -96,6 +97,27 @@ test('a launch left behind is settled only once its processes are gone', async (
   const dead = setup({ left: p.pid })
   assert.equal((await dead.take({ held })).claim, 'cl_new')
   assert.equal(dead.log[0], 'settled')
+})
+
+test('a group that macOS can’t yet answer for is asked about again', async t => {
+  const answers = ['EPERM', 'EPERM', 'ESRCH'], { kill } = process
+  t.after(() => { process.kill = kill })
+  process.kill = (pid, signal) => { if (pid !== -77 || signal !== 0) return kill.call(process, pid, signal); throw Object.assign(Error('x'), { code: answers.length > 1 ? answers.shift() : answers[0] }) }
+  const s = setup({ left: 77 })
+  assert.equal((await s.take({ held: { claim: 'cl_old', request: 'rq_old' } })).claim, 'cl_new')
+  answers[0] = 'EPERM' // and one it never answers for isn't taken as ended
+  assert.deepEqual(await setup({ left: 77 }).take({ held: { claim: 'cl_old', request: 'rq_old' } }), { refused: 'still-running' })
+})
+
+test('a start the app stopped partway frees the role before the next', async () => {
+  const t = setup(), seat = await t.take({ readying: true }), p = child()
+  assert.equal(t.log[0], 'never ran first-mate')
+  assert.deepEqual(t.marks, [false, true]) // freed, then readied again
+  assert.equal(await seat.started(p.pid), 'held')
+  assert.deepEqual(t.marks, [false, true, false])
+  await seat.end()
+  const stuck = setup({ stuck: true })
+  assert.deepEqual([await stuck.take({ readying: true }), stuck.marks, stuck.sheets], [{ refused: 'role' }, [], []])
 })
 
 test('a program that never started holds nothing', async () => {
