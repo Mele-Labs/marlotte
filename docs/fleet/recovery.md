@@ -4,6 +4,8 @@ This runbook puts an Engine home's `fleet.sqlite` back to the copy the Engine ma
 
 It is a guide. It decides nothing: the Engine's behaviour is in [api.md](api.md#where-the-engine-lives) and the migration rules in [A-009](../amendments/A-009-voyage-journal.md). A test in the Engine, `store::recovery`, runs every block marked `runbook:` below, in order, against a disposable home. If you change a block, run `scripts/heavy cargo test -p marlotte-engine recovery`.
 
+**From schema 9 back to 8, use `marlotte-fleetd rollback` instead.** Steps 1 to 6 are for the default build, whose stores go from schema 2 to 4. A crew store upgraded with `marlotte-fleetd upgrade` has a proven backup under `upgrade/`, and one command does the rest: stop the Engine (step 2), then follow [With `marlotte-fleetd upgrade` and `rollback`](#with-marlotte-fleetd-upgrade-and-rollback). Do not run steps 3 to 5 as well.
+
 ## Whose home is it
 
 Decide this before anything else.
@@ -104,7 +106,7 @@ If you started the recovery shell again after this step, find the folder again w
 
 ## 4. Pick and check the backup
 
-Backups are `backups/fleet-schema<n>-<print>.sqlite`, where `<n>` is the schema the store had before the migration. Pick the schema the build you are going back to knows, then the newest copy of it. Every Engine before migration 4 knows schema 2. To use another copy, set `BACKUP` to its path before you run the block.
+Backups are `backups/fleet-schema<n>-<print>.sqlite`, where `<n>` is the schema the store had before the migration. Pick the schema the build you are going back to knows, then the newest copy of it. Every Engine before migration 4 knows schema 2, which is what the block sets. For a build that knows another schema, change `SCHEMA` in the block to that number. To use another copy, set `BACKUP` to its path before you run the block.
 
 <!-- runbook: pick-backup -->
 ```sh
@@ -168,7 +170,7 @@ test "$(/usr/bin/sqlite3 -readonly "$FLEET/fleet.sqlite" 'PRAGMA user_version;')
 
 A newer Engine that opens the restored store migrates it again and makes another backup. Make sure only the older build can start on this home.
 
-**Which build.** Schema 2 is what every Nightly before migration 4 knows. The newest of them is `build-22-c1877de`, a GitHub prerelease published on 17 Dec 2026, UTC. [nightly.yml](../../.github/workflows/nightly.yml) publishes a prerelease for each push to `main` that changes code, tagged `build-<run>-<sha7>`, with `Marlotte-<tag>.zip`, its `.sha256` and `manifest.json`. No workflow deletes releases, but nothing guarantees they are kept: a person can delete one. The app does not fetch updates by itself yet, so nothing replaces the older app behind you.
+**Which build.** After `marlotte-fleetd rollback`, use the older build named [there](#from-9-back-to-8), not the one below. Schema 2 is what every Nightly before migration 4 knows. The newest of them is `build-22-c1877de`, a GitHub prerelease published on 17 Dec 2026, UTC. [nightly.yml](../../.github/workflows/nightly.yml) publishes a prerelease for each push to `main` that changes code, tagged `build-<run>-<sha7>`, with `Marlotte-<tag>.zip`, its `.sha256` and `manifest.json`. No workflow deletes releases, but nothing guarantees they are kept: a person can delete one. The app does not fetch updates by itself yet, so nothing replaces the older app behind you.
 
 **The everyday home.** It needs the installed app of the older build, because only an installed `Marlotte.app` runs as the login item.
 
@@ -274,7 +276,7 @@ Keep `fleet.sqlite-wal` and `fleet.sqlite-shm` beside the set-aside store, and o
 
 **Idempotency keys are forgotten.** A key used after the backup is not in the restored store. If a caller retries one of those calls with the same key, the Engine does it again as new work, rather than returning the first reply. Do not let anything retry blindly after a restore. Use the `key` lines from the list above to see which keys, callers and operations are affected, and settle each one by hand against the set-aside store.
 
-**Report attachments.** Attachments are files, not part of the backup. Folders of reports after the backup are moved aside in step 5. An attachment that retention removed after the backup stays removed, though the restored store still lists it.
+**Report attachments.** Attachments are files, not part of the backup. Folders of reports after the backup are moved aside in step 5, or by `marlotte-fleetd rollback` itself. An attachment that retention removed after the backup stays removed, though the restored store still lists it.
 
 ## When a backup no longer checks out
 
@@ -312,14 +314,63 @@ If the upgrade is stopped partway, run it again. It makes a new `H/upgrade/<at>`
 
 Before a rollback, turn off any login item that runs a build at the newer schema on `H`, such as a crew-messaging pilot build, and keep it off until the older build runs there. Stopping the Engine is not enough: launchd starts it again. A pilot Engine that starts on `H` after the rollback refuses the store and stays down, so nothing runs on the home until the older build does. The commands for the everyday home's item are in [2. Stop the Engine](#2-stop-the-engine), under the authorization in [Whose home is it](#whose-home-is-it).
 
+Run it with the newer build's `marlotte-fleetd`, the one that did the upgrade. The older build has no `rollback` that knows the newer schema.
+
 1. It refuses a backup with no `manifest.json` beside it in `H/upgrade/`, or whose SHA-256 is not the one recorded. It also refuses, before it opens the backup, when `store.backup-journal` or `store.backup-wal` is beside it: SQLite would apply that file to the backup and could empty it. Move the file the message names to a folder where you will keep it, leave `store.backup` where it is, and run the rollback again.
 2. It writes to `DIR`, which must be new or empty, one `<table>.jsonl` per table with every row the backup does not hold, new or changed, as JSON objects. A table the backup lacks, and `settings`, go whole. For each table both hold, `<table>.removed.jsonl` lists every backup row the store no longer holds, such as a row retention deleted: those rows come back with the backup, and it prints how many. `DIR/manifest.json` records each file's rows and SHA-256. It reads the export back and checks every file. Any failure removes the export and leaves the store as it was.
-3. It copies the backup to `H/fleet.sqlite.restoring` and checks its SHA-256. Then it moves `fleet.sqlite`, `fleet.sqlite-wal` and `fleet.sqlite-shm` to `H/upgrade/<at>/store.post-upgrade` and its `-wal` and `-shm`. They are kept, never deleted. The backup and every copy it makes are readable by the owner alone.
-4. It moves the staged copy into place, checks its integrity and that it holds what the backup holds, schema, tables, indexes, triggers and rows, and prints where the export and the kept store are.
+3. It copies the backup to `H/fleet.sqlite.restoring` and checks its SHA-256. The backup and every copy it makes are readable by the owner alone.
+4. It moves the files of every report made after the upgrade from `H/reports/<n>` to `H/upgrade/<at>/reports/<n>`. The older Engine gives those numbers out again, and it clears `H/reports/<n>` before it writes a new report `n`, so files left there would be deleted. The files of earlier reports stay where they are and open as before.
+5. It keeps the store at `H/upgrade/<at>/store.post-upgrade`, for good, and puts the staged copy in its place in one step. The home always has a whole store: the upgraded one until this step, and the backup after it. So the older Engine cannot start on the restored store while files of later reports are still in `H/reports`.
+6. It checks the restored store's integrity and that it holds what the backup holds, schema, tables, indexes, triggers and rows. It prints where the export, the kept store and the moved report files are, with the report numbers.
 
-If it is stopped while it writes the export, the store has not changed, but `DIR` is no longer empty and the next run refuses it. Run it again with a new `DIR`.
+Before it changes anything it refuses, and says which path is in the way, when it could not move the report files safely:
 
-Run it again after an interruption: if the store was set aside but the backup not yet put back, it finishes. If an Engine started on the home in that window and made a store, of either schema, it exports what that store holds to `DIR/made-during-rollback-<at>`, keeps it at `H/upgrade/<at>/store.made-during-rollback-<at>`, and then finishes. If the rollback already finished, it checks that the store is still the backup and the export still checks out, says so and changes nothing; if the store changed since, it refuses and names the first difference.
+- `H/upgrade/<at>/reports` already exists and no rollback made it, or it already holds a folder with the same number.
+- `H/reports`, one of the folders to move, or the place they go is a symbolic link.
+- They are on different disks, so a folder could not be moved in one step.
+
+**If it is stopped at any point, run the same command again**, with the same `DIR`. It finishes, or says that the rollback already finished and changes nothing. Until the export is whole it is in `DIR.partial-<at>`, which the next run replaces. If the store changed between the two runs, because an Engine ran, the next run writes a new export to `DIR` and keeps the first as `DIR.earlier-<time>`. There is one exception: when the message says the backup could not be staged, use the `--export` it names.
+
+If you decide not to finish a stopped rollback, look for `H/upgrade/<at>/reports`. When `H/fleet.sqlite` is still at the newer schema, move the folders in it back to `H/reports` before you start the newer Engine, or those reports show without their files.
+
+An older `rollback` could stop with no store in the home. This build finishes that too. If an Engine started on the home in that window and made a store, of either schema, it exports what that store holds to `DIR/made-during-rollback-<at>`, keeps it at `H/upgrade/<at>/store.made-during-rollback-<at>`, and then finishes. An older `rollback` also left the files of later reports in `H/reports`. If the older Engine has not run since, running the command again with this build moves them.
+
+If the rollback already finished, it checks that the store is still the backup and the export still checks out; if the store changed since, it refuses and names the first difference.
+
+### What leaves the live store
+
+Everything recorded since the upgrade: messages and threads, reports, crew bindings, Voyage entries, approvals, settings changes, events and receipts, as well as Pages. All of it is in the export and in `store.post-upgrade`, except report files, which are in `H/upgrade/<at>/reports`. Nothing imports any of it back.
+
+- A request made after the upgrade and sent again is new work: the message is posted twice, once in the export and once in the live store. If you do not know whether a request went through, look in the export and do not send it again.
+- A session bound after the upgrade is refused and must claim its role again. A session it replaced can work again, so end it if it should not.
+- Numbers are given out again. The next report has the number of the first one made after the upgrade ([Work recorded after the backup](#work-recorded-after-the-backup)).
+- A file that retention removed after the upgrade stays removed, though the restored store still lists it.
+
+### Disk space
+
+Measured on a made-up home with 12,002 messages and a 125 MB store. Free this much on the home's disk first:
+
+| Step | Free space it needs | What stays |
+|---|---|---|
+| `upgrade` | 2 times the store | `store.backup`, and the copy in `backups/` |
+| `rollback` | 1 time the store, plus the export | `store.post-upgrade` and the export |
+| Upgrade, rollback and upgrade again | | The home is about 6.2 times the store |
+
+Moving report files takes no space. Nothing prunes `upgrade/` or `backups/`.
+
+### From 9 back to 8
+
+1. Turn off any login item that runs the newer build on `H`, quit the app, and stop the Engine ([step 2](#2-stop-the-engine)).
+2. With the newer build: `marlotte-fleetd rollback --home H --to H/upgrade/<at>/store.backup --export DIR`. Keep what it prints.
+3. Start only the older crew build on `H`, one that knows schema 8, such as `882a95a`. Use its own `marlotte`, which starts the `marlotte-fleetd` beside it. The steps for `c1877de` and `build-22` above are for schema 2: those builds refuse a store at 8. From source, build it in a worktree of its own with the crew setting:
+
+   ```sh
+   git worktree add ../marlotte-882a95a 882a95a
+   cd ../marlotte-882a95a
+   RUSTFLAGS="--cfg crew_messaging" scripts/heavy cargo build --release -p marlotte-engined -p marlotte-cli
+   ```
+
+4. Check it: `marlotte engine status` reports schema 8, and a report from before the upgrade opens with its files.
 
 The crew build keeps the owner's credential in `H/private/owner.token` (0600), in a directory accessible only to the owner (0700). Use the real home directory. A linked home is refused before acquiring a lock. Only the app's main process presents the owner credential. Crew commands require role bindings except for the initial claim.
 
@@ -327,4 +378,4 @@ At startup and on explicit upgrade the Engine checks the private and legacy file
 
 Rollback leaves the private directory and session binding files in place. Do not copy credentials between locations. A restored older crew build may mint its own legacy credential. On re-upgrade the restored store determines which credential is current, and migrated grants remain held for review. A pre-isolation schema-7 executable can recreate legacy access even without a schema change. Keep it out of automatic startup and verify the intended binary before enabling crew. File placement alone cannot isolate programs running under the same macOS account. Hosted sessions also require the protected-path rules and sandbox checks.
 
-Nothing in the export is imported back. As with the manual restore, report folders are not moved, numbers are handed out again, and idempotency keys from after the upgrade are forgotten ([Work recorded after the backup](#work-recorded-after-the-backup)). The rolled-back store must then be run only by a build at its schema (step 6): a pilot build refuses it until `upgrade` runs again.
+The rolled-back store must then be run only by a build at its schema (step 6): a pilot build refuses it until `upgrade` runs again.
