@@ -367,6 +367,8 @@ type Writing = Editing & {
   pending: boolean
   // The Engine can't save Pages until it is updated.
   old?: boolean
+  // The Engine no longer has its Page, so its text can only be saved as a new one.
+  gone?: boolean
   sending?: Promise<void>
   conflict?: PageVersion
 }
@@ -422,7 +424,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   main.append(pane)
   // The rest of a double click, or of a held Enter, never answers a question the first press put there.
   pane.addEventListener('click', (e) => {
-    if (e.detail > 1 && (e.target as Element).closest('[data-ask] button,[data-choices] button')) e.stopPropagation()
+    if (e.detail > 1 && (e.target as Element).closest('[data-ask] button,[data-choices] button,button[data-new]')) e.stopPropagation()
   }, true)
   pane.addEventListener('keydown', (e) => {
     if (e.repeat && (e.key === 'Enter' || e.key === ' ') && (e.target as Element).matches('button')) e.preventDefault()
@@ -536,8 +538,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   }
 
   // Called from the press itself, which is what lets the save through.
-  function save(w: Writing, mine = false) {
-    if (w.sending || w.old) return
+  function save(w: Writing, mine = false, fresh = false) {
+    if (w.sending || w.old || (w.gone && !fresh)) return
     if (!mine && !w.pending) {
       if (!w.doc.title.trim()) {
         w.note = 'Add a title to save.'
@@ -547,6 +549,10 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       if (!dirty(w)) return
     }
     hush()
+    if (w.gone) {
+      w.gone = false
+      settle(w, null, 0, new Map())
+    }
     w.note = ''
     w.told = undefined
     w.filed = true
@@ -567,6 +573,9 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         w.pending = said.pending ?? w.pending
         w.note = w.missed = said.state === 'conflict' ? '' : notSaved(said)
         w.old = said.state === 'unsupported'
+        w.gone = !!w.page && said.state === 'refused' && said.code === 'not_found'
+        // There is no saved text to go back to, so all of it is a draft.
+        if (w.gone) w.saved = undefined
       }
       // The host may have moved the draft on, so this text is kept again.
       if (dirty(w) && !w.conflict) w.kept = undefined
@@ -607,11 +616,12 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     leave.innerHTML = backHTML(home.label)
     const status = element('p')
     status.setAttribute('role', 'status')
-    const press = button('Save', () => save(w))
+    status.id = 'page-status'
+    const press = button('Save', () => save(w, false, w.gone))
     // Asked first, on a line of its own. The button's place stays empty until it is answered,
     // so nothing is ever under the press that asked.
     const drop = button('Discard draft', () => {
-      question.textContent = w.page ? 'Go back to the saved version?' : 'Discard this draft?'
+      question.textContent = w.page && !w.gone ? 'Go back to the saved version?' : 'Discard this draft?'
       drop.style.visibility = 'hidden'
       bar.append(ask)
       stay.focus()
@@ -635,7 +645,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       const said = statusOf(w)
       if (status.textContent !== said) {
         // Nothing is read out while typing, nor the same news again after every pause.
-        const quiet = said === KEEPING || (!!rest && !w.note && !w.told)
+        const quiet = said === KEEPING || (!!rest && (!w.note || w.gone) && !w.told)
         status.setAttribute('aria-live', quiet || said === heard ? 'off' : 'polite')
         if (!quiet) heard = said
         status.textContent = said
@@ -644,7 +654,10 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       status.toggleAttribute('data-long', !w.sending && (w.failed || w.pending || !!w.old || !!w.told || missed(w)))
       status.toggleAttribute('data-unsaved', dirty(w) && !w.sending)
       box.dataset.pageEditor = press.dataset.pageSave = w.id
-      press.textContent = w.pending ? 'Try again' : 'Save'
+      press.textContent = w.pending ? 'Try again' : w.gone ? 'Save as a new Page' : 'Save'
+      press.toggleAttribute('data-new', !!w.gone)
+      if (w.gone) press.setAttribute('aria-describedby', status.id)
+      else press.removeAttribute('aria-describedby')
       // With nothing to save there is no Save, and the caret goes back to the text.
       const idle = !!w.conflict || !(dirty(w) || w.sending)
       if (idle && !w.conflict && document.activeElement === press) (field ?? box.querySelector('textarea'))?.focus({ preventScroll: true })
@@ -700,7 +713,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       }
     } else {
       const { title, body, add, ...own } = writer(w, () => {
-        w.note = ''
+        w.note = (w.gone && w.missed) || ''
         w.told = undefined
         soon(w)
         refreshStatus()
@@ -732,7 +745,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     live.delete(w.id)
     if (w !== shown) return
     shown = undefined
-    if (w.page) await openPage(w.page, back)
+    if (w.page && !w.gone) await openPage(w.page, back)
     else await visit()
   }
   async function takeSaved(w: Writing) {

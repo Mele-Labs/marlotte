@@ -684,6 +684,60 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.close()
     })
 
+    await part('gone', async () => {
+      const s = await visit(), { engine, page } = s, keys = page.keyboard, NEW = 'Save as a new Page'
+      const GONE = 'Not saved. The Engine no longer has this Page. Your draft is safe on this Mac.'
+      const saves = () => engine.calls.filter(c => c[0] === 'save').length
+      const label = () => s.press.innerText()
+      const lose = async (title, words) => {
+        engine.write(title, 'One'); await s.list()
+        if (await s.pane.locator('[data-back]').isVisible()) { await s.pane.locator('[data-back]').click(); await s.idle() }
+        await s.pane.locator('[data-page]', { hasText: title }).click(); await s.told('Saved')
+        engine.pages.clear(); await s.block.first().fill(words)
+      }
+      await lose('Night orders', 'Two')
+      engine.off = true; await s.press.click(); await s.told('isn’t answering')
+      check('an Engine that is away offers only Save', await label() === 'Save')
+      engine.off = false
+      await s.press.dblclick(); await s.told(GONE)
+      check('a Page that is gone offers a new one in place of Save', await label() === NEW && await s.pane.locator('[data-page-save]').count() === 1 && !engine.pages.size, await label())
+      check('the button says why it is there', await s.press.evaluate(b => document.getElementById(b.getAttribute('aria-describedby'))?.textContent) === GONE)
+      check('and keeps the focus', await s.press.evaluate(b => b === document.activeElement))
+      check('and Discard draft stays', await s.pane.getByRole('button', { name: 'Discard draft' }).isVisible())
+      await sound('a Page that is gone', s)
+      const sent = saves()
+      await keys.press('Meta+s'); await page.waitForTimeout(200)
+      check('⌘S doesn’t choose it', saves() === sent && await label() === NEW)
+      await s.block.first().fill('Two, and more'); await page.waitForTimeout(1300)
+      check('typing on keeps the offer', await label() === NEW && await s.told(GONE))
+      await s.block.first().fill('One'); await page.waitForTimeout(1300)
+      check('the text last saved is still a draft', await label() === NEW && fs.readdirSync(path.join(s.hostDir, 'page-drafts-v1')).length === 1)
+      await s.title.fill(''); await s.press.click()
+      check('it needs a title too', await s.told('Add a title to save.') && await label() === NEW)
+      await s.title.fill('Night orders'); await s.block.first().fill('Two, and more')
+      engine.lose = 'reply'
+      await s.press.focus(); await keys.press('Enter')
+      check('a lost answer is asked again, not made again', await s.told('Not confirmed as saved.') && await label() === 'Try again')
+      await s.press.focus(); await keys.press('Space')
+      check('then it is saved, as one new Page', await s.told('Saved') && engine.pages.size === 1 && await s.press.isHidden())
+      const { version } = [...engine.pages.values()][0].at(-1)
+      check('with the same title and text', version.revision === 1 && [version.title, ...version.paragraphs.map(p => p.text)].join('|') === 'Night orders|Two, and more', version)
+      check('and no draft is left', fs.readdirSync(path.join(s.hostDir, 'page-drafts-v1')).length === 0)
+      check('the caret is back in the text', await page.evaluate(() => document.activeElement.matches('textarea,[aria-label="Page title"]')))
+      await s.block.first().fill('Three'); await s.press.click()
+      check('and it saves as any Page does', await s.told('Saved') && engine.pages.size === 1 && [...engine.pages.values()][0].length === 2)
+      await lose('Day orders', 'Mine'); await s.press.click(); await s.told(GONE)
+      await s.press.dblclick()
+      check('a double press makes one', await s.told('Saved') && engine.pages.size === 1, engine.pages.size)
+      await lose('Old orders', 'Mine'); await s.press.click(); await s.told(GONE)
+      await s.pane.getByRole('button', { name: 'Discard draft' }).click()
+      check('Discard speaks of no saved version', await s.pane.locator('[data-ask]').innerText().then(x => x.startsWith('Discard this draft?')))
+      await s.pane.getByRole('button', { name: 'Discard', exact: true }).click()
+      check('and goes back to the list', await s.told('No Pages yet.'))
+      const e = await s.errors(); check('a Page that is gone raises no error', !e[0].length && !e[1], e)
+      await s.close()
+    })
+
     await part('trouble', async () => {
       const s = await visit()
       s.engine.write('Saved earlier', 'Text')
@@ -781,6 +835,8 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.told('Draft on this Mac'); await s.shoot(name('draft'))
       await s.press.click(); await s.page.waitForSelector('[data-page-versions]')
       await s.shoot(name('conflict')); await sound(name('conflict'), s)
+      const last = engine.write('Lamp room', 'Wicks trimmed.'); await s.pane.locator('[data-back]').click(); await s.idle(); await s.pane.locator(`[data-page="${last}"]`).click(); await s.told('Saved')
+      await s.block.first().fill('Wicks trimmed. Oil is low.'); engine.pages.delete(last); await s.press.click(); await s.told('no longer has this Page. Your draft is safe'); await s.shoot(name('gone')); await sound(name('gone'), s)
       await s.pane.locator('[data-back]').click(); await s.idle(); await s.pane.locator('[data-new-page]').click(); await s.shoot(name('new'))
       await s.title.fill('Lost reply'); engine.lose = 'reply'; await s.press.click(); await s.told('Not confirmed as saved'); await s.told('Your text is safe'); await s.shoot(name('unconfirmed'))
       await s.pane.locator('[data-back]').click(); await s.page.waitForSelector('[data-draft]'); await s.idle(); await s.shoot(name('unconfirmed-list')); await sound(name('unconfirmed-list'), s)

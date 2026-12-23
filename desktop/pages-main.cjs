@@ -63,6 +63,8 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
   // Text a view sent before it heard so is then not kept as a second draft.
   const settled = new Map()
   const busy = new Set()
+  // Drafts whose Page the Engine has just said it no longer has.
+  const gone = new Set()
   let tidied = false
 
   function open() {
@@ -103,7 +105,9 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
   function merged(sent) {
     const row = load(sent.id)
     const at = row ? row.draft : settled.get(sent.id) ?? sent
-    if (at.page !== sent.page || at.base !== sent.base) return
+    // The owner may then save that text as a new Page: the same draft, standing on no Page.
+    const fresh = row && !row.pending && sent.page === null && gone.has(sent.id)
+    if (!fresh && (at.page !== sent.page || at.base !== sent.base)) return
     return { pending: null, conflict: null, ...row, draft: sent }
   }
 
@@ -239,6 +243,7 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
   }
 
   async function sending({ pending, draft: { id } }, again) {
+    gone.delete(id)
     const said = await submit(() => native.savePage(JSON.stringify(pending.change), pending.key))
     if (said?.state === 'saved') {
       const saved = await page(undefined, said.receipt.page, said.receipt.revision)
@@ -255,6 +260,7 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
     // A save asked about again stays open unless this answer proves that it was never made.
     const over = state !== 'unknown' && (!again || (state === 'refused' && final.has(said.code)))
     if (over) store({ ...load(id), pending: null })
+    if (state === 'refused' && said.code === 'not_found' && pending.change.kind === 'edit') gone.add(id)
     return { state, pending: !over, ...(state === 'refused' ? { code: said.code } : {}) }
   }
 

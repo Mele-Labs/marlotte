@@ -146,6 +146,88 @@ test('an unconfirmed save stays unconfirmed while the Engine is away', async t =
   assert.equal(new Set(f.saves().map(c => c[2])).size, 1)
 })
 
+// A draft of a Page the Engine no longer has, refused once, and that draft as a new Page.
+async function orphan(f, host = f.host()) {
+  const { version } = await host.save(null, write('Plan', 'One', 'Two'))
+  f.engine.pages.clear()
+  const draft = from(version, 'One', 'Two, again')
+  assert.deepEqual([(await host.save(null, draft)).code, host.draft(null, draft.id).draft], ['not_found', draft])
+  f.engine.calls.length = 0
+  return { host, draft, fresh: { ...draft, page: null, base: 0, parts: draft.parts.map(p => ({ ...p, id: null })) } }
+}
+const made = f => [...f.engine.pages.values()].map(all => [all.length, all.at(-1).version.title, ...all.at(-1).version.paragraphs.map(p => p.text)])
+
+test('a draft whose Page is gone is saved as one new Page, and is there until that is confirmed', async t => {
+  const f = setup(t), { host, draft, fresh } = await orphan(f)
+  f.engine.during = () => assert.equal(host.draft(null, draft.id).pending, true, 'on this Mac before it is sent')
+  const both = await Promise.all([host.save(null, fresh), host.save(null, fresh)])
+  assert.deepEqual(both.map(said => said.state), ['saved', 'unsent'], 'a double press sends one')
+  assert.deepEqual(made(f), [[1, 'Plan', 'One', 'Two, again']])
+  assert.deepEqual(f.files(), [])
+  assert.equal((await host.save(null, fresh)).state, 'stale', 'nor does a press that has not heard')
+  assert.equal(f.saves().length, 1)
+})
+
+for (const lose of ['request', 'reply']) {
+  test(`a new Page for that draft survives a lost ${lose} and a restart, once`, async t => {
+    const f = setup(t), { host, draft, fresh } = await orphan(f)
+    f.engine.lose = lose
+    assert.equal((await host.save(null, fresh)).state, 'unknown')
+    assert.deepEqual(host.discard(null, draft.id), { state: 'held' })
+    const again = f.host(), kept = again.draft(null, draft.id)
+    assert.deepEqual([kept.pending, kept.draft], [true, fresh])
+    const later = { ...fresh, title: 'Plan B' }
+    assert.equal((await again.save(null, later)).state, 'saved')
+    assert.deepEqual(f.saves()[1], f.saves()[0], 'the same change under the same key')
+    assert.deepEqual(made(f), [[1, 'Plan', 'One', 'Two, again']])
+    const left = again.draft(null, draft.id).draft
+    assert.deepEqual([left.title, left.base], ['Plan B', 1], 'words typed since are a draft of the new Page')
+  })
+}
+
+test('only the refusal that the Page is gone lets its draft become a new Page', async t => {
+  const f = setup(t), host = f.host()
+  const { version } = await host.save(null, write('Plan', 'One'))
+  const draft = from(version, 'One, again'), fresh = { ...draft, page: null, base: 0, parts: draft.parts.map(p => ({ ...p, id: null })) }
+  const never = async why => {
+    assert.equal((await host.save(null, fresh)).state, 'stale', why)
+    assert.equal(host.keep(null, fresh).state, 'stale', why)
+    assert.deepEqual(host.draft(null, draft.id).draft, draft, why)
+  }
+  host.keep(null, draft)
+  await never('never asked')
+  f.engine.off = true; await host.save(null, draft); await never('unreachable')
+  f.engine.off = false; f.engine.old = true; await host.save(null, draft); await never('too old')
+  f.engine.old = false
+  const long = { ...draft, parts: [{ ...draft.parts[0], text: 'x'.repeat(70000) }] }
+  assert.equal((await host.save(null, long)).code, 'too_large'); host.keep(null, draft); await never('too long')
+  f.engine.lose = 'request'; await host.save(null, draft); await never('not confirmed')
+  // The Page is back by the time it is asked again.
+  const { pages } = f.engine, all = [...pages]
+  pages.clear(); assert.equal((await host.save(null, draft)).code, 'not_found')
+  for (const [id, was] of all) pages.set(id, was)
+  assert.equal((await host.save(null, draft)).version.revision, 2)
+  assert.equal((await host.save(null, fresh)).state, 'stale', 'it was saved after all')
+  assert.equal(pages.size, 1)
+})
+
+test('a new Page that could not be sent or kept loses nothing', async t => {
+  const f = setup(t), { host, draft, fresh } = await orphan(f)
+  f.revoked = true
+  assert.equal((await host.save(null, fresh)).state, 'unkept')
+  f.revoked = false
+  assert.deepEqual([host.draft(null, draft.id).draft, f.saves()], [draft, []])
+  f.engine.off = true
+  assert.equal((await host.save(null, fresh)).state, 'unavailable')
+  f.engine.off = false
+  assert.deepEqual(f.host().draft(null, draft.id).draft, fresh)
+  assert.equal((await host.save(null, fresh)).state, 'saved')
+  assert.equal(f.engine.pages.size, 1)
+  const other = await orphan(f)
+  assert.deepEqual(other.host.discard(null, other.draft.id), { state: 'dropped' })
+  assert.equal(other.host.keep(null, other.fresh).state, 'stale', 'nor does a discarded draft come back')
+})
+
 test('two windows: the second is told of the conflict and either choice keeps the other text', async t => {
   for (const mine of [true, false]) {
     const f = setup(t), one = f.host(), two = f.host()
