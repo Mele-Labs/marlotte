@@ -16,6 +16,11 @@ fn run(engine: &Engine, caller: &Caller, op: &str, input: Value, key: &str) -> R
     }
     engine.dispatch(call, caller)
 }
+fn run_v(engine: &Engine, caller: &Caller, op: &str, v: u32, input: Value) -> Reply {
+    let mut call = Call::new(op, input);
+    call.v = Some(v);
+    engine.dispatch(call, caller)
+}
 fn ok(reply: Reply) -> Value {
     assert!(reply.ok, "{:?}", reply.error);
     reply.result.unwrap()
@@ -71,7 +76,7 @@ impl Fixture {
         Self { dir, engine, owner }
     }
     fn list(&self, input: Value) -> Reply {
-        run(&self.engine, &self.owner, "pages.list", input, "")
+        run_v(&self.engine, &self.owner, "pages.list", 1, input)
     }
     fn count(&self, table: &str) -> u32 {
         self.engine
@@ -89,12 +94,12 @@ impl Fixture {
         )
     }
     fn read(&self, caller: &Caller, page: &Value, rev: Option<u64>) -> Reply {
-        run(
+        run_v(
             &self.engine,
             caller,
             "pages.read",
+            1,
             json!({"ship":"ship","page":page,"revision":rev}),
-            "",
         )
     }
     fn bind(&self, label: &str) -> (Caller, Value) {
@@ -132,7 +137,7 @@ fn explicit_extension_and_private_replay() {
             .iter()
             .filter(|i| i["name"].as_str().unwrap().starts_with("pages."))
             .count(),
-        3
+        5
     );
     assert!(!f.save("", create()).ok);
     let first = ok(f.save("a", create()));
@@ -706,6 +711,9 @@ fn each_revision_records_who_saved_it_and_when() {
         assert!(at > 0);
     }
 }
+
+#[path = "first_mate.rs"]
+mod first_mate;
 
 #[path = "editor.rs"]
 mod editor;

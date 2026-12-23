@@ -33,7 +33,7 @@ use crate::{events, journal, reports, settings};
 mod narratives;
 #[cfg(crew_messaging)]
 #[path = "pages.rs"]
-mod pages;
+pub(crate) mod pages;
 
 #[cfg(voyage_offline)]
 mod crew;
@@ -240,11 +240,15 @@ fn operations() -> Vec<Op> {
         op::<marlotte_engine_api::AuthorityUsage>(crate::registry::usage),
         // The Ship's Pages: crew build only, not approved for real data (schema 9).
         #[cfg(crew_messaging)]
-        op::<marlotte_engine_api::PagesRead>(pages::read),
+        op::<marlotte_engine_api::PagesRead>(pages::read_v1),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::PagesReadV2>(pages::read),
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::PagesSave>(pages::save),
         #[cfg(crew_messaging)]
-        op::<marlotte_engine_api::PagesList>(pages::list),
+        op::<marlotte_engine_api::PagesList>(pages::list_v1),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::PagesListV2>(pages::list),
     ]
 }
 

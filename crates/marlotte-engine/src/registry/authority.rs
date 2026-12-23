@@ -236,6 +236,12 @@ fn actor(caller: &Caller) -> String {
     format!("{}:{}", caller.kind.as_str(), caller.id)
 }
 
+/// Whether a binding proved this caller as some Ship's First mate. `caller.id` is `<role>@<ship>` for a binding, set
+/// by `resolve` from the store.
+pub(crate) fn is_first_mate(caller: &Caller) -> bool {
+    caller.binding.is_some() && caller.id.split_once('@').is_some_and(|(name, _)| name == FIRST_MATE)
+}
+
 pub(crate) fn is_owner(caller: &Caller) -> bool {
     caller.authenticated && caller.binding.is_none()
 }
@@ -1162,6 +1168,14 @@ fn target(conn: &Connection, caller: &Caller, role: &RoleInfo, op: &str, input: 
         }
         "voyage.brief" | "voyage.entries" => text("voyage").map(|v| ("voyage.read", format!("voyage:{v}"))),
         "voyage.list" => Some(("voyage.read", ship)),
+        // First mate's Ship work covers its Pages and the owner's reports, so a First mate limited to messaging, or
+        // held, has neither. Another role reaches only a Page revision the owner shared, which no capability governs.
+        "reports.list" | "reports.show" | "pages.list" if role.name == FIRST_MATE => Some(("voyage.read", ship)),
+        "pages.save" if role.name == FIRST_MATE => Some(("voyage.write", ship)),
+        "pages.read" if role.name == FIRST_MATE => {
+            let Ok(read) = serde_json::from_value(input.clone()) else { return Ok(None) };
+            (!crate::engine::pages::shared(conn, caller, &read)?).then_some(("voyage.read", ship))
+        }
         o if o.starts_with("threads.") => Some(("threads", ship)),
         "crew.register" => input.pointer("/scope/ship").and_then(Value::as_str).map(|s| ("crew.roles", format!("ship:{s}"))),
         "crew.bind" => {
