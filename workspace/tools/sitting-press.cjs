@@ -125,6 +125,14 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
         await page.evaluate(() => document.activeElement === document.querySelector('[data-view=step] h1#step-title')), await focused(page))
       await context.close()
     })
+    // The calm line keeps its room beside a running step (v28).
+    await part('calm while a step runs', async () => {
+      const { page, context } = await open(browser, { journal: view({ handback: undefined }) })
+      const calm = page.locator('[data-waiting] [data-nothing] >> visible=true'), box = await calm.boundingBox()
+      check('the calm line shows in full while a step runs', await page.locator('[data-current-work]').count() > 0 && box?.width > 150 &&
+        await calm.evaluate(x => getComputedStyle(x).clipPath) === 'none', box)
+      await context.close()
+    })
     // A decision waiting with nothing pressed takes the decision diamond, in the attention
     // colour, as the rail and Needs you do; the pressed states keep their own glyphs.
     for (const theme of ['fieldnotes', 'midnight']) await part(`${theme} Sitting list glyphs`, async () => {
