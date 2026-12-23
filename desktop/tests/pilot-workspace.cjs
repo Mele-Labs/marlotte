@@ -720,7 +720,7 @@ test('one isolated turn reviews a visibility rule, identity and label together, 
   assert.equal(actions.length,count)
 })
 
-test('Crew starts and reopens the three-file example with separate approvals and no launcher',async t=>{
+for (const worker of [false,true]) test('Crew starts and reopens the three-file example with separate approvals · '+(worker?'isolated worker':'no launcher'),async t=>{
   const f=fixture(t), parent=f.options.parent
   const {menu,original}=require('../pilot-menu.cjs')
   const sources=[['policy.cjs',original],['review-key.cjs','module.exports = change => change.step\n'],
@@ -743,6 +743,14 @@ test('Crew starts and reopens the three-file example with separate approvals and
         assert.ok(items.find(i=>i.label.startsWith('Review proposed')).click(null,parent))
       }
     }})}
+  const cwd=join(f.host,'empty')
+  fs.mkdirSync(cwd,{mode:0o700})
+  let runs=0
+  const isolated=group=>{
+    assert.ok(group)
+    return {stream:require('../text-connector.cjs').connector.session({isolatedWorktree:cwd}),
+      driver:turn=>{ runs++;return require('./fixture-dispatch.cjs').run(turn,cwd,'group') }}
+  }
   items=menu(journal,w=>w===parent,{
     async showOpenDialog(_,opts){
       assert.ok(opts.properties.includes('multiSelections'))
@@ -755,7 +763,7 @@ test('Crew starts and reopens the three-file example with separate approvals and
       actions.push(opts.buttons[1])
       return {response:opts.buttons[1]===deny?0:1}
     },
-  }).submenu
+  },worker?isolated:undefined).submenu
   const run=prefix=>items.find(i=>i.label.startsWith(prefix+' visibility')).click(null,parent)
   fs.appendFileSync(paths[2],'// changed')
   assert.equal(await run('Start'),false)
@@ -763,7 +771,7 @@ test('Crew starts and reopens the three-file example with separate approvals and
   fs.writeFileSync(paths[2],sources[2][1])
   stale=true
   assert.equal(await run('Start'),false)
-  assert.equal(previews,1)
+  assert.equal(previews,worker?0:1)
   assert.deepEqual(actions,[])
   assert.deepEqual(results,[])
   stale=false
@@ -777,7 +785,8 @@ test('Crew starts and reopens the three-file example with separate approvals and
   deny=''
   assert.equal(await run('Reopen'),true)
   assert.deepEqual(results[1],{before:'1000000',after:'1111111'})
-  assert.equal(previews,3)
+  assert.equal(previews,worker?2:3)
+  assert.equal(runs,worker?3:0)
   paths.forEach((p,i)=>assert.equal(fs.readFileSync(p,'utf8'),sources[i][1]))
 })
 
@@ -804,3 +813,51 @@ test('oversized assignment reports encoded size before any worker or stream rece
   assert.match(dialogs[0].detail,/4,\d{3} of 4,096 UTF-8 bytes\. Nothing was sent/)
   assert.doesNotMatch(dialogs[0].detail,/private|é|\.cjs/)
 })
+
+// Use the same menu handlers as the source stage. Only this harness supplies
+// an isolated worker. An error must never select the built-in answer instead.
+for(const mode of ['changed','revoked','cancel','invalid-ready','foreign','exit','deny']){
+  test('Crew menu worker refuses '+mode,{timeout:7000},async t=>{
+    const f=fixture(t), parent=f.options.parent
+    const {menu,original}=require('../pilot-menu.cjs')
+    const source=join(f.root,'review-policy.cjs'),cwd=join(f.host,'isolated')
+    fs.writeFileSync(source,mode==='changed'?original+'// edited\n':original)
+    fs.mkdirSync(cwd,{mode:0o700})
+    let previews=0,child,actions,asked=0
+    const action=name=>actions.find(item=>item.label.startsWith(name)).click(null,parent)
+    const journal={pilotChoice:async()=>f.choice,pinAssignment:()=>({
+      ...f.pin(),watchWorkspace:check=>assert.ok(check()),
+      async confirm(){ if(mode==='revoked')throw Error('Assignment changed') },
+      present(sender,change){
+        if(change.copy==='proposed'){
+          previews++
+          action('Review proposed')
+        }
+      }
+    })}
+    actions=menu(journal,win=>win===parent,{
+      async showOpenDialog(){return {canceled:false,filePaths:[source]}},
+      async showMessageBox(_,opts){
+        if(opts.buttons)asked++
+        return {response:0}
+      }
+    },()=>({
+      stream:require('../text-connector.cjs').connector.session({isolatedWorktree:cwd}),
+      driver:turn=>require('./fixture-dispatch.cjs').run(turn,cwd,
+        ['invalid-ready','foreign','exit'].includes(mode)?mode:'clean',proc=>{
+          child=proc
+          if(mode==='cancel')proc.once('spawn',()=>action('Cancel offline'))
+        })
+    })).submenu
+    assert.equal(await action('Start offline'),false)
+    assert.equal(previews,mode==='deny'?1:0)
+    assert.equal(asked,mode==='deny'?1:0)
+    if(mode==='changed')assert.equal(child,undefined)
+    else {
+      assert.ok(child.exitCode!==null || child.signalCode!==null)
+      if(['revoked','cancel','invalid-ready'].includes(mode))assert.equal(child.stdin.bytesWritten,0)
+    }
+    for(const dir of fs.readdirSync(f.host).filter(n=>n.startsWith('pilot-')))
+      assert.deepEqual(fs.readdirSync(join(f.host,dir)),[])
+  })
+}

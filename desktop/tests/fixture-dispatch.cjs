@@ -24,19 +24,19 @@ async function dispatch(src,group=false) {
   const cwd=fs.mkdtempSync(join(pkg.base,'empty-'))
   const parent=Object.assign(new EventEmitter(),{isDestroyed:()=>false,webContents:{}})
   const handlers={}
-  let work,seen=false
+  let actions,seen=false,launched=0,checks=0
   const real=cp.execFileSync
   cp.execFileSync=require('./fixture-pilot.cjs').git(cfg.repo,root,
     {head:'a'.repeat(40),branch:'refs/heads/example',linked:true})
   const port=await require(join(src,'journal.cjs')).open(pkg,(k,fn)=>handlers[k]=fn,()=>{
-    if(!work || seen)return
+    if(!actions || seen)return
     const change=handlers['operator-read'](parent.webContents)?.journal?.localChange
     if(change?.copy!=='proposed')return
     seen=true
     assert.equal(change.step,'policy')
     assert.equal(change.relative,group?'policy.cjs':'review-policy.cjs')
     assert.ok(change.newText.includes('change.entry === step.assignment.entry'))
-    assert.ok(work.decisionItem().click(null,parent))
+    assert.ok(actions.find(a=>a.label.startsWith('Review proposed')).click(null,parent))
   })
   try {
     if(group){
@@ -48,12 +48,6 @@ async function dispatch(src,group=false) {
         return 1
       }),null)
     }
-    const choice=await port.pilotChoice(rows=>{
-      assert.ok(group)
-      assert.deepEqual(rows.map(row=>row.number),[1,2])
-      return 1
-    })
-    assert.equal(choice.step,'policy')
     const selected=join(root,'review-policy.cjs')
     const {original}=require(join(src,'pilot-menu.cjs'))
     assert.equal(fs.readFileSync(selected,'utf8'),original)
@@ -65,21 +59,51 @@ async function dispatch(src,group=false) {
       fs.writeFileSync(file,text,{flag:'wx'})
       return file
     }):[selected]
-    const signal=new AbortController().signal
-    work=require(join(src,'pilot-turn.cjs')).enrolledReview(port,choice,{parent,signal,
-      current:()=>true,task:'Review the sample visibility rule'})
-    const result=await work.exchange(inputs,connector.session({isolatedWorktree:cwd}),turn=>run(turn,cwd,group?'group':'clean'),
-      async()=>({canceled:false,filePaths:files}),
-      async (_,p)=>({response:['Next change','Stage copy once','Stage copies once'].includes(p.buttons[1])?1:0}))
+    const {menu}=require(join(src,'pilot-menu.cjs'))
+    actions=menu(port,win=>win===parent,{
+      async showOpenDialog(win){
+        assert.equal(win,parent)
+        return {canceled:false,filePaths:files.slice().reverse()}
+      },
+      async showMessageBox(win,p){
+        assert.equal(win,parent)
+        assert.ok(p.buttons)
+        assert.equal(p.defaultId,0)
+        if(p.buttons[1]==='Step 1'){
+          assert.ok(group)
+          assert.equal(p.buttons[2],'Step 2')
+          return {response:2}
+        }
+        if(p.buttons[1]==='Check once')checks++
+        return {response:['Next change','Stage copy once','Stage copies once'].includes(p.buttons[1])?1:0}
+      }
+    },multi=>{
+      assert.equal(multi,group)
+      return {stream:connector.session({isolatedWorktree:cwd}),driver:turn=>{
+        launched++
+        return run(turn,cwd,group?'group':'clean')
+      }}
+    }).submenu
+    const action=actions.find(a=>a.label.startsWith(group?'Start visibility':'Start offline'))
+    assert.equal(await action.click(null,parent),true)
+    assert.equal(launched,1)
     assert.ok(seen)
-    assert.equal(result.status,'staged')
-    assert.equal(result.check,'not-run')
+    assert.equal(checks,1)
+    const saved=handlers['operator-read'](parent.webContents).journal.localChange
+    assert.equal(saved.copy,'saved')
+    assert.equal(saved.check,'not-run')
+    assert.equal(saved.reopenSample,group?'visibility':'policy')
+    const {reopenSample}=require(join(src,'pilot-menu.cjs'))
+    const changed=structuredClone(saved.files ?? saved)
+    const file=group ? changed[2] : changed
+    file.newText=file.newText.replace(group?'./policy.cjs':'change.entry',group?'./policY.cjs':'change.other')
+    assert.equal(reopenSample(changed),undefined)
     assert.equal(fs.readFileSync(selected,'utf8'),original)
     assert.deepEqual(fs.readdirSync(cwd),[])
     console.log('Fixture worker · one response staged, syntax approval withheld')
   } finally {
     cp.execFileSync=real
-    work?.stop()
+    parent.emit('closed')
     await port.close()
   }
 }

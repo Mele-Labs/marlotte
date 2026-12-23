@@ -85,7 +85,7 @@ export type JournalView =
       steps: Step[]
       observation?: { waiting?:number; latest?:number; history?:{at?:string;number:number;cases?:boolean[]}[]; step:string; ticket:string; original:boolean; runs?:number; unavailable?:boolean
         result?: { replay?:{previous:boolean[];current:boolean[]}; prompts:number; parses:number; aborted:boolean; hidden:boolean; unchanged:boolean; released:boolean; passed:boolean } }
-      localChange?: PilotReview & { files?: PilotReview[]; behavior?: ExampleRun | null; experiments?: ExampleRun[]; recordedRuns?:number; fileRuns?: PilotReview['check'][][]; changed?: boolean; ticket?: string; runs?: PilotReview['check'][]; replay?: string; voyage: string; step: string; entry: string; revision: number }
+      localChange?: PilotReview & { reopenSample?: 'policy' | 'visibility'; files?: PilotReview[]; behavior?: ExampleRun | null; experiments?: ExampleRun[]; recordedRuns?:number; fileRuns?: PilotReview['check'][][]; changed?: boolean; ticket?: string; runs?: PilotReview['check'][]; replay?: string; voyage: string; step: string; entry: string; revision: number }
       earlier?: Earlier[]
       decisions: Decision[]
       decided: Ruling[]
@@ -1272,6 +1272,20 @@ function inconsistentChecks(c: NonNullable<Ready['localChange']>) {
   return findings
 }
 
+// Only main matches the exact contents and knows that the sample menu is installed.
+function reopenAction(c: NonNullable<Ready['localChange']>): string {
+  if (c.copy !== 'saved') return ''
+  if (c.reopenSample === 'policy' && !c.files) return 'Reopen private copy…'
+  if (c.reopenSample === 'visibility' && c.files?.length === 3) return 'Reopen visibility sample (3 files)…'
+  return ''
+}
+// An expired replay ran nothing. Its saved results stay as history, and a known sample names its Reopen.
+function expiredReplay(c: NonNullable<Ready['localChange']>): string {
+  const action = reopenAction(c)
+  return 'Can’t confirm the saved inputs.' + (c.runs?.length ? ' Saved results stay as history.' : '') +
+    (action ? ' To check again, choose Crew → ' + e(action) : '')
+}
+
 function repeatSyntax(c: NonNullable<Ready['localChange']>) {
   if (c.copy !== 'saved' || !c.runs) return ''
   const labels = { passed:'Passed', failed:'Failed', unavailable:'Unavailable', interrupted:'Interrupted', 'not-run':'Skipped' }
@@ -1294,7 +1308,7 @@ function repeatSyntax(c: NonNullable<Ready['localChange']>) {
     conflicts.map(item=>'<li>'+item+'</li>').join('')+'</ul></div>' : ''
   function comparison() {
     if (c.replay === 'pending') return 'Waiting for the local check…'
-    if (c.replay === 'expired') return 'Can’t confirm the saved inputs. Reopen the review.'
+    if (c.replay === 'expired') return expiredReplay(c)
     if (c.replay === 'skipped') return 'Skipped. No new result.'
     if (c.check==='not-run' && c.runs?.length) return 'Saved results only. No new checks ran.'
     if (conflicts.length || !c.runs || c.runs.length < 2) return ''

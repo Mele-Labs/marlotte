@@ -706,9 +706,10 @@ async function open(pkg, handle, broadcast, options = {}) {
       const check = files ? ['failed','unavailable','not-run','passed'].find(state=>files.some(f=>f.check===state)) : change.check
       if (files) need(files.length>=2 && files.every(f=>f.copy===copy && (copy==='saved' || f.check==='not-run')))
       need(copy === 'saved' || (copy === 'proposed' && check === 'not-run'))
+      const reopenSample=cfg.pilot && copy==='saved' && require('./pilot-menu.cjs').reopenSample(files ?? change)
       const saved=record?.(files?files.map(f=>f.check):[check],behavior)
       const data = Object.freeze({voyage:view.voyage.slug,revision:view.revision,step,entry,
-        relative,oldText,newText,copy,check,...(files ? {files,behavior,experiments:behavior!==undefined && check!=='not-run'?[behavior]:[]} : {}),
+        relative,oldText,newText,copy,check,...(reopenSample ? {reopenSample} : {}),...(files ? {files,behavior,experiments:behavior!==undefined && check!=='not-run'?[behavior]:[]} : {}),
         ...(repeat && copy === 'saved' ? {ticket:require('node:crypto').randomUUID(),
           runs:Object.freeze(saved?.runs ?? (check === 'not-run' ? [] : [check])),
           ...(saved?{recordedRuns:saved.recorded,changed:saved.changed,experiments:saved.experiments,fileRuns:saved.fileRuns}: {})} : {})})

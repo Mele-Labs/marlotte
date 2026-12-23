@@ -189,8 +189,11 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
     })),
     // The offline driver owns a one-shot child and its transcript. No path,
     // executable or options can be supplied over the renderer bridge.
-    exchange:(expected,stream,driver,showPicker,show)=>once(()=>finish(async ()=>{
+    exchange:(expected,stream,driver,showPicker,show,visibility=false)=>once(()=>finish(async ()=>{
       const group = Array.isArray(expected)
+      // Only the fixed offline exercise opts in. The native review checks
+      // all six source strings before asking for any behavioral test.
+      example = visibility === true && group && expected.length === 3
       const items = group ? Array.from(expected) : [expected]
       need(workspace && typeof pin.confirm === 'function' && (!group || items.length>=2) &&
         items.every(item=>typeof item?.text==='string' && typeof item.relative==='string'))
@@ -202,7 +205,7 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
       },showPicker)
       if (!chosen || !bound.current()) return {status:'denied'}
       let turn
-      try { turn = pilotTurn({...bound,relative:chosen.relative,preview,expectedSource},stream,show) }
+      try { turn = pilotTurn({...bound,relative:chosen.relative,preview,expectedSource,example},stream,show) }
       catch (error) {
         if (!(error instanceof OversizedProposal) || !bound.current()) throw error
         // Only the local owner sees the count. Never expose source or paths.

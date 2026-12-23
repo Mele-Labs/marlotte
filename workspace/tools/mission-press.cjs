@@ -533,6 +533,94 @@ if (require.main === module) (async () => {
       check('revision hides private comparison '+width, !(await review.count()))
       await context.close()
     })
+    // An expired local replay ran nothing. Its saved results stay as history with no rerun, and only the
+    // two fixed offline samples name the Crew menu's Reopen that takes them back: one file or three.
+    // Any other file set, and any stale read, names no action.
+    for (const width of [390, 1440]) part('Expired replay recovery ' + width, async () => {
+      const at_ = `at ${width}: `
+      const before = 'module.exports = function visible(change, step) {\n  return change.step === step.id\n}\n'
+      const after = "module.exports = function visible(change, step) {\n  if (!change || !step || !step.assignment) return false\n  if (step.status !== 'running') return false\n" +
+        "  return change.step === step.id &&\n    change.revision === step.revision &&\n    change.voyage === step.voyage &&\n    change.entry === step.assignment.entry\n}\n"
+      const file = (relative, oldText, newText, check = 'passed') => ({ relative, oldText, newText, copy: 'saved', check })
+      const three = [file('policy.cjs', before, after),
+        file('review-key.cjs', 'module.exports = change => change.step\n', 'module.exports = ({voyage, revision, step, entry}) =>\n  JSON.stringify([voyage, revision, step, entry])\n'),
+        file('status.cjs', "module.exports = 'Ready'\n", "const visible = require('./policy.cjs')\nmodule.exports = (change, step) =>\n  visible(change, step) ? 'Review change' : 'Assignment changed'\n")]
+      // The fixture is the shipped sample, where the desktop source is beside this tool.
+      const shipped = path.join(__dirname, '..', '..', 'desktop', 'pilot-example.cjs')
+      if (fs.existsSync(shipped)) check(at_ + 'the 3-file fixture is the shipped visibility sample', require(shipped).matches(three))
+      const task = { ...going, id: 'r2', title: 'Review the sample visibility rule', assignment: { ...going.assignment, entry: 've_21', step: 'r2', holder: { role: 'engineer' } } }
+      const where = { voyage: 'alpha-one', revision: 1, step: 'r2', entry: 've_21', replay: 'expired' }
+      const single = { ...file('review-policy.cjs', before, after), ...where, runs: ['passed'] }
+      const group = { ...three[0], files: three, ...where, runs: ['passed', 'passed'], fileRuns: [['passed', 'passed', 'passed'], ['passed', 'passed', 'passed']] }
+      const {reopenSample} = require('../../desktop/pilot-menu.cjs')
+      const marked = c => ({ ...c, reopenSample: c.copy === 'saved' ? reopenSample(c.files ?? c) : undefined })
+      const plain = showing(mixed, 'alpha-one', { decisions: [], steps: [task] })
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal: { ...plain, localChange: marked(single) } })
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+      check(at_ + 'the Voyage keeps its short status line', (await texts(page, '[data-current-work] [data-local-change]')).join() === 'Private copy needs review')
+      await page.locator('[data-current-work] [data-open-step=r2]').click(); await until(page, 'step-title')
+      const line = async () => (await texts(page, '[data-repeat-syntax] > [role=status]')).join()
+      const lost = 'Can’t confirm the saved inputs. Saved results stay as history.'
+      let read = 0
+      const show = async (localChange, said) => {
+        await change(page, { ...plain, localChange: marked(localChange), read: '2026-12-16T21:3' + (++read % 10) + ':00Z' })
+        await page.waitForFunction(said => [...document.querySelectorAll('[data-repeat-syntax] > [role=status]')].some(x => x.textContent === said), said)
+      }
+      const inert = async name => {
+        const box = page.locator('[data-repeat-syntax]')
+        const fit = await box.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)
+        check(at_ + name + ' keeps its history, offers no rerun and fits', await box.locator('summary').count() === 1 && await box.locator('ol > li').count() > 0 &&
+          await page.locator('[data-recheck], [data-pilot-review]').count() === 0 && !(await page.evaluate(() => window.repeatTicket)) && fit)
+      }
+
+      await show(single, lost + ' To check again, choose Crew → Reopen private copy…')
+      check(at_ + 'the single-file sample names Reopen private copy', (await line()) === lost + ' To check again, choose Crew → Reopen private copy…', await line())
+      await inert('the single-file sample')
+      await shoot(page, `expired-single-${width}`)
+
+      await show(group, lost + ' To check again, choose Crew → Reopen visibility sample (3 files)…')
+      check(at_ + 'the 3-file sample names Reopen visibility sample (3 files)', (await line()) === lost + ' To check again, choose Crew → Reopen visibility sample (3 files)…', await line())
+      await inert('the 3-file sample')
+      await shoot(page, `expired-visibility-${width}`)
+
+      // Anything that is not exactly a sample names no action.
+      const swap = (i, f) => three.map((x, j) => j === i ? f(x) : x)
+      for (const [name, next] of [
+        ['another single file', { ...single, relative: 'quiz.cjs' }],
+        ['the single sample with other text', { ...single, newText: after.replace('running', 'done') }],
+        ['the single sample under a 3-file name', { ...single, relative: 'policy.cjs' }],
+        ['two of the three files', { ...group, files: three.slice(0, 2), fileRuns: [['passed', 'passed'], ['passed', 'passed']] }],
+        ['the three files in another order', { ...group, files: [three[1], three[0], three[2]] }],
+        ['the three files with a changed status line', { ...group, files: swap(2, f => ({ ...f, newText: f.newText.replace('Assignment changed', 'Assignment moved') })) }],
+        ['the three files with a changed import', { ...group, files: swap(2, f => ({ ...f, newText: f.newText.replace('./policy.cjs', './policY.cjs') })) }],
+        ['an unsaved copy', { ...group, copy: 'proposed', files: three.map(f => ({ ...f, copy: 'proposed' })) }],
+      ]) {
+        if (next.copy === 'proposed') {
+          await change(page, { ...plain, localChange: next, read: '2026-12-16T21:4' + (++read % 10) + ':00Z' })
+          await page.locator('[data-repeat-syntax]').waitFor({ state: 'detached' })
+          check(at_ + name + ' names no action', !(await texts(page, 'main')).join(' ').includes('Reopen'))
+          continue
+        }
+        await show(next, lost)
+        check(at_ + name + ' names no action', (await line()) === lost && !(await texts(page, 'main')).join(' ').includes('Reopen'), await line())
+      }
+
+      // A stale read shows no replay and no recovery, for either sample.
+      for (const [name, sample, action] of [['single', single, 'Reopen private copy…'], ['3-file', group, 'Reopen visibility sample (3 files)…']]) {
+        const matched = lost + ' To check again, choose Crew → ' + action
+        await show(sample, matched)
+        for (const [why, next] of [['a newer revision', { revision: 2 }], ['another assignment', { localChange: { ...marked(sample), entry: 've_99' } }], ['a partial read', { partial: true }]]) {
+          await change(page, { ...plain, localChange: marked(sample), ...next, read: '2026-12-16T21:5' + (++read % 10) + ':00Z' })
+          await page.locator('[data-repeat-syntax]').waitFor({ state: 'detached' })
+          check(at_ + `the ${name} sample after ${why} names no action`, !(await texts(page, 'main')).join(' ').includes('Reopen'))
+          await show(sample, matched)
+          check(at_ + `the ${name} sample matched again names its Reopen`, (await line()) === matched, await line())
+        }
+      }
+      check(at_ + 'no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
     part('Phone conversation follows the work', async () => {
       const steps = ['Hide the old diff after reassignment', 'Stop pending checks when ownership changes'].map((title,i) => {
         const id = i ? 'stop' : 'compare'

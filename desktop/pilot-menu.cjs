@@ -26,7 +26,19 @@ function visibilityProposal() {
     'module.exports = ({voyage, revision, step, entry}) =>\n  JSON.stringify([voyage, revision, step, entry])\n',
     "const visible = require('./policy.cjs')\nmodule.exports = (change, step) =>\n  visible(change, step) ? 'Review change' : 'Assignment changed'\n"]
 }
-function menu(journal,focused,dialog) {
+// Only the standalone test harness supplies a worker. The staged desktop has
+// no launcher. Never derive executable options or expected bytes from the UI.
+function menu(journal,focused,dialog,fixture) {
+  async function start(work,group,picker) {
+    if (fixture === undefined) return work.sample(group ? visibilityProposal : proposal,picker,show,group)
+    const expected = group ? [
+      {relative:'policy.cjs',text:original},
+      {relative:'review-key.cjs',text:'module.exports = change => change.step\n'},
+      {relative:'status.cjs',text:"module.exports = 'Ready'\n"}
+    ] : {relative:'review-policy.cjs',text:original}
+    const {stream,driver} = fixture(group)
+    return work.exchange(expected,stream,driver,picker,show,group)
+  }
   let active
   const pick = (win,opts) => dialog.showOpenDialog(win,{...opts,title:'Offline sample · Select review-policy.cjs'})
   const show = (win,opts) => dialog.showMessageBox(win,{...opts,message:'Offline sample · '+opts.message})
@@ -64,7 +76,7 @@ function menu(journal,focused,dialog) {
         title:'Select policy.cjs, review-key.cjs and status.cjs'}) : pick
       const result = resume
         ? await work.resume(show,picker,group ? undefined : proposal,group ? 3 : 1,group)
-        : await work.sample(group ? visibilityProposal : proposal,picker,show,group)
+        : await start(work,group,picker)
       return result.status === 'staged'
     } catch {
       if (!controller.signal.aborted && focused(parent)) {
@@ -94,4 +106,11 @@ function menu(journal,focused,dialog) {
     {label:'Reopen visibility sample (3 files)…',click:(_,win)=>begin(win,true,true)},
   ]}
 }
-module.exports = {menu,original}
+// Presentation hint only. Every reopen still picks the files and rechecks
+// custody. Never ask the renderer to identify executable sample contents.
+function reopenSample(change) {
+  if (Array.isArray(change)) return require('./pilot-example.cjs').matches(change) ? 'visibility' : undefined
+  if (change.relative==='review-policy.cjs' && change.oldText===original &&
+      change.newText===proposal({relative:change.relative,text:original})) return 'policy'
+}
+module.exports = {menu,original,reopenSample}

@@ -142,3 +142,15 @@ In the staged Mission browser checks, look for “Engineer proposal” and the d
 Run `node --test desktop/tests/pilot-review.cjs` on macOS. The local pilot shares four review screens per selected file across the entire group. Two files may use five and three screens. Five and four must fail before the first sheet or write. Every changed file must be represented. A single file still has a four-screen limit.
 
 The tests simulate answers to the native prompts. Verify that denying the final change leaves no group staged. Approving private copies still requires a separate decision before syntax checking them. Syntax success says nothing about behavior. Reopening repeats the comparison against the originals and the recorded copies.
+
+### Rehearse the Crew menu with an isolated worker
+
+On macOS with standalone Node 24.21.0, use a local default Engine build and an unpacked, pinned Electron. Run each command from the checkout root with ELECTRON set to the absolute path of the Electron executable.
+
+```sh
+node --test desktop/tests/pilot-workspace.cjs
+PROPOSAL_FIXTURE=1 node desktop/tests/review-engine.cjs "$PWD/target/debug" "$ELECTRON"
+GROUP_FIXTURE=1 node desktop/tests/review-engine.cjs "$PWD/target/debug" "$ELECTRON"
+```
+
+The standalone harness supplies the fixed worker to the staged Crew menu handlers. It simulates the first window, file picker and native answers, then reopens the copies in Electron. The ordinary desktop receives no worker launcher. Changed source, cancellation and failed isolation must leave no staged copy. For the three-file sample, check for restored history after restart, two behavior runs and loss of access after reassignment. An expired replay may name a Reopen action only when main recognizes the exact saved sample. Reopening still requires fresh checks and separate decisions. This exercise cannot establish live provider readiness.
