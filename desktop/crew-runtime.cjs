@@ -441,8 +441,10 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
     await integrity.checkEngine()
     runtime = connect(journal, integrity.native, undefined, integrity)
   }
+  // For anything that knows a Page was just saved. The window then reads it at once.
+  const pagesChanged = page => { if (runtime?.pages) broadcast('pages-changed', page) }
   // The owner's own sessions, when the packager turned them on. They need the enrolled Engine.
-  const own = runtime?.own && require('./own-session.cjs').serve(journal, handle, broadcast, runtime.own)
+  const own = runtime?.own && require('./own-session.cjs').serve(journal, handle, broadcast, { ...runtime.own, pagesChanged })
   const crew = require('./crew-host.cjs').serve(journal, own?.handle ?? handle, broadcast, quit, runtime?.hosting, pinMessage)
   const host = !own ? crew : { ...crew, hasOwn: true, busy: () => [...crew.busy(), ...own.busy()],
     close: () => Promise.all([crew.close(), own.close()]), quit: () => Promise.all([crew.quit(), own.close()]) }
@@ -463,8 +465,6 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
     handle('pages-use-saved', pages.useSaved)
     handle('pages-save', pages.save)
   }
-  // For anything that knows a Page was just saved. The window then reads it at once.
-  const pagesChanged = page => { if (runtime.pages) broadcast('pages-changed', page) }
   return { ...host, hasStructure: !!runtime.structure, hasPages: !!runtime.pages, pagesChanged, armExchange, menu: (focused, selected) => runtime.menu(focused, runtime.review(host, armExchange, selected), host.refresh), threads: runtime.threads, opening: runtime.opening,
     close() { return Promise.all([runtime.stop(), host.close()]) },
     quit() { return Promise.all([runtime.stop(), host.quit()]) },

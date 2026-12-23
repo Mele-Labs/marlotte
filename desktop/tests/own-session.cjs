@@ -36,10 +36,10 @@ async function session(name, picks = project, tools) {
   // One Engine for each name, there again after the app is closed.
   const crew = crews.get(name) ?? crewOf()
   crews.set(name, crew)
-  const s = open({ dir, program, key }, { changed() {}, engine: crew.engine, roles: crew.roles, again: 50, tools, pick: async () => typeof picks === 'function' ? picks() : picks })
+  const saved = [], s = open({ dir, program, key }, { changed() {}, pagesChanged: page => saved.push(page), engine: crew.engine, roles: crew.roles, again: 50, tools, pick: async () => typeof picks === 'function' ? picks() : picks })
   all.push(s)
   const me = {
-    s, dir, crew, page: () => s.page('first-mate'), act: (action, more) => s.act({ role: 'first-mate', action, ...more }), say: (text, more) => s.act({ role: 'first-mate', action: 'send', text, ...more }),
+    s, dir, crew, saved, page: () => s.page('first-mate'), act: (action, more) => s.act({ role: 'first-mate', action, ...more }), say: (text, more) => s.act({ role: 'first-mate', action: 'send', text, ...more }),
     async until(what, test) { for (let i = 0; i < 400; i++) { const p = me.page(); const out = test(p); if (out) return out; await wait(25) } assert.fail('waited for ' + what + ': ' + JSON.stringify(me.page()).slice(-1500)) },
     idle: () => me.until('its turn to end', p => p.state === 'idle' && !p.items.some(i => i.queued) && p),
     read: () => me.until('what was said', p => !p.reading && p),
@@ -645,6 +645,21 @@ test('First mate is told what the owner has open', { timeout: 60_000 }, async ()
   assert.deepEqual(await me.say('Hello', { about: { kind: 'Result', id: 'r-1', name: 'Reminders sent' } }), { ok: true })
   await me.idle()
   await assert.rejects(me.say('Hello', { about: { kind: 'Thing', id: 'p-1', name: 'x' } }))
+})
+
+test('a Page it saves is told to the window, and one it couldn’t save is not', { timeout: 60_000 }, async () => {
+  const me = await session('pages', project, () => ({ mcpServers: { marlotte: { type: 'stdio', command: process.execPath, args: [path.join(__dirname, 'fakes/page-tools.cjs')] } } }))
+  await me.act('project')
+  let tools = 0
+  for (const [text, saved] of [['make a Page', ['pg_new']], ['save a Page', ['pg_new', 'pg_1']], ['save a lost Page', ['pg_new', 'pg_1']]]) {
+    await me.say(text)
+    const p = await me.until('the tool', p => p.state !== 'working' && p.items.filter(i => i.kind === 'tool').length > tools && p)
+    tools++
+    if (p.state === 'waiting') await me.act('answer', { id: (await me.asks()).id, behavior: 'allow' })
+    await me.idle()
+    assert.deepEqual(me.saved, saved)
+  }
+  assert.equal(me.page().items.findLast(i => i.kind === 'tool').error, true)
 })
 
 test('Marlotte’s tools load beside the owner’s own servers, and without them the conversation goes on', { timeout: 60_000 }, async () => {

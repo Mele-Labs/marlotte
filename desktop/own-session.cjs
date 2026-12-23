@@ -565,7 +565,11 @@ function open(cfg, o) {
     if (!Array.isArray(content)) return
     for (const b of content) {
       const i = b.type === 'tool_result' && toolItem(r, b.tool_use_id)
-      if (i) { outcome(r, i, b, row.tool_use_result); touch(r, i) }
+      if (!i) continue
+      outcome(r, i, b, row.tool_use_result)
+      touch(r, i)
+      // It saved a Page, so one that is open shows it now.
+      if (!i.error && /^mcp__marlotte__page_(save|make)$/.test(i.name)) o.pagesChanged?.(/"page":"([^"]+)"/.exec(i.output)?.[1])
     }
   }
   function outcome(r, i, b, more) {
@@ -876,10 +880,10 @@ function open(cfg, o) {
 
 // Puts the owner's sessions in front of the crew host's page calls. A role they can talk to is this
 // session; the Engine's record of who holds the role is unchanged and still shown.
-function serve(journal, handle, broadcast, { engine, roles }) {
+function serve(journal, handle, broadcast, { engine, roles, pagesChanged }) {
   const { BrowserWindow, dialog } = require('electron')
   const own = open({ dir: journal.crew.hostDir, program: journal.crew.own, key: join(journal.home, 'private') }, {
-    engine, roles, tools: claim => require('./tools-main.cjs').config(journal, engine.token(claim)),
+    engine, roles, pagesChanged, tools: claim => require('./tools-main.cjs').config(journal, engine.token(claim)),
     changed: () => { broadcast('crew-changed'); broadcast('own-changed') },
     pick: async win => {
       const out = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], message: 'Choose the project your crew works in', buttonLabel: 'Choose' })

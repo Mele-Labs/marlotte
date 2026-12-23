@@ -297,7 +297,7 @@ const tools = [
       return { page, revision, title }
     } },
   { name: 'page_save', input: O({ page: PAGE, revision: { type: 'integer', description: 'The revision you read and changed.' }, title: S('Only to rename it.'),
-    paragraphs: L(O({ id: S('The id of a paragraph that was already there, changed or not. Leave it out for a new one.'), text: S(BLOCK) }, ['text']), 'The whole Page in order. A paragraph you leave out is removed.') }, ['page', 'revision', 'paragraphs']),
+    paragraphs: L(O({ id: S('The id of a paragraph that was already there, changed or not. Leave it out for a new one.'), text: S(BLOCK + ' Empty for a blank one.', { minLength: 0 }) }, ['text']), 'The whole Page in order. A paragraph you leave out is removed.') }, ['page', 'revision', 'paragraphs']),
     description: 'Save your changes to a Page. Read it first and send all of it back with your changes. If someone saved it since, nothing of yours is saved and you get the Page as it is now: put your change into that and save again. Keep what the owner wrote.',
     async call({ page, revision, title, paragraphs }) {
       const from = title ?? (await shownPage(page, revision)).title
@@ -349,7 +349,7 @@ function shaped(value, schema, at = '') {
     value.forEach((v, i) => shaped(v, schema.items, `${at}[${i}]`))
   }
   if (schema.type !== 'object') return
-  for (const k of schema.required) if (value[k] === undefined || (typeof value[k] === 'string' && !value[k].trim())) bad('needs ' + k)
+  for (const k of schema.required) if (value[k] === undefined || (typeof value[k] === 'string' && !value[k].trim() && schema.properties[k].minLength !== 0)) bad('needs ' + k)
   for (const k of Object.keys(value)) Object.hasOwn(schema.properties, k) ? shaped(value[k], schema.properties[k], at ? at + '.' + k : k) : bad('has no ' + k)
 }
 
