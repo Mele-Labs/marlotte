@@ -114,3 +114,16 @@ test('a refresh must keep the exact request, even if the words match',async()=>{
   assert.throws(()=>forDisplay(next,pins.ship,pins.voyage,original))
   assert.deepEqual(forDisplay(await crewRequest(pins),pins.ship,pins.voyage,original),original)
 })
+
+test('only the displayed acknowledgement of this exact request hides its routing ID', async()=>{
+  const {pins,other}=await setup()
+  const {forDisplay}=require('../crew-request.cjs')
+  const send=text=>other.post(pins.thread,text,{reply_to:pins.request})
+  await send('Received '+pins.request+'. Checking.')
+  await send('Handback for '+pins.request+' (review)')
+  await send('Received '+pins.request+'X')
+  const result=await crewRequest(pins)
+  const copy=forDisplay(result,pins.ship,pins.voyage)
+  assert.deepEqual(copy.replies.map(r=>r.text),['Received this request. Checking.','Handback for this request (review)','Received '+pins.request+'X'])
+  assert.equal(result.replies[0].text,'Received '+pins.request+'. Checking.')
+})

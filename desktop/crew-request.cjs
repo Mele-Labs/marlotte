@@ -84,7 +84,21 @@ async function crewRequest({ signal, request, earlier = [], titles = new Map(), 
   const result = { voyage:pins.voyage, connected:true, subject, ...project(groups.get(request)), history }
   const route = [pins.ship,pins.voyage,pins.thread,pins.role.id,pins.binding,pins.epoch,
     pins.peer,engineer.binding,engineer.epoch,[...selected]]
-  verified.set(result,{ship:pins.ship,route,rows,data:structuredClone(result)})
+  // The Engineer may quote the routing ID in the acknowledgement. In the
+  // window only, refer to the enclosing request. Keep the Engine text and
+  // the comparison rows intact, including references to other requests.
+  const data = structuredClone(result)
+  const exchanges = [data,...data.history]
+  for (const [index,group] of [...groups.values()].reverse().entries()) {
+    const id = group.question.message
+    for (const reply of exchanges[index].replies) {
+      for (const prefix of ['Received ', 'Handback for ']) {
+        if (reply.text.startsWith(prefix + id) && /^[. :\n(]|^$/.test(reply.text.slice(prefix.length+id.length)))
+          reply.text = prefix + 'this request' + reply.text.slice(prefix.length + id.length)
+      }
+    }
+  }
+  verified.set(result,{ship:pins.ship,route,rows,data})
   return result
 }
 module.exports = { crewRequest, forDisplay }
