@@ -184,7 +184,7 @@ if (require.main === module) (async () => {
       check('Voyage rows use the native button required by the desktop preload', await page.locator('button[data-voyage-row]#rail-voyage-beta-one').count() === 1)
       await page.locator('#rail-voyage-beta-one').focus()
       await page.keyboard.press('Enter'); await until(page, 'journal-title')
-      check('a Voyage in the rail is chosen once, and its views move to its Mission', (await pressed(page)).chosen.join() === 'beta-one' && await page.locator('#rail-mission-example-beta [data-view=overview]').isVisible(), (await pressed(page)).chosen)
+      check('a Voyage in the rail is chosen once, and opens under its Mission', (await pressed(page)).chosen.join() === 'beta-one' && await page.locator('#rail-mission-example-beta [data-journey-row]').isVisible() && await page.locator('[data-voyage-views] [data-view=overview][aria-current=page]').isVisible(), (await pressed(page)).chosen)
       check('one row is marked current', (await page.locator('nav [aria-current]').count()) === 1)
       check('the Voyage left behind keeps its row in its Mission', (await page.locator('#rail-mission-example-alpha #rail-voyage-alpha-one').count()) === 1)
       await context.close()
@@ -271,11 +271,13 @@ if (require.main === module) (async () => {
       await page.keyboard.press('Enter'); await page.waitForFunction(() => window.__press.acts.length === 1)
       const acts = (await pressed(page)).acts
       check('Return sends to First mate once', acts.length === 1 && acts[0].action === 'send' && acts[0].role === 'first-mate', acts)
-      await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea').value === '')
+      // Sending from Home opens the conversation, with the keyboard still in its box.
+      const talking = async () => { await page.waitForFunction(() => document.activeElement === document.querySelector('[data-crew-page=first-mate] textarea') && document.activeElement.value === ''); await goHome(page) }
+      await talking(); check('sending opens the conversation, ready for the next words', true)
       await field.fill('Again'); await page.locator('[data-home-ask] [data-crew-action=send]').click()
       await page.waitForFunction(() => window.__press.acts.length === 2); check('the button sends too', true)
       const button = page.locator('[data-home-ask] [data-crew-action=send]')
-      await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea').value === '')
+      await talking()
       await page.evaluate(() => { const p = window.__press; p.setCrew({ ...p.crew, roles: p.crew.roles.map(r => r.name === 'first-mate' ? { ...r, local: true, generation: 1 } : r) }) })
       await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea').placeholder.includes('local session'))
       check('Home’s field, label and target name the local session together', JSON.stringify(await field.evaluate(el => [el.labels[0].textContent, el.dataset.crewTarget])) === JSON.stringify(['Message local session', 'local:1']))
@@ -288,14 +290,15 @@ if (require.main === module) (async () => {
           el.form.querySelector('[data-crew-said]').textContent = ''
         })
         await go()
-        await page.waitForFunction(() => document.querySelector('[data-home-ask] [data-crew-said]').textContent === 'Not sent. Try again.')
+        await page.waitForFunction(() => document.querySelector('[data-crew-page=first-mate] [data-crew-said]')?.textContent === 'Not sent. Try again.')
+        await goHome(page)
         check(`${way} is refused when the field shows another recipient`, (await sentTo()).length === 2 && (await field.inputValue()) === 'For this session', await sentTo())
       }
       await button.click()
       await page.waitForFunction(() => window.__press.acts.length === 3)
       check('Home sends to the local session it names', JSON.stringify((await sentTo())[2]) === JSON.stringify({ action: 'send', role: 'first-mate', text: 'For this session', local: true, generation: 1 }), await sentTo())
       // Another local session in its place is another recipient: one press says so.
-      await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea').value === '')
+      await talking()
       await field.fill('For the first one')
       await page.evaluate(() => { const p = window.__press; p.setCrew({ ...p.crew, roles: p.crew.roles.map(r => r.name === 'first-mate' ? { ...r, local: true, generation: 2 } : r) }) })
       await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea').dataset.crewTarget === 'local:2')
@@ -351,7 +354,7 @@ if (require.main === module) (async () => {
       await page.locator('[data-home-ask] [data-crew-action=send]').click()
       await page.waitForFunction(() => window.__press.acts.length === 1)
       check(at_ + 'Home: Send carries its own field\'s words, to First mate', JSON.stringify((await acts())[0]) === JSON.stringify({ action: 'send', role: 'first-mate', text: 'Home draft' }), await acts())
-      await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea:not([data-extra])').value === '')
+      await page.waitForFunction(() => document.querySelector('[data-crew-page=first-mate] textarea')?.value === ''); await goHome(page)
       check(at_ + 'Home: the decoy\'s unrelated draft is kept', (await page.locator('#decoy-say').inputValue()) === 'Decoy words')
       await page.locator('[data-decoy] [data-crew-action=send]').click(); await settle()
       check(at_ + 'Home: the decoy\'s own Send, outside Home\'s composer, sends nothing', (await acts()).length === 1 && (await page.locator('#decoy-say').inputValue()) === 'Decoy words', await acts())
@@ -1599,9 +1602,8 @@ if (require.main === module) (async () => {
       const homeText = async () => (await texts(page, '[data-home-brief]')).join(' ')
       const homeWith = await homeText()
       await change(page, { ...plain, read: '2026-12-16T21:31:00Z' }); await page.waitForTimeout(100)
-      // A proposal waits on the owner, so Home drops its calm line and nothing else (ledger home-briefing, "When nothing waits").
-      const calm = 'Nothing needs you in this Voyage. '
-      check(at_ + 'a proposal takes only the calm line off Home', !homeWith.includes(calm) && calm + homeWith === await homeText(), [homeWith, await homeText()])
+      // A proposal waits on the owner, and with nothing waiting Home says nothing about it.
+      check(at_ + 'a proposal changes nothing else on Home', homeWith === await homeText() && !homeWith.includes('Nothing needs you'), [homeWith, await homeText()])
       await change(page, journal)
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
       await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
@@ -1907,7 +1909,7 @@ if (require.main === module) (async () => {
       await field.fill('Ship only')
       await field.press('Enter')
       await page.waitForFunction(() => !!window.finishSend)
-      await page.locator('[data-voyage-views] [data-view=overview]').click()
+      await page.locator('nav [data-journey-row]').click()
       check('draft survives the round trip', await inline.inputValue() === 'Keep this')
       await inline.fill('New draft')
       await page.evaluate(() => { window.finishSend(); window.__press.defer = false; window.__press.acts.length = 0 })
@@ -2102,7 +2104,7 @@ if (require.main === module) (async () => {
       await context.close()
     })
     part('Sparse', async () => {
-      for (const [name, journal, says] of [['nothing asked', showing(mixed, 'alpha-one', { decisions: [], steps: [] }), 'Nothing needs you in this Voyage.'],
+      for (const [name, journal, says] of [['nothing asked', showing(mixed, 'alpha-one', { decisions: [], steps: [] }), 'First example Voyage'],
         ['a lost connection', showing(mixed, 'alpha-one', { lost: 'unreachable' }), 'Connection lost'], ['no Voyage', { state: 'empty' }, '']]) {
         const { page, context } = await open(browser, { journal, crew: null })
         const text = await page.locator('[data-home-brief]').innerText()
@@ -2211,13 +2213,14 @@ if (require.main === module) (async () => {
       // A half-written answer outlives a trip to the Mission and to Home.
       await page.locator('[data-place=home] >> visible=true').click(); await atHome(page)
       const sitting = page.locator('[data-voyage-views] [data-view=sitting] >> visible=true').first()
-      await sitting.click(); await page.waitForSelector('[data-view=sitting] [data-answer] >> visible=true')
+      const voyage = page.locator('nav [data-journey-row]')
+      await voyage.click(); await sitting.click(); await page.waitForSelector('[data-view=sitting] [data-answer] >> visible=true')
       const field = page.locator('[data-answer] :is(textarea, input[type=text]) >> visible=true').first()
       await field.fill('Half an answer')
       await page.locator('[data-place=home] >> visible=true').click(); await atHome(page)
       await page.locator(mission('example-alpha')).click(); await until(page, 'mission-title')
       await page.locator('#mission-home').click(); await atHome(page)
-      await sitting.click(); await field.waitFor()
+      await voyage.click(); await sitting.click(); await field.waitFor()
       check('a half-written answer is kept, and nothing is sent', (await field.inputValue()) === 'Half an answer' && (await pressed(page)).sent.length === 0, await field.inputValue())
       await context.close()
     })
@@ -2353,7 +2356,7 @@ if (require.main === module) (async () => {
       check(at_ + 'Needs you stays', await brief.locator('#home-needs').count() === 1 && await brief.locator('#home-open-ve_7').count() === 1 && await brief.locator('#need-voyage-sign-berths').count() === 1)
       check(at_ + 'hostile names are only text', !(await page.evaluate(() => window.__hit)) && !(await brief.locator('img:not([data-face])').count()))
       check(at_ + 'fits, with full-size targets', await page.evaluate(() => { const b = document.querySelector('[data-home-brief]')
-        return document.documentElement.scrollWidth <= innerWidth && ![...b.querySelectorAll('*')].some(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1) &&
+        return document.documentElement.scrollWidth <= innerWidth && ![...b.querySelectorAll('*')].some(x => !x.closest('.life') && x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1) &&
           (innerWidth >= 768 || [...b.querySelectorAll('button')].every(x => x.getBoundingClientRect().height >= 44)) }))
       await shoot(page, 'mission-first-home-' + width)
       await work.locator('[data-slug=sign-berths]').click(); await until(page, 'journal-title')

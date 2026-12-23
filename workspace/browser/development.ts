@@ -4206,7 +4206,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
         if (key !== draftKey(name)) return
         // The field that sent, or else the only one left for the role. Never another place's draft.
         const left = [...main.querySelectorAll<HTMLTextAreaElement>(`textarea[data-crew-composer="${CSS.escape(name)}"]`)].filter(x => !x.closest('[data-voyage-contact]'))
-        const now = left.includes(field) ? field : left.length === 1 ? left[0] : undefined
+        const now = left.includes(field) ? field : pageField(name) ?? (left.length === 1 ? left[0] : undefined)
         if (now) now.value = ''
       }
       render()

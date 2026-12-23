@@ -210,8 +210,9 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(text(sitting), /Publish a Nightly tonight\?.*data-source>Reported by First mate · Asked \d/s)
   // The recorder is named when it is not the verifier.
   assert.match(text(html), /data-step="r1".*Engine implementer · Claude<\/p>/s)
-  assert.match(text(html), /data-verification>Verified by Architecture reviewer at b1407f4c0ffee · reported by First mate · Accepted by First mate</)
-  assert.match(html, /<code data-short title="b1407f4c0ffee">b1407f4c0ffee<\/code>/)
+  // The plan names who checked and who accepted. The step's page has the commit and who reported it.
+  assert.match(text(html), /data-verification>Checked by Architecture reviewer · Accepted by First mate</)
+  assert.match(whole(view), /<code data-short title="b1407f4c0ffee">b1407f4c0ffee<\/code>/)
   assert.match(html, /data-step="r1"(?:(?!<article).)*<span class="phase"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Done<\/span>/s)
   const r1html = stepHTML(v, 'r1'), d1html = stepHTML(v, 'd1')
   assert.match(r1html, /<code title="[^"]*\/repo\/same.rs">same.rs<\/code>&nbsp;· <span data-hash="matches">Matches the record.*Changed since recorded.*Missing.*outside.log<\/code>&nbsp;· <span data-hash="unchecked">Not checked/s)

@@ -103,7 +103,7 @@ const step = (id, status, more = {}) => ({ id, title: 'Step ' + id, status, orde
 test('Home shows the Voyage read and its Mission, and leaves out what isn\'t recorded', () => {
   const html = homeHTML(ready([v('a', 'mission:operator-loop')]), 'operator-loop')
   assert.match(html, /data-mission="operator-loop"/)
-  assert.equal(words(html), 'Nothing needs you. The crew will ask here when something does. Missions Operator loop Voyage a Open')
+  assert.equal(words(html), 'Missions Operator loop Voyage a Open')
   assert(!/data-home-needs|data-home-underway|blockquote/.test(html))
   assert.match(html, /id="home-continue" data-home-continue/)
 })
@@ -142,22 +142,7 @@ test('Home says a list not read or a lost Engine, and doesn\'t claim nothing is 
   }
 })
 
-test('Home\'s calm line speaks for the Ship only when it has no other Voyage, and never while something waits', () => {
-  const whole = /Nothing needs you\. The crew will ask here when something does\./, here = /Nothing needs you in this Voyage\./, any = /Nothing needs you/
-  const assigned = step('s1', 'running', { assignment: { entry: 'a1', holder, checks: [] } })
-  const proposed = { revision: 1, steps: [assigned], localChange: { copy: 'proposed', check: 'not-run', voyage: 'a', revision: 1, step: 's1', entry: 'a1' } }
-  for (const ship of [false, true]) for (const sitting of [{}, undefined]) {
-    const html = (b, more) => homeHTML(ready([v('a', 'ship'), ...(b ? [{ ...v('b', 'ship'), ...b }] : [])], 'a', { sitting, ...more }), undefined, !!sitting, ship)
-    assert.match(html(), whole)
-    // Another Voyage's `waiting` leaves out acceptances, so 0 there never speaks for the Ship. Nor does a list not read.
-    for (const said of [html({ waiting: 0 }), html({}), html(undefined, { voyages: undefined })]) {
-      assert.match(said, here)
-      assert.doesNotMatch(said, whole)
-    }
-    assert.doesNotMatch(html({ waiting: 1 }), any)
-    // The same step without its proposal is calm, so only the proposal takes the line away.
-    assert.match(html(undefined, { ...proposed, localChange: undefined }), whole)
-    for (const b of [undefined, { waiting: 0 }]) for (const more of [proposed, { lost: 'unreachable' }, { partial: true },
-      { decisions: [{ entry: 'd1', question: 'Q?', options: [], waiting: 'owner' }] }]) assert.doesNotMatch(html(b, more), any)
-  }
+test('Home never says that nothing needs the owner: another Voyage may hold an acceptance it cannot count', () => {
+  for (const ship of [false, true]) for (const sitting of [{}, undefined]) for (const b of [undefined, {}, { waiting: 0 }, { waiting: 1 }])
+    assert.doesNotMatch(homeHTML(ready([v('a', 'ship'), ...(b ? [{ ...v('b', 'ship'), ...b }] : [])], 'a', { sitting }), undefined, !!sitting, ship), /Nothing needs you/)
 })
