@@ -4,6 +4,32 @@ import { node, type Sent } from './reports'
 export type Aim = { el: Element; name: string }
 type Kept = Sent & { picture?: boolean }
 
+// Where its outline goes. Words with no box of their own can stand in a row far wider than they are.
+function boxOf(el: Element): DOMRect {
+  const all = el.getBoundingClientRect(), look = getComputedStyle(el), edge = [look.borderTopWidth, look.borderBottomWidth, look.borderLeftWidth, look.borderRightWidth]
+  const inline = (e: Element) => getComputedStyle(e).display.startsWith('inline') && !e.matches('button,input,textarea,select,img')
+  // A line of a Page, whatever stands before its words, up to where they end.
+  const line = el.matches('[data-page-block]') && el.querySelector('[data-words]')
+  if (line) {
+    const words = boxOf(line)
+    return new DOMRect(all.x, all.y, Math.min(all.right, words.right) - all.x, all.height)
+  }
+  const plain = look.backgroundImage === 'none' && /^rgba\(.*, 0\)$/.test(look.backgroundColor) && !edge.some(w => parseFloat(w))
+  // A field shows no text to measure in place. One with no box, such as a Page's title, is measured by its font.
+  if (plain && el instanceof HTMLTextAreaElement && el.value.trim()) {
+    const pen = document.createElement('canvas').getContext('2d')!
+    pen.font = look.font
+    pen.letterSpacing = look.letterSpacing
+    return new DOMRect(all.x, all.y, Math.min(all.width, Math.max(...el.value.split('\n').map(x => pen.measureText(x).width))), all.height)
+  }
+  if (!plain || !el.textContent?.trim() || ![...el.querySelectorAll('*')].every(inline)) return all
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  const words = range.getBoundingClientRect(), x = Math.max(all.x, words.x), y = Math.max(all.y, words.y)
+  const right = Math.min(all.right, words.right), low = Math.min(all.bottom, words.bottom)
+  return right > x && low > y ? new DOMRect(x, y, right - x, low - y) : all
+}
+
 // Point, click, type, Return. It works over anything the app shows, and nothing under it hears a press.
 export function noteMode<T extends Aim>(root: HTMLElement, port: {
   aim(hit: Element): T
@@ -18,7 +44,7 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
   function start(only?: T, back?: HTMLElement) {
     stop?.()
     const layer = node('div', '', 'noteMode'), ring = node('div', '', 'noteRing'), tag = node('span', '', 'noteTag'), bar = node('p', '', 'noteBar'), box = node('div', '', 'noteWrite')
-    const field = node('textarea'), hint = node('small', 'Return saves. Shift-Return is a new line.')
+    const field = node('textarea'), hint = node('small', 'Return sends. Shift-Return is a new line.')
     const held = back ?? (document.activeElement instanceof HTMLElement ? document.activeElement : undefined)
     layer.popover = 'manual'
     bar.setAttribute('role', 'status')
@@ -45,7 +71,7 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
     }
     function draw() {
       if (over) return
-      const r = at?.el.isConnected ? at.el.getBoundingClientRect() : undefined
+      const r = at?.el.isConnected ? boxOf(at.el) : undefined
       ring.hidden = !r
       tag.hidden = !r || writing
       if (!r || !at) return
@@ -82,7 +108,7 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
       field.setAttribute('aria-label', 'Note on ' + mine.name)
       field.value = left + waiting
       left = waiting = ''
-      hint.textContent = 'Return saves. Shift-Return is a new line.'
+      hint.textContent = 'Return sends. Shift-Return is a new line.'
       delete hint.dataset.failed
       draw()
       field.focus({ preventScroll: true })
