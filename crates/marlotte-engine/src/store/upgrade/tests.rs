@@ -1632,22 +1632,68 @@ fn going_back_to_10_keeps_the_answers_to_the_decisions_it_keeps() {
     assert_ne!(again[1]["id"], first[1]["id"], "the Page was archived again");
 }
 
-/// An assignment outlives a rollback to 9, and the Ship it named does not. Its repeat is refused rather than answered.
+/// An assignment outlives a rollback to 9, and the Ship it named does not. Its repeat puts the Ship back and says so,
+/// whether or not the work is handed back, and whether or not the Engine at 9 kept an answer to a repeat of its own.
 #[test]
-fn a_repeated_assignment_whose_ship_was_not_kept_is_refused() {
-    let (dir, home, backup) = used_home_from_9();
-    let input = json!({"voyage": "after", "kind": "assignment", "level": "recorded", "ship": "marlotte",
-        "body": {"step": "t", "holder": {"role": "builder"}}});
-    let repeat = || {
-        let call = marlotte_engine_api::Call::new("voyage.record", input.clone()).with_idempotency_key("assign");
-        crate::Engine::open(&home).unwrap().dispatch(call, &owner_of(&home))
-    };
-    let first = repeat();
-    assert!(first.ok && repeat().result == first.result, "{:?}", first.error);
-    rollback(&home, &backup, &dir.path().join("export")).unwrap();
-    upgraded_from_9(&home);
-    let error = repeat().error.unwrap();
-    assert_eq!(error.details["reason"], "needs_ship", "{}", error.message);
+fn a_repeated_assignment_gets_the_ship_that_was_not_kept_back() {
+    for (handed_back, answered_at_9) in [(false, false), (true, false), (false, true), (true, true)] {
+        let at = format!("handed back {handed_back}, answered at 9 {answered_at_9}");
+        let (dir, home, backup) = used_home_from_9();
+        let send = |op: &str, key: &str, input: Value| {
+            let call = marlotte_engine_api::Call::new(op, input).with_idempotency_key(key);
+            crate::Engine::open(&home).unwrap().dispatch(call, &owner_of(&home))
+        };
+        let input = json!({"voyage": "after", "kind": "assignment", "level": "recorded", "ship": "marlotte",
+            "body": {"step": "t", "holder": {"role": "builder"}}});
+        let repeat = || send("voyage.record", "assign", input.clone());
+        let first = repeat().result.unwrap();
+        assert_eq!(repeat().result.unwrap(), first, "{at}");
+        assert!(first.get("ship_restored").is_none(), "{at}");
+        let id = first["id"].as_str().unwrap();
+        if handed_back {
+            let done = json!({"voyage": "after", "kind": "handback", "level": "recorded", "body": {"assignment": id, "outcome": "done"}});
+            assert!(send("voyage.record", "done", done).ok, "{at}");
+        }
+        // The kept answer, as an Engine at 9 writes it again when the call is repeated there.
+        let store = home.join(STORE);
+        let columns = "caller_kind, caller_id, key, op, v, at, reply, call";
+        let answer = "key = 'assign'";
+        let conn = Connection::open(&store).unwrap();
+        conn.execute_batch(&format!("ATTACH '{}' AS aside; CREATE TABLE aside.kept AS SELECT {columns} FROM idempotency WHERE {answer};",
+            dir.path().join("aside").display())).unwrap();
+        drop(conn);
+        rollback(&home, &backup, &dir.path().join("export")).unwrap();
+        if answered_at_9 {
+            let conn = Connection::open(&store).unwrap();
+            conn.execute_batch(&format!("ATTACH '{}' AS aside; INSERT INTO idempotency ({columns}) SELECT {columns} FROM aside.kept;",
+                dir.path().join("aside").display())).unwrap();
+        }
+        upgraded_from_9(&home);
+
+        // Until then a plan is refused, and nothing says to replace the assignment.
+        let plan = json!({"ship": "marlotte", "assignment": id, "base": 0, "does": "t", "areas": ["a"], "reviewer": "checker"});
+        let error = send("rules.plan", "plan-1", plan.clone()).error.unwrap();
+        assert_eq!(error.details["reason"], "needs_ship", "{at}: {}", error.message);
+        assert!(error.message.contains("again, unchanged") && !error.message.contains("replaces"), "{at}: {}", error.message);
+
+        // Another call under the key puts nothing back.
+        let mut other = input.clone();
+        other["ship"] = json!("elsewhere");
+        assert_eq!(send("voyage.record", "assign", other).error.unwrap().details["reason"], "idempotency_key_reused", "{at}");
+
+        let count = || read_only(&store).unwrap().query_row("SELECT count(*) FROM voyage_entries", [], |r| r.get::<_, u32>(0)).unwrap();
+        let entries = count();
+        let again = repeat();
+        assert!(again.ok, "{at}: {:?}", again.error);
+        let again = again.result.unwrap();
+        assert_eq!((&again["id"], &again["seq"], &again["ship_restored"]), (&first["id"], &first["seq"], &json!("marlotte")), "{at}");
+        assert_eq!(repeat().result.unwrap(), again, "{at}: the kept answer is the new one");
+        assert_eq!(count(), entries, "{at}: no second entry");
+        let ship: String = read_only(&store).unwrap().query_row("SELECT ship FROM assignment_ship WHERE assignment = ?1", [id], |r| r.get(0)).unwrap();
+        assert_eq!(ship, "marlotte", "{at}");
+        let planned = send("rules.plan", "plan-2", plan);
+        assert!(planned.error.as_ref().is_none_or(|e| e.details["reason"] != "needs_ship"), "{at}: {:?}", planned.error);
+    }
 }
 
 /// Every call that changes something is either one 9 can hold the record of, or in [`ANSWERS`]. A new one must choose.

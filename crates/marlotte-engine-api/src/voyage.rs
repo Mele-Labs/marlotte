@@ -410,6 +410,10 @@ fn leave_out_return(value: &mut serde_json::Value) {
 pub struct Recorded {
     pub id: String,
     pub seq: u64,
+    /// The Ship this repeat put back on the assignment, which had lost it when the store went back to an older schema.
+    #[cfg(crew_messaging)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ship_restored: Option<String>,
 }
 
 /// One journal entry as the Engine holds it.

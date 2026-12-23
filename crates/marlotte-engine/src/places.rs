@@ -14,8 +14,9 @@ use crate::engine::Ctx;
 use crate::registry;
 use crate::store::Internal;
 
-#[path = "places/looks.rs"]
+#[path = "places/layouts.rs"]
 pub(super) mod layouts;
+#[path = "places/looks.rs"]
 pub(super) mod looks;
 
 type Result<T> = std::result::Result<T, EngineError>;

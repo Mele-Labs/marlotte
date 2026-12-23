@@ -1554,6 +1554,13 @@ pub(crate) fn remembered(
     .transpose()
 }
 
+/// Drops the kept answer to a call, so the reply made in its place can be kept.
+#[cfg(crew_messaging)]
+pub(crate) fn forget(conn: &Connection, caller: &Caller, key: &str) -> Result<(), EngineError> {
+    let (kind, id) = idempotency_id(caller);
+    conn.execute("DELETE FROM idempotency WHERE caller_kind = ?1 AND caller_id = ?2 AND key = ?3", params![kind, id, key]).map(drop).internal()
+}
+
 pub(crate) fn remember(
     conn: &Connection,
     caller: &Caller,

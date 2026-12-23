@@ -609,6 +609,14 @@ impl Engine {
                     );
                     return refuse(&conn, receipt, error, now);
                 }
+                #[cfg(crew_messaging)]
+                Ok(Some(first)) => match crate::journal::answer_lost_its_ship(&conn, op.name, &call.input, &first.reply) {
+                    Ok(false) => return first.reply,
+                    // The journal puts the Ship back, and that reply replaces this one.
+                    Ok(true) => {}
+                    Err(error) => return refuse(&conn, receipt, error, now),
+                },
+                #[cfg(not(crew_messaging))]
                 Ok(Some(first)) => return first.reply,
                 Err(error) => return refuse(&conn, receipt, error, now),
             }
