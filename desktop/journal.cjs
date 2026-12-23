@@ -604,7 +604,8 @@ async function open(pkg, handle, broadcast, options = {}) {
     changed: state => { if (!closed) { broadcast('voyage-changed'); if (state === 'recorded' || state === 'stale') void readBack() } },
   })
 
-  const quiz = Sitting && require('./quiz.cjs').open(cfg, { read: voyage => entries(cfg, voyage), changed: () => { if (!closed) broadcast('voyage-changed') } })
+  const quiz = Sitting && require('./quiz.cjs').open(cfg, { read: voyage => entries(cfg, voyage), changed: () => { if (!closed) broadcast('voyage-changed') },
+    here: () => view?.state === 'ready' && view.voyage.status === 'open' ? { slug: view.voyage.slug, title: view.voyage.title, goal: view.voyage.goal } : undefined })
 
   // Main-only selection lifetime. This pins what was observed, never grants
   // an Engine capability or substitutes for the host's workspace lease.
@@ -1040,8 +1041,10 @@ async function open(pkg, handle, broadcast, options = {}) {
   })
   if (quiz) handle('quiz-act', async (sender, request) => {
     need(view?.state === 'ready' && request && request.voyage === view.voyage.slug)
-    if (request.action === 'ask') return quiz.startQuiz(request.voyage)
-    try { quiz.act(request, request.voyage) } catch (error) {
+    if (request.action === 'ask') return quiz.startQuiz(request.voyage, sender)
+    if (request.action === 'tell') return quiz.finish(request.voyage, sender, true)
+    if (request.action === 'claim') return quiz.claim(request.voyage, request.at)
+    try { quiz.act(request, request.voyage); quiz.finish(request.voyage, sender).catch(() => {}) } catch (error) {
       if (error instanceof Sitting.TooLong) return 'too-long'
       if (error instanceof Sitting.Unsaved) return 'not-saved'
       throw error
@@ -1123,7 +1126,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     dismiss() { forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview() },
     refresh: () => refresh(true),
     sitting,
-    // offer(), connect(), startQuiz() and answers() are for the First mate conversation. See quiz.cjs.
+    // First mate's conversation joins it with connect(). See quiz.cjs.
     quiz,
     // Pending journal work finished, the journal still open: a quit can be cancelled.
     idle: () => Promise.all([sitting?.idle(), quiz?.idle()]),

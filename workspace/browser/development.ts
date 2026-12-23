@@ -9,7 +9,7 @@ import { messageBody } from '../components/presentation'
 import { corrections, inboxLabel, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
 import { draftOf, drafted, itemOf, panels, templates, type Talk } from '../components/discussion'
 import { crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
-import { quizHTML } from '../components/quiz'
+import { quizHTML, quizOpen, railQuiz } from '../components/quiz'
 import { attachQuiz } from './quiz'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
@@ -1542,7 +1542,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   rail.setAttribute('aria-describedby', 'rail-voyages')
   rail.innerHTML = entry.innerHTML
   // The open Voyage's views in the rail: Overview, the Sitting while a decision waits, and Review.
-  const views = { overview: document.createElement('li'), sitting: document.createElement('li'), review: document.createElement('li') }
+  const views = { overview: document.createElement('li'), sitting: document.createElement('li'), quiz: document.createElement('li'), review: document.createElement('li') }
   if (port.journal) {
     rail.innerHTML = railOpen()
     for (const [name, li] of Object.entries(views)) {
@@ -1554,7 +1554,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     }
     views.overview.innerHTML = railOverview()
     views.review.innerHTML = railReview()
-    views.sitting.hidden = views.review.hidden = true
+    views.sitting.hidden = views.quiz.hidden = views.review.hidden = true
     expand(rail, true)
   }
   // Where in the Voyage the pane is: its overview, the Sitting on a chosen decision, the
@@ -1568,7 +1568,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // lists the Voyages. The background Voyage must not become a second selection.
   const directory = document.documentElement.hasAttribute('data-mission-directory')
   const missionItems = new Map<string, HTMLLIElement>()
-  const shown = () => !port.journal ? rail : place.view === 'mission' ? missionItems.get(place.mission) ?? homeNav : views[place.view === 'step' || place.view === 'quiz' ? 'overview' : place.view]
+  const shown = () => !port.journal ? rail : place.view === 'mission' ? missionItems.get(place.mission) ?? homeNav : views[place.view === 'step' ? 'overview' : place.view]
   const label = (id: string, text: string) => {
     const li = document.createElement('li')
     li.setAttribute('role', 'none')
@@ -1856,7 +1856,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     crumb.hidden = gap.hidden = true
     for (const el of [shown(), menu, ...missionItems.values()]) el.removeAttribute('aria-current')
     // Left with nothing listed, the Sitting leaves the rail.
-    if (port?.journal && (place.view === 'sitting' || place.view === 'mission')) { place = { view: 'overview' }; sync?.() }
+    if (port?.journal && (place.view === 'sitting' || place.view === 'quiz' || place.view === 'mission')) { place = { view: 'overview' }; sync?.() }
     rove(tree)
   }
   // Set where the journal is drawn; it redraws the pane and the rail for `place`.
@@ -2664,7 +2664,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       }
       if (!pane.hidden) main.scrollTop = top
     }
-    let sittingItem = ''
+    let sittingItem = '', quizItem = ''
     // Which crew snapshot the pane was last drawn with, exactly (crewReviewKey); kept here, never in the page.
     let reviewShown = ''
     // In a snapshot: its disclosures by position, which summary had focus, and the first line
@@ -2697,6 +2697,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       now: () => lastView?.state === 'ready' ? { slug: lastView.voyage.slug, quiz: lastView.quiz } : undefined,
       draw: () => render(lastView), read: () => observe(),
       open: () => go({ view: 'quiz' }), leave: () => void go({ view: 'overview' }),
+      converse: () => void crew?.talk(firstMate),
+      openIn: async slug => {
+        if (!(lastView?.state === 'ready' && lastView.voyage.slug === slug)) await choose(slug)
+        if (lastView?.state === 'ready' && lastView.voyage.slug === slug) await go({ view: 'quiz' })
+      },
     })
     const render = (view: JournalView | null) => {
       if (!port.journal) return
@@ -2711,6 +2716,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       viewTitle = place.view === 'mission' ? (grouped(view?.voyages ?? []).missions.get(place.mission)?.[0]?.missionTitle || place.mission) : step?.title ?? { overview: 'Overview', sitting: 'Sitting', review: 'Review', step: 'Overview', quiz: 'Quiz' }[place.view]
       // The Sitting is listed while a decision waits or an answer is in flight, and while it is shown.
       views.sitting.hidden = !(view?.state === 'ready' && (sittingListed(view) || place.view === 'sitting'))
+      const asks = view?.state === 'ready' ? view.quiz : undefined, quizRow = railQuiz(asks)
+      views.quiz.hidden = !(quizOpen(asks) || place.view === 'quiz')
+      if (quizRow !== quizItem) views.quiz.innerHTML = quizItem = quizRow
       // Redrawn only when it changes: a click on it must still find its row, so the narrow rail closes.
       const item = railSitting(view)
       if (item !== sittingItem) views.sitting.innerHTML = sittingItem = item
@@ -2880,7 +2888,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       rail.onclick = event => {
         expand(rail, true)
         const view = (event.target as Element).closest<HTMLElement>('[data-view]')?.dataset.view
-        void go(view === 'sitting' ? { view: 'sitting', chosen: place.chosen } : { view: view === 'review' ? 'review' : 'overview' })
+        void go(view === 'sitting' ? { view: 'sitting', chosen: place.chosen } : { view: view === 'review' || view === 'quiz' ? view : 'overview' })
       }
     }
     return { select, leave, menu, needsYou: port.journal ? needsYou : undefined, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false }

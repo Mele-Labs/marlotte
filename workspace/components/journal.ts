@@ -3,7 +3,7 @@ import { harbor } from './harbor'
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { begun, talkActions, talkCollapsed, talkPanel, talkState, type Subject, type Talk } from './discussion'
 import { chart } from './plan-chart'
-import { quizLine, quizOpen, type Quiz } from './quiz'
+import { quizLine, quizOpen, type Asking, type Quiz } from './quiz'
 import { escape as e, icon, roleFace, type Icon } from '../design/ui'
 
 // The desktop's projection of one Voyage's Engine journal, and the Sitting's two
@@ -1676,7 +1676,7 @@ function handbackLine(x: Handback, sitting: Ready['sitting'], settled = false): 
 }
 
 // `talk` is the owner's local state for Explain, Discuss, Clarify and Dismiss under Needs you.
-export function journalHTML(v: JournalView | null, talk?: Talk, asking = false): string {
+export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking): string {
   if (!v || v.state !== 'ready') {
     const body = !v ? 'Reading the journal…'
       : v.state === 'empty' ? 'No Voyage recorded for this Ship.'

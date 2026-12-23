@@ -15,7 +15,6 @@ const { MARLOTTE_TOOLS_CLI: CLI, MARLOTTE_FLEET_HOME: HOME, MARLOTTE_BINDING_FIL
 const VERSION = { 'voyage.list': 1, 'voyage.entries': 2, 'voyage.record': 2 }
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const STATES = ['waiting', 'queued', 'running', 'done', 'failed', 'held']
-const LONGEST = 300 // seconds a call may wait for the owner's answers
 
 // Said to First mate as the tool's failure.
 class Said extends Error { constructor(message, reason) { super(message); this.reason = reason } }
@@ -200,19 +199,14 @@ const tools = [
   { name: 'quiz_ask', input: O({ voyage: VOYAGE, questions: { ...L(O({ question: S('One short question.'), why: S('What the answer changes.'),
     choices: { ...L(O({ choice: S('A few words.'), about: S('What it means for them.'), recommended: { type: 'boolean' } }, ['choice'])), minItems: 2, maxItems: 6 },
     reason: S('Why you recommend it.'), several: { type: 'boolean', description: 'More than one can be picked.' } }, ['question', 'choices'])), minItems: 1, maxItems: 5 } }, ['voyage', 'questions']),
-    description: 'Put a short quiz to the owner on a Voyage, before you plan. Ask only what would change the plan and isn’t already decided there. If nothing would, don’t ask. They can also answer in their own words or skip. Then use quiz_answers.',
+    description: 'Put a short quiz to the owner on a Voyage, before you plan. Ask only what would change the plan and isn’t already decided there. If nothing would, don’t ask. They can also answer in their own words or skip. Then end your turn: their answers come to you as their next message.',
     async call({ voyage, questions }) {
       if ((await read(voyage)).about.body.status !== 'open') throw new Said('This Voyage isn’t open, so the owner wouldn’t see a quiz on it.')
       return { ...await app({ op: 'quiz.ask', voyage, questions }), asked: true, where: 'On the Voyage’s page in Marlotte.' }
     } },
-  { name: 'quiz_answers', reads: true, input: O({ voyage: VOYAGE, wait_seconds: { type: 'integer', minimum: 0, maximum: LONGEST, description: 'Wait this long for the owner to finish. 0 by default. While you wait they can’t reach you here.' } }, ['voyage']),
-    description: 'Read the owner’s answers to the newest quiz on a Voyage. Plan only once done is true. Each answer is already recorded as their decision, so don’t record it again.',
-    async call({ voyage, wait_seconds: wait = 0 }) {
-      for (const until = Date.now() + Math.min(LONGEST, Math.max(0, Number(wait) || 0)) * 1000; ; await sleep(1000)) {
-        const said = await app({ op: 'quiz.answers', voyage })
-        if (said.done || Date.now() >= until) return said
-      }
-    } },
+  { name: 'quiz_answers', reads: true, input: O({ voyage: VOYAGE }, ['voyage']),
+    description: 'Read the owner’s answers to the newest quiz on a Voyage, such as in a later session. Plan only once done is true. Each answer is already recorded as their decision, so don’t record it again.',
+    call: ({ voyage }) => app({ op: 'quiz.answers', voyage }) },
 ]
 
 const INSTRUCTIONS = 'You work in Marlotte with the owner. A Ship holds Missions, which hold Voyages. A Voyage is one goal with its brief, plan, decisions and results. ' +

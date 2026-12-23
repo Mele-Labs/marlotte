@@ -30,7 +30,7 @@ async function open() {
   const run = (step, value) => new Promise((resolve, reject) => { asked.set(++last, { resolve, reject }); child.stdin.write(JSON.stringify({ id: last, step, value }) + '\n') })
   const evaluate = text => run('evaluate', text)
   const until = async (text, what = text, ms = 15_000) => {
-    for (const end = Date.now() + ms; Date.now() < end; await wait(50)) if (await evaluate(`Boolean(${text})`)) return
+    for (const end = Date.now() + ms; Date.now() < end; await wait(50)) if (await evaluate(`Promise.resolve(${text}).then(Boolean)`)) return
     if (shots) await run('shot', path.join(shots, 'failed.png'))
     throw Error('waited for ' + what + ' | ' + await evaluate('document.querySelector("main").innerText.slice(0, 1500)'))
   }
@@ -138,13 +138,14 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await me.click('#test-quiz')
   await me.says('Who should get a reminder?')
   await me.shot('3-quiz')
-  const waiting = fm.use('quiz_answers', { voyage, wait_seconds: 60 })
   for (const question of questions) {
     await me.says(question.question)
     await me.evaluate(`[...document.querySelectorAll('[data-quiz] label, [data-quiz-form] label')].find(l => l.textContent.includes(${JSON.stringify(question.choices[0].choice)})).click()`)
     await me.click('button[data-quiz-press]:not([data-quiz-skip])')
   }
-  const answers = await waiting
+  // First mate hears the answers as the owner's next message, and can read them again.
+  await me.until(`window.offlineVoyage.crew.read().then(v => v.roles.find(r => r.name === 'first-mate').thread.some(i => i.kind === 'you' && i.text.includes('Everyone with a class')))`, 'the answers in the conversation')
+  const answers = await fm.use('quiz_answers', { voyage })
   assert.equal(answers.done, true)
   assert.deepEqual(answers.answers.map(a => a.answer), ['Everyone with a class', 'On the lock screen'])
   await me.shot('4-answered')
@@ -190,11 +191,9 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.deepEqual([both.title, both.plan.steps[1].status], ['Class reminders', 'running'])
 
   // With the app closed, Voyages still work and the quiz says why it can't.
-  const closing = me.run('quit').catch(() => {})
-  await wait(500)
-  await me.click('[data-crew-action=quit]').catch(() => {})
-  await Promise.race([Promise.all([gone(app), closing]), wait(15_000)])
-  if (gone(app)) app.kill('SIGKILL')
+  await me.until(`window.offlineVoyage.crew.read().then(v => v.roles.find(r => r.name === 'first-mate').status === 'idle')`)
+  me.run('quit').catch(() => {})
+  await gone(app)
   await fm.refused('quiz_answers', { voyage }, /has to be open/)
   // The session's role ended with it, and a tool never becomes someone else.
   await fm.refused('voyage_step', { voyage, step: 's1', state: 'held' }, /./)
