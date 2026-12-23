@@ -1,4 +1,4 @@
-import { escape as e } from '../design/ui'
+import { escape as e, icon } from '../design/ui'
 
 // Explain, Discuss, Clarify and Dismiss on something that asks the owner, where it appears
 // (docs/crew/inline-discussion.md). The host builds each Subject from records it read and
@@ -82,11 +82,13 @@ export const begun = (t: Talk | undefined, s: Subject) => t?.open?.item === item
 
 const shownPanel = (s: Subject, t: Talk | undefined) => t?.open?.item === itemOf(s) ? t.open.panel : undefined
 
-// The four actions, after the item's own Open. Each names the item it acts on. Dismiss is only for one that still waits.
+// Discuss, after the item's own Open, and what is done less often behind More. Each names the item
+// it acts on. Dismiss is only for one that still waits. Explain and Clarify are gone from here; one
+// the owner had already written in keeps its button, so their words can still be read.
 export function talkActions(s: Subject, t: Talk | undefined, describedBy: string, waits = true): string {
-  const k = e(s.key)
-  const shown = shownPanel(s, t)
-  return `<div data-talk-actions>${panels.map(p => `<button type="button" id="talk-${p}-${k}" data-talk="${p}" data-talk-key="${k}" aria-expanded="${shown === p}"${shown === p ? ` aria-controls="talk-panel-${k}"` : ''} aria-describedby="${e(describedBy)}">${names[p]}</button>`).join('')}${waits ? `<button type="button" id="talk-dismiss-${k}" data-talk="dismiss" data-talk-key="${k}" aria-describedby="${e(describedBy)}">Dismiss</button>` : ''}</div>`
+  const k = e(s.key), shown = shownPanel(s, t)
+  const kept = panels.filter(p => p === 'discuss' || shown === p || t?.drafts.get(draftOf(s, p))?.edited)
+  return `<div data-talk-actions>${kept.map(p => `<button type="button" id="talk-${p}-${k}" data-talk="${p}" data-talk-key="${k}" aria-expanded="${shown === p}"${shown === p ? ` aria-controls="talk-panel-${k}"` : ''} aria-describedby="${e(describedBy)}">${names[p]}</button>`).join('')}${waits ? `<button type="button" id="talk-more-${k}" data-talk="more" data-talk-key="${k}" aria-haspopup="menu" aria-label="More" title="More" aria-describedby="${e(describedBy)}">${icon('more')}</button>` : ''}</div>`
 }
 
 // A dismissed item keeps its row, its count and its Open. Reopen undoes it.

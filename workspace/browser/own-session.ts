@@ -1,4 +1,5 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
+import { menuUnder } from './page-list'
 import { ownAboutHTML, ownBarHTML, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
 
 // The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
@@ -244,6 +245,7 @@ export function ownConversation(port: OwnPort, name: string) {
     const action = b.dataset.ownAct!, id = row?.dataset.id
     if (action === 'about') { say(undefined); return field.focus() }
     if (action === 'send') return void send()
+    if (action === 'more') return menuUnder(document.querySelector<HTMLElement>('main-host')!, b, 'Conversation', [['New conversation', () => void act({ action: 'new' }), busy()]])
     if (action === 'answers' && id) {
       const i = items.get(id), answers: Record<string, string> = {}
       const all = i?.kind === 'tool' && Array.isArray(i.input.questions) ? i.input.questions as Array<{ question: string }> : []

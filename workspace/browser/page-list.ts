@@ -91,42 +91,52 @@ export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore
   paint()
 }
 
+// A small menu at a point: what can be done with one thing. Closing it goes back to where he was.
+export function popMenu(root: HTMLElement, label: string, items: [name: string, run: () => void, off?: boolean][], x: number, y: number) {
+  const from = document.activeElement as HTMLElement | null
+  const box = document.createElement('dialog')
+  box.dataset.moduleMenu = ''
+  box.setAttribute('aria-label', label)
+  const close = (back = true) => {
+    box.remove()
+    if (back && from?.isConnected) from.focus({ preventScroll: true })
+  }
+  for (const [name, run, off] of items) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.textContent = name
+    b.disabled = !!off
+    b.onclick = () => { close(false); run() }
+    box.append(b)
+  }
+  box.oncancel = ev => { ev.preventDefault(); close() }
+  box.onclick = ev => { ev.stopPropagation(); if (ev.target === box) close() }
+  box.onkeydown = ev => {
+    const all = [...box.querySelectorAll<HTMLButtonElement>('button:enabled')], at = all.indexOf(document.activeElement as HTMLButtonElement)
+    const to = ev.key === 'ArrowDown' ? at + 1 : ev.key === 'ArrowUp' ? at - 1 : ev.key === 'Home' ? 0 : ev.key === 'End' ? -1 : undefined
+    if (to === undefined || !all.length) return
+    ev.preventDefault()
+    all.at(to % all.length)!.focus()
+  }
+  root.append(box)
+  box.showModal()
+  const size = box.getBoundingClientRect()
+  box.style.left = Math.max(8, Math.min(x, innerWidth - size.width - 8)) + 'px'
+  box.style.top = Math.max(8, Math.min(y, innerHeight - size.height - 8)) + 'px'
+}
+// The same menu under the button that opens it, its right edge on the button's.
+export function menuUnder(root: HTMLElement, button: HTMLElement, label: string, items: Parameters<typeof popMenu>[2]) {
+  const at = button.getBoundingClientRect()
+  popMenu(root, label, items, at.left, at.bottom)
+}
+
 // A Page row's menu, from its button or a right click, wherever the row is.
 export function pageMenu(root: HTMLElement, does: { open(r: Pick<ListRow, 'draft' | 'page'>): void; rename(r: Pick<ListRow, 'draft' | 'page'>): void; discard(draft: string): void }) {
   function show(row: HTMLElement, x: number, y: number) {
     const named = row.matches('[data-rail-page]') ? row : row.querySelector<HTMLElement>('[data-draft],[data-page]')!
-    const r = { draft: named.dataset.draft, page: named.dataset.page }, from = document.activeElement as HTMLElement | null
-    const box = document.createElement('dialog')
-    box.dataset.moduleMenu = ''
-    box.setAttribute('aria-label', 'Actions for ' + (row.querySelector('strong,[data-title]')?.textContent ?? 'this Page'))
-    const add = (name: string, run: () => void) => {
-      const b = document.createElement('button')
-      b.type = 'button'
-      b.textContent = name
-      b.onclick = () => { close(false); run() }
-      box.append(b)
-    }
-    const close = (back = true) => {
-      box.remove()
-      if (back && from?.isConnected) from.focus({ preventScroll: true })
-    }
-    add('Open', () => does.open(r))
-    add('Rename', () => does.rename(r))
-    if (r.draft) add('Discard draft', () => does.discard(r.draft!))
-    box.oncancel = ev => { ev.preventDefault(); close() }
-    box.onclick = ev => { if (ev.target === box) close() }
-    box.onkeydown = ev => {
-      const all = [...box.querySelectorAll('button')], at = all.indexOf(document.activeElement as HTMLButtonElement)
-      const to = ev.key === 'ArrowDown' ? at + 1 : ev.key === 'ArrowUp' ? at - 1 : ev.key === 'Home' ? 0 : ev.key === 'End' ? -1 : undefined
-      if (to === undefined) return
-      ev.preventDefault()
-      all.at(to % all.length)!.focus()
-    }
-    root.append(box)
-    box.showModal()
-    const size = box.getBoundingClientRect()
-    box.style.left = Math.max(8, Math.min(x, innerWidth - size.width - 8)) + 'px'
-    box.style.top = Math.max(8, Math.min(y, innerHeight - size.height - 8)) + 'px'
+    const r = { draft: named.dataset.draft, page: named.dataset.page }
+    popMenu(root, 'Actions for ' + (row.querySelector('strong,[data-title]')?.textContent ?? 'this Page'),
+      [['Open', () => does.open(r)], ['Rename', () => does.rename(r)], ...(r.draft ? [['Discard draft', () => does.discard(r.draft!)] as [string, () => void]] : [])], x, y)
   }
   const rowOf = (ev: Event) => (ev.target as Element).closest?.<HTMLElement>('li[data-rail-page], [data-page-list] > li')
   // Taken first, so the row's own press and the sidebar's never see it.

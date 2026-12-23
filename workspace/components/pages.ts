@@ -1,6 +1,6 @@
 import { escape as e, icon } from '../design/ui'
 import { MARKS, numeral, ordinals, readBlock, stretches, type Stretch, type ListedPage, type PageFound, type PageList, type PageSaid, type PageTrouble, type PageVersion } from '../application/page-editor'
-import { clock, when } from './journal'
+import { ago, clock, when } from './journal'
 import { emptyPlace } from './life'
 
 // The Pages list, the words for where a Page stands, and two versions side by side.
@@ -59,19 +59,6 @@ export function pageRows(list: PageList, held: HeldDraft[]): ListRow[] {
   return [...drafts, ...saved].sort((a, b) => b.at - a.at)
 }
 
-// How long ago, as a person says it.
-export function ago(at: number, now = clock.now()): string {
-  if (!Number.isFinite(at)) return ''
-  const minutes = Math.floor((now.getTime() - at) / 60_000), many = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'} ago`
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return many(minutes, 'minute')
-  const day = new Date(at), days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000)
-  if (days < 1) return many(Math.floor(minutes / 60), 'hour')
-  if (days === 1) return 'yesterday'
-  if (days < 7) return many(days, 'day')
-  return day.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(day.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
-}
-
 // One Page, drawn the same in the sidebar, on Home, in Pages and in the palette: its icon, its
 // title, a quiet mark while it is a draft, and when it was edited.
 export const pageName = (r: Pick<ListRow, 'draft' | 'page'>) => r.draft ? `data-draft="${e(r.draft)}"` : `data-page="${e(r.page!)}"`
@@ -99,7 +86,7 @@ export function listTold(list: PageList | undefined, rows: number): string[] {
 
 // Home's Pages: the latest few, after the work.
 export function homePagesHTML(list: PageList | undefined, all: ListRow[]): string {
-  const rows = all.slice(0, 6)
+  const rows = all.slice(0, 4)
   const told = listTold(list, rows.length).join(' ')
   return `<div data-home-head><h2 id="home-pages">Pages</h2><button type="button" id="home-new-page" data-new-page>${newPageHTML}</button></div>`
     + (told ? `<p role="status">${told}</p>` : '') + (rows.length ? `<ul data-page-list>${pageRowsHTML(rows)}</ul>` : '')

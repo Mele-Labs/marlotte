@@ -178,9 +178,11 @@ export const face = (role: CrewRole, size: Size) => roleFace(role.name, monogram
 
 // The rail row: portrait, the role's title, then its state's glyph; the state is said
 // once, for screen readers.
+// Someone with nothing to say is only a name.
 export function crewRailRow(role: CrewRole): string {
-  return face(role, 'rail') + `<span>${e(role.title)}</span>` + roleMark(role)
-    + `<small data-rail-work><span class="visually-hidden">, </span>${e(inboxLabel(role) ?? heldSession(role) ?? crewGlyph(role.status).words)}</small>`
+  const words = inboxLabel(role) ?? heldSession(role) ?? (role.status === 'idle' || role.status === 'nobody' ? '' : crewGlyph(role.status).words)
+  return face(role, 'rail') + `<span>${e(role.title)}</span>` + (words ? roleMark(role)
+    + `<small data-rail-work><span class="visually-hidden">, </span>${e(words)}</small>` : '')
 }
 // The roster is empty. The host can't say whether this build has no crew or none has started.
 export const noCrew = (view: CrewView) => !view.roles.length && (view.state === 'none' || view.state === 'ready')
@@ -577,6 +579,9 @@ export function crewHomeMate(view: CrewView): string {
   const why = view.state === 'loading' || noCrew(view) ? '' : crewRailEmpty(view) ?? (view.state === 'ready' ? 'No First mate yet' : '')
   return why ? `<p role="status">${e(why)}</p>` : ''
 }
+
+// Beside a Voyage's plan: its conversation, a press away.
+export const crewAskHTML = (mate: CrewRole) => `<h2>Conversation</h2><button type="button" data-ask-voyage>${face(mate, 'sheet')}<span>Ask ${e(mate.title)} about this Voyage</span>${icon('chev')}</button>`
 
 // New work starts by telling First mate. When it can't take a message, this says what is missing.
 export const canStart = (view: CrewView) => {

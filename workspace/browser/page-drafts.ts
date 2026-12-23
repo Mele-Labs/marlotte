@@ -565,7 +565,6 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     if (w.conflict && steps) return 'Not saved. ' + twoVersions(w.base, w.conflict) + (onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (w.note) return w.note + (missed(w) && onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (over(w)) return 'This Page is too long to save. Shorten it or split it in two.' + (onMac(w) ? ' Your draft is safe on this Mac.' : '')
-    if (asks(w)) return 'Draft on this Mac. Press Save to save this Page.'
     if (dirty(w)) return !onMac(w) ? KEEPING : untitled(w) ? 'Draft on this Mac until it has a title' : 'Draft on this Mac'
     return w.page ? 'Saved' : ''
   }

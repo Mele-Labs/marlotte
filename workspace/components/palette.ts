@@ -1,5 +1,6 @@
 import { escape as e, icon, type Icon } from '../design/ui'
-import { ago, pageLine, pageWhen, type ListRow } from './pages'
+import { ago } from './journal'
+import { pageLine, pageWhen, type ListRow } from './pages'
 import { typeName } from './journal'
 import { fold, marked, passage, words, type Found } from './ship-search'
 

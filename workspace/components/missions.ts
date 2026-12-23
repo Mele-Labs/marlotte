@@ -1,6 +1,6 @@
 import { escape as e, icon } from '../design/ui'
 import { when, decisionCount, diamond, journalStatus, journalWaiting, missionName, voyageRow, voyageState, type JournalView, type Listed } from './journal'
-import { emptyPlace } from './life'
+import { emptyPlace, voyageThumb } from './life'
 
 // Missions in the rail: the Voyages the Engine already lists, grouped by the
 // scope it recorded on each. The Engine keeps no Mission record yet, so a Mission here is
@@ -88,7 +88,7 @@ const rows = (all: Reported[], shown: string, lead: string) => {
   return all.map(v => {
     const extra = v.planNote ? '<small data-contribution>'+e(v.planNote)+'</small>' : (v.slug === lead ? '<small data-lead-tag>Start here</small>' : '') + contribution(v, anyReport)
     // The row's own words stay exactly as before; what it contributes follows them.
-    const row = voyageRow(v, [voyageState(v), v.waiting ? decisionCount(v.waiting) : ''].filter(Boolean).join(' · '))
+    const row = voyageRow(v, [voyageState(v), v.waiting ? decisionCount(v.waiting) : ''].filter(Boolean).join(' · ')).replace(icon('voyage'), () => voyageThumb(v.slug))
     return `<button type="button" id="group-voyage-${e(v.slug)}" data-voyage-row data-slug="${e(v.slug)}"${v.slug === shown ? ' aria-current="true"' : ''}${v.slug === lead ? ' data-mission-lead' : ''}>${extra ? row.replace('</span>', extra + '</span>') : row}</button>`
   }).join('')
 }
@@ -101,7 +101,6 @@ export function missionHTML(v: JournalView | null, id: string): string {
   const title = all ? agreed(all, 'missionTitle') : '', goal = all ? agreed(all, 'missionGoal') : ''
   return `<section class="journey" data-journal="mission" tabindex="-1" aria-labelledby="mission-title">
     <button type="button" id="mission-home" data-back>${icon('back')}<span>Home</span></button>
-    <p data-eyebrow>Mission</p>
     <h1 id="mission-title" tabindex="-1">${e(title || missionName(id))}</h1>
     ${goal ? `<p data-mission-goal><span>Outcome</span> ${e(goal)}</p>` : ''}
     ${known ? '' : `<p role="status">${journalStatus(v)}</p>`}

@@ -110,9 +110,9 @@ function eventWords(i: { event: string; text?: string }, title: string): string 
   const words: Record<string, string> = {
     'signed-out': 'Claude Code isn’t signed in on this Mac. Open Terminal, run claude, sign in, then send your message again.',
     failed: `${t} couldn’t finish that turn. Send your message again to retry.`,
-    cut: 'You stopped this turn', new: 'New session', compacted: 'Claude Code summarised the conversation so far to make room',
-    recalled: `New session. ${t} was given the conversation above.`,
-    'recalled-part': `New session. ${t} was given the latest part of the conversation above. The oldest part was too long.`,
+    cut: 'You stopped this turn', new: 'New conversation', compacted: 'Claude Code summarised the conversation so far to make room',
+    recalled: `New conversation. ${t} was given the conversation above.`,
+    'recalled-part': `New conversation. ${t} was given the latest part of the conversation above. The oldest part was too long.`,
     unsaved: 'Marlotte couldn’t save this conversation. It stays here until you close the app, and Marlotte tries again after each turn.',
     shelved: 'Older messages were moved to a file on this Mac to keep this page quick.',
     unread: 'Marlotte couldn’t read the earlier conversation. Its file is kept on this Mac.',
@@ -153,7 +153,7 @@ export function ownStateWords(p: OwnPage): string {
 }
 export function ownHeadHTML(p: OwnPage): string {
   return `${face({ name: p.name, title: p.title, status: p.state, thread: [] }, 'page')}<div><h1 tabindex="-1">${e(p.title)}</h1><p data-state="${p.state}" role="status">${ownStateWords(p)}</p></div>`
-    + (p.session ? act('new', 'New session', false, p.state === 'working' || p.state === 'waiting' ? ' disabled' : '') : '')
+    + (p.session ? act('more', icon('more'), false, ' aria-haspopup="menu" aria-label="More" title="More"') : '')
 }
 // Why nothing is running, and the way on.
 export function ownNoticeHTML(p: OwnPage): string {

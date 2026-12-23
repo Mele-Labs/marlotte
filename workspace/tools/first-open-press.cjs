@@ -84,7 +84,7 @@ const settled = (browser, renamed, scale) => ({ newContext: async options => {
       const s = await visit()
       for (let i = 1; i <= 7; i++) s.engine.write('Page ' + i, 'Text')
       await s.page.evaluate(() => window.dispatchEvent(new Event('focus')))
-      check('Home lists the six latest Pages', await s.count(6) && (await s.rows()).map(x => x.slice(0, 6)).join() === 'Page 7,Page 6,Page 5,Page 4,Page 3,Page 2', await s.rows())
+      check('Home lists the four latest Pages', await s.count(4) && (await s.rows()).map(x => x.slice(0, 6)).join() === 'Page 7,Page 6,Page 5,Page 4', await s.rows())
       await s.section.locator('li button:first-child').first().click()
       check('a saved Page opens', await s.page.waitForFunction(() => document.querySelector('[aria-label="Page title"]')?.value === 'Page 7').then(() => true, () => false))
       await s.close()

@@ -141,12 +141,26 @@ export function when(iso: string | undefined, now = clock.now()): string {
     : t.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ', ' + time
 }
 
+// How long ago, as a person says it.
+export function ago(at: number, now = clock.now()): string {
+  if (!Number.isFinite(at)) return ''
+  const minutes = Math.floor((now.getTime() - at) / 60_000), many = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'} ago`
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return many(minutes, 'minute')
+  const day = new Date(at), days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000)
+  if (days < 1) return many(Math.floor(minutes / 60), 'hour')
+  if (days === 1) return 'yesterday'
+  if (days < 7) return many(days, 'day')
+  return day.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(day.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
+}
+
 // One line per row says how Marlotte knows. A writer can claim any level, so
 // D1 never shows a stronger level than a report: nothing here was run by Marlotte.
+const unknownSource = 'Source unknown'
 function source(s: Source): string {
   if (s.level === 'external') return 'Outside Marlotte'
   if (s.level && s.by) return 'Reported by ' + e(person(s.by))
-  return 'Source unknown'
+  return unknownSource
 }
 
 // Earlier assignments whose handback still waits on the owner, or whose answer given here is
@@ -626,19 +640,20 @@ function holdHTML(v: Ready, s: Step, outcome = true): string {
 
 // A plan row opens its step, where the step's evidence, its handback and Accept are.
 // `hold` is the held step's own lines, given only where no list above already names it.
-function row(s: Step, index: number, shared: string, hold = '', actionable = true): string {
+function row(s: Step, index: number, shared: string, hold = '', actionable = true, now?: string): string {
   const a = s.assignment
   const from = source(a ?? s)
   const issue = a ? problem(a) : ''
   // Who checked it and who accepted it. The step's page has the rest.
   const state = !a ? '' : issue || !verified(a) ? verification(a) : icon('done') + meta(['Checked by ' + e(person(verified(a)!.ranBy)), a.accepted ? 'Accepted by ' + acceptor(a.accepted.acceptedBy) : ''])
-  return `<article data-step="${e(s.id)}" data-status="${e(s.status)}">
+  return `<article data-step="${e(s.id)}" data-status="${e(s.status)}"${now === undefined ? '' : ` data-current-work data-running-role="${e(a?.holder.role ?? '')}"`}>
     <span class="step-number" aria-hidden="true">${index + 1}</span>
     <div><button type="button" data-open-step="${e(s.id)}"><span class="visually-hidden">Step ${index + 1}, </span>${stepTitle(s)}</button>
       ${hold ? `<div data-hold>${hold}</div>` : ''}
       ${a ? `<div data-holder>${face(a.holder.role, actionable && !!inHand(s))}<p data-assignment>${holder(a.holder)}</p></div>` : ''}
       ${shared ? '' : `<p data-source>${a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from}</p>`}
       ${state ? `<p data-verification${issue ? ` data-problem="${issue}"` : ''}>${state}</p>` : ''}
+      ${now ?? ''}
     </div>
     ${homePhase(s, actionable)}
   </article>`
@@ -1714,14 +1729,13 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
   const steps = v.steps.length
   const active = v.steps.filter(s => s.status === 'running' && !(s.assignment && standing(s.assignment).waiting))
   const complete = !v.lost && !v.partial && !v.omitted && v.voyage.status === 'open'
-  const allActive = complete && steps > 1 && steps <= 3 && active.length === steps
   const progress = complete && steps > 1 ? v.steps.map(s => s.assignment && standing(s.assignment).waiting ? 'review'
     : status(s).text === 'Done' ? 'verified' : s.status === 'done' ? 'reported' : s.status) : []
-  const progressLabel = progress.length ? [progress.filter(x => x === 'verified').length + ' of ' + steps + ' verified',
-    ...['reported', 'review', 'running', 'failed'].map((key, i) => {
-      const n = progress.filter(x => x === key).length
-      return n ? n + [' reported done', ' in review', ' active', ' failed'][i] : ''
-    })].filter(Boolean).join(' · ') : ''
+  // One thing in words, what failed before what is verified. The bar has the rest.
+  const said = [['verified', ' of ' + steps + ' verified'], ['reported', ' reported done'], ['review', ' in review'], ['running', ' active'], ['failed', ' failed']]
+    .map(([key, words]) => [progress.filter(x => x === key).length, words] as const)
+  const progressLabel = !progress.length ? '' : said[4][0] ? said[4].join('') : said[0].join('')
+  const progressWhole = said.filter(([n], i) => n || !i).map(x => x.join('')).join(', ')
   const review = complete && steps === 1 ? v.steps[0].assignment : undefined
   const replay = review?.files?.suites
   const hasReplay = complete && v.steps.some(s => s.assignment?.files?.suites)
@@ -1731,13 +1745,11 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
   const pending = pendingProposal(v)
   // A saved copy with checks keeps its status line and adds one link to the results.
   const checks = pending ? undefined : savedChecks(v)
-  const current = (s: Step) => `<div data-current-work data-running-role="${e(s.assignment?.holder.role ?? '')}">
-    <button type="button" data-open-step="${e(s.id)}">${stepTitle(s, steps > 1 ? 'Step ' + (v.steps.indexOf(s) + 1) + ' · ' : '')}${icon('chev')}</button>
-    ${s.assignment ? '<span>' + face(s.assignment.holder.role, !!inHand(s)) + holder(s.assignment.holder) + '</span>' : ''}${s === pending ? proposalLink(v,s) : changeStatus(v,s) + (s === checks ? checksLink(v,s) : '')}</div>`
+  // What a step being worked on has to say now, on its own row in the plan.
+  const now = (s: Step) => complete && active.includes(s) ? s === pending ? proposalLink(v, s) : changeStatus(v, s) + (s === checks ? checksLink(v, s) : '') : undefined
   const paused = steps > 6 && !active.length && v.holdNote && !v.lost && !v.partial && !v.omitted
     ? v.steps.find(s => s.status === 'held') : undefined
-  const linked = pending ?? checks
-  const work = complete && active.length > 3 ? '<p>' + active.length + ' steps in progress</p>' + (linked ? current(linked) : '') : complete && active.length ? active.map(current).join('') : ''
+  const work = complete && active.length > 0
   const quietNeeds = quiet(v)
   const requests = !freshRead(v) && quietNeeds ? '' : needsYou(open.map(asked), [...settled.map(x => ({ ...card(x), open: '' })), ...gone.map(([k, p]) =>
         ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: 'data-open-sitting', note: stood(k, p) }))], talk,
@@ -1754,18 +1766,18 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
   const early = reader && !work
   return `<section class="journey" data-journal="ready"${note ? ' data-briefing' : ''} tabindex="-1" aria-labelledby="journal-title">
     ${sceneOf(v)}
-    <p data-eyebrow>${report ? 'Voyage · Change review' : 'Voyage'}</p>
+    ${report ? '<p data-eyebrow>Change review</p>' : ''}
     <h1 id="journal-title" tabindex="-1">${e(v.voyage.title)}</h1>
     ${note ? '<p data-plan-note>' + e(note) + '</p>' : v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
-    <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', shared, v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
+    <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', shared === unknownSource ? '' : shared, v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
     <div data-columns>
       <div data-lead>${open.length && !inline ? requests : ''}
       ${report ? `<section data-progress-view data-inline-review><h2>What changed</h2>
         <p>${e(report.handback!.outcome)}</p>
         <p class="journey-note">Assigned to ${holder(report.holder)} · ${verification(report)}</p>
         ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}${pending ? proposalLink(v,pending) : checks ? checksLink(v,checks) : ''}</section>` : ''}</div>
-      <div data-side>${!report && work ? `<section data-progress-view><h2>${allActive ? steps + ' steps in progress' : 'In progress'}</h2>${work}</section>` : ''}
+      <div data-side><section data-voyage-ask hidden></section>
       ${early ? thread : ''}
       ${!work && v.steps.length > 6 ? planSummary(v) : ''}
       ${pastRecord(v)}
@@ -1775,11 +1787,10 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
       ${work ? '<div data-session-readout></div>' : ''}
       ${note || pending && quietNeeds || open.length && !inline || (v.past !== undefined && !open.length && !settled.length && !gone.length) ? '' : requests}</div>
       <div data-plan-column>
-        ${allActive ? '<details data-full-plan><summary>Full plan · '+e(progressLabel)+'</summary>' : ''}
-        <section data-plan${complete ? ' data-current-plan' : ''}${work && steps === 1 && !v.steps[0].assignment?.checks.length ? ' data-single-active' : ''}${steps > 6 ? ' data-long' : ''} aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>
+        <section data-plan${complete ? ' data-current-plan' : ''}${steps > 6 ? ' data-long' : ''} aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>
           ${steps > 6 ? planStatus(v, !!paused) : ''}
           ${note && v.voyage.goal ? '<p data-plan-goal>' + e(v.voyage.goal) + '</p>' : ''}
-          ${progress.length && (work || steps <= 6) ? `<p data-progress-label>${e(progressLabel)}</p><div data-progress-track aria-hidden="true">${(progress.length > 32 ? [] : progress).map(x => '<span data-segment="' + e(x) + '"></span>').join('')}</div>` : ''}
+          ${progress.length && (work || steps <= 6) ? `<p data-progress-label>${e(progressLabel)}</p><div data-progress-track role="img" aria-label="${e(progressWhole)}">${(progress.length > 32 ? [] : progress).map(x => '<span data-segment="' + e(x) + '"></span>').join('')}</div>` : ''}
           ${steps && !progress.length ? `<p class="journey-note" data-plan-count>${steps} step${steps === 1 ? '' : 's'}${v.revision === undefined ? '' : ' · Revision ' + e(String(v.revision))}</p>` : ''}
           ${steps > 6 ? `<div data-plan-tools>
             <input id="plan-search" type="search" aria-label="Search steps" placeholder="Search steps" autocomplete="off">
@@ -1788,9 +1799,8 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
           </div>` : ''}
           ${steps ? v.steps.map((s, i) =>
             (s === paused ? '<p data-plan-pause>' + e(v.holdNote!) + '</p>' : '') +
-            row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '', !!sitting && freshRead(v) && (!s.assignment || standing(s.assignment, sitting).open))).join('') : '<p>No plan recorded.</p>'}
+            row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '', !!sitting && freshRead(v) && (!s.assignment || standing(s.assignment, sitting).open), now(s))).join('') : '<p>No plan recorded.</p>'}
         </section>
-        ${allActive ? '</details>' : ''}
         ${others.length ? '<section data-decisions aria-labelledby="journal-decisions"><h2 id="journal-decisions">Other open decisions</h2>' + others.map(d => decision(d, shared)).join('') + '</section>' : ''}
       </div>
       ${v.handoff ? handoff(v.handoff) : ''}
@@ -1971,11 +1981,17 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
   const others = (v.voyages ?? []).filter(r => r.slug !== v.voyage.slug && r.waiting)
   // List the request once. Recommendations, timing and evidence belong to the
   // decision or step the owner opens. Preserve the source for a different Voyage.
+  const mine = v.voyages?.find(r => r.slug === v.voyage.slug), here = named(mine ?? v.voyage)
+  const askedBy = (by?: string, at?: string) => {
+    const time = at && !Number.isNaN(Date.parse(at)) ? ago(Date.parse(at)) : ''
+    return by || time ? (by ? person(by) + ' asked ' : 'Asked ') + time : ''
+  }
   const asks = !actionable ? '' : open.map((x, i) => {
     const [id, name, act] = 'decision' in x
       ? [x.decision.entry, e(x.decision.question), 'data-open-sitting']
       : [x.a.entry, e(handbackName(x)), 'data-open-handback']
-    return `<li>${diamond}<p id="home-need-${e(id)}">${name}</p>
+    const from = 'decision' in x ? askedBy(x.decision.by, x.decision.at) : x.a.handback?.by ? person(x.a.handback.by) + ' handed it back' : ''
+    return `<li>${diamond}<div><p id="home-need-${e(id)}">${name}</p><p data-home-note>${meta([e(here), e(from)])}</p></div>
       <button type="button" id="home-open-${e(id)}" ${act}="${e(id)}"${i ? '' : ' class="primary"'} aria-describedby="home-need-${e(id)}">Open</button></li>`
   }).join('')
   const elsewhere = !actionable ? '' : others.map((r,i) => {

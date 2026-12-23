@@ -250,11 +250,11 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(d1html, /<span data-check data-meta><span>Desktop implementer \(not&nbsp;independent\) ·<\/span> <span>Exit/)
   assert.match(html, /data-step="nightly"(?:(?!<article).)*data-tone="quiet"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Not started</s)
   assert.match(html, /<strong>Next:<\/strong> Review D1 screenshots.*From First mate/s)
-  // Only these four local discussion controls may accompany navigation and file comparisons.
-  const localControl = /<button type="button" id="talk-(explain|discuss|clarify|dismiss)-((?:decision|handback)-(ve_\d+))" data-talk="\1" data-talk-key="\2"(?: aria-expanded="false")? aria-describedby="need-\3">/g
+  // Only these two local discussion controls may accompany navigation and file comparisons.
+  const localControl = /<button type="button" id="talk-(discuss|more)-((?:decision|handback)-(ve_\d+))" data-talk="\1" data-talk-key="\2"(?: aria-expanded="false"| aria-haspopup="menu" aria-label="More" title="More") aria-describedby="need-\3">/g
   // The Sitting describes the action by the selected question, not the Overview row.
   const cardControl = new RegExp(localControl.source.replace('need-', 'q-').replace('decision|handback','decision'), 'g')
-  assert.equal(sitting.match(cardControl)?.length, 4)
+  assert.equal(sitting.match(cardControl)?.length, 2)
   const clearFilters = '<button type="button" data-plan-clear hidden>Clear filters</button>'
   // A plan read at a glance has nothing to search. A longer one does.
   assert.ok(!html.includes(clearFilters))

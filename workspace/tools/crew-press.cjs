@@ -313,9 +313,9 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
     await part('Rail', async () => {
       const { page, context } = await open(browser, { crew: crewOf(states.ask) })
       const rows = await page.locator('nav li[data-crew-rail]').evaluateAll(ls => ls.map(l => l.textContent))
-      check('the rail lists the crew in roster order, each with its state', JSON.stringify(rows) === JSON.stringify([
-        'FMFirst mate, Waiting for your message', 'ARArchitecture, Waiting on you', "UXUX Principal, Doesn't hold the role",
-        'INInspector, Nobody holds this', 'DBDesktop builder, Working', 'EBEngine builder, Stopped']), rows)
+      check('the rail lists who holds a role, in roster order, with what they are doing', JSON.stringify(rows) === JSON.stringify([
+        'FMFirst mate', 'ARArchitecture, Waiting on you', "UXUX Principal, Doesn't hold the role",
+        'DBDesktop builder, Working', 'EBEngine builder, Stopped']), rows)
       await visit(page)
       check('opening a role marks its row as the current page', await page.locator('nav li[data-crew-rail=architecture][aria-current=page]').count() === 1, null)
       const top = (await page.locator('main-host > header').innerText()).replace(/\s+/g, '')

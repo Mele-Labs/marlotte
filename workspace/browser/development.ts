@@ -2,7 +2,7 @@ import { moduleActions } from './module-actions'
 import { attachPages, pageDrafts } from './page-drafts'
 import type { PagesPort } from '../application/page-editor'
 import { palette } from './palette'
-import { openRow, pageMenu, railHead, railPages, pageStore, type PageStore } from './page-list'
+import { menuUnder, openRow, pageMenu, railHead, railPages, pageStore, type PageStore } from './page-list'
 import type { Item } from '../components/palette'
 import { findHTML, foundHTML, gaps, key, listed, pageGaps, pageReader, rows, search, words, type Found, type FoundPages, type ShipRecords } from '../components/ship-search'
 import { homeCrew } from '../components/home-crew'
@@ -11,7 +11,7 @@ import { harborScene } from '../components/life'
 import { life } from './life'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
-import { corrections, inboxLabel, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
+import { corrections, inboxLabel, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
 import { draftOf, drafted, itemOf, panels, templates, type Draft as TalkDraft, type Talk } from '../components/discussion'
 import { crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageMark, voyageRow, voyageState, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
@@ -1673,6 +1673,17 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   tabs.setAttribute('aria-label', 'Voyage')
   tabs.hidden = true
   pane.before(tabs)
+  // In a narrow window they stand under the Voyage's title, clear of its scene.
+  const narrow = matchMedia('(max-width: 767.98px)')
+  const placeTabs = (away = false) => {
+    const title = !away && narrow.matches && place.view === 'overview' ? pane.querySelector('#journal-title') : null
+    if (title ? title.nextElementSibling === tabs : tabs.parentElement !== pane && !pane.contains(tabs)) return
+    const at = tabs.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined
+    if (title) title.after(tabs)
+    else pane.before(tabs)
+    at?.focus({ preventScroll: true })
+  }
+  narrow.addEventListener('change', () => placeTabs())
   if (port.journal) {
     rail.innerHTML = railOpen()
     for (const [name, tab] of Object.entries(views)) {
@@ -2492,16 +2503,19 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const at = (id: string) => document.getElementById(id)
       if (!subject) return
       const item = itemOf(subject)
-      if (act === 'reopen') {
-        talk.dismissed.delete(item)
-        render(lastView)
-        return void at('talk-dismiss-' + key)?.focus()
-      }
-      if (act === 'dismiss') {
+      if (act === 'more') return menuUnder(root, button, 'More', [['Dismiss', () => {
         talk.dismissed.set(item, subject.revision)
         if (talk.open?.item === item) talk.open = undefined
         render(lastView)
-        return void at('talk-reopen-' + key)?.focus()
+        at('talk-reopen-' + key)?.focus()
+      }]])
+      // Discuss asks First mate, with the question beside the message. Words already written here open here.
+      if (act === 'discuss' && crew?.own(firstMate) && !talk.drafts.get(draftOf(subject, 'discuss'))?.edited)
+        return void startConversation(firstMate, { about: { kind: 'Decision', id: subject.key.replace(/^(decision|handback)-/, ''), name: subject.passage.slice(0, 200) } })
+      if (act === 'reopen') {
+        talk.dismissed.delete(item)
+        render(lastView)
+        return void at('talk-more-' + key)?.focus()
       }
       const panel = panels.find(p => p === act)
       if (act === 'close' || (panel && talk.open?.item === item && talk.open.panel === panel)) {
@@ -2897,10 +2911,13 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const reviewWas = reviewShown
       reviewShown = crewReviewKey(view)
       closePlayer()
+      placeTabs(true)
       pane.innerHTML = place.view === 'mission' ? missionHTML(view, place.mission)
         : place.view === 'sitting' ? sittingHTML(view, place.chosen, unfolded, talk)
         : place.view === 'review' ? reviewHTML(view)
         : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk)
+      placeTabs()
+      if (view?.state === 'ready') crew?.askAbout(pane.querySelector('[data-voyage-ask]'), { kind: 'Voyage', id: view.voyage.slug, name: view.voyage.title.slice(0, 200) })
       explore(pane, view)
       if (place.view === 'overview' || place.view === 'step') sessionActivity(pane, crew?.snapshot())
       if (parentHome) pane.querySelector('#mission-home')?.remove()
@@ -3890,9 +3907,11 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const none = crewRailEmpty(view)
     empty.hidden = !none
     empty.textContent = none ?? ''
-    for (const [name, li] of rows) if (!role(name)) { li.remove(); rows.delete(name) }
+    // A role nobody holds is no one to talk to. First mate and the one being read keep their rows.
+    const there = view.roles.filter(r => r.status !== 'nobody' || r.name === firstMate || (r.name === chosen && !pane.hidden))
+    for (const [name, li] of rows) if (!there.some(r => r.name === name)) { li.remove(); rows.delete(name) }
     let after: Element = empty
-    for (const r of view.roles) {
+    for (const r of there) {
       let li = rows.get(r.name)
       if (!li) {
         li = document.createElement('li')
@@ -4466,13 +4485,21 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // For the owner's own sessions. `place` shows one in any element; `start` opens it on their page, unless
   // it is already on screen, ready to write in.
   const ownRole = (name: string) => !!port?.own && !!role(name)?.own
+  // A Voyage's way to ask First mate about it.
+  const askAbout = (host: HTMLElement | null, about: OwnAbout) => {
+    const mate = role(firstMate)
+    if (!host || !mate || !ownRole(firstMate)) return
+    host.hidden = false
+    host.innerHTML = crewAskHTML(mate)
+    host.querySelector('button')!.onclick = () => void startConversation(firstMate, { about })
+  }
   const place = (name: string, host: HTMLElement, sized?: 'whole' | 'box', started?: () => void) => ownRole(name) && (talk(name).place(host, sized, started), true)
   async function start(name = firstMate, given: { text?: string; about?: OwnAbout } = {}) {
     if (!ownRole(name)) return void await visit(name)
     if (!talk(name).el.getClientRects().length) await visit(name)
     talk(name).start(given)
   }
-  return { visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, snapshot: () => view, place, start }
+  return { visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, snapshot: () => view, place, start, own: ownRole, askAbout }
 }
 
 // Crew structure editor.
