@@ -361,3 +361,12 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-plan-answer-3 | Minor | Sitting list: focus leaves the row when an answer comes back | resolved | Desktop | [Implementation](2026-12-23-plan-answer-implementation.md#resolution) |
 | UXR-20261223-home-voyage-words-1 | Major | Home and Voyage: a held step reads both On hold and Paused | resolved | desktop/mission-press builder | [Implementation](2026-12-23-home-voyage-words-implementation.md) |
 | UXR-20261223-home-voyage-words-2 | Major | Voyage, read only: an open question sits under Submitted for review | resolved | desktop/mission-press builder | [Implementation](2026-12-23-home-voyage-words-implementation.md) |
+| UXR-20261223-goal-to-result-1 | Blocking | Quiz, plan, Decisions, result: a quiz answer doesn't reach the plan or the rules | resolved | design/goal-to-result designer | [Review](2026-12-23-goal-to-result-review.md) |
+| UXR-20261223-goal-to-result-2 | Blocking | Rules: an accepted result's unchecked rule is listed as Kept | resolved | design/goal-to-result designer | [Review](2026-12-23-goal-to-result-review.md) |
+| UXR-20261223-goal-to-result-3 | Blocking | Garden Club: the second Ship has no goal, quiz or Page | resolved | design/goal-to-result designer | [Review](2026-12-23-goal-to-result-review.md) |
+| UXR-20261223-goal-to-result-4 | Major | Rules: one-off choices are called rules | resolved | design/goal-to-result designer | [Review](2026-12-23-goal-to-result-review.md) |
+| UXR-20261223-goal-to-result-5 | Major | Review at 390: an unchecked rule isn't on the first screen | resolved | design/goal-to-result designer | [Review](2026-12-23-goal-to-result-review.md) |
+| UXR-20261223-goal-to-result-6 | Minor | Sitting: approval opens on a disabled "Record answer" | resolved | design/goal-to-result designer | [Review](2026-12-23-goal-to-result-review.md) |
+| UXR-20261223-goal-to-result-7 | Blocking | Voyage, Decisions: changing a choice erases the approved plan and work under way | resolved | design/goal-to-result designer | [Review](2026-12-23-goal-to-result-review.md) |
+| UXR-20261223-goal-to-result-8 | Major | Decisions: an answer in his own words loses its question | resolved | design/goal-to-result designer | [Review](2026-12-23-goal-to-result-review.md) |
+| UXR-20261223-goal-to-result-9 | Minor | Decisions: "Not checked" and "Not tested yet" read alike | resolved | design/goal-to-result designer | [Review](2026-12-23-goal-to-result-review.md) |

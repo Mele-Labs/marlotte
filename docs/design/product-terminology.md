@@ -19,6 +19,9 @@ The [Ship vocabulary review](authority.md#ship-vocabulary-review) settled [V2](.
 | Voyage | An optional objective or ongoing body of work within a Mission, or directly in the Ship where a Ship has no Missions. It can include long periods of human work | [DIRECTION.md](../DIRECTION.md) |
 | Skiff | A standalone agent session that may link back to a Voyage, its source and evidence, and shares results back on request | [agent contract](../contracts/agents.md#working-an-assignment) |
 | Sitting | Where the person reviews evidence and decides | [DIRECTION.md](../DIRECTION.md), [agent contract](../contracts/agents.md) |
+| Decision | Something the owner has settled for a Ship, kept where people and crew can find it. The screen is called Decisions. It holds rules and choices | [Goal to result](goal-to-result/README.md#decisions), proposed |
+| Rule | A decision that limits all work in the Ship. It says whether it holds and who checks it. "Not checked in a finished step" means work was finished without this rule being checked. "Not used yet" means no finished work has used it | [Goal to result](goal-to-result/README.md#decisions), proposed |
+| Choice | A decision that is a one-off answer, such as a finished quiz answer, shown with its question. Later Voyages follow it. It has no check | [Goal to result](goal-to-result/README.md#decisions), proposed |
 | Engine | The service that owns shared state, coordinates work and provides execution infrastructure. See the [Engine contract](../contracts/fleet.md) | Amendment §5 |
 | Above Deck | The everyday, human-centred workspace: work with your crew | [principles.md](principles.md#above-deck-and-below-deck) |
 | Below Deck | The technical perspective of the same work and state: work with the machine | [principles.md](principles.md#above-deck-and-below-deck) |
