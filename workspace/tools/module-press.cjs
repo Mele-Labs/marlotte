@@ -254,7 +254,7 @@ async function run(browser,width,theme){
     if (!await mark.first().isVisible()) await step().scrollIntoViewIfNeeded()
     await mark.first().click()
     assert.match(await pop.innerText(),/It was “On hold” when you wrote this\. It’s “In progress” now\./)
-    assert.equal(await pop.getByRole('button').allInnerTexts().then(x=>x.join()),'Add another','no control that does nothing')
+    assert.equal(await pop.getByRole('button').allInnerTexts().then(x=>x.join()),'Resolve,Add another','no control that does nothing')
     await heard(2,'Fixed in build abc.')
     await pop.getByText('Fixed in build abc.').waitFor()
     await shoot('note')
@@ -424,6 +424,13 @@ async function placing(browser,width,theme){
     // Each touches, or is a few points from, the corner of its own thing.
     const by=async(name,selector)=>{ const a=await marks.and(page.locator(`[title="${name}"]`)).boundingBox(), b=await page.locator(selector).first().boundingBox(); return a.x<=b.x+b.width+8 && a.x+a.width>=b.x-8 && a.y<=b.y+b.height+8 && a.y+a.height>=b.y-8 }
     for (const [name,selector] of [['More rain here','main [data-journal=ready] [data-life=voyage]'],['Too far from the goal','main h1:visible'],['Smaller, please','[data-rail-toggle]'],...(width<768 ? [] : [['Say what this filters','#journal-plan'],['Why is this held?','main article[data-step=wake]']])]) assert.ok(await by(name,selector),name)
+    // In a row as wide as its column, it is by the words.
+    if (width>=768) {
+      await page.evaluate(()=>{ const b=document.querySelector('main article[data-step=wake] [data-open-step]'); b.style.width='100%'; b.style.textAlign='left'; b.style.justifyContent='flex-start'; dispatchEvent(new Event('resize')) })
+      await page.waitForTimeout(100)
+      const at=await marks.and(page.locator('[title="Why is this held?"]')).boundingBox(), end=await page.locator('main article[data-step=wake] [data-open-step]').evaluate(b=>{ const r=document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect().right })
+      assert.ok(Math.abs(at.x-end)<=12,`${at.x} by ${end}`)
+    }
     await marks.and(page.locator('[title="Too far from the goal"]')).click()
     assert.match(await pop.innerText(),/Too far from the goal/)
     assert.doesNotMatch(await pop.innerText(),/More rain|Example Ship/)
@@ -651,6 +658,34 @@ async function unsent(browser,width,theme){
     await at.field.focus(); await at.page.keyboard.press('Enter')
     await at.until(()=>at.crew.reports.length===1)
     assert.equal(at.crew.reports[0].note,'Mine')
+  })
+  await part('A note is resolved where it is, leaves its place, and is opened again from the list',async at=>{
+    const marks=()=>at.page.locator('[data-note-marks] button:visible').count(), list=at.page.locator('dialog[data-panel]')
+    await at.box(); await at.page.keyboard.type('Why twice?'); await at.page.keyboard.press('Enter')
+    await at.until(()=>at.crew.reports.length===1); await at.page.keyboard.press('Escape')
+    await at.until(async()=>await marks()===1)
+    await at.page.locator('[data-note-marks] button:visible').click()
+    const pop=at.page.locator('[data-note-pop]')
+    if (shots) await at.page.screenshot({path:path.join(shots,`${width}-${theme}-resolve.png`)})
+    await pop.getByRole('button',{name:'Resolve'}).click()
+    await pop.getByRole('button',{name:'Reopen'}).waitFor()
+    await at.page.keyboard.press('Escape')
+    await at.until(async()=>await marks()===0)
+    at.crew.resolve(1,true,'agent:first-mate@demo')
+    await at.page.evaluate(()=>window.__press.menu('do:feedback'))
+    await list.getByRole('heading',{name:'Resolved'}).waitFor()
+    await list.locator('summary',{hasText:'Why twice?'}).click()
+    await list.getByText('Resolved by First mate').waitFor()
+    await at.page.waitForTimeout(400)
+    if (shots) await at.page.screenshot({path:path.join(shots,`${width}-${theme}-resolved.png`)})
+    await list.getByRole('button',{name:'Reopen'}).click()
+    await list.getByRole('button',{name:'Resolve',exact:true}).waitFor()
+    // An Engine without the call offers neither.
+    at.crew.resolves=false
+    await at.page.evaluate(()=>window.__press.tell('reports-changed'))
+    await at.until(async()=>await list.getByRole('button',{name:/Resolve|Reopen/}).count()===0)
+    await at.page.keyboard.press('Escape')
+    await at.until(async()=>await marks()===1)
   })
   const listing=async at=>{ await at.page.evaluate(()=>window.__press.menu('do:feedback')); const list=at.page.locator('dialog[data-panel]'); await list.locator('[data-report-list]').waitFor(); return list }
   await part('A note is sent once, however the window ends while it goes',async at=>{

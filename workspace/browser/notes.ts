@@ -1,7 +1,7 @@
 import { icon } from '../components/module-menu'
 import { when, type JournalView } from '../components/journal'
 import type { Unfinished } from './unfinished'
-import { node, press, REPORT, said, unsent, type Report, type Reports, type ReportsPort } from './reports'
+import { node, press, REPORT, said, settle, unsent, type Report, type Reports, type ReportsPort } from './reports'
 import { boxOf, noteMode } from './note-mode'
 import { find, marksOf, partAt, ready, saying, screenOf, short, shown, standing, thingAt, type Kind, type Place, type Thing } from './things'
 
@@ -53,7 +53,8 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
   function boxFor(el: HTMLElement, n: { name: string }): DOMRect {
     const line = el.closest('[data-page-block]'), title = el.querySelector('[aria-label="Page title"]')
     if (line || title) return boxOf(line ?? title!)
-    if (el.matches(CONTROL + ',[data-life]')) return boxOf(el)
+    const own = el.matches(CONTROL + ',[data-life]') ? boxOf(el) : undefined
+    if (own && !el.matches('button,summary,a')) return own
     const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), words = n.name.replace(/…$/, '')
     let named: Text | undefined, heading: Text | undefined
     while (!named && walk.nextNode()) {
@@ -63,10 +64,12 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
       else if (at.parentElement!.closest('h1,h2,h3')) heading ??= at
     }
     const by = named ?? heading
-    if (!by) return boxOf(el)
+    if (!by) return own ?? boxOf(el)
     const range = document.createRange()
     range.selectNodeContents(by)
-    return [...range.getClientRects()].filter(r => r.width > 1).at(-1) ?? boxOf(el)
+    const said = [...range.getClientRects()].filter(r => r.width > 1).at(-1)
+    // A row as wide as its column ends far from its words.
+    return own && (!said || own.right - said.right < 2 * SIZE) ? own : said ?? boxOf(el)
   }
   // A marker hangs on the outside corner of its thing, or as near to it as covers nothing.
   function seat(el: HTMLElement, n: { name: string }, taken = drawn(), w = SIZE + GAP): DOMRect | undefined {
@@ -100,7 +103,8 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
   let groups: Group[] = []
   function place() {
     const spots = new Map<string, Note[]>(), taken = notes.length ? drawn() : []
-    for (const n of notes) spots.set(spotOf(n), [...spots.get(spotOf(n)) ?? [], n])
+    // One that is resolved has no marker. It is in the list.
+    for (const n of notes) if (!n.resolved) spots.set(spotOf(n), [...spots.get(spotOf(n)) ?? [], n])
     groups = []
     for (const [spot, all] of spots) {
       const n = all[0], el = exactly(n), at = el && !el.closest('dialog') && seat(el, { name: n.part || n.name }, taken, all.length > 1 ? WIDE : undefined)
@@ -231,7 +235,9 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     const fill = () => inside.replaceChildren(...(spots ? notes.filter(n => spots.includes(spotOf(n))) : on({ key: thing.key, quote })).map(n => {
       const el = node('article'), is = standing(n, root, at.view(), pages)
       if (is.said) el.append(node('p', is.said, 'noteChanged'))
-      el.append(node('p', n.words, 'noteWords'), node('small', [n.number === null ? unsent(n) : 'Note ' + n.number, several ? n.part || n.name : spots || n.part === n.name ? '' : n.part, when(n.at)].filter(Boolean).join(' · ')), ...n.answers.map(said))
+      el.append(node('p', n.words, 'noteWords'), node('small', [n.number === null ? unsent(n) : 'Note ' + n.number, n.resolved ? 'Resolved' : '', several ? n.part || n.name : spots || n.part === n.name ? '' : n.part, when(n.at)].filter(Boolean).join(' · ')), ...n.answers.map(said))
+      const end = got.state !== 'failed' && got.resolves && settle(n, port, () => void load())
+      if (end) el.append(end)
       if (n.draft) el.append(press('Finish it', () => { box.hidePopover(); finish(n, back ?? undefined) }))
       return el
     }))
@@ -315,5 +321,5 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     draw()
   }
   void drafts.loaded.then(load)
-  return { on, show, add, aim, mode, way, load, count: () => { const all = listed(); return all.state === 'failed' ? 0 : all.reports.length } }
+  return { on, show, add, aim, mode, way, load, count: () => { const all = listed(); return all.state === 'failed' ? 0 : all.reports.filter(r => !r.resolved).length } }
 }

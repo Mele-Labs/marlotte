@@ -30,11 +30,24 @@ impl NativeCrew {
         )
     }
 
-    /// `{state: "ok", list}`, newest first.
+    /// `{state: "ok", list}`, newest first. `list.resolves` when the Engine can resolve a report.
     #[napi]
     pub async fn list_reports(&self, before: Option<f64>) -> napi::Result<Value> {
         let before = before.map(|n| whole(n).ok_or_else(|| invalid(()))).transpose()?;
         told(self.host.list_reports(before).await, |list| json!({ "state": "ok", "list": list }))
+    }
+
+    /// `{state: "ok", now}` with what holds now, `{state: "unknown"}`, or an outcome that changed nothing.
+    #[napi]
+    pub async fn resolve_report(&self, report: f64, resolved: bool, key: String) -> napi::Result<Value> {
+        let report = whole(report).ok_or_else(|| invalid(()))?;
+        if !keyed(&key) {
+            return Err(invalid(()));
+        }
+        told(
+            self.host.resolve_report(report, resolved, key).await,
+            |now| json!({ "state": "ok", "now": now }),
+        )
     }
 
     /// `{state: "ok", report}`, without where its attachments are kept.
