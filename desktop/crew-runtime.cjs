@@ -365,7 +365,8 @@ function connect(journal, native, show = (win, options) => require('electron').d
       return exchange.arm(input)
     },
     opening, menu,
-    pages: require('./pages-main.cjs').pages({ native, ship, hostDir, check, submit, stopped: () => stopped }),
+    pages: require('./pages-main.cjs').pages({ native, ship, hostDir, check, submit, stopped: () => stopped,
+      join: (...args) => require('./model/page-join.js').joinDraft(...args) }),
     structure: require('./structure-main.cjs').structure({
       native, ship, check, run, display, submit, stopped: () => stopped,
       parent: sender => require('electron').BrowserWindow.fromWebContents(sender),

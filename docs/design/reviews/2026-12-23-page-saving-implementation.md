@@ -57,7 +57,11 @@ If he is in the middle of something when a newer revision is heard of, such as a
 
 A newer revision of the open Page is joined into it (`workspace/model/page-join.ts`), before a save or when a save meets it. Changes to different blocks are joined. If both changed one block or the title, one took out a block the other changed, or both moved blocks, nothing is joined: the text stays as it is, and the save leads to the choice between two versions. Undo takes back only the owner's edits, and ends at a step that can't be joined.
 
-The draft on this Mac then moves to the new revision in one write (`keep` with the revision it stood on). The host refuses that while a save may still be made. When a save meets another edit, the preload keeps the permit of the edit it was for, so the joined text can go out by itself. As before, that is only from the editor on screen, and only what it shows. That text can hold words First mate wrote, which the Engine already has.
+The draft on this Mac then moves to the new revision in one write (`keep` with the revision it stood on). The host refuses that while a save may still be made, and while there are two versions to choose from.
+
+When a save meets another edit, the desktop itself says whether the two join (`joinDraft` in the same file). If they don't, it files the conflict and the save permit ends, so nothing goes out until he chooses. Only that choice settles a filed conflict. If they do, no conflict is filed, and the preload keeps the permit: for what the editor shows, or, once he has left the Page, for the text as the desktop joined it. So words he leaves behind are joined and saved without a press, then or when the Engine is back. A join made on screen is told to the preload at once, which lets that text go out after he leaves only if the editor he edited shows it. The joined text can hold words First mate wrote, which the Engine already has.
+
+Still waiting for a press: a draft that was on this Mac when the app closed. The permit is not kept on disk, and keeping it would change the draft file.
 
 ## Not tested
 

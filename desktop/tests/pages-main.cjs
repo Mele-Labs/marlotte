@@ -12,6 +12,7 @@ const { pages } = require('../pages-main.cjs')
 const { pagesEngine } = require('./fakes/pages-engine.cjs')
 require('node:module').registerHooks({ resolve: (id, context, next) =>
   next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
+const { joinDraft } = require('../../workspace/model/page-join.ts')
 const { pageReader } = require('../../workspace/components/ship-search.ts')
 // Search, as the view reads it through the host.
 const searching = host => pageReader({ list: () => host.list(), read: (page, revision) => host.page(null, page, revision) })
@@ -23,7 +24,7 @@ function setup(t, engine = pagesEngine()) {
   const f = { engine, hostDir, stopped: false }
   // A second call is the same Mac after a restart.
   f.host = () => pages({ native: engine.native, ship: 'demo', hostDir, submit: write => write(),
-    check() { if (f.revoked) throw Error('Scope changed') }, stopped: () => f.stopped })
+    check() { if (f.revoked) throw Error('Scope changed') }, stopped: () => f.stopped, join: joinDraft })
   f.files = () => { try { return fs.readdirSync(join(hostDir, 'page-drafts-v1')) } catch { return [] } }
   f.saves = () => engine.calls.filter(c => c[0] === 'save')
   return f
@@ -668,16 +669,42 @@ test('a draft moves to a newer revision only from the one it stands on', async t
   assert.deepEqual(f.files(), [])
 })
 
-test('a conflict says who saved and what it began from, and joining it answers it', async t => {
+test('a save that meets an edit of another block is given both, joined, and no conflict is filed', async t => {
   const f = setup(t), host = f.host(), { version } = await host.save(null, write('Plan', 'One', 'Two')), mine = from(version, 'One, mine', 'Two')
   f.engine.mate(version.page, p => ({ paragraphs: [p.paragraphs[0], { ...p.paragraphs[1], text: 'Two, hers' }] }))
   const said = await host.save(null, mine)
   assert.deepEqual([said.state, said.by, said.from, said.current.revision], ['conflict', 'agent:first-mate@demo', version, 2])
+  assert.deepEqual([said.joined.id, said.joined.base, said.joined.parts.map(p => p.text)], [mine.id, 2, ['One, mine', 'Two, hers']])
+  assert.deepEqual(host.draft(null, mine.id), { state: 'ok', draft: mine, pending: false, conflict: null })
+  assert.deepEqual(host.keep(null, said.joined, 1), { state: 'kept' })
+  assert.equal((await host.save(null, said.joined)).version.revision, 3)
+})
+
+test('only his choice settles a conflict over one block', async t => {
+  const f = setup(t), host = f.host(), { version } = await host.save(null, write('Plan', 'One', 'Two')), mine = from(version, 'One, mine', 'Two')
+  const hers = text => f.engine.mate(version.page, p => ({ paragraphs: [{ ...p.paragraphs[0], text }, p.paragraphs[1]] }))
+  hers('One, hers')
+  const said = await host.save(null, mine)
+  assert.deepEqual([said.state, 'from' in said, 'joined' in said], ['conflict', false, false])
+  hers('One, hers again')
+  for (const [base, before] of [[2, 1], [3, 1], [3, 2]]) {
+    const next = { ...mine, base }
+    assert.deepEqual(host.keep(null, next, before), { state: 'stale' })
+    assert.equal((await host.save(null, next)).state, 'stale')
+  }
+  assert.equal((await host.save(null, mine)).state, 'conflict')
+  assert.equal(f.saves().length, 2, 'the Engine was not asked again')
   assert.equal(host.draft(null, mine.id).conflict.revision, 2)
-  const next = { ...from(said.current, 'One, mine', 'Two, hers'), id: mine.id }
-  assert.deepEqual(host.keep(null, next, 1), { state: 'kept' })
-  assert.equal(host.draft(null, mine.id).conflict, null)
-  assert.equal((await host.save(null, next)).version.revision, 3)
+  // His press goes over the version he was shown, and a newer one is asked about in its turn, never joined.
+  const over = await host.save(null, mine, true)
+  assert.deepEqual([over.state, 'joined' in over, host.draft(null, mine.id).conflict.revision], ['conflict', false, 3])
+})
+
+test('text that would be too long joined is his to choose about', async t => {
+  const f = setup(t), host = f.host(), { version } = await host.save(null, write('Plan', 'One', 'Two')), mine = from(version, 'a'.repeat(40000), 'Two')
+  f.engine.mate(version.page, p => ({ paragraphs: [p.paragraphs[0], { ...p.paragraphs[1], text: 'b'.repeat(40000) }] }))
+  const said = await host.save(null, mine)
+  assert.deepEqual([said.state, 'joined' in said, host.draft(null, mine.id).conflict.revision], ['conflict', false, 2])
 })
 
 test('a draft with a save that may have been made is not moved', async t => {

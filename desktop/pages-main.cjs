@@ -42,6 +42,10 @@ const stored = (row, ship) => fields(row, ['ship', 'at', 'draft', 'pending', 'co
 const change = ({ page, base, title, parts }) => page === null
   ? { kind: 'create', title, paragraphs: parts.map(p => p.text) }
   : { kind: 'edit', page, base, title, paragraphs: parts.map(p => ({ id: p.id, text: p.text })) }
+// The most a view may write, as page-writer.ts counts it.
+const LONGEST = { blocks: 256, bytes: 65536 - 512 }
+const fits = ({ title, parts }) => parts.length <= LONGEST.blocks &&
+  Buffer.byteLength(JSON.stringify([title, ...parts.map(p => ({ id: 'para_' + 'x'.repeat(26), text: p.text }))])) <= LONGEST.bytes
 const newDraft = (title, texts) => ({ id: randomUUID(), page: null, base: 0, title,
   parts: texts.map((words, i) => ({ key: 'draft:' + (i + 1), id: null, text: words })) })
 // Refusals that can only mean the change was never made, even when it was sent before.
@@ -58,7 +62,8 @@ function otherTitle(title) {
 }
 const final = new Set(['too_large', 'bad_input', 'not_found'])
 
-function pages({ native, ship, hostDir, check, submit, stopped }) {
+// `join` puts a draft and a newer revision together, or says no when both changed one thing.
+function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft }) {
   if (!['listPages', 'readPage', 'savePage'].every(name => typeof native[name] === 'function')) return
   const folder = join(hostDir, FOLDER)
   const file = id => join(folder, id + '.json')
@@ -110,9 +115,8 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
     const row = load(sent.id)
     const at = row ? row.draft : settled.get(sent.id) ?? sent
     if (from !== undefined) {
-      // Never under a save that may still be made, nor past a version he was to choose about.
-      const joins = revision(from) && sent.page !== null && from < sent.base && !row?.pending &&
-        !(row?.conflict?.revision > sent.base) && at.page === sent.page && (at === sent || at.base === from)
+      // Never under a save that may still be made, nor past a version he is to choose about.
+      const joins = revision(from) && sent.page !== null && from < sent.base && !row?.pending && !row?.conflict && at.page === sent.page && (at === sent || at.base === from)
       return joins ? { pending: null, conflict: null, draft: sent } : undefined
     }
     // The owner may then save that text as a new Page: the same draft, standing on no Page.
@@ -317,12 +321,13 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
       try { ready = mine === true && await replaced(sent) || prepare(sent, mine) } catch { return { state: 'unkept' } }
       if (!ready.row) return ready
       const at = { draft: ready.row.draft }
-      try { return { ...await sending(ready.row, ready.again), ...at } }
+      try { return { ...await sending(ready.row, ready.again, mine === true), ...at } }
       catch { return { state: 'unknown', pending: true, ...at } }
     } finally { busy.delete(sent.id) }
   }
 
-  async function sending({ pending, draft: { id } }, again) {
+  async function sending({ pending, draft: sent }, again, mine) {
+    const { id } = sent
     const { kind, page: from } = pending.change
     if (kind === 'edit') gone.delete(from)
     const said = await submit(() => native.savePage(JSON.stringify(pending.change), pending.key))
@@ -333,11 +338,16 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
     }
     if (said?.state === 'conflict' && version(said.receipt.conflict?.current, ship)) {
       const { current, base } = said.receipt.conflict
-      store({ ...load(id), pending: null, conflict: current })
+      // Only a real conflict is his to settle, and only it is filed. Text that joins with theirs is
+      // sent back joined, to be kept and saved in its turn.
+      let joined
+      try { joined = !mine && version(base, ship) ? joinDraft?.(base, sent, current) : undefined } catch { /* he chooses */ }
+      if (joined && !fits(joined)) joined = undefined
       // The Engine has answered, so an earlier save of this draft is no longer in doubt.
+      store({ ...load(id), pending: null, conflict: joined ? null : current })
       // Who saved it. The receipt doesn't say.
       const { by } = await page(undefined, current.page, current.revision)
-      return { state: 'conflict', pending: false, current, ...(by && { by }), ...(version(base, ship) && { from: base }) }
+      return { state: 'conflict', pending: false, current, ...(by && { by }), ...(joined && { from: base, joined }) }
     }
     const state = ['unavailable', 'unsupported', 'refused'].includes(said?.state) ? said.state : 'unknown'
     // A save asked about again stays open unless this answer proves that it was never made.

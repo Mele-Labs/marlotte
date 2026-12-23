@@ -278,10 +278,12 @@ if (process.argv.includes('--operator-view')) {
         // The same words may be asked about again.
         edited ??= editor
         if (!more) leave(draft.id, asked(draft))
-      } else if (said.from) {
-        // Someone else's edit may yet be joined with his, which is then still to be saved. That
-        // is only while its editor is up, and only as it shows then.
+      } else if (said.joined) {
+        // The desktop found that someone else's edit joins with his, which is then still to be saved:
+        // as its editor shows it, or as the desktop joined it once he has left. When the two can't be
+        // joined nothing more goes out until he has chosen.
         edited ??= editor
+        if (!more) leave(draft.id, asked(said.joined))
       }
       return said
     }
@@ -310,6 +312,12 @@ if (process.argv.includes('--operator-view')) {
         return pressed ? ipc.invoke('page-link', address) : Promise.resolve(false)
       },
       changed: fn => subscribe('pages-changed', fn),
+      // Another revision was just joined into the text he is editing, which may go out as it now
+      // shows once he has left it, too.
+      joined: draft => {
+        const editor = editorOnScreen()
+        if (editor && editor === edited && editor.dataset.pageEditor === draft?.id && same(asked(draft), showing(editor))) leave(leftAs = draft.id, asked(draft))
+      },
       list: () => ipc.invoke('pages-list'),
       latest: () => ipc.invoke('pages-latest'),
       read: (page, revision) => ipc.invoke('pages-read', page, revision),

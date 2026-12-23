@@ -232,7 +232,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     whole = await me.shows()
     note(whole)
     assert.equal(whole.title, 'Night watch')
-    assert.deepEqual(whole.blocks, [['Heading', null, 'Watches'], ['Paragraph', null, lines[1]], ['Bullet', null, 'Check the lamp'],
+    assert.deepEqual(whole.blocks, [['Heading-1', null, 'Watches'], ['Paragraph', null, lines[1]], ['Bullet', null, 'Check the lamp'],
       ['To-do', true, 'Post the rota'], ['Quote', null, 'Steady as she goes'], ['Paragraph', null, lines[5]], ['Paragraph', null, 'Last line.']])
     const kept = copy('Night watch')
     await me.quit(); await stop(); await start()
@@ -295,6 +295,22 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
       await me.evaluate(`(() => { const e = document.querySelector('[aria-label="Page title"]'); e.focus(); e.select() })()`)
       await me.type('Kept: ' + lost); await me.save(); await me.told('Saved')
     }
+  })
+
+  await step('3b. two copies change different lines: they join and save, on screen and after he has left', async () => {
+    await me.list(); await write(me, 'Watch bill', ['First.', 'Second.', 'Third.']); await me.save(); await me.told('Saved')
+    const now = () => copy('Watch bill').paragraphs.map(p => p.text), until = async want => {
+      for (let i = 0; i < 100 && now().join() !== want.join(); i++) await wait(100)
+      assert.deepEqual(now(), want)
+    }
+    await me.focus(0); await me.type(' Mine')
+    assert.equal(copy('Watch bill', ['First.', 'Second. Theirs', 'Third.']).state, 'saved')
+    await me.save(); await until(['First. Mine', 'Second. Theirs', 'Third.'])
+    assert.deepEqual((await me.shows()).blocks.map(b => b[2]), now())
+    await me.focus(0); await me.type(' again')
+    assert.equal(copy('Watch bill', ['First. Mine', 'Second. Theirs', 'Third. Theirs']).state, 'saved')
+    await me.list(); await until(['First. Mine again', 'Second. Theirs', 'Third. Theirs'])
+    await me.until(`!document.querySelector('section.pages [data-draft]')`, 'no draft is left')
   })
 
   const listed = title => { try { return copy(title) } catch { return undefined } }

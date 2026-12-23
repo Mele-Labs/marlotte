@@ -1,6 +1,6 @@
 // Joins two people's edits of the revision they both began from. Only edits of different
 // blocks are joined. Anything else is refused, for the owner to choose between two versions.
-import { pageParts, readBlock, type PageBlock, type PageDocument, type PagePart, type PageVersion } from './page'
+import { pageParts, readBlock, restorePage, type PageBlock, type PageDocument, type PagePart, type PageVersion } from './page'
 
 export type Joined = {
   doc: PageDocument
@@ -94,4 +94,9 @@ export function joinPage(base: PageVersion, mine: PageDocument, theirs: PageVers
     changed.push(key)
   }
   return { doc: { ...mine, title, blocks }, changed, retitled }
+}
+// A draft's own text with theirs, for the desktop to say whether the two can be joined at all.
+export function joinDraft<Draft extends { title: string; parts: readonly PagePart[] }>(base: PageVersion, draft: Draft, theirs: PageVersion): Draft | undefined {
+  const said = joinPage(base, restorePage(base.ship, draft.title, draft.parts), theirs)
+  return said && { ...draft, base: theirs.revision, title: said.doc.title, parts: pageParts(said.doc) }
 }

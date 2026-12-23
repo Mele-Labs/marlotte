@@ -229,7 +229,8 @@ function readRows(raw: string): Row[] | undefined {
       return rows.map(({ kind, text, marks, done, part, level = 0, number = 1, info = '' }) => ({ kind, text, marks, done: done === true, part: part === true, level, number, info }))
   } catch {}
 }
-// The Engine's own limits, with room for what it stores beside the text.
+// The Engine's own limits, with room for what it stores beside the text. The desktop has them too,
+// as LONGEST, and joins no more than this.
 const BLOCKS = 256, BYTES = 65536 - 512
 // How long it is shown who changed something.
 export const SIGNED = 8000
@@ -1753,7 +1754,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
       if (on && !lines[i - 1]?.on) line.dataset.by = who
       else delete line.dataset.by
     })
-    if (keys.length) fading = setTimeout(() => sign([], ''), SIGNED)
+    if (keys.length) fading = setTimeout(() => { if (body.isConnected) sign([], '') }, SIGNED)
   }
   return { title, body, tools, busy, takeIn, sign, focus, end, reveal, undo, redo, where, select, name, turns, turn: turnTo, composing: () => composing }
 }

@@ -468,7 +468,13 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     const late = new Promise<void>((go) => setTimeout(go, QUIT))
     await Promise.all([...live.values()].map(async (w) => {
       // A save under way may leave words written since, which get one more.
-      for (let i = 0; i < 2 && w.sending; i++) await Promise.race([w.sending, late])
+      for (let i = 0; i < 2 && w.sending; i++) {
+        await Promise.race([w.sending, late])
+        if (w.from === undefined) continue
+        // Someone else's edit was joined into it.
+        await keep(w)
+        auto(w)
+      }
       cancel(w)
       await keep(w)
       if (held(w) || !w.tidying) return
@@ -513,6 +519,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     }
     w.pressed = pressed
     w.filed = true
+    const text = textOf(w)
     w.sending = port.save(sent(w), mine).catch((): PageSaid => ({ state: 'unknown', pending: true })).then((said) => {
       w.sending = undefined
       const from = w.conflict, spoken = w.pressed
@@ -542,7 +549,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
         w.anew = false
       } else {
         if (said.draft) settle(w, said.draft.page, said.draft.base, new Map(said.draft.parts.map((p) => [p.key, p.id])))
-        w.conflict = said.state === 'conflict' ? said.current : ['unsent', 'unkept', 'stale'].includes(said.state) ? from : undefined
+        // The desktop gives what the two began from only when they join.
+        w.conflict = said.state === 'conflict' ? (said.from && !from ? undefined : said.current) : ['unsent', 'unkept', 'stale'].includes(said.state) ? from : undefined
         w.pending = said.pending ?? w.pending
         w.note = w.missed = said.state === 'conflict' ? '' : notSaved(said)
         w.old = said.state === 'unsupported'
@@ -557,7 +565,11 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
         }
       }
       // Someone saved it first. What they changed elsewhere in it is joined with his, which then goes out.
-      if (w.conflict && said.from && !from && joined(w, said.from, w.conflict, said.by)) return void now(w)
+      if (said.from && said.current && !from) {
+        if ((w === shown || textOf(w) === text) && joined(w, said.from, said.current, said.by)) return void now(w)
+        // He has gone on, or is in the middle of something. His words are sent again as they are then.
+        return void arm(w, SOON)
+      }
       // The host may have moved the draft on, so this text is kept again.
       if (dirty(w) && !w.conflict) w.kept = undefined
       const asks = !stopped && !!w.conflict && !from && spoken && !writingNow()
@@ -933,7 +945,10 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
         if (w === shown) refreshStatus()
       }, SIGNED)
     }
-    if (w === shown) refreshStatus()
+    if (w === shown) {
+      refreshStatus()
+      port.joined(sent(w))
+    }
     return true
   }
 
@@ -991,11 +1006,11 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   async function catchUp() {
     clearTimeout(later)
     const w = shown
-    if (stopped || !w?.page || (known?.get(w.page) ?? 0) <= w.base) return
+    if (stopped || !w?.page || w.conflict || (known?.get(w.page) ?? 0) <= w.base) return
     if (!still(w) || !(await takeIn(w, w.page, w.base))) later = setTimeout(() => void catchUp().catch(() => {}), SOON)
   }
   // Nothing else is under way with it.
-  const still = (w: Writing) => w === shown && !w.sending && !w.leaving && !w.asking && !w.pending && !w.old && !w.gone && !w.tidying && !w.comparing && !pane.inert && !!steps && !steps.busy() &&
+  const still = (w: Writing) => w === shown && !w.sending && !w.leaving && !w.asking && !w.pending && !w.conflict && !w.old && !w.gone && !w.tidying && !w.comparing && !pane.inert && !!steps && !steps.busy() &&
     // A draft that reads as the saved text is on its way out, and it goes first.
     (dirty(w) || (!w.filed && w.kept === undefined))
   // False when he went on meanwhile, and it is to be tried again.

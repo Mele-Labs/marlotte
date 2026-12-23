@@ -103,6 +103,8 @@ export type PagesPort = {
   save(draft: PageDraft, mine?: boolean): Promise<PageSaid>
   // Opens a web or email address outside Marlotte. False for any address but the one just pressed.
   follow(address: string): Promise<boolean>
+  // Told at once when another revision was joined into the text on screen.
+  joined(draft: PageDraft): void
   // Called when the desktop knows that a Page was saved, as by First mate's session in this app.
   changed(fn: (page: string) => void): () => void
 }
