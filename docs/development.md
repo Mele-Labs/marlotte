@@ -305,7 +305,7 @@ These checks run on Linux and macOS without Electron or packaging. Set `TMPDIR` 
 
 ### The owner's notes and reports
 
-A note (⌥⌘N, then click anything) and an issue (⇧⌘R, or the right-click menu) are each one `reports.create` in the Engine ([api.md](fleet/api.md)). The app keeps no copy. One the Engine hasn't confirmed waits in `report-outbox-v1`, in the Ship's host folder, and is sent again with the same idempotency key. The app shows a number only after the Engine's receipt.
+A note (⌥⌘N, then click anything) and an issue (⇧⌘R, or the right-click menu) are each one `reports.create` in the Engine ([api.md](fleet/api.md)). The app keeps no copy. One the Engine hasn't confirmed waits in `report-outbox-v1`, in the Ship's host folder, and is sent again with the same idempotency key. The app shows a number only after the Engine's receipt. A note on a Page that isn't saved yet waits there too, because a sent report never changes. It goes with the Page's own ID as soon as the Page has one.
 
 `note` holds the owner's words, `part` what was clicked and the source line that draws it, `voyage` the one in view. The picture, the app's log and the Engine's log are attachments. What looks like a secret is taken out first. `attached` says the rest, in this order:
 

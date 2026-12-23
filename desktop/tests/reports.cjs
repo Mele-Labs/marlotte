@@ -66,6 +66,49 @@ test('with no Engine a note is kept, said to be unsent, and sent once with the s
   assert.deepEqual([outbox(), engine.reports.length], [[], 1])
 })
 
+test('a note on an unsaved Page waits for it, and goes with the Page’s own id', async t => {
+  const { pages } = require('../pages-main.cjs'), { pagesEngine } = require('./fakes/pages-engine.cjs')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'reports-'))), crew = reportsEngine(), engine = pagesEngine()
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const open = () => {
+    const common = { ship: 'demo', hostDir: root, check() {}, submit: write => write(), stopped: () => false }
+    const writer = pages({ ...common, native: engine.native, placed: (draft, page) => store.placed(draft, page) }), store = reportStore({ ...common, native: crew.native, standing: writer.standing })
+    return { writer, store, host: reports({ store, build: { version: '1' }, log: history(), capture: async () => null }) }
+  }
+  const draft = title => ({ id: randomUUID(), page: null, base: 0, title, parts: [{ key: 'draft:1', id: null, text: 'Ships wait.' }] })
+  const on = d => place({ kind: 'page', key: 'page:' + d.id, name: d.title, quote: 'Ships wait.', part: '', path: '' }), refs = r => r.attached.find(x => x.kind === 'page').id
+  let app = open()
+  const one = draft('Harbor'), two = draft('Dropped'), three = draft('Never kept')
+  // Before its first words are kept here, and after.
+  assert.deepEqual(await app.host.note({}, randomUUID(), 'Which ships?', on(one)), { state: 'waiting', page: true, picture: false })
+  app.writer.keep({}, one)
+  await app.host.note({}, randomUUID(), 'And why?', on(one))
+  app.writer.keep({}, two)
+  await app.host.note({}, randomUUID(), 'On nothing', on(two))
+  await app.host.note({}, randomUUID(), 'On less', on(three))
+  await app.store.flush()
+  assert.equal(crew.reports.length, 0)
+  assert.deepEqual((await app.host.list()).reports.map(r => [r.number, r.page]), Array(4).fill([null, true]))
+  // The app starts again. The draft that was never kept can't be saved any more, so its note goes as it is.
+  app = open()
+  await app.store.flush(true)
+  assert.deepEqual(crew.reports.map(r => [r.note, refs(r)]), [['On less', 'page:' + three.id]])
+  // The Engine is away for reports as the Page is saved: the note already has the Page's id.
+  crew.off = true
+  const { version } = await app.writer.save({}, one)
+  await app.writer.discard({}, two.id)
+  app = open()
+  crew.off = false
+  await app.store.flush(true)
+  assert.deepEqual(crew.reports.slice(1).map(r => [r.note, refs(r)]).sort(), [['And why?', 'page:' + version.page], ['On nothing', 'page:' + two.id], ['Which ships?', 'page:' + version.page]])
+  // A view that has not heard of the save yet.
+  app = open()
+  const late = draft('Late'), saved = await app.writer.save({}, late)
+  assert.equal((await app.host.note({}, randomUUID(), 'Late', on(late))).state, 'saved')
+  assert.equal(refs(crew.reports.at(-1)), 'page:' + saved.version.page)
+  assert.deepEqual((await app.host.list()).reports.map(r => r.page), Array(5).fill(false))
+})
+
 test('a refused note is not kept as if it were waiting', async t => {
   const { engine, store, host, outbox } = make(t), id = randomUUID()
   engine.refuse = true

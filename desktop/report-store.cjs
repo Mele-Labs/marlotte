@@ -4,6 +4,9 @@
 // One file per report that the Engine has not yet said it saved. It is written before the report is
 // sent and names the exact input and key, so a lost answer is asked again and never makes a second.
 // It goes once the Engine's receipt is here.
+//
+// One on a Page that isn't saved yet waits for it, because a sent report never changes: it names the
+// draft in `draft`, was never sent, and is given the Page's id before it is.
 const fs = require('node:fs')
 const { join } = require('node:path')
 const { readJson, writeJson, syncFolder } = require('./private-files.cjs')
@@ -12,12 +15,12 @@ const FOLDER = 'report-outbox-v1', EVERY = 5000
 const uuid = s => typeof s === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(s)
 const number = n => Number.isSafeInteger(n) && n > 0
 
-function reportStore({ native, ship, hostDir, check, submit, stopped }) {
+function reportStore({ native, ship, hostDir, check, submit, stopped, standing = () => undefined }) {
   if (!['createReport', 'listReports', 'showReport', 'reportPicture', 'reportAnswers'].every(name => typeof native[name] === 'function')) return
   const folder = join(hostDir, FOLDER), file = key => join(folder, key + '.json')
   // A kept report never changes, so each is read once.
   const read = new Map(), sending = new Map()
-  let answers = [], cursor, timer, last = []
+  let answers = [], cursor, timer, last = [], look
 
   function open() {
     check()
@@ -35,13 +38,21 @@ function reportStore({ native, ship, hostDir, check, submit, stopped }) {
       if (!uuid(key)) continue
       try {
         const row = readJson(file(key))
-        if (row.ship !== ship || row.key !== key || !Array.isArray(row.input?.attached)) throw Error('Unreadable report')
+        if (row.ship !== ship || !(row.draft === undefined || uuid(row.draft)) || row.key !== key || !Array.isArray(row.input?.attached)) throw Error('Unreadable report')
         rows.push(row)
       } catch (error) { if (error.code !== 'ENOENT') unreadable++ }
     }
     return { rows: rows.sort((a, b) => a.at - b.at), unreadable }
   }
   function drop(key) { fs.rmSync(file(key), { force: true }); syncFolder(folder) }
+  const draftOf = input => { const on = input.attached.find(r => r.kind === 'page')?.id; return on?.startsWith('page:') && uuid(on.slice(5)) ? on.slice(5) : undefined }
+  // The report of a Page that has its id now, or that never will.
+  function settle({ draft, input, ...row }, page) {
+    const was = 'page:' + draft, now = page ? 'page:' + page : was
+    const named = { ...input, attached: input.attached.map(r => r.kind === 'page' && r.id === was ? { ...r, id: now } : r), ...(input.part?.id === was && { part: { ...input.part, id: now } }) }
+    writeJson(file(row.key), row = { ...row, input: named })
+    return row
+  }
   // One send at a time for each report.
   function send(row) {
     const now = sending.get(row.key)
@@ -61,17 +72,29 @@ function reportStore({ native, ship, hostDir, check, submit, stopped }) {
   async function create(key, input) {
     if (!uuid(key)) throw Error('Invalid report')
     open()
-    const row = { ship, key, at: Date.now(), refused: false, input }
+    const draft = draftOf(input), page = draft && standing(draft)
+    let row = { ship, key, at: Date.now(), refused: false, ...(draft && { draft }), input }
     writeJson(file(key), row)
+    if (draft) {
+      // A view can know of a draft before its first words are kept here.
+      if (page === undefined || page === 'draft') return { state: 'waiting', page: true }
+      row = settle(row, page)
+    }
     const said = await send(row)
     if (said.state === 'refused') drop(key)
     return said
   }
   // Those the Engine could not be reached for. One it then refuses stays, and is not sent again.
-  async function flush() {
+  // `first` is before any view: a draft with no file then is one that nobody can save any more.
+  async function flush(first = false) {
     let sent = false
-    for (const row of waiting().rows) {
+    for (let row of waiting().rows) {
       if (row.refused || stopped()) continue
+      if (row.draft) {
+        const page = standing(row.draft)
+        if (page === 'draft' || (page === undefined && !first)) continue
+        row = settle(row, page)
+      }
       const said = await send(row)
       if (said.state === 'waiting') break
       if (said.state === 'refused' && fs.existsSync(file(row.key))) writeJson(file(row.key), { ...row, refused: true })
@@ -127,12 +150,19 @@ function reportStore({ native, ship, hostDir, check, submit, stopped }) {
     ship, create, list,
     show: n => native.showReport(n),
     picture: n => native.reportPicture(n),
+    // The Page a draft became, or null. Its reports can go now.
+    placed(draft, page) {
+      for (const row of waiting().rows) if (row.draft === draft) settle(row, page)
+      if (timer) { clearTimeout(timer); timer = setTimeout(look, 0) }
+    },
     // Tells of a report sent late and of the crew's answers.
     watch(changed) {
-      const look = async () => {
+      let first = true
+      look = async () => {
+        timer = undefined
         if (stopped()) return
         let news = false
-        try { news = await flush() } catch { /* tried again */ }
+        try { news = await flush(first); first = false } catch { /* tried again */ }
         // Each question leaves a receipt in the Engine, so none is asked while there is nothing to answer.
         if (last.length) try { news = await hear() || news } catch { /* tried again */ }
         if (news) changed()

@@ -21,10 +21,12 @@ async function run(browser,width,theme){
   const plan=(steps,shown='build')=>showing([v('build','Deliver messages','ship'),v('later','Chart the harbor','ship')],shown,{steps,decisions:[],sitting:undefined})
   const journal=plan(steps), drafts=fs.mkdtempSync(path.join(root,'drafts-')), engine=pagesEngine()
   let page, menu, panel, pop, mark, mode, bar, write
-  const crew=reportsEngine(), store=reportStore({native:crew.native,ship:'demo',hostDir:root,check(){},submit:write=>write(),stopped:()=>false})
+  let h
+  const crew=reportsEngine(), store=reportStore({native:crew.native,ship:'demo',hostDir:root,check(){},submit:write=>write(),stopped:()=>false,standing:id=>h.standing(id)})
   const host=reports({store,build:{version:'1',channel:'test',commit:'abc'},parts,log:history(),engineHome:root,capture:()=>page.screenshot({type:'jpeg'})})
   const visit=async(journal=plan(steps))=>{
-    const h=pagesHost({native:engine.native,ship:'demo',hostDir:drafts,submit:write=>write(),check(){},stopped:()=>false}), calls={list:h.list,read:h.page,draft:h.draft,keep:h.keep,discard:h.discard,'use-saved':h.useSaved,save:h.save}
+    h=pagesHost({native:engine.native,ship:'demo',hostDir:drafts,submit:write=>write(),check(){},stopped:()=>false,placed:(draft,page)=>store.placed(draft,page)})
+    const calls={list:h.list,read:h.page,draft:h.draft,keep:h.keep,discard:h.discard,'use-saved':h.useSaved,save:h.save}
     const seen=await open(browser,{width,height:800,journal,theme,crew:null,statusOnly:true,pages:(name,...args)=>calls[name]({},...args.map(x=>x??undefined)),feedback:(name,...args)=>host[name]({},...args)})
     page=seen.page
     menu=page.locator('dialog[data-module-menu]')
@@ -228,8 +230,6 @@ async function run(browser,width,theme){
     await page.locator('[aria-label="Page title"]').fill('Harbor')
     await page.locator('[data-words]').first().click({position:{x:12,y:10}})
     await page.keyboard.type('Ships wait outside.')
-    await page.keyboard.press('Meta+s')
-    await page.waitForFunction(()=>document.querySelector('[data-page-of^=pg_]'))
     // Its text has the Mac's own menu, so the note starts from the keys.
     await page.locator('[data-words]').first().click({button:'right'})
     assert.equal(await items().count(),0)
@@ -238,9 +238,22 @@ async function run(browser,width,theme){
     await write.waitFor()
     await page.keyboard.type('Which ships?')
     await page.keyboard.press('Enter')
-    await bar.getByText(' saved').waitFor()
+    await bar.getByText('It goes once this Page is saved').waitFor()
     await page.keyboard.press('Escape')
     await mode.waitFor({state:'detached'})
+    const beside=()=>page.waitForFunction(()=>{ const m=[...document.querySelectorAll('[data-note-marks] button')].find(b=>b.title==='Which ships?' && !b.hidden), p=document.querySelector('[data-page-of] [data-words]'); return m && Math.abs(m.getBoundingClientRect().y-p.getBoundingClientRect().y)<40 })
+    await beside()
+    const before=kept().length
+    await store.flush()
+    assert.equal(kept().length,before,'it waits for the Page')
+    // Saved, the Page has another id. The note has it too, and stays where it was.
+    await page.locator('[data-words]').first().click({position:{x:12,y:10}})
+    await page.keyboard.press('Meta+s')
+    await page.waitForFunction(()=>document.querySelector('[data-page-of^=pg_]'))
+    await store.flush()
+    await page.evaluate(()=>window.__press.tell('reports-changed'))
+    await page.locator('[data-note-marks] button:visible[title="Which ships?"]').waitFor()
+    await beside()
     const quoted=kept().at(-1)
     assert.deepEqual([quoted.text,quoted.at.quote.id],['Which ships?','Ships wait outside.'])
     assert.match(quoted.at.page.id,/^page:pg_/)

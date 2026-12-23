@@ -7,11 +7,11 @@ export type Place = { key: string; kind: Kind; name: string; quote: string; was:
   width: number; height: number; theme: string; voyage: { title: string; slug: string } | null }
 type Part = 'picture' | 'part' | 'voyage' | 'app' | 'engine'
 type Gathered = { state: 'ok'; id: string; picture: string | null; source: string[]; app: string[]; engine: string[] | null }
-// `waiting` is kept on this Mac and sent when the Engine is back.
-export type Sent = { state: 'saved'; number: number } | { state: 'waiting' } | { state: 'refused' | 'failed' }
+// `waiting` is kept on this Mac and sent when the Engine is back, or once the `page` it is on is saved.
+export type Sent = { state: 'saved'; number: number } | { state: 'waiting'; page?: boolean } | { state: 'refused' | 'failed' }
 export type Answer = { text: string; at: string; from: string }
-// One that waits has no number yet.
-export type Report = { type: 'note' | 'issue' | 'report'; id: string; number: number | null; words: string; at: string; refused: boolean; answers: Answer[]
+// One that waits has no number yet, and `page` when it waits for its Page.
+export type Report = { type: 'note' | 'issue' | 'report'; id: string; number: number | null; words: string; at: string; refused: boolean; page: boolean; answers: Answer[]
   kind: Kind | null; key: string; name: string; quote: string; was: string; part: string; path: string; screen: string }
 export type Reports = { state: 'ok' | 'unavailable' | 'unsupported'; unreadable: number; reports: Report[] }
 export type ReportsPort = {
@@ -149,7 +149,7 @@ export function reporting(root: HTMLElement, port: ReportsPort, seeAll: (back?: 
       }
       words = ''
       title.textContent = kept.state === 'saved' ? `Report ${kept.number} saved` : 'Not sent yet'
-      body.replaceChildren(node('p', (kept.state === 'saved' ? 'Your crew can read it now.' : 'Marlotte can’t reach the Engine. Your report is kept on this Mac and goes when the Engine is back.') +
+      body.replaceChildren(node('p', (kept.state === 'saved' ? 'Your crew can read it now.' : kept.page ? 'It’s about a Page that isn’t saved yet, and goes once it is.' : 'Marlotte can’t reach the Engine. Your report is kept on this Mac and goes when the Engine is back.') +
         (kept.cleaned ? ' Something that looked like a key or an address was taken out of your words.' : '')))
       foot.replaceChildren(press('Notes and reports', () => seeAll(back)), press('Done', () => box.close(), true))
       title.focus()
@@ -204,7 +204,7 @@ export function reporting(root: HTMLElement, port: ReportsPort, seeAll: (back?: 
   return { open, fill }
 }
 
-export const unsent = (r: Report) => r.refused ? 'Not accepted' : 'Not sent yet'
+export const unsent = (r: Report) => r.refused ? 'Not accepted' : r.page ? 'Goes once this Page is saved' : 'Not sent yet'
 // What a crew member answered.
 export function said(a: Answer) {
   const el = node('p', '', 'reply')

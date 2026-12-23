@@ -104,7 +104,7 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
         return
       }
       field.value = ''
-      const how = kept.state === 'saved' ? `Note ${kept.number} saved${kept.picture ? '' : ' without a picture'}.` : 'Marlotte can’t reach the Engine. Your note is kept, and goes when it’s back.'
+      const how = kept.state === 'saved' ? `Note ${kept.number} saved${kept.picture ? '' : ' without a picture'}.` : kept.state === 'waiting' && kept.page ? 'Note kept. It goes once this Page is saved.' : 'Marlotte can’t reach the Engine. Your note is kept, and goes when it’s back.'
       again(kept.state === 'waiting' ? how : '')
       bar.textContent = how + ' Click the next thing, or press Esc.'
       then?.()

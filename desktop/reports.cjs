@@ -182,8 +182,8 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
     try {
       const said = await store.list()
       return { state: said.state, unreadable: said.unreadable, reports: [
-        ...said.waiting.map(w => row(w.input, { number: null, at: new Date(w.at).toISOString(), refused: w.refused, answers: [] })),
-        ...said.reports.map(r => row(r, { number: r.report, at: r.created_at, refused: false, answers: r.answers.map(({ text, at, from }) => ({ text, at, from })) })),
+        ...said.waiting.map(w => row(w.input, { number: null, at: new Date(w.at).toISOString(), refused: w.refused, answers: [], page: !!w.draft })),
+        ...said.reports.map(r => row(r, { number: r.report, at: r.created_at, refused: false, answers: r.answers.map(({ text, at, from }) => ({ text, at, from })), page: false })),
       ].sort((a, b) => b.at.localeCompare(a.at)) }
     } catch { return { state: 'failed' } }
   }

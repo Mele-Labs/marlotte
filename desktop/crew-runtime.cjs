@@ -357,6 +357,9 @@ function connect(journal, native, show = (win, options) => require('electron').d
       ...(review ? [item('Review request…', review)] : []),
     ] }
   }
+  const common = { native, ship, hostDir, check, submit, stopped: () => stopped }
+  const pages = require('./pages-main.cjs').pages({ ...common, placed: (draft, page) => reports?.placed(draft, page) })
+  const reports = require('./report-store.cjs').reportStore({ ...common, standing: pages?.standing })
   return {
     threads(role) { check(); return hosting.threads(role) },
     arm(input, signalInbox) {
@@ -365,8 +368,7 @@ function connect(journal, native, show = (win, options) => require('electron').d
       return exchange.arm(input)
     },
     opening, menu,
-    pages: require('./pages-main.cjs').pages({ native, ship, hostDir, check, submit, stopped: () => stopped }),
-    reports: require('./report-store.cjs').reportStore({ native, ship, hostDir, check, submit, stopped: () => stopped }),
+    pages, reports,
     structure: require('./structure-main.cjs').structure({
       native, ship, check, run, display, submit, stopped: () => stopped,
       parent: sender => require('electron').BrowserWindow.fromWebContents(sender),

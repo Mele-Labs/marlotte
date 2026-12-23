@@ -56,7 +56,8 @@ function otherTitle(title) {
 }
 const final = new Set(['too_large', 'bad_input', 'not_found'])
 
-function pages({ native, ship, hostDir, check, submit, stopped }) {
+// `placed` hears which Page a draft became, or null when it was discarded, before its file goes.
+function pages({ native, ship, hostDir, check, submit, stopped, placed = () => {} }) {
   if (!['listPages', 'readPage', 'savePage'].every(name => typeof native[name] === 'function')) return
   const folder = join(hostDir, FOLDER)
   const file = id => join(folder, id + '.json')
@@ -98,6 +99,14 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
     try { fs.unlinkSync(file(id)); syncFolder(folder) }
     catch (error) { if (error.code !== 'ENOENT') throw error }
     settled.set(id, standing)
+  }
+  const tell = (id, page) => { try { placed(id, page) } catch { /* asked for again by `standing` */ } }
+  // The Page a draft stands on, 'draft' while it has none, or null once it was discarded.
+  // Undefined for one that this run has not seen and that has no file.
+  function standing(id) {
+    open()
+    const row = load(id)
+    return row ? row.draft.page ?? 'draft' : settled.get(id)?.page
   }
   // ONE WINDOW ONLY. Two views on one draft would each write over the other's text here, and
   // neither would be told. main.cjs allows one window; before it allows a second, a draft
@@ -211,6 +220,7 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
         if (said.version.revision < row.draft.base && said.version.revision !== agreed) return { state: 'earlier', version: said.version }
         saved.version = said.version
       }
+      if (row && !row.draft.page) tell(id, null)
       drop(id, { page: null, base: -1 })
       return { state: 'dropped', ...saved }
     } catch { return { state: 'failed' } }
@@ -346,11 +356,12 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
     const same = d.title === saved.title && parts.length === saved.paragraphs.length &&
       parts.every((p, i) => p.id === saved.paragraphs[i].id && p.text === saved.paragraphs[i].text)
     const standing = { page: saved.page, base: saved.revision }
+    if (!d.page) tell(id, saved.page)
     if (same) drop(id, standing)
     else store({ pending: null, conflict: null, draft: { ...d, ...standing, parts } })
     return pending.keys
   }
 
-  return { list, page, draft: draftOf, keep, discard, useSaved, save }
+  return { list, page, draft: draftOf, keep, discard, useSaved, save, standing }
 }
 module.exports = { pages }
