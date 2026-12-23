@@ -15,7 +15,7 @@ The card could show one thing and stand for another, through lookalike letters, 
 
 ## Verdict
 
-Approved with nonblocking refinements, on the coordinator's word that one Medium was left after pass 3 and the change then lands. Findings 8 and 9 were fixed after that and rest on the builder's checks.
+The code review's last verdict, on `bc2034aa`, was changes required, for finding 8 only. Findings 8 and 9 were fixed after it. First mate reran finding 8's example and seven other paddings on `a94f3264`; the end stayed visible in each. The reviewer has not seen that commit, and this is not a UX review.
 
 ## Findings
 
@@ -136,8 +136,8 @@ Severities are this index's. "Relayed" is the word the message used. The authori
 | Kind | Quality |
 | Severity | Minor (relayed: Low) |
 | Surface | crew-permission-in-conversation |
-| Issue | Relayed by that name only, as a known Low to leave. The reviewer's description did not reach the builder, so what happens is not stated here. |
-| Correction | None yet. The reviewer or coordinator should add the description. |
+| Issue | On a command too long for the window, pressing Tab twice jumps past its middle to the end, which turns Allow once on before the middle has been on screen. |
+| Correction | None yet. Turn Allow once on only after every part has been in view, by keyboard too. |
 | Status | open |
 | Design system gap | No |
 
