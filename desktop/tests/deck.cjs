@@ -62,13 +62,16 @@ test('the records about a step are those that name it and those that name them',
   const { entries, id } = fixture, seqs = all => all.map(e => e.seq)
   assert.deepEqual(seqs(concerning(entries, 'step', 'wake')), [42, 43, 44, 45, 46, 47])
   assert.deepEqual(seqs(concerning(entries, 'step', 'review')), [43])
+  // A role is found by its name, with or without its Ship.
+  const bound = entries.map(e => ({ ...e, caller: e.caller + '@fixture' }))
+  assert.deepEqual(seqs(concerning(bound, 'role', 'engineer')), seqs(concerning(entries, 'role', 'engineer')))
   const back = entries.find(e => e.id === id(5)), { to, from } = linked(back, entries)
   assert.deepEqual([seqs(to), seqs(from), leftOut(back)], [[44], [47], ['claims']])
 })
 
 test('everyone is named, and an id is only in the raw entry', async () => {
   const { called, summary, deckFacts } = await import('../../workspace/components/deck.ts')
-  assert.deepEqual(['agent:first-mate', 'agent:engineer', 'inspector', 'person:owner', 'owner'].map(called), ['First mate', 'Engineer', 'Inspector', 'You', 'You'])
+  assert.deepEqual(['agent:first-mate', 'agent:first-mate@ship', 'agent:engineer', 'inspector', 'person:owner', 'owner'].map(called), ['First mate', 'First mate', 'Engineer', 'Inspector', 'You', 'You'])
   assert.equal(summary(fixture.entries[3], fixture.entries), 'Resume after restart to Engineer')
   const by = { level: 'recorded', by: 'first-mate', agent: true, at: '2026-12-23T14:00:00Z' }
   const step = { id: 'wake', title: 'Resume', status: 'running', role: 'engineer', ...by, assignment: { entry: 've_4', step: 'wake', holder: { role: 'engineer' }, ...by, checks: [{ ranBy: 'inspector', exit: 0, refs: [] }], handback: { entry: 've_5', claims: [], commits: [], refs: [], ...by } } }
