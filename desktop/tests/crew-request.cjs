@@ -36,3 +36,39 @@ test('a replacement is credited separately and cannot inherit attribution',async
   assert.deepEqual((await crewRequest(pins)).replies,[{text:'Taking over',original:false}])
   await assert.rejects(crewRequest({...pins,engineer:{...next,epoch:pins.engineer.epoch}}))
 })
+
+test('only selected exchanges, ordered by request even when a reply is late', async () => {
+  const {engine,pins,other} = await setup()
+  const ask = async text => (await engine.as(pins.binding).post(pins.thread,text,{kind:'request'})).result.message
+  const hidden = await ask('private')
+  await other.post(pins.thread,'private reply',{reply_to:hidden})
+  const middle = await ask('Review edits')
+  const latest = await ask('Verify')
+  await other.post(pins.thread,'Result',{reply_to:latest})
+  await other.post(pins.thread,'Late',{reply_to:pins.request})
+  const params = {...pins,request:latest,earlier:[pins.request,middle],titles:new Map([[middle,'Second'],[latest,'Current']])}
+  const r = await crewRequest(params)
+  assert.equal(r.question,'Verify')
+  assert.equal(r.title,'Current')
+  assert.equal(r.history[0].title,'Second')
+  await assert.rejects(crewRequest({...params,titles:new Map([[hidden,'Elsewhere']])}))
+  assert.deepEqual(r.replies,[{text:'Result',original:true}])
+  assert.deepEqual(r.history.map(x=>[x.question,x.replies.map(y=>y.text)]),[['Review edits',[]],['Check this',['Late']]])
+  assert.doesNotMatch(JSON.stringify(r),/private|bd_|cr_|th_|ms_/)
+  for (const earlier of [[latest],[middle,middle],['missing'],null])
+    await assert.rejects(crewRequest({...params,earlier,titles:new Map()}))
+  await assert.rejects(crewRequest({...pins,earlier:[latest]}))
+})
+
+test('reading freezes the selected seat and title before awaiting transport', async () => {
+  const {pins,other} = await setup()
+  await other.post(pins.thread,'Here',{reply_to:pins.request})
+  const titles=new Map([[pins.request,'Original']])
+  const reading=crewRequest({...pins,titles})
+  titles.set(pins.request,'Changed')
+  pins.engineer.binding='changed'
+  pins.role.name='changed'
+  const result=await reading
+  assert.equal(result.title,'Original')
+  assert.deepEqual(result.replies,[{text:'Here',original:true}])
+})

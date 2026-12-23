@@ -700,3 +700,11 @@ test('a Voyage shows a linked crew answer, separate from approval and scoped to 
     assert.doesNotMatch(journalHTML(view({crewReview,...over})),/data-review-thread/)
   assert.match(journalHTML(view({crewReview:{...crewReview,connected:false}})),/Disconnected · Last update/)
 })
+
+test('review labels are escaped and the original words remain available', () => {
+  const crewReview={voyage:'v',connected:true,title:'Current <script>',question:'Original',replies:[],
+    history:[{title:'Earlier <img>',question:'Previous',replies:[{text:'Older response',original:true}]}]}
+  const html=journalHTML(view({crewReview}))
+  assert.match(html,/Snapshot · Awaiting reply/)
+  assert.match(html,/Current &lt;script&gt;.*Original.*<details data-review-history><summary>Earlier &lt;img&gt;<\/summary>.*Previous.*Older response/s)
+})

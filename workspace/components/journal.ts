@@ -57,13 +57,14 @@ export type Sitting = {
 export type Listed = { slug: string; title: string; scope?: string; status: string; recorded: string; started?: boolean; waiting?: number; oldest?: { question: string; recommendation?: string } }
 // A resolved decision. `said` is the record's own free-text claim of how it was made.
 type Ruling = Source & { question: string; resolution: string; said?: string }
+type CrewExchange = { title?: string; question: string; receipt?: 'sent' | 'delivered' | 'read'; replies: { text: string; original: boolean }[] }
 export type JournalView =
   | { state: 'empty' | 'unreachable' | 'unavailable' | 'outdated'; read?: string; lost?: undefined; voyages?: Listed[] }
   | {
       state: 'ready'
       read: string
       workKey?: string
-      crewReview?: { voyage: string; connected: boolean; question: string; subject?: string; receipt?: 'sent' | 'delivered' | 'read'; replies: { text: string; original: boolean }[] }
+      crewReview?: CrewExchange & { voyage: string; connected: boolean; subject?: string; history?: CrewExchange[] }
       lost?: 'unreachable' | 'unavailable' | 'outdated'
       voyage: { slug: string; title: string; goal?: string; status: string; recorded: string }
       revision?: number
@@ -1209,16 +1210,22 @@ function crewReview(v: Ready): string {
   const status = !review.connected ? 'Disconnected · Last update' : replies.length ? (replies.length === 1 ? '1 reply' : replies.length + ' replies')
     : review.receipt === 'read' ? 'Marked read' : review.receipt === 'delivered' ? 'Delivered'
     : review.receipt === 'sent' ? 'Sent' : 'Awaiting reply'
-  const line = (role: string, title: string, text: string) => {
+  const line = (role: string, title: string, text: string, fold = false) => {
     const body = `<p>${e(text)}</p>`
-    const message = role === 'first-mate' && replies.length && text.length > 240
+    const message = fold && text.length > 240
       ? `<details><summary>View assignment</summary>${body}</details>` : body
     return `<div data-review-line>${face(role)}<div><strong>${title}</strong>${message}</div></div>`
   }
+  const exchange = (x: CrewExchange, latest: boolean) => `
+    ${line('first-mate', 'First mate', x.question, latest && x.replies.length > 0)}
+    <div aria-label="Replies" role="group">${x.replies.map(r => line('engineer', r.original ? 'Engineer' : 'Engineer · Different session', r.text)).join('')}</div>`
+  const history = review.history || []
   return `<section data-review-thread aria-label="Crew conversation">
-    <div data-review-heading><h2>${e(review.subject || 'Crew conversation')}</h2><span role="status" data-online="${review.connected}">${status}</span></div>
-    ${line('first-mate', 'First mate', review.question)}
-    <div role="log" aria-label="Replies">${replies.map(r => line('engineer', r.original ? 'Engineer' : 'Engineer · Different session', r.text)).join('')}</div>
+    <div data-review-heading><h2>${e(review.subject || 'Crew conversation')}</h2><span role="status">${review.connected ? 'Snapshot · ' : ''}${status}</span></div>
+    ${review.title ? `<h3>${e(review.title)}</h3>` : ''}
+    ${exchange(review, true)}
+    ${history.length ? '<h3>Earlier requests</h3>' : ''}
+    ${history.map(item => `<details data-review-history><summary>${item.title ? e(item.title) : e(item.question.slice(0, 60)) + (item.question.length > 60 ? '…' : '')}</summary>${exchange(item, false)}</details>`).join('')}
   </section>`
 }
 

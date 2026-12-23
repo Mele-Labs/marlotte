@@ -7,34 +7,51 @@ const { createThreadClient } = require('./thread-delivery.cjs')
 function check(ok) {
   if (!ok) throw Error('Cannot verify crew conversation')
 }
-async function crewRequest({ request, engineer, ...pins }) {
+async function crewRequest({ request, earlier = [], titles = new Map(), engineer, ...pins }) {
+  engineer = { ...engineer }
+  pins.role = { ...pins.role }
   check(pins.role?.name === 'first-mate' && pins.peer !== 'owner' &&
     /^bd_[0-9A-HJKMNP-TV-Z]{26}$/.test(engineer?.binding) &&
     Number.isSafeInteger(engineer.epoch) && engineer.epoch > 0)
+  // Only explicit requests selected by main. Never infer access to other
+  // exchanges from a shared subject or from adjacent messages.
+  check(Array.isArray(earlier) && earlier.length < 50)
+  const selected = new Set([...earlier, request])
+  check(selected.size === earlier.length + 1 && [...selected].every(id => typeof id === 'string' && id.length))
+  check(titles instanceof Map)
+  titles = new Map(titles)
+  for (const [id, title] of titles)
+    check(selected.has(id) && typeof title === 'string' && title.trim() && title.length <= 100)
   const client = createThreadClient(pins)
   const { subject } = await client.attach()
-  const replies = [], seen = new Set()
-  let question, after
+  const groups = new Map(), seen = new Set()
+  let after
   do {
     const page = await client.read({ after })
     for (const m of page.messages) {
       check(!seen.has(m.message) && seen.size < 5000)
       seen.add(m.message)
-      if (m.message === request) {
+      if (selected.has(m.message)) {
         check(m.kind === 'request' && m.from === 'me' && !m.earlierHolder)
-        question = m
-      } else if (m.answers === request) {
+        groups.set(m.message, { question:m, replies:[] })
+      } else if (selected.has(m.answers)) {
+        const group = groups.get(m.answers)
+        const question = group?.question
         check(question && m.seq > question.seq)
         const original = m.fromBinding === engineer.binding
         check(original === (m.fromEpoch === engineer.epoch))
-        replies.push({ text: m.body, original })
+        group.replies.push({ text: m.body, original })
       }
     }
     after = page.nextAfter
   } while (after !== null)
-  check(question)
-  const receipt = question.deliveredBinding !== engineer.binding ? 'sent'
-    : question.read ? 'read' : 'delivered'
-  return { voyage:pins.voyage, connected:true, subject, question:question.body, receipt, replies }
+  check(groups.size === selected.size && [...groups.keys()].at(-1) === request)
+  function project({ question, replies }) {
+    const receipt = question.deliveredBinding !== engineer.binding ? 'sent'
+      : question.read ? 'read' : 'delivered'
+    return { question:question.body, receipt, replies, title:titles.get(question.message) }
+  }
+  const history = [...groups.values()].slice(0,-1).reverse().map(project)
+  return { voyage:pins.voyage, connected:true, subject, ...project(groups.get(request)), history }
 }
 module.exports = { crewRequest }
