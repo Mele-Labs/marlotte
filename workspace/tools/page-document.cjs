@@ -13,6 +13,8 @@ const {
   pageConflict,
   pageLink,
   resolveLink,
+  readBlock,
+  settlePage,
 } = require('../model/page.ts')
 const version = {
   ship: 'atlas',
@@ -50,6 +52,15 @@ test('creation and edit use PageSave, retaining literal prefixes and newlines', 
     ['paragraph', '\\slash'],
     ['paragraph', '> literal'],
     ['paragraph', ''],
+    ['bullet', 'Milk'],
+    ['bullet', ''],
+    ['bullet', '[ ] literal'],
+    ['bullet', '\\[x] literal'],
+    ['bullet', '- nested mark'],
+    ['paragraph', '- literal'],
+    ['paragraph', '\\- literal'],
+    ['to-do', '- Finish'],
+    ['bullet', '[x]'],
   ]
   const doc = cases.reduce((d, args, i) => insertBlock(d, i, ...args), newPage('atlas', 'First'))
   const save = pageSave(doc)
@@ -67,6 +78,24 @@ test('creation and edit use PageSave, retaining literal prefixes and newlines', 
     cases.map(([k, t, d = false]) => [k, t, d]),
   )
   assert.deepEqual(pageSave(reopened).change.paragraphs, v.paragraphs)
+})
+
+test('a list item is `- ` and its text, a to-do still wins, and untouched source is kept', () => {
+  const doc = insertBlock(insertBlock(newPage('atlas', 'List'), 0, 'bullet', 'Milk'), 1, 'paragraph', '- not a list')
+  assert.deepEqual(pageSave(doc).change.paragraphs, ['- Milk', '\\- not a list'])
+  const source = ['- Milk', '- [ ] Eggs', '- [x] Tea', '- [X] Tea', '-Milk', '- [y] odd', '- \\server', '- \\[ ] box', '* star', '\\- kept', '\\-kept', '-  two']
+  const read = editPage({ ...version, paragraphs: source.map((text, i) => ({ id: 'para_' + i, text })) })
+  assert.deepEqual(read.blocks.map((b) => b.kind + ':' + b.text), ['bullet:Milk', 'to-do:Eggs', 'to-do:Tea', 'to-do:Tea', 'paragraph:-Milk',
+    'bullet:[y] odd', 'bullet:\\server', 'bullet:[ ] box', 'paragraph:* star', 'paragraph:- kept', 'paragraph:\\-kept', 'bullet: two'])
+  assert.deepEqual(pageSave(read).change.paragraphs.map((p) => p.text), source)
+  // Every reader takes the text apart the same way.
+  assert.deepEqual(source.map(readBlock).map((b) => b.text), read.blocks.map((b) => b.text))
+})
+
+test('text brought back after a save asks for a new paragraph where its own is gone', () => {
+  const ids = new Map([['para_a', 'para_a']])
+  assert.deepEqual(settlePage(original, ids).blocks.map((b) => b.id), ['para_a', 'para_b'])
+  assert.deepEqual(settlePage(original, ids, true).blocks.map((b) => b.id), ['para_a', null])
 })
 
 test('move and rename keep the base IDs, fresh blocks request new IDs', () => {

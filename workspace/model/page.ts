@@ -8,7 +8,7 @@ export type PageVersion = Readonly<{
   title: string
   paragraphs: readonly Readonly<{ id: string; text: string }>[]
 }>
-export type BlockKind = 'paragraph' | 'heading' | 'to-do' | 'quote'
+export type BlockKind = 'paragraph' | 'heading' | 'bullet' | 'to-do' | 'quote'
 export type PageBlock = Readonly<{
   key: string
   id: string | null
@@ -53,17 +53,24 @@ function validate(v: PageVersion) {
 }
 
 // Preserve untouched source verbatim, including escaped prefixes and uppercase checks.
-const prefix = /^(## |> |- \[([ xX])\] )/
+const prefix = /^(## |> |- \[([ xX])\] |- )/
+// A list item whose own words start like a to-do's box is escaped after its dash.
+const box = /^\[[ xX]\] /
+const escaped = (text: string, mark: RegExp) => text.startsWith('\\') && (text[1] === '\\' || mark.test(text.slice(1)))
+const escape = (text: string, mark: RegExp) => (mark.test(text) || text.startsWith('\\') ? '\\' : '') + text
+const marks: Record<string, BlockKind> = { '## ': 'heading', '> ': 'quote', '- ': 'bullet' }
 function decode(id: string, original: string): PageBlock {
   const mark = original.match(prefix)
-  const literal = original.startsWith('\\') && (original.startsWith('\\\\') || prefix.test(original.slice(1)))
+  const kind = !mark ? 'paragraph' : mark[2] ? 'to-do' : marks[mark[1]]
+  const text = original.slice(mark ? mark[0].length : 0)
+  const literal = (kind === 'paragraph' && escaped(text, prefix)) || (kind === 'bullet' && escaped(text, box))
   return {
     key: id,
     id,
     original,
-    kind: !mark ? 'paragraph' : mark[2] ? 'to-do' : mark[1] === '## ' ? 'heading' : 'quote',
+    kind,
     done: mark?.[2]?.toLowerCase() === 'x',
-    text: original.slice(mark ? mark[0].length : literal ? 1 : 0),
+    text: literal ? text.slice(1) : text,
   }
 }
 function encode(block: PageBlock) {
@@ -72,8 +79,9 @@ function encode(block: PageBlock) {
   if (kind === 'heading') return '## ' + text
   if (kind === 'to-do') return (done ? '- [x] ' : '- [ ] ') + text
   if (kind === 'quote') return '> ' + text
+  if (kind === 'bullet') return '- ' + escape(text, box)
   check(kind === 'paragraph')
-  return (prefix.test(text) || text.startsWith('\\') ? '\\' : '') + text
+  return escape(text, prefix)
 }
 export function newPage(ship: string, title = ''): PageDocument {
   check(ship)
@@ -103,9 +111,10 @@ export function restorePage(ship: string, title: string, parts: readonly PagePar
     next: Math.max(0, ...used) + 1,
   }
 }
-// Each block's paragraph after a save. A key that is not named keeps what it had.
-export function settlePage(doc: PageDocument, ids: ReadonlyMap<string, string | null>): PageDocument {
-  return { ...doc, blocks: doc.blocks.map((b) => ({ ...b, id: ids.has(b.key) ? ids.get(b.key)! : b.id })) }
+// Each block's paragraph after a save. A key that is not named keeps what it had, unless the
+// text now stands on another revision, where that paragraph may be gone: then it is a new one.
+export function settlePage(doc: PageDocument, ids: ReadonlyMap<string, string | null>, moved = false): PageDocument {
+  return { ...doc, blocks: doc.blocks.map((b) => ({ ...b, id: ids.has(b.key) ? ids.get(b.key)! : moved ? null : b.id })) }
 }
 export const readBlock = (text: string) => decode('', text)
 export function renamePage(doc: PageDocument, title: string): PageDocument {
