@@ -145,6 +145,27 @@ These are product direction. They do not change a contract, or approve installin
 - Past decisions can go stale, and the quiz is where that is caught. The owner: "This is where quizzes shine, when building something new, aligning it with past decisions to detect what might possibly be stale". So a settled decision is asked about again only when something suggests it may no longer fit the new work. A reviewed design proposes what counts as a sign and how the quiz asks: [Goal to result](design/goal-to-result/README.md).
 - When crew find something that changes an approved plan, pause the affected steps and ask. Unrelated steps continue.
 
+**First use of the trial app.** The owner called it "severely dissapointing". What he asked for:
+
+- Both halves, always. "You swung to hard to pages not remembering that this is a notion + agentic development environment. Im only seeing one side of the equation". An app given to him has Missions, Voyages and crew conversations in it as well as Pages. One that can't hold a conversation isn't ready for him.
+- Home shows the work and starts it: existing Missions and Voyages, New Voyage, and a conversation. It does not lead with New Page.
+- ⌘K opens the command palette. It had opened the search in Settings.
+- Search works, and looks right: "The search UI looks awful".
+- Pages save by themselves: "i shouldn't need to hit save on a page".
+- In a Page, "/" adds a block, and blocks move by dragging.
+- Page lists need redoing: "page lists suck".
+
+**The next copy is one vertical slice.** After more use the same day: "Overall this does not feel like a completed app or a polished app. I would expect to be able to use a vertical slice of the app". He named two parts:
+
+- "Ship -> Mission -> Voyage -> Organizing Pages and running quizzes"
+- "Chatting with first mate (like you and I are here)"
+
+He also showed a hovered row in the Pages list whose text touches the edges of its highlight: it "just doesn't look refined". Small finish like that counts.
+
+**Every control does what its name says.** Exploring the same copy, the owner found that Annotate and Report an issue "just start a new page", Customize "takes me to settings", and Below Deck "opens a modal with so little information". "Every time im like, oh ill just explore it a bit more, its the most shallow app." A copy given to him has no stand-in controls: each one does its job in full or is left out until it does. What Report bundles was settled on 7 Dec under "Debugging from day one".
+
+**The app has the life the prototypes had.** "There is no life in the app either. [...] its lacking ambient design and life that we had in all of the prototypes. What happened to the prototype I was presented before?" The 22 Dec artwork prototype (harbor Home, Voyage scenes, ships and crew) had stayed on its own branch, partly unsaved. It extends "Crew art" of 6 Dec: scenery and crew belong on Home, in Voyages and in empty places. The ship still moves only on real progress, and Reduce Motion is honoured.
+
 **Programs catch drift.** "I'm sick of constantly reminding agents that what they're building is not part of the agreed plan or deviates from the plan. There has to be a deterministic way to enforce and check these things." The owner named a Lookout, static analysis, linting and tests, and named build metrics, code modularity, settings and earlier decisions as likely misses. This covers the development of any Ship.
 
 **No forgetting, no repeated work, no bloated start.** The owner asked how agents can avoid forgetting and repeating checks without a large initial context. First mate's working rule from this: record each owner decision here, where every agent can find it, and never only in an agent's private notes.
