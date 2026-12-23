@@ -114,6 +114,16 @@ impl Layout {
 }
 
 impl Approvals {
+    /// Resolve the sealed layout before reading any claim or recovery records.
+    pub fn reopen_desktop(
+        client: EngineClient,
+        ship: String,
+        repo: &Path,
+    ) -> Result<Self, Outcome> {
+        let layout = Layout::read(client.home(), &ship, repo)?;
+        Self::open(client, ship, &layout.host)
+    }
+
     /// Offline one-shot setup for a trusted, preselected non-daily Engine.
     /// The caller provides empty private Ship storage. Partial installs need
     /// explicit review. Never adopt an earlier pilot's unpinned recovery data.

@@ -97,6 +97,14 @@ Run `scripts/check-voyage-dialogue --record /absolute/path/to/Electron` with ffm
 
 ## Resume after quitting during a send
 
+### Desktop enrollment
+
+The desktop setup example in `crates/marlotte-crew-bridge/addon` uses the same compiled Ship, Engine home and checkout as the native addon. Build with `--example desktop-enrollment` and the local crew configuration. It has no runtime path selector. Choose a stable checkout before first setup.
+
+- `--check` tests eligibility for first enrollment without creating anything.
+- `--enroll` is a separate, authorized installation step. It rechecks eligibility and creates private recovery and worktree directories beside the Engine home. The marker pins their identities and the checkout. No credential, Engine operation or role grant is needed.
+- `--verify` independently reopens the enrolled checkout. After enrollment, use this check. First enrollment must refuse a second attempt. If an installation stops halfway, inspect the existing directories before recovery. The helper never repairs or replaces them.
+
 ### Packaged inbox through restart
 
 On the Mac, set `D3_INPUTS` to the verified offline development packaging seed and run `scripts/check-packaged-inbox`. The script prints a private test directory with `proof.log`, `first.png` and `second.png`. The debug bridge is compiled for this directory with a synthetic identity. A test-only hook includes a hidden input driver before signing. Both launches verify the same signed bundle. The driver clicks into the Voyage, checks the history disclosure, sends two three-file review requests and waits for both linked replies and an empty composer. After the app and Engine reopen, it verifies the replies before sending two more. The Engine counts four guarded receipts and one linked reply per request. The same private outbox must exist and be empty after each launch.

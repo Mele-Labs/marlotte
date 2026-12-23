@@ -102,15 +102,18 @@ fn create(parent: &File, name: &str, shared: bool) -> Result<File, Outcome> {
 }
 
 impl Approvals {
-    /// Explicit trusted setup only. An existing Ship on either side must
-    /// never be silently repaired, cleared or enrolled again.
-    pub fn install_desktop(
-        client: EngineClient,
-        ship: String,
+    /// Same storage preflight as first installation. No creation, connection
+    /// or reservation. Installation repeats this and uses exclusive creation.
+    pub fn check_desktop_install(home: &Path, ship: &str, repo: &Path) -> Result<(), Outcome> {
+        Self::fresh_roots(home, ship, repo).map(drop)
+    }
+
+    fn fresh_roots(
+        home: &Path,
+        ship: &str,
         repo: &Path,
-    ) -> Result<Arc<Self>, Outcome> {
-        let home = client.home();
-        target(home, &ship, repo)?;
+    ) -> Result<(File, String, String), Outcome> {
+        target(home, ship, repo)?;
         let base = home.parent().ok_or(Outcome::Storage)?;
         let parent = File::from(open(base, DIR, Mode::empty()).map_err(storage)?);
         let name = home
@@ -123,9 +126,21 @@ impl Approvals {
             let path = base.join(root);
             if present(&path)? {
                 identity(&path, true)?;
-                require(!present(&path.join(&ship))?)?;
+                require(!present(&path.join(ship))?)?;
             }
         }
+        Ok((parent, hosts, work))
+    }
+
+    /// Explicit trusted setup only. An existing Ship on either side must
+    /// never be silently repaired, cleared or enrolled again.
+    pub fn install_desktop(
+        client: EngineClient,
+        ship: String,
+        repo: &Path,
+    ) -> Result<Arc<Self>, Outcome> {
+        let home = client.home();
+        let (parent, hosts, work) = Self::fresh_roots(home, &ship, repo)?;
         let h = create(&parent, &hosts, true)?;
         let w = create(&parent, &work, true)?;
         let _host = create(&h, &ship, false)?;

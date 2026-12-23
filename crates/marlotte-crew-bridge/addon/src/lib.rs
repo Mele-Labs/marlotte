@@ -27,21 +27,8 @@ use marlotte_crew_bridge::{install_desktop, NativeCrew};
 use marlotte_engine_client::EngineClient;
 use std::{path::Path, sync::Arc};
 
-struct Seal {
-    home: &'static str,
-    ship: &'static str,
-    repo: &'static str,
-}
-
-const SEAL: Option<Seal> = match (
-    option_env!("MARLOTTE_BRIDGE_HOME"),
-    option_env!("MARLOTTE_BRIDGE_SHIP"),
-    option_env!("MARLOTTE_BRIDGE_REPO"),
-) {
-    (Some(home), Some(ship), Some(repo)) => Some(Seal { home, ship, repo }),
-    (None, None, None) => None,
-    _ => panic!("seal the home, the Ship and the repository together"),
-};
+mod seal;
+use seal::{Seal, SEAL};
 
 /// JavaScript sees one message for every refusal, from `take_desktop`.
 fn refused<T>(_: T) -> napi::Error {
@@ -56,7 +43,8 @@ fn open() -> napi::Result<NativeCrew> {
     );
     let (hosts, trees) = (Path::new(&hosts), Path::new(&trees));
     let enrolled = |client: EngineClient| {
-        let app = Approvals::open(client, ship.into(), hosts).map_err(refused)?;
+        let app =
+            Approvals::reopen_desktop(client, ship.into(), Path::new(repo)).map_err(refused)?;
         NativeCrew::open(Arc::new(app), hosts, Path::new(repo), trees)
     };
     // The target and its enrollment have to hold before the owner's credential is touched.

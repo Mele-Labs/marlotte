@@ -28,9 +28,18 @@ async function expect(prefix,command){
 }
 async function run(){
   await expect('NATIVE READY')
-  for(const dir of [repo,home+'.crew-hosts/'+ship,home+'.crew-worktrees/'+ship])
-    fs.mkdirSync(dir,{mode:0o700,recursive:true})
-  require('../fixture-enroll.cjs').enroll({home,repo,ship})
+  fs.mkdirSync(repo,{mode:0o700})
+  const setup=(...args)=>execFileSync(join(base,'target/debug/examples/desktop-enrollment'),args,
+    {env,stdio:'pipe',encoding:'utf8',timeout:3000})
+  assert.throws(()=>setup('--verify'))
+  assert.throws(()=>setup('--enroll','elsewhere'))
+  assert.match(setup('--check'),/Ready for first enrollment/)
+  for(const path of [home+'.crew-hosts',home+'.crew-worktrees'])assert.ok(!fs.existsSync(path))
+  assert.match(setup('--enroll'),/Verified desktop enrollment/)
+  assert.throws(()=>setup('--check'))
+  assert.throws(()=>setup('--enroll'))
+  assert.match(setup('--verify'),/Verified desktop enrollment/)
+  console.log('PASS read-only setup check, new enrollment, duplicate refusal and independent reopen')
   const {cli}=require('./dialogue-records.cjs')(base,'review')
   const pack=execFileSync(process.execPath,['--import','./desktop/tests/fixtures/packaged-hook.mjs','desktop/package.mjs',
     base,'real','test','journal',cli,home,repo,'review','--messaging',ship,'engineer'],{
