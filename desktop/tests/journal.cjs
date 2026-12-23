@@ -1653,11 +1653,36 @@ test('a selected crew exchange stays in one window and a late result cannot rest
   await assert.rejects(port.showConversation(sender,{...options,voyage:'other'}))
   result.question='Unverified replacement'
   assert.ok(await port.showConversation(sender,options))
+  const selection=review(sender).selection
+  assert.ok(selection)
   assert.equal(review(sender).question,'Please check')
   assert.equal(review(other),undefined)
   assert.equal(review(),undefined)
   review(sender).replies.length=0
   assert.equal(review(sender).replies[0].text,'Checked')
+  assert.equal(await port.refreshConversation(other),false)
+  const wake=Promise.withResolvers(), gate=Promise.withResolvers()
+  let calls=0
+  fetchResult=async()=>{
+    if (++calls===1) { wake.resolve();return gate.promise }
+    return crewRequest({...scope,...owner,peer,role,engineer,thread,request,transport:engine.transportFor(owner.binding)})
+  }
+  const first=port.refreshConversation(sender)
+  await wake.promise
+  await engine.as(engineer.binding).post(thread,'Second check',{reply_to:request})
+  const more=[port.refreshConversation(sender),port.refreshConversation(sender)]
+  assert.equal(review(sender).replies.length,1)
+  gate.resolve(result)
+  assert.deepEqual(await Promise.all([first,...more]),[true,true,true])
+  assert.equal(calls,2)
+  assert.equal(review(sender).selection,selection)
+  assert.deepEqual(review(sender).replies.map(r=>r.text),['Checked','Second check'])
+  assert.equal(review(other),undefined)
+  fetchResult=async()=>result
+  await assert.rejects(port.refreshConversation(sender))
+  assert.equal(review(sender),undefined)
+  assert.ok(await port.showConversation(sender,options))
+  assert.notEqual(review(sender).selection,selection)
   controller.abort()
   assert.equal(review(sender),undefined)
   const pending=Promise.withResolvers(), started=Promise.withResolvers()

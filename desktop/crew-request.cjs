@@ -7,9 +7,16 @@ const { createThreadClient } = require('./thread-delivery.cjs')
 // Only an object produced by this reader can supply a window excerpt.
 // Keep the verified copy private even if the caller modifies its result.
 const verified = new WeakMap()
-function forDisplay(result, ship, voyage) {
+const { isDeepStrictEqual } = require('node:util')
+function forDisplay(result, ship, voyage, previous) {
   const copy = verified.get(result)
   check(copy && copy.ship === ship && copy.data.voyage === voyage)
+  if (previous !== undefined) {
+    const old = verified.get(previous)
+    check(old && isDeepStrictEqual(old.route,copy.route))
+    // A refresh may add replies, never silently replace the selected history.
+    check(old.rows.every((row,i)=>isDeepStrictEqual(row,copy.rows[i])))
+  }
   return structuredClone(copy.data)
 }
 function check(ok) {
@@ -33,7 +40,7 @@ async function crewRequest({ signal, request, earlier = [], titles = new Map(), 
   signal?.throwIfAborted()
   const client = createThreadClient(pins)
   const { subject } = await client.attach()
-  const groups = new Map(), seen = new Set()
+  const groups = new Map(), seen = new Set(), rows = []
   // A selected excerpt cannot silently omit a later correction or include
   // a correction without the original. Require full history in those cases.
   const excerpt = new Set(selected), corrected = new Set()
@@ -49,6 +56,8 @@ async function crewRequest({ signal, request, earlier = [], titles = new Map(), 
         corrected.add(m.corrects)
         corrected.add(m.message)
       }
+      if (selected.has(m.message) || selected.has(m.answers))
+        rows.push([m.message,m.seq,m.answers,m.body,m.fromBinding,m.fromEpoch])
       if (selected.has(m.message)) {
         check(m.kind === 'request' && m.from === 'me' && !m.earlierHolder)
         groups.set(m.message, { question:m, replies:[] })
@@ -73,7 +82,9 @@ async function crewRequest({ signal, request, earlier = [], titles = new Map(), 
   }
   const history = [...groups.values()].slice(0,-1).reverse().map(project)
   const result = { voyage:pins.voyage, connected:true, subject, ...project(groups.get(request)), history }
-  verified.set(result,{ship:pins.ship,data:structuredClone(result)})
+  const route = [pins.ship,pins.voyage,pins.thread,pins.role.id,pins.binding,pins.epoch,
+    pins.peer,engineer.binding,engineer.epoch,[...selected]]
+  verified.set(result,{ship:pins.ship,route,rows,data:structuredClone(result)})
   return result
 }
 module.exports = { crewRequest, forDisplay }

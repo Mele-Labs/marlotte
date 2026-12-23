@@ -12,7 +12,7 @@ const fs = require('node:fs')
 const { isDeepStrictEqual } = require('node:util')
 const os = require('node:os')
 const { join, isAbsolute, sep } = require('node:path')
-const { createHash } = require('node:crypto')
+const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 
 const READS = new Set(['voyage.list', 'voyage.brief', 'voyage.entries'])
@@ -586,6 +586,41 @@ async function open(pkg, handle, broadcast, options = {}) {
     return conversation === item && !item.signal.aborted && !closed &&
       view?.voyage?.slug === item.voyage && item.key === workKey()
   }
+  // Main calls this on a thread hint. A burst during a read needs one
+  // trailing read. The hint itself never supplies a message or a receipt.
+  async function updateConversation(item) {
+    if (item.pending) {
+      item.again = true
+      return item.pending
+    }
+    item.pending = (async()=>{
+      try {
+        do {
+          item.again = false
+          if (!(await refresh(true)) || !selected(item)) return false
+          const result = await source.read(item.controller.signal)
+          if (!selected(item) || !(await refresh(true)) || !selected(item)) return false
+          const next = require('./crew-request.cjs').forDisplay(result,source.ship,item.voyage,item.result)
+          item.result = result
+          if (!isDeepStrictEqual(item.snapshot,next)) {
+            item.snapshot = next
+            broadcast('voyage-changed')
+          }
+        } while (item.again && selected(item))
+        return selected(item)
+      } finally {
+        item.pending = undefined
+      }
+    })()
+    try {
+      const ok = await item.pending
+      if (!ok) item.clear()
+      return ok
+    } catch (error) {
+      item.clear()
+      throw error
+    }
+  }
   // A private, point-in-time comparison for the originating window. Never
   // put selected source into the Engine projection, broadcasts or files.
   function clearPreview() {
@@ -910,7 +945,7 @@ async function open(pkg, handle, broadcast, options = {}) {
       }) }
     }
     if (conversation?.snapshot && sender === conversation.sender && selected(conversation))
-      journal = {...journal,crewReview:structuredClone(conversation.snapshot)}
+      journal = {...journal,crewReview:{...structuredClone(conversation.snapshot),selection:conversation.selection}}
     const observation = proof?.project(view)
     if (observation) journal = {...journal,observation}
     if (preview && sender === preview.sender && preview.matches())
@@ -943,21 +978,19 @@ async function open(pkg, handle, broadcast, options = {}) {
     async showConversation(sender,selection) {
       need(source && Object.keys(selection).every(k=>k==='key' || k==='signal'))
       const {key,signal} = selection
-      const {ship,voyage,read} = source
-      need(sender && typeof ship === 'string' && ship && typeof key === 'string' && key && signal instanceof AbortSignal && !signal.aborted &&
-        typeof read === 'function' && voyage === view?.voyage?.slug && key === workKey())
+      const {voyage} = source
+      need(sender && typeof key === 'string' && key && signal instanceof AbortSignal && !signal.aborted &&
+        voyage === view?.voyage?.slug && key === workKey())
       forgetConversation()
-      const item = {sender,key,voyage,signal,controller:new AbortController(),clear:()=>{if (conversation===item) forgetConversation()}}
+      // Opaque presentation identity. No role, thread or message ID crosses IPC.
+      const item = {sender,key,voyage,signal,selection:randomUUID(),controller:new AbortController(),clear:()=>{if (conversation===item) forgetConversation()}}
       conversation = item
       signal.addEventListener('abort',item.clear,{once:true})
-      try {
-        if (!(await refresh(true)) || !selected(item)) return false
-        const snapshot = await read(item.controller.signal)
-        if (!selected(item) || !(await refresh(true)) || !selected(item)) return false
-        item.snapshot = require('./crew-request.cjs').forDisplay(snapshot,ship,voyage)
-        broadcast('voyage-changed')
-        return true
-      } finally { if (!item.snapshot) item.clear() }
+      return updateConversation(item)
+    },
+    async refreshConversation(sender) {
+      if (!conversation || conversation.sender !== sender || !selected(conversation)) return false
+      return updateConversation(conversation)
     },
     cancelReplay(sender) {
       suites?.invalidate()

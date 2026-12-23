@@ -103,3 +103,14 @@ test('dismissal during a read cannot fetch another page or yield an excerpt', as
   await assert.rejects(crewRequest({...pins,transport,signal:stop.signal}),{name:'AbortError'})
   assert.equal(reads,1)
 })
+
+test('a refresh must keep the exact request, even if the words match',async()=>{
+  const {engine,pins} = await setup()
+  const {forDisplay}=require('../crew-request.cjs')
+  const original=await crewRequest(pins)
+  const {message:request}=(await engine.as(pins.binding).post(pins.thread,'Check this',{kind:'request'})).result
+  const next=await crewRequest({...pins,request})
+  assert.deepEqual(next,original)
+  assert.throws(()=>forDisplay(next,pins.ship,pins.voyage,original))
+  assert.deepEqual(forDisplay(await crewRequest(pins),pins.ship,pins.voyage,original),original)
+})
