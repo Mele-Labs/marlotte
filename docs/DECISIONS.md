@@ -155,6 +155,13 @@ These are product direction. They do not change a contract, or approve installin
 - In a Page, "/" adds a block, and blocks move by dragging.
 - Page lists need redoing: "page lists suck".
 
+**The next copy is one vertical slice.** After more use the same day: "Overall this does not feel like a completed app or a polished app. I would expect to be able to use a vertical slice of the app". He named two parts:
+
+- "Ship -> Mission -> Voyage -> Organizing Pages and running quizzes"
+- "Chatting with first mate (like you and I are here)"
+
+He also showed a hovered row in the Pages list whose text touches the edges of its highlight: it "just doesn't look refined". Small finish like that counts.
+
 **Programs catch drift.** "I'm sick of constantly reminding agents that what they're building is not part of the agreed plan or deviates from the plan. There has to be a deterministic way to enforce and check these things." The owner named a Lookout, static analysis, linting and tests, and named build metrics, code modularity, settings and earlier decisions as likely misses. This covers the development of any Ship.
 
 **No forgetting, no repeated work, no bloated start.** The owner asked how agents can avoid forgetting and repeating checks without a large initial context. First mate's working rule from this: record each owner decision here, where every agent can find it, and never only in an agent's private notes.
