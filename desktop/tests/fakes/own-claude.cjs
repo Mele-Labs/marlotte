@@ -96,6 +96,7 @@ async function turn(content) {
   const before = /<earlier>\n([\s\S]*)\n<\/earlier>\n\n\[The owner now says:\]\n([\s\S]*)$/.exec(t)
   if (before) { heard.push(...before[1].split('\n\n').filter(x => x.startsWith('Owner: ')).map(x => x.slice(7))); t = before[2] }
   heard.push(t)
+  t = t.replace(/^\[From Marlotte: this is the owner’s earlier message again[\s\S]*?\]\n\n/, '')
   fs.mkdirSync(dirname(memory(session)), { recursive: true })
   fs.writeFileSync(memory(session), JSON.stringify(heard))
   say(row({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Edit', 'Read'], mcp_servers: Object.entries(servers).map(([name, s]) => ({ name, status: s.command === '/usr/bin/false' ? 'failed' : 'connected' })), model, permissionMode: mode }))
@@ -135,6 +136,10 @@ async function turn(content) {
     await tool('TodoWrite', { todos: [{ content: 'Read the notes', status: 'completed' }, { content: 'Change them', status: 'in_progress' }, { content: 'Check the result', status: 'pending' }] }, { free: () => true, run: () => ['ok'] })
     await words('That is the list.')
   } else if (/^take your time/.test(t)) await words('One thing after another. '.repeat(40), true)
+  else if (/^reach the limit/.test(t)) {
+    await words('You’ve hit your limit')
+    return say(row({ type: 'result', subtype: 'success', is_error: true, result: 'You’ve hit your limit', usage: {} }))
+  }
   else if (/^crash/.test(t)) { process.stderr.write('Something broke inside.\n'); process.exit(3) }
   else if (/^what have I said/.test(t)) await words(heard.map(x => '- ' + x).join('\n'))
   else await words(`You said **${t}**${pictures ? ` with ${pictures} picture` : ''}`)

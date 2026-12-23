@@ -146,8 +146,8 @@ if (process.argv.includes('--operator-view')) {
   }
   if (process.argv.includes('--journal-view') && !process.argv.includes('--journal-only') && process.argv.includes('--pages')) {
     // A save goes out on a trusted press of that draft's own button, or ⌘S for the one Page
-    // on screen, once. An edit lets one more out by itself, see below. Reads and drafts on this
-    // Mac need no press.
+    // on screen, or Send beside it, once. An edit lets one more out by itself, see below.
+    // Reads and drafts on this Mac need no press.
     let saving
     const press = permit => {
       saving = permit
@@ -170,6 +170,18 @@ if (process.argv.includes('--operator-view')) {
         !event.shiftKey && !event.altKey
       const editor = wanted && (event.target.closest?.('[data-page-editor]') || editorShown())
       press(editor ? { id: editor.dataset.pageEditor, mine: false } : undefined)
+    }, true)
+
+    // Send, beside the one Page on screen: First mate is to read it as it is.
+    const BESIDE = '[data-beside] textarea[data-crew-composer]'
+    window.addEventListener('click', event => {
+      const editor = event.isTrusted && event.target.closest?.('[data-beside] button[data-own-act=send]:enabled') && editorShown()
+      if (editor) press({ id: editor.dataset.pageEditor, mine: false })
+    }, true)
+    window.addEventListener('keydown', event => {
+      const sends = event.isTrusted && event.key === 'Enter' && !event.repeat && !event.shiftKey && !event.isComposing && event.target.closest?.(BESIDE)
+      const editor = sends && editorShown()
+      if (editor) press({ id: editor.dataset.pageEditor, mine: false })
     }, true)
 
     // Saving by itself. After a real edit in the only editor on screen, one save may go out, of

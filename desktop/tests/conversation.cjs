@@ -333,6 +333,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
     assert.deepEqual([inBox === words, !!line, more.length], line ? [false, true, 0] : [true, false, 0], ms + ' ms: ' + inBox)
     assert.equal(await me.evaluate(`document.querySelectorAll('[data-own-pictures] button').length`), pictured && !line ? 1 : 0)
     if (pictured && line && (line.stuck || line.unsent)) assert.deepEqual([line.images?.length, line.missing], [1, undefined])
+    // Claude Code had it, and was killed before it answered.
+    if (line && !line.stuck && !line.unsent) assert.equal(line.unanswered === 'no', !(await page()).items.some(i => i.kind === 'role' && i.text.includes(words)), ms + ' ms: ' + line.unanswered)
     found.push(`${ms}: ${line ? line.stuck ?? (line.unsent ? 'unsent' : 'sent') : 'box'}`)
     if (!line) { await me.evaluate(`document.querySelector('${box}').focus()`); await me.run('key', ['Return']); await emptied() }
     if (line?.stuck) await me.click('[data-own-act=again]')
@@ -404,13 +406,27 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await closed()
   await me.click('section.pages [data-new-page]')
   await me.until(`document.activeElement?.getAttribute('aria-label') === 'Page title'`, 'a new Page')
+  // It is a Page to talk about before it has a title or a save, and Send saves it first.
+  await me.until(`document.querySelector('[data-beside]:not([hidden]) [data-own-about]')?.innerText.includes('New Page')`, 'the new Page as its tag')
+  await me.shot('11a-new-page')
+  await wait(300) // a hidden window starts the Page's fade with its first picture
+  await me.shot('11a-new-page')
+  await me.write(beside, 'add a line to this Page')
+  await me.run('key', ['Return'])
+  await me.until(`document.querySelector('section.pages').innerText.includes('Ten minutes before is enough.')`, 'the line First mate added to the new Page')
+  const now = (await idle()).items
+  assert.deepEqual(now.findLast(i => i.kind === 'you').about, { kind: 'Page', name: 'New Page', id: now.findLast(i => i.name === 'mcp__marlotte__page_save').input.page })
+  assert.equal(await me.evaluate(`document.querySelector('[aria-label="Page title"]').value`), 'New Page')
+  await me.click('[data-ship-pages]')
+  await me.click('section.pages [data-new-page]')
+  await me.until(`document.activeElement?.getAttribute('aria-label') === 'Page title' && !document.activeElement.value`, 'another new Page')
   await me.run('type', 'Reminder wording')
   await me.until(`document.querySelector('[data-beside]:not([hidden]) [data-own-about]')?.innerText.includes('Reminder wording')`, 'the Page as its tag')
   assert.equal(await me.evaluate(`document.activeElement.getAttribute('aria-label')`), 'Page title')
   // What First mate saves shows in the open Page at once, not when the window next looks (a minute).
   await me.write(beside, 'add a line to this Page')
   await me.run('key', ['Return'])
-  await me.until(`document.querySelector('[data-beside]').innerText.includes('I added a line.')`, 'its answer')
+  await me.until(`document.querySelector('section.pages').innerText.includes('Ten minutes before is enough.')`, 'its answer')
   const saving = (await idle()).items.findLast(i => i.name === 'mcp__marlotte__page_save')
   assert.equal(saving.error, undefined, saving.output)
   await me.until(`document.querySelector('section.pages').innerText.includes('Ten minutes before is enough.')`, 'the line First mate added')
@@ -448,6 +464,31 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.says('Something broke inside.')
   await me.run('size', [700, 800])
   await me.shot('8-stopped')
+  // Its message says so, and goes again as another one, once.
+  await me.says('No answer.')
+  const crashes = () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.items.filter(i => i.kind === 'you' && i.text === 'crash').map(i => i.unanswered))`)
+  assert.deepEqual(await crashes(), ['no'])
+  await me.evaluate(`[...document.querySelectorAll('[data-own-act=repeat]')].at(-1).dataset.newest = ''`)
+  await me.click('[data-own-act=repeat][data-newest]')
+  await me.says('No answer. Asked again.')
+  await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.items.filter(i => i.kind === 'you' && i.text === 'crash').at(-1).unanswered === 'no')`, 'the second to end too')
+  assert.deepEqual(await crashes(), ['asked', 'no'])
+  await me.shot('8c-no-answer')
+  // A new Page that can't be saved can't be read, so nothing about it is sent and the words stay.
+  engine.kill('SIGKILL')
+  await gone(engine)
+  await me.run('size', [1280, 900])
+  await me.click('[data-ship-pages]')
+  await me.click('section.pages [data-new-page]')
+  await jay()
+  await me.write(beside, 'Read this one')
+  await me.run('key', ['Return'])
+  await me.until(`document.querySelector('[data-beside]').innerText.includes('Not sent: this Page couldn’t be saved')`, 'why it was not sent')
+  assert.deepEqual(await me.evaluate(`window.offlineVoyage.crew.own.page('first-mate').then(p => [document.querySelector('${beside}').value, p.items.some(i => i.text === 'Read this one')])`), ['Read this one', false])
+  await me.shot('13-page-not-saved')
+  await wait(300) // a hidden window starts the Page's fade with its first picture
+  await me.shot('13-page-not-saved')
+  await start()
   await me.quit()
 
   // Without the packager's setting there is no such session.
