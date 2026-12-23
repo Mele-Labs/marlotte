@@ -395,6 +395,34 @@ function reconcilesWork(brief, all) {
     same(live.filter(x=>x.kind==='decision' && x.body.status==='requested'),brief.decisions,0,(x,y)=>x.id===y.entry)
 }
 
+// A prerequisite describes the plan. It cannot establish why a step paused.
+function projectPrerequisites(brief, all, steps) {
+  if (!brief.plan || !steps.some(s=>s.status==='held')) return
+  const replaced = new Set(all.map(x=>x.supersedes))
+  const plans = all.filter(x=>x.kind==='plan' && !replaced.has(x.id))
+  const plan = plans.find(x=>x.id===brief.plan.entry)
+  if (!plan || plans.some(x=>x!==plan && !(x.body.revision<brief.plan.revision))) return
+  const rows = plan.body.steps
+  if (!Array.isArray(rows) || rows.length!==brief.plan.steps.length+brief.omitted.steps ||
+      !brief.plan.steps.every((s,i)=>s?.id===rows[i]?.id && s?.status===rows[i]?.status)) return
+  const graph = new Map(rows.map(s=>[s.id,s.needs ?? []]))
+  if (graph.size!==rows.length) return
+  const seen = new Set(), path = new Set()
+  function valid(id) {
+    if (seen.has(id)) return true
+    const deps = graph.get(id)
+    if (!deps || path.has(id) || new Set(deps).size!==deps.length) return false
+    path.add(id)
+    if (!deps.every(valid)) return false
+    path.delete(id)
+    seen.add(id)
+    return true
+  }
+  if (!rows.every(s=>valid(s.id))) return
+  for (const s of steps) if (s.status==='held' && graph.get(s.id).length)
+    s.requires = [...graph.get(s.id)]
+}
+
 async function observe(binding, check, chosen, proof) {
   if (chosen === undefined) chosen = (await choose(binding)).chosen
   if (!chosen) return { state: 'empty' }
@@ -425,6 +453,7 @@ async function observe(binding, check, chosen, proof) {
         : !all.some(x=>x.kind === 'plan'))) {
     if (!Object.values(brief.omitted).every(n=>n === 0)) {
       if (result.omitted>0 && reconcilesWork(brief,all)) {
+        projectPrerequisites(brief,all,result.steps)
         result.reconciled = true
         messageSteps.set(result.steps,brief.plan?.entry ?? null)
       }
@@ -441,6 +470,7 @@ async function observe(binding, check, chosen, proof) {
       return x?.kind === 'assignment' && x.body.step === a.step && x.body.holder?.role === a.holder?.role
     })) messageSteps.set(result.steps,brief.plan?.entry ?? null)
     if (!brief.plan) return result
+    projectPrerequisites(brief,all,result.steps)
     for (const row of result.steps) {
       const a = row.assignment
       if (!a) continue

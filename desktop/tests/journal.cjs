@@ -184,7 +184,8 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(sitting, /<h2 id="q-ve_\d+" tabindex="-1">Publish a Nightly tonight\?<\/h2>.*<li>Yes<\/li><li>Wait for review <span data-recommended>Recommended<\/span><\/li>/s)
   assert.match(html, /Other open decisions<\/h2>.*Which shape.*Waiting on Architecture Principal/s)
   // Handbacks came from the implementers and one from outside, so no one reporter is named for the page.
-  assert.match(text(html), /journey-note">Read only · Last recorded/)
+  assert.match(text(html), /journey-note">Read only</)
+  assert.doesNotMatch(text(html), /journey-note">[^<]*Last recorded/)
   assert.doesNotMatch(text(html), /journey-note">[^<]*Reported by/)
   assert.match(html, /data-step="r1".*data-source>Assignment reported by First mate</s)
   assert.match(text(sitting), /Publish a Nightly tonight\?.*data-source>Reported by First mate · Asked \d/s)
@@ -242,14 +243,14 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
 
   // Agents reporting different parts read as the crew, said once.
   const crew = { ...v, steps: v.steps.map(s => s.id !== 'd1' ? s : { ...s, assignment: { ...s.assignment, handback: { ...s.assignment.handback, level: 'recorded' } } }) }
-  assert.match(text(journalHTML(crew)), /journey-note">Read only · Reported by the crew · Last recorded/)
+  assert.match(text(journalHTML(crew)), /journey-note">Read only · Reported by the crew</)
   assert.doesNotMatch(journalHTML(crew), /data-source>[^<]*Reported by/)
   // One reporter for every record is named once.
   const one = { ...v, steps: v.steps.map(s => ({ ...s, assignment: undefined })), handoff: undefined }
-  assert.match(text(journalHTML(one)), /journey-note">Read only · Reported by First mate · Last recorded/)
+  assert.match(text(journalHTML(one)), /journey-note">Read only · Reported by First mate</)
   // A row that came another way says so on the row.
   const mixed = { ...crew, steps: crew.steps.map(s => s.id === 'nightly' ? { ...s, level: 'external' } : s) }
-  assert.match(text(journalHTML(mixed)), /journey-note">Read only · Last recorded/)
+  assert.match(text(journalHTML(mixed)), /journey-note">Read only</)
   assert.match(journalHTML(mixed), /data-step="nightly".*data-source>Outside Marlotte</s)
   assert.match(journalHTML({ ...one, steps: [{ ...one.steps[2], level: null }] }), /data-source>Source unknown</)
   // Reading stops at the oldest entries, so the newest are what's missing: say so up top.
@@ -1694,4 +1695,25 @@ test('a selected crew exchange stays in one window and a late result cannot rest
   pending.resolve(result)
   assert.equal(await late,false)
   assert.equal(review(sender),undefined)
+})
+
+test('plan dependencies require a matching current plan and unambiguous graph',async()=>{
+  mode('')
+  const held = {...steps[2],status:'held',needs:['d1']}
+  const graph = [...steps.slice(0,2),held]
+  async function check(rows,expected) {
+    fixture({entries:entries.map(x=>x===plan?{...plan,body:{...plan.body,steps:rows}}:x),
+      brief:{...brief,plan:{...brief.plan,steps:graph}}})
+    const {port,read}=await opened()
+    try {
+      const v=read().journal
+      assert.equal(v.state,'ready')
+      assert.deepEqual(v.steps[2].requires,expected)
+      assert.equal(v.steps[1].requires,undefined)
+    } finally { port.close() }
+  }
+  await check(graph,['d1'])
+  await check([steps[0],steps[1],{...held,needs:['missing']}])
+  await check([steps[0],{...steps[1],needs:['nightly']},held])
+  await check([steps[0],{...steps[1],status:'done'},held])
 })
