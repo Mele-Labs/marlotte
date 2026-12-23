@@ -38,6 +38,10 @@ app.once('browser-window-created', (_, win) => {
         const r = e.getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)
       for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 })
     },
+    async hover(selector) {
+      const at = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.round(r.x + 20), y: Math.round(r.y + r.height / 2) } })()`)
+      for (const x of [at.x + 6, at.x]) wc.sendInputEvent({ type: 'mouseMove', x, y: at.y })
+    },
     // A right click on this word, and the menu main made for it.
     async menu(word) {
       const at = await evaluate(`(() => { for (const e of document.querySelectorAll('[data-words]')) { const walk = document.createTreeWalker(e, 4)

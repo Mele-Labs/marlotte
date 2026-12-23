@@ -324,7 +324,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     assert.deepEqual(copy('Spelling').paragraphs.map(p => p.text), ['The harbor lamp is lit.', '> Second line.'])
     // Chosen under "Turn into", by a press and then by keys, and saved by itself once he leaves.
     const saved = async want => { await me.list(); for (let i = 0; i < 100 && copy('Spelling').paragraphs.at(-1).text !== want; i++) await wait(100); assert.equal(copy('Spelling').paragraphs.at(-1).text, want) }
-    const handle = async () => { await me.page('Spelling'); await me.focus(-1); await me.key('Right'); await me.click('[data-block-grip]'); await me.until(`document.querySelector('[data-block-menu]')`) }
+    const handle = async () => { await me.list(); await me.page('Spelling'); await me.run('hover', '[data-page-block]:last-of-type [data-words]'); await me.click('[data-block-grip]'); await me.until(`document.querySelector('[data-block-menu]')`) }
     await handle(); await me.click('[data-block-menu] [aria-haspopup]'); await me.click('#page-menu-more-1'); await saved('# Second line.')
     await handle(); for (const key of ['Up', 'Return', 'Down', 'Return']) await me.key(key); await saved('## Second line.')
   })
