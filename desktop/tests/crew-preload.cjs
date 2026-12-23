@@ -312,7 +312,6 @@ test('a Send press binds only the unique enabled composer in its own form', asyn
   assert.deepEqual(p.sent, [['crew-act',request]])
 })
 
-<<<<<<< HEAD
 test('a message pressed while the role is busy goes later, once, as it was pressed', async () => {
   const p = load(), field = { value: 'and then this', dataset: { crewComposer: 'engineer', crewTarget: 'role' } }
   const request = { action: 'send', role: 'engineer', text: field.value }
@@ -331,7 +330,8 @@ test('a message pressed while the role is busy goes later, once, as it was press
   assert.equal(p.crew.hold(request), true)
   p.crew.release(request)
   assert.equal(await p.crew.act(request), false, 'taken back')
-=======
+})
+
 test('Send beside the one Page on screen saves it, once, and no other Send does', async () => {
   const { pages, fire, tick, sent, page } = load(false, false, true)
   const draft = { id: 'one', page: null, base: 0, title: 'New Page', parts: [] }
@@ -362,7 +362,6 @@ test('Send beside the one Page on screen saves it, once, and no other Send does'
   enter()
   await pages.save(draft)
   assert.deepEqual(sent, [['pages-save', draft, false], ['pages-save', draft, false]])
->>>>>>> e4934983
 })
 
 test('a Page is saved only from a trusted press of its own Save, or its own ⌘S, once', async () => {

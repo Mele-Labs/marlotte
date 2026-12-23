@@ -10,7 +10,7 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
 const home = os.homedir()
 const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
-const { quiz, journal } = require('../../desktop/tests/fixtures/quiz-journal.cjs')
+const { quiz, journal, conversation } = require('../../desktop/tests/fixtures/quiz-journal.cjs')
 const ORIGIN = 'https://development.test/', [src, shots] = process.argv.slice(2)
 if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: quiz-press.cjs <staged src> [folder]'); process.exit(64) }
 const results = [], check = (name, ok, seen) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' — ' + JSON.stringify(seen))) }
@@ -22,8 +22,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', offered = qu
   if (offered) j.ask(V, offered)
   const app = j.start({ slug: V, title: 'Remind students before class', goal: 'Students get a reminder the day before class.', recorded: at }, () => void page?.evaluate(() => window.__changed?.()).catch(() => {})), { host } = app
   // First mate's conversation, as the crew host keeps it.
-  const thread = [], converse = () => host.connect({ thread: () => thread, asks: () => true, changed() {},
-    write: async (text, about) => { thread.push({ kind: 'you', text, about }); return true } })
+  const thread = [], converse = () => { const t = conversation(host); t.thread = thread; return t }
   const context = await browser.newContext({ viewport: { width, height: width < 500 ? 844 : 900 }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'

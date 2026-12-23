@@ -63,20 +63,24 @@ if (process.argv.includes('--operator-view')) {
     actions.choose = slug => consume('choose:' + slug) ? ipc.invoke('journal-choose', slug) : Promise.resolve(false)
     actions.answer = request => request && typeof request === 'object' && consume('act:' + request.target)
       ? ipc.invoke('sitting-act', request) : Promise.resolve(false)
-    // A quiz answer goes out from a trusted press of its button, or ⌘↵ in the quiz, once.
-    let quizPress = false
-    const quizPressed = ok => {
-      quizPress = ok
-      setTimeout(() => { quizPress = false }, 0)
+    // A quiz answer goes out from a trusted press of its button, or ⌘↵ in the quiz, once. The permit is what
+    // was pressed, on which question, and the choice and words there at that moment, so nothing else can go.
+    let quizPress
+    const quizPressed = button => {
+      const { quizPress: act, quizOn: on } = button?.dataset ?? {}
+      const form = act === 'answer' && button.closest('[data-quiz]')?.querySelector('[data-quiz-form]')
+      quizPress = act && JSON.stringify([act, on, ...(form ? [form.querySelector('input:checked')?.value ?? null, form.querySelector('textarea').value.trim()] : [])])
+      setTimeout(() => { quizPress = undefined }, 0)
     }
-    window.addEventListener('click', event => { if (event.isTrusted) quizPressed(!!event.target.closest?.('button[data-quiz-press]:enabled')) }, true)
+    window.addEventListener('click', event => { if (event.isTrusted) quizPressed(event.target.closest?.('button[data-quiz-press]:enabled')) }, true)
     window.addEventListener('keydown', event => {
-      if (event.isTrusted && !event.repeat && event.key === 'Enter' && event.metaKey) quizPressed(!!event.target.closest?.('[data-quiz]'))
+      if (event.isTrusted && !event.repeat && event.key === 'Enter' && event.metaKey) quizPressed(event.target.closest?.('[data-quiz]')?.querySelector('button[data-quiz-press=answer]:enabled'))
     }, true)
     actions.quiz = request => {
-      const ok = quizPress
-      quizPress = false
-      return ok && request && typeof request === 'object' ? ipc.invoke('quiz-act', request) : Promise.resolve(false)
+      const { action, voyage, question, pick, words } = request ?? {}
+      const ok = quizPress !== undefined && quizPress === JSON.stringify(action === 'answer' ? [action, question, pick === undefined ? null : String(pick), String(words).trim()] : [action, action === 'skip' ? question : voyage])
+      quizPress = undefined
+      return ok ? ipc.invoke('quiz-act', request) : Promise.resolve(false)
     }
   }
   if (process.argv.includes('--journal-view') && !process.argv.includes('--journal-only')) {

@@ -1777,7 +1777,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking)
     ${note ? '<p data-plan-note>' + e(note) + '</p>' : v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
     <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
-    ${v.voyage.status === 'open' ? quizLine(v.quiz, asking) : ''}
+    ${v.voyage.status === 'open' ? quizLine(v.quiz, v.voyage.slug, asking) : ''}
     <div data-columns>
       <div data-lead>${open.length && !inline ? requests : ''}
       ${report ? `<section data-progress-view data-inline-review><h2>What changed</h2>

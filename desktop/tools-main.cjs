@@ -13,6 +13,15 @@ const folderOf = journal => join(journal.crew.hostDir, 'tools')
 const config = (journal, binding) => ({ mcpServers: { marlotte: { type: 'stdio', command: process.execPath, args: [join(__dirname, 'tools-server.cjs')],
   env: { ELECTRON_RUN_AS_NODE: '1', MARLOTTE_TOOLS_CLI: journal.cli, MARLOTTE_FLEET_HOME: journal.home, MARLOTTE_BINDING_FILE: binding, MARLOTTE_TOOLS_FOLDER: folderOf(journal) } } } })
 
+// What an ordinary file holds. A pipe would never end, so it is opened without waiting and read only if it is a file.
+function text(path) {
+  const fd = fs.openSync(path, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW)
+  try {
+    if (!fs.fstatSync(fd).isFile()) throw Error('Not a file')
+    return fs.readFileSync(fd, 'utf8')
+  } finally { fs.closeSync(fd) }
+}
+
 // `voyage` is what journal.cjs opened. Returns what stops it.
 function serve(journal, voyage) {
   const folder = folderOf(journal)
@@ -34,7 +43,7 @@ function serve(journal, voyage) {
       taken.add(id)
       let said
       try {
-        const request = JSON.parse(fs.readFileSync(join(folder, name), 'utf8'))
+        const request = JSON.parse(text(join(folder, name)))
         if (!Object.hasOwn(ops, request.op)) throw Error('This copy of Marlotte can’t do that.')
         said = { ok: true, result: await ops[request.op](request) }
       } catch (error) { said = { ok: false, message: error.message } }
