@@ -251,6 +251,8 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.says('Own words By post')
   await me.evaluate(`document.querySelector('[data-decided]').scrollIntoView({ block: 'center' })`)
   await me.shot('14-decided')
+  await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
+  await me.click('[data-own-open=first-mate]')
 
   // Its program gone: the cause, and the way on.
   await say('crash')
