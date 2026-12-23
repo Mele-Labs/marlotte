@@ -376,7 +376,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await paste(2, 9, 9, ('é'.repeat(400) + '\n').repeat(100))
       check('too much text is refused by its size, not its letters', await s.told('Nothing was pasted.') && await kinds() === whole)
       await keys.type('!'); check('the next edit clears that', await s.told('Draft on this Mac') && !(await s.pane.locator('[role=status]').innerText()).includes('pasted'))
-      
+
 
       // The real tick box, then the next act straight away: nothing is drawn again between them.
       s.engine.write('Ticks', '- [ ] Oil', '- [x] Tar', '## Tides'); await s.list(); await s.pane.locator('[data-page]', { hasText: 'Ticks' }).click(); await s.block.first().waitFor()
