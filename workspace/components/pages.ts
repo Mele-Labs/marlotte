@@ -1,5 +1,5 @@
 import { escape as e, icon } from '../design/ui'
-import { readBlock, type ListedPage, type PageFound, type PageList, type PageSaid, type PageTrouble, type PageVersion } from '../application/page-editor'
+import { MARKS, numeral, ordinals, readBlock, stretches, type Stretch, type ListedPage, type PageFound, type PageList, type PageSaid, type PageTrouble, type PageVersion } from '../application/page-editor'
 import { when } from './journal'
 import { emptyPlace } from './life'
 
@@ -97,9 +97,11 @@ function differing(a: readonly string[], b: readonly string[], retitled: boolean
   return [mine, theirs, places]
 }
 const differs = (html: string, place: number) => `<div data-differs="${place}" role="group" aria-label="Different"><small aria-hidden="true">Different</small>${html}</div>`
+const TAGS = { link: 'u', bold: 'strong', italic: 'em', strike: 's', code: 'code' }
+const styledHTML = (all: Stretch[]) => all.map(({ text, kinds }) => MARKS.reduceRight((html, k) => (kinds.includes(k) ? `<${TAGS[k]}>${html}</${TAGS[k]}>` : html), e(text))).join('')
 function versionHTML(name: string, title: string, retitled: boolean, texts: readonly string[], marks: number[]): string {
-  const blocks = texts.map(readBlock).map(b =>
-    `<p data-kind="${b.kind}">${b.kind === 'to-do' ? `<span role="img" aria-label="${b.done ? 'Done' : 'To do'}">${b.done ? '☑' : '☐'}</span> ` : ''}${e(b.text)}</p>`)
+  const read = texts.map(readBlock), counts = ordinals(read), blocks = read.map((b, i) =>
+    `<p data-kind="${b.kind}"${b.level ? ` style="--level:${b.level}"` : ''}>${counts[i] === undefined ? '' : numeral(counts[i], b.level) + '. '}${b.kind === 'to-do' ? `<span role="img" aria-label="${b.done ? 'Done' : 'To do'}">${b.done ? '☑' : '☐'}</span> ` : ''}${styledHTML(stretches(b))}</p>`)
   // Neighbours that differ are marked once, together.
   let html = '', run = ''
   blocks.forEach((block, i) => {

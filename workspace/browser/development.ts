@@ -55,6 +55,7 @@ declare global {
     }
     prepareClose(): Promise<boolean>
     unkept(): boolean
+    turnsInto(): [string, string, boolean][]
   }
 }
 let journey: ReturnType<typeof attachJourney>
@@ -1137,6 +1138,8 @@ function capture() {
 }
 // Whether there are words, in the composer or a Page, that this Mac could not keep.
 window.unkept = () => dirty || (pages?.unkept() ?? false) || (journey?.unkept() ?? false)
+// What the right-click menu offers for the block being written in.
+window.turnsInto = () => pages?.turns() ?? []
 window.prepareClose = async () => {
   if (composing || (dialog.open && dialog.querySelector('[data-alias]'))) return false
   capture()
@@ -1363,6 +1366,7 @@ async function start() {
       if (!pages?.undo(id === 'redo')) document.execCommand(id)
       return
     }
+    if (id.startsWith('turn:')) return pages?.turn(id.slice(5))
     if (id === 'lost') return pages?.lost()
     if (id === 'resume') {
       frozen = false

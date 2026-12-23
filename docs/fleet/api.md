@@ -43,6 +43,21 @@ The local pilot must list and serve these [A-013 operations](../amendments/A-013
 
 Offer this flow only if all three operations are listed. Refuse a stale preview or holder. Never substitute separate rule edits or ordinary `threads.post`. Independent review and disposable verification remain required before first use. The [separate trial approval](../amendments/A-013-messaging-only-crew.md#owner-decisions) covered the existing dogfood Engine upgrade and two named CLI sessions only. It grants no desktop rollout or additional bindings.
 
+#### First mate's reads and Pages
+
+By the [owner's ruling of 23 Dec 2026](../DECISIONS.md#owner-rulings-23-dec-2026), the live binding of the role `first-mate` can also make these calls. The lines to add to A-010 and A-011 are [drafted](../amendments/A-011-delegated-authority.md#proposed-first-mates-pages-and-reports) and not yet accepted.
+
+| Call | Runs under First mate's authorization for |
+|---|---|
+| `reports.list`, `reports.show` | `voyage.read` on its Ship |
+| `pages.list`, `pages.read` | `voyage.read` on its Ship |
+| `pages.save` to create, edit or restore | `voyage.write` on its Ship |
+
+- Every First mate holds both authorizations by default, so an existing binding needs no change. One that is held, set to Never or limited to messaging refuses these calls too.
+- The Engine reads the role and Ship from the binding's row, never from the name a caller gives. Any other role's binding is `forbidden` for reports, `pages.list` and `pages.save`. A released or replaced First mate is refused with `binding_ended`, also when the release lands while its call waits.
+- A report has no Ship field. When its `attached` holds refs of kind `ship`, only the First mates of those Ships are shown it: `reports.list` leaves it out for the others and `reports.show` answers them `not_found`. A report that names no Ship, and the note left when one is removed, go to every First mate. The sender writes the refs, so this sorts reports and is not a guarded boundary. The event `report.created` still goes to every live binding, with the note's first line.
+- First mate cannot create a report. It answers one with `threads.post`.
+
 ## Quality targets
 
 These are requirements and validation goals. K3 remains open. An acknowledged report can be lost and its number reused. WAL and a restart test alone do not establish durability. The store now asks the drive to flush its cache on every commit and checkpoint (`fullfsync` and `checkpoint_fullfsync`), which F-ENG-05 asks for. Whether that closes K3 is unproven: K3 stays open until power-loss evidence shows the guarantee holds. K6 also remains open. Same-user access cannot establish authority.
@@ -109,9 +124,9 @@ An operation is a name, a version, a permission, a JSON Schema for its input and
 | `voyage.entries` | 1, 2 | `voyage.read` | A Voyage's entries in order, a page at a time. Version 2 adds `return` entries |
 | `narratives.record` | 1 | `narrative.write` | Appends the owner-facing line for the Ship or one Voyage. Crew-messaging build only |
 | `narratives.latest` | 1 | `voyage.read` | The newest narrative for a subject, and whether the journal has moved past it. Crew-messaging build only |
-| `pages.read` | 1 | none; see [Pages](#pages) | One Ship Page at a revision, newest by default. Crew-messaging build only |
+| `pages.read` | 1, 2 | none; see [Pages](#pages) | One Ship Page at a revision, newest by default. Version 2 adds who saved it. Crew-messaging build only |
 | `pages.save` | 1 | none; see [Pages](#pages) | Creates, edits, restores or shares a Page. Crew-messaging build only |
-| `pages.list` | 1 | none; see [Pages](#pages) | A Ship's Pages at their newest revision, a page at a time. Crew-messaging build only |
+| `pages.list` | 1, 2 | none; see [Pages](#pages) | A Ship's Pages at their newest revision, a page at a time. Version 2 adds who saved it. Crew-messaging build only |
 
 Names are a plural noun and a verb. A change that would break a client adds a version (`reports.show` v2) and keeps the old one answering.
 
@@ -403,9 +418,18 @@ A wrong shape is `bad_input` naming the field. The same key and input return the
 
 ## Pages
 
-A Page is a document the owner writes in a Ship. Pages are built on a branch, in the crew-messaging build only, and are not approved for real data: no amendment yet covers their operations or schema 9. A default build serves none of the three operations and answers each with `unknown_op`.
+A Page is a document the owner or First mate writes in a Ship. Pages are built on a branch, in the crew-messaging build only, and are not approved for real data: no amendment yet covers their operations or schema 9. A default build serves none of the three operations and answers each with `unknown_op`.
 
-Who may call: `pages.save` and `pages.list` need the owner's credential. `pages.read` needs it too, or the binding of a crew member the owner shared that exact revision with; the member must name the revision, and gets `not_found` for anything not shared with it. An asserted caller is `forbidden` on all three. No permission or authorization opens them.
+Who may call:
+
+| Caller | `pages.list` | `pages.read` | `pages.save` |
+|---|---|---|---|
+| The owner's credential | Any Ship | Any revision | Every change |
+| The live [First mate](#first-mates-reads-and-pages) of the Ship | Its Ship | Any revision in its Ship | `create`, `edit` and `restore` in its Ship. A `share` is `forbidden`, `reason` `owner_only` |
+| Another crew member's binding | `forbidden` | Only the exact revision the owner shared with it, which it must name. Anything else is `not_found` | `forbidden` |
+| An asserted caller | `forbidden` | `forbidden` | `forbidden` |
+
+A draft the owner has not saved is not in the Engine, so no crew member can read it.
 
 ### `pages.save`
 
@@ -419,17 +443,18 @@ Who may call: `pages.save` and `pages.list` need the owner's credential. `pages.
 | `share` | `page`, `base`, `reader` as `{ binding, epoch }`, `allow` | Shares revision `base` with one binding, or withdraws it. Later revisions are not shared |
 
 - `base` is the revision the writer started from. When the Page has moved past it, an `edit` or `restore` saves no revision. The reply is `ok` with `conflict` `{ base, current, proposed }`, both texts whole, and `revision` the current one. Check for `conflict` before treating a save as saved. The store keeps the reply, so neither text is lost.
-- The same key and input return the first reply, also after a restart. The same key with another input is `refused` with `reason` `idempotency_key_reused`. After a lost reply, send the same call with the same key.
+- The Engine records who saved each revision, from the caller's credential: `person:owner` or `agent:first-mate@<ship>`. First mate's stale save conflicts as the owner's does.
+- The same key and input return the first reply, also after a restart. A key belongs to its writer: another writer that sends it is `refused` with `reason` `idempotency_key_reused`. The same key with another input is `refused` with `reason` `idempotency_key_reused`. After a lost reply, send the same call with the same key.
 - A Page holds at most 256 paragraphs, 256 title characters and 64 KiB, else `too_large`.
 - Saving emits no event.
 
 ### `pages.read`
 
-`pages.read { ship, page, revision? }` returns `{ ship, page, revision, title, paragraphs }`, each paragraph `{ id, text }`.
+`pages.read { ship, page, revision? }` returns `{ ship, page, revision, title, paragraphs }`, each paragraph `{ id, text }`. Version 2 adds `saved_by`, as `kind:id`, and `saved_at` for that revision.
 
 ### `pages.list`
 
-`pages.list { ship, limit?, before? }` returns `{ pages, next_before }`. Each row is `{ page, title, revision, saved_at }` at the Page's newest revision, without its text. `limit` is 1 to 1000, 50 by default.
+`pages.list { ship, limit?, before? }` returns `{ pages, next_before }`. Each row is `{ page, title, revision, saved_at }` at the Page's newest revision, without its text. Version 2 adds `saved_by`. `limit` is 1 to 1000, 50 by default.
 
 Rows are in the order of their ids, newest first, which an edit never changes. To read on, send `next_before` as `before`; it is null when no Page follows.
 
