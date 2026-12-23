@@ -20,6 +20,7 @@ const { randomUUID } = require('node:crypto')
 const { spawn, execFile } = require('node:child_process')
 const records = require('./private-files.cjs')
 const { instructions } = require('./goal.cjs')
+const { TOOL } = require('./quiz.cjs')
 
 const NAME = /^[a-z][a-z0-9-]{0,63}$/
 // Who can be written to before anyone has added them to the Ship.
@@ -92,6 +93,8 @@ function open(cfg, o) {
   const roles = new Map()
   const file = (name, ext) => join(cfg.dir, `${name}.${ext}`)
   const shared = join(cfg.dir, 'own-project.json')
+  // First mate's quiz (quiz.cjs), once the journal has joined.
+  let quiz
   let env, closed = false, revision = 0, painting
 
   function changed() { painting ??= setTimeout(() => { painting = undefined; if (!closed) o.changed() }, 50) }
@@ -307,6 +310,9 @@ function open(cfg, o) {
       }
       if (row.permissionMode) r.mode = row.permissionMode
       r.using = row.model
+      const had = r.tools?.includes(TOOL)
+      r.tools = row.tools
+      if (r.tools?.includes(TOOL) !== had) quiz?.equipped()
       state(r, 'working')
     } else if (row.subtype === 'status' && row.permissionMode) {
       r.mode = row.permissionMode
@@ -540,7 +546,7 @@ function open(cfg, o) {
     const r = role(name)
     return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting, sample, project: r.project, name_of_project: r.project && basename(r.project), folder: r.folder,
       copy: !!r.folder && r.folder !== r.project, session: !!r.session, trouble: r.trouble, mode: r.mode ?? r.asked.mode, modes: r.modes ?? MODES, model: r.model ?? r.asked.model ?? 'default', models: r.models ?? [], commands: r.commands ?? [],
-      order: r.thread.map(i => i.id), items: r.thread.filter(i => i.rev > since) }
+      order: r.thread.map(i => i.id), items: r.thread.filter(i => i.rev > since).map(i => { const card = quiz?.card(i); return card ? { ...i, quiz: card } : i }) }
   }
   async function act(request, win) {
     need(request && typeof request === 'object' && typeof request.role === 'string' && NAME.test(request.role) && !closed)
@@ -562,7 +568,17 @@ function open(cfg, o) {
     clearTimeout(painting)
     await Promise.all([...roles.values()].map(r => { if (r.thread.length || r.project) save(r); return leave(r) }))
   }
-  return { seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
+  function joinQuiz(given) {
+    quiz = given
+    const mate = role('first-mate')
+    quiz?.connect({
+      thread: () => mate.thread,
+      asks: () => !!mate.tools?.includes(TOOL),
+      write: async (text, about) => { const out = await send(mate, { text, about }); return out.ok === true },
+      changed: () => { for (const i of mate.thread) if (quiz.card(i)) touch(mate, i) },
+    })
+  }
+  return { join: joinQuiz, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
     busy: () => [...roles.values()].filter(working).map(r => ({ name: r.name })), names: () => [...new Set([...Object.keys(TITLES), ...roles.keys()])] }
 }
 
