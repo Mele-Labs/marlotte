@@ -3620,6 +3620,13 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-format-bar] svg { width:var(--desk-glyph); height:var(--desk-glyph); }
 .development .pages [data-format-bar] input { width:16em; max-width:100%; min-height:var(--desk-row); padding:0 var(--talk-space-8); font:inherit; color:var(--ink); background:none; border:0; outline:none; }
 .development .pages [data-format-bar] input + button { color:var(--primary); font-weight:600; }
+.development .pages [data-format-bar] button[data-href]:first-child { display:block; max-width:22em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--primary); }
+.development [data-format-bar] [role=listbox] { flex-basis:100%; }
+.development [data-format-bar] [role=listbox]:empty { display:none; }
+.development .pages [data-format-bar] [role=option] { display:flex; justify-content:space-between; gap:var(--talk-space-12); width:100%; text-align:left; }
+.development .pages [data-format-bar] [role=option]:not([aria-selected=true]) { background:none; }
+.development .pages [data-format-bar] [role=option][aria-selected=true] { background:var(--selection); }
+.development [data-format-bar] [role=option] small { flex:none; padding:0; }
 .development [data-format-bar] small { flex-basis:100%; padding:var(--talk-space-2) var(--talk-space-8); color:var(--ink-2); }
 .development [data-format-bar] small:empty { display:none; }
 .development [data-block-gutter] { position:absolute; position-anchor:--block; top:anchor(top); right:calc(100% - var(--page-in) + var(--talk-space-4) - var(--level,0) * var(--page-indent)); display:flex; align-items:center; height:1lh; font-size:calc(var(--page-text) * var(--scale)); line-height:1.5; opacity:0; }
@@ -3653,6 +3660,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development .pages :is([data-block-gutter],[data-block-menu],[data-format-bar]) button { min-height:var(--desk-target); }
   .development .pages [data-format-bar] button { min-width:var(--desk-target); }
   .development .pages [data-format-bar] input { min-height:var(--desk-target); }
+  .development .pages [data-format-bar]:has([data-href]) input { width:9em; }
+  .development .pages [data-format-bar] button[data-href]:first-child { max-width:13em; }
 }
 .development [data-page-versions] > div { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 16em), 1fr)); gap:var(--talk-space-24); margin-top:var(--talk-space-24); }
 .development [data-page-versions] [data-choices] { display:grid; gap:var(--talk-space-12); list-style:none; margin:0; padding:0; }

@@ -221,7 +221,7 @@ if (process.argv.includes('--operator-view')) {
       if (styles || (event.key === 'Enter' && event.target.closest?.('[data-page-editor] [data-format-bar] input'))) edit(event.target)
     }, true)
     window.addEventListener('click', event => {
-      const button = event.isTrusted && event.target.closest?.('[data-format-bar] button:enabled')
+      const button = event.isTrusted && event.target.closest?.('[data-format-bar] button:enabled:not([data-href])')
       if (button) edit(button)
     }, true)
     // His acts on whole blocks: a choice from their menu, "+", the keys that move or nest them, and a
@@ -281,7 +281,18 @@ if (process.argv.includes('--operator-view')) {
       if (tokens < 1) return { state: 'unsent', wait: Math.ceil((1 - tokens) * EVERY) }
       tokens--
     }
+    // A link opens from a real press on it, or on its address over it, once, and only where it says.
+    let link
+    window.addEventListener('click', event => {
+      link = event.isTrusted ? event.target.closest?.('[data-page-text] a[data-href], [data-format-bar] button[data-href]:enabled')?.dataset.href : undefined
+      setTimeout(() => { link = undefined }, 0)
+    }, true)
     actions.pages = {
+      follow: address => {
+        const pressed = link !== undefined && link === address
+        link = undefined
+        return pressed ? ipc.invoke('page-link', address) : Promise.resolve(false)
+      },
       list: () => ipc.invoke('pages-list'),
       read: (page, revision) => ipc.invoke('pages-read', page, revision),
       draft: id => ipc.invoke('pages-draft', id),

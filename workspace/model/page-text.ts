@@ -14,7 +14,9 @@ const SIGNS: Partial<Record<MarkKind, string>> = { bold: '**', italic: '*', stri
 const blank = (text: string) => !text.trim()
 
 // Where a link may go. A round bracket in one must have its pair, or be written as %28.
-const ADDRESS = '(?:https?://|mailto:)(?:[^\\s()\\\\]|\\([^\\s()\\\\]*\\))+'
+// One to a Page or a Voyage names it, and opens it in Marlotte.
+const OWN = '(?:page/pg_[0-9A-HJKMNP-TV-Z]{26}|voyage/[a-z0-9][a-z0-9-]*)'
+const ADDRESS = '(?:marlotte:' + OWN + '|(?:https?://|mailto:)(?:[^\\s()\\\\]|\\([^\\s()\\\\]*\\))+)'
 const address = new RegExp('^' + ADDRESS + '$', 'i')
 const LINK = new RegExp('\\[((?:\\\\[^]|[^\\\\[\\]])*)\\]\\((' + ADDRESS + ')\\)', 'iy')
 function linkAt(text: string, i: number) {
@@ -22,15 +24,21 @@ function linkAt(text: string, i: number) {
   return LINK.exec(text)
 }
 // A bracket needs its backslash only where a link could follow from it.
-const linkLater = (text: string, i: number) => /\]\((https?:|mailto:)/i.test(text.slice(i))
+const linkLater = (text: string, i: number) => /\]\((https?:|mailto:|marlotte:)/i.test(text.slice(i))
 // What was typed or pasted as an address, as a link can hold it.
 export function linkTo(typed: string): string | undefined {
   const text = typed.trim()
   if (!text || /\s/.test(text)) return
-  const whole = /^(https?:\/\/|mailto:)/i.test(text) ? text : /^[^@/:]+@[^@/:]+\.[^@/:]+$/.test(text) ? 'mailto:' + text : /^[^/:?#]+\.[^/:?#]+([:/?#]|$)/.test(text) || /^localhost([:/]|$)/.test(text) ? 'https://' + text : ''
+  const whole = /^(https?:\/\/|mailto:|marlotte:)/i.test(text) ? text : /^[^@/:]+@[^@/:]+\.[^@/:]+$/.test(text) ? 'mailto:' + text : /^[^/:?#]+\.[^/:?#]+([:/?#]|$)/.test(text) || /^localhost([:/]|$)/.test(text) ? 'https://' + text : ''
   const safe = whole.replaceAll('\\', '%5C')
   const href = address.test(safe) ? safe : safe.replaceAll('(', '%28').replaceAll(')', '%29')
   return address.test(href) ? href : undefined
+}
+
+// What in Marlotte a link names.
+export function linksTo(href: string): { kind: 'page' | 'voyage'; id: string } | undefined {
+  const own = new RegExp('^marlotte:' + OWN + '$', 'i').test(href) && /^[^:]*:([^/]*)\/(.*)$/.exec(href)
+  if (own) return own[1].toLowerCase() === 'page' ? { kind: 'page', id: own[2].toUpperCase().replace('PG_', 'pg_') } : { kind: 'voyage', id: own[2].toLowerCase() }
 }
 
 // Marks in one order, none touching another of its kind. Bold, italic and struck text starts and

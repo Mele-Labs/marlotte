@@ -1,5 +1,6 @@
 import {
   insertBlock,
+  linksTo,
   newPage,
   pageParts,
   renamePage,
@@ -15,7 +16,7 @@ import {
   type PageVersion,
 } from '../application/page-editor'
 import { rove } from '../components/rail'
-import { element, tooLong, writer, type Editing, type Place, type Step } from './page-writer'
+import { element, tooLong, writer, type Editing, type Linked, type Place, type Step } from './page-writer'
 import { backHTML, conflictHTML, discardAsk, isGone, listTold, LOOKING, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
 const button = (name: string, run: () => void) => {
   const b = element('button', name)
@@ -74,7 +75,7 @@ export function pageDrafts(root: HTMLElement, tools: HTMLElement) {
     selected = page
     area.dataset.localPage = page.id
     index()
-    const { title, body, tools: _, ...own } = writer(page, index)
+    const { title, body, tools: _, ...own } = writer(page, index, { list: async () => [], open() {} })
     steps = own
     const copy = button('Select Markdown', () => {
       const text = element('textarea')
@@ -266,7 +267,7 @@ const STOPPED = 'Marlotte has stopped saving. Copy your text before you quit.'
 
 // The owner's Pages in the main area: the list, and one Page being written. `leaving`
 // puts the page shown away, or refuses.
-export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => Promise<boolean>) {
+export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(): { slug: string; title: string }[]; open(slug: string): boolean }, leaving: () => Promise<boolean>) {
   const get = (s: string) => root.querySelector<HTMLElement>(s)!
   const main = get('main'), path = get('.current')
   const others = [get('.private'), get('.page'), ...root.querySelectorAll<HTMLElement>('section.journey, section.crew')]
@@ -760,7 +761,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         written(w)
         soon(w)
         refreshStatus()
-      }, () => {
+      }, { list: linked, open: (href) => void followLink(w, href) }, () => {
         w.told = 'Nothing was pasted. This Page would be too long to save. Paste less, or split it into two Pages.'
         refreshStatus()
       })
@@ -1010,6 +1011,20 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     draw(true)
     await refresh()
     lost('Couldn’t open that Page. Try again.')
+  }
+  // What a link can go to in Marlotte.
+  async function linked(): Promise<Linked[]> {
+    const said = await port.list().catch(() => undefined)
+    return [...(said?.pages ?? []).map((p) => ({ href: 'marlotte:page/' + p.page, name: p.title, what: 'Page' })),
+      ...voyages.list().map((v) => ({ href: 'marlotte:voyage/' + v.slug, name: v.title, what: 'Voyage' }))]
+  }
+  async function followLink(w: Writing, href: string) {
+    const own = linksTo(href), name = w.doc.title.trim() || 'Untitled', was = back
+    if (own && own.id === w.page) return
+    if (own?.kind === 'page') return openPage(own.id, { label: name, run: () => void (w.page ? openPage(w.page, was) : openDraft(w.id, was)) })
+    if (own ? voyages.open(own.id) : await port.follow(href).catch(() => false)) return
+    w.told = own ? 'That Voyage isn’t in Marlotte any more.' : 'Couldn’t open that link.'
+    if (w === shown) refreshStatus()
   }
   async function create(title = '', source = '') {
     if (!(await enter())) return

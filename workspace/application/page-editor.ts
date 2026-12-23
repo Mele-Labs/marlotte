@@ -43,6 +43,7 @@ export {
   DEEPEST,
   hasStyle,
   joinRich,
+  linksTo,
   linkTo,
   MARKS,
   readRich,
@@ -91,6 +92,8 @@ export type PagesPort = {
   useSaved(draft: PageDraft): Promise<{ state: 'ok' | 'earlier'; version: PageVersion } | { state: 'failed' } | PageUnread>
   // Without a press of Save, only words the owner has just written go out. Others are `unsent`.
   save(draft: PageDraft, mine?: boolean): Promise<PageSaid>
+  // Opens a web or email address outside Marlotte. False for any address but the one just pressed.
+  follow(address: string): Promise<boolean>
 }
 
 export type Page = {

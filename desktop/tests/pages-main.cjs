@@ -661,10 +661,12 @@ test('every Pages request goes through the trusted gate', async () => {
   const names = ['list', 'page', 'draft', 'keep', 'discard', 'useSaved', 'save']
   vm.runInNewContext(gate + wiring, { Error, url, views: new Set([sender]), ipcMain: { handle: (key, fn) => handlers.set(key, fn) },
     runtime: { pages: Object.fromEntries(names.map(name => [name, () => reached.push(name)])) } })
-  assert.equal(handlers.size, 7)
+  // The seven, and the one that opens a link.
+  assert.equal(handlers.size, 8)
+  assert(handlers.has('page-link'))
   const stranger = { mainFrame: frame }
   for (const [key, fn] of handlers) {
-    assert.match(key, /^pages-/)
+    assert.match(key, /^(pages-|page-link$)/)
     for (const event of [{ sender: stranger, senderFrame: frame }, { sender, senderFrame: { url } },
       { sender: { ...sender }, senderFrame: frame }]) assert.throws(() => fn(event), /unbound view/)
   }

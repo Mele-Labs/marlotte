@@ -6,6 +6,7 @@ import {
   insertBlock,
   isListed,
   joinRich,
+  linksTo,
   linkTo,
   MARKS,
   moveBlock,
@@ -75,6 +76,9 @@ export const element = <K extends keyof HTMLElementTagNameMap>(tag: K, label = '
 type Point = { key: string; at: number }
 export type Place = { anchor: Point; focus: Point }
 export type Step = { doc: PageDocument; before: Place; after: Place }
+// A Page or a Voyage a link can go to, and what the writer asks of links.
+export type Linked = { href: string; name: string; what: string }
+export type Links = { list(): Promise<Linked[]>; open(href: string): void }
 export type Editing = { doc: PageDocument; past: Step[]; ahead: Step[] }
 const STEPS = 500, PAUSE = 1000
 const caret = (key: string, at: number): Place => ({ anchor: { key, at }, focus: { key, at } })
@@ -214,7 +218,7 @@ function drawn(all: Stretch[], depth = 0): Node[] {
     const el = element(TAGS[kind])
     if (kind === 'link') {
       // It has no `href` of its own, so no press can leave the app.
-      el.dataset.href = el.title = on
+      el.dataset.href = on
       el.role = 'link'
     }
     if (kind === 'code') el.spellcheck = false
@@ -258,7 +262,7 @@ function fill(el: HTMLElement, own: Rich) {
 // caret, and all an input method composes, are the browser's to put in; the block is then read back.
 // Every edit is one step of undo, or joins the typing before it in the same word.
 // With `refused`, a paste the Engine could never save is left out whole, and that is called.
-export function writer(on: Editing, changed: () => void, refused?: () => void) {
+export function writer(on: Editing, changed: () => void, links: Links, refused?: () => void) {
   // It wraps, and still holds one line of text.
   const title = element('textarea')
   title.rows = 1
@@ -611,7 +615,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
   function paste(data: DataTransfer, before: Place) {
     const raw = data.getData('text/plain').replace(/\r\n?/g, '\n').replaceAll('\0', ''), copied = readRows(data.getData(COPIED)) ?? readHTML(data.getData('text/html'))
     // An address pasted over words is a link on them.
-    const href = /^\s*(https?:\/\/|mailto:)\S+\s*$/i.test(raw) && !collapsed(before) && before.anchor.key === before.focus.key ? linkTo(raw) : undefined
+    const href = /^\s*(https?:\/\/|mailto:|marlotte:)\S+\s*$/i.test(raw) && !collapsed(before) && before.anchor.key === before.focus.key ? linkTo(raw) : undefined
     if (href) return style(before, { kind: 'link', href }, true)
     const { doc: rest, at: { key, at } } = cut(now(), ordered(before)), i = index(rest, key), b = rest.blocks[i]
     const head = cutRich(b, 0, at), tail = cutRich(b, at)
@@ -978,11 +982,11 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     return blocks.slice(i, j + 1).map((b, n) => ({ b, from: n ? 0 : from.at, to: i + n === j ? to.at : b.text.length })).filter((x) => x.b.text.slice(x.from, x.to).trim())
   }
   const allHave = (at: Place, kind: MarkKind) => { const all = parts(at); return !!all.length && all.every((x) => hasStyle(x.b, x.from, x.to, kind)) }
-  function style(at: Place, what: Style, on: boolean) {
+  function style(at: Place, what: Style, on: boolean, to = at) {
     let doc = now()
     for (const { b, from, to } of parts(at)) doc = changeBlock(doc, b.key, b.kind, restyle(b, from, to, what, on))
-    if (JSON.stringify(doc.blocks.map((b) => b.marks)) === JSON.stringify(now().blocks.map((b) => b.marks))) return select(at, true)
-    shape(doc, at, at, false, true)
+    if (JSON.stringify(doc.blocks.map((b) => b.marks)) === JSON.stringify(now().blocks.map((b) => b.marks))) return select(to, true)
+    shape(doc, to, to, false, true)
     overWords()
   }
   function toggle(kind: MarkKind) {
@@ -1008,7 +1012,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
       shape(doc, at, caret(key, to))
       styling.next = { key, at: to, as, set: true }
     }
-    const link = /\[([^[\]\n]*[^[\]\s][^[\]\n]*)\]\(([^\s]+)\)$/.exec(before), href = link && /^(https?:\/\/|mailto:)/i.test(link[2]) ? linkTo(link[2]) : undefined
+    const link = /\[([^[\]\n]*[^[\]\s][^[\]\n]*)\]\(([^\s]+)\)$/.exec(before), href = link && /^(https?:\/\/|mailto:|marlotte:)/i.test(link[2]) ? linkTo(link[2]) : undefined
     if (link && href) return becomes(link.index, 1, link[2].length + 3, { kind: 'link', href })
     for (const [sign, kind] of SIGNS) {
       const close = end - sign.length, from = before.endsWith(sign) ? before.lastIndexOf(sign, close - 1) : -1, inner = before.slice(from + sign.length, close)
@@ -1029,34 +1033,39 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
   bar.ariaLabel = 'Style'
   bar.hidden = true
   tools.append(bar)
-  let pressing = false, link: Place | undefined
+  let pressing = false, link: Place | undefined, rests: HTMLElement | undefined, waits = 0
   const choices = STYLES.map(({ kind, name, keys, icon }) => {
     const b = handle(name, `${name} (${keys})`, icon)
     b.onclick = () => toggle(kind)
     return b
   })
   function hideBar() {
+    clearTimeout(waits)
     bar.hidden = true
-    link = undefined
+    bar.ariaLabel = 'Style'
+    link = rests = undefined
     CSS.highlights.delete('page-link')
   }
-  // Over the words from one place to another, or under them where there is no room.
-  function standBar(at: Place) {
+  // Over the words from one place to another, or under them where there is no room, or for a link,
+  // whose list of Pages grows downwards.
+  function standBar(at: Place, under = false) {
     const [from, to] = ordered(at), range = document.createRange()
     range.setStart(...letter(shown.get(from.key)!.words, from.at))
     range.setEnd(...letter(shown.get(to.key)!.words, to.at))
     const all = [...range.getClientRects()].filter((r) => r.width), first = all[0] ?? range.getBoundingClientRect(), last = all.at(-1) ?? first
     bar.hidden = false
+    // Its width is what it needs, not what is left beside where it last stood.
+    bar.style.left = '0'
     const home = tools.parentElement!.getBoundingClientRect(), size = bar.getBoundingClientRect(), top = Math.max((scroller() ?? document.documentElement).getBoundingClientRect().top, 0), gap = 6
     bar.style.left = Math.max(0, Math.min(first.left - home.left, home.width - size.width)) + 'px'
-    bar.style.top = (first.top - gap - size.height < top ? last.bottom + gap : first.top - gap - size.height) - home.top + 'px'
+    bar.style.top = (under || first.top - gap - size.height < top ? last.bottom + gap : first.top - gap - size.height) - home.top + 'px'
     return range
   }
   function overWords() {
     const at = place()
-    if (link && (bar.contains(document.activeElement) || (at && collapsed(at) && at.focus.key === link.anchor.key && at.focus.at >= link.anchor.at && at.focus.at <= link.focus.at))) return
+    if (link && bar.contains(document.activeElement)) return
     if (!at || collapsed(at) || pressing || composing || menu || drag || document.activeElement !== body || !parts(at).length) return hideBar()
-    link = undefined
+    link = rests = undefined
     if (bar.firstChild !== choices[0]) bar.replaceChildren(...choices)
     STYLES.forEach(({ kind }, i) => { choices[i].ariaPressed = String(allHave(at, kind)) })
     standBar(at)
@@ -1066,53 +1075,93 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     const mark = now().blocks[index(now(), key)].marks.find((m) => m.kind === 'link' && m.from <= at && m.to >= at)
     return mark && { href: mark.href!, at: { anchor: { key, at: mark.from }, focus: { key, at: mark.to } } }
   }
-  function askLink(from: Place, still = false) {
+  // The Pages and Voyages last heard of, by address.
+  let known = new Map<string, Linked>()
+  const learn = () => links.list().then((all) => { known = new Map(all.map((x) => [x.href, x])) })
+  const reads = (href: string) => known.get(href)?.name ?? ({ page: 'A Page in Marlotte', voyage: 'A Voyage in Marlotte', web: href }[linksTo(href)?.kind ?? 'web'])
+  const press = (label: string, act: () => void) => {
+    const b = element('button', label)
+    b.type = 'button'
+    b.onclick = act
+    return b
+  }
+  // Its address is on the button, where the preload looks for what a press opens.
+  const opens = (href: string, label: string) => {
+    const b = press(label, () => links.open(href))
+    b.dataset.href = href
+    return b
+  }
+  function askLink(from: Place) {
     const [start, end] = ordered(from), its = linkOver({ key: start.key, at: start.at + Number(!collapsed(from)) })
     const at = its && start.key === end.key && end.at <= its.at.focus.at ? its.at : from
+    hideBar()
     link = { anchor: ordered(at)[0], focus: ordered(at)[1] }
-    const field = element('input'), save = element('button', its ? 'Save' : 'Add link'), told = element('small')
+    bar.ariaLabel = 'Link'
+    const field = element('input'), told = element('small'), found = element('div'), was = its ? reads(its.href) : ''
     field.type = 'text'
     field.inputMode = 'url'
     field.spellcheck = false
-    field.placeholder = 'Paste or type a link'
+    field.placeholder = 'Paste a link or find a Page'
     field.ariaLabel = 'Link'
-    field.value = its?.href ?? ''
+    field.role = 'combobox'
+    field.ariaExpanded = 'false'
+    field.setAttribute('aria-controls', found.id = 'page-links')
+    field.value = was
+    found.role = 'listbox'
+    found.ariaLabel = 'Pages and Voyages'
     told.role = 'alert'
     const done = (what?: Style) => {
       hideBar()
       select(from, true)
       style(at, what ?? { kind: 'link' }, !!what)
     }
+    // What in Marlotte has the words typed, the likeliest first.
+    let at0 = 0
+    const list = () => {
+      const typed = field.value.trim().toLowerCase(), all = !typed || field.value === was || linkTo(typed) ? [] : [...known.values()].filter((x) => x.name.toLowerCase().includes(typed))
+        .sort((a, b) => Number(b.name.toLowerCase().startsWith(typed)) - Number(a.name.toLowerCase().startsWith(typed))).slice(0, 6)
+      at0 = Math.min(at0, Math.max(0, all.length - 1))
+      found.replaceChildren(...all.map(({ href, name, what }, i) => {
+        const b = press(name, () => done({ kind: 'link', href }))
+        b.role = 'option'
+        b.id = 'page-link-' + i
+        b.tabIndex = -1
+        b.ariaSelected = String(i === at0)
+        b.append(element('small', what))
+        b.onmousemove = () => { if (at0 !== i) { at0 = i; list() } }
+        return b
+      }))
+      field.ariaExpanded = String(!!all.length)
+      if (all.length) field.setAttribute('aria-activedescendant', 'page-link-' + at0)
+      else field.removeAttribute('aria-activedescendant')
+      return all
+    }
     const add = () => {
-      const href = linkTo(field.value)
+      const href = its && field.value === was ? its.href : linkTo(field.value) ?? list()[at0]?.href
       if (href) return done({ kind: 'link', href })
       if (!field.value.trim() && its) return done()
       field.ariaInvalid = 'true'
-      told.textContent = 'That isn’t a web or email address.'
+      told.textContent = 'That isn’t an address, or the name of a Page or Voyage.'
       field.focus()
     }
-    save.type = 'button'
-    save.onclick = add
-    field.oninput = () => { told.textContent = ''; field.ariaInvalid = null }
+    field.oninput = () => { told.textContent = ''; field.ariaInvalid = null; at0 = 0; list() }
     field.onkeydown = (e) => {
-      if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key], n = found.childElementCount
+      if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape' && !(step && n))) return
       e.preventDefault()
       e.stopPropagation()
+      if (step) {
+        at0 = (at0 + step + n) % n
+        return void list()
+      }
       if (e.key === 'Enter') return add()
       hideBar()
       select(from, true)
     }
-    bar.replaceChildren(field, save)
-    if (its) {
-      const off = element('button', 'Remove')
-      off.type = 'button'
-      off.onclick = () => done()
-      bar.append(off)
-    }
-    bar.append(told)
+    bar.replaceChildren(field, press(its ? 'Save' : 'Add link', add), ...(its ? [opens(its.href, 'Open'), press('Remove', () => done())] : []), found, told)
+    void learn().then(() => { if (field.isConnected) list() })
     // What the link will be on stays marked while the address has the keyboard.
-    CSS.highlights.set('page-link', new Highlight(standBar(at)))
-    if (still) return
+    CSS.highlights.set('page-link', new Highlight(standBar(at, true)))
     field.focus({ preventScroll: true })
     field.select()
   }
@@ -1127,11 +1176,48 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
       setTimeout(overWords)
     }, { once: true, capture: true })
   })
-  // A press on a link shows where it goes.
+  // A press on a link opens it. A drag over one, or a press that selects, does not.
   body.addEventListener('click', (e) => {
-    const at = (e.target as Element).closest('a') && place()
-    if (at && collapsed(at) && !composing && linkOver(at.focus)) askLink(at, true)
+    const href = (e.target as Element).closest<HTMLElement>('a')?.dataset.href, at = place()
+    if (href && e.detail < 2 && !e.shiftKey && !composing && (!at || collapsed(at))) links.open(href)
   })
+  // Resting on one shows where it goes, with a way to change it.
+  const WAIT = 300
+  function showLink(a: HTMLElement) {
+    if (!a.isConnected || pressing || composing || menu || drag || slash || (!bar.hidden && !rests)) return
+    const at = linkOver({ ...point(a, 0), at: point(a, 0).at + 1 })?.at
+    if (!at) return
+    const href = a.dataset.href!, goes = opens(href, reads(href))
+    goes.title = linksTo(href) ? '' : href
+    rests = a
+    bar.ariaLabel = 'Link'
+    bar.replaceChildren(goes, press('Edit', () => askLink(at)), press('Remove', () => {
+      const back = place() ?? left ?? { anchor: at.focus, focus: at.focus }
+      hideBar()
+      style(at, { kind: 'link' }, false, back)
+    }))
+    standBar(at, true)
+    if (linksTo(href)) void learn().then(() => {
+      if (rests !== a) return
+      goes.textContent = reads(href)
+      standBar(at, true)
+    })
+  }
+  const soon = (act: () => void) => {
+    clearTimeout(waits)
+    waits = setTimeout(act, WAIT)
+  }
+  const goesAway = () => { if (rests) soon(hideBar); else clearTimeout(waits) }
+  body.addEventListener('mouseover', (e) => {
+    const a = (e.target as Element).closest('a')
+    if (a && a === rests) clearTimeout(waits)
+    else if (a && !e.buttons) soon(() => showLink(a))
+    else goesAway()
+  })
+  body.addEventListener('mouseleave', goesAway)
+  bar.addEventListener('mouseenter', () => clearTimeout(waits))
+  bar.addEventListener('mouseleave', goesAway)
+  body.addEventListener('keydown', () => { if (rests) hideBar() })
 
   // The same choice for a right click in the text, whose menu is the Mac's.
   const turns = (): [string, string, boolean][] => {
@@ -1364,11 +1450,11 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     const at = place()
     if (!composing && at && e.clipboardData) paste(e.clipboardData, at)
   })
-  // ⌘K with words selected is a link on them. With none, it is the app's.
+  // ⌘K with words selected is a link on them, and in a link it changes that. Anywhere else it is the app's.
   body.addEventListener('keydown', (e) => {
     if (!e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
     const key = e.key.toLowerCase(), its = STYLES.find((s) => s.press === (e.shiftKey ? key.toUpperCase() : key))?.kind ?? (e.shiftKey && key === 'x' ? 'strike' : undefined), at = its && place()
-    if (!at || (its === 'link' && collapsed(at))) return
+    if (!at || (its === 'link' && collapsed(at) && !linkOver(at.focus))) return
     e.preventDefault()
     e.stopPropagation()
     if (!e.repeat) toggle(its)
