@@ -1,3 +1,5 @@
+import { moduleActions } from './module-actions'
+import { pageDrafts } from './page-drafts'
 import { homeCrew } from '../components/home-crew'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
@@ -770,6 +772,7 @@ function saved() {
 }
 function placeFeedback() {
   const notes = home.querySelector('details')
+  saveLine.hidden = !!(page.hidden && notes?.hidden && !blocked)
   if (page.hidden && notes) notes.after(saveLine)
   else if (page.hidden) home.after(saveLine)
   else if (blocked) page.querySelector('.feedback')!.append(saveLine)
@@ -1167,7 +1170,7 @@ async function start() {
   }
   root.querySelector<HTMLButtonElement>('[data-copy]')!.onclick = () => {
     const notes = editor.closest('details')
-    if (notes) notes.open = true
+    if (notes) { notes.hidden=false; notes.open = true }
     editor.focus()
     editor.select()
   }
@@ -1551,13 +1554,6 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     }
     archive.hidden = true
     destination(archive,'Past Voyages',library.el)
-    if (port.roster) {
-      const detail = crewStatus(port.roster)
-      const title = document.createElement('h2')
-      title.textContent = 'Below Deck'
-      detail.prepend(title)
-      destination(document.createElement('button'),'Below Deck',detail)
-    }
     tree.closest('nav')!.append(tools)
   }
   if (port.buildPlan) {
@@ -1617,6 +1613,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         home.dataset.shipHome = ''
         duties.dataset.homeDuties = ''
       }
+      // Retain the legacy editor backing the existing draft without surfacing it as Pages.
+      notes.hidden = true
+      notes.dataset.legacyDraft = ''
       if (port.roster) {
         home.append(title, brief, duties, notes)
       } else home.append(hero, brief, notes)
@@ -2054,7 +2053,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         lastReview.has(v.slug) || ((view?.lost || v.waiting === undefined) && lastWaiting.has(v.slug))
       const own = listed.find(v => v.slug === shown), mission = shownMission(view)
       // Until the journal is read, the Voyage's status is unknown, and the row says so.
-      rail.querySelector('[data-row]')!.innerHTML = railVoyage({ title: voyageTitle, status, started: own?.started }, waits) + railWork(view)
+      rail.querySelector('[data-row]')!.innerHTML = railVoyage({ title: voyageTitle, status, started: own?.started }, waits) + (view?.state==='ready' && view.sitting ? railWork(view) : '')
       const draw = (li: HTMLElement, html: string) => {
         if (drawn.get(li) !== html) { drawn.set(li, html); li.innerHTML = html }
       }
@@ -2138,6 +2137,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       rove(tree)
     }
     let lastView: JournalView | null = null
+    const createPage = pageDrafts(root,root.querySelector<HTMLElement>('[data-ship-tools]')!)
+    moduleActions(root,()=>lastView,()=>place.step,from=>panel.open(undefined,from),
+      port.roster ? ()=>crewStatus(port.roster!) : undefined,createPage)
     // Only a reason for the transition, never a copy of the previous source.
     let reassigned: { voyage: string; step: string; entry: string } | undefined
     const shownSlug = () => lastView?.state === 'ready' ? lastView.voyage.slug : ''

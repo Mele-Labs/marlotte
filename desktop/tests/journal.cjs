@@ -162,10 +162,13 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
 
   const html = journalHTML(v)
   assert.match(html, /<h1 id="journal-title" tabindex="-1">Build Marlotte<\/h1>/)
+  assert.doesNotMatch(html,/Needs you|aria-keyshortcuts="Meta\+Shift\+D"/)
+  assert.match(html,/Submitted for review.*Publish a Nightly tonight/s)
+  const actionable=journalHTML({...v,sitting:{}})
   // The brief shortens text; the entry it names is shown whole. Needs you lists it as a row
   // that opens the Sitting, after the handback waiting beside it, which is older.
-  assert.match(html, /Needs you<\/span><span data-count>2<\/span><kbd data-keycap aria-hidden="true">⌘⇧D<\/kbd><\/h2>\s*<ul data-needs><li data-need="[^"]+">.*?Review step.*?<li data-need="ve_\d+">.*?<p id="need-ve_\d+">Publish a Nightly tonight\?<\/p>.*?data-open-sitting="ve_\d+"/s)
-  const multi = structuredClone(v)
+  assert.match(actionable, /Needs you<\/span><span data-count>2<\/span><kbd data-keycap aria-hidden="true">⌘⇧D<\/kbd><\/h2>\s*<ul data-needs><li data-need="[^"]+">.*?Review step.*?<li data-need="ve_\d+">.*?<p id="need-ve_\d+">Publish a Nightly tonight\?<\/p>.*?data-open-sitting="ve_\d+"/s)
+  const multi = structuredClone({...v,sitting:{}})
   multi.steps[1].title='Rules & <limits>'
   multi.steps[1].assignment.handback.outcome='Updated <script> & rules'
   const overview=journalHTML(multi)
@@ -224,7 +227,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.doesNotMatch(html, /data-assignment>[^<]*<code>|as reported/)
   // A check flagged independent by its own holder is not verification.
   // Its handback waits on the owner, so its step reads Needs you, in attention.
-  assert.match(text(html), /data-step="d1".*Desktop implementer · Codex<\/p>.*data-verification>Awaiting verification<(?:(?!<article).)*Needs you/s)
+  assert.match(text(actionable), /data-step="d1".*Desktop implementer · Codex<\/p>.*data-verification>Awaiting verification<(?:(?!<article).)*Needs you/s)
   assert.match(text(d1html), /Desktop implementer \(not(?:&nbsp;|\s)independent\) · Exit 0 · at abc1234 · reported by First mate\s*node --test/)
   // The qualifier wraps as one unit, never as "(not" over "independent)".
   assert.match(d1html, /<span data-check data-meta><span>Desktop implementer \(not&nbsp;independent\) ·<\/span> <span>Exit/)

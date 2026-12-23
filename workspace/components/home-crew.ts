@@ -21,17 +21,17 @@ export function homeCrew(view: JournalView | null): string {
     const paused = own.find(s => s.status === 'held')
     const step = active ?? paused
     const state = active ? 'assigned' : paused ? 'paused' : 'unknown'
-    const label = active ? 'In progress' : paused ? 'Paused' : fresh ? 'No current task listed' : 'Update unavailable'
+    const label = active ? 'In progress' : paused ? 'Task paused' : fresh ? 'No current task listed' : 'Update unavailable'
     const person = face({name,title,status:'',thread:[]},'page')
     const info = person + '<span><strong>' + e(title) + '</strong><small>' + label +
-      (step ? ' · ' + e(step.title) + (paused === step && step.outcome ? ' · ' + e(step.outcome) : '') : '') + '</small></span>'
-    return step ? '<button type="button" data-duty="' + state + '" data-route-step="' + e(step.id) + '">' + info + '</button>'
-      : '<div data-duty="unknown">' + info + '</div>'
+      (active ? ' · ' + e(active.title) : paused?.outcome ? ' · ' + e(paused.outcome) : '') + '</small></span>'
+    return step ? '<button type="button" data-duty-role="' + e(name) + '" data-duty="' + state + '" data-route-step="' + e(step.id) + '">' + info + '</button>'
+      : '<div data-duty-role="' + e(name) + '" data-duty="unknown">' + info + '</div>'
   })
   const held = tasks.filter(s => s.status === 'held')
   const common = held.length > 1 ? prerequisites(view,held[0]).filter(p =>
     p.status === 'waiting' && held.every(s => prerequisites(view,s).includes(p))) : []
   const link = common.map(p => '<button type="button" data-prerequisite data-route-step="' + e(p.id) +
-    '">Shared prerequisite · ' + e(p.title) + ' <span>· Not started</span></button>').join('')
-  return '<h2>Crew on this Voyage</h2>' + link + '<section data-duty-list aria-label="Crew on this Voyage">' + cards.join('') + '</section>'
+    '">These tasks depend on ' + e(p.title) + ' <span>· Not started yet</span></button>').join('')
+  return '<h2>Crew assignments</h2>' + link + '<section data-duty-list aria-label="Crew on this Voyage">' + cards.join('') + '</section>'
 }

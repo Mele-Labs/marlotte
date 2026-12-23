@@ -846,23 +846,24 @@ type Card = { entry: string; question: string; note: string; open: string; subje
 // Each open row also offers Explain, Discuss, Clarify and Dismiss. A dismissed row stays listed
 // and counted, with its Open and Reopen; the primary Open moves to the first row not dismissed.
 // ⌘⇧D still lands on the first row's Open, which a dismissed row keeps.
-function needsYou(open: Card[], settled: Card[], talk?: Talk, empty = 'Nothing needs you in this Voyage.'): string {
+function needsYou(open: Card[], settled: Card[], talk?: Talk, empty = 'Nothing needs you in this Voyage.', viewOnly = false): string {
   const quiet = settled.length ? '<ul data-settled>' + settled.map(c =>
     `<li>${e(c.question)}${c.note ? ` <span>· ${c.note}</span>` : ''}</li>`).join('') + '</ul>' : ''
   if (!open.length) return `<section data-waiting data-needs-you="none" aria-labelledby="journal-waiting">
     <p id="journal-waiting" data-nothing tabindex="-1" aria-keyshortcuts="Meta+Shift+D">${empty}</p>
     ${quiet}
   </section>`
+  const headline = viewOnly ? 'Submitted for review' : 'Needs you'
   const states = open.map(c => c.subject ? talkState(talk, c.subject) : { collapsed: false, returned: false })
   const lead = Math.max(0, states.findIndex(s => !s.collapsed))
-  return `<section data-waiting data-needs-you="${open.length > 1 ? 'several' : 'one'}" aria-labelledby="journal-waiting">
-    <h2 id="journal-waiting"><span>Needs you</span><span data-count>${open.length}</span><kbd data-keycap aria-hidden="true">⌘⇧D</kbd></h2>
+  return `<section data-waiting data-needs-you="${viewOnly ? 'none' : open.length > 1 ? 'several' : 'one'}" aria-labelledby="journal-waiting">
+    <h2 id="journal-waiting"><span>${headline}</span><span data-count>${open.length}</span>${viewOnly ? '' : '<kbd data-keycap aria-hidden="true">⌘⇧D</kbd>'}</h2>
     <ul data-needs>${open.map((c, i) => {
       const { collapsed, returned } = states[i], said = 'need-' + c.entry
-      const note = collapsed ? 'Dismissed for now. Still waiting on you.' : (returned ? 'Changed since you dismissed it.' + (c.note ? ' · ' : '') : '') + c.note
+      const note = collapsed ? (viewOnly ? 'Dismissed for now.' : 'Dismissed for now. Still waiting on you.') : (returned ? 'Changed since you dismissed it.' + (c.note ? ' · ' : '') : '') + c.note
       return `<li data-need="${e(c.entry)}"${collapsed ? ' data-dismissed' : ''}>${diamond}
       <div><p id="${e(said)}">${e(c.question)}</p>${note ? `<p class="journey-note">${note}</p>` : ''}</div>
-      <button type="button" id="open-${e(c.entry)}" ${c.open}="${e(c.entry)}"${i === lead && !collapsed ? ' class="primary"' : ''}${i ? '' : ' aria-keyshortcuts="Meta+Shift+D"'} aria-describedby="${e(said)}">Open</button>
+      <button type="button" id="open-${e(c.entry)}" ${c.open}="${e(c.entry)}"${!viewOnly && i === lead && !collapsed ? ' class="primary"' : ''}${i || viewOnly ? '' : ' aria-keyshortcuts="Meta+Shift+D"'} aria-describedby="${e(said)}">Open</button>
       ${!c.subject ? '' : collapsed ? talkCollapsed(c.subject, said) : talkActions(c.subject, talk, said) + talkPanel(c.subject, talk)}
     </li>`
     }).join('')}</ul>
@@ -1632,9 +1633,10 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
   const linked = pending ?? checks
   const work = complete && active.length > 3 ? '<p>' + active.length + ' steps in progress</p>' + (linked ? current(linked) : '') : complete && active.length ? active.map(current).join('') : ''
   const quietNeeds = !open.length && !settled.length && !gone.length
-  const requests = !sitting || !freshRead(v) ? waitsHTML(v, open, [], false) : needsYou(open.map(asked), [...settled.map(card), ...gone.map(([k, p]) =>
+  const viewOnly = !sitting || !freshRead(v)
+  const requests = viewOnly && quietNeeds ? '' : needsYou(open.map(asked), [...settled.map(card), ...gone.map(([k, p]) =>
         ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: '', note: pressed(p) }))], talk,
-        pending ? 'No other requests. The proposed change above waits for your review.' : undefined)
+        pending ? 'No other requests. The proposed change above waits for your review.' : undefined, viewOnly)
   // A long plan's briefing leads with First mate's note; the goal moves to the full Plan.
   const note = briefing(v)
   // The selected crew discussion opens in its reader. Before held work whenever held work is listed above the plan.
@@ -1755,7 +1757,6 @@ export function railWork(v: JournalView | null): string {
   if (v?.state !== 'ready') return ''
   if (v.lost) return '<small data-rail-work>Last known state</small>'
   if (!v.steps.length) return ''
-  if (!v.sitting) return ''
   const active = v.steps.filter(s => s.status === 'running' && !(s.assignment && standing(s.assignment).waiting))
   const complete = v.steps.filter(s => status(s).text === 'Done').length
   const assigned = active.length === 1 ? active[0].assignment?.holder : undefined
