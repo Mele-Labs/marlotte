@@ -5,6 +5,7 @@
 // trusted press that made it; the page wiring sends them.
 import { escape as e, icon, roleFace, type Icon } from '../design/ui'
 import { when } from './journal'
+import { messageBody } from './presentation'
 
 // A field of the tool's input as the host shows it: exact, with hidden and
 // control characters already spelled out (first-mate-protocol.cjs shown()).
@@ -39,11 +40,11 @@ export function deliveryLabel(d: unknown): string {
   return typeof d === 'string' && Object.hasOwn(deliveryWords, d) ? deliveryWords[d as Delivery] : ''
 }
 export type CrewItem =
-  | { kind: 'role' | 'you'; text: string; at?: string; previousSession?: boolean; delivery?: Delivery; topic?: {workKey:string;conversation:number}
+  | { kind: 'role' | 'you'; text: string; at?: string; writing?: boolean; queued?: boolean; unsent?: boolean; previousSession?: boolean; delivery?: Delivery; topic?: {workKey:string;conversation:number}
       corrected?: boolean; correctionOf?: number }
   | ({ kind: 'review'; text: string; at?: string } & ReviewSource)
   | { kind: 'tool'; name: string; subject?: string; running?: boolean; at?: string }
-  | { kind: 'event'; event: 'review-request' | 'draft-review' | 'draft-too-large' | 'draft-unsent' | 'draft-unknown' | 'inbox' | 'stopping' | 'stopped-by-you' | 'pressed-stop'; live?: boolean; at?: string }
+  | { kind: 'event'; event: 'review-request' | 'draft-review' | 'draft-too-large' | 'draft-unsent' | 'draft-unknown' | 'inbox' | 'stopping' | 'stopped-by-you' | 'pressed-stop' | 'signed-out' | 'failed' | 'cut' | 'fresh'; live?: boolean; at?: string }
   | CrewCard
 // Role-to-role messages the Engine holds: never part of the owner's conversation.
 // `held` waits for the role's own session, `none` belongs to another one. `id` names
@@ -53,6 +54,8 @@ export type CrewReviews = {
   items: Array<ReviewSource & { voyage: string; failed?: boolean; checkId?: string; check?: string; request?: { text: string; at?: string }; reply?: { text: string; at?: string } }>
 }
 export type CrewRole = {
+  // A conversation only: no tools, and writing to the role is what starts it.
+  talk?: boolean
   offline?: boolean
   messagingOnly?: boolean
   enrolledInbox?: boolean
@@ -237,7 +240,7 @@ function notice(role: CrewRole): Notice | undefined {
   const review = role.name === 'first-mate' ? 'First mate' : role.name === 'engineer' ? 'Engineer' : undefined
   if (role.hosted && review && role.notice === 'claim') return {
     title: 'Review this role request',
-    body: `This session asked to hold ${review}. Choose Crew → Review ${review}… to see the available options.`,
+    body: role.talk ? 'Approve the request to start talking.' : `This session asked to hold ${review}. Choose Crew → Review ${review}… to see the available options.`,
     actions: '' }
   if (role.providerBlocked && !role.running && role.notice!=='may-still-run') return {
     title: 'Live chat unavailable',
@@ -427,7 +430,8 @@ function item(i: CrewItem, role: CrewRole, now: Date, at: number, links: Correct
     const updates = links.replacedBy.get(at)
     const note = !line.corrected ? '' : updates ? 'Corrected below' : 'Correction unavailable'
     return (label ? `<small data-correction-label>${e(label)}</small>` : '')
-      + `<div data-crew-body>${e(line.text)}</div>`
+      + (role.talk && line.kind === 'role' ? `<div data-crew-body class="rich-body"${line.writing ? ' aria-busy="true"' : ''}>${messageBody(line.text)}</div>` : `<div data-crew-body>${e(line.text)}</div>`)
+      + (line.queued ? `<small data-crew-waits>Sends when ${e(role.title)} finishes</small>` : line.unsent ? '<small data-crew-waits>Not sent</small>' : '')
       + (note ? `<small data-correction-note>${note}</small>` : '')
   }
   const time = `<time>${e(when(i.at, now))}</time>`
@@ -439,7 +443,11 @@ function item(i: CrewItem, role: CrewRole, now: Date, at: number, links: Correct
       + `<span>${e(i.name)}${i.subject ? ` <code>${e(i.subject)}</code>` : ''}</span>`
       + `<time>${i.running && when(i.at, now) ? 'since ' : ''}${e(when(i.at, now))}</time></li>`
     case 'event': {
-      const words = i.event === 'review-request' ? 'Asked First mate to request an Engineer review'
+      const words = i.event === 'signed-out' ? 'Claude isn’t signed in on this Mac. Open Terminal, run claude, sign in, then send your message again.'
+        : i.event === 'failed' ? `${e(role.title)} couldn’t finish that reply. Send your message again to retry.`
+        : i.event === 'cut' ? 'You stopped this reply'
+        : i.event === 'fresh' ? `New conversation. ${e(role.title)} doesn’t remember what’s above.`
+        : i.event === 'review-request' ? 'Asked First mate to request an Engineer review'
         : i.event === 'draft-review' ? 'Reviewing First mate’s change'
         : i.event === 'draft-too-large' ? 'The draft was too long to deliver. Nothing was sent from this turn. The review reminder is saved.'
         : i.event === 'draft-unsent' ? 'Couldn’t use the draft. Nothing was sent from this turn. The review reminder is saved.'
@@ -464,6 +472,8 @@ const placeholders: Record<string, (t: string) => string> = {
   stopped: () => 'Resume to send a message',
 }
 export function localTarget(role: CrewRole): boolean {
+  // A conversation's messages wait for the role, so they are never for a session that doesn't hold it.
+  if (role.talk) return false
   return !!role.local || roleLost.has(role.notice ?? '') || roleLost.has(role.status) || role.assignment === 'vacant' && !!role.running
 }
 
@@ -481,6 +491,7 @@ export function crewPlaceholder(role: CrewRole, read: Read = () => true): string
   if (role.resumeBlocked) return 'Resume to check the previous session'
   if (role.composer === 'busy' && role.status === 'waiting')
     return role.thread.some(i => i.kind === 'card' && unreadCard(i, read)) ? 'Read to the end of the request to answer' : 'Answer the request above first'
+  if (talkable(role)) return `Message ${role.title}…`
   return role.composer ? (placeholders[role.composer] ?? (() => 'Not ready for a message'))(role.title) : `Message ${localTarget(role) ? 'local session' : role.title}…`
 }
 
@@ -550,8 +561,11 @@ function reviews(role: CrewRole, now: Date): string {
 
 // Send reads the single textarea in its own form. Keep the role, recipient
 // and work context on that field so another draft cannot authorize a send.
+// In a conversation the owner can always write: while the role works, when the message waits its turn,
+// and before it runs, when writing starts it. The field never goes away under their hands.
+const talkable = (r: CrewRole) => !!r.talk && !r.unavailable && !r.resumeBlocked && r.composer !== 'may-still-run'
 export function crewComposer(role: CrewRole, said = '', read?: Read): string {
-  const t = localTarget(role) ? 'local session' : e(role.title), n = role.name, off = !!role.providerBlocked || role.composer !== undefined
+  const t = localTarget(role) ? 'local session' : e(role.title), n = role.name, off = !!role.providerBlocked || (role.composer !== undefined && !talkable(role))
   return `<form data-crew-compose><label class="visually-hidden" for="crew-say-${e(n)}">Message ${t}</label>`
     + `<textarea id="crew-say-${e(n)}" rows="1" data-crew-composer="${e(n)}" data-crew-target="${crewTarget(role)}" placeholder="${e(crewPlaceholder(role, read))}"${off ? ' disabled' : ''}></textarea>`
     + act('send', n, 'Send', false, ` aria-label="Send to ${t}"${off ? ' disabled' : ''}`)
@@ -622,7 +636,10 @@ export function crewPageHTML(role: CrewRole, open = false, now = new Date(), sai
   const holds = !box && role.holding && when(role.holding, now) ? ` · ${t} since ${e(when(role.holding, now))}` : ''
   const source = `<details data-crew-source${open ? ' open' : ''}><summary>${role.providerBlocked ? 'Session details' : role.offline ? 'Offline test · No provider connection' : role.status === 'held' ? 'Local session on this Mac' : 'Hosted on this Mac'}${holds}${icon('chevd')}</summary><dl>`
     + roleMeasures(role.measures)
-    + (role.providerBlocked ? '<dt>Runs</dt><dd>Live sessions are disabled in this build.</dd>' : role.offline
+    + (role.talk ? `<dt>Runs</dt><dd>${role.offline ? 'A stand-in for Claude. No live agent replies.' : 'Claude Code on this Mac, started by Marlotte, using your Claude login.'}</dd>`
+        + '<dt>Reaches</dt><dd>Anthropic, to answer you. It has no tools, so it can’t see your project, open files or run anything.</dd>'
+        + '<dt>Kept</dt><dd>This conversation is saved on this Mac, by Marlotte and by Claude Code.</dd>'
+      : role.providerBlocked ? '<dt>Runs</dt><dd>Live sessions are disabled in this build.</dd>' : role.offline
       ? '<dt>Runs</dt><dd>Local test session. No live agent replies.</dd>'
         + '<dt>Kept</dt><dd>The local Engine stores review requests and replies.</dd>'
         + '<dt>Tools</dt><dd>Approved actions can change files in the test workspace.</dd>'
@@ -630,17 +647,18 @@ export function crewPageHTML(role: CrewRole, open = false, now = new Date(), sai
         + '<dt>Kept</dt><dd>Claude Code keeps this conversation on this Mac; the Engine keeps only what the role records there.</dd>'
         + "<dt>Asks you</dt><dd>When it wants a tool its own settings don't already allow; rules it already has may allow some tools without asking.</dd>")
     + '<dt>Role</dt><dd>Checked when the session starts, when it resumes, and before each message you send.</dd></dl></details>'
+  const limits = role.talk ? `<p data-crew-limits>${t} can only talk for now. It can’t see your project or change anything.</p>` : ''
   const boxed = box ? `<section data-crew-notice="${e(role.notice ?? 'engine')}" role="status"><p data-crew-notice-title>${mark(role.status)}<strong>${box.title}</strong></p>`
     + `<p>${box.body}</p>${box.actions ? `<div data-crew-actions>${box.actions}</div>` : ''}${box.note ? `<p data-crew-note>${box.note}</p>` : ''}</section>` : ''
-  const nobody = role.status === 'nobody' && !box
+  const nobody = role.status === 'nobody' && !box && !role.talk
     ? `<section data-crew-nobody><p>Nobody holds ${t}.</p><div data-crew-actions>${act('start', n, `Start ${t}`, true)}</div></section>` : ''
   // After a confirmed stop, the way back sits under the thread's last line.
   const after = role.status === 'stopped' && !box
-    ? `<div data-crew-actions data-crew-after>${role.resumable ? act('resume', n, 'Resume', true) : ''}${act('new', n, 'Start a new session', !role.resumable)}</div>` : ''
+    ? `<div data-crew-actions data-crew-after>${role.resumable && !role.talk ? act('resume', n, 'Resume', true) : ''}${act('new', n, 'Start a new session', !role.resumable)}</div>` : ''
   const links = corrections(role.thread)
   const thread = `<ol data-crew-thread role="log" aria-label="Conversation with ${t}">${role.thread.map((i, at) => item(i, role, now, at, links, read)).join('')}</ol>`
   const composer = crewComposer(role, said, read)
-  return `<article data-crew-page="${e(n)}" data-status="${e(role.status)}">${head}${state}${turnUsage(role)}${source}${boxed}${nobody}${reviews(role, now)}${gap(role, !!box)}${thread}${after}${composer}</article>`
+  return `<article data-crew-page="${e(n)}" data-status="${e(role.status)}">${head}${state}${turnUsage(role)}${limits}${source}${boxed}${nobody}${reviews(role, now)}${gap(role, !!box)}${thread}${after}${composer}</article>`
 }
 
 // A bound messaging-only role proves no running agent, and its page can't send unscoped:

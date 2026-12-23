@@ -406,4 +406,4 @@ function open(binding, { read, changed }) {
   }
 }
 
-module.exports = { open, planOf, permitted, request, fit, SOURCE, Offline, TooLong, Unsaved }
+module.exports = { open, planOf, permitted, request, fit, call, SOURCE, Offline, Refusal, TooLong, Unsaved }

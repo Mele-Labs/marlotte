@@ -673,6 +673,7 @@ function preflight(o) {
   }
   if (o.offline !== undefined) need(o.hostedClaim !== undefined && typeof o.registerChild === 'function' &&
     (o.offline?.mode === 'turns' || typeof o.offline?.bind === 'function'), 'filesystem-preflight')
+  if (o.talk !== undefined) need(typeof o.talk === 'string' && o.hostedClaim !== undefined && o.offline === undefined, 'filesystem-preflight')
   const proposed = step(c.plan.bind(c), o, { protectedRoots, fleetHome: fleetReal, token: tokenReal, hostDir: host, worktree: here, locks, file })
   if (o.hostedClaim !== undefined) need(Array.isArray(proposed?.writeProtected), 'connector')
   const spec = checkSpec(proposed)
@@ -682,15 +683,15 @@ function preflight(o) {
   if (o.hostedClaim !== undefined) {
     try {
       const files = require('./hosted-files.cjs')
-      const guard = o.offline ? files.offlineWorkerFiles : files.hostedFiles
+      const guard = o.offline ? files.offlineWorkerFiles : o.talk !== undefined ? files.talkFiles : files.hostedFiles
       // A hosted role binding grants no access to the owner's SSH agent.
       delete plan.env.SSH_AUTH_SOCK
-      if (o.offline) {
+      if (o.offline || o.talk !== undefined) {
         delete plan.env.MARLOTTE_BINDING_FILE
         delete plan.env.MARLOTTE_FLEET_HOME
         plan.env.PATH = '/usr/bin:/bin'
       }
-      const launch = guard({ ...plan, protectedRoots, writeProtected: spec.writeProtected })
+      const launch = guard({ ...plan, project: main, protectedRoots, writeProtected: spec.writeProtected })
       fs.accessSync(launch.binary, fs.constants.X_OK)
       return { ...plan, ...launch }
     } catch { throw new Refused('filesystem-preflight') }
@@ -1093,7 +1094,7 @@ function supervisor(options) {
       locks.push({ file: tokenLock, body: acquire(tokenLock, fields) })
       crossCheck(plan.hostDir, basename(plan.lock), locks[0].body)
       putFiles(plan.files)
-      next = o.connector.session({ resume, ...(o.offline?.mode === 'turns' ? { isolatedWorktree: plan.worktree } : {}) })
+      next = o.connector.session({ resume, ...(o.offline?.mode === 'turns' || o.talk !== undefined ? { isolatedWorktree: plan.worktree } : {}), ...(o.talk !== undefined ? { talk: true } : {}) })
       need(next !== null && typeof next === 'object' && SESSION.every(m => typeof next[m] === 'function'), 'connector')
       if (next.end !== undefined) need(o.offline?.mode==='turns' && typeof next.end==='function' &&
         typeof next.takeFinal==='function' && typeof o.onVerified==='function','connector')

@@ -147,7 +147,7 @@ if (journaling) {
   buildPlan = {version:1, journal:{cli:copy, cliHash:sha(read(copy)), home, repo, voyage}}
   // Crew roles, when CREW_CLAUDE names the claude binary and CREW_SHIP the Ship. Each role's
   // worktree and private state survive replacement of this stage.
-  const { CREW_CLAUDE, CREW_SHIP, CREW_PATH, CREW_BRIDGE, CREW_BRIDGE_SHA256 } = process.env
+  const { CREW_CLAUDE, CREW_SHIP, CREW_PATH, CREW_TALK, CREW_BRIDGE, CREW_BRIDGE_SHA256 } = process.env
   // The reviewed native bridge and its digest come together, for an enrolled Ship only,
   // and only into a sealed app. A source stage never carries pins.
   assert(!CREW_BRIDGE === !CREW_BRIDGE_SHA256)
@@ -194,7 +194,7 @@ if (journaling) {
     createRequire(import.meta.url)('./native-package-check.cjs').protectedRoot(path.dirname(CREW_CLAUDE))
     const storage = createRequire(import.meta.url)('./crew-state.cjs').stage({ home, repo, ship: CREW_SHIP })
     buildPlan.journal.state = storage.state
-    buildPlan.journal.crew = {claude: CREW_CLAUDE, ship: CREW_SHIP, ...storage,
+    buildPlan.journal.crew = {claude: CREW_CLAUDE, ship: CREW_SHIP, ...storage, ...(CREW_TALK ? {talk: CREW_TALK} : {}),
       path: CREW_PATH ?? `${path.dirname(CREW_CLAUDE)}:/usr/bin:/bin`}
     createRequire(import.meta.url)('./crew-host.cjs').validate({...buildPlan.journal, ...buildPlan.journal.crew})
     if (CREW_BRIDGE) {
@@ -218,6 +218,7 @@ if (journaling) {
   emit('journal.cjs', read(desktop + '/journal.cjs'))
   emit('private-files.cjs', read(desktop + '/private-files.cjs'))
   emit('sitting.cjs', read(desktop + '/sitting.cjs'))
+  emit('quiz.cjs', read(desktop + '/quiz.cjs'))
   emit('result-media.cjs', read(desktop + '/result-media.cjs'))
 }
 if (building) {

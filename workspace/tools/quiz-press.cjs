@@ -1,0 +1,145 @@
+// Development only. The quiz, answered with real keys and presses in headless Chromium against a
+// staged renderer. The host is the real desktop/quiz.cjs over a stand-in CLI; the preload is a stub.
+//
+//   B=$(mktemp -d /private/tmp/d21-press-XXXX) && printf '#!/bin/sh\nexit 2\n' > $B/cli && chmod 700 $B $B/cli && mkdir -m 700 $B/home
+//   node desktop/package.mjs $B stage test journal $B/cli $B/home
+//   node workspace/tools/quiz-press.cjs $B/stage/src [folder for pictures]
+//
+// Prints one line per check and exits 1 if any fails.
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
+const home = os.homedir()
+const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
+const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
+const { open } = require('../../desktop/quiz.cjs')
+const { quiz, journal } = require('../../desktop/tests/fixtures/quiz-journal.cjs')
+const ORIGIN = 'https://development.test/', [src, shots] = process.argv.slice(2)
+if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: quiz-press.cjs <staged src> [folder]'); process.exit(64) }
+const results = [], check = (name, ok, seen) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' — ' + JSON.stringify(seen))) }
+const at = '2026-12-23T15:00:00Z', V = 'reminders'
+
+async function start(browser, { width = 1440, theme = 'fieldnotes', offered = quiz } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quiz-press-')), j = journal(dir)
+  let page
+  const host = open(j.binding, { read: j.read, changed: () => void page?.evaluate(() => window.__changed?.()).catch(() => {}) })
+  if (offered) host.offer(V, offered, 'reply-1')
+  const context = await browser.newContext({ viewport: { width, height: width < 500 ? 844 : 900 }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
+  await context.route('**/*', r => {
+    const name = r.request().url().slice(ORIGIN.length) || 'index.html'
+    const type = { 'index.html': 'text/html', 'page.js': 'text/javascript', 'theme.css': 'text/css' }[name]
+    if (!type) return r.abort()
+    r.fulfill({ status: 200, contentType: type + '; charset=utf-8', body: fs.readFileSync(path.join(src, name)) })
+  })
+  let lost = false
+  await context.exposeFunction('__observe', () => ({ journal: { state: 'ready', read: at, voyage: { slug: V, title: 'Remind students before class', goal: 'Students get a reminder the day before class.', status: 'open', recorded: at },
+    steps: [], decisions: [], decided: [], omitted: 0, partial: false, sitting: {}, quiz: host.view(V), ...(lost ? { lost: 'unreachable' } : {}),
+    voyages: [{ slug: V, title: 'Remind students before class', status: 'open', recorded: at }] } }))
+  await context.exposeFunction('__quiz', async r => { if (r.action === 'ask') return host.startQuiz(V); try { host.act(r, V); return true } catch { return false } })
+  await context.addInitScript(() => {
+    const sub = () => () => () => {}, blank = { text: '', start: 0, end: 0 }
+    const profile = { schema: 1, revision: 0, application: {}, device: {} }, draft = { schema: 1, revision: 0, place: 'home', home: blank, conversations: blank }
+    window.development = { read: async () => ({ profile }), commit: async () => ({ profile }), subscribe: sub(), draft: async () => ({ profile: draft }), displayed: async () => {}, save: async () => ({ profile: draft }),
+      follow: sub(), menu: sub(), history: async () => ({ history: '', ship: { id: 'ship', name: 'Studio Bookings', destinations: ['home', 'conversations'], history: '' } }),
+      readTurn: async () => undefined, submit: async () => false, interrupt: async () => {}, observe: sub(), ready: () => {} }
+    window.offlineVoyage = { buildPlan: true, operator: true, journal: true, observe: () => window.__observe(), quiz: r => window.__quiz(r),
+      changed: fn => { window.__changed = fn; return () => {} } }
+  })
+  page = await context.newPage()
+  page.setDefaultTimeout(4000)
+  const errors = []
+  page.on('pageerror', e => errors.push(String(e)))
+  await page.goto(ORIGIN + 'index.html')
+  await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
+  await page.locator('#home-continue').click()
+  await page.waitForSelector('[data-journal=ready] >> visible=true')
+  return { page, host, j, errors, away: async on => { lost = on; j.mode(on ? 'down' : ''); await page.evaluate(() => window.__changed()) },
+    shot: name => shots && page.waitForTimeout(150).then(() => page.screenshot({ path: path.join(shots, name + '.png') })),
+    close: async () => { await context.close(); await host.idle(); fs.rmSync(dir, { recursive: true, force: true }) } }
+}
+const heading = page => page.locator('#quiz-title').textContent()
+const focusId = page => page.evaluate(() => document.activeElement?.id)
+const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth && [...document.querySelectorAll('[data-quiz] *')].every(x => x.getBoundingClientRect().right <= innerWidth + 1))
+
+;(async () => {
+  const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
+  try {
+    for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) {
+      const name = `${width} ${theme}`, file = `${width}-${theme}`, s = await start(browser, { width, theme }), { page } = s
+      try {
+        await s.shot(file + '-0-voyage')
+        check(`${name}: the Voyage doesn’t say nothing needs you`, !/Nothing needs you/.test(await page.locator('[data-view=overview], [data-journal=ready]').first().textContent()))
+        await page.locator('#open-quiz').click()
+        check(`${name}: the quiz opens on its first question, with focus there`, await heading(page) === 'Who should get a reminder?' && await focusId(page) === 'quiz-title', await focusId(page))
+        await page.keyboard.press('Meta+Enter')
+        check(`${name}: nothing chosen says so and moves nowhere`, /Choose one/.test(await page.locator('#quiz-said').textContent()) && await heading(page) === 'Who should get a reminder?')
+        // By keys: down from the question into its choices, then ⌘↵.
+        await page.locator('#quiz-title').focus()
+        await page.keyboard.press('ArrowDown'); await page.keyboard.press('Space')
+        await s.shot(file + '-1-question')
+        check(`${name}: nothing runs past the edge`, await fits(page))
+        await page.keyboard.press('Meta+Enter')
+        await page.waitForFunction(() => document.querySelector('#quiz-title')?.textContent === 'How should it arrive?')
+        check(`${name}: ⌘↵ goes to the next question and focuses it`, await focusId(page) === 'quiz-title', await focusId(page))
+        // A choice, then words in its place, by pointer and typing.
+        await page.locator('[data-quiz-choice]').nth(2).click()
+        await page.locator('[data-quiz-form] textarea').click()
+        await page.keyboard.type('Lock screen, and email if they don’t have the app')
+        check(`${name}: words replace the choice`, await page.locator('[data-quiz-form] input:checked').count() === 0)
+        await s.shot(file + '-2-words')
+        await page.locator('[data-quiz-choice]').nth(1).click()
+        check(`${name}: a choice sets the words aside`, await page.locator('[data-quiz-form] textarea').inputValue() === '')
+        await page.locator('[data-quiz-words]').click()
+        check(`${name}: and gives them back`, (await page.locator('[data-quiz-form] textarea').inputValue()).startsWith('Lock screen') && await page.locator('[data-quiz-form] input:checked').count() === 0)
+        await page.locator('[data-quiz-back]').click()
+        check(`${name}: Back shows the earlier answer still chosen`, await heading(page) === 'Who should get a reminder?' && await page.locator('[data-quiz-form] input').first().isChecked())
+        await page.keyboard.press('Meta+Enter')
+        await page.waitForFunction(() => document.querySelector('#quiz-title')?.textContent === 'How should it arrive?')
+        check(`${name}: words typed before Back are still there`, (await page.locator('[data-quiz-form] textarea').inputValue()).startsWith('Lock screen'), await page.locator('[data-quiz-form] textarea').inputValue())
+        await page.locator('[data-quiz-answer]').click()
+        await page.waitForFunction(() => document.querySelector('#quiz-title')?.textContent.startsWith('Which'))
+        await s.shot(file + '-3-several')
+        await page.locator('[data-quiz-skip]').click()
+        await page.waitForFunction(() => document.querySelector('#quiz-title')?.textContent === 'Your answers')
+        await s.host.idle(); await page.waitForTimeout(100)
+        check(`${name}: two answers are recorded once and the skip isn’t`, s.j.entries().length === 2, s.j.entries())
+        check(`${name}: the summary says where they are`, /Recorded as decisions in Remind/.test(await page.locator('[data-quiz-note]').textContent()) && await fits(page))
+        await s.shot(file + '-4-summary')
+        await page.locator('[data-quiz-go="0"]').click()
+        await page.locator('[data-quiz-choice]').nth(1).click()
+        await page.locator('[data-quiz-cancel]').click()
+        await page.locator('[data-quiz-go="0"]').click()
+        check(`${name}: Cancel leaves the answer as it was`, await page.locator('[data-quiz-form] input').first().isChecked())
+        await s.away(true)
+        await page.locator('[data-quiz-choice]').nth(1).click()
+        await page.locator('[data-quiz-answer]').click()
+        await page.waitForFunction(() => document.querySelector('[data-quiz-state=waiting]'))
+        check(`${name}: away from the Engine it says the change isn’t recorded yet`, s.j.entries().length === 2)
+        await s.shot(file + '-5-away')
+        await s.away(false)
+        await s.host.resume(); await page.waitForTimeout(100)
+        const [first, , changed] = s.j.entries()
+        check(`${name}: back again, the change supersedes the first answer`, s.j.entries().length === 3 && changed.supersedes === first.id && changed.body.resolution === 'Only people who ask' && await page.locator('[data-quiz-state]').count() === 0, s.j.entries())
+        await page.locator('[data-quiz-done]').click()
+        check(`${name}: and the Voyage says the quiz is finished`, await page.locator('#quiz-line').textContent() === 'Quiz finished')
+        check(`${name}: no errors`, !s.errors.length, s.errors)
+      } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 9)) }
+      await s.close()
+    }
+    const none = await start(browser, { offered: null })
+    check('with no conversation nothing offers a quiz', await none.page.locator('[data-quiz-line]').count() === 0)
+    let asked = 0
+    none.host.connect(async () => { asked++ })
+    await none.page.locator('[data-quiz-ask]').click()
+    await none.page.waitForFunction(() => document.querySelector('[data-quiz-ask]')?.textContent === 'Asked First mate')
+    await none.page.locator('[data-quiz-ask]').click({ force: true })
+    check('with one, a press asks First mate once', asked === 1, asked)
+    await none.close()
+    const hostile = '<img src=x onerror="window.__owned=1">'
+    const bad = await start(browser, { width: 390, offered: { questions: [{ question: hostile, why: hostile, reason: hostile, choices: [{ choice: hostile + 'a'.repeat(100), about: hostile, recommended: true }, { choice: '"><script>window.__owned=1</script>' }] }] } })
+    await bad.page.locator('#open-quiz').click()
+    check('markup in First mate’s words is only words', await heading(bad.page) === hostile && await bad.page.locator('[data-quiz] :is(img[src=x], script)').count() === 0 && !await bad.page.evaluate(() => window.__owned) && await fits(bad.page))
+    await bad.close()
+  } finally { await browser.close() }
+  const failed = results.filter(ok => !ok).length
+  console.log(`${results.length - failed} passed, ${failed} failed`)
+  process.exit(failed ? 1 : 0)
+})()

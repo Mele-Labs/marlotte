@@ -79,16 +79,19 @@ function connect(journal, native, show = (win, options) => require('electron').d
       } finally { probe.cancel() }
     }
     check()
-    if (explicit && !offline) return 'checked-only'
+    if (explicit && !offline && !talk) return 'checked-only'
   }
-  const offline = integrity?.offlineReview === true
+  // Pinned by the packager with the rest of this journal: the owner can talk with a role on their own
+  // agent login. Everything else that starts a session stays as closed as it is without it.
+  const talk = !!integrity && cfg.talk !== undefined
+  const offline = integrity?.offlineReview === true && !talk
     ? require('./review-broker.cjs').offlineReviews({ ship, hostDir, mode: 'turns', access(name) { check(); return hosting.threads(name) } })
     : undefined
   const hosting = require('./native-hosting.cjs').nativeHosting({ ship, native, show: display, onInvalidate, beforeResume,
     // Reconcile a confirmed exit on explicit Resume before gating a new claim.
     beforeClaim() {
       check()
-      if (!offline) throw Error('Provider work is unavailable')
+      if (!offline && !talk) throw Error('Provider work is unavailable')
     },
   })
   let registry
@@ -357,7 +360,32 @@ function connect(journal, native, show = (win, options) => require('electron').d
       ...(review ? [item('Review request…', review)] : []),
     ] }
   }
+  // Starts or resumes a role for the owner's message, and shows the sheet that approves the session
+  // when it needs one. True once the session holds the role and can take the message.
+  async function open(host, win, role) {
+    let ready = false
+    await run(win, async (win, valid) => {
+      const added = await ({ 'first-mate': roles.firstMate, engineer: roles.engineer }[role])?.(win)
+      if (added === 'registered') await host.refresh()
+      else if (added !== 'existing') return added ?? 'unavailable'
+      const seat = () => host.view().roles.find(r => r.name === role)
+      if (!seat()?.running && !(await host.act({ action: seat()?.resumable ? 'resume' : 'start', role }))?.ok) return 'dismissed'
+      for (let i = 0, asked; i < 150 && valid(); i++) {
+        const now = seat()
+        if (!now?.running) return 'dismissed'
+        if (now.status === 'idle' && !now.local && !now.notice) { ready = true; return 'dismissed' }
+        if (now.notice === 'claim' && !asked) {
+          asked = await hosting.review(role, win)
+          if (asked !== 'allowed') { await host.act({ action: 'stop', role }); return asked }
+          await host.act({ action: 'retry', role })
+        } else await new Promise(go => setTimeout(go, 100))
+      }
+      return 'dismissed'
+    })
+    return ready
+  }
   return {
+    open,
     threads(role) { check(); return hosting.threads(role) },
     arm(input, signalInbox) {
       check()
@@ -392,9 +420,10 @@ function connect(journal, native, show = (win, options) => require('electron').d
     },
     hosting: {
       offline,
-      providerBlocked: !offline,
+      ...(talk ? { talk: cfg.talk } : {}),
+      providerBlocked: !offline && !talk,
       async checkPrevious(saved) {
-        if (offline || stopped || saved?.ship !== ship || !saved.holder ||
+        if (offline || talk || stopped || saved?.ship !== ship || !saved.holder ||
             typeof saved.role !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(saved.role))
           throw Error('Recovery unavailable')
         const outcome = await beforeResume(saved,true)
@@ -411,7 +440,7 @@ function connect(journal, native, show = (win, options) => require('electron').d
       },
       checkLaunch() {
         check()
-        if (!offline || stopped) return false
+        if ((!offline && !talk) || stopped) return false
         integrity.checkLaunch()
         return true
       },
@@ -432,6 +461,7 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
     await integrity.checkEngine()
     runtime = connect(journal, integrity.native, undefined, integrity)
   }
+  if (runtime?.hosting.talk) runtime.hosting.open = (sender, role) => runtime.open(host, require('electron').BrowserWindow.fromWebContents(sender), role)
   const host = require('./crew-host.cjs').serve(journal, handle, broadcast, quit, runtime?.hosting, pinMessage)
   if (!runtime) return host
   if (runtime.structure) {

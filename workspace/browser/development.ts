@@ -9,6 +9,8 @@ import { messageBody } from '../components/presentation'
 import { corrections, inboxLabel, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
 import { draftOf, drafted, itemOf, panels, templates, type Talk } from '../components/discussion'
 import { crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
+import { quizHTML } from '../components/quiz'
+import { attachQuiz } from './quiz'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
 import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
@@ -1405,6 +1407,7 @@ type Port = {
   pages?: PagesPort
   // 'too-long' when the owner's words don't fit one record; nothing was sent.
   answer?(request: Record<string, string>): Promise<boolean | 'too-long'>
+  quiz?(request: Record<string, unknown>): Promise<boolean | 'too-long' | 'not-saved'>
   observe(): Promise<{compose:true} | OperatorView | (RecoveryView & { recovery: true }) | { journal: JournalView } | null>
   buildPlan: boolean
   account(action: string, head: number): Promise<boolean>
@@ -1557,7 +1560,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // Where in the Voyage the pane is: its overview, the Sitting on a chosen decision, the
   // Review, or one step opened from the plan.
   // A Mission's page belongs to the Mission's own row, not to the Voyage shown.
-  type Place = { view: 'overview' | 'sitting' | 'review' | 'step'; chosen?: string; step?: string } | { view: 'mission'; mission: string; chosen?: undefined; step?: undefined }
+  type Place = { view: 'overview' | 'sitting' | 'review' | 'step' | 'quiz'; chosen?: string; step?: string } | { view: 'mission'; mission: string; chosen?: undefined; step?: undefined }
   let place: Place = { view: 'overview' }
   // What the rail marks as the current page while the Voyage is shown. A step is part of the overview's plan.
   const homeNav = get('[data-place=home]') as HTMLButtonElement
@@ -1565,7 +1568,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // lists the Voyages. The background Voyage must not become a second selection.
   const directory = document.documentElement.hasAttribute('data-mission-directory')
   const missionItems = new Map<string, HTMLLIElement>()
-  const shown = () => !port.journal ? rail : place.view === 'mission' ? missionItems.get(place.mission) ?? homeNav : views[place.view === 'step' ? 'overview' : place.view]
+  const shown = () => !port.journal ? rail : place.view === 'mission' ? missionItems.get(place.mission) ?? homeNav : views[place.view === 'step' || place.view === 'quiz' ? 'overview' : place.view]
   const label = (id: string, text: string) => {
     const li = document.createElement('li')
     li.setAttribute('role', 'none')
@@ -1926,7 +1929,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   if (port.journal) pane.oninput = event => {
     const field = event.target as HTMLInputElement | HTMLTextAreaElement
     const form = answering(field)
-    if (!form || !field.hasAttribute('data-draft')) return
+    // The quiz keeps both on a pick-several question, and sets words aside on the rest.
+    if (!form || form.hasAttribute('data-quiz-form') || !field.hasAttribute('data-draft')) return
     const text = form.querySelector('textarea')!
     clear(text)
     // An option and the owner's own words are one answer: choosing one clears the other.
@@ -2689,6 +2693,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     }
     // Draws the journal for where the pane is, keeping disclosures, drafts, focus and scroll.
     const explore = planExplorer()
+    const quiz = attachQuiz(pane, port, {
+      now: () => lastView?.state === 'ready' ? { slug: lastView.voyage.slug, quiz: lastView.quiz } : undefined,
+      draw: () => render(lastView), read: () => observe(),
+      open: () => go({ view: 'quiz' }), leave: () => void go({ view: 'overview' }),
+    })
     const render = (view: JournalView | null) => {
       if (!port.journal) return
       // A step no longer in the plan falls back to the overview; the Sitting keeps a decision chosen.
@@ -2699,7 +2708,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       if (returning && (pane.hidden || place.view !== 'step' || crewReviewReturn(view) !== returning.key)) returning = undefined
       if (place.view === 'sitting') place.chosen = sittingChosen(view, place.chosen)
       const step = place.view === 'step' && view?.state === 'ready' ? view.steps.find(s => s.id === place.step) : undefined
-      viewTitle = place.view === 'mission' ? (grouped(view?.voyages ?? []).missions.get(place.mission)?.[0]?.missionTitle || place.mission) : step?.title ?? { overview: 'Overview', sitting: 'Sitting', review: 'Review', step: 'Overview' }[place.view]
+      viewTitle = place.view === 'mission' ? (grouped(view?.voyages ?? []).missions.get(place.mission)?.[0]?.missionTitle || place.mission) : step?.title ?? { overview: 'Overview', sitting: 'Sitting', review: 'Review', step: 'Overview', quiz: 'Quiz' }[place.view]
       // The Sitting is listed while a decision waits or an answer is in flight, and while it is shown.
       views.sitting.hidden = !(view?.state === 'ready' && (sittingListed(view) || place.view === 'sitting'))
       // Redrawn only when it changes: a click on it must still find its row, so the narrow rail closes.
@@ -2743,7 +2752,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       pane.innerHTML = place.view === 'mission' ? missionHTML(view, place.mission)
         : place.view === 'sitting' ? sittingHTML(view, place.chosen, unfolded, talk)
         : place.view === 'review' ? reviewHTML(view)
-        : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk)
+        : place.view === 'quiz' && view?.state === 'ready' ? quizHTML(view.quiz, quiz.place(view.quiz), view.voyage.title, !!view.lost)
+        : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk, quiz.asking(shownSlug()))
       explore(pane, view)
       if (place.view === 'overview' || place.view === 'step') sessionActivity(pane, crew?.snapshot())
       if (parentHome) pane.querySelector('#mission-home')?.remove()
@@ -3605,6 +3615,8 @@ function voyageComposer(port: CrewPort) {
   return paint
 }
 
+// Opens the conversation with First mate, or another role, ready to type.
+function startConversation(role: string = firstMate): void { void crew?.talk(role) }
 function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const port = (window as Window & { offlineVoyage?: { crew?: CrewPort } }).offlineVoyage?.crew
   if (!port) return
@@ -3739,7 +3751,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     }
     const mate = role(firstMate)
     let prev = ask.firstElementChild
-    if (home.hidden || !pane.hidden || !mate || mate.status === 'nobody') return ask.replaceChildren()
+    if (home.hidden || !pane.hidden || !mate || (mate.status === 'nobody' && !mate.talk)) return ask.replaceChildren()
     // A messaging-only First mate takes no unscoped message: the host refuses a send
     // without a work key and conversation. Home offers its Voyage chat instead, only
     // while the role's scope names exactly the selected open Voyage and its work.
@@ -4235,7 +4247,12 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const off = port.changed(() => void refresh())
   window.addEventListener('pagehide', () => off(), { once: true })
   void refresh()
-  return { visible: () => !pane.hidden, focus: () => pane.focus(), quit, leave, contact, setup, voyage, home: paintHome, snapshot: () => view }
+  // Opens the conversation with a role, ready to type. Writing the first message is what starts it.
+  async function talk(name: string) {
+    await visit(name)
+    pageField(name)?.focus()
+  }
+  return { talk, visible: () => !pane.hidden, focus: () => pane.focus(), quit, leave, contact, setup, voyage, home: paintHome, snapshot: () => view }
 }
 
 // Crew structure editor.
