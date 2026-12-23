@@ -103,12 +103,14 @@ function exchange(request, profile, pin, validateRoots, drained) {
     let bad = false, initialized = false, bytes = Buffer.alloc(0), errors = 0
     let closed = false, gone = false, settled = false, retry, deadline
     const timer = setTimeout(abort, 4000)
-    function absent() {
-      if (gone) return true
-      if (!child.pid) return closed
-      try { process.kill(-child.pid, 0) }
+    // macOS can answer EPERM for a moment after the last process of a group is
+    // reaped. That says neither that the group is gone nor that one is running.
+    function group() {
+      if (gone) return 'gone'
+      if (!child.pid) return closed ? 'gone' : 'unclear'
+      try { process.kill(-child.pid, 0); return 'running' }
       catch (error) { if (error.code === 'ESRCH') gone = true }
-      return gone
+      return gone ? 'gone' : 'unclear'
     }
     function finish(confirmed) {
       settled = true
@@ -130,7 +132,9 @@ function exchange(request, profile, pin, validateRoots, drained) {
     }
     function poll() {
       if (settled) return
-      if (closed && absent()) return finish(true)
+      const now = group()
+      if (closed && now === 'gone') return finish(true)
+      if (!bad && now === 'running') return abort()
       retry = setTimeout(poll, 20)
     }
     function abort() {
@@ -138,7 +142,7 @@ function exchange(request, profile, pin, validateRoots, drained) {
       bad = true
       child.stdin.destroy()
       // The group may survive the leader, including with all pipes closed.
-      if (child.pid && !absent()) {
+      if (child.pid && group() !== 'gone') {
         try { process.kill(-child.pid, 'SIGKILL') }
         catch (error) { if (error.code === 'ESRCH') gone = true }
       }
@@ -146,7 +150,7 @@ function exchange(request, profile, pin, validateRoots, drained) {
       poll()
     }
     child.once('exit', () => {
-      if (!settled && !absent()) abort()
+      if (!settled && group() === 'running') abort()
     })
     signal.addEventListener('abort', abort, { once:true })
     for (const stream of [child,child.stdin,child.stdout,child.stderr]) stream.on('error', abort)
@@ -175,8 +179,9 @@ function exchange(request, profile, pin, validateRoots, drained) {
     child.once('close', (code, termination) => {
       closed = true
       if (bad || settled) return
-      if (termination || signal.aborted || (codex && !initialized) || !absent()) return abort()
-      finish(true)
+      if (termination || signal.aborted || (codex && !initialized)) return abort()
+      deadline = setTimeout(abort, 800) // if the group is still not known to be gone
+      poll()
     })
     if (signal.aborted) return abort()
     if (codex) child.stdin.write(requests[0])

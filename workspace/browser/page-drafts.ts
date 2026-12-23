@@ -746,6 +746,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       status.toggleAttribute('data-unsaved', needs)
       status.toggleAttribute('data-trouble', needs && trouble(w))
       box.dataset.pageEditor = press.dataset.pageSave = w.id
+      box.dataset.pageOf = w.page ?? ''
       box.dataset.page = w.page + ':' + w.base
       const put = awayHTML(w.page && list?.pages?.find((p) => p.page === w.page && p.archived) ? w.page : '')
       if (away.innerHTML !== put) away.innerHTML = put

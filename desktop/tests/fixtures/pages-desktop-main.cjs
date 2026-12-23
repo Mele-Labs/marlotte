@@ -2,7 +2,7 @@
 // The hidden entry of a staged desktop, for tests/pages-desktop.cjs. It supplies the crew bridge
 // that a packaged build pins, never shows or activates a window, and then runs the real main.
 // Each line on stdin is one step for the page; each line on stdout is its outcome.
-const { app, dialog } = require('electron')
+const { app, BrowserWindow, dialog, Menu } = require('electron')
 const { createHash } = require('node:crypto')
 const fs = require('node:fs'), path = require('node:path')
 const sleep = require('node:timers/promises').setTimeout
@@ -47,6 +47,8 @@ app.once('browser-window-created', (_, win) => {
     async shot(file) { await sleep(300); fs.writeFileSync(file, (await wc.capturePage()).toPNG()) },
     state: () => ({ visible: win.isVisible(), focused: win.isFocused(), version: process.versions.electron }),
     size([width, height]) { win.setSize(width, height) },
+    // One item of the app's own menu bar, by its words. A hidden window is never in front, so it stands in for the one that is.
+    menu([top, label]) { BrowserWindow.getFocusedWindow = () => win; Menu.getApplicationMenu().items.find(m => m.label === top || m.role === top).submenu.items.find(i => i.label === label).click() },
     quit() { app.quit() },
     questions: () => questions,
     answer(n) { answer = n },

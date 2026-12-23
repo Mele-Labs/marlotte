@@ -1,4 +1,7 @@
+import { moveTo } from './customize'
 import { moduleActions } from './module-actions'
+import type { DeckPort } from './deck'
+import type { ReportsPort } from './reports'
 import { attachPages, pageDrafts } from './page-drafts'
 import type { PagePlace, PagesPort } from '../application/page-editor'
 import { palette } from './palette'
@@ -48,12 +51,15 @@ declare global {
       follow(fn: (s: State) => void): () => void
       menu(fn: (id: string) => void): () => void
       displayed(): Promise<void>
+      sections?: { read(): Promise<string>; save(value: string): Promise<boolean>; changed(fn: (value: string) => void): () => void }
       history(): Promise<{ work?: WorkView; connection?: { account:string; plan:string; model:string; connection:string; failed?:boolean; fixture:boolean }; history: string; ship?: { id: string; name: string; history: string; destinations: Place[] } }>
       readTurn(): Promise<Snapshot | null>
       submit(text: string, revision: number): Promise<Question | false>
       interrupt(attempt: string): Promise<string>
       observe(fn: () => void): () => void
       ready(): void
+      reports?: ReportsPort
+      deck?: DeckPort
     }
     prepareClose(): Promise<boolean>
     unkept(): boolean
@@ -61,6 +67,8 @@ declare global {
   }
 }
 let journey: ReturnType<typeof attachJourney>
+// What works on any part of the window. `commands` is for the Mac's menus and the command palette.
+let actions: ReturnType<typeof moduleActions> | undefined
 let crew: ReturnType<typeof attachCrew>
 let pages: ReturnType<typeof attachPages> | undefined
 let placing: ReturnType<typeof pagePlaces> | undefined
@@ -232,7 +240,7 @@ const page = root.querySelector<HTMLElement>('.page')!
 const home = root.querySelector<HTMLElement>('.private')!
 const scope = root.querySelector<HTMLDialogElement>('dialog.scope')!
 const draft: ComposerDraft = { text: '', start: 0, end: 0, to: 'Codex', refs: [], participants: [] }
-let shipName = 'Marlotte'
+let shipName = 'Marlotte', shipId = ''
 let turn: Conversation
 let publishing: Promise<Question | false> | undefined
 let rotation: ReturnType<typeof publish>
@@ -563,7 +571,7 @@ async function connect() {
   work=enrolled
   if (ship && (history !== ship.history || ship.destinations.join() !== 'home,conversations'))
     throw Error('Unbound workspace')
-  if (ship) shipName = ship.name
+  if (ship) { shipName = ship.name; shipId = ship.id }
   frame(root, ship?.name ?? 'Marlotte Development')
   turn = conversation({revision: 0, sequence: 0, grant: 0}, {
     route: work ? work.snapshot.agent+' · '+work.snapshot.connection : connection ? connection.failed ? 'Codex · Unavailable' : 'Codex · ' + connection.model : (window as Window & {offlineVoyage?: Port}).offlineVoyage?.operator ? 'Crew · Draft only' : 'Fictional Codex · workspace',
@@ -1034,6 +1042,7 @@ function paint() {
   document.documentElement.dataset.art = p.get('art') ? 'portraits' : 'initials'
   root.style.setProperty('--scale', String(Number(p.get('scale')) / scale.initial))
   railPaint()
+  actions?.redraw()
   panel.apply()
   refresh()
   root.querySelector<HTMLElement>('[data-problem]')!.textContent = p.problem()
@@ -1144,8 +1153,8 @@ function capture() {
   data[data.place] = next
   save()
 }
-// Whether there are words, in the composer or a Page, that this Mac could not keep.
-window.unkept = () => dirty || (pages?.unkept() ?? false) || (journey?.unkept() ?? false)
+// Whether there are words, in the composer, a Page, a note or a report, that this Mac could not keep.
+window.unkept = () => dirty || (pages?.unkept() ?? false) || (journey?.unkept() ?? false) || (actions?.unkept() ?? false)
 // What the right-click menu offers for the block being written in.
 window.turnsInto = () => pages?.turns() ?? []
 window.prepareClose = async () => {
@@ -1155,8 +1164,8 @@ window.prepareClose = async () => {
   editor.readOnly = true
   await Promise.allSettled([saving, committing, publishing])
   if (saving) await saving
-  const kept = await pages?.close() ?? true, words = await journey?.close() ?? true
-  return !dirty && kept && words
+  const kept = await pages?.close() ?? true, words = await journey?.close() ?? true, notes = await actions?.close() ?? true
+  return !dirty && kept && words && notes
 }
 let finder: ReturnType<typeof attachFinder> | undefined
 // Opens a conversation with one of the crew, ready to type in.
@@ -1247,6 +1256,7 @@ function attachFinder(root: HTMLElement, host: Port, store: PageStore | undefine
       ...(pages ? [does('new page', 'New Page', 'plus', () => void pages?.create(), { also: 'create write note' })] : []),
       ...(view?.roles.length ? [does('talk', 'Start a conversation', 'conversation', () => void startConversation(), { also: 'chat message first mate crew new' })] : []),
       ...(journey?.needsYou && journey.voyages().length ? [does('needs you', 'Go to what needs you', 'diamond', () => void journey?.needsYou?.(), { also: 'decision question sitting review', keys: '⌘⇧D' })] : []),
+      ...(actions?.commands ?? []).map(({ id, title, icon: glyph, run, ...more }) => does('do ' + id, title, glyph, run, more)),
       does('theme', dark ? 'Use the light theme' : 'Use the dark theme', 'settings', () => void panel.update({ id: 'theme', scope: 'application', value: dark ? 'fieldnotes' : 'midnight' }), { also: 'appearance colour color midnight fieldnotes mode' }),
       does('sidebar', root.hasAttribute('data-rail-collapsed') ? 'Show the sidebar' : 'Hide the sidebar', 'sidebar', sidebar, { keys: '⌘\\' }),
       does('settings', 'Settings', 'settings', () => panel.open(undefined, root.querySelector<HTMLElement>('header [data-do=settings]')!), { also: 'preferences options text size labels shortcuts', keys: '⌘,' }),
@@ -1512,8 +1522,12 @@ async function start() {
     }
     // Quitting with the crew busy asks here first, whatever else is open.
     if (id === 'crew-quit') return void crew?.quit()
+    // Notes go on whatever is showing, a dialog too.
+    if (id === 'do:note') return actions?.commands.find(c => c.id === 'note')?.run()
     if (dialog.open || scope.open || journey?.inspecting() || composing || frozen) return
     if (id === 'search' && finder) return finder.toggle()
+    const action = actions?.commands.find(c => 'do:' + c.id === id)
+    if (action) return action.run()
     if (id === 'settings' || id === 'search') {
       const origin = document.activeElement
       panel.open(undefined, origin instanceof HTMLElement && root.contains(origin) ? origin : toolbar)
@@ -2036,7 +2050,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     if (drawn.get(el) === html) return
     const id = el.contains(document.activeElement) ? document.activeElement!.id : ''
     drawn.set(el, html)
+    // Pages can stand among the briefing's sections (Customize), and are not drawn with them.
+    if (el === brief) for (const own of [home.querySelector('[data-home-pages]'), duties]) if (own && el.contains(own)) moveTo(el.parentElement!, own, el.nextSibling)
     el.innerHTML = html
+    if (el === brief) actions?.redraw()
     if (id) document.getElementById(id)?.focus({ preventScroll: true })
   }
   const drawn = new Map<HTMLElement, string>()
@@ -2171,6 +2188,23 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         if (root.hasAttribute('data-rail-open')) root.querySelector<HTMLButtonElement>('[data-rail-toggle]')?.click()
         void openListed(row.dataset.slug)
       }
+    }
+    // Opens the screen a note's thing is on.
+    const goTo = async (key: string): Promise<void> => {
+      const [kind, a, b] = key.split(':')
+      if (kind === 'part') return goTo(key.slice(5, key.lastIndexOf(':')))
+      if (key === 'screen:home') return void await homeNav.onclick!(new MouseEvent('click') as PointerEvent)
+      if (key === 'screen:pages') return void root.querySelector<HTMLElement>('nav [data-ship-pages]')?.click()
+      if (kind === 'screen' && shownSlug() === b) return go({ view: a as 'overview' | 'sitting' | 'review' | 'step' })
+      if (kind === 'mission') return go({ view: 'mission', mission: a })
+      if (kind === 'role') return void root.querySelector<HTMLElement>(`[data-crew-rail="${CSS.escape(a)}"]`)?.click()
+      if (kind === 'page') return void (a.startsWith('pg_') ? pages?.openPage(a) : pages?.openDraft(a))
+      if (!['voyage', 'step', 'decision', 'handback'].includes(kind)) return
+      if (shownSlug() !== a) await openListed(a)
+      if (kind === 'step') return go({ view: 'step', step: b })
+      if (kind === 'decision' && lastView?.state === 'ready' && lastView.sitting) return go({ view: 'sitting', chosen: b })
+      if (kind === 'handback') return go({ view: 'step', step: handbackStep(lastView, b)?.id })
+      return go({ view: 'overview' })
     }
     // Opens the record's Voyage, then the record: its place in a past Voyage's history,
     // or the record itself above an open one.
@@ -2522,10 +2556,16 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     let lastView: JournalView | null = null
     // Only a journal has Ship tools, and modules to inspect.
     if (port.journal) {
-      const createPage = port.pages ? (title: string, context: string) => void pages?.create(title, context)
-        : pageDrafts(root,root.querySelector<HTMLElement>('[data-ship-tools]')!)
-      moduleActions(root,()=>lastView,()=>place.step,from=>panel.open(undefined,from),
-        port.roster ? ()=>crewStatus(port.roster!) : undefined,createPage)
+      if (!port.pages) pageDrafts(root,root.querySelector<HTMLElement>('[data-ship-tools]')!)
+      actions = moduleActions(root,()=>lastView,()=>place.step,{ reports: window.development.reports, deck: window.development.deck,
+        sections: window.development.sections && { ship: () => shipId, ...window.development.sections },
+        crew: () => crew?.snapshot(), page: port.pages && ((id, at) => port.pages!.read(id, at)),
+        // Every Page and draft by id, or nothing when the Engine can't say.
+        pages: port.pages && (async () => {
+          const all = await port.pages!.list()
+          return all.pages && new Map([...all.pages.map(p => [p.page, p.title] as const), ...all.drafts.map(d => [d.id, d.title] as const)])
+        }),
+        go: goTo })
     }
     // Only a reason for the transition, never a copy of the previous source.
     let reassigned: { voyage: string; step: string; entry: string } | undefined
@@ -2735,6 +2775,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         voyageTitle = journalTitle(view)
         paintBrief()
         if (port.roster) redraw(duties, homeCrew(view))
+        actions?.redraw()
         library.update(view)
         archive.hidden = library.el.hidden
         finder?.changed()

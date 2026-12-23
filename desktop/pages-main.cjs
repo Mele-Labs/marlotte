@@ -68,7 +68,8 @@ function otherTitle(title) {
 const final = new Set(['too_large', 'bad_input', 'not_found'])
 
 // `join` puts a draft and a newer revision together, or says no when both changed one thing.
-function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft }) {
+// `placed` hears which Page a draft became, or null when it was discarded, before its file goes.
+function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft, placed = () => {} }) {
   if (!['listPages', 'readPage', 'savePage'].every(name => typeof native[name] === 'function')) return
   const folder = join(hostDir, FOLDER)
   const file = id => join(folder, id + '.json')
@@ -96,7 +97,7 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft 
     for (const entry of all) {
       const [id, json, mark, tmp, ...more] = entry.name.split('.')
       // A place whose draft was never written, or is gone, has no Page to go with.
-      if (uuid(id) && entry.name === id + '.place.json' && !names.has(id + '.json') && !goes(id)?.page) placed(id)
+      if (uuid(id) && entry.name === id + '.place.json' && !names.has(id + '.json') && !goes(id)?.page) unplace(id)
       if (!entry.isFile() || !uuid(id) || json !== 'json' || !uuid(mark) || tmp !== 'tmp' || more.length) continue
       try { fs.unlinkSync(join(folder, entry.name)) } catch { /* tried again at the next start */ }
     }
@@ -117,7 +118,7 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft 
       if (fields(row, ['ship', 'place', 'key', 'page']) && row.ship === ship && place(row.place) && uuid(row.key) && (row.page === null || pageId(row.page))) return row
     } catch { /* it stays in the Ship */ }
   }
-  function placed(id) { try { fs.unlinkSync(placeFile(id)) } catch { /* there was none */ } }
+  function unplace(id) { try { fs.unlinkSync(placeFile(id)) } catch { /* there was none */ } }
   async function settlePlace(id, page) {
     const row = goes(id)
     if (!row || !(row.page ?? page) || busy.has(id + ' place')) return
@@ -126,7 +127,7 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft 
       if (!row.page) writeJson(placeFile(id), { ...row, page })
       const said = await arrangeWith(row.page ?? page, 0, { kind: 'move', place: row.place }, row.key)
       // Moved by someone else since, or refused: where the Engine has it stands.
-      if (['arranged', 'conflict', 'refused', 'unsupported'].includes(said.state)) placed(id)
+      if (['arranged', 'conflict', 'refused', 'unsupported'].includes(said.state)) unplace(id)
     } catch { /* asked again with the next list */ } finally { busy.delete(id + ' place') }
   }
   const store = row => writeJson(file(row.draft.id), { ...row, ship, at: Date.now() })
@@ -134,6 +135,18 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft 
     try { fs.unlinkSync(file(id)); syncFolder(folder) }
     catch (error) { if (error.code !== 'ENOENT') throw error }
     settled.set(id, standing)
+  }
+  // Drafts whose notes have not heard which Page they are on. A later save, joined or not, tells them again.
+  const untold = new Set()
+  function tell(id, page) {
+    try { placed(id, page); untold.delete(id); return true } catch { untold.add(id); return false }
+  }
+  // The Page a draft stands on, 'draft' while it has none, or null once it was discarded.
+  // Undefined for one that this run has not seen and that has no file.
+  function standing(id) {
+    open()
+    const row = load(id)
+    return row ? row.draft.page ?? 'draft' : settled.get(id)?.page
   }
   // ONE WINDOW ONLY. Two views on one draft would each write over the other's text here, and
   // neither would be told. main.cjs allows one window; before it allows a second, a draft
@@ -291,8 +304,9 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft 
         if (said.version.revision < row.draft.base && said.version.revision !== agreed) return { state: 'earlier', version: said.version }
         saved.version = said.version
       }
+      if (row && !row.draft.page) tell(id, null)
       drop(id, { page: null, base: -1 })
-      placed(id)
+      unplace(id)
       return { state: 'dropped', ...saved }
     } catch { return { state: 'failed' } }
   }
@@ -440,11 +454,13 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft 
     const same = d.title === saved.title && parts.length === saved.paragraphs.length &&
       parts.every((p, i) => p.id === saved.paragraphs[i].id && p.text === saved.paragraphs[i].text)
     const standing = { page: saved.page, base: saved.revision }
-    if (same) drop(id, standing)
+    // A draft that notes could not be told of keeps its file, which says what it became.
+    const told = (d.page && !untold.has(id)) || tell(id, saved.page)
+    if (same && told) drop(id, standing)
     else store({ pending: null, conflict: null, draft: { ...d, ...standing, parts } })
     return pending.keys
   }
 
-  return { list, latest, page, draft: draftOf, keep, discard, useSaved, save, arrange, place: placeDraft }
+  return { list, latest, page, draft: draftOf, keep, discard, useSaved, save, arrange, place: placeDraft, standing }
 }
 module.exports = { pages }

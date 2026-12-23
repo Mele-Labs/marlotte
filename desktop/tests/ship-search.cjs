@@ -234,7 +234,7 @@ test('a view the app did not open is refused before any record is read', async (
   const gate = main.slice(main.indexOf('  const trusted = (e)'), main.indexOf('  const broadcast ='))
   assert.ok(gate.includes('ipcMain.handle'))
   const channels = {}, frame = { url: 'app://page' }, sender = { mainFrame: frame }, url = 'app://page'
-  const handle = new Function('ipcMain', 'views', 'url', gate + '; return handle')({ handle: (k, f) => { channels[k] = f } }, new Set([sender]), url)
+  const handle = new Function('ipcMain', 'views', 'url', 'log', gate + '; return handle')({ handle: (k, f) => { channels[k] = f } }, new Set([sender]), url, { traced: (_, run) => run() })
   let reads = 0
   // The journal registers its reading through this same gate.
   assert.match(fs.readFileSync(join(__dirname, '..', 'journal.cjs'), 'utf8'), /\n {2}handle\('journal-records'/)
