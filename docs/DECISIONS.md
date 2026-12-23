@@ -178,6 +178,7 @@ He also showed a hovered row in the Pages list whose text touches the edges of i
 
 - Leaving a note is quick, from any screen, and saving it is sending it. The crew can read it at once, with the screen, the thing it is on and a picture.
 - First mate picks notes up without the owner carrying them, and answers on the note.
+- Notes and reported issues are Engine records, read and answered through the Engine. "You're reading the notes and annotations through the engine right? It shouldn't be some external script or tool you built." The first build kept them in files beside the Engine; that store is removed in favour of `reports.create`, `reports.list` and `reports.show`.
 - Work continues between copies without waiting for approval of each screen.
 
 **Programs catch drift.** "I'm sick of constantly reminding agents that what they're building is not part of the agreed plan or deviates from the plan. There has to be a deterministic way to enforce and check these things." The owner named a Lookout, static analysis, linting and tests, and named build metrics, code modularity, settings and earlier decisions as likely misses. This covers the development of any Ship.
