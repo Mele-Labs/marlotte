@@ -166,6 +166,14 @@ He also showed a hovered row in the Pages list whose text touches the edges of i
 
 **The app has the life the prototypes had.** "There is no life in the app either. [...] its lacking ambient design and life that we had in all of the prototypes. What happened to the prototype I was presented before?" The 22 Dec artwork prototype (harbor Home, Voyage scenes, ships and crew) had stayed on its own branch, partly unsaved. It extends "Crew art" of 6 Dec: scenery and crew belong on Home, in Voyages and in empty places. The ship still moves only on real progress, and Reduce Motion is honoured.
 
+**Push to GitHub often.** Asked whether to push the prototype and local `main` to the public repository as a backup, the owner answered: "Yes. Commit to main often and push up." This replaces waiting for a separate go-ahead before each push of `main`. The required `ci` check still has to pass, and each push is checked for secrets first. Code that reaches `main` on GitHub publishes a Nightly.
+
+**First mate can do everything a Claude Code session can.** First mate had limited the first conversation to talk only, without asking him. "Why can't first mate open files? Who the fuck said that?" Offered reading freely with each edit and command approved, he answered: "No stop all this security bullshit. Why are we trying to restrict tool usage. I want to be able to do anything I can do in this session like we are with all of the custom Marlotte features and tools on top of it".
+
+- A First mate session in the app has the tools, project access, settings, instructions, skills, connected servers and permission modes that Claude Code gives him on this Mac. Marlotte adds no limit of its own on what a session he starts may use.
+- Marlotte's own features are tools First mate can use on top: Pages, Missions, Voyages, plans, quizzes, decisions, annotations, reports and other crew.
+- It replaces the earlier rule of no live crew tools for sessions he starts in the app. Crew proposing new limits bring them to him before building them.
+
 **Programs catch drift.** "I'm sick of constantly reminding agents that what they're building is not part of the agreed plan or deviates from the plan. There has to be a deterministic way to enforce and check these things." The owner named a Lookout, static analysis, linting and tests, and named build metrics, code modularity, settings and earlier decisions as likely misses. This covers the development of any Ship.
 
 **No forgetting, no repeated work, no bloated start.** The owner asked how agents can avoid forgetting and repeating checks without a large initial context. First mate's working rule from this: record each owner decision here, where every agent can find it, and never only in an agent's private notes.

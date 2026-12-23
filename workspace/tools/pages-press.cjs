@@ -634,10 +634,10 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const third = await box(2), eighth = await box(7), last = await box(9), text = await s.pane.locator('[data-page-text]').boundingBox(), right = third.x + third.width
       const from = async (name, x, y, want) => { await mouse.move(x, y); await mouse.down(); await mouse.move(eighth.x + 60, middle(eighth), { steps: 6 }); await mouse.up(); check(`a drag that starts ${name} selects`, want.test(await s.at()), await s.at()) }
       const reach = async (name, x, y, want) => { await s.block.nth(4).click(); await keys.press('Home'); await keys.down('Shift'); await mouse.click(x, y); await keys.up('Shift'); check(`and Shift+click ${name} goes on to there`, await s.at() === want, await s.at()) }
-      await from('in the left margin', third.x - 40, middle(third), /^Bullet 3,0>Paragraph 8,4$/); await reach('in the left margin', third.x - 40, middle(third), 'To-do 5,0>Bullet 3,0')
+      await from('in the left margin', third.x - 100, middle(third), /^Bullet 3,0>Paragraph 8,4$/); await reach('in the left margin', third.x - 100, middle(third), 'To-do 5,0>Bullet 3,0')
       await from('in the right margin', right + 100, middle(third), /^Bullet 3,4>Paragraph 8,4$/); await reach('in the right margin', right + 100, middle(eighth), 'To-do 5,0>Paragraph 8,4')
       await from('below the last line', last.x + 60, last.y + 150, /^Paragraph 10,5>Paragraph 8,4$/); await reach('below the last line', last.x + 60, last.y + 150, 'To-do 5,0>Paragraph 10,5')
-      for (const [name, x, y, want] of [['left margin', third.x - 40, middle(third), 'Bullet 3,0,0'], ['right margin', right + 100, middle(third), 'Bullet 3,4,4'], ['space below', last.x + 1, last.y + 150, 'Paragraph 10,5,5']]) {
+      for (const [name, x, y, want] of [['left margin', third.x - 100, middle(third), 'Bullet 3,0,0'], ['right margin', right + 100, middle(third), 'Bullet 3,4,4'], ['space below', last.x + 1, last.y + 150, 'Paragraph 10,5,5']]) {
         await s.block.nth(5).click(); await mouse.click(x, y); check(`a click in the ${name} puts the caret on that line`, await s.at() === want, await s.at())
         await mouse.click(x, y, { clickCount: 3 }); check('and three clicks take only its block', new RegExp('^' + want.split(',')[0] + ',0,[45]$').test(await s.at()), await s.at())
       }
@@ -747,7 +747,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       for (let i = 0; i < 40; i++) { await keys.press('abcd e'[i % 6] === ' ' ? 'Space' : 'abcd e'[i % 6]); await page.waitForTimeout(15) }
       const touched = await drawn(); check('typing in 255 blocks draws one of them', touched.join() === key, touched)
       const waits = (await page.evaluate(() => window.__waits)).sort((a, b) => a - b); console.log(`  key to next frame, 255 blocks: median ${waits[20].toFixed(1)} ms, p95 ${waits[37].toFixed(1)} ms, most ${waits[39].toFixed(1)} ms`)
-      await keys.press('Enter'); const split = await drawn(); check('a split at the end adds one and draws no other', split.every(x => x === 'text' || x === key) || split.length <= 2, split)
+      await keys.press('Enter'); const split = await drawn(); check('a split at the end adds one and draws no other', split.filter(x => x !== 'text' && x !== key).length <= 1, split)
       await keys.press('Meta+z'); const undone = await drawn(); check('and its undo too', undone.length <= 2, undone)
       await s.close()
     })
@@ -1048,8 +1048,8 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         const s = await visit(), { page } = s, keys = page.keyboard; s.engine.write(title, 'Buoys are out along the north wall, all the way to the outer pier. '.repeat(4)); await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
         const x = () => page.evaluate(() => getSelection().getRangeAt(0).getBoundingClientRect().left), line = await s.title.evaluate(x => parseFloat(getComputedStyle(x).fontSize))
         await s.block.first().click({ position: { x: 5, y: 8 } }); await keys.press('Home'); for (let i = 0; i < 12; i++) await keys.press('ArrowRight'); const from = await x(); await keys.press('ArrowUp'); const [where, at] = (await s.at()).split(',')
-        const to = await s.title.evaluate((t, at) => { const m = document.createElement('div'), c = getComputedStyle(t); m.style.cssText = `position:absolute;white-space:pre-wrap;overflow-wrap:anywhere;width:${t.clientWidth}px;font:${c.font};letter-spacing:${c.letterSpacing}`; m.textContent = t.value; document.querySelector('.pages').append(m); const r = document.createRange(); r.setStart(m.firstChild, at); const b = r.getBoundingClientRect(), all = document.createRange(); all.selectNodeContents(m); const last = [...all.getClientRects()].at(-1); m.remove(); return [t.getBoundingClientRect().left + b.left - m.getBoundingClientRect().left, b.top === last.top, b.left] }, +at)
-        check(`one Up from the middle of the first line goes to the title’s last line, same column (${name})`, where === 'Page title' && +at > 0 && to[1] && Math.abs(to[2] - from) < line, [where, at, from, to])
+        const to = await s.title.evaluate((t, at) => { const m = document.createElement('div'), c = getComputedStyle(t); m.style.cssText = `position:absolute;white-space:pre-wrap;overflow-wrap:anywhere;width:${t.clientWidth}px;font:${c.font};letter-spacing:${c.letterSpacing}`; m.textContent = t.value; document.querySelector('.pages').append(m); m.style.left = '0'; const home = m.getBoundingClientRect().left, r = document.createRange(); r.setStart(m.firstChild, at); const b = r.getBoundingClientRect(), all = document.createRange(); all.selectNodeContents(m); const last = [...all.getClientRects()].at(-1); m.remove(); return [t.getBoundingClientRect().left + b.left - home, b.top === last.top] }, +at)
+        check(`one Up from the middle of the first line goes to the title’s last line, same column (${name})`, where === 'Page title' && +at > 0 && to[1] && Math.abs(to[0] - from) < line, [where, at, from, to])
         await keys.press('ArrowDown'); await keys.press('ArrowDown'); await keys.press('ArrowUp'); check('Up from a lower line stays in the text', (await s.at()).startsWith('Paragraph 1,'), await s.at()); await s.close()
       }
     })
@@ -1657,7 +1657,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     const from = +(process.env.PAGES_SEED ?? 1), runs = +(process.env.PAGES_RUNS ?? 8)
     for (let seed = from; seed < from + runs; seed++) await part('any order ' + seed, async () => {
       let r = seed * 7919; const random = () => (r = (r * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff, below = n => Math.floor(random() * n), pick = a => a[below(a.length)]
-      const s = await visit({ width: pick([1440, 390]) }), { page, engine } = s, keys = page.keyboard, cdp = await page.context().newCDPSession(page), log = []
+      const s = await visit({ width: pick([1440, 390]) }), { page, engine } = s, keys = page.keyboard, cdp = await page.context().newCDPSession(page), log = [], menu = s.pane.locator('[data-block-menu]')
       const id = engine.write('Log', ...Array.from({ length: 1 + below(8) }, () => pick(['Ana first watch', '## Head line', '- [x] Ticked item', '- [ ] open one', '- [ ] ', '- bullet 👩‍👩‍👧 family', '> quote é', 'line one\nline two\n', '', '日本語 text', '- ']))) 
       await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved'); await s.block.first().click()
       const look = () => page.evaluate(() => {
@@ -1669,24 +1669,38 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       })
       const first = await s.kinds()
       for (let n = 0; n < 40; n++) {
-        const area = await s.pane.locator('[data-page-text]').boundingBox(), spot = () => [area.x + (random() < .4 ? random() * 70 : random() * (area.width - 2)), Math.max(area.y, 60) + random() * Math.min(area.height, 420)]
+        const area = await s.pane.locator('[data-page-text]').boundingBox(), edge = Math.max(0, (await s.block.first().boundingBox()).x - 60 - area.x), spot = () => [area.x + (random() < .4 ? edge + random() * 90 : random() * (area.width - 2)), Math.max(area.y, 60) + random() * Math.min(area.height, 420)]
         const go = pick(['stay', 'stay', 'click', 'click', 'double', 'drag', 'arrow', 'arrow'])
         if (go === 'click') await page.mouse.click(...spot()); if (go === 'double') await page.mouse.dblclick(...spot())
         if (go === 'drag') { await page.mouse.move(...spot()); await page.mouse.down(); await page.mouse.move(...spot(), { steps: 3 }); await page.mouse.up() }
         if (go === 'arrow') await keys.press(pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Home', 'Shift+ArrowLeft', 'Shift+ArrowDown']))
-        await page.waitForTimeout(20); const was = await look(), [a, b] = was.at, rep = text => was.flat.slice(0, a) + text + was.flat.slice(b)
+        await page.waitForTimeout(20); if (await menu.count()) await keys.press('Escape')
+        const was = await look(), [a, b] = was.at, rep = text => was.flat.slice(0, a) + text + was.flat.slice(b)
         if (!was.writes) { await s.block.first().click(); continue }
-        const op = pick(['type', 'type', 'type', 'compose', 'compose', 'Backspace', 'Delete', 'Enter', 'Shift+Enter', 'Tab', 'paste', 'Meta+x', 'Meta+z', 'Shift+Meta+z', 'Alt+Backspace', 'Meta+Enter', 'mark'])
-        log.push([go, op, a, b].join(' ')); let want
+        const op = pick(['type', 'type', 'type', 'compose', 'compose', 'Backspace', 'Delete', 'Enter', 'Shift+Enter', 'Tab', 'paste', 'Meta+x', 'Meta+z', 'Shift+Meta+z', 'Alt+Backspace', 'Meta+Enter', 'mark',
+          'choose', 'choose', 'leave', 'path', 'Shift+Meta+ArrowUp', 'Shift+Meta+ArrowDown', 'handle', 'handle', 'menu', 'plus'])
+        log.push([go, op, a, b].join(' ')); let want, whole
+        const hover = async () => { const box = await s.block.nth(below(await s.block.count())).boundingBox(), y = Math.min(Math.max(box.y + 6, 60), 780); await page.mouse.move(box.x + 30, y); await page.mouse.move(box.x + 32, y); const g = await s.pane.locator('[data-block-grip]').boundingBox(); return g && [g.x + g.width / 2, g.y + g.height / 2] }
         if (op === 'type') { await keys.type('Q'); want = rep('Q') }
         else if (op === 'compose') { for (const text of pick([['か', 'かん'], ['´']])) await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length }); await cdp.send('Input.insertText', { text: '缶' }); want = rep('缶') }
         else if (op === 'paste') { await s.paste('two words'); want = rep('two words') }
+        else if (op === 'choose') { await keys.type(' /' + pick(['', 'h', 'bul', 'todo', 'quote', 'text'])); await keys.press('Enter'); want = rep(' ') }
+        else if (op === 'leave') { await keys.type(' /he'); await keys.press('Escape'); want = rep(' /he') }
+        else if (op === 'path') { await keys.type('/usr'); want = rep('/usr') }
+        else if (/Shift.Meta.Arrow/.test(op)) { await keys.press(op); whole = 'same' }
+        else if (op === 'handle') { const from = await hover(); if (from) { await page.mouse.move(...from); await page.mouse.down(); await page.mouse.move(from[0] + 30, 80 + random() * 600, { steps: 4 }); await page.waitForTimeout(40); await page.mouse.up() } whole = 'same' }
+        else if (op === 'menu') { const from = await hover(); if (from) { await page.mouse.click(...from); const item = pick(['Heading', 'To-do', 'Quote', 'Text', 'Duplicate', 'Move up', 'Move down', 'Delete']); log.push(item); whole = item === 'Delete' ? undefined : item === 'Duplicate' ? 'more' : 'same'
+          const at = menu.getByText(item, { exact: false }).first(); await at.isEnabled() ? await at.click() : await keys.press('Escape') } }
+        else if (op === 'plus') { const from = await hover(), add = s.pane.locator('[data-block-add]'); if (from && await add.isVisible()) { await add.click(); await keys.press(pick(['Escape', 'Enter'])) } want = was.flat }
         else if (op === 'mark') await keys.type(pick(['# ', '- ', '[] ', '> ']))
         else { await keys.press(op); if (op === 'Shift+Enter') want = rep('\n'); if (op === 'Tab' || op === 'Meta+Enter') want = was.flat
           if (op === 'Enter' && !(was.item && a === b)) want = rep('\u2029'); if (a !== b && /^(Backspace|Delete|Meta\+x)$/.test(op)) want = rep('') }
         // Blocks emptied by a selection over them go; the rest of the text must be there, in order.
         const now = await look(), plain = x => x.replaceAll('\u2029', '')
         if (want !== undefined && a >= 0 && plain(now.flat) !== plain(want)) return check(`${seed}: ${op} does only what it says`, false, { log: log.slice(-4), was: was.flat, want, now: now.flat })
+        // A move or a change of type keeps every block's words, in whatever order.
+        const parts = x => x.split('\u2029').sort(), had = parts(was.flat), has = parts(now.flat)
+        if (whole && (whole === 'same' ? has.join('\u2029') !== had.join('\u2029') : had.some(x => !has.includes(x)) || has.length <= had.length)) return check(`${seed}: ${op} keeps every block`, false, { log: log.slice(-4), had, has })
         // Half the runs press ⌘S after each edit. The rest never do, and leave the Page now and then, which saves it by itself.
         if (seed % 2 && n % 10 < 9) continue
         const kinds = await s.kinds()
@@ -1701,6 +1715,62 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const all = async (key, want) => { for (let i = 0; i < 160 && await s.kinds() !== want; i++) await keys.press(key); return await s.kinds() === want }
       check(`${seed}: 40 edits in any order, and every one can be undone and made again`, await all('Meta+z', first) && await all('Shift+Meta+z', last), [first, last, await s.kinds()])
       const e = await s.errors(); check(seed + ': no error', !e[0].length && !e[1], e); await s.close()
+    })
+
+
+    // "/" and the handles, with real keys and a real pointer.
+    const blocks = s => { const { page } = s, menu = s.pane.locator('[data-block-menu]'), grip = s.pane.locator('[data-block-grip]')
+      const items = () => menu.count().then(n => n ? menu.locator('button').evaluateAll(a => a.map(x => x.firstChild.textContent).join()) : 'none')
+      const over = async i => { const b = await s.block.nth(i).boundingBox(); await page.mouse.move(b.x + 40, b.y + 8); await page.mouse.move(b.x + 42, b.y + 9); const g = await grip.boundingBox(); return [g.x + g.width / 2, g.y + g.height / 2] }
+      const top = i => s.pane.locator('[data-page-block]').nth(i).evaluate(x => x.getBoundingClientRect().top)
+      const drag = async (i, before, letGo = true) => { await page.mouse.move(...await over(i)); await page.mouse.down(); await page.mouse.move(700, 300); await page.mouse.move(s.wide ? 500 : 200, before < await s.block.count() ? await top(before) + 3 : 830, { steps: 5 }); await page.waitForTimeout(60); if (letGo) await page.mouse.up() }
+      return { menu, grip, items, over, drag, top } }
+    const ALL = 'Text,Heading,Bulleted list,To-do,Quote'
+    for (const width of [1440, 390]) await part('slash ' + width, async () => {
+      const s = await noted({ width }), { page, is } = s, keys = page.keyboard, { items, menu } = blocks(s), n = x => width + ' “/”: ' + x, last = (...rows) => [...SHOWN, ...rows]
+      await s.click(7, 17); await keys.press('Enter'); const top = await s.title.evaluate(x => x.getBoundingClientRect().top)
+      await keys.type('/'); check(n('opens a menu of the blocks there are'), await items() === ALL, await items())
+      const near = await page.evaluate(() => { const m = document.querySelector('[data-block-menu]').getBoundingClientRect(), r = getSelection().getRangeAt(0).getBoundingClientRect(); return [Math.min(Math.abs(m.top - r.bottom), Math.abs(m.bottom - r.top)), Math.abs(m.left - r.left), m.top >= 0 && m.bottom <= innerHeight && m.right <= innerWidth] })
+      check(n('beside the caret, in view, and the text holds still'), near[0] < 12 && near[1] < 12 && near[2] && await s.title.evaluate(x => x.getBoundingClientRect().top) === top, near); await sound(n('menu'), s)
+      check(n('a screen reader follows it'), await page.evaluate(() => { const b = document.querySelector('[data-page-text]'); return document.getElementById(b.getAttribute('aria-activedescendant'))?.ariaSelected === 'true' && document.activeElement === b }))
+      await keys.type('T'); check(n('typing narrows it'), await items() === 'Text,To-do', await items())
+      await keys.press('ArrowDown'); await keys.press('Enter'); await is(n('arrows and Return choose, and the word goes'), last('To-do:'), 'To-do 9,0,0')
+      await s.undo(); await is(n('one undo'), last('Paragraph:/T'), 'Paragraph 9,2,2'); check(n('with no menu'), await items() === 'none'); await s.redo(); await is(n('one redo'), last('To-do:'), 'To-do 9,0,0')
+      await keys.type('Oil /quo'); await keys.press('Enter'); await is(n('in a block with text it adds one below'), last('To-do:Oil ', 'Quote:'), 'Quote 10,0,0'); await s.undo(); await is(n('and one undo takes it away'), last('To-do:Oil /quo'), 'To-do 9,8,8')
+      for (let i = 0; i < 8; i++) await keys.press('Backspace')
+      for (const [name, text] of Object.entries({ 'a path': '/usr/local/bin', 'a date': '24/12/2026', 'a choice': 'and/or', 'a space after': 'one / two', 'a path after a word': 'see /tmp/text' })) { await keys.type(text); check(n(name + ' is only text'), await items() === 'none' && (await s.kinds()).endsWith('To-do:' + text), [await items(), await s.kinds()]); for (const _ of text) await keys.press('Backspace') }
+      await keys.type('/he'); await keys.press('Escape'); check(n('Escape closes it and leaves what he typed'), await items() === 'none' && (await s.kinds()).endsWith('To-do:/he') && await s.at() === 'To-do 9,3,3', await s.at())
+      await keys.press('Enter'); check(n('and Return is Return again'), (await s.kinds()).endsWith('To-do:/he|To-do:'), await s.kinds())
+      await keys.type('/'); await menu.getByText('Heading').click(); await keys.type('Fog'); await is(n('a press chooses too'), last('To-do:/he', 'Heading:Fog'), 'Heading 10,3,3')
+      await keys.press('Enter'); await keys.type('/'); await s.click(7, 14); check(n('a press elsewhere closes it'), await items() === 'none'); await s.close()
+    })
+    for (const width of [1440, 390]) await part('handles ' + width, async () => {
+      const s = await noted({ width }), { page, is } = s, keys = page.keyboard, n = x => width + ' handle: ' + x; s.wide = width > 700
+      const { items, menu, grip, over, drag, top } = blocks(s), ids = () => s.pane.locator('[data-page-block]').evaluateAll(a => a.map(x => x.dataset.paragraph).join()), was = await ids(), order = (...at) => at.map(i => SHOWN[i])
+      const lefts = () => s.block.evaluateAll(a => a.map(x => { const r = x.getBoundingClientRect(); return [r.left, r.top].join() }).join(' ')), still = await lefts()
+      await s.click(1, 5); const at = await grip.boundingBox(), line = await s.block.nth(1).boundingBox(); check(n('stands beside the block with the caret, clear of its text'), Math.abs(at.y + at.height / 2 - line.y - 12) < 2 && at.x >= 0 && at.x + at.width <= line.x, [at, line])
+      await over(4); check(n('and by the one under the pointer'), Math.abs((await grip.boundingBox()).y + (await grip.boundingBox()).height / 2 - (await s.block.nth(4).boundingBox()).y - 12) < 2); check(n('and the text holds still'), await lefts() === still); await sound(n('beside the text'), s)
+      await drag(4, 2, false); check(n('a drag shows where it will land'), await s.pane.locator('[data-block-beam]').isVisible() && Math.abs(await s.pane.locator('[data-block-beam]').evaluate(x => x.getBoundingClientRect().top + 2) - await top(2)) < 2); await s.shoot('dragging-' + width)
+      await page.mouse.up(); await is(n('and lands there, with the caret where it was'), order(0, 1, 4, 2, 3, 5, 6, 7), 'Paragraph 2,5,5'); check(n('with its own paragraph'), (await ids()).split(',')[2] === was.split(',')[4])
+      await s.undo(); await is(n('one undo'), SHOWN, 'Paragraph 2,5,5'); check(n('undone with every paragraph'), await ids() === was); await s.redo(); await is(n('one redo'), order(0, 1, 4, 2, 3, 5, 6, 7)); await s.undo()
+      await drag(1, 5, false); await keys.press('Escape'); await page.mouse.up(); await is(n('Escape lets go of a drag'), SHOWN, 'Paragraph 2,5,5'); check(n('and opens no menu'), await items() === 'none')
+      await s.drag(2, 1, 4, 4); await drag(3, 7); await is(n('all that is selected goes together'), order(0, 1, 5, 6, 2, 3, 4, 7), 'Bullet 5,1>To-do 7,4'); await s.undo(); await is(n('and back'), SHOWN, 'Bullet 3,1>To-do 5,4')
+      await s.click(5, 4); await keys.press('Shift+Meta+ArrowUp'); await is(n('⌘⇧↑'), order(0, 1, 2, 3, 5, 4, 6, 7), 'To-do 5,4,4'); await keys.press('Shift+Meta+ArrowDown'); await keys.press('Shift+Meta+ArrowDown'); await is(n('⌘⇧↓'), order(0, 1, 2, 3, 4, 6, 5, 7), 'To-do 7,4,4'); for (let i = 0; i < 3; i++) await s.undo(); await is(n('each is one undo'), SHOWN)
+      const press = async (i, item) => { await page.mouse.click(...await over(i)); if (item) await menu.getByRole(/^(Text|Heading|Bulleted list|To-do|Quote)$/.test(item) ? 'menuitemradio' : 'menuitem', { name: item }).click() }
+      await press(6); check(n('a press opens its menu'), await items() === ALL + (s.wide ? '' : ',Add below') + ',Duplicate,Move up,Move down,Delete', await items()); await sound(n('menu'), s); await s.shoot('block-menu-' + width)
+      await keys.press('Escape'); check(n('Escape closes it, back in the text'), await items() === 'none' && await s.at() === 'To-do 6,4,4', await s.at())
+      for (const [i, item, want] of [[6, 'Heading', SHOWN.with(6, 'Heading:Fog lifts by nine.')], [5, 'Duplicate', SHOWN.toSpliced(6, 0, SHOWN[5])], [2, 'Delete', SHOWN.toSpliced(2, 1)], [3, 'Move up', order(0, 1, 3, 2, 4, 5, 6, 7)], [3, 'Move down', order(0, 1, 2, 4, 3, 5, 6, 7)]]) { await press(i, item); await is(n(item), want); await s.undo(); await is(n(item + ': one undo'), SHOWN) }
+      await press(1); await keys.press('ArrowDown'); await keys.press('Enter'); await is(n('and by keys'), SHOWN.with(1, 'Heading:Buoys are out along the north wall.')); await s.undo()
+      if (s.wide) { await over(3); await s.pane.locator('[data-block-add]').click() } else await press(3, 'Add below')
+      await is(n('“+” adds a block below'), SHOWN.toSpliced(4, 0, 'Paragraph:'), 'Paragraph 5,0,0'); check(n('and asks what it is'), await items() === ALL); await keys.press('ArrowDown'); await keys.press('Enter'); await is(n('which it becomes'), SHOWN.toSpliced(4, 0, 'Heading:'), 'Heading 5,0,0')
+      await s.undo(); await is(n('in one undo'), SHOWN); await s.close()
+    })
+    await part('handles, down a long Page', async () => {
+      const s = await visit(), { page } = s, id = s.engine.write('Log', ...Array.from({ length: 80 }, (_, i) => 'Line ' + i)); await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      const { over } = blocks(s); await page.mouse.move(...await over(1)); await page.mouse.down(); await page.mouse.move(600, 400, { steps: 3 }); await page.mouse.move(600, 795, { steps: 3 })
+      const end = await page.waitForFunction(() => { const m = document.querySelector('main'); return m.scrollTop + m.clientHeight >= m.scrollHeight - 2 }).then(() => true, () => false); await page.mouse.move(600, 790); await page.waitForTimeout(60); await page.mouse.up()
+      check('a drag near the edge scrolls to the end', end && (await s.kinds()).endsWith('Line 79|Paragraph:Line 1'), (await s.kinds()).slice(-60)); check('and stays there when it lands', await page.evaluate(() => document.querySelector('main').scrollTop) > 500)
+      await page.keyboard.press('Meta+s'); await s.told('Saved'); check('and is saved', s.engine.pages.get(id).at(-1).version.paragraphs.at(-1).text === 'Line 1'); await s.close()
     })
 
     // Saving by itself. The page's clock is moved on instead of waited for.
@@ -1731,6 +1801,21 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       for (let i = 0; i < 26; i++) { await keys.type('x'); await later(s, 5) }
       await page.waitForTimeout(100); check('writing without a pause saves in two minutes', calls(s).length === saved + 1, calls(s).length)
       await s.close()
+    })
+
+    // Each is a real edit, so each saves with no other. A press that only opens the menu is not.
+    await part('blocks, by themselves', async () => {
+      const open = async () => { const engine = pagesEngine(), id = engine.write('Rota', 'Ana', 'Ben', 'Cal'), s = await visit({ engine }); await s.page.clock.install(); await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved'); await s.block.nth(1).click()
+        return Object.assign(s, blocks(s), { wide: true, texts: () => engine.pages.get(id).at(-1).version.paragraphs.map(p => p.text).join('|') }) }
+      const menued = item => async s => { await s.page.mouse.click(...await s.over(1)); if (item) await s.menu.getByText(item).click() }
+      for (const [name, act, want] of [['a drag', s => s.drag(0, 2), 'Ben|Ana|Cal'], ['⌘⇧↓', s => s.page.keyboard.press('Shift+Meta+ArrowDown'), 'Ana|Cal|Ben'], ['Heading', menued('Heading'), 'Ana|## Ben|Cal'], ['Duplicate', menued('Duplicate'), 'Ana|Ben|Ben|Cal'], ['Delete', menued('Delete'), 'Ana|Cal'], ['Return in the menu', async s => { await menued()(s); await s.page.keyboard.press('ArrowDown'); await s.page.keyboard.press('Enter') }, 'Ana|## Ben|Cal'], ['“+”', async s => { await s.over(1); await s.pane.locator('[data-block-add]').click(); await s.page.keyboard.press('Escape') }, 'Ana|Ben||Cal']]) {
+        const s = await open(); await act(s); await later(s, 11); await s.page.waitForTimeout(60); check(name + ' saves by itself', calls(s).length === 1 && s.texts() === want && await said(s, 'Saved'), [s.texts(), calls(s).length]); await s.close() }
+      // The "/" is saved first, so the choice needs a permit of its own.
+      const s = await open(), keys = s.page.keyboard; await keys.press('End'); await keys.press('Enter'); await keys.type('/quo'); await later(s, 11); await s.page.waitForTimeout(60); const first = s.texts(); await keys.press('Enter'); await later(s, 11); await s.page.waitForTimeout(60); check('a choice from “/” saves by itself', first === 'Ana|Ben|/quo|Cal' && s.texts() === 'Ana|Ben|> |Cal', [first, s.texts()]); await s.close()
+      const t = await open(); await menued()(t)
+      const got = await t.page.evaluate(async () => { const e = document.querySelector('[data-page-editor]'), [page, base] = e.dataset.page.split(':'); e.querySelector('[data-words]').textContent = 'Mallory'
+        const parts = [...e.querySelectorAll('[data-page-block]')].map(b => ({ key: b.dataset.pageBlock, id: b.dataset.paragraph || null, text: b.querySelector('[data-words]').textContent })); return (await window.offlineVoyage.pages.save({ id: e.dataset.pageEditor, page, base: +base, title: 'Rota', parts })).state })
+      check('refused: a press that only opens the menu', got === 'unsent' && !calls(t).length, got); await t.close()
     })
 
     await part('leaving', async () => {
