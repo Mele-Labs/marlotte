@@ -1,6 +1,7 @@
 import { moduleActions } from './module-actions'
-import { pageDrafts } from './page-drafts'
-import { caution, countText, FILTERS, findHTML, foundHTML, gaps, key, listed, PAGE, resultHTML, rows, search, words, type Found, type ShipRecords } from '../components/ship-search'
+import { attachPages, pageDrafts } from './page-drafts'
+import type { FoundPages, PagesPort } from '../application/page-editor'
+import { caution, countText, FILTERS, findHTML, foundHTML, gaps, key, listed, PAGE, pageGaps, pageRows, PAGES, resultHTML, rows, search, words, type Found, type ShipRecords } from '../components/ship-search'
 import { homeCrew } from '../components/home-crew'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
@@ -49,6 +50,7 @@ declare global {
 }
 let journey: ReturnType<typeof attachJourney>
 let crew: ReturnType<typeof attachCrew>
+let pages: ReturnType<typeof attachPages> | undefined
 // The selected open Voyage and the work its chat would address, as the Voyage
 // page draws it. Home's messaging-only chat opens only when the role's own
 // message scope names exactly this Voyage and work key.
@@ -1109,7 +1111,8 @@ window.prepareClose = async () => {
   editor.readOnly = true
   await Promise.allSettled([saving, committing, publishing])
   if (saving) await saving
-  return !dirty
+  const kept = await pages?.close() ?? true
+  return !dirty && kept
 }
 async function start() {
   const stop = port.follow(hydrate)
@@ -1184,6 +1187,15 @@ async function start() {
   }
   journey = attachJourney(root, canLeave)
   crew = attachCrew(root, canLeave)
+  const ownPages = (window as Window & { offlineVoyage?: Port }).offlineVoyage?.pages
+  if (ownPages) pages = attachPages(root, ownPages, async () => {
+    root.querySelector<HTMLElement>('#destinations')!.hidden = true
+    root.querySelector('.ship')!.setAttribute('aria-expanded', 'false')
+    if (!(await canLeave())) return false
+    journey?.leave()
+    crew?.leave()
+    return true
+  })
   if (journey) refresh()
   const toolbar = root.querySelector<HTMLButtonElement>('[data-do=settings]')!
   toolbar.onclick = () => panel.open(undefined, toolbar)
@@ -1299,6 +1311,7 @@ async function start() {
       frozen = false
       editor.readOnly = blocked
       refreshBar()
+      pages?.resume()
       return
     }
     // Quitting with the crew busy asks here first, whatever else is open.
@@ -1341,6 +1354,7 @@ type Port = {
   choose?(slug: string): Promise<boolean>
   // Every Voyage's records, for Search.
   records?(): Promise<ShipRecords>
+  pages?: PagesPort
   // 'too-long' when the owner's words don't fit one record; nothing was sent.
   answer?(request: Record<string, string>): Promise<boolean | 'too-long'>
   observe(): Promise<{compose:true} | OperatorView | (RecoveryView & { recovery: true }) | { journal: JournalView } | null>
@@ -1536,8 +1550,13 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   let openSearch: (() => void) | undefined
   // The record last opened from Search, until its Voyage is left.
   let found: Found | undefined
-  const finder = port.journal && port.records ? shipSearch(port.records, record => openFound?.(record)) : undefined
+  const finder = port.journal && port.records ? shipSearch(port.records, record => record.type === 'page' ? openFoundPage(record) : openFound?.(record), port.pages?.search) : undefined
   let openFound: ((record: Found) => void) | undefined
+  const openFoundPage = (record: Found) => {
+    finder!.el.closest('dialog')!.close()
+    if (root.hasAttribute('data-rail-open')) root.querySelector<HTMLButtonElement>('[data-rail-toggle]')?.click()
+    void pages?.openPage(record.slug, { label: 'Back to Search', run: () => { openSearch!(); finder!.back(record) } })
+  }
   if (port.journal) {
     const tools = document.createElement('div')
     tools.dataset.shipTools = ''
@@ -2192,7 +2211,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       rove(tree)
     }
     let lastView: JournalView | null = null
-    const createPage = pageDrafts(root,root.querySelector<HTMLElement>('[data-ship-tools]')!)
+    const createPage = port.pages ? (title: string, context: string) => void pages?.create(title, context)
+      : pageDrafts(root,root.querySelector<HTMLElement>('[data-ship-tools]')!)
     moduleActions(root,()=>lastView,()=>place.step,from=>panel.open(undefined,from),
       port.roster ? ()=>crewStatus(port.roster!) : undefined,createPage)
     // Only a reason for the transition, never a copy of the previous source.
@@ -4268,13 +4288,14 @@ function crewChart(port: StructurePort, roster: () => CrewView, visit: (name: st
 
 // Search's own field, filters and results. `read` asks the host for every Voyage's
 // records; `open` shows one record in its Voyage, from the press itself.
-function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => void) {
+function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => void, readPages?: () => Promise<FoundPages>) {
+  const place = readPages ? 'Search Voyages and Pages' : 'Search every Voyage'
   const el = document.createElement('section')
   el.dataset.shipSearch = ''
   el.setAttribute('aria-labelledby', 'search-title')
   el.innerHTML = `<h2 id="search-title">Search</h2>
-    <input type="search" id="ship-search" aria-label="Search every Voyage" placeholder="Search every Voyage" autocomplete="off" spellcheck="false" maxlength="160">
-    <div role="group" aria-label="Show" data-filters>${FILTERS.map(([id, name]) =>
+    <input type="search" id="ship-search" aria-label="${place}" placeholder="${place}" autocomplete="off" spellcheck="false" maxlength="160">
+    <div role="group" aria-label="Show" data-filters>${(readPages ? [...FILTERS, PAGES] : FILTERS).map(([id, name]) =>
       `<button type="button" data-filter="${id}" aria-pressed="${id === 'all'}">${name}<span></span></button>`).join('')}</div>
     <div data-told><p role="status" data-count></p></div>
     <div data-gaps hidden><div role="status"></div><button type="button">Try again</button></div>
@@ -4284,21 +4305,24 @@ function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => v
   const list = get('ul'), more = get('[data-more]'), box = get('[data-found-list]')
   const set = (node: HTMLElement, html: string) => { if (node.innerHTML !== html) node.innerHTML = html }
   let data: Extract<ShipRecords, { state: 'ready' }> | undefined, failed: Exclude<ShipRecords['state'], 'ready'> | undefined
+  let found: FoundPages | undefined
   let all: ReturnType<typeof rows> = [], hits: ReturnType<typeof listed> = [], type = 'all', limit = PAGE, drawn = '', top = 0
   let reading = false, again = false, waiting = false
 
   function draw() {
     const terms = words(input.value), matched = search(all, input.value)
     hits = listed(matched, type)
+    const some = data || found?.state === 'ok'
     for (const b of el.querySelectorAll<HTMLElement>('[data-filter]')) {
       b.setAttribute('aria-pressed', String(b.dataset.filter === type))
-      b.querySelector('span')!.textContent = data && !waiting ? ' ' + listed(matched, b.dataset.filter!).length.toLocaleString() : ''
+      b.querySelector('span')!.textContent = (b.dataset.filter === 'page' ? found?.state === 'ok' : some) && !waiting ? ' ' + listed(matched, b.dataset.filter!).length.toLocaleString() : ''
     }
-    const missing = gaps(data?.voyages ?? [], failed, data?.read)
-    const care = caution(data?.voyages ?? [], failed)
+    const unread = pageGaps(found)
+    const missing = [...gaps(data?.voyages ?? [], failed, data?.read), ...unread]
+    const care = unread.length ? ' Some couldn’t be read.' : caution(data?.voyages ?? [], failed)
     // The pressed filter already shows a plain count, so that is only spoken.
     count.classList.toggle('visually-hidden', !waiting && !!hits.length && !care)
-    const said = data && !waiting ? countText(hits.length, all.length, input.value, type, care) : failed && !waiting ? '' : 'Reading the Ship’s records…'
+    const said = some && !waiting ? countText(hits.length, all.length, input.value, type, care, !!readPages) : failed && !waiting ? '' : 'Reading the Ship’s records…'
     if (count.textContent !== said) count.textContent = said
     gap.hidden = !missing.length
     const told = document.createElement('div')
@@ -4320,12 +4344,15 @@ function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => v
   async function refresh() {
     if (reading) { again = true; return }
     reading = true
-    const next = await read().catch((): ShipRecords => ({ state: 'unavailable' }))
+    const [next, text] = await Promise.all([read().catch((): ShipRecords => ({ state: 'unavailable' })),
+      readPages?.().catch((): FoundPages => ({ state: 'unavailable' }))])
     reading = false
     // An answer asked for before the reader came back isn't the one being waited for.
     waiting &&= again
     const held = gap.contains(document.activeElement)
-    if (next.state === 'ready') { data = next; failed = undefined; all = rows(next.voyages) } else failed = next.state
+    if (next.state === 'ready') { data = next; failed = undefined } else failed = next.state
+    found = text
+    all = [...rows(data?.voyages ?? []), ...pageRows(found)]
     draw()
     if (held && gap.hidden) input.focus({ preventScroll: true })
     if (again) { again = false; void refresh() }

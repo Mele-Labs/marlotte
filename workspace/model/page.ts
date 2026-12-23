@@ -90,6 +90,24 @@ export function editPage(version: PageVersion): PageDocument {
     next: 1,
   }
 }
+// A draft as it is kept: every block's own key, its saved paragraph if it has one,
+// and its stored text. Keys last as long as the draft, so a save never moves the owner's place.
+export type PagePart = Readonly<{ key: string; id: string | null; text: string }>
+export const pageParts = (doc: PageDocument): PagePart[] =>
+  doc.blocks.map((b) => ({ key: b.key, id: b.id, text: encode(b) }))
+export function restorePage(ship: string, title: string, parts: readonly PagePart[]): PageDocument {
+  const used = parts.map((p) => Number(/^draft:(\d+)$/.exec(p.key)?.[1] ?? 0))
+  return {
+    ...newPage(ship, title),
+    blocks: parts.map((p) => ({ ...decode(p.key, p.text), id: p.id })),
+    next: Math.max(0, ...used) + 1,
+  }
+}
+// Each block's paragraph after a save. A key that is not named keeps what it had.
+export function settlePage(doc: PageDocument, ids: ReadonlyMap<string, string | null>): PageDocument {
+  return { ...doc, blocks: doc.blocks.map((b) => ({ ...b, id: ids.has(b.key) ? ids.get(b.key)! : b.id })) }
+}
+export const readBlock = (text: string) => decode('', text)
 export function renamePage(doc: PageDocument, title: string): PageDocument {
   return { ...doc, title }
 }

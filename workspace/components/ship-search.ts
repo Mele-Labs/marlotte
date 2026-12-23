@@ -1,5 +1,6 @@
 import { escape as e, icon } from '../design/ui'
 import { typeName, when } from './journal'
+import { readBlock, type FoundPages } from '../application/page-editor'
 
 // Search across every Voyage of the Ship. Matching, ranking and markup only: the
 // records arrive already read, checked and redacted by the desktop host.
@@ -11,6 +12,8 @@ export type Found = ShipRecord & { slug: string; voyage: string; status: string 
 
 export const FILTERS: [string, string][] = [['all', 'All'], ['decision', 'Decisions'], ['plan', 'Plans'], ['assignment', 'Assignments'],
   ['result', 'Results'], ['acceptance', 'Acceptances'], ['evidence', 'Evidence'], ['handoff', 'Handoffs']]
+// Only where the Ship's Pages can be read.
+export const PAGES: [string, string] = ['page', 'Pages']
 export const PAGE = 100
 // Search's row in the rail, drawn as the rows beside it are.
 export const findHTML = icon('search') + '<span>Search</span>'
@@ -37,6 +40,15 @@ type Match = Row & { rank: number }
 export function rows(voyages: SearchedVoyage[]): Row[] {
   return voyages.flatMap(v => v.records.map(r => ({ ...r, slug: v.slug, voyage: v.title, status: v.status,
     titled: fold(r.title), body: fold([...r.lines, ...r.evidence, typeName(r.type)].join('\n')), source: fold(v.title) })))
+}
+
+// A saved Page is one more result, under its own title and no Voyage's.
+export function pageRows(found?: FoundPages): Row[] {
+  return found?.state !== 'ok' ? [] : found.pages.map(p => {
+    const lines = p.paragraphs.map(text => readBlock(text).text)
+    return { seq: p.revision, type: 'page', title: p.title, recorded: p.saved_at, replaced: false, lines, evidence: [],
+      slug: p.page, voyage: '', status: '', titled: fold(p.title), body: fold([...lines, 'Page'].join('\n')), source: '' }
+  })
 }
 
 // Every word has to be somewhere in the record or its Voyage's title. What still stands
@@ -99,6 +111,10 @@ export function passage(r: ShipRecord, terms: string[]): string {
 export const key = (r: { slug: string; seq: number }) => r.slug + '#' + r.seq
 export function resultHTML(r: Found & { over?: boolean }, terms: string[]): string {
   const text = passage(r, terms)
+  if (r.type === 'page') return `<li><button type="button" data-found-key="${e(key(r))}">
+    <small>Page · Saved ${e(when(r.recorded))}</small>
+    <strong>${marked(r.title, terms)}</strong>
+    ${text ? `<span data-passage>${marked(text, terms)}</span>` : ''}</button></li>`
   return `<li><button type="button" data-voyage-row data-slug="${e(r.slug)}" data-found-key="${e(key(r))}">
     <small>${e(typeName(r.type))} · ${e(when(r.recorded))} · ${marked(r.voyage, terms)}${r.replaced ? ' · Replaced later' : ''}${r.over ? ' · Replaces an earlier one' : ''}</small>
     <strong>${marked(r.title, terms)}</strong>
@@ -122,17 +138,23 @@ export function gaps(voyages: SearchedVoyage[], failed?: keyof typeof failure, r
   ].filter(Boolean)
 }
 
+export function pageGaps(found?: FoundPages): string[] {
+  if (!found || (found.state === 'ok' && !found.unread)) return []
+  return [found.state === 'ok' ? found.unread === 1 ? 'One Page couldn’t be read, so it isn’t in these results.' : `${found.unread.toLocaleString()} Pages couldn’t be read, so they aren’t in these results.`
+    : found.state === 'unsupported' ? 'This Engine is older than Pages needs, so they aren’t in these results.' : 'Pages couldn’t be read, so they aren’t in these results.']
+}
+
 // What a count has to add when the results may not be everything. Empty when they are.
 export function caution(voyages: SearchedVoyage[], failed?: keyof typeof failure): string {
   if (voyages.some(v => v.state === 'unreadable' || v.state === 'partial')) return ' Some couldn’t be read.'
   return failed || voyages.some(v => v.state !== 'whole') ? ' Some may be out of date.' : ''
 }
 
-export function countText(shown: number, total: number, query: string, type: string, caution: string): string {
-  const kind = FILTERS.find(f => f[0] === type)![1].toLowerCase()
-  const what = (n: number) => type === 'all' ? n === 1 ? 'record' : 'records' : n === 1 && type !== 'evidence' ? kind.replace(/s$/, '') : type === 'evidence' ? n === 1 ? 'record with evidence' : 'records with evidence' : kind
-  if (!total) return caution ? 'No records to search.' : 'Nothing is recorded in this Ship yet.'
-  if (!shown) return `No ${what(2)}${query.trim() ? ` match “${query.trim()}”` : ''}.${caution} Pages aren’t included yet.`
+export function countText(shown: number, total: number, query: string, type: string, caution: string, pages = false): string {
+  const kind = [...FILTERS, PAGES].find(f => f[0] === type)![1].replace(/^(?!Pages).*/, name => name.toLowerCase())
+  const what = (n: number) => type === 'all' ? (pages ? 'result' : 'record') + (n === 1 ? '' : 's') : n === 1 && type !== 'evidence' ? kind.replace(/s$/, '') : type === 'evidence' ? n === 1 ? 'record with evidence' : 'records with evidence' : kind
+  if (!total) return caution ? `No ${pages ? 'results' : 'records'} to search.` : 'Nothing is recorded in this Ship yet.'
+  if (!shown) return `No ${what(2)}${query.trim() ? ` match “${query.trim()}”` : ''}.${caution}${pages ? '' : ' Pages aren’t included yet.'}`
   return `${shown.toLocaleString()} ${what(shown)} found.${caution}`
 }
 

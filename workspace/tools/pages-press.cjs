@@ -1,0 +1,237 @@
+// Development only. The owner's Pages, pressed in headless Chromium against a staged renderer.
+// The preload and the host's Pages module are the real ones; the Engine under them is a fake.
+// Not the packaged Electron build.
+//
+//   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/pages-press.cjs [render folder]
+//
+// Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
+const path = require('node:path'), fs = require('node:fs'), os = require('node:os')
+const { open, showing, v, pw, EXE } = require('./mission-press.cjs')
+const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs')
+const { pages: host } = require('../../desktop/pages-main.cjs')
+const shots = process.argv[2]
+if (shots) fs.mkdirSync(shots, { recursive: true })
+let failed = 0
+const check = (name, ok, seen) => { if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
+const voyages = [v('harbor', 'Harbor charts', 'ship', { started: true })]
+const markup = '<img src=x onerror="window.__hit=1">'
+const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 'whole', records: [
+  { seq: 1, type: 'decision', title: 'How long are tiles kept?', recorded: '2026-12-10T10:00:00Z', replaced: false, lines: ['Answer: Thirty days.'], evidence: [] }] }
+
+;(async () => {
+  const browser = await pw.chromium.launch({ executablePath: EXE, headless: true })
+  const dirs = []
+  const folder = () => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pages-press-')); fs.chmodSync(dir, 0o700); dirs.push(dir); return dir }
+  // One window: its own host over a shared or separate Engine and folder of drafts.
+  const visit = async ({ engine = pagesEngine(), hostDir = folder(), width = 1440, theme = 'midnight' } = {}) => {
+    const h = host({ native: engine.native, ship: 'demo', hostDir, submit: write => write(), check() {}, stopped: () => false })
+    const names = { list: h.list, read: h.page, search: h.search, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save }
+    const sender = {}
+    const { page, context } = await open(browser, { width, height: width < 700 ? 844 : 800, theme, journal: showing(voyages, 'harbor'),
+      records: { state: 'ready', read: '2026-12-20T09:00:00Z', voyages: [harbor] }, pages: (name, ...args) => names[name](sender, ...args.map(x => x ?? undefined)) })
+    const pane = page.locator('section.pages')
+    const rail = async sel => { if (width < 1024) await page.locator('[data-rail-toggle]').click(); await page.locator(sel).click() }
+    const s = { page, pane, engine, hostDir, rail, close: () => context.close(),
+      list: async () => { await rail('[data-ship-pages]'); await s.idle() },
+      idle: () => page.waitForFunction(() => { const p = document.querySelector('section.pages:not([hidden]) [role=status]'); return p && !/Reading|Saving/.test(p.textContent) }),
+      told: text => page.waitForFunction(t => document.querySelector('section.pages [role=status]')?.textContent.includes(t), text).then(() => true, async () => { console.log('  said: ' + await pane.locator('[role=status]').innerText().catch(() => '')); return false }),
+      rows: () => pane.locator('[data-page-list] li').allInnerTexts().then(a => a.map(x => x.replace(/\s+/g, ' ').trim())),
+      title: pane.locator('[aria-label="Page title"]'), block: pane.locator('[data-page-block] textarea'), press: pane.locator('[data-page-save]'),
+      shoot: name => shots && page.screenshot({ path: path.join(shots, name + '.png') }),
+      errors: () => page.evaluate(() => [window.__press.errors, window.__hit ?? null]),
+      fits: () => page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth,
+        wide: [...document.querySelectorAll('section.pages *')].filter(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1).map(x => x.tagName),
+        small: [...document.querySelectorAll('section.pages button')].filter(x => x.getClientRects().length && x.getBoundingClientRect().height < (innerWidth < 768 ? 44 : 28)).map(x => x.innerText) })) }
+    return s
+  }
+  const part = async (name, fn) => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3).join(' ')) } }
+  const sound = async (name, s) => { const f = await s.fits(); check(name + ' fits, with full-size targets', f.over <= 0 && !f.wide.length && !f.small.length, f)
+    const e = await s.errors(); check(name + ' raises no error', !e[0].length && !e[1], e) }
+  try {
+    for (const width of [1440, 390]) await part('write ' + width, async () => {
+      const s = await visit({ width })
+      await s.list()
+      check(width + ' an empty list says so', await s.told('No Pages yet.'))
+      check(width + ' the list takes focus', await s.page.evaluate(() => document.activeElement.textContent) === 'Pages')
+      await s.pane.locator('[data-new-page]').click()
+      check(width + ' a new Page starts on its title', await s.title.evaluate(x => x === document.activeElement))
+      await s.page.keyboard.press('Meta+s')
+      check(width + ' an untitled Page asks for a title', await s.told('Add a title to save.') && !s.engine.calls.some(c => c[0] === 'save'))
+      await s.title.fill('Harbor notes')
+      await s.block.first().click(); await s.page.keyboard.type('Buoys are out.'); await s.page.keyboard.press('Enter'); await s.page.keyboard.type('Tide tables next.')
+      check(width + ' text not sent is a draft on this Mac', await s.told('Draft on this Mac') && !s.engine.pages.size)
+      await s.page.keyboard.press('Meta+s')
+      check(width + ' the shortcut saves', await s.told('Saved') && s.engine.pages.size === 1)
+      check(width + ' two blocks are saved', [...s.engine.pages.values()][0].at(-1).version.paragraphs.map(p => p.text).join('|') === 'Buoys are out.|Tide tables next.')
+      await sound(width + ' editor', s)
+      await s.page.keyboard.type(' Ask the harbor.'); await s.press.click()
+      check(width + ' an edit saves over it', await s.told('Saved') && [...s.engine.pages.values()][0].length === 2)
+      await s.pane.locator('[data-back]').click(); await s.idle()
+      await s.page.waitForSelector('[data-page-list] [data-page]')
+      check(width + ' the list shows the title and when', /^Harbor notes Saved /.test((await s.rows())[0]), await s.rows())
+      await sound(width + ' list', s)
+      check(width + ' saving left no draft behind', fs.readdirSync(path.join(s.hostDir, 'page-drafts-v1')).length === 0)
+      await s.close()
+    })
+
+    await part('navigation', async () => {
+      const s = await visit(), page = s.engine.write('Watch bill', 'First watch')
+      await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      await s.block.first().click(); await s.page.keyboard.press('End'); await s.page.keyboard.type(' is Ana')
+      await s.page.locator('[data-place=home] >> visible=true').click()
+      check('Home puts Pages away', await s.pane.isHidden() && await s.page.locator('[data-home-brief]').isVisible())
+      await s.list()
+      await s.page.waitForSelector('[data-draft]')
+      check('one row for a Page with a draft', (await s.rows()).join() === 'Watch bill Draft on this Mac', await s.rows())
+      await s.pane.locator('[data-draft]').click()
+      check('the text is still there', await s.block.first().inputValue() === 'First watch is Ana')
+      check('and was never sent', s.engine.pages.get(page).length === 1)
+      await s.pane.getByRole('button', { name: 'Discard draft' }).click()
+      check('discarding asks first', await s.pane.locator('[data-ask]').isVisible() && await s.page.evaluate(() => document.activeElement.textContent) === 'Keep')
+      await s.pane.getByRole('button', { name: 'Discard', exact: true }).click()
+      await s.told('Saved')
+      check('discarding goes back to the saved text', await s.block.first().inputValue() === 'First watch')
+      await s.close()
+    })
+
+    await part('quit', async () => {
+      const s = await visit()
+      await s.list(); await s.pane.locator('[data-new-page]').click()
+      await s.title.fill('Night orders'); await s.block.first().fill('Written just before quitting')
+      check('a quit waits for the draft', await s.page.evaluate(() => window.prepareClose()) === true)
+      await s.close()
+      const again = await visit({ engine: s.engine, hostDir: s.hostDir })
+      await again.list(); await again.page.waitForSelector('[data-draft]')
+      await again.pane.locator('[data-draft]').click()
+      check('the next start opens it', await again.block.first().inputValue() === 'Written just before quitting' && !s.engine.pages.size)
+      await again.press.click()
+      check('and saves it once', await again.told('Saved') && s.engine.pages.size === 1)
+      fs.rmSync(path.join(s.hostDir, 'page-drafts-v1'), { recursive: true }); fs.writeFileSync(path.join(s.hostDir, 'page-drafts-v1'), '')
+      await again.block.first().fill('Nowhere to keep this')
+      check('a draft that can’t be kept says so', await again.told('couldn’t keep a draft on this Mac'))
+      check('and stops the quit', await again.page.evaluate(() => window.prepareClose()) === false)
+      await again.close()
+    })
+
+    await part('unknown', async () => {
+      const s = await visit()
+      await s.list(); await s.pane.locator('[data-new-page]').click()
+      await s.title.fill('Lost reply'); await s.block.first().fill('Sent once')
+      s.engine.lose = 'reply'
+      await s.press.click()
+      check('a lost reply is never Saved', await s.told('Not confirmed as saved'))
+      check('it offers another try', await s.press.innerText() === 'Try again')
+      await s.shoot('unconfirmed-1440')
+      await s.block.first().fill('Written after the lost reply')
+      check('typing doesn’t hide that', await s.told('Not confirmed as saved'))
+      await s.press.click()
+      check('the retry settles the first save and keeps what followed', await s.told('Saved, except what you wrote since.'))
+      const saves = s.engine.calls.filter(c => c[0] === 'save')
+      check('with the same key and one Page', saves.length === 2 && saves[0][2] === saves[1][2] && saves[0][1] === saves[1][1] && s.engine.pages.size === 1)
+      await s.press.click()
+      check('then the rest saves', await s.told('Saved') && await s.page.waitForFunction(() => document.querySelector('section.pages [role=status]').textContent === 'Saved').then(() => true) && [...s.engine.pages.values()][0].length === 2)
+      await s.close()
+    })
+
+    for (const choice of ['mine', 'saved']) await part('conflict ' + choice, async () => {
+      const engine = pagesEngine(), page = engine.write('Rota', 'Ana, then Ben')
+      const one = await visit({ engine }), two = await visit({ engine })
+      for (const s of [one, two]) { await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved') }
+      await one.block.first().fill('Ana, then Cal'); await one.press.click(); await one.told('Saved')
+      await two.block.first().fill('Dee, then Ben ' + markup); await two.press.click()
+      await two.page.waitForSelector('[data-page-versions]')
+      const text = await two.pane.innerText()
+      check(choice + ': a conflict shows both and never Saved', text.includes('Dee, then Ben ' + markup) && text.includes('Ana, then Cal') && await two.pane.locator('[role=status]').innerText() !== 'Saved')
+      check(choice + ': markup in a version is only text', await two.pane.locator('img').count() === 0)
+      check(choice + ': focus lands on the choice', await two.page.evaluate(() => document.activeElement.textContent) === 'Choose a version')
+      await sound(choice + ' conflict', two)
+      await two.pane.locator(choice === 'mine' ? '[data-mine]' : '[data-use-saved]').click()
+      check(choice + ': the other becomes a draft', await two.told(choice === 'mine' ? 'The other version is a draft' : 'Your version is a draft'))
+      check(choice + ': the chosen text is shown', (await two.block.first().inputValue()).startsWith(choice === 'mine' ? 'Dee' : 'Ana, then Cal'))
+      check(choice + ': the Engine has the chosen text last', engine.pages.get(page).at(-1).version.paragraphs[0].text.startsWith(choice === 'mine' ? 'Dee' : 'Ana, then Cal'))
+      await two.pane.locator('[data-back]').click(); await two.page.waitForSelector('[data-draft]')
+      check(choice + ': both are in the list', (await two.rows()).length === 2, await two.rows())
+      await two.pane.locator('[data-draft]').click()
+      check(choice + ': the version not chosen is whole', (await two.block.first().inputValue()).startsWith(choice === 'mine' ? 'Ana, then Cal' : 'Dee, then Ben ' + markup))
+      await one.close(); await two.close()
+    })
+
+    await part('trouble', async () => {
+      const s = await visit()
+      s.engine.write('Saved earlier', 'Text')
+      s.engine.off = true
+      await s.list()
+      check('an Engine that isn’t there is named', await s.told('The Engine isn’t answering.'))
+      check('and offers another read', await s.pane.locator('[data-again]').isVisible())
+      await s.shoot('unreachable-1440')
+      await s.pane.locator('[data-new-page]').click(); await s.title.fill('While away'); await s.press.click()
+      check('a save it never got says why', await s.told('The Engine isn’t answering.') && !(await s.pane.locator('[role=status]').innerText()).startsWith('Saved'))
+      await s.pane.locator('[data-back]').click(); await s.page.waitForSelector('[data-draft]')
+      s.engine.off = false
+      await s.pane.locator('[data-again]').click(); await s.page.waitForSelector('[data-page]')
+      check('nothing is sent when it returns', s.engine.pages.size === 1, await s.rows())
+      s.engine.old = true
+      await s.list()
+      check('an Engine without Pages is named', await s.told('This Engine is older than Pages needs.'))
+      await s.shoot('old-engine-1440')
+      s.engine.old = false
+      await s.pane.locator('[data-new-page]').click(); await s.title.fill('Long'); await s.block.first().fill('x'.repeat(70000)); await s.press.click()
+      check('a refusal gives its reason', await s.told('Not saved. This Page is too long.'))
+      await s.close()
+    })
+
+    await part('search', async () => {
+      const engine = pagesEngine()
+      engine.write('Tide tables', 'High water at nine', markup); engine.write('Rope locker', 'Forty fathoms')
+      const s = await visit({ engine }), el = s.page.locator('[data-ship-search]')
+      const settled = text => s.page.waitForFunction(t => document.querySelector('[data-ship-search] [data-count]').textContent.includes(t), text)
+      await s.list(); await s.pane.locator('[data-new-page]').click(); await s.title.fill('Draft about tides'); await s.told('Draft on this Mac')
+      await s.rail('[data-ship-find]'); await settled('3 results found')
+      check('Search names Pages', await el.locator('input').getAttribute('aria-label') === 'Search Voyages and Pages')
+      await el.locator('input').fill('tide')
+      check('a saved Page is found and a draft is not', await el.locator('li').count() === 1 && (await el.locator('li').innerText()).includes('Tide tables'), await el.locator('li').allInnerTexts())
+      await el.locator('input').fill('barnacle')
+      check('no match says only that', await el.locator('[data-count]').innerText() === 'No results match “barnacle”.', await el.locator('[data-count]').innerText())
+      await el.locator('input').fill(''); await el.locator('[data-filter=page]').click()
+      check('Pages have a filter', await el.locator('li').count() === 2 && await el.locator('[data-count]').innerText() === '2 Pages found.', await el.locator('[data-count]').innerText())
+      await s.shoot('search-pages-1440')
+      await el.locator('input').fill('img onerror')
+      check('markup in a Page is only text there', await el.locator('li').count() === 1 && await el.locator('img').count() === 0 && (await s.errors())[1] === null)
+      await el.locator('li button').click(); await s.told('Saved')
+      check('a result opens its Page', await s.title.inputValue() === 'Tide tables' && await s.block.nth(1).inputValue() === markup)
+      await s.pane.locator('[data-back]').click()
+      check('Back returns to that result', await el.isVisible() && await s.page.evaluate(() => !!document.activeElement.dataset.foundKey))
+      engine.unreadable.add(engine.write('Out of reach', 'x'))
+      await s.page.keyboard.press('Escape'); await s.rail('[data-ship-find]')
+      await s.page.waitForFunction(() => document.querySelector('[data-ship-search] [data-gaps]').textContent.includes('One Page couldn’t be read'))
+      check('a Page it couldn’t read is said', true)
+      engine.off = true
+      await s.page.keyboard.press('Escape'); await s.rail('[data-ship-find]')
+      await s.page.waitForFunction(() => document.querySelector('[data-ship-search] [data-gaps]').textContent.includes('Pages couldn’t be read'))
+      check('and so is no Engine, with the records still there', await el.locator('li').count() === 1)
+      await s.shoot('search-no-pages-1440')
+      await s.close()
+    })
+
+    if (shots) for (const theme of ['midnight', 'fieldnotes']) for (const width of [1440, 1024, 390]) await part('render', async () => {
+      const engine = pagesEngine(), name = kind => `${kind}-${width}-${theme}`
+      engine.write('Tide tables', 'High water at nine'); engine.write('What the harbor office asked for, and what we told them', 'x')
+      const rota = engine.write('Watch rota', '## This week', 'Ana has the first watch and Ben has the second. Cal is ashore until Thursday, so the third is still open.', '- [x] Post the rota', '- [ ] Ask Dee about Friday', '> Two people on deck after dark.')
+      const s = await visit({ engine, width, theme })
+      await s.list(); await s.page.waitForSelector('[data-page]')
+      await s.pane.locator('[data-new-page]').click(); await s.title.fill('Night orders'); await s.told('Draft on this Mac')
+      await s.pane.locator('[data-back]').click(); await s.page.waitForSelector('[data-draft]'); await s.shoot(name('list')); await sound(name('list'), s)
+      await s.pane.locator(`[data-page="${rota}"]`).click(); await s.told('Saved'); await s.shoot(name('page')); await sound(name('page'), s)
+      await s.block.nth(1).fill('Ana has the first watch and Dee has the second.')
+      engine.edit(rota, 'Watch rota', 'This week', 'Ana has the first watch and Cal has the second.')
+      await s.told('Draft on this Mac'); await s.press.click(); await s.page.waitForSelector('[data-page-versions]')
+      await s.shoot(name('conflict')); await sound(name('conflict'), s)
+      await s.close()
+    })
+  } finally {
+    await browser.close()
+    for (const dir of dirs) fs.rmSync(dir, { recursive: true })
+  }
+  console.log(failed ? failed + ' failed' : 'all passed')
+  process.exit(failed ? 1 : 0)
+})()

@@ -2,17 +2,22 @@ import {
   changeBlock,
   insertBlock,
   newPage,
+  pageParts,
   removeBlock,
   renamePage,
   pageSave,
-  loadPage,
-  savePage,
+  restorePage,
+  settlePage,
   type BlockKind,
   type PageDocument,
-  type PageHost,
-  type Page,
+  type PageDraft,
+  type PageList,
+  type PageSaid,
+  type PagesPort,
+  type PageVersion,
 } from '../application/page-editor'
-export type { PageHost } from '../application/page-editor'
+import { rove } from '../components/rail'
+import { backHTML, conflictHTML, listTold, notSaved, pageRows, pageRowsHTML, pagesRailHTML } from '../components/pages'
 const labels: Record<BlockKind, string> = {
   paragraph: 'Paragraph',
   heading: 'Heading',
@@ -20,19 +25,100 @@ const labels: Record<BlockKind, string> = {
   quote: 'Quote',
 }
 const kinds = Object.keys(labels) as BlockKind[]
-export function pageDrafts(root: HTMLElement, tools: HTMLElement, host?: PageHost) {
-  const ship = host?.ship ?? 'draft'
-  const element = <K extends keyof HTMLElementTagNameMap>(tag: K, label = '') => {
-    const el = document.createElement(tag)
-    el.textContent = label
-    return el
+const element = <K extends keyof HTMLElementTagNameMap>(tag: K, label = '') => {
+  const el = document.createElement(tag)
+  el.textContent = label
+  return el
+}
+const button = (name: string, run: () => void) => {
+  const b = element('button', name)
+  b.type = 'button'
+  b.onclick = run
+  return b
+}
+
+// A title and its blocks, for the document `read` gives. Every edit goes through `write`.
+function writer(read: () => PageDocument, write: (doc: PageDocument) => void) {
+  const title = element('input')
+  title.placeholder = 'Untitled'
+  title.setAttribute('aria-label', 'Page title')
+  title.value = read().title
+  title.oninput = () => write(renamePage(read(), title.value))
+  const body = element('div')
+  // Focus goes to the start of a block, or to `at` within it.
+  function render(focus?: string, at = 0) {
+    body.replaceChildren()
+    for (const [i, b] of read().blocks.entries()) {
+      const line = element('div')
+      line.dataset.pageBlock = b.key
+      line.dataset.blockKind = labels[b.kind]
+      const picker = element('select')
+      picker.setAttribute('aria-label', 'Block ' + (i + 1) + ' type')
+      for (const kind of kinds) picker.add(new Option(labels[kind], labels[kind]))
+      picker.value = labels[b.kind]
+      picker.onchange = () => {
+        write(changeBlock(read(), b.key, kinds[picker.selectedIndex], read().blocks[i].text))
+        render(b.key)
+      }
+      const field = element('textarea')
+      field.rows = 1
+      field.placeholder = b.kind === 'paragraph' ? 'Start writing…' : labels[b.kind]
+      field.setAttribute('aria-label', labels[b.kind] + ' ' + (i + 1))
+      field.value = b.text
+      field.oninput = () => write(changeBlock(read(), b.key, b.kind, field.value))
+      field.onkeydown = (e) => {
+        if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+        const { selectionStart: start, selectionEnd: end, value } = field
+        const beside = (key: string, step: number) => body.querySelectorAll('textarea')[e.key === key ? i + step : -1]
+        const up = !start && !end ? beside('ArrowUp', -1) : undefined
+        const down = start === value.length ? beside('ArrowDown', 1) : undefined
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          const left = changeBlock(read(), b.key, b.kind, value.slice(0, start))
+          write(insertBlock(left, i + 1, b.kind === 'to-do' ? 'to-do' : 'paragraph', value.slice(end)))
+          render(read().blocks[i + 1].key)
+        } else if (e.key === 'Backspace' && !start && !end && i) {
+          // At its start, a block joins the one before it.
+          e.preventDefault()
+          const before = read().blocks[i - 1]
+          write(removeBlock(value ? changeBlock(read(), before.key, before.kind, before.text + value) : read(), b.key))
+          render(before.key, before.text.length)
+        } else if (up || down) {
+          e.preventDefault()
+          ;(up ?? down)!.focus()
+        }
+      }
+      line.append(picker)
+      if (b.kind === 'to-do') {
+        const check = element('input')
+        check.type = 'checkbox'
+        check.checked = b.done
+        check.setAttribute('aria-label', 'Completed task ' + (i + 1))
+        check.onchange = () =>
+          write(changeBlock(read(), b.key, b.kind, read().blocks[i].text, check.checked))
+        line.append(check)
+      }
+      line.append(field)
+      body.append(line)
+      if (focus === b.key) {
+        field.focus()
+        field.setSelectionRange(at, at)
+      }
+    }
   }
-  const button = (name: string, run: () => void) => {
-    const b = element('button', name)
-    b.type = 'button'
-    b.onclick = run
-    return b
+  title.onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault()
+      body.querySelector('textarea')?.focus()
+    }
   }
+  render()
+  return { title, body, render }
+}
+
+type Page = { id: string; doc: PageDocument; source: string }
+// Without a Pages host: drafts in this window only.
+export function pageDrafts(root: HTMLElement, tools: HTMLElement) {
   const sheet = element('dialog')
   sheet.dataset.pageLibrary = ''
   sheet.setAttribute('aria-label', 'Pages')
@@ -44,18 +130,9 @@ export function pageDrafts(root: HTMLElement, tools: HTMLElement, host?: PageHos
   search.placeholder = 'Find a page'
   search.setAttribute('aria-label', 'Find a page')
   const close = button('Close', () => sheet.close())
-  const info = element(
-    'p',
-    host
-      ? 'Save to keep changes on this Ship.'
-      : 'Drafts stay in this window only. Copy your work before quitting. Nothing is sent.',
-  )
+  const info = element('p', 'Drafts stay in this window only. Copy your work before quitting. Nothing is sent.')
   const pages: Page[] = []
   let selected: Page | undefined
-  let generation = 0
-  sheet.addEventListener('close', () => {
-    generation++
-  })
   function index() {
     const q = search.value.trim().toLowerCase()
     list.replaceChildren()
@@ -74,89 +151,15 @@ export function pageDrafts(root: HTMLElement, tools: HTMLElement, host?: PageHos
     if (q && !list.childElementCount) list.textContent = 'No matching pages'
   }
 
-  async function save(page: Page, adapter: PageHost) {
-    await savePage(page, adapter, crypto.randomUUID(), () => open(page))
-    if (selected === page && area.querySelector('[aria-label="Page title"]')) open(page, !sheet.open)
-    else index()
-  }
-  function open(page: Page, hidden = false) {
-    generation++
+  function open(page: Page) {
     selected = page
     area.dataset.localPage = page.id
     index()
-    const title = element('input')
-    title.placeholder = 'Untitled'
-    title.setAttribute('aria-label', 'Page title')
-    title.value = page.doc.title
-    const status = element('p', page.outcome)
-    status.setAttribute('role', 'status')
-    const update = (doc: PageDocument) => {
-      generation++
+    const { title, body, render } = writer(() => page.doc, (doc) => {
       page.doc = doc
-      if (page.outcome && !page.conflict) status.textContent = page.outcome = ''
       index()
-    }
-    title.oninput = () => update(renamePage(page.doc, title.value))
-    const body = element('div')
-    function render(focus?: string) {
-      body.replaceChildren()
-      for (const [i, b] of page.doc.blocks.entries()) {
-        const line = element('div')
-        line.dataset.pageBlock = b.key
-        line.dataset.blockKind = labels[b.kind]
-        const picker = element('select')
-        picker.setAttribute('aria-label', 'Block ' + (i + 1) + ' type')
-        for (const kind of kinds) picker.add(new Option(labels[kind], labels[kind]))
-        picker.value = labels[b.kind]
-        picker.onchange = () => {
-          update(changeBlock(page.doc, b.key, kinds[picker.selectedIndex], page.doc.blocks[i].text))
-          render(b.key)
-        }
-        const field = element('textarea')
-        field.rows = 1
-        field.placeholder = b.kind === 'paragraph' ? 'Start writing…' : labels[b.kind]
-        field.setAttribute('aria-label', labels[b.kind] + ' ' + (i + 1))
-        field.value = b.text
-        field.oninput = () => update(changeBlock(page.doc, b.key, b.kind, field.value))
-        field.onkeydown = (e) => {
-          if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !e.metaKey && !e.ctrlKey) {
-            e.preventDefault()
-            const left = changeBlock(page.doc, b.key, b.kind, field.value.slice(0, field.selectionStart))
-            update(
-              insertBlock(
-                left,
-                i + 1,
-                b.kind === 'to-do' ? 'to-do' : 'paragraph',
-                field.value.slice(field.selectionEnd),
-              ),
-            )
-            render(page.doc.blocks[i + 1].key)
-          } else if (e.key === 'Backspace' && !e.isComposing && !field.value && i) {
-            e.preventDefault()
-            update(removeBlock(page.doc, b.key))
-            render(page.doc.blocks[i - 1].key)
-          }
-        }
-        line.append(picker)
-        if (b.kind === 'to-do') {
-          const check = element('input')
-          check.type = 'checkbox'
-          check.checked = b.done
-          check.setAttribute('aria-label', 'Completed task ' + (i + 1))
-          check.onchange = () =>
-            update(changeBlock(page.doc, b.key, b.kind, page.doc.blocks[i].text, check.checked))
-          line.append(check)
-        }
-        line.append(field)
-        body.append(line)
-        if (focus === b.key) {
-          field.focus()
-          field.setSelectionRange(0, 0)
-        }
-      }
-    }
+    })
     const copy = button('Select Markdown', () => {
-      generation++
       const text = element('textarea')
       text.readOnly = true
       text.setAttribute('aria-label', 'Markdown to copy')
@@ -184,76 +187,19 @@ export function pageDrafts(root: HTMLElement, tools: HTMLElement, host?: PageHos
     area.replaceChildren(title)
     if (page.source) area.append(element('small', page.source))
     const add = button('+ Add block', () => {
-      update(insertBlock(page.doc, page.doc.blocks.length, 'paragraph'))
+      page.doc = insertBlock(page.doc, page.doc.blocks.length, 'paragraph')
       render(page.doc.blocks.at(-1)!.key)
     })
     area.append(body, add, copy)
-    render()
-    if (host) {
-      if (page.source) status.textContent = 'Linked annotations and issue drafts stay in this window only.'
-      else {
-        const commit = button('Save', () => void save(page, host))
-        commit.disabled = !!page.pending || !!page.conflict
-        area.append(commit)
-      }
-      area.append(status)
-      if (page.conflict) {
-        for (const [label, version] of [
-          ['Saved version', page.conflict.current],
-          ['Original version', page.conflict.base],
-        ] as const) {
-          const details = element('details')
-          const source = version.base!
-          details.append(
-            element('summary', label + ' · ' + source.title),
-            element('pre', source.paragraphs.map((p) => p.text).join('\n\n')),
-          )
-          area.append(details)
-        }
-      }
-      if (page.pending) {
-        for (const control of area.querySelectorAll<
-          HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
-        >('input,textarea,select'))
-          control.disabled = true
-        add.disabled = true
-      }
-    }
-    title.onkeydown = (e) => {
-      if (e.key === 'Enter' && !e.isComposing) {
-        e.preventDefault()
-        body.querySelector('textarea')?.focus()
-      }
-    }
-    if (hidden) return
     if (!sheet.open) sheet.showModal()
-    if (page.pending) copy.focus()
-    else if (page.doc.title) body.querySelector('textarea')?.focus()
+    if (page.doc.title) body.querySelector('textarea')?.focus()
     else title.focus()
   }
   function create(title = '', source = '') {
     search.value = ''
-    const page = { id: crypto.randomUUID(), source, doc: insertBlock(newPage(ship, title), 0, 'paragraph') }
+    const page = { id: crypto.randomUUID(), source, doc: insertBlock(newPage('draft', title), 0, 'paragraph') }
     pages.unshift(page)
     open(page)
-  }
-  async function read(page: string) {
-    if (!host || host.ship !== ship || pages.some((p) => p.pending)) return false
-    const existing = pages.find((p) => p.doc.base?.page === page)
-    if (existing) {
-      open(existing)
-      return true
-    }
-    const ticket = ++generation
-    try {
-      const loaded = await loadPage(host, ship, page)
-      if (ticket !== generation) return false
-      pages.unshift(loaded)
-      open(loaded)
-      return true
-    } catch {
-      return false
-    }
   }
   search.oninput = index
   sidebar.append(
@@ -276,5 +222,442 @@ export function pageDrafts(root: HTMLElement, tools: HTMLElement, host?: PageHos
       search.focus()
     }),
   )
-  return Object.assign(create, { read })
+  return create
+}
+
+// One Page being written. `saved` is the text of the revision it stands on, unknown for a
+// draft reopened from this Mac. `kept` is the text last kept on this Mac.
+type Writing = {
+  id: string
+  page: string | null
+  base: number
+  doc: PageDocument
+  saved?: string
+  kept?: string
+  // This Mac may hold a draft of it.
+  filed: boolean
+  // Said about the last action, until the next edit.
+  note: string
+  failed: boolean
+  pending: boolean
+  sending?: Promise<void>
+  conflict?: PageVersion
+}
+type Back = { label: string; run: () => void }
+const wording = (title: string, texts: readonly string[]) => JSON.stringify([title, texts])
+const textOf = (w: Writing) => wording(w.doc.title, pageParts(w.doc).map((p) => p.text))
+const dirty = (w: Writing) => w.pending || !!w.conflict || w.saved !== textOf(w)
+// Safe to let go of: nothing under way, and any unsaved text is kept on this Mac.
+const safe = (w: Writing) => !w.sending && (!dirty(w) || w.kept === textOf(w))
+const sent = ({ id, page, base, doc }: Writing): PageDraft => ({ id, page, base, title: doc.title, parts: pageParts(doc) })
+const settle = (w: Writing, page: string | null, base: number, ids: Map<string, string | null>) => {
+  w.page = page
+  w.base = base
+  w.doc = settlePage(w.doc, ids)
+}
+const KEEP = 400
+
+// The owner's Pages in the main area: the list, and one Page being written. `leaving`
+// puts the page shown away, or refuses.
+export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => Promise<boolean>) {
+  const get = (s: string) => root.querySelector<HTMLElement>(s)!
+  const main = get('main'), path = get('.current')
+  const others = [get('.private'), get('.page'), ...root.querySelectorAll<HTMLElement>('section.journey, section.crew')]
+  const pane = element('section')
+  pane.className = 'pages'
+  pane.hidden = true
+  pane.setAttribute('aria-label', 'Pages')
+  main.append(pane)
+  const link = element('li')
+  link.className = 'nav'
+  link.tabIndex = -1
+  link.setAttribute('role', 'treeitem')
+  link.dataset.shipPages = ''
+  link.innerHTML = pagesRailHTML
+  ;(root.querySelector('nav [data-ship-find]') ?? get('nav [data-place=home]')).after(link)
+
+  // Every Page whose text this Mac can't be trusted with yet, and the one shown.
+  const live = new Map<string, Writing>()
+  let shown: Writing | undefined
+  let back: Back | undefined
+  let list: PageList | undefined
+  let asked = 0, turn = 0
+  let refreshStatus = () => {}
+
+  // Drafts are kept one at a time, in order.
+  let keeping = Promise.resolve()
+  let timer = 0
+  const keep = (w: Writing) => (keeping = keeping.then(async () => {
+    const text = textOf(w)
+    if (!dirty(w)) {
+      // Back to the saved text: no draft is left behind.
+      if (w.filed && !w.sending && (await port.discard(w.id).catch(() => undefined))?.state === 'dropped') renew(w)
+    } else if (w.kept !== text) {
+      const said = await port.keep(sent(w)).catch(() => undefined)
+      if (said?.state === 'kept') {
+        w.kept = text
+        w.filed = true
+      }
+      w.failed = said?.state !== 'kept' && !w.sending
+    }
+    settled(w)
+  }))
+  // The host never takes text for a draft that was dropped, so what follows is a new one.
+  function renew(w: Writing) {
+    live.delete(w.id)
+    w.id = crypto.randomUUID()
+    w.kept = undefined
+    w.filed = false
+    live.set(w.id, w)
+  }
+  function settled(w: Writing) {
+    if (w !== shown && safe(w)) live.delete(w.id)
+    if (w === shown) refreshStatus()
+    else if (!shown && !pane.hidden) drawRows()
+  }
+  const soon = (w: Writing) => {
+    clearTimeout(timer)
+    timer = setTimeout(() => void keep(w), KEEP)
+  }
+  // True once every unsaved word is kept. A save under way is waited for first.
+  async function flush() {
+    clearTimeout(timer)
+    for (const w of [...live.values()]) {
+      await w.sending
+      await keep(w)
+    }
+    return [...live.values()].every(safe)
+  }
+
+  // Called from the press itself, which is what lets the save through.
+  function save(w: Writing, mine = false) {
+    if (w.sending) return
+    if (!mine && !w.pending) {
+      if (!w.doc.title.trim()) {
+        w.note = 'Add a title to save.'
+        refreshStatus()
+        return pane.querySelector<HTMLElement>('[aria-label="Page title"]')?.focus()
+      }
+      if (!dirty(w)) return
+    }
+    clearTimeout(timer)
+    w.note = ''
+    w.filed = true
+    w.sending = port.save(sent(w), mine).catch((): PageSaid => ({ state: 'unknown', pending: true })).then((said) => {
+      w.sending = undefined
+      const from = w.conflict
+      if (said.state === 'saved' && said.version && said.keys) {
+        const { version, keys } = said
+        settle(w, version.page, version.revision, new Map(keys.map((key, i) => [key, version.paragraphs[i].id])))
+        w.saved = wording(version.title, version.paragraphs.map((p) => p.text))
+        w.pending = false
+        w.conflict = undefined
+        w.kept = undefined
+        w.note = dirty(w) ? 'Saved, except what you wrote since.' : from ? 'Saved. The other version is a draft on this Mac.' : ''
+      } else {
+        if (said.draft) settle(w, said.draft.page, said.draft.base, new Map(said.draft.parts.map((p) => [p.key, p.id])))
+        w.conflict = said.state === 'conflict' ? said.current : ['unsent', 'unkept', 'stale'].includes(said.state) ? from : undefined
+        w.pending = said.pending ?? w.pending
+        w.note = said.state === 'conflict' ? '' : notSaved(said)
+      }
+      // The host may have moved the draft on, so this text is kept again.
+      if (dirty(w) && !w.conflict) w.kept = undefined
+      if (w === shown && (from || w.conflict)) draw(true)
+      void keep(w)
+      if (!shown && !pane.hidden) void refresh()
+    })
+    refreshStatus()
+  }
+
+  function draw(focus = false) {
+    if (shown) drawPage(shown, focus)
+    else drawList(focus)
+  }
+  function statusOf(w: Writing) {
+    if (w.sending) return 'Saving…'
+    if (w.failed) return 'Not saved, and Marlotte couldn’t keep a draft on this Mac. Copy your text before you quit.'
+    if (w.note) return w.note
+    if (w.pending) return 'Not confirmed as saved.'
+    if (dirty(w)) return w.kept === undefined ? 'Not saved' : 'Draft on this Mac'
+    return w.page ? 'Saved' : ''
+  }
+  function drawPage(w: Writing, focus: boolean) {
+    const box = element('div')
+    const bar = element('div')
+    bar.dataset.pagesBar = ''
+    const home = back ?? { label: 'Pages', run: () => void visit() }
+    const leave = button('', home.run)
+    leave.dataset.back = ''
+    leave.innerHTML = backHTML(home.label)
+    const status = element('p')
+    status.setAttribute('role', 'status')
+    const press = button('Save', () => save(w))
+    const drop = button('Discard draft', () => {
+      const ask = element('div')
+      ask.dataset.ask = ''
+      const stay = button('Keep', () => { ask.replaceWith(drop); refreshStatus(); drop.focus() })
+      ask.append(element('span', w.page ? 'Go back to the saved version?' : 'Discard this draft?'), button('Discard', () => void discard(w)), stay)
+      drop.replaceWith(ask)
+      stay.focus()
+    })
+    let field: HTMLElement | undefined
+    box.addEventListener('focusout', (e) => { if ((e.target as Element).matches('textarea,[aria-label="Page title"]')) field = e.target as HTMLElement })
+    refreshStatus = () => {
+      const said = statusOf(w)
+      if (status.textContent !== said) status.textContent = said
+      status.toggleAttribute('data-note', !w.sending && (w.failed || w.pending || !!w.note))
+      box.dataset.pageEditor = press.dataset.pageSave = w.id
+      press.textContent = w.pending ? 'Try again' : 'Save'
+      // With nothing to save there is no Save, and the caret goes back to the text.
+      const idle = !!w.conflict || !(dirty(w) || w.sending)
+      if (idle && !w.conflict && document.activeElement === press) (field ?? box.querySelector('textarea'))?.focus({ preventScroll: true })
+      press.hidden = idle
+      if (w.sending) press.setAttribute('aria-disabled', 'true')
+      else press.removeAttribute('aria-disabled')
+      drop.hidden = !dirty(w) || w.pending || !!w.sending || !!w.conflict
+    }
+    bar.append(leave, status, drop, press)
+    box.append(bar)
+    if (w.conflict) {
+      const choice = element('div')
+      choice.innerHTML = conflictHTML(w.id, w.doc.title, pageParts(w.doc).map((p) => p.text), w.conflict)
+      choice.querySelector<HTMLButtonElement>('[data-page-save]')!.onclick = () => save(w, true)
+      choice.querySelector<HTMLButtonElement>('[data-use-saved]')!.onclick = () => void takeSaved(w)
+      box.append(choice)
+      pane.replaceChildren(box)
+      if (focus) choice.querySelector<HTMLElement>('h1')!.focus({ preventScroll: true })
+    } else {
+      const { title, body, render } = writer(() => w.doc, (doc) => {
+        w.doc = doc
+        w.note = ''
+        soon(w)
+        refreshStatus()
+      })
+      const add = button('+ Add block', () => {
+        w.doc = insertBlock(w.doc, w.doc.blocks.length, 'paragraph')
+        render(w.doc.blocks.at(-1)!.key)
+        soon(w)
+        refreshStatus()
+      })
+      add.dataset.add = ''
+      box.append(title, body, add)
+      pane.replaceChildren(box)
+      if (focus) (w.doc.title ? body.querySelector('textarea') ?? title : title).focus({ preventScroll: true })
+    }
+    box.onkeydown = (e) => {
+      if (e.key === 's' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+        e.preventDefault()
+        if (!e.repeat && !w.conflict) save(w)
+      }
+    }
+    refreshStatus()
+  }
+
+  async function discard(w: Writing) {
+    if (w.sending) return
+    clearTimeout(timer)
+    await keeping
+    const said = await port.discard(w.id).catch(() => undefined)
+    // Text this Mac never kept has no draft to drop.
+    if (said?.state !== 'dropped' && w.filed) {
+      w.note = 'Couldn’t discard this draft. Try again.'
+      if (w === shown) draw(true)
+      return
+    }
+    live.delete(w.id)
+    if (w !== shown) return
+    shown = undefined
+    if (w.page) await openPage(w.page, back)
+    else await visit()
+  }
+  async function takeSaved(w: Writing) {
+    if (w.sending) return
+    await keep(w)
+    const said = await port.useSaved(sent(w)).catch(() => undefined)
+    if (said?.state !== 'ok' || !said.version) {
+      w.note = 'Couldn’t keep your draft on this Mac, so nothing changed. Try again.'
+      return refreshStatus()
+    }
+    live.delete(w.id)
+    if (w !== shown) return
+    const next = writing(said.version)
+    next.note = 'Your version is a draft on this Mac.'
+    show(next)
+  }
+
+  const blank = (doc: PageDocument) => (doc.blocks.length ? doc : insertBlock(doc, 0, 'paragraph'))
+  function writing(v?: PageVersion): Writing {
+    const doc = blank(v ? restorePage(v.ship, v.title, v.paragraphs.map((p) => ({ key: p.id, ...p }))) : newPage('draft'))
+    const w: Writing = { id: crypto.randomUUID(), page: v?.page ?? null, base: v?.revision ?? 0, doc, filed: false, note: '', failed: false, pending: false }
+    w.saved = textOf(w)
+    return w
+  }
+  function show(w: Writing) {
+    live.set(w.id, w)
+    shown = w
+    draw(true)
+    main.scrollTop = 0
+  }
+  function putAway() {
+    const w = shown
+    shown = undefined
+    refreshStatus = () => {}
+    if (!w) return
+    clearTimeout(timer)
+    void keep(w)
+  }
+  // Shows this pane, or false when the page shown must stay or something newer was opened.
+  async function enter() {
+    const mine = ++turn
+    if (!(await leaving()) || mine !== turn) return false
+    putAway()
+    pane.hidden = false
+    for (const el of others) el.hidden = true
+    path.removeAttribute('data-word')
+    path.textContent = 'Pages'
+    get('[data-crumb]').hidden = get('[data-crumb-gap]').hidden = true
+    for (const el of root.querySelectorAll('[data-place],[data-link],nav [role=treeitem][aria-current]')) el.removeAttribute('aria-current')
+    link.setAttribute('aria-current', 'page')
+    rove(get('nav [role=tree]'))
+    return true
+  }
+
+  function drawRows() {
+    const box = pane.querySelector<HTMLElement>('[data-page-list]')
+    if (!box) return
+    const held = [...live.values()].filter((w) => dirty(w) || w.sending).map((w) => ({ id: w.id, page: w.page, title: w.doc.title,
+      note: w.sending ? 'Saving…' : w.pending ? 'Not confirmed as saved' : w.kept === undefined ? 'Not saved' : 'Draft on this Mac' }))
+    const rows = pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, held)
+    const html = pageRowsHTML(rows)
+    if (box.innerHTML !== html) {
+      const at = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-page-list] button')?.dataset
+      box.innerHTML = html
+      if (at) row(at.draft, at.page)?.focus({ preventScroll: true })
+    }
+    box.hidden = !rows.length
+    const told = listTold(list, rows.length).join(' '), said = pane.querySelector<HTMLElement>('[role=status]')!
+    if (said.textContent !== told) said.textContent = told
+    pane.querySelector<HTMLElement>('[data-again]')!.hidden = !list || (list.state === 'ok' && list.unreadable === 0)
+  }
+  const row = (draft?: string, page?: string) =>
+    [...pane.querySelectorAll<HTMLElement>('[data-page-list] button')].find((b) => (draft && b.dataset.draft === draft) || (page && b.dataset.page === page))
+  function drawList(focus: boolean) {
+    const h1 = element('h1', 'Pages')
+    h1.tabIndex = -1
+    const head = element('div')
+    head.dataset.pagesBar = ''
+    const make = button('New Page', () => void create())
+    make.dataset.newPage = ''
+    head.append(h1, make)
+    const said = element('p')
+    said.setAttribute('role', 'status')
+    const again = button('Try again', () => void refresh())
+    again.dataset.again = ''
+    const box = element('ul')
+    box.dataset.pageList = ''
+    box.onclick = (e) => {
+      const at = (e.target as Element).closest<HTMLElement>('button')?.dataset
+      if (at?.draft) void openDraft(at.draft)
+      else if (at?.page) void openPage(at.page)
+    }
+    pane.replaceChildren(head, said, again, box)
+    drawRows()
+    if (focus) h1.focus({ preventScroll: true })
+  }
+  async function refresh() {
+    const mine = ++asked
+    await keeping
+    const next = await port.list().catch((): PageList => ({ state: 'unavailable', drafts: [], unreadable: null }))
+    // An older answer never lands on a newer one.
+    if (mine !== asked) return
+    list = next
+    if (!shown && !pane.hidden) drawRows()
+  }
+  // The list, with focus on the row just left when there is one.
+  async function visit() {
+    const from = shown
+    if (!(await enter())) return
+    back = undefined
+    draw(true)
+    main.scrollTop = 0
+    await refresh()
+    if (from && !shown && document.activeElement === pane.querySelector('h1')) row(from.id, from.page ?? undefined)?.focus()
+  }
+  function lost(text: string) {
+    const said = pane.querySelector<HTMLElement>('[role=status]')
+    if (!shown && said) said.textContent = text
+  }
+  async function openDraft(id: string, from?: Back) {
+    const held = live.get(id), mine = turn
+    const said = held ? undefined : await port.draft(id).catch(() => ({ state: 'failed' as const }))
+    if (mine !== turn || !(await enter())) return
+    back = from
+    if (held) return show(held)
+    if (said?.state !== 'ok') {
+      draw(true)
+      await refresh()
+      return lost(said?.state === 'gone' ? 'That draft is gone. It was saved or discarded.' : 'Couldn’t open that draft. Try again.')
+    }
+    const { draft: d, pending, conflict } = said
+    const doc = blank(restorePage('draft', d.title, d.parts))
+    const w: Writing = { ...d, doc, filed: true, note: '', failed: false, pending, conflict: conflict ?? undefined }
+    w.kept = textOf(w)
+    show(w)
+  }
+  // A Page with a draft on this Mac opens that draft, so there is never a second one.
+  async function openPage(page: string, from?: Back) {
+    const held = [...live.values()].find((w) => w.page === page && w !== shown)
+    if (held) return openDraft(held.id, from)
+    const mine = turn
+    await keeping
+    const now = await port.list().catch(() => undefined)
+    const draft = now?.drafts.find((d) => d.page === page)
+    if (mine !== turn) return
+    if (draft) return openDraft(draft.id, from)
+    const said = await port.read(page).catch(() => ({ state: 'unavailable' as const }))
+    if (mine !== turn || !(await enter())) return
+    back = from
+    if (said.state === 'ok') return show(writing(said.version))
+    draw(true)
+    await refresh()
+    lost('Couldn’t open that Page. Try again.')
+  }
+  async function create(title = '', source = '') {
+    if (!(await enter())) return
+    back = undefined
+    const w = writing()
+    if (title) w.doc = renamePage(source ? insertBlock(w.doc, 0, 'quote', source) : w.doc, title)
+    show(w)
+    if (title) {
+      pane.querySelectorAll('textarea')[source ? 1 : 0]?.focus()
+      void keep(w)
+    }
+  }
+  link.onclick = () => void visit()
+  // Another page shown, by any route, puts Pages away with its text kept.
+  const away = new MutationObserver(() => {
+    if (pane.hidden || others.every((el) => el.hidden)) return
+    turn++
+    putAway()
+    pane.hidden = true
+    pane.replaceChildren()
+    link.removeAttribute('aria-current')
+    rove(get('nav [role=tree]'))
+  })
+  for (const el of others) away.observe(el, { attributes: true, attributeFilter: ['hidden'] })
+  window.addEventListener('focus', () => { if (!pane.hidden && !shown) void refresh() })
+  return {
+    create, openPage,
+    // Nothing typed after the last keep can be lost to a quit.
+    async close() {
+      pane.inert = true
+      return flush()
+    },
+    // A quit that stopped because a draft couldn't be kept shows that draft.
+    resume() {
+      pane.inert = false
+      const w = [...live.values()].find((w) => w.failed)
+      if (w && w !== shown) void openDraft(w.id)
+    },
+  }
 }

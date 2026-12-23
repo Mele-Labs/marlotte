@@ -3,6 +3,7 @@ import {
   pageConflict,
   pageSave,
   type PageDocument,
+  type PagePart,
   type PageReceipt,
   type PageSave,
   type PageVersion,
@@ -22,10 +23,44 @@ export {
   newPage,
   removeBlock,
   renamePage,
+  pageParts,
   pageSave,
+  readBlock,
+  restorePage,
+  settlePage,
   type BlockKind,
   type PageDocument,
+  type PagePart,
+  type PageVersion,
 } from '../model/page'
+
+// The owner's Pages through the trusted host, which holds the keys, the drafts on this
+// Mac and every unanswered save. This view names a draft and sends its text.
+export type PageDraft = { id: string; page: string | null; base: number; title: string; parts: PagePart[] }
+export type ListedPage = { page: string; title: string; revision: number; saved_at: string }
+export type ListedDraft = { id: string; page: string | null; title: string; at: number; pending: boolean; conflict: boolean }
+export type PageTrouble = 'unavailable' | 'unsupported' | 'refused'
+export type PageList = { state: 'ok' | PageTrouble; pages?: ListedPage[]; drafts: ListedDraft[]; unreadable: number | null }
+export type FoundPages = { state: 'ok'; unread: number; pages: (ListedPage & { paragraphs: string[] })[] } | { state: PageTrouble }
+export type PageSaid = {
+  state: 'saved' | 'conflict' | 'unknown' | PageTrouble | 'unsent' | 'unkept' | 'stale'
+  pending?: boolean
+  code?: string
+  draft?: PageDraft
+  version?: PageVersion
+  keys?: string[]
+  current?: PageVersion
+}
+export type PagesPort = {
+  list(): Promise<PageList>
+  read(page: string, revision?: number): Promise<{ state: 'ok'; version: PageVersion } | { state: PageTrouble }>
+  search(): Promise<FoundPages>
+  draft(id: string): Promise<{ state: 'ok'; draft: PageDraft; pending: boolean; conflict: PageVersion | null } | { state: 'gone' | 'failed' }>
+  keep(draft: PageDraft): Promise<{ state: 'kept' | 'stale' | 'failed' }>
+  discard(id: string): Promise<{ state: 'dropped' | 'held' | 'failed' }>
+  useSaved(draft: PageDraft): Promise<{ state: 'ok' | 'failed'; version?: PageVersion }>
+  save(draft: PageDraft, mine?: boolean): Promise<PageSaid>
+}
 
 export type Page = {
   id: string
