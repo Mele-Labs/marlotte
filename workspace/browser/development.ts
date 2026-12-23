@@ -4,6 +4,8 @@ import type { PageList, PagesPort } from '../application/page-editor'
 import { caution, countText, FILTERS, findHTML, foundHTML, gaps, key, listed, PAGE, pageGaps, pageReader, PAGES, resultHTML, rows, search, words, type Found, type FoundPages, type ShipRecords } from '../components/ship-search'
 import { homeCrew } from '../components/home-crew'
 import { homePagesHTML } from '../components/pages'
+import { harborScene } from '../components/life'
+import { life } from './life'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
 import { corrections, inboxLabel, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
@@ -165,6 +167,7 @@ function sessionActivity(root: HTMLElement, view?: CrewView) {
 declare const art: Record<string, string> | undefined
 const port = window.development
 const root = document.querySelector<HTMLElement>('main-host')!
+life(root)
 // A hidden frame can keep playing. Destroy its browsing context on close
 // or departure without granting the host access to the isolated player.
 new MutationObserver(changes => {
@@ -1531,6 +1534,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   pane.className = 'journey'
   pane.hidden = true
   pane.tabIndex = -1
+  main.insertAdjacentHTML('afterbegin', harborScene())
   main.append(pane)
   const heading = document.createElement('h2')
   heading.textContent = 'Voyages'
