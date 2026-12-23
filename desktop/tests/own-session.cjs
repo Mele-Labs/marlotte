@@ -312,6 +312,9 @@ test('words nobody saw kept are one message however they go again, and Claude Co
     me.crew.deaf = true
     assert.deepEqual(await me.say('Add a reminder'), { refused: 'record' })
     me.crew.deaf = false
+    const kept = () => fs.readFileSync(path.join(me.dir, 'first-mate.own.json'), 'utf8')
+    assert.equal(JSON.parse(kept()).owed.length, 1)
+    assert.doesNotMatch(kept(), /Add a reminder/)
     me = await between(me)
     assert.deepEqual(await me.say('Add a reminder'), { ok: true })
     await me.idle()
@@ -326,6 +329,7 @@ test('words nobody saw kept are one message however they go again, and Claude Co
     await me.say('Add a reminder')
     await me.idle()
     assert.equal(me.crew.messages.filter(m => m.body === 'Add a reminder').length, 2, name)
+    await me.until('nothing left on this Mac', () => JSON.parse(kept()).owed.length === 0)
   }
 })
 
@@ -369,6 +373,7 @@ test('a reply the Engine didn’t keep outlives a new conversation, and stays be
   await back.until('it to be kept', p => p.items.some(i => i.text === want[3]) && !p.items.some(i => i.unrecorded))
   assert.deepEqual(kinds(back), want)
   assert.deepEqual(back.crew.messages.map(m => m.body), want.slice(0, 4))
+  assert.doesNotMatch(fs.readFileSync(path.join(back.dir, 'first-mate.own.json'), 'utf8'), /Hello again/)
   await back.s.close()
   back = await session('owed')
   await back.read()

@@ -14,8 +14,8 @@
 // What is said is the Engine's (own-engine.cjs): the owner's words are kept there before Claude Code is
 // given them, and each reply as soon as it is whole. What was done is in Claude Code's own record
 // (own-transcript.cjs). <role>.own.json, in the host folder, holds only what to go back to: the session,
-// its project, folder and mode, which claim holds the role, and anything said that the Engine isn't known
-// to have yet.
+// its project, folder and mode, which claim holds the role, and until the Engine is known to have them, a
+// reply or a digest of the owner's words.
 const fs = require('node:fs')
 const os = require('node:os')
 const { join, isAbsolute, basename } = require('node:path')
@@ -37,7 +37,8 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const wait = ms => new Promise(go => setTimeout(go, ms).unref())
 // What Claude Code is told a message is, from what the Engine calls it, so that its record says which
 // message it had.
-const uuidOf = message => createHash('sha256').update(message).digest('hex').replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/, '$1-$2-4$3-a$4-$5')
+const digest = words => createHash('sha256').update(words).digest('hex')
+const uuidOf = message => digest(message).replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/, '$1-$2-4$3-a$4-$5')
 const need = (ok, why = 'Unavailable') => { if (!ok) throw Error(why) }
 const cut = s => s.length > SHOWN ? s.slice(0, SHOWN) + `\n… ${s.length - SHOWN} more characters` : s
 
@@ -150,6 +151,7 @@ function open(cfg, o) {
   // ---- What the Engine keeps ----
   // `owed` is what was said and isn't known to be there: it is written down before the Engine is asked, and
   // goes again under the same key until the Engine answers. So the Engine decides, once, what was said.
+  // Of the owner's words only a digest is written, enough to know them if they are sent again.
   // `late` is when a message was really said, for one the Engine was given afterwards.
   function owe(r, who, { id, text, at }) { const o = { id, who, text, at }; r.owed.push(o); save(r); return o }
   function paid(r, o) { r.owed = r.owed.filter(x => x !== o); save(r) }
@@ -582,8 +584,8 @@ function open(cfg, o) {
     const more = { ...(images.length ? { pictures: images.map((_, n) => names[n] || `Picture ${n + 1}`) } : {}), ...(about ? { about: { kind: about.kind, id: about.id, name: about.name } } : {}) }
     // In the order they were said.
     for (const i of r.thread) if (i.unrecorded) void record(r, i)
-    const words = said(text, more), unsure = r.owed.find(o => o.who === 'you' && o.text === words)
-    const owed = unsure ?? owe(r, 'you', { id: randomUUID(), text: words, at: now().toISOString() })
+    const words = said(text, more), unsure = r.owed.find(o => o.who === 'you' && o.text === digest(words))
+    const owed = unsure ?? owe(r, 'you', { id: randomUUID(), text: digest(words), at: now().toISOString() })
     const kept = await inLine(r, async () => {
       const out = await o.engine.tell(r.name, owed.id, words)
       if (out.state === 'posted') keep(r, out)
@@ -754,6 +756,8 @@ function open(cfg, o) {
       clearTimeout(r.again)
       if (r.project) save(r)
       await leave(r)
+      // One still starting ends itself, and writes nothing after this.
+      await Promise.race([r.starting?.catch(() => {}), wait(3000)])
       // A reply still on its way is found in Claude Code's record next time.
       await Promise.race([r.line, wait(3000)])
     }))

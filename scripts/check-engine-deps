@@ -46,7 +46,7 @@ APP_WRITES = {
     "desktop/pages-main.cjs": (1, "a Page draft the Engine has not accepted yet"),
     "desktop/tools-main.cjs": (1, "answers the nudge below; deleted once read"),
     "desktop/tools-server.cjs": (1, "tells the open window to show a change the Engine already holds; deleted once answered"),
-    "desktop/own-session.cjs": (2, "what this Mac goes back to: which Claude Code session, project, folder and mode, and which claim holds the role. What was said is in the Engine"),
+    "desktop/own-session.cjs": (2, "what this Mac goes back to: which Claude Code session, project, folder and mode, and which claim holds the role. Also a reply, or a digest of the owner's words, that the Engine has not confirmed yet; removed once it has"),
     "desktop/voyage-drafts.cjs": (1, "answers and reasons the owner has not sent yet"),
     "desktop/private-files.cjs": (3, "the shared helper itself"),
     "desktop/development-bundle.mjs": (1, "builds the app"),
