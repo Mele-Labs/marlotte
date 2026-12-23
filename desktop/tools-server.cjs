@@ -85,9 +85,7 @@ async function plan(v, steps) {
 const questionOf = body => decision.read(body).question
 // What was chosen, and what the owner wrote. An answer leaves out the choices, which its question holds.
 function answerOf(v, d) {
-  let q = d
-  while (!q.body.options && q.supersedes) q = v.all.find(x => x.id === q.supersedes)
-  const { choice, words } = decision.readAnswer(q.body.options, d.body.resolution)
+  const { choice, words } = decision.readAnswer(decision.optionsOf(d, x => v.all.find(y => y.id === x.supersedes)), d.body.resolution)
   return { ...(choice ? { choice } : {}), ...(words ? { words } : {}) }
 }
 const changed = error => error.reason === 'already_superseded' ? new Said('Someone changed this Voyage since it was read, and nothing was recorded. Read it again, then make your change.') : error

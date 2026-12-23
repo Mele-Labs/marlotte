@@ -179,7 +179,7 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.shot('7-again')
 
   // A quiz on a Voyage. First mate asks with its own tool under its own role, the owner answers, and all of it is the Engine's.
-  const { cli } = JSON.parse(fs.readFileSync(path.join(base, 'own/src/package.json'), 'utf8')).buildPlan.journal, V = 'reminders'
+  const plan = JSON.parse(fs.readFileSync(path.join(base, 'own/src/package.json'), 'utf8')).buildPlan.journal, { cli } = plan, V = 'reminders'
   const marlotte = (...args) => JSON.parse(execFileSync(cli, ['--json', ...args], { env, encoding: 'utf8' })).result
   const journal = () => marlotte('--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage: V })).entries
   const waiting = () => marlotte('--caller', 'app:observer', 'call', 'voyage.list', '--op-version', '1', '--input', '{}').voyages[0].waiting
@@ -189,7 +189,8 @@ test('conversation', { timeout: 240_000 }, async t => {
   await owner('crew.register', { scope: { ship: 'marlotte' }, role: 'first-mate', title: 'First mate' })
   const { claim, code } = marlotte('crew', 'claim', '--ship', 'marlotte', '--role', 'first-mate', '--provider', 'claude', '--harness', 'claude-code', '--label', 'Stand-in')
   await owner('crew.bind', { claim, code })
-  fs.writeFileSync(path.join(base, 'quiz-tool.json'), JSON.stringify({ questions: quiz, command: [process.execPath, path.join(__dirname, 'fakes/quiz-ask.cjs'), cli, home, path.join(home, 'bindings', claim + '.token')] }))
+  const tool = [process.execPath, path.join(__dirname, 'fakes/tool-call.cjs'), JSON.stringify(require(path.join(base, 'own/src/tools-main.cjs')).config(plan, path.join(home, 'bindings', claim + '.token')).mcpServers.marlotte)]
+  fs.writeFileSync(path.join(base, 'quiz-tool.json'), JSON.stringify({ questions: quiz, command: [...tool, 'quiz_ask'] }))
   const voyage = async () => { await me.evaluate(`document.querySelector('[data-place=home]').click()`); await me.click('[data-journey-row]'); await me.click('li.nav[data-view=overview]'); await me.says('Nobody forgets a class.') }
   // Offered only once First mate's session says it has the tool.
   await voyage()
@@ -232,6 +233,8 @@ test('conversation', { timeout: 240_000 }, async t => {
   assert.deepEqual([more.length, first.caller, first.supersedes, first.body.resolution, second.supersedes, second.body.resolution],
     [0, 'person:owner', questions[0].id, quiz[0].choices[0].choice + '\nNot in August', questions[1].id, '\nBy post'])
   assert.equal(waiting(), 1)
+  assert.deepEqual(JSON.parse(execFileSync(tool[0], [...tool.slice(1), 'quiz_answers', JSON.stringify({ voyage: V })], { encoding: 'utf8' })).answers.map(({ question, choice, words, waiting }) => [question, choice, words, waiting]),
+    [[quiz[0].question, quiz[0].choices[0].choice, 'Not in August', undefined], [quiz[1].question, undefined, 'By post', undefined], [quiz[2].question, undefined, undefined, true]])
   if (shots) fs.writeFileSync(path.join(shots, 'journal.json'), JSON.stringify({ waiting: waiting(), entries: journal() }, null, 1))
   // First mate is told, in the owner's own message.
   await me.says('First mate has them')
@@ -241,6 +244,13 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.says('Skipped. You recommended')
   await idle()
   await me.shot('13-quiz-told')
+  // On the Voyage, what was chosen is told from what was written.
+  await voyage()
+  await me.says('Chose Everyone with a class')
+  await me.says('Note Not in August')
+  await me.says('Own words By post')
+  await me.evaluate(`document.querySelector('[data-decided]').scrollIntoView({ block: 'center' })`)
+  await me.shot('14-decided')
 
   // Its program gone: the cause, and the way on.
   await say('crash')

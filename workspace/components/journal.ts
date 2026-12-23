@@ -76,7 +76,8 @@ export type Listed = {
   slug: string; title: string; scope?: string; status: string; recorded: string; started?: boolean; waiting?: number; oldest?: { question: string; recommendation?: string } }
 // A resolved decision. `said` is the record's own free-text claim of how it was made.
 // `asked` is the question it answered, kept when that named a plan.
-type Ruling = Source & { question: string; resolution: string; said?: string; asked?: string; plan?: AskedPlan }
+// `answer` is there when the question offered options: the one chosen, and the words with it or instead.
+type Ruling = Source & { question: string; resolution: string; answer?: { choice?: string; words?: string }; said?: string; asked?: string; plan?: AskedPlan }
 type CrewExchange = { title?: string; question: string; receipt?: 'sent' | 'delivered' | 'read'; replies: { text: string; original: boolean; proposal?: boolean }[] }
 export type JournalView =
   | { state: 'empty' | 'unreachable' | 'unavailable' | 'outdated'; read?: string; lost?: undefined; voyages?: Listed[] }
@@ -861,12 +862,19 @@ function decision(d: Decision, shared: string): string {
   </article>`
 }
 
+// What was chosen is told from what was written beside it.
+function answered({ answer: a, resolution }: Ruling): string {
+  const part = (name: string, text: string) => `<p data-resolution><span data-part>${name}</span> ${e(text)}</p>`
+  if (!a) return `<p data-resolution>${e(resolution.trim())}</p>`
+  return (a.choice ? part('Chose', a.choice) : '') + (a.words ? part(a.choice ? 'Note' : 'Own words', a.words) : '')
+}
+
 function ruling(d: Ruling, shared: string): string {
   // The record's own account of how it was decided is quoted, so it doesn't read as Marlotte's.
   const said = d.said ? { free: '“' + e(d.said) + '”' } : ''
   return `<article data-ruling>
     <div><strong>${e(firstLine(d.question))}</strong>${aside(d.question)}
-      <p data-resolution>${e(d.resolution.trim())}</p>
+      ${answered(d)}
       <p data-source>${meta([said, planNote(d.plan), shared ? '' : source(d), d.at && when(d.at) ? 'Recorded ' + when(d.at) : ''])}</p>
     </div>
   </article>`

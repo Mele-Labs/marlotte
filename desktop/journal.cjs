@@ -15,6 +15,7 @@ const { join, isAbsolute, sep } = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const { planOf } = require('./sitting.cjs')
+const decision = require('./decision-text.cjs')
 
 const READS = new Set(['voyage.list', 'voyage.brief', 'voyage.entries'])
 const CALLER = 'app:observer'
@@ -292,7 +293,9 @@ function fold(voyage, brief, journal, check) {
       need(text(b.question, 4096) && text(b.resolution, 4096) && maybe(b.source, 1024))
       // The plan its question named, as an answer can be recorded just as that plan is replaced.
       const question = journal.partial ? undefined : byId.get(x.supersedes), about = question && planOf(question, journal.all)
-      return { question: b.question, resolution: b.resolution, said: b.source, ...source(x), ...(x.supersedes ? { asked: x.supersedes } : {}), ...(about ? { plan: about } : {}) }
+      // Which of the question's options was chosen, and the words beside it, when the question offered any.
+      const options = decision.optionsOf(x, y => byId.get(y.supersedes)), { choice, words } = decision.readAnswer(options, b.resolution)
+      return { question: b.question, resolution: b.resolution, ...(options ? { answer: { ...(choice ? { choice } : {}), ...(words ? { words } : {}) } } : {}), said: b.source, ...source(x), ...(x.supersedes ? { asked: x.supersedes } : {}), ...(about ? { plan: about } : {}) }
     }).reverse()
   let handoff
   if (brief.handoff) {

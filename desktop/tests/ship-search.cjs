@@ -45,8 +45,11 @@ test('a decision that says more is found by its first line, with each part on a 
   const say = body => { const [{ title, lines }] = records(detail('x', answer('x', 'X', book('x', 'X').slice(0, 5).map(e => e.id === 've_5' ? { ...e, body } : e)))); return { title, lines } }
   const asked = { question: 'Who gets one?\nIt decides the setting.', options: ['Everyone\nThey can turn it off.', 'Only who ask'], recommendation: 'Everyone\nMost forget.' }
   assert.deepEqual(say({ ...asked, status: 'resolved', resolution: 'Everyone\nNot in August' }), { title: 'Who gets one?',
-    lines: ['It decides the setting.', 'Answer: Everyone', 'Not in August', 'Recommended: Everyone', 'Most forget.', 'Options: Everyone · Only who ask', 'Everyone: They can turn it off.'] })
-  assert.equal(say({ ...asked, status: 'resolved', resolution: '\nBy post' }).lines[1], 'Answer: By post')
+    lines: ['It decides the setting.', 'Chose: Everyone', 'Note: Not in August', 'Recommended: Everyone', 'Most forget.', 'Options: Everyone · Only who ask', 'Everyone: They can turn it off.'] })
+  assert.equal(say({ ...asked, status: 'resolved', resolution: '\nBy post' }).lines[1], 'Own words: By post')
+  // As the app records it: the options are on the question it replaced.
+  assert.equal(say({ question: 'Metres?', status: 'resolved', resolution: 'Yes\nto the tenth' }).lines.join('; '), 'Chose: Yes; Note: to the tenth')
+  assert.equal(say({ question: 'Metres?', status: 'resolved', resolution: 'Yes, metres' }).lines.join('; '), 'Own words: Yes, metres')
 })
 test('ids, hashes, folders and secrets never reach the page', () => {
   const text = JSON.stringify(records(detail('bay', answer('bay', 'Chart the bay'))))

@@ -1,7 +1,7 @@
 'use strict'
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { write, read, answer, readAnswer } = require('../decision-text.cjs')
+const { write, read, answer, readAnswer, optionsOf } = require('../decision-text.cjs')
 
 const asked = { question: 'Who should get a reminder?', why: 'This decides what Settings needs.', choices: [{ choice: 'Everyone', about: 'They can turn it off.' }, { choice: 'Only people who ask' }], recommended: 'Everyone', reason: 'Most people forget.' }
 test('a question reads back as it was written', () => {
@@ -25,4 +25,10 @@ test('a choice, words, or both', () => {
   }
   assert.equal(answer([], undefined, 'By post'), 'By post')
   assert.equal(answer(options, undefined, ' '), '')
+})
+test('an answer’s options are found on the question it replaced, through a changed answer', () => {
+  const all = { q: { body: { options: ['A', 'B'] } }, a: { was: 'q', body: { options: [] } }, b: { was: 'a', body: {} }, lone: { body: {} }, x: { was: 'y', body: {} }, y: { was: 'x', body: {} } }
+  const of = d => optionsOf(all[d], e => all[e.was])
+  assert.deepEqual([of('q'), of('a'), of('b')], [['A', 'B'], ['A', 'B'], ['A', 'B']])
+  assert.deepEqual([of('lone'), of('x'), of('none')], [undefined, undefined, undefined], 'none found, and a loop ends')
 })
