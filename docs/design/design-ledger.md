@@ -89,10 +89,10 @@ Every entry has these fields:
 | 28 | `step-acceptance-page` | amendment | approved | Nothing | Owner, UX Principal session, 17 Dec 2026 |
 | 28 | `status-glyphs` | amendment | approved | Nothing approved; the rail builder's uncited "Open" glyph ruling is withdrawn | Owner, UX Principal session, 17 Dec 2026, on the UX Principal's table |
 | 28 | `desk-layout-details` | amendment | approved | Nothing approved | Owner, UX Principal session, 17 Dec 2026 |
-| 29 | `crew-in-rail` | amendment | open | Nothing (settles the open item "Crew in the rail" for hosted roles) | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, not yet approved by the owner |
-| 29 | `crew-conversation` | amendment | open | Nothing | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, not yet approved by the owner |
-| 29 | `crew-permission-in-conversation` | amendment | open | Nothing | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, not yet approved by the owner |
-| 29 | `quit-with-crew-working` | amendment | open | Nothing | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, not yet approved by the owner |
+| 29 | `crew-in-rail` | amendment | approved | Nothing (settles the open item "Crew in the rail" for hosted roles) | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, approved by the owner the same day |
+| 29 | `crew-conversation` | amendment | approved | Nothing | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, approved by the owner the same day |
+| 29 | `crew-permission-in-conversation` | amendment | approved | Nothing | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, approved by the owner the same day with Always allow as their change |
+| 29 | `quit-with-crew-working` | amendment | approved | Nothing | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, approved by the owner the same day |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
