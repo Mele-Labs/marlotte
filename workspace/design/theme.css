@@ -2985,9 +2985,16 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .journey [data-current-work] > :is(span,[data-local-change]) { margin:0; font-size:.9em; }
 .development .journey [data-current-work] > [data-local-change] { color:var(--muted); }
 /* A pending proposal: one direct link to its diff, and the project unchanged. */
-.development .journey [data-proposal-review] { flex-basis:100%; display:grid; gap:var(--talk-space-2); margin-block-start:var(--talk-space-4); }
-.development .journey [data-proposal-review] [data-review-changes] { display:inline-flex; align-items:center; justify-content:space-between; gap:var(--talk-space-6); min-height:var(--desk-target); color:var(--primary); font-weight:600; padding-inline:0; }
+.development .journey :is([data-proposal-review],[data-checks-review]) { flex-basis:100%; display:grid; gap:var(--talk-space-2); margin-block-start:var(--talk-space-4); }
+.development .journey :is([data-proposal-review] [data-review-changes],[data-checks-review] [data-view-checks]) { display:inline-flex; align-items:center; justify-content:space-between; gap:var(--talk-space-6); min-height:var(--desk-target); color:var(--primary); font-weight:600; padding-inline:0; }
 .development .journey [data-project-unchanged] { margin:0; color:var(--ink-2); font-size:.9em; }
+/* Saved check results, in context on the step: what ran, run by run, and what failed. */
+.development .journey [data-check-summary] { margin-block:var(--talk-space-16); overflow-wrap:anywhere; }
+.development .journey [data-check-summary] > p { color:var(--ink-2); margin-block:var(--talk-space-4); }
+.development .journey [data-check-summary] > ul { display:grid; gap:var(--talk-space-6); margin:0; padding-inline-start:1.25em; }
+.development .journey [data-check-summary] :is([data-file-check=failed],[data-mixed]) strong,
+.development .journey [data-check-summary] [data-visibility-check]:has(ul) > strong { color:var(--attention); }
+.development .journey [data-check-summary] li ul { margin-block:var(--talk-space-4); padding-inline-start:1.25em; }
 .development .journey [data-columns]:has([data-current-work]) [data-nothing]:not(:focus):not(:has(+ [data-settled])),
 .development .journey [data-single-active]:not(:focus-within) { position:absolute; clip-path:inset(50%); width:1em; height:1em; overflow:hidden; }
 .development :is([data-inconsistent] strong,[data-failed-requirements] strong,[data-history-unavailable] strong,[data-history-unavailable]:not([role])) { color:var(--attention); }
@@ -3121,6 +3128,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 
 .development .ml-harbor { display:block; width:100%; height:auto; }
 @media (prefers-reduced-motion: no-preference) {
+  .development:not([data-reduce=on]):not([data-no-identity]) [data-voyage-scene] :is([data-inlet-water],[data-inlet-glints]),
   .development:not([data-reduce=on]):not([data-no-identity]) .ml-harbor :is(.ml-harbor__shimmer,.ml-harbor__wash),
   .development:not([data-reduce=on]):not([data-no-identity]) .ml-harbor:not(.ml-harbor--still) .ml-harbor__crew {
     transform-box:fill-box; transform-origin:center bottom;
@@ -3251,3 +3259,10 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 }
 
 .development header .current #mission-home { min-height:var(--desk-target); color:var(--primary); background:none; border:0; padding:0; font:inherit; }
+
+/* Atmosphere has no route or progress semantics. The vessel stays anchored. */
+.development [data-voyage-scene] {
+  display: block; width: 100%; height: auto; max-height: 14em;
+  border-radius: var(--r-md); margin-bottom: var(--talk-space-16);
+}
+:root[data-art=initials] .development [data-voyage-scene] { display:none; }

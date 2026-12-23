@@ -1178,6 +1178,83 @@ if (require.main === module) (async () => {
       await context.close()
     })
 
+    // Once the proposal is a saved private copy with checks, the Voyage links straight to the results.
+    // Opening them runs nothing; a rerun is its own press. Stale reads and other assignments show nothing.
+    for (const width of [390, 1440]) part('Saved copy checks ' + width, async () => {
+      const at_ = `at ${width}: `
+      const st = (id, title, status, more = {}) => ({ id, title, status, ...by, ...more })
+      const task = st('c2', 'Raise the daily limit from 8 to 10 questions', 'running', { assignment: { entry: 've_14', step: 'c2', holder: { role: 'engineer', provider: 'claude' }, ...by, checks: [] } })
+      const file = (relative, oldText, newText, check) => ({ relative, oldText, newText, copy: 'saved', check })
+      const files = [file('quiz/config.cjs', 'module.exports = {\n  dailyQuestions: 8\n}\n', 'module.exports = {\n  dailyQuestions: 10\n}\n', 'passed'),
+        file('quiz/round.cjs', 'const left = limit - asked\n', 'const left = Math.max(0, limit - asked\n', 'failed'),
+        file('quiz/README.md', 'Eight questions a day.\n', 'Ten questions a day.\n', 'passed')]
+      const localChange = { ...files[1], files, voyage: 'alpha-one', revision: 1, step: 'c2', entry: 've_14', ticket: 'checks-fixture',
+        runs: ['passed', 'failed'], fileRuns: [['passed', 'passed', 'passed'], ['passed', 'failed', 'passed']] }
+      const plain = showing(mixed, 'alpha-one', { decisions: [], steps: [st('c1', 'Find where the limit is set', 'done'), task, st('c3', 'Try a full quiz', 'waiting')] })
+      const journal = { ...plain, localChange }
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
+      const homeText = async () => (await texts(page, '[data-home-brief]')).join(' ')
+      const homeWith = await homeText()
+      await change(page, { ...plain, read: '2026-12-16T21:31:00Z' }); await page.waitForTimeout(100)
+      check(at_ + 'Home is unchanged by saved checks', homeWith === await homeText(), [homeWith, await homeText()])
+      await change(page, journal)
+      const toOverview = async () => {
+        if (width < 1024) await page.locator('[data-rail-toggle]').click()
+        await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+      }
+      await toOverview()
+      const link = page.locator('[data-current-work] [data-view-checks][data-open-step=c2]')
+      await link.waitFor()
+      check(at_ + 'the status line keeps its words', (await texts(page, '[data-current-work] > [data-local-change][data-inconsistent]')).join() === 'Inconsistent results · Latest · Syntax failed')
+      const said = (await link.innerText()).replace(/\s+/g, ' ').trim()
+      check(at_ + 'one specific link names the files and runs', said === 'View checks · 3 files · 2 runs' && await page.locator('[data-view-checks]').count() === 1, said)
+      check(at_ + 'the link never suggests running or landing anything', !/run checks|again|land|merge|apply|approve/i.test(said))
+      check(at_ + 'no extra toggle and no proposal link', await page.locator('[data-current-work] details, [data-checks-review] details, [data-review-changes]').count() === 0)
+      const fit = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, link: document.querySelector('[data-view-checks]').getBoundingClientRect().height }))
+      check(at_ + 'it fits, with a full-size link', fit.over <= 0 && fit.link >= 44, fit)
+      await shoot(page, `saved-checks-${width}`)
+
+      await link.click(); await until(page, 'step-title')
+      check(at_ + 'opening the results starts no recheck', await page.evaluate(() => !window.repeatTicket) && !(await pressed(page)).acts.length)
+      check(at_ + 'what was tested, run by run, with the failure and mixed result in context', JSON.stringify(await texts(page, '[data-check-summary] li[data-file-check]')) === JSON.stringify([
+        'quiz/config.cjs · Syntax · Passed → Passed', 'quiz/round.cjs · Syntax · Passed → Failed · Mixed results', 'quiz/README.md · Syntax · Passed → Passed']) &&
+        await page.locator('[data-check-summary] [data-file-check=failed][data-mixed]').count() === 1, await texts(page, '[data-check-summary] li'))
+      check(at_ + 'the summary says viewing runs nothing', (await texts(page, '[data-check-summary] > p')).join() === 'Saved results from 2 runs on a private copy of 3 files. Viewing them runs nothing.')
+      check(at_ + 'native replay, inconsistency and history stay', await page.locator('[data-repeat-syntax] [data-inconsistent]').count() === 1 &&
+        await page.locator('[data-repeat-syntax] details').count() === 1 && (await texts(page, '[data-file-set] > h2')).join() === '3 files · Local copy')
+      const step = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth }))
+      check(at_ + 'the results fit', step.over <= 0, step)
+      await shoot(page, `saved-checks-step-${width}`)
+      const rerun = page.locator('[data-repeat-syntax] [data-recheck=checks-fixture]')
+      check(at_ + 'the rerun is a separate, explicit press', (await rerun.innerText()).trim() === 'Run syntax check again…' && await page.evaluate(() => !window.repeatTicket))
+      await rerun.click()
+      check(at_ + 'pressing it sends only its ticket', await page.evaluate(() => window.repeatTicket === 'checks-fixture'))
+
+      // No false green: a file never checked says so.
+      await change(page, { ...journal, localChange: { ...localChange, runs: ['passed'], fileRuns: [['passed', 'not-run', 'passed']], files: files.map((f, i) => i === 1 ? { ...f, check: 'not-run' } : f) }, read: '2026-12-16T21:32:00Z' })
+      await page.locator('[data-check-summary] li[data-file-check=not-run]').waitFor()
+      check(at_ + 'an unchecked file is never shown as passed', (await texts(page, '[data-check-summary] li[data-file-check=not-run]')).join() === 'quiz/round.cjs · Syntax · Not run')
+      // A changed assignment discloses nothing on the step.
+      await change(page, { ...journal, localChange: { ...localChange, entry: 've_99' }, read: '2026-12-16T21:33:00Z' })
+      await page.locator('[data-check-summary]').waitFor({ state: 'detached' })
+      check(at_ + 'another assignment hides the results', await page.locator('[data-check-summary], [data-repeat-syntax], [data-file-set]').count() === 0)
+      await change(page, journal); await page.locator('[data-check-summary]').waitFor()
+
+      // Stale, untrusted or still a proposal: no View checks on the overview.
+      await toOverview(); await link.waitFor()
+      for (const [name, next] of [['a newer revision', { revision: 2 }], ['another assignment', { localChange: { ...localChange, entry: 've_99' } }],
+        ['a step no longer running', { steps: plain.steps.map(s => s.id === 'c2' ? { ...s, status: 'done' } : s) }], ['a partial read', { partial: true }],
+        ['an expired replay', { localChange: { ...localChange, replay: 'expired' } }], ['a single file', { localChange: { ...localChange, files: files.slice(0, 1), fileRuns: [['passed'], ['passed']] } }],
+        ['an unreviewed proposal', { localChange: { ...localChange, copy: 'proposed', check: 'not-run', files: files.map(f => ({ ...f, copy: 'proposed', check: 'not-run' })) } }]]) {
+        await change(page, { ...journal, ...next, read: '2026-12-16T21:34:00Z' }); await page.locator('[data-view-checks]').waitFor({ state: 'detached' })
+        check(at_ + `${name} shows no View checks`, await page.locator('[data-view-checks], [data-checks-review]').count() === 0)
+        if (name === 'an unreviewed proposal') check(at_ + 'the proposal keeps its own link', await page.locator('[data-review-changes]').count() === 1)
+        await change(page, journal); await link.waitFor()
+      }
+      check(at_ + 'no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
+
     part('Live session hold', async () => {
       const journal=showing([v('crew-conversations','Crew conversations','mission:development',{started:true})],
         'crew-conversations',{workKey:'private',steps:[{...going,title:'Review the proposed changes',assignment:{...going.assignment,holder:{role:'engineer'}}}],decisions:[]})

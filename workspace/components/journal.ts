@@ -1,3 +1,4 @@
+import { voyageScene } from './voyage-scene'
 import { harbor } from './harbor'
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { talkActions, talkCollapsed, talkPanel, talkState, type Subject, type Talk } from './discussion'
@@ -1283,6 +1284,41 @@ function proposalLink(v: Ready, s: Step) {
     <p data-project-unchanged>Your project is unchanged.</p></div>`
 }
 
+// A saved private copy of several files with check results. The overview links straight to the
+// step that lists them; opening it reads what was saved and runs nothing.
+const checkedCopy = (c: NonNullable<Ready['localChange']>) => c.copy === 'saved' && c.replay !== 'expired' && (c.files?.length ?? 0) > 1 && !!c.runs?.length
+function savedChecks(v: Ready): Step | undefined {
+  if (v.lost || v.partial || v.omitted || v.voyage.status !== 'open') return
+  return v.steps.find(s => {
+    if (s.status !== 'running' || (s.assignment && standing(s.assignment).waiting)) return false
+    const c = localReview(v,s)
+    return !!c && checkedCopy(c)
+  })
+}
+function checksLink(v: Ready, s: Step) {
+  const c = localReview(v,s)!, files = c.files!.length, runs = c.runs!.length
+  return `<div data-checks-review><button type="button" id="view-checks" data-open-step="${e(s.id)}" data-view-checks>View checks · ${files} files · ${runs} run${runs === 1 ? '' : 's'}${icon('chev')}</button></div>`
+}
+// What each saved file was checked for, run by run, and what failed. Only recorded results are
+// named; a file never checked says so.
+function checkSummary(c: NonNullable<Ready['localChange']>) {
+  const labels: Record<string,string> = { passed:'Passed', failed:'Failed', unavailable:'Unavailable', interrupted:'Interrupted', 'not-run':'Not run' }
+  const runs = c.runs!.length
+  const rows = c.files!.map((f,i) => {
+    const seen = (c.fileRuns ?? []).map(row => row[i]).filter(Boolean)
+    const results = seen.length ? seen : [f.check]
+    const last = results.at(-1)!
+    const mixed = results.includes('passed') && results.includes('failed')
+    return `<li data-file-check="${e(last)}"${mixed ? ' data-mixed' : ''}><strong>${e(f.relative)}</strong> · Syntax · ${results.map(x => e(labels[x] ?? x)).join(' → ')}${mixed ? ' · Mixed results' : ''}</li>`
+  }).join('')
+  const latest = [...(c.experiments ?? [])].reverse().find(r => r && r !== 'skipped')
+  const failures = latest && latest !== 'skipped' ? failedRequirements(latest.after) : ''
+  const visibility = latest && latest !== 'skipped' ? `<li data-visibility-check><strong>Visibility</strong> · ${score(latest.after)} passed in the latest completed run${failures ? '<ul aria-label="Failed requirements">' + failures + '</ul>' : ''}</li>` : ''
+  return `<section data-check-summary aria-labelledby="check-summary"><h2 id="check-summary">What was checked</h2>
+    <p>Saved results from ${runs} run${runs === 1 ? '' : 's'} on a private copy of ${c.files!.length} files. Viewing them runs nothing.</p>
+    <ul>${rows}${visibility}</ul></section>`
+}
+
 function changeStatus(v: Ready, s: Step) {
   if (s.checkHistoryUnavailable) return '<p data-history-unavailable>Check history unavailable</p>'
   const c = localReview(v,s)
@@ -1400,7 +1436,7 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
     ${state || review ? `<p data-verification>${meta([state, review ? '<span data-acceptance>' + review + '</span>' : ''])}</p>` : ''}
     ${contact(v,s)}
     ${local?.copy === 'proposed' ? '<p data-project-unchanged>Your project is unchanged.</p><p data-local-change>Choose Crew → Review proposed change… to decide.</p>' : ''}
-    ${local ? (local.replay === 'expired' ? repeatSyntax(local) : exampleHTML(local) + repeatSyntax(local) + proposalHTML(local)) : ''}
+    ${local ? (local.replay === 'expired' ? repeatSyntax(local) : (checkedCopy(local) ? checkSummary(local) : '') + exampleHTML(local) + repeatSyntax(local) + proposalHTML(local)) : ''}
     ${v.observation?.step === id ? recordedCheck(v.observation) : ''}
     ${s.checkHistoryUnavailable ? '<p role="status" data-history-unavailable><strong>Check history unavailable.</strong> Marlotte couldn’t verify the saved evidence. The private comparison and rerun controls are hidden until the evidence matches the Engine record.</p>' : ''}
     ${reassigned && !local && !s.checkHistoryUnavailable ? '<p data-review-withdrawn><strong>Assignment changed.</strong> The previous private comparison and its checks are hidden.</p>' : ''}
@@ -1517,10 +1553,13 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
   const inline = report && !sitting && open.length === 1 && 'a' in open[0] && open[0].a === review
   // A pending proposal replaces its step's status line with a direct link to the diff.
   const pending = pendingProposal(v)
+  // A saved copy with checks keeps its status line and adds one link to the results.
+  const checks = pending ? undefined : savedChecks(v)
   const current = (s: Step) => `<div data-current-work data-running-role="${e(s.assignment?.holder.role ?? '')}">
     <button type="button" data-open-step="${e(s.id)}">${stepTitle(s, steps > 1 ? 'Step ' + (v.steps.indexOf(s) + 1) + ' · ' : '')}${icon('chev')}</button>
-    ${s.assignment ? '<span>' + holder(s.assignment.holder) + '</span>' : ''}${s === pending ? proposalLink(v,s) : changeStatus(v,s)}</div>`
-  const work = complete && active.length > 3 ? '<p>' + active.length + ' steps in progress</p>' + (pending ? current(pending) : '') : complete && active.length ? active.map(current).join('') : ''
+    ${s.assignment ? '<span>' + holder(s.assignment.holder) + '</span>' : ''}${s === pending ? proposalLink(v,s) : changeStatus(v,s) + (s === checks ? checksLink(v,s) : '')}</div>`
+  const linked = pending ?? checks
+  const work = complete && active.length > 3 ? '<p>' + active.length + ' steps in progress</p>' + (linked ? current(linked) : '') : complete && active.length ? active.map(current).join('') : ''
   const quietNeeds = !open.length && !settled.length && !gone.length
   const requests = needsYou(open.map(asked), [...settled.map(card), ...gone.map(([k, p]) =>
         ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: '', note: pressed(p) }))], talk,
@@ -1536,6 +1575,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
     <dialog data-thread-reader aria-label="Crew exchanges"><button type="button" data-close-thread>Back to Voyage</button>${crewReview(v)}</dialog>` : crewReview(v)
   const early = reader && !work
   return `<section class="journey" data-journal="ready"${note ? ' data-briefing' : ''} tabindex="-1" aria-labelledby="journal-title">
+    ${!report && !(work && route) && !v.lost && !v.partial && v.voyage.status === 'open' ? voyageScene : ''}
     <p data-eyebrow>${report ? 'Voyage · Change review' : 'Voyage'}</p>
     <h1 id="journal-title" tabindex="-1">${e(v.voyage.title)}</h1>
     ${note ? '<p data-plan-note>' + e(note) + '</p>' : v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
@@ -1546,7 +1586,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
       ${report ? `<section data-progress-view data-inline-review><h2>What changed</h2>
         <p>${e(report.handback!.outcome)}</p>
         <p class="journey-note">Assigned to ${holder(report.holder)} · ${verification(report)}</p>
-        ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}${pending ? proposalLink(v,pending) : ''}</section>` : work ? `<section data-progress-view><h2>${allActive ? steps + ' steps in progress' : 'In progress'}</h2>${route}${work}</section>` : ''}
+        ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}${pending ? proposalLink(v,pending) : checks ? checksLink(v,checks) : ''}</section>` : work ? `<section data-progress-view><h2>${allActive ? steps + ' steps in progress' : 'In progress'}</h2>${route}${work}</section>` : ''}
       ${early ? thread : ''}
       ${!work && v.steps.length > 6 ? planSummary(v, true) : ''}
       ${pastRecord(v)}
