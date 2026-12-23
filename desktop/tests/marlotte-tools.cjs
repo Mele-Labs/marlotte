@@ -1,0 +1,242 @@
+'use strict'
+// Run by scripts/check-tools: ELECTRON FLEETD BASE [SHOTS].
+// Marlotte's tools, called as a First mate session calls them, against a real Engine, with what
+// each did seen in the real desktop's hidden window.
+const test = require('node:test'), assert = require('node:assert/strict')
+const fs = require('node:fs'), path = require('node:path')
+const { spawn } = require('node:child_process')
+if (!process.argv[2]) return test('Marlotte’s tools', { skip: 'not run: needs the desktop and Engine that scripts/check-tools builds' })
+const [electron, fleetd, base, shots] = process.argv.slice(2)
+const home = path.join(base, 'fixture'), stage = path.join(base, 'talk/src')
+const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
+const wait = ms => new Promise(go => setTimeout(go, ms))
+const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
+let engine, app, server
+
+async function open() {
+  const child = app = spawn(electron, [stage], { env: { HOME: base, PATH: '/usr/bin:/bin' }, stdio: ['pipe', 'pipe', 'pipe'] })
+  const asked = new Map()
+  let last = 0, said = ''
+  child.stderr.on('data', part => { said = (said + part).slice(-3000) })
+  await new Promise((resolve, reject) => {
+    child.once('exit', code => { reject(Error('the app closed, ' + code + ' ' + said)); for (const a of asked.values()) a.reject(Error('the app closed ' + said)) })
+    require('node:readline').createInterface({ input: child.stdout }).on('line', line => {
+      if (line[0] !== '@') return
+      const { id, ready, result, error } = JSON.parse(line.slice(1))
+      if (ready) return resolve()
+      error ? asked.get(id).reject(Error(error)) : asked.get(id).resolve(result)
+    })
+  })
+  const run = (step, value) => new Promise((resolve, reject) => { asked.set(++last, { resolve, reject }); child.stdin.write(JSON.stringify({ id: last, step, value }) + '\n') })
+  const evaluate = text => run('evaluate', text)
+  const until = async (text, what = text, ms = 15_000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await wait(50)) if (await evaluate(`Promise.resolve(${text}).then(Boolean)`)) return
+    if (shots) await run('shot', path.join(shots, 'failed.png'))
+    throw Error('waited for ' + what + ' | ' + await evaluate('document.querySelector("main").innerText.slice(0, 1500)'))
+  }
+  const seen = selector => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.getClientRects().length && !e.disabled)`
+  return { run, evaluate, until,
+    async click(selector) { await until(seen(selector), selector); await run('click', selector) },
+    says: (words, ms) => until(`document.querySelector('main').innerText.includes(${JSON.stringify(words)})`, JSON.stringify(words), ms),
+    shot: async name => { if (shots) await run('shot', path.join(shots, name + '.png')) } }
+}
+// As Claude Code starts and speaks to a server from its --mcp-config entry.
+function session(entry) {
+  const child = server = spawn(entry.command, entry.args, { env: { HOME: base, PATH: '/usr/bin:/bin', ...entry.env }, stdio: ['pipe', 'pipe', 'inherit'] })
+  const asked = new Map()
+  let last = 0
+  require('node:readline').createInterface({ input: child.stdout }).on('line', line => { const m = JSON.parse(line); asked.get(m.id)?.(m) })
+  const rpc = (method, params) => new Promise(go => { asked.set(++last, go); child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: last, method, params }) + '\n') })
+  const call = async (name, input) => { const { result } = await rpc('tools/call', { name, arguments: input }); return { failed: !!result.isError, text: result.content[0].text } }
+  return { child, rpc, notify: method => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method }) + '\n'),
+    async use(name, input) { const r = await call(name, input); assert.equal(r.failed, false, name + ': ' + r.text); return JSON.parse(r.text) },
+    async refused(name, input, words) { const r = await call(name, input); assert.equal(r.failed, true, name + ' went through: ' + r.text); assert.match(r.text, words) } }
+}
+async function owner(op, input, v = 1) {
+  const data = JSON.stringify({ op, v, input, idempotency_key: require('node:crypto').randomUUID() })
+  const reply = await new Promise((resolve, reject) => require('node:http').request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST',
+    headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), 'marlotte-owner': fs.readFileSync(path.join(home, 'private', 'owner.token'), 'utf8').trim() } }, async res => {
+    const parts = []; for await (const part of res) parts.push(part); resolve(JSON.parse(Buffer.concat(parts)))
+  }).on('error', reject).end(data))
+  assert.ok(reply.ok, JSON.stringify(reply.error))
+  return reply.result
+}
+
+test('Marlotte’s tools', { timeout: 240_000 }, async t => {
+  t.after(async () => { for (const p of [server, app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
+  engine = spawn(fleetd, { env, stdio: 'ignore' })
+  await wait(1500)
+  for (const [role, title] of [['first-mate', 'First mate'], ['engineer', 'Engineer']]) await owner('crew.register', { scope: { ship: 'marlotte' }, role, title })
+  const me = await open()
+  await me.run('size', [1280, 900])
+
+  const { journal } = JSON.parse(fs.readFileSync(path.join(stage, 'package.json'))).buildPlan
+  // First mate holds its role as a terminal session does.
+  const marlotte = (...args) => JSON.parse(require('node:child_process').execFileSync(journal.cli, ['--json', ...args], { env, encoding: 'utf8' })).result
+  const { claim, code } = marlotte('crew', 'claim', '--ship', 'marlotte', '--role', 'first-mate', '--provider', 'claude', '--harness', 'claude-code', '--label', 'Stand-in')
+  await owner('crew.bind', { claim, code })
+  const token = claim + '.token'
+  const { config } = require(path.join(stage, 'tools-main.cjs'))
+  const entry = config(journal, path.join(home, 'bindings', token)).mcpServers.marlotte
+  // The app writes this entry, so the program it names is the app's own.
+  entry.command = electron
+  if (shots) fs.writeFileSync(path.join(shots, 'mcp.json'), JSON.stringify({ mcpServers: { marlotte: entry } }))
+  assert.doesNotMatch(JSON.stringify(entry), new RegExp(fs.readFileSync(path.join(home, 'bindings', token), 'utf8').trim()))
+  const fm = session(entry)
+  const hello = await fm.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } })
+  assert.equal(hello.result.protocolVersion, '2025-06-18')
+  fm.notify('notifications/initialized')
+  assert.deepEqual((await fm.rpc('ping')).result, {})
+  assert.equal((await fm.rpc('resources/list')).error.code, -32601)
+  const names = (await fm.rpc('tools/list')).result.tools.map(x => x.name)
+  assert.deepEqual(names, ['voyages', 'voyage_read', 'voyage_create', 'voyage_brief', 'voyage_plan', 'voyage_step', 'voyage_report', 'voyage_handoff', 'quiz_ask', 'quiz_answers',
+    'pages', 'page_read', 'page_make', 'page_save', 'reports', 'report_read', 'report_reply'])
+
+  // A Voyage with its brief and plan shows at once, without a restart or a press.
+  assert.deepEqual(await fm.use('voyages', {}), { missions: {}, voyages_without_a_mission: [] })
+  const { voyage } = await fm.use('voyage_create', { title: 'Remind students before class', brief: 'Fewer students forget their class.', mission: 'Studio calendar',
+    steps: [{ title: 'Choose how reminders arrive', outcome: 'One way is chosen.' }, { title: 'Send the first one', role: 'engineer', needs: ['s1'] }] })
+  assert.equal(voyage, 'remind-students-before-class')
+  await me.until(`[...document.querySelectorAll('nav li')].some(li => /studio-calendar|Remind students/.test(li.textContent))`, 'the Voyage in the rail', 2000)
+  await me.evaluate(`document.querySelector('[data-journey-row]').click()`)
+  await me.says('Choose how reminders arrive')
+  await me.shot('1-voyage')
+  // The same title again is another Voyage, never a change to the first.
+  const twin = await fm.use('voyage_create', { title: 'Remind students before class', brief: 'Another.' })
+  assert.notEqual(twin.voyage, voyage)
+  assert.equal((await fm.use('voyage_read', { voyage })).brief, 'Fewer students forget their class.')
+  await fm.use('voyage_brief', { voyage: twin.voyage, status: 'archived' })
+  assert.deepEqual(Object.keys((await fm.use('voyages', {})).missions), ['studio-calendar'])
+
+  const show = async () => { await me.evaluate(`document.querySelector('[data-voyage-row][data-slug="${voyage}"]')?.scrollIntoView()`)
+    if (!await me.evaluate(`document.querySelector('main').innerText.includes('Choose how reminders arrive')`)) await me.click(`button[data-voyage-row][data-slug="${voyage}"]`) }
+  await show()
+  await fm.use('voyage_brief', { voyage, brief: 'Students get a reminder the day before class.' })
+  await me.says('Students get a reminder the day before class.', 2000)
+  await fm.use('voyage_step', { voyage, step: 's1', state: 'running' })
+  const planned = await fm.use('voyage_plan', { voyage, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.' }, { title: 'Write the message' }] })
+  assert.deepEqual(planned.steps.map(s => [s.id, s.status]), [['s1', 'running'], ['s3', 'waiting']])
+  assert.equal(planned.revision, 3)
+  await me.says('Write the message', 2000)
+
+  // The quiz: asked by First mate as decisions that wait on the owner, answered by the owner's own presses, read back by First mate.
+  await fm.refused('quiz_answers', { voyage }, /asked nothing/)
+  const questions = [{ question: 'Who should get a reminder?', why: 'It sets how many are sent.', recommended: 'Everyone with a class', reason: 'Nobody has to remember to ask.', choices: [{ choice: 'Everyone with a class' }, { choice: 'Only people who ask' }] },
+    { question: 'How should it arrive?', choices: [{ choice: 'On the lock screen' }, { choice: 'By email' }] },
+    { question: 'When should it go out?', choices: [{ choice: 'The day before', about: 'Most have time to change plans.' }, { choice: 'An hour before', about: 'Harder to forget.' }] }]
+  assert.deepEqual((await fm.use('quiz_ask', { voyage, questions })).asked, questions.map(q => q.question))
+  assert.deepEqual(await fm.use('quiz_ask', { voyage, questions }), { voyage, asked: [], already_waiting: 3 })
+  assert.equal((await fm.use('quiz_answers', { voyage })).done, false)
+  // Read as it is, each field starts with what it names.
+  const [who, , when] = (await entries(voyage)).filter(x => x.kind === 'decision')
+  assert.deepEqual([who.body.question, who.body.recommendation, when.body.options], ['Who should get a reminder?\nIt sets how many are sent.',
+    'Everyone with a class\nNobody has to remember to ask.', ['The day before\nMost have time to change plans.', 'An hour before\nHarder to forget.']])
+  assert.deepEqual((await fm.use('voyage_read', { voyage })).open_questions.map(q => q.question), questions.map(q => q.question))
+  await me.says('Who should get a reminder?', 2000)
+  await me.shot('2-asked')
+  await me.evaluate(`document.querySelector('nav [data-view=sitting]').click()`)
+  for (const [i, { question, choices }] of questions.slice(0, 2).entries()) {
+    const id = (await entries(voyage)).find(x => x.body.question?.split('\n')[0] === question).id
+    await me.evaluate(`document.querySelector('[data-sitting-list] button[data-entry="${id}"], [data-sitting-list] button[data-open-sitting="${id}"], [data-sitting-list] [data-choose="${id}"]')?.click()`)
+    await me.until(`document.querySelector('form[data-answer="${id}"]')`, 'the form for ' + question)
+    await me.evaluate(`[...document.querySelectorAll('form[data-answer="${id}"] label')].find(l => l.textContent.includes(${JSON.stringify(choices[0].choice)})).click()`)
+    if (!i) await me.shot('3-quiz')
+    await me.click(`button[data-sitting="${id}"][data-sitting-action=answer]`)
+    for (const end = Date.now() + 10_000; !(await entries(voyage)).some(x => x.supersedes === id);) { assert.ok(Date.now() < end, 'answer recorded: ' + question); await wait(100) }
+  }
+  // The third with the owner's own words beside the choice.
+  await owner('voyage.record', { voyage, kind: 'decision', level: 'recorded', supersedes: when.id, body: { ...when.body, waiting_on: undefined, status: 'resolved',
+    resolution: require('../decision-text.cjs').answer(when.body.options, 'An hour before', 'Not at night') } }, 2)
+  const answers = await fm.use('quiz_answers', { voyage })
+  assert.equal(answers.done, true)
+  assert.deepEqual(answers.answers.map(a => [a.choice, a.words, a.by]), [['Everyone with a class', undefined, 'person:owner'], ['On the lock screen', undefined, 'person:owner'], ['An hour before', 'Not at night', 'person:owner']])
+  assert.deepEqual((await fm.use('voyage_read', { voyage })).decided.map(d => d.choice), answers.answers.map(a => a.choice))
+  await me.shot('4-answered')
+
+  // A result goes to the owner; a step someone else holds is not First mate's to report.
+  await fm.use('voyage_report', { voyage, step: 's1', result: 'Reminders arrive on the lock screen.', checked: ['Both answers agree.'] })
+  await fm.use('voyage_handoff', { voyage, next: 'Write the message.' })
+  await fm.use('voyage_handoff', { voyage, next: 'Write the message, then send one.' })
+  await fm.use('voyage_step', { voyage, step: 's1', state: 'done' })
+  await me.evaluate(`document.querySelector('li[data-view=overview]').click()`)
+  await me.says('Write the message, then send one.')
+  await me.shot('5-reported')
+  const end = await fm.use('voyage_read', { voyage })
+  assert.deepEqual(end.work, [{ step: 's1', with: 'first-mate', result: 'Reminders arrive on the lock screen.', accepted: false }])
+
+  // Refusals record nothing.
+  const count = (await entries(voyage)).length
+  await fm.refused('voyage_step', { voyage, step: 's9', state: 'done' }, /no step s9/)
+  await fm.refused('voyage_step', { voyage, step: 's1', state: 'finished' }, /must be one of/)
+  await fm.refused('voyage_plan', { voyage, steps: [{ title: 'A', needs: ['s7'] }] }, /No step has the id s7/)
+  await fm.refused('voyage_brief', { voyage, brief: 'x'.repeat(5000) }, /4096/)
+  await fm.refused('voyage_read', { voyage: 'nowhere' }, /nowhere/)
+  await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Same?', choices: [{ choice: 'Yes', about: 'One' }, { choice: ' yes', about: 'Two' }] }] }, /both “yes”/)
+  await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Which?', recommended: 'C', choices: [{ choice: 'A' }, { choice: 'B' }] }] }, /isn’t one of its choices/)
+  // Bytes, not letters: 400 of these are 1200.
+  await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Fits?', choices: [{ choice: 'A' }, { choice: 'B' }] }, { question: 'Long?', choices: [{ choice: 'A', about: '\u20ac'.repeat(400) }, { choice: 'B' }] }] }, /“A” of “Long\?” is 1202 bytes.*at most 1024/)
+  assert.equal((await fm.rpc('tools/call', { name: 'nothing', arguments: {} })).error.code, -32602)
+  const all = await entries(voyage)
+  assert.equal(all.length, count)
+  // Every act of a tool is First mate's, and only the owner's own answers are the owner's.
+  assert.deepEqual(new Set(all.filter(x => x.kind !== 'decision').map(x => x.caller)), new Set(['agent:first-mate@marlotte']))
+  assert.deepEqual(new Set(all.filter(x => x.kind === 'decision').map(x => x.body.status + ' ' + x.caller)), new Set(['requested agent:first-mate@marlotte', 'resolved person:owner']))
+
+  // Pages: First mate's own, the owner's edit in between, and neither lost.
+  assert.deepEqual(await fm.use('pages', {}), { pages: [] })
+  const { page } = await fm.use('page_make', { title: 'Reminder wording', paragraphs: ['## Draft', 'Your class is tomorrow.'] })
+  const first = await fm.use('page_read', { page })
+  assert.deepEqual([first.saved_by, first.revision, first.paragraphs.map(p => p.text)], ['agent:first-mate@marlotte', 1, ['## Draft', 'Your class is tomorrow.']])
+  const theirs = first.paragraphs.map((p, i) => i ? { ...p, text: 'See you tomorrow.' } : p)
+  await owner('pages.save', { ship: 'marlotte', change: { kind: 'edit', page, base: 1, title: 'Wording', paragraphs: theirs } })
+  const stale = await fm.use('page_save', { page, revision: 1, paragraphs: [...first.paragraphs, { text: '- Bring a mat' }] })
+  assert.deepEqual([stale.saved, stale.now.revision, stale.now.saved_by, stale.now.title, stale.now.paragraphs[1].text], [false, 2, 'person:owner', 'Wording', 'See you tomorrow.'])
+  assert.equal((await fm.use('pages', {})).pages[0].revision, 2)
+  assert.deepEqual(await fm.use('page_save', { page, revision: 2, paragraphs: [...stale.now.paragraphs, { text: '- Bring a mat' }] }), { page, saved: true, revision: 3 })
+  const merged = await fm.use('page_read', { page })
+  assert.deepEqual([merged.title, merged.saved_by, merged.paragraphs.map(p => p.text)], ['Wording', 'agent:first-mate@marlotte', ['## Draft', 'See you tomorrow.', '- Bring a mat']])
+  assert.equal((await fm.use('page_read', { page, revision: 1 })).title, 'Reminder wording')
+  await fm.refused('page_read', { page: 'pg_nowhere' }, /./)
+  await fm.refused('page_save', { page, revision: '3', paragraphs: [] }, /revision must be integer/)
+
+  // Reports: this Ship's and those that name none, answered in one thread the app reads.
+  const about = id => [{ kind: 'note', id: 'n' }, { kind: 'screen', id: 'Home' }, { kind: 'ship', id }]
+  await owner('reports.create', { note: 'The rail is too wide.\nOn my small screen.', attached: about('marlotte'), screenshot: { media_type: 'image/png', data: Buffer.from('89504e470d0a1a0a', 'hex').toString('base64') } })
+  await owner('reports.create', { note: 'Another Ship’s', attached: about('elsewhere') })
+  await owner('reports.create', { note: 'From a terminal' })
+  const listed = await fm.use('reports', {})
+  assert.deepEqual(listed.reports.map(x => [x.report, x.first_line, x.from]), [[3, 'From a terminal', 'person:owner'], [1, 'The rail is too wide.', 'person:owner']])
+  const one = await fm.use('report_read', { report: 1 })
+  assert.deepEqual([one.note, one.replied, one.files.map(f => f.kind)], ['The rail is too wide.\nOn my small screen.', [], ['screenshot']])
+  assert.ok(fs.existsSync(one.files[0].path))
+  await fm.refused('report_read', { report: 2 }, /./)
+  await fm.refused('report_reply', { report: 2, reply: 'Mine?' }, /./)
+  await fm.use('report_reply', { report: 1, reply: 'Seen. Looking now.' })
+  await fm.use('report_reply', { report: 3, reply: 'Which terminal?' })
+  await fm.use('report_reply', { report: 1, reply: 'It is narrower in the next build.' })
+  assert.deepEqual((await fm.use('report_read', { report: 1 })).replied.map(x => x.reply), ['Seen. Looking now.', 'It is narrower in the next build.'])
+  const { threads } = await owner('threads.list', { scope: { ship: 'marlotte' } }), ours = threads.filter(t => t.subject === 'Notes and issues')
+  assert.equal(ours.length, 1)
+  assert.deepEqual((await owner('threads.read', { thread: ours[0].thread })).messages.map(m => [m.from === 'owner', m.body]),
+    [[false, 'Report 1: Seen. Looking now.'], [false, 'Report 3: Which terminal?'], [false, 'Report 1: It is narrower in the next build.']])
+
+  // Two changes at once: neither is lost.
+  await Promise.all([fm.use('voyage_step', { voyage, step: 's3', state: 'running' }), fm.use('voyage_brief', { voyage, title: 'Class reminders' })])
+  const both = await fm.use('voyage_read', { voyage })
+  assert.deepEqual([both.title, both.plan.steps[1].status], ['Class reminders', 'running'])
+
+  // With the app closed, every tool still works: none of them needs the window.
+  me.run('quit').catch(() => {})
+  await gone(app)
+  assert.equal((await fm.use('quiz_answers', { voyage })).done, true)
+  await fm.use('voyage_step', { voyage, step: 's1', state: 'held' })
+  assert.equal((await entries(voyage)).at(-1).caller, 'agent:first-mate@marlotte')
+  assert.equal(server.exitCode, null)
+  server.stdin.end()
+  await gone(server)
+  assert.equal(server.exitCode, 0)
+  function entries(voyage) {
+    const said = require('node:child_process').execFileSync(journal.cli, ['--json', '--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage })], { env, encoding: 'utf8' })
+    return JSON.parse(said).result.entries
+  }
+})

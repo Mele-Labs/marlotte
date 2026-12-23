@@ -175,6 +175,8 @@ async function start(root) {
     : build ? await require('./build.cjs').open(pkg, handle, broadcast)
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
   crewHost?.join?.(voyage?.quiz)
+  // What a session's Marlotte tools ask of the open app (tools-server.cjs).
+  const stopTools = journal?.crew && voyage ? require('./tools-main.cjs').serve(journal, voyage) : undefined
   if (dialogue) {
     try {
       crewHost = await require('./voyage-dialogue-host.cjs').serveDialogue({
@@ -431,6 +433,7 @@ async function start(root) {
       ]),
     )
   }
+  if (stopTools) app.on('quit', stopTools)
   app.on('before-quit', (e) => {
     e.preventDefault()
     void close([...views], true)
