@@ -65,6 +65,31 @@ const MOVING: &str = "rollback.json";
 /// The first schema a rollback keeps every record for: each later migration only adds tables. One that changes an older
 /// table must raise this.
 pub(super) const KEEPS_FROM: u64 = 9;
+/// The calls whose records are in tables a later schema added, with that schema. A rollback that takes the records out
+/// takes the answers kept for these calls' keys too, or a repeat after the next upgrade would be told it is saved.
+const ANSWERS: &[(u64, &str)] = &[
+    (10, "decisions.save"),
+    (10, "decisions.draft"),
+    (10, "decisions.confirm"),
+    (10, "rules.save"),
+    (10, "rules.plan"),
+    (10, "rules.submit"),
+    (10, "rules.answer"),
+    (11, "pages.arrange"),
+    (11, "looks.set"),
+    (11, "reports.resolve"),
+];
+
+/// Whether a kept answer is to a call whose records schema `from` does not have, in SQL over `idempotency`.
+fn undone(from: u64) -> String {
+    let ops: Vec<String> = ANSWERS.iter().filter(|(added, _)| *added > from).map(|(_, op)| format!("'{op}'")).collect();
+    let mut sql = format!("op IN ({})", ops.join(", "));
+    if from < 10 {
+        // The entry stays, and the Ship it named for its assignment goes. The journal then refuses the repeat.
+        sql.push_str(" OR (op = 'voyage.record' AND call IS NOT NULL AND json_extract(call, '$.input.ship') IS NOT NULL)");
+    }
+    format!("({sql})")
+}
 const STOPPED: &str = "Upgrade stopped: the backup did not verify. Nothing was changed.";
 
 /// What `upgrade` did.
@@ -374,7 +399,7 @@ fn same_schema(want: &Connection, want_is: &str, got: &Connection, got_is: &str)
 }
 
 /// Proves `got` is the upgraded store at the backup's schema: the backup's tables, indexes and triggers, each holding
-/// what the upgraded store holds. Its ledger is the backup's. The report age limit alone may differ, raised to its
+/// what the upgraded store holds, but for the kept answers that are [`undone`]. Its ledger is the backup's. The report age limit alone may differ, raised to its
 /// largest. Returns what it was, if so.
 fn compare_kept(upgraded: &Connection, backup: &Connection, got: &Connection, got_is: &str) -> Result<Option<u64>, String> {
     same_schema(backup, "the backup", got, got_is)?;
@@ -383,6 +408,10 @@ fn compare_kept(upgraded: &Connection, backup: &Connection, got: &Connection, go
         match table.as_str() {
             "settings" => {}
             "schema_migrations" => same_rows(table, &ledger[table], "the backup", Some(summary), got_is)?,
+            "idempotency" => {
+                let left = format!("NOT {}", undone(u64::from(schema(backup).map_err(|e| e.message)?)));
+                same_rows(table, &summary_of(upgraded, table, &left)?, "the upgraded store", Some(summary), got_is)?;
+            }
             _ => same_rows(table, w.get(table).unwrap_or(&Value::Null), "the upgraded store", Some(summary), got_is)?,
         }
     }
@@ -414,25 +443,27 @@ fn master(conn: &Connection) -> Result<Vec<(String, String, String, Option<Strin
 
 /// Each table's row count, largest rowid and the SHA-256 of its rows in primary-key order.
 fn summarize(conn: &Connection) -> Result<BTreeMap<String, Value>, String> {
-    let mut out = BTreeMap::new();
-    for table in tables(conn)? {
-        let order = order_by(conn, &table)?;
-        let mut statement = conn.prepare(&format!("SELECT * FROM \"{table}\" ORDER BY {order}")).map_err(|e| e.to_string())?;
-        let width = statement.column_count();
-        let mut rows = statement.query([]).map_err(|e| e.to_string())?;
-        let (mut count, mut hash) = (0u64, Sha256::new());
-        while let Some(row) = rows.next().map_err(|e| e.to_string())? {
-            let values = (0..width).map(|n| row.get_ref(n).map(json_value)).collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
-            hash.update(Value::Array(values).to_string());
-            hash.update(b"\n");
-            count += 1;
-        }
-        let max: Option<i64> = conn
-            .query_row(&format!("SELECT max(rowid) FROM \"{table}\""), [], |row| row.get(0))
-            .unwrap_or(None);
-        out.insert(table, json!({ "rows": count, "max_rowid": max, "sha256": hex(&hash.finalize()) }));
+    tables(conn)?.into_iter().map(|table| Ok((table.clone(), summary_of(conn, &table, "1")?))).collect()
+}
+
+/// [`summarize`] for the rows of one table that `condition` holds for, in SQL.
+fn summary_of(conn: &Connection, table: &str, condition: &str) -> Result<Value, String> {
+    let order = order_by(conn, table)?;
+    let mut statement =
+        conn.prepare(&format!("SELECT * FROM \"{table}\" WHERE {condition} ORDER BY {order}")).map_err(|e| e.to_string())?;
+    let width = statement.column_count();
+    let mut rows = statement.query([]).map_err(|e| e.to_string())?;
+    let (mut count, mut hash) = (0u64, Sha256::new());
+    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+        let values = (0..width).map(|n| row.get_ref(n).map(json_value)).collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+        hash.update(Value::Array(values).to_string());
+        hash.update(b"\n");
+        count += 1;
     }
-    Ok(out)
+    let max: Option<i64> = conn
+        .query_row(&format!("SELECT max(rowid) FROM \"{table}\" WHERE {condition}"), [], |row| row.get(0))
+        .unwrap_or(None);
+    Ok(json!({ "rows": count, "max_rowid": max, "sha256": hex(&hash.finalize()) }))
 }
 
 /// The primary key's columns first, then every other column, so the order is total and the same on both sides.
@@ -711,7 +742,7 @@ fn stage_kept(dir: &Path, store: &Path, backup: &Path, staged: &Path, faults: &F
     made.inspect_err(|_| clear())
 }
 
-/// Takes every table but `had`, and the ledger rows after `from`, out of a copy.
+/// Takes every table but `had`, the kept answers that are [`undone`], and the ledger rows after `from`, out of a copy.
 fn step_down(conn: &mut Connection, from: u32, had: &[String]) -> rusqlite::Result<()> {
     // A dropped table's own references would otherwise be checked row by row.
     conn.pragma_update(None, "foreign_keys", false)?;
@@ -721,28 +752,17 @@ fn step_down(conn: &mut Connection, from: u32, had: &[String]) -> rusqlite::Resu
     for table in now.iter().filter(|t| !had.contains(t)) {
         tx.execute_batch(&format!("DROP TABLE \"{table}\""))?;
     }
+    tx.execute(&format!("DELETE FROM idempotency WHERE {}", undone(from.into())), [])?;
     tx.execute("DELETE FROM schema_migrations WHERE id > ?1", [from])?;
     tx.pragma_update(None, "user_version", from)?;
     tx.commit()
 }
 
-/// Whether an Engine that removes every report at the age limit would remove one this store keeps: an open one, at any
-/// age, or a resolved one already past the limit.
+/// Whether the store keeps any report. An older Engine removes one at the age limit, resolved or open, so any there is
+/// goes sooner or later, however new it is now.
 fn ages_out(upgraded: &Connection) -> Result<bool, String> {
-    let days = crate::settings::read(upgraded, REPORT_MAX_AGE_DAYS).map_err(|e| e.message)?;
-    let cutoff = OffsetDateTime::now_utc().unix_timestamp().saturating_sub(days as i64 * 86_400);
-    // A store at 10 has no states, and every report in it ages as the older Engine has it.
-    let open = if tables(upgraded)?.iter().any(|t| t == "report_state") {
-        "NOT coalesce((SELECT resolved FROM report_state s WHERE s.report = r.number ORDER BY s.number DESC LIMIT 1), 0)"
-    } else {
-        "0"
-    };
     upgraded
-        .query_row(
-            &format!("SELECT EXISTS (SELECT 1 FROM reports r WHERE expired_at IS NULL AND (created_at < ?1 OR {open}))"),
-            [cutoff],
-            |r| r.get(0),
-        )
+        .query_row("SELECT EXISTS (SELECT 1 FROM reports WHERE expired_at IS NULL)", [], |r| r.get(0))
         .map_err(|e| e.to_string())
 }
 
@@ -975,8 +995,8 @@ fn keep_store(home: &Path, dir: &Path, aside: &Path) -> Result<(), String> {
 /// other than `sqlite_sequence`, SQLite's own counters rather than a record: those rows come back with the backup,
 /// and the export names them. `manifest.json` records each file's rows and
 /// SHA-256. Then the export is read back and checked; a failure removes what this run wrote. Returns how many rows
-/// come back. When the rollback `keeps` the store's records, only the added tables go, with `settings`, and no row
-/// comes back.
+/// come back. When the rollback `keeps` the store's records, only the added tables go, with `settings` and the kept
+/// answers that are [`undone`], and no row comes back.
 fn write_export(store: &Path, backup: &Path, export: &Path, keeps: bool, faults: &Faults) -> Result<u64, String> {
     if export.exists() && fs::read_dir(export).map_err(|e| e.to_string())?.next().is_some() {
         return Err(format!("the export folder {} is not empty, and nothing is written over", export.display()));
@@ -995,10 +1015,13 @@ fn write_export(store: &Path, backup: &Path, export: &Path, keeps: bool, faults:
         let (mut files, mut removed, mut returned) = (BTreeMap::new(), BTreeMap::new(), 0);
         for table in tables(&conn)? {
             let same_columns = before.contains(&table) && columns(&conn, "main", &table)? == columns(&conn, "backup", &table)?;
-            if keeps && same_columns && table != "settings" {
+            if keeps && same_columns && table != "settings" && table != "idempotency" {
                 continue;
             }
-            let sql = if table == "settings" || !same_columns {
+            let sql = if keeps && table == "idempotency" {
+                let from: u64 = conn.query_row("PRAGMA backup.user_version", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+                format!("SELECT * FROM main.idempotency WHERE {}", undone(from))
+            } else if table == "settings" || !same_columns {
                 format!("SELECT * FROM main.\"{table}\"")
             } else {
                 format!("SELECT * FROM main.\"{table}\" EXCEPT SELECT * FROM backup.\"{table}\"")

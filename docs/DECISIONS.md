@@ -211,4 +211,10 @@ First mate's working rules from this, which the owner has not ruled on separatel
 
 **Rule enforcement is part of Marlotte.** "So how are we building this rule enforcement so that its part of Marlottes Engine? We shouldn't be building some external tooling that only aids in the development of marlotte and cannot be used within Marlotte Development or Marlotte." Rules, checks, saved results and landing belong to the Engine and work for any Ship. Building Marlotte uses the same feature.
 
+**The trial app's data may be upgraded.** First mate asked: "Do you approve upgrading your trial app's data and installing the new trial app that goes with it, once the practice run on a copy passes?" The owner answered: "Yes I have barely even used it. As long as the missions and voyages and everything get put back".
+
+- It covers one storage upgrade, from schema 9 to 11, on the trial app's home only, and the trial app built to go with it. The crew's own Engine and its data are not part of it and need their own approval.
+- His condition: after the upgrade every Mission, Voyage, Page, message, note and decision that was there is there again, and he can see it in the app. First mate checks this record by record on a copy, and again in the app, before handing it over. If anything is missing, the upgrade doesn't run on his data.
+- Only the owner runs the upgrade. It makes a checked backup first.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)

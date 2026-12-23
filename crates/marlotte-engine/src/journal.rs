@@ -116,6 +116,20 @@ fn record_at(ctx: &mut Ctx<'_>, mut input: Value, v: u32) -> Result<Recorded, En
                 format!("The idempotency key {key} was already used for another entry, {id}."),
             ));
         }
+        // The entry outlives a rollback to a schema without assignments' Ships. Then the call's Ship is not saved.
+        #[cfg(crew_messaging)]
+        if input.get("ship").is_some_and(|ship| !ship.is_null()) {
+            let kept: bool = ctx
+                .db
+                .query_row("SELECT EXISTS (SELECT 1 FROM assignment_ship WHERE assignment = ?1)", [&id], |r| r.get(0))
+                .internal()?;
+            if !kept {
+                return Err(EngineError::refused(
+                    "needs_ship",
+                    format!("The assignment {id} is recorded, but its Ship was not kept when the store went back to an older schema. Record one that replaces it and names the Ship."),
+                ));
+            }
+        }
         return Ok(Recorded { id, seq: seq as u64 });
     }
 
