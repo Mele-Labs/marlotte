@@ -21,6 +21,8 @@ type Replay = { outcomes?:string[][]; inputs?:ReplayInputs; labels?:string[][]; 
 type Assignment = Source & {
   files?: { ticket: string; run?: number; suites?: Replay }
   entry: string
+  // What it names that this Mac can open, by kind and id, as the ticket that opens it.
+  opens?: Record<string, string>
   step: string
   holder: Holder
   branch?: string
@@ -222,11 +224,38 @@ const commit = (id: string) => id.length > 7
   ? `<code data-short title="${e(id)}">${e(id)}</code>`
   : `<code>${e(id)}</code>`
 
-function ref(r: Ref): string {
+// A name that opens is a button. One that this Mac can't open is only its words.
+const opener = (a: Assignment | undefined, kind: string, id: string, name: string) => {
+  const ticket = a?.opens?.[kind + ' ' + id]
+  return ticket ? `<button type="button" data-open-evidence="${e(ticket)}">${name}</button>` : name
+}
+
+function ref(r: Ref, a?: Assignment): string {
   const label = r.kind === 'file' || r.kind === 'url' ? '' : kindText(r.kind) + ' '
   const hash = r.hash ? `&nbsp;· <span data-hash="${r.hash}">${hashText.get(r.hash)}</span>` : ''
-  if (r.kind === 'commit' && !r.label) return `<li>${label}${commit(r.id)}${hash}</li>`
-  return `<li>${label}<code${r.label ? ` title="${e(r.id)}"` : ''}>${e(r.label ?? r.id)}</code>${hash}</li>`
+  const name = r.kind === 'commit' && !r.label ? commit(r.id) : `<code${r.label ? ` title="${e(r.id)}"` : ''}>${e(r.label ?? r.id)}</code>`
+  return `<li>${label}${opener(a, r.kind, r.id, name)}${hash}</li>`
+}
+
+// A file, commit or branch from a record, as main read it.
+export type Evidence = { opened: true } | { title: string; text: string; cut?: boolean } |
+  { title: string; note?: string; sha?: string; at?: string; message?: string; files: ChangedLines[]; cut?: boolean }
+type ChangedLines = { path: string; added: number; deleted: number; lines: string[] }
+const lineTotals = (rows: ChangedLines[]) => '<span data-lines>+' + rows.reduce((n,f)=>n+f.added,0) +
+  ' −' + rows.reduce((n,f)=>n+f.deleted,0) + '</span>'
+const changedFile = (key: string, f: ChangedLines, open = false) => '<details data-change-file data-evidence="' + e(key+'-'+f.path) + '"' + (open ? ' open' : '') + '><summary><code>' +
+  e(f.path) + '</code>' + lineTotals([f]) + '</summary><pre tabindex="0" aria-label="' + e('Changes to '+f.path) + '">' +
+  f.lines.map(l=>'<span data-line="' + (l.startsWith('+') ? 'add' : l.startsWith('-') ? 'remove' : l.startsWith('@@') ? 'range' : 'context') +
+    '">' + e(l) + '</span>').join('') + '</pre></details>'
+export function evidenceView(r: Exclude<Evidence, { opened: true }>): string {
+  const cut = r.cut ? '<p class="journey-note">Only the first part is shown.</p>' : ''
+  if ('text' in r) return cut + `<pre tabindex="0" aria-label="${e(r.title)}">${e(r.text)}</pre>`
+  const body = r.message?.split('\n').slice(1).join('\n').trim()
+  return (r.sha ? `<p class="journey-note"><code>${e(r.sha.slice(0, 7))}</code>${r.at ? ' · ' + when(r.at) : ''}</p>` : '') +
+    (body ? `<p data-message>${e(body)}</p>` : '') +
+    (r.note ? `<p>${e(r.note)}</p>` : '') +
+    (r.files.length ? `<p class="journey-note">${r.files.length === 1 ? '1 changed file' : r.files.length + ' changed files'} ${lineTotals(r.files)}</p>` : '') +
+    cut + r.files.map(f => changedFile('opened', f, r.files.length < 4)).join('')
 }
 
 // Accepted is not verified. A check counts as independent only when it says so, and
@@ -313,15 +342,10 @@ function changeList(s: Replay): string {
   if (!s.changes) return ''
   const {from,to,files} = s.changes
   const key = 'patch-' + from + '-' + to
-  const totals = (rows: ChangeFile[]) => '<span data-lines>+' + rows.reduce((n,f)=>n+f.added,0) +
-    ' −' + rows.reduce((n,f)=>n+f.deleted,0) + '</span>'
-  const file = (f: ChangeFile) => '<details data-change-file data-evidence="' + e(key+'-'+f.path) + '"><summary><code>' +
-    e(f.path) + '</code>' + totals([f]) + '</summary><pre tabindex="0" aria-label="' + e('Changes to '+f.path) + '">' +
-    f.lines.map(l=>'<span data-line="' + (l.startsWith('+') ? 'add' : l.startsWith('-') ? 'remove' : l.startsWith('@@') ? 'range' : 'context') +
-      '">' + e(l) + '</span>').join('') + '</pre></details>'
+  const file = (f: ChangeFile) => changedFile(key, f)
   const rest = files.filter(f=>f.suite<0)
   return '<details data-change-list data-evidence="' + e(key) + '"><summary>Review ' + files.length + ' changed files ' +
-    totals(files) + '</summary><small>' + e(from) + ' → ' + e(to) + '</small>' +
+    lineTotals(files) + '</summary><small>' + e(from) + ' → ' + e(to) + '</small>' +
     s.original.map((r,i)=>'<section><h3>' + e(r.name) + '</h3>' + files.filter(f=>f.suite===i).map(file).join('') + '</section>').join('') +
     (rest.length ? '<section data-uncited><h3>Outside this replay</h3>' + rest.map(file).join('') + '</section>' : '') + '</details>'
 }
@@ -461,7 +485,7 @@ function fileEvidence(a: Assignment, compact = false): string {
       return '<span data-file-suite>' + e(name) + ' · ' + outcome + '</span>'
     }).join('')
     return '<div data-file-group>' + (label || '<span>No linked check</span>') + '<ul>' +
-      rows.map(r => '<li><code>' + e(r.label ?? r.id) + '</code>' +
+      rows.map(r => '<li>' + opener(a, 'file', r.id, '<code>' + e(r.label ?? r.id) + '</code>') +
         (r.hash === 'matches' ? '' : '<span data-hash="' + (r.hash ?? 'unchecked') + '">' +
           (r.hash ? hashText.get(r.hash) : 'No recorded hash') + '</span>') + '</li>').join('') + '</ul></div>'
   })
@@ -512,11 +536,11 @@ function evidence(a: Assignment, then = '', earlier = false, recorded = false): 
 function receipts(a: Assignment, recorded = false, showFiles = false): string {
   const h = a.handback
   const checks = a.checks.map(c => `<li><span data-check data-meta>${meta([applies(a, c) ? '' : 'Other or unconfirmed revision', e(person(c.ranBy)) + (independent(a, c) ? '' : ' (not&nbsp;independent)'), 'Exit ' + e(String(c.exit)), 'at ' + commit(c.candidate), c.by && c.by !== c.ranBy ? 'reported by ' + e(person(c.by)) : ''])}</span>
-    <code data-command>${e(c.command)}</code>${c.refs.length ? '<ul>' + c.refs.map(ref).join('') + '</ul>' : ''}</li>`).join('')
+    <code data-command>${e(c.command)}</code>${c.refs.length ? '<ul>' + c.refs.map(r => ref(r, a)).join('') + '</ul>' : ''}</li>`).join('')
   const listed = h ? [
-    ...(a.branch && !h.refs.some(r => r.kind === 'branch' && r.id === a.branch) ? ['<li>Branch <code>' + e(a.branch) + '</code></li>'] : []),
-    ...h.commits.filter(c => !h.refs.some(r => r.kind === 'commit' && r.id === c)).map(c => '<li>Commit ' + commit(c) + '</li>'),
-    ...h.refs.map(ref)] : []
+    ...(a.branch && !h.refs.some(r => r.kind === 'branch' && r.id === a.branch) ? ['<li>Branch ' + opener(a, 'branch', a.branch, '<code>' + e(a.branch) + '</code>') + '</li>'] : []),
+    ...h.commits.filter(c => !h.refs.some(r => r.kind === 'commit' && r.id === c)).map(c => '<li>Commit ' + opener(a, 'commit', c, commit(c)) + '</li>'),
+    ...h.refs.map(r => ref(r, a))] : []
   // Summarize observations only. Neither a clean exit nor a matching file verifies the outcome.
   const current = a.changed || a.unknown ? [] : a.checks.filter(c => applies(a, c))
   const failed = current.filter(c => c.exit !== 0).length

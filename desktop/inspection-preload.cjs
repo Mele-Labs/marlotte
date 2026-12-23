@@ -20,8 +20,8 @@ if (process.argv.includes('--operator-view')) {
     let pressed
     window.addEventListener('click', event => {
       if (!event.isTrusted) return
-      const button = event.target.closest?.('button[data-voyage-row]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled, button[data-visual]:enabled')
-      pressed = button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting : 'choose:' + button.dataset.slug) : undefined
+      const button = event.target.closest?.('button[data-voyage-row]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled, button[data-visual]:enabled, button[data-open-evidence]:enabled')
+      pressed = button?.dataset?.openEvidence ? 'evidence:' + button.dataset.openEvidence : button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting : 'choose:' + button.dataset.slug) : undefined
       setTimeout(() => { pressed = undefined }, 0)
     }, true)
     // ⌘↵ in an answer is a press of that form's own Record answer. The page then clicks the button
@@ -52,6 +52,8 @@ if (process.argv.includes('--operator-view')) {
     }
     actions.visual = ticket => typeof ticket==='string' && consume('visual:' + ticket)
       ? ipc.invoke('journal-visual',ticket) : Promise.resolve(null)
+    actions.evidence = ticket => typeof ticket === 'string' && consume('evidence:' + ticket)
+      ? ipc.invoke('journal-evidence', ticket) : Promise.resolve(null)
     // Unsent words, kept on this Mac. Neither sends anything, so neither needs a press.
     actions.drafts = { read: () => ipc.invoke('voyage-drafts-read'), keep: kept => ipc.invoke('voyage-drafts-keep', kept) }
     actions.recheck = ticket => typeof ticket === 'string' && consume('recheck:' + ticket)

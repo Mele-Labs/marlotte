@@ -8,7 +8,7 @@ import { confirmed, descendants, editRole, validateChart, type Chart, type Chang
 import { messageBody } from '../components/presentation'
 import { corrections, inboxLabel, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
 import { draftOf, drafted, itemOf, panels, templates, type Draft as TalkDraft, type Talk } from '../components/discussion'
-import { answerText, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
+import { answerText, evidenceView, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
 import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
@@ -1399,6 +1399,8 @@ type Port = {
   journal?: boolean
   act?(action: string, head: number, goal?: string): Promise<boolean>
   visual?(ticket:string):Promise<string|null>
+  // A file, commit or branch the record names. Null when it can't be read now.
+  evidence?(ticket: string): Promise<Evidence | null>
   recheck?(ticket: string): Promise<boolean>
   choose?(slug: string): Promise<boolean>
   // Every Voyage's records, for Search.
@@ -1921,6 +1923,29 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     await keep()
     return !unkept()
   }
+  // A file, commit or branch from the record, over the page it was opened from.
+  async function openEvidence(button: HTMLButtonElement, reading: Promise<Evidence | null>) {
+    const ticket = button.dataset.openEvidence!
+    const got = await reading.catch(() => null)
+    if (got && 'opened' in got) return
+    const sheet = document.createElement('dialog')
+    sheet.dataset.shipSheet = ''
+    sheet.dataset.evidenceView = ''
+    sheet.setAttribute('aria-labelledby', 'evidence-title')
+    sheet.innerHTML = '<button type="button">Close</button><h2 id="evidence-title" tabindex="-1"></h2>' +
+      (got ? evidenceView(got) : '<p>It can’t be read. It may have been moved or deleted.</p>')
+    sheet.querySelector('h2')!.textContent = got?.title ?? button.textContent
+    sheet.querySelector('button')!.onclick = () => sheet.close()
+    sheet.onclose = () => {
+      sheet.remove()
+      // The page may have been drawn again since, with a new button for the same thing.
+      const from = button.isConnected ? button : [...pane.querySelectorAll<HTMLButtonElement>('button[data-open-evidence]')].find(b => b.dataset.openEvidence === ticket)
+      from?.focus({ preventScroll: true })
+    }
+    root.append(sheet)
+    sheet.showModal()
+    sheet.querySelector('h2')!.focus()
+  }
   // An option and the owner's own words go in one answer, said while there are both. A ticked radio
   // can't be unticked, so this is also the way to answer in words alone.
   const both = (text: HTMLTextAreaElement) => {
@@ -2078,6 +2103,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
           else reader?.showModal()
           return
         }
+        if (button?.dataset.openEvidence && port.evidence) return void openEvidence(button, port.evidence(button.dataset.openEvidence))
         if (button?.dataset.visual && port.visual && place.view==='overview' && lastView?.state==='ready') {
           const player=pane.querySelector<HTMLDialogElement>('dialog[data-player]')
           const item=lastView.visuals?.find(v=>v.ticket===button.dataset.visual)
