@@ -70,7 +70,7 @@ export type CrewView = { state: 'loading' | 'ready' | 'none' | 'unreachable' | '
 // capacity from token throughput or report a role's usage as a Voyage total.
 export function turnUsage(role: CrewRole): string {
   const u = role.usage
-  if (!u || !role.running || role.notice || role.unavailable) return ''
+  if (!u || !role.running || role.messagingOnly || role.notice || role.unavailable) return ''
   const count = (n?: number): n is number => Number.isSafeInteger(n) && n! >= 0
   const fmt = (n: number) => n.toLocaleString('en-US')
   const used = u.contextUsed, limit = u.contextLimit
@@ -83,7 +83,8 @@ export function turnUsage(role: CrewRole): string {
   return `<div data-turn-usage><span>${contextLine || 'Context unavailable'}</span>${tokens.length ? '<span>Last turn · ' + tokens.join(' · ') + ' tokens</span>' : ''}</div>`
 }
 
-export const working = (r: CrewRole) => !!r.running && r.status === 'working' && !r.notice && !r.unavailable
+// A messaging-only role is a bound inbox, not a running agent: it never reports activity.
+export const working = (r: CrewRole) => !!r.running && !r.messagingOnly && r.status === 'working' && !r.notice && !r.unavailable
 // Use only host-observed activity. Never infer a task from the role's plan,
 // repeat command text, or present the count as a percentage complete.
 export const activitySignal = '<span data-signal aria-hidden="true"><i></i><i></i><i></i></span>'
@@ -146,6 +147,13 @@ const mark = (status: string) => {
   const g = crewGlyph(status)
   return `<span data-crew-glyph="${g.tone}">${icon(g.icon)}</span>`
 }
+// A messaging-only role's one state. Binding it proves no running agent, so it never says
+// available, working, running, stopping or that a reply is coming; sends go through a scoped chat.
+export function inboxLabel(r: Pick<CrewRole, 'messagingOnly' | 'offline'>): string | undefined {
+  return r.messagingOnly ? (r.offline ? 'Test inbox' : 'Message inbox') : undefined
+}
+const inboxMark = `<span data-crew-glyph="muted">${icon('conversation')}</span>`
+const roleMark = (r: CrewRole) => r.messagingOnly ? inboxMark : mark(r.status)
 
 // Two letters for the portrait: the first two words' initials, a short
 // capitalised word ("UX") as written, or one word's first two letters.
@@ -164,8 +172,8 @@ export const face = (role: CrewRole, size: Size) => roleFace(role.name, monogram
 // The rail row: portrait, the role's title, then its state's glyph; the state is said
 // once, for screen readers.
 export function crewRailRow(role: CrewRole): string {
-  return face(role, 'rail') + `<span>${e(role.title)}</span>` + mark(role.status)
-    + `<span class="visually-hidden">, ${e(heldSession(role) ?? crewGlyph(role.status).words)}</span>`
+  return face(role, 'rail') + `<span>${e(role.title)}</span>` + roleMark(role)
+    + `<span class="visually-hidden">, ${e(inboxLabel(role) ?? heldSession(role) ?? crewGlyph(role.status).words)}</span>`
 }
 // What the crew group says in place of rows, when it has none to show.
 export function crewRailEmpty(view: CrewView): string | undefined {
@@ -430,6 +438,8 @@ export function crewTarget(role: CrewRole): string {
 
 export function crewPlaceholder(role: CrewRole): string {
   // Busy on a question of its own, the role needs the answer before anything else.
+  // A messaging-only inbox has no session to start, stop or wait on.
+  if (role.messagingOnly) return role.providerBlocked || role.composer ? 'Not ready for a message' : `Message ${role.title}…`
   if (role.providerBlocked) return 'Live chat unavailable'
   if (role.resumeBlocked) return 'Resume to check the previous session'
   if (role.composer === 'busy' && role.status === 'waiting') return 'Answer the request above first'
@@ -515,7 +525,7 @@ export function crewComposer(role: CrewRole, said = ''): string {
 // conversation. First mate stands apart from the rest; with no First mate, the line says why.
 export const firstMate = 'first-mate'
 const present = (r: CrewRole, before = '') => `<button type="button" id="home-crew-${e(r.name)}" data-home-role="${e(r.name)}">${before}`
-  + `<strong>${r.name === firstMate && r.status === 'nobody' && !r.providerBlocked ? 'Open ' : ''}${e(r.title)}</strong><span data-home-state>${working(r) ? activitySignal : mark(r.status)}<span>${e(heldSession(r) ?? activity(r) ?? (r.status === 'idle' ? 'Available' : r.status === 'nobody' ? 'Unstaffed' : crewGlyph(r.status).words))}</span></span></button>`
+  + `<strong>${r.name === firstMate && r.status === 'nobody' && !r.providerBlocked && !r.messagingOnly ? 'Open ' : ''}${e(r.title)}</strong><span data-home-state>${working(r) ? activitySignal : roleMark(r)}<span>${e(inboxLabel(r) ?? heldSession(r) ?? activity(r) ?? (r.status === 'idle' ? 'Available' : r.status === 'nobody' ? 'Unstaffed' : crewGlyph(r.status).words))}</span></span></button>`
 export function crewHomeMate(view: CrewView): string {
   const mate = view.roles.find(r => r.name === firstMate)
   // The large portrait stands beside this line, so the monogram shows only without it.
@@ -566,6 +576,7 @@ function roleMeasures(m: CrewRole['measures']) {
 
 export function crewPageHTML(role: CrewRole, open = false, now = new Date(), said = ''): string {
   const t = e(role.title), n = role.name, g = crewGlyph(role.status)
+  if (role.messagingOnly) return inboxPageHTML(role, open, now)
   const stop = role.running && role.status !== 'stopping'
     ? act('stop', n, icon('stop') + (localTarget(role) ? 'Stop local session' : 'Stop'), false, ` data-crew-stop aria-label="Stop ${localTarget(role) ? 'local session' : t}"`) : ''
   const head = `<div data-crew-head>${face(role, 'page')}${stop}<h1 tabindex="-1">${t}</h1></div>`
@@ -595,6 +606,24 @@ export function crewPageHTML(role: CrewRole, open = false, now = new Date(), sai
   return `<article data-crew-page="${e(n)}" data-status="${e(role.status)}">${head}${state}${turnUsage(role)}${source}${boxed}${nobody}${reviews(role, now)}${gap(role, !!box)}${thread}${after}${composer}</article>`
 }
 
+// A bound messaging-only role proves no running agent, and its page can't send unscoped:
+// the thread stays readable, and the way to write is its scoped chat on Home or a Voyage.
+function inboxPageHTML(role: CrewRole, open: boolean, now: Date): string {
+  const t = e(role.title), n = role.name, label = inboxLabel(role) ?? 'Message inbox'
+  const head = `<div data-crew-head>${face(role, 'page')}<h1 tabindex="-1">${t}</h1></div>`
+  const state = `<p data-crew-state>${inboxMark}<strong>${label}</strong>${assignmentLine(role)}</p>`
+  const source = `<details data-crew-source${open ? ' open' : ''}><summary>${role.offline ? 'Test inbox · No provider connection' : 'Message inbox'}${icon('chevd')}</summary><dl>`
+    + '<dt>Runs</dt><dd>No agent session. This role is bound for messages only.</dd>'
+    + '<dt>Kept</dt><dd>The local Engine keeps the messages.</dd>'
+    + '<dt>Sends</dt><dd>Only from its chat on Home or in a Voyage.</dd></dl></details>'
+  const boxed = role.unavailable ? `<section data-crew-notice="engine" role="status"><p data-crew-notice-title>${inboxMark}<strong>Inbox unverified</strong></p>`
+    + '<p>Marlotte couldn’t verify this inbox. Messages shown here may be out of date.</p></section>' : ''
+  const links = corrections(role.thread)
+  const thread = `<ol data-crew-thread role="log" aria-label="Conversation with ${t}">${role.thread.map((i, at) => item(i, role, now, at, links)).join('')}</ol>`
+  const route = `<p data-crew-inbox-route>To message ${t}, use its chat on Home or in a Voyage.</p>`
+  return `<article data-crew-page="${e(n)}" data-status="${e(role.status)}" data-crew-inbox>${head}${state}${source}${boxed}${role.reviews?.state === 'held' ? '' : reviews(role, now)}${gap(role, true)}${thread}${route}</article>`
+}
+
 // The page in place of a role, when there is no role to show.
 export function crewEmptyHTML(view: CrewView): string {
   if (view.state === 'loading') return '<article data-crew-page><p data-crew-empty>Reading the crew…</p></article>'
@@ -605,7 +634,8 @@ export function crewEmptyHTML(view: CrewView): string {
 
 // The quit sheet's rows: each role a quit would stop now, with what quitting does to it.
 export function crewQuitHTML(roles: CrewRole[], now = new Date()): string {
-  const busy = roles.filter(r => r.busy)
+  // A messaging-only inbox runs nothing a quit could stop.
+  const busy = roles.filter(r => r.busy && !r.messagingOnly)
   const actions = '<div data-crew-quit-actions><button type="button" data-crew-quit-cancel>Cancel</button>'
     + '<button type="button" data-crew-action="quit" data-crew-quit-confirm>Stop crew and quit</button></div>'
   if (!busy.length) return '<h2 id="crew-quit-title">Quit Marlotte?</h2><p id="crew-quit-count">The crew has finished what it was doing.</p>' + actions
