@@ -92,7 +92,7 @@ export function conflictHTML(id: string, title: string, texts: readonly string[]
     <li><button type="button" data-use-saved aria-describedby="keep-saved">Use the saved version</button>
       <p id="keep-saved">Leaves the saved text as it is. Your draft becomes a separate draft Page named “(other version)”.</p></li></ul>
     ${places ? `<p data-places role="group" aria-label="Differences"><strong>${places === 1 ? '1 place differs' : places + ' places differ'}</strong>
-      <button type="button" data-step="-1" aria-label="Previous difference">Previous</button><button type="button" data-step="1" aria-label="Next difference">Next</button>
+      <button type="button" data-step="-1"${places > 1 ? '' : ' hidden'} aria-label="Previous difference">Previous</button><button type="button" data-step="1"${places > 1 ? '' : ' hidden'} aria-label="Next difference">Next</button>
       <span data-place-said aria-live="polite"></span></p>` : ''}
     <div>${versionHTML('Your draft', title, retitled, texts, a)}
     ${versionHTML('Saved version', saved.title, retitled, theirs, b)}</div></div>`

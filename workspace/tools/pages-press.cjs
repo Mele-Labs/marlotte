@@ -301,6 +301,16 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       check('the Page left last keeps its undo', await start('Huge') > 1000)
       await keys.press('Shift+Meta+z'); await s.told('Saved'); await leave()
       check('and the oldest gives way to the cap', await start('Big') === 3 && engine.pages.has(big) && engine.pages.has(huge))
+      // One history over the cap on its own: 500 changes to a block of 40 KB.
+      await keys.press('Shift+Meta+z'); await s.told('Saved'); await leave(); engine.write('Alone', 'first'); await s.list()
+      const alone = async () => { await s.pane.locator('[data-page]', { hasText: 'Alone' }).click(); await s.block.first().waitFor() }
+      await alone()
+      await s.block.first().evaluate(x => { for (let i = 1; i <= 500; i++) { x.value = i + ' ' + 'x'.repeat(40000); x.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste', bubbles: true })) } })
+      await saved(); await leave(); await alone()
+      const nth = async () => (await s.block.first().inputValue()).split(' ')[0]
+      await keys.press('Meta+z'); check('a history over the cap keeps its newest steps', await nth() === '499', await nth())
+      for (let i = 0; i < 500; i++) await keys.press('Meta+z')
+      check('and only its oldest are gone', Number(await nth()) > 1 && Number(await nth()) < 150, await nth())
       await sound('undo after leaving', s); await s.close()
     })
 
@@ -326,16 +336,34 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       check('with the caret back', await at() === 'Bullet 1,4,4', await at())
       await keys.press('Shift+Meta+z'); await is('and redone', 'Bullet:Rope|Bullet:Lamp|Bullet:Flag|Bullet:Bell' + whole.slice('Bullet:Rope'.length)); await keys.press('Meta+z')
       await paste(1, 0, 3, 'Tar\nPitch')
-      await is('a to-do continues, not done', 'Bullet:Rope|To-do✓:Tar|To-do:Pitch|Paragraph:Low water|Heading:Tides'); await undone('a paste over a whole to-do')
+      await is('a to-do continues, not done', 'Bullet:Rope|To-do:Tar|To-do:Pitch|Paragraph:Low water|Heading:Tides'); await undone('a paste over a whole to-do')
       await paste(2, 4, 9, 'tar\n- One\n  - Two\nThree\n[] Four\n- [x] Five\n# Six\nSeven\n## Eight\n> Nine\n-ten')
-      await is('marks at the start of a line convert, and a paste replaces the selection', 'Bullet:Rope|To-do✓:Oil|Paragraph:Low tar|Bullet:One|Bullet:Two|Bullet:Three|To-do:Four|To-do✓:Five|Heading:Six|Paragraph:Seven|Heading:Eight|Quote:Nine|Paragraph:-ten|Heading:Tides')
+      await is('marks at the start of a line convert, and a paste replaces the selection', 'Bullet:Rope|To-do✓:Oil|Paragraph:Low tar|Bullet:One|Bullet:Two|Paragraph:Three|To-do:Four|To-do✓:Five|Heading:Six|Paragraph:Seven|Heading:Eight|Quote:Nine|Paragraph:-ten|Heading:Tides')
       await undone('a marked paste')
       await paste(2, 3, 4, '- One\nTwo')
-      await is('a marked first line after other text is its own block, and the rest of the text follows the last', 'Bullet:Rope|To-do✓:Oil|Paragraph:Low|Bullet:One|Bullet:Twowater|Heading:Tides')
-      check('with the caret between them', await at() === 'Bullet 5,3,3', await at()); await undone('a paste inside a line')
+      await is('a marked first line after other text is its own block, and the rest of the text follows the last', 'Bullet:Rope|To-do✓:Oil|Paragraph:Low|Bullet:One|Paragraph:Twowater|Heading:Tides')
+      check('with the caret between them', await at() === 'Paragraph 5,3,3', await at()); await undone('a paste inside a line')
       await paste(2, 0, 9, '> Said'); await is('one marked line over a whole block converts it', 'Bullet:Rope|To-do✓:Oil|Quote:Said|Heading:Tides'); await undone('one marked line')
       await paste(2, 3, 3, '- a'); await is('one line inside another is only text', 'Bullet:Rope|To-do✓:Oil|Paragraph:Low- a water|Heading:Tides'); await undone('one line')
       await paste(2, 3, 9, '\\- kept\n  indented'); await is('nothing else about a line changes', 'Bullet:Rope|To-do✓:Oil|Paragraph:Low\\- kept|Paragraph:  indented|Heading:Tides'); await undone('it')
+      const rest = '|Paragraph:Low water|Heading:Tides'
+      for (const [name, i, from, to, text, want] of [
+        ['a sentence after a pasted list is a paragraph', 2, 0, 9, '- Tide gauge\n\nWe agreed to sail on Friday.\nAna has the key.', 'Bullet:Rope|To-do✓:Oil|Bullet:Tide gauge|Paragraph:We agreed to sail on Friday.|Paragraph:Ana has the key.|Heading:Tides'],
+        ['and after a pasted to-do', 2, 0, 9, '- [ ] Call Ana\nShe has the key.', 'Bullet:Rope|To-do✓:Oil|To-do:Call Ana|Paragraph:She has the key.|Heading:Tides'],
+        ['and after a pasted heading, even over a list item', 0, 0, 4, '## Plan\nSail at six', 'Heading:Plan|Paragraph:Sail at six|To-do✓:Oil' + rest],
+        ['and before a pasted list', 0, 0, 4, 'Bring\n- Lamp', 'Paragraph:Bring|Bullet:Lamp|To-do✓:Oil' + rest],
+        ['three plain lines in a list are three items', 0, 0, 4, 'Lamp\nFlag\nBell', 'Bullet:Lamp|Bullet:Flag|Bullet:Bell|To-do✓:Oil' + rest],
+        ['lines pasted before a done to-do leave its tick on its own text', 1, 0, 0, 'a\nb', 'Bullet:Rope|To-do:a|To-do✓:bOil' + rest],
+        ['and with a mark', 1, 0, 0, '- a\nb', 'Bullet:Rope|Bullet:a|To-do✓:bOil' + rest],
+        ['and after it', 1, 3, 3, 'a\nb', 'Bullet:Rope|To-do✓:Oila|To-do:b' + rest],
+        ['and inside it', 1, 1, 1, 'a\nm\nb', 'Bullet:Rope|To-do✓:Oa|To-do:m|To-do✓:bil' + rest],
+        ['and over its start', 1, 0, 1, 'a\nb', 'Bullet:Rope|To-do:a|To-do✓:bil' + rest],
+        ['and over its end', 1, 1, 3, 'a\nb', 'Bullet:Rope|To-do✓:Oa|To-do:b' + rest],
+      ]) { await paste(i, from, to, text); await is(name, want); await undone(name) }
+      const ids = () => s.engine.pages.get(page).at(-1).version.paragraphs.map(p => p.id), was = ids()
+      await paste(1, 0, 0, 'a\nb'); await keys.press('Meta+s'); await s.told('Saved'); await s.press.waitFor({ state: 'hidden' })
+      check('text pasted before keeps its own paragraph', ids()[0] === was[0] && ids()[2] === was[1] && !was.includes(ids()[1]), [was, ids()])
+      await keys.press('Meta+z'); await is('and comes back whole', whole)
       const few = 'x\n'.repeat(253)
       await paste(2, 0, 9, few + 'y')
       check('one block over the limit pastes nothing and says so', await s.told('Nothing was pasted. This Page would be too long to save. Paste less, or split it into two Pages.') && await kinds() === whole)
@@ -379,20 +407,27 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       for (const [across, down] of [[.5, .5], [.02, .5], [.98, .5], [.5, .05], [.5, .95]]) {
         await page.mouse.dblclick(x + w * across, y + h * down, { delay: 20 }); await page.waitForTimeout(120)
         await asked(`a double click at ${across}, ${down} of Discard draft only asks`)
-        await page.mouse.click(x + w * across, y + h * down)
-        check(`${width} and a later click there keeps the draft`, await drop.isVisible() && await pane.locator('[data-ask]').count() === 0)
+        await page.mouse.click(x + w * across, y + h * down); await page.waitForTimeout(120)
+        await asked('and a later click there changes nothing')
+        await pane.getByRole('button', { name: 'Keep draft' }).click()
+        check(`${width} and Keep draft keeps it`, await drop.isVisible() && await pane.locator('[data-ask]').count() === 0 && await s.title.inputValue() === 'Only copy')
       }
-      if (width === 1440) for (const key of ['Enter', 'Space']) {
+      for (const key of ['Enter', 'Space']) {
         await drop.focus()
         for (let i = 0; i < 6; i++) await page.keyboard.down(key)
         await page.keyboard.up(key); await page.waitForTimeout(120)
         await asked(`a held ${key} only asks`)
         check(`and ${key} pressed again keeps the draft`, await page.keyboard.press(key).then(() => drop.isVisible()) && await s.title.inputValue() === 'Only copy')
       }
-      await drop.click(); await s.shoot('discard-' + width); await sound(width + ' the question', s)
+      for (let i = 0; i < 6; i++) await page.mouse.click(x + w / 2, y + h / 2)
+      await page.waitForTimeout(120); await asked('six quick clicks only ask')
+      const [q, stay, out] = await pane.locator('[data-ask] > *').evaluateAll(a => a.map(x => { const r = x.getBoundingClientRect(); return [x.textContent, r.left, r.right, r.top, r.bottom] }))
+      check(width + ' the question and its answers are on one line, in order', q[0] === 'Discard this draft?' && stay[0] === 'Keep draft' && out[0] === 'Discard' && q[2] <= stay[1] && stay[2] <= out[1] && stay[3] === out[3] && q[3] >= stay[3] && q[4] <= stay[4], [q, stay, out])
+      check(width + ' and clear of the press that asked', stay[3] >= y + h && await page.evaluate(() => document.activeElement.textContent) === 'Keep draft', [y + h, stay])
+      await s.shoot('discard-' + width); await sound(width + ' the question', s)
       await page.keyboard.press('Meta+s'); await s.told('Saved')
       check(width + ' a save takes the question away', await pane.locator('[data-ask]').count() === 0 && await drop.isHidden() && await page.evaluate(() => document.activeElement !== document.body))
-      await s.title.fill('Only copy, changed'); await drop.click(); await pane.getByRole('button', { name: 'Discard', exact: true }).click(); await s.told('Saved')
+      await s.title.fill('Only copy, changed'); await drop.click(); await s.told('Draft on this Mac'); await s.shoot('discard-saved-' + width); await sound(width + ' the longer question', s); await pane.getByRole('button', { name: 'Discard', exact: true }).click(); await s.told('Saved')
       check(width + ' Discard still discards', await s.title.inputValue() === 'Only copy')
       await s.close()
     })
@@ -533,10 +568,13 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.pane.locator('[data-use-saved]').focus(); await keys.press('Tab'); await keys.press('Tab')
       const stops = [['Log, winter', 'Place 1 of 4, your draft'], ['Log', 'Place 1 of 4, saved version'], ['Mine at twenty', 'Place 2 of 4, your draft'], ['Theirs at twenty', 'Place 2 of 4, saved version'],
         ['Only theirs', 'Place 3 of 4, saved version'], ['Mine at fifty', 'Place 4 of 4, your draft'], [all[49], 'Place 4 of 4, saved version'], ['Log, winter', 'Place 1 of 4, your draft']]
+      // From the bar down to the texts, wherever they are scrolled to.
+      const gap = () => bar.evaluate(x => [x.offsetHeight, document.querySelector('[data-page-versions] article').offsetTop]), room = await gap()
       for (const [i, [text, said]] of stops.entries()) {
         await keys.press(i % 2 ? 'Space' : 'Enter')
         const x = await now()
         check(`${width}: Next ${i + 1} shows ${said}`, x.text === text && x.said === said && x.whole === said + ': ' + text && x.clear && x.focus === 'Next', x)
+        if (!i) check(width + ': the first press leaves the text where it was', String(await gap()) === String(room), [room, await gap()])
         if (i === 3) await s.shoot(`conflict-place-${width}-${theme}`)
       }
       await bar.getByRole('button', { name: 'Previous difference' }).click()
@@ -544,6 +582,37 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await next.click(); check(width + ': and the pointer works as well', (await now()).said === 'Place 1 of 4, your draft')
       check(width + ': moving chooses nothing', engine.pages.get(page).length === 2)
       await sound(width + ' long conflict', s); await s.close()
+    })
+
+    for (const width of [1440, 390]) await part('pasted notes ' + width, async () => {
+      const s = await visit({ width, theme: 'fieldnotes' })
+      await s.list(); await s.pane.getByRole('button', { name: 'New Page' }).click(); await s.title.fill('Harbor notes')
+      await s.block.first().evaluate(x => {
+        const clipboardData = new DataTransfer(); clipboardData.setData('text/plain', '## Before we sail\nLow water is at six.\n\n- Check the tide gauge\n- Fill the lamp\n\nWe agreed to sail on Friday.\n\n- [ ] Call Ana\n- [x] Pack the charts\nAna has the key.')
+        x.focus(); x.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+      })
+      const kinds = await s.pane.locator('[data-page-block]').evaluateAll(a => a.map(x => x.querySelector('textarea').ariaLabel).join())
+      check(width + ' pasted notes keep their shape', kinds === 'Heading 1,Paragraph 2,Bullet 3,Bullet 4,Paragraph 5,To-do 6,To-do 7,Paragraph 8', kinds)
+      await s.shoot('pasted-notes-' + width); await sound(width + ' pasted notes', s); await s.close()
+    })
+
+    for (const width of [1440, 390]) for (const theme of ['midnight', 'fieldnotes']) await part('short conflict ' + width, async () => {
+      const engine = pagesEngine(), page = engine.write('Rota', 'Ana, then Ben', 'Low water at six'), s = await visit({ engine, width, theme }), size = height => s.page.setViewportSize({ width, height })
+      const steps = s.pane.locator('[data-step]'), shown = async () => (await steps.evaluateAll(a => a.filter(x => x.getClientRects().length).length)), name = `${width} ${theme} short conflict: `
+      await size(1000); await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      await s.block.first().fill('Dee, then Ben'); engine.edit(page, 'Rota', 'Ana, then Cal', 'Low water at six')
+      await s.page.keyboard.press('Meta+s'); await s.page.waitForSelector('[data-page-versions]'); await s.page.waitForTimeout(100)
+      const bar = s.pane.locator('[data-places]')
+      check(name + 'one difference in view has its count and no steps', (await bar.innerText()).trim() === '1 place differs' && await shown() === 0, await bar.innerText())
+      check(name + 'only the two choices look like buttons', await s.pane.locator('[data-page-versions] button:visible').count() === 2)
+      await s.shoot(`conflict-short-${width}-${theme}`); await sound(name, s)
+      await size(420); await s.page.waitForTimeout(100)
+      check(name + 'out of view, it has steps', await shown() === 2)
+      const tall = () => bar.evaluate(x => x.offsetHeight), room = await tall()
+      await steps.nth(1).click(); check(name + 'which move nothing by themselves', await tall() === room, [room, await tall()])
+      await s.pane.evaluate(x => { x.closest('main').scrollTop = 0 }); await size(1000); await s.page.waitForTimeout(100)
+      check(name + 'and stay, with focus, once shown', await shown() === 2 && await s.page.evaluate(() => document.activeElement.textContent) === 'Next')
+      await s.close()
     })
 
     await part('trouble', async () => {

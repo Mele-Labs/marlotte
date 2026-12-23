@@ -143,6 +143,7 @@ function writer(on: Editing, changed: () => void, refused?: () => void) {
           shape(changeBlock(on.doc, b.key, kind, field.value.slice(mark.length)), place(mark.length), place(0))
       })
       // Pasted lines become blocks, in one step of undo. Blank ones hold no text.
+      // In a list, lines go on as items only when none of them has a mark of its own.
       field.onpaste = (e) => {
         const raw = (e.clipboardData?.getData('text/plain') ?? '').replace(/\r\n?/g, '\n')
         const { selectionStart: from, selectionEnd: to, value } = field, head = value.slice(0, from), tail = value.slice(to)
@@ -153,16 +154,19 @@ function writer(on: Editing, changed: () => void, refused?: () => void) {
         // After other text, a line with a mark, or one after a break, is a block of its own.
         if (head && (rows[0].kind || !raw.split('\n')[0].trim())) rows.unshift({ text: '' })
         if (refused && on.doc.blocks.length + rows.length - 1 > BLOCKS) return refused()
-        const [first, ...others] = rows, end = rows.at(-1)!.text.length
-        const ended = (row: typeof first) => row.text + (row === rows.at(-1) ? tail : '')
-        let doc = changeBlock(on.doc, b.key, first.kind ?? b.kind, head + ended(first), first.done), kind: BlockKind = first.kind ?? b.kind
-        others.forEach((row, n) => {
-          kind = row.kind ?? (kind === 'to-do' || kind === 'bullet' ? kind : 'paragraph')
-          doc = insertBlock(doc, i + 1 + n, kind, ended(row), row.done)
+        const last = rows.length - 1, marked = rows.some((row) => row.kind), listed = b.kind === 'to-do' || b.kind === 'bullet'
+        // The block goes on where its own text does, with its tick.
+        const own = !head && tail ? last : 0
+        let doc = on.doc
+        rows.forEach((row, n) => {
+          const joined = (!n && !!head) || (n === last && !!tail)
+          const kind = row.kind ?? ((n && !listed) || (marked && !joined) ? 'paragraph' : b.kind)
+          const text = (n ? '' : head) + row.text + (n === last ? tail : ''), done = joined && b.kind === 'to-do' ? b.done : !!row.done
+          doc = n === own ? changeBlock(doc, b.key, kind, text, done) : insertBlock(doc, i + n, kind, text, done)
         })
         if (refused && tooLong(doc)) return refused()
-        const at = end + (others.length ? 0 : head.length)
-        shape(doc, { key: b.key, from, to }, { key: doc.blocks[i + others.length].key, from: at, to: at })
+        const at = rows[last].text.length + (last ? 0 : head.length)
+        shape(doc, { key: b.key, from, to }, { key: doc.blocks[i + last].key, from: at, to: at })
       }
       field.onkeydown = (e) => {
         if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
@@ -381,17 +385,20 @@ const settle = (w: Writing, page: string | null, base: number, ids: Map<string, 
 }
 // How much undo is held for Pages put away, all together.
 const HELD = 32 * 1024 * 1024
-// About what a history takes in memory. Steps share most of their text, which counts once.
-function weigh({ doc, past, ahead }: Editing) {
+// The steps of a history that fit, nearest first, and about what they take in memory.
+// Steps share most of their text, which counts once.
+function fit({ doc, past, ahead }: Editing) {
   const seen = new Set<unknown>()
-  let total = 0
-  const add = (thing: unknown, size: number) => { if (!seen.has(thing)) { seen.add(thing); total += size } }
-  for (const d of [doc, ...past.map((s) => s.doc), ...ahead.map((s) => s.doc)]) {
-    total += 8 * d.blocks.length
-    add(d.title, 2 * d.title.length)
-    for (const b of d.blocks) { add(b, 100); add(b.text, 2 * b.text.length) }
+  const add = (thing: unknown, size: number) => (seen.has(thing) ? 0 : (seen.add(thing), size))
+  const weigh = (d?: PageDocument) => !d ? 0 : d.blocks.reduce((sum, b) => sum + 8 + add(b, 100) + add(b.text, 2 * b.text.length), add(d.title, 2 * d.title.length))
+  let size = weigh(doc), steps = 0
+  for (; steps < Math.max(past.length, ahead.length); steps++) {
+    const more = weigh(past.at(-1 - steps)?.doc) + weigh(ahead.at(-1 - steps)?.doc)
+    if (size + more > HELD) break
+    size += more
   }
-  return total
+  const near = (all: Step[]) => all.slice(Math.max(0, all.length - steps))
+  return { doc, past: near(past), ahead: near(ahead), size }
 }
 // Typing is kept at least this often, so a crash loses no more than this. It is also how long
 // the text rests before the status speaks of it, so that doesn't change on every key.
@@ -411,7 +418,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   main.append(pane)
   // The rest of a double click, or of a held Enter, never answers a question the first press put there.
   pane.addEventListener('click', (e) => {
-    if (e.detail > 1 && (e.target as Element).closest('[data-stay],[data-ask] button,[data-choices] button')) e.stopPropagation()
+    if (e.detail > 1 && (e.target as Element).closest('[data-ask] button,[data-choices] button')) e.stopPropagation()
   }, true)
   pane.addEventListener('keydown', (e) => {
     if (e.repeat && (e.key === 'Enter' || e.key === ' ') && (e.target as Element).matches('button')) e.preventDefault()
@@ -429,11 +436,11 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   // The undo of Pages put away, until the app quits. The one put away last is last.
   const histories = new Map<string, Editing & { base: number; saved?: string; size: number }>()
   function remember(w: Writing) {
-    const { doc, past, ahead, base, saved } = w
+    const { past, ahead, base, saved } = w
     if (!past.length && !ahead.length) return
     const id = w.page ?? w.id
     histories.delete(id)
-    histories.set(id, { doc, past, ahead, base, saved, size: weigh(w) })
+    histories.set(id, { ...fit(w), base, saved })
     let total = [...histories.values()].reduce((sum, h) => sum + h.size, 0)
     for (const [old, h] of histories) {
       if (total <= HELD) return
@@ -597,23 +604,22 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     const status = element('p')
     status.setAttribute('role', 'status')
     const press = button('Save', () => save(w))
-    // Asked first. Keeping the draft takes the button's own place, and Discard a line of its own,
-    // so nothing that discards is ever under the press that asked.
+    // Asked first, on a line of its own. The button's place stays empty until it is answered,
+    // so nothing is ever under the press that asked.
     const drop = button('Discard draft', () => {
-      const question = element('span', w.page ? 'Go back to the saved version?' : 'Discard this draft?')
-      question.id = 'discard-question'
-      ask.replaceChildren(question, button('Discard', () => void discard(w)))
-      stay.style.minWidth = drop.offsetWidth + 'px'
-      drop.replaceWith(stay)
+      question.textContent = w.page ? 'Go back to the saved version?' : 'Discard this draft?'
+      drop.style.visibility = 'hidden'
       bar.append(ask)
       stay.focus()
     })
+    const question = element('span')
+    question.id = 'discard-question'
+    const stay = button('Keep draft', () => { settleAsk(); drop.focus() })
+    stay.setAttribute('aria-describedby', 'discard-question')
     const ask = element('div')
     ask.dataset.ask = ''
-    const stay = button('Keep draft', () => { settleAsk(); drop.focus() })
-    stay.dataset.stay = ''
-    stay.setAttribute('aria-describedby', 'discard-question')
-    const settleAsk = () => { stay.replaceWith(drop); ask.remove() }
+    ask.append(question, stay, button('Discard', () => void discard(w)))
+    const settleAsk = () => { drop.style.visibility = ''; ask.remove() }
     let field: HTMLElement | undefined
     box.addEventListener('focusout', (e) => { if ((e.target as Element).matches('textarea,[aria-label="Page title"]')) field = e.target as HTMLElement })
     // Leaving the text keeps it at once.
@@ -644,12 +650,14 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       drop.hidden = !dirty(w) || w.pending || !!w.sending || !!w.conflict
       // A draft just saved, or being saved, is no longer there to ask about.
       if (drop.hidden && ask.isConnected) {
-        const held = ask.contains(document.activeElement) || stay === document.activeElement
+        const held = ask.contains(document.activeElement)
         settleAsk()
         if (held) (field ?? box.querySelector('textarea'))?.focus({ preventScroll: true })
       }
     }
     bar.append(leave, status, drop, press)
+    // More presses where the button was leave focus on the answer.
+    bar.addEventListener('mousedown', (e) => { if (ask.isConnected && !(e.target as Element).closest('button')) e.preventDefault() })
     box.append(bar)
     if (w.conflict) {
       const choice = element('div')
@@ -670,6 +678,15 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         text.className = 'visually-hidden'
         choice.querySelector('[data-place-said]')!.replaceChildren(`Place ${passage.dataset.differs} of ${passages.at(-1)!.dataset.differs}, ${mine(passage) ? 'your draft' : 'saved version'}`, text)
       }
+      // One difference in view as this opens needs no steps. Once shown they stay, so none goes from under a hand.
+      const stepping = [...choice.querySelectorAll<HTMLElement>('[data-step]')]
+      const watch = new ResizeObserver(() => {
+        const top = main.getBoundingClientRect().top - main.scrollTop
+        const away = choice.isConnected && passages.some((x) => x.getBoundingClientRect().bottom - top > main.clientHeight)
+        if (away) for (const step of stepping) step.hidden = false
+        if (away || !choice.isConnected) watch.disconnect()
+      })
+      if (stepping.some((step) => step.hidden)) watch.observe(main)
       box.append(choice)
       pane.replaceChildren(box)
       if (focus) {
