@@ -386,7 +386,7 @@ async function placing(browser,width,theme){
   const store=reportStore({native:crew.native,ship:'demo',hostDir:root,check(){},submit:write=>write(),stopped:()=>false})
   const host=reports({store,build:{version:'1',channel:'test',commit:'abc'},parts,log:history(),engineHome:root,capture:()=>page.screenshot({type:'jpeg'})})
   const under=deck({engine:below.engine,...below.session(root,'engineer'),log:history(),app:{build:'abc',profile:'test',pid:7,runtime:'45',engineHome:null,folder:'/example'}})
-  const {page,context}=await open(browser,{width,height:800,theme,crew:null,statusOnly:true,journal:showing([v('build','Deliver messages','ship'),v('later','Chart the harbor','ship')],'build',{steps,decisions:[],sitting:undefined}),
+  const {page,context}=await open(browser,{width,height:800,theme,own:true,crew:{state:'ready',roles:[{name:'first-mate',title:'First mate',status:'idle',own:true,running:true,thread:[]}]},statusOnly:true,journal:showing([v('build','Deliver messages','ship'),v('later','Chart the harbor','ship')],'build',{steps,decisions:[],sitting:undefined}),
     feedback:(name,...args)=>name.startsWith('deck-') ? under[name.slice(5)]({},...args.map(x=>x??undefined)) : host[name]({},...args)})
   const mode=page.locator('[data-note-mode]'), write=mode.locator('textarea'), pop=page.locator('[data-note-pop]'), marks=page.locator('[data-note-marks] button:visible')
   const shoot=name=>shots && page.screenshot({path:path.join(shots,`${width}-${theme}-${name}.png`)})
@@ -431,6 +431,19 @@ async function placing(browser,width,theme){
       const at=await marks.and(page.locator('[title="Why is this held?"]')).boundingBox(), end=await page.locator('main article[data-step=wake] [data-open-step]').evaluate(b=>{ const r=document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect().right })
       assert.ok(Math.abs(at.x-end)<=12,`${at.x} by ${end}`)
     }
+    // One on First mate's conversation stays with it: on its own page and beside the Voyage.
+    await page.locator('[data-beside-toggle]').click()
+    await page.locator('[data-beside] [data-own-thread]').getByText('Ready when you are.').waitFor()
+    await page.evaluate(()=>window.__press.menu('do:note'))
+    await note('[data-beside] [data-own-thread]','Too quiet')
+    await page.keyboard.press('Escape')
+    await mode.waitFor({state:'detached'})
+    assert.equal(crew.reports.at(-1).attached.find(a=>a.kind==='role')?.id,'role:first-mate')
+    await page.waitForTimeout(200)
+    await shoot('beside-note')
+    { const a=await marks.and(page.locator('[title="Too quiet"]')).boundingBox(), b=await page.locator('[data-beside]').boundingBox(); assert.ok(a.x>=b.x,'the marker is by the conversation') }
+    await page.locator('[data-beside] [data-own-act=leave]').click()
+    await page.locator('[data-beside]').waitFor({state:'hidden'})
     await marks.and(page.locator('[title="Too far from the goal"]')).click()
     assert.match(await pop.innerText(),/Too far from the goal/)
     assert.doesNotMatch(await pop.innerText(),/More rain|Example Ship/)

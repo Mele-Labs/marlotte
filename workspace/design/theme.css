@@ -1313,6 +1313,7 @@ main-host.development {
   --home-portrait: 108px;
   --home-heading: 17px;
   --home-open: 28px;
+  --home-open-wide: 68px;
   --home-side: 240px;
   --home-views: 36px;
   --home-row: 40px;
@@ -2596,10 +2597,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-progress-track] { display: flex; gap: var(--talk-space-4); margin-block: var(--talk-space-10) var(--talk-space-16); overflow: hidden; }
 .development [data-segment] { flex: 1; height: var(--talk-space-4); background: var(--divider); border-radius: var(--r-md); }
 .development [data-progress-track]:empty { display: none; }
-.development [data-segment=reported] { background: repeating-linear-gradient(to right, var(--ink-2) 0 var(--talk-space-6), transparent var(--talk-space-6) var(--talk-space-10)); }
-.development [data-segment=running] { background: var(--primary); }
+/* Only what is verified fills it: the label over it counts nothing else. */
 .development [data-segment=verified] { background: var(--ink); }
-.development [data-segment=review] { background: var(--attention); }
 .development [data-segment=failed] { background: var(--failure); }
 .development [data-session-readout] { width: 100%; }
 .development [data-session-readout]:empty { display: none; }
@@ -2680,6 +2679,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-crew-glyph] { display: inline-flex; color: var(--muted); }
 .development [data-crew-glyph=ink] { color: var(--ink); }
 .development [data-crew-glyph=ink-2] { color: var(--ink-2); }
+.development [data-crew-glyph=success] { color: var(--success); }
 .development [data-crew-glyph=attention] { color: var(--attention); }
 .development [data-crew-glyph] svg { color: inherit; }
 .development [data-crew-glyph=failure] { color: var(--failure); }
@@ -2740,6 +2740,11 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-crew-message] :is([data-correction-label],[data-correction-note]) { display:block; color:var(--ink-2); white-space:pre-wrap; overflow-wrap:anywhere; }
 .development [data-crew-message] { margin-top: var(--talk-space-16); }
 .development [data-crew-who] { display: flex; align-items: center; gap: var(--talk-space-8); margin: 0 0 var(--talk-space-6); }
+/* A message that waits for the turn to end, and the way to take it back. */
+.development [data-crew-held] { display: flex; align-items: center; gap: var(--talk-space-4); margin: var(--talk-space-4) 0 0; color: var(--ink-2); font-size: max(.91em, var(--desk-min-type)); }
+.development [data-crew-held] button { min-height: var(--desk-row); padding: 0 var(--talk-space-8); border-radius: var(--r-sm); color: var(--ink); }
+.development [data-crew-held] button:hover { background: var(--selection); }
+@media (max-width: 47.99em) { .development [data-crew-held] button { min-height: var(--desk-target); } }
 .development [data-crew-message=role] [data-crew-who] { margin-left: calc(-1 * var(--crew-gutter)); }
 .development [data-crew-body] { white-space: pre-wrap; line-height: 1.55; }
 .development [data-crew-tool] { display: grid; grid-template-columns: var(--desk-glyph) minmax(0, 1fr) auto; align-items: center; gap: var(--talk-space-8); color: var(--muted); font-size: max(.91em, var(--desk-min-type)); }
@@ -3861,7 +3866,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-home-brief]:not([data-needs-shown]) [data-home-needs] li:nth-child(n+4), .development [data-needs-shown] [data-needs-all] { display: none; }
 @media (min-width: 48em) and (max-height: 52em) { .development [data-home-brief]:not([data-needs-shown]) [data-home-needs] li:nth-child(3) { display: none; } }
 @media not ((min-width: 48em) and (max-height: 52em)) { .development [data-needs-all="3"] { display: none; } }
-.development .home-brief [data-home-needs] li button { height: var(--home-open); min-height: 0; padding: 0 var(--talk-space-12); }
+.development .home-brief [data-home-needs] li button { box-sizing: border-box; height: var(--home-open); min-height: 0; min-width: var(--home-open-wide); padding: 0 var(--talk-space-12); font-weight: 600; }
 .development [data-needs-all] { min-height: var(--desk-row); margin: var(--talk-space-6) 0 0 calc(-1 * var(--talk-space-10)); padding: 0 var(--talk-space-10); border-radius: var(--r-sm); color: var(--ink-2); }
 .development [data-needs-all]:hover { background: var(--elevated); color: var(--ink); }
 /* A Mission's name and what it is for, on one line. */

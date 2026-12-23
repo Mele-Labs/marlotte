@@ -104,7 +104,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'midnight', c
         contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'offlineVoyage') api = value } },
         ipcRenderer: { invoke: (channel, r) => channel === 'crew-act' ? host.act(r) : Promise.reject(Error(channel)), on() {}, removeListener() {}, send() {} },
       }), { argv: ['--operator-view', '--journal-view'] })
-      return { ...host, act: api.crew.act }
+      return { ...host, act: api.crew.act, hold: api.crew.hold, release: api.crew.release }
     }
     const listeners = {}, sub = k => fn => { (listeners[k] ??= []).push(fn); return () => {} }
     const blank = { text: '', start: 0, end: 0 }
@@ -427,6 +427,29 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await context.close()
     })
 
+    // The owner writes while the role works. What they send waits in sight and goes when the turn ends.
+    for (const width of [1440, 390]) await part('Written while a turn runs ' + width, async () => {
+      const { page, context } = await open(browser, { width, wait: width >= 1024, crew: crewOf(states.working), reply: { ok: true } })
+      await visit(page)
+      const field = page.locator('textarea[data-crew-composer=architecture]'), waits = page.locator('[data-crew-held]')
+      const acts = () => page.evaluate(() => window.__crew.acts.map(a => a.text)), set = s => page.evaluate(v => window.__crew.set(v), crewOf(s))
+      for (const words of ['Check the lock file too', 'And tell me what is left']) { await field.fill(words); await field.press('Enter') }
+      await field.fill('Half a thought')
+      check(`${width}: both wait in sight, and the box is free`, (await waits.allInnerTexts()).every(x => /^Sends when this turn ends\s*Take back$/.test(x)) && await waits.count() === 2 && !(await acts()).length, await waits.allInnerTexts())
+      await shoot(page, `midnight-${width}-held`)
+      await waits.nth(1).getByRole('button', { name: 'Take back' }).click()
+      check(`${width}: one taken back is in the box, before what was typed since`, await waits.count() === 1 && await field.inputValue() === 'And tell me what is left\n\nHalf a thought' && await field.evaluate(el => el === document.activeElement), await field.inputValue())
+      await set(states.ready)
+      await waits.waitFor({ state: 'detached' })
+      check(`${width}: the other goes once, by itself, and the draft stays`, JSON.stringify(await acts()) === '["Check the lock file too"]' && (await field.inputValue()).endsWith('Half a thought'), await acts())
+      await set(states.working)
+      await field.fill('One more'); await page.locator('button[data-crew-action=send]').click(); await waits.waitFor()
+      await set(states.stopped)
+      await waits.waitFor({ state: 'detached' })
+      check(`${width}: when the role stops first, it comes back and says so`, await field.inputValue() === 'One more' && (await page.locator('[data-crew-said]').innerText()).startsWith('Not sent.') && (await acts()).length === 1, await page.locator('[data-crew-said]').innerText())
+      await context.close()
+    })
+
     // While who holds the role is being checked nothing goes out, and words
     // written for the role don't pass to the local session on one press.
     await part('Recipient', async () => {
@@ -437,13 +460,13 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       const set = crew => page.evaluate(v => window.__crew.set(v), crewOf(crew))
       await field.fill('For the role only')
       await set(states.checking)
-      await page.waitForFunction(() => document.querySelector('textarea[data-crew-composer=architecture]').disabled)
-      check('checking closes the field and its button, and keeps the words',
-        await button.isDisabled() && (await field.inputValue()) === 'For the role only', await field.inputValue())
+      await page.waitForFunction(() => 'crewShut' in document.querySelector('textarea[data-crew-composer=architecture]').dataset)
+      check('checking closes Send, and keeps the words and the box',
+        await button.isDisabled() && await field.isEnabled() && (await field.inputValue()) === 'For the role only', await field.inputValue())
       await field.press('Enter', { timeout: 1000 }).catch(() => {})
       check('Return sends nothing while checking', (await acts()).length === 0, await acts())
       await set({ ...states.released, local: true, generation: 1 })
-      await page.waitForFunction(() => !document.querySelector('textarea[data-crew-composer=architecture]').disabled)
+      await page.waitForFunction(() => !('crewShut' in document.querySelector('textarea[data-crew-composer=architecture]').dataset))
       check('the words are still there and nothing went by itself', (await field.inputValue()) === 'For the role only' && (await acts()).length === 0, await acts())
       await field.press('Enter')
       await page.waitForFunction(() => document.querySelector('[data-crew-said]').textContent !== '')
@@ -478,7 +501,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
         const acts = () => page.evaluate(() => window.__crew.acts)
         await field.fill('For the first one')
         await page.evaluate(v => window.__crew.set(v), crewOf(arch({ status: 'stopped', composer: 'stopped', running: false, hosted: true })))
-        await page.waitForFunction(() => document.querySelector('textarea[data-crew-composer=architecture]').disabled)
+        await page.waitForFunction(() => 'crewShut' in document.querySelector('textarea[data-crew-composer=architecture]').dataset)
         await page.evaluate(v => window.__crew.set(v), crewOf({ ...states.released, local: true, generation: 2 }))
         await page.waitForFunction(() => document.querySelector('textarea[data-crew-composer=architecture]').dataset.crewTarget === 'local:2')
         await go()

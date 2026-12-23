@@ -63,7 +63,7 @@ const P = {
   blocked: '<circle cx="8" cy="8" r="5.25"/><path d="m4.3 11.7 7.4-7.4"/>',
   // v29 additions: Idle is live and doing nothing until you write, with no centre dot so it
   // can't read as Running; Unknown is an outcome Marlotte doesn't know.
-  idle: '<circle cx="8" cy="8" r="5.25"/><path d="M5.6 8h4.8"/>',
+  idle: '<circle cx="8" cy="8" r="3.5" fill="currentColor" stroke="none"/>',
   unknown: '<circle cx="8" cy="8" r="5.25"/><path d="M6.6 6.7a1.45 1.45 0 1 1 2 1.3c-.4.2-.6.5-.6.9M8 10.8h.01"/>',
 }
 export type Icon = keyof typeof P

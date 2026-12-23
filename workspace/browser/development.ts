@@ -15,7 +15,7 @@ import { harborScene } from '../components/life'
 import { life } from './life'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
-import { onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
+import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
 import { draftOf, drafted, itemOf, panels, templates, type Draft as TalkDraft, type Talk } from '../components/discussion'
 import { crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
@@ -3471,6 +3471,9 @@ type CrewPort = {
   structure?: StructurePort
   read(): Promise<CrewView>
   act(request: Record<string, string | number | boolean>): Promise<CrewOutcome>
+  // Keeps this press for the same words to the same recipient, sent once the role can take them.
+  hold(request: Record<string, string | number | boolean>): boolean
+  release(request: Record<string, string | number | boolean>): void
   quit(): Promise<unknown>
   changed(fn: () => void): () => void
 }
@@ -3482,7 +3485,7 @@ function crewDraftWarning(text: string) {
   return ''
 }
 
-function updateCrewDraft(field: HTMLTextAreaElement, said: string, blocked = field.disabled) {
+function updateCrewDraft(field: HTMLTextAreaElement, said: string, blocked = field.disabled || field.dataset.crewShut !== undefined) {
   const form = field.closest('form')!
   const warning = crewDraftWarning(field.value) || (field.hasAttribute('data-thread-limit') &&
     new TextEncoder().encode(field.value).length > 4096 ? 'Message too long. Shorten it to 4,096 bytes.' : '')
@@ -4144,7 +4147,8 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     }
     const moved = origin?.setup ? !vacantMate(view) : origin && (!r || !r.holding || view.state !== 'ready' || r.conversation !== origin.conversation ||
       r.unavailable || r.notice || !r.running || view.roles.filter(x => x.name === chosen).length !== 1)
-    const html = moved ? '<article data-crew-page="@changed"><h1 tabindex="-1">Conversation unavailable</h1><p>Return to the Voyage to check who holds this role. No draft was transferred.</p></article>' : r ? crewPageHTML(r, opened.has(r.name), new Date(), said.get(draftKey(r.name)), id => read.has(id)) : crewEmptyHTML(view)
+    const waits = r ? held.filter(h => h.key === draftKey(r.name)) : []
+    const html = moved ? '<article data-crew-page="@changed"><h1 tabindex="-1">Conversation unavailable</h1><p>Return to the Voyage to check who holds this role. No draft was transferred.</p></article>' : r ? crewPageHTML(waits.length ? { ...r, thread: [...r.thread, ...waits.map(h => ({ kind: 'you' as const, text: h.text, held: h.id }))] } : r, opened.has(r.name), new Date(), said.get(draftKey(r.name)), id => read.has(id)) : crewEmptyHTML(view)
     const t = document.createElement('template')
     t.innerHTML = html
     const next = t.content.firstElementChild!
@@ -4288,7 +4292,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   }
   function compose(prev: Element, next: Element) {
     const field = prev.querySelector('textarea')!, nf = next.querySelector('textarea')!
-    for (const a of ['placeholder', 'disabled', 'data-crew-target']) {
+    for (const a of ['placeholder', 'disabled', 'data-crew-target', 'data-crew-shut']) {
       const v = nf.getAttribute(a)
       if (v === null) field.removeAttribute(a)
       else if (field.getAttribute(a) !== v) field.setAttribute(a, v)
@@ -4419,6 +4423,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     // the session that replaced it, on one press: the first says where they would
     // go now. A refusal from the host changes none of this.
     const r = role(name), local = !!r && localTarget(r), to = r ? crewTarget(r) : 'role', meant = writtenFor.get(key)
+    if (r?.composer && !holdsMessage(r)) return
     if (meant !== undefined && meant !== to) {
       writtenFor.set(key, to)
       const title = r?.title ?? name
@@ -4429,7 +4434,19 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       return paintHome()
     }
     const target = pane.contains(field) ? origin : undefined
-    const task = port!.act({ action: 'send', role: name, text, ...(local ? { local, generation: r!.generation! } : {}), ...(target ? { conversation: target.conversation } : {}) })
+    const request = { action: 'send', role: name, text, ...(local ? { local, generation: r!.generation! } : {}), ...(target?.conversation !== undefined ? { conversation: target.conversation } : {}) }
+    if (r?.composer) {
+      if (!port!.hold(request)) return
+      held.push({ id: ++heldYet, key, name, to, text, request })
+      said.delete(key)
+      drafts.set(key, '')
+      writtenFor.delete(key)
+      field.value = ''
+      if (ask?.contains(field)) void visit(name)
+      render()
+      return paintHome()
+    }
+    const task = port!.act(request)
     said.delete(key)
     // Said from Home: the conversation opens over the same box, and the answer comes there.
     if (ask?.contains(field)) void visit(name)
@@ -4455,8 +4472,47 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       paintHome()
     })
   }
+  // Messages pressed while a role was busy, in the order they were sent. The first goes when the role can
+  // take it. If it no longer can, or it would reach someone else, they all go back in the box.
+  type Held = { id: number; key: string; name: string; to: string; text: string; request: Record<string, string | number | boolean>; going?: boolean }
+  let held: Held[] = [], heldYet = 0
+  function takeBack(back: Held[], why = '') {
+    if (!back.length) return
+    held = held.filter(h => !back.includes(h))
+    const { key, name, to } = back[0], field = key === draftKey(name) ? pageField(name) : undefined
+    for (const h of back) port!.release(h.request)
+    const text = [...back.map(h => h.text), drafts.get(key) ?? ''].filter(Boolean).join('\n\n')
+    drafts.set(key, text)
+    writtenFor.set(key, to)
+    edits.set(key, (edits.get(key) ?? 0) + 1)
+    if (why) said.set(key, why)
+    if (field) field.value = text
+    render()
+    paintHome()
+    if (!why) pageField(name)?.focus()
+  }
+  function sendHeld() {
+    for (const name of new Set(held.map(h => h.name))) {
+      const all = held.filter(h => h.name === name), [first] = all, r = role(name)
+      // An Engine or a crew list that can't be read now says nothing about the role.
+      if (first.going || view.state !== 'ready' || r && (holdsMessage(r) || r.composer === 'checking' || r.composer === 'stopping')) continue
+      if (!r || r.composer || crewTarget(r) !== first.to) {
+        takeBack(all.filter(h => h.key === first.key), `Not sent. ${r?.title ?? 'The role'} ${r && !r.composer ? 'is another session now' : 'stopped before reading it'}.`)
+        continue
+      }
+      first.going = true
+      const failed = (out: CrewOutcome) => { sent(name, first.key, out, false); takeBack(held.filter(h => h.key === first.key), said.get(first.key)) }
+      void port!.act(first.request).then(out => {
+        if (!out || !out.ok) return failed(out)
+        held = held.filter(h => h !== first)
+        render()
+      }, () => failed(false))
+    }
+  }
   pane.addEventListener('click', ev => {
     const target = ev.target as Element
+    const take = target.closest<HTMLElement>('[data-crew-take]')
+    if (take) return takeBack(held.filter(h => h.id === Number(take.dataset.crewTake) && !h.going))
     if (target.closest('[data-crew-return]')) return origin?.back()
     const author = target.closest<HTMLButtonElement>('button[data-review-author]')
     if (author && chosen === firstMate) {
@@ -4519,7 +4575,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const key = draftKey(name)
     const r = role(name)
     if (!field.value.trim()) writtenFor.delete(key)
-    else if (r && !writtenFor.has(key)) writtenFor.set(key, crewTarget(r))
+    else if (r && r.composer !== 'checking' && !writtenFor.has(key)) writtenFor.set(key, crewTarget(r))
     updateCrewDraft(field,said.get(key) ?? '')
     drafts.set(key, field.value)
     edits.set(key, (edits.get(key) ?? 0) + 1)
@@ -4592,6 +4648,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (seated(view)) root.querySelectorAll<HTMLImageElement>('img[data-drawn]').forEach(face => { face.src = roleArt(face.dataset.drawn!)! })
     sessionActivity(root, view)
     paintRail()
+    sendHeld()
     render()
     paintHome()
     const talking = view.roles.filter(r => r.own)

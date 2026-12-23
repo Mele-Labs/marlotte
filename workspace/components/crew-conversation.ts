@@ -41,7 +41,8 @@ export function deliveryLabel(d: unknown): string {
   return typeof d === 'string' && Object.hasOwn(deliveryWords, d) ? deliveryWords[d as Delivery] : ''
 }
 export type CrewItem =
-  | { kind: 'role' | 'you'; text: string; at?: string; previousSession?: boolean; delivery?: Delivery; topic?: {workKey:string;conversation:number}
+  // `held` was pressed while the role was busy and waits its turn, numbered so it can be taken back.
+  | { kind: 'role' | 'you'; text: string; at?: string; held?: number; previousSession?: boolean; delivery?: Delivery; topic?: {workKey:string;conversation:number}
       corrected?: boolean; correctionOf?: number }
   | ({ kind: 'review'; text: string; at?: string } & ReviewSource)
   | { kind: 'tool'; name: string; subject?: string; running?: boolean; at?: string }
@@ -127,7 +128,7 @@ export function roleSession(r: CrewRole): string {
   return `<div data-role-session><strong>${signal}${e(r.title)} session${r.assignment.harness ? ' · ' + e(r.assignment.harness) : ''}${active ? ' · ' + activity(r) : ''}</strong>${data}</div>`
 }
 
-type Tone = 'muted' | 'ink' | 'ink-2' | 'attention' | 'failure'
+type Tone = 'success' | 'muted' | 'ink' | 'ink-2' | 'attention' | 'failure'
 // The rail's glyph and words for each state the host reports (ledger: crew-in-rail).
 const glyphs: Record<string, [Icon, Tone, string]> = {
   nobody: ['ring', 'muted', 'Nobody holds this'],
@@ -136,7 +137,7 @@ const glyphs: Record<string, [Icon, Tone, string]> = {
   checking: ['running', 'ink-2', 'Checking the role'],
   working: ['running', 'ink-2', 'Working'],
   stopping: ['running', 'ink-2', 'Stopping'],
-  idle: ['idle', 'ink-2', 'Waiting for your message'],
+  idle: ['idle', 'success', 'Waiting for your message'],
   waiting: ['diamond', 'attention', 'Waiting on you'],
   'didnt-start': ['refused', 'failure', "Didn't start"],
   lost: ['unknown', 'ink', 'Lost'],
@@ -449,7 +450,8 @@ function item(i: CrewItem, role: CrewRole, now: Date, at: number, links: Correct
   }
   const time = `<time>${e(when(i.at, now))}</time>`
   switch (i.kind) {
-    case 'you': return `<li data-crew-message="you"><p data-crew-who><strong>You</strong>${time}</p>${body(i)}</li>`
+    case 'you': return i.held === undefined ? `<li data-crew-message="you"><p data-crew-who><strong>You</strong>${time}</p>${body(i)}</li>`
+      : `<li data-crew-message="you"><p data-crew-who><strong>You</strong></p>${body(i)}<p data-crew-held>${role.composer === 'starting' ? `Sends when ${e(role.title)} is ready` : 'Sends when this turn ends'}<button type="button" data-crew-take="${i.held}">Take back</button></p></li>`
     case 'review': return `<li data-crew-message="role"><p data-crew-who>${roleFace('engineer', monogram('Engineer', 'thread'), ' data-size="thread"')}<strong>Engineer review</strong>${time}</p><div data-crew-body>${e(i.text)}</div>${reviewContact(i)}</li>`
     case 'role': return `<li data-crew-message="role"><p data-crew-who>${face(role, 'thread')}<strong>${e(messageAuthor(role,i.previousSession))}</strong>${time}</p>${body(i)}</li>`
     case 'tool': return `<li data-crew-tool${i.running ? '="running"' : ''}>${icon(i.running ? 'running' : 'terminal')}`
@@ -470,10 +472,8 @@ function item(i: CrewItem, role: CrewRole, now: Date, at: number, links: Correct
 
 const placeholders: Record<string, (t: string) => string> = {
   nobody: t => `Start ${t} to send a message`,
-  starting: t => `${t} is starting`,
   checking: t => `Checking who holds ${t}`,
   stopping: t => `${t} is stopping`,
-  busy: () => 'You can write again when this turn ends',
   'may-still-run': () => 'Try stopping again before sending a message',
   'didnt-start': () => 'Try again to send a message',
   lost: () => 'Start a new session to send a message',
@@ -491,6 +491,9 @@ export function crewTarget(role: CrewRole): string {
   return localTarget(role) ? `local:${role.generation ?? ''}` : 'role'
 }
 
+// It can't take a message this moment and will on its own, so one sent now is held for it.
+export const holdsMessage = (role: CrewRole) => !role.providerBlocked && !role.messagingOnly && (role.composer === 'starting' || role.composer === 'busy' && !!role.running)
+
 export function crewPlaceholder(role: CrewRole, read: Read = () => true): string {
   // Busy on a question of its own, the role needs the answer before anything else.
   // A messaging-only inbox has no session to start, stop or wait on.
@@ -499,7 +502,7 @@ export function crewPlaceholder(role: CrewRole, read: Read = () => true): string
   if (role.resumeBlocked) return 'Resume to check the previous session'
   if (role.composer === 'busy' && role.status === 'waiting')
     return role.thread.some(i => i.kind === 'card' && unreadCard(i, read)) ? 'Read to the end of the request to answer' : 'Answer the request above first'
-  return role.composer ? (placeholders[role.composer] ?? (() => 'Not ready for a message'))(role.title) : `Message ${localTarget(role) ? 'local session' : role.title}`
+  return role.composer && !holdsMessage(role) ? (placeholders[role.composer] ?? (() => 'Not ready for a message'))(role.title) : `Message ${localTarget(role) ? 'local session' : role.title}`
 }
 
 // The conversation goes back further than this page can show. It says so once, above
@@ -566,13 +569,14 @@ function reviews(role: CrewRole, now: Date): string {
     + (press ? `<div data-crew-actions>${press}</div>` : '') + '</section>'
 }
 
+// The box takes words whatever the role is doing. With `data-crew-shut` they can't be sent yet.
 // Send reads the single textarea in its own form. Keep the role, recipient
 // and work context on that field so another draft cannot authorize a send.
 export function crewComposer(role: CrewRole, said = '', read?: Read): string {
-  const t = localTarget(role) ? 'local session' : e(role.title), n = role.name, off = !!role.providerBlocked || role.composer !== undefined
+  const t = localTarget(role) ? 'local session' : e(role.title), n = role.name, off = !!role.providerBlocked, shut = off || role.composer !== undefined && !holdsMessage(role)
   return `<form data-crew-compose><label class="visually-hidden" for="crew-say-${e(n)}">Message ${t}</label>`
-    + `<textarea id="crew-say-${e(n)}" rows="1" data-crew-composer="${e(n)}" data-crew-target="${crewTarget(role)}" placeholder="${e(crewPlaceholder(role, read))}"${off ? ' disabled' : ''}></textarea>`
-    + act('send', n, 'Send', false, ` aria-label="Send to ${t}"${off ? ' disabled' : ''}`)
+    + `<textarea id="crew-say-${e(n)}" rows="1" data-crew-composer="${e(n)}" data-crew-target="${crewTarget(role)}" placeholder="${e(crewPlaceholder(role, read))}"${off ? ' disabled' : ''}${shut ? ' data-crew-shut' : ''}></textarea>`
+    + act('send', n, 'Send', false, ` aria-label="Send to ${t}"${shut ? ' disabled' : ''}`)
     + `<p data-crew-said role="status">${e(said)}</p></form>`
 }
 

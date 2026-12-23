@@ -35,7 +35,7 @@ const ownSession = () => {
     window.__press.setCrew({ ...window.__press.crew }); heard.forEach(f => f())
   }
   window.__reply = text => put({ id: 'r', kind: 'role', text }, 'idle')
-  window.offlineVoyage.crew = { ...window.offlineVoyage.crew, own: { files: async () => [], changed: f => { heard.push(f); return () => {} },
+  window.offlineVoyage.crew = { ...window.offlineVoyage.crew, own: { draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, files: async () => [], changed: f => { heard.push(f); return () => {} },
     page: async (_, since = 0) => structuredClone({ ...pg, order: pg.items.map(i => i.id), items: pg.items.filter(i => i.rev > since) }),
     act: async a => { if (a.action === 'send') put({ id: 'y', kind: 'you', text: a.text }, 'working'); return { ok: true } } } }
 }
