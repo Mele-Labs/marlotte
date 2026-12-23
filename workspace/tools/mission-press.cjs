@@ -895,6 +895,90 @@ if (require.main === module) (async () => {
       await context.close()
     })
 
+    // Held work by name, with what the plan records: the prerequisites it lists, by title, the
+    // outcome where recorded and who reported the plan. Never a reason, live activity or a call to act.
+    for (const width of [390, 1440]) part('Hold explanations ' + width, async () => {
+      const at_ = `at ${width}: `
+      const st = (id, title, status, more = {}) => ({ id, title, status, ...by, ...more })
+      const outcome = 'A charted channel the pilot can follow.'
+      const short = showing(mixed, 'alpha-one', { decisions: [], steps: [st('s1', 'Survey the harbor', 'done'), st('s2', hostile, 'waiting'),
+        st('s3', 'Chart the channel', 'held', { outcome, requires: ['s1', 's2'] }), st('s4', 'Mark the shoals', 'held', { requires: ['s9'] })] })
+      const long = showing(mixed, 'alpha-one', { decisions: [], steps: [st('l1', 'Survey the harbor', 'done'), st('l2', 'Sound the bay', 'done'),
+        st('l3', 'Chart the channel', 'held', { outcome, requires: ['l1', 'l2'] }), st('l4', 'Draft the notice', 'waiting'),
+        st('l5', 'Mark the shoals', 'held', { requires: ['l5'] }), st('l6', 'Lay the buoys', 'held', { requires: ['l1', 'l1'] }),
+        st('l7', 'Light the beacon', 'held', { requires: ['l1', 'lx'] }), st('l8', 'Publish the chart', 'waiting')] })
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal: short })
+      const toOverview = async () => {
+        if (width < 1024) await page.locator('[data-rail-toggle]').click()
+        await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+      }
+      const one = async sel => (await texts(page, sel)).join(' | ')
+      const reasonless = async name => {
+        const said = (await texts(page, 'section.journey[data-journal]')).join(' ')
+        check(at_ + name + ' claims no cause, activity or need to act', !/\b(blocked|because|caused|unblock|held by|paused by|waiting on|must)\b/i.test(said) && !/\d+ on hold/i.test(said), said)
+      }
+      const fits = name => page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth,
+        wide: [...document.querySelectorAll('[data-hold] *, [data-held-list] *')].filter(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1).map(x => x.tagName),
+        small: innerWidth >= 768 ? [] : [...document.querySelectorAll('[data-held-list] button')].filter(x => x.getClientRects().length && x.getBoundingClientRect().height < 44).map(x => x.dataset.openStep) }))
+        .then(seen => check(at_ + name + ' fits, with full-size targets', seen.over <= 0 && !seen.wide.length && !seen.small.length, seen))
+
+      // A short plan says it on the held rows themselves, once.
+      await toOverview()
+      check(at_ + 'a short plan names its held work in the plan rows, with no second list or toggle',
+        await page.locator('[data-held-list], [data-holds], [data-plan-summary], [data-plan-column] details').count() === 0 &&
+        await page.locator('[data-journal] [data-open-step=s3]').count() === 1 && await page.locator('[data-journal] [data-open-step=s4]').count() === 1)
+      check(at_ + 'the held row shows the outcome and the prerequisites by title',
+        (await one('[data-step=s3] [data-hold-outcome]')) === outcome &&
+        (await one('[data-step=s3] [data-hold-requires]')) === 'Prerequisites in the plan: Survey the harbor, ' + hostile, await one('[data-step=s3] [data-hold]'))
+      check(at_ + 'the author and date are the plan report', (await one('[data-step=s3] [data-hold-source]')).startsWith('Plan report by First mate · '), await one('[data-step=s3] [data-hold-source]'))
+      check(at_ + 'an unknown prerequisite names none and implies no reason', await page.locator('[data-step=s4] [data-hold]').count() === 0)
+      check(at_ + 'a hostile prerequisite title is text', await page.locator('main img[src=x]').count() === 0 && !(await page.evaluate(() => window.__hit)))
+      await reasonless('the short plan'); await fits('the short plan'); await shoot(page, `holds-short-${width}`)
+      await page.locator('[data-plan] [data-open-step=s3]').click(); await until(page, 'step-title')
+      check(at_ + 'the held step page lists its prerequisites and the plan report once, its outcome as Required outcome',
+        (await one('[data-step-hold] [data-hold-requires]')) === 'Prerequisites in the plan: Survey the harbor, ' + hostile &&
+        (await one('[data-step-hold] [data-hold-source]')).startsWith('Plan report by First mate · ') &&
+        await page.locator('[data-step-hold] [data-hold-outcome]').count() === 0 && (await one('[data-requirement]')).includes(outcome), await one('[data-step-hold]'))
+      await reasonless('the held step'); await fits('the held step'); await shoot(page, `holds-step-${width}`)
+      await toOverview()
+      await page.locator('[data-plan] [data-open-step=s4]').click(); await until(page, 'step-title')
+      check(at_ + 'a held step with an unknown prerequisite says only On hold', await page.locator('[data-step-hold]').count() === 0 &&
+        (await page.locator('[data-view=step] [data-meta]').innerText()).includes('On hold'))
+
+      // A long plan lists its held work where it was a toggle, and the plan rows don't repeat it.
+      await toOverview()
+      await change(page, long); await page.locator('[data-held-list]').waitFor()
+      check(at_ + 'a long plan lists every held step by name, directly, with no toggle', (await texts(page, '[data-held-list] [data-open-step]')).join() === 'Chart the channel,Mark the shoals,Lay the buoys,Light the beacon' &&
+        await page.locator('[data-journal=ready] [data-plan-summary] details, [data-journal=ready] [data-plan-summary] summary').count() === 0, await texts(page, '[data-held-list] [data-open-step]'))
+      check(at_ + 'the listed held step shows its outcome, prerequisites and plan report',
+        (await one('[data-held-step]:has([data-open-step=l3]) [data-hold-outcome]')) === outcome &&
+        (await one('[data-held-step]:has([data-open-step=l3]) [data-hold-requires]')) === 'Prerequisites in the plan: Survey the harbor, Sound the bay' &&
+        (await one('[data-held-step]:has([data-open-step=l3]) [data-hold-source]')).startsWith('Plan report by First mate · '))
+      check(at_ + 'self, repeated and missing prerequisites name none', await page.locator('[data-hold-requires], [data-hold-source]').count() === 2 &&
+        await page.locator('[data-held-step]:not(:has([data-open-step=l3])) :is([data-hold-requires], [data-hold-source])').count() === 0)
+      check(at_ + 'the plan rows don\'t repeat the listed holds', await page.locator('[data-plan] [data-hold]').count() === 0)
+      await reasonless('the long plan'); await fits('the long plan'); await shoot(page, `holds-long-${width}`)
+      await page.locator('[data-held-list] [data-open-step=l3]').click(); await until(page, 'step-title')
+      check(at_ + 'a listed held step opens its step', (await page.locator('#step-title').innerText()) === 'Chart the channel' && await page.locator('[data-step-hold] [data-hold-requires]').count() === 1)
+
+      // Lost and partial reads name no prerequisite anywhere.
+      await change(page, { ...long, lost: 'unreachable' }); await page.waitForFunction(() => !document.querySelector('[data-step-hold]'))
+      check(at_ + 'a lost read leaves the held step with no prerequisites', await page.locator('[data-hold-requires], [data-hold-source]').count() === 0)
+      await toOverview()
+      check(at_ + 'a lost read still names held work, with no prerequisites', await page.locator('[data-held-step]').count() === 4 && await page.locator('[data-hold-requires], [data-hold-source]').count() === 0)
+      await change(page, { ...long, partial: true, read: '2026-12-16T21:32:00Z' })
+      await page.waitForFunction(() => [...document.querySelectorAll('section.journey[data-journal] [data-meta]')].some(x => x.textContent.includes('Latest entries not read')))
+      check(at_ + 'a partial read names held work, with no prerequisites', await page.locator('[data-held-step]').count() === 4 && await page.locator('[data-hold-requires], [data-hold-source]').count() === 0)
+
+      // The curated note stays as it was.
+      const holdNote = 'An example note about these steps.'
+      await change(page, { ...long, holdNote }); await page.locator('[data-holds]').waitFor()
+      check(at_ + 'the curated hold note is unchanged', (await one('[data-holds] h2')) === 'Waiting for review' && (await one('[data-holds] p')) === holdNote &&
+        await page.locator('[data-holds] [data-open-step]').count() === 4 && await page.locator('[data-held-list], [data-hold]').count() === 0)
+      check(at_ + 'no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
+
     part('Live session hold', async () => {
       const journal=showing([v('crew-conversations','Crew conversations','mission:development',{started:true})],
         'crew-conversations',{workKey:'private',steps:[{...going,title:'Review the proposed changes',assignment:{...going.assignment,holder:{role:'engineer'}}}],decisions:[]})

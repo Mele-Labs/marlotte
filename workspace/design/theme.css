@@ -3147,6 +3147,15 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-plan-summary] [data-progress-track] { margin:0; }
 .development [data-plan-summary] summary { cursor:pointer; min-height:var(--desk-target); padding-block:var(--talk-space-10); color:var(--primary); }
 .development [data-plan-summary] button { display:block; text-align:start; min-height:var(--desk-target); width:100%; }
+/* Held work by name, with what the plan records about it. No reason is drawn from it. */
+.development [data-held-list] h3 { margin:var(--talk-space-8) 0 0; color:var(--ink); font-size:1em; }
+.development [data-held-list] [data-held-step] { border-top:var(--talk-rule) solid var(--divider); padding-block:var(--talk-space-4) var(--talk-space-8); }
+.development [data-held-list] [data-held-step] > button { display:grid; grid-template-columns:1fr auto; align-items:center; gap:var(--talk-space-8); border:0; border-radius:0; padding:var(--talk-space-8) 0; color:var(--ink); }
+.development [data-held-list] [data-held-step] > button svg { color:var(--primary); }
+.development [data-journal] [data-hold] { min-width:0; }
+.development [data-journal] [data-hold] p { margin:var(--talk-space-4) 0 0; color:var(--ink-2); overflow-wrap:anywhere; }
+.development [data-journal] [data-hold] [data-hold-requires] strong { color:var(--ink); font-weight:600; }
+.development [data-journal] [data-step-hold] { margin-block:var(--talk-space-8); }
 .development [data-watch] p { display:flex; gap:var(--talk-space-8); }
 .development [data-watch] p::before { content:'•'; color:var(--primary); }
 

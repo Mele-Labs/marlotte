@@ -37,7 +37,9 @@ type Assignment = Source & {
 // An assignment that decides no step: its step was retired, changed or assigned again, or isn't
 // listed. `step` is the plan's step whose page still offers its handback while that waits.
 type Earlier = { title: string; step?: string; retired: boolean; assignment: Assignment }
-type Step = Source & { checkHistoryUnavailable?: boolean; messageKey?: string; id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment }
+// `requires` lists the IDs of the steps the current plan names as this step's prerequisites. The host
+// projects it only from a complete, trustworthy read.
+type Step = Source & { checkHistoryUnavailable?: boolean; messageKey?: string; id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment; requires?: string[] }
 // `seq` is the decision entry's place in the journal, when the host read the entry.
 type Decision = Source & { entry: string; seq?: number; question: string; recommendation?: string; waiting?: string; options: string[] }
 // One of the owner's answers, as the host holds it. `said` is the owner's own words.
@@ -581,14 +583,45 @@ function stepTitle(s: Step, prefix = ''): string {
   return s.messageKey ? `<span>${prefix}${e(s.title)}<small data-step-chat="${e(s.messageKey)}"></small></span>` : prefix + e(s.title)
 }
 
+// What the plan records about a held step, and nothing more. A prerequisite is named only from a
+// complete read in which the held step is listed once and each ID it lists is exactly one other
+// step. Anything unknown, missing, repeated or ambiguous names none, so nothing suggests a reason.
+function prerequisites(v: Ready, s: Step): Step[] {
+  const ids: unknown = s.requires
+  if (s.status !== 'held' || v.lost || v.partial || v.omitted || !Array.isArray(ids) || !ids.length) return []
+  if (v.steps.filter(x => x.id === s.id).length !== 1 || new Set(ids).size !== ids.length) return []
+  const found = ids.map(id => typeof id === 'string' && id !== s.id ? v.steps.filter(x => x.id === id) : [])
+  return found.every(f => f.length === 1) ? found.map(f => f[0]) : []
+}
+
+// Who reported the plan, and when. It names the plan's author, never who paused the step.
+function planReport(s: Step): string {
+  const by = s.level === 'external' ? 'Plan report from outside Marlotte' : s.level && s.by ? 'Plan report by ' + e(person(s.by)) : ''
+  const at = by ? when(s.at) : ''
+  return at ? by + ' · ' + e(at) : by
+}
+
+// A held step's own lines: its recorded outcome, then the prerequisites the plan lists, by title,
+// with the plan's report. They don't say why the step is held, what is happening or what anyone must do.
+function holdHTML(v: Ready, s: Step, outcome = true): string {
+  if (s.status !== 'held') return ''
+  const needs = prerequisites(v, s)
+  const report = needs.length ? planReport(s) : ''
+  return (outcome && s.outcome ? `<p data-hold-outcome>${e(s.outcome)}</p>` : '') +
+    (needs.length ? `<p data-hold-requires>Prerequisites in the plan: ${needs.map(x => `<strong data-hold-prerequisite="${e(x.id)}">${e(x.title)}</strong>`).join(', ')}</p>` : '') +
+    (report ? `<p data-hold-source>${report}</p>` : '')
+}
+
 // A plan row opens its step, where the step's evidence, its handback and Accept are.
-function row(s: Step, index: number, shared: string): string {
+// `hold` is the held step's own lines, given only where no list above already names it.
+function row(s: Step, index: number, shared: string, hold = ''): string {
   const a = s.assignment
   const from = source(a ?? s)
   const state = a ? verification(a) : ''
   return `<article data-step="${e(s.id)}" data-status="${e(s.status)}">
     <span class="step-number" aria-hidden="true">${index + 1}</span>
     <div><button type="button" data-open-step="${e(s.id)}"><span class="visually-hidden">Step ${index + 1}, </span>${stepTitle(s)}</button>
+      ${hold ? `<div data-hold>${hold}</div>` : ''}
       ${a ? `<div data-holder>${face(a.holder.role)}<p data-assignment>${holder(a.holder)}</p></div>` : ''}
       ${shared ? '' : `<p data-source>${a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from}</p>`}
       ${state ? `<p data-verification>${state}</p>` : ''}
@@ -1325,11 +1358,14 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
   const state = a ? verification(a) : ''
   const proof = a ? evidence(a, accept(a, s.title, v.sitting), false, v.observation?.step === id) : ''
   const review = a && standing(a, v.sitting).waiting ? (a.files?.suites ? 'Not accepted yet' : 'Awaiting acceptance') : ''
+  // The Required outcome above already says the step's outcome.
+  const hold = holdHTML(v, s, false)
   return `<section class="journey" data-journal="ready" data-view="step" tabindex="-1" aria-labelledby="step-title">
     <h1 id="step-title" tabindex="-1">${e(s.title)}</h1>
     ${s.outcome ? '<section data-requirement><h2>Required outcome</h2><p class="voyage-goal">' + e(s.outcome) + '</p></section>' : ''}
     ${lostLine(v)}
     <p data-meta class="journey-note">${meta(['Step ' + (n + 1), review && s.status === 'running' ? '' : `<span class="phase"${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${shown.text}</span>`, review ? '<span class="phase" data-tone="attention">In review</span>' : '', shared ? '' : (a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from)])}</p>
+    ${hold ? `<div data-hold data-step-hold>${hold}</div>` : ''}
     ${a ? `<div data-holder>${face(a.holder.role)}<p data-assignment>Assigned to ${holder(a.holder)}</p></div>` : ''}
     ${state || review ? `<p data-verification>${meta([state, review ? '<span data-acceptance>' + review + '</span>' : ''])}</p>` : ''}
     ${contact(v,s)}
@@ -1480,7 +1516,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
         <section data-plan${work && steps === 1 && !v.steps[0].assignment?.checks.length ? ' data-single-active' : ''} aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>
           ${progress.length && (work || steps <= 6) ? `<p data-progress-label>${e(progressLabel)}</p><div data-progress-track aria-hidden="true">${(progress.length > 32 ? [] : progress).map(x => '<span data-segment="' + e(x) + '"></span>').join('')}</div>` : ''}
           ${steps && !progress.length ? `<p class="journey-note" data-plan-count>${steps} step${steps === 1 ? '' : 's'}${v.revision === undefined ? '' : ' · Revision ' + e(String(v.revision))}</p>` : ''}
-          ${steps ? v.steps.map((s, i) => row(s, i, shared)).join('') : '<p>No plan recorded.</p>'}
+          ${steps ? v.steps.map((s, i) => row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '')).join('') : '<p>No plan recorded.</p>'}
         </section>
         ${allActive ? '</details>' : ''}
         ${others.length ? '<section data-decisions aria-labelledby="journal-decisions"><h2 id="journal-decisions">Other open decisions</h2>' + others.map(d => decision(d, shared)).join('') + '</section>' : ''}
@@ -1580,7 +1616,10 @@ function planSummary(v: Ready, overview = false): string {
     <span>${v.lost || v.partial || v.omitted ? 'Last known · ' : ''}${count('verified')} of ${marks.length} verified · ${count('reported')} reported done</span>
     <div data-progress-track aria-hidden="true">${marks.length <= 32 ? marks.map(m => '<span data-segment="'+e(m)+'"></span>').join('') : ''}</div>
     <span>${count('running') ? count('running')+' marked in progress' : 'No step marked in progress'}</span>
-    ${held.length ? `<details><summary>${held.length} on hold</summary>${held.map(s => `<button type="button" ${action}="${e(s.id)}">${e(s.title)} ${icon('chev')}</button>`).join('')}</details>` : ''}
+    ${!held.length ? '' : overview ? `<section data-held-list aria-labelledby="journal-held"><h3 id="journal-held">On hold</h3>${held.map(s => `<div data-held-step>
+      <button type="button" data-open-step="${e(s.id)}"><span><strong>${e(s.title)}</strong></span>${icon('chev')}</button>
+      ${holdHTML(v, s)}</div>`).join('')}</section>`
+      : `<details><summary>${held.length} on hold</summary>${held.map(s => `<button type="button" ${action}="${e(s.id)}">${e(s.title)} ${icon('chev')}</button>`).join('')}</details>`}
   </div>`
 }
 
