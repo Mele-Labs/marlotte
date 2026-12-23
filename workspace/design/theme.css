@@ -3088,6 +3088,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-review-thread] [data-online=true] { color:var(--primary); }
 .development [data-review-line] { align-items:start; display:grid; grid-template-columns:var(--talk-space-24) minmax(0,1fr); gap:var(--talk-space-12); margin-top:var(--talk-space-16); }
 .development [data-review-line] > :first-child { width:100%; height:auto; }
+/* A long technical message wraps in its column: paths, hashes and commands break rather than widen the page. */
+.development [data-review-thread] :is([data-review-line] > div, details, summary) { min-width:0; max-width:100%; }
+.development [data-review-line] p { word-break:normal; tab-size:2; }
 .development [data-review-line] strong { color:var(--primary); font-size:.92em; }
 .development [data-review-line] p { white-space:pre-wrap; overflow-wrap:anywhere; margin:var(--talk-space-4) 0 0; line-height:1.45; }
 .development [data-saved-review] summary { color:var(--primary); padding-block:var(--talk-space-12); cursor:pointer; }

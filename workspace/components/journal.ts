@@ -1243,12 +1243,27 @@ function changeStatus(v: Ready, s: Step) {
   return `<p data-local-change>${c.files ? c.files.length+' private copies' : 'Private copy'} · ${text}${c.behavior && c.behavior!=='skipped' ? ' · ' + score(c.behavior.after) + ' visibility checks passed' : c.check === 'passed' ? ' · Behavior untested' : ''}</p>`
 }
 
+// The crew snapshot shown with this Voyage, if any: none while access is lost or partial.
+const hidesReview = (v: Ready) => !!(v.lost || v.partial || (v.omitted && !(v.reconciled && v.workKey)))
+const shownReview = (v: Ready) => hidesReview(v) || v.crewReview?.voyage !== v.voyage.slug ? undefined : v.crewReview
+
+// Exactly which snapshot is shown: its Voyage, work, connection and every request and reply,
+// word for word; '' when none is. The renderer keeps it to itself, never in the page, and
+// carries what the owner opened, focused and was reading only while it stays the same. A
+// receipt moving on isn't a different exchange.
+export function crewReviewKey(v: JournalView | null): string {
+  const review = v?.state === 'ready' ? shownReview(v) : undefined
+  if (v?.state !== 'ready' || !review) return ''
+  const exchange = (x: CrewExchange) => [x.title ?? null, x.question, x.replies.map(r => [r.text, r.original])]
+  return JSON.stringify([v.voyage.slug, v.workKey ?? null, review.connected, review.subject ?? null, exchange(review), (review.history ?? []).map(exchange)])
+}
+
 function crewReview(v: Ready): string {
-  const review = v.crewReview
-  if (v.lost || v.partial || (v.omitted && !(v.reconciled && v.workKey))) return ''
-  if (!review) return v.workKey && v.voyage.status === 'open'
+  if (hidesReview(v)) return ''
+  if (!v.crewReview) return v.workKey && v.voyage.status === 'open'
     ? `<div data-saved-review="${e(v.voyage.slug)}" hidden></div>` : ''
-  if (review.voyage !== v.voyage.slug) return ''
+  const review = shownReview(v)
+  if (!review) return ''
   const replies = review.replies
   const status = !review.connected ? 'Disconnected · Last update' : replies.length ? (replies.length === 1 ? '1 reply' : replies.length + ' replies')
     : review.receipt === 'read' ? 'Marked read' : review.receipt === 'delivered' ? 'Delivered'
