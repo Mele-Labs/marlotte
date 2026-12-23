@@ -115,7 +115,10 @@ impl Fixture {
     }
 
     fn submit_as(&self, by: &str, ship: &str, assignment: &str, on: &str, parts: Value) -> Reply {
-        let input = json!({ "ship": ship, "assignment": assignment, "work": { "on": on, "parts": parts } });
+        let mut input = json!({ "ship": ship, "assignment": assignment, "work": { "on": on, "parts": parts } });
+        if parts == json!([]) {
+            input["work"]["changed_nothing"] = json!(true);
+        }
         self.run(&self.crew(ship, by), "rules.submit", input)
     }
 
@@ -152,6 +155,10 @@ impl Fixture {
         ok(self.owner("rules.ready", json!({ "ship": ship, "assignment": assignment })))
     }
 
+    fn check(&self, ship: &str, assignment: &str, rule: &str) -> Value {
+        self.ready(ship, assignment)["rules"].as_array().unwrap().iter().find(|r| r["rule"] == rule).unwrap().clone()
+    }
+
     fn state(&self, ship: &str, assignment: &str, rule: &str) -> String {
         let ready = self.ready(ship, assignment);
         let found = ready["rules"].as_array().unwrap().iter().find(|r| r["rule"] == rule);
@@ -167,7 +174,7 @@ fn rule_input(ship: &str, rule: &str, base: u32, areas: &[&str], held_by: Value,
 fn assignment_input(earlier: Option<&str>, ship: Option<&str>, holder: &str) -> Value {
     let mut input = json!({ "voyage": "work", "kind": "assignment", "level": "recorded", "body": { "step": "s1", "holder": { "role": holder } } });
     if let Some(ship) = ship {
-        input["body"]["ship"] = json!(ship);
+        input["ship"] = json!(ship);
     }
     if let Some(earlier) = earlier {
         input["supersedes"] = json!(earlier);
@@ -261,11 +268,14 @@ fn a_program_rule_takes_only_a_run_of_its_own_check() {
     assert_eq!(f.state("app", &a, "tests-pass"), "stale");
     assert_eq!(f.state("app", &a, PLAN_RULE), "holds");
 
-    // A failure stands: running it until it passes gets nowhere.
-    ok(answer(&runner, &moved, "broken", ran("v1", 12, &["wiring"])));
+    // A failure stands until a later run passes, and is still shown then.
     ok(answer(&runner, &moved, "holds", ran("v1", 12, &[])));
+    ok(answer(&runner, &moved, "broken", ran("v1", 12, &["wiring"])));
     assert_eq!(f.state("app", &a, "tests-pass"), "broken");
-    assert!(f.ready("app", &a)["needs"][0].as_str().unwrap().starts_with("tests-pass is broken"));
+    assert!(f.ready("app", &a)["needs"][0].as_str().unwrap().starts_with("tests-pass is broken, says runner: 1 of 12 failed: wiring"));
+    ok(answer(&runner, &moved, "holds", ran("v1", 12, &[])));
+    let check = f.check("app", &a, "tests-pass");
+    assert_eq!((&check["state"], &check["earlier"][0]["why"]), (&json!("holds"), &json!("1 of 12 failed: wiring")));
 
     // A changed check is a changed rule, so what the old one passed is stale.
     f.submit("app", &a, "commit-1", parts);
@@ -368,9 +378,11 @@ fn the_plan_is_not_the_workers_to_write_or_widen() {
     assert!(ready["needs"][0].as_str().unwrap().starts_with("till/prices is outside the plan"));
 
     ok(f.owner("rules.plan", plan_input("cafe", &a, 1, &["menu", "till"])));
-    assert_eq!(f.state("cafe", &a, PLAN_RULE), "stale", "a changed plan is asked about again");
-    f.keeps_to_plan("cafe", &a, &work);
-    assert_eq!(f.ready("cafe", &a)["ready"], true);
+    assert_eq!(f.ready("cafe", &a)["ready"], true, "the Engine checks areas, and what the reviewer was asked is the same");
+    let mut other = plan_input("cafe", &a, 2, &["menu", "till"]);
+    other["does"] = json!("Change another thing.");
+    ok(f.owner("rules.plan", other));
+    assert_eq!(f.state("cafe", &a, PLAN_RULE), "stale", "other words are asked about again");
 }
 
 /// Reviewer finding 5, and rules that misquoted their source.
@@ -539,7 +551,7 @@ fn a_broken_answer_is_not_escaped_by_asking_another_reviewer() {
         }
     }
     let needs = f.ready("cafe", &other)["needs"].to_string();
-    assert!(needs.contains("calm-tone is broken, says agent:checker@cafe"), "{needs}");
+    assert!(needs.contains("calm-tone is broken, says checker: Too loud. "), "{needs}");
 
     // Whoever said it takes it back where the work is now, though this assignment asks someone else.
     for rule in [PLAN_RULE, "calm-tone"] {
@@ -658,28 +670,32 @@ fn a_failed_run_is_not_escaped_by_respelling_the_work() {
     for on in ["commit-1 ", " commit-1", "Commit-1", "commit-1\u{200b}", "commit_1", ""] {
         assert_eq!(reason(f.submit_as("maker", "app", &a, on, parts.clone())), "bad_input", "{on:?}");
     }
-    for name in ["crates/cafe\u{301}.rs", "Crates/CAF\u{c9}.rs"] {
-        assert_eq!(f.submit("app", &a, "commit-1", json!([part(name, "old", "new")])), work, "{name}");
-    }
-    // Nor by another assignment, or a pass anyone reports, the owner included.
+    assert_eq!(f.submit("app", &a, "commit-1", json!([part("Crates/CAF\u{c9}.rs", "old", "new")])), work);
+    // Nor by another assignment.
     let b = f.planned("app", &["crates"]);
     f.submit("app", &b, "commit-1", parts);
-    ok(f.answer(&f.owner, "app", &b, "tests-pass", &work, "holds", ran("v1", 12, &[])));
     assert_eq!(f.state("app", &b, "tests-pass"), "broken");
     let twice = json!([part("crates/a.rs", "a", "b"), part("crates/A.rs", "a", "c")]);
     assert_eq!(reason(f.submit_as("maker", "app", &a, "commit-1", twice)), "bad_input");
 }
 
-/// Review finding 5.
+/// Review finding 5. é has two spellings the Engine does not join, so a name with one brings in every rule, and does
+/// not hide who did the work.
 #[test]
-fn a_rule_covers_a_name_in_either_unicode_spelling() {
+fn a_name_outside_ascii_brings_in_every_rule() {
     let f = Fixture::new();
     f.rule("cafe", "price-check", &["caf\u{e9}/prices"], reviewer());
     let a = f.planned("cafe", &["cafe\u{301}"]);
+    let listed = ok(f.run(&f.crew("cafe", "maker"), "rules.list", json!({ "ship": "cafe", "assignment": a })));
+    assert_eq!(listed["rules"][0]["rule"], "price-check", "before there is any work");
     f.submit("cafe", &a, "today", json!([part("CAFE\u{301}/prices", "4", "5")]));
     let ready = f.ready("cafe", &a);
-    assert_eq!((&ready["rules"][1]["rule"], &ready["rules"][1]["uncertain"]), (&json!("price-check"), &json!(false)));
+    assert_eq!((&ready["rules"][1]["rule"], &ready["rules"][1]["uncertain"]), (&json!("price-check"), &json!(true)));
     assert!(!ready["needs"].to_string().contains("outside the plan"), "{ready}");
+
+    let b = f.planned_for("cafe", "checker", &["caf\u{e9}"], "maker");
+    let work = ok(f.submit_as("checker", "cafe", &b, "today", json!([part("caf\u{e9}/prices", "4", "5")])))["work"].as_str().unwrap().to_owned();
+    assert_eq!(reason(f.answer(&f.crew("cafe", "maker"), "cafe", &b, PLAN_RULE, &work, "holds", judged("Fine."))), "own_work");
 }
 
 /// Review finding 6. The reviewer, and nobody doing the work, says a rule the Engine could not place is not about it.
@@ -813,4 +829,146 @@ fn a_reused_key_never_carries_other_input() {
         ok(send(who, op, one));
         assert_eq!(reason(send(who, op, two)), "idempotency_key_reused", "{op}");
     }
+}
+
+/// Second review, S1. Listing the plan's areas again does not ask a friendlier reviewer anew.
+#[test]
+fn a_broken_plan_answer_outlives_a_narrower_replacement() {
+    let f = Fixture::new();
+    let parts = json!([part("menu/lunch", "soup", "stew")]);
+    let a = f.planned("cafe", &["menu", "till"]);
+    let work = f.submit("cafe", &a, "today", parts.clone());
+    ok(f.answer(&f.crew("cafe", "checker"), "cafe", &a, PLAN_RULE, &work, "broken", judged("Does more than the plan.")));
+    let b = f.replacing(Some(&a), "cafe", "maker");
+    ok(f.plans("cafe", &b, &["menu"], "runner"));
+    f.submit("cafe", &b, "today", parts);
+    ok(f.answer(&f.crew("cafe", "runner"), "cafe", &b, PLAN_RULE, &work, "holds", judged("Fine.")));
+    assert_eq!(f.state("cafe", &b, PLAN_RULE), "broken");
+}
+
+/// Second review, S2. Changed work is asked about anew, with what was wrong before shown beside the answer.
+#[test]
+fn an_earlier_broken_is_shown_beside_the_answer_for_changed_work() {
+    let f = Fixture::new();
+    f.rule("cafe", "calm-tone", &["menu"], unheld());
+    let a = f.planned("cafe", &["menu"]);
+    let work = f.submit("cafe", &a, "today", json!([part("menu/lunch", "soup", "stew")]));
+    ok(f.answer(&f.crew("cafe", "checker"), "cafe", &a, "calm-tone", &work, "broken", judged("Too loud.")));
+    let b = f.replacing(Some(&a), "cafe", "maker");
+    ok(f.plans("cafe", &b, &["menu"], "runner"));
+    let work = f.submit("cafe", &b, "today", json!([part("menu/lunch", "soup", "stew ")]));
+    assert_eq!(f.check("cafe", &b, "calm-tone")["earlier"][0]["why"], "Too loud.");
+    for rule in [PLAN_RULE, "calm-tone"] {
+        ok(f.answer(&f.crew("cafe", "runner"), "cafe", &b, rule, &work, "holds", judged("Quieter now.")));
+    }
+    assert_eq!(f.ready("cafe", &b)["ready"], true);
+    let check = f.check("cafe", &b, "calm-tone");
+    assert_eq!((&check["why"], check["earlier"].as_array().unwrap().len()), (&json!("Quieter now."), 1));
+    assert_eq!((&check["earlier"][0]["why"], &check["earlier"][0]["answered_by"]), (&json!("Too loud."), &json!("agent:checker@cafe")));
+}
+
+/// Second review, S3.
+#[test]
+fn a_failed_run_is_not_hidden_by_saying_the_rule_does_not_apply() {
+    let f = Fixture::new();
+    f.rule("app", "tests-pass", &["src"], program("v1"));
+    let a = f.planned("app", &["lib"]);
+    let work = f.submit("app", &a, "c1", json!([part("lib/new.rs", "", "x")]));
+    f.keeps_to_plan("app", &a, &work);
+    let (checker, runner) = (f.crew("app", "checker"), f.crew("app", "runner"));
+    let not_about_it = || ok(f.answer(&checker, "app", &a, "tests-pass", &work, "does_not_apply", judged("Not about it.")));
+    not_about_it();
+    assert_eq!(f.ready("app", &a)["ready"], true);
+    ok(f.answer(&runner, "app", &a, "tests-pass", &work, "broken", ran("v1", 12, &["wiring"])));
+    not_about_it();
+    let ready = f.ready("app", &a);
+    assert_eq!((&ready["ready"], &ready["rules"][1]["state"]), (&json!(false), &json!("broken")), "in either order");
+    ok(f.answer(&runner, "app", &a, "tests-pass", &work, "holds", ran("v1", 12, &[])));
+    let ready = f.ready("app", &a);
+    assert_eq!((&ready["ready"], &ready["rules"][1]["earlier"][0]["why"]), (&json!(true), &json!("1 of 12 failed: wiring")));
+}
+
+/// Second review, S4. Someone who said "broken" and then did some of the work can't take it back, so the reviewer asked
+/// now answers. Someone who could still take it back is not overruled.
+#[test]
+fn a_no_its_giver_cannot_take_back_goes_to_the_reviewer_asked_now() {
+    let f = Fixture::new();
+    f.rule("cafe", "calm-tone", &["menu"], unheld());
+    let shared = part("menu/lock", "1", "2");
+    let parts = json!([shared, part("menu/lunch", "soup", "stew")]);
+    let (checker, runner) = (f.crew("cafe", "checker"), f.crew("cafe", "runner"));
+    let a = f.planned("cafe", &["menu"]);
+    let work = f.submit("cafe", &a, "today", parts.clone());
+    ok(f.answer(&checker, "cafe", &a, "calm-tone", &work, "broken", judged("Too loud.")));
+    let b = f.replacing(Some(&a), "cafe", "maker");
+    ok(f.plans("cafe", &b, &["menu"], "runner"));
+    f.submit("cafe", &b, "today", parts);
+    let fine = || ok(f.answer(&runner, "cafe", &b, "calm-tone", &work, "holds", judged("Calm enough.")));
+    fine();
+    assert_eq!(f.state("cafe", &b, "calm-tone"), "broken");
+    // Nobody in the role: First mate can end a binding, and that must not clear the answer.
+    f.engine.lock_db().execute("UPDATE crew_binding SET ended_at = 9, end_reason = 'released' WHERE token_sha256 = ?1", [hash("checker@cafe")]).unwrap();
+    fine();
+    assert_eq!(f.state("cafe", &b, "calm-tone"), "broken");
+
+    let f = Fixture::new();
+    f.rule("cafe", "calm-tone", &["menu"], unheld());
+    let parts = json!([shared, part("menu/lunch", "soup", "stew")]);
+    let a = f.planned("cafe", &["menu"]);
+    f.submit("cafe", &a, "today", parts.clone());
+    let b = f.planned_for("cafe", "maker", &["menu"], "runner");
+    f.submit("cafe", &b, "today", parts);
+    ok(f.answer(&runner, "cafe", &b, "calm-tone", &work, "holds", judged("Calm.")));
+    ok(f.answer(&checker, "cafe", &a, "calm-tone", &work, "broken", judged("Too loud.")));
+    let own = f.planned_for("cafe", "checker", &["menu"], "runner");
+    ok(f.submit_as("checker", "cafe", &own, "today", json!([shared])));
+    assert_eq!(reason(f.answer(&checker, "cafe", &a, "calm-tone", &work, "holds", judged("I was wrong."))), "own_work");
+    assert_eq!(f.state("cafe", &b, "calm-tone"), "broken", "a yes from before the no does not answer it");
+    ok(f.answer(&runner, "cafe", &b, "calm-tone", &work, "holds", judged("I looked again. Calm enough.")));
+    let check = f.check("cafe", &b, "calm-tone");
+    assert_eq!((&check["state"], &check["why"]), (&json!("holds"), &json!("I looked again. Calm enough.")));
+    assert_eq!(check["earlier"][0]["why"], "Too loud.");
+}
+
+/// Second review, S5. Ready says what it was only told, and by whom, and an empty list is never a slip.
+#[test]
+fn ready_names_what_was_only_reported_and_nothing_must_be_said() {
+    let f = Fixture::new();
+    f.rule("app", "tests-pass", &["src"], program("v1"));
+    let a = f.planned("app", &["src"]);
+    let present = |work: Value| f.run(&f.crew("app", "maker"), "rules.submit", json!({ "ship": "app", "assignment": a, "work": work }));
+    assert_eq!(reason(present(json!({ "on": "c", "parts": [] }))), "bad_input");
+    assert_eq!(reason(present(json!({ "on": "c", "parts": [part("src/a", "a", "b")], "changed_nothing": true }))), "bad_input");
+    let work = ok(present(json!({ "on": "c", "parts": [], "changed_nothing": true })))["work"].as_str().unwrap().to_owned();
+    f.keeps_to_plan("app", &a, &work);
+    ok(f.answer(&f.crew("app", "runner"), "app", &a, "tests-pass", &work, "holds", ran("v1", 12, &[])));
+    let ready = f.ready("app", &a);
+    assert_eq!(ready["ready"], true);
+    assert_eq!(
+        ready["reported"],
+        json!([{ "what": "items", "reported_by": "maker" }, { "what": "base", "reported_by": "maker" }, { "what": "run of tests-pass", "reported_by": "runner" }])
+    );
+
+    // Its own handback says otherwise.
+    let handback = json!({ "voyage": "work", "kind": "handback", "level": "recorded", "body": { "assignment": a, "outcome": "Done", "commits": ["abc"] } });
+    ok(f.owner("voyage.record", handback));
+    let ready = f.ready("app", &a);
+    assert_eq!(ready["ready"], false);
+    assert!(ready["needs"][0].as_str().unwrap().contains("its handback names commits"), "{ready}");
+    assert_eq!(reason(present(json!({ "on": "c", "parts": [], "changed_nothing": true }))), "changed_something");
+}
+
+/// The Ship is kept beside the entry, so a reader that knows nothing of it reads the same body as before.
+#[test]
+fn an_assignments_ship_is_not_in_its_journal_entry() {
+    let f = Fixture::new();
+    let a = f.assignment("cafe", "maker");
+    let page = ok(f.owner("voyage.entries", json!({ "voyage": "work", "kind": "assignment" })));
+    assert_eq!(page["entries"][0]["body"], json!({ "step": "s1", "holder": { "role": "maker" } }));
+    assert_eq!(page["entries"][0].get("ship"), None);
+    let kept: String = f.engine.lock_db().query_row("SELECT ship FROM assignment_ship WHERE assignment = ?1", [a], |r| r.get(0)).unwrap();
+    assert_eq!(kept, "cafe");
+    let mut voyage = json!({ "voyage": "other", "kind": "voyage", "level": "recorded", "body": { "title": "Other", "status": "open" } });
+    voyage["ship"] = json!("cafe");
+    assert_eq!(reason(f.owner("voyage.record", voyage)), "bad_input");
 }

@@ -153,7 +153,7 @@ pub struct WorkPart {
     pub mode: Option<ModeChange>,
 }
 
-/// Exact work: what it sits on, and every item it touched. Work that changed nothing has no items.
+/// Exact work: what it sits on, and every item it touched, as its holder reports them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Work {
@@ -161,6 +161,9 @@ pub struct Work {
     /// has one spelling.
     pub on: String,
     pub parts: Vec<WorkPart>,
+    /// The holder says the work changed nothing. Only then may `parts` be empty.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub changed_nothing: bool,
 }
 
 /// `rules.submit` input. Only the assignment's holder.
@@ -256,6 +259,17 @@ pub enum RuleState {
     DoesNotApply,
 }
 
+/// Someone's "broken" to the same question, beside the answer that decides: the work changed since, a later run passed,
+/// it was taken back or overruled, or another one decides.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EarlierNo {
+    pub answer: String,
+    pub answered_by: String,
+    pub answered_at: String,
+    /// What they saw, or what failed.
+    pub why: String,
+}
+
 /// One rule that applies to the work.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RuleCheck {
@@ -277,6 +291,22 @@ pub struct RuleCheck {
     pub answered_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<String>,
+    /// What they saw, or what failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// Every other "broken", newest first, at most 20: about this work, or about earlier work under
+    /// this assignment and those it replaced.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier: Vec<EarlierNo>,
+}
+
+/// Something `ready` rests on that the Engine has only been told.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Reported {
+    /// `items`, `base`, or `run of` and the rule's name.
+    pub what: String,
+    /// The role, or `owner`.
+    pub reported_by: String,
 }
 
 /// `rules.ready` result. Ready is not accepted: acceptance is a separate judgement.
@@ -288,6 +318,8 @@ pub struct Readiness {
     pub plan_revision: Option<u32>,
     /// The work judged: the last submitted.
     pub work: Option<String>,
+    /// What the Engine has not checked, and who reported it. Show it wherever `ready` is shown.
+    pub reported: Vec<Reported>,
     pub rules: Vec<RuleCheck>,
 }
 

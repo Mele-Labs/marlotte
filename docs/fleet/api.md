@@ -279,6 +279,7 @@ Input, all fields at the top level; an unknown one is `bad_input`:
 | `level` | yes | `external` or `recorded` |
 | `occurred_at` | no | RFC 3339 time it happened. Defaults to when the Engine recorded it |
 | `supersedes` | no | The id of an earlier entry of the same Voyage and kind that this one replaces. An entry is replaced at most once |
+| `ship` | no | Crew-messaging build only, and only for an `assignment`: the Ship whose [rules](#ship-rules) it follows. Kept beside the entry and never part of it |
 | `refs` | no | Evidence, at most 32: `[{ kind, id, sha256? }]`. `kind` is `commit`, `branch`, `file`, `pr` or `url` |
 
 The call must carry an `idempotency_key` (`marlotte call --idempotency-key`) of 1 to 128 printable ASCII characters with no spaces; without one, or with another, it is `bad_input` with `field` `idempotency_key`. The same caller sending the same key and call again gets the first result and nothing new is recorded. The same key with a different call is `refused` with `reason` `idempotency_key_reused`.
@@ -291,7 +292,7 @@ Entry kinds and their bodies (`?` marks an optional field; an optional list may 
 |---|---|
 | `voyage` | `{ title, goal?, status, scope? }`. `status` is `open`, `held`, `done` or `archived`. `scope` is `ship` (the default) or `mission:<slug>` |
 | `plan` | `{ revision, steps: [{ id, title, outcome?, role?, needs?, status }] }`. `status` is `waiting`, `queued`, `running`, `done`, `failed` or `held`; `needs` lists step ids |
-| `assignment` | `{ step, holder: { role, alias?, provider?, harness? }, worktree?, branch?, baseline? }`. The crew-messaging build adds `ship?`, for [Ship rules](#ship-rules) |
+| `assignment` | `{ step, holder: { role, alias?, provider?, harness? }, worktree?, branch?, baseline? }` |
 | `decision` | `{ question, options?, recommendation?, status, resolution?, source?, waiting_on? }`. `status` is `requested` or `resolved` |
 | `handback` | `{ assignment, outcome, commits?, claims? }` |
 | `verification` | `{ assignment, candidate, command, exit_code, run_by, independent }`. At least one of its `refs` must carry a `sha256`, which should be the run's log; else `bad_input` with `field` `refs`. The Engine checks only that one is there |
@@ -444,19 +445,20 @@ Every call needs the owner's credential or a binding in that Ship. Another Ship'
 | `rules.save` | Owner | `{ ship, rule, base, statement, source, areas, held_by, standing }`. `base` is 0 for a new rule. Returns the rule with the owner's `words` |
 | `rules.list` | Owner, or `voyage.read` | `{ ship, assignment? }`. With an assignment, only the rules that apply, and its plan |
 | `rules.plan` | `assignments.manage`, never the holder. A change is the owner's | `{ ship, assignment, base, does, areas, reviewer }`. `assignment` is a journal entry that names this Ship. Its holder and `reviewer` are registered roles |
-| `rules.submit` | The holder, with `voyage.write` | `{ ship, assignment, work: { on, parts } }`. A part is `{ name, was?, before?, after?, mode? }`, contents as SHA-256 and `mode` as `{ before, after }`, such as `100755`. `parts` may be empty and holds at most 10,000. `on` is lowercase letters, digits and hyphens, such as a whole commit id. Returns `{ work }` |
+| `rules.submit` | The holder, with `voyage.write` | `{ ship, assignment, work: { on, parts } }`. A part is `{ name, was?, before?, after?, mode? }`, contents as SHA-256 and `mode` as `{ before, after }`, such as `100755`. `parts` holds at most 10,000, and is empty only with `changed_nothing: true`. `on` is lowercase letters, digits and hyphens, such as a whole commit id. Returns `{ work }` |
 | `rules.answer` | The role the rule names, with `voyage.write`, or the owner. Never a role that did any of the work | `{ ship, assignment, rule, revision, work, outcome, evidence }`. `outcome` is `holds`, `broken` or `not_run`, or `does_not_apply` or `applies` for an uncertain rule |
-| `rules.ready` | Owner, or `voyage.read` | `{ ship, assignment, work? }`. Returns `{ ready, needs, plan_revision, work, rules }`. Give `work` to ask about exactly what you are about to use |
+| `rules.ready` | Owner, or `voyage.read` | `{ ship, assignment, work? }`. Returns `{ ready, needs, plan_revision, work, reported, rules }`. Give `work` to ask about exactly what you are about to use |
 
 - `source` is `{ kind: "owner", words }`, or `{ kind: "decision", entry }` for a current resolved decision recorded with the owner's credential. Anything else is `refused`, `not_the_owners_decision`.
 - `held_by` is `{ kind: "program", role, command, check }`, `{ kind: "reviewer", role }` or `{ kind: "nothing" }`. The role it names answers. It must be registered. Where it names none, or one that did any of the work, the plan's `reviewer` does, so a rule never waits for the owner to check work. A role did some of the work if it presented one of the same changes under any assignment, or presented work under this one or one it replaced. `rules.ready` gives the role as `answerer`, or null when everyone named did some: replace the assignment and name another reviewer. A program rule takes only `evidence` of kind `ran` with the same `check`, even from the owner.
+- `reported` lists what the Engine was only told, as `{ what, reported_by }`: `items`, `base`, and `run of <rule>`. Show it wherever `ready` is shown.
 - An assignment is planned only in the Ship its `ship` names. For a bound role the Engine fills in that role's Ship, and for a replacement the earlier one's. Naming another is `refused`, `other_ship`.
 - An assignment that replaces a planned one keeps that plan's `does` and stays inside its `areas`, unless the owner plans it. The replaced one is never ready and takes no work or answers.
 - `standing` is `watching`, `enforced` or `retired`. A watching rule is shown and blocks nothing.
 - Every assignment also carries `only-the-plan`, answered by the plan's `reviewer`.
-- An area covers itself and everything under it, in any case and either Unicode spelling. A new or moved item brings in every rule, with `uncertain` set where the area does not show that it applies. For such a rule the plan's `reviewer` may answer `does_not_apply`, and take it back with `applies`.
-- A rule's `state` is `holds`, `broken`, `stale`, `unanswered` or `does_not_apply`. A yes counts only from a role this assignment asks, or the owner. A `broken` counts for the same work under every assignment until whoever said it answers `holds`, or the owner answers. A failed run stands for that exact work and cannot be taken back. All answers are kept. `needs` says in plain words what is missing. Ready is not accepted.
-- Refusals carry a `reason`: `stale_revision`, `needs_plan`, `own_work`, `not_the_holder`, `not_yours_to_answer`, `needs_the_program`, `check_changed`, `nothing_proved`, `work_changed`, `holder_unregistered`, `role_unregistered`, `needs_ship`, `other_ship`, `replaced`, `scope_is_settled`, `escalation_requires_owner`.
+- An area covers itself and everything under it, in any case. A new or moved item, or a name outside ASCII, brings in every rule, with `uncertain` set where the area does not show that it applies. For such a rule the plan's `reviewer` may answer `does_not_apply`, and take it back with `applies`.
+- A rule's `state` is `holds`, `broken`, `stale`, `unanswered` or `does_not_apply`. A yes counts only from a role this assignment asks, or the owner. A `broken` counts for the same work under every assignment until whoever said it answers `holds`, or the owner answers. Where its giver has since done some of the work, a later answer from the role asked now ends it. A failed run stands for that exact work until a later run passes, whatever a reviewer answers. All answers are kept. `why` is what the deciding answer saw, and `earlier` every other `broken` to the same question, newest first. `needs` says in plain words what is missing. Ready is not accepted.
+- Refusals carry a `reason`: `stale_revision`, `needs_plan`, `own_work`, `not_the_holder`, `not_yours_to_answer`, `needs_the_program`, `check_changed`, `nothing_proved`, `work_changed`, `holder_unregistered`, `role_unregistered`, `needs_ship`, `other_ship`, `replaced`, `scope_is_settled`, `changed_something`, `escalation_requires_owner`.
 - No event is emitted.
 
 ## Events

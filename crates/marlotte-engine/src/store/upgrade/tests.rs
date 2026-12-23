@@ -271,6 +271,7 @@ fn write_after_upgrade(home: &Path) {
              INSERT INTO page_receipt (key, receipt, recorded_at, writer, call, result)
                  VALUES ('k', 'rc_2', 4, 'person:owner', '{}', '{}');
              INSERT INTO ship_rule (ship, rule, revision, content, saved_by, saved_at) VALUES ('marlotte', 'r', 1, '{}', 'person:owner', 4);
+             INSERT INTO assignment_ship (assignment, ship) VALUES ('ve_2', 'marlotte');
              INSERT INTO rule_plan (ship, assignment, revision, content, saved_by, saved_at) VALUES ('marlotte', 've_2', 1, '{}', 'person:owner', 4);
              INSERT INTO rule_work (ship, assignment, exact, touched, content, submitted_by, binding, submitted_at)
                  VALUES ('marlotte', 've_2', 'e', 't', '{}', 'agent:a', 'bd_1', 4);
@@ -380,7 +381,7 @@ fn u10_every_record_written_after_the_upgrade_is_in_the_checked_export() {
             "crew_message_state", "crew_agreement", "authority_authorization", "authority_consumed", "authority_request",
             "authority_use", "authority_outcome", "authority_usage", "authority_log", "authority_consequential_path",
             "crew_structure", "crew_structure_role", "page_version", "page_access", "page_receipt",
-            "ship_rule", "rule_plan", "rule_work", "rule_answer",
+            "ship_rule", "assignment_ship", "rule_plan", "rule_work", "rule_answer",
         ] {
             assert_eq!(rows(table).len(), 1, "{table}");
         }
@@ -679,7 +680,7 @@ fn every_schema_upgrade_starts_from_reaches_10_and_rolls_back() {
         assert_eq!(tables.iter().any(|t| t.starts_with("authority_")), from >= 7, "{from}: {tables:?}");
         assert_eq!(tables.iter().any(|t| t.starts_with("crew_structure")), from >= 8, "{from}: {tables:?}");
         assert_eq!(tables.iter().any(|t| t.starts_with("page_")), from >= 9, "{from}: {tables:?}");
-        assert!(!tables.iter().any(|t| t.starts_with("rule_") || t == "ship_rule"), "{from}: {tables:?}");
+        assert!(!tables.iter().any(|t| t.starts_with("rule_") || t == "ship_rule" || t == "assignment_ship"), "{from}: {tables:?}");
 
         // Simulate the restored schema-6 Engine making a new legacy file because
         // the old one is gone. The private file belongs to the pre-rollback store.
@@ -773,7 +774,7 @@ fn a_schema_8_store_with_rows_in_every_table_reaches_10_unchanged() {
         }
     }
     let new: Vec<_> = after.keys().filter(|t| !before.contains_key(*t)).collect();
-    assert_eq!(new, ["page_access", "page_receipt", "page_version", "rule_answer", "rule_plan", "rule_work", "ship_rule"]);
+    assert_eq!(new, ["assignment_ship", "page_access", "page_receipt", "page_version", "rule_answer", "rule_plan", "rule_work", "ship_rule"]);
     for table in new {
         assert_eq!(after[table]["rows"], 0, "{table}");
     }

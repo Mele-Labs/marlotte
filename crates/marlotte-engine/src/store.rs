@@ -731,6 +731,19 @@ BEGIN SELECT RAISE(ABORT, 'Rule revisions are append-only.'); END;
 CREATE TRIGGER ship_rule_never_goes BEFORE DELETE ON ship_rule
 BEGIN SELECT RAISE(ABORT, 'Rule revisions are append-only.'); END;
 
+-- The Ship whose rules an assignment follows, kept beside its journal entry and set once with it.
+CREATE TABLE assignment_ship (
+    assignment TEXT PRIMARY KEY NOT NULL REFERENCES voyage_entries (id),
+    ship TEXT NOT NULL
+) STRICT;
+CREATE TRIGGER assignment_ship_never_replaced BEFORE INSERT ON assignment_ship
+WHEN EXISTS (SELECT 1 FROM assignment_ship WHERE assignment = NEW.assignment)
+BEGIN SELECT RAISE(ABORT, 'An assignment keeps its Ship.'); END;
+CREATE TRIGGER assignment_ship_never_changes BEFORE UPDATE ON assignment_ship
+BEGIN SELECT RAISE(ABORT, 'An assignment keeps its Ship.'); END;
+CREATE TRIGGER assignment_ship_never_goes BEFORE DELETE ON assignment_ship
+BEGIN SELECT RAISE(ABORT, 'An assignment keeps its Ship.'); END;
+
 -- What an assignment may do, the same way. `assignment` is a voyage_entries id.
 CREATE TABLE rule_plan (
     ship TEXT NOT NULL,

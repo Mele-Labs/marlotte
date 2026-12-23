@@ -15,7 +15,7 @@ const STRUCTURE_TABLES: &[&str] = &["crew_structure", "crew_structure_role"];
 
 const PAGE_TABLES: &[&str] = &["page_version", "page_access", "page_receipt"];
 
-const RULE_TABLES: &[&str] = &["ship_rule", "rule_plan", "rule_work", "rule_answer"];
+const RULE_TABLES: &[&str] = &["ship_rule", "assignment_ship", "rule_plan", "rule_work", "rule_answer"];
 
 const CREW_TABLES: &[&str] = &[
     "crew_owner",
@@ -518,6 +518,12 @@ fn rule_rows_cannot_be_edited_deleted_replaced_or_saved_out_of_order() {
         refused(&conn, &row("INSERT", 2), says);
         conn.execute_batch(&row("INSERT", 1)).unwrap();
         refused(&conn, &row("INSERT OR REPLACE", 1), says);
+    }
+    let entry: String = conn.query_row("SELECT id FROM voyage_entries LIMIT 1", [], |r| r.get(0)).unwrap();
+    let ship = |verb: &str| format!("{verb} INTO assignment_ship (assignment, ship) VALUES ('{entry}', 'marlotte')");
+    conn.execute_batch(&ship("INSERT")).unwrap();
+    for sql in [&*ship("INSERT OR REPLACE"), "UPDATE assignment_ship SET ship = 'x'", "DELETE FROM assignment_ship"] {
+        refused(&conn, sql, "An assignment keeps its Ship.");
     }
     let work = |verb: &str| {
         format!(
