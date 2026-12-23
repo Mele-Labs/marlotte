@@ -12,7 +12,7 @@ const FOLDER = 'voyage-drafts-v1', LARGEST = 4 * 1024 * 1024
 const plain = x => !!x && typeof x === 'object' && !Array.isArray(x)
 // `fields` by the form field they were written in, `talk` by the Voyage, item and panel.
 const valid = kept => plain(kept) && Object.keys(kept).sort().join() === 'fields,talk' && plain(kept.fields) && plain(kept.talk) &&
-  Object.values(kept.fields).every(x => x === true || typeof x === 'string') &&
+  Object.values(kept.fields).every(x => typeof x === 'boolean' || typeof x === 'string') &&
   Object.values(kept.talk).every(d => plain(d) && typeof d.text === 'string' && typeof d.revision === 'string' && typeof d.passage === 'string') &&
   Buffer.byteLength(JSON.stringify(kept)) <= LARGEST
 

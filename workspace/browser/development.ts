@@ -8,7 +8,7 @@ import { confirmed, descendants, editRole, validateChart, type Chart, type Chang
 import { messageBody } from '../components/presentation'
 import { corrections, inboxLabel, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
 import { draftOf, drafted, itemOf, panels, templates, type Draft as TalkDraft, type Talk } from '../components/discussion'
-import { crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
+import { answerText, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
 import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
@@ -1392,7 +1392,7 @@ void start()
 
 type RoleRead = { title:string; state:string; claims:string; summary:string; next:string[] }
 type RosterRead = { roles:RoleRead[]; capabilities:{external:string;hosted:string} }
-type Unsent = { fields: Record<string, string | true>; talk: Record<string, TalkDraft> }
+type Unsent = { fields: Record<string, string | boolean>; talk: Record<string, TalkDraft> }
 type Port = {
   roster?():Promise<RosterRead|null>
   operator?: boolean
@@ -1901,7 +1901,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const talk: Talk = { dismissed: new Map(), drafts: new Map() }
   // What of it is his own unsent words, kept on this Mac as he writes. Until what was kept before
   // has been read nothing is written, so it is never written over.
-  const unsent = (): Unsent => ({ fields: Object.fromEntries([...drafts].filter((x): x is [string, string | true] => x[1] === true || (typeof x[1] === 'string' && !!x[1].trim()))),
+  const unsent = (): Unsent => ({ fields: Object.fromEntries(drafts),
     talk: Object.fromEntries([...talk.drafts].filter(([, d]) => d.edited)) })
   let kept = JSON.stringify(unsent()), read = false, keeping: Promise<void> | undefined, warned = false
   let unsaved = () => {}
@@ -1921,11 +1921,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     await keep()
     return !unkept()
   }
-  // An option and the owner's own words are one answer. Which one it is now, said by the form.
-  const replaced = (text: HTMLTextAreaElement) => {
-    const line = text.form?.querySelector('[data-replaced]')
-    if (line) line.innerHTML = drafts.get(text.id + ':aside') ? 'Your choice replaces your words. <button type="button" data-use-words>Use my words</button>'
-      : drafts.get(text.id + ':replaced') ? 'Your words replace the choice.' : ''
+  // An option and the owner's own words go in one answer, said while there are both. A ticked radio
+  // can't be unticked, so this is also the way to answer in words alone.
+  const both = (text: HTMLTextAreaElement) => {
+    const line = text.form?.querySelector('[data-both]'), on = !!text.value.trim() && !!text.form!.querySelector('input[type=radio]:checked')
+    if (line && on === !line.firstChild) line.innerHTML = on ? 'Both are recorded together. <button type="button" data-words-only>Only my words</button>' : ''
   }
   const answering = (target: Element) => target.closest<HTMLFormElement>('form')
   // Why an answer wasn't sent, by its text field: said under the field, kept across
@@ -1967,18 +1967,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (!form || !field.hasAttribute('data-draft')) return
     const text = form.querySelector('textarea')!
     clear(text)
-    // Choosing an option sets his words aside, and writing clears the option. Neither is silent.
-    const aside = text.id + ':aside', option = form.querySelector<HTMLInputElement>('input[type=radio]:checked')
-    if (field === text) {
-      drafts.delete(aside)
-      if (!text.value.trim()) drafts.delete(text.id + ':replaced')
-      else if (option) { option.checked = false; drafts.set(text.id + ':replaced', true) }
-    } else if (option) {
-      drafts.delete(text.id + ':replaced')
-      if (text.value.trim()) drafts.set(aside, text.value)
-      text.value = ''
-    }
-    replaced(text)
+    both(text)
   }
   if (port.operator) {
     const focusHandback = (entry: string) => pane.querySelector<HTMLElement>(`[data-evidence="${CSS.escape(entry)}"] > h2`)?.focus()
@@ -2177,10 +2166,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         pick(row.dataset.choose!)
         return
       }
-      const mine = (event.target as Element).closest('button[data-use-words]')
-      if (mine) {
-        const text = answering(mine)!.querySelector('textarea')!
-        text.value = String(drafts.get(text.id + ':aside') ?? '')
+      const alone = (event.target as Element).closest('button[data-words-only]')
+      if (alone) {
+        const form = answering(alone)!, text = form.querySelector('textarea')!
+        for (const r of form.querySelectorAll<HTMLInputElement>('input[type=radio]')) r.checked = false
         text.focus()
         text.dispatchEvent(new Event('input', { bubbles: true }))
         return
@@ -2197,7 +2186,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         const action = sit.dataset.sittingAction === 'accept' || sit.dataset.sittingAction === 'return' ? sit.dataset.sittingAction : 'answer'
         // Its markup, keycap and all, to give it back as it was.
         const label = sit.innerHTML
-        const words = form.querySelector<HTMLInputElement>('input[type=radio]:checked')?.value ?? text.value.trim()
+        const words = answerText(form.querySelector<HTMLInputElement>('input[type=radio]:checked')?.value ?? '', text.value.trim())
         clear(text)
         if (!words || new TextEncoder().encode(words).length > 2000) {
           invalid.set(text.id, words ? 'Keep it under 2,000 characters.' : action === 'accept' ? 'Say why you accept it.'
@@ -2820,12 +2809,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         if (typeof kept === 'boolean' && field instanceof HTMLInputElement) field.checked = kept
         // Words the card already quotes, from a question the plan outran, aren't shown twice.
         else if (typeof kept === 'string' && field.closest('[data-kept]') && view?.state === 'ready' &&
-          kept.trim() === view.sitting?.[place.chosen ?? '']?.said) drafts.delete(field.id)
+          ('\n' + view.sitting?.[place.chosen ?? '']?.said).endsWith('\n' + kept.trim())) drafts.delete(field.id)
         else if (typeof kept === 'string') field.value = kept
       }
       for (const text of pane.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft]')) {
         if (invalid.has(text.id) || failed.has(text.id)) explain(text)
-        replaced(text)
+        both(text)
         // Words begun on an earlier result never become this one's. They stay to be read.
         const of = text.closest<HTMLElement>('[data-accept]')?.dataset.accept
         const earlier = of && [...drafts].reverse().find(([k, x]) => k.startsWith(`accept-${of}-`) && k !== text.id && typeof x === 'string' && x.trim())?.[1]

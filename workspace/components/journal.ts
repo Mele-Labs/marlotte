@@ -793,20 +793,28 @@ const mark = (d: Decision, i: number) => i === recommended(d) ? ' <span data-rec
 // options stay where they were, the chosen one checked, and only the words and the
 // button give way to what became of it. Refused, the outcome sits just above Record
 // answer, beside the press it answers. Form and options are named by the question.
+// An answer in the record's one text: the option on the first line, then anything he added to it.
+export const answerText = (option: string, words: string) => option && words ? option + '\n' + words : option || words
+// The option an answer began with, if it was one of these, and the words beside it.
+export function answerParts(options: string[], said: string): { at: number; words: string } {
+  const at = options.findIndex(o => said === o || said.startsWith(o + '\n'))
+  return { at, words: at < 0 ? said : said.slice(options[at].length + 1) }
+}
+
 function answer(d: Decision, mine: Sitting | undefined, open: boolean, over?: Over): string {
   const id = e(d.entry)
   // Refused, or its plan back in force, the form opens again with the option that was sent still chosen.
-  const chosen = mine ? d.options.indexOf(mine.said) : -1
+  const { at: chosen, words } = answerParts(d.options, mine?.said ?? '')
   const options = d.options.map((o, i) => open
     ? `<label><input type="radio" name="answer-${id}" id="answer-${id}-${i}" value="${e(o)}" data-draft${i === chosen ? ' checked' : ''}> ${e(o)}${mark(d, i)}</label>`
     : `<label><input type="radio" name="answered-${id}" value="${e(o)}"${i === chosen ? ' checked' : ''}> ${e(o)}${mark(d, i)}</label>`).join('')
   const group = options ? `<fieldset aria-labelledby="q-${id}"${open ? '' : ' disabled'}>${options}</fieldset>` : ''
-  if (!open) return `<div data-answer="${id}">${group}${mine ? outcome(mine, d.entry, chosen < 0, false, false, over) : ''}</div>`
+  if (!open) return `<div data-answer="${id}">${group}${mine ? outcome({ ...mine, said: words }, d.entry, !!words, false, false, over) : ''}</div>`
   return `<form data-answer="${id}" aria-labelledby="q-${id}">
     ${group}
-    <label for="answer-${id}-text">${options ? 'Or in your words' : 'Your answer'}</label>
-    <textarea id="answer-${id}-text" rows="2" data-draft>${mine && chosen < 0 ? e(mine.said) : ''}</textarea>
-    ${options ? '<p data-replaced role="status"></p>' : ''}
+    <label for="answer-${id}-text">${options ? 'Add a note, or answer in your words' : 'Your answer'}</label>
+    <textarea id="answer-${id}-text" rows="2" data-draft>${e(words)}</textarea>
+    ${options ? '<p data-both role="status"></p>' : ''}
     ${mine ? outcome(mine, d.entry, false, false, true) : ''}
     <button type="button" data-sitting="${id}" data-sitting-action="answer" aria-keyshortcuts="Meta+Enter">${recordLabel}</button>
   </form>`

@@ -76,7 +76,7 @@ async function open(browser, journal, { dir = folder(), width = 1180, theme = 'm
   await page.waitForSelector('[data-journal=ready] >> visible=true')
   s.push = async next => { s.journal = next; await page.evaluate(() => window.__changed()); await page.waitForTimeout(120) }
   s.step = async id => { await page.locator(`button[data-open-step=${id}] >> visible=true`).click(); await page.waitForSelector('[data-view=step] [data-accept]') }
-  s.back = async () => { await page.locator('nav [data-view=overview] >> visible=true').first().click(); await page.waitForSelector('[data-view=overview] >> visible=true') }
+  s.back = async () => { if (width < 1024) await page.locator('[data-rail-toggle]').click(); await page.locator('nav [data-view=overview] >> visible=true').first().click(); await page.waitForSelector('[data-journal=ready]:not([data-view]) >> visible=true') }
   s.sitting = async () => { await page.locator('nav li[data-view=sitting]').click(); await page.waitForSelector('[data-sitting-card]') }
   s.words = sel => page.locator(sel).inputValue()
   s.close = async () => { check('no error on the page', !s.errors.length, s.errors); await context.close() }
@@ -157,26 +157,36 @@ const complaint = 'Ask a second pilot.'
       const s = await open(browser, view([], [ask('ve_7', 'One chart or two?')]), { width, theme })
       if (width < 1024) await s.page.locator('[data-rail-toggle]').click()
       await s.sitting()
-      const option = s.page.locator('#answer-ve_7-0'), said = () => s.page.locator('[data-replaced]').innerText()
+      const option = s.page.locator('#answer-ve_7-0'), said = () => s.page.locator('[data-both]').innerText()
       const shot = async name => { if (shots) await s.page.screenshot({ path: path.join(shots, name + '-' + width + '.png') }) }
+      const together = 'Both are recorded together.'
       await option.check()
+      check(width + ' an option alone says nothing more', await said() === '')
       await s.page.locator(answer).pressSequentially('but by tide')
-      check(width + ' writing says the words replace the choice', !await option.isChecked() && await said() === 'Your words replace the choice.', await said())
-      await shot('words-replace')
+      check(width + ' a note keeps the option, and says both are recorded', await option.isChecked() && (await said()).startsWith(together), await said())
       await s.push({ ...s.journal, read: '2026-12-16T21:31:00Z' })
-      check(width + ' and still says so after a refresh', await said() === 'Your words replace the choice.', await said())
-      await option.check()
-      check(width + ' choosing says the choice replaces the words', await s.words(answer) === '' && (await said()).startsWith('Your choice replaces your words.'), await said())
-      await shot('choice-replaces')
-      const fits = await s.page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, high: document.querySelector('[data-replaced] button').getBoundingClientRect().height }))
+      check(width + ' also after a refresh', await option.isChecked() && await s.words(answer) === 'but by tide' && (await said()).startsWith(together), await said())
+      await s.page.locator('#answer-ve_7-1').check(); await option.check()
+      check(width + ' choosing again keeps the note', await s.words(answer) === 'but by tide')
+      await shot('both')
+      const fits = await s.page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, high: document.querySelector('[data-both] button').getBoundingClientRect().height }))
       check(width + ' it fits, with a full-size target', fits.over <= 0 && fits.high >= (width < 768 ? 44 : 24), fits)
-      await s.push({ ...s.journal, read: '2026-12-16T21:32:00Z' })
-      await s.page.locator('[data-use-words]').click()
-      check(width + ' and gives them back', await s.words(answer) === 'but by tide' && !await option.isChecked() && await said() === 'Your words replace the choice.' &&
-        await s.page.evaluate(() => document.activeElement.matches('[data-answer] textarea')), [await s.words(answer), await said()])
+      await s.page.locator('[data-words-only]').click()
+      check(width + ' the option can be left out', !await option.isChecked() && await s.words(answer) === 'but by tide' && await said() === '' &&
+        await s.page.evaluate(() => document.activeElement.matches('[data-answer] textarea')), await said())
+      await option.check()
       await s.page.locator(record).click()
       await s.page.waitForTimeout(80)
-      check(width + ' what is recorded is what is shown', s.sent[0]?.answer === 'but by tide', s.sent)
+      check(width + ' both are recorded, the option first', s.sent[0]?.answer === 'Keep it\nbut by tide', s.sent)
+      const d = s.journal.decisions[0], mine = state => view([], [d], { ve_7: { state, kind: 'decision', said: 'Keep it\nbut by tide', question: d.question, decision: d, reason: state === 'refused' ? 'conflict' : undefined } })
+      await s.push(mine('recorded'))
+      const card = await s.page.locator('[data-sitting-card]').innerText()
+      check(width + ' the card shows the option chosen and the words', await s.page.locator('[data-sitting-card] input:checked').inputValue() === 'Keep it' && card.includes('“but by tide”'), card)
+      await shot('both-recorded')
+      await s.push(view([], [], {}))
+      await s.push({ ...view([]), decided: [{ ...by, by: 'owner', agent: false, question: d.question, resolution: 'Keep it\nbut by tide', asked: 've_7' }] })
+      await s.back()
+      check(width + ' and so does the Voyage', await s.page.locator('[data-resolution]').innerText() === 'Keep it\nbut by tide', await s.page.locator('[data-resolution]').innerText())
       await s.close()
     })
     // Quit and opened again.
