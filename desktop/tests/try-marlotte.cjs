@@ -201,7 +201,7 @@ it('0. each message, Voyage record and answer is in a copy while the window is o
   assert.equal(await me.quit(), 0)
   await does('stop')
   fs.rmSync(base, { recursive: true, force: true })
-  const again = await open()
+  const again = await open(); await again.list()
   assert.deepEqual([all(store, MESSAGES), all(store, ENTRIES).length], [['Only said here'], 3])
   assert.equal(await again.quit(), 0)
 })
