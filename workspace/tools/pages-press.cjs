@@ -400,7 +400,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       check('and offers another read', await s.pane.locator('[data-again]').isVisible())
       await s.shoot('unreachable-1440')
       await s.pane.locator('[data-new-page]').click(); await s.title.fill('While away'); await s.press.click()
-      check('a save it never got says why', await s.told('The Engine isn’t answering.') && !(await s.pane.locator('[role=status]').innerText()).startsWith('Saved'))
+      check('a save it never got says why', await s.told('Not saved. The Engine isn’t answering. Your draft is safe on this Mac.') && !(await s.pane.locator('[role=status]').innerText()).startsWith('Saved'))
       await s.pane.locator('[data-back]').click(); await s.page.waitForSelector('[data-draft]')
       s.engine.off = false
       await s.pane.locator('[data-again]').click(); await s.page.waitForSelector('[data-page]')
@@ -416,7 +416,10 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.pane.locator('[data-back]').click(); await s.idle()
       s.engine.old = false
       await s.pane.locator('[data-new-page]').click(); await s.title.fill('Long'); await s.block.first().fill('x'.repeat(70000)); await s.press.click()
-      check('a refusal gives its reason', await s.told('Not saved. This Page is too long.'))
+      check('a refusal gives its reason', await s.told('Not saved. This Page is too long. Shorten it or split it in two. Your draft is safe on this Mac.'))
+      await s.shoot('not-saved-1440'); await sound('a failed save', s)
+      await s.title.fill(''); await s.press.click()
+      check('a missing title is not a failed save', await s.told('Add a title to save.') && await s.pane.locator('[role=status]').innerText() === 'Add a title to save.')
       await s.close()
     })
 

@@ -317,6 +317,8 @@ type Writing = Editing & {
   filed: boolean
   // Said about the last action, until the next edit.
   note: string
+  // The last failed save's note.
+  missed?: string
   failed: boolean
   pending: boolean
   // The Engine can't save Pages until it is updated.
@@ -331,6 +333,8 @@ const dirty = (w: Writing) => w.pending || !!w.conflict || w.saved !== textOf(w)
 // Safe to let go of: nothing under way, and any unsaved text is kept on this Mac.
 const safe = (w: Writing) => !w.sending && (!dirty(w) || w.kept === textOf(w))
 const sent = ({ id, page, base, doc }: Writing): PageDraft => ({ id, page, base, title: doc.title, parts: pageParts(doc) })
+// What is said now is why a save failed.
+const missed = (w: Writing) => !!w.note && w.note === w.missed
 const settle = (w: Writing, page: string | null, base: number, ids: Map<string, string | null>) => {
   const moved = w.page !== page || w.base !== base
   w.page = page
@@ -471,7 +475,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         if (said.draft) settle(w, said.draft.page, said.draft.base, new Map(said.draft.parts.map((p) => [p.key, p.id])))
         w.conflict = said.state === 'conflict' ? said.current : ['unsent', 'unkept', 'stale'].includes(said.state) ? from : undefined
         w.pending = said.pending ?? w.pending
-        w.note = said.state === 'conflict' ? '' : notSaved(said)
+        w.note = w.missed = said.state === 'conflict' ? '' : notSaved(said)
         w.old = said.state === 'unsupported'
       }
       // The host may have moved the draft on, so this text is kept again.
@@ -493,7 +497,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     if (w.old) return (w.pending ? 'Not confirmed as saved. ' : '') + 'This Engine needs an update before it can save Pages.' +
       (onMac(w) ? ' Your draft is safe on this Mac.' : '') + ' After the update, open this Page again to save.'
     if (w.pending) return (w.note || 'Not confirmed as saved.') + (onMac(w) ? ' Your text is safe on this Mac. Trying again won’t make a second copy.' : '')
-    if (w.note) return w.note
+    if (w.note) return w.note + (missed(w) && onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (dirty(w)) return onMac(w) ? 'Draft on this Mac' : KEEPING
     return w.page ? 'Saved' : ''
   }
@@ -543,7 +547,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         status.textContent = said
       }
       status.toggleAttribute('data-note', !w.sending && (w.failed || w.pending || !!w.old || !!w.note))
-      status.toggleAttribute('data-long', !w.sending && (w.failed || w.pending || !!w.old))
+      status.toggleAttribute('data-long', !w.sending && (w.failed || w.pending || !!w.old || missed(w)))
       status.toggleAttribute('data-unsaved', dirty(w) && !w.sending)
       box.dataset.pageEditor = press.dataset.pageSave = w.id
       press.textContent = w.pending ? 'Try again' : 'Save'

@@ -16,7 +16,7 @@ export function notSaved(said: Pick<PageSaid, 'state' | 'code' | 'pending'>): st
   const { state, code = '' } = said
   const why = state === 'refused' ? refusals[code] ?? trouble.refused : state === 'unavailable' || state === 'unsupported' ? trouble[state] : ''
   if (said.pending) return ('Not confirmed as saved. ' + why).trim()
-  return 'Not saved. ' + (state === 'unkept' ? 'Marlotte couldn’t keep a copy on this Mac first.' : why || 'Try again.')
+  return 'Not saved. ' + (why || 'Try again.')
 }
 
 // A draft still being written or saved, which the list on disk may not have yet.
