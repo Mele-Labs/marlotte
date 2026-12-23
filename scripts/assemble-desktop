@@ -2,7 +2,9 @@
 # The parts of a disposable desktop that scripts/check-pages-desktop and scripts/try-marlotte share.
 #
 #     scripts/assemble-desktop build <base> <ship> <target folder>   the Engine, its CLI and the crew bridge
-#     scripts/assemble-desktop lay <base> <desktop-enrollment>       the folders, the pinned launcher and enrollment
+#     scripts/assemble-desktop lay <base> <desktop-enrollment> [claude]
+#                                                                    the folders, the pinned launcher and enrollment.
+#                                                                    With no [claude], the launcher starts nothing.
 #
 # <base> is /private/tmp/d21-crew-<name>. The bridge and desktop-enrollment are sealed to it as they
 # are built, refuse any other folder, and are debug builds. `build` need not find it there. `lay`
@@ -20,14 +22,20 @@ build:4)
     for part in --lib "--example=desktop-enrollment"; do
         cargo build --quiet --offline --locked --target-dir "$out/addon" --manifest-path "$root/crates/marlotte-crew-bridge/addon/Cargo.toml" --features disposable-desktop "$part"
     done ;;
-lay:3)
+lay:3|lay:4)
     base=$2
     mkdir -m 700 "$base/fixture" "$base/project" "$base/launch"
     git -C "$base/project" init --quiet
     git -C "$base/project" -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit --quiet --allow-empty --message Start
-    # Pinned as the launcher, and it starts nothing.
-    printf '#!/bin/sh\nexit 1\n' > "$base/launch/claude"
-    chmod 700 "$base/launch/claude"
+    # A copy, so an update of Claude Code can't change or remove the one that was pinned. macOS runs
+    # the program only inside its own signed bundle, so that is what is copied. It is an APFS clone.
+    if [ $# = 4 ]; then
+        cp -Rc "$4" "$base/launch/claude.app"
+        /usr/bin/codesign --verify --strict -R='identifier "com.anthropic.claude-code" and anchor apple generic and certificate leaf[subject.OU] = Q6L2SF6YDW' "$base/launch/claude.app"
+    else
+        printf '#!/bin/sh\nexit 1\n' > "$base/launch/claude"
+        chmod 700 "$base/launch/claude"
+    fi
     for step in --check --enroll --verify; do "$3" "$step" >/dev/null; done ;;
-*) echo "usage: scripts/assemble-desktop build <base> <ship> <target folder> | lay <base> <desktop-enrollment>" >&2; exit 64 ;;
+*) echo "usage: scripts/assemble-desktop build <base> <ship> <target folder> | lay <base> <desktop-enrollment> [claude.app]" >&2; exit 64 ;;
 esac
