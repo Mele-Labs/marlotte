@@ -13,7 +13,7 @@ function pagesEngine(ship = 'demo', size = 2) {
   const engine = { pages, calls, lose: undefined, off: false, old: false, unreadable: new Set(), clock: Date.parse('2026-12-20T09:00:00Z') }
   const latest = page => pages.get(page).at(-1)
   const away = () => engine.off ? { state: 'unavailable' } : engine.old ? { state: 'unsupported' } : undefined
-  function made(change, key) {
+  function made(change, key, by = 'person:owner') {
     const known = keys.get(key)
     if (known) return isDeepStrictEqual(known.change, change) ? known.said : { state: 'refused', code: 'refused' }
     const texts = change.paragraphs.map(p => p.text ?? p)
@@ -32,7 +32,7 @@ function pagesEngine(ship = 'demo', size = 2) {
       const version = { ship, page, revision: (current?.revision ?? 0) + 1, title: change.title,
         paragraphs: change.paragraphs.map(p => ({ id: p.id ?? ulid('para_'), text: p.text ?? p })) }
       engine.clock += 3600e3
-      pages.set(page, [...(pages.get(page) ?? []), { version, saved_at: new Date(engine.clock).toISOString() }])
+      pages.set(page, [...(pages.get(page) ?? []), { version, saved_at: new Date(engine.clock).toISOString(), saved_by: by }])
       said = { state: 'saved', receipt: { id: ulid('rc_'), page, revision: version.revision } }
     }
     keys.set(key, { change, said })
@@ -45,7 +45,7 @@ function pagesEngine(ship = 'demo', size = 2) {
       const all = [...pages.keys()].reverse(), from = before ? all.indexOf(before) + 1 : 0
       const some = all.slice(from, from + size)
       return { state: 'ok', list: { pages: some.map(page => ({ page, title: latest(page).version.title,
-        revision: latest(page).version.revision, saved_at: latest(page).saved_at })),
+        revision: latest(page).version.revision, saved_at: latest(page).saved_at, saved_by: latest(page).saved_by })),
       next_before: from + size < all.length ? some.at(-1) : null } }
     },
     async readPage(page, revision) {
@@ -54,7 +54,7 @@ function pagesEngine(ship = 'demo', size = 2) {
       if (away()) return away()
       if (engine.unreadable.has(page) || !pages.has(page)) return { state: 'refused', code: 'not_found' }
       const found = revision ? pages.get(page)[revision - 1] : latest(page)
-      return found ? { state: 'ok', version: structuredClone(found.version) } : { state: 'refused', code: 'not_found' }
+      return found ? { state: 'ok', version: structuredClone(found.version), saved_by: found.saved_by } : { state: 'refused', code: 'not_found' }
     },
     async savePage(change, key) {
       calls.push(['save', change, key])
@@ -73,6 +73,12 @@ function pagesEngine(ship = 'demo', size = 2) {
     return made({ kind: 'edit', page, base: version.revision, title,
       paragraphs: texts.map((text, i) => ({ id: version.paragraphs[i]?.id ?? null, text })) }, ulid('k'))
   }
+  // First mate's own save, of whole paragraphs, which keep their ids.
+  engine.mate = (page, change) => {
+    const { version } = latest(page), { title = version.title, paragraphs } = change({ title: version.title, paragraphs: version.paragraphs.map(p => ({ ...p })) })
+    return made({ kind: 'edit', page, base: version.revision, title, paragraphs }, ulid('k'), 'agent:first-mate@' + ship)
+  }
+  engine.mateWrites = (title, ...paragraphs) => made({ kind: 'create', title, paragraphs }, ulid('k'), 'agent:first-mate@' + ship).receipt.page
   // A store put back to an older copy, which has a Page only up to `revision`.
   engine.putBack = (page, revision) => pages.set(page, pages.get(page).slice(0, revision))
   return engine

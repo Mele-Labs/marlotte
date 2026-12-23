@@ -63,7 +63,7 @@ const emit = (file, body) => fs.writeFileSync(stage + '/' + file, body, { flag: 
 fs.mkdirSync(stage + '/model')
 for (const id of ['preferences', 'words'])
   emit('model/' + id + '.js', read(compile + '/out/model/' + id + '.js'))
-for (const id of ['main', 'closing', 'edit-menu', 'profile', 'location', 'startup', 'conversation'])
+for (const id of ['main', 'closing', 'edit-menu', 'page-link', 'profile', 'location', 'startup', 'conversation'])
   emit(id + '.cjs', read(desktop + '/' + id + '.cjs'))
 emit('preload.cjs', sourceOnly ? createRequire(import.meta.url)('./preload-source.cjs').inspectionPreload() : read(desktop + '/preload.cjs'))
 if (codex) emit('attended.cjs', read(desktop + '/attended.cjs'))
@@ -202,6 +202,7 @@ if (journaling) {
       assert(checkBridge({ root: path.dirname(CREW_BRIDGE), digest: CREW_BRIDGE_SHA256 }).ok)
       bridge = { file: CREW_BRIDGE, digest: CREW_BRIDGE_SHA256, name: BRIDGE, checkBridge }
     }
+    for (const id of ['page', 'page-join', 'page-text']) emit('model/' + id + '.js', read(compile + '/out/model/' + id + '.js'))
     for (const name of ['crew-host', 'own-session', 'own-engine', 'own-role', 'own-transcript', 'tools-main', 'tools-server', 'goal', 'crew-state', 'crew-runtime', 'crew-startup', 'native-package-check', 'opening-store', 'thread-opening', 'thread-delivery', 'thread-route', 'thread-viewer', 'thread-conversation', 'thread-subscription', 'thread-wake', 'native-thread-session', 'crew-exchange', 'crew-request', 'crew-review', 'crew-history', 'review-broker', 'review-recovery', 'review-turns', 'native-hosting', 'role-registration', 'structure-main', 'pages-main', 'release-main', 'hosted-prompt', 'hosted-files', 'first-mate-supervisor', 'crew-supervisor', 'claude-connector', 'first-mate-protocol']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
   } else {
     buildPlan.journal.state = path.join(out, 'sitting')

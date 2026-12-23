@@ -126,14 +126,32 @@ test('styles: Markdown reads back as it was written, and no word is ever lost', 
     ['2 * 3 * 4', '2 * 3 * 4'], ['5*3*2', '5*3*2'], ['a_b_c', 'a_b_c'], ['\\*a\\*', '*a*'], ['C:\\dir \\[x\\]', 'C:\\dir \\[x\\]'], ['[a](javascript:x)', '[a](javascript:x)'], ['``a`b``', 'code:a`b'], ['** a **', '** a **']]) assert.equal(seen(source), want, source)
   let r = 7
   const below = (n) => { r = (r + 0x6d2b79f5) | 0; let t = Math.imul(r ^ (r >>> 15), 1 | r); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * n) }
-  const bits = ['a', 'b ', ' ', '*', '**', '~~', '`', '``', '[', ']', '(', '\\', '\n', '[a](https://x.y)', '- ', '1. ', '3', 'é']
+  const bits = ['a', '```', '---', '# ', 'b ', ' ', '*', '**', '~~', '`', '``', '[', ']', '(', '\\', '\n', '[a](https://x.y)', '- ', '1. ', '3', 'é']
   for (let i = 0; i < 20000; i++) {
     const text = Array.from({ length: 1 + below(9) }, () => bits[below(bits.length)]).join('')
     const marks = Array.from({ length: below(4) }, () => { const from = below(text.length), kind = MARKS[below(5)]; return { kind, from, to: from + 1 + below(text.length - from), ...(kind === 'link' ? { href: 'https://x.y/' + below(2) } : {}) } })
-    const made = rich(text, marks), kind = ['paragraph', 'bullet', 'number', 'to-do', 'quote', 'heading'][below(6)], block = { ...made, kind, done: false, level: 0, number: 1 }
+    const made = rich(text, marks), kind = ['paragraph', 'bullet', 'number', 'to-do', 'quote', 'heading', 'heading-1', 'heading-3'][below(8)], block = { ...made, kind, done: false, level: 0, number: 1 }
     assert.equal(made.text, text)
     assert.deepEqual(readText(writeText(block)), block)
   }
+})
+
+test('code, dividers and heading sizes read as they are stored', () => {
+  const seen = (text) => { const { kind, text: words, info = '' } = readBlock(text); return [kind, info, words].join('|') }
+  for (const [source, want] of [['# a', 'heading-1||a'], ['## a', 'heading||a'], ['### a', 'heading-3||a'], ['#### a', 'paragraph||#### a'], ['---', 'divider||'], ['--- a', 'paragraph||--- a'],
+    ['```\n```', 'code||'], ['```js\n**a**\n\n\tb\n```', 'code|js|**a**\n\n\tb'], ['````\n```\na\n```\n````', 'code||```\na\n```'], ['```\na', 'paragraph||```\na'], ['```\na\n```\nb\n```', 'paragraph||\na\n\nb\n```'], ['\\---', 'paragraph||---'], ['\\# a', 'paragraph||# a']]) assert.equal(seen(source), want)
+  let r = 5
+  const below = (n) => (r = (r * 1103515245 + 12345) & 0x7fffffff) % n, bits = ['a', '`', '```', '````', '\n', '\t', ' ', '\\', '**', '---']
+  for (let i = 0; i < 20000; i++) {
+    const text = Array.from({ length: below(9) }, () => bits[(below(9999) >> 3) % bits.length]).join('')
+    const code = { kind: 'code', text, marks: [], done: false, level: 0, number: 1, ...(i % 2 ? { info: 'js' } : {}) }
+    if (text !== '') assert.deepEqual(readText(writeText(code)), code)
+    const plain = { kind: 'paragraph', text, marks: [], done: false, level: 0, number: 1 }
+    assert.deepEqual(readText(writeText(plain)), plain)
+  }
+  // Made into code, words lose their styles. A divider has none to lose.
+  const page = editPage({ ...version, paragraphs: [{ id: 'para_a', text: '**a** b' }] })
+  assert.equal(pageSave(changeBlock(page, 'para_a', 'code', page.blocks[0])).change.paragraphs[0].text, '```\na b\n```')
 })
 
 test('text brought back after a save asks for a new paragraph where its own is gone', () => {

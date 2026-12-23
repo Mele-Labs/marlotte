@@ -5,7 +5,9 @@ import {
   hasStyle,
   insertBlock,
   isListed,
+  HEADINGS,
   joinRich,
+  linksTo,
   linkTo,
   MARKS,
   moveBlock,
@@ -32,23 +34,34 @@ import {
 } from '../application/page-editor'
 const labels: Record<BlockKind, string> = {
   paragraph: 'Paragraph',
+  'heading-1': 'Heading-1',
   heading: 'Heading',
+  'heading-3': 'Heading-3',
   bullet: 'Bullet',
   number: 'Number',
   'to-do': 'To-do',
   quote: 'Quote',
+  code: 'Code',
+  divider: 'Divider',
 }
-// What he chooses from, the typed mark that gives the same, and what finds it after a "/".
-const KINDS: { kind: BlockKind; name: string; mark: string; finds: string[] }[] = [
-  { kind: 'paragraph', name: 'Text', mark: '', finds: ['text', 'plain text', 'paragraph'] },
-  { kind: 'heading', name: 'Heading', mark: '#', finds: ['heading', 'h1', 'h2'] },
-  { kind: 'bullet', name: 'Bulleted list', mark: '-', finds: ['bulleted list', 'list', 'ul'] },
-  { kind: 'number', name: 'Numbered list', mark: '1.', finds: ['numbered list', 'ordered list', 'list', 'ol'] },
-  { kind: 'to-do', name: 'To-do', mark: '[]', finds: ['to-do', 'todo', 'to do', 'checkbox', 'task'] },
-  { kind: 'quote', name: 'Quote', mark: '>', finds: ['quote', 'blockquote'] },
-]
-// The same for words, with the keys that give it.
 const icon = (inside: string) => `<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${inside}</svg>`
+// What he chooses from: the typed mark that gives the same, what finds it after a "/", and what
+// it is for. `group` starts a new one in the menu.
+const KINDS: { kind: BlockKind; name: string; mark: string; finds: string[]; what: string; icon: string; group?: string }[] = [
+  { kind: 'paragraph', name: 'Text', mark: '', finds: ['text', 'plain text', 'paragraph'], what: 'Plain writing', group: 'Basics', icon: icon('<path d="M3 4.500V3h10v1.500M8 3v10M6.300 13h3.400"/>') },
+  { kind: 'heading-1', name: 'Heading 1', mark: '#', finds: ['heading 1', 'h1'], what: 'A main part of the Page', icon: icon('<path d="M2.500 3.500v9M8.500 3.500v9M2.500 8h6M11.500 7.500l2-1.200v6.200"/>') },
+  { kind: 'heading', name: 'Heading 2', mark: '##', finds: ['heading 2', 'h2'], what: 'A section', icon: icon('<path d="M2 3.500v9M7.500 3.500v9M2 8h5.500M10.300 7.800a1.700 1.700 0 1 1 3.100 1l-3.100 3.700h3.500"/>') },
+  { kind: 'heading-3', name: 'Heading 3', mark: '###', finds: ['heading 3', 'h3'], what: 'A smaller heading', icon: icon('<path d="M2 3.500v9M7.500 3.500v9M2 8h5.500M10.400 6.500h3.200l-1.900 2.300a1.850 1.850 0 1 1-1.500 3"/>') },
+  { kind: 'quote', name: 'Quote', mark: '>', finds: ['quote', 'blockquote'], what: 'Words that stand apart', icon: icon('<path stroke-width="2" d="M3 3.500v9"/><path d="M6.500 5h7M6.500 8h7M6.500 11h4"/>') },
+  { kind: 'bullet', name: 'Bulleted list', mark: '-', finds: ['bulleted list', 'list', 'ul'], what: 'Items in any order', group: 'Lists', icon: icon('<path stroke-width="2.500" d="M3 4.500h.01M3 11.500h.01"/><path d="M6.500 4.500h7M6.500 11.500h7"/>') },
+  { kind: 'number', name: 'Numbered list', mark: '1.', finds: ['numbered list', 'ordered list', 'list', 'ol'], what: 'Items in order', icon: icon('<path d="M7.500 4.500h6M7.500 11.500h6M2.500 3.300 3.800 2.500v4M2.400 10.300a1.100 1.100 0 1 1 2 .7l-2 2.500h2.300"/>') },
+  { kind: 'to-do', name: 'To-do', mark: '[]', finds: ['to-do', 'todo', 'to do', 'checkbox', 'task'], what: 'Something to tick off', icon: icon('<rect x="2.500" y="2.500" width="11" height="11" rx="2.500"/><path d="m5.300 8.200 2 2 3.500-4"/>') },
+  { kind: 'code', name: 'Code', mark: '```', finds: ['code', 'code block', 'snippet'], what: 'Kept exactly as typed', group: 'More', icon: icon('<path d="M5.500 4.500 2 8l3.500 3.500M10.500 4.500 14 8l-3.500 3.500"/>') },
+  { kind: 'divider', name: 'Divider', mark: '---', finds: ['divider', 'line', 'rule', 'hr'], what: 'A line between parts', icon: icon('<path d="M2 8h12"/><path opacity=".45" d="M4 4h8M4 12h8"/>') },
+]
+// A block with words can become any of these. A divider has none.
+const TURNS = KINDS.filter((k) => k.kind !== 'divider')
+// The same for words, with the keys that give it.
 const STYLES: { kind: MarkKind; name: string; keys: string; press: string; icon: string }[] = [
   { kind: 'bold', name: 'Bold', keys: '⌘B', press: 'b', icon: icon('<path stroke-width="2" d="M5 3h3.6a2.4 2.4 0 0 1 0 4.8H5zM5 7.8h4.2a2.6 2.6 0 0 1 0 5.2H5z"/>') },
   { kind: 'italic', name: 'Italic', keys: '⌘I', press: 'i', icon: icon('<path d="M6.5 3h5M4.5 13h5M9.2 3 6.8 13"/>') },
@@ -62,6 +75,8 @@ const PLUS = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h1
 const GRIP = '<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">' + [3.5, 8, 12.5].map((y) => `<circle cx="5.5" cy="${y}" r="1.3"/><circle cx="10.5" cy="${y}" r="1.3"/>`).join('') + '</svg>'
 // How far a press on a handle goes before it is a drag, and how near an edge scrolls.
 const DRAG = 4, EDGE = 56
+// The tallest the "/" menu stands over his text. The rest scrolls.
+const SLASH = 362
 // How far in one level of a list stands, in the text's own size, as `--page-indent` has it.
 const INDENT = 1.75
 export const element = <K extends keyof HTMLElementTagNameMap>(tag: K, label = '') => {
@@ -75,30 +90,49 @@ export const element = <K extends keyof HTMLElementTagNameMap>(tag: K, label = '
 type Point = { key: string; at: number }
 export type Place = { anchor: Point; focus: Point }
 export type Step = { doc: PageDocument; before: Place; after: Place }
+// A Page or a Voyage a link can go to, and what the writer asks of links.
+export type Linked = { href: string; name: string; what: string }
+export type Links = { list(): Promise<Linked[]>; open(href: string): void }
 export type Editing = { doc: PageDocument; past: Step[]; ahead: Step[] }
 const STEPS = 500, PAUSE = 1000
 const caret = (key: string, at: number): Place => ({ anchor: { key, at }, focus: { key, at } })
 const collapsed = ({ anchor, focus }: Place) => anchor.key === focus.key && anchor.at === focus.at
 // Typed at the start of a block, these change its type.
 const typed: Record<string, BlockKind> = {
-  '# ': 'heading', '## ': 'heading', '- ': 'bullet', '* ': 'bullet', '• ': 'bullet', '> ': 'quote', '[] ': 'to-do', '[ ] ': 'to-do', '[x] ': 'to-do',
+  '# ': 'heading-1', '## ': 'heading', '### ': 'heading-3', '```': 'code', '- ': 'bullet', '* ': 'bullet', '• ': 'bullet', '> ': 'quote', '[] ': 'to-do', '[ ] ': 'to-do', '[x] ': 'to-do',
 }
 const counted = /^(\d{1,3})[.)] $/
 const typedKind = (sign: string) => typed[sign.toLowerCase()] ?? (counted.test(sign) ? 'number' : undefined)
 // The same at the start of a pasted line, or as a Page is saved.
-type Row = { kind?: BlockKind; text: string; marks?: Rich['marks']; done?: boolean; part?: boolean; level?: number; number?: number }
-function readLines(lines: string[]): Row[] {
+type Row = { kind?: BlockKind; text: string; marks?: Rich['marks']; done?: boolean; part?: boolean; level?: number; number?: number; info?: string }
+function readLines(all: string[]): Row[] {
   // How far in each list still open stands, as these lines are written.
   let open: number[] = []
-  return lines.map((line) => {
-    const [mark = '', space = '', sign = '', number] = /^(\s*)(?:[-*] (?=\[[ xX]?\] ))?(\[[ xX]?\] |##? |[>*-] |•\s*|(\d{1,3})[.)] )/.exec(line) ?? []
+  const rows: Row[] = []
+  for (let i = 0; i < all.length; i++) {
+    const fence = /^\s*(`{3,}|~{3,})\s*([^`~\s]*)[^`~]*$/.exec(all[i]), ends = fence ? all.findIndex((x, n) => n > i && x.trim().startsWith(fence[1]) && !x.trim().replaceAll(fence[1][0], '')) : -1
+    // Code is kept as it is, blank lines and all.
+    if (fence && ends > 0) {
+      const inside = all.slice(i + 1, ends), most = /^\s*/.exec(all[i])![0]
+      rows.push({ kind: 'code', text: inside.map((x) => (x.startsWith(most) ? x.slice(most.length) : x)).join('\n'), info: fence[2] })
+      open = []
+      i = ends
+    } else if (all[i].trim()) rows.push(read(all[i]))
+  }
+  return rows
+  function read(line: string): Row {
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+      open = []
+      return { kind: 'divider', text: '' }
+    }
+    const [mark = '', space = '', sign = '', number] = /^(\s*)(?:[-*] (?=\[[ xX]?\] ))?(\[[ xX]?\] |#{1,3} |[>*-] |•\s*|(\d{1,3})[.)] )/.exec(line) ?? []
     const kind = !mark ? undefined : sign[0] === '•' ? 'bullet' : typedKind(sign)
     if (!kind || !isListed(kind)) open = []
     if (!kind) return { text: line }
     const from = space.replaceAll('\t', '    ').length
     if (isListed(kind)) open = [...open.filter((x) => x < from), from]
     return { kind, text: line.slice(mark.length), done: /x/i.test(sign), level: Math.min(DEEPEST, Math.max(0, open.length - 1)), number: Number(number ?? 1) }
-  })
+  }
 }
 // Blocks copied here come back as they were, line breaks and all. Another app gets the plain text.
 const COPIED = 'application/x-marlotte-blocks'
@@ -120,12 +154,15 @@ function readHTML(html: string): Row[] | undefined {
   const css = (el: Element, name: string) => new RegExp('(?:^|;)\\s*' + name + '\\s*:\\s*([^;]+)', 'i').exec(el.getAttribute('style') ?? '')?.[1].trim().toLowerCase() ?? ''
   const heavy = (el: Element) => /^(bold|bolder|[6-9]00)$/.test(css(el, 'font-weight'))
   const all = [...page.body.querySelectorAll<HTMLElement>('*')]
-  if (!all.some((el) => el.matches('b,strong,i,em,s,del,strike,code,pre,a[href],li,h1,h2,h3,h4,h5,h6,blockquote') || heavy(el) || css(el, 'font-style') === 'italic')) return
+  if (!all.some((el) => el.matches('b,strong,i,em,s,del,strike,code,pre,hr,a[href],li,h1,h2,h3,h4,h5,h6,blockquote') || heavy(el) || css(el, 'font-style') === 'italic')) return
   const rows: Row[] = []
   let row: Row | undefined, text: Rich = { text: '', marks: [] }
   const end = () => {
     const from = text.text.length - text.text.trimStart().length, to = text.text.trimEnd().length
-    if (to > from) {
+    if (row?.kind === 'code') {
+      rows.push({ ...row, text: text.text.replace(/\n$/, '') })
+      row = undefined
+    } else if (to > from) {
       const cut = cutRich(text, from, to), box = /^\[([ xX])\] /.exec(cut.text)
       rows.push(row?.kind === 'bullet' && box ? { ...row, kind: 'to-do', done: box[1] !== ' ', ...cutRich(cut, box[0].length) } : { ...row, ...cut })
       // More lines of the same item are its own text no longer.
@@ -169,7 +206,9 @@ function readHTML(html: string): Row[] | undefined {
       return walk(el, style, { level: list ? list.level + 1 : 0, ordered: tag === 'OL', next: (el as HTMLOListElement).start || 1 }, pre), end()
     }
     if (tag === 'LI') row = { kind: list?.ordered ? 'number' : 'bullet', text: '', level: Math.min(DEEPEST, list?.level ?? 0), number: list?.ordered ? Math.min(999, Math.max(0, list.next++)) : 1 }
-    else if (heads) row = { kind: 'heading', text: '' }
+    else if (tag === 'HR') return void rows.push({ kind: 'divider', text: '' })
+    else if (tag === 'PRE') row = { kind: 'code', text: '', info: /\blang(?:uage)?-([\w+#.-]+)/.exec(el.className + ' ' + (el.querySelector('code')?.className ?? ''))?.[1] ?? '' }
+    else if (heads) row = { kind: tag === 'H1' ? 'heading-1' : tag === 'H2' ? 'heading' : 'heading-3', text: '' }
     else if (tag === 'BLOCKQUOTE') row = { kind: 'quote', text: '' }
     else if (!own && was?.kind !== 'quote') row = undefined
     // A heading is heavy already.
@@ -186,12 +225,15 @@ function readRows(raw: string): Row[] | undefined {
   try {
     const rows: Row[] = JSON.parse(raw)
     if (rows.length && rows.every((r) => typeof r.text === 'string' && wellFormed(r.text) && !r.text.includes('\0') && (r.kind === undefined || Object.hasOwn(labels, r.kind)) && styles(r.marks ?? [], r.text) &&
-      whole(r.level ?? 0, DEEPEST) && whole(r.number ?? 1, 999)))
-      return rows.map(({ kind, text, marks, done, part, level = 0, number = 1 }) => ({ kind, text, marks, done: done === true, part: part === true, level, number }))
+      whole(r.level ?? 0, DEEPEST) && whole(r.number ?? 1, 999) && /^[^`\n\0]{0,99}$/.test(r.info ?? '')))
+      return rows.map(({ kind, text, marks, done, part, level = 0, number = 1, info = '' }) => ({ kind, text, marks, done: done === true, part: part === true, level, number, info }))
   } catch {}
 }
-// The Engine's own limits, with room for what it stores beside the text.
+// The Engine's own limits, with room for what it stores beside the text. The desktop has them too,
+// as LONGEST, and joins no more than this.
 const BLOCKS = 256, BYTES = 65536 - 512
+// How long it is shown who changed something.
+export const SIGNED = 8000
 const bytes = (doc: PageDocument) => new TextEncoder().encode(JSON.stringify([doc.title,
   ...pageParts(doc).map((p) => ({ id: 'para_' + 'x'.repeat(26), text: p.text }))])).length
 export const tooLong = (doc: PageDocument) => doc.blocks.length > BLOCKS || bytes(doc) > BYTES
@@ -214,7 +256,7 @@ function drawn(all: Stretch[], depth = 0): Node[] {
     const el = element(TAGS[kind])
     if (kind === 'link') {
       // It has no `href` of its own, so no press can leave the app.
-      el.dataset.href = el.title = on
+      el.dataset.href = on
       el.role = 'link'
     }
     if (kind === 'code') el.spellcheck = false
@@ -258,7 +300,7 @@ function fill(el: HTMLElement, own: Rich) {
 // caret, and all an input method composes, are the browser's to put in; the block is then read back.
 // Every edit is one step of undo, or joins the typing before it in the same word.
 // With `refused`, a paste the Engine could never save is left out whole, and that is called.
-export function writer(on: Editing, changed: () => void, refused?: () => void) {
+export function writer(on: Editing, changed: () => void, links: Links, refused?: () => void) {
   // It wraps, and still holds one line of text.
   const title = element('textarea')
   title.rows = 1
@@ -348,11 +390,13 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
       if (its.kind !== b.kind) {
         its.kind = b.kind
         line.dataset.blockKind = labels[b.kind]
-        words.dataset.prompt = b.kind === 'paragraph' ? 'Start writing, or type / to add a block' : b.kind === 'bullet' || b.kind === 'number' ? 'List item' : labels[b.kind]
-        const role = b.kind === 'heading' ? 'heading' : b.kind === 'quote' ? 'blockquote' : isListed(b.kind) ? 'listitem' : ''
+        words.dataset.prompt = b.kind === 'paragraph' ? 'Start writing, or type / to add a block' : b.kind === 'bullet' || b.kind === 'number' ? 'List item' : b.kind === 'divider' ? '' : KINDS.find((k) => k.kind === b.kind)!.name
+        words.spellcheck = b.kind !== 'code'
+        const size = HEADINGS.indexOf(b.kind) + 1, role = b.kind === 'divider' ? 'separator' : b.kind === 'code' ? 'group' : size ? 'heading' : b.kind === 'quote' ? 'blockquote' : isListed(b.kind) ? 'listitem' : ''
         if (role) line.setAttribute('role', role)
         else line.removeAttribute('role')
-        if (role === 'heading') line.ariaLevel = '2'
+        line.ariaLabel = b.kind === 'code' ? 'Code' : null
+        if (size) line.ariaLevel = String(size)
         else line.removeAttribute('aria-level')
         its.box?.remove()
         its.box = b.kind === 'to-do' ? tick(b.key, words.id) : undefined
@@ -361,7 +405,8 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
       if (its.box) its.box.querySelector('input')!.checked = b.done
       nested(line, b.level)
       if (b.level) line.ariaLevel = String(b.level + 1)
-      else if (b.kind !== 'heading') line.removeAttribute('aria-level')
+      else if (!HEADINGS.includes(b.kind)) line.removeAttribute('aria-level')
+      if (line.dataset.info !== b.info) b.info ? (line.dataset.info = b.info) : delete line.dataset.info
       const count = counts[n] === undefined ? '' : numeral(counts[n], b.level) + '.', number = b.kind === 'number' ? String(b.number) : ''
       if (line.dataset.count !== count) line.dataset.count = count
       if (!number) delete line.dataset.number
@@ -514,6 +559,13 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     if (i !== j && doc.blocks.length === 1 && !head && !tail) doc = changeBlock(doc, stays.key, 'paragraph', '')
     return { doc, at: { key: stays.key, at: head.length } }
   }
+  // Nothing is written on a divider. It goes in a new block under it.
+  function offLine(doc: PageDocument, at: Point): { doc: PageDocument; at: Point } {
+    const i = index(doc, at.key)
+    if (doc.blocks[i].kind !== 'divider') return { doc, at }
+    const next = insertBlock(doc, i + 1, 'paragraph')
+    return { doc: next, at: { key: next.blocks[i + 1].key, at: 0 } }
+  }
   // A paste must fit, unless the Page was longer than that before it.
   const heavy = (doc: PageDocument) => !!refused && bytes(doc) > Math.max(BYTES, bytes(now()))
   function put(what: string | Rich, before: Place, kind = '', time = 0) {
@@ -522,6 +574,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     const own = typeof what === 'string' ? undefined : what, text = own?.text ?? (what as string)
     // Everything cleared, the Page starts again as plain text.
     if (!text && !composing && doc.blocks.length === 1 && !doc.blocks[0].text) doc = changeBlock(doc, at.key, 'paragraph', '')
+    if (text) ({ doc, at } = offLine(doc, at))
     const b = doc.blocks[index(doc, at.key)]
     const after = caret(at.key, at.at + text.length)
     // Typed over a selection, it is written as the first letter there was. Pasted in code, it is code.
@@ -537,8 +590,17 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
   // A mark typed at the start of a block gives it its type, as a step of its own.
   function convert(e: InputEvent) {
     const at = place()!.focus, b = on.doc.blocks[index(on.doc, at.key)], sign = b.text.slice(0, at.at), kind = typedKind(sign)
-    if (e.data === ' ' && kind)
+    if (b.kind === 'code') return
+    if (e.data === '-' && b.kind === 'paragraph' && b.text === '---') return divide(on.doc, b.key, caret(b.key, 3))
+    if (e.data === (sign === '```' ? '`' : ' ') && kind)
       shape(changeBlock(on.doc, b.key, kind, cutRich(b, sign.length), /x/i.test(sign), undefined, Number(counted.exec(sign)?.[1] ?? b.number)), caret(b.key, sign.length), caret(b.key, 0))
+  }
+  // A block becomes a divider, and the caret goes on under it.
+  function divide(doc: PageDocument, key: string, before: Place, joins = false) {
+    doc = changeBlock(doc, key, 'divider', '')
+    const i = index(doc, key), next = doc.blocks[i + 1]
+    if (next?.kind !== 'paragraph' || next.text) doc = insertBlock(doc, i + 1, 'paragraph')
+    shape(doc, before, caret(doc.blocks[i + 1].key, 0), joins)
   }
   // An item one level further out, or as plain text once there is none.
   function outOf(doc: PageDocument, i: number) {
@@ -571,6 +633,15 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
       if (from[0].at < a.text.length) doc = changeBlock(doc, a.key, a.kind, cutRich(a, 0, from[0].at), from[0].at ? undefined : false)
       if (from[1].at) doc = changeBlock(doc, z.key, z.kind, cutRich(z, from[1].at), from[1].at < z.text.length ? undefined : false)
       return shape(doc, before, caret(z.key, 0))
+    }
+    // In code it is a new line, as far in as this one. After two empty ones at its end it goes on under the code.
+    if (a.kind === 'code') {
+      const { text } = a, end = from[1].at
+      if (collapsed(before) && end === text.length && /(^|\n)\n$/.test(text)) {
+        doc = insertBlock(changeBlock(doc, a.key, 'code', text.replace(/\n\n?$/, '')), i + 1, 'paragraph')
+        return shape(doc, before, caret(doc.blocks[i + 1].key, 0))
+      }
+      return put('\n' + /[^\n]*$/.exec(text.slice(0, from[0].at))![0].match(/^[\t ]*/)![0], before)
     }
     // The block stays with its text, and so does its tick: before that, the new one goes above.
     const head = cutRich(a, 0, from[0].at), tail = cutRich(a, from[1].at), above = !head.text && !!tail.text, own = above ? tail : head
@@ -611,11 +682,13 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
   function paste(data: DataTransfer, before: Place) {
     const raw = data.getData('text/plain').replace(/\r\n?/g, '\n').replaceAll('\0', ''), copied = readRows(data.getData(COPIED)) ?? readHTML(data.getData('text/html'))
     // An address pasted over words is a link on them.
-    const href = /^\s*(https?:\/\/|mailto:)\S+\s*$/i.test(raw) && !collapsed(before) && before.anchor.key === before.focus.key ? linkTo(raw) : undefined
-    if (href) return style(before, { kind: 'link', href }, true)
-    const { doc: rest, at: { key, at } } = cut(now(), ordered(before)), i = index(rest, key), b = rest.blocks[i]
+    const href = /^\s*(https?:\/\/|mailto:|marlotte:)\S+\s*$/i.test(raw) && !collapsed(before) && before.anchor.key === before.focus.key ? linkTo(raw) : undefined
+    if (href && now().blocks[index(now(), before.focus.key)].kind !== 'code') return style(before, { kind: 'link', href }, true)
+    const gone = cut(now(), ordered(before)), { doc: rest, at: { key, at } } = raw || copied ? offLine(gone.doc, gone.at) : gone, i = index(rest, key), b = rest.blocks[i]
+    // Code takes what is pasted as it is.
+    if (b.kind === 'code') return raw && put(raw, before, 'paste')
     const head = cutRich(b, 0, at), tail = cutRich(b, at)
-    const lines = copied ?? readLines(raw.split('\n').filter((x) => x.trim())).map((r) => ({ ...r, ...readWords(r.text) }))
+    const lines = copied ?? readLines(raw.split('\n')).map((r) => (r.kind === 'code' ? r : { ...r, ...readWords(r.text) }))
     const several = copied ? copied.length > 1 : raw.includes('\n')
     if (!several && (head.text || !lines[0]?.kind)) return (copied || raw) && put(copied ? words(copied[0]) : readWords(raw), before, 'paste')
     const rows: Row[] = lines.length ? lines : [{ text: '' }]
@@ -634,8 +707,8 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
       const joined = (!n && !!head.text) || (n === last && !!tail.text)
       const kind = row.kind ?? (joined || (!marked && (isListed(b.kind) || n === own)) ? b.kind : 'paragraph')
       const text = joinRich(n ? '' : head, words(row), n === last ? tail : ''), done = joined && b.kind === 'to-do' ? b.done : !!row.done
-      if (n !== own) doc = insertBlock(doc, i + n, kind, text, done, level(row), row.number)
-      else if (kind !== b.kind || text.text !== b.text || text.marks.length || done !== b.done) doc = changeBlock(doc, key, kind, text, done, joined ? b.level : level(row), joined ? b.number : row.number)
+      if (n !== own) doc = insertBlock(doc, i + n, kind, text, done, level(row), row.number, row.info)
+      else if (kind !== b.kind || text.text !== b.text || text.marks.length || done !== b.done) doc = changeBlock(doc, key, kind, text, done, joined ? b.level : level(row), joined ? b.number : row.number, row.info)
     })
     if (heavy(doc)) return refused!()
     shape(doc, before, caret(doc.blocks[i + last].key, rows[last].text.length + (last ? 0 : head.text.length)))
@@ -647,15 +720,16 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     // A block copied from its start goes with its type; the rest of one is only text.
     const rows: Row[] = doc.blocks.slice(i, j + 1).map((b, n) => {
       const own = cutRich(b, n ? 0 : from.at, i + n === j ? to.at : undefined)
-      return i === j || (!n && from.at) ? own : { kind: b.kind, ...own, done: b.done, part: i + n === j && to.at < b.text.length, level: b.level, number: b.number }
+      return i === j || (!n && from.at) ? own : { kind: b.kind, ...own, done: b.done, part: i + n === j && to.at < b.text.length, level: b.level, number: b.number, info: b.info }
     })
     // Numbers go out as they read, and each level as the four spaces any Markdown takes.
     const least = Math.min(...rows.flatMap((r) => (r.kind && isListed(r.kind) ? [r.level!] : [])))
-    const blocks = rows.map((r, n) => ({ key: '' + n, id: null, kind: r.kind ?? 'paragraph', ...rich(r.text, r.marks ?? []), done: !!r.done, level: r.kind && isListed(r.kind) ? r.level! - least : 0, number: r.number ?? 1 })), counts = ordinals(blocks)
+    const blocks = rows.map((r, n) => ({ key: '' + n, id: null, kind: r.kind ?? 'paragraph', ...rich(r.text, r.marks ?? []), done: !!r.done, level: r.kind && isListed(r.kind) ? r.level! - least : 0, number: r.number ?? 1, info: r.info })), counts = ordinals(blocks)
     const plain = pageParts({ ...doc, blocks: blocks.map((b, n) => ({ ...b, number: counts[n] ?? 1 })) })
     // Only code goes as it is, to be run or searched for.
-    const code = blocks.length === 1 && blocks[0].text && hasStyle(blocks[0], 0, blocks[0].text.length, 'code')
-    e.clipboardData.setData('text/plain', code ? blocks[0].text : rows.map((r, n) => (r.kind && r.kind !== 'paragraph' ? plain[n].text.replace(/^\t+/, (x) => '    '.repeat(x.length)) : writeRich(blocks[n]))).join('\n'))
+    const raw = (n: number) => doc.blocks[i + n].kind === 'code'
+    const code = blocks.length === 1 && blocks[0].text && (raw(0) || hasStyle(blocks[0], 0, blocks[0].text.length, 'code'))
+    e.clipboardData.setData('text/plain', code ? blocks[0].text : rows.map((r, n) => (r.kind && r.kind !== 'paragraph' ? plain[n].text.replace(/^\t+/, (x) => '    '.repeat(x.length)) : raw(n) ? r.text : writeRich(blocks[n]))).join('\n'))
     e.clipboardData.setData(COPIED, JSON.stringify(rows))
     return true
   }
@@ -772,13 +846,13 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
   function turn([i, j]: [number, number], kind: BlockKind) {
     let doc = now()
     const at = here(doc.blocks[i].key), was = doc
-    for (const b of doc.blocks.slice(i, j + 1)) if (b.kind !== kind) doc = changeBlock(doc, b.key, kind, b.text)
+    for (const b of doc.blocks.slice(i, j + 1)) if (b.kind !== kind && b.kind !== 'divider') doc = changeBlock(doc, b.key, kind, b.text)
     if (doc !== was) shape(doc, at, at, false, true)
   }
   function copyBelow([i, j]: [number, number]) {
     let doc = now()
     const at = here(doc.blocks[i].key)
-    doc.blocks.slice(i, j + 1).forEach((b, n) => { doc = insertBlock(doc, j + 1 + n, b.kind, b, b.done, b.level) })
+    doc.blocks.slice(i, j + 1).forEach((b, n) => { doc = insertBlock(doc, j + 1 + n, b.kind, b, b.done, b.level, b.number, b.info) })
     const last = doc.blocks[2 * j - i + 1]
     shape(doc, at, caret(last.key, last.text.length))
   }
@@ -791,7 +865,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
   }
 
   // One menu at a time. The text keeps the keyboard while one is typed into; else the menu has it.
-  type Item = { name: string; hint?: string; act: () => void; off?: boolean; on?: boolean; head?: string }
+  type Item = { name: string; hint?: string; icon?: string; what?: string; act: () => void; off?: boolean; on?: boolean; head?: string }
   let menu: { el: HTMLElement; items: Item[]; at: number; done?: () => void } | undefined
   // The "/" being written: its block, where the word after it starts, and the block "+" just added.
   let slash: { key: string; from: number; mark: number; added?: Step } | undefined
@@ -823,7 +897,13 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     const { el } = menu!, role = slash ? 'option' : 'menuitem'
     menu!.items = items
     el.replaceChildren(...items.flatMap((item, i) => {
-      const b = element('button', item.name)
+      const b = element('button', item.icon ? '' : item.name)
+      if (item.icon) {
+        const name = element('span', item.name)
+        if (item.what) name.append(element('small', item.what))
+        b.innerHTML = item.icon
+        b.append(name)
+      }
       b.type = 'button'
       b.id = 'page-menu-' + i
       b.tabIndex = -1
@@ -857,9 +937,9 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     tools.append(el)
     fillMenu(items)
     const home = tools.parentElement!.getBoundingClientRect(), pane = (scroller() ?? document.documentElement).getBoundingClientRect()
-    const top = Math.max(pane.top, 0), bottom = Math.min(pane.bottom, innerHeight), gap = 4, size = el.getBoundingClientRect()
-    const under = bottom - at.bottom - 2 * gap, above = at.top - top - 2 * gap, up = size.height > under && above > under
-    el.style.maxHeight = Math.max(up ? above : under, 96) + 'px'
+    const top = Math.max(pane.top, 0), bottom = Math.min(pane.bottom, innerHeight), gap = 4, size = el.getBoundingClientRect(), most = slash ? SLASH : Infinity
+    const under = bottom - at.bottom - 2 * gap, above = at.top - top - 2 * gap, up = Math.min(size.height, most) > under && above > under
+    el.style.maxHeight = Math.min(most, Math.max(up ? above : under, 96)) + 'px'
     el.style.left = Math.max(0, Math.min(at.left - home.left, home.width - size.width)) + 'px'
     if (up) el.style.bottom = home.bottom - at.top + gap + 'px'
     else el.style.top = at.bottom - home.top + gap + 'px'
@@ -884,7 +964,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
   }
 
   const found = (word: string) => KINDS.filter((k) => k.finds.some((x) => x.startsWith(word.toLowerCase())))
-  const kinds = (word: string) => found(word).map(({ kind, name, mark }): Item => ({ name, hint: mark, act: () => choose(kind) }))
+  const kinds = (word: string) => found(word).map(({ kind, name, mark, what, icon, group }): Item => ({ name, icon, what, hint: mark, head: word ? undefined : group, act: () => choose(kind) }))
   function slashMenu(at: NonNullable<typeof slash>) {
     if (!tools.isConnected) return
     shut()
@@ -899,8 +979,8 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
   function slashed(e: InputEvent) {
     const at = e.data === '/' ? place() : undefined
     if (!at || !collapsed(at)) return
-    const { key, at: end } = at.focus, { text } = now().blocks[index(now(), key)]
-    if (text[end - 1] === '/' && /(^|\s)$/.test(text.slice(0, end - 1))) slashMenu({ key, from: end, mark: end - 1 })
+    const { key, at: end } = at.focus, { kind, text } = now().blocks[index(now(), key)]
+    if (kind !== 'code' && text[end - 1] === '/' && /(^|\s)$/.test(text.slice(0, end - 1))) slashMenu({ key, from: end, mark: end - 1 })
   }
   // Follows what is typed after it. Anything that names no block closes it, and stays as typed.
   function follow() {
@@ -918,12 +998,18 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     const own = joinRich(cutRich(b, 0, mark), cutRich(b, before.focus.at)), { text } = own
     shut()
     let doc = now(), after = caret(key, mark)
+    const joins = !!added && on.past.at(-1) === added
+    if (kind === 'divider') {
+      const more = !!text.trim()
+      if (more) doc = insertBlock(changeBlock(doc, key, b.kind, own), i + 1, 'paragraph')
+      return divide(doc, doc.blocks[more ? i + 1 : i].key, before, joins)
+    }
     if (text.trim()) {
       doc = insertBlock(changeBlock(doc, key, b.kind, own), i + 1, kind, '', false, b.level)
       after = caret(doc.blocks[i + 1].key, 0)
     } else if (kind === b.kind && text === b.text) return
     else doc = changeBlock(doc, key, kind, text, false)
-    shape(doc, before, after, !!added && on.past.at(-1) === added)
+    shape(doc, before, after, joins)
   }
   plus.onclick = () => add(gutter.dataset.beside!)
   function add(key: string) {
@@ -951,7 +1037,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     tint(all)
     grip.ariaExpanded = 'true'
     open([
-      ...KINDS.map(({ kind, name }, n): Item => ({ name, on: picked.every((b) => b.kind === kind), act: act(() => turn(range, kind)), head: n ? undefined : 'Turn into' })),
+      ...(picked.every((b) => b.kind === 'divider') ? [] : TURNS).map(({ kind, name, icon }, n): Item => ({ name, icon, on: picked.every((b) => b.kind === kind), act: act(() => turn(range, kind)), head: n ? undefined : 'Turn into' })),
       // Where there is no room for "+", it is here.
       ...(plus.getClientRects().length ? [] : [{ name: 'Add below', act: act(() => add(key)), head: '' }]),
       { name: 'Duplicate', act: act(() => copyBelow(all)), head: '' },
@@ -975,14 +1061,14 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
   // The part of each block that is selected.
   function parts(at: Place) {
     const { blocks } = now(), [from, to] = ordered(at), i = index(now(), from.key), j = index(now(), to.key)
-    return blocks.slice(i, j + 1).map((b, n) => ({ b, from: n ? 0 : from.at, to: i + n === j ? to.at : b.text.length })).filter((x) => x.b.text.slice(x.from, x.to).trim())
+    return blocks.slice(i, j + 1).map((b, n) => ({ b, from: n ? 0 : from.at, to: i + n === j ? to.at : b.text.length })).filter((x) => x.b.kind !== 'code' && x.b.text.slice(x.from, x.to).trim())
   }
   const allHave = (at: Place, kind: MarkKind) => { const all = parts(at); return !!all.length && all.every((x) => hasStyle(x.b, x.from, x.to, kind)) }
-  function style(at: Place, what: Style, on: boolean) {
+  function style(at: Place, what: Style, on: boolean, to = at) {
     let doc = now()
     for (const { b, from, to } of parts(at)) doc = changeBlock(doc, b.key, b.kind, restyle(b, from, to, what, on))
-    if (JSON.stringify(doc.blocks.map((b) => b.marks)) === JSON.stringify(now().blocks.map((b) => b.marks))) return select(at, true)
-    shape(doc, at, at, false, true)
+    if (JSON.stringify(doc.blocks.map((b) => b.marks)) === JSON.stringify(now().blocks.map((b) => b.marks))) return select(to, true)
+    shape(doc, to, to, false, true)
     overWords()
   }
   function toggle(kind: MarkKind) {
@@ -999,7 +1085,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     const at = place()
     if (!at || !collapsed(at) || !/^[*_~`)]$/.test(e.data ?? '')) return
     const { key, at: end } = at.focus, b = now().blocks[index(now(), key)], before = b.text.slice(0, end)
-    if (stylesAt(b, end).some((s) => s.kind === 'code')) return
+    if (b.kind === 'code' || stylesAt(b, end).some((s) => s.kind === 'code')) return
     const becomes = (from: number, open: number, close: number, what: Style) => {
       const own = cutRich(b, from + open, end - close), next = joinRich(cutRich(b, 0, from), restyle(own, 0, own.text.length, what, true), cutRich(b, end))
       const doc = changeBlock(now(), key, b.kind, next), to = from + own.text.length, now2 = doc.blocks[index(doc, key)]
@@ -1008,7 +1094,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
       shape(doc, at, caret(key, to))
       styling.next = { key, at: to, as, set: true }
     }
-    const link = /\[([^[\]\n]*[^[\]\s][^[\]\n]*)\]\(([^\s]+)\)$/.exec(before), href = link && /^(https?:\/\/|mailto:)/i.test(link[2]) ? linkTo(link[2]) : undefined
+    const link = /\[([^[\]\n]*[^[\]\s][^[\]\n]*)\]\(([^\s]+)\)$/.exec(before), href = link && /^(https?:\/\/|mailto:|marlotte:)/i.test(link[2]) ? linkTo(link[2]) : undefined
     if (link && href) return becomes(link.index, 1, link[2].length + 3, { kind: 'link', href })
     for (const [sign, kind] of SIGNS) {
       const close = end - sign.length, from = before.endsWith(sign) ? before.lastIndexOf(sign, close - 1) : -1, inner = before.slice(from + sign.length, close)
@@ -1029,34 +1115,39 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
   bar.ariaLabel = 'Style'
   bar.hidden = true
   tools.append(bar)
-  let pressing = false, link: Place | undefined
+  let pressing = false, link: Place | undefined, rests: HTMLElement | undefined, waits = 0
   const choices = STYLES.map(({ kind, name, keys, icon }) => {
     const b = handle(name, `${name} (${keys})`, icon)
     b.onclick = () => toggle(kind)
     return b
   })
   function hideBar() {
+    clearTimeout(waits)
     bar.hidden = true
-    link = undefined
+    bar.ariaLabel = 'Style'
+    link = rests = undefined
     CSS.highlights.delete('page-link')
   }
-  // Over the words from one place to another, or under them where there is no room.
-  function standBar(at: Place) {
+  // Over the words from one place to another, or under them where there is no room, or for a link,
+  // whose list of Pages grows downwards.
+  function standBar(at: Place, under = false) {
     const [from, to] = ordered(at), range = document.createRange()
     range.setStart(...letter(shown.get(from.key)!.words, from.at))
     range.setEnd(...letter(shown.get(to.key)!.words, to.at))
     const all = [...range.getClientRects()].filter((r) => r.width), first = all[0] ?? range.getBoundingClientRect(), last = all.at(-1) ?? first
     bar.hidden = false
+    // Its width is what it needs, not what is left beside where it last stood.
+    bar.style.left = '0'
     const home = tools.parentElement!.getBoundingClientRect(), size = bar.getBoundingClientRect(), top = Math.max((scroller() ?? document.documentElement).getBoundingClientRect().top, 0), gap = 6
     bar.style.left = Math.max(0, Math.min(first.left - home.left, home.width - size.width)) + 'px'
-    bar.style.top = (first.top - gap - size.height < top ? last.bottom + gap : first.top - gap - size.height) - home.top + 'px'
+    bar.style.top = (under || first.top - gap - size.height < top ? last.bottom + gap : first.top - gap - size.height) - home.top + 'px'
     return range
   }
   function overWords() {
     const at = place()
-    if (link && (bar.contains(document.activeElement) || (at && collapsed(at) && at.focus.key === link.anchor.key && at.focus.at >= link.anchor.at && at.focus.at <= link.focus.at))) return
+    if (link && bar.contains(document.activeElement)) return
     if (!at || collapsed(at) || pressing || composing || menu || drag || document.activeElement !== body || !parts(at).length) return hideBar()
-    link = undefined
+    link = rests = undefined
     if (bar.firstChild !== choices[0]) bar.replaceChildren(...choices)
     STYLES.forEach(({ kind }, i) => { choices[i].ariaPressed = String(allHave(at, kind)) })
     standBar(at)
@@ -1066,53 +1157,93 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     const mark = now().blocks[index(now(), key)].marks.find((m) => m.kind === 'link' && m.from <= at && m.to >= at)
     return mark && { href: mark.href!, at: { anchor: { key, at: mark.from }, focus: { key, at: mark.to } } }
   }
-  function askLink(from: Place, still = false) {
+  // The Pages and Voyages last heard of, by address.
+  let known = new Map<string, Linked>()
+  const learn = () => links.list().then((all) => { known = new Map(all.map((x) => [x.href, x])) })
+  const reads = (href: string) => known.get(href)?.name ?? ({ page: 'A Page in Marlotte', voyage: 'A Voyage in Marlotte', web: href }[linksTo(href)?.kind ?? 'web'])
+  const press = (label: string, act: () => void) => {
+    const b = element('button', label)
+    b.type = 'button'
+    b.onclick = act
+    return b
+  }
+  // Its address is on the button, where the preload looks for what a press opens.
+  const opens = (href: string, label: string) => {
+    const b = press(label, () => links.open(href))
+    b.dataset.href = href
+    return b
+  }
+  function askLink(from: Place) {
     const [start, end] = ordered(from), its = linkOver({ key: start.key, at: start.at + Number(!collapsed(from)) })
     const at = its && start.key === end.key && end.at <= its.at.focus.at ? its.at : from
+    hideBar()
     link = { anchor: ordered(at)[0], focus: ordered(at)[1] }
-    const field = element('input'), save = element('button', its ? 'Save' : 'Add link'), told = element('small')
+    bar.ariaLabel = 'Link'
+    const field = element('input'), told = element('small'), found = element('div'), was = its ? reads(its.href) : ''
     field.type = 'text'
     field.inputMode = 'url'
     field.spellcheck = false
-    field.placeholder = 'Paste or type a link'
+    field.placeholder = 'Paste a link or find a Page'
     field.ariaLabel = 'Link'
-    field.value = its?.href ?? ''
+    field.role = 'combobox'
+    field.ariaExpanded = 'false'
+    field.setAttribute('aria-controls', found.id = 'page-links')
+    field.value = was
+    found.role = 'listbox'
+    found.ariaLabel = 'Pages and Voyages'
     told.role = 'alert'
     const done = (what?: Style) => {
       hideBar()
       select(from, true)
       style(at, what ?? { kind: 'link' }, !!what)
     }
+    // What in Marlotte has the words typed, the likeliest first.
+    let at0 = 0
+    const list = () => {
+      const typed = field.value.trim().toLowerCase(), all = !typed || field.value === was || linkTo(typed) ? [] : [...known.values()].filter((x) => x.name.toLowerCase().includes(typed))
+        .sort((a, b) => Number(b.name.toLowerCase().startsWith(typed)) - Number(a.name.toLowerCase().startsWith(typed))).slice(0, 6)
+      at0 = Math.min(at0, Math.max(0, all.length - 1))
+      found.replaceChildren(...all.map(({ href, name, what }, i) => {
+        const b = press(name, () => done({ kind: 'link', href }))
+        b.role = 'option'
+        b.id = 'page-link-' + i
+        b.tabIndex = -1
+        b.ariaSelected = String(i === at0)
+        b.append(element('small', what))
+        b.onmousemove = () => { if (at0 !== i) { at0 = i; list() } }
+        return b
+      }))
+      field.ariaExpanded = String(!!all.length)
+      if (all.length) field.setAttribute('aria-activedescendant', 'page-link-' + at0)
+      else field.removeAttribute('aria-activedescendant')
+      return all
+    }
     const add = () => {
-      const href = linkTo(field.value)
+      const href = its && field.value === was ? its.href : linkTo(field.value) ?? list()[at0]?.href
       if (href) return done({ kind: 'link', href })
       if (!field.value.trim() && its) return done()
       field.ariaInvalid = 'true'
-      told.textContent = 'That isn’t a web or email address.'
+      told.textContent = 'That isn’t an address, or the name of a Page or Voyage.'
       field.focus()
     }
-    save.type = 'button'
-    save.onclick = add
-    field.oninput = () => { told.textContent = ''; field.ariaInvalid = null }
+    field.oninput = () => { told.textContent = ''; field.ariaInvalid = null; at0 = 0; list() }
     field.onkeydown = (e) => {
-      if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key], n = found.childElementCount
+      if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape' && !(step && n))) return
       e.preventDefault()
       e.stopPropagation()
+      if (step) {
+        at0 = (at0 + step + n) % n
+        return void list()
+      }
       if (e.key === 'Enter') return add()
       hideBar()
       select(from, true)
     }
-    bar.replaceChildren(field, save)
-    if (its) {
-      const off = element('button', 'Remove')
-      off.type = 'button'
-      off.onclick = () => done()
-      bar.append(off)
-    }
-    bar.append(told)
+    bar.replaceChildren(field, press(its ? 'Save' : 'Add link', add), ...(its ? [opens(its.href, 'Open'), press('Remove', () => done())] : []), found, told)
+    void learn().then(() => { if (field.isConnected) list() })
     // What the link will be on stays marked while the address has the keyboard.
-    CSS.highlights.set('page-link', new Highlight(standBar(at)))
-    if (still) return
+    CSS.highlights.set('page-link', new Highlight(standBar(at, true)))
     field.focus({ preventScroll: true })
     field.select()
   }
@@ -1127,21 +1258,58 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
       setTimeout(overWords)
     }, { once: true, capture: true })
   })
-  // A press on a link shows where it goes.
+  // A press on a link opens it. A drag over one, or a press that selects, does not.
   body.addEventListener('click', (e) => {
-    const at = (e.target as Element).closest('a') && place()
-    if (at && collapsed(at) && !composing && linkOver(at.focus)) askLink(at, true)
+    const href = (e.target as Element).closest<HTMLElement>('a')?.dataset.href, at = place()
+    if (href && e.detail < 2 && !e.shiftKey && !composing && (!at || collapsed(at))) links.open(href)
   })
+  // Resting on one shows where it goes, with a way to change it.
+  const WAIT = 300
+  function showLink(a: HTMLElement) {
+    if (!a.isConnected || pressing || composing || menu || drag || slash || (!bar.hidden && !rests)) return
+    const at = linkOver({ ...point(a, 0), at: point(a, 0).at + 1 })?.at
+    if (!at) return
+    const href = a.dataset.href!, goes = opens(href, reads(href))
+    goes.title = linksTo(href) ? '' : href
+    rests = a
+    bar.ariaLabel = 'Link'
+    bar.replaceChildren(goes, press('Edit', () => askLink(at)), press('Remove', () => {
+      const back = place() ?? left ?? { anchor: at.focus, focus: at.focus }
+      hideBar()
+      style(at, { kind: 'link' }, false, back)
+    }))
+    standBar(at, true)
+    if (linksTo(href)) void learn().then(() => {
+      if (rests !== a) return
+      goes.textContent = reads(href)
+      standBar(at, true)
+    })
+  }
+  const soon = (act: () => void) => {
+    clearTimeout(waits)
+    waits = setTimeout(act, WAIT)
+  }
+  const goesAway = () => { if (rests) soon(hideBar); else clearTimeout(waits) }
+  body.addEventListener('mouseover', (e) => {
+    const a = (e.target as Element).closest('a')
+    if (a && a === rests) clearTimeout(waits)
+    else if (a && !e.buttons) soon(() => showLink(a))
+    else goesAway()
+  })
+  body.addEventListener('mouseleave', goesAway)
+  bar.addEventListener('mouseenter', () => clearTimeout(waits))
+  bar.addEventListener('mouseleave', goesAway)
+  body.addEventListener('keydown', () => { if (rests) hideBar() })
 
   // The same choice for a right click in the text, whose menu is the Mac's.
   const turns = (): [string, string, boolean][] => {
     const at = document.activeElement === body && !composing && place()
     if (!at) return []
     const [i, j] = chosen(at.focus.key), picked = now().blocks.slice(i, j + 1)
-    return KINDS.map(({ kind, name }) => [kind, name, picked.every((b) => b.kind === kind)])
+    return TURNS.map(({ kind, name }) => [kind, name, picked.every((b) => b.kind === kind)])
   }
   const turnTo = (to: string) => {
-    const at = turns().length ? place() : undefined, kind = KINDS.find((k) => k.kind === to)?.kind
+    const at = turns().length ? place() : undefined, kind = TURNS.find((k) => k.kind === to)?.kind
     if (at && kind) turn(chosen(at.focus.key), kind)
   }
 
@@ -1241,7 +1409,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     if (b.text !== text) {
       const ends = !styling.next?.set && /^\s$/.test(e.data ?? '') && b.marks.some((m) => m.kind === 'code' && m.to === before.focus.at)
       const as = (styling(before.focus) ?? stylesAt(b, before.focus.at)).filter((s) => !(ends && s.kind === 'code')), insert = !e.inputType?.startsWith('delete') && collapsed(before)
-      const next = changeBlock(doc, b.key, b.kind, retype(b, text, at.focus.at, insert ? as : undefined))
+      const next = changeBlock(doc, b.key, b.kind === 'divider' ? 'paragraph' : b.kind, retype(b, text, at.focus.at, insert ? as : undefined))
       const { set } = styling.next ?? {}
       styling.next = insert ? { ...at.focus, as, set } : undefined
       typing(e, next, at, text)
@@ -1261,7 +1429,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
       const line = node instanceof HTMLElement ? node : undefined, key = line?.dataset.pageBlock, text = node.textContent!
       if (key !== undefined) {
         const b = now().blocks[index(now(), key)]
-        all.push({ node, key: b && shown.get(key)?.line === line ? key : undefined, kind: b?.kind ?? 'paragraph', text })
+        all.push({ node, key: b && shown.get(key)?.line === line ? key : undefined, kind: !b || b.kind === 'divider' && text ? 'paragraph' : b.kind, text })
       } else if (line?.querySelector('[data-page-block]')) read(line)
       else if (text) all.push({ node, kind: 'paragraph', text })
     })
@@ -1302,9 +1470,13 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
       if (!from) return
       composing = first = true
       before = from
-      if (el === title || collapsed(from)) return
+      if (el !== title && collapsed(from)) {
+        const was = now(), { doc, at } = offLine(was, from.focus)
+        if (doc === was) return
+        shape(doc, from, caret(at.key, 0))
+      } else if (el === title) return
       // What it replaces may cross blocks, so that goes first, in the same step.
-      put('', from)
+      else put('', from)
       first = false
       before = place()!
     })
@@ -1317,7 +1489,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     before = at
     const { inputType: kind } = e, text = e.data ?? e.dataTransfer?.getData('text/plain')
     const own = document.getSelection()!.focusNode!, inWords = (own instanceof Element ? own : own.parentElement!).closest('[data-words]')
-    if (kind === 'insertText' && inWords && collapsed(at) && text && !text.includes('\n')) return
+    if (kind === 'insertText' && inWords && collapsed(at) && text && !text.includes('\n') && now().blocks[index(now(), at.focus.key)].kind !== 'divider') return
     e.preventDefault()
     if (kind === 'insertParagraph') enter(at)
     else if (kind === 'insertLineBreak') put('\n', at)
@@ -1364,11 +1536,11 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     const at = place()
     if (!composing && at && e.clipboardData) paste(e.clipboardData, at)
   })
-  // ⌘K with words selected is a link on them. With none, it is the app's.
+  // ⌘K with words selected is a link on them, and in a link it changes that. Anywhere else it is the app's.
   body.addEventListener('keydown', (e) => {
     if (!e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
     const key = e.key.toLowerCase(), its = STYLES.find((s) => s.press === (e.shiftKey ? key.toUpperCase() : key))?.kind ?? (e.shiftKey && key === 'x' ? 'strike' : undefined), at = its && place()
-    if (!at || (its === 'link' && collapsed(at))) return
+    if (!at || (its === 'link' && collapsed(at) && !linkOver(at.focus))) return
     e.preventDefault()
     e.stopPropagation()
     if (!e.repeat) toggle(its)
@@ -1382,6 +1554,22 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     shift(family(now(), chosen(ordered(at)[0].key)), by)
   })
   const plain = (e: KeyboardEvent) => !(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing)
+  // In code Tab is a tab. With words selected it takes their lines in, and with Shift out.
+  function inCode(at: Place, text: string, out: boolean) {
+    const [{ key, at: from }, { at: to }] = ordered(at)
+    if (!out && from === to) return put('\t', at)
+    const first = text.slice(0, from).lastIndexOf('\n') + 1, lines = text.slice(first, to).split('\n')
+    let one = 0, all = 0
+    const rest = lines.map((line, i) => {
+      const next = out ? line.replace(/^(\t| {1,2})/, '') : '\t' + line, by = next.length - line.length
+      if (!i) one = by
+      all += by
+      return next
+    }).join('\n') + text.slice(to)
+    if (!all) return
+    const start = { key, at: Math.max(first, from + one) }, end = { key, at: Math.max(first, to + all) }, back = at.focus.at < at.anchor.at
+    shape(changeBlock(now(), key, 'code', text.slice(0, first) + rest), at, { anchor: back ? end : start, focus: back ? start : end }, false, true)
+  }
   // Tab takes a list's items a level in, and with Shift out. Elsewhere it holds the caret where it is.
   // After Escape it goes on to the next control.
   let free = false
@@ -1389,8 +1577,9 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     if (e.isComposing || ['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) return
     if (e.key === 'Tab' && !free && !(e.metaKey || e.ctrlKey || e.altKey)) {
       e.preventDefault()
-      const at = place()
-      if (at) {
+      const at = place(), [from, to] = at ? ordered(at) : [], code = from && from.key === to!.key && now().blocks[index(now(), from.key)]
+      if (at && code && code.kind === 'code') inCode(at, code.text, e.shiftKey)
+      else if (at) {
         const doc = now(), next = settleLists(nest(doc, chosen(ordered(at)[0].key), e.shiftKey ? -1 : 1), doc)
         if (next.blocks.some((b, i) => b.level !== doc.blocks[i].level)) shape(next, at, at, false, true)
       }
@@ -1520,5 +1709,52 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     const b = now().blocks.at(-1)!
     select(caret(b.key, b.text.length))
   }
-  return { title, body, tools, focus, end, reveal, undo, redo, where, select, name, turns, turn: turnTo, composing: () => composing }
+  // In the middle of something that another's words must not land in.
+  const busy = () => composing || pressing || !!menu || !!drag || (!bar.hidden && bar.contains(document.activeElement))
+  // The same Page with someone else's edit in it. His caret stays by the same letter, and what he
+  // is looking at stays where it is on screen. `find` is where a place is, if its block is gone.
+  function takeIn(next: Editing, find: (at: Place) => Place) {
+    const was = new Map(now().blocks.map((b) => [b.key, b.text])), into = new Map(next.doc.blocks.map((b) => [b.key, b.text]))
+    // Past the words that changed in its own block, a place moves with the words around it.
+    const spot = (p: Point): Point => {
+      const from = was.get(p.key), to = into.get(p.key)
+      if (from === undefined || to === undefined || from === to) return p
+      let head = 0
+      while (head < from.length && from[head] === to[head]) head++
+      return { key: p.key, at: p.at <= head ? p.at : Math.min(to.length, Math.max(head, p.at + to.length - from.length)) }
+    }
+    const moves = (at: Place) => { const to = find(at); return { anchor: spot(to.anchor), focus: spot(to.focus) } }
+    const here = document.activeElement === body ? place() : undefined, pane = scroller()
+    const view = pane?.getBoundingClientRect(), seen = (el: Element) => { const r = el.getBoundingClientRect(); return r.bottom > view!.top && r.top < view!.bottom }
+    // The line he is writing in, or the first one in view.
+    const lines = now().blocks.filter((b) => into.has(b.key)).map((b) => shown.get(b.key)!.line)
+    const still = view && [...(here ? [shown.get(here.focus.key)!.line] : []), ...lines].find((x) => lines.includes(x) && seen(x)), top = still?.getBoundingClientRect().top
+    Object.assign(on, { doc: next.doc, past: next.past, ahead: next.ahead })
+    if (title.value !== on.doc.title) {
+      const { selectionStart: a, selectionEnd: b } = title
+      title.value = on.doc.title
+      title.setSelectionRange(a, b)
+    }
+    run = undefined
+    styling.next = undefined
+    if (rests) hideBar()
+    draw()
+    if (here) select(moves(here), true)
+    if (left) left = moves(left)
+    if (still) pane!.scrollTop += still.getBoundingClientRect().top - top!
+    beside()
+  }
+  // Who wrote these blocks, beside the first of each run of them, for a moment.
+  let fading = 0
+  function sign(keys: string[], who: string) {
+    clearTimeout(fading)
+    const lines = now().blocks.map((b) => ({ line: shown.get(b.key)!.line, on: keys.includes(b.key) }))
+    lines.forEach(({ line, on }, i) => {
+      line.toggleAttribute('data-fresh', on)
+      if (on && !lines[i - 1]?.on) line.dataset.by = who
+      else delete line.dataset.by
+    })
+    if (keys.length) fading = setTimeout(() => { if (body.isConnected) sign([], '') }, SIGNED)
+  }
+  return { title, body, tools, busy, takeIn, sign, focus, end, reveal, undo, redo, where, select, name, turns, turn: turnTo, composing: () => composing }
 }
