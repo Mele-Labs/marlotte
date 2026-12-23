@@ -462,7 +462,7 @@ test('a note or a report is sent only by his own press, once, with the words its
 
   note = undefined
   const field = { value: 'It jumps', dataset: { reportWords: 'r1' } }, panel = { querySelector: () => field }
-  const within = button => ({ closest: sel => sel.startsWith('dialog') ? panel : button ? {} : null })
+  const within = button => ({ closest: sel => sel.startsWith('dialog') ? panel : button ? { dataset: {} } : null })
   const save = () => api.save({ id: 'r1', words: 'It jumps', without: [] }).then(said => said.state)
   field.closest = within(false).closest
   fire('keydown', { target: field })
@@ -474,6 +474,15 @@ test('a note or a report is sent only by his own press, once, with the words its
   fire('click', { target: within(true) })
   assert.deepEqual([await save(), await save()], ['saved', 'failed'])
   assert.deepEqual(sent.map(x => x[0]), ['report-note', 'report-note', 'report-save', 'report-save'])
+  // Resolve and Reopen, each from its own button's press.
+  const resolve = (n, to) => api.resolve(n, to).then(said => said.state), end = { closest: sel => sel.includes('report-resolve') ? { dataset: { reportResolve: '3:true' } } : null }
+  assert.equal(await resolve(3, true), 'failed')
+  fire('click', { target: end, isTrusted: false })
+  assert.equal(await resolve(3, true), 'failed')
+  for (const [n, to] of [[4, true], [3, false]]) { fire('click', { target: end }); assert.equal(await resolve(n, to), 'failed') }
+  fire('click', { target: end })
+  assert.deepEqual([await resolve(3, true), await resolve(3, true)], ['saved', 'failed'])
+  assert.deepEqual(sent.splice(4), [['report-resolve', 3, true]])
   // Unsent words are only kept here, so they need none.
   await api.keep({})
   await api.drafts()

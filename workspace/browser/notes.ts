@@ -1,7 +1,7 @@
 import { icon } from '../components/module-menu'
 import { when, type JournalView } from '../components/journal'
 import type { Unfinished } from './unfinished'
-import { node, press, REPORT, said, unsent, type Report, type Reports, type ReportsPort } from './reports'
+import { node, press, REPORT, said, settle, unsent, type Report, type Reports, type ReportsPort } from './reports'
 import { noteMode } from './note-mode'
 import { find, marksOf, partAt, ready, saying, screenOf, shown, standing, thingAt, type Kind, type Place, type Thing } from './things'
 
@@ -70,7 +70,8 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
   }
   function place() {
     const spots = new Map<string, Note[]>()
-    for (const n of notes) spots.set(spotOf(n), [...spots.get(spotOf(n)) ?? [], n])
+    // One that is resolved has no marker. It is in the list.
+    for (const n of notes) if (!n.resolved) spots.set(spotOf(n), [...spots.get(spotOf(n)) ?? [], n])
     for (const [spot, b] of marks) if (!spots.has(spot)) { b.remove(); marks.delete(spot) }
     for (const [spot, all] of spots) {
       const first = all[0], thing = locate(first), el = exactly(first), whole = thing && el && thing.contains(el) ? thing : el
@@ -148,7 +149,9 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     const fill = () => inside.replaceChildren(...on({ key: thing.key, quote }).map(n => {
       const el = node('article'), is = standing(n, root, at.view(), pages)
       if (is.said) el.append(node('p', is.said, 'noteChanged'))
-      el.append(node('p', n.words, 'noteWords'), node('small', [n.number === null ? unsent(n) : 'Note ' + n.number, n.part === n.name ? '' : n.part, when(n.at)].filter(Boolean).join(' · ')), ...n.answers.map(said))
+      el.append(node('p', n.words, 'noteWords'), node('small', [n.number === null ? unsent(n) : 'Note ' + n.number, n.resolved ? 'Resolved' : '', n.part === n.name ? '' : n.part, when(n.at)].filter(Boolean).join(' · ')), ...n.answers.map(said))
+      const end = got.state !== 'failed' && got.resolves && settle(n, port, () => void load())
+      if (end) el.append(end)
       if (n.draft) el.append(press('Finish it', () => { box.hidePopover(); finish(n, back ?? undefined) }))
       return el
     }))
@@ -227,5 +230,5 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     draw()
   }
   void drafts.loaded.then(load)
-  return { on, show, add, aim, mode, way, load, count: () => { const all = listed(); return all.state === 'failed' ? 0 : all.reports.length } }
+  return { on, show, add, aim, mode, way, load, count: () => { const all = listed(); return all.state === 'failed' ? 0 : all.reports.filter(r => !r.resolved).length } }
 }

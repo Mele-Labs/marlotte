@@ -1,5 +1,6 @@
 import { icon } from '../components/module-menu'
 import { when } from '../components/journal'
+import { called } from '../components/deck'
 import type { Kind, Place } from './things'
 import type { Drafts, Unfinished } from './unfinished'
 
@@ -10,8 +11,11 @@ export type Sent = { state: 'saved'; number: number } | { state: 'waiting'; page
 export type Answer = { text: string; at: string; from: string }
 // One that waits has no number yet, and `page` when it waits for its Page.
 export type Report = { type: 'note' | 'issue' | 'report'; id: string; number: number | null; words: string; at: string; refused: boolean; page: boolean; answers: Answer[]; draft?: true
+  // Who resolved it and when, or null while it is open.
+  resolved?: { by: string; at: string } | null
   kind: Kind | null; key: string; name: string; quote: string; was: string; part: string; path: string; screen: string }
-export type Reports = { state: 'ok' | 'unavailable' | 'unsupported'; unreadable: number; reports: Report[] }
+// `resolves` when this Engine can resolve one and open it again.
+export type Reports = { state: 'ok' | 'unavailable' | 'unsupported'; resolves?: boolean; unreadable: number; reports: Report[] }
 export type ReportsPort = {
   start(place: Place): Promise<Gathered | { state: 'failed' }>
   save(report: { id: string; words: string; without: Part[] }): Promise<Sent>
@@ -19,6 +23,7 @@ export type ReportsPort = {
   note(id: string, words: string, place: Place): Promise<Sent & { picture?: boolean }>
   drafts(): Promise<Drafts>
   keep(all: Drafts): Promise<boolean>
+  resolve(number: number, resolved: boolean): Promise<{ state: 'ok'; resolved: boolean } | { state: string }>
   list(): Promise<Reports | { state: 'failed' }>
   show(number: number): Promise<{ state: 'ok'; record: string; picture: string | null } | { state: 'failed' }>
   changed(fn: () => void): () => void
@@ -175,7 +180,7 @@ export function reporting(root: HTMLElement, port: ReportsPort, drafts: Unfinish
     else if (got.state !== 'ok') into.append(node('p', 'Marlotte can’t reach the Engine, so some may be missing.', 'failed'), press('Try again', again))
     else if (!got.reports.length) into.append(node('p', 'Nothing here yet. Press ⌥⌘N and click anything to leave a note.', 'quiet'))
     if (got.unreadable) into.append(node('p', got.unreadable === 1 ? 'One that wasn’t sent can’t be read.' : got.unreadable + ' that weren’t sent can’t be read.', 'failed'))
-    const list = node('ul', '', 'reportList')
+    const lists = [false, true].map(() => node('ul', '', 'reportList'))
     for (const r of got.reports) {
       const row = node('li'), fold = node('details'), top = node('summary'), text = node('span'), inside = node('div'), name = r.type === 'note' ? 'Note' : 'Report'
       text.append(node('strong', r.words.split('\n')[0] || 'No words'), node('small', [r.number === null ? name : `${name} ${r.number}`, r.part || r.name || r.screen, when(r.at)].filter(Boolean).join(' · ')))
@@ -186,6 +191,9 @@ export function reporting(root: HTMLElement, port: ReportsPort, drafts: Unfinish
       if (r.words.includes('\n')) inside.append(node('p', r.words, 'noteWords'))
       const does = go(r, row)
       if (does) inside.append(does)
+      if (r.resolved) inside.append(node('small', settled(r.resolved)))
+      const end = got.resolves && settle(r, port, again)
+      if (end) (does?.matches('[data-does]') ? does : inside).append(end)
       let asked = false
       fold.addEventListener('toggle', async () => {
         if (!fold.open || asked || r.number === null) return
@@ -198,14 +206,29 @@ export function reporting(root: HTMLElement, port: ReportsPort, drafts: Unfinish
         raw.append(node('summary', 'What the crew reads'), pre)
         inside.append(...(one.picture ? [picture(one.picture)] : []), raw)
       })
-      list.append(row)
+      lists[r.resolved ? 1 : 0].append(row)
     }
-    if (got.reports.length) into.append(list)
+    if (lists[0].childElementCount) into.append(lists[0])
+    if (lists[1].childElementCount) into.append(node('h3', 'Resolved'), lists[1])
   }
   return { open, fill }
 }
 
 export const unsent = (r: Report) => r.draft ? 'Not finished' : r.refused ? 'Not accepted' : r.page ? 'Goes once this Page is saved' : 'Not sent yet'
+const settled = (x: { by: string; at: string }) => ['Resolved' + (x.by ? ' by ' + called(x.by).replace(/^You$/, 'you') : ''), when(x.at)].filter(Boolean).join(' · ')
+// Resolves one the Engine has, or opens it again.
+export function settle(r: Report, port: ReportsPort, again: () => void) {
+  if (r.number === null) return
+  const to = !r.resolved, name = to ? 'Resolve' : 'Reopen', b = press(name, async () => {
+    b.disabled = true
+    const got = await port.resolve(r.number!, to).catch(() => ({ state: 'failed' }))
+    if (got.state === 'ok') return again()
+    b.disabled = false
+    b.textContent = 'Not saved. Try again'
+  })
+  b.dataset.reportResolve = r.number + ':' + to
+  return b
+}
 // What a crew member answered.
 export function said(a: Answer) {
   const el = node('p', '', 'reply')

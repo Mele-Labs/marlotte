@@ -196,6 +196,29 @@ test('another Ship’s report is neither shown nor pictured', async t => {
   assert.deepEqual([await host.show({}, 1), await store.picture(1), (await host.list()).reports], [{ state: 'failed' }, null, []])
 })
 
+test('a report is resolved and opened again once for each press, and an Engine without it offers neither', async t => {
+  const { engine, host } = make(t)
+  await host.note({}, randomUUID(), 'One', place())
+  engine.lose = 'reply'
+  assert.deepEqual(await host.resolve({}, 1, true), { state: 'ok', resolved: true })
+  assert.equal(new Set(engine.keys).size, 1, 'a lost answer is asked again with the same key')
+  let listed = await host.list()
+  assert.deepEqual([listed.resolves, listed.reports[0].resolved], [true, { by: 'person:owner', at: '2026-12-23T10:30:00Z' }])
+  assert.deepEqual(await host.resolve({}, 1, false), { state: 'ok', resolved: false })
+  assert.equal((await host.list()).reports[0].resolved, null)
+  assert.notEqual(engine.keys[0], engine.keys.at(-1))
+  // First mate can too, and it shows though the report was read before.
+  engine.resolve(1, true, 'agent:first-mate@demo')
+  assert.equal((await host.list()).reports[0].resolved.by, 'agent:first-mate@demo')
+  for (const bad of [[0, true], ['1', true], [1, 'yes']]) assert.equal((await host.resolve({}, ...bad)).state, 'failed')
+  engine.off = true
+  assert.equal((await host.resolve({}, 1, false)).state, 'unavailable')
+  engine.off = false
+  engine.resolves = false
+  listed = await host.list()
+  assert.deepEqual([listed.resolves, listed.reports[0].resolved], [false, null])
+})
+
 test('a bad note, a folder others can read, and a log that is a link are refused', async t => {
   const { host, root } = make(t)
   for (const bad of [null, place({ kind: 'secret' }), place({ key: '' }), place({ width: 0 }), place({ marks: 'x' }), place({ path: 'x'.repeat(1001) })])

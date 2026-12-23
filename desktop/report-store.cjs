@@ -9,6 +9,7 @@
 // draft in `draft`, was never sent, and is given the Page's id before it is.
 const fs = require('node:fs')
 const { join } = require('node:path')
+const { randomUUID } = require('node:crypto')
 const unsent = require('./voyage-drafts.cjs')
 const { readJson, writeJson, syncFolder } = require('./private-files.cjs')
 
@@ -21,6 +22,8 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
   const folder = join(hostDir, FOLDER), file = key => join(folder, key + '.json')
   // A kept report never changes, so each is read once.
   const read = new Map(), sending = new Map()
+  // A press whose answer was lost, asked again with its own key.
+  const settling = new Map()
   let answers = [], cursor, timer, last = [], look
 
   function open() {
@@ -107,13 +110,14 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
   }
 
   async function list() {
-    let state = 'ok', before
+    let state = 'ok', before, resolves = false
     let found = []
     const local = waiting()
     listing: for (;;) {
       const said = await native.listReports(before)
       if (said?.state !== 'ok') { state = said?.state === 'unsupported' ? 'unsupported' : 'unavailable'; break }
-      for (const { report: n, expired } of said.list.reports) {
+      resolves = said.list.resolves === true
+      for (const { report: n, expired, state: is, state_by: by, state_at: at } of said.list.reports) {
         if (expired) continue
         let one = read.get(n)
         if (one === undefined) {
@@ -124,7 +128,7 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
           if (got.report.expired) continue
           read.set(n, one = got.report)
         }
-        if (one && ours(one)) found.push(one)
+        if (one && ours(one)) found.push({ ...one, resolved: is === 'resolved' ? { by, at } : null })
       }
       const next = said.list.next_before
       if (next == null) break
@@ -136,7 +140,7 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
     else found = last
     const seen = new Set(found.map(r => r.attached[0]?.id))
     // One whose answer was lost may be there already. It is still sent again, which settles it.
-    return { state, unreadable: local.unreadable, reports: found.map(r => ({ ...r, answers: answers.filter(a => a.report === r.report) })), waiting: local.rows.filter(r => !seen.has(r.key)) }
+    return { state, resolves, unreadable: local.unreadable, reports: found.map(r => ({ ...r, answers: answers.filter(a => a.report === r.report) })), waiting: local.rows.filter(r => !seen.has(r.key)) }
   }
 
   async function hear() {
@@ -153,8 +157,18 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
     const said = await native.showReport(n)
     return said?.state === 'ok' && !ours(said.report) ? { state: 'refused', code: 'not_found' } : said
   }
+  // Whether it is resolved now, or `state` says why that isn't known.
+  async function resolve(n, resolved) {
+    const what = n + ':' + resolved, key = settling.get(what) ?? randomUUID()
+    settling.set(what, key)
+    let said
+    for (let i = 0; i < 2 && (!said || said.state === 'unknown'); i++)
+      said = await submit(() => native.resolveReport(n, resolved, key)).catch(() => ({ state: 'unknown' }))
+    if (said.state !== 'unknown') settling.delete(what)
+    return said.state === 'ok' ? { state: 'ok', resolved: said.now.state === 'resolved' } : { state: said.state }
+  }
   return {
-    ship, create, list, show,
+    ship, create, list, show, resolve,
     picture: async n => (await show(n))?.state === 'ok' ? native.reportPicture(n) : null,
     // What he has not finished writing, of what `ok` accepts.
     drafts(ok) {
