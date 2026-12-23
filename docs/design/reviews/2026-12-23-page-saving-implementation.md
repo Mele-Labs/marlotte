@@ -41,6 +41,8 @@ Each needs a press or an edit of his, one for each save, and saves without a pre
 
 These are refused, and `attack` in `workspace/tools/pages-press.cjs` holds them: a Page only opened; an edit, press or paste that a script made; other words, title, Page, revision, draft or paragraph ids than the editor shows, control characters and lookalike letters included; a second save from one edit; a hidden editor or a second one; a choice between two versions.
 
+Added on `desktop/page-blocks`, and not reviewed yet. These count as an edit too: a press on a choice in a block's menu or on "+", Return while that menu is open, ⌘⇧↑ and ⌘⇧↓ in the text, and a handle let go more than 4 px from where it was pressed. A press that only opens the menu does not. What goes out is still exactly what the editor shows. A script could already put a Save button under a press. Now it could put a menu's button there instead, which gets it less: only what the editor shows, once, and within the rate.
+
 ## Not tested
 
 Real macOS dictation and Writing Tools, VoiceOver, and the packaged app. The corrections have had no second review.
