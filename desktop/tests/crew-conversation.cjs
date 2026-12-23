@@ -274,11 +274,11 @@ test('Stop shows only while the role runs and not while it already stops', () =>
 
 test('the composer says why it is closed and is disabled whenever the host closes it', () => {
   const said = (composer, status = 'idle') => c.crewPlaceholder(role({ composer, status }))
-  assert.equal(said(undefined), 'Message Architecture…')
+  assert.equal(said(undefined), 'Message Architecture')
   assert.equal(said('nobody'), 'Start Architecture to send a message')
   assert.equal(said('starting'), 'Architecture is starting')
   assert.equal(said('stopping'), 'Architecture is stopping')
-  assert.equal(said('busy', 'working'), 'Architecture is working')
+  assert.equal(said('busy', 'working'), 'You can write again when this turn ends')
   assert.equal(said('busy', 'waiting'), 'Answer the request above first')
   assert.equal(said('lost'), 'Start a new session to send a message')
   assert.equal(said('interrupted'), 'Resume to send a message')
@@ -315,8 +315,8 @@ test('nothing the host sends reaches the page unescaped', () => {
 test('the source disclosure keeps how the owner left it and names the holding time', () => {
   assert.match(c.crewPageHTML(role(), true, now), /<details data-crew-source open>/)
   assert.match(c.crewPageHTML(role(), false, now), /<details data-crew-source>/)
-  assert.match(text(c.crewPageHTML(role({ holding: at(9, 12) }), false, now)), /Hosted on this Mac · Architecture since /)
-  assert.doesNotMatch(text(c.crewPageHTML(role({ holding: at(9, 12), notice: 'held' }), false, now)), /Architecture since /)
+  assert.match(text(c.crewPageHTML(role({ holding: at(9, 12) }), false, now)), /Holds the role\s*Since /)
+  assert.doesNotMatch(text(c.crewPageHTML(role({ holding: at(9, 12), notice: 'held' }), false, now)), /Holds the role/)
 })
 
 test('the empty page says why there is no role', () => {
@@ -548,7 +548,7 @@ test('review contact comes from the verified appointment and escapes its label a
 
 test('offline role pages disclose the blocked provider before expanding details', () => {
   const html = c.crewPageHTML(role({offline: true}))
-  assert.match(html, /<summary>Offline test · No provider connection/)
+  assert.match(html, /<summary data-crew-state>(?:(?!<\/summary>).)*Offline test · No provider connection/)
   assert.match(html, /change files/)
   assert.doesNotMatch(html, /using your Claude login|Claude Code keeps/)
   assert.match(c.crewPageHTML(role({})), /using your Claude login/)
@@ -563,8 +563,8 @@ test('an unresolved role closes the composer, and the recipient follows what the
   const waiting = c.crewComposer(role({ status: 'waiting', notice: 'claim', running: true, local: true, generation: 4, assignment: { harness: 'Codex', label: 'Another' } }))
   assert.match(waiting, /Send to local session/)
   // What the desktop's press permit reads agrees with the words beside it.
-  assert.match(waiting, /<textarea[^>]* data-crew-target="local:4" placeholder="Message local session…"/)
-  assert.match(c.crewComposer(role({ status: 'idle', running: true })), /<textarea[^>]* data-crew-target="role" placeholder="Message Architecture…"/)
+  assert.match(waiting, /<textarea[^>]* data-crew-target="local:4" placeholder="Message local session"/)
+  assert.match(c.crewComposer(role({ status: 'idle', running: true })), /<textarea[^>]* data-crew-target="role" placeholder="Message Architecture"/)
   assert.doesNotMatch(waiting, / disabled/)
 })
 
@@ -596,7 +596,7 @@ test('registered roles, uncertain recovery and an assignment remain distinct dur
   assert.match(uncertain,/<button[^>]*data-crew-action="send"[^>]* disabled/)
   for(const notice of ['lost','interrupted','held','engine','not-resumed']){
     const html=c.crewPageHTML({...mate,notice,resumable:true})
-    assert.doesNotMatch(html,/Hosted on this Mac|data-crew-action="(start|claim|new|retry)"/)
+    assert.doesNotMatch(html,/Holds the role|data-crew-action="(start|claim|new|retry)"/)
     assert.match(html,/Check previous session/)
   }
 })

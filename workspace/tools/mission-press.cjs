@@ -1126,7 +1126,7 @@ if (require.main === module) (async () => {
         !/available|working|running|stopp|repl/i.test(await page.locator('#home-crew-first-mate').innerText()))
       check('home inbox: one scoped field, no unscoped form, First mate only',await fields()===1 &&
         await ask.locator(':scope > form').count()===0 && await chat.locator('select,option').count()===0 &&
-        await field.getAttribute('placeholder')==='Message First mate…' && await field.isEnabled())
+        await field.getAttribute('placeholder')==='Message First mate' && await field.isEnabled())
       await shoot(page,'home-scoped-inbox')
       await field.fill('Draft from Home')
       await toVoyage()

@@ -473,7 +473,7 @@ const placeholders: Record<string, (t: string) => string> = {
   starting: t => `${t} is starting`,
   checking: t => `Checking who holds ${t}`,
   stopping: t => `${t} is stopping`,
-  busy: t => `${t} is working`,
+  busy: () => 'You can write again when this turn ends',
   'may-still-run': () => 'Try stopping again before sending a message',
   'didnt-start': () => 'Try again to send a message',
   lost: () => 'Start a new session to send a message',
@@ -494,12 +494,12 @@ export function crewTarget(role: CrewRole): string {
 export function crewPlaceholder(role: CrewRole, read: Read = () => true): string {
   // Busy on a question of its own, the role needs the answer before anything else.
   // A messaging-only inbox has no session to start, stop or wait on.
-  if (role.messagingOnly) return role.providerBlocked || role.composer ? 'Not ready for a message' : `Message ${role.title}…`
+  if (role.messagingOnly) return role.providerBlocked || role.composer ? 'Not ready for a message' : `Message ${role.title}`
   if (role.providerBlocked) return 'Live chat unavailable'
   if (role.resumeBlocked) return 'Resume to check the previous session'
   if (role.composer === 'busy' && role.status === 'waiting')
     return role.thread.some(i => i.kind === 'card' && unreadCard(i, read)) ? 'Read to the end of the request to answer' : 'Answer the request above first'
-  return role.composer ? (placeholders[role.composer] ?? (() => 'Not ready for a message'))(role.title) : `Message ${localTarget(role) ? 'local session' : role.title}…`
+  return role.composer ? (placeholders[role.composer] ?? (() => 'Not ready for a message'))(role.title) : `Message ${localTarget(role) ? 'local session' : role.title}`
 }
 
 // The conversation goes back further than this page can show. It says so once, above
@@ -652,12 +652,13 @@ export function crewPageHTML(role: CrewRole, open = false, now = new Date(), sai
   if (role.messagingOnly) return inboxPageHTML(role, open, now, read)
   const stop = role.running && role.status !== 'stopping'
     ? act('stop', n, icon('stop') + (localTarget(role) ? 'Stop local session' : 'Stop'), false, ` data-crew-stop aria-label="Stop ${localTarget(role) ? 'local session' : t}"`) : ''
-  const head = `<div data-crew-head>${face(role, 'page')}${stop}<h1 tabindex="-1">${t}</h1></div>`
-  const state = `<p data-crew-state>${working(role) ? activitySignal : mark(role.status)}<strong>${e(heldSession(role) ?? activity(role) ?? g.words)}</strong><span>${e(stateTime(role, now))}</span>${assignmentLine(role)}</p>`
+  // Where it runs is said beside its state only when that isn't the usual place.
+  const where = role.providerBlocked ? '' : role.offline ? 'Offline test · No provider connection' : role.status === 'held' ? 'Local session on this Mac' : ''
+  const state = `${working(role) ? activitySignal : mark(role.status)}<strong>${e(heldSession(role) ?? activity(role) ?? g.words)}</strong>${[stateTime(role, now), where].filter(Boolean).map(x => `<span>${e(x)}</span>`).join('')}${assignmentLine(role)}`
   const box = notice(role)
-  const holds = !box && role.holding && when(role.holding, now) ? ` · ${t} since ${e(when(role.holding, now))}` : ''
-  const source = `<details data-crew-source${open ? ' open' : ''}><summary>${role.providerBlocked ? 'Session details' : role.offline ? 'Offline test · No provider connection' : role.status === 'held' ? 'Local session on this Mac' : 'Hosted on this Mac'}${holds}${icon('chevd')}</summary><dl>`
-    + roleMeasures(role.measures)
+  const holds = !box && role.holding && when(role.holding, now) ? `<dt>Holds the role</dt><dd>Since ${e(when(role.holding, now))}</dd>` : ''
+  const source = `<details data-crew-source${open ? ' open' : ''}><summary data-crew-state>${state}${icon('chevd')}</summary><dl>`
+    + holds + roleMeasures(role.measures)
     + (role.providerBlocked ? '<dt>Runs</dt><dd>Live sessions are disabled in this build.</dd>' : role.offline
       ? '<dt>Runs</dt><dd>Local test session. No live agent replies.</dd>'
         + '<dt>Kept</dt><dd>The local Engine stores review requests and replies.</dd>'
@@ -676,25 +677,27 @@ export function crewPageHTML(role: CrewRole, open = false, now = new Date(), sai
   const links = corrections(role.thread)
   const thread = `<ol data-crew-thread role="log" aria-label="Conversation with ${t}">${role.thread.map((i, at) => item(i, role, now, at, links, read)).join('')}</ol>`
   const composer = crewComposer(role, said, read)
-  return `<article data-crew-page="${e(n)}" data-status="${e(role.status)}">${head}${state}${turnUsage(role)}${source}${boxed}${nobody}${reviews(role, now)}${gap(role, !!box)}${thread}${after}${composer}</article>`
+  return `<article data-crew-page="${e(n)}" data-status="${e(role.status)}">${crewHead(role, source, stop)}${turnUsage(role)}${boxed}${nobody}${reviews(role, now)}${gap(role, !!box)}${thread}${after}${composer}</article>`
 }
 
 // A bound messaging-only role proves no running agent, and its page can't send unscoped:
 // the thread stays readable, and the way to write is its scoped chat on Home or a Voyage.
+// Who this is and how they stand, in one line that opens to say where they run.
+const crewHead = (role: CrewRole, state: string, stop = '') => `<div data-crew-head>${face(role, 'sheet')}<h1 tabindex="-1">${e(role.title)}</h1>${stop}${state}</div>`
 function inboxPageHTML(role: CrewRole, open: boolean, now: Date, read: Read): string {
   const t = e(role.title), n = role.name, label = inboxLabel(role) ?? 'Message inbox'
-  const head = `<div data-crew-head>${face(role, 'page')}<h1 tabindex="-1">${t}</h1></div>`
-  const state = `<p data-crew-state>${inboxMark}<strong>${label}</strong>${assignmentLine(role)}</p>`
-  const source = `<details data-crew-source${open ? ' open' : ''}><summary>${role.offline ? 'Test inbox · No provider connection' : 'Message inbox'}${icon('chevd')}</summary><dl>`
+  const state = `${inboxMark}<strong>${label}</strong>${role.offline ? '<span>No provider connection</span>' : ''}${assignmentLine(role)}`
+  const source = `<details data-crew-source${open ? ' open' : ''}><summary data-crew-state>${state}${icon('chevd')}</summary><dl>`
     + '<dt>Runs</dt><dd>Marlotte delivers messages to this role. It can’t tell whether someone is reading them.</dd>'
     + '<dt>Kept</dt><dd>The local Engine keeps the messages.</dd>'
     + '<dt>Sends</dt><dd>Only from its chat on Home or in a Voyage.</dd></dl></details>'
+  const head = crewHead(role, source)
   const boxed = role.unavailable ? `<section data-crew-notice="engine" role="status"><p data-crew-notice-title>${inboxMark}<strong>Inbox unverified</strong></p>`
     + '<p>Marlotte couldn’t verify this inbox. Messages shown here may be out of date.</p></section>' : ''
   const links = corrections(role.thread)
   const thread = `<ol data-crew-thread role="log" aria-label="Conversation with ${t}">${role.thread.map((i, at) => item(i, role, now, at, links, read)).join('')}</ol>`
   const route = `<p data-crew-inbox-route>To message ${t}, open ${n===firstMate?'Home or the linked Voyage':'the linked Voyage'}.</p>`
-  return `<article data-crew-page="${e(n)}" data-status="${e(role.status)}" data-crew-inbox>${head}${state}${source}${boxed}${role.reviews?.state === 'held' ? '' : reviews(role, now)}${gap(role, true)}${thread}${route}</article>`
+  return `<article data-crew-page="${e(n)}" data-status="${e(role.status)}" data-crew-inbox>${head}${boxed}${role.reviews?.state === 'held' ? '' : reviews(role, now)}${gap(role, true)}${thread}${route}</article>`
 }
 
 // The page in place of a role, when there is no role to show.

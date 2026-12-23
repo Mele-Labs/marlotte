@@ -564,7 +564,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       let b = await bounds(page)
       check(`${theme} ${width}: on arrival Deny and Allow once are above the composer`, above(b), b)
       check(`${theme} ${width}: and focus stays on the title`, (await focused(page)) === 'h1', await focused(page))
-      const parts = await page.evaluate(() => [...document.querySelector('article[data-crew-page=architecture]').children].map(c => c.tagName + (c.matches('[data-crew-state]') ? ' ' + c.textContent : '')))
+      const parts = await page.evaluate(() => (a => [...[...a.children].map(c => c.tagName), ...[...a.querySelectorAll('[data-crew-state]')].map(c => 'P ' + c.textContent)])(document.querySelector('article[data-crew-page=architecture]')))
       check(`${theme} ${width}: the page has one state line, the new one, and no part twice`,
         parts.filter(x => x.startsWith('P ')).length === 1 && parts.some(x => x.startsWith('P Waiting on you')) && new Set(parts).size === parts.length, parts)
       await shoot(page, `${theme}-${width}-arrived`)
