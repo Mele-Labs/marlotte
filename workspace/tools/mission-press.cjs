@@ -979,6 +979,75 @@ if (require.main === module) (async () => {
       await context.close()
     })
 
+    // A long plan with nothing in hand and nothing waiting leads with First mate's plan note, then the
+    // selected discussion, then held work and the plan. Anything less trustworthy keeps the usual Overview.
+    for (const width of [390, 1440]) part('Voyage briefing ' + width, async () => {
+      const at_ = `at ${width}: `
+      const st = (id, title, status, more = {}) => ({ id, title, status, ...by, ...more })
+      const planNote = 'An example note on where the plan stands, short enough to read at a glance.'
+      // Read only, as the phone adapter shows it: no Sitting.
+      const base = showing(mixed, 'alpha-one', { decisions: [], sitting: undefined, steps: [st('b1', 'Survey the harbor', 'done'), st('b2', 'Sound the bay', 'done'),
+        st('b3', 'Chart the channel', 'held', { requires: ['b1', 'b2'] }), st('b4', 'Draft the notice', 'waiting'), st('b5', 'Mark the shoals', 'waiting'),
+        st('b6', 'Lay the buoys', 'waiting'), st('b7', 'Light the beacon', 'waiting'), st('b8', 'Publish the chart', 'waiting')],
+        crewReview: { voyage: 'alpha-one', connected: true, title: 'Example discussion', question: 'An example request?', replies: [{ text: 'An example reply.', original: true }],
+          history: [{ question: 'An earlier example request?', replies: [{ text: 'An earlier reply.', original: true }] }] } })
+      const brief = { ...base, voyage: { ...base.voyage, goal, planNote } }
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal: brief })
+      const toOverview = async () => {
+        if (width < 1024) await page.locator('[data-rail-toggle]').click()
+        await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+      }
+      const before = (a, b) => page.evaluate(([a, b]) => { const x = document.querySelector(a), y = document.querySelector(b)
+        return !!x && !!y && !!(x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING) }, [a, b])
+      const journalText = async () => (await texts(page, 'section.journey[data-journal]')).join(' ')
+
+      await toOverview()
+      check(at_ + 'the plan note leads directly below the title, in place of the goal', (await texts(page, '#journal-title + [data-plan-note]')).join() === planNote &&
+        await page.locator('section.journey[data-briefing] > .voyage-goal').count() === 0)
+      check(at_ + 'the goal stays with the full Plan', (await texts(page, '[data-plan] [data-plan-goal]')).join() === goal)
+      const link = page.locator('[data-read-thread][data-selected-discussion]')
+      const said = (await link.innerText()).replace(/\s+/g, ' ').trim()
+      check(at_ + 'the selected discussion is named, attributed and never called latest or active', said === 'Selected discussion Example discussion First mate and Engineer', said)
+      check(at_ + 'the selected discussion comes before held work, then the plan', await before('[data-selected-discussion]', '[data-held-list]') && await before('[data-held-list]', '[data-plan] [data-step]') &&
+        await page.locator('[data-plan] [data-step]').count() === 8)
+      check(at_ + 'no empty Nothing needs you, and no extra toggle or card', await page.locator('section.journey[data-journal] [data-needs-you]').count() === 0 && !(await journalText()).includes('Nothing needs you') &&
+        await page.locator('[data-columns] > details, [data-briefing] [data-plan-summary] details, [data-columns] > [data-review-thread]').count() === 0)
+      check(at_ + 'Read only stays visible, understated', (await texts(page, 'section.journey[data-briefing] > [data-meta]')).join().includes('Read only') && await page.evaluate(() =>
+        parseFloat(getComputedStyle(document.querySelector('[data-briefing] > [data-meta]')).fontSize) < parseFloat(getComputedStyle(document.querySelector('[data-plan-note]')).fontSize)))
+      const fit = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, link: document.querySelector('[data-selected-discussion]').getBoundingClientRect().height }))
+      check(at_ + 'the briefing fits, with a full-size link', fit.over <= 0 && fit.link >= 44, fit)
+      await shoot(page, `voyage-briefing-${width}`)
+      await link.click()
+      const reader = page.locator('dialog[data-thread-reader]')
+      await page.waitForFunction(() => document.querySelector('dialog[data-thread-reader]')?.open)
+      check(at_ + 'the link opens the accessible reader with the whole discussion', (await reader.getAttribute('aria-label')) === 'Crew exchanges' &&
+        (await reader.innerText()).includes('An example request?') && (await reader.innerText()).includes('Earlier requests'))
+      await reader.locator('[data-close-thread]').click()
+      await page.waitForFunction(() => !document.querySelector('dialog[data-thread-reader]')?.open)
+      check(at_ + 'Back to Voyage closes the reader', true)
+
+      // Without a note: the usual Overview, with the selected discussion moved ahead of held work.
+      await change(page, { ...brief, voyage: { ...brief.voyage, planNote: undefined }, read: '2026-12-16T21:31:00Z' })
+      await page.waitForFunction(() => !document.querySelector('[data-briefing]'))
+      check(at_ + 'without a note the goal leads, the link keeps its words and comes before held work',
+        (await texts(page, 'section.journey > .voyage-goal')).join() === goal && (await link.count()) === 0 &&
+        (await page.locator('[data-read-thread]').innerText()).trim() === 'Read 2 crew exchanges' && await before('[data-read-thread]', '[data-held-list]') &&
+        (await journalText()).includes('Nothing needs you'))
+      await change(page, brief); await page.locator('[data-briefing]').waitFor()
+      // A real request, a step in hand or a partial read: no briefing.
+      for (const [name, next] of [['a request', { decisions: [ask] }], ['a step in progress', { steps: brief.steps.map(s => s.id === 'b4' ? { ...s, status: 'running' } : s) }],
+        ['a partial read', { partial: true }]]) {
+        await change(page, { ...brief, ...next, read: '2026-12-16T21:32:00Z' }); await page.waitForFunction(() => !document.querySelector('[data-briefing]'))
+        check(at_ + `${name} keeps the usual Overview`, await page.locator('[data-plan-note], [data-selected-discussion]').count() === 0 &&
+          (await texts(page, 'section.journey > .voyage-goal')).join() === goal)
+        await change(page, brief); await page.locator('[data-briefing]').waitFor()
+      }
+      await change(page, { ...brief, decisions: [ask], read: '2026-12-16T21:33:00Z' }); await page.locator('li[data-need=ve_7]').waitFor()
+      check(at_ + 'a real request is listed under Needs you', (await texts(page, '#journal-waiting')).join().includes('Needs you'))
+      check(at_ + 'no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
+
     part('Live session hold', async () => {
       const journal=showing([v('crew-conversations','Crew conversations','mission:development',{started:true})],
         'crew-conversations',{workKey:'private',steps:[{...going,title:'Review the proposed changes',assignment:{...going.assignment,holder:{role:'engineer'}}}],decisions:[]})

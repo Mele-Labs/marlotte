@@ -78,7 +78,8 @@ export type JournalView =
       workKey?: string
       crewReview?: CrewExchange & { selection?: string; voyage: string; connected: boolean; subject?: string; history?: CrewExchange[] }
       lost?: 'unreachable' | 'unavailable' | 'outdated'
-      voyage: { slug: string; title: string; goal?: string; status: string; recorded: string }
+      // `planNote` is First mate's short, human briefing on the plan, set by the host.
+      voyage: { slug: string; title: string; goal?: string; planNote?: string; status: string; recorded: string }
       revision?: number
       steps: Step[]
       observation?: { waiting?:number; latest?:number; history?:{at?:string;number:number;cases?:boolean[]}[]; step:string; ticket:string; original:boolean; runs?:number; unavailable?:boolean
@@ -928,7 +929,7 @@ function needs(v: Ready): { open: Need[]; settled: Need[] } {
 export function needsYouFocus(v: JournalView | null): string {
   if (v?.state !== 'ready') return 'journal-status'
   const first = needs(v).open[0]
-  if (!first) return 'journal-waiting'
+  if (!first) return briefing(v) ? 'journal-title' : 'journal-waiting'
   return 'open-' + ('decision' in first ? first.decision.entry : first.a.entry)
 }
 
@@ -1290,6 +1291,16 @@ function changeStatus(v: Ready, s: Step) {
 const hidesReview = (v: Ready) => !!(v.lost || v.partial || (v.omitted && !(v.reconciled && v.workKey)))
 const shownReview = (v: Ready) => hidesReview(v) || v.crewReview?.voyage !== v.voyage.slug ? undefined : v.crewReview
 
+// First mate's plan note, when the Overview leads with it: a complete read of an open, long plan
+// with no step in hand and nothing waiting on, or answered by, the owner. '' otherwise.
+function briefing(v: Ready): string {
+  const note = v.voyage.planNote?.trim() ?? ''
+  if (!note || v.lost || v.partial || v.omitted || v.voyage.status !== 'open' || v.steps.length <= 6) return ''
+  const { open, settled } = needs(v)
+  if (open.length || settled.length || Object.entries(v.sitting ?? {}).some(([k, p]) => p.kind === 'decision' && !v.decisions.some(d => d.entry === k))) return ''
+  return v.steps.some(s => s.status === 'running' && !(s.assignment && standing(s.assignment).waiting)) ? '' : note
+}
+
 // Exactly which snapshot is shown: its Voyage, work, connection and every request and reply,
 // word for word; '' when none is. The renderer keeps it to itself, never in the page, and
 // carries what the owner opened, focused and was reading only while it stays the same. A
@@ -1490,10 +1501,20 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
     ${s.assignment ? '<span>' + holder(s.assignment.holder) + '</span>' : ''}${changeStatus(v,s)}</div>`).join('') : ''
   const requests = needsYou(open.map(asked), [...settled.map(card), ...gone.map(([k, p]) =>
         ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: '', note: pressed(p) }))], talk)
-  return `<section class="journey" data-journal="ready" tabindex="-1" aria-labelledby="journal-title">
+  // A long plan's briefing leads with First mate's note; the goal moves to the full Plan.
+  const note = briefing(v)
+  // The selected crew discussion opens in its reader. Before held work whenever held work is listed above the plan.
+  const selected = shownReview(v)
+  const reader = !v.workKey && !!selected?.history?.length && steps > 6
+  const thread = reader ? `<button type="button" data-read-thread aria-haspopup="dialog"${note ? ' data-selected-discussion' : ''}>${note
+      ? `<span><small>Selected discussion</small><strong>${e(selected!.title?.trim() || 'Crew conversation')}</strong><small>First mate and Engineer</small></span>`
+      : `Read ${1 + selected!.history!.length} crew exchanges `}${icon('chev')}</button>
+    <dialog data-thread-reader aria-label="Crew exchanges"><button type="button" data-close-thread>Back to Voyage</button>${crewReview(v)}</dialog>` : crewReview(v)
+  const early = reader && !work
+  return `<section class="journey" data-journal="ready"${note ? ' data-briefing' : ''} tabindex="-1" aria-labelledby="journal-title">
     <p data-eyebrow>${report ? 'Voyage · Change review' : 'Voyage'}</p>
     <h1 id="journal-title" tabindex="-1">${e(v.voyage.title)}</h1>
-    ${v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
+    ${note ? '<p data-plan-note>' + e(note) + '</p>' : v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
     <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', shared, v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
     <div data-columns>
@@ -1502,18 +1523,18 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
         <p>${e(report.handback!.outcome)}</p>
         <p class="journey-note">Assigned to ${holder(report.holder)} · ${verification(report)}</p>
         ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}</section>` : work ? `<section data-progress-view><h2>${allActive ? steps + ' steps in progress' : 'In progress'}</h2>${route}${work}</section>` : ''}
+      ${early ? thread : ''}
       ${!work && v.steps.length > 6 ? planSummary(v, true) : ''}
       ${pastRecord(v)}
       ${visuals(v)}
-      ${!v.workKey && v.crewReview?.history?.length && v.steps.length > 6 && !hidesReview(v)
-        ? `<button type="button" data-read-thread aria-haspopup="dialog">Read ${1+v.crewReview.history.length} crew exchanges ${icon('chev')}</button>
-          <dialog data-thread-reader aria-label="Crew exchanges"><button type="button" data-close-thread>Back to Voyage</button>${crewReview(v)}</dialog>` : crewReview(v)}
+      ${early ? '' : thread}
       ${contact(v)}
       ${work ? '<div data-session-readout></div>' : ''}
-      ${open.length && !inline || (v.past !== undefined && !open.length && !settled.length && !gone.length) ? '' : requests}
+      ${note || open.length && !inline || (v.past !== undefined && !open.length && !settled.length && !gone.length) ? '' : requests}
       <div data-plan-column>
         ${allActive ? '<details data-full-plan><summary>Full plan · '+e(progressLabel)+'</summary>' : ''}
         <section data-plan${work && steps === 1 && !v.steps[0].assignment?.checks.length ? ' data-single-active' : ''} aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>
+          ${note && v.voyage.goal ? '<p data-plan-goal>' + e(v.voyage.goal) + '</p>' : ''}
           ${progress.length && (work || steps <= 6) ? `<p data-progress-label>${e(progressLabel)}</p><div data-progress-track aria-hidden="true">${(progress.length > 32 ? [] : progress).map(x => '<span data-segment="' + e(x) + '"></span>').join('')}</div>` : ''}
           ${steps && !progress.length ? `<p class="journey-note" data-plan-count>${steps} step${steps === 1 ? '' : 's'}${v.revision === undefined ? '' : ' · Revision ' + e(String(v.revision))}</p>` : ''}
           ${steps ? v.steps.map((s, i) => row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '')).join('') : '<p>No plan recorded.</p>'}

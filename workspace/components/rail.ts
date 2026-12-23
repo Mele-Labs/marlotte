@@ -36,7 +36,7 @@ export function railMove(rows: RailRow[], at: number, key: string): RailMove | n
 // The rows a person can reach: every treeitem not hidden and not inside a collapsed row.
 function visible(tree: HTMLElement): HTMLElement[] {
   return Array.from(tree.querySelectorAll<HTMLElement>('[role=treeitem]')).filter(el =>
-    !el.hidden && !el.parentElement?.closest('[role=treeitem][aria-expanded=false]'))
+    !el.hidden && !el.parentElement?.closest('[role=group][hidden], [role=treeitem][aria-expanded=false]'))
 }
 
 // One row holds the tab stop: the current one, else the one that held it, else the first.

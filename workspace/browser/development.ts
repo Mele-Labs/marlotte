@@ -1420,6 +1420,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   let place: Place = { view: 'overview' }
   // What the rail marks as the current page while the Voyage is shown. A step is part of the overview's plan.
   const homeNav = get('[data-place=home]') as HTMLButtonElement
+  // A compact read-only directory opens each Mission directly. Its own page
+  // lists the Voyages. The background Voyage must not become a second selection.
+  const directory = document.documentElement.hasAttribute('data-mission-directory')
   const missionItems = new Map<string, HTMLLIElement>()
   const shown = () => !port.journal ? rail : place.view === 'mission' ? missionItems.get(place.mission) ?? homeNav : views[place.view === 'step' ? 'overview' : place.view]
   const label = (id: string, text: string) => {
@@ -1584,7 +1587,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       el.removeAttribute('aria-current')
     for (const el of Object.values(views)) el.removeAttribute('aria-current')
     for (const el of missionItems.values()) el.removeAttribute('aria-current')
-    for (const el of place.view === 'mission' ? [shown()] : [shown(), menu]) el.setAttribute('aria-current', 'page')
+    const section = directory && place.view !== 'mission' ? rail.closest<HTMLElement>('[data-rail-mission]') : null
+    if (section) section.setAttribute('aria-current','location')
+    else for (const el of place.view === 'mission' ? [shown()] : [shown(), menu]) el.setAttribute('aria-current', 'page')
     rove(tree)
   }
   let scroll = 0, voyageTitle = 'Voyage', viewTitle = 'Overview'
@@ -1606,7 +1611,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     chat?.replaceChildren()
     chat?.removeAttribute('data-options')
     crumb.hidden = gap.hidden = true
-    for (const el of [shown(), menu]) el.removeAttribute('aria-current')
+    for (const el of [shown(), menu, ...missionItems.values()]) el.removeAttribute('aria-current')
     // Left with nothing listed, the Sitting leaves the rail.
     if (port?.journal && (place.view === 'sitting' || place.view === 'mission')) { place = { view: 'overview' }; sync?.() }
     rove(tree)
@@ -1715,7 +1720,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       const mission = (event.target as Element).closest<HTMLElement>('[role=treeitem]')
       if (!mission?.dataset.railMission) return
       const fold = (event.target as Element).closest('[data-rail-fold]')
-      expand(mission, fold ? mission.getAttribute('aria-expanded') !== 'true' : true)
+      if (!directory) expand(mission, fold ? mission.getAttribute('aria-expanded') !== 'true' : true)
       if (fold) rove(tree)
       else {
         if (!mission.contains(rail)) expand(rail, false)
@@ -1974,13 +1979,17 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
           li.dataset.railMission = id
           li.setAttribute('aria-describedby', 'rail-missions')
           li.innerHTML = '<span data-row></span><ul role="group"></ul>'
-          expand(li, false)
+          if (!directory) expand(li, false)
           missionItems.set(id, li)
         }
         const count = view?.lost ? 0 : all.reduce((n, v) => n + (v.waiting ?? 0), 0)
         const prior = all.some(v => previous(v) || (view?.lost && v.waiting))
         draw(li.querySelector('[data-row]')!, missionRail(all[0]?.missionTitle || id, waits && id === mission && !view?.lost ? true : prior ? 'previous' : false, count))
         const group = li.querySelector(':scope > [role=group]')!
+        if (directory) {
+          group.setAttribute("hidden","")
+          li.querySelector('[data-rail-fold]')?.remove()
+        }
         arrange(group, all.map(v => item(v)), null)
         return li
       }
@@ -1997,7 +2006,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       railLabel.hidden = !ship.some(li => !li.hidden)
       railOther.hidden = !other.length
       // A Voyage newly shown is never folded away.
-      if (railShown !== shown && mission) expand(missionItems.get(mission)!, true)
+      if (!directory && railShown !== shown && mission) expand(missionItems.get(mission)!, true)
       railShown = shown
       if (focused && document.activeElement !== focused) (focused.isConnected ? focused : rail.hidden ? homeNav : rail).focus({ preventScroll: true })
       rove(tree)

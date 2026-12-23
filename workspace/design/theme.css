@@ -3134,6 +3134,14 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-thread-reader]::backdrop { background:var(--pref-overlay); }
 .development [data-journal] :is([data-read-thread],[data-close-thread]) { display:flex; align-items:center; justify-content:space-between; min-height:var(--desk-target); background:var(--canvas); border:none; color:var(--primary); padding:0; }
 .development [data-close-thread] { position:sticky; top:0; width:100%; }
+/* A long plan's briefing: First mate's note under the title, the selected discussion, then held work and the plan. */
+.development .journey[data-briefing] > [data-plan-note] { max-width:var(--desk-width); margin:var(--talk-space-12) 0; color:var(--ink); font-size:1.1em; overflow-wrap:anywhere; }
+.development .journey[data-briefing] > [data-meta] { max-width:var(--desk-width); color:var(--ink-2); font-size:.9em; }
+.development .journey[data-briefing] [data-plan-goal] { max-width:var(--desk-width); margin:0 0 var(--talk-space-12); color:var(--ink-2); overflow-wrap:anywhere; }
+.development .journey[data-briefing] [data-read-thread][data-selected-discussion] { grid-column:1/-1; width:100%; gap:var(--talk-space-8); text-align:start; padding-block:var(--talk-space-8); border-block:var(--talk-rule) solid var(--divider); }
+.development [data-selected-discussion] > span { display:grid; gap:var(--talk-space-2); min-width:0; }
+.development [data-selected-discussion] strong { color:var(--ink); overflow-wrap:anywhere; }
+.development [data-selected-discussion] small { color:var(--ink-2); font-size:1em; }
 /* Mission detail: the outcome, a one-line summary, and what each Voyage contributes. */
 .development [data-journal=mission] > [data-mission-goal] { max-width:var(--desk-width); margin:var(--talk-space-8) 0 var(--talk-space-16); overflow-wrap:anywhere; }
 .development [data-journal=mission] > [data-mission-goal] > span { display:block; color:var(--ink-2); font:var(--desk-label); margin-bottom:var(--talk-space-4); }
