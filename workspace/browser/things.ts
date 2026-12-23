@@ -11,7 +11,7 @@ export type Thing = { key: string; kind: Kind; name: string; quote?: string }
 type Ready = Extract<JournalView, { state: 'ready' }>
 export const ready = (view: JournalView | null): Ready | undefined => view?.state === 'ready' ? view : undefined
 
-const short = (s: string, most = 80) => s.length > most ? s.slice(0, most - 1).trimEnd() + '…' : s
+export const short = (s: string, most = 80) => s.length > most ? s.slice(0, most - 1).trimEnd() + '…' : s
 // The words of an element as a reader sees them, without its counts, states and hidden text.
 export function wordsOf(el: Element | null | undefined): string {
   if (!el) return ''

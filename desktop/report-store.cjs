@@ -5,10 +5,14 @@
 // sent and names the exact input and key, so a lost answer is asked again and never makes a second.
 // It goes once the Engine's receipt is here.
 //
+// That one write is also what makes unsent words sent. From then on the draft under that key counts
+// as gone, whatever its own file still says, and the report's file stays until the draft's agrees.
+//
 // One on a Page that isn't saved yet waits for it, because a sent report never changes: it names the
 // draft in `draft`, was never sent, and is given the Page's id before it is.
 const fs = require('node:fs')
 const { join } = require('node:path')
+const { randomUUID } = require('node:crypto')
 const unsent = require('./voyage-drafts.cjs')
 const { readJson, writeJson, syncFolder } = require('./private-files.cjs')
 
@@ -21,7 +25,11 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
   const folder = join(hostDir, FOLDER), file = key => join(folder, key + '.json')
   // A kept report never changes, so each is read once.
   const read = new Map(), sending = new Map()
-  let answers = [], cursor, timer, last = [], look
+  let answers = [], cursor, timer, last = [], look, unsaid, tell = () => {}
+  // The Page each draft was saved as, while this runs. And drafts of Pages that were gone before it did.
+  const moved = new Map(), lost = new Set()
+  // What was sent of unsent words, by key: the words, how it went, and the draft as it last stood.
+  const taken = new Map()
 
   function open() {
     check()
@@ -56,14 +64,59 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
     writeJson(file(row.key), row = { ...row, input: named })
     return row
   }
+  const onDraft = place => place.key.startsWith('page:') && uuid(place.key.slice(5)) ? place.key.slice(5) : undefined
+  // Unsent words on a Page that has been saved since are on the Page it became.
+  function placedNow(all) {
+    const found = {}
+    let changed = false
+    for (const [key, d] of Object.entries(all)) {
+      const draft = onDraft(d.place), page = draft && (moved.get(draft) ?? standing(draft))
+      const was = d.place.key, now = 'page:' + page, to = key.startsWith(was + '\n') ? now + key.slice(was.length) : key
+      // Two never become one here: the window, which has both, joins them.
+      if (!page || page === 'draft' || (to !== key && (all[to] || found[to]))) { found[key] = d; continue }
+      moved.set(draft, page)
+      changed = true
+      found[to] = { ...d, place: { ...d.place, key: now } }
+    }
+    return { all: found, changed }
+  }
+  // Unsent words without what was sent of them. What he typed after that stays, under a key of its own.
+  function untaken(all) {
+    const found = {}
+    let changed = false
+    for (const [spot, d] of Object.entries(all)) {
+      const sent = taken.get(d.key)
+      if (!sent) { found[spot] = d; continue }
+      changed = true
+      sent.from = [spot, d]
+      const rest = d.words === sent.words ? '' : d.words.startsWith(sent.words) ? d.words.slice(sent.words.length) : d.words
+      if (rest.trim()) found[spot] = { ...d, key: sent.next ??= randomUUID(), words: rest }
+    }
+    return { all: found, changed }
+  }
+  // One left from an earlier run may go out before any window has read the unsent words.
+  function recall(row) { if (typeof row.words === 'string' && !taken.has(row.key)) taken.set(row.key, { words: row.words }) }
+  // Both, as they are to be kept.
+  function current(all) {
+    const now = untaken(all), then = placedNow(now.all)
+    return { all: then.all, changed: now.changed || then.changed }
+  }
+  // The Engine took none of it, so the draft is as it was. It counts as one again as its report's file goes.
+  function giveBack(key) {
+    const sent = taken.get(key)
+    taken.delete(key)
+    if (sent?.from) unsaid?.put(...sent.from)
+    drop(key)
+  }
   // One send at a time for each report.
   function send(row) {
     const now = sending.get(row.key)
     if (now) return now
+    recall(row)
     const sent = (async () => {
       let said
       try { said = await submit(() => native.createReport(JSON.stringify(row.input), row.key)) } catch { said = undefined }
-      if (said?.state === 'saved' && number(said.report)) { drop(row.key); return { state: 'saved', number: said.report } }
+      if (said?.state === 'saved' && number(said.report)) { if (unsaid?.move() ?? true) drop(row.key); return { state: 'saved', number: said.report } }
       if (said?.state === 'refused' || said?.state === 'unsupported') return { state: 'refused' }
       return { state: 'waiting' }
     })()
@@ -72,19 +125,33 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
   }
 
   // Saved by the Engine, or kept here to send again, or refused and not kept at all.
-  async function create(key, input) {
+  // `words` are his as the window has them.
+  async function create(key, input, words) {
     if (!uuid(key)) throw Error('Invalid report')
     open()
-    const draft = draftOf(input), page = draft && standing(draft)
-    let row = { ship, key, at: Date.now(), refused: false, ...(draft && { draft }), input }
+    // Sent by an earlier press, whose outcome the window hadn't heard. Nothing more goes under that key.
+    const had = taken.get(key)
+    if (had?.said) {
+      const said = await had.said
+      if (said.state === 'saved' || said.state === 'waiting') return { ...said, before: true, words: had.words }
+    }
+    const said = first(key, input, words)
+    if (taken.has(key)) taken.get(key).said = said.catch(() => ({ state: 'failed' }))
+    return said
+  }
+  async function first(key, input, words) {
+    const draft = draftOf(input), page = draft && (standing(draft) ?? (lost.has(draft) ? null : undefined))
+    let row = { ship, key, at: Date.now(), refused: false, ...(draft && { draft }), ...(words && { words }), input }
     writeJson(file(key), row)
+    if (words) taken.set(key, { words })
+    unsaid?.move()
     if (draft) {
       // A view can know of a draft before its first words are kept here.
       if (page === undefined || page === 'draft') return { state: 'waiting', page: true }
       row = settle(row, page)
     }
     const said = await send(row)
-    if (said.state === 'refused') drop(key)
+    if (said.state === 'refused') giveBack(key)
     return said
   }
   // Those the Engine could not be reached for. One it then refuses stays, and is not sent again.
@@ -136,7 +203,7 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
     else found = last
     const seen = new Set(found.map(r => r.attached[0]?.id))
     // One whose answer was lost may be there already. It is still sent again, which settles it.
-    return { state, unreadable: local.unreadable, reports: found.map(r => ({ ...r, answers: answers.filter(a => a.report === r.report) })), waiting: local.rows.filter(r => !seen.has(r.key)) }
+    return { state, unreadable: local.unreadable, moved: Object.fromEntries(moved), reports: found.map(r => ({ ...r, answers: answers.filter(a => a.report === r.report) })), waiting: local.rows.filter(r => !seen.has(r.key)) }
   }
 
   async function hear() {
@@ -158,17 +225,43 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
     picture: async n => (await show(n))?.state === 'ok' ? native.reportPicture(n) : null,
     // What he has not finished writing, of what `ok` accepts.
     drafts(ok) {
-      check()
-      return unsent.open(hostDir, { name: DRAFTS, ok, none: { drafts: {} } })
+      const file = unsent.open(hostDir, { name: DRAFTS, ok, none: { drafts: {} } })
+      let first = true
+      return unsaid = {
+        read() {
+          check()
+          if (first) waiting().rows.forEach(recall)
+          const { all, changed } = current(file.read().drafts)
+          if (changed && !file.keep({ drafts: all })) throw Error('Unsent words not kept')
+          // No view has made a Page yet, so one with no file is one that nobody can save any more.
+          if (first) for (const d of Object.values(all)) if (onDraft(d.place) && standing(onDraft(d.place)) === undefined) lost.add(onDraft(d.place))
+          first = false
+          return all
+        },
+        // A file that can't be read has nothing to move.
+        move() {
+          let was
+          try { was = file.read().drafts } catch { return true }
+          const { all, changed } = current(was)
+          return !changed || file.keep({ drafts: all })
+        },
+        keep(all) { check(); return !!ok({ drafts: all }) && file.keep({ drafts: current(all).all }) },
+        put(spot, draft) { try { file.keep({ drafts: { ...file.read().drafts, [spot]: draft } }) } catch { /* the window still has it */ } },
+      }
     },
-    // The Page a draft became, or null. Its reports can go now.
+    // The Page a draft became, or null. Its reports can go now, and unsent words are on that Page.
     placed(draft, page) {
       for (const row of waiting().rows) if (row.draft === draft) settle(row, page)
+      if (page) moved.set(draft, page)
+      const kept = unsaid?.move() ?? true
+      tell()
+      if (!kept) throw Error('Unsent words not kept')
       if (timer) { clearTimeout(timer); timer = setTimeout(look, 0) }
     },
     // Tells of a report sent late and of the crew's answers.
     watch(changed) {
       let first = true
+      tell = changed
       look = async () => {
         timer = undefined
         if (stopped()) return

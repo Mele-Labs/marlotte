@@ -3,7 +3,7 @@ import { when, type JournalView } from '../components/journal'
 import type { Unfinished } from './unfinished'
 import { node, press, REPORT, said, unsent, type Report, type Reports, type ReportsPort } from './reports'
 import { noteMode } from './note-mode'
-import { find, marksOf, partAt, ready, saying, screenOf, shown, standing, thingAt, type Kind, type Place, type Thing } from './things'
+import { find, marksOf, partAt, ready, saying, screenOf, short, shown, standing, thingAt, type Kind, type Place, type Thing } from './things'
 
 type Note = Report & { kind: Kind }
 type Where = { view: () => JournalView | null; step: () => string | undefined; pages?: () => Promise<Map<string, string> | undefined>; go?: (key: string) => Promise<void> }
@@ -17,6 +17,9 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
   root.append(layer)
   const marks = new Map<string, HTMLButtonElement>()
   const spotOf = (n: { key: string; quote: string; path: string }) => [n.key, n.quote, n.path].join('\n')
+  // Where the one in the box is kept. A Page saved meanwhile has another name.
+  const spotNow = (to: Aimed) => { to.place = { ...to.place, key: drafts.moved.get(to.place.key) ?? to.place.key }; return spotOf(to.place) }
+  const idOf = (to: Aimed) => drafts.key(spotNow(to)) ?? to.id
   const on = (n: { key: string; quote?: string }) => notes.filter(x => x.key === n.key && x.quote === (n.quote ?? ''))
   const locate = (n: { key: string; quote: string }) => find(n, root, at.view(), at.step())
   // The part that was pressed, or the thing it was in once that part isn't drawn.
@@ -113,25 +116,66 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
       screen: screenOf(root, at.view(), at.step()).name, marks: marksOf(hit, root), width: innerWidth, height: innerHeight,
       theme: document.documentElement.dataset.theme ?? '', voyage: v ? { title: v.voyage.title, slug: v.voyage.slug } : null } }
   }
+  let boxed: Aimed | undefined
   const mode = noteMode<Aimed>(root, {
     aim,
-    picture: to => port.picture(to.id),
-    keep: (to, words) => port.note(to.id, words, to.place),
-    words: to => drafts.words(spotOf(to.place)),
-    wrote: (to, words) => drafts.set(spotOf(to.place), words, to.place),
-    sent(to, words) {
-      const rest = drafts.sent(spotOf(to.place), words)
+    picture: to => port.picture(idOf(to)),
+    keep: (to, words) => port.note(idOf(to), words, to.place),
+    words(to) { boxed = to; return drafts.words(spotNow(to)) },
+    wrote: (to, words) => drafts.set(spotNow(to), words, to.place, to.id),
+    sent(to, words, kept) {
+      // He left the box and has it open again: what it shows is settled as he sends it or leaves.
+      if (boxed && boxed !== to && spotNow(boxed) === spotNow(to)) return { rest: '', next: to }
+      const rest = drafts.sent(spotNow(to), idOf(to), kept.words ?? words, kept.before)
       void load()
-      return { rest, next: { ...to, id: crypto.randomUUID() } }
+      boxed = { ...to, id: crypto.randomUUID() }
+      return { rest, next: boxed }
     },
-    id: to => to.id,
-    done: () => merge(),
+    id: idOf,
+    done() { boxed = undefined; merge() },
   })
   const add = (hit: Element, back?: HTMLElement) => mode.start(aim(hit), back)
   // Goes on with one he left, on the same thing and with the same place.
   function finish(n: Note, back?: HTMLElement) {
     const draft = drafts.all.get(spotOf(n))
     if (draft) mode.start({ el: exactly(n) ?? root, name: n.part || n.name, id: crypto.randomUUID(), place: draft.place }, back)
+  }
+
+  // What can be done with one whose thing is gone, or isn't found.
+  function stray(n: Note, box: HTMLDialogElement, row: HTMLElement, why: string): HTMLElement {
+    const line = node('div', '', 'does'), told = node('small', why, 'noteChanged'), draft = drafts.all.get(spotOf(n))
+    const toShip = press('Send it to the Ship', () => {
+      if (!draft) return
+      const { voyage, quote } = draft.place, about = `On “${n.part || n.name}”${quote ? `, at “${quote}”` : ''}${voyage && n.kind !== 'voyage' && n.kind !== 'page' ? ` in ${voyage.title}` : ''}:\n`
+      const place: Place = { ...draft.place, key: 'screen:home', kind: 'screen', name: 'Home', quote: '', was: '', part: '', path: '', screen: 'Home', marks: [], voyage: null }
+      const to = spotOf(place), mine = about.slice(0, Math.max(0, 8000 - draft.words.length)) + draft.words, had = drafts.words(to)
+      if (had.length + mine.length > 7998) { told.textContent = 'Finish the note you left on Home first.'; return }
+      drafts.set(to, had ? had + '\n\n' + mine : mine, place, crypto.randomUUID())
+      drafts.drop(spotOf(n))
+      box.close()
+      mode.start({ el: root, name: 'the Ship', id: crypto.randomUUID(), place })
+    })
+    const copy = press('Copy', () => {
+      const words = node('textarea')
+      words.value = n.words
+      line.append(words)
+      words.select()
+      copy.textContent = document.execCommand('copy') ? 'Copied' : 'Not copied'
+      words.remove()
+      copy.focus()
+    })
+    let sure = false
+    const discard = press('Discard', () => {
+      if (!sure) { sure = true; discard.textContent = 'Discard for good'; return }
+      drafts.drop(spotOf(n))
+      row.remove()
+      merge()
+      box.querySelector('h2')?.focus()
+    })
+    line.append(toShip, copy, discard)
+    const all = node('div')
+    all.append(told, line)
+    return all
   }
 
   // The notes on one thing, beside it, with what the crew answered.
@@ -180,20 +224,21 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     const { kind } = r
     if (!kind) return
     const n = { ...r, kind }, is = standing(n, root, at.view(), pages), go = press(r.draft ? 'Finish it' : 'Go to it', () => void reach(n, box, row)), line = node('div', '', 'does')
+    if (r.draft && is.state === 'gone') return stray(n, box, row, is.said)
     go.dataset.noteGo = ''
     // The app opens another Voyage only from a real press of a button that names it.
     const slug = ['step', 'decision', 'handback', 'voyage'].includes(kind) ? n.key.split(':')[1] : undefined, v = at.view()
     if (slug && v?.state === 'ready' && v.voyage.slug !== slug) { go.dataset.voyageRow = ''; go.dataset.slug = slug }
-    if (is.state === 'gone' && !r.draft) go.disabled = true
+    if (is.state === 'gone') go.disabled = true
     line.append(go, node('small', is.said, 'noteChanged'))
     return line
   }
   // Goes to the thing and opens its notes there. When it can't, the list stays and says so.
   async function reach(n: Note, box: HTMLDialogElement, from: HTMLElement) {
-    if (n.draft && standing(n, root, at.view(), pages).state === 'gone') { box.close(); return finish(n) }
     if (!locate(n)) await at.go?.(n.key).catch(() => {})
     let el: HTMLElement | undefined
     for (let i = 0; i < 20 && !(el = locate(n)); i++) await new Promise(go => setTimeout(go, 50))
+    if (!el && n.draft) return from.querySelector('[data-does]')?.replaceWith(stray(n, box, from, `Marlotte can’t find “${short(n.part || n.name)}”. It may be gone.`))
     if (!el) {
       const told = from.querySelector('[data-note-lost]') ?? node('small', '', 'noteLost')
       told.textContent = `It isn’t showing on ${n.screen} right now.`
@@ -211,6 +256,7 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
 
   async function load() {
     got = await port.list().catch(() => ({ state: 'failed' as const }))
+    if (got.state !== 'failed') drafts.move(got.moved)
     merge()
     pages = notes.some(n => n.kind === 'page') ? await at.pages?.().catch(() => undefined) : undefined
     draw()
@@ -222,6 +268,9 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     kind: place.kind, key: place.key, name: place.name, quote: place.quote, was: place.was, part: place.part, path: place.path, screen: place.screen }))
   const listed = () => got.state === 'failed' ? got : { ...got, reports: [...unsentYet().sort((a, b) => b.at.localeCompare(a.at)), ...got.reports] }
   function merge() {
+    // One on its way is in the list already, as it went.
+    if (got.state !== 'failed') for (const r of got.reports) for (const [spot, d] of [...drafts.all])
+      if (d.key === r.id && !(boxed && spotNow(boxed) === spot)) drafts.sent(spot, r.id, r.words)
     const all = listed()
     notes = (all.state === 'failed' ? unsentYet() : all.reports).filter((r): r is Note => r.type === 'note' && !!r.kind)
     draw()

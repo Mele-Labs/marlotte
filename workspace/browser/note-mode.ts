@@ -38,8 +38,8 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
   // What he has written on this thing and not sent. Each change is kept as he makes it.
   words(at: T): string
   wrote(at: T, words: string): void
-  // `words` are safe. What he typed after them is returned, and the note it belongs to.
-  sent(at: T, words: string): { rest: string; next: T }
+  // Words are safe. What he typed after them is returned, and the note it belongs to.
+  sent(at: T, words: string, kept: Kept): { rest: string; next: T }
   id(at: T): string
   done(): void
 }) {
@@ -125,10 +125,10 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
       const words = field.value
       if (!words.trim()) { again(); return then?.() }
       saving = true
-      const kept = await port.keep(at, words).catch(() => ({ state: 'failed' as const }))
+      const kept = await port.keep(at, words).catch((): Kept => ({ state: 'failed' }))
       saving = false
       const safe = kept.state === 'saved' || kept.state === 'waiting'
-      const { rest, next } = safe ? port.sent(at, words) : { rest: '', next: at }
+      const { rest, next } = safe ? port.sent(at, words, kept) : { rest: '', next: at }
       if (over) return
       if (!safe) {
         hint.textContent = kept.state === 'refused' ? 'The Engine wouldn’t take this note. Your words are still here.' : 'Not saved. Your words are still here. Press Return to try again.'
@@ -137,12 +137,12 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
         return
       }
       field.value = rest
-      const how = kept.state === 'saved' ? `Note ${kept.number} saved${kept.picture ? '' : ' without a picture'}.` : kept.state === 'waiting' && kept.page ? 'Note kept. It goes once this Page is saved.' : 'Marlotte can’t reach the Engine. Your note is kept, and goes when it’s back.'
+      const how = kept.state === 'saved' ? `Note ${kept.number} saved${kept.before || kept.picture ? '' : ' without a picture'}.` : kept.state === 'waiting' && kept.page ? 'Note kept. It goes once this Page is saved.' : 'Marlotte can’t reach the Engine. Your note is kept, and goes when it’s back.'
       if (rest && !then) {
         at = next
         field.dataset.noteWords = port.id(at)
         delete hint.dataset.failed
-        hint.textContent = how + ' These words came after it. Return sends them.'
+        hint.textContent = kept.before ? how + ' You changed the words after that. Return sends these as a new note.' : how + ' These words came after it. Return sends them.'
         return draw()
       }
       again(kept.state === 'waiting' ? how : '')

@@ -71,7 +71,7 @@ contextBridge.exposeInMainWorld('development', {
   },
   // The owner's notes and reports, which the Engine keeps.
   ...(process.argv.includes('--reports') && { reports: {
-    start: place => ipc.invoke('report-start', place),
+    start: (place, id) => ipc.invoke('report-start', place, id),
     save: report => sent(report?.id, report?.words) ? ipc.invoke('report-save', report) : Promise.resolve({ state: 'failed' }),
     picture: id => ipc.invoke('report-picture', id),
     note: (id, words, place) => sent(id, words) ? ipc.invoke('report-note', id, words, place) : Promise.resolve({ state: 'failed' }),

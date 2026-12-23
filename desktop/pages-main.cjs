@@ -100,7 +100,7 @@ function pages({ native, ship, hostDir, check, submit, stopped, placed = () => {
     catch (error) { if (error.code !== 'ENOENT') throw error }
     settled.set(id, standing)
   }
-  const tell = (id, page) => { try { placed(id, page) } catch { /* asked for again by `standing` */ } }
+  const tell = (id, page) => { try { placed(id, page); return true } catch { return false } }
   // The Page a draft stands on, 'draft' while it has none, or null once it was discarded.
   // Undefined for one that this run has not seen and that has no file.
   function standing(id) {
@@ -356,8 +356,9 @@ function pages({ native, ship, hostDir, check, submit, stopped, placed = () => {
     const same = d.title === saved.title && parts.length === saved.paragraphs.length &&
       parts.every((p, i) => p.id === saved.paragraphs[i].id && p.text === saved.paragraphs[i].text)
     const standing = { page: saved.page, base: saved.revision }
-    if (!d.page) tell(id, saved.page)
-    if (same) drop(id, standing)
+    // A draft that notes could not be told of keeps its file, which says what it became.
+    const told = !!d.page || tell(id, saved.page)
+    if (same && told) drop(id, standing)
     else store({ pending: null, conflict: null, draft: { ...d, ...standing, parts } })
     return pending.keys
   }

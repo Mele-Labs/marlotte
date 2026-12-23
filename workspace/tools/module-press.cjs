@@ -401,11 +401,11 @@ async function unsent(browser,width,theme){
     const native={...crew.native,async createReport(...args){ if (slow) await new Promise(go=>setTimeout(go,slow)); return crew.native.createReport(...args) }}
     const steps=[{id:'wake',role:'engineer',status:'held',title:'Resume after restart'},{id:'review',role:'first-mate',status:'waiting',title:'Independent review'}]
     let page, context
-    const store=reportStore({native,ship:'demo',hostDir:root,check(){},submit:write=>write(),stopped:()=>false})
-    const host=reports({store,build:{version:'1',channel:'test',commit:'abc'},parts,log:history(),engineHome:root,capture:()=>page.screenshot({type:'jpeg'})})
+    const main=()=>reports({store:reportStore({native,ship:'demo',hostDir:root,check(){},submit:write=>write(),stopped:()=>false}),build:{version:'1',channel:'test',commit:'abc'},parts,log:history(),engineHome:root,capture:()=>page.screenshot({type:'jpeg'})})
+    const host=main()
     const visit=async()=>{ await context?.close(); ({page,context}=await open(browser,{width,height:800,theme,crew:null,statusOnly:true,journal:showing([v('build','Deliver messages','ship')],'build',{steps,decisions:[],sitting:undefined}),feedback:(name,...args)=>host[name]({},...args)})) }
     const at={
-      visit, crew, host,
+      visit, crew, host, outbox:()=>fs.readdirSync(path.join(root,'report-outbox-v1')).length,
       get page(){ return page },
       get field(){ return page.locator('[data-note-mode] textarea') },
       start:()=>page.evaluate(()=>window.__press.menu('do:note')),
@@ -498,6 +498,56 @@ async function unsent(browser,width,theme){
     await at.field.focus(); await at.page.keyboard.press('Enter')
     await at.until(()=>at.crew.reports.length===1)
     assert.equal(at.crew.reports[0].note,'Mine')
+  })
+  const listing=async at=>{ await at.page.evaluate(()=>window.__press.menu('do:feedback')); const list=at.page.locator('dialog[data-panel]'); await list.locator('[data-report-list]').waitFor(); return list }
+  await part('A note is sent once, however the window ends while it goes',async at=>{
+    await at.box(); await at.page.keyboard.type('Only once'); await at.page.keyboard.press('Enter')
+    await at.until(async()=>at.outbox()===1)
+    await at.visit()
+    await at.until(()=>at.crew.reports.length===1)
+    await at.until(async()=>!Object.keys(await at.host.drafts()).length)
+    const list=await listing(at)
+    assert.deepEqual([await list.getByText('Only once').count(),await list.getByText('Not finished').count()],[1,0])
+    assert.equal(at.crew.reports.length,1)
+  },900)
+  await part('A note sent while the box was closed is not sent again, and changed words are a new one',async at=>{
+    await at.box(); await at.page.keyboard.type('First words'); await at.page.keyboard.press('Enter')
+    await at.until(()=>at.outbox()===1)
+    await at.page.keyboard.press('Escape')
+    await at.box(); assert.equal(await at.field.inputValue(),'First words')
+    await at.page.keyboard.press('End'); await at.page.keyboard.type(' and more'); await at.page.keyboard.press('Enter')
+    await at.page.getByText('You changed the words after that').waitFor()
+    assert.deepEqual([at.crew.reports.length,await at.field.inputValue()],[1,'First words and more'])
+    await at.page.keyboard.press('Enter')
+    await at.until(()=>at.crew.reports.length===2)
+    assert.deepEqual(at.crew.reports.map(r=>r.note),['First words','First words and more'])
+    await at.until(async()=>!Object.keys(await at.host.drafts()).length)
+  },1500)
+  await part('One on something that is gone goes to the Ship, or is copied or discarded',async at=>{
+    const place=(key,kind,name,voyage)=>({key,kind,name,quote:'',was:'',part:'',path:'',screen:'Overview',marks:[],width:9,height:9,theme:'',voyage})
+    const old={title:'Old charts',slug:'old'}, on=(p,words)=>({[p.key+'\n\n']:{key:require('node:crypto').randomUUID(),words,at:'2026-12-23T10:00:00Z',place:p}})
+    assert.equal(at.host.keep({},{...on(place('step:old:tide','step','Tide tables',old),'Which tide?'),...on(place('step:build:cut','step','Cut step',{title:'Deliver messages',slug:'build'}),'Why cut?')}),true)
+    await at.visit()
+    let list=await listing(at)
+    const row=words=>list.locator('li',{has:at.page.locator('summary',{hasText:words})}), press=(words,name)=>row(words).getByRole('button',{name,exact:true}).click()
+    await row('Which tide?').locator('summary').click(); await press('Which tide?','Finish it')
+    await row('Which tide?').getByText('Marlotte can’t find “Tide tables”').waitFor()
+    if (shots) await at.page.screenshot({path:path.join(shots,`${width}-${theme}-gone.png`)})
+    await press('Which tide?','Send it to the Ship')
+    await at.field.waitFor()
+    assert.equal(await at.field.inputValue(),'On “Tide tables” in Old charts:\nWhich tide?')
+    if (shots) await at.page.screenshot({path:path.join(shots,`${width}-${theme}-to-ship.png`)})
+    await at.page.keyboard.press('Enter')
+    await at.until(()=>at.crew.reports.length===1)
+    assert.equal(at.crew.reports[0].note,'On “Tide tables” in Old charts:\nWhich tide?')
+    list=await listing(at)
+    await row('Why cut?').locator('summary').click()
+    await row('Why cut?').getByText('This step is no longer in the plan.').waitFor()
+    await press('Why cut?','Copy'); await row('Why cut?').getByRole('button',{name:'Copied'}).waitFor()
+    await press('Why cut?','Discard'); assert.equal(await row('Why cut?').count(),1)
+    await press('Why cut?','Discard for good')
+    await at.until(async()=>!Object.keys(await at.host.drafts()).length)
+    assert.equal(await row('Why cut?').count(),0)
   })
   if (failed.length) throw Error(`${failed.length} failed at ${width}`)
 }
