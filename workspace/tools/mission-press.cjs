@@ -2007,7 +2007,7 @@ if (require.main === module) (async () => {
       check('context and turn counts are separate and keep zero', (await info.innerText()).includes('1,240 in · 0 out') &&
         await info.locator('meter').getAttribute('value') === '48000')
       check('only a working session moves its signal, never the step', await motion() === 'crew-signal' &&
-        await page.locator('.journey').evaluate(el => el.getAnimations({ subtree: true }).every(a => a.effect.target.closest('.life-picture, [data-session-readout]')) && [...el.querySelectorAll('.life-picture > div')].every(ship => !ship.getAnimations().length)), await motion())
+        await page.locator('.journey [data-life=voyage]').evaluate(art => { const el = art.closest('.journey'); return el.getAnimations({ subtree: true }).every(a => a.effect.target.closest('.life-picture, [data-session-readout]')) && [...el.querySelectorAll('.life-picture > div')].every(ship => !ship.getAnimations().length) }), await motion())
       const signalLine = page.locator('[data-role-session] strong')
       const read = {kind:'tool',name:'Read',running:true,subject:'private-path'}
       await refresh({thread:[read,{kind:'tool',name:'Bash',running:false}]})
