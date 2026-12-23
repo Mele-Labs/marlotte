@@ -218,12 +218,18 @@ test('conversation', { timeout: 240_000 }, async t => {
   assert.equal((await said()).filter(([, body]) => body === 'Are you there?').length, 1)
 
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.items.some(i => i.unrecorded))`, 'all of it kept')
+  // Words not sent are there when it opens again.
+  await me.write(box, 'And one more thing')
+  await wait(200)
   const lines = p => p.order.map(id => p.items.find(i => i.id === id)).map(i => [i.kind, i.text ?? i.name, i.output, i.unrecorded])
   const before = lines(await page())
   await me.quit()
   me = await open('own')
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.reading)`, 'what was said')
   assert.deepEqual(lines(await page()), before)
+  await me.evaluate(`document.querySelector('[data-place=home]').click()`)
+  await me.until(`document.querySelector('[data-home-ask] textarea')?.value === 'And one more thing'`, 'the unsent words')
+  await me.evaluate(`{ const f = document.querySelector('[data-home-ask] textarea'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })) }`)
   // Written on Home, it opens the conversation.
   await me.evaluate(`document.querySelector('[data-place=home]').click()`)
   await me.until(`document.querySelector('[data-home-ask] textarea')?.getClientRects().length`, 'the box on Home')
@@ -231,7 +237,7 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.write('[data-home-ask] textarea', 'what have I said?')
   await me.run('key', ['Return'])
   await me.until(`document.querySelector('[data-own=first-mate]')?.getClientRects().length`, 'the conversation')
-  await me.says('ask me')
+  await me.says('what have I said?')
   const told = (await idle()).items.at(-1).text
   for (const words of ['Hello', 'change notes', 'ask me']) assert.match(told, new RegExp('^- ' + words + '$', 'm'))
   await me.shot('7-again')

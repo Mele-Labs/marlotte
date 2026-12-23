@@ -778,6 +778,9 @@ function serve(journal, handle, broadcast, { engine, roles }) {
       return out.canceled ? undefined : out.filePaths[0]
     },
   })
+  const drafts = require('./voyage-drafts.cjs'), unsent = drafts.open(journal.crew.hostDir, drafts.conversations)
+  handle('own-draft-read', (_, name) => unsent.read()[name] ?? null)
+  handle('own-draft-keep', (_, name, draft) => { const { [name]: _was, ...others } = unsent.read(); return unsent.keep(draft === null ? others : { ...others, [name]: draft }) })
   handle('own-page', (_, name, since) => own.page(name, since))
   handle('own-files', (_, name, query) => own.files(name, query))
   handle('own-act', (sender, request) => own.act(request, BrowserWindow.fromWebContents(sender)))

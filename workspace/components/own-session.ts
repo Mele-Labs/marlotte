@@ -24,9 +24,12 @@ export type OwnPage = {
 }
 // What the owner has open beside the conversation. First mate is told its name and id.
 export type OwnAbout = { kind: 'Mission' | 'Voyage' | 'Page' | 'Decision' | 'Result'; id: string; name: string }
+export type OwnDraft = { text: string; about?: OwnAbout }
 export type OwnPort = {
   page(role: string, since?: number): Promise<OwnPage>
   files(role: string, query: string): Promise<string[]>
+  // What is in the message box, kept on this Mac until it is sent.
+  draft: { read(role: string): Promise<OwnDraft | null>; keep(role: string, draft: OwnDraft | null): Promise<boolean> }
   act(request: { action: string; role: string; [more: string]: unknown }): Promise<{ ok?: boolean; refused?: string; why?: string } | false>
   changed(fn: () => void): () => void
 }

@@ -1,5 +1,5 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
-import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
+import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnDraft, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
 
 // The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
 // `place` moves it there. The host gives it a height and nothing else: what was said scrolls inside,
@@ -92,6 +92,33 @@ export function ownConversation(port: OwnPort, name: string) {
       } while (again)
     } finally { reading = false }
   }
+  // ---- Unsent words ----
+  // Kept as they are written. Words on their way are kept too, until they are known to have gone.
+  let going = '', kept = 'null', had = false, keeping = false, unkept = false
+  const draft = (): OwnDraft | null => { const text = [going, field.value].filter(Boolean).join('\n'); return text.trim() ? { text, ...(about ? { about } : {}) } : null }
+  async function keep() {
+    if (keeping || !had) return
+    keeping = true
+    for (let now = draft(); JSON.stringify(now) !== kept; now = draft()) {
+      if (await port.draft.keep(name, now).catch(() => false) !== true) {
+        if (!unkept) feedback.textContent = 'Marlotte can’t keep these words on this Mac. Send them or copy them before you quit.'
+        unkept = true
+        break
+      }
+      kept = JSON.stringify(now)
+      unkept = false
+    }
+    keeping = false
+  }
+  // Read once, before anything is kept, so what was there is never written over unread.
+  void port.draft.read(name).then(was => {
+    had = true
+    kept = JSON.stringify(was)
+    if (was?.about && !about) say(was.about)
+    if (was?.text) field.value = [was.text, field.value].filter(Boolean).join('\n')
+    controls()
+  }, () => { feedback.textContent = 'Marlotte couldn’t read the words you hadn’t sent. They’re still on this Mac.' })
+
   const busy = () => !!page && ['starting', 'working', 'waiting'].includes(page.state)
   function controls() {
     const words = !!field.value.trim() || images.length > 0
@@ -99,6 +126,7 @@ export function ownConversation(port: OwnPort, name: string) {
     // One button: Stop while it works, until there are words to send.
     sendButton.hidden = busy() && !words
     stopButton.hidden = !busy() || words
+    void keep()
   }
 
   const refusals: Record<string, string> = { project: 'Choose a project first.', start: 'Not sent. Your words are still here.', record: 'Not sent: Marlotte’s Engine didn’t record it. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '' }
@@ -118,7 +146,8 @@ export function ownConversation(port: OwnPort, name: string) {
     if ((!field.value.trim() && !images.length) || !page) return
     // Sending is reason enough to ask where. The words wait in the box.
     if (!page.project && !await act({ action: 'project' })) return
-    const text = field.value, sent = images, open = about
+    // What it is about stays with the words until they have gone.
+    const text = going = field.value, sent = images, beside = about
     pinned = true
     last = 0
     if (el.dataset.view === 'box') { el.dataset.view = 'whole'; started?.() }
@@ -128,7 +157,10 @@ export function ownConversation(port: OwnPort, name: string) {
     offer()
     controls()
     // Words that didn't go come back, before anything typed since.
-    if (await act({ action: 'send', text, images: sent.map(i => i.src), names: sent.map(i => i.name), ...(open ? { about: open } : {}) })) return
+    const sentOn = await act({ action: 'send', text, images: sent.map(i => i.src), names: sent.map(i => i.name), ...(beside ? { about: beside } : {}) })
+    going = ''
+    // It went with those words. The next ones are about whatever is open then.
+    if (sentOn) return say(about === beside ? undefined : about)
     field.value = [text, field.value].filter(Boolean).join('\n')
     images = [...sent, ...images]
     paintPictures()
@@ -316,7 +348,7 @@ export function ownConversation(port: OwnPort, name: string) {
   })
   port.changed(() => { if (shown()) void refresh() })
   const show = async () => { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) }
-  function say(next?: OwnAbout) { about = next; tag.innerHTML = next ? ownAboutHTML(next, true) : '' }
+  function say(next?: OwnAbout) { about = next; tag.innerHTML = next ? ownAboutHTML(next, true) : ''; void keep() }
   return {
     el,
     place(host: HTMLElement, view: 'whole' | 'box' = 'whole', then?: () => void) {

@@ -3842,6 +3842,8 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const mate = role(firstMate)
     let prev = ask.firstElementChild
     if (home.hidden || !pane.hidden || !mate || (mate.status === 'nobody' && !mate.own)) return ask.replaceChildren()
+    // The conversation's own box. What is sent from here is answered there.
+    if (mate.own && port!.own) return talk(firstMate).place(ask, 'box', () => void visit(firstMate).then(() => talk(firstMate).start()))
     // A messaging-only First mate takes no unscoped message: the host refuses a send
     // without a work key and conversation. Home offers its Voyage chat instead, only
     // while the role's scope names exactly the selected open Voyage and its work.
@@ -4185,12 +4187,6 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const task = port!.act({ action: 'send', role: name, text, ...(local ? { local, generation: r!.generation! } : {}), ...(target ? { conversation: target.conversation } : {}) })
     said.delete(key)
     void task.then(out => {
-      if (r?.own && !pane.contains(field)) {
-        // Said from Home: the conversation is where the answer comes, and where words that didn't go wait.
-        const went = out && out.ok
-        if (went) { drafts.set(key, ''); field.value = '' }
-        return void visit(name).then(() => { if (!went) { talk(name).start({ text }); drafts.set(key, '') } })
-      }
       if (key === draftKey(name)) sent(name, key, out, (edits.get(key) ?? 0) !== edit)
       // Only the words that went: any typed meanwhile, here or after a switch
       // of role, stay in the field and the draft, even if they read the same.
