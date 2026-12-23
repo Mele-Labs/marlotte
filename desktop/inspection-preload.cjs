@@ -204,7 +204,6 @@ if (process.argv.includes('--operator-view')) {
     function leave(id, text) {
       left.delete(id)
       if (text) left.set(id, text)
-      if (left.size > 30) left.delete(left.keys().next().value)
     }
     function edit(field) {
       const editor = editorShown()

@@ -170,8 +170,9 @@ function fromNotion(rows: Row[]) {
   }
 }
 // Rich text from another app, as blocks and what is styled in them. Nothing of it is kept but
-// words, kinds and links. Undefined when it says no more than its plain text does.
-function readHTML(html: string): Row[] | undefined {
+// words, kinds and links. Undefined when it says no more than its plain text does, and 'long' as
+// soon as it has more than `most` letters, however much is left to read.
+function readHTML(html: string, most: number): Row[] | 'long' | undefined {
   if (!html) return
   // Notion's is its Markdown, drawn. Its to-dos, line breaks and callouts are still written as text.
   const notion = /<!--\s*notionvc:/.test(html)
@@ -182,8 +183,11 @@ function readHTML(html: string): Row[] | undefined {
   const all = [...page.body.querySelectorAll<HTMLElement>('*')]
   if (!notion && !all.some((el) => el.matches('table,b,strong,i,em,s,del,strike,code,pre,hr,a[href],li,h1,h2,h3,h4,h5,h6,blockquote') || heavy(el) || css(el, 'font-style') === 'italic')) return
   const rows: Row[] = []
-  let row: Row | undefined, text: Rich = { text: '', marks: [] }
+  let row: Row | undefined, text: Rich = { text: '', marks: [] }, spent = 0
+  // Some of what Notion writes is cut out again below.
+  const spend = (letters: number) => { if ((spent += letters) > (notion ? 2 * most : most)) throw 'long' }
   const end = () => {
+    if (wellFormed(text.text)) spend(text.text.trim().length)
     const from = text.text.length - text.text.trimStart().length, to = text.text.trimEnd().length
     if (row?.kind === 'code') {
       rows.push({ ...row, text: text.text.replace(/\n$/, '') })
@@ -201,6 +205,7 @@ function readHTML(html: string): Row[] | undefined {
     if (x instanceof Text || x.nodeType === 3) {
       const data = pre ? x.nodeValue! : notion ? x.nodeValue!.replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n') : x.nodeValue!.replace(/\s+/g, ' ')
       text = joinRich(text, styled(/\s$/.test(text.text) && !pre ? data.trimStart() : data, on))
+      if (text.text.length > 2 * most) throw 'long'
       return
     }
     if (x.nodeType !== 1) return
@@ -262,14 +267,21 @@ function readHTML(html: string): Row[] | undefined {
         walk(cell, cell.tagName === 'TH' ? [...on, { kind: 'bold' }] : on)
         end()
         const parts = rows.splice(from).map((x): Rich => ({ text: x.text.replaceAll('\n', ' '), marks: x.marks ?? [] }))
-        return parts.length ? parts.reduce((a, b) => joinRich(a, ' ', b)) : { text: '', marks: [] }
+        return joinRich(...parts.flatMap((x, n) => (n ? [' ', x] : [x])))
       })
-      if (cells.some((c) => c.text.trim())) lines.push(cells.reduce((a, b) => joinRich(a, BETWEEN, b)))
+      if (!cells.some((c) => c.text.trim())) continue
+      spend(BETWEEN.length * (cells.length - 1))
+      lines.push(joinRich(...cells.flatMap((c, n) => (n ? [BETWEEN, c] : [c]))))
     }
-    if (lines.length) rows.push({ kind: 'paragraph', ...lines.reduce((a, b) => joinRich(a, '\n', b)) })
+    if (lines.length) rows.push({ kind: 'paragraph', ...joinRich(...lines.flatMap((x, n) => (n ? ['\n', x] : [x]))) })
   }
-  walk(page.body, [])
-  end()
+  try {
+    walk(page.body, [])
+    end()
+  } catch (error) {
+    if (error === 'long') return error
+    throw error
+  }
   if (notion) fromNotion(rows)
   return rows.some((r) => wellFormed(r.text)) ? rows.filter((r) => wellFormed(r.text)).map((r) => ({ ...r, text: r.text.replaceAll('\0', '') })) : undefined
 }
@@ -732,13 +744,15 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
   // Pasted lines become blocks, in one step of undo. Blank ones hold no text.
   // In a list, lines go on as items only when none of them has a mark of its own.
   function paste(data: DataTransfer, before: Place) {
-    const raw = data.getData('text/plain').replace(/\r\n?/g, '\n').replaceAll('\0', ''), ours = readRows(data.getData(COPIED)), copied = ours ?? readHTML(data.getData('text/html'))
+    const raw = data.getData('text/plain').replace(/\r\n?/g, '\n').replaceAll('\0', ''), ours = readRows(data.getData(COPIED))
+    const most = refused ? Math.max(BYTES, bytes(now())) : Infinity, html = ours ?? readHTML(data.getData('text/html'), most), copied = html === 'long' ? undefined : html
     // An address pasted over words is a link on them.
     const href = /^\s*(https?:\/\/|mailto:|marlotte:)\S+\s*$/i.test(raw) && !collapsed(before) && before.anchor.key === before.focus.key ? linkTo(raw) : undefined
     if (href && now().blocks[index(now(), before.focus.key)].kind !== 'code') return style(before, { kind: 'link', href }, true)
-    const gone = cut(now(), ordered(before)), { doc: rest, at: { key, at } } = raw || copied ? offLine(gone.doc, gone.at) : gone, i = index(rest, key), b = rest.blocks[i]
+    const gone = cut(now(), ordered(before)), { doc: rest, at: { key, at } } = raw || html ? offLine(gone.doc, gone.at) : gone, i = index(rest, key), b = rest.blocks[i]
     // Code takes what is pasted as it is.
     if (b.kind === 'code') return raw && put(raw, before, 'paste')
+    if (html === 'long') return refused!()
     const head = cutRich(b, 0, at), tail = cutRich(b, at)
     const lines = copied ?? readLines(raw.split('\n')).map((r) => (r.kind === 'code' ? r : { ...r, ...readWords(r.text) }))
     const several = copied ? copied.length > 1 || (!ours && copied[0].kind === 'paragraph') : raw.includes('\n')

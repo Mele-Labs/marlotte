@@ -1944,6 +1944,20 @@ on a second line with snake_case_name and 2 * 3 * 4</p>
       await paste(mark, ''); await is(n('an empty copy does nothing'), 'Paragraph:One two')
       await s.close()
     })
+    await part('a table too long', async () => {
+      const s = await noted(), { page } = s, keys = page.keyboard, table = (rows, cell) => '<table>' + ('<tr>' + ('<td>' + cell + '</td>').repeat(10) + '</tr>').repeat(rows) + '</table>', tsv = (rows, cell) => (Array(10).fill(cell).join('\t') + '\n').repeat(rows)
+      const md = '| a | b |\n|---|---|\n' + ('| ' + Array(10).fill('cell 1').join(' | ') + ' |\n').repeat(3000), was = async () => (await s.kinds())
+      const press = async (html, plain) => { if (html) await clip(page, html, plain); else await page.evaluate(x => navigator.clipboard.writeText(x), plain); const from = Date.now(); await keys.press('Meta+v'); await page.evaluate(() => 0); return Date.now() - from }
+      await s.block.first().click(); await keys.press('End'); const before = await was()
+      for (const [name, html, plain] of [['of 3,000 rows', table(3000, 'cell 1'), tsv(3000, 'cell 1')], ['of single letters', table(3000, 'a'), tsv(3000, 'a')], ['in Markdown', undefined, md]]) {
+        const took = await press(html, plain); console.log('  ' + name + ': ' + took + ' ms')
+        check('a table ' + name + ' is refused at once', took < 1500 && await s.told('Nothing was pasted. This Page would be too long to save.') && await was() === before, took)
+      }
+      const took = await press(table(600, 'cell'), tsv(600, 'cell')); console.log('  that fits: ' + took + ' ms')
+      check('one that fits is pasted', took < 3000 && (await was()).split('cell').length === 6001, took); await s.undo(); check('in one undo', await was() === before)
+      await keys.press('Enter'); await keys.type('```'); await press(table(1000, 'cell'), tsv(1000, 'cell')); check('code takes its plain text, which fits', (await was()).split('cell').length === 10001)
+      await s.close()
+    })
     await part('tables pasted', async () => {
       const s = await noted(), { page, is } = s, keys = page.keyboard, fresh = async () => { const id = s.engine.write('Rota', 'One'); await s.list(); await s.pane.locator('[data-page="' + id + '"]').click(); await s.told('Saved'); await s.block.first().click(); await keys.press('End') }
       const cells = '<table><caption>Watches</caption><tr><td><p>Ana</p><p>Bo</p></td><td>x<br>y</td></tr><tr><td>  </td><td></td></tr><tr><td><i>Cy</i></td><td>z</td></tr></table>'
@@ -2116,13 +2130,13 @@ on a second line with snake_case_name and 2 * 3 * 4</p>
     })
     await part('opened again, more than go at once', async () => {
       const engine = pagesEngine(), first = await visit({ engine }), { page, pane } = first, keys = page.keyboard; engine.off = true
-      for (let i = 0; i < 8; i++) { await first.list(); await pane.locator('[data-new-page]').click(); await first.title.waitFor(); await keys.type('Page ' + i); await first.block.first().click(); await keys.type('Words ' + i); await page.waitForFunction(() => document.querySelector('[data-page-editor]')?.dataset.draft === 'kept')}
+      for (let i = 0; i < 40; i++) { await first.list(); await pane.locator('[data-new-page]').click(); await first.title.waitFor(); await keys.type('Page ' + i); await first.block.first().click(); await keys.type('Words ' + i); await page.waitForFunction(() => document.querySelector('[data-page-editor]')?.dataset.draft === 'kept')}
       await first.close(); engine.off = false
       const s = await visit({ engine, hostDir: first.hostDir }), left = () => fs.readdirSync(path.join(s.hostDir, 'page-drafts-v1')).length
-      for (let i = 0; i < 60 && left(); i++) await s.page.waitForTimeout(500)
+      await s.page.clock.install(); for (let i = 0; i < 120 && left(); i++) { await later(s, 11); await s.page.waitForTimeout(60) }
       const all = [...engine.pages.values()].map(v => v.length + v[0].version.title).sort().join()
-      check('eight drafts are all saved in time, once each', !left() && all === '1Page 0,1Page 1,1Page 2,1Page 3,1Page 4,1Page 5,1Page 6,1Page 7', [left(), all])
-      const e = await s.errors(); check('eight drafts raise no error', !e[0].length && !e[1], e); await s.close()
+      check('forty drafts are all saved in time, once each', !left() && all === Array.from({ length: 40 }, (_, i) => '1Page ' + i).sort().join(), [left(), all])
+      const e = await s.errors(); check('forty drafts raise no error', !e[0].length && !e[1], e); await s.close()
     })
     // The window is gone at once, with no chance to save, and another opens on the same Mac.
     for (const when of ['a new Page', 'an edit', 'a join', 'two that clash', 'a save with no answer', 'the Engine away', 'opened first', 'a script'] ) await part('opened again, ' + when, async () => {

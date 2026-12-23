@@ -122,12 +122,13 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft 
   const isHis = d => allowed(d.id).includes(named(d))
   // `his` is this text's own permit, which only the preload or a save it let out can give. The
   // permit is written first and still names the text it follows, so whichever draft a crash leaves
-  // is known. Without one a draft waits for his press, so nothing else depends on it.
+  // is known. Any other text has none, even one he left before: he may have taken words out since.
+  // Without one a draft waits for his press, so nothing else depends on it.
   function store(row, his = false) {
     const { id } = row.draft, had = allowed(id), now = named(row.draft)
     try {
       const before = had.length ? load(id) : undefined, was = before && named(before.draft)
-      const next = [...new Set([...had.filter(x => x === was), ...(his || had.includes(now) ? [now] : [])])]
+      const next = [...new Set([...had.filter(x => x === was), ...(his ? [now] : [])])]
       if (!isDeepStrictEqual(next, had)) {
         ours(permits)
         writeJson(permit(id), next)

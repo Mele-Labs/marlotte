@@ -721,6 +721,11 @@ test('a draft is known as his only by the word of the preload, and only as he le
   for (const word of [undefined, false, 1, 'true', {}]) { host.keep(null, mine, undefined, word); assert.deepEqual(await his(), [undefined, undefined], String(word)) }
   host.keep(null, mine, undefined, true); assert.deepEqual(await his(), [true, true])
   host.keep(null, mine); assert.deepEqual(await his(), [true, true], 'the same text kept again is still his')
+  // Text he left before and has since changed is not his again because a script keeps it once more.
+  const cut = { ...mine, parts: [{ ...mine.parts[0], text: 'Min' }] }
+  host.keep(null, cut, undefined, true); assert.deepEqual(await his(), [true, true])
+  host.keep(null, mine); assert.deepEqual(await his(), [undefined, undefined], 'older words put back')
+  host.keep(null, cut); assert.deepEqual(await his(), [undefined, undefined], 'nor by going back and forth')
   // Other words, blocks, title or revision under the same name are not, as when an older build writes them.
   for (const change of [{ title: 'Other' }, { parts: [{ ...mine.parts[0], text: 'Mallory' }] }, { parts: [] }, { parts: [{ ...mine.parts[0], id: null }] }]) {
     host.keep(null, mine, undefined, true); host.keep(null, { ...mine, ...change }); assert.deepEqual(await his(), [undefined, undefined], JSON.stringify(change))
