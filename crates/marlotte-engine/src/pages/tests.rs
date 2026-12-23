@@ -414,3 +414,6 @@ fn ship_boundary_and_withdrawal_before_read_transaction() {
         ErrorCode::NotFound
     );
 }
+
+#[path = "editor.rs"]
+mod editor;
