@@ -315,6 +315,8 @@ type Writing = Editing & {
   note: string
   failed: boolean
   pending: boolean
+  // The Engine can't save Pages until it is updated.
+  old?: boolean
   sending?: Promise<void>
   conflict?: PageVersion
 }
@@ -431,7 +433,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
 
   // Called from the press itself, which is what lets the save through.
   function save(w: Writing, mine = false) {
-    if (w.sending) return
+    if (w.sending || w.old) return
     if (!mine && !w.pending) {
       if (!w.doc.title.trim()) {
         w.note = 'Add a title to save.'
@@ -459,6 +461,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         w.conflict = said.state === 'conflict' ? said.current : ['unsent', 'unkept', 'stale'].includes(said.state) ? from : undefined
         w.pending = said.pending ?? w.pending
         w.note = said.state === 'conflict' ? '' : notSaved(said)
+        w.old = said.state === 'unsupported'
       }
       // The host may have moved the draft on, so this text is kept again.
       if (dirty(w) && !w.conflict) w.kept = undefined
@@ -476,8 +479,10 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   function statusOf(w: Writing) {
     if (w.sending) return 'Saving…'
     if (w.failed) return 'Not saved, and Marlotte couldn’t keep a draft on this Mac. Copy your text before you quit.'
+    if (w.old) return (w.pending ? 'Not confirmed as saved. ' : '') + 'This Engine needs an update before it can save Pages.' +
+      (onMac(w) ? ' Your draft is safe on this Mac.' : '') + ' After the update, open this Page again to save.'
+    if (w.pending) return (w.note || 'Not confirmed as saved.') + (onMac(w) ? ' Your text is safe on this Mac. Trying again won’t make a second copy.' : '')
     if (w.note) return w.note
-    if (w.pending) return 'Not confirmed as saved.'
     if (dirty(w)) return onMac(w) ? 'Draft on this Mac' : KEEPING
     return w.page ? 'Saved' : ''
   }
@@ -511,18 +516,21 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     refreshStatus = () => {
       const said = statusOf(w)
       if (status.textContent !== said) {
-        // The same news after every pause isn't read out again.
-        status.setAttribute('aria-live', said === KEEPING || said === heard ? 'off' : 'polite')
-        if (said !== KEEPING) heard = said
+        // Nothing is read out while typing, nor the same news again after every pause.
+        const quiet = said === KEEPING || (!!rest && !w.note)
+        status.setAttribute('aria-live', quiet || said === heard ? 'off' : 'polite')
+        if (!quiet) heard = said
         status.textContent = said
       }
-      status.toggleAttribute('data-note', !w.sending && (w.failed || w.pending || !!w.note))
+      status.toggleAttribute('data-note', !w.sending && (w.failed || w.pending || !!w.old || !!w.note))
+      status.toggleAttribute('data-long', !w.sending && (w.failed || w.pending || !!w.old))
+      status.toggleAttribute('data-unsaved', dirty(w) && !w.sending)
       box.dataset.pageEditor = press.dataset.pageSave = w.id
       press.textContent = w.pending ? 'Try again' : 'Save'
       // With nothing to save there is no Save, and the caret goes back to the text.
       const idle = !!w.conflict || !(dirty(w) || w.sending)
       if (idle && !w.conflict && document.activeElement === press) (field ?? box.querySelector('textarea'))?.focus({ preventScroll: true })
-      press.hidden = idle
+      press.hidden = idle || !!w.old
       if (w.sending) press.setAttribute('aria-disabled', 'true')
       else press.removeAttribute('aria-disabled')
       drop.hidden = !dirty(w) || w.pending || !!w.sending || !!w.conflict
@@ -548,12 +556,6 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       box.append(title, body, add)
       pane.replaceChildren(box)
       if (focus) (w.doc.title ? body.querySelector('textarea') ?? title : title).focus({ preventScroll: true })
-    }
-    box.onkeydown = (e) => {
-      if (e.key === 's' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
-        e.preventDefault()
-        if (!e.repeat && !w.conflict) save(w)
-      }
     }
     refreshStatus()
   }
@@ -599,6 +601,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     return w
   }
   function show(w: Writing) {
+    w.old = false
     live.set(w.id, w)
     shown = w
     draw(true)
@@ -631,8 +634,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   function drawRows() {
     const box = pane.querySelector<HTMLElement>('[data-page-list]')
     if (!box) return
-    const held = [...live.values()].filter((w) => dirty(w) || w.sending).map((w) => ({ id: w.id, page: w.page, title: w.doc.title,
-      note: w.sending ? 'Saving…' : w.pending ? 'Not confirmed as saved' : w.failed ? 'Not saved' : onMac(w) ? 'Draft on this Mac' : KEEPING }))
+    const held = [...live.values()].filter((w) => dirty(w) || w.sending).map((w) => ({ id: w.id, page: w.page, title: w.doc.title, pending: w.pending && !w.sending,
+      note: w.sending ? 'Saving…' : w.failed ? 'Not saved' : onMac(w) ? 'Draft on this Mac' : KEEPING }))
     const rows = pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, held)
     const html = pageRowsHTML(rows)
     if (box.innerHTML !== html) {
@@ -643,7 +646,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     box.hidden = !rows.length
     const told = listTold(list, rows.length).join(' '), said = pane.querySelector<HTMLElement>('[role=status]')!
     if (said.textContent !== told) said.textContent = told
-    pane.querySelector<HTMLElement>('[data-again]')!.hidden = !list || (list.state === 'ok' && list.unreadable === 0)
+    pane.querySelector<HTMLElement>('[data-again]')!.hidden = !list || list.state === 'unsupported' || (list.state === 'ok' && list.unreadable === 0)
   }
   const row = (draft?: string, page?: string) =>
     [...pane.querySelectorAll<HTMLElement>('[data-page-list] button')].find((b) => (draft && b.dataset.draft === draft) || (page && b.dataset.page === page))
@@ -740,14 +743,40 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     }
   }
   link.onclick = () => void visit()
+  const covered = () => !!root.querySelector('dialog[open]') || !!pane.closest('[inert]')
   // The Page shown takes ⌘Z, unless the caret is in some other text field.
   function undo(again: boolean) {
     const at = document.activeElement
-    if (!steps || root.querySelector('dialog[open]') || pane.closest('[inert]') || (at && !pane.contains(at) && at.matches('input,textarea,[contenteditable]'))) return false
+    if (!steps || covered() || (at && !pane.contains(at) && at.matches('input,textarea,[contenteditable]'))) return false
     ;(again ? steps.redo : steps.undo)()
     return true
   }
-  document.addEventListener('keydown', (e) => { if (!e.defaultPrevented && undoKey(e) && undo(e.shiftKey)) e.preventDefault() })
+  // Wherever the focus is, while a Page is open and nothing covers it.
+  document.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || !shown || covered()) return
+    if (undoKey(e)) {
+      if (undo(e.shiftKey)) e.preventDefault()
+    } else if (e.key.toLowerCase() === 's' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+      e.preventDefault()
+      if (e.repeat || shown.conflict) return
+      const text = pane.querySelector<HTMLElement>('[data-page-block] textarea')
+      // The host takes ⌘S only from inside the Page, so from elsewhere the first press goes there.
+      if (text && (dirty(shown) || shown.pending) && !shown.old && !shown.sending && !(e.target as Element).closest('[data-page-editor]')) {
+        text.focus()
+        shown.note = 'Press ⌘S again to save.'
+        refreshStatus()
+      } else save(shown)
+    }
+  })
+  // A press on blank space leaves the caret where it is. Under the text, it goes to the end.
+  main.addEventListener('mousedown', (e) => {
+    const last = steps && !covered() ? [...pane.querySelectorAll('textarea')].at(-1) : undefined
+    if (!last || e.button || (e.target !== main && e.target !== pane && !(e.target as Element).matches('[data-page-editor]'))) return
+    e.preventDefault()
+    if (e.clientY < last.getBoundingClientRect().bottom) return
+    last.focus()
+    last.setSelectionRange(last.value.length, last.value.length)
+  })
   // Another page shown, by any route, puts Pages away with its text kept.
   const away = new MutationObserver(() => {
     if (pane.hidden || others.every((el) => el.hidden)) return

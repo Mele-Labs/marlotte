@@ -8,7 +8,7 @@ export const pagesRailHTML = icon('page') + '<span>Pages</span>'
 export const backHTML = (label: string) => icon('back') + '<span>' + e(label) + '</span>'
 const named = (title: string) => title.trim() || 'Untitled'
 
-const trouble: Record<PageTrouble, string> = { unavailable: 'The Engine isn’t answering.', unsupported: 'This Engine is older than Pages needs.',
+const trouble: Record<PageTrouble, string> = { unavailable: 'The Engine isn’t answering.', unsupported: 'This Engine needs an update before it can save or show Pages.',
   refused: 'The Engine refused.' }
 const refusals: Record<string, string> = { too_large: 'This Page is too long. Shorten it or split it in two.',
   bad_input: 'The Engine doesn’t accept this title or text.', not_found: 'The Engine no longer has this Page.' }
@@ -20,14 +20,17 @@ export function notSaved(said: Pick<PageSaid, 'state' | 'code' | 'pending'>): st
 }
 
 // A draft still being written or saved, which the list on disk may not have yet.
-export type HeldDraft = { id: string; page: string | null; title: string; note: string }
+export type HeldDraft = { id: string; page: string | null; title: string; note: string; pending: boolean }
 type ListRow = { title: string; note: string; page?: string; draft?: string; at: number }
 export function pageRows(list: PageList, held: HeldDraft[]): ListRow[] {
   const here = new Set(held.map(h => h.id))
+  // A new Page that may have been saved can be in the list twice, so its row says why.
+  const unsure = (page: string | null) => 'Not confirmed as saved' + (page || !list.pages?.length ? ''
+    : '. It may also be listed as a saved Page. Trying again won’t make a second copy.')
   const drafts: ListRow[] = [
-    ...held.map(h => ({ title: h.title, note: h.note, draft: h.id, page: h.page ?? undefined, at: Infinity })),
+    ...held.map(h => ({ title: h.title, note: h.pending ? unsure(h.page) : h.note, draft: h.id, page: h.page ?? undefined, at: Infinity })),
     ...list.drafts.filter(d => !here.has(d.id)).map(d => ({ title: d.title, draft: d.id, page: d.page ?? undefined, at: d.at,
-      note: d.pending ? 'Not confirmed as saved' : d.conflict ? 'Two versions to choose from' : 'Draft on this Mac' })),
+      note: d.pending ? unsure(d.page) : d.conflict ? 'Two versions to choose from' : 'Draft on this Mac' })),
   ]
   const covered = new Set(drafts.map(d => d.page))
   const saved = (list.pages ?? []).filter(p => !covered.has(p.page)).map((p: ListedPage): ListRow =>
@@ -36,26 +39,54 @@ export function pageRows(list: PageList, held: HeldDraft[]): ListRow[] {
 }
 export function pageRowsHTML(rows: ListRow[]): string {
   return rows.map(r => `<li><button type="button" ${r.draft ? `data-draft="${e(r.draft)}"` : `data-page="${e(r.page!)}"`}>
-    <strong>${e(named(r.title))}</strong><small>${e(r.note)}</small></button></li>`).join('')
+    <strong>${e(named(r.title))}</strong><small${r.draft ? ' data-unsaved' : ''}>${e(r.note)}</small></button></li>`).join('')
 }
 // What the list can't show, or that there is nothing yet. Empty when the list is whole.
 export function listTold(list: PageList | undefined, rows: number): string[] {
   if (!list) return ['Reading your Pages…']
   const n = list.unreadable
   return [
-    list.state === 'ok' ? rows || n !== 0 ? '' : 'No Pages yet.' : trouble[list.state] + ' Saved Pages can’t be shown.',
+    list.state === 'ok' ? rows || n !== 0 ? '' : 'No Pages yet.' : trouble[list.state] + (list.state === 'unsupported' ? ' Drafts on this Mac are safe.' : ' Saved Pages can’t be shown.'),
     n === null ? 'Drafts on this Mac couldn’t be read.' : n === 1 ? 'A draft on this Mac couldn’t be read. Its file is still there, unchanged.'
       : n ? `${n} drafts on this Mac couldn’t be read. Their files are still there, unchanged.` : '',
   ].filter(Boolean)
 }
 
-function versionHTML(name: string, title: string, texts: readonly string[], action: string): string {
-  return `<article><h2>${name}</h2>${action}<h3>${e(named(title))}</h3>${texts.map(readBlock).map(b =>
-    `<p data-kind="${b.kind}">${b.kind === 'to-do' ? `<span role="img" aria-label="${b.done ? 'Done' : 'To do'}">${b.done ? '☑' : '☐'}</span> ` : ''}${e(b.text)}</p>`).join('')}</article>`
+// Which blocks of each version the other doesn't have, in order.
+function differing(a: readonly string[], b: readonly string[]): [boolean[], boolean[]] {
+  const same = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1))
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--)
+    same[i][j] = a[i] === b[j] ? same[i + 1][j + 1] + 1 : Math.max(same[i + 1][j], same[i][j + 1])
+  const mine = a.map(() => true), theirs = b.map(() => true)
+  for (let i = 0, j = 0; i < a.length && j < b.length;) {
+    if (a[i] === b[j]) mine[i++] = theirs[j++] = false
+    else if (same[i + 1][j] >= same[i][j + 1]) i++
+    else j++
+  }
+  return [mine, theirs]
+}
+const differs = (html: string) => `<div data-differs role="group" aria-label="Different"><small aria-hidden="true">Different</small>${html}</div>`
+function versionHTML(name: string, title: string, retitled: boolean, texts: readonly string[], marks: boolean[]): string {
+  const blocks = texts.map(readBlock).map(b =>
+    `<p data-kind="${b.kind}">${b.kind === 'to-do' ? `<span role="img" aria-label="${b.done ? 'Done' : 'To do'}">${b.done ? '☑' : '☐'}</span> ` : ''}${e(b.text)}</p>`)
+  // Neighbours that differ are marked once, together.
+  let html = '', run = ''
+  blocks.forEach((block, i) => {
+    if (marks[i]) run += block
+    if (run && !marks[i + 1]) { html += differs(run); run = '' }
+    if (!marks[i]) html += block
+  })
+  const heading = `<h3>${e(named(title))}</h3>`
+  return `<article><h2>${name}</h2>${retitled ? differs(heading) : heading}${html}</article>`
 }
 export function conflictHTML(id: string, title: string, texts: readonly string[], saved: PageVersion): string {
+  const theirs = saved.paragraphs.map(p => p.text), [a, b] = differing(texts, theirs), retitled = title !== saved.title
   return `<div data-page-versions><h1 tabindex="-1">Choose a version</h1>
-    <p>This Page was saved somewhere else after you began. The version you don’t choose is kept as a draft on this Mac.</p>
-    <div>${versionHTML('Your draft', title, texts, `<button type="button" data-page-save="${e(id)}" data-mine="true">Save my draft</button>`)}
-    ${versionHTML('Saved version', saved.title, saved.paragraphs.map(p => p.text), '<button type="button" data-use-saved>Use the saved version</button>')}</div></div>`
+    <p>This Page was saved somewhere else after you began.${retitled || a.includes(true) || b.includes(true) ? '' : ' Both versions read the same.'}</p>
+    <ul data-choices><li><button type="button" data-page-save="${e(id)}" data-mine="true" aria-describedby="keep-mine">Save my draft</button>
+      <p id="keep-mine">Replaces the saved text. The saved version becomes a separate draft Page named “(other version)”.</p></li>
+    <li><button type="button" data-use-saved aria-describedby="keep-saved">Use the saved version</button>
+      <p id="keep-saved">Leaves the saved text as it is. Your draft becomes a separate draft Page named “(other version)”.</p></li></ul>
+    <div>${versionHTML('Your draft', title, retitled, texts, a)}
+    ${versionHTML('Saved version', saved.title, retitled, theirs, b)}</div></div>`
 }
