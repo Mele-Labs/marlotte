@@ -302,3 +302,32 @@ async fn a_rollback_killed_at_any_moment_is_safe_for_the_old_engine_and_finishes
         assert_eq!(report_files(&killed.join(&at).join("reports")), (3..=42).collect::<Vec<_>>(), "kill {i}");
     }
 }
+
+/// `upgrade` prints a command that goes back as it stands, from any folder, on a home whose path needs quoting.
+#[tokio::test]
+async fn the_rollback_command_an_upgrade_prints_runs_as_printed() {
+    let (dir, made) = short_home();
+    home_with_later_reports(&made).await;
+    let home = dir.path().join("the owner's home");
+    copy_tree(&made, &home);
+    std::fs::remove_dir_all(home.join("upgrade")).unwrap();
+    rusqlite::Connection::open(home.join("fleet.sqlite"))
+        .unwrap()
+        .execute_batch(
+            "DROP TABLE page_access; DROP TABLE page_receipt; DROP TABLE page_version;
+             DELETE FROM schema_migrations WHERE id = 9; PRAGMA user_version = 8;",
+        )
+        .unwrap();
+    // A home given by a relative path is printed whole.
+    let upgraded = Command::new(ENGINED).current_dir(dir.path()).args(["upgrade", "--home", "the owner's home"]).output().unwrap();
+    let said = text(&upgraded.stdout);
+    assert!(upgraded.status.success(), "{}", text(&upgraded.stderr));
+    assert!(said.contains("Do not use the older build's rollback"), "{said}");
+    let command = said.lines().find(|line| line.contains(" rollback --home ")).unwrap();
+    let back = Command::new("/bin/sh").current_dir("/").args(["-c", command]).output().unwrap();
+    assert!(back.status.success(), "{command}\n{}", text(&back.stderr));
+    assert!(text(&back.stdout).contains("Rolled the store back to schema 8. Run"), "{}", text(&back.stdout));
+    assert!(!text(&back.stdout).contains("WARNING"), "{}", text(&back.stdout));
+    let conn = rusqlite::Connection::open(home.join("fleet.sqlite")).unwrap();
+    assert_eq!(conn.query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0)).unwrap(), 8);
+}

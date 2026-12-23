@@ -1100,3 +1100,121 @@ fn a_rollback_an_older_build_finished_has_its_later_reports_moved_on_the_next_ru
     assert_eq!(report_folders(&home.join(REPORTS)), ["1", "notes"]);
     assert_eq!(files_of(&at, "2"), "files of 2");
 }
+
+/// Report 1's files from before, and an older build's rollback killed with no store in the home.
+fn home_with_no_store() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
+    let (dir, home, backup) = home_with_later_reports();
+    let export = dir.path().join("export");
+    rollback_with(&home, &backup, &export, &Faults { stop_after_set_aside: true, ..Faults::default() }).unwrap_err();
+    (dir, home, backup, export)
+}
+
+#[test]
+fn a_rollback_names_the_reports_an_engine_reused_while_the_home_had_no_store_and_a_rerun_does_too() {
+    let (_dir, home, backup, export) = home_with_no_store();
+    fresh_store_at_previous(&home.join(STORE));
+    Connection::open(home.join(STORE)).unwrap().execute_batch("INSERT INTO reports (created_at, note) VALUES (9, 'and again')").unwrap();
+    let Rollback::RolledBack { affected, .. } = rollback(&home, &backup, &export).unwrap() else { panic!("not rolled back") };
+    assert_eq!(affected, Some(Affected::Reused(2)));
+    let Rollback::Already { affected, .. } = rollback(&home, &backup, &export).unwrap() else { panic!("not already") };
+    assert_eq!(affected, Some(Affected::Reused(2)));
+}
+
+#[test]
+fn a_rollback_that_finds_no_store_names_every_report_that_could_have_been_reused() {
+    let (_dir, home, backup, export) = home_with_no_store();
+    let Rollback::RolledBack { affected, .. } = rollback(&home, &backup, &export).unwrap() else { panic!("not rolled back") };
+    assert_eq!(affected, Some(Affected::NoStore(3)));
+}
+
+/// An older build put the backup back beside later reports' folders, and its Engine then made report 2.
+#[test]
+fn a_refused_rerun_names_later_reports_whose_numbers_were_used_again_and_those_still_at_risk() {
+    let (dir, home, backup) = home_with_later_reports();
+    Connection::open(home.join(STORE))
+        .unwrap()
+        .execute_batch("INSERT INTO attachments (report, kind, media_type, bytes, path) VALUES (2, 'screenshot', 'image/png', 3, 'reports/2/screenshot.png')")
+        .unwrap();
+    let export = dir.path().join("export");
+    rollback(&home, &backup, &export).unwrap();
+    let at = backup.with_file_name(REPORTS);
+    for name in ["2", "3"] {
+        fs::rename(at.join(name), home.join(REPORTS).join(name)).unwrap();
+    }
+    fs::remove_dir(&at).unwrap();
+    fs::remove_file(at.with_file_name(MOVING)).unwrap();
+    Connection::open(home.join(STORE)).unwrap().execute_batch("INSERT INTO reports (created_at, note) VALUES (9, 'older')").unwrap();
+    let before = snapshot(dir.path());
+    let error = rollback(&home, &backup, &export).unwrap_err();
+    assert!(error.contains("is not the backup") && error.contains("may be deleted or replaced: 2.") && error.contains("will delete: 3."), "{error}");
+    assert_same(&snapshot(dir.path()), &before, "unchanged");
+}
+
+#[test]
+fn a_rollback_refuses_an_export_inside_a_folder_of_report_files() {
+    let (dir, home, backup) = home_with_later_reports();
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(home.join(REPORTS), &link).unwrap();
+    let before = snapshot(dir.path());
+    for export in [
+        home.join("reports/9"),
+        home.join("reports"),
+        home.join("none/../reports/9"),
+        link.join("new/9"),
+        backup.with_file_name("reports").join("export"),
+    ] {
+        let error = rollback(&home, &backup, &export).unwrap_err();
+        assert!(error.contains("where a rollback moves report files") && error.contains("Nothing was changed."), "{error}");
+        assert_same(&snapshot(dir.path()), &before, &export.display().to_string());
+    }
+    rollback(&home, &backup, &home.join("reports-export")).unwrap();
+}
+
+/// A killed Engine leaves its log beside the store. A refusal leaves both as they are, and a rollback then keeps
+/// what the log held.
+#[test]
+fn a_refusal_after_a_killed_engine_leaves_its_log_and_a_rollback_keeps_what_it_held() {
+    let (dir, home, backup) = home_with_later_reports();
+    let store = home.join(STORE);
+    let conn = Connection::open(&store).unwrap();
+    conn.pragma_update(None, "journal_mode", "wal").unwrap();
+    conn.execute_batch("INSERT INTO reports (created_at, note) VALUES (9, 'in the log')").unwrap();
+    // The files as a kill leaves them: copied while the store is open, then put back once it has closed.
+    let held: Vec<_> = ["", "-wal", "-shm"].map(|side| {
+        let at = PathBuf::from(format!("{}{side}", store.display()));
+        let bytes = fs::read(&at).unwrap();
+        (at, bytes)
+    }).into();
+    drop(conn);
+    for (at, bytes) in &held {
+        fs::write(at, bytes).unwrap();
+    }
+    let files = |dir: &Path| {
+        let mut all = snapshot(dir);
+        all.retain(|path, _| !path.to_string_lossy().ends_with("-shm"));
+        all
+    };
+    let before = files(dir.path());
+    assert!(before.keys().any(|path| path.to_string_lossy().ends_with("sqlite-wal")));
+
+    let full = dir.path().join("full");
+    fs::create_dir(&full).unwrap();
+    fs::write(full.join("mine"), b"x").unwrap();
+    let before_full = files(dir.path());
+    assert!(rollback(&home, &backup, &full).unwrap_err().contains("is not empty"));
+    assert_same(&files(dir.path()), &before_full, "the export is not empty");
+
+    let at = backup.with_file_name(REPORTS);
+    fs::create_dir(&at).unwrap();
+    assert!(rollback(&home, &backup, &dir.path().join("export")).unwrap_err().contains("no rollback made it"));
+    fs::remove_dir(&at).unwrap();
+    let faults = Faults { export_changed: true, ..Faults::default() };
+    assert!(rollback_with(&home, &backup, &dir.path().join("export"), &faults).unwrap_err().contains("Nothing was changed."));
+    assert_same(&files(dir.path()), &before_full, "a folder in the way, and an export that fails its check");
+
+    rollback(&home, &backup, &dir.path().join("export")).unwrap();
+    let kept = read_only(&backup.with_file_name(KEPT)).unwrap();
+    let count: i64 = kept.query_row("SELECT count(*) FROM reports WHERE note = 'in the log'", [], |r| r.get(0)).unwrap();
+    assert_eq!(count, 1);
+    assert!(!home.join("fleet.sqlite-wal").exists());
+}
