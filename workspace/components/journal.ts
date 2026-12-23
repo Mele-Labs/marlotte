@@ -2015,6 +2015,8 @@ const named = (r: { title: string; displayTitle?: string }) => r.displayTitle?.t
 // Mission membership exactly as missions.ts groups it, kept here because missions.ts imports this file.
 const missionId = (scope?: string) => /^mission:([a-z0-9][a-z0-9-]{0,63})$/.exec(scope ?? '')?.[1]
 const memberOf = (r: Listed) => r.scope === 'ship' && r.indexMission ? missionId('mission:' + r.indexMission) : missionId(r.scope)
+// A Mission's id as words, for one recorded without a title.
+export const missionName = (id: string) => id.charAt(0).toUpperCase() + id.slice(1).replace(/-/g, ' ')
 // One value only when every Voyage that reports it agrees.
 function agree(all: Listed[], key: 'missionTitle' | 'missionGoal'): string {
   const said = [...new Set(all.map(x => typeof x[key] === 'string' ? x[key]!.trim() : '').filter(Boolean))]
@@ -2048,6 +2050,7 @@ function workHTML(v: Ready, actionable: boolean, start: string): string {
   const groups = new Map<string, Listed[]>()
   for (const r of list) { const id = memberOf(r) ?? ''; groups.set(id, [...groups.get(id) ?? [], r]) }
   const asks = needs(v).open.length
+  const open = (r: Listed) => r.status === 'open' || r.status === 'held'
   const row = (r: Listed) => {
     const here = r.slug === v.voyage.slug, waits = actionable ? here ? asks : r.waiting ?? 0 : 0
     const state = voyageState(r)
@@ -2057,14 +2060,15 @@ function workHTML(v: Ready, actionable: boolean, start: string): string {
       <strong>${e(named(r))}</strong><small data-voyage-state${waits ? ' data-asks' : ''}>${voyageMark(r, !!waits)}<span>${waits ? 'Needs you' : state || 'Open'}</span></small>${now ? `<small data-home-report>${now}</small>` : ''}</button></li>`
   }
   const group = (id: string, all: Listed[]) => {
-    const live = all.filter(r => r.status === 'open' || r.status === 'held'), done = all.length - live.length
+    const live = all.filter(open), done = all.length - live.length
     const rows = `<ul>${(live.length ? live : all).map(row).join('')}</ul>`
     if (!id) return (groups.size > 1 ? '<h3>In no Mission</h3>' : '') + rows
     const goal = agree(all, 'missionGoal')
-    return `<h3><button type="button" id="home-mission-${e(id)}" data-mission="${e(id)}">${icon('folder')}<span>${e(agree(all, 'missionTitle') || id)}</span>${live.length && done ? `<small>${done} finished</small>` : ''}</button></h3>
+    return `<h3><button type="button" id="home-mission-${e(id)}" data-mission="${e(id)}">${icon('folder')}<span>${e(agree(all, 'missionTitle') || missionName(id))}</span>${live.length && done ? `<small>${done} finished</small>` : ''}</button></h3>
       ${goal ? `<p data-home-goal>${e(goal)}</p>` : ''}${rows}`
   }
-  const missions = [...groups].filter(([id]) => id), loose = groups.get('')
+  // Finished work in no Mission is in Past Voyages; it stands here only when nothing is under way.
+  const missions = [...groups].filter(([id]) => id), loose = groups.get(''), live = list.some(open)
   return `<section data-home-work aria-labelledby="home-work"><div data-home-head><h2 id="home-work">${missions.length ? 'Missions' : 'Voyages'}</h2>${start}</div>
-    ${missions.map(([id, all]) => group(id, all)).join('')}${loose ? group('', loose) : ''}</section>`
+    ${missions.map(([id, all]) => group(id, all)).join('')}${loose && (!live || loose.some(open)) ? group('', loose) : ''}</section>`
 }

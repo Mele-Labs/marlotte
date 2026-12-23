@@ -93,9 +93,9 @@ export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore
 
 // A Page row's menu, from its button or a right click, wherever the row is.
 export function pageMenu(root: HTMLElement, does: { open(r: Pick<ListRow, 'draft' | 'page'>): void; rename(r: Pick<ListRow, 'draft' | 'page'>): void; discard(draft: string): void }) {
-  const ROW = 'li[data-page], li[data-draft]'
   function show(row: HTMLElement, x: number, y: number) {
-    const r = { draft: row.dataset.draft, page: row.dataset.page }, from = document.activeElement as HTMLElement | null
+    const named = row.matches('[data-rail-page]') ? row : row.querySelector<HTMLElement>('[data-draft],[data-page]')!
+    const r = { draft: named.dataset.draft, page: named.dataset.page }, from = document.activeElement as HTMLElement | null
     const box = document.createElement('dialog')
     box.dataset.moduleMenu = ''
     box.setAttribute('aria-label', 'Actions for ' + (row.querySelector('strong,[data-title]')?.textContent ?? 'this Page'))
@@ -128,7 +128,7 @@ export function pageMenu(root: HTMLElement, does: { open(r: Pick<ListRow, 'draft
     box.style.left = Math.max(8, Math.min(x, innerWidth - size.width - 8)) + 'px'
     box.style.top = Math.max(8, Math.min(y, innerHeight - size.height - 8)) + 'px'
   }
-  const rowOf = (ev: Event) => (ev.target as Element).closest?.<HTMLElement>(ROW)
+  const rowOf = (ev: Event) => (ev.target as Element).closest?.<HTMLElement>('li[data-rail-page], [data-page-list] > li')
   // Taken first, so the row's own press and the sidebar's never see it.
   root.addEventListener('click', ev => {
     const more = (ev.target as Element).closest<HTMLElement>('[data-page-actions]'), row = more && rowOf(ev)

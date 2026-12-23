@@ -1,0 +1,135 @@
+// Development only. ⌘K, the sidebar, Home and the Page rows, pressed in headless Chromium against a
+// staged renderer with a fake host and invented records. Not the packaged Electron build.
+//
+//   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/palette-press.cjs [render folder]
+//
+// Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
+const path = require('node:path'), fs = require('node:fs'), os = require('node:os')
+const { open, showing, v, crewRole, pw, EXE } = require('./mission-press.cjs')
+const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs')
+const { pages: pagesHost } = require('../../desktop/pages-main.cjs')
+const shots = process.argv[2]
+if (shots) fs.mkdirSync(shots, { recursive: true })
+let failed = 0
+const check = (name, ok, seen) => { if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
+
+const ago = hours => new Date(Date.now() - hours * 3600e3).toISOString()
+const r = (seq, type, title, lines, more = {}) => ({ seq, type, title, recorded: ago(40 - seq), replaced: false, lines, evidence: [], ...more })
+const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'done', state: 'whole', records: [
+  r(7, 'result', 'Work returned · Store tiles', ['Every tile shows the day it was saved.']),
+  r(5, 'decision', 'How long are tiles kept?', ['Answer: Thirty days <img src=x onerror="window.__hit=1">, then ask.'])] }
+const flags = { slug: 'flags', title: 'Signal flags', status: 'open', state: 'whole', records: [r(6, 'plan', 'Choose the palette', ['Four colors that stay apart'])] }
+const night = { slug: 'night', title: 'Night watch', status: 'open', state: 'unreadable', records: [] }
+const list = [v('harbor', 'Harbor charts', 'mission:sea', { started: true, missionTitle: 'Sea room', recorded: ago(5) }), v('flags', 'Signal flags', 'ship', { started: true, recorded: ago(2) })]
+const team = { state: 'ready', login: 'shared', roles: [crewRole('first-mate', 'First mate', 'idle', { running: true }), crewRole('engine-builder', 'Engine builder', 'working', { busy: true, running: true, composer: 'busy' })] }
+const nobody = { state: 'none', roles: [] }
+const dirs = []
+
+;(async () => {
+  const browser = await pw.chromium.launch({ executablePath: EXE, headless: true })
+  const visit = async ({ width = 1440, theme = 'midnight', work = true, crew = work ? team : nobody, records = { state: 'ready', read: ago(0), voyages: work ? [harbor, flags] : [] }, write } = {}) => {
+    const engine = pagesEngine('demo', 9), hostDir = fs.mkdtempSync(path.join(os.tmpdir(), 'palette-press-'))
+    fs.chmodSync(hostDir, 0o700); dirs.push(hostDir)
+    const host = pagesHost({ native: engine.native, ship: 'demo', hostDir, submit: w => w(), check() {}, stopped: () => false })
+    if (work) { engine.clock = Date.now() - 30 * 3600e3; engine.write('Pricing', 'Free for one lantern.'); engine.write('Reading list', 'Celestial navigation') }
+    write?.(host)
+    const names = { list: host.list, read: host.page, draft: host.draft, keep: host.keep, discard: host.discard, 'use-saved': host.useSaved, save: host.save }
+    const { page, context } = await open(browser, { width, height: width < 700 ? 844 : 900, theme, journal: work ? showing(list, 'flags') : { state: 'empty' }, crew, records,
+      pages: (n, ...a) => names[n]({}, ...a.map(x => x ?? undefined)) })
+    // The app's own rule (inspection-preload.cjs): a Voyage opens only inside a trusted press of its button.
+    await page.evaluate(() => {
+      let pressed
+      window.addEventListener('click', ev => {
+        const b = ev.isTrusted && ev.target.closest?.('button[data-voyage-row]:enabled')
+        pressed = b ? b.dataset.slug : undefined
+        setTimeout(() => { pressed = undefined }, 0)
+      }, true)
+      const choose = window.offlineVoyage.choose
+      window.offlineVoyage.choose = slug => { if (pressed !== slug) { window.__press.errors.push('refused ' + slug); return Promise.resolve(false) } pressed = undefined; return choose(slug) }
+    })
+    const list_ = page.locator('#palette-list')
+    return { page, list: list_, engine, close: () => context.close(), field: page.locator('#palette-field'),
+      palette: async (query = '') => { await page.evaluate(() => window.__press.menu('search')); await page.waitForFunction(() => document.querySelector('[data-palette][open]')); if (query) await page.keyboard.type(query); await page.waitForTimeout(250) },
+      titles: () => list_.locator('[role=option] strong').allInnerTexts(), on: () => page.evaluate(() => document.querySelector('#palette-list [aria-selected=true] strong')?.textContent),
+      closed: () => page.waitForFunction(() => !document.querySelector('[data-palette][open]')), errors: () => page.evaluate(() => [window.__press.errors, window.__hit]), chosen: () => page.evaluate(() => window.__press.chosen.join()),
+      shoot: name => shots && page.screenshot({ path: path.join(shots, name + '.png') }) }
+  }
+  const draft = host => host.keep({}, { id: '11111111-1111-4111-8111-111111111111', page: null, base: 0, title: 'Night ideas', parts: [{ key: 'a', id: null, text: 'Paint the lighthouse' }] })
+  try {
+    for (const width of [1440, 390]) {
+      const s = await visit({ width, write: draft }), at = width + ' '
+      await s.palette()
+      check(at + '⌘K opens the palette on its field, not Settings', await s.page.evaluate(() => document.activeElement.id) === 'palette-field' && !await s.page.locator('.prefs[open]').count())
+      const first = await s.titles()
+      check(at + 'recent things come before anything is typed, then what can be done', first.includes('Pricing') && first.includes('Signal flags') && first.indexOf('New Voyage') > first.indexOf('Pricing') && first.includes('Start a conversation'), first)
+      check(at + 'no row ends in an ellipsis', !first.some(t => /…|\.\.\.$/.test(t)), first)
+      await s.shoot('palette-' + width)
+      await s.page.keyboard.type('lighthouse'); await s.page.waitForTimeout(250)
+      check(at + 'a draft is found by the words inside it', (await s.titles()).join() === 'Night ideas' && (await s.list.locator('mark').allInnerTexts()).includes('lighthouse'), await s.titles())
+      await s.field.fill('thirty'); await s.page.waitForTimeout(100)
+      check(at + 'record text is only text', await s.list.locator('img').count() === 0 && !(await s.errors())[1])
+      await s.field.fill('barnacle'); await s.page.waitForTimeout(100)
+      check(at + 'nothing found says so and offers a Page of that name', (await s.titles()).join() === 'New Page “barnacle”' && (await s.page.locator('[data-told]').innerText()).includes('Nothing matches'), await s.titles())
+      check(at + 'nothing runs off the side', await s.page.evaluate(() => { const d = document.querySelector('[data-palette]'); return d.scrollWidth <= d.clientWidth && document.documentElement.scrollWidth <= innerWidth }))
+      await s.page.keyboard.press('Escape'); await s.closed()
+      check(at + 'no page errors', !(await s.errors())[0].length, await s.errors())
+      await s.close()
+    }
+    let s = await visit({ write: draft })
+    await s.palette('sig')
+    check('a Voyage is found by its name', await s.on() === 'Signal flags', await s.on())
+    await s.page.keyboard.press('Escape'); await s.palette('harbor')
+    await s.page.keyboard.press('Enter'); await s.closed(); await s.page.waitForTimeout(200)
+    check('Return opens a Voyage through the app’s own press rule', await s.chosen() === 'harbor' && !(await s.errors())[0].length, [await s.chosen(), await s.errors()])
+    await s.palette('pri'); await s.page.keyboard.press('ArrowDown'); await s.page.keyboard.press('ArrowUp'); await s.page.keyboard.press('Enter'); await s.closed(); await s.page.waitForTimeout(300)
+    const words = s.page.locator('.pages [contenteditable]').last()
+    check('Return opens a Page', await words.isVisible() && (await s.page.locator('.pages').innerText()).includes('lantern'))
+    // While writing: the caret goes back where it was.
+    await words.click(); await s.page.keyboard.press('Home'); for (let i = 0; i < 4; i++) await s.page.keyboard.press('ArrowRight')
+    const caret = () => s.page.evaluate(() => { const g = getSelection(); return [document.activeElement.isContentEditable, g.anchorNode?.textContent, g.anchorOffset].join() })
+    const was = await caret(); await s.palette('x'); await s.page.keyboard.press('Escape'); await s.closed(); await s.page.waitForTimeout(50)
+    check('Escape gives the caret back while writing', was.startsWith('true') && await caret() === was, [was, await caret()])
+    await s.page.evaluate(() => { const was = window.development.commit; window.development.commit = (n, edit) => { window.__edit = edit; return was(n, edit) } })
+    await s.palette('light theme'); await s.page.keyboard.press('Enter'); await s.closed()
+    check('a command runs', await s.page.evaluate(() => window.__edit?.id + ' ' + window.__edit?.value) === 'theme fieldnotes', await s.page.evaluate(() => window.__edit))
+    await s.close()
+
+    s = await visit({ records: { state: 'ready', read: ago(0), voyages: [harbor, night] } }); await s.palette('tile')
+    check('a Voyage that couldn’t be read is named', (await s.page.locator('[data-told]').innerText()).includes('“Night watch”'))
+    await s.close()
+
+    // Home and the sidebar.
+    s = await visit({ write: draft })
+    const order = await s.page.evaluate(() => [...document.querySelectorAll('[data-home-ask], [data-home-work], [data-home-pages]')].map(x => Object.keys(x.dataset)[0]).join())
+    check('Home puts First mate’s box, then the work, then Pages', order === 'homeAsk,homeWork,homePages', order)
+    const home = await s.page.locator('[data-home-work]').innerText()
+    check('Home shows each Mission and Voyage, and New Voyage beside them', ['Sea room', 'Harbor charts', 'Signal flags', 'New Voyage'].every(t => home.includes(t)), home)
+    await s.page.locator('[data-home-work] [data-slug=harbor]').click(); await s.page.waitForTimeout(200)
+    check('a Voyage opens from Home', await s.chosen() === 'harbor')
+    const rail = s.page.locator('#rail')
+    const listed = await rail.innerText()
+    check('the sidebar lists Missions, crew and Pages, each group with its +', ['Sea room', 'First mate', 'Engine builder', 'Pricing', 'Night ideas', 'All Pages'].every(t => listed.includes(t)) && await rail.locator('[data-rail-add] >> visible=true').count() === 4, listed)
+    check('the window itself never scrolls', await s.page.evaluate(() => { const h = document.querySelector('main-host'); return h.scrollHeight <= h.clientHeight }))
+    await rail.locator('[data-rail-page]', { hasText: 'Pricing' }).click(); await s.page.waitForTimeout(300)
+    check('a Page opens from the sidebar', (await s.page.locator('.pages').innerText()).includes('lantern'))
+    await rail.locator('[data-ship-pages]').click()
+    const row = s.page.locator('.pages [data-page-list] li', { hasText: 'Pricing' })
+    check('a Page row says when it was edited in plain words, never that it was saved', /Edited yesterday/.test(await row.innerText()) && !/Saved/.test(await s.page.locator('.pages [data-page-list]').innerText()), await row.innerText())
+    await row.hover(); await row.locator('[data-page-actions]').click()
+    const menu = await s.page.locator('[data-module-menu][open] button').allInnerTexts()
+    check('its menu opens and renames it, with nothing it can’t do', menu.join() === 'Open,Rename', menu)
+    await s.close()
+    s = await visit({ work: false })
+    const empty = await s.page.locator('.home-brief').innerText()
+    check('an empty Ship with no First mate says what is missing and offers no dead control', !await s.page.locator('[data-new-voyage], [data-home-ask] textarea').count() && /First mate/.test(empty) && await s.page.locator('#home-new-page').isVisible(), empty)
+    await s.palette()
+    check('and so does its palette', !(await s.titles()).some(t => /Voyage|conversation|needs you/.test(t)), await s.titles())
+    await s.close()
+    s = await visit({ work: false, crew: { ...team, roles: team.roles.slice(0, 1) } })
+    check('an empty Ship leads with First mate’s box and New Voyage', await s.page.locator('[data-home-ask] textarea').isVisible() && await s.page.locator('[data-new-voyage]').isVisible())
+    await s.page.locator('[data-new-voyage]').click()
+    check('New Voyage puts the owner in front of First mate', await s.page.evaluate(() => document.activeElement.tagName) === 'TEXTAREA')
+    await s.close()
+  } catch (error) { check('could not go on', false, error.message.split('\n').slice(0, 3).join(' ')) } finally { await browser.close(); dirs.forEach(d => fs.rmSync(d, { recursive: true })) }
+  process.exit(failed ? 1 : 0)
+})()

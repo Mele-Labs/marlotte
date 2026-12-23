@@ -48,7 +48,7 @@ export function pageRows(list: PageList, held: HeldDraft[]): ListRow[] {
   const unsure = (page: string | null) => 'Not confirmed as saved' + (page || !list.pages?.length ? ''
     : '. It may also be listed as a saved Page. Trying again won’t make a second copy.')
   const drafts: ListRow[] = [
-    ...held.map(h => ({ title: h.title, note: h.pending ? unsure(h.page) : h.note, unsaved: !!h.trouble || h.pending, draft: h.id, page: h.page ?? undefined, at: clock.now().getTime() })),
+    ...held.map(h => ({ title: h.title, note: h.pending ? unsure(h.page) : h.note, unsaved: !!h.trouble || h.pending || !h.title.trim(), draft: h.id, page: h.page ?? undefined, at: clock.now().getTime() })),
     ...list.drafts.filter(d => !here.has(d.id)).map(d => ({ title: d.title, draft: d.id, page: d.page ?? undefined, at: d.at, unsaved: true,
       note: d.pending ? unsure(d.page) : d.conflict ? 'Two versions to choose from' : undefined })),
   ]
@@ -80,7 +80,7 @@ export const pageWhen = (r: ListRow) => r.note ? `<small data-note>${e(r.note)}<
 export const pageActions = (r: ListRow, stop = true) =>
   `<button type="button" data-page-actions${stop ? '' : ' tabindex="-1"'} aria-haspopup="menu" aria-label="Actions for ${e(named(r.title))}" title="Actions">${icon('more')}</button>`
 export function pageRowsHTML(rows: ListRow[]): string {
-  return rows.map(r => `<li ${pageName(r)}><button type="button" ${pageName(r)}>${pageLine(r)}${pageWhen(r)}</button>${pageActions(r)}</li>`).join('')
+  return rows.map(r => `<li><button type="button" ${pageName(r)}>${pageLine(r)}${pageWhen(r)}</button>${pageActions(r)}</li>`).join('')
 }
 // The sidebar's Pages: the latest few, then the way to the rest.
 export const RAIL_PAGES = 8

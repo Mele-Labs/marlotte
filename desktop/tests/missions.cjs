@@ -103,12 +103,12 @@ const step = (id, status, more = {}) => ({ id, title: 'Step ' + id, status, orde
 test('Home shows the Voyage read and its Mission, and leaves out what isn\'t recorded', () => {
   const html = homeHTML(ready([v('a', 'mission:operator-loop')]), 'operator-loop')
   assert.match(html, /data-mission="operator-loop"/)
-  assert.equal(words(html), 'Mission · operator-loop Voyage a Open Voyage Nothing needs you. The crew will ask here when something does.')
+  assert.equal(words(html), 'Nothing needs you. The crew will ask here when something does. Missions operator-loop Voyage a Open')
   assert(!/data-home-needs|data-home-underway|blockquote/.test(html))
   assert.match(html, /id="home-continue" data-home-continue/)
 })
 
-test('Home lists each question once with one primary action, and each step once with its assigned holder', () => {
+test('Home lists each question once with one primary action, and the Voyage says who works on what now', () => {
   const html = homeHTML(ready([v('a', 'ship')], 'a', {
     decisions: [{ entry: 'd1', question: 'Keep <b>it</b>?', recommendation: 'Yes', waiting: 'owner', options: [], at: early }, { entry: 'd2', question: 'And this?', waiting: 'owner', options: [], at: early }],
     steps: [step('s1', 'running', { assignment: { entry: 'a1', holder, checks: [] } }), step('s2', 'running'), step('s3', 'done', { assignment: { entry: 'a3', holder, checks: [] } })],
@@ -116,7 +116,8 @@ test('Home lists each question once with one primary action, and each step once 
   assert.equal(html.match(/data-open-sitting=/g).length, 2)
   assert.equal(html.match(/class="primary"/g).length, 1)
   assert.match(html, /Keep &lt;b&gt;it&lt;\/b&gt;\?/)
-  assert.deepEqual([...html.matchAll(/data-route-step="([^"]+)"/g)].map(m => m[1]), ['s1','s2','s3'])
+  assert.equal(html.match(/data-home-report/g).length, 1)
+  assert.match(words(html), /Voyage a Needs you .*engineer · Claude · Step s1/)
   assert(!html.includes('Nothing needs you'))
 })
 

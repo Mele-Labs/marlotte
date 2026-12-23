@@ -186,7 +186,7 @@ export const noCrewHTML = (draft: string) => '<h1 tabindex="-1">Conversations</h
 // What the crew group says in place of rows, when it has none to show.
 export function crewRailEmpty(view: CrewView): string | undefined {
   if (view.state === 'loading' || view.roles.length) return undefined
-  return noCrew(view) ? 'No crew yet' : 'Engine not reached'
+  return noCrew(view) ? 'To add First mate, open the Crew menu.' : 'Engine not reached'
 }
 
 const act = (action: string, role: string, words: string, primary = false, extra = '') =>
@@ -580,7 +580,7 @@ export function voyageStart(view: CrewView): string {
   if (canStart(view)) return `<button type="button" id="home-new-voyage" data-new-voyage>${icon('plus')}<span>New Voyage</span></button>`
   const mate = view.roles.find(r => r.name === firstMate)
   if (mate?.messagingOnly || view.state === 'loading') return ''
-  if (!mate) return `<small>New Voyages start with First mate. ${view.state === 'ready' || view.state === 'none' ? 'This Ship has none yet.' : 'The Engine isn’t answering.'}</small>`
+  if (!mate) return `<small>New Voyages start with First mate. ${view.state === 'ready' || view.state === 'none' ? 'Add one from the Crew menu.' : 'The Engine isn’t answering.'}</small>`
   return mate.providerBlocked || mate.composer === 'busy' || mate.composer === 'starting' ? `<small>${e(crewPlaceholder(mate))}</small>`
     : `<button type="button" id="home-start-mate" data-start-mate>Start First mate to begin a Voyage</button>`
 }
@@ -676,7 +676,7 @@ export function crewEmptyHTML(view: CrewView): string {
   if (view.state === 'loading') return '<article data-crew-page><p data-crew-empty>Reading the crew…</p></article>'
   if (view.state === 'unreachable' || view.state === 'unavailable')
     return '<article data-crew-page><h1 tabindex="-1">Crew</h1><p data-crew-empty>The Engine wasn\'t reached, so the crew can\'t be listed.</p></article>'
-  return '<article data-crew-page><h1 tabindex="-1">No crew yet</h1><p data-crew-empty>When the Engine lists a crew for this Ship, each role appears here.</p></article>'
+  return '<article data-crew-page><h1 tabindex="-1">No crew yet</h1><p data-crew-empty>To add First mate, open the Crew menu.</p></article>'
 }
 
 // The quit sheet's rows: each role a quit would stop now, with what quitting does to it.

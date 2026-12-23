@@ -415,13 +415,11 @@ test('a saved review stands apart from the conversation, with one button at most
   assert.equal(buttons(other).length, 0)
 })
 
-test('Home shows First mate apart from the rest, each with the state the host reports', () => {
+test('Home shows First mate with the state the host reports, and offers a Voyage only when First mate can hear it', () => {
   const view = { state: 'ready', roles: [role({ name: 'first-mate', title: 'First mate' }), role({ status: 'working' }), role({ name: 'x', title: '<img src=x>', status: 'stopped' })] }
   assert.match(text(c.crewHomeMate(view)), /First mate.*Available/)
-  const rest = c.crewHomeStrip(view)
-  assert.deepEqual([...rest.matchAll(/data-home-role="([^"]+)"/g)].map(m => m[1]), ['architecture', 'x'])
-  assert.match(text(rest), /Architecture.*Working/)
-  assert(!rest.includes('<img src=x>'))
+  assert.match(c.voyageStart(view), /data-new-voyage/)
+  for (const roles of [[], [role()]]) assert.doesNotMatch(c.voyageStart({ state: 'ready', roles }), /data-new-voyage/)
 })
 
 test('a role carries its own portrait beside its monogram, and no other role borrows it', () => {
@@ -440,7 +438,6 @@ test('Home says why there is no First mate, and says nothing with no crew or whi
   assert.equal(c.crewHomeMate({ state: 'none', roles: [] }), '')
   assert.equal(c.crewHomeMate({ state: 'ready', roles: [] }), '')
   assert.equal(text(c.crewHomeMate({ state: 'unreachable', roles: [] })), 'Engine not reached')
-  assert.equal(c.crewHomeStrip({ state: 'none', roles: [] }), '')
 })
 
 test('a turn is neither context occupancy nor a subscription allowance', () => {

@@ -12,9 +12,9 @@ const { pages } = require('../pages-main.cjs')
 const { pagesEngine } = require('./fakes/pages-engine.cjs')
 require('node:module').registerHooks({ resolve: (id, context, next) =>
   next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
-const { pageReader } = require('../../workspace/components/ship-search.ts')
+const { pageReader, search: find } = require('../../workspace/components/ship-search.ts')
 // Search, as the view reads it through the host.
-const searching = host => pageReader({ list: () => host.list(), read: (page, revision) => host.page(null, page, revision) })
+const searching = host => pageReader({ list: () => host.list(), read: (page, revision) => host.page(null, page, revision), draft: id => host.draft(null, id) })
 
 function setup(t, engine = pagesEngine()) {
   const hostDir = fs.mkdtempSync(join(os.tmpdir(), 'pages-main-'))
@@ -61,7 +61,7 @@ test('the list follows every cursor and refuses one that comes round', async t =
   assert.equal((await host.list()).state, 'unavailable')
 })
 
-test('a draft survives a restart, is never sent and is never searched', async t => {
+test('a draft survives a restart, is never sent, and is found by its words', async t => {
   const f = setup(t)
   const draft = write('Private thought', 'Not ready')
   assert.deepEqual(f.host().keep(null, draft), { state: 'kept' })
@@ -71,7 +71,8 @@ test('a draft survives a restart, is never sent and is never searched', async t 
   const list = await host.list()
   assert.deepEqual(list.drafts.map(d => [d.title, d.pending]), [['Private thought', false]])
   assert.deepEqual(host.draft(null, draft.id).draft, draft)
-  assert.deepEqual(await searching(host)(), { state: 'ok', unread: 0, rows: [], drafts: 1 }, 'only that there is one')
+  const found = await searching(host)()
+  assert.deepEqual([found.unread, find(found.rows, 'not ready').map(r => r.title)], [0, ['Private thought']])
   assert.deepEqual(f.saves(), [])
   assert.deepEqual(await host.discard(null, draft.id), { state: 'dropped' })
   assert.deepEqual(host.keep(null, draft), { state: 'stale' }, 'text sent before the discard brings nothing back')
@@ -584,7 +585,8 @@ test('Search reads each Page at its listed revision, once, and says which it cou
   assert.equal((await search()).rows.length, 2)
   assert.deepEqual(f.engine.calls.filter(c => c[0] === 'read'), [['read', b, 1]])
   f.engine.old = true
-  assert.deepEqual(await search(), { state: 'unsupported', drafts: 0 })
+  const old = await search()
+  assert.deepEqual([old.state, old.rows], ['unsupported', []])
   f.engine.old = false
   f.engine.calls.length = 0
   f.engine.edit(b, 'B', 'beta two')
