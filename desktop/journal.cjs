@@ -194,7 +194,11 @@ function fold(voyage, brief, journal, check) {
       }).reverse()
     const accepted = latest('acceptance', a => a.assignment === id)
     if (accepted) need(text(accepted.body.accepted_by, 128) && text(accepted.body.judgment))
+    const named = [...(b.branch ? [{ kind: 'branch', id: b.branch }] : []), ...(back?.body.commits ?? []).map(c => ({ kind: 'commit', id: c })),
+      ...(back?.refs ?? []), ...checks.flatMap(c => c.refs)]
+    const opens = Object.fromEntries(named.map(r => [r.kind + ' ' + r.id, check.opener?.ticket(r.kind, r.id)]).filter(x => x[1]))
     return {
+      ...(Object.keys(opens).length ? { opens } : {}),
       entry: id, step: b.step, holder: b.holder, branch: b.branch, failed: outweighing(x), ...source(x),
       ...({ changed: { changed: true }, unknown: { unknown: true } }[basis(x)]),
       handback: back && { entry: back.id, seq: back.seq, outcome: back.body.outcome, claims: back.body.claims ?? [], commits: back.body.commits ?? [],
@@ -419,6 +423,9 @@ async function observe(binding, check, chosen, proof) {
   ])
   need(brief.voyage?.voyage === chosen.slug)
   const v = summary(brief.voyage)
+  await check.opener?.find(journal.all.flatMap(x => [...(x.refs ?? []),
+    ...(x.kind === 'assignment' && typeof x.body.branch === 'string' ? [{ kind: 'branch', id: x.body.branch }] : []),
+    ...(x.kind === 'handback' && Array.isArray(x.body.commits) ? x.body.commits.filter(c => typeof c === 'string').map(id => ({ kind: 'commit', id })) : [])]))
   const result = { state:'ready', ...fold(v, brief, journal, check) }
   const all = journal.all
   if (v.status === 'done' || v.status === 'archived') {
@@ -567,6 +574,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   }
   const proof = cfg.pilot && options.evidence?.(cfg)
   const check = checker(cfg.repo)
+  check.opener = require('./evidence-files.cjs').open(cfg.repo, options.openPath)
   const poll = options.poll ?? POLL, recheck = options.recheck ?? RECHECK
   let closed = false, timer, view = null, last, generation = 0, whole = 0, wanted = cfg.voyage
   // Local draft identity only. A role conversation is still Ship-wide. Never
@@ -908,6 +916,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (typeof ticket === 'string' && ticket.startsWith('result-')) return check.media.load(view,ticket)
     return cfg.visuals ? require('./visual-evidence.cjs').load(cfg,view,ticket) : null
   })
+  handle('journal-evidence', (_, ticket) => closed || typeof ticket !== 'string' ? null : check.opener.load(ticket))
   handle('journal-recheck', async (sender,ticket) => {
     revalidate()
     if (choosing || suites?.busy()) return false
@@ -1029,6 +1038,12 @@ async function open(pkg, handle, broadcast, options = {}) {
     try { return { state: 'ready', read: new Date().toISOString(), voyages: await search() } }
     catch (error) { return { state: error instanceof Unreachable ? 'unreachable' : error instanceof Outdated ? 'outdated' : 'unavailable' } }
   })
+  // Unsent words, with the other drafts of this Ship. The slot's own folder is made new with each build.
+  if (sitting) {
+    const drafts = require('./voyage-drafts.cjs').open(cfg.crew?.hostDir ?? cfg.state)
+    handle('voyage-drafts-read', () => drafts.read())
+    handle('voyage-drafts-keep', (_, kept) => drafts.keep(kept))
+  }
   if (sitting) handle('sitting-act', (sender, request) => {
     need(view?.state === 'ready')
     try { sitting.act(request, view) } catch (error) {

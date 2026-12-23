@@ -353,6 +353,30 @@ it('damaged copies do not stop a good store from opening', async () => {
   assert.match(await does('copies'), /1 saved versions, 0 drafts/)
 })
 
+it('a conversation outlives a prepare, a lost folder and a restore', async () => {
+  // Written here as the app keeps it. Nothing is sent: these windows hold the owner's real program.
+  const file = path.join(base, 'fixture.crew-hosts/marlotte/first-mate.conversation.json')
+  const keep = (at, ...words) => fs.writeFileSync(file, JSON.stringify({ version: 1, at, thread: words.map(text => ({ at: new Date(at).toISOString(), kind: 'you', text })) }), { mode: 0o600 })
+  const shows = async () => {
+    const me = await open(), read = `window.offlineVoyage.crew.read().then(v => v.roles.find(r => r.name === 'first-mate')?.thread.map(i => i.text).join())`
+    await until('First mate is there', async () => await me.evaluate(read) !== undefined)
+    const out = await me.evaluate(read)
+    assert.equal(await me.quit(), 0)
+    return out
+  }
+  assert.equal(await shows(), '') // and nobody added First mate
+  keep(1000, 'One')
+  assert.equal(await shows(), 'One')
+  const early = good().at(-1)
+  keep(2000, 'One', 'Two')
+  await does('prepare')
+  assert.equal(await shows(), 'One,Two')
+  fs.rmSync(base, { recursive: true })
+  assert.equal(await shows(), 'One,Two')
+  await does('restore', early)
+  assert.equal(await shows(), 'One')
+})
+
 it('restore puts an earlier copy back, and what was there stays in copies', async () => {
   let me = await open(); await me.write('A', 'One'); await me.save(); assert.equal(await me.quit(), 0)
   const early = good().at(-1)

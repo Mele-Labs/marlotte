@@ -28,6 +28,8 @@ dialog.showMessageBox = async (...args) => {
   questions.push(message)
   return { response: answer === 'last' ? buttons.length - 1 : answer }
 }
+let folder
+dialog.showOpenDialog = async () => ({ canceled: !folder, filePaths: folder ? [folder] : [] })
 app.once('browser-window-created', (_, win) => {
   win.show = win.focus = () => {}
   const wc = win.webContents
@@ -48,6 +50,7 @@ app.once('browser-window-created', (_, win) => {
     quit() { app.quit() },
     questions: () => questions,
     answer(n) { answer = n },
+    folder(path) { folder = path },
   }
   wc.once('did-finish-load', () => {
     say({ ready: true })
