@@ -283,7 +283,9 @@ for (const variation of ['orphan','silent','cancel','timeout','failure']) {
     const observation = connection.check()
     const marker = path.join(profile.home,'tree')
     if (variation === 'cancel') {
-      for (let n=0; n<100 && !fs.existsSync(marker); n++)
+      // The shell creates the file before it writes the ids, so wait for the whole line.
+      const written = () => fs.existsSync(marker) && fs.readFileSync(marker,'utf8').endsWith('\n')
+      for (let n=0; n<300 && !written(); n++)
         await new Promise(resolve => setTimeout(resolve,10))
       connection.disconnect()
     }

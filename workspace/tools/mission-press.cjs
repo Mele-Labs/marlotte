@@ -1269,7 +1269,7 @@ if (require.main === module) (async () => {
       const short = showing(mixed, 'alpha-one', { decisions: [], steps: [st('s1', 'Survey the harbor', 'done'), st('s2', hostile, 'waiting'),
         st('s3', 'Chart the channel', 'held', { outcome, requires: ['s1', 's2'] }), st('s4', 'Mark the shoals', 'held', { requires: ['s9'] })] })
       const long = showing(mixed, 'alpha-one', { decisions: [], steps: [st('l1', 'Survey the harbor', 'done'), st('l2', 'Sound the bay', 'done'),
-        st('l3', 'Chart the channel', 'held', { outcome, requires: ['l1', 'l2'] }), st('l4', 'Draft the notice', 'waiting'),
+        st('l3', 'Chart the channel', 'held', { outcome, role: 'engineer', requires: ['l1', 'l2'] }), st('l4', 'Draft the notice', 'waiting'),
         st('l5', 'Mark the shoals', 'held', { requires: ['l5'] }), st('l6', 'Lay the buoys', 'held', { requires: ['l1', 'l1'] }),
         st('l7', 'Light the beacon', 'held', { requires: ['l1', 'lx'] }), st('l8', 'Publish the chart', 'waiting')] })
       const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal: short })
@@ -1317,8 +1317,8 @@ if (require.main === module) (async () => {
       await toOverview()
       await change(page, long); await page.locator('[data-held-list]').waitFor()
       check(at_ + 'a long plan lists every held step by name, directly, with no toggle', (await texts(page, '[data-held-list] [data-open-step] strong')).join() === 'Chart the channel,Mark the shoals,Lay the buoys,Light the beacon' &&
-        // Each also says it is paused, and when no reason is recorded (e58c19e3, ux-contracts PAUSE).
-        (await texts(page, '[data-held-list] [data-open-step] small')).join() === 'Paused' + ',Paused · No reason recorded'.repeat(3) &&
+        // The heading says On hold once (ledger status-glyphs); a row adds only its role.
+        await one('#journal-held') === 'On hold' && (await texts(page, '[data-held-list] [data-open-step] small')).join() === 'Engineer' &&
         await page.locator('[data-journal=ready] [data-plan-summary] details, [data-journal=ready] [data-plan-summary] summary').count() === 0, await texts(page, '[data-held-list] [data-open-step]'))
       check(at_ + 'the listed held step shows its outcome, prerequisites and plan report',
         (await one('[data-held-step]:has([data-open-step=l3]) [data-hold-outcome]')) === outcome &&
@@ -1326,7 +1326,9 @@ if (require.main === module) (async () => {
         (await one('[data-held-step]:has([data-open-step=l3]) [data-hold-source]')).startsWith('Plan report by First mate · '))
       check(at_ + 'self, repeated and missing prerequisites name none', await page.locator('[data-held-list] :is([data-hold-requires], [data-hold-source])').count() === 2 &&
         await page.locator('[data-held-step]:not(:has([data-open-step=l3])) :is([data-hold-requires], [data-hold-source])').count() === 0)
-      // Home, kept behind this page, names paused work too (e58c19e3, docs/development.md, Above Deck contract checks).
+      // Home, kept behind this page, names held work too (docs/development.md, Above Deck contract checks), in the ledger's words (status-glyphs).
+      const homeHeld = await page.locator('[data-home-waits] [data-wait=held] button small').evaluateAll(all => all.map(x => x.textContent))
+      check(at_ + 'Home says On hold for each held step, with its role when recorded', homeHeld.join() === 'Engineer · On hold,On hold,On hold', homeHeld)
       check(at_ + 'Home names the same prerequisites and no others', await page.locator('[data-home-waits] :is([data-hold-requires], [data-hold-source])').count() === 2 &&
         await page.locator('[data-home-waits] li:not(:has([data-route-step=l3])) :is([data-hold-requires], [data-hold-source])').count() === 0)
       check(at_ + (width < 768 ? 'the phone breakdown replaces the crew tally' : 'the desktop keeps the crew tally'),
@@ -1350,6 +1352,7 @@ if (require.main === module) (async () => {
       await change(page, { ...long, holdNote }); await page.locator('[data-holds]').waitFor()
       check(at_ + 'the curated hold note is unchanged', (await one('[data-holds] h2')) === 'Waiting for review' && (await one('[data-holds] p')) === holdNote &&
         await page.locator('[data-holds] [data-open-step]').count() === 4 && await page.locator('[data-held-list], [data-hold]').count() === 0)
+      if (shots) { await change(page, long); await goHome(page); await page.locator('[data-home-waits]').scrollIntoViewIfNeeded(); await shoot(page, `holds-home-${width}`) }
       check(at_ + 'no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })
@@ -1489,7 +1492,7 @@ if (require.main === module) (async () => {
         await shoot(page, `mobile-plan-holds-${width}`)
       } else check(at_ + 'the desktop keeps the review note with no phone breakdown', await shows('[data-holds]') === 1 && await shows('[data-plan-status]') === 0)
 
-      // A read that is not complete says so before its counts, as Home does (e58c19e3; ux-contracts PAUSE bars "Last known").
+      // A read that is not complete says so before its counts, as Home does (ux-contracts PAUSE bars "Last known").
       await change(page, { ...plan, partial: true, read: '2026-12-16T21:32:00Z' })
       await page.waitForFunction(() => [...document.querySelectorAll('section.journey[data-journal] [data-meta]')].some(x => x.textContent.includes('Latest entries not read')))
       if (phone) check(at_ + 'a partial read says Update incomplete before its counts', (await tally())[0] === 'Update incomplete · 1 of 11 verified' && (await tally()).includes('1 step on hold') &&
@@ -1563,10 +1566,15 @@ if (require.main === module) (async () => {
           (await texts(page, 'section.journey > .voyage-goal')).join() === goal)
         await change(page, brief); await page.locator('[data-briefing]').waitFor()
       }
-      // Needs you is only for what the owner can act on here (e58c19e3, ux-contracts REQUEST; 83ef2a55): read only, the request is listed without it.
+      // Needs you is only for what the owner can act on here (ux-contracts REQUEST): read only, the request is listed under Home's heading (ledger voyage-overview-briefing).
       const request = page.locator('section.journey[data-journal] li[data-need=ve_7]')
       await change(page, { ...brief, decisions: [ask], read: '2026-12-16T21:33:00Z' }); await request.waitFor()
-      check(at_ + 'read only, a real request is listed, never as Needs you', (await request.innerText()).includes(ask.question) && !(await journalText()).includes('Needs you'), await journalText())
+      check(at_ + 'read only, a real request is listed, never as Needs you', (await request.innerText()).includes(ask.question) && (await request.innerText()).includes('Decision requested') &&
+        (await texts(page, '#journal-waiting > span:first-child')).join() === 'Pending work' && !(await journalText()).includes('Needs you'), await journalText())
+      await shoot(page, `voyage-read-only-${width}`)
+      await change(page, { ...brief, decisions: [ask], partial: true, read: '2026-12-16T21:33:30Z' })
+      await page.waitForFunction(() => document.querySelector('section.journey[data-journal] > [data-meta]').textContent.includes('Latest entries not read'))
+      check(at_ + 'an incomplete read lists it as a previous update', (await texts(page, '#journal-waiting > span:first-child')).join() === 'Previous updates' && await request.isVisible(), await texts(page, '#journal-waiting'))
       await change(page, { ...brief, decisions: [ask], sitting: {}, read: '2026-12-16T21:34:00Z' })
       await page.waitForFunction(() => !document.querySelector('section.journey[data-journal] > [data-meta]').textContent.includes('Read only'))
       check(at_ + 'a real request the owner can answer is listed under Needs you', (await texts(page, '#journal-waiting')).join().includes('Needs you') && await request.isVisible(), await texts(page, '#journal-waiting'))
@@ -1593,7 +1601,7 @@ if (require.main === module) (async () => {
       const homeText = async () => (await texts(page, '[data-home-brief]')).join(' ')
       const homeWith = await homeText()
       await change(page, { ...plain, read: '2026-12-16T21:31:00Z' }); await page.waitForTimeout(100)
-      // A proposal waits on the owner, so Home drops its calm line and nothing else (ledger home-briefing, "When nothing waits"; faab331a).
+      // A proposal waits on the owner, so Home drops its calm line and nothing else (ledger home-briefing, "When nothing waits").
       const calm = ' Nothing needs you in this Voyage.'
       check(at_ + 'a proposal takes only the calm line off Home', !homeWith.includes(calm) && homeWith + calm === await homeText(), [homeWith, await homeText()])
       await change(page, journal)
@@ -2094,7 +2102,7 @@ if (require.main === module) (async () => {
       check('the plan marker opens the actual step', (await page.locator('main').innerText()).includes(going.title))
       await goHome(page)
       await change(page, { ...rich, voyages: other, lost: 'unreachable' })
-      // Nothing can be answered over a lost connection, so the request is a previous update, not Needs you (e58c19e3, ux-contracts REQUEST).
+      // Nothing can be answered over a lost connection, so the request is a previous update, not Needs you (ux-contracts REQUEST).
       const earlier = page.locator('[data-home-brief] [data-home-waits]')
       await earlier.waitFor()
       check('a stale list retains the request as a previous update, without a fresh badge or Needs you', (await count.count()) === 0 && await earlier.locator('h2').innerText() === 'Previous updates' &&
@@ -2367,7 +2375,7 @@ if (require.main === module) (async () => {
       check(at_ + 'only its open Voyages, the shown one first in list order, by owner-friendly name', JSON.stringify(seen.map(r => r.slice(0, 2))) ===
         JSON.stringify([['home-continue', 'Map the routes'], ['sign-berths', hostile], ['brief-crew', 'Brief the crew']]), seen)
       check(at_ + 'an older running report carries its date', /^Needs you · 1 running as of .+ · 2 of 5 steps reported done$/.test(seen[0]?.[2]), seen[0])
-      // Home gives no bare count of held steps; the Mission page does (e58c19e3; docs/development.md: paused work names its task).
+      // Home gives no bare count of held steps; the Mission page does (docs/development.md, Above Deck: paused work names its task).
       check(at_ + 'each other row says only what its report holds', seen[1]?.[2] === 'Needs you · 1 of 4 steps reported done' &&
         seen[2]?.[2] === 'Not started · No step reports', seen)
       check(at_ + 'reports are never called verified, and Home says so', !seen.some(r => /verified/i.test(r[2])) &&
