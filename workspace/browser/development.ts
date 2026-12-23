@@ -2236,10 +2236,13 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       rove(tree)
     }
     let lastView: JournalView | null = null
-    const createPage = port.pages ? (title: string, context: string) => void pages?.create(title, context)
-      : pageDrafts(root,root.querySelector<HTMLElement>('[data-ship-tools]')!)
-    moduleActions(root,()=>lastView,()=>place.step,from=>panel.open(undefined,from),
-      port.roster ? ()=>crewStatus(port.roster!) : undefined,createPage)
+    // Only a journal has Ship tools, and modules to inspect.
+    if (port.journal) {
+      const createPage = port.pages ? (title: string, context: string) => void pages?.create(title, context)
+        : pageDrafts(root,root.querySelector<HTMLElement>('[data-ship-tools]')!)
+      moduleActions(root,()=>lastView,()=>place.step,from=>panel.open(undefined,from),
+        port.roster ? ()=>crewStatus(port.roster!) : undefined,createPage)
+    }
     // Only a reason for the transition, never a copy of the previous source.
     let reassigned: { voyage: string; step: string; entry: string } | undefined
     const shownSlug = () => lastView?.state === 'ready' ? lastView.voyage.slug : ''
