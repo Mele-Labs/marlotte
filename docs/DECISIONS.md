@@ -172,7 +172,24 @@ He also showed a hovered row in the Pages list whose text touches the edges of i
 
 - A First mate session in the app has the tools, project access, settings, instructions, skills, connected servers and permission modes that Claude Code gives him on this Mac. Marlotte adds no limit of its own on what a session he starts may use.
 - Marlotte's own features are tools First mate can use on top: Pages, Missions, Voyages, plans, quizzes, decisions, annotations, reports and other crew.
+- In the Engine this means First mate can list, read, make and save its own Ship's Pages, recorded as the writer, and read notes and reports. Other crew still see only a Page revision he shared with them. Unsaved drafts stay his alone.
 - It replaces the earlier rule of no live crew tools for sessions he starts in the app. Crew proposing new limits bring them to him before building them.
+
+**Notes in the app are how the owner reviews it.** "As long as I can quickly annotate and send feedback to you then let's keep moving and I'll leave notes when I try it out." First mate's reading of it, for the next copy:
+
+- Leaving a note is quick, from any screen, and saving it is sending it. The crew can read it at once, with the screen, the thing it is on and a picture.
+- First mate picks notes up without the owner carrying them, and answers on the note.
+- Notes and reported issues are Engine records, read and answered through the Engine. "You're reading the notes and annotations through the engine right? It shouldn't be some external script or tool you built." The first build kept them in files beside the Engine; that store is removed in favour of `reports.create`, `reports.list` and `reports.show`.
+- Work continues between copies without waiting for approval of each screen.
+
+**Shared records go in the Engine, and a check holds it.** The owner had to point out that notes were kept in files beside the Engine: "Once again missing something and I needed to remind you." The rule was already in AGENTS.md. The same mistake was then found in the quiz's questions and in First mate's conversation. All three move to the Engine. `scripts/check-engine-deps` now fails when the app gains a store that is not listed with its reason. Unsent words may stay on the Mac as drafts.
+
+**An idea, not yet a decision: a UI system of whole blocks.** The owner is thinking about "a Marlotte UI system. Some way to quickly iterate on these changes without the need to write crazy amounts of code", with tests, contracts, design elements, state and business logic bundled for each module. "And I don't mean a typical component library. I mean an entire way of building complex UIs that can be composed together and quickly iterated on and agents have all the knowledge about that block right there."
+
+- It builds on [Blocks of a kind](#blocks-of-a-kind) and [the design library](#the-next-interchange-version-takes-the-design-library).
+- Codex's experiment 026 (21 Dec 2026, uncommitted) described three small blocks as data. An author given the exact recipe passed on the first try. Given only a goal, the author scored 0 of 2 on format. It ran in a terminal with fixtures, so it shows nothing about real screens or composition.
+- "We could even track analytics and build metrics around specific blocks to get real insights into where inefficiencies in the app are." Each block would carry its own numbers: what it costs to build, how it runs and how it is used. Where usage numbers are kept, and whether they ever leave the Mac, is not decided.
+- First mate's proposal: after the next copy, rebuild the quiz as one block, use the same block in a Voyage, a conversation and a Page, and compare files touched, lines written and time to a visible change. Nothing is built until then.
 
 **Programs catch drift.** "I'm sick of constantly reminding agents that what they're building is not part of the agreed plan or deviates from the plan. There has to be a deterministic way to enforce and check these things." The owner named a Lookout, static analysis, linting and tests, and named build metrics, code modularity, settings and earlier decisions as likely misses. This covers the development of any Ship.
 
