@@ -1710,6 +1710,49 @@ mod gated {
         }
 
         #[test]
+        fn scoped_wait_filters_sibling_threads_without_consuming_their_messages() {
+            let pair = Pair::start();
+            let review = pair.open();
+            let other = pair.ok(&pair.mate, &["threads", "open", "--ship", "marlotte", "--voyage", "review",
+                "--with", "engineer", "--subject", "Sibling", "--idempotency-key", "sibling-open"]);
+            let other = other["thread"].as_str().unwrap();
+            assert_ne!(other, review);
+            let post = |key: &str| pair.ok(&pair.mate, &["threads", "post", other, "--body", "Sibling body", "--idempotency-key", key]);
+            post("backlog");
+            let args = ["--voyage", "review", "--thread", &review];
+            // Opening the stream precedes reconciliation. Wait for the list receipt
+            // before posting, so the assertion below must observe the live event.
+            let db = rusqlite::Connection::open_with_flags(pair.running.home.join("fleet.sqlite"),
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+            let lists = || db.query_row("SELECT count(*) FROM receipts WHERE op='threads.list' AND outcome='ok'",
+                [], |row| row.get::<_, usize>(0)).unwrap();
+            let before = lists();
+            let listener = scoped_wait(&pair, &args);
+            let deadline = std::time::Instant::now() + WAIT;
+            while lists() == before {
+                assert!(std::time::Instant::now() < deadline, "missing initial list");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            post("while-listening");
+            let request = pair.ask(&review, "Review body");
+            let (code, stdout, stderr) = output_within(listener);
+            assert_eq!(code, Some(0), "{stderr}");
+            let wake = json_of(&stdout);
+            assert!(!stdout.contains(other) && !stdout.contains("body"));
+            assert_eq!(wake["thread"], review);
+            assert_eq!(wake["message"], request);
+            let (code, stdout, stderr) = output_within(scoped_wait(&pair, &args));
+            assert_eq!(code, Some(0), "{stderr}");
+            let wake = json_of(&stdout);
+            assert_eq!(wake["unread"].as_array().unwrap().len(), 1);
+            assert_eq!(wake["unread"][0]["thread"], review);
+            assert_eq!(pair.unread(&pair.engineer), 2);
+            for bad in [vec!["crew","wait","--thread",&review], vec!["crew","wait","--ship","marlotte","--thread",&review]] {
+                assert_eq!(pair.session(&pair.engineer, &bad).status.code(), Some(64));
+            }
+        }
+
+        #[test]
         fn scoped_wait_rejects_a_voyage_without_a_ship_and_stops_on_replacement() {
             let pair = Pair::start();
             let bad = pair.session(&pair.engineer, &["crew", "wait", "--voyage", "review"]);

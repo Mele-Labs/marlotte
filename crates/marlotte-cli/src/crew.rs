@@ -183,6 +183,9 @@ pub struct WaitArgs {
     /// Limit both unread and incoming messages to this Voyage of --ship.
     #[arg(long, requires = "ship")]
     voyage: Option<String>,
+    /// Wake only for this existing thread in the selected Ship or Voyage.
+    #[arg(long, requires = "ship")]
+    thread: Option<String>,
     #[command(flatten)]
     holder: Holder,
 }
@@ -719,7 +722,7 @@ async fn wait(ctx: &Ctx, args: WaitArgs) -> Result<(), Failure> {
             Err(error) => return Err(given_away(error)),
         };
         // Opened first, then reconciled: a message posted in between is in the list or on the stream.
-        match answered(since, reconcile(ctx, &client, scope.as_ref())).await {
+        match answered(since, reconcile(ctx, &client, scope.as_ref(), args.thread.as_deref())).await {
             Ok(true) => return Ok(()),
             Ok(false) => {}
             // The same outage as a stream that does not open, so it has the same limit.
@@ -743,6 +746,9 @@ async fn wait(ctx: &Ctx, args: WaitArgs) -> Result<(), Failure> {
                         continue;
                     }
                     let thread = event.data["thread"].as_str().unwrap_or_default();
+                    if args.thread.as_deref().is_some_and(|selected| thread != selected) {
+                        continue;
+                    }
                     let from = event.data["from"].as_str().unwrap_or_default();
                     // A post event has no scope. Only the Engine's scoped list can establish membership.
                     let asked = Instant::now();
@@ -816,15 +822,26 @@ async fn whoami(client: &EngineClient) -> Result<String, Failure> {
 }
 
 /// Says what is unread, if anything is, and whether it said so.
-async fn reconcile(ctx: &Ctx, client: &EngineClient, scope: Option<&ThreadScope>) -> Result<bool, Failure> {
-    let reply = client.call(Call::of::<ThreadsList>(&ListThreads { unread: Some(true), scope: scope.cloned() })).await?;
+async fn reconcile(
+    ctx: &Ctx, client: &EngineClient, scope: Option<&ThreadScope>, selected: Option<&str>,
+) -> Result<bool, Failure> {
+    let reply = client.call(Call::of::<ThreadsList>(&ListThreads { unread: selected.is_none().then_some(true), scope: scope.cloned() })).await?;
     if !reply.ok {
         return Err(given_away(Failure::Reply(Box::new(reply))));
     }
     let threads: Threads = reply.into_result::<ThreadsList>().map_err(|e| Failure::Client(e.message))?;
+    // An exact wait must distinguish a quiet conversation from a missing
+    // one. Validate membership on every reconnect, before filtering unread.
+    if let Some(id) = selected {
+        let mut rows = threads.threads.iter().filter(|row| row.thread == id);
+        if rows.next().is_none_or(|row| Some(&row.scope) != scope) || rows.next().is_some() {
+            return Err(Failure::Usage("Choose one existing thread in the selected scope.".into()));
+        }
+    }
     let unread: Vec<(Unread<'_>, String)> = threads
         .threads
         .iter()
+        .filter(|thread| selected.is_none_or(|id| id == thread.thread))
         .filter(|thread| thread.unread > 0 && scope.is_none_or(|s| s == &thread.scope))
         .map(|thread| {
             let names = thread.unread_from.iter().map(|party| name_of(thread, party)).collect::<Vec<_>>().join(", ");
