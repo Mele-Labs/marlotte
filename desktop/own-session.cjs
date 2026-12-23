@@ -178,13 +178,16 @@ function open(cfg, o) {
     return ok
   }
   const change = (r, id, fn, happened = true) => put(r, { ...box(r), sent: sent(r).flatMap(p => p.id === id ? fn(p) ?? [] : [p]) }, happened)
-  // Quiz answers a press carries, by the key quiz.cjs gives each. Written in the same write as the press, and
-  // kept once it has gone: `message` is then the Engine's id for it. The owner can take back one that never went.
-  const answers = r => box(r).answers ?? []
+  // ---- What reached them ----
+  // Something the owner decided elsewhere reaches a crew member in a press. The one record of that is `carried`:
+  // the key of each thing (quiz.cjs makes one of a question and its recorded answer) and the press that carries
+  // it, in one write. It is kept once the press has gone: `message` is then the Engine's id for it. The owner
+  // can take back one that never went.
+  const carried = r => box(r).carried ?? []
   // Where each stands. Undefined until this conversation has been read, as nobody knows before that.
   function delivered(r) {
     if (!r.whole || unread) return
-    return Object.fromEntries(answers(r).map(({ key, press, message, dropped }) => {
+    return Object.fromEntries(carried(r).map(({ key, press, message, dropped }) => {
       const left = owing(r).find(p => p.id === press), i = message && r.thread.find(i => i.id === message)
       return [key, dropped ? 'dropped' : left ? r.going.has(press) ? 'sending' : left.asked ? 'unsure' : 'not-sent' : i?.queued ? 'waiting' : i?.unsent ? 'held' : 'sent']
     }))
@@ -244,8 +247,8 @@ function open(cfg, o) {
     const out = await o.engine.tell(r.name, press.id, said(press.text, { about: press.about, pictures: press.pictures?.map(p => p.name) }))
     if (out.state === 'posted') {
       unstick(r, press)
-      const message = uuidOf(out.messages[0]), all = answers(r).map(a => a.press === press.id ? { ...a, message } : a)
-      put(r, { ...box(r), ...(all.length ? { answers: all } : {}), sent: sent(r).flatMap(({ asked, ...p }) => p.id !== press.id ? { ...p, ...(asked ? { asked } : {}) } : p.pictures ? { ...p, kept: message } : []) }, true)
+      const message = uuidOf(out.messages[0]), all = carried(r).map(a => a.press === press.id ? { ...a, message } : a)
+      put(r, { ...box(r), ...(all.length ? { carried: all } : {}), sent: sent(r).flatMap(({ asked, ...p }) => p.id !== press.id ? { ...p, ...(asked ? { asked } : {}) } : p.pictures ? { ...p, kept: message } : []) }, true)
     }
     else if (out.state !== 'unknown' && !before) change(r, press.id, ({ asked, ...p }) => p)
     return out
@@ -712,15 +715,15 @@ function open(cfg, o) {
   }
   // The press. One write takes it out of the box, and from there it goes, or says that it didn't. `apart` is
   // words that were never in the box.
-  // `keys` are the quiz answers in it.
+  // `keys` are of what it carries.
   function send(r, { text = '', pictures = [], about, apart, repeats, keys = [] }, win) {
     pictures = pictures.map(p => p?.src ? (block(p.src), { ...p, file: shots.keep(p.src) || undefined }) : p)
     const words = written(text, pictures, about)
     need(text.trim() || pictures.length)
     if (!r.project) return { refused: 'project' }
     const press = { id: randomUUID(), at: now().toISOString(), ...words, ...(repeats ? { repeats } : {}) }
-    const all = [...answers(r).filter(a => !keys.includes(a.key)), ...keys.map(key => ({ key, press: press.id }))]
-    if (!put(r, { ...(apart ? box(r) : { text: '' }), sent: [...sent(r), press], ...(all.length ? { answers: all } : {}) })) return { refused: 'unsaved' }
+    const all = [...carried(r).filter(a => !keys.includes(a.key)), ...keys.map(key => ({ key, press: press.id }))]
+    if (!put(r, { ...(apart ? box(r) : { text: '' }), sent: [...sent(r), press], ...(all.length ? { carried: all } : {}) })) return { refused: 'unsaved' }
     // One that couldn't be kept is still here to send until the app closes.
     const images = pictures.map(p => p.src ?? shots.read(p.file)), here = images.filter(Boolean)
     push(r, { ...line(press), sending: true, ...(here.length ? { images: here } : {}), ...(here.length < images.length ? { missing: pictures.filter((_, n) => !images[n]).map(p => p.name) } : {}) })
@@ -754,7 +757,7 @@ function open(cfg, o) {
     // One the Engine may have can't be taken back.
     if (!press || press.asked || r.going.has(id)) return { refused: 'state' }
     unstick(r, press)
-    put(r, { ...box(r), sent: sent(r).filter(p => p.id !== id), ...(box(r).answers ? { answers: answers(r).map(a => a.press === id ? { ...a, dropped: true } : a) } : {}) }, true)
+    put(r, { ...box(r), sent: sent(r).filter(p => p.id !== id), ...(box(r).carried ? { carried: carried(r).map(a => a.press === id ? { ...a, dropped: true } : a) } : {}) }, true)
     return { ok: true }
   }
   async function deliver(r, press, win) {
@@ -972,7 +975,7 @@ function open(cfg, o) {
       // Apart from the message box, whose words are the owner's own.
       write: async (text, about, keys) => { const out = await send(mate, { text, about, keys, apart: true }); return out.ok === true },
       // The press that carries this answer, once more under its own key.
-      again: key => { const a = answers(mate).find(a => a.key === key); return !!a && again(mate, { id: a.press }).ok === true },
+      again: key => { const a = carried(mate).find(a => a.key === key); return !!a && again(mate, { id: a.press }).ok === true },
       // One that couldn't be read yet, tried again.
       load: () => { if (!mate.whole && !mate.loading) mate.loading = gather(mate).finally(() => { mate.loading = undefined }) },
       changed: () => { for (const i of mate.thread) if (quiz.card(i)) touch(mate, i) },
@@ -988,8 +991,8 @@ function open(cfg, o) {
     },
     keep(name, { text, about, pictures = [] }) {
       need(NAME.test(name))
-      const r = role(name), { sent: was, answers: had } = box(r)
-      return put(r, { ...written(text, pictures, about), ...(was ? { sent: was } : {}), ...(had ? { answers: had } : {}) })
+      const r = role(name), { sent: was, carried: had } = box(r)
+      return put(r, { ...written(text, pictures, about), ...(was ? { sent: was } : {}), ...(had ? { carried: had } : {}) })
     },
     picture: src => shots.keep(src),
   }

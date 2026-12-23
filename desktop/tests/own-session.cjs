@@ -910,7 +910,7 @@ async function quizzed(name) {
   fs.mkdirSync(dir)
   const j = journal(dir)
   j.ask(V)
-  const w = { j, mine: () => w.me.crew.messages.filter(m => /^My answers/.test(m.body)).length, told: () => w.app.host.view(V).told, key: () => box(w.me).answers,
+  const w = { j, mine: () => w.me.crew.messages.filter(m => /^My answers/.test(m.body)).length, told: () => w.app.host.view(V).told, key: () => box(w.me).carried,
     async open(ready = () => {}) {
       if (w.me) await w.me.s.close()
       w.me = await session(name)
