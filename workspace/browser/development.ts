@@ -2885,7 +2885,8 @@ function updateCrewDraft(field: HTMLTextAreaElement, said: string, blocked = fie
 function voyageComposer(port: CrewPort) {
   const selected = new Map<string,string>(), pinnedTo = new Map<string,string>()
   const rendered = new WeakMap<HTMLElement,{thread:CrewView['roles'][number]['thread'];first?:string}>()
-  const drafts = new Map<string,{address:string; text:string; pending?:boolean; unknown?:boolean; changed?:boolean; recovered?:boolean; error?:string}>()
+  // `inbox` marks words written to a messaging-only inbox: private to the scope they were written in.
+  const drafts = new Map<string,{address:string; text:string; inbox?:boolean; pending?:boolean; unknown?:boolean; changed?:boolean; recovered?:boolean; error?:string}>()
   const key = (r: CrewView['roles'][number]) => JSON.stringify([r.name,r.conversation])
   let latest: CrewView | undefined
   function paint(host: HTMLElement, view: CrewView) {
@@ -2905,7 +2906,9 @@ function voyageComposer(port: CrewPort) {
     const pinned = host.dataset.homeScope !== undefined
     const addressFor = (recipient:string) => JSON.stringify([slug,host.dataset.draftStep,recipient])
     const address = (role: CrewView['roles'][number]) => addressFor(key(role))
-    const draftKey = (role: CrewView['roles'][number]) => JSON.stringify([address(role),workKey])
+    // Words for an inbox and for an ordinary session are kept apart even when the role name,
+    // conversation and work match, so neither mode ever inherits the other's draft.
+    const draftKey = (role: CrewView['roles'][number]) => JSON.stringify([address(role),workKey,...(role.messagingOnly ? ['inbox'] : [])])
     const rows = view.state === 'ready' ? view.roles : []
     // A messaging-only inbox serves the one Voyage and work main names for it. Anywhere
     // else, or once that work is revised, it is no recipient here: no history, hint,
@@ -2922,6 +2925,23 @@ function voyageComposer(port: CrewPort) {
     if (!choice.has(slug) && mate) choice.set(slug,key(mate))
     const to = choice.get(slug)
     const r = ready.find(r => key(r) === to)
+    // An inbox draft stays readable while its scope may still hold: the same inbox, its
+    // replacement in this scope, or a read that failed. Once main shows the role elsewhere,
+    // on revised work or without a scope, its text leaves the page, collapsed or not.
+    const toName = to ? (JSON.parse(to) as [string, number])[0] : undefined
+    const moved = (draft?: {inbox?: boolean}) => !!draft?.inbox &&
+      rows.some(x => x.name === toName && !(x.messagingOnly && matchesInbox(x)))
+    // The previous recipient's words, held outside any field. An ordinary draft leaves the page
+    // once that role reads as an inbox, and an inbox draft once it reads as anything but this
+    // scope's inbox; with no row to judge by (a failed read) both stay for same-scope recovery.
+    const held = () => {
+      if (!to) return undefined
+      const plain = drafts.get(JSON.stringify([addressFor(to),workKey]))
+      const inbox = drafts.get(JSON.stringify([addressFor(to),workKey,'inbox']))
+      const kept = [plain && !rows.some(x => x.name === toName && x.messagingOnly) ? plain : undefined,
+        inbox && !moved(inbox) ? inbox : undefined].filter((d): d is NonNullable<typeof plain> => d !== undefined)
+      return kept.find(d => d.pending) ?? kept.find(d => d.text.trim()) ?? kept[0]
+    }
     // Count only messages this recipient would show on opening each step.
     // This is local navigation, never a read acknowledgement.
     const hints = host.closest('[data-journal]')?.querySelectorAll<HTMLElement>('[data-step-chat]')
@@ -3027,7 +3047,7 @@ function voyageComposer(port: CrewPort) {
           const recovered = r.recoveredDraft
           if (!get() && recovered && recovered.voyage === slug && recovered.workKey === workKey &&
               recovered.conversation === r.conversation && recovered.text.trim()) {
-            drafts.set(id,{address:address(r),text:recovered.text,recovered:true})
+            drafts.set(id,{address:address(r),text:recovered.text,inbox:!!r.messagingOnly,recovered:true})
           }
           box.insertAdjacentHTML('beforeend',crewComposer(r))
           const field = box.querySelector('textarea')!
@@ -3082,7 +3102,7 @@ function voyageComposer(port: CrewPort) {
           const refresh = () => { if (active() && latest) paint(host,latest) }
           field.oninput = () => {
             if (!active()) return
-            drafts.set(id,{address:address(r),text:field.value})
+            drafts.set(id,{address:address(r),text:field.value,inbox:!!r.messagingOnly})
             refresh()
           }
           keep.onclick = () => {
@@ -3138,7 +3158,7 @@ function voyageComposer(port: CrewPort) {
     }
     if (view.state === 'unreachable') {
       const note = host.querySelector<HTMLElement>('[data-connection-lost]')!
-      const draft = to && drafts.get(JSON.stringify([addressFor(to),workKey]))
+      const draft = held()
       const message = draft && draft.changed ? 'Message not sent. The assignment changed.' :
         draft && draft.pending ? 'Connection lost. Delivery is unconfirmed.' :
         draft && draft.text ? 'Connection lost. Your draft is still in this window.' : 'Connection lost. Sending is paused.'
@@ -3163,15 +3183,16 @@ function voyageComposer(port: CrewPort) {
       // Keep the previous recipient's text separate from the picker and
       // any new composer. A late send result can settle while disconnected.
       const saved = host.querySelector<HTMLDetailsElement>('[data-detached-draft]')
-      const draft = to ? drafts.get(JSON.stringify([addressFor(to),workKey])) : undefined
+      const draft = held()
       const awaiting = !!draft?.pending && !draft.changed && !draft.unknown && !draft.recovered
       if (saved && to) {
-        saved.hidden = !draft?.text.trim()
+        const words = draft?.text ?? ''
+        saved.hidden = !words.trim()
         const label = draft?.unknown || draft?.recovered ? 'Delivery unconfirmed' :
           awaiting ? 'Waiting for confirmation' : 'Unsent draft'
         saved.querySelector('summary')!.textContent = label + ' · View text'
         const text = saved.querySelector('p')!
-        if (text.textContent !== (draft?.text ?? '')) text.textContent = draft?.text ?? ''
+        if (text.textContent !== words) text.textContent = words
       }
       const fresh = host.querySelector<HTMLButtonElement>('[data-home-new-mate]')
       if (fresh) {
@@ -3185,7 +3206,11 @@ function voyageComposer(port: CrewPort) {
     }
     const field = host.querySelector('textarea')!
     const draft = drafts.get(draftKey(r))
-    const earlier = [...drafts.values()].reverse().find(d=>d !== draft && d.address === address(r) && d.text.trim() && !d.pending)
+    // An inbox has one scope, so words written to it under other work belong to another
+    // scope and are never offered here, not even read-only. Nor does either mode offer the
+    // other's words: an inbox shows no earlier draft, and an ordinary chat no inbox draft.
+    const earlier = r.messagingOnly ? undefined :
+      [...drafts.values()].reverse().find(d=>d !== draft && d.address === address(r) && !d.inbox && d.text.trim() && !d.pending)
     const previous = host.querySelector<HTMLDetailsElement>('[data-previous-draft]')!
     previous.hidden = !earlier
     const old = previous.querySelector('p')!

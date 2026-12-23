@@ -972,6 +972,102 @@ if (require.main === module) (async () => {
       seen=await shown()
       check(at_+'back in its Voyage, the inbox and its unsent draft return',here(seen) && await field.inputValue()==='Kept for this Voyage' &&
         (await acts()).length===1 && (await pressed(page)).chosen.join()==='crew-followup,crew-conversations',seen)
+      // The owner's unsent words for this scope leave the page, collapsed or not, while the inbox is
+      // elsewhere or unscoped, and come back only with the original scope and conversation.
+      const elsewhere={...mate,messageScope:{voyage:'crew-conversations',workKey:'review-b'}}
+      const unscoped={...mate}
+      delete unscoped.messageScope
+      const box=sel=>page.evaluate(sel=>{
+        const d=document.querySelector('.journey [data-voyage-contact] '+sel)
+        return d ? {hidden:d.hidden,text:d.querySelector('p').textContent} : null
+      },sel)
+      for (const [name,row] of [['moved to other work',elsewhere],['without a scope',unscoped]]) {
+        await roles([row,engineer])
+        await field.waitFor({state:'detached'})
+        await page.waitForTimeout(100)
+        seen=await shown()
+        const saved=await box('[data-detached-draft]')
+        check(at_+'inbox '+name+': the unsent draft is off the page, collapsed or not',away(seen) && seen.send===0 &&
+          (!saved || (saved.hidden && saved.text==='')) && (await acts()).length===1,{seen,saved})
+        await roles([mate,engineer])
+        await field.waitFor()
+        check(at_+'inbox '+name+', then back: the draft returns with its scope',here(await shown()) && await field.inputValue()==='Kept for this Voyage')
+      }
+      // A replacement in this scope still shows the owner's words outside any field; moved away, it does not.
+      const next={...mate,conversation:3,thread:[]}
+      await roles([next,engineer])
+      await field.waitFor({state:'detached'})
+      await chat.locator('[data-detached-draft]').waitFor()
+      let saved=await box('[data-detached-draft]')
+      check(at_+'a replacement in this scope keeps the unsent draft readable outside any field',!!saved && !saved.hidden &&
+        saved.text==='Kept for this Voyage' && (await shown()).mate===0 && (await acts()).length===1,saved)
+      await roles([{...next,messageScope:{voyage:'crew-conversations',workKey:'review-b'}},engineer])
+      await page.waitForFunction(()=>document.querySelector('.journey [data-voyage-contact] [data-detached-draft] p')?.textContent==='')
+      saved=await box('[data-detached-draft]')
+      seen=await shown()
+      check(at_+'that replacement moved to other work takes the draft text off the page',saved.hidden && away(seen),{saved,seen})
+      // A lost connection in this scope keeps the draft for its return.
+      await roles([mate,engineer])
+      await field.waitFor()
+      await page.evaluate(()=>window.__press.setCrew({state:'unreachable',roles:[]}))
+      await chat.locator('[data-connection-lost]').filter({hasText:'Your draft is still in this window'}).waitFor()
+      await roles([mate,engineer])
+      await field.waitFor()
+      check(at_+'after a lost connection in this scope, the draft returns',await field.inputValue()==='Kept for this Voyage' && (await acts()).length===1)
+      // Work and scope revised together: the inbox is offered for the new work, but no draft
+      // written under the earlier scope is offered there, not even read-only, and the reverse.
+      const mateText=()=>page.evaluate(()=>document.querySelector('.journey [data-voyage-contact] textarea[data-crew-composer=first-mate]')?.value)
+      await change(page,{...journal,revision:4,workKey:'review-b'})
+      await roles([elsewhere,engineer])
+      await page.waitForFunction(()=>document.querySelector('.journey [data-voyage-contact] textarea[data-crew-composer=first-mate]')?.value==='Recovered after the revision')
+      saved=await box('[data-previous-draft]')
+      seen=await shown()
+      check(at_+'revised scope: its own recovered draft only, nothing from the earlier scope',await mateText()==='Recovered after the revision' &&
+        !!saved && saved.hidden && saved.text==='' && !seen.text.includes('Kept for this Voyage') && !seen.values.some(x=>x.includes('Kept for this Voyage')),{saved,seen})
+      await change(page,{...journal,revision:5})
+      await roles([mate,engineer])
+      await page.waitForFunction(()=>document.querySelector('.journey [data-voyage-contact] textarea[data-crew-composer=first-mate]')?.value==='Kept for this Voyage')
+      saved=await box('[data-previous-draft]')
+      seen=await shown()
+      check(at_+'original scope again: its draft only, nothing from the revised scope',here(seen) && !!saved && saved.hidden && saved.text==='' &&
+        (await acts()).length===1,{saved,seen})
+      // An ordinary session reusing the inbox's role name, conversation and work key never inherits
+      // its draft, nor the inbox the ordinary one's: not in a field, nor the earlier or detached boxes.
+      const ordinary=crewRole('first-mate','First mate','idle',{running:true,conversation:1,assignment:{harness:'Fixture',label:'Ship'}})
+      const lacks=(s,w)=>!s.text.includes(w) && !s.values.some(x=>x.includes(w))
+      await roles([ordinary,engineer])
+      await page.waitForFunction(()=>/Ship chat/.test(document.querySelector('.journey [data-voyage-contact] [data-availability]')?.textContent ?? ''))
+      saved=await box('[data-previous-draft]')
+      seen=await shown()
+      check(at_+'inbox to ordinary: the ordinary field starts empty, with no inbox draft anywhere',await mateText()==='' &&
+        !!saved && saved.hidden && saved.text==='' && lacks(seen,'Kept for this Voyage'),{saved,seen})
+      await field.fill('Ordinary words')
+      await roles([mate,engineer])
+      await page.waitForFunction(()=>document.querySelector('.journey [data-voyage-contact] textarea[data-crew-composer=first-mate]')?.value==='Kept for this Voyage')
+      saved=await box('[data-previous-draft]')
+      seen=await shown()
+      check(at_+'ordinary to inbox: only the inbox draft returns, with no ordinary draft anywhere',here(seen) &&
+        !!saved && saved.hidden && saved.text==='' && lacks(seen,'Ordinary words'),{saved,seen})
+      await roles([{...ordinary,status:'stopped'},engineer])
+      await field.waitFor({state:'detached'})
+      await chat.locator('[data-detached-draft]').waitFor()
+      saved=await box('[data-detached-draft]')
+      seen=await shown()
+      check(at_+'held for an ordinary session: the detached box shows only the ordinary draft',saved.text==='Ordinary words' && !saved.hidden &&
+        lacks(seen,'Kept for this Voyage'),{saved,seen})
+      await roles([{...mate,status:'stopped'},engineer])
+      await page.waitForFunction(()=>document.querySelector('.journey [data-voyage-contact] [data-detached-draft] p')?.textContent==='Kept for this Voyage')
+      saved=await box('[data-detached-draft]')
+      seen=await shown()
+      check(at_+'held for this scope’s inbox: the detached box shows only the inbox draft',!saved.hidden && lacks(seen,'Ordinary words'),{saved,seen})
+      await roles([mate,engineer])
+      await page.waitForFunction(()=>document.querySelector('.journey [data-voyage-contact] textarea[data-crew-composer=first-mate]')?.value==='Kept for this Voyage')
+      await roles([ordinary,engineer])
+      await page.waitForFunction(()=>document.querySelector('.journey [data-voyage-contact] textarea[data-crew-composer=first-mate]')?.value==='Ordinary words')
+      check(at_+'each mode keeps its own draft across both transitions, and nothing was sent',lacks(await shown(),'Kept for this Voyage') &&
+        (await acts()).length===1)
+      await roles([mate,engineer])
+      await page.waitForFunction(()=>document.querySelector('.journey [data-voyage-contact] textarea[data-crew-composer=first-mate]')?.value==='Kept for this Voyage')
       check(at_+'fits',await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
       check(at_+'no page errors',!(await pressed(page)).errors.length,(await pressed(page)).errors)
       await context.close()
