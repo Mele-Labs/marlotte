@@ -14,7 +14,8 @@ process.on('unhandledRejection', fail)
 // The runner is gone, so nobody would stop this one.
 process.stdin.on('end', () => app.exit(1))
 app.setActivationPolicy('prohibited')
-require('./crew-runtime.cjs').supplyOffline({
+// A sealed bundle carries its own pins, and main supplies them.
+if (require('./crew-pins.cjs') === null) require('./crew-runtime.cjs').supplyOffline({
   bridgeDigest: sha(fs.readFileSync(path.join(process.resourcesPath, 'crew_bridge.node'))),
   journalDigest: sha(JSON.stringify(journal)), launcherDigest: sha(fs.readFileSync(journal.crew.claude)),
 })
@@ -34,6 +35,7 @@ app.once('browser-window-created', (_, win) => {
     key([keyCode, ...modifiers]) { for (const type of ['keyDown', 'keyUp']) wc.sendInputEvent({ type, keyCode, modifiers }) },
     async shot(file) { await sleep(300); fs.writeFileSync(file, (await wc.capturePage()).toPNG()) },
     state: () => ({ visible: win.isVisible(), focused: win.isFocused(), version: process.versions.electron }),
+    size([width, height]) { win.setSize(width, height) },
     quit() { app.quit() },
   }
   wc.once('did-finish-load', () => {
