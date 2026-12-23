@@ -305,15 +305,27 @@ Compile the workspace with `tsc --outDir out` in `workspace/`. Git does not igno
 
 ## Speeds
 
-[AGENTS.md](../AGENTS.md#development-discipline) defines three speeds. Each runs only its own checks.
+[AGENTS.md](../AGENTS.md#development-discipline) defines four speeds. Each runs only its own checks.
 
 | Speed | When | What runs |
 |---|---|---|
 | Iterate | While you work, in your own worktree | `cargo test -p <crate>` for the crates you touch, and both check scripts |
-| Integrate | A coherent change is ready: one pull request to `main` | The `ci` check, which `main` requires. A consequential change also gets an independent review |
-| Release | Nightly after a code change reaches `main`. Beta and Stable by the owner's promotion | Signed build, migration checks and full validation |
+| Land | A coherent change is ready: merge it into local `main`, with no pull request | The local checks for what it touches. A consequential change also gets an independent review |
+| Publish | The owner asks for GitHub: one batched pull request | The `ci` check, which GitHub requires on `main` |
+| Release | Nightly after a code change reaches `main` on GitHub. Beta and Stable by the owner's promotion | Signed build, migration checks and full validation |
 
 A change to guidance only (Markdown, `docs/`, the check scripts, `scripts/heavy`) skips the build and test steps in CI and publishes no Nightly.
+
+## Landing in main
+
+Local `main` is the branch in this Mac's repository. Every worktree shares it, so a landed change is available to every agent at once, with no push.
+
+1. Merge local `main` into your branch and resolve conflicts there. Keep both sides' landed work.
+2. Run the local checks for what changed, on the merged result. Record a failure that `main` already has; never hide it.
+3. Commit, then run `git push . HEAD:main` in your worktree. The `.` means this repository, so nothing leaves the Mac. Git refuses if `main` moved meanwhile; go back to step 1. Never force it.
+4. First mate tells the running agents, who merge `main` at their next safe point.
+
+Don't check `main` out in a worktree, because Git would then refuse step 3. To undo a landed change, revert it with a new commit. Landing installs nothing and touches no Engine home. The remote copy on GitHub can be behind, so compare with local `main`.
 
 ## Several worktrees and agents at once
 

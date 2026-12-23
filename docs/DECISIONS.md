@@ -148,4 +148,14 @@ These are product direction. They do not change a contract, or approve installin
 
 **No forgetting, no repeated work, no bloated start.** The owner asked how agents can avoid forgetting and repeating checks without a large initial context. First mate's working rule from this: record each owner decision here, where every agent can find it, and never only in an agent's private notes.
 
+**Finished work lands in `main` without a pull request.** "We need to move faster. Things should just land in main automatically. We're the only ones working on this and dogfooding it. All agents need every update as they are ready. We don't need to move things through this complicated PR/CI process. Im pretty sure that was already a decision."
+
+It was. On 17 Dec, commit `4ff8dbf8` put dogfooding before GitHub, on a branch that never reached the rules agents read. This ruling replaces that commit's separate integration branch with local `main`.
+
+First mate's working rules from this, which the owner has not ruled on separately:
+
+- `main` here is the branch in this Mac's repository, which every worktree shares. Work lands there as soon as its own checks pass, and agents merge it in.
+- A consequential change still gets its independent review before it lands. The owner removed the pull request and the wait on CI, and did not mention reviews.
+- Pushing to GitHub is a separate step that still needs the owner's go-ahead, because the repository is public and a push of code publishes a Nightly. The `ci` check stays required there.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
