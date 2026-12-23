@@ -2032,6 +2032,29 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       found = record
       return lastView?.state === 'ready' && lastView.voyage.slug === slug ? go({ view: 'overview' }) : choose(slug, false, record)
     }
+    // A link in a crew member's message to something in Marlotte (components/markdown.ts). It moves only
+    // when pressed, and what the owner was typing stays where it was.
+    const openLinked = async (address: string, from?: string) => {
+      const [, kind, id, entry] = /^marlotte:(\w+)\/([^/]+)(?:\/(.+))?$/.exec(address) ?? []
+      if (kind === 'page' && pages) return void pages.openPage(id, from ? { label: 'Back to conversation', run: () => void crew?.start(from) } : undefined)
+      // It may be newer than what was last read.
+      await observe()
+      const listed = lastView?.state === 'ready' ? lastView.voyages ?? [] : []
+      if (kind === 'mission' && grouped(listed).missions.has(id)) return void go({ view: 'mission', mission: id })
+      if ((kind === 'voyage' || kind === 'decision') && listed.some(v => v.slug === id)) {
+        if (!entry || shownSlug() !== id) await openListed(id)
+        // A quiz holds its own questions. One already answered is with the Voyage's other decisions.
+        if (entry && shownSlug() === id && lastView?.state === 'ready')
+          await go(lastView.quiz?.covers?.includes(entry) ? { view: 'quiz' } : lastView.decisions.some(d => d.entry === entry) ? { view: 'sitting', chosen: entry } : { view: 'overview' })
+        return
+      }
+      say('That isn’t in Marlotte any more.', { failed: true })
+    }
+    // Before the conversation, which keeps its own presses to itself.
+    root.addEventListener('click', event => {
+      const link = (event.target as Element).closest<HTMLElement>('button[data-in-app]')
+      if (link) void openLinked(link.dataset.inApp!, link.closest<HTMLElement>('[data-own]')?.dataset.own)
+    }, true)
     library.el.onclick = event => {
       const row = (event.target as Element).closest<HTMLButtonElement>('button[data-voyage-row]:enabled')
       if (row?.dataset.slug) {

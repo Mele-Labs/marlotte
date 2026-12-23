@@ -3957,3 +3957,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 @media (max-width: 47.99em) {
   :root { --harbor: 216px; --harbor-lead: 172px; --voyage-art: 170px; --place: 156px; }
 }
+
+/* A link in a message to something in Marlotte. */
+.development button[data-in-app] { display:inline; min-height:0; padding:0; background:none; border:0; font:inherit; text-align:inherit; color:var(--primary); text-decoration:underline; text-decoration-color:color-mix(in srgb,var(--primary) 45%,transparent); text-underline-offset:.2em; cursor:pointer; }
+.development button[data-in-app]:hover { text-decoration-color:currentColor; }
