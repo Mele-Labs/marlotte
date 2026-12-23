@@ -370,7 +370,7 @@ Moving report files takes no space. Nothing prunes `upgrade/` or `backups/`.
    RUSTFLAGS="--cfg crew_messaging" scripts/heavy cargo build --release -p marlotte-engined -p marlotte-cli
    ```
 
-4. Check it: `marlotte engine status` reports schema 8, and a report from before the upgrade opens with its files.
+4. Check it: `marlotte engine status` shows the Engine running on `H`, with schema 8 on its Build line (a source build has no Build line), and a report from before the upgrade opens with its files.
 
 The crew build keeps the owner's credential in `H/private/owner.token` (0600), in a directory accessible only to the owner (0700). Use the real home directory. A linked home is refused before acquiring a lock. Only the app's main process presents the owner credential. Crew commands require role bindings except for the initial claim.
 
