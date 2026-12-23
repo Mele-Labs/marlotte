@@ -291,7 +291,8 @@ function notice(role: CrewRole): Notice | undefined {
 function asks(tool: string, title: string): string {
   const t = e(title)
   if (/^bash$/i.test(tool)) return `${t} asks to run a command`
-  if (/^(edit|write|multiedit|notebookedit)$/i.test(tool)) return `${t} asks to change a file`
+  if (/^write$/i.test(tool)) return `${t} asks to write a whole file`
+  if (/^(edit|multiedit|notebookedit)$/i.test(tool)) return `${t} asks to change a file`
   if (/^(read|glob|grep)$/i.test(tool)) return `${t} asks to read files`
   if (/^webfetch$/i.test(tool)) return `${t} asks to open a page`
   return `${t} asks to use ${e(tool)}`
@@ -307,10 +308,15 @@ const labels: Record<string, string> = {
   multiline: 'Across lines', head_limit: 'First results', context: 'Lines around',
   '-i': 'Ignore case', '-n': 'Line numbers', '-A': 'Lines after', '-B': 'Lines before', '-C': 'Lines around',
 }
+// The subject is drawn in the request's own order (theme.css), so right-to-left words
+// can't reorder the code between them. Each run of them is set apart to read its own way.
+const rtl = String.raw`[\p{scx=Hebrew}\p{scx=Arabic}\p{scx=Syriac}\p{scx=Thaana}\p{scx=Nko}\p{scx=Adlam}\p{scx=Hanifi_Rohingya}]+`
+const runs = new RegExp(`${rtl}(?: +${rtl})*`, 'gu')
+const exact = (text: string) => e(text).replace(runs, '<bdi dir="rtl">$&</bdi>')
 function field(f: CrewField): string {
   const note = f.empty ? '<small>Empty</small>' : f.cut ? '<small>Shown in part</small>' : ''
   return `<div data-card-field><p data-card-label>${e(Object.hasOwn(labels, f.name) ? labels[f.name] : f.name)}${note}</p>`
-    + (f.empty ? '' : `<pre data-card-subject>${e(f.text)}</pre>`) + '</div>'
+    + (f.empty ? '' : `<pre data-card-subject dir="ltr">${exact(f.text)}</pre>`) + '</div>'
 }
 // Why Allow once is off: the request can't be shown exactly, so it can only be denied.
 const unclearWords = (why: string) => why === 'long'

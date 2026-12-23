@@ -660,6 +660,31 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await shoot(page, `${theme}-360-unclear-${why}`)
       await context.close()
     })
+    // The exact subject as drawn: code around right-to-left words keeps the
+    // request's order, and a long run of spaces takes its room.
+    for (const width of [360, 1000]) await part(`exact subject ${width}`, async () => {
+      const rtl = "if (role != 'א' && 1 < 2 || 'ב') { grant() }", gap = 'x' + ' '.repeat(300) + 'rm()'
+      const { page, context } = await open(browser, { width, height: 844, theme: 'midnight', wait: false,
+        crew: crewOf(arch({ status: 'waiting', busy: true, composer: 'busy',
+          thread: [card('waiting', { tool: 'Edit', fields: [{ name: 'old_string', text: rtl }, { name: 'new_string', text: gap }] })] })) })
+      await page.waitForSelector('nav li[data-crew-rail=architecture]', { state: 'attached' })
+      await visit(page)
+      await page.waitForSelector('[data-crew-card=waiting]')
+      const drawn = await page.evaluate(() => [...document.querySelectorAll('[data-card-subject]')].map(pre => {
+        const walk = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT), out = []
+        for (let n; (n = walk.nextNode());) for (let i = 0; i < n.length; i++) {
+          const r = document.createRange()
+          r.setStart(n, i); r.setEnd(n, i + 1)
+          const b = r.getBoundingClientRect()
+          out.push({ ch: n.data[i], x: b.left, y: Math.round(b.top + b.height / 2) })
+        }
+        return { out, line: parseFloat(getComputedStyle(pre).lineHeight), box: pre.getBoundingClientRect().height }
+      }))
+      const order = drawn[0].out.map((c, i) => ({ ...c, i })).sort((a, b) => Math.abs(a.y - b.y) > drawn[0].line / 2 ? a.y - b.y : a.x - b.x)
+      check(`${width}: right-to-left words leave the code in order`, order.map(c => c.ch).join('') === rtl, order.map(c => c.ch).join(''))
+      check(`${width}: 300 spaces take more than one line`, drawn[1].box > drawn[1].line * 3, drawn[1].box)
+      await context.close()
+    })
     await part('Resized from 1440', async () => {
       const { page, context } = await open(browser, { crew: asking })
       await visit(page)

@@ -206,18 +206,39 @@ const TOOLS = {
 // A line break shows as \n and still breaks the line; spaces that end the
 // text show as \x20, since nothing after them shows where they stop.
 const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Zs}\p{Co}\p{Cn}\p{Cs}\p{Default_Ignorable_Code_Point}\u2800]/u
+// Drawn as something else, or over the letter before: marks that go on any
+// letter, loose Hangul parts, letters styled as ASCII, and stand-ins for - / : . | !
+const PASSES = /[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f\u1160-\u11ff\ud7b0-\ud7ff\u{1d400}-\u{1d7ff}\ufb00-\ufb06\u2160-\u217f\u0251\u0261\u01c0\u01c3\u2010-\u2012\u2024\u2043\u2044\u2212\u2215\u2223\u2236\ua789]/u
+// Letters most fonts draw as a Latin one. They are ordinary in their own
+// script, so they are named only in a word that has a Latin letter, or none
+// that is plainly theirs. Common ones, not Unicode's whole confusables table.
+const TWINS = [
+  [/\p{Script=Cyrillic}/u, /[АВЕКМНОРСТУХЅІЈԌԚԜӀҮаеорсухѕіјһԁԛԝӏү]/u],
+  [/\p{Script=Greek}/u, /[ΑΒΕΖΗΙΚΜΝΟΡΤΥΧϹͿονϲϳ]/u],
+  [/\p{Script=Armenian}/u, /[ՕՍօոսց]/u],
+]
 const hex = (c, n) => c.toString(16).toUpperCase().padStart(n, '0')
+const named = ch => '\\u{' + hex(ch.codePointAt(0), 4) + '}'
+function twins(word) {
+  const letters = Array.from(word), latin = /\p{Script=Latin}/u.test(word)
+  const out = TWINS.filter(([script, twin]) => latin || !letters.some(ch => script.test(ch) && !twin.test(ch)))
+  return letters.map(ch => out.some(([, twin]) => twin.test(ch)))
+}
 function shown(s) {
-  let out = ''
-  for (const ch of s) {
+  let out = '', last = ''
+  const twin = s.split(/([\p{L}\p{M}\p{N}_]+)/u).flatMap((part, i) => i % 2 ? twins(part) : Array.from(part, () => false))
+  for (const [i, ch] of Array.from(s).entries()) {
     const c = ch.codePointAt(0)
     if (ch === '\\') out += '\\\\'
     else if (ch === '\n') out += '\\n\n'
     else if (ch === '\t') out += '\\t'
     else if (ch === '\r') out += '\\r'
     else if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) out += '\\x' + hex(c, 2)
-    else if (ch !== ' ' && HIDDEN.test(ch)) out += '\\u{' + hex(c, 4) + '}'
+    // The last test: a character Unicode holds equal to another spelling, such
+    // as e and a loose accent for é, names the part that would hide in it.
+    else if (ch !== ' ' && (HIDDEN.test(ch) || PASSES.test(ch) || twin[i] || (last + ch).normalize('NFC') !== last.normalize('NFC') + ch)) out += named(ch)
     else out += ch
+    last = ch
   }
   const tail = out.length - out.replace(/ +$/, '').length
   return tail ? out.slice(0, -tail) + '\\x20'.repeat(tail) : out

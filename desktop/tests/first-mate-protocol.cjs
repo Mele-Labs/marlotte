@@ -475,6 +475,13 @@ test('controls, bidi, invisible and trailing spaces are named, and a backslash c
     ['  ls', '  ls'],
     ['a\\nb', 'a\\\\nb'],
     ['caf\u00e9 \u2713', 'caf\u00e9 \u2713'],
+    // Two spellings, or two letters, that look the same are told apart.
+    ['cafe\u0301 \u212b', 'cafe\\u{0301} \\u{212B}'],
+    ['\u0430dmin p\u03bfrt \u{1d68a}', '\\u{0430}dmin p\\u{03BF}rt \\u{1D68A}'],
+    ['a\u0336 \u2212 \u2236 \u2044', 'a\\u{0336} \\u{2212} \\u{2236} \\u{2044}'],
+    ['\u043e\u0441\u0430', '\\u{043E}\\u{0441}\\u{0430}'],
+    // Ordinary writing stays as it is.
+    ...['Grüße aus Zürich, 東京 🚢 が', '한국 हिन्दी ไทย עברית العربية', 'Tiếng Việt', 'Ελλάδα α=1 νέος', 'Москва', '“a” – b — c'].map(x => [x, x]),
   ]
   for (const [command, text] of cases) {
     const { e } = ask('Bash', { command })

@@ -97,13 +97,16 @@ test('a card shows each field of the request under its name, exactly as the host
     { name: 'file_path', text: 'src/a.rs' }, { name: 'old_string', text: 'a\\x20\\x20' },
     { name: 'new_string', text: '', empty: true }, { name: 'replace_all', text: 'true' }, { name: 'constructor', text: 'x' },
   ] })] }), false, now)
-  const fields = [...html.matchAll(/<div data-card-field><p data-card-label>(.*?)<\/p>(?:<pre data-card-subject>(.*?)<\/pre>)?<\/div>/g)]
+  const fields = [...html.matchAll(/<div data-card-field><p data-card-label>(.*?)<\/p>(?:<pre data-card-subject dir="ltr">(.*?)<\/pre>)?<\/div>/g)]
     .map(m => [text(m[1]), m[2]])
   assert.deepEqual(fields, [['File', 'src/a.rs'], ['Replace', 'a\\x20\\x20'], ['WithEmpty', undefined],
     ['Every match', 'true'], ['constructor', 'x']])
   // Text is never collapsed or trimmed by the card: the pre keeps it as sent.
   const spaced = c.crewPageHTML(role({ thread: [card({ fields: [{ name: 'command', text: 'a  b\\n\n c' }] })] }), false, now)
-  assert.match(spaced, /<pre data-card-subject>a  b\\n\n c<\/pre>/)
+  assert.match(spaced, /<pre data-card-subject dir="ltr">a  b\\n\n c<\/pre>/)
+  // Right-to-left words are each set apart, so they can't reorder the code between them.
+  const rtl = c.crewPageHTML(role({ thread: [card({ fields: [{ name: 'command', text: "a != 'א' && 'שלום עולם' < 1" }] })] }), false, now)
+  assert.match(rtl, /a != &#39;<bdi dir="rtl">א<\/bdi>&#39; &amp;&amp; &#39;<bdi dir="rtl">שלום עולם<\/bdi>&#39; &lt; 1/)
 })
 
 test('a request the card cannot show exactly can be denied, and Allow once is off, saying why', () => {
@@ -122,6 +125,7 @@ test('a request the card cannot show exactly can be denied, and Allow once is of
 test('cards ask by the tool they want', () => {
   const asks = tool => text(c.crewPageHTML(role({ thread: [card({ tool })] }), false, now))
   assert.match(asks('Edit'), /asks to change a file/)
+  assert.match(asks('Write'), /asks to write a whole file/)
   assert.match(asks('Read'), /asks to read files/)
   assert.match(asks('WebFetch'), /asks to open a page/)
   assert.match(asks('<i>Odd</i>'), /asks to use &lt;i&gt;Odd&lt;\/i&gt;/)
