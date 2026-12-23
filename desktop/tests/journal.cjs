@@ -179,7 +179,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   const html = journalHTML(v)
   assert.match(html, /<h1 id="journal-title" tabindex="-1">Build Marlotte<\/h1>/)
   assert.doesNotMatch(html,/Needs you|aria-keyshortcuts="Meta\+Shift\+D"/)
-  assert.match(html,/Submitted for review.*Publish a Nightly tonight/s)
+  assert.match(html,/<span>Pending work<\/span>.*Publish a Nightly tonight\?<\/p><p class="journey-note">Decision requested/s)
   const actionable=journalHTML({...v,sitting:{}})
   // The brief shortens text; the entry it names is shown whole. Needs you lists it as a row
   // that opens the Sitting, after the handback waiting beside it, which is older.

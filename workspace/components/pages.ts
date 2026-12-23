@@ -99,15 +99,18 @@ function versionHTML(name: string, title: string, retitled: boolean, texts: read
   const heading = `<h3>${e(named(title))}</h3>`
   return `<article><h2>${name}</h2>${retitled ? differs(heading, 1) : heading}${html}</article>`
 }
-export function conflictHTML(id: string, title: string, texts: readonly string[], base: number, saved: PageVersion): string {
+// Why there are two versions.
+export function twoVersions(base: number, saved: PageVersion): string {
   // An Engine put back to an older copy can have less than the draft began from.
-  const older = saved.revision < base, its = older ? 'older' : 'saved'
+  if (saved.revision < base) return 'The Engine now has an older version of this Page than the one you began from.'
   // At the revision the draft began from, it can only have taken the place of one shown before.
-  const why = older ? 'The Engine now has an older version of this Page than the one you began from.'
-    : saved.revision === base ? 'The Engine now has a different version of this Page than the one shown before.' : 'This Page was saved somewhere else after you began.'
+  return saved.revision === base ? 'The Engine now has a different version of this Page than the one shown before.' : 'This Page was saved somewhere else after you began.'
+}
+export function conflictHTML(id: string, title: string, texts: readonly string[], base: number, saved: PageVersion): string {
+  const older = saved.revision < base, its = older ? 'older' : 'saved'
   const theirs = saved.paragraphs.map(p => p.text), retitled = title !== saved.title, [a, b, places] = differing(texts, theirs, retitled)
   return `<div data-page-versions><h1 tabindex="-1">Choose a version</h1>
-    <p>${why}${places ? '' : ' Both versions read the same.'}</p>
+    <p>${twoVersions(base, saved)}${places ? '' : ' Both versions read the same.'}</p>
     <ul data-choices><li><button type="button" data-page-save="${e(id)}" data-mine="true" aria-describedby="keep-mine">Save my draft</button>
       <p id="keep-mine">Replaces the ${its} text. The ${its} version becomes a separate draft Page named “(other version)”.</p></li>
     <li><button type="button" data-use-saved aria-describedby="keep-saved">Use the ${its} version</button>

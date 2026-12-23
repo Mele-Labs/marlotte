@@ -32,7 +32,8 @@ app.once('browser-window-created', (_, win) => {
       for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 })
     },
     type: text => wc.insertText(text),
-    key([keyCode, ...modifiers]) { for (const type of ['keyDown', 'keyUp']) wc.sendInputEvent({ type, keyCode, modifiers }) },
+    // A real Return also sends the character, which is what starts a new line.
+    key([keyCode, ...modifiers]) { for (const type of ['keyDown', ...(keyCode === 'Return' ? ['char'] : []), 'keyUp']) wc.sendInputEvent({ type, keyCode, modifiers }) },
     async shot(file) { await sleep(300); fs.writeFileSync(file, (await wc.capturePage()).toPNG()) },
     state: () => ({ visible: win.isVisible(), focused: win.isFocused(), version: process.versions.electron }),
     size([width, height]) { win.setSize(width, height) },

@@ -3710,7 +3710,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     }
     const moved = origin?.setup ? !vacantMate(view) : origin && (!r || !r.holding || view.state !== 'ready' || r.conversation !== origin.conversation ||
       r.unavailable || r.notice || !r.running || view.roles.filter(x => x.name === chosen).length !== 1)
-    const html = moved ? '<article data-crew-page="@changed"><h1 tabindex="-1">Conversation unavailable</h1><p>Return to the Voyage to check who holds this role. No draft was transferred.</p></article>' : r ? crewPageHTML(r, opened.has(r.name), new Date(), said.get(draftKey(r.name))) : crewEmptyHTML(view)
+    const html = moved ? '<article data-crew-page="@changed"><h1 tabindex="-1">Conversation unavailable</h1><p>Return to the Voyage to check who holds this role. No draft was transferred.</p></article>' : r ? crewPageHTML(r, opened.has(r.name), new Date(), said.get(draftKey(r.name)), id => read.has(id)) : crewEmptyHTML(view)
     const t = document.createElement('template')
     t.innerHTML = html
     const next = t.content.firstElementChild!
@@ -3767,18 +3767,50 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const cards = pane.querySelectorAll<HTMLElement>('[data-crew-card=waiting]')
     const card = cards[cards.length - 1]
     if (!card) { revealed = ''; return }
-    const id = `${chosen} ${card.dataset.cardId}`
-    if (!again && id === revealed) return
-    revealed = id
-    const answers = (card.querySelector<HTMLElement>('[data-card-actions]') ?? card).getBoundingClientRect()
+    const { top, floor, room } = space()
+    // Long content gives way first, down to a line, so the rest of the card fits.
+    const prose = [...card.querySelectorAll<HTMLElement>('[data-card-prose]')]
+    if (prose.length) {
+      const rest = card.offsetHeight - prose.reduce((n, el) => n + el.offsetHeight, 0)
+      const line = 2 * parseFloat(getComputedStyle(prose[0]).lineHeight)
+      pane.style.setProperty('--crew-prose-room', Math.max(line, Math.floor((floor - top - rest) / prose.length)) + 'px')
+    }
+    scrollToCard(card, again, top, floor, room)
+    unlock()
+  }
+  // Where a card can be read: below the page's top edge and above the composer.
+  function space() {
     const composer = pane.querySelector<HTMLElement>('[data-crew-compose]')
     const view = main.getBoundingClientRect()
     const room = parseFloat(getComputedStyle(pane).getPropertyValue('--talk-space-12')) || 0
-    const floor = (composer ? composer.getBoundingClientRect().top : view.bottom) - room
+    return { top: view.top, floor: (composer ? composer.getBoundingClientRect().top : view.bottom) - room, room }
+  }
+  // A card too tall for the window has Allow once off until its question, and then the
+  // end of its command or path, have been in view. One that fits has it on at once.
+  const begun = new Set<string>(), read = new Set<string>()
+  function unlock() {
+    if (pane.hidden) return
+    const { top, floor } = space(), was = read.size
+    for (const card of pane.querySelectorAll<HTMLElement>('[data-crew-card=waiting]')) {
+      const id = card.dataset.cardId!, start = card.querySelector('[data-card-question]')!.getBoundingClientRect().top
+      const ends = card.querySelectorAll('[data-card-subject]:not([data-card-prose])')
+      const end = (ends[ends.length - 1] ?? card).getBoundingClientRect().bottom
+      if (start >= top && start < floor) begun.add(id)
+      if (card.offsetHeight <= floor - top || (begun.has(id) && end > top && end <= floor)) read.add(id)
+    }
+    if (read.size > was) render()
+  }
+  main.addEventListener('scroll', unlock, { passive: true })
+  function scrollToCard(card: HTMLElement, again: boolean, top: number, floor: number, room: number) {
+    const id = card.dataset.cardId!, box = card.getBoundingClientRect()
+    if (!again && id === revealed) return
+    revealed = id
+    if (box.height > floor - top) { main.scrollTop += box.top - top - room; return }
+    const answers = (card.querySelector<HTMLElement>('[data-card-actions]') ?? card).getBoundingClientRect()
     // Up to the card's foot, as far as its answers stay in view; at least the answers.
-    const by = Math.max(answers.bottom - floor, Math.min(card.getBoundingClientRect().bottom - floor, answers.top - view.top - room))
+    const by = Math.max(answers.bottom - floor, Math.min(box.bottom - floor, answers.top - top - room))
     if (by > 0) main.scrollTop += by
-    else if (answers.top < view.top + room) main.scrollTop -= view.top + room - answers.top
+    else if (answers.top < top + room) main.scrollTop -= top + room - answers.top
   }
   new ResizeObserver(() => reveal(true)).observe(main)
   // Where focus is on the page, as a selector that finds the same control after a redraw.

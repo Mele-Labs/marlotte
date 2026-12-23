@@ -247,6 +247,11 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-pages-21 | Major | Page editor, to-dos: a paste after ticking a to-do puts the old tick back | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
 | UXR-20261223-pages-22 | Minor | Page editor, to-dos: Enter at the start of a done to-do moves its tick | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
 | UXR-20261223-pages-23 | Suggestion | Page editor, to-dos: Enter over a whole done to-do leaves an empty ticked item | open | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-page-writing-1 | Major | Page editor: choosing a version in Compare loses his place | open | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
+| UXR-20261223-page-writing-2 | Minor | Page editor: Compare has no way back to writing | open | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
+| UXR-20261223-page-writing-3 | Minor | Page editor: "Not saved" has the same dot as a safe draft | open | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
+| UXR-20261223-page-writing-4 | Minor | Page editor: Up from the first line needs two presses to reach the title | open | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
+| UXR-20261223-page-writing-5 | Minor | Page editor: the rescue compares blocks by position | open | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
 | UXR-20261217-restyle-a-1 | Blocking | Voyage overview layout width | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
 | UXR-20261217-restyle-a-2 | Major | Needs you band after answering | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
 | UXR-20261217-restyle-a-3 | Major | Plan row portraits | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
@@ -336,6 +341,23 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261217-crew-always-9 | Minor | Crew Always allow: rules hard to find; time without date | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
 | UXR-20261217-crew-always-10 | Minor | Crew permission answers overrun the card at 360 | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
 | UXR-20261217-crew-always-11 | Suggestion | Crew Always allow: note wording | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261223-crew-card-1 | Blocking | Crew permission card: lookalike characters pass in a command or path | resolved | desktop/crew-line builder | [Implementation](2026-12-23-crew-card-implementation.md) |
+| UXR-20261223-crew-card-2 | Major | Crew permission card: right-to-left names swap places in a command | resolved | desktop/crew-line builder | [Implementation](2026-12-23-crew-card-implementation.md) |
+| UXR-20261223-crew-card-3 | Major | Crew permission card: a long Write card opens with its question and path scrolled off | resolved | desktop/crew-line builder | [Implementation](2026-12-23-crew-card-implementation.md) |
+| UXR-20261223-crew-card-4 | Major | Crew permission card: a quoted reason can reverse its words and move its closing quote | resolved | desktop/crew-line builder | [Implementation](2026-12-23-crew-card-implementation.md) |
+| UXR-20261223-crew-card-5 | Blocking | Crew permission card: padding hides the end of a command with Allow once on | resolved | desktop/crew-line builder | [Implementation](2026-12-23-crew-card-implementation.md) |
+| UXR-20261223-crew-card-6 | Major | Crew permission card: the question and path leave the view in a short window | resolved | desktop/crew-line builder | [Implementation](2026-12-23-crew-card-implementation.md) |
+| UXR-20261223-crew-card-7 | Major | Crew permission card: blanks and joiners in file content draw as spaces or nothing | resolved | desktop/crew-line builder | [Implementation](2026-12-23-crew-card-implementation.md) |
+| UXR-20261223-crew-card-8 | Major | Crew permission card: padding hides the end of file content with Allow once on | resolved | desktop/crew-line builder | [Implementation](2026-12-23-crew-card-implementation.md) |
+| UXR-20261223-crew-card-9 | Minor | Crew permission card: a card about as tall as the window clips its question | resolved | desktop/crew-line builder | [Implementation](2026-12-23-crew-card-implementation.md) |
+| UXR-20261223-crew-card-10 | Minor | Crew permission card: the two-Tabs item | open | desktop/crew-line builder | [Implementation](2026-12-23-crew-card-implementation.md) |
+| UXR-20261223-crew-card-11 | Major | Crew permission card: spelled-out line breaks and tabs crowd an ordinary file | resolved | desktop/crew-line builder | [Implementation](2026-12-23-crew-card-implementation.md) |
+| UXR-20261223-crew-card-12 | Major | Crew permission card: counted blank space looks like part of the request | resolved | desktop/crew-line builder | [Implementation](2026-12-23-crew-card-implementation.md) |
+| UXR-20261223-crew-card-13 | Minor | Crew permission card: marks are faint in Fieldnotes | resolved | desktop/crew-line builder | [Implementation](2026-12-23-crew-card-implementation.md) |
+| UXR-20261223-crew-card-14 | Minor | Crew permission card: the composer asks for an answer that is still off | resolved | desktop/crew-line builder | [Implementation](2026-12-23-crew-card-implementation.md) |
+| UXR-20261223-crew-card-15 | Minor | Crew permission card: the marked-character sentence is hard to follow | resolved | desktop/crew-line builder | [Implementation](2026-12-23-crew-card-implementation.md) |
 | UXR-20261223-plan-answer-1 | Major | Sitting: a card with no form asks for another try | resolved | Desktop | [Implementation](2026-12-23-plan-answer-implementation.md#resolution) |
 | UXR-20261223-plan-answer-2 | Minor | Sitting announcements: a success hides a failure still showing | resolved | Desktop | [Implementation](2026-12-23-plan-answer-implementation.md#resolution) |
 | UXR-20261223-plan-answer-3 | Minor | Sitting list: focus leaves the row when an answer comes back | resolved | Desktop | [Implementation](2026-12-23-plan-answer-implementation.md#resolution) |
+| UXR-20261223-home-voyage-words-1 | Major | Home and Voyage: a held step reads both On hold and Paused | resolved | desktop/mission-press builder | [Implementation](2026-12-23-home-voyage-words-implementation.md) |
+| UXR-20261223-home-voyage-words-2 | Major | Voyage, read only: an open question sits under Submitted for review | resolved | desktop/mission-press builder | [Implementation](2026-12-23-home-voyage-words-implementation.md) |
