@@ -3615,6 +3615,8 @@ function voyageComposer(port: CrewPort) {
   return paint
 }
 
+// Opens the conversation with First mate, or another role, ready to type.
+function startConversation(role: string = firstMate): void { void crew?.talk(role) }
 function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const port = (window as Window & { offlineVoyage?: { crew?: CrewPort } }).offlineVoyage?.crew
   if (!port) return
@@ -3749,7 +3751,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     }
     const mate = role(firstMate)
     let prev = ask.firstElementChild
-    if (home.hidden || !pane.hidden || !mate || mate.status === 'nobody') return ask.replaceChildren()
+    if (home.hidden || !pane.hidden || !mate || (mate.status === 'nobody' && !mate.talk)) return ask.replaceChildren()
     // A messaging-only First mate takes no unscoped message: the host refuses a send
     // without a work key and conversation. Home offers its Voyage chat instead, only
     // while the role's scope names exactly the selected open Voyage and its work.
@@ -4245,7 +4247,12 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const off = port.changed(() => void refresh())
   window.addEventListener('pagehide', () => off(), { once: true })
   void refresh()
-  return { visible: () => !pane.hidden, focus: () => pane.focus(), quit, leave, contact, setup, voyage, home: paintHome, snapshot: () => view }
+  // Opens the conversation with a role, ready to type. Writing the first message is what starts it.
+  async function talk(name: string) {
+    await visit(name)
+    pageField(name)?.focus()
+  }
+  return { talk, visible: () => !pane.hidden, focus: () => pane.focus(), quit, leave, contact, setup, voyage, home: paintHome, snapshot: () => view }
 }
 
 // Crew structure editor.

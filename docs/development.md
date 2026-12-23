@@ -301,7 +301,7 @@ These checks run on Linux and macOS without Electron or packaging. Set `TMPDIR` 
 | `node desktop/tests/profile.cjs` | Node and `tsc`, which it runs itself | Verified on Linux with Node 24.21.0 and TypeScript 7.0.2 |
 | `node desktop/tests/markdown.cjs` | Node and `tsc`, which it runs itself | Verified on Linux, same versions |
 
-`node --test 'desktop/tests/*.cjs'` runs the rest, with `tsc` on `PATH` and macOS for the sandbox tests. Files that need more than the source say so and are reported as skipped, which means not run, never passed: six run only inside a packaged test build, which `desktop/package.mjs` makes on macOS only, and six need a built Engine or example, `scripts/check-pages-desktop`, or for `try-marlotte.cjs` the packaging seed it names.
+`node --test 'desktop/tests/*.cjs'` runs the rest, with `tsc` on `PATH` and macOS for the sandbox tests. Files that need more than the source say so and are reported as skipped, which means not run, never passed: six run only inside a packaged test build, which `desktop/package.mjs` makes on macOS only, and seven need a built Engine or example, `scripts/check-pages-desktop`, `scripts/check-conversation`, or for `try-marlotte.cjs` the packaging seed it names.
 
 ## Speeds
 

@@ -193,13 +193,14 @@ const engineEnv = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home
 const holds = copy => digest(saved(store), beside(base)) === manifest(copy).digest
 // A new base from the parts, holding what `copy` holds. The old one goes only once this one stands.
 async function lay(copy, keepOld) {
+  const program = claude()
   // One that was never finished holds nothing that its copy does not.
   if (!fs.existsSync(ready)) fs.rmSync(base, { recursive: true, force: true })
   const old = `${base}-${keepOld ? 'kept' : 'old'}-${Date.now()}`, had = fs.existsSync(base)
   if (had) fs.renameSync(base, old)
   try {
     fs.mkdirSync(base, { recursive: true, mode: 0o700 })
-    await tied('scripts/assemble-desktop', ['lay', base, path.join(parts, 'desktop-enrollment')])
+    await tied('scripts/assemble-desktop', ['lay', base, path.join(parts, 'desktop-enrollment'), program])
     for (const part of ['marlotte-fleetd', 'marlotte', 'crew_bridge.node']) fs.copyFileSync(path.join(parts, part), path.join(base, part), fs.constants.COPYFILE_FICLONE)
     if (copy) {
       for (const file of Object.keys(manifest(copy).files)) write(path.join(file === 'fleet.sqlite' ? home : base, file), fs.readFileSync(path.join(copies, copy, file)))
@@ -211,7 +212,7 @@ async function lay(copy, keepOld) {
     const bridge = path.join(base, 'crew_bridge.node')
     const env = { STOCK_ZIP: path.join(seed, STOCK), PACK_TOOLS: path.join(seed, 'tools') }
     await tied(process.execPath, ['desktop/package.mjs', base, 'real', 'test', 'journal', path.join(base, 'marlotte'), home, path.join(base, 'project')],
-      { ...env, CREW_CLAUDE: path.join(base, 'launch/claude'), CREW_SHIP: SHIP, CREW_BRIDGE: bridge, CREW_BRIDGE_SHA256: sha(fs.readFileSync(bridge)) })
+      { ...env, CREW_CLAUDE: path.join(base, 'launch/claude.app/Contents/MacOS/claude'), CREW_TALK: 'claude', CREW_SHIP: SHIP, CREW_BRIDGE: bridge, CREW_BRIDGE_SHA256: sha(fs.readFileSync(bridge)) })
     if (hidden) await tied(process.execPath, ['desktop/tests/fixtures/hidden-bundle.mjs', base], env)
     write(ready, '')
     sync(base)
@@ -226,6 +227,13 @@ async function lay(copy, keepOld) {
   for (const entry of names(trials)) if (entry.startsWith(path.basename(base) + '-old-')) fs.rmSync(path.join(trials, entry), { recursive: true, force: true })
 }
 
+// Claude Code as the owner installed it: the signed bundle its command leads to.
+function claude() {
+  const found = [...(process.env.PATH ?? '').split(':'), path.join(os.userInfo().homedir, '.local/bin')]
+    .map(dir => { try { return fs.realpathSync(path.join(dir, 'claude')) } catch { return '' } }).find(file => file.endsWith('.app/Contents/MacOS/claude'))
+  if (!found) fail('Claude Code isn’t installed on this Mac, so First mate couldn’t answer. Install it from claude.com/claude-code, run claude once to sign in, then run this again. Nothing was changed.')
+  return found.slice(0, -'/Contents/MacOS/claude'.length)
+}
 const works = (file, ...args) => spawnSync(file, args, { stdio: 'ignore' }).status === 0
 // Both sets of files. Of two versions of one draft, the one kept later.
 function both(older, newer) {
@@ -315,6 +323,19 @@ async function clear() {
 const answers = () => new Promise(go => http.request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST', timeout: 1000 }, res => { res.resume(); go(true) })
   .on('error', () => go(false)).end('{}'))
 
+// First mate and Engineer are there from the start, so nobody fills in a form to talk to them. Adding a
+// role starts nothing and lets nothing hold it: the window still asks before a session does. It uses
+// the owner's credential that this Engine made for itself.
+async function crew() {
+  for (const [role, title] of [['first-mate', 'First mate'], ['engineer', 'Engineer']]) {
+    const body = JSON.stringify({ op: 'crew.register', v: 1, input: { scope: { ship: SHIP }, role, title }, idempotency_key: 'try-marlotte-' + role })
+    const reply = await new Promise((go, stop) => http.request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST', timeout: 5000,
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'marlotte-owner': fs.readFileSync(path.join(home, 'private/owner.token'), 'utf8').trim() } }, async res => {
+      try { const parts = []; for await (const part of res) parts.push(part); go(JSON.parse(Buffer.concat(parts))) } catch (error) { stop(error) }
+    }).on('error', stop).end(body))
+    if (!reply.ok && !/exists|registered/.test(reply.error?.code ?? '')) throw Error(reply.error?.message ?? 'no answer')
+  }
+}
 // Owns the Engine and the window from start to finish. `open` hands it the lock.
 async function keep() {
   const say = message => console.error(new Date().toISOString() + ' ' + message)
@@ -333,6 +354,7 @@ async function keep() {
   begin()
   for (let i = 0; i < 200 && !(await answers()); i++) await wait(50)
   if (!(await answers())) { ending = true; engine.kill(); throw Error('The Engine did not start') }
+  try { await crew() } catch (error) { say('First mate and Engineer were not added: ' + error.message) }
   // Without the store it opened, the Engine would go on answering that it saved.
   const same = () => [store, path.join(base, `fixture.crew-hosts/${SHIP}`)].map(file => fs.statSync(file, { throwIfNoEntry: false })?.ino).join()
   const opened = same()
@@ -381,6 +403,7 @@ const commands = {
   async prepare() {
     fs.mkdirSync(copies, { recursive: true, mode: 0o700 })
     await alone('prepare')
+    claude() // before the minutes a build takes
     await build()
     const { last, wrong } = settle()
     await lay(last, wrong)
