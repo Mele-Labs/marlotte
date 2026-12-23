@@ -139,8 +139,9 @@ if (process.argv.includes('--operator-view')) {
     }
   }
   if (process.argv.includes('--journal-view') && !process.argv.includes('--journal-only') && process.argv.includes('--pages')) {
-    // A save goes out only from a trusted press of that draft's own button, or
-    // ⌘S for the one Page on screen, once. Reads and drafts on this Mac need no press.
+    // A save goes out on a trusted press of that draft's own button, or ⌘S for the one Page
+    // on screen, once. An edit lets one more out by itself, see below. Reads and drafts on this
+    // Mac need no press.
     let saving
     const press = permit => {
       saving = permit
@@ -150,19 +151,109 @@ if (process.argv.includes('--operator-view')) {
       const button = event.isTrusted && event.target.closest?.('button[data-page-save]:enabled')
       press(button ? { id: button.dataset.pageSave, mine: button.dataset.mine === 'true' } : undefined)
     }, true)
-    // From outside an editor, the only one shown, with no dialog over it.
-    const editorShown = () => {
-      if (document.querySelector('dialog[open]')) return
+    // The only editor shown.
+    const editorOnScreen = () => {
       const shown = [...document.querySelectorAll('[data-page-editor]')].filter(el =>
         el.isConnected && !el.closest('[inert],[hidden]') && el.checkVisibility({ visibilityProperty: true }))
       return shown.length === 1 ? shown[0] : undefined
     }
+    // From outside an editor, the only one shown, with no dialog over it.
+    const editorShown = () => document.querySelector('dialog[open]') ? undefined : editorOnScreen()
     window.addEventListener('keydown', event => {
       const wanted = event.isTrusted && !event.repeat && event.key?.toLowerCase() === 's' && (event.metaKey || event.ctrlKey) &&
         !event.shiftKey && !event.altKey
       const editor = wanted && (event.target.closest?.('[data-page-editor]') || editorShown())
       press(editor ? { id: editor.dataset.pageEditor, mine: false } : undefined)
     }, true)
+
+    // Saving by itself. After a real edit in the only editor on screen, one save may go out, of
+    // exactly what that editor shows when it is asked for: the Page and revision, the title and
+    // each block. Once he has left, it is what the editor showed after his last edit.
+    // This does not show that he wrote those words. A script in the page can change what an
+    // editor shows, or which Page it names, and have that go out with his next edit, as it can
+    // put a Save button under his next press. The Engine keeps every version.
+    const prefix = /^(## |> |- \[([ xX])\] |- )/, box = /^\[[ xX]\] /
+    // A stored paragraph as its kind and its words, as model/page.ts reads it.
+    function stored(text) {
+      const [mark = '', , tick] = prefix.exec(text) ?? [], own = text.slice(mark.length)
+      const kind = tick ? 'To-do' + (tick !== ' ') : { '': 'Paragraph', '## ': 'Heading', '> ': 'Quote', '- ': 'Bullet' }[mark]
+      const start = { Paragraph: prefix, Bullet: box }[kind]
+      return [kind, start && own[0] === '\\' && (own[1] === '\\' || start.test(own.slice(1))) ? own.slice(1) : own]
+    }
+    const asked = draft => ({ at: draft.page + ':' + draft.base, title: draft.title,
+      blocks: draft.parts.map(p => [p.key, p.id ?? '', ...stored(p.text)]) })
+    function showing(editor) {
+      const blocks = [...editor.querySelectorAll('[data-page-block]')].map(b => [b.dataset.pageBlock, b.dataset.paragraph ?? '',
+        b.dataset.blockKind + (b.querySelector('input')?.checked ?? ''), b.querySelector('[data-words]').textContent])
+      // Words outside the blocks are in no draft.
+      if (editor.querySelector('[data-page-text]')?.textContent === blocks.map(b => b[3]).join(''))
+        return { at: editor.dataset.page, title: editor.querySelector('[aria-label="Page title"]').value, blocks }
+    }
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+    // The editor edited since the last save, and by draft what may still go out once he has left it.
+    let edited, leftAs
+    const left = new Map()
+    function leave(id, text) {
+      left.delete(id)
+      if (text) left.set(id, text)
+      if (left.size > 30) left.delete(left.keys().next().value)
+    }
+    function edit(field) {
+      const editor = editorShown()
+      if (!editor || (field && !editor.contains(field))) return
+      edited = editor
+      // Once the edit has had its effect.
+      setTimeout(() => { if (edited === editor && editorOnScreen() === editor) leave(leftAs = editor.dataset.pageEditor, showing(editor)) }, 0)
+    }
+    const FIELDS = '[data-page-text],[aria-label="Page title"]'
+    // A script's own command makes no `beforeinput`, though its cut looks like his.
+    for (const type of ['beforeinput', 'paste', 'cut']) window.addEventListener(type, event => {
+      if (event.isTrusted && event.target.closest?.(FIELDS)) edit(event.target)
+    }, true)
+    window.addEventListener('click', event => {
+      if (event.isTrusted && event.target.closest?.('[data-box] input')) edit(event.target)
+    }, true)
+    // Undo, and the key that ticks a box.
+    window.addEventListener('keydown', event => {
+      if (event.isTrusted && (event.metaKey || event.ctrlKey) && (event.key?.toLowerCase() === 'z' || (event.key === 'Enter' && event.target.closest?.(FIELDS)))) edit()
+    }, true)
+    ipc.on('menu', (_, id) => { if (id === 'undo' || id === 'redo') edit() })
+
+    async function send(draft, mine) {
+      const editor = edited?.dataset.pageEditor === draft.id ? edited : undefined
+      if (editor) { edited = undefined; left.delete(leftAs) }
+      left.delete(draft.id)
+      const said = await ipc.invoke('pages-save', draft, mine)
+      let more = left.get(draft.id)
+      if (said?.state === 'saved') {
+        // An answer to an earlier save leaves the words sent with this one still to go.
+        const sent = asked(draft), was = [said.version.title, said.version.paragraphs.map(p => stored(p.text))]
+        if (!same(was, [sent.title, sent.blocks.map(b => b.slice(2))])) {
+          edited ??= editor
+          if (!more) leave(draft.id, more = sent)
+        }
+        // What is left now stands on the revision just saved.
+        const ids = new Map(said.keys.map((key, i) => [key, said.version.paragraphs[i].id]))
+        if (more) Object.assign(more, { at: said.version.page + ':' + said.version.revision, blocks: more.blocks.map(([key, , ...text]) => [key, ids.get(key) ?? '', ...text]) })
+      } else if (said?.state !== 'conflict') {
+        // The same words may be asked about again.
+        edited ??= editor
+        if (!more) leave(draft.id, asked(draft))
+      }
+      return said
+    }
+    // Six at once, and then one in ten seconds.
+    const BURST = 6, EVERY = 10000
+    let tokens = BURST, filled = 0
+    function automatic(draft) {
+      const editor = editorOnScreen(), here = editor?.dataset.pageEditor === draft.id
+      if (!same(asked(draft), here && edited === editor ? showing(editor) : left.get(draft.id))) return { state: 'unsent' }
+      const now = performance.now()
+      tokens = Math.min(BURST, tokens + (now - filled) / EVERY)
+      filled = now
+      if (tokens < 1) return { state: 'unsent', wait: Math.ceil((1 - tokens) * EVERY) }
+      tokens--
+    }
     actions.pages = {
       list: () => ipc.invoke('pages-list'),
       read: (page, revision) => ipc.invoke('pages-read', page, revision),
@@ -170,11 +261,11 @@ if (process.argv.includes('--operator-view')) {
       keep: draft => ipc.invoke('pages-keep', draft),
       discard: (id, agreed) => ipc.invoke('pages-discard', id, agreed),
       useSaved: draft => ipc.invoke('pages-use-saved', draft),
-      save: (draft, mine = false) => {
+      save: async (draft, mine = false) => {
         const permit = saving
         saving = undefined
-        return permit && permit.id === draft?.id && permit.mine === mine
-          ? ipc.invoke('pages-save', draft, mine) : Promise.resolve({ state: 'unsent' })
+        if (permit && permit.id === draft?.id && permit.mine === mine) return send(draft, mine)
+        return (mine || !draft?.parts ? { state: 'unsent' } : automatic(draft)) ?? send(draft, false)
       },
     }
   }

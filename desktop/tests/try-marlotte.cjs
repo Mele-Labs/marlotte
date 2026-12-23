@@ -233,7 +233,10 @@ it('2. words that cannot be kept survive every stop', async () => {
   for (let i = 0; i < 2; i++) assert.match((await run('stop')).said, /words it can’t save/)
   fs.chmodSync(drafts, 0o700)
   await does('stop')
-  assert.match(fs.readFileSync(path.join(drafts, names(drafts)[0]), 'utf8'), /and newer ones/)
+  // Once they can be kept, the stop saves them, and leaves no draft.
+  const db = new DatabaseSync(store, { readOnly: true })
+  try { assert.match(db.prepare('SELECT content FROM page_version').all().at(-1).content, /Saved words and newer ones/) } finally { db.close() }
+  assert.deepEqual(names(drafts), [])
 })
 
 it('2. a quit asks when the words in the composer cannot be kept', async () => {
