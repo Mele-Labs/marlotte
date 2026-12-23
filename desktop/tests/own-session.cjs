@@ -29,14 +29,14 @@ const crewOf = require('./fakes/own-crew.cjs')
 const wait = ms => new Promise(go => setTimeout(go, ms))
 const all = [], crews = new Map()
 after(async () => { for (const s of all) await s.close(); provider?.close(); fs.rmSync(base, { recursive: true, force: true }) })
-async function session(name, picks = project) {
+async function session(name, picks = project, tools) {
   await ready
   const dir = path.join(base, 'host-' + name)
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   // One Engine for each name, there again after the app is closed.
   const crew = crews.get(name) ?? crewOf()
   crews.set(name, crew)
-  const s = open({ dir, program, key }, { changed() {}, engine: crew.engine, roles: crew.roles, again: 50, pick: async () => typeof picks === 'function' ? picks() : picks })
+  const s = open({ dir, program, key }, { changed() {}, engine: crew.engine, roles: crew.roles, again: 50, tools, pick: async () => typeof picks === 'function' ? picks() : picks })
   all.push(s)
   const me = {
     s, dir, crew, page: () => s.page('first-mate'), act: (action, more) => s.act({ role: 'first-mate', action, ...more }), say: (text, more) => s.act({ role: 'first-mate', action: 'send', text, ...more }),
@@ -426,6 +426,25 @@ test('First mate is told what the owner has open', { timeout: 60_000 }, async ()
   assert.deepEqual(await me.say('Hello', { about: { kind: 'Result', id: 'r-1', name: 'Reminders sent' } }), { ok: true })
   await me.idle()
   await assert.rejects(me.say('Hello', { about: { kind: 'Thing', id: 'p-1', name: 'x' } }))
+})
+
+test('Marlotte’s tools load beside the owner’s own servers, and without them the conversation goes on', { timeout: 60_000 }, async () => {
+  const entry = require('../tools-main.cjs').config({ cli: '/usr/bin/false', home: base, crew: { hostDir: base } }, path.join(base, 'binding'))
+  const mine = path.join(home, '.claude.json'), was = real && fs.existsSync(mine) ? fs.readFileSync(mine) : undefined
+  if (real) fs.writeFileSync(mine, JSON.stringify({ ...(was ? JSON.parse(was) : {}), mcpServers: { his: entry.mcpServers.marlotte } }))
+  const claims = [], me = await session('tools-load', project, claim => { claims.push(claim); return entry })
+  await me.act('project')
+  await me.say('Hello')
+  await me.idle()
+  assert.deepEqual(claims, ['cl_1'])
+  assert.ok(!me.page().items.some(i => i.event === 'no-tools'))
+  if (real) for (const words of ['mcp__marlotte__quiz_ask', 'mcp__his__quiz_ask']) assert.ok(provider.seen.some(x => x.includes(words)), words)
+  if (was) fs.writeFileSync(mine, was); else if (real) fs.rmSync(mine)
+  const bad = await session('tools-fail', project, () => ({ mcpServers: { marlotte: { type: 'stdio', command: '/usr/bin/false', args: [] } } }))
+  await bad.act('project')
+  for (let n = 0; n < 2; n++) { await bad.say('Hello'); await bad.idle() }
+  assert.equal(bad.last(), 'You said **Hello**')
+  assert.equal(bad.page().items.filter(i => i.event === 'no-tools').length, 1) // said once
 })
 
 test('@ offers the project’s files', { timeout: 60_000 }, async () => {

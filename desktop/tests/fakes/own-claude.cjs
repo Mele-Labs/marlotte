@@ -21,7 +21,7 @@ try { settings = JSON.parse(fs.readFileSync(join(process.env.HOME, '.claude/sett
 let mode = arg('--permission-mode') ?? settings.permissions?.defaultMode ?? 'default', model = arg('--model') ?? 'default'
 const heard = arg('--resume') ? JSON.parse(fs.readFileSync(memory(session), 'utf8')) : []
 const rules = new Set(), asked = new Map()
-let stopped = false, n = 0, helper = null
+let stopped = false, helper = null
 const row = x => ({ ...x, session_id: session, uuid: randomUUID() })
 // Its record of the session, in the rows the real one keeps (tests/own-session.cjs, OWN_REAL=1).
 const kept = join(process.env.HOME, '.claude/projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'))
@@ -46,7 +46,7 @@ async function words(text, slow) {
   assistant({ type: 'text', text })
 }
 async function tool(name, input, { suggestions, run, free }) {
-  const id = `toolu_${++n}`
+  const id = `toolu_${randomUUID()}`
   assistant({ type: 'tool_use', id, name, input })
   const result = (content, more, error) => {
     const message = { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(error ? { is_error: true } : {}) }] }
@@ -65,11 +65,12 @@ async function tool(name, input, { suggestions, run, free }) {
       if (u.type === 'addRules') for (const r of u.rules) rules.add(r.ruleContent)
     }
   }
-  try { const [content, more] = await run(input); result(content, more); return content } catch (error) { result(error.message, undefined, true) }
+  try { const [content, more] = await run(input, id); result(content, more); return content } catch (error) { result(error.message, undefined, true) }
 }
 // One call to the server its --mcp-config names, started as the real one starts it.
+const servers = arg('--mcp-config') ? JSON.parse(arg('--mcp-config')).mcpServers : {}
 async function marlotte(name, args) {
-  const { command, args: argv, env } = JSON.parse(arg('--mcp-config')).mcpServers.marlotte
+  const { command, args: argv, env } = servers.marlotte
   const server = require('node:child_process').spawn(command, argv, { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'ignore'] })
   const lines = require('node:readline').createInterface({ input: server.stdout })[Symbol.asyncIterator]()
   const call = async (id, method, params) => { server.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); return JSON.parse((await lines.next()).value).result }
@@ -97,10 +98,10 @@ async function turn(content) {
   heard.push(t)
   fs.mkdirSync(dirname(memory(session)), { recursive: true })
   fs.writeFileSync(memory(session), JSON.stringify(heard))
-  say(row({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Edit', 'Read'], mcp_servers: [], model, permissionMode: mode }))
+  say(row({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Edit', 'Read'], mcp_servers: Object.entries(servers).map(([name, s]) => ({ name, status: s.command === '/usr/bin/false' ? 'failed' : 'connected' })), model, permissionMode: mode }))
   if (/^send a helper/.test(t)) {
-    await tool('Agent', { description: 'Change the notes', prompt: 'change notes', subagent_type: 'general-purpose' }, { free: () => true, run: async () => {
-      helper = `toolu_${n}`
+    await tool('Agent', { description: 'Change the notes', prompt: 'change notes', subagent_type: 'general-purpose' }, { free: () => true, run: async (_, id) => {
+      helper = id
       await edit()
       helper = null
       return ['Changed', { agentId: 'h1' }]

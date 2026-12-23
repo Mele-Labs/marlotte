@@ -278,11 +278,12 @@ function open(cfg, o) {
     if (tree && !r.tree) { r.tree = `${r.name}-${randomUUID().slice(0, 8)}`; save(r) }
     const seat = await o.roles.take(r.name, { win, held: r.held, keep: held => { r.held = held; save(r) } })
     if (seat.refused) return failed(seat.refused)
-    r.lost = false
+    r.lost = r.toolless = false
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages',
       '--permission-prompt-tool', 'stdio', '--append-system-prompt', instructions(r.name, r.title),
       '--settings', JSON.stringify({ permissions: { deny: ['Read', 'Edit'].map(tool => `${tool}(/${cfg.key}/**)`) } }),
       ...(r.session ? ['--resume', r.session] : tree ? ['--worktree', r.tree] : []),
+      // Beside the owner's own servers, never instead of them.
       ...(o.tools ? ['--mcp-config', JSON.stringify(o.tools(seat.claim))] : []),
       ...(r.asked.mode ? ['--permission-mode', r.asked.mode] : []), ...(r.asked.model ? ['--model', r.asked.model] : [])]
     // It waits for a word on its fourth pipe, so nothing of Claude Code runs before the session holds its
@@ -419,6 +420,8 @@ function open(cfg, o) {
       }
       if (row.permissionMode) r.mode = row.permissionMode
       r.using = row.model
+      const tools = o.tools && row.mcp_servers?.find(s => s.name === 'marlotte')
+      if (o.tools && !r.toolless && !['connected', 'pending'].includes(tools?.status)) { r.toolless = true; event(r, 'no-tools') }
       state(r, 'working')
     } else if (row.subtype === 'status' && row.permissionMode) {
       r.mode = row.permissionMode

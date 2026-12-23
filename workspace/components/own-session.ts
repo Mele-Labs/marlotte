@@ -113,6 +113,7 @@ function eventWords(i: { event: string; text?: string }, title: string): string 
     cut: 'You stopped this turn', new: 'New conversation', compacted: 'Claude Code summarised the conversation so far to make room',
     recalled: `New conversation. ${t} was given the one above.`,
     'recalled-part': `New conversation. ${t} was given the latest part of the one above. The oldest part was too long.`,
+    'no-tools': `Marlotte’s tools aren’t available in this conversation, so ${t} can’t change Voyages or Pages here.`,
     unsaved: `Marlotte couldn’t save where ${t} works. The conversation is recorded, but after you reopen Marlotte ${t} starts a new conversation.`,
   }
   return (words[i.event] ?? '') + (i.text ? `<span data-own-said>${e(i.text)}</span>` : '')
