@@ -124,3 +124,9 @@ The brief is a bounded summary. A long Voyage can lose steps, assignments and ha
 An omitted decision, a partial read, mismatched counts or changed references keep messaging unavailable. Reconciliation retains the omission notice and provides no evidence, review or execution authority. Replacing a plan retires existing conversation and step pins even when the revision number stays the same. Local drafts tied to an earlier pin must never be sent under the new plan.
 
 Run `node --test --test-name-pattern='bounded brief|plan entry replacement' desktop/tests/journal.cjs` to check both successful reconstruction and refusal cases. A valid work key identifies the work being discussed. It says nothing about who holds the recipient role or whether that session can receive messages.
+
+### Check who can see a selected exchange
+
+Run `node --test --test-name-pattern="selected crew exchange" desktop/tests/journal.cjs`. The host supplies one conversation reader when it opens the journal. It pins the Voyage and checks the Ship against any existing crew enrollment. A status or visual preview cannot accept a reader. Opening a selection supplies only the current work key and a cancellation signal.
+
+Expect the original exchange in the selecting window only. Switching away must clear it immediately, stop further page reads and discard a late reply. This check uses simulated roles. It does not establish that a live crew session can send or receive messages in the installed app.

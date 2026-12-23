@@ -123,11 +123,11 @@ const mode = m => fs.writeFileSync(join(home, 'mode'), m)
 const calls = () => fs.readFileSync(join(home, 'calls.log'), 'utf8').trim().split('\n').map(JSON.parse)
 const binding = (extra = {}) => ({ cli, cliHash: sha(fs.readFileSync(cli)), home, repo, ...extra })
 
-async function opened(extra) {
+async function opened(extra,conversationSource) {
   const handlers = {}
   const changes = []
   const port = await journal.open({ buildPlan: { journal: binding(extra) } },
-    (name, fn) => { handlers[name] = fn }, name => changes.push(name), { poll: 3600e3 })
+    (name, fn) => { handlers[name] = fn }, name => changes.push(name), { poll: 3600e3, conversationSource })
   after(() => port.close())
   return { port, read: () => handlers['operator-read'](), changes, handlers }
 }
@@ -1622,7 +1622,6 @@ test('a plan entry replacement at the same revision retires both conversation pi
 
 test('a selected crew exchange stays in one window and a late result cannot restore it',async()=>{
   fixture(); mode('')
-  const {port,handlers,read}=await opened()
   const {fakeThreadEngine}=require('./fakes/thread-engine.cjs')
   const {crewRequest}=require('../crew-request.cjs')
   const engine=fakeThreadEngine()
@@ -1634,7 +1633,20 @@ test('a selected crew exchange stays in one window and a late result cannot rest
   await engine.as(engineer.binding).post(thread,'Checked',{reply_to:request})
   const result=await crewRequest({...scope,...owner,peer,role,engineer,thread,request,transport:engine.transportFor(owner.binding)})
   const sender={}, other={}, controller=new AbortController()
-  const options={...scope,key:read().journal.workKey,signal:controller.signal,read:async()=>result}
+  let fetchResult=async()=>structuredClone(result)
+  const source={...scope,read:signal=>fetchResult(signal)}
+  const cfg={voyage:scope.voyage}
+  await assert.rejects(opened({...cfg,crew:{ship:'other'}},source))
+  await assert.rejects(opened({...cfg,statusShip:scope.ship},source))
+  await assert.rejects(opened({...cfg,visuals:true},source))
+  await assert.rejects(opened({voyage:'other'},source))
+  const {port,handlers,read}=await opened(cfg,source)
+  const options={key:read().journal.workKey,signal:controller.signal}
+  await assert.rejects((await opened(cfg)).port.showConversation(sender,options))
+  await assert.rejects(port.showConversation(sender,options))
+  fetchResult=async()=>result
+  source.ship='other'
+  source.read=()=>assert.fail('replaced reader')
   const review=who=>handlers['operator-read'](who).journal.crewReview
   await assert.rejects(port.showConversation(sender,{...options,read:async()=>structuredClone(result)}))
   await assert.rejects(port.showConversation(sender,{...options,ship:'different'}))
@@ -1649,7 +1661,8 @@ test('a selected crew exchange stays in one window and a late result cannot rest
   controller.abort()
   assert.equal(review(sender),undefined)
   const pending=Promise.withResolvers(), started=Promise.withResolvers()
-  const late=port.showConversation(sender,{...options,signal:new AbortController().signal,read:signal=>{started.resolve(signal);return pending.promise}})
+  fetchResult=signal=>{started.resolve(signal);return pending.promise}
+  const late=port.showConversation(sender,{...options,signal:new AbortController().signal})
   const reading=await started.promise
   port.dismiss()
   assert.ok(reading.aborted)

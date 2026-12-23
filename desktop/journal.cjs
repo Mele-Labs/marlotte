@@ -520,6 +520,11 @@ function assignmentTrial() {
 async function open(pkg, handle, broadcast, options = {}) {
   const cfg = validate({ ...pkg.buildPlan.journal })
   const enrollment = cfg.pilot ?? cfg.crew
+  // Only the trusted host can supply a reader. Pin its scope before any I/O.
+  const source = options.conversationSource === undefined ? null : Object.freeze({...options.conversationSource})
+  if (source) need(!cfg.statusShip && !cfg.visuals && typeof source.read === 'function' &&
+    typeof source.ship === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/.test(source.ship) &&
+    (!enrollment || enrollment.ship === source.ship) && cfg.voyage && source.voyage === cfg.voyage)
   if (cfg.pilot) {
     need(!cfg.crew && !cfg.state && cfg.pilot.ship === 'demo' && cfg.voyage === 'review-changes' &&
       /^\/private\/tmp\/d21-crew-[\w-]+\/home$/.test(cfg.home) && cfg.repo === join(cfg.home,'..','repo'))
@@ -935,7 +940,10 @@ async function open(pkg, handle, broadcast, options = {}) {
   return {
     // Main only. No renderer handler chooses a reader, role, thread or message.
     // The caller owns the sender lifetime and checks both role pins at fetch.
-    async showConversation(sender,{key,ship,voyage,signal,read}) {
+    async showConversation(sender,selection) {
+      need(source && Object.keys(selection).every(k=>k==='key' || k==='signal'))
+      const {key,signal} = selection
+      const {ship,voyage,read} = source
       need(sender && typeof ship === 'string' && ship && typeof key === 'string' && key && signal instanceof AbortSignal && !signal.aborted &&
         typeof read === 'function' && voyage === view?.voyage?.slug && key === workKey())
       forgetConversation()
