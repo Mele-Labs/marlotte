@@ -88,10 +88,12 @@ function saved(file) {
     return { digest: hash.digest('hex'), count }
   } finally { db.close() }
 }
-// The last thing recorded in any Voyage. A copy made before this was kept has none, so another is made.
+// The last thing recorded in any Voyage and the last thing said in any conversation. A copy made before
+// this was kept has neither, so another is made.
 function recorded(file) {
   const db = new DatabaseSync(file, { readOnly: true })
-  try { return db.prepare(`SELECT 1 FROM sqlite_schema WHERE name = 'voyage_entries'`).get() ? db.prepare('SELECT id FROM voyage_entries ORDER BY seq DESC LIMIT 1').get()?.id ?? '' : '' } finally { db.close() }
+  const last = table => db.prepare('SELECT 1 FROM sqlite_schema WHERE name = ?').get(table) ? db.prepare(`SELECT id FROM ${table} ORDER BY rowid DESC LIMIT 1`).get()?.id ?? '' : ''
+  try { return [last('voyage_entries'), last('crew_message')].join(' ').trim() } finally { db.close() }
 }
 const beside = from => Object.fromEntries(WRITING.flatMap(([dir, wanted]) => names(path.join(from, dir)).filter(file => wanted.test(file))
   .map(file => [path.join(dir, file), fs.readFileSync(path.join(from, dir, file))])))

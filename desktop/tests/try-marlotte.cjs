@@ -144,6 +144,30 @@ it('0. what was recorded in a Voyage, and a question still open in it, are there
   await app.until(`document.querySelector('#quiz-title')?.textContent === 'Who should get a reminder?'`)
   await app.quit()
 })
+it('0. what is said to First mate is copied while the window is open, and is there after a lost folder', async () => {
+  const home = path.join(base, 'fixture'), file = () => path.join(copies, good().at(-1), 'fleet.sqlite')
+  const owner = async (op, input) => {
+    const reply = await new Promise((resolve, reject) => require('node:http').request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST',
+      headers: { 'content-type': 'application/json', 'marlotte-owner': fs.readFileSync(path.join(home, 'private/owner.token'), 'utf8').trim() } }, async res => {
+      const parts = []; for await (const part of res) parts.push(part); resolve(JSON.parse(Buffer.concat(parts)))
+    }).on('error', reject).end(JSON.stringify({ op, v: 1, input, idempotency_key: require('node:crypto').randomUUID() })))
+    assert.ok(reply.ok, JSON.stringify(reply.error))
+    return reply.result
+  }
+  const said = at => { const db = new DatabaseSync(at, { readOnly: true }); try { return db.prepare('SELECT body FROM crew_message').all().map(row => row.body) } finally { db.close() } }
+  const me = await open(), scope = { ship: 'marlotte' }
+  await owner('crew.register', { scope, role: 'first-mate', title: 'First mate' })
+  const { thread } = await owner('threads.open', { with: [{ ship: 'marlotte', role: 'first-mate' }], subject: 'Conversation with First mate', scope })
+  await until('a copy with the thread', () => good().length)
+  await owner('threads.post', { thread, kind: 'message', body: 'Only said here' })
+  await until('a copy with what was said', () => said(file()).includes('Only said here'))
+  assert.equal(await me.quit(), 0)
+  await does('stop')
+  fs.rmSync(base, { recursive: true, force: true })
+  const again = await open()
+  assert.deepEqual(said(store), ['Only said here'])
+  assert.equal(await again.quit(), 0)
+})
 it('1. one command at a time, and a refused one says what is running and what to do', async () => {
   const preparing = start('prepare')
   await wait(400)
