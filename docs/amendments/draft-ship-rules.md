@@ -13,28 +13,40 @@ It carries out "Rule enforcement is part of Marlotte" and "Programs catch drift"
 
 | Record | Holds | Written by |
 |---|---|---|
-| Rule | One plain sentence, the owner's exact words, their source, the areas it covers, how it is held (a named check, a reviewer, or nothing yet) and whether it is watching, enforced or retired | Owner only |
-| Plan | For one journal assignment: who does the work, what it will do, which areas it may touch, who checks that | First by a role with `assignments.manage` that isn't doing the work. After that, owner only |
-| Work | What it sits on, and each touched item's SHA-256 before and after | The assignment's holder |
-| Answer | The rule and its wording, the exact work, the outcome, the evidence, the proved caller, the receipt | The role the rule names, or the plan's reviewer when it names none. Never the holder |
+| Rule | One plain sentence, the owner's exact words, their source, the areas it covers, how it is held (a named check, a reviewer, or nothing yet; a role it names must be registered) and whether it is watching, enforced or retired | Owner only |
+| Plan | For one journal assignment that names this Ship: who does the work, what it will do, which areas it may touch, which registered role checks that | First by a role with `assignments.manage` that isn't doing the work. After that, owner only |
+| Work | What it sits on, and each touched item's SHA-256 before and after, with its mode where that changed. It may be nothing, or up to 10,000 items | The assignment's holder |
+| Answer | The rule and its wording, the exact work, the outcome, the evidence, the proved caller, the receipt | The role the rule names, or the plan's reviewer when it names none or that role did some of the work. Never a role that did |
 
-Work is ready when it stays inside its plan, a reviewer says it does only what the plan says, and every enforced rule that applies holds. An answer counts only for the same rule wording and the same work. A judgement depends on the touched items, so unrelated changes leave it standing. A run also depends on what the work sits on. A failed run stands until the work or the rule changes. A reviewer can correct a judgement, and every answer is kept. A rule no program holds goes to the assignment's reviewer. The owner is needed only to change or relax a rule, or to change a recorded plan.
+Work is ready when it stays inside its plan, a reviewer says it does only what the plan says, and every enforced rule that applies holds. An answer counts only for the same rule wording and the same work. A judgement depends on the touched items, so unrelated changes leave it standing. A run also depends on what the work sits on. Every answer is kept.
 
-**Reused:** owner and binding credentials, `voyage.read`, `voyage.write` and `assignments.manage`, receipts and idempotency, the journal's assignments and decisions, and the append-only tables Pages use. No new permission.
+**Who may answer for which work, under which plan**
+
+- **Who.** A question goes to the role its rule names. It goes to the plan's reviewer when the rule names nobody or that role did some of the work. A role did some of it when it presented one of the same changes under any assignment, or presented work under this assignment or one it replaced. A yes counts only from a role this assignment asks, or the owner.
+- **Which work.** An answer is about the work, not the assignment. So "broken" follows the work into every assignment until whoever said it takes it back, the owner answers, or the work or the rule's words change. Naming a friendlier reviewer gets nowhere. Nobody can take back a failed run.
+- **Which plan.** An assignment that replaces a planned one keeps what the plan says, and stays inside its areas. First mate can change who does or checks the work that way. More areas or other work needs the owner. The replaced assignment is never ready again.
+
+A new or moved item brings in every rule, since the Engine can't tell what it is about. For a rule it can't place, the plan's reviewer may answer "does not apply", for that exact work, on record. If the rule's own reviewer judged the work and found it broken, that stands.
+
+The owner is needed to change or relax a rule, to let a plan do more, or to overrule a reviewer who won't take back "broken". Routine work needs none of these: a wrong reviewer is replaced by First mate, and a role that isn't registered is refused at once.
+
+**A failed run and its limit.** A failed run stands for the same items on the same base, until the check or the rule's words change. Names are compared in any case and either Unicode spelling, and a base has one spelling, so respelling escapes nothing. A base that was made up, or a commit id cut short, still looks like another base.
+
+**Reused:** owner and binding credentials, `voyage.read`, `voyage.write` and `assignments.manage`, receipts and idempotency, the journal's assignments and decisions (an assignment gains an optional `ship`, in this build only), and the append-only tables Pages use. No new permission.
 
 ## What needs the owner
 
-1. **Refusing.** The goal is that the Engine refuses. The slice only reports, because these accepted lines would change. Asked for: approval of all three, for assignments in a Ship with rules.
+1. **Refusing.** The goal is that the Engine refuses. The slice only reports, because these accepted lines would change. Asked for: approval of all three, and of the desktop change below them, for assignments in a Ship with rules.
 
    | Operation | Would refuse, naming the rule | Line that changes |
    |---|---|---|
    | `voyage.record`, kind `handback` | Handing work over as ready while a rule does not hold. A handback of unfinished work needs its own mark, since `outcome` is free text | [api.md, `voyage.record`](../fleet/api.md#voyagerecord): a handback needs only an assignment of that Voyage |
-   | `voyage.record`, kind `acceptance` | Accepting an assignment whose exact work is not ready | The same table: an acceptance needs only an assignment of that Voyage. A new version of the operation, under A-009 |
-   | `authority.use` for `external.merge` | Merging work that is not ready, in any mode | A-011, [Merges](A-011-delegated-authority.md#merges): a sixth fact beside its five. A missing fact today asks the owner. This one would refuse |
+   | `voyage.record`, kind `acceptance` | Accepting an assignment whose exact work is not ready | The same table: an acceptance needs only an assignment of that Voyage. A new version of the operation, under A-009. Versions 1 and 2 must refuse too, or they stay a way round |
+   | `authority.use` for `external.merge` | Merging work that is not ready, in any mode | A-011, [Merges](A-011-delegated-authority.md#merges): a sixth fact beside its five. A missing fact today asks the owner. This one would refuse, and so override a merge the owner allowed once, which A-011 says [still stands for that head](A-011-delegated-authority.md#merges). The owner must choose: rules win, or a one-time yes is an exception that is recorded |
 
-   Any of them can be avoided today by a caller the Engine cannot prove, while [K6](../SOURCES.md) is open. So refusing also needs `voyage.record` to turn away unproved callers for these assignments. An assignment also needs its Ship recorded, or one planned nowhere would escape.
+   Any of them can be avoided today by a caller the Engine cannot prove, while [K6](../SOURCES.md) is open. So refusing also needs `voyage.record` to turn away unproved callers for these assignments. That changes a fourth line: the [desktop journal](../fleet/api.md#voyagebrief) sends the owner's acceptance as an asserted `person:owner`. The desktop must present the owner's credential first, or the owner is locked out. Nobody has traced whether it can today. An assignment that names no Ship can't be planned, so it is never ready, and refusing must cover it too.
 2. **Who judges old evidence.** [agents.md](../contracts/agents.md) says First mate judges which evidence still applies. For rules, the Engine would decide. First mate would still judge everything else.
-3. **Storage.** Schema 10 adds four tables. One `upgrade` run goes from 8 to 10, so Pages and rules can share one request, if rules land before the owner is asked. They keep separate numbers because a store may already hold 9, and its SQL is frozen.
+3. **Storage.** Schema 10 adds four tables. The fixes after the first review changed none of them. One `upgrade` run goes from 8 to 10, so Pages and rules can share one request, if rules land before the owner is asked. They keep separate numbers because a store may already hold 9, and its SQL is frozen.
 4. **One decision record.** See below. Add it to schema 10 before that upgrade.
 5. **Who runs checks.** A new trust boundary. See below.
 
@@ -71,17 +83,30 @@ A run may be reused only while these match: input content, names and modes; the 
 
 | Case | Here |
 |---|---|
-| A worker widened its own plan | Refused, tested |
+| A worker widened its own plan, or First mate widened it by replacing the assignment | Refused, tested |
+| Another reviewer was asked after "broken" | "Broken" stands, tested |
+| Work was passed on so its maker could review it | Refused, tested |
 | An unrelated addition in an allowed file | Every assignment carries the plan question, tested. Its answer is only as good as the reviewer |
 | A reviewer answered for a program | Refused, tested |
 | An unknown area needed no plan | Everything outside the plan is refused, tested |
 | An invented owner decision, or misquoted words | Refused, and words are copied, tested. A bad one-sentence summary is still possible |
-| Renamed or new items missed a rule | Both names count, and a new item brings in every rule marked uncertain, tested. How noisy that is, is unknown |
+| Renamed or new items missed a rule | Both names count, and a new item brings in every rule marked uncertain, tested. The reviewer can say one does not apply, tested. How noisy that is, is unknown |
 | The check was edited to always pass | Its digest is part of the rule, tested as a reported value only |
 | The real wiring was removed and the check still passed | **Open.** Require each check to fail on a known bad example |
 | A rule that blocks honest work | A rule can watch first, tested. **Open:** replay it over past work and show how often it would have blocked |
 
-Also open: a holder who leaves an item out or gives false digests; one session holding two roles, so the Engine proves the reviewer's role is another, not that someone else is behind it; results that depend on the date or on system files; a Voyage that names no Ship, so an assignment can be planned in the wrong one; a rule whose source decision was later replaced; a flaky failed run, which stands until something changes.
+## Known limits
+
+| Limit | Close before refusing? | Smallest fix |
+|---|---|---|
+| The holder names the items and digests, so one can be left out, falsified or put on a made-up base | Yes | The host computes the item list, modes and digests from the commit, and the base from the repository |
+| A run's result is what a crew member reports | Yes | The separate runner below reports it |
+| One provider session can hold two roles, so another role is proved and another reviewer is not | Yes, for reviews | Refuse when both bindings come from one provider session. This needs a session identity the Engine can prove. Nobody has checked that one exists |
+| A check may be unable to fail | Per program rule, not for judged rules | Don't enforce a program rule until its check has failed on a known bad example |
+| An unrelated new assignment escapes the plan, and any answer about the plan, of the one it really continues. Rules and "broken" answers to them still follow the work | No | Show plans that touch the same areas side by side. Its plan is still on record, and its reviewer still compares the work with it |
+| Work passed on without ever being presented hides who made it | With the first | The host names the author of each change it computes |
+
+Also open: results that depend on the date or on system files; a rule whose source decision was later replaced; a flaky failed run, which stands until something changes; two items whose names differ only by case, which count as one, as on this Mac. Finding who did the work reads everything the asked role ever presented in the Ship, which will need an index before a Ship's history is long.
 
 ## Starting tools for a crew member
 
@@ -89,4 +114,4 @@ Measured by First mate: 50,800 starting tokens for a general agent, 12,700 to 17
 
 ## Compatibility and migration
 
-The default build serves none of this and stays at schema 4. `rollback` from 10 restores the earlier store and exports the rules tables whole. Nothing is imported back.
+The default build serves none of this and stays at schema 4. An assignment's `ship` is written only to a store at schema 10, which an earlier Engine refuses. A typed reader from before it, such as an older crew `marlotte-engine-client`, would refuse that entry's body, so Engine and clients move together. `rollback` from 10 restores the earlier store and exports the rules tables whole. Nothing is imported back.

@@ -209,6 +209,10 @@ pub struct AssignmentBody {
     /// The commit the work starts from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baseline: Option<String>,
+    /// The Ship whose rules the work follows. The Engine fills it in for a bound role and for a replacement.
+    #[cfg(crew_messaging)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ship: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

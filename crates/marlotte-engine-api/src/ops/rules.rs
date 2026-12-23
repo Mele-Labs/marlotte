@@ -27,7 +27,7 @@ pub enum RuleSource {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum HeldBy {
     /// Only a run of this check, reported by `role`. A judgement never counts. `check` is the SHA-256 of the check's
-    /// whole definition, so a changed check is a changed rule.
+    /// whole definition, so a changed check is a changed rule. A role named here must be registered in the Ship.
     Program { role: String, command: String, check: String },
     /// The judgement of `role`.
     Reviewer { role: String },
@@ -97,12 +97,13 @@ pub struct RuleList {
 }
 
 /// `rules.plan` input: what an assignment may do. The first needs `assignments.manage` and never comes from the
-/// role doing the work. Changing it is the owner's.
+/// role doing the work. Changing it is the owner's. An assignment that replaces a planned one keeps its plan: without
+/// the owner it may name another reviewer or fewer areas, never other work.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SavePlan {
     pub ship: String,
-    /// The id of an `assignment` entry in a Voyage's journal.
+    /// The id of an `assignment` entry in a Voyage's journal that names this Ship and that nothing has replaced.
     pub assignment: String,
     /// The revision this change starts from; 0 for the first.
     pub base: u32,
@@ -110,7 +111,7 @@ pub struct SavePlan {
     pub does: String,
     /// The parts of the Ship's work it may touch. At least one.
     pub areas: Vec<String>,
-    /// The role that answers [`PLAN_RULE`]. Never the holder.
+    /// The role that answers [`PLAN_RULE`]: registered in this Ship, and never the holder.
     pub reviewer: String,
 }
 
@@ -123,6 +124,14 @@ pub struct Plan {
     pub does: String,
     pub areas: Vec<String>,
     pub reviewer: String,
+}
+
+/// How an item may be used, where the work changed that, as six octal digits such as `100755`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ModeChange {
+    pub before: String,
+    pub after: String,
 }
 
 /// One item the work touched, by content.
@@ -139,13 +148,17 @@ pub struct WorkPart {
     /// The SHA-256 after it; absent for a removed one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<String>,
+    /// Its mode, when that changed. The content may then be the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<ModeChange>,
 }
 
-/// Exact work: what it sits on, and every item it touched.
+/// Exact work: what it sits on, and every item it touched. Work that changed nothing has no items.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Work {
-    /// The exact state it was made on, such as a commit.
+    /// The exact state it was made on, such as a whole commit id: lowercase letters, digits and hyphens, so one state
+    /// has one spelling.
     pub on: String,
     pub parts: Vec<WorkPart>,
 }
@@ -173,6 +186,10 @@ pub enum Outcome {
     Broken,
     /// The check crashed, timed out or could not start. It settles nothing.
     NotRun,
+    /// From the plan's reviewer, for a rule marked uncertain: it is not about this work.
+    DoesNotApply,
+    /// Takes back, or argues against, a [`Outcome::DoesNotApply`].
+    Applies,
 }
 
 /// How an answer was reached.
@@ -235,6 +252,8 @@ pub enum RuleState {
     /// Answered before, for other work or another wording of the rule.
     Stale,
     Unanswered,
+    /// The reviewer looked at a rule the Engine could not place, and it is not about this work.
+    DoesNotApply,
 }
 
 /// One rule that applies to the work.
@@ -244,8 +263,8 @@ pub struct RuleCheck {
     pub revision: u32,
     pub statement: String,
     pub held_by: HeldBy,
-    /// The role that answers it for this assignment. Never the one doing the work.
-    pub answerer: String,
+    /// The role that answers it for this work. Never one that did any of it, and none when everyone named did.
+    pub answerer: Option<String>,
     pub state: RuleState,
     /// False for a rule still being tried: its state is shown and stops nothing.
     pub blocks: bool,

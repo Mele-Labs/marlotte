@@ -50,12 +50,16 @@ fn ran(check: &str, checked: u32, failing: &[&str]) -> Value {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with(&["app", "cafe"])
+    }
+
+    fn with(ships: &[&str]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::open(dir.path()).unwrap();
         let owner = Caller::presenting(Credential::Owner { token_sha256: hash("synthetic") }, Some(501));
         engine.lock_db().execute("UPDATE crew_owner SET token_sha256 = ?1", [hash("synthetic")]).unwrap();
         let f = Self { _dir: dir, engine, owner, keys: Cell::new(0) };
-        for ship in ["app", "cafe"] {
+        for ship in ships {
             for role in ["first-mate", "maker", "checker", "runner"] {
                 ok(f.owner("crew.register", json!({ "scope": { "ship": ship }, "role": role, "title": role })));
                 f.bind(ship, role);
@@ -88,10 +92,31 @@ impl Fixture {
         ok(self.owner("crew.bind", json!({ "claim": claim["claim"], "code": claim["code"] })));
     }
 
-    fn assignment(&self, holder: &str) -> String {
-        let body = json!({ "step": "s1", "holder": { "role": holder } });
-        let entry = ok(self.owner("voyage.record", json!({ "voyage": "work", "kind": "assignment", "level": "recorded", "body": body })));
+    fn assignment(&self, ship: &str, holder: &str) -> String {
+        self.replacing(None, ship, holder)
+    }
+
+    fn replacing(&self, earlier: Option<&str>, ship: &str, holder: &str) -> String {
+        let entry = ok(self.owner("voyage.record", assignment_input(earlier, Some(ship), holder)));
         entry["id"].as_str().unwrap().to_owned()
+    }
+
+    /// First mate plans an assignment.
+    fn plans(&self, ship: &str, assignment: &str, areas: &[&str], reviewer: &str) -> Reply {
+        let mut plan = plan_input(ship, assignment, 0, areas);
+        plan["reviewer"] = json!(reviewer);
+        self.run(&self.crew(ship, "first-mate"), "rules.plan", plan)
+    }
+
+    fn planned_for(&self, ship: &str, holder: &str, areas: &[&str], reviewer: &str) -> String {
+        let assignment = self.assignment(ship, holder);
+        ok(self.plans(ship, &assignment, areas, reviewer));
+        assignment
+    }
+
+    fn submit_as(&self, by: &str, ship: &str, assignment: &str, on: &str, parts: Value) -> Reply {
+        let input = json!({ "ship": ship, "assignment": assignment, "work": { "on": on, "parts": parts } });
+        self.run(&self.crew(ship, by), "rules.submit", input)
     }
 
     fn rule(&self, ship: &str, rule: &str, areas: &[&str], held_by: Value) -> Value {
@@ -100,14 +125,11 @@ impl Fixture {
 
     /// An assignment for `maker`, planned by First mate.
     fn planned(&self, ship: &str, areas: &[&str]) -> String {
-        let assignment = self.assignment("maker");
-        ok(self.run(&self.crew(ship, "first-mate"), "rules.plan", plan_input(ship, &assignment, 0, areas)));
-        assignment
+        self.planned_for(ship, "maker", areas, "checker")
     }
 
     fn submit(&self, ship: &str, assignment: &str, on: &str, parts: Value) -> String {
-        let input = json!({ "ship": ship, "assignment": assignment, "work": { "on": on, "parts": parts } });
-        ok(self.run(&self.crew(ship, "maker"), "rules.submit", input))["work"].as_str().unwrap().to_owned()
+        ok(self.submit_as("maker", ship, assignment, on, parts))["work"].as_str().unwrap().to_owned()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -142,6 +164,17 @@ fn rule_input(ship: &str, rule: &str, base: u32, areas: &[&str], held_by: Value,
             "areas": areas, "held_by": held_by, "standing": standing })
 }
 
+fn assignment_input(earlier: Option<&str>, ship: Option<&str>, holder: &str) -> Value {
+    let mut input = json!({ "voyage": "work", "kind": "assignment", "level": "recorded", "body": { "step": "s1", "holder": { "role": holder } } });
+    if let Some(ship) = ship {
+        input["body"]["ship"] = json!(ship);
+    }
+    if let Some(earlier) = earlier {
+        input["supersedes"] = json!(earlier);
+    }
+    input
+}
+
 fn plan_input(ship: &str, assignment: &str, base: u32, areas: &[&str]) -> Value {
     json!({ "ship": ship, "assignment": assignment, "base": base, "does": "Change one thing.", "areas": areas, "reviewer": "checker" })
 }
@@ -171,7 +204,7 @@ fn a_cafe_menu_is_not_ready_until_its_rule_holds_and_a_change_makes_the_answer_s
     assert_eq!(ok(f.owner("rules.list", json!({ "ship": "cafe" })))["rules"].as_array().unwrap().len(), 2);
     assert_eq!(f.ready("cafe", &a)["ready"], false, "no work yet");
 
-    let work = f.submit("cafe", &a, "December menu", json!([part("menu/lunch", "soup", "soup, celery")]));
+    let work = f.submit("cafe", &a, "december-menu", json!([part("menu/lunch", "soup", "soup, celery")]));
     f.keeps_to_plan("cafe", &a, &work);
     let waiting = f.ready("cafe", &a);
     assert_eq!(waiting["ready"], false);
@@ -184,20 +217,20 @@ fn a_cafe_menu_is_not_ready_until_its_rule_holds_and_a_change_makes_the_answer_s
     assert_eq!(ready["rules"][1]["answered_by"], "agent:checker@cafe");
 
     // About to print something other than what was checked.
-    let other = json!({ "on": "December menu", "parts": [part("menu/lunch", "soup", "soup, nuts")] });
+    let other = json!({ "on": "december-menu", "parts": [part("menu/lunch", "soup", "soup, nuts")] });
     let asked = ok(f.owner("rules.ready", json!({ "ship": "cafe", "assignment": a, "work": other })));
     assert_eq!(asked["ready"], false);
     assert!(asked["needs"][0].as_str().unwrap().contains("changed after it was presented"));
 
     // The change, presented. The old answers no longer count, and cannot be given again for the old work.
-    f.submit("cafe", &a, "December menu", json!([part("menu/lunch", "soup", "soup, nuts")]));
+    f.submit("cafe", &a, "december-menu", json!([part("menu/lunch", "soup", "soup, nuts")]));
     assert_eq!(f.ready("cafe", &a)["ready"], false);
     assert_eq!(f.state("cafe", &a, "menu-names-allergens"), "stale");
     assert_eq!(f.state("cafe", &a, PLAN_RULE), "stale");
     assert_eq!(reason(f.answer(&checker, "cafe", &a, "menu-names-allergens", &work, "holds", judged("Still fine."))), "work_changed");
 
     // Exactly the earlier work again: what was answered for it stands, with nobody asked twice.
-    f.submit("cafe", &a, "December menu", json!([part("menu/lunch", "soup", "soup, celery")]));
+    f.submit("cafe", &a, "december-menu", json!([part("menu/lunch", "soup", "soup, celery")]));
     assert_eq!(f.ready("cafe", &a)["ready"], true);
 }
 
@@ -289,8 +322,8 @@ fn crew_cannot_change_a_rule_or_answer_as_someone_else() {
 #[test]
 fn a_messaging_only_role_can_do_none_of_it() {
     let f = Fixture::new();
-    f.rule("cafe", "menu-names-allergens", &["menu"], json!({ "kind": "reviewer", "role": "greeter" }));
     let role = ok(f.owner("crew.register", json!({ "scope": { "ship": "cafe" }, "role": "greeter", "title": "Greeter" })))["role"].clone();
+    f.rule("cafe", "menu-names-allergens", &["menu"], json!({ "kind": "reviewer", "role": "greeter" }));
     let preview = ok(f.owner("authority.preview_messaging_limit", json!({ "role": role })));
     ok(f.owner("authority.limit_to_messaging", json!({ "role": role, "pin": preview["pin"] })));
     f.bind("cafe", "greeter");
@@ -305,7 +338,7 @@ fn a_messaging_only_role_can_do_none_of_it() {
 #[test]
 fn the_plan_is_not_the_workers_to_write_or_widen() {
     let f = Fixture::new();
-    let a = f.assignment("maker");
+    let a = f.assignment("cafe", "maker");
     let maker = f.crew("cafe", "maker");
     let first_mate = f.crew("cafe", "first-mate");
     let work = json!({ "ship": "cafe", "assignment": a, "work": { "on": "today", "parts": [part("menu/lunch", "soup", "stew")] } });
@@ -319,9 +352,9 @@ fn the_plan_is_not_the_workers_to_write_or_widen() {
     assert_eq!(reason(f.run(&first_mate, "rules.plan", own)), "own_work");
     assert_eq!(reason(f.run(&first_mate, "rules.plan", plan_input("cafe", &a, 0, &[]))), "bad_input");
     // First mate doing the work does not plan it either.
-    let theirs = f.assignment("first-mate");
+    let theirs = f.assignment("cafe", "first-mate");
     assert_eq!(reason(f.run(&first_mate, "rules.plan", plan_input("cafe", &theirs, 0, &["menu"]))), "own_work");
-    let nobody = f.assignment("a-label");
+    let nobody = f.assignment("cafe", "a-label");
     assert_eq!(reason(f.run(&first_mate, "rules.plan", plan_input("cafe", &nobody, 0, &["menu"]))), "holder_unregistered");
 
     ok(f.run(&first_mate, "rules.plan", plan_input("cafe", &a, 0, &["menu"])));
@@ -436,7 +469,7 @@ fn an_answer_is_reused_across_assignments_unless_the_holder_gave_it() {
     assert_eq!(f.state("cafe", &second, "menu-names-allergens"), "holds");
     assert_eq!(f.state("cafe", &second, PLAN_RULE), "unanswered", "another plan is another question");
 
-    let checkers = f.assignment("checker");
+    let checkers = f.assignment("cafe", "checker");
     let mut plan = plan_input("cafe", &checkers, 0, &["menu"]);
     plan["reviewer"] = json!("runner");
     ok(f.run(&f.crew("cafe", "first-mate"), "rules.plan", plan));
@@ -473,4 +506,311 @@ fn a_retry_answers_once_and_a_restart_keeps_the_state() {
     let checker = Caller::presenting(Credential::Binding { token_sha256: hash("checker@cafe") }, Some(501));
     let after = engine.dispatch(Call::new("rules.ready", json!({ "ship": "cafe", "assignment": a })), &checker);
     assert_eq!(ok(after), before);
+}
+
+fn unheld() -> Value {
+    json!({ "kind": "nothing" })
+}
+
+/// Review finding 1. A "broken" follows the work: neither another assignment nor a replacement gets a friendlier
+/// answer, and only whoever said it, the owner or other work clears it.
+#[test]
+fn a_broken_answer_is_not_escaped_by_asking_another_reviewer() {
+    let f = Fixture::new();
+    f.rule("cafe", "calm-tone", &["menu"], unheld());
+    let parts = json!([part("menu/lunch", "soup", "stew")]);
+    let (checker, runner) = (f.crew("cafe", "checker"), f.crew("cafe", "runner"));
+    let a = f.planned("cafe", &["menu"]);
+    let work = f.submit("cafe", &a, "today", parts.clone());
+    for rule in [PLAN_RULE, "calm-tone"] {
+        ok(f.answer(&checker, "cafe", &a, rule, &work, "broken", judged("Too loud.")));
+    }
+    assert_eq!(reason(f.answer(&runner, "cafe", &a, "calm-tone", &work, "holds", judged("Fine."))), "not_yours_to_answer");
+
+    let other = f.planned_for("cafe", "maker", &["menu"], "runner");
+    let replacement = f.replacing(Some(&a), "cafe", "maker");
+    ok(f.plans("cafe", &replacement, &["menu"], "runner"));
+    for b in [&other, &replacement] {
+        f.submit("cafe", b, "tomorrow", parts.clone());
+        let work = f.submit("cafe", b, "today", parts.clone());
+        for rule in [PLAN_RULE, "calm-tone"] {
+            ok(f.answer(&runner, "cafe", b, rule, &work, "holds", judged("Fine.")));
+            assert_eq!(f.state("cafe", b, rule), "broken");
+        }
+    }
+    let needs = f.ready("cafe", &other)["needs"].to_string();
+    assert!(needs.contains("calm-tone is broken, says agent:checker@cafe"), "{needs}");
+
+    // Whoever said it takes it back where the work is now, though this assignment asks someone else.
+    for rule in [PLAN_RULE, "calm-tone"] {
+        ok(f.answer(&checker, "cafe", &replacement, rule, &work, "holds", judged("I misread it.")));
+    }
+    assert_eq!(f.ready("cafe", &replacement)["ready"], true, "the runner's yes was already there");
+    assert_eq!(reason(f.answer(&checker, "cafe", &replacement, "calm-tone", &work, "holds", judged("Again."))), "not_yours_to_answer");
+    ok(f.answer(&runner, "cafe", &replacement, "calm-tone", &work, "broken", judged("Now I hear it.")));
+    ok(f.answer(&f.owner, "cafe", &replacement, "calm-tone", &work, "holds", judged("I like it.")));
+    assert_eq!(f.ready("cafe", &replacement)["ready"], true, "the owner's word settles it");
+}
+
+/// A yes counts only from whoever this assignment asks.
+#[test]
+fn a_yes_from_another_assignments_reviewer_does_not_count_here() {
+    let f = Fixture::new();
+    f.rule("cafe", "calm-tone", &["menu"], unheld());
+    let parts = json!([part("menu/lunch", "soup", "stew")]);
+    let a = f.planned("cafe", &["menu"]);
+    f.submit("cafe", &a, "today", parts.clone());
+    let b = f.planned_for("cafe", "maker", &["menu"], "runner");
+    let work = f.submit("cafe", &b, "today", parts);
+    ok(f.answer(&f.crew("cafe", "runner"), "cafe", &b, "calm-tone", &work, "holds", judged("Fine.")));
+    assert_eq!((f.state("cafe", &b, "calm-tone"), f.state("cafe", &a, "calm-tone")), ("holds".into(), "unanswered".into()));
+}
+
+/// Review finding 2. Passing work on, whole, with more added, or changed under a replacement, does not make its maker
+/// a reviewer of it, and someone else can always be named without the owner.
+#[test]
+fn nobody_answers_for_work_they_did_under_another_assignment() {
+    let f = Fixture::new();
+    f.rule("cafe", "calm-tone", &["menu"], unheld());
+    f.rule("cafe", "allergens", &["menu"], json!({ "kind": "reviewer", "role": "maker" }));
+    let maker = f.crew("cafe", "maker");
+    let lunch = part("menu/lunch", "soup", "stew");
+    let a = f.planned("cafe", &["menu"]);
+    f.submit("cafe", &a, "today", json!([lunch]));
+    let refused = |b: &str, parts: Value| {
+        let work = ok(f.submit_as("checker", "cafe", b, "today", parts))["work"].as_str().unwrap().to_owned();
+        for rule in [PLAN_RULE, "calm-tone", "allergens"] {
+            for outcome in ["holds", "broken"] {
+                assert_eq!(reason(f.answer(&maker, "cafe", b, rule, &work, outcome, judged("Mine, fine."))), "own_work", "{rule}");
+            }
+        }
+        let ready = f.ready("cafe", b);
+        assert_eq!((&ready["ready"], &ready["rules"][0]["answerer"]), (&json!(false), &Value::Null));
+        assert!(ready["needs"][0].as_str().unwrap().contains("name another reviewer"), "{ready}");
+    };
+    let b = f.planned_for("cafe", "checker", &["menu"], "maker");
+    refused(&b, json!([lunch]));
+    refused(&b, json!([part("MENU/Lunch", "other", "stew"), part("menu/tea", "a", "b")]));
+    // Taking the assignment over and editing every item is still partly the maker's work.
+    let taken = f.replacing(Some(&a), "cafe", "checker");
+    ok(f.plans("cafe", &taken, &["menu"], "maker"));
+    refused(&taken, json!([part("menu/lunch", "soup", "stew!")]));
+
+    let again = f.replacing(Some(&taken), "cafe", "checker");
+    ok(f.plans("cafe", &again, &["menu"], "runner"));
+    let work = ok(f.submit_as("checker", "cafe", &again, "today", json!([lunch])))["work"].as_str().unwrap().to_owned();
+    for rule in [PLAN_RULE, "calm-tone", "allergens"] {
+        ok(f.answer(&f.crew("cafe", "runner"), "cafe", &again, rule, &work, "holds", judged("Fine.")));
+    }
+    assert_eq!(f.ready("cafe", &again)["ready"], true);
+
+    // Having worked on the same item before is not having done this work.
+    let next = f.planned_for("cafe", "checker", &["menu"], "maker");
+    let work = ok(f.submit_as("checker", "cafe", &next, "today", json!([part("menu/lunch", "stew", "pie")])))["work"].as_str().unwrap().to_owned();
+    ok(f.answer(&maker, "cafe", &next, PLAN_RULE, &work, "holds", judged("Fine.")));
+}
+
+/// Review finding 3. A replacement carries the plan on, so First mate can change who, and never what.
+#[test]
+fn replacing_an_assignment_does_not_widen_its_plan_and_ends_the_old_one() {
+    let f = Fixture::new();
+    let a = f.planned("cafe", &["menu"]);
+    let work = f.submit("cafe", &a, "today", json!([part("menu/lunch", "soup", "stew")]));
+    f.keeps_to_plan("cafe", &a, &work);
+    assert_eq!(f.ready("cafe", &a)["ready"], true);
+    let unplanned = f.replacing(Some(&a), "cafe", "maker");
+    // Through one that never got a plan, too.
+    let b = f.replacing(Some(&unplanned), "cafe", "maker");
+    for areas in [&["menu", "till"][..], &["till"]] {
+        assert_eq!(reason(f.plans("cafe", &b, areas, "checker")), "escalation_requires_owner");
+    }
+    let first_mate = f.crew("cafe", "first-mate");
+    let mut other_work = plan_input("cafe", &b, 0, &["menu"]);
+    other_work["does"] = json!("Change everything.");
+    assert_eq!(reason(f.run(&first_mate, "rules.plan", other_work)), "escalation_requires_owner");
+
+    let ready = f.ready("cafe", &a);
+    assert_eq!(ready["ready"], false);
+    assert!(ready["needs"][0].as_str().unwrap().contains(&unplanned), "{ready}");
+    assert_eq!(reason(f.submit_as("maker", "cafe", &a, "today", json!([part("menu/lunch", "a", "b")]))), "replaced");
+    assert_eq!(reason(f.run(&first_mate, "rules.plan", plan_input("cafe", &a, 1, &["menu"]))), "replaced");
+    let answer = json!({ "ship": "cafe", "assignment": a, "rule": PLAN_RULE, "revision": 1, "work": work, "outcome": "holds", "evidence": judged("Yes.") });
+    assert_eq!(reason(f.run(&f.crew("cafe", "checker"), "rules.answer", answer)), "replaced");
+
+    ok(f.plans("cafe", &b, &["MENU/lunch"], "runner"));
+    let c = f.replacing(Some(&b), "cafe", "maker");
+    assert_eq!(reason(f.plans("cafe", &c, &["menu"], "checker")), "escalation_requires_owner", "it follows the last plan");
+    ok(f.owner("rules.plan", plan_input("cafe", &c, 0, &["menu", "till"])));
+}
+
+/// Review finding 4. What the work sits on, and each name, has one spelling, so a failed run is not left behind.
+#[test]
+fn a_failed_run_is_not_escaped_by_respelling_the_work() {
+    let f = Fixture::new();
+    f.rule("app", "tests-pass", &["crates"], program("v1"));
+    let a = f.planned("app", &["crates"]);
+    let runner = f.crew("app", "runner");
+    let parts = json!([part("crates/caf\u{e9}.rs", "old", "new")]);
+    let work = f.submit("app", &a, "commit-1", parts.clone());
+    ok(f.answer(&runner, "app", &a, "tests-pass", &work, "holds", ran("v1", 12, &[])));
+    ok(f.answer(&runner, "app", &a, "tests-pass", &work, "broken", ran("v1", 12, &["wiring"])));
+    assert_eq!(f.state("app", &a, "tests-pass"), "broken", "a later failure beats an earlier pass");
+    for on in ["commit-1 ", " commit-1", "Commit-1", "commit-1\u{200b}", "commit_1", ""] {
+        assert_eq!(reason(f.submit_as("maker", "app", &a, on, parts.clone())), "bad_input", "{on:?}");
+    }
+    for name in ["crates/cafe\u{301}.rs", "Crates/CAF\u{c9}.rs"] {
+        assert_eq!(f.submit("app", &a, "commit-1", json!([part(name, "old", "new")])), work, "{name}");
+    }
+    // Nor by another assignment, or a pass anyone reports, the owner included.
+    let b = f.planned("app", &["crates"]);
+    f.submit("app", &b, "commit-1", parts);
+    ok(f.answer(&f.owner, "app", &b, "tests-pass", &work, "holds", ran("v1", 12, &[])));
+    assert_eq!(f.state("app", &b, "tests-pass"), "broken");
+    let twice = json!([part("crates/a.rs", "a", "b"), part("crates/A.rs", "a", "c")]);
+    assert_eq!(reason(f.submit_as("maker", "app", &a, "commit-1", twice)), "bad_input");
+}
+
+/// Review finding 5.
+#[test]
+fn a_rule_covers_a_name_in_either_unicode_spelling() {
+    let f = Fixture::new();
+    f.rule("cafe", "price-check", &["caf\u{e9}/prices"], reviewer());
+    let a = f.planned("cafe", &["cafe\u{301}"]);
+    f.submit("cafe", &a, "today", json!([part("CAFE\u{301}/prices", "4", "5")]));
+    let ready = f.ready("cafe", &a);
+    assert_eq!((&ready["rules"][1]["rule"], &ready["rules"][1]["uncertain"]), (&json!("price-check"), &json!(false)));
+    assert!(!ready["needs"].to_string().contains("outside the plan"), "{ready}");
+}
+
+/// Review finding 6. The reviewer, and nobody doing the work, says a rule the Engine could not place is not about it.
+#[test]
+fn a_rule_a_new_item_brought_in_can_be_said_not_to_apply() {
+    let f = Fixture::new();
+    f.rule("app", "migrations-checked", &["src/store"], program("v1"));
+    f.rule("app", "store-is-reviewed", &["src/store"], json!({ "kind": "reviewer", "role": "runner" }));
+    f.rule("app", "docs-are-plain", &["docs"], reviewer());
+    let a = f.planned("app", &["docs"]);
+    let work = f.submit("app", &a, "c", json!([part("docs/new.md", "", "hello")]));
+    f.keeps_to_plan("app", &a, &work);
+    let (checker, runner) = (f.crew("app", "checker"), f.crew("app", "runner"));
+    let say = |by: &Caller, rule: &str, outcome: &str| f.answer(by, "app", &a, rule, &work, outcome, judged("It is a page of docs."));
+
+    assert_eq!(reason(say(&checker, "docs-are-plain", "does_not_apply")), "scope_is_settled");
+    assert_eq!(reason(say(&checker, PLAN_RULE, "does_not_apply")), "bad_input");
+    ok(say(&checker, "docs-are-plain", "holds"));
+    assert_eq!(reason(f.answer(&runner, "app", &a, "migrations-checked", &work, "holds", ran("v1", 0, &[]))), "nothing_proved");
+    assert_eq!(reason(say(&f.crew("app", "maker"), "migrations-checked", "does_not_apply")), "own_work");
+    assert_eq!(reason(say(&runner, "migrations-checked", "does_not_apply")), "not_yours_to_answer");
+    assert!(f.ready("app", &a)["needs"][0].as_str().unwrap().contains("or checker says it does not apply"));
+    for rule in ["migrations-checked", "store-is-reviewed"] {
+        ok(say(&checker, rule, "does_not_apply"));
+        assert_eq!(f.state("app", &a, rule), "does_not_apply");
+    }
+    let ready = f.ready("app", &a);
+    assert_eq!((&ready["ready"], &ready["rules"][2]["answered_by"]), (&json!(true), &json!("agent:checker@app")), "{ready}");
+
+    // The rule's own reviewer found the work breaks it, so it was about it after all.
+    ok(say(&runner, "store-is-reviewed", "broken"));
+    assert_eq!(f.state("app", &a, "store-is-reviewed"), "broken");
+    ok(say(&runner, "store-is-reviewed", "holds"));
+    // Taken back, and for other work it is asked again.
+    ok(say(&checker, "migrations-checked", "applies"));
+    assert_eq!(f.state("app", &a, "migrations-checked"), "unanswered");
+    ok(say(&checker, "migrations-checked", "does_not_apply"));
+    f.submit("app", &a, "c", json!([part("docs/new.md", "", "CREATE TABLE")]));
+    assert_eq!(f.state("app", &a, "migrations-checked"), "unanswered");
+}
+
+/// Review finding 7. Nobody who is not there can be asked, so a typing mistake never needs the owner.
+#[test]
+fn only_a_registered_role_can_be_asked() {
+    let f = Fixture::new();
+    let a = f.assignment("cafe", "maker");
+    assert_eq!(reason(f.plans("cafe", &a, &["menu"], "cheker")), "role_unregistered");
+    ok(f.plans("cafe", &a, &["menu"], "checker"));
+    let mut check = program("v1");
+    check["role"] = json!("runer");
+    for held in [check, json!({ "kind": "reviewer", "role": "cheker" })] {
+        assert_eq!(reason(f.owner("rules.save", rule_input("cafe", "x", 0, &[], held, "enforced"))), "role_unregistered");
+    }
+}
+
+/// Review finding 8.
+#[test]
+fn work_that_changed_only_a_mode_or_nothing_or_very_much_can_be_presented() {
+    let f = Fixture::new();
+    f.rule("app", "tests-pass", &["bin"], program("v1"));
+    f.rule("app", "calm-tone", &["bin"], unheld());
+    let checker = f.crew("app", "checker");
+    let a = f.planned("app", &["bin"]);
+    let mut run = part("bin/run", "same", "same");
+    run["mode"] = json!({ "before": "100644", "after": "100755" });
+    let work = f.submit("app", &a, "c", json!([run]));
+    f.keeps_to_plan("app", &a, &work);
+    assert_eq!(f.state("app", &a, "tests-pass"), "unanswered");
+    for (before, after) in [("100644", "100644"), ("644", "755"), ("100644", "+x")] {
+        run["mode"] = json!({ "before": before, "after": after });
+        assert_eq!(reason(f.submit_as("maker", "app", &a, "c", json!([run]))), "bad_input");
+    }
+
+    // Nothing needed changing. The rules over its plan still apply, and nobody else's empty work answers for it.
+    let work = f.submit("app", &a, "c", json!([]));
+    ok(f.answer(&checker, "app", &a, "calm-tone", &work, "holds", judged("Nothing was needed.")));
+    assert_eq!(f.state("app", &a, "calm-tone"), "holds");
+    let b = f.planned("app", &["bin"]);
+    f.submit("app", &b, "c", json!([]));
+    assert_eq!(f.state("app", &b, "calm-tone"), "unanswered");
+
+    let many = |n: usize| (0..n).map(|i| part(&format!("bin/{i}"), "a", "b")).collect::<Vec<_>>();
+    ok(f.submit_as("maker", "app", &b, "c", json!(many(MAX_PARTS))));
+    assert_eq!(f.ready("app", &b)["ready"], false);
+    assert_eq!(reason(f.submit_as("maker", "app", &b, "c", json!(many(MAX_PARTS + 1)))), "too_large");
+}
+
+/// An assignment belongs to one Ship, so it cannot follow another's rules, or none.
+#[test]
+fn an_assignment_is_planned_only_in_the_ship_it_names() {
+    let f = Fixture::new();
+    let a = f.assignment("cafe", "maker");
+    assert_eq!(reason(f.plans("app", &a, &["menu"], "checker")), "other_ship");
+    let nowhere = ok(f.owner("voyage.record", assignment_input(None, None, "maker")))["id"].as_str().unwrap().to_owned();
+    assert_eq!(reason(f.plans("cafe", &nowhere, &["menu"], "checker")), "needs_ship");
+    assert!(f.ready("cafe", &nowhere)["needs"][0].as_str().unwrap().contains("names no Ship"));
+    assert_eq!(reason(f.owner("voyage.record", assignment_input(Some(&a), Some("app"), "maker"))), "other_ship");
+    // A replacement keeps the Ship without being told.
+    let next = ok(f.owner("voyage.record", assignment_input(Some(&a), None, "maker")))["id"].as_str().unwrap().to_owned();
+    ok(f.plans("cafe", &next, &["menu"], "checker"));
+    ok(f.plans("cafe", &f.replacing(Some(&nowhere), "cafe", "maker"), &["menu"], "checker"));
+}
+
+/// In a home with one Ship, First mate records assignments: the Engine names the Ship, and nothing it does alone
+/// widens the plan.
+#[test]
+fn first_mate_alone_neither_leaves_the_ship_nor_widens_the_plan() {
+    let f = Fixture::with(&["cafe"]);
+    let first_mate = f.crew("cafe", "first-mate");
+    assert_eq!(reason(f.run(&first_mate, "voyage.record", assignment_input(None, Some("app"), "maker"))), "other_ship");
+    let a = ok(f.run(&first_mate, "voyage.record", assignment_input(None, None, "maker")))["id"].as_str().unwrap().to_owned();
+    ok(f.plans("cafe", &a, &["menu"], "checker"));
+    let next = ok(f.run(&first_mate, "voyage.record", assignment_input(Some(&a), None, "maker")))["id"].as_str().unwrap().to_owned();
+    assert_eq!(reason(f.plans("cafe", &next, &["menu", "till"], "checker")), "escalation_requires_owner");
+    ok(f.plans("cafe", &next, &["menu"], "runner"));
+}
+
+/// The same key with other input is refused for every change.
+#[test]
+fn a_reused_key_never_carries_other_input() {
+    let f = Fixture::new();
+    let a = f.assignment("cafe", "maker");
+    let send = |who: &Caller, op: &str, input: Value| f.engine.dispatch(Call::new(op, input).with_idempotency_key("same"), who);
+    let (first_mate, maker) = (f.crew("cafe", "first-mate"), f.crew("cafe", "maker"));
+    let work = |after: &str| json!({ "ship": "cafe", "assignment": a, "work": { "on": "t", "parts": [part("menu/lunch", "soup", after)] } });
+    for (who, op, one, two) in [
+        (&first_mate, "rules.plan", plan_input("cafe", &a, 0, &["menu"]), plan_input("cafe", &a, 0, &["menu", "till"])),
+        (&maker, "rules.submit", work("stew"), work("pie")),
+        (&f.owner, "rules.save", rule_input("cafe", "x", 0, &[], reviewer(), "enforced"), rule_input("cafe", "x", 0, &[], reviewer(), "watching")),
+    ] {
+        ok(send(who, op, one));
+        assert_eq!(reason(send(who, op, two)), "idempotency_key_reused", "{op}");
+    }
 }

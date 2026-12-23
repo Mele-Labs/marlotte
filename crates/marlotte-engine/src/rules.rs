@@ -4,15 +4,22 @@
 //! assignment's plan, the exact work presented and the answers given for it. It runs no check and reads no file, so
 //! the digests in a piece of work and the report of a run are claims by a proved caller.
 //!
+//! Three things decide an answer. **Who**: a question goes to the role its rule names, or else to the plan's reviewer,
+//! and never to a role that did any of the work (`made`). **Which work**: an answer is about the work, not the
+//! assignment, so a "broken" follows the work everywhere until whoever said it takes it back (`verdict`). **Which
+//! plan**: an assignment that replaces another keeps its plan, so only the owner allows more (`plan`).
+//!
 //! An answer counts while two digests match. `asks` covers the rule's words and how it is held. `basis` covers the
 //! work: for a judgement, each touched item before and after, so work landing elsewhere leaves it standing; for a
 //! run, what the work sits on too, since a check can read anything.
 
 use marlotte_engine_api::{
-    AnswerRule, Answered, AskReady, Caller, EngineError, Evidence, HeldBy, ListRules, Operation, Outcome, Plan,
+    AnswerRule, Answered, AskReady, Caller, EngineError, ErrorCode, Evidence, HeldBy, ListRules, Operation, Outcome, Plan,
     Readiness, RuleCheck, RuleList, RuleSource, RuleState, RulesSave, SavePlan, SaveRule, ShipRule, Standing, SubmitWork,
     Submitted, Work, WorkPart, PLAN_RULE,
 };
+use std::collections::HashMap;
+
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -26,7 +33,7 @@ use crate::store::{canonical, Internal};
 type Result<T> = std::result::Result<T, EngineError>;
 
 const MAX_AREAS: usize = 64;
-const MAX_PARTS: usize = 1000;
+const MAX_PARTS: usize = 10_000;
 const MAX_NAME: usize = 512;
 const MAX_TEXT: usize = 4096;
 const MAX_FAILING: usize = 200;
@@ -71,8 +78,19 @@ fn sha(field: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
-/// A name with one spelling: no empty, `.` or `..` step, so two names never mean one place.
-fn name(field: &str, value: &str) -> Result<()> {
+/// Two spellings of one letter, such as é as one character or two, become one.
+fn nfc(value: &str) -> String {
+    icu_normalizer::ComposingNormalizerBorrowed::new_nfc().normalize(value).into_owned()
+}
+
+/// What a name is compared by: in any case and either spelling, as this Mac's files are named.
+fn fold(value: &str) -> String {
+    nfc(&nfc(value).to_uppercase().to_lowercase())
+}
+
+/// Gives a name its one spelling: no empty, `.` or `..` step, so two names never mean one place.
+fn name(field: &str, value: &mut String) -> Result<()> {
+    *value = nfc(value);
     if value.len() > MAX_NAME
         || value.chars().any(char::is_control)
         || value.split('/').any(|step| matches!(step.trim(), "" | "." | ".."))
@@ -85,17 +103,20 @@ fn name(field: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
-fn areas(list: &[String]) -> Result<()> {
+fn areas(list: &mut [String]) -> Result<()> {
     if list.len() > MAX_AREAS {
         return Err(EngineError::too_large(format!("Name at most {MAX_AREAS} areas.")));
     }
-    list.iter().try_for_each(|area| name("areas", area))
+    list.iter_mut().try_for_each(|area| name("areas", area))
 }
 
-/// Whether `area` is `name` or holds it. In any case, as this Mac's files are named.
+/// Whether `area` is `name` or holds it, both folded.
 fn covers(area: &str, name: &str) -> bool {
-    let (area, name) = (area.to_lowercase(), name.to_lowercase());
-    name.strip_prefix(&area).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    name.strip_prefix(area).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+fn folded(list: &[String]) -> Vec<String> {
+    list.iter().map(|n| fold(n)).collect()
 }
 
 fn digest(value: &impl Serialize) -> Result<String> {
@@ -153,6 +174,58 @@ fn needs_plan() -> EngineError {
     EngineError::refused("needs_plan", "This assignment has no plan in this Ship yet. Someone who isn't doing the work records it with rules.plan.")
 }
 
+/// The holder of an assignment that is this Ship's and still in force.
+fn holder(db: &Connection, ship: &str, assignment: &str) -> Result<String> {
+    let (holder, home, replaced): (String, Option<String>, Option<String>) = db
+        .query_row(
+            "SELECT json_extract(body, '$.holder.role'), json_extract(body, '$.ship'),
+                    (SELECT id FROM voyage_entries WHERE supersedes = e.id LIMIT 1)
+             FROM voyage_entries e WHERE id = ?1 AND kind = 'assignment'",
+            [assignment],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()
+        .internal()?
+        .ok_or_else(|| EngineError::not_found(format!("No assignment {assignment}.")))?;
+    if let Some(by) = replaced {
+        return Err(EngineError::refused("replaced", format!("This assignment was replaced by {by}. Continue there.")).with("successor", by));
+    }
+    match home {
+        Some(home) if home == ship => Ok(holder),
+        Some(_) => Err(EngineError::refused("other_ship", "This assignment belongs to another Ship.")),
+        None => Err(EngineError::refused("needs_ship", "This assignment names no Ship. Record one that replaces it and names this Ship.")),
+    }
+}
+
+/// An assignment and every one it replaced, newest first, as the table `line`.
+const LINE: &str = "WITH RECURSIVE line(id, back) AS (
+    SELECT ?1, 0 UNION ALL SELECT e.supersedes, back + 1 FROM line JOIN voyage_entries e ON e.id = line.id WHERE e.supersedes IS NOT NULL)";
+
+/// The plan this assignment took over from the ones it replaced.
+fn inherited(db: &Connection, ship: &str, assignment: &str) -> Result<Option<Plan>> {
+    db.query_row(
+        &format!("{LINE} SELECT content FROM line JOIN rule_plan ON assignment = line.id WHERE ship = ?2 AND back > 0 ORDER BY back, revision DESC LIMIT 1"),
+        [assignment, ship],
+        |r| r.get(0),
+    )
+    .optional()
+    .internal()?
+    .map(read)
+    .transpose()
+}
+
+fn registered(db: &Connection, ship: &str, role: &str) -> Result<bool> {
+    db.query_row("SELECT EXISTS (SELECT 1 FROM crew_role WHERE ship = ?1 AND name = ?2)", [ship, role], |r| r.get(0)).internal()
+}
+
+fn known_role(db: &Connection, ship: &str, field: &str, role: &str) -> Result<()> {
+    slug(field, role)?;
+    if !registered(db, ship, role)? {
+        return Err(EngineError::refused("role_unregistered", format!("No role {role} is registered in this Ship, so nobody could answer.")).with("role", role));
+    }
+    Ok(())
+}
+
 struct Presented {
     exact: String,
     touched: String,
@@ -171,25 +244,53 @@ fn presented(db: &Connection, ship: &str, assignment: &str) -> Result<Option<Pre
     row.map(|(exact, touched, content)| Ok(Presented { exact, touched, work: read(content)? })).transpose()
 }
 
+/// Whether two pieces of work made the same change to an item they both name.
+fn same_change(a: &WorkPart, b: &WorkPart) -> bool {
+    let content = |p: &WorkPart| p.before != p.after || p.was.is_some();
+    let modes = |p: &WorkPart| p.mode.as_ref().map(|m| m.after.clone());
+    (content(a) && content(b) && a.after == b.after) || (a.mode.is_some() && modes(a) == modes(b))
+}
+
+/// Whether a role did any of this work: it presented one of these changes under any assignment, or presented work
+/// under this assignment or one it replaced.
+fn made(db: &Connection, ship: &str, assignment: &str, role: &str, parts: &[WorkPart]) -> Result<bool> {
+    let mut rows = db
+        .prepare_cached(&format!(
+            "{LINE} SELECT content, assignment IN (SELECT id FROM line) FROM rule_work WHERE ship = ?2 AND submitted_by = ?3"
+        ))
+        .internal()?;
+    let rows = rows
+        .query_map([assignment, ship, &format!("agent:{role}@{ship}")], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)))
+        .internal()?;
+    let by_name: HashMap<String, &WorkPart> = parts.iter().map(|p| (fold(&p.name), p)).collect();
+    for row in rows {
+        let (content, here) = row.internal()?;
+        if here || read::<Work>(content)?.parts.iter().any(|p| by_name.get(&fold(&p.name)).is_some_and(|mine| same_change(mine, p))) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub(crate) fn save(ctx: &mut Ctx<'_>, input: SaveRule) -> Result<ShipRule> {
     if !is_owner(ctx.caller) {
         return Err(owner_only(RulesSave::NAME));
     }
-    let SaveRule { ship, rule, base, statement, source, areas: covered, held_by, standing } = input;
+    let SaveRule { ship, rule, base, statement, source, areas: mut covered, held_by, standing } = input;
     slug("ship", &ship)?;
     slug("rule", &rule)?;
     if rule == PLAN_RULE {
         return Err(EngineError::bad_input("rule", format!("{PLAN_RULE} is the question every assignment already carries.")));
     }
     text("statement", &statement)?;
-    areas(&covered)?;
+    areas(&mut covered)?;
     match &held_by {
         HeldBy::Program { role, command, check } => {
-            slug("held_by.role", role)?;
+            known_role(ctx.db, &ship, "held_by.role", role)?;
             text("held_by.command", command)?;
             sha("held_by.check", check)?;
         }
-        HeldBy::Reviewer { role } => slug("held_by.role", role)?,
+        HeldBy::Reviewer { role } => known_role(ctx.db, &ship, "held_by.role", role)?,
         HeldBy::Nothing => {}
     }
     let words = match &source {
@@ -236,23 +337,43 @@ pub(crate) fn list(ctx: &mut Ctx<'_>, input: ListRules) -> Result<RuleList> {
     let Some(assignment) = input.assignment else { return Ok(RuleList { plan: None, rules }) };
     let plan = plan_at(ctx.db, &input.ship, &assignment)?.ok_or_else(needs_plan)?;
     let work = presented(ctx.db, &input.ship, &assignment)?;
-    rules.retain(|rule| applies(rule, &plan, work.as_ref().map_or(&[], |w| &w.work.parts)).is_some());
+    let reach = Reach::of(&plan, work.as_ref());
+    rules.retain(|rule| reach.applies(rule).is_some());
     Ok(RuleList { plan: Some(plan), rules })
 }
 
-/// Whether a rule applies to planned or presented work, and if so whether that is certain. The plan can only add
-/// rules, so a narrow plan never hides one that the work reaches. A new or moved item may be the thing a rule is
-/// about under a name the rule does not know, so it brings in every rule.
-fn applies(rule: &ShipRule, plan: &Plan, parts: &[WorkPart]) -> Option<bool> {
-    let certain = rule.areas.is_empty()
-        || rule.areas.iter().any(|area| {
-            plan.areas.iter().any(|planned| covers(area, planned) || covers(planned, area))
-                || parts.iter().flat_map(names).any(|name| covers(area, name))
-        });
-    if certain {
-        return Some(true);
+/// What the planned and the presented work reach, with names folded once.
+struct Reach {
+    planned: Vec<String>,
+    touched: Vec<String>,
+    /// It has a new or moved item.
+    unknown: bool,
+}
+
+impl Reach {
+    fn of(plan: &Plan, work: Option<&Presented>) -> Self {
+        let parts = work.map_or(&[][..], |w| &w.work.parts);
+        Reach {
+            planned: folded(&plan.areas),
+            touched: parts.iter().flat_map(names).map(fold).collect(),
+            unknown: parts.iter().any(|part| part.before.is_none() || part.was.is_some()),
+        }
     }
-    parts.iter().any(|part| part.before.is_none() || part.was.is_some()).then_some(false)
+
+    /// Whether a rule applies, and if so whether that is certain. The plan can only add rules, so a narrow plan never
+    /// hides one that the work reaches. A new or moved item may be the thing a rule is about under a name the rule
+    /// does not know, so it brings in every rule, and the plan's reviewer may say one is not about this work.
+    fn applies(&self, rule: &ShipRule) -> Option<bool> {
+        let certain = rule.areas.is_empty()
+            || folded(&rule.areas).iter().any(|area| {
+                self.planned.iter().any(|planned| covers(area, planned) || covers(planned, area))
+                    || self.touched.iter().any(|name| covers(area, name))
+            });
+        if certain {
+            return Some(true);
+        }
+        self.unknown.then_some(false)
+    }
 }
 
 fn names(part: &WorkPart) -> impl Iterator<Item = &str> {
@@ -261,28 +382,15 @@ fn names(part: &WorkPart) -> impl Iterator<Item = &str> {
 
 pub(crate) fn plan(ctx: &mut Ctx<'_>, input: SavePlan) -> Result<Plan> {
     let me = role(ctx.caller, &input.ship)?;
-    let SavePlan { ship, assignment, base, does, areas: planned, reviewer } = input;
+    let SavePlan { ship, assignment, base, does, areas: mut planned, reviewer } = input;
     text("does", &does)?;
-    areas(&planned)?;
+    areas(&mut planned)?;
     if planned.is_empty() {
         return Err(EngineError::bad_input("areas", "Name at least one area the work may touch."));
     }
-    slug("reviewer", &reviewer)?;
-    let holder: String = ctx
-        .db
-        .query_row(
-            "SELECT json_extract(body, '$.holder.role') FROM voyage_entries WHERE id = ?1 AND kind = 'assignment'",
-            [&assignment],
-            |r| r.get(0),
-        )
-        .optional()
-        .internal()?
-        .ok_or_else(|| EngineError::not_found(format!("No assignment {assignment}.")))?;
-    let registered: bool = ctx
-        .db
-        .query_row("SELECT EXISTS (SELECT 1 FROM crew_role WHERE ship = ?1 AND name = ?2)", [&ship, &holder], |r| r.get(0))
-        .internal()?;
-    if !registered {
+    known_role(ctx.db, &ship, "reviewer", &reviewer)?;
+    let holder = holder(ctx.db, &ship, &assignment)?;
+    if !registered(ctx.db, &ship, &holder)? {
         return Err(EngineError::refused(
             "holder_unregistered",
             "The assignment's holder is not a role registered in this Ship, so nothing could prove whose work it is.",
@@ -293,8 +401,24 @@ pub(crate) fn plan(ctx: &mut Ctx<'_>, input: SavePlan) -> Result<Plan> {
         return Err(EngineError::refused("own_work", "Whoever does the work neither plans it nor checks it against the plan."));
     }
     let now = plan_at(ctx.db, &ship, &assignment)?.map_or(0, |p| p.revision);
-    if now > 0 && me.is_some() {
-        return Err(EngineError::refused("escalation_requires_owner", "Only the owner changes a plan once it is recorded."));
+    if me.is_some() {
+        if now > 0 {
+            return Err(EngineError::refused(
+                "escalation_requires_owner",
+                "Only the owner changes a plan once it is recorded. To change who does or checks the same work, replace the assignment.",
+            ));
+        }
+        if let Some(earlier) = inherited(ctx.db, &ship, &assignment)? {
+            let allowed = folded(&earlier.areas);
+            if does != earlier.does || !folded(&planned).iter().all(|area| allowed.iter().any(|a| covers(a, area))) {
+                return Err(EngineError::refused(
+                    "escalation_requires_owner",
+                    "This assignment replaces one with a plan. Keep what that plan says and stay inside its areas, or the owner records the new one.",
+                )
+                .with("does", earlier.does)
+                .with("areas", earlier.areas));
+            }
+        }
     }
     if now != base {
         return Err(stale("The plan", base, now));
@@ -309,42 +433,57 @@ pub(crate) fn plan(ctx: &mut Ctx<'_>, input: SavePlan) -> Result<Plan> {
     Ok(plan)
 }
 
-/// Checks a piece of work and gives its digests: all of it, and its items alone.
-fn digests(work: &mut Work) -> Result<(String, String)> {
-    text("work.on", &work.on)?;
-    if work.parts.is_empty() {
-        return Err(EngineError::bad_input("work.parts", "Name every item the work touched."));
-    }
+/// Checks a piece of work, gives its names one spelling, and gives its digests: all of it, and its items alone. The
+/// digests are over folded names, so respelling a name is not other work.
+fn digests(assignment: &str, work: &mut Work) -> Result<(String, String)> {
+    slug("work.on", &work.on)?;
     if work.parts.len() > MAX_PARTS {
-        return Err(EngineError::too_large(format!("Work may touch at most {MAX_PARTS} items.")));
+        return Err(EngineError::too_large(format!("Work may touch at most {MAX_PARTS} items. Split it over several assignments.")));
     }
-    for part in &work.parts {
-        names(part).try_for_each(|n| name("work.parts.name", n))?;
+    for part in &mut work.parts {
+        name("work.parts.name", &mut part.name)?;
+        if let Some(was) = &mut part.was {
+            name("work.parts.was", was)?;
+        }
         for hash in [&part.before, &part.after].into_iter().flatten() {
             sha("work.parts", hash)?;
         }
-        if part.was.is_none() && part.before == part.after {
+        if let Some(mode) = &part.mode {
+            let octal = |m: &str| m.len() == 6 && m.bytes().all(|b| (b'0'..=b'7').contains(&b));
+            if !octal(&mode.before) || !octal(&mode.after) || mode.before == mode.after {
+                return Err(EngineError::bad_input("work.parts.mode", "mode is two different modes of six octal digits, such as 100755."));
+            }
+        }
+        if part.was.is_none() && part.mode.is_none() && part.before == part.after {
             return Err(EngineError::bad_input("work.parts", format!("{} is the same before and after.", part.name)));
         }
-        if part.was.is_some() && (part.before.is_none() || part.after.is_none()) {
-            return Err(EngineError::bad_input("work.parts", format!("{} moved, so it needs both before and after.", part.name)));
+        if (part.was.is_some() || part.mode.is_some()) && (part.before.is_none() || part.after.is_none()) {
+            return Err(EngineError::bad_input("work.parts", format!("{} moved or changed mode, so it needs both before and after.", part.name)));
         }
     }
-    work.parts.sort_by(|a, b| a.name.cmp(&b.name));
-    if work.parts.windows(2).any(|pair| pair[0].name == pair[1].name) {
+    work.parts.sort_by_cached_key(|part| fold(&part.name));
+    let mut key = work.clone();
+    for part in &mut key.parts {
+        part.name = fold(&part.name);
+        part.was = part.was.as_deref().map(fold);
+    }
+    if key.parts.windows(2).any(|pair| pair[0].name == pair[1].name) {
         return Err(EngineError::bad_input("work.parts", "Name each item once."));
     }
-    Ok((digest(work)?, digest(&work.parts)?))
+    // Two assignments that changed nothing did not do the same work.
+    let touched = if key.parts.is_empty() { digest(&assignment)? } else { digest(&key.parts)? };
+    Ok((digest(&key)?, touched))
 }
 
 pub(crate) fn submit(ctx: &mut Ctx<'_>, input: SubmitWork) -> Result<Submitted> {
     let me = role(ctx.caller, &input.ship)?;
     let SubmitWork { ship, assignment, mut work } = input;
+    holder(ctx.db, &ship, &assignment)?;
     let plan = plan_at(ctx.db, &ship, &assignment)?.ok_or_else(needs_plan)?;
     if me != Some(plan.holder.as_str()) {
         return Err(EngineError::refused("not_the_holder", format!("Only {} presents this assignment's work.", plan.holder)));
     }
-    let (exact, touched) = digests(&mut work)?;
+    let (exact, touched) = digests(&assignment, &mut work)?;
     if presented(ctx.db, &ship, &assignment)?.is_none_or(|last| last.exact != exact) {
         ctx.db
             .execute(
@@ -366,49 +505,97 @@ pub(crate) fn submit(ctx: &mut Ctx<'_>, input: SubmitWork) -> Result<Submitted> 
     Ok(Submitted { work: exact })
 }
 
-/// A question to answer about the work: a Ship rule, or whether it does only what its plan says.
+/// A question to answer about the work: a Ship rule, whether that rule is about it at all, or whether it does only what
+/// its plan says.
 struct Question {
     rule: String,
     revision: u32,
     statement: String,
     held_by: HeldBy,
-    answerer: String,
+    /// Whose question it is: the role the rule names, or the plan's reviewer.
+    first: String,
+    /// Who can answer it now: `first`, or the reviewer when `first` did some of the work.
+    answerer: Option<String>,
     /// What the answer is to. Changing a rule's areas or standing changes neither its words nor its answers.
     asks: String,
     blocks: bool,
     uncertain: bool,
 }
 
-fn plan_question(plan: &Plan) -> Result<Question> {
-    Ok(Question {
-        rule: PLAN_RULE.to_owned(),
-        revision: plan.revision,
-        statement: format!("The work does only what its plan says: {}", plan.does),
-        held_by: HeldBy::Reviewer { role: plan.reviewer.clone() },
-        answerer: plan.reviewer.clone(),
-        asks: digest(plan)?,
-        blocks: true,
-        uncertain: false,
-    })
+/// One assignment's work, and whom its questions go to.
+struct Asking<'a> {
+    db: &'a Connection,
+    ship: &'a str,
+    plan: &'a Plan,
+    work: Option<&'a Presented>,
 }
 
-/// The rule as a question about one assignment. Where the rule names nobody, or the one doing this work, the plan's
-/// reviewer answers, so the owner is never needed to check work.
-fn question(rule: ShipRule, plan: &Plan, certain: bool) -> Result<Question> {
-    let named = match &rule.held_by {
-        HeldBy::Program { role, .. } | HeldBy::Reviewer { role } if *role != plan.holder => role,
-        _ => &plan.reviewer,
-    };
-    Ok(Question {
-        answerer: named.clone(),
-        asks: digest(&(&rule.statement, &rule.words, &rule.held_by))?,
-        blocks: rule.standing == Standing::Enforced,
-        uncertain: !certain,
-        rule: rule.rule,
-        revision: rule.revision,
-        statement: rule.statement,
-        held_by: rule.held_by,
-    })
+impl Asking<'_> {
+    fn made(&self, role: &str) -> Result<bool> {
+        let parts = self.work.map_or(&[][..], |w| &w.work.parts);
+        Ok(role == self.plan.holder || made(self.db, self.ship, &self.plan.assignment, role, parts)?)
+    }
+
+    /// Whom a question goes to. Where the rule names nobody, or someone who did the work, that is the plan's reviewer,
+    /// so the owner is never needed to check work.
+    fn to(&self, held_by: &HeldBy) -> Result<(String, Option<String>)> {
+        let reviewer = &self.plan.reviewer;
+        let first = match held_by {
+            HeldBy::Program { role, .. } | HeldBy::Reviewer { role } if *role != self.plan.holder => role,
+            _ => reviewer,
+        };
+        for role in [first, reviewer] {
+            if !self.made(role)? {
+                return Ok((first.clone(), Some(role.clone())));
+            }
+        }
+        Ok((first.clone(), None))
+    }
+
+    /// The same words over the same areas are the same question, whichever assignment asks it.
+    fn plan_question(&self) -> Result<Question> {
+        let held_by = HeldBy::Reviewer { role: self.plan.reviewer.clone() };
+        let (first, answerer) = self.to(&held_by)?;
+        Ok(Question {
+            rule: PLAN_RULE.to_owned(),
+            revision: self.plan.revision,
+            statement: format!("The work does only what its plan says: {}", self.plan.does),
+            asks: digest(&(&self.plan.does, folded(&self.plan.areas)))?,
+            held_by,
+            first,
+            answerer,
+            blocks: true,
+            uncertain: false,
+        })
+    }
+
+    fn question(&self, rule: &ShipRule, certain: bool) -> Result<Question> {
+        let (first, answerer) = self.to(&rule.held_by)?;
+        Ok(Question {
+            first,
+            answerer,
+            asks: digest(&(&rule.statement, &rule.words, &rule.held_by))?,
+            blocks: rule.standing == Standing::Enforced,
+            uncertain: !certain,
+            rule: rule.rule.clone(),
+            revision: rule.revision,
+            statement: rule.statement.clone(),
+            held_by: rule.held_by.clone(),
+        })
+    }
+
+    /// Whether a rule the Engine could not place is not about this work. The plan's reviewer judges it, even for a
+    /// rule a program holds. It is kept as an answer that this claim holds, or is broken when the rule does apply.
+    fn scope_question(&self, rule: &ShipRule) -> Result<Question> {
+        let (first, answerer) = self.to(&HeldBy::Nothing)?;
+        Ok(Question {
+            first,
+            answerer,
+            held_by: HeldBy::Nothing,
+            asks: digest(&("does not apply", &rule.statement, &rule.words, &rule.held_by, folded(&rule.areas)))?,
+            ..self.question(rule, false)?
+        })
+    }
 }
 
 fn basis<'a>(held_by: &HeldBy, work: &'a Presented) -> &'a str {
@@ -421,26 +608,44 @@ fn basis<'a>(held_by: &HeldBy, work: &'a Presented) -> &'a str {
 pub(crate) fn answer(ctx: &mut Ctx<'_>, input: AnswerRule) -> Result<Answered> {
     let me = role(ctx.caller, &input.ship)?;
     let db = ctx.db;
+    holder(db, &input.ship, &input.assignment)?;
     let plan = plan_at(db, &input.ship, &input.assignment)?.ok_or_else(needs_plan)?;
+    let work = presented(db, &input.ship, &input.assignment)?
+        .filter(|w| w.exact == input.work)
+        .ok_or_else(|| EngineError::refused("work_changed", "That is not the work last presented for this assignment."))?;
+    let asking = Asking { db, ship: &input.ship, plan: &plan, work: Some(&work) };
+    let scope = matches!(input.outcome, Outcome::DoesNotApply | Outcome::Applies);
     let asked = if input.rule == PLAN_RULE {
-        plan_question(&plan)?
+        if scope {
+            return Err(EngineError::bad_input("outcome", format!("{PLAN_RULE} applies to all work.")));
+        }
+        asking.plan_question()?
     } else {
         let rule = rule_at(db, &input.ship, &input.rule)?
             .filter(|r| r.standing != Standing::Retired)
             .ok_or_else(|| EngineError::not_found(format!("No rule {} in this Ship.", input.rule)))?;
-        question(rule, &plan, true)?
+        if scope {
+            if Reach::of(&plan, Some(&work)).applies(&rule) != Some(false) {
+                return Err(EngineError::refused("scope_is_settled", format!("The areas of {} already say whether it covers this work.", rule.rule)));
+            }
+            asking.scope_question(&rule)?
+        } else {
+            asking.question(&rule, true)?
+        }
     };
     if asked.revision != input.revision {
         return Err(stale(&asked.rule, input.revision, asked.revision));
     }
-    let work = presented(db, &input.ship, &input.assignment)?
-        .filter(|w| w.exact == input.work)
-        .ok_or_else(|| EngineError::refused("work_changed", "That is not the work last presented for this assignment."))?;
-    if me == Some(plan.holder.as_str()) {
-        return Err(EngineError::refused("own_work", "Whoever did the work does not answer for it."));
-    }
-    if me.is_some_and(|me| me != asked.answerer) {
-        return Err(EngineError::refused("not_yours_to_answer", format!("{} is answered by {}.", asked.rule, asked.answerer)));
+    if let Some(me) = me {
+        if asking.made(me)? {
+            return Err(EngineError::refused("own_work", "Whoever did any of the work does not answer for it."));
+        }
+        // Whoever called this work broken may always take that back, whoever is asked now.
+        let mine = caller_name(ctx.caller);
+        if asked.answerer.as_deref() != Some(me) && !verdict(db, &input.ship, &asked, &work)?.against.iter().any(|a| a.by == mine) {
+            let who = asked.answerer.as_deref().unwrap_or("a reviewer who did none of the work");
+            return Err(EngineError::refused("not_yours_to_answer", format!("{} is answered by {who}.", asked.rule)));
+        }
     }
     match (&asked.held_by, &input.evidence) {
         (HeldBy::Program { check: held, .. }, Evidence::Ran { check, checked, failing, log }) => {
@@ -476,8 +681,8 @@ pub(crate) fn answer(ctx: &mut Ctx<'_>, input: AnswerRule) -> Result<Answered> {
             asked.asks,
             basis(&asked.held_by, &work),
             match input.outcome {
-                Outcome::Holds => "holds",
-                Outcome::Broken => "broken",
+                Outcome::Holds | Outcome::DoesNotApply => "holds",
+                Outcome::Broken | Outcome::Applies => "broken",
                 Outcome::NotRun => "not_run",
             },
             serde_json::to_string(&input).internal()?,
@@ -491,46 +696,76 @@ pub(crate) fn answer(ctx: &mut Ctx<'_>, input: AnswerRule) -> Result<Answered> {
     Ok(Answered { answer: id })
 }
 
-/// What the answers to a question about this work come to. A failed run stands against any later pass for the same
-/// work, so running it until it passes gets nowhere. A judgement is its giver's to correct, so the last one counts and
-/// every earlier one stays on record. An answer given for the same work under another assignment counts, unless this one's holder gave it.
-fn settle(db: &Connection, ship: &str, plan: &Plan, asked: Question, work: Option<&Presented>) -> Result<RuleCheck> {
-    let mut state: Option<(RuleState, String, String, i64)> = None;
-    if let Some(work) = work {
-        let sticks = matches!(asked.held_by, HeldBy::Program { .. });
-        let holder = format!("agent:{}@{ship}", plan.holder);
-        let mut rows = db
-            .prepare_cached(
-                "SELECT id, outcome, answered_by, answered_at FROM rule_answer
-                 WHERE ship = ?1 AND rule = ?2 AND asks = ?3 AND basis = ?4 AND answered_by <> ?5 AND outcome <> 'not_run' ORDER BY seq",
-            )
-            .internal()?;
-        let answers = rows
-            .query_map(params![ship, asked.rule, asked.asks, basis(&asked.held_by, work), holder], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?))
-            })
-            .internal()?;
-        for row in answers {
-            let (id, outcome, by, at) = row.internal()?;
-            let found = if outcome == "holds" { RuleState::Holds } else { RuleState::Broken };
-            if !sticks || !matches!(state, Some((RuleState::Broken, ..))) {
-                state = Some((found, id, by, at));
-            }
+/// One answer that counts.
+#[derive(Clone)]
+struct Given {
+    id: String,
+    by: String,
+    at: i64,
+}
+
+/// What the answers to a question about this work come to, under whichever assignments they were given.
+#[derive(Default)]
+struct Verdict {
+    holds: Option<Given>,
+    /// Those who said it is broken and have not taken it back.
+    against: Vec<Given>,
+}
+
+/// A yes counts from whoever this assignment asks. A no counts from everyone who was asked about this work anywhere,
+/// until they take it back or the owner answers, so asking someone friendlier gets nowhere. A failed run cannot be
+/// taken back at all, so neither does running it until it passes. Every answer stays on record.
+fn verdict(db: &Connection, ship: &str, asked: &Question, work: &Presented) -> Result<Verdict> {
+    let ran = matches!(asked.held_by, HeldBy::Program { .. });
+    let asks_now: Vec<String> =
+        std::iter::once(&asked.first).chain(&asked.answerer).map(|role| format!("agent:{role}@{ship}")).collect();
+    let mut rows = db
+        .prepare_cached(
+            "SELECT id, answered_by, answered_at, outcome = 'holds', binding IS NULL FROM rule_answer
+             WHERE ship = ?1 AND rule = ?2 AND asks = ?3 AND basis = ?4 AND outcome <> 'not_run' ORDER BY seq",
+        )
+        .internal()?;
+    let rows = rows
+        .query_map([ship, &asked.rule, &asked.asks, basis(&asked.held_by, work)], |r| {
+            Ok((Given { id: r.get(0)?, by: r.get(1)?, at: r.get(2)? }, r.get::<_, bool>(3)?, r.get::<_, bool>(4)?))
+        })
+        .internal()?;
+    let mut found = Verdict::default();
+    for row in rows {
+        let (given, holds, owner) = row.internal()?;
+        if !ran {
+            found.against.retain(|a| !owner && a.by != given.by);
+            found.holds = found.holds.filter(|h| !owner && h.by != given.by);
+        }
+        if !holds {
+            found.against.push(given);
+        } else if owner || asks_now.contains(&given.by) {
+            found.holds = Some(given);
         }
     }
-    let (state, answer, answered_by, answered_at) = match state {
-        Some((state, id, by, at)) => (state, Some(id), Some(by), Some(rfc3339(at))),
-        None => {
-            let before: bool = db
+    Ok(found)
+}
+
+/// Where a question stands for this work.
+fn settle(asking: &Asking<'_>, asked: Question) -> Result<RuleCheck> {
+    let found = asking.work.map(|work| verdict(asking.db, asking.ship, &asked, work)).transpose()?.unwrap_or_default();
+    let (state, given) = match (found.against.last(), found.holds) {
+        (Some(no), _) => (RuleState::Broken, Some(no.clone())),
+        (None, Some(yes)) => (RuleState::Holds, Some(yes)),
+        (None, None) => {
+            let before: bool = asking
+                .db
                 .query_row(
-                    "SELECT EXISTS (SELECT 1 FROM rule_answer WHERE ship = ?1 AND assignment = ?2 AND rule = ?3 AND outcome <> 'not_run')",
-                    [ship, &plan.assignment, &asked.rule],
+                    "SELECT EXISTS (SELECT 1 FROM rule_answer WHERE ship = ?1 AND assignment = ?2 AND rule = ?3
+                                    AND json_extract(content, '$.outcome') IN ('holds', 'broken'))",
+                    [asking.ship, &asking.plan.assignment, &asked.rule],
                     |r| r.get(0),
                 )
                 .internal()?;
-            (if before { RuleState::Stale } else { RuleState::Unanswered }, None, None, None)
+            (if before { RuleState::Stale } else { RuleState::Unanswered }, None)
         }
     };
+    let (answer, answered_by, answered_at) = given.map_or((None, None, None), |g| (Some(g.id), Some(g.by), Some(rfc3339(g.at))));
     Ok(RuleCheck {
         rule: asked.rule,
         revision: asked.revision,
@@ -546,46 +781,70 @@ fn settle(db: &Connection, ship: &str, plan: &Plan, asked: Question, work: Optio
     })
 }
 
+/// Where a rule stands. One the reviewer says is not about this work is settled, unless someone judged the work and
+/// found it broken: then it was about it.
+fn settle_rule(asking: &Asking<'_>, rule: &ShipRule, certain: bool) -> Result<RuleCheck> {
+    let check = settle(asking, asking.question(rule, certain)?)?;
+    if certain || (check.state == RuleState::Broken && !matches!(check.held_by, HeldBy::Program { .. })) {
+        return Ok(check);
+    }
+    let scope = settle(asking, asking.scope_question(rule)?)?;
+    if scope.state != RuleState::Holds {
+        return Ok(check);
+    }
+    Ok(RuleCheck { held_by: check.held_by, state: RuleState::DoesNotApply, ..scope })
+}
+
 pub(crate) fn ready(ctx: &mut Ctx<'_>, input: AskReady) -> Result<Readiness> {
     role(ctx.caller, &input.ship)?;
     let AskReady { ship, assignment, work: offered } = input;
-    let Some(plan) = plan_at(ctx.db, &ship, &assignment)? else {
-        return Ok(Readiness { ready: false, needs: vec![needs_plan().message], plan_revision: None, work: None, rules: Vec::new() });
+    let plan = holder(ctx.db, &ship, &assignment).and_then(|_| plan_at(ctx.db, &ship, &assignment)?.ok_or_else(needs_plan));
+    let plan = match plan {
+        Ok(plan) => plan,
+        Err(e) if matches!(e.code, ErrorCode::Refused | ErrorCode::NotFound) => {
+            return Ok(Readiness { ready: false, needs: vec![e.message], plan_revision: None, work: None, rules: Vec::new() });
+        }
+        Err(e) => return Err(e),
     };
     let work = presented(ctx.db, &ship, &assignment)?;
     let mut needs = Vec::new();
     match &work {
         None => needs.push(format!("{} has not presented any work.", plan.holder)),
         Some(work) => {
+            let planned = folded(&plan.areas);
             for part in &work.work.parts {
-                if let Some(outside) = names(part).find(|n| !plan.areas.iter().any(|area| covers(area, n))) {
+                if let Some(outside) = names(part).find(|n| !planned.iter().any(|area| covers(area, &fold(n)))) {
                     needs.push(format!("{outside} is outside the plan. The owner can add it to the plan, or it comes out of the work."));
                 }
             }
         }
     }
     if let Some(mut offered) = offered {
-        let (exact, _) = digests(&mut offered)?;
+        let (exact, _) = digests(&assignment, &mut offered)?;
         if work.as_ref().is_some_and(|w| w.exact != exact) {
             needs.push("The work changed after it was presented. Present it again.".to_owned());
         }
     }
-    let parts = work.as_ref().map_or(&[][..], |w| &w.work.parts);
-    let mut asked = vec![plan_question(&plan)?];
+    let asking = Asking { db: ctx.db, ship: &ship, plan: &plan, work: work.as_ref() };
+    let reach = Reach::of(&plan, work.as_ref());
+    let mut rules = vec![settle(&asking, asking.plan_question()?)?];
     for rule in in_force(ctx.db, &ship)? {
-        if let Some(certain) = applies(&rule, &plan, parts) {
-            asked.push(question(rule, &plan, certain)?);
+        if let Some(certain) = reach.applies(&rule) {
+            rules.push(settle_rule(&asking, &rule, certain)?);
         }
     }
-    let rules = asked.into_iter().map(|q| settle(ctx.db, &ship, &plan, q, work.as_ref())).collect::<Result<Vec<_>>>()?;
     for check in rules.iter().filter(|c| c.blocks) {
-        let who = match &check.held_by {
-            HeldBy::Program { command, .. } => format!("{} runs {command}", check.answerer),
-            HeldBy::Reviewer { .. } | HeldBy::Nothing => format!("{} answers it", check.answerer),
+        let mut who = match (&check.answerer, &check.held_by) {
+            (None, _) => "everyone it goes to did some of this work. Replace the assignment and name another reviewer".to_owned(),
+            (Some(role), HeldBy::Program { command, .. }) => format!("{role} runs {command}"),
+            (Some(role), _) => format!("{role} answers it"),
         };
+        if check.uncertain && check.answerer.is_some() {
+            who.push_str(&format!(", or {} says it does not apply", plan.reviewer));
+        }
         let why = match check.state {
-            RuleState::Holds => continue,
-            RuleState::Broken => "is broken".to_owned(),
+            RuleState::Holds | RuleState::DoesNotApply => continue,
+            RuleState::Broken => format!("is broken, says {}", check.answered_by.as_deref().unwrap_or("nobody")),
             RuleState::Stale => format!("was answered for something that has since changed: {who}"),
             RuleState::Unanswered => format!("has no answer: {who}"),
         };
