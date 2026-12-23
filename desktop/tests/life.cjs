@@ -24,6 +24,16 @@ test('a Voyage always has the set the prototype gave it', () => {
   }
 })
 
+test('a Voyage has the same animals in every world, and the set the prototype gives that world', () => {
+  const C = require(path.join(root, 'docs/design/prototypes/voyage-creators/core.js'))
+  for (const world of ['space', 'forest']) for (let i = 0; i < 100; i++) {
+    const seed = 'voyage-' + i, set = voyageSet(seed, world), want = C.resolve(C.create(seed, world))
+    for (const part of ['look', 'scene', 'ship']) for (const [k, v] of Object.entries(want[part])) assert.equal(set[part][k], String(v), `${world} ${seed} ${part}.${k}`)
+    set.crew.forEach((c, n) => assert.deepEqual(c, { ...want['crew.' + (n + 1)] }))
+    assert.deepEqual(set.crew.map(c => c.species), voyageSet(seed).crew.map(c => c.species))
+  }
+})
+
 test('no two of a Voyage’s crew share an animal or a colour', () => {
   for (let i = 0; i < 300; i++) {
     const { crew } = voyageSet('voyage-' + i)
@@ -32,8 +42,9 @@ test('no two of a Voyage’s crew share an animal or a colour', () => {
 })
 
 test('every trait can be drawn, in both themes, with nothing missing', () => {
-  for (let i = 0; i < 80; i++) for (const theme of ['midnight', 'fieldnotes']) {
-    const d = life.drawing('voyage', 'v' + i, theme), all = d.pieces.map(p => p.art).join('')
+  const worlds = ['nautical', 'space', 'forest'], homes = ['space', 'forest'].map(w => ['harbor', '', w])
+  for (const [kind, of, world] of [...homes, ...worlds.flatMap(w => Array.from({ length: 80 }, (_, i) => ['voyage', 'v' + i, w]))]) for (const theme of ['midnight', 'fieldnotes']) {
+    const d = life.drawing(kind, of, theme, world), all = d.pieces.map(p => p.art).join('')
     assert.doesNotMatch(all, /undefined|NaN/)
     assert(Object.values(d.berth).every(Number.isFinite))
     const ids = [...all.matchAll(/\bid="([^"]+)"/g)].map(m => m[1])
@@ -59,6 +70,12 @@ test('the ship moves on a verified step, and not on one only reported done', () 
 test('an incomplete record says nothing about where the ship is', () => {
   assert.equal(way(view({ partial: true, steps: [step('a', 'done', true)] })), undefined)
   assert.equal(way(view({ omitted: 3, steps: [step('a', 'done', true)] })), undefined)
+})
+
+test('only a world other than the usual one is named', () => {
+  assert.doesNotMatch(life.harborScene() + life.voyageArt({ slug: 'a', world: 'nautical' }), /data-world/)
+  assert.match(life.harborScene('space'), /data-world="space"/)
+  assert.match(life.voyageArt({ slug: 'a', world: 'forest' }), /data-world="forest"/)
 })
 
 test('a hostile name stays text', () => {
