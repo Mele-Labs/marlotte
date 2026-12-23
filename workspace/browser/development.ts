@@ -12,7 +12,7 @@ import { life } from './life'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
 import { corrections, inboxLabel, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
-import { draftOf, drafted, itemOf, panels, templates, type Talk } from '../components/discussion'
+import { draftOf, drafted, itemOf, panels, templates, type Draft as TalkDraft, type Talk } from '../components/discussion'
 import { crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageMark, voyageRow, voyageState, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
@@ -56,6 +56,7 @@ declare global {
     }
     prepareClose(): Promise<boolean>
     unkept(): boolean
+    turnsInto(): [string, string, boolean][]
   }
 }
 let journey: ReturnType<typeof attachJourney>
@@ -1135,7 +1136,9 @@ function capture() {
   save()
 }
 // Whether there are words, in the composer or a Page, that this Mac could not keep.
-window.unkept = () => dirty || (pages?.unkept() ?? false)
+window.unkept = () => dirty || (pages?.unkept() ?? false) || (journey?.unkept() ?? false)
+// What the right-click menu offers for the block being written in.
+window.turnsInto = () => pages?.turns() ?? []
 window.prepareClose = async () => {
   if (composing || (dialog.open && dialog.querySelector('[data-alias]'))) return false
   capture()
@@ -1143,8 +1146,8 @@ window.prepareClose = async () => {
   editor.readOnly = true
   await Promise.allSettled([saving, committing, publishing])
   if (saving) await saving
-  const kept = await pages?.close() ?? true
-  return !dirty && kept
+  const kept = await pages?.close() ?? true, words = await journey?.close() ?? true
+  return !dirty && kept && words
 }
 let finder: ReturnType<typeof attachFinder> | undefined
 // Opens a conversation with one of the crew, ready to type in.
@@ -1472,6 +1475,7 @@ async function start() {
       if (!pages?.undo(id === 'redo')) document.execCommand(id)
       return
     }
+    if (id.startsWith('turn:')) return pages?.turn(id.slice(5))
     if (id === 'lost') return pages?.lost()
     if (id === 'resume') {
       frozen = false
@@ -1511,6 +1515,7 @@ void start()
 
 type RoleRead = { title:string; state:string; claims:string; summary:string; next:string[] }
 type RosterRead = { roles:RoleRead[]; capabilities:{external:string;hosted:string} }
+type Unsent = { fields: Record<string, string | true>; talk: Record<string, TalkDraft> }
 type Port = {
   roster?():Promise<RosterRead|null>
   operator?: boolean
@@ -1524,6 +1529,8 @@ type Port = {
   pages?: PagesPort
   // 'too-long' when the owner's words don't fit one record; nothing was sent.
   answer?(request: Record<string, string>): Promise<boolean | 'too-long'>
+  // Unsent answers, reasons and Discuss words, kept on this Mac.
+  drafts?: { read(): Promise<Unsent>; keep(words: Unsent): Promise<boolean> }
   observe(): Promise<{compose:true} | OperatorView | (RecoveryView & { recovery: true }) | { journal: JournalView } | null>
   buildPlan: boolean
   account(action: string, head: number): Promise<boolean>
@@ -1988,6 +1995,41 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   const drawn = new Map<HTMLElement, string>()
   // The owner's unsent words, by field, kept across redraws and a refused answer.
   const drafts = new Map<string, string | boolean>()
+  const capture = () => {
+    for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]'))
+      // One the owner hasn't touched keeps following what is drawn, such as words put back in it.
+      if (drafts.has(field.id) || (field instanceof HTMLInputElement ? field.checked !== field.defaultChecked : field.value !== field.defaultValue))
+        drafts.set(field.id, field instanceof HTMLInputElement ? field.checked : field.value)
+  }
+  const talk: Talk = { dismissed: new Map(), drafts: new Map() }
+  // What of it is his own unsent words, kept on this Mac as he writes. Until what was kept before
+  // has been read nothing is written, so it is never written over.
+  const unsent = (): Unsent => ({ fields: Object.fromEntries([...drafts].filter((x): x is [string, string | true] => x[1] === true || (typeof x[1] === 'string' && !!x[1].trim()))),
+    talk: Object.fromEntries([...talk.drafts].filter(([, d]) => d.edited)) })
+  let kept = JSON.stringify(unsent()), read = false, keeping: Promise<void> | undefined, warned = false
+  let unsaved = () => {}
+  const unkept = () => !!port?.drafts && JSON.stringify(unsent()) !== kept
+  const keep = () => keeping ??= (async () => {
+    while (unkept()) {
+      const now = unsent()
+      if (read && await port!.drafts!.keep(now).catch(() => false) === true) { kept = JSON.stringify(now); warned = false; continue }
+      if (!warned) unsaved()
+      warned = true
+      return
+    }
+  })().finally(() => { keeping = undefined })
+  const close = async () => {
+    if (!port?.drafts) return true
+    capture()
+    await keep()
+    return !unkept()
+  }
+  // An option and the owner's own words are one answer. Which one it is now, said by the form.
+  const replaced = (text: HTMLTextAreaElement) => {
+    const line = text.form?.querySelector('[data-replaced]')
+    if (line) line.innerHTML = drafts.get(text.id + ':aside') ? 'Your choice replaces your words. <button type="button" data-use-words>Use my words</button>'
+      : drafts.get(text.id + ':replaced') ? 'Your words replace the choice.' : ''
+  }
   const answering = (target: Element) => target.closest<HTMLFormElement>('form')
   // Why an answer wasn't sent, by its text field: said under the field, kept across
   // redraws, and gone once the owner changes the answer.
@@ -2028,9 +2070,18 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     if (!form || !field.hasAttribute('data-draft')) return
     const text = form.querySelector('textarea')!
     clear(text)
-    // An option and the owner's own words are one answer: choosing one clears the other.
-    if (field instanceof HTMLTextAreaElement && field.value) for (const r of form.querySelectorAll<HTMLInputElement>('input[type=radio]')) r.checked = false
-    if (field instanceof HTMLInputElement && field.checked) form.querySelector('textarea')!.value = ''
+    // Choosing an option sets his words aside, and writing clears the option. Neither is silent.
+    const aside = text.id + ':aside', option = form.querySelector<HTMLInputElement>('input[type=radio]:checked')
+    if (field === text) {
+      drafts.delete(aside)
+      if (!text.value.trim()) drafts.delete(text.id + ':replaced')
+      else if (option) { option.checked = false; drafts.set(text.id + ':replaced', true) }
+    } else if (option) {
+      drafts.delete(text.id + ':replaced')
+      if (text.value.trim()) drafts.set(aside, text.value)
+      text.value = ''
+    }
+    replaced(text)
   }
   if (port.operator) {
     const focusHandback = (entry: string) => pane.querySelector<HTMLElement>(`[data-evidence="${CSS.escape(entry)}"] > h2`)?.focus()
@@ -2219,6 +2270,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const row = (event.target as Element).closest<HTMLButtonElement>('button[data-choose]')
       if (row && port.journal) {
         pick(row.dataset.choose!)
+        return
+      }
+      const mine = (event.target as Element).closest('button[data-use-words]')
+      if (mine) {
+        const text = answering(mine)!.querySelector('textarea')!
+        text.value = String(drafts.get(text.id + ':aside') ?? '')
+        text.focus()
+        text.dispatchEvent(new Event('input', { bubbles: true }))
         return
       }
       if ((event.target as Element).closest('button[data-sitting-fold]') && port.journal) {
@@ -2422,10 +2481,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // An outcome said away from its card names what it is about.
     const naming = (about: string | null | undefined, text: string) => !about ? text : about + (/[?.!…]$/.test(about) ? ' ' : ': ') + text
     // Explain, Discuss, Clarify and Dismiss under Needs you and on the Sitting's chosen decision:
-    // the open panel, what the owner dismissed at which revision, and each panel's draft, all kept
-    // per Voyage and item and shared by both places. Held in this view only. Nothing here sends,
-    // answers or changes what the Engine counts.
-    const talk: Talk = { dismissed: new Map(), drafts: new Map() }
+    // the open panel, what the owner dismissed at which revision, and each panel's draft (`talk`), all
+    // kept per Voyage and item and shared by both places. The drafts are kept on this Mac, the rest in
+    // this view only. Nothing here sends, answers or changes what the Engine counts.
     // The revision acted on is the one the host last read, not the one the markup was drawn from.
     const subjectOf = (key: string | undefined) => discussed(lastView).find(s => s.key === key)
     const discuss = (button: HTMLButtonElement) => {
@@ -2777,6 +2835,17 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         focused: [...thread.querySelectorAll('summary')].reverse().indexOf(document.activeElement as HTMLElement),
         mark: localMark, groupIndex, offset: mark < 0 ? 0 : marks[mark].getBoundingClientRect().top - box.top }
     }
+    // What he wrote is a draft until it is recorded. Then it goes, with any he left on earlier results.
+    const settled = new Set<string>()
+    const settle = (view: JournalView | null) => {
+      for (const [entry, p] of view?.state === 'ready' ? Object.entries(view.sitting ?? {}) : []) {
+        const once = entry + ' ' + (p.handback ?? '')
+        if (p.state !== 'recorded' || settled.has(once)) continue
+        settled.add(once)
+        for (const k of [...drafts.keys()]) if (k.startsWith(`${p.kind === 'decision' ? 'answer' : 'accept'}-${entry}-`)) drafts.delete(k)
+      }
+      void keep()
+    }
     // Draws the journal for where the pane is, keeping disclosures, drafts, focus and scroll.
     const explore = planExplorer()
     const render = (view: JournalView | null) => {
@@ -2811,10 +2880,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const focusedKey = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('details[data-evidence]')?.dataset.evidence
       const wasInside = pane.contains(document.activeElement)
       const top = main.scrollTop
-      for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]'))
-        // One the owner hasn't touched keeps following what is drawn, such as words put back in it.
-        if (drafts.has(field.id) || (field instanceof HTMLInputElement ? field.checked !== field.defaultChecked : field.value !== field.defaultValue))
-          drafts.set(field.id, field instanceof HTMLInputElement ? field.checked : field.value)
+      capture()
+      settle(view)
       const active = document.activeElement as HTMLElement | null
       const focusedField = wasInside ? active?.id : ''
       // A discussion draft being written keeps its selection and scroll through a refresh.
@@ -2850,7 +2917,19 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
           kept.trim() === view.sitting?.[place.chosen ?? '']?.said) drafts.delete(field.id)
         else if (typeof kept === 'string') field.value = kept
       }
-      for (const text of pane.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft]')) if (invalid.has(text.id) || failed.has(text.id)) explain(text)
+      for (const text of pane.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft]')) {
+        if (invalid.has(text.id) || failed.has(text.id)) explain(text)
+        replaced(text)
+        // Words begun on an earlier result never become this one's. They stay to be read.
+        const of = text.closest<HTMLElement>('[data-accept]')?.dataset.accept
+        const earlier = of && [...drafts].reverse().find(([k, x]) => k.startsWith(`accept-${of}-`) && k !== text.id && typeof x === 'string' && x.trim())?.[1]
+        if (!earlier || (view?.state === 'ready' && view.sitting?.[of]?.said === String(earlier).trim())) continue
+        const note = document.createElement('p')
+        note.className = 'journey-note'
+        note.dataset.earlierWords = ''
+        note.textContent = 'You wrote this about an earlier result: “' + earlier + '”'
+        text.after(note)
+      }
       // The same snapshot, word for word, takes back what was open and focused in it. A
       // different one, other work, another Voyage or lost access starts as drawn.
       const thread = pane.querySelector<HTMLElement>('[data-review-thread]')
@@ -2890,6 +2969,20 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     const unsubscribe = port.changed(() => void observe())
     window.addEventListener('pagehide', unsubscribe, { once: true })
     void observe()
+    unsaved = () => say('Marlotte couldn’t save your unsent words on this Mac. Copy them before you close it.', { failed: true })
+    if (port.drafts) {
+      // After the pane's own handlers have had their say.
+      main.addEventListener('input', () => { capture(); void keep() })
+      main.addEventListener('change', () => void keep())
+      void port.drafts.read().then(had => {
+        for (const [id, words] of Object.entries(had.fields)) if (!drafts.has(id)) drafts.set(id, words)
+        for (const [id, draft] of Object.entries(had.talk)) if (!talk.drafts.has(id)) talk.drafts.set(id, draft)
+        kept = JSON.stringify(had)
+        read = true
+        settled.clear()
+        render(lastView)
+      }).catch(() => {})
+    }
     // ⌘⇧D: to the Sitting on the first open decision, its first option or its words; on the
     // overview, to its band; with nothing open, the overview on "Nothing needs you".
     // With no Voyage ever opened, a polite line where the owner is; focus stays put.
@@ -2950,7 +3043,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const send = form?.querySelector<HTMLButtonElement>('button[data-sitting-action=answer]:enabled')
       if (!form || !send) return
       ev.preventDefault()
-      send.click()
+      if (!ev.repeat) send.click()
     })
     if (port.journal) {
       entry.onclick = menu.onclick = () => go({ view: 'overview' })
@@ -2965,7 +3058,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         if (view) void go(view === 'sitting' ? { view: 'sitting', chosen: place.chosen } : { view: view === 'review' ? 'review' : 'overview' })
       }
     }
-    return { select, leave, menu, needsYou: port.journal ? needsYou : undefined, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false,
+    return { select, leave, menu, needsYou: port.journal ? needsYou : undefined, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false, unkept, close,
       // For the palette and the crew: what is listed, and the ways in.
       finds: !!port.journal,
       voyages: () => lastView?.voyages ?? [], openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
@@ -3225,6 +3318,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     visible: () => !pane.hidden,
     focus: () => pane.focus(),
     inspecting: () => layer.open,
+    unkept, close,
     needsYou: undefined, finds: false, voyages: () => [], openVoyage() {}, openMission() {}, openRecord() {}, crewChanged() {},
   }
 }

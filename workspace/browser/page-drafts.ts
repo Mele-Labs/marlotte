@@ -1074,6 +1074,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     create, openPage, openDraft, undo,
     // The Page on screen, and every one whose words aren't all saved.
     at: () => shown && { id: shown.id, page: shown.page }, held: unsaved,
+    turns: () => (steps && !covered() ? steps.turns() : []),
+    turn: (kind: string) => { if (steps && !covered()) steps.turn(kind) },
     // Nothing typed after the last keep can be lost to a quit.
     async close() {
       for (const w of [...live.values()]) auto(w)

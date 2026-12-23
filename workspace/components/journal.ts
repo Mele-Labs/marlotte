@@ -573,14 +573,15 @@ function accept(a: Assignment, title: string, sitting?: Record<string, Sitting>,
   if (!sitting || (!mine && !waiting)) return ''
   // Once the journal shows the owner's words, the card doesn't repeat them.
   const shown = mine?.state === 'recorded' && (mine.kind === 'return' ? a.handback?.returned?.reason : a.accepted?.judgment) === mine.said
-  const id = e(a.entry)
+  // The reason is about the result shown, so its field is that result's own.
+  const id = e(a.entry), field = `accept-${id}-${e(a.handback?.entry ?? '')}-text`
   return `<div data-accept="${id}">
     ${mine ? outcome(mine, a.entry, !shown, newer, unkept && waiting) : ''}
     ${open ? `<form aria-label="Accept or send back the ${earlier ? 'earlier ' : ''}work for ${e(title)}">
       <p class="journey-note">Accept records your approval of this result. ${verified(a)?.exit === 0 ? 'It does not authorize a release.' : 'Independent verification is still open.'}</p>
       <p class="journey-note">To send it back, say what should change. The step stays open.</p>
-      <label for="accept-${id}-text">Your reason</label>
-      <textarea id="accept-${id}-text" rows="2" data-draft></textarea>
+      <label for="${field}">Your reason</label>
+      <textarea id="${field}" rows="2" data-draft></textarea>
       <div data-sitting-actions>
         <button type="button" data-sitting="${id}" data-sitting-action="accept">Accept</button>
         <button type="button" data-sitting="${id}" data-sitting-action="return">Send back</button>
@@ -807,6 +808,7 @@ function answer(d: Decision, mine: Sitting | undefined, open: boolean, over?: Ov
     ${group}
     <label for="answer-${id}-text">${options ? 'Or in your words' : 'Your answer'}</label>
     <textarea id="answer-${id}-text" rows="2" data-draft>${mine && chosen < 0 ? e(mine.said) : ''}</textarea>
+    ${options ? '<p data-replaced role="status"></p>' : ''}
     ${mine ? outcome(mine, d.entry, false, false, true) : ''}
     <button type="button" data-sitting="${id}" data-sitting-action="answer" aria-keyshortcuts="Meta+Enter">${recordLabel}</button>
   </form>`

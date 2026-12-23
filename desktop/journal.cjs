@@ -1026,6 +1026,12 @@ async function open(pkg, handle, broadcast, options = {}) {
     try { return { state: 'ready', read: new Date().toISOString(), voyages: await search() } }
     catch (error) { return { state: error instanceof Unreachable ? 'unreachable' : error instanceof Outdated ? 'outdated' : 'unavailable' } }
   })
+  // Unsent words, with the other drafts of this Ship. The slot's own folder is made new with each build.
+  if (sitting) {
+    const drafts = require('./voyage-drafts.cjs').open(cfg.crew?.hostDir ?? cfg.state)
+    handle('voyage-drafts-read', () => drafts.read())
+    handle('voyage-drafts-keep', (_, kept) => drafts.keep(kept))
+  }
   if (sitting) handle('sitting-act', (sender, request) => {
     need(view?.state === 'ready')
     try { sitting.act(request, view) } catch (error) {
