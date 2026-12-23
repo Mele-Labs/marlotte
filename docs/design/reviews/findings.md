@@ -242,5 +242,7 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-pages-16 | Minor | Ship Search: search describes an older Engine in the old words | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
 | UXR-20261223-pages-17 | Minor | Page, Choose a version: on a long Page nothing points to the differences | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
 | UXR-20261223-pages-18 | Suggestion | Page editor: common marks are missed and undo steps can be large | open | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
-| UXR-20261223-pages-19 | Major | Page editor: paragraphs pasted after a list become list items | open | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
-| UXR-20261223-pages-20 | Minor | Page, Choose a version: Previous and Next show when there is nothing to step to | open | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-19 | Major | Page editor: paragraphs pasted after a list become list items | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-20 | Minor | Page, Choose a version: Previous and Next show when there is nothing to step to | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-21 | Major | Page editor, to-dos: a paste after ticking a to-do puts the old tick back | open | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-22 | Minor | Page editor, to-dos: Enter at the start of a done to-do moves its tick | open | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |

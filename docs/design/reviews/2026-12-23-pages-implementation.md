@@ -5,50 +5,50 @@
 | Date | 2026-12-23 |
 | Stage | `implementation` |
 | Owning Job | The desktop/pages implementer |
-| Build | `desktop/pages`. Pass 1: `3f08726..6f3464d`. Pass 2, the recheck: `6f3464d..ac54e49`. Pass 3, the second recheck: `ac54e49..cade1a0` |
-| Reviewer | `ux-reviewer` subagent of the dispatching session, all three passes |
-| Input | The three dispatch prompts, kept as private crew evidence outside the repository |
+| Build | `desktop/pages`. Pass 1: `3f08726..6f3464d`. Pass 2, the recheck: `6f3464d..ac54e49`. Pass 3, the second recheck: `ac54e49..cade1a0`. Pass 4, a narrow recheck: `cade1a0..af72200` |
+| Reviewer | `ux-reviewer` subagent of the dispatching session, all four passes |
+| Input | The four dispatch prompts, kept as private crew evidence outside the repository |
 
 ## Summary
 
-Findings 1 to 17 are fixed at `cade1a0`. No press tried in pass 3 loses a draft, and the Page at rest is as quiet as it was at `ac54e49`. One new Major gap remains: when pasted notes hold a list, the paragraphs after it become list items too.
+Findings 19 and 20 are fixed at `af72200`, and the redesigned discard question reads and behaves better than the one before it. One new Major defect was found: after ticking or unticking a to-do, pasting several lines into it puts the old tick back.
 
 ## Verdict
 
-Changes required. Finding 19 is Major and needs a fix or an explicit disposition. Findings 18 and 20 do not block. Nothing Blocking is open.
+Changes required. Finding 21 is Major and needs a fix or an explicit disposition. Findings 18 and 22 do not block. Nothing Blocking is open.
 
 ## Findings
 
-Findings 1 to 9 come from pass 1, 10 to 18 from pass 2 and 19 to 20 from pass 3. The contracts and `AGENTS.md` are engineering authority, outside the numbered steps of `authority.md`. The amendment and `principles.md` are step 1. Findings 1 to 17 carry their recheck result. Open findings come first.
+Findings 1 to 9 come from pass 1, 10 to 18 from pass 2 19 to 20 from pass 3 and 21 to 22 from pass 4. The contracts and `AGENTS.md` are engineering authority, outside the numbered steps of `authority.md`. The amendment and `principles.md` are step 1. Findings 1 to 17, 19 and 20 carry their recheck result. Open findings come first.
 
-### UXR-20261223-pages-19: Paragraphs pasted after a list become list items
+### UXR-20261223-pages-21: A paste after ticking a to-do puts the old tick back
 
 | | |
 |---|---|
-| Kind | Quality |
+| Kind | Compliance |
 | Severity | Major |
-| Surface | Page editor |
-| Issue | After a pasted `- ` or `- [ ] ` line, every unmarked line becomes another bullet or to-do until the next mark. A blank line between them does not end the list. |
-| Evidence | Pasted ordinary notes: "- Tide gauge", a blank line, then "We agreed to sail on Friday." The sentence became a bullet, and so did the one after it. A paragraph after a to-do became a to-do. `paste-notes` render at `cade1a0`. |
-| Authority | WE-F05 (`docs/architecture/working-environment.md`); the owner's direction that Marlotte is a workspace for writing |
-| User impact | Notes that hold a list come in wrong, and each paragraph after it has to be corrected by hand. |
-| Correction | Continue a list only for lines pasted into a list that was already there. Once the pasted text has its own marks, an unmarked line is a paragraph, or at least one after a blank line is. |
-| Acceptance criteria | Pasting a list, a blank line and a sentence gives a list and a paragraph. Three plain lines pasted into a list still make three items. |
+| Surface | Page editor, to-dos |
+| Issue | Tick a to-do, then paste several lines into it: its text is no longer ticked. Untick it, then paste: it is ticked again. The paste uses the tick from when the block was last drawn. Ticks loaded with the Page are handled correctly. |
+| Evidence | At `af72200`, pressed the tick box and pasted two lines: at the end after ticking, and at the end and the start after unticking. All three brought the old state back. Reopening the Page between the tick and a paste at the end gave the right result. A paste in the middle or over a selection straight after a tick was not run. `check.onchange` in `workspace/browser/page-drafts.ts` changes the document without drawing it again, and `onpaste` reads the old block (read in the source). This case was not run at `cade1a0`. |
+| Authority | `AGENTS.md`, Architecture to keep: show the true state |
+| User impact | Finished work shows as open, or open work as finished, and the person did not touch the tick. ⌘Z restores it. |
+| Correction | Read the block from the current document when pasting. |
+| Acceptance criteria | Tick or untick a to-do and paste at once: the original text keeps the state it showed. The press test covers both directions. |
 | Design system gap | No |
 
-### UXR-20261223-pages-20: Previous and Next show when there is nothing to step to
+### UXR-20261223-pages-22: Enter at the start of a done to-do moves its tick
 
 | | |
 |---|---|
 | Kind | Quality |
 | Severity | Minor |
-| Surface | Page, Choose a version |
-| Issue | With one difference and both versions in view, "1 place differs" still brings Previous and Next. Pressing them only moves a tint between the two texts. They have the same border as the two version choices, so four boxed buttons stand together. At 390 the first press also adds a line to the bar and moves the text down. |
-| Evidence | `c-short` and `c-one` renders at 1440 and 390 in both themes; measured positions of the bar. |
-| Authority | `docs/design/editorial-restraint-amendment.md`, §14 |
-| User impact | The decision competes with controls that do nothing useful on a short Page. |
-| Correction | Show the two buttons only when a difference is out of view, or give them less weight than the choices. Keep the count. Reserve the line for the place at 390. |
-| Acceptance criteria | A short conflict with one difference shows the count and two boxed buttons. The first press of Next at 390 does not move the text by itself. |
+| Surface | Page editor, to-dos |
+| Issue | With the caret before "Oil the winch", ticked, Enter leaves a ticked empty item above and "Oil the winch" unticked. A paste at the same place now keeps the tick with the text. |
+| Evidence | Enter at the start of a to-do stored as done, at `af72200`. The commit does not change how Enter splits a block (read in the source). |
+| Authority | `AGENTS.md`, Architecture to keep: show the true state |
+| User impact | Adding an item above a finished one reopens the finished one. |
+| Correction | Follow the paste rule: at the start of the text, the new empty item is the one without a tick. |
+| Acceptance criteria | Enter at the start of a done to-do adds an open item above it and leaves its tick alone. |
 | Design system gap | No |
 
 ### UXR-20261223-pages-18: Common marks are missed and undo steps can be large
@@ -67,6 +67,38 @@ Findings 1 to 9 come from pass 1, 10 to 18 from pass 2 and 19 to 20 from pass 3.
 | Recheck at `cade1a0` | Open by the dispatcher's decision. Pasted `## ` lines are now read as headings. Typed marks were not rechecked, and pasted `* ` and `[ ] ` lines stay literal. |
 | Design system gap | No |
 
+### UXR-20261223-pages-19: Paragraphs pasted after a list become list items
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Major |
+| Surface | Page editor |
+| Issue | After a pasted `- ` or `- [ ] ` line, every unmarked line becomes another bullet or to-do until the next mark. A blank line between them does not end the list. |
+| Evidence | Pasted ordinary notes: "- Tide gauge", a blank line, then "We agreed to sail on Friday." The sentence became a bullet, and so did the one after it. A paragraph after a to-do became a to-do. `paste-notes` render at `cade1a0`. |
+| Authority | WE-F05 (`docs/architecture/working-environment.md`); the owner's direction that Marlotte is a workspace for writing |
+| User impact | Notes that hold a list come in wrong, and each paragraph after it has to be corrected by hand. |
+| Correction | Continue a list only for lines pasted into a list that was already there. Once the pasted text has its own marks, an unmarked line is a paragraph, or at least one after a blank line is. |
+| Acceptance criteria | Pasting a list, a blank line and a sentence gives a list and a paragraph. Three plain lines pasted into a list still make three items. |
+| Recheck at `af72200` | Fixed by `af72200`. Sentences after a pasted list, to-do or heading are paragraphs, with or without a blank line, and also when pasted into a list item. Three plain lines still continue a bullet or to-do list. |
+| Design system gap | No |
+
+### UXR-20261223-pages-20: Previous and Next show when there is nothing to step to
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Minor |
+| Surface | Page, Choose a version |
+| Issue | With one difference and both versions in view, "1 place differs" still brings Previous and Next. Pressing them only moves a tint between the two texts. They have the same border as the two version choices, so four boxed buttons stand together. At 390 the first press also adds a line to the bar and moves the text down. |
+| Evidence | `c-short` and `c-one` renders at 1440 and 390 in both themes; measured positions of the bar. |
+| Authority | `docs/design/editorial-restraint-amendment.md`, §14 |
+| User impact | The decision competes with controls that do nothing useful on a short Page. |
+| Correction | Show the two buttons only when a difference is out of view, or give them less weight than the choices. Keep the count. Reserve the line for the place at 390. |
+| Acceptance criteria | A short conflict with one difference shows the count and two boxed buttons. The first press of Next at 390 does not move the text by itself. |
+| Recheck at `af72200` | Fixed by `af72200`. One difference in view shows the count and the two choices only, in both themes at 1440, 1024 and 390. The steps appear when the difference starts out of view or a smaller window hides it, and then stay. The first press of Next at 390 scrolls to the place and adds no height. |
+| Design system gap | No |
+
 ### UXR-20261223-pages-10: A double press on Discard draft erases the draft
 
 | | |
@@ -81,6 +113,7 @@ Findings 1 to 9 come from pass 1, 10 to 18 from pass 2 and 19 to 20 from pass 3.
 | Correction | Keep Discard out from under the pointer, for example by putting Keep first, and ignore a second press that belongs to the same double press. |
 | Acceptance criteria | A double press anywhere on "Discard draft" leaves the draft in place at 1440, 1024 and 390. |
 | Recheck at `cade1a0` | Fixed by `25964bc`. "Keep draft" takes the whole place of "Discard draft", and Discard sits on the line below. At 1440, 1024 and 390, double, triple and slow double clicks and held Enter and Space all kept the draft. A slow second click presses "Keep draft". The same presses on Save never chose a version, and on either version choice they made that one choice only. |
+| Recheck at `af72200` | Still fixed after the redesign. The question, "Keep draft" and Discard share one line below the bar, and the old button's place stays empty. Double, triple, ten fast and slow clicks at the left, centre and right of that place, and held Enter and Space, all left the draft and the open question alone at 1440, 1024 and 390. Focus stays on "Keep draft", whose description is the question. Tab goes to Discard and then the title. |
 | Design system gap | No |
 
 ### UXR-20261223-pages-11: The version choices are the quietest text on the page
@@ -367,10 +400,10 @@ Screenshots are the reviewer's own renders, kept as private crew evidence outsid
 | DC-A05 | Pass: long titles, warnings and both versions wrap. The bar that counts differences covers no passage it moves to | `many`, `search`, `conflict-long`, `old-page`, `c-long` | 1440, 1024, 390 | Long titles in Fieldnotes in pass 2 and both in pass 1; conflicts and warnings in both | List, Search, Choose a version | None | None |
 | DC-A06 | Not tested: no Voyage overview or thread here | | | | | | |
 | DC-A07 | Pass for contextual controls: the type menu and "+ Add block" appear on hover or focus. Panes were not resized | `no-hover`, `select-focus`, `add-focus` | 1440 | Midnight | Page editor | None | None |
-| DC-A08 | Pass at `cade1a0` for the choices and long Pages. Short Pages carry controls they do not need | `c-long`, `c-short`, `c-one` | 1440, 1024, 390 | Both | Choose a version | 11 and 17 resolved, 20 | 20 open |
+| DC-A08 | Pass at `af72200` for the choices, long Pages and short Pages | `c-long`, `short`, `single`, `shrunk` | 1440, 1024, 390 | Both | Choose a version | 11, 17 and 20 resolved | None |
 | DC-A09 | Not tested: no review or revision counts here | | | | | | |
 | DC-A10 | Pass at `cade1a0` for undo after leaving and for leaving a list. Keyboard-only create, save, return and reopen passed in pass 2. Reduced motion passed in pass 1 and was not repeated. The theme was not switched while a Page was open | `kb`, `c-kb` | 1440 | Midnight | Page editor | 13 and 14 resolved | None |
-| DC-A11 | Done: this record, on the running interface in headless Chromium | All | 1440, 1024, 390 | Both | All | 10 to 20 | 18, 19 and 20 open |
+| DC-A11 | Done: this record, on the running interface in headless Chromium | All | 1440, 1024, 390 | Both | All | 10 to 22 | 18, 21 and 22 open |
 
 ## Shared component assessment
 
@@ -382,8 +415,8 @@ Screenshots are the reviewer's own renders, kept as private crew evidence outsid
 
 - Product terminology: passes. Page, Pages, Engine, Voyages and "this Mac" are used correctly, and neither Job nor Fleet appears.
 - Editorial quality: the main surface says little and says it plainly. The failed-save and Search messages now match the rest. The unconfirmed row in the list is long, but it explains a duplicate title, so it earns its length.
-- Visual composition: the text leads and the controls recede. The Page at rest shows nothing it did not show at `ac54e49`. The question about discarding appears only when asked for, on one extra line. "Different" still helps when most blocks differ, because neighbouring changes share one mark. It shows where to look, not which words changed. Only the short version choice has become busier (finding 20).
-- Interaction quality: undo, lists, Backspace and double presses work as expected, and one ⌘S saves with the focus in the sidebar. Findings 18 and 19 remain.
+- Visual composition: the text leads and the controls recede. The Page at rest shows nothing it did not show at `ac54e49`. The question about discarding reads from left to right as a question and its two answers, on one line at 390 too. The gap it leaves in the bar looks like spare space. "Different" still helps when most blocks differ, because neighbouring changes share one mark. It shows where to look, not which words changed. A short version choice is quiet again.
+- Interaction quality: undo, lists, Backspace and double presses work as expected, and one ⌘S saves with the focus in the sidebar. Repeat clicks after "Discard draft" doing nothing is better than closing the question, because the person sees the question they caused. When a paste splits a done to-do in the middle, both halves of the old text staying ticked is what a person would expect: neither half was reopened. Findings 18, 21 and 22 remain.
 - Saving status: calm. During steady typing "Keeping a draft…" stays still, then becomes "Draft on this Mac" about a second after the last key. Nothing beside it moves. Changes made while typing are marked not to be announced.
 - "+ Add block" and the type menu: both can be reached with Tab, show the focus ring and become visible on focus. Both have names in the accessibility tree while hidden from sight.
 - Editorial pass: the inputs name none. The commits show one in effect, since `ac54e49` rewrites the status, conflict and Engine messages.
@@ -412,14 +445,14 @@ Screenshots are the reviewer's own renders, kept as private crew evidence outsid
 | Text scaling | Stand-in only | 720 and 512 px wide windows for 200%: no sideways overflow | Real text scaling is not honoured yet |
 | Reduce Motion | Pass 1 only | No transitions in Pages with reduced motion on | Not repeated since |
 
-The builder's `workspace/tools/pages-press.cjs` also passed on the reviewer's own stage at all three commits. It does not cover findings 19 and 20.
+The builder's `workspace/tools/pages-press.cjs` also passed on the reviewer's own stage at all four commits. The four paste expectations changed in `af72200` are right for the person, and none was weakened: text pasted over a whole done to-do is not done, an unmarked line after a marked one is a paragraph (two cases), and the caret's label follows from that. The discard checks became stricter. The tick checks start only from a stored tick, so they miss finding 21.
 
 ## Engineering handoff
 
-1. Finding 19: let a pasted paragraph after a pasted list stay a paragraph.
-2. Finding 20: drop or quiet Previous and Next on a short conflict.
+1. Finding 21: paste with the to-do's current tick, and test it straight after a press on the tick box.
+2. Finding 22: keep the tick with the text when Enter is pressed at its start.
 3. Finding 18 stays open by the dispatcher's decision.
-4. Ask for a recheck of finding 19 only.
+4. Ask for a recheck of finding 21 only.
 
 ## Independence
 
@@ -427,7 +460,7 @@ Subagent. The reviewer worked from the diffs, the contracts and its own stage in
 
 ## Resolution
 
-The reviewer confirmed findings 1 to 9 as resolved at `ac54e49` and 10 to 17 at `cade1a0`. The owning Job fills in 18 to 20:
+The reviewer confirmed findings 1 to 9 as resolved at `ac54e49` 10 to 17 at `cade1a0`, and 19 and 20 at `af72200`. The owning Job fills in 18, 21 and 22:
 
 | Finding | Status | Commit |
 |---|---|---|
@@ -445,4 +478,5 @@ The reviewer confirmed findings 1 to 9 as resolved at `ac54e49` and 10 to 17 at 
 | 16 | resolved | `30e7887` |
 | 17 | resolved | `9400883` |
 | 18 | open | Left open by the dispatcher's decision |
-| 19, 20 | open | |
+| 19, 20 | resolved | `af72200` |
+| 21, 22 | open | |
