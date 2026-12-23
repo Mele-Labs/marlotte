@@ -181,7 +181,7 @@ function open(binding, { read, changed }) {
   for (const a of actions) if (a.state === 'sending') cut.add(a)
   save(actions)
   let busy = Promise.resolve(), looking
-  // How often each was looked up, and the journal, by its newest entry, that each was last checked against.
+  // How often each was looked up, and what had settled its target, in which journal by its newest entry, when each was last checked.
   const looked = new WeakMap(), checked = new WeakMap()
 
   // Written down first, in one write, so a write that fails changes nothing here.
@@ -239,37 +239,41 @@ function open(binding, { read, changed }) {
 
   // The changes when an answer is in the journal. Any other to the same question, `newer` too, then comes second.
   function landed(action, entry, newer) {
-    return [...actions.filter(x => x !== action && x.target === action.target && (x === newer || x.state === 'stale' || late(x)))
+    return [...actions.filter(x => x !== action && x.target === action.target && (x === newer || ['refused', 'stale'].includes(x.state)))
       .map(a => [a, { state: 'stale', reason: 'earlier_recorded' }]),
     [action, { state: 'recorded', reason: undefined, entry: entry.id, seq: entry.seq }]]
   }
 
-  // Shown as not recorded, while the journal shown no longer has its target open: its own send may have landed.
+  // What the journal shown says settled the target of one shown as not recorded: its own send may have landed.
   const settling = (a, view) => {
-    if (!(a.state === 'refused' || (late(a) && a.reason?.startsWith('plan_'))) || a.input.voyage !== view?.voyage?.slug) return false
-    if (a.input.kind === 'decision') return !view.decisions.some(d => d.entry === a.target && owner(d.waiting))
+    if (!(a.state === 'refused' || (late(a) && a.reason !== 'earlier_recorded')) || a.input.voyage !== view?.voyage?.slug) return
+    if (a.input.kind === 'decision') return view.decisions.some(d => d.entry === a.target && owner(d.waiting)) ? undefined : 'closed'
     const x = answerable(view, a.target)
-    return !x?.handback || !!x.accepted || !!x.handback.returned || x.handback.entry !== a.handback
+    if (!x?.handback) return 'gone'
+    return x.accepted ? 'accepted' : x.handback.returned ? 'returned' : x.handback.entry !== a.handback ? x.handback.entry : undefined
   }
 
   // An answer that may still reach the journal late is only looked up, never sent again, and only so often,
-  // then once more when its target is settled. One the journal doesn't have then was settled by someone else.
+  // then once more each time the journal changes while its target is settled. One the journal doesn't have then was settled by someone else.
   // It waits outside the queue, so it never holds up a press.
   async function look(view) {
     for (const a of actions.filter(x => late(x) || x.state === 'refused')) {
-      const due = settling(a, view) && checked.get(a) !== view.voyage.through
+      const how = settling(a, view), last = checked.get(a)
+      const due = how && last?.through !== view.voyage.through
       const n = looked.get(a) ?? 0
       if (!due && !(late(a) && n < LOOKUPS)) continue
       looked.set(a, n + 1)
       try {
         // The brief may leave out a question that is still open, so the whole journal says. One too long to read can't.
-        const gone = due && await current(a).then(c => !c.waits && !c.reason, e => { if (!(e instanceof Unreadable)) throw e })
+        const gone = due && a.state === 'refused' && await current(a).then(c => !c.waits && !c.reason, e => { if (!(e instanceof Unreadable)) throw e })
         const entry = a.tried && await reconcile(a)
         if (!actions.includes(a)) continue
         // Found but not written down, it stays as it was and is found again.
         if (entry) { write(landed(a, entry)); continue }
-        if (due) checked.set(a, view.voyage.through)
+        if (due) checked.set(a, { how, through: view.voyage.through })
         if (gone && a.state === 'refused') end([a, { state: 'stale', reason: undefined }])
+        // The view stops saying it is being checked.
+        else if (due && a.tried && last?.how !== how) changed()
       } catch {}
     }
   }
@@ -388,8 +392,10 @@ function open(binding, { read, changed }) {
     // What the renderer shows beside `view`, the journal read of one Voyage. Not recorded is never said
     // of a send that journal may hold, until it has been looked up.
     view(view) {
+      const checking = (a, how = settling(a, view)) => a.tried && how && checked.get(a)?.how !== how
+      const stands = a => stopped(a) || checking(a) ? 'unknown' : a.state
       return Object.fromEntries(actions.filter(a => a.input.voyage === view.voyage.slug).map(a => [a.target, {
-        state: stopped(a) || (a.tried && settling(a, view) && !checked.has(a)) ? 'unknown' : a.state, kind: a.input.kind,
+        state: stands(a), kind: a.input.kind,
         said: { decision: a.input.body.resolution, acceptance: a.input.body.judgment, return: a.input.body.reason }[a.input.kind],
         ...(a.handback ? { handback: a.handback } : {}),
         question: a.input.body.question, ...(a.reason ? { reason: a.reason } : {}), ...(a.final ? { final: true } : {}), ...(a.state === 'stale' ? { at: a.at } : {}), ...(a.shown ? { decision: a.shown } : {}),

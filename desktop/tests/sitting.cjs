@@ -23,7 +23,7 @@ after(() => fs.rmSync(base, { recursive: true, force: true }))
 const out = join(base, 'out')
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck',
   '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-const { journalHTML, journalStatus, clock, sittingCount, sittingNext, sittingHTML, stepHTML, when } = require(join(out, 'components/journal.js'))
+const { journalHTML, journalStatus, clock, sittingCount, sittingNext, sittingHTML, sittingName, stepHTML, when } = require(join(out, 'components/journal.js'))
 // What the owner sees across the Voyage's views: the overview, the Sitting with its
 // card for each decision, and each step, where a handback is judged.
 // Every page the owner can reach: the overview, the Sitting on each decision listed or answered
@@ -2229,4 +2229,101 @@ test('an earlier cut-off press doesn\'t come back once a later one was recorded'
     assert.equal(again.read().sitting[r.target], undefined)
     assert.deepEqual(s.pending().actions, [])
   }
+})
+
+// What a window is left showing: it reads the journal only when it is told the journal changed.
+function redrawn(h) {
+  const push = h.changes.push.bind(h.changes)
+  let view = h.read()
+  h.changes.push = name => {
+    if (name === 'voyage-changed') setImmediate(() => { view = h.read() })
+    return push(name)
+  }
+  return () => new Promise(done => setImmediate(() => done(view)))
+}
+const newer = s => edit(s, data => { data.briefs['build-marlotte'].voyage.through += 1 })
+const unlisted = (s, target) => edit(s, (data, all) => {
+  data.briefs['build-marlotte'].decisions = data.briefs['build-marlotte'].decisions.filter(d => d.entry !== target)
+  data.briefs['build-marlotte'].voyage.through += 1
+  all.push(e('build-marlotte', 'note', { text: 'Another entry' }, { seq: 940 }))
+})
+
+test('a window doesn\'t stay on Checking once the check is done', async () => {
+  const checking = /Checking whether it was recorded/
+  // A lost reply, a new plan, then someone else's answer.
+  {
+    const s = setup(), asked = approval(s), h = await host(s)
+    await sentThenOutrun(s, h, asked, 'Approve')
+    const seen = redrawn(h)
+    edit(s, (_, all) => all.push(e('build-marlotte', 'decision', { question: 'x', status: 'resolved', resolution: 'Theirs' }, { supersedes: asked.id, seq: 900 })))
+    unlisted(s, asked.id)
+    for (let i = 0; i < 14; i++) await h.settle()
+    const left = await seen()
+    assert.equal(left.sitting[asked.id].state, 'stale')
+    assert.doesNotMatch(pages(left), checking)
+  }
+  // Cut off by a stop, and the brief leaves the open question out. The journal may be too long to read whole.
+  for (const mode of ['', 'long']) {
+    const s = setup(), r = presses[0](s)
+    await cutOff(s, r)
+    const h = await reopen(s), seen = redrawn(h)
+    s.mode(mode)
+    unlisted(s, r.target)
+    for (let i = 0; i < 14; i++) await h.settle()
+    const left = await seen()
+    assert.equal(left.sitting[r.target].state, 'refused', mode)
+    assert.doesNotMatch(pages(left), checking)
+    assert.match(sittingHTML(left, r.target), closedBefore)
+    assert.equal(s.records().length, 1)
+  }
+})
+
+test('an accept that lands after a newer handback and its lookups is shown as recorded', async () => {
+  for (const cut of [true, false]) for (const polls of [2, 14]) {
+    const s = setup(), r = { action: 'accept', target: s.assigned.id, judgment: 'Good.' }
+    let h, land
+    if (cut) { land = await cutOff(s, r); h = await reopen(s) }
+    else {
+      h = await host(s)
+      s.mode('lost')
+      await h.act(r)
+      await h.port.sitting.idle()
+      let gone, entry
+      edit(s, (data, all) => {
+        gone = data.recorded.splice(0)
+        const i = all.findIndex(x => x.kind === 'acceptance' && x.body.assignment === r.target)
+        if (i >= 0) [entry] = all.splice(i, 1)
+      })
+      s.mode('')
+      land = () => edit(s, (data, all) => { data.recorded.push(...gone); if (entry) all.push({ ...entry, seq: 950 }) })
+    }
+    edit(s, (data, all) => {
+      all.push({ ...all.filter(x => x.kind === 'handback' && x.body.assignment === r.target).at(-1), id: 've_hb2', seq: 930 })
+      for (const a of data.briefs['build-marlotte'].assignments) if (a.entry === r.target && a.handback) a.handback.entry = 've_hb2'
+    })
+    newer(s)
+    for (let i = 0; i < polls; i++) await h.settle()
+    assert.notEqual(h.read().sitting[r.target].state, 'recorded')
+    const seen = redrawn(h)
+    land()
+    newer(s)
+    for (let i = 0; i < 4; i++) await h.settle()
+    const left = await seen()
+    assert.equal(left.sitting[r.target].state, 'recorded', `cut ${cut}, ${polls} polls`)
+    assert.doesNotMatch(pages(left), /Not recorded/)
+    assert.equal(s.records().length, 1)
+  }
+})
+
+test('a refused answer beaten by the owner\'s own earlier one says so', async () => {
+  const s = setup(), r = presses[0](s), land = await cutOff(s, r), h = await reopen(s)
+  s.mode('refuse')
+  await h.act(reworded(r))
+  await h.port.sitting.idle()
+  s.mode('')
+  land()
+  for (let i = 0; i < 3; i++) await h.settle()
+  const p = h.read().sitting[r.target]
+  assert.deepEqual([p.state, p.reason], ['stale', 'earlier_recorded'])
+  assert.doesNotMatch(card(h, r.target), elsewhere)
 })
