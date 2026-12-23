@@ -42,7 +42,7 @@ const none = { state: 'none', roles: [] }, empty = { state: 'empty' }
       await make.waitFor()
       check(at + 'New Page is the one main action on Home', await s.home.locator('button.primary:visible').allInnerTexts().then(x => x.join()) === 'New Page')
       const said = await s.home.innerText()
-      check(at + 'Home names no Voyage and no crew', !/Voyage|crew|First mate/i.test(said), said)
+      check(at + 'Home names no Voyage, no crew and nothing waiting', !/Voyage|crew|First mate|needs you/i.test(said), said)
       await s.sound(at + 'Home')
       await make.click()
       check(at + 'it opens a Page at its title', await s.page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Page title').then(() => true, () => false), await s.focused())
