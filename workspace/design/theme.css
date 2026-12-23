@@ -3463,7 +3463,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-page-library] :is(aside,section) { padding:var(--talk-space-12); min-width:0; overflow:auto; }
 .development [data-page-library] aside { background:var(--sidebar); border-radius:var(--r-md); }
 .development [data-page-library] aside button { display:block; width:100%; overflow-wrap:anywhere; }
-.development [data-page-library] :is(textarea,input:not([type=checkbox]),select) { color:var(--ink); font:inherit; background:transparent; border:0; padding:var(--talk-space-8); min-width:0; }
+.development [data-page-library] :is(textarea,input:not([type=checkbox])) { color:var(--ink); font:inherit; background:transparent; border:0; padding:var(--talk-space-8); min-width:0; }
 .development [data-page-library] :is(textarea,input:not([type=checkbox])) { width:100%; }
 .development [data-page-library] textarea { field-sizing:content; resize:vertical; }
 .development [data-page-library] section > input:not([type=checkbox]) { font-size:1.8em; font-weight:650; }

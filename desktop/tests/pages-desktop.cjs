@@ -121,13 +121,13 @@ async function open() {
       await evaluate(`${row}.setAttribute('data-wanted', '')`)
       await me.click('[data-wanted]'); await until(`document.querySelector('[aria-label="Page title"]')?.value === ${JSON.stringify(title)}`)
     },
-    async focus(n) { await evaluate(`(() => { const e = [...document.querySelectorAll('[data-page-block] textarea')].at(${n}); e.focus(); e.setSelectionRange(e.value.length, e.value.length) })()`) },
+    async focus(n) { await evaluate(`(() => { const e = [...document.querySelectorAll('[data-words]')].at(${n}); document.querySelector('[data-page-text]').focus(); getSelection().selectAllChildren(e); getSelection().collapseToEnd() })()`) },
     type: text => run('type', text),
     key: (...key) => run('key', key),
     save: () => run('key', ['s', 'meta']),
     // Everything the Page shows: its title, each block's kind and its text.
     shows: () => evaluate(`({ title: document.querySelector('[aria-label="Page title"]').value, blocks: [...document.querySelectorAll('[data-page-block]')].map(x =>
-      [x.querySelector('select')?.value ?? '', x.querySelector('input[type=checkbox]')?.checked ?? null, x.querySelector('textarea').value]) })`),
+      [x.dataset.blockKind, x.querySelector('input[type=checkbox]')?.checked ?? null, x.querySelector('[data-words]').textContent]) })`),
     async shoot(name) { if (shots) await run('shot', path.join(shots, name + '.png')) },
     async quit() { const ended = gone(child); run('quit').catch(() => {}); await ended; assert.equal(child.exitCode, 0) },
     async kill() { const ended = gone(child); child.kill('SIGKILL'); await ended },
@@ -274,7 +274,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
   await step('3. two copies change one Page: the conflict shows and neither text is lost', async () => {
     for (const [choice, mine, theirs] of [['[data-use-saved]', 'Mine first.', 'Theirs first.'], ['[data-mine]', 'Mine second.', 'Theirs second.']]) {
       await me.list(); await me.page('Aft stores'); await me.focus(0)
-      await me.key('a', 'meta'); await me.evaluate(`document.activeElement.select()`); await me.type(mine); await me.told('Draft on this Mac')
+      await me.key('a', 'meta'); await me.evaluate(`getSelection().selectAllChildren(document.querySelector('[data-words]'))`); await me.type(mine); await me.told('Draft on this Mac')
       assert.equal(copy('Aft stores', [theirs]).state, 'saved')
       await me.save()
       await me.until(`document.querySelector('[data-page-versions]')?.getClientRects().length`, 'the conflict')
