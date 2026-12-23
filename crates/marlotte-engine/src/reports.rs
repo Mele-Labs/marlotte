@@ -223,6 +223,27 @@ fn optional_json<T: serde::de::DeserializeOwned>(text: Option<String>) -> rusqli
         .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e)))
 }
 
+/// The Ship whose First mate is calling: it is shown no report that names only other Ships. `None` for every other
+/// caller, who is shown them all. A report names a Ship by a ref of kind `ship` in `attached`, written by its sender.
+#[cfg(crew_messaging)]
+fn only_ship(caller: &Caller) -> Option<&str> {
+    crate::registry::is_first_mate(caller).then(|| caller.id.split_once('@').map(|(_, ship)| ship)).flatten()
+}
+#[cfg(not(crew_messaging))]
+fn only_ship(_: &Caller) -> Option<&str> {
+    None
+}
+
+/// Whether a report may be shown to the caller [`only_ship`] names in `?`: it names that Ship, or none.
+macro_rules! for_ship {
+    ($ship:literal) => {
+        concat!(
+            "(", $ship, " IS NULL OR (SELECT coalesce(max(json_extract(value, '$.id') = ", $ship, "), 1)
+                FROM json_each(reports.attached) WHERE json_extract(value, '$.kind') = 'ship'))"
+        )
+    };
+}
+
 fn list_row(row: &Row<'_>) -> rusqlite::Result<ReportRow> {
     let expired = row.get::<_, Option<i64>>(2)?.is_some();
     Ok(ReportRow {
@@ -250,20 +271,21 @@ pub(crate) fn list(ctx: &mut Ctx<'_>, input: ListReports) -> Result<ReportList, 
     };
     let mut stmt = ctx
         .db
-        .prepare_cached(
+        .prepare_cached(concat!(
             "SELECT number, created_at, expired_at, build_channel, build_version, sent_by, summary,
                     EXISTS (SELECT 1 FROM attachments
                             WHERE report = number AND kind = 'screenshot' AND pruned_at IS NULL),
                     expired_note
              FROM reports
-             WHERE (?1 IS NULL OR number < ?1) AND (?2 IS NULL OR build_channel = ?2)
-             ORDER BY number DESC
+             WHERE (?1 IS NULL OR number < ?1) AND (?2 IS NULL OR build_channel = ?2) AND ",
+            for_ship!("?4"),
+            " ORDER BY number DESC
              LIMIT ?3",
-        )
+        ))
         .internal()?;
     // One more than asked for, to know whether an older report matches.
     let mut reports: Vec<ReportRow> = stmt
-        .query_map(params![input.before.map(|n| n as i64), input.channel, limit + 1], list_row)
+        .query_map(params![input.before.map(|n| n as i64), input.channel, limit + 1, only_ship(ctx.caller)], list_row)
         .and_then(Iterator::collect)
         .internal()?;
     let more = reports.len() > limit as usize;
@@ -276,13 +298,14 @@ pub(crate) fn show(ctx: &mut Ctx<'_>, input: ShowReport) -> Result<ReportShown, 
     let number = input.report;
     let row = ctx
         .db
-        .prepare_cached(
+        .prepare_cached(concat!(
             "SELECT created_at, expired_at, expired_note, note, build_version, build_channel,
                     build_commit, part, voyage, attached, sent_by
-             FROM reports WHERE number = ?1",
-        )
+             FROM reports WHERE number = ?1 AND ",
+            for_ship!("?2"),
+        ))
         .and_then(|mut stmt| {
-            stmt.query_row([number as i64], |row| {
+            stmt.query_row(params![number as i64, only_ship(ctx.caller)], |row| {
                 let created_at: i64 = row.get(0)?;
                 if let Some(expired_at) = row.get::<_, Option<i64>>(1)? {
                     return Ok(ReportShown::Expired(ExpiredReport {

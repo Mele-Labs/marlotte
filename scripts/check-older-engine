@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Checks that an older Engine opens and reads a store this tree's Engine wrote as First mate and as the owner.
+
+    scripts/heavy scripts/check-older-engine /path/to/older/checkout
+
+Builds marlotte-fleetd with --cfg crew_messaging in both trees and runs one after the other on one disposable home,
+through the socket. Give it a checkout at the same schema, such as a worktree of main. It uses no network.
+"""
+import hashlib, http.client, json, os, shutil, socket, subprocess, sys, tempfile, time
+
+root = os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
+if len(sys.argv) != 2 or not os.path.isfile(f"{sys.argv[1]}/crates/marlotte-engined/Cargo.toml"):
+    sys.exit("usage: scripts/check-older-engine <older checkout>")
+
+
+def build(tree, target):
+    env = {**os.environ, "RUSTFLAGS": "--cfg crew_messaging"}
+    subprocess.run(["cargo", "build", "--quiet", "--offline", "--locked", "--target-dir", target,
+                    "--manifest-path", f"{tree}/crates/marlotte-engined/Cargo.toml"], check=True, env=env)
+    return f"{target}/debug/marlotte-fleetd"
+
+
+class Unix(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.connect(f"{home}/fleet.sock")
+
+
+def call(op, body, who=None, key=None, v=None):
+    headers = {"Content-Type": "application/json"}
+    if who == "owner":
+        with open(f"{home}/private/owner.token") as f:
+            headers["Marlotte-Owner"] = f.read().strip()
+    elif who:
+        headers["Marlotte-Binding"] = who
+    else:
+        headers["Marlotte-Caller"] = "agent:outside"
+    conn = Unix("localhost")
+    conn.request("POST", "/v1/call", json.dumps({"op": op, "input": body, "idempotency_key": key, "v": v}), headers)
+    reply = json.loads(conn.getresponse().read())
+    assert reply.get("ok"), (op, reply.get("error"))
+    return reply["result"]
+
+
+class Running:
+    def __init__(self, binary):
+        self.binary = binary
+
+    def __enter__(self):
+        self.process = subprocess.Popen([self.binary], env={**os.environ, "MARLOTTE_FLEET_HOME": home})
+        for _ in range(200):
+            try:
+                return call("fleet.status", {})
+            except (OSError, http.client.HTTPException):
+                assert self.process.poll() is None, "the Engine stopped"
+                time.sleep(0.05)
+        raise AssertionError("the Engine did not answer")
+
+    def __exit__(self, *_):
+        self.process.terminate()
+        self.process.wait(20)
+
+
+new, old = build(root, f"{root}/target/older-engine-new"), build(sys.argv[1], f"{root}/target/older-engine-old")
+home = tempfile.mkdtemp(prefix="moe-", dir="/private/tmp")
+try:
+    with Running(new) as status:
+        schema = status["schema"]
+        call("crew.register", {"scope": {"ship": "demo"}, "role": "first-mate", "title": "First mate"}, "owner", "register")
+        claim = call("crew.claim", {"scope": {"ship": "demo"}, "role": "first-mate", "provider": "Fixture", "harness": "Test",
+                                    "label": "one", "token_sha256": hashlib.sha256(b"disposable").hexdigest()}, None, "claim")
+        call("crew.bind", {"claim": claim["claim"], "code": claim["code"]}, "owner", "bind")
+        mate = "disposable"
+        call("reports.create", {"note": "Look", "attached": [{"kind": "ship", "id": "demo"}]}, "owner", "report")
+        assert call("reports.show", {"report": 1}, mate)["note"] == "Look"
+        save = lambda change, who, key: call("pages.save", {"ship": "demo", "change": change}, who, key)
+        page = save({"kind": "create", "title": "Plan", "paragraphs": ["one"]}, mate, "make")["page"]
+        edit = lambda base, text: {"kind": "edit", "page": page, "base": base, "title": "Plan", "paragraphs": [{"text": text}]}
+        save(edit(1, "the owner's"), "owner", "owner-edit")
+        save(edit(2, "First mate's"), mate, "mate-edit")
+        assert save(edit(1, "stale"), mate, "stale")["conflict"]
+        assert call("pages.read", {"ship": "demo", "page": page}, "owner", v=2)["saved_by"] == "agent:first-mate@demo"
+    with Running(old) as status:
+        assert status["schema"] == schema, "give an older checkout at the same schema"
+        assert "pages.read" in [o["name"] for o in call("catalogue.list", {})["operations"]]
+        assert not [o for o in call("catalogue.list", {})["operations"] if o["name"] == "pages.read" and o["v"] == 2], "that checkout is not older"
+        read = lambda revision: call("pages.read", {"ship": "demo", "page": page, "revision": revision}, "owner", v=1)["paragraphs"][0]["text"]
+        assert [read(n) for n in (1, 2, 3)] == ["one", "the owner's", "First mate's"]
+        assert call("pages.list", {"ship": "demo"}, "owner", v=1)["pages"][0]["revision"] == 3
+        assert call("reports.show", {"report": 1}, "owner")["note"] == "Look"
+        call("voyage.list", {}, mate)
+        assert call("authority.history", {}, mate)
+        assert call("events.since", {}, "owner")["events"]
+        # The older Engine goes on writing over First mate's revision.
+        assert save(edit(3, "older"), "owner", "older-edit")["revision"] == 4
+    with Running(new):
+        assert call("pages.read", {"ship": "demo", "page": page}, mate, v=2)["saved_by"] == "person:owner"
+    print(f"older Engine: ok (schema {schema}; Pages, reports, authority history and events read; a Page saved)")
+finally:
+    shutil.rmtree(home)

@@ -7,7 +7,8 @@ use std::collections::HashSet;
 
 use marlotte_engine_api::{
     Caller, CallerKind, EngineError, Operation, PageChange, PageConflict, PageList, PageListing,
-    PageParagraph, PageRead, PageReader, PageReceipt, PageRow, PageSave, PageVersion, PagesList,
+    PageListingV2, PageParagraph, PageRead, PageReader, PageReceipt, PageRow, PageRowV2, PageSave,
+    PageShown, PageVersion, PagesList,
     PagesRead, PagesSave,
 };
 use rusqlite::{params, Connection, OptionalExtension};
@@ -72,6 +73,9 @@ fn live(db: &Connection, ship: &str, reader: &PageReader, caller: Option<&str>) 
     .internal()
 }
 
+/// Who may list and save.
+const WRITERS: &str = "the authenticated owner or this Ship's First mate";
+
 fn missing() -> EngineError {
     EngineError::not_found("Page or revision unavailable.")
 }
@@ -88,50 +92,101 @@ fn version(db: &Connection, ship: &str, page: &str, revision: Option<u64>) -> Re
     Ok(v)
 }
 
-pub(crate) fn read(ctx: &mut Ctx<'_>, input: PageRead) -> Result<PageVersion> {
-    let PageRead {
-        ship,
-        page,
-        revision,
-    } = input;
-    if !owner(ctx.caller) {
-        // Require the pinned link. A reader cannot discover the current
-        // revision, prior versions or even the existence of a private Page.
-        let (Some(binding), Some(epoch), Some(rev)) =
-            (&ctx.caller.binding, ctx.caller.epoch, revision)
-        else {
-            return Err(missing());
-        };
-        let reader = PageReader {
-            binding: binding.clone(),
-            epoch,
-        };
-        if ctx.caller.kind != CallerKind::Agent
-            || !live(ctx.db, &ship, &reader, Some(&ctx.caller.id))?
-            || !ctx
-                .db
-                .query_row(
-                    "SELECT allowed FROM page_access
+/// The live First mate of `ship`, proved by its binding. Any other role, another Ship's First mate, an ended
+/// binding and a caller that only gives the name are not.
+fn first_mate(db: &Connection, ship: &str, caller: &Caller) -> Result<bool> {
+    let (CallerKind::Agent, Some(binding), Some(epoch)) =
+        (caller.kind, &caller.binding, caller.epoch)
+    else {
+        return Ok(false);
+    };
+    let reader = PageReader {
+        binding: binding.clone(),
+        epoch,
+    };
+    live(db, ship, &reader, Some(&format!("{}@{ship}", registry::FIRST_MATE)))
+}
+
+/// Whether the owner shares exactly this revision with the caller's live binding now.
+pub(crate) fn shared(db: &Connection, caller: &Caller, input: &PageRead) -> Result<bool> {
+    // Require the pinned link. A reader cannot discover the current
+    // revision, prior versions or even the existence of a private Page.
+    let (CallerKind::Agent, Some(binding), Some(epoch), Some(revision)) =
+        (caller.kind, &caller.binding, caller.epoch, input.revision)
+    else {
+        return Ok(false);
+    };
+    let reader = PageReader {
+        binding: binding.clone(),
+        epoch,
+    };
+    Ok(live(db, &input.ship, &reader, Some(&caller.id))?
+        && db
+            .query_row(
+                "SELECT allowed FROM page_access
                 WHERE ship=?1 AND page=?2 AND revision=?3 AND binding=?4 AND epoch=?5
                 ORDER BY seq DESC LIMIT 1",
-                    params![ship, page, rev, binding, epoch],
-                    |row| row.get::<_, bool>(0),
-                )
-                .optional()
-                .internal()?
-                .unwrap_or(false)
-        {
-            return Err(missing());
-        }
+                params![input.ship, input.page, revision, binding, epoch],
+                |row| row.get::<_, bool>(0),
+            )
+            .optional()
+            .internal()?
+            .unwrap_or(false))
+}
+
+/// `pages.read` version 1: the revision, without who saved it.
+pub(crate) fn read_v1(ctx: &mut Ctx<'_>, input: PageRead) -> Result<PageVersion> {
+    if !owner(ctx.caller)
+        && !first_mate(ctx.db, &input.ship, ctx.caller)?
+        && !shared(ctx.db, ctx.caller, &input)?
+    {
+        return Err(missing());
     }
-    version(ctx.db, &ship, &page, revision)
+    version(ctx.db, &input.ship, &input.page, input.revision)
+}
+
+/// `pages.read` version 2.
+pub(crate) fn read(ctx: &mut Ctx<'_>, input: PageRead) -> Result<PageShown> {
+    let v = read_v1(ctx, input)?;
+    let (saved_by, saved_at) = ctx
+        .db
+        .query_row(
+            "SELECT saved_by, saved_at FROM page_version WHERE ship=?1 AND page=?2 AND revision=?3",
+            params![v.ship, v.page, v.revision],
+            |r| Ok((r.get(0)?, rfc3339(r.get(1)?))),
+        )
+        .internal()?;
+    Ok(PageShown {
+        ship: v.ship,
+        page: v.page,
+        revision: v.revision,
+        title: v.title,
+        paragraphs: v.paragraphs,
+        saved_by,
+        saved_at,
+    })
+}
+
+/// `pages.list` version 1: rows without who saved them.
+pub(crate) fn list_v1(ctx: &mut Ctx<'_>, input: PageList) -> Result<PageListing> {
+    let PageListingV2 { pages, next_before } = list(ctx, input)?;
+    let pages = pages
+        .into_iter()
+        .map(|p| PageRow {
+            page: p.page,
+            title: p.title,
+            revision: p.revision,
+            saved_at: p.saved_at,
+        })
+        .collect();
+    Ok(PageListing { pages, next_before })
 }
 
 /// The Ship's Pages at their newest revision, newest Page first. The order is
 /// the id's, which an edit never moves, so paging skips and repeats nothing.
-pub(crate) fn list(ctx: &mut Ctx<'_>, input: PageList) -> Result<PageListing> {
-    if !owner(ctx.caller) {
-        return Err(EngineError::forbidden(PagesList::NAME, "authenticated owner"));
+pub(crate) fn list(ctx: &mut Ctx<'_>, input: PageList) -> Result<PageListingV2> {
+    if !owner(ctx.caller) && !first_mate(ctx.db, &input.ship, ctx.caller)? {
+        return Err(EngineError::forbidden(PagesList::NAME, WRITERS));
     }
     registry::slug("ship", &input.ship)?;
     let limit = match input.limit.unwrap_or(PageList::DEFAULT_LIMIT) {
@@ -146,20 +201,21 @@ pub(crate) fn list(ctx: &mut Ctx<'_>, input: PageList) -> Result<PageListing> {
     let mut stmt = ctx
         .db
         .prepare_cached(
-            "SELECT page, json_extract(content,'$.title'), revision, saved_at FROM page_version v
+            "SELECT page, json_extract(content,'$.title'), revision, saved_by, saved_at FROM page_version v
              WHERE ship=?1 AND (?2 IS NULL OR page<?2)
                AND revision=(SELECT max(revision) FROM page_version WHERE ship=v.ship AND page=v.page)
              ORDER BY page DESC LIMIT ?3",
         )
         .internal()?;
     // One more than asked for, to know whether another Page follows.
-    let mut pages: Vec<PageRow> = stmt
+    let mut pages: Vec<PageRowV2> = stmt
         .query_map(params![input.ship, input.before, limit + 1], |r| {
-            Ok(PageRow {
+            Ok(PageRowV2 {
                 page: r.get(0)?,
                 title: r.get(1)?,
                 revision: r.get(2)?,
-                saved_at: rfc3339(r.get(3)?),
+                saved_by: r.get(3)?,
+                saved_at: rfc3339(r.get(4)?),
             })
         })
         .and_then(Iterator::collect)
@@ -167,13 +223,20 @@ pub(crate) fn list(ctx: &mut Ctx<'_>, input: PageList) -> Result<PageListing> {
     let more = pages.len() > limit as usize;
     pages.truncate(limit as usize);
     let next_before = more.then(|| pages.last().map(|p| p.page.clone())).flatten();
-    Ok(PageListing { pages, next_before })
+    Ok(PageListingV2 { pages, next_before })
 }
 
 pub(crate) fn save(ctx: &mut Ctx<'_>, input: PageSave) -> Result<PageReceipt> {
     if !owner(ctx.caller) {
-        return Err(EngineError::forbidden("pages.save", "authenticated owner"));
+        if !first_mate(ctx.db, &input.ship, ctx.caller)? {
+            return Err(EngineError::forbidden(PagesSave::NAME, WRITERS));
+        }
+        // Who else may read a Page is the owner's choice alone.
+        if matches!(input.change, PageChange::Share { .. }) {
+            return Err(registry::owner_only("pages.save with a share"));
+        }
     }
+    let writer = registry::caller_name(ctx.caller);
     registry::slug("ship", &input.ship)?;
     let (key, call) = ctx
         .key
@@ -184,17 +247,18 @@ pub(crate) fn save(ctx: &mut Ctx<'_>, input: PageSave) -> Result<PageReceipt> {
                 "Supply a stable key of 1 to 128 printable ASCII bytes without spaces.",
             )
         })?;
-    let first: Option<(String, String)> = ctx
+    let first: Option<(String, String, String)> = ctx
         .db
         .query_row(
-            "SELECT call,result FROM page_receipt WHERE key=?1",
+            "SELECT call,result,writer FROM page_receipt WHERE key=?1",
             [key],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()
         .internal()?;
-    if let Some((prior, result)) = first {
-        if call != prior {
+    if let Some((prior, result, by)) = first {
+        // One writer's key never answers another with its reply.
+        if call != prior || by != writer {
             return Err(EngineError::refused(
                 "idempotency_key_reused",
                 "This key identifies a different Page change.",
@@ -214,8 +278,8 @@ pub(crate) fn save(ctx: &mut Ctx<'_>, input: PageSave) -> Result<PageReceipt> {
     ctx.db
         .execute(
             "INSERT INTO page_receipt(key,receipt,recorded_at,writer,call,result)
-        VALUES(?1,?2,?3,'person:owner',?4,?5)",
-            params![key, ctx.receipt, ctx.now_unix(), call, encoded],
+        VALUES(?1,?2,?3,?4,?5,?6)",
+            params![key, ctx.receipt, ctx.now_unix(), writer, call, encoded],
         )
         .internal()?;
     Ok(result)
@@ -339,17 +403,19 @@ fn apply(ctx: &Ctx<'_>, ship: &str, change: PageChange) -> Result<PageReceipt> {
     Ok(receipt(&next))
 }
 
+/// Refuses, before any replay, a caller that no Page call could admit. The Ship a call names is checked in its
+/// transaction.
 pub(super) fn authorize(caller: &Caller, proved: bool, op: &str) -> Result<()> {
-    if matches!(op, PagesSave::NAME | PagesRead::NAME | PagesList::NAME)
-        && (!proved
-            || !(owner(caller)
-                || op == PagesRead::NAME
-                    && caller.binding.is_some()
-                    && caller.kind == CallerKind::Agent))
-    {
-        return Err(EngineError::forbidden(op, "a verified Page identity"));
+    if !matches!(op, PagesSave::NAME | PagesRead::NAME | PagesList::NAME) {
+        return Ok(());
     }
-    Ok(())
+    let crew = caller.binding.is_some()
+        && caller.kind == CallerKind::Agent
+        && (op == PagesRead::NAME || registry::is_first_mate(caller));
+    if proved && (owner(caller) || crew) {
+        return Ok(());
+    }
+    Err(EngineError::forbidden(op, "a verified Page identity"))
 }
 
 #[cfg(test)]

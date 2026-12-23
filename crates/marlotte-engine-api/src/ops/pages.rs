@@ -5,8 +5,9 @@
 //!
 //! What the Engine holds to (docs/contracts/app.md, Document journey):
 //! 1. No asserted socket grants. Saving and listing need the authenticated
-//!    Ship owner. The caller is resolved at dispatch, and a reader's exact
-//!    revision grant is checked in the transaction, again before any replay.
+//!    Ship owner or that Ship's live First mate, and only the owner shares.
+//!    The caller is resolved at dispatch, and a reader's exact revision grant
+//!    is checked in the transaction, again before any replay.
 //! 2. Every save needs the envelope's idempotency key. Limits are enforced
 //!    before committing, including space for both versions on a conflict.
 //!    Restore appends a new revision. A conflict is never a successful edit.
@@ -145,19 +146,59 @@ pub struct PageListing {
     pub next_before: Option<String>,
 }
 
+/// `pages.read` version 2 result: version 1's, with who saved the revision and when.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PageShown {
+    pub ship: String,
+    pub page: String,
+    pub revision: u64,
+    pub title: String,
+    pub paragraphs: Vec<PageParagraph>,
+    /// `kind:id`, such as `person:owner` or `agent:first-mate@atlas`. Set by the Engine from the caller.
+    pub saved_by: String,
+    pub saved_at: String,
+}
+
+/// A [`PageRow`] with who saved that revision.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PageRowV2 {
+    pub page: String,
+    pub title: String,
+    pub revision: u64,
+    /// `kind:id`, as in [`PageShown`].
+    pub saved_by: String,
+    pub saved_at: String,
+}
+
+/// `pages.list` version 2 result, in version 1's order.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PageListingV2 {
+    pub pages: Vec<PageRowV2>,
+    /// Send this as `before` for the next page; null when no Page follows.
+    pub next_before: Option<String>,
+}
+
 // No static permission is sufficient here. Registration requires the
 // Engine checks above, including the binding epoch for a shared read.
 operation!(
-    /// Read a specific Ship Page as its owner or an explicitly permitted reader.
+    /// Read a specific Ship Page as its owner, its Ship's First mate or an explicitly permitted reader.
     PagesRead, "pages.read", 1, None, false, PageRead, PageVersion
 );
 operation!(
-    /// Owner-only mutation, keyed by the call envelope's idempotency key.
+    /// Version 1, with who saved the revision and when.
+    PagesReadV2, "pages.read", 2, None, false, PageRead, PageShown
+);
+operation!(
+    /// The owner's or First mate's mutation; only the owner shares. Keyed by the call envelope's idempotency key.
     PagesSave, "pages.save", 1, None, true, PageSave, PageReceipt
 );
 operation!(
-    /// Owner-only list of one Ship's Pages: titles and revisions, no text.
+    /// One Ship's Pages, for its owner or First mate: titles and revisions, no text.
     PagesList, "pages.list", 1, None, false, PageList, PageListing
+);
+operation!(
+    /// Version 1, with who saved each newest revision.
+    PagesListV2, "pages.list", 2, None, false, PageList, PageListingV2
 );
 
 #[cfg(test)]
@@ -254,7 +295,9 @@ mod tests {
             .into_iter()
             .filter(|op| op.name.starts_with("pages."))
             .collect();
-        assert_eq!(served, [read, save, list]);
+        let (read2, list2) = (crate::OpInfo::of::<PagesReadV2>(), crate::OpInfo::of::<PagesListV2>());
+        assert_eq!((read2.v, list2.v), (2, 2));
+        assert_eq!(served, [read, read2, save, list, list2]);
         for schema in [
             schemars::schema_for!(PageSave),
             schemars::schema_for!(PageRead),

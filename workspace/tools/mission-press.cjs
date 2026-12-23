@@ -1419,7 +1419,7 @@ if (require.main === module) (async () => {
       check(at_+'search combines with the status', !(await matches()).length && await page.locator('[data-plan-result]').innerText()==='No matching steps')
       await filter.selectOption({label:'In progress'})
       check(at_+'search keeps the active step', (await matches()).join()==='m4')
-      const moving = () => page.locator('[data-step=m4] .phase svg').evaluate(el=>el.getAnimations().length)
+      const moving = () => page.locator('[data-step=m4] .phase [data-glyph]').evaluate(el=>el.getAnimations().length)
       await page.emulateMedia({reducedMotion:'no-preference'})
       check(at_+'current plan activity has motion',await moving()>0)
       await page.emulateMedia({reducedMotion:'reduce'})
@@ -2006,8 +2006,8 @@ if (require.main === module) (async () => {
       await page.waitForSelector('[data-session-readout] [data-signal]')
       check('context and turn counts are separate and keep zero', (await info.innerText()).includes('1,240 in · 0 out') &&
         await info.locator('meter').getAttribute('value') === '48000')
-      check('only a working session moves its signal, never the step', await motion() === 'crew-signal' &&
-        await page.locator('.journey [data-life=voyage]').evaluate(el => !el.getAnimations({ subtree: true }).length), await motion())
+      check('only a working session moves its signal, never the ship', await motion() === 'crew-signal' &&
+        await page.locator('.journey [data-life=voyage]').evaluate(el => [...el.querySelectorAll('.life-picture > div')].every(piece => !piece.getAnimations().length)), await motion())
       const signalLine = page.locator('[data-role-session] strong')
       const read = {kind:'tool',name:'Read',running:true,subject:'private-path'}
       await refresh({thread:[read,{kind:'tool',name:'Bash',running:false}]})
