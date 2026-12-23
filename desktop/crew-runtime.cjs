@@ -365,7 +365,8 @@ function connect(journal, native, show = (win, options) => require('electron').d
       return exchange.arm(input)
     },
     opening, menu,
-    pages: require('./pages-main.cjs').pages({ native, ship, hostDir, check, submit, stopped: () => stopped }),
+    pages: require('./pages-main.cjs').pages({ native, ship, hostDir, check, submit, stopped: () => stopped,
+      join: (...args) => require('./model/page-join.js').joinDraft(...args) }),
     structure: require('./structure-main.cjs').structure({
       native, ship, check, run, display, submit, stopped: () => stopped,
       parent: sender => require('electron').BrowserWindow.fromWebContents(sender),
@@ -442,6 +443,7 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
   if (runtime.pages) {
     const { pages } = runtime
     handle('pages-list', pages.list)
+    handle('pages-latest', pages.latest)
     handle('pages-read', pages.page)
     handle('pages-draft', pages.draft)
     handle('pages-keep', pages.keep)
@@ -449,7 +451,9 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
     handle('pages-use-saved', pages.useSaved)
     handle('pages-save', pages.save)
   }
-  return { ...host, hasStructure: !!runtime.structure, hasPages: !!runtime.pages, armExchange, menu: (focused, selected) => runtime.menu(focused, runtime.review(host, armExchange, selected), host.refresh), threads: runtime.threads, opening: runtime.opening,
+  // For anything that knows a Page was just saved. The window then reads it at once.
+  const pagesChanged = page => { if (runtime.pages) broadcast('pages-changed', page) }
+  return { ...host, hasStructure: !!runtime.structure, hasPages: !!runtime.pages, pagesChanged, armExchange, menu: (focused, selected) => runtime.menu(focused, runtime.review(host, armExchange, selected), host.refresh), threads: runtime.threads, opening: runtime.opening,
     close() { return Promise.all([runtime.stop(), host.close()]) },
     quit() { return Promise.all([runtime.stop(), host.quit()]) },
   }

@@ -56,6 +56,10 @@ declare global {
 let journey: ReturnType<typeof attachJourney>
 let crew: ReturnType<typeof attachCrew>
 let pages: ReturnType<typeof attachPages> | undefined
+// The Ship's Voyages a Page can link to, and the way to one, false when it is not there.
+let shipVoyages = (): { slug: string; title: string }[] => []
+let toVoyage = (_slug: string) => false
+let pagesHeard = async () => {}
 // The selected open Voyage and the work its chat would address, as the Voyage
 // page draws it. Home's messaging-only chat opens only when the role's own
 // message scope names exactly this Voyage and work key.
@@ -1218,14 +1222,15 @@ async function start() {
   journey = attachJourney(root, canLeave)
   crew = attachCrew(root, canLeave)
   const ownPages = (window as Window & { offlineVoyage?: Port }).offlineVoyage?.pages
-  if (ownPages) pages = attachPages(root, ownPages, async () => {
+  if (ownPages) pages = attachPages(root, ownPages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug) }, async () => {
     root.querySelector<HTMLElement>('#destinations')!.hidden = true
     root.querySelector('.ship')!.setAttribute('aria-expanded', 'false')
     if (!(await canLeave())) return false
     journey?.leave()
     crew?.leave()
     return true
-  })
+  }, () => pagesHeard())
+  ownPages?.changed(() => pages?.changed())
   if (journey) refresh()
   const toolbar = root.querySelector<HTMLButtonElement>('[data-do=settings]')!
   toolbar.onclick = () => panel.open(undefined, toolbar)
@@ -1753,6 +1758,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     paintPages()
   }
   if (port.journal && port.pages) {
+    pagesHeard = readPages
     ownPages.dataset.homePages = ''
     ownPages.setAttribute('aria-labelledby', 'home-pages')
     ownPages.hidden = true
@@ -2010,6 +2016,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const openListed = (slug: string, record?: Found) => {
       found = record
       return lastView?.state === 'ready' && lastView.voyage.slug === slug ? go({ view: 'overview' }) : choose(slug, false, record)
+    }
+    shipVoyages = () => (lastView?.state === 'ready' ? lastView.voyages ?? [] : []).map(v => ({ slug: v.slug, title: v.displayTitle?.trim() || v.title }))
+    toVoyage = slug => {
+      const known = shipVoyages().some(v => v.slug === slug)
+      if (known) void openListed(slug)
+      return known
     }
     library.el.onclick = event => {
       const row = (event.target as Element).closest<HTMLButtonElement>('button[data-voyage-row]:enabled')
