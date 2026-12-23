@@ -1,5 +1,6 @@
 import { escape as e, icon } from '../design/ui'
 import { when, decisionCount, diamond, journalStatus, journalWaiting, missionName, voyageRow, voyageState, type JournalView, type Listed } from './journal'
+import { emptyPlace } from './life'
 
 // Missions in the rail: the Voyages the Engine already lists, grouped by the
 // scope it recorded on each. The Engine keeps no Mission record yet, so a Mission here is
@@ -105,7 +106,7 @@ export function missionHTML(v: JournalView | null, id: string): string {
     ${goal ? `<p data-mission-goal><span>Outcome</span> ${e(goal)}</p>` : ''}
     ${known ? '' : `<p role="status">${journalStatus(v)}</p>`}
     ${waits ? `<p data-voyage-waiting>${waits}</p>` : ''}
-    ${all ? `<h2>Voyages</h2>${summary(all)}<div data-voyage-list>${rows(all, shown, leadOf(all, shown, waits))}</div>` : v?.voyages ? '<p>No Voyages recorded in this Mission.</p>' : ''}
+    ${all ? `<h2>Voyages</h2>${summary(all)}<div data-voyage-list>${rows(all, shown, leadOf(all, shown, waits))}</div>` : v?.voyages ? emptyPlace('voyages') + '<p>No Voyages recorded in this Mission.</p>' : ''}
   </section>`
 }
 

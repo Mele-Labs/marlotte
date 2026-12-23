@@ -604,8 +604,8 @@ test('focus after recording: the next open decision, or "Nothing needs you" besi
 
 test('empty: "Nothing needs you", focusable, with no glyph, no list and no count', () => {
   const html = sittingHTML(view({ sitting: {} }))
-  // The calm line takes no status glyph (design ledger v28, status glyphs).
-  assert.match(html, /<div data-sitting-columns="1"><div data-sitting-side><p id="sitting-nothing" data-nothing tabindex="-1"><span>Nothing needs you<\/span><\/p><\/div><\/div>/)
+  // The calm line takes no status glyph (design ledger v28, status glyphs). The Lookout keeps it company.
+  assert.match(html, /<div data-sitting-columns="1"><div data-sitting-side><div class="life" data-life="place" data-of="calm" aria-hidden="true"><\/div><p id="sitting-nothing" data-nothing tabindex="-1"><span>Nothing needs you<\/span><\/p><\/div><\/div>/)
   assert.doesNotMatch(html, /sitting-list|data-sitting-fold|data-count|data-sitting-main/)
   // A handback alone waits: no open decisions, but not "Nothing needs you". It is judged
   // in its step, so the Sitting links there and offers no form of its own.

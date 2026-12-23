@@ -1,6 +1,7 @@
 import { escape as e, icon } from '../design/ui'
 import { readBlock, type ListedPage, type PageFound, type PageList, type PageSaid, type PageTrouble, type PageVersion } from '../application/page-editor'
 import { clock, when } from './journal'
+import { emptyPlace } from './life'
 
 // The Pages list, the words for where a Page stands, and two versions side by side.
 // Markup and copy only. A title or text is always escaped, never read as markup.

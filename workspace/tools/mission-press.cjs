@@ -2004,7 +2004,7 @@ if (require.main === module) (async () => {
       check('context and turn counts are separate and keep zero', (await info.innerText()).includes('1,240 in · 0 out') &&
         await info.locator('meter').getAttribute('value') === '48000')
       check('only a working session moves its signal, never the step', await motion() === 'crew-signal' &&
-        await page.locator('[data-progress-view] [data-cutter]').evaluate(el => getComputedStyle(el).animationName === 'none'), await motion())
+        await page.locator('.journey [data-life=voyage]').evaluate(el => !el.getAnimations({ subtree: true }).length), await motion())
       const signalLine = page.locator('[data-role-session] strong')
       const read = {kind:'tool',name:'Read',running:true,subject:'private-path'}
       await refresh({thread:[read,{kind:'tool',name:'Bash',running:false}]})
@@ -2055,9 +2055,8 @@ if (require.main === module) (async () => {
       await until(page, 'mission-title')
       await page.locator('#group-voyage-alpha-one').click()
       await until(page, 'journal-title')
-      check('one ship in the Voyage with its own gradients', await page.locator('[data-progress-view] [data-cutter]:visible').count() === 1 &&
-        await page.evaluate(() => [...document.querySelectorAll('[data-chart] [id]')].every(node =>
-          document.getElementById(node.id) === node && node.closest('svg').querySelector('[fill="url(#' + node.id + ')"]'))))
+      check('one scene in the Voyage, with names of its own', await page.locator('.journey [data-life=voyage]:visible').count() === 1 &&
+        await page.evaluate(() => [...document.querySelectorAll('[data-life=voyage] [id]')].every(node => document.getElementById(node.id) === node)))
       const live = page.locator('[data-current-work] button').first()
       const name = await live.innerText()
       await live.focus()
@@ -2066,7 +2065,7 @@ if (require.main === module) (async () => {
       check('active work opens the correct step by keyboard', name.includes(await page.locator('#step-title').innerText()))
       await goHome(page)
       await change(page, showing(mixed, 'alpha-one', { steps: [] }))
-      await page.waitForSelector('[data-chart]', {state: 'detached'})
+      await page.waitForSelector('[data-plan-track]', {state: 'detached'})
       check('open-ended work has no ship or track', !(await page.locator('[data-plan-track]').count()))
       await context.close()
     })
@@ -2245,7 +2244,7 @@ if (require.main === module) (async () => {
         const fits = async name => {
           const seen = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth,
             bar: [...document.querySelectorAll('header > button')].filter(x => x.getClientRects().length && (x.getBoundingClientRect().width < 28 || x.getBoundingClientRect().right > innerWidth)).length,
-            wide: [...document.querySelectorAll('main :not([data-harbor-place] *)')].filter(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1).length,
+            wide: [...document.querySelectorAll('main *')].filter(x => !x.closest('.life') && x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1).length,
             small: innerWidth >= 768 ? [] : [...document.querySelectorAll('[data-voyage-row],[data-back],.home-brief button,.home-brief summary,nav [role=treeitem] > [data-row],nav [role=treeitem]:not([aria-expanded])')].filter(x => x.getClientRects().length && x.getBoundingClientRect().height < 44).map(x => x.id || x.dataset.slug) }))
           check(`${name} fits at ${width}, ${theme}`, seen.over <= 0 && !seen.wide && !seen.bar && !seen.small.length, seen)
           await shoot(page, `${name}-${width}-${theme}`)
@@ -2349,7 +2348,7 @@ if (require.main === module) (async () => {
       check(at_ + 'an older running report carries its date', /^1 running as of .+ · 2 of 5 steps reported done$/.test(seen[0]?.[3]), seen[0])
       check(at_ + 'each says where it stands and only what its report holds', seen[1]?.[2] === 'Needs you' && seen[1]?.[3] === '1 of 4 steps reported done' && seen[2]?.[2] === 'Not started' && seen[2]?.[3] === '', seen)
       check(at_ + 'reports are never called verified', !/verified/i.test(all))
-      check(at_ + 'the harbor stays, without the unrelated crew update or its time', await page.locator('[data-harbor-place] svg').count() === 1 && !/Crew update|Unrelated crew task|Checked/.test(all))
+      check(at_ + 'the harbor stays, without the unrelated crew update or its time', await page.locator('[data-life=harbor] svg').count() > 1 && !/Crew update|Unrelated crew task|Checked/.test(all))
       check(at_ + 'no raw IDs or record titles where a name exists', !/mission:|map-routes|loose-ends/.test(all))
       check(at_ + 'Needs you stays', await brief.locator('#home-needs').count() === 1 && await brief.locator('#home-open-ve_7').count() === 1 && await brief.locator('#need-voyage-sign-berths').count() === 1)
       check(at_ + 'hostile names are only text', !(await page.evaluate(() => window.__hit)) && !(await brief.locator('img:not([data-face])').count()))

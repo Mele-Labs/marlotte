@@ -4,10 +4,11 @@ import type { PagesPort } from '../application/page-editor'
 import { palette } from './palette'
 import { openRow, pageMenu, railHead, railPages, pageStore, type PageStore } from './page-list'
 import type { Item } from '../components/palette'
-import { harbor } from '../components/harbor'
 import { findHTML, foundHTML, gaps, key, listed, pageGaps, pageReader, rows, search, words, type Found, type FoundPages, type ShipRecords } from '../components/ship-search'
 import { homeCrew } from '../components/home-crew'
 import { homePagesHTML, pageName } from '../components/pages'
+import { harborScene } from '../components/life'
+import { life } from './life'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
 import { corrections, inboxLabel, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
@@ -168,6 +169,7 @@ function sessionActivity(root: HTMLElement, view?: CrewView) {
 declare const art: Record<string, string> | undefined
 const port = window.development
 const root = document.querySelector<HTMLElement>('main-host')!
+life(root)
 // A hidden frame can keep playing. Destroy its browsing context on close
 // or departure without granting the host access to the isolated player.
 new MutationObserver(changes => {
@@ -1639,6 +1641,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   pane.className = 'journey'
   pane.hidden = true
   pane.tabIndex = -1
+  main.insertAdjacentHTML('afterbegin', harborScene())
   main.append(pane)
   const heading = document.createElement('h2')
   heading.textContent = 'Voyages'
@@ -1794,9 +1797,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       // the owner's own notes. Crew fills its own parts of the opening.
       const hero = document.createElement('div'), face = typeof art === 'undefined' ? undefined : art['art/first-mate.neutral.png']
       hero.dataset.homeHero = ''
-      // The harbor's place is the page's own width. Its water moves only while the crew works.
-      hero.innerHTML = '<div data-harbor-place aria-hidden="true">' + harbor.replace('class="ml-harbor"', 'class="ml-harbor ml-harbor--still"') + '</div>'
-        + '<div data-home-title><div data-home-mate></div></div>'
+      hero.innerHTML = '<div data-home-title><div data-home-mate></div></div>'
         + (face ? '<img data-home-portrait alt="" src="' + face + '">' : '') + '<div data-home-ask></div>'
       title.tabIndex = -1
       hero.querySelector('[data-home-title]')!.prepend(title)
@@ -3816,7 +3817,6 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   function paintHome() {
     journey?.crewChanged()
     if (!mateHost || !ask) return
-    home.querySelector('.ml-harbor')?.classList.toggle('ml-harbor--still', !view.roles.some(working))
     for (const [el, html] of [[mateHost, crewHomeMate(view)]] as const) {
       if (painted.get(el) === html) continue
       const id = el.contains(document.activeElement) ? document.activeElement!.id : ''
