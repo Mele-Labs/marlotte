@@ -525,7 +525,7 @@ test('Sitting card: full-width options and Record answer with its keycap; read o
   const d = { ...decision('d1', 'Ship it?', ['Yes', 'No']), recommendation: 'Ship it after review' }
   const html = sittingHTML(view({ sitting: {}, decisions: [d] }))
   assert.match(html, /<form data-answer="d1" aria-labelledby="q-d1">/)
-  assert.match(html, /<label><input type="radio" name="answer-d1" id="answer-d1-0" value="Yes" data-draft> Yes<\/label>/)
+  assert.match(html, /<label><input type="radio" name="answer-d1" id="answer-d1-0" value="Yes" data-draft> <span>Yes<\/span><\/label>/)
   assert.match(html, /aria-keyshortcuts="Meta\+Enter">Record answer <kbd data-keycap aria-hidden="true">⌘↵<\/kbd><\/button>/)
   assert.match(html, /<p data-recommendation>Recommended: Ship it after review<\/p>/)
   assert.match(html, /data-asserted/)
@@ -543,7 +543,7 @@ test('refused: the card opens again with the option sent still chosen, and says 
   const html = sittingHTML(v)
   assert.match(list(html), /data-choose="d1" data-row-state="refused"/)
   assert.match(html, /<form data-answer="d1"/)
-  assert.match(html, /id="answer-d1-1" value="No" data-draft checked> No/)
+  assert.match(html, /id="answer-d1-1" value="No" data-draft checked> <span>No/)
   assert.doesNotMatch(html, /id="answer-d1-0" value="Yes" data-draft checked/)
   assert.match(html, /data-sitting-state="refused"[^>]*>.*Not recorded\.<\/strong> The Engine refused it/)
   // Focus stays on the refused decision: it is still the next open one.
@@ -563,7 +563,7 @@ test('offline hold: the answer is held, not counted, listed as not recorded yet,
     assert.match(html, /<p data-lost role="status"><strong>Connection lost\.<\/strong>/)
     assert.match(list(html), /data-row-state="held"/)
     // The held card: the chosen option kept, the form closed, no second send.
-    assert.match(html, /<fieldset aria-labelledby="q-d1" disabled>.*value="Yes" checked> Yes/s)
+    assert.match(html, /<fieldset aria-labelledby="q-d1" disabled>.*value="Yes" checked> <span>Yes/s)
     assert.doesNotMatch(html, /<form|data-sitting-action|Review and submit/)
     assert.equal(sittingNext(v), undefined)
     assert.equal(sittingFocus(v, 'd1'), 'sitting-nothing')
