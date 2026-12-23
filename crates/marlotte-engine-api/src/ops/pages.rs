@@ -297,7 +297,12 @@ mod tests {
             .collect();
         let (read2, list2) = (crate::OpInfo::of::<PagesReadV2>(), crate::OpInfo::of::<PagesListV2>());
         assert_eq!((read2.v, list2.v), (2, 2));
-        assert_eq!(served, [read, read2, save, list, list2]);
+        let (read3, list3, arrange) = (
+            crate::OpInfo::of::<crate::PagesReadV3>(),
+            crate::OpInfo::of::<crate::PagesListV3>(),
+            crate::OpInfo::of::<crate::PagesArrange>(),
+        );
+        assert_eq!(served, [read, read2, save, list, list2, read3, list3, arrange]);
         for schema in [
             schemars::schema_for!(PageSave),
             schemars::schema_for!(PageRead),

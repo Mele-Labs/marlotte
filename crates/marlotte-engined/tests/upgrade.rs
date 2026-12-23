@@ -229,8 +229,11 @@ async fn home_with_later_reports(home: &Path) -> PathBuf {
     };
     reports(1, 2)
         .execute_batch(
-            "DROP TABLE page_access; DROP TABLE page_receipt; DROP TABLE page_version;
-             DELETE FROM schema_migrations WHERE id = 9; PRAGMA user_version = 8;",
+            "DROP TABLE page_arrangement; DROP TABLE report_state; DROP TABLE ship_look;
+             DROP TABLE rule_answer; DROP TABLE rule_work; DROP TABLE rule_plan; DROP TABLE assignment_ship; DROP TABLE ship_rule;
+             DROP TABLE decision_draft; DROP TABLE ship_decision;
+             DROP TABLE page_access; DROP TABLE page_receipt; DROP TABLE page_version;
+             DELETE FROM schema_migrations WHERE id >= 9; PRAGMA user_version = 8;",
         )
         .unwrap();
     let upgraded = fleetd(&["upgrade", "--home", home.to_str().unwrap()]);
@@ -291,7 +294,7 @@ async fn a_rollback_killed_at_any_moment_is_safe_for_the_old_engine_and_finishes
         let schema: u32 =
             rusqlite::Connection::open(&store).unwrap().query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
         let mut all = report_files(&killed.join("reports"));
-        assert!(schema == 9 || all == [1, 2], "kill {i}: schema {schema} beside the folders of {all:?}");
+        assert!(schema == 11 || all == [1, 2], "kill {i}: schema {schema} beside the folders of {all:?}");
         all.extend(report_files(&killed.join(&at).join("reports")));
         all.sort();
         assert_eq!(all, (1..=42).collect::<Vec<_>>(), "kill {i}: every file is in one place or the other");
@@ -314,8 +317,11 @@ async fn the_rollback_command_an_upgrade_prints_runs_as_printed() {
     rusqlite::Connection::open(home.join("fleet.sqlite"))
         .unwrap()
         .execute_batch(
-            "DROP TABLE page_access; DROP TABLE page_receipt; DROP TABLE page_version;
-             DELETE FROM schema_migrations WHERE id = 9; PRAGMA user_version = 8;",
+            "DROP TABLE page_arrangement; DROP TABLE report_state; DROP TABLE ship_look;
+             DROP TABLE rule_answer; DROP TABLE rule_work; DROP TABLE rule_plan; DROP TABLE assignment_ship; DROP TABLE ship_rule;
+             DROP TABLE decision_draft; DROP TABLE ship_decision;
+             DROP TABLE page_access; DROP TABLE page_receipt; DROP TABLE page_version;
+             DELETE FROM schema_migrations WHERE id >= 9; PRAGMA user_version = 8;",
         )
         .unwrap();
     // A home given by a relative path is printed whole.
@@ -360,7 +366,7 @@ async fn an_upgrade_after_a_rollback_names_the_stores_that_rollbacks_kept() {
 
     let one = rollback(&first, "e1");
     let said = upgrade();
-    assert!(said.starts_with("Upgraded the store from schema 8 to 9.\nBackup: "), "{said}");
+    assert!(said.starts_with("Upgraded the store from schema 8 to 11.\nBackup: "), "{said}");
     assert!(said.ends_with(&format!("\n{SAYS}\n  {}\n", one.display())), "{said}");
     let second = PathBuf::from(said.lines().find_map(|line| line.strip_prefix("Backup: ")).unwrap());
 
@@ -371,9 +377,9 @@ async fn an_upgrade_after_a_rollback_names_the_stores_that_rollbacks_kept() {
     let (a, b) = if one < two { (&one, &two) } else { (&two, &one) };
     let both = format!("\n{SAYS}\n  {}\n  {}\n", a.display(), b.display());
     let said = upgrade();
-    assert!(said.starts_with("Upgraded the store from schema 8 to 9.") && said.ends_with(&both), "{said}");
+    assert!(said.starts_with("Upgraded the store from schema 8 to 11.") && said.ends_with(&both), "{said}");
     let said = upgrade();
-    assert!(said.starts_with("The store is already at schema 9.") && said.ends_with(&both), "{said}");
+    assert!(said.starts_with("The store is already at schema 11.") && said.ends_with(&both), "{said}");
     std::fs::set_permissions(&one, std::fs::Permissions::from_mode(0o600)).unwrap();
     assert!(std::fs::read(&one).unwrap() == held, "the kept store is as it was");
 }
