@@ -116,7 +116,7 @@ async function start(root) {
   }
   // Enrollment belongs to the host. No renderer-supplied paths or commands.
   const journal = pkg.buildPlan?.journal
-  let crewHost
+  let crewHost, dialogue
   if (journal) {
     try {
       // Compiled in by the packager. Null means a build without the native bridge.
@@ -131,7 +131,19 @@ async function start(root) {
         if (!app.isPackaged || __dirname !== join(process.resourcesPath, 'app.asar')) throw Error('Packaged desktop required')
         require('./crew-runtime.cjs').supplyOffline(pins)
       }
-      if (journal.crew) {
+      if (Object.hasOwn(journal,'dialogueFixture')) {
+        // Only the silent test entry supplies this adapter. Never fall through
+        // to the launcher or enable a second reader on a status window.
+        if (app.isPackaged || pins !== null || !silent || pkg.main !== 'build-test.cjs' ||
+            journal.dialogueFixture !== true || journal.crew || journal.pilot || journal.state ||
+            journal.statusShip !== undefined || journal.visuals || journal.voyage !== 'review' ||
+            !/^\/private\/tmp\/d21-crew-[\w-]+$/.test(pkg.base) ||
+            __dirname !== join(pkg.base,'stage','src') || journal.home !== join(pkg.base,'home') ||
+            journal.repo !== join(pkg.base,'repo') || journal.cli !== join(pkg.base,'stage','marlotte'))
+          throw Error('Disposable dialogue stage required')
+        dialogue = require('./dialogue-rehearsal.cjs')
+        journal.crew = dialogue.enroll(journal)
+      } else if (journal.crew) {
         require('./crew-state.cjs').verify({ ...journal.crew, home: journal.home, repo: journal.repo, state: journal.state })
         crewHost = await require('./crew-runtime.cjs').serve(journal, handle, broadcast, () => closing.confirm(), key => voyage?.pinMessage(key))
       }
@@ -146,6 +158,14 @@ async function start(root) {
     : pkg.buildPlan?.operator ? await require('./operator.cjs').open(pkg, handle, broadcast)
     : build ? await require('./build.cjs').open(pkg, handle, broadcast)
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
+  if (dialogue) {
+    crewHost = await require('./voyage-dialogue-host.cjs').serveDialogue({
+      target:await dialogue.target(journal.crew, voyage.dialogueKey()),
+      handle, pinDialogue:voyage.pinDialogue, changed:()=>broadcast('crew-changed'),
+      accepts:sender=>views.has(sender) && !sender.isDestroyed() && sender.getURL()===url,
+      subscribe:dialogue.subscribe, window:dialogue.focus
+    })
+  }
   const work = require('./package.json').assignment
     ? await require('./assignment.cjs').open(root, port, () => broadcast('turn-changed'))
     : !codex && require('./package.json').main === 'launch.cjs' && require('./example.cjs').open(root, port, () => broadcast('turn-changed'))
@@ -283,6 +303,13 @@ async function start(root) {
     })
     const v = win.webContents
     views.add(v)
+    if (dialogue) {
+      const stop = () => { void crewHost.close() }
+      v.once('did-start-navigation', () => v.once('did-start-navigation',stop))
+      v.once('render-process-gone',stop)
+      v.once('destroyed',stop)
+      win.on('focus',()=>dialogue.focus.emit('focus'))
+    }
     if (voyage) {
       for (const event of ['did-start-navigation', 'render-process-gone', 'destroyed'])
         v.on(event, voyage.dismiss)

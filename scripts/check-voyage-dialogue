@@ -3,8 +3,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 case "$#:${1:-}" in
-  0:|2:--electron|2:--pickup|2:--socket|2:--record) ;;
-  *) echo "usage: scripts/check-voyage-dialogue [--electron PATH | --socket PATH | --pickup PATH | --record PATH]" >&2; exit 2 ;;
+  0:|2:--electron|2:--main|2:--pickup|2:--socket|2:--record) ;;
+  *) echo "usage: scripts/check-voyage-dialogue [--electron PATH | --socket PATH | --main PATH | --pickup PATH | --record PATH]" >&2; exit 2 ;;
 esac
 base=$(mktemp -d /private/tmp/d21-crew-XXXXXX)
 echo "Disposable stage and composer screenshots in $base"
@@ -14,7 +14,7 @@ mkdir -m 700 "$base/home"
 node desktop/package.mjs "$base" stage test journal "$base/cli" "$base/home"
 export MARLOTTE_DIALOGUE_STAGE="$base/stage/src" MARLOTTE_DIALOGUE_SHOTS="$base"
 export RUSTFLAGS='--cfg crew_messaging'
-if [ "${1:-}" = --socket ] || [ "${1:-}" = --pickup ]; then
+if [ "${1:-}" = --main ] || [ "${1:-}" = --socket ] || [ "${1:-}" = --pickup ]; then
   export RUSTFLAGS="$RUSTFLAGS --cfg crew_rehearsal"
 else
   HEAVY_WAIT=60 scripts/heavy cargo test --locked --offline -j 2 -p marlotte-cli --test cli -- gated::crew::desktop:: --ignored --nocapture --test-threads=1
@@ -31,9 +31,18 @@ engine=$(node -e '
   if (tests.length !== 1) throw Error("Expected one Engine test binary")
   process.stdout.write(tests[0].executable)
 ' "$base/engine.jsonl")
-if [ "${1:-}" = --socket ] || [ "${1:-}" = --pickup ]; then
+if [ "${1:-}" = --main ] || [ "${1:-}" = --socket ] || [ "${1:-}" = --pickup ]; then
   env -i HOME="$base" TMPDIR="$base" PATH=/usr/bin:/bin \
     "$engine" registry::threads::guarded_post::composer::socket:: --test-threads=1
+  if [ "$1" = --main ]; then
+    node desktop/tests/fixtures/dialogue-stage.cjs "$base"
+    cp "$engine" "$base/engine-test"
+    env -i HOME="$base" TMPDIR="$base" LANG=en_US.UTF-8 PATH=/usr/bin:/bin \
+      "$2" --user-data-dir="$base/user" "$base/stage/src"
+    test -s "$base/main.png"
+    test -s "$base/verified"
+    exit 0
+  fi
   env -i HOME="$base" TMPDIR="$base" LANG=en_US.UTF-8 PATH=/usr/bin:/bin MARLOTTE_DIALOGUE_SOCKET="$1" \
     "$2" --user-data-dir="$base/user" desktop/tests/fixtures/electron-dialogue.cjs "$base" "$engine"
   if [ "$1" = --pickup ]; then

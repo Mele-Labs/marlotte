@@ -69,12 +69,21 @@ async function serveDialogue({ target, handle, pinDialogue, accepts, changed, su
   // return to the window without polling while it sits in the background.
   const onFocus = () => { void refresh() }
   window?.on('focus',onFocus)
+  // An accepted send still in flight, including its uncertain outbox
+  // handling. It never rejects. Nothing inside the send awaits it, so a
+  // close from within crew-act cannot wait on itself.
+  let acting
+  const drain = () => acting ?? Promise.resolve()
+  // Invalidation is synchronous: sends, reads, the subscription and focus
+  // stop in this turn. The promise only waits for an accepted send to unwind.
   function close() {
-    if (closed) return
-    closed = true
-    view = unavailable()
-    window?.off('focus',onFocus)
-    unsubscribe?.()
+    if (!closed) {
+      closed = true
+      view = unavailable()
+      window?.off('focus',onFocus)
+      unsubscribe?.()
+    }
+    return drain()
   }
   try { await read() } catch (error) { close(); throw error }
   finally { busy = false }
@@ -90,6 +99,14 @@ async function serveDialogue({ target, handle, pinDialogue, accepts, changed, su
         Object.keys(request).sort().join(' ') !== 'action conversation role text workKey' ||
         typeof request.text !== 'string' || !request.text.trim() || !request.text.isWellFormed() ||
         request.text.includes('\0') || Buffer.byteLength(request.text) > 4096) return false
+    // act() sets busy before its first await, so at most one is accepted.
+    const accepted = act(sender,request)
+    const drained = accepted.then(()=>{},()=>{})
+    acting = drained
+    void drained.then(()=>{ if (acting === drained) acting = undefined })
+    return accepted
+  })
+  async function act(sender,request) {
     const started = generation
     const draft = {...request}
     let outcome, pending
@@ -128,7 +145,8 @@ async function serveDialogue({ target, handle, pinDialogue, accepts, changed, su
         try { await read() } catch { view = unavailable() }
         if (current()) changed()
       }
-      if (outcome.refused === 'recipient_changed') close()
+      // Not awaited: the drain it returns includes this send.
+      if (outcome.refused === 'recipient_changed') void close()
     } finally {
       busy = false
       sending = undefined
@@ -141,9 +159,13 @@ async function serveDialogue({ target, handle, pinDialogue, accepts, changed, su
       return {ok:true}
     }
     return outcome
-  })
+  }
+  // The closing.cjs crew shape for a messaging-only rehearsal. No hosted
+  // process runs here, so nothing is busy and quit stops what close does.
   return {
     close,
+    quit: close,
+    busy: () => [],
     refresh
   }
 }

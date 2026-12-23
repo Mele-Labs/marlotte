@@ -1056,6 +1056,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     },
     // A messaging-only thread belongs to a particular Engine, Ship and
     // Voyage. A current work key alone cannot select a thread or confer access.
+    dialogueKey: workKey,
     async pinDialogue({ship,home,crewStorageId,voyage,workKey:key}) {
       const current = () => typeof ship === 'string' && !!ship && cfg.crew?.ship === ship &&
         !!crewStorageId && cfg.crew.crewStorageId === crewStorageId && cfg.home === home &&
