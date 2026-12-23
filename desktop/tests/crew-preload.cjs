@@ -352,8 +352,8 @@ test('⌘S from outside the Page saves only the one Page on screen, once', async
   const { pages, page, fire, tick, sent } = load(false, false, true)
   const draft = { id: 'one', title: 'Plan' }
   // `covered` is the selector an ancestor matches.
-  const editor = (id = 'one', { covered, visible = true, isConnected = true } = {}) => ({ dataset: { pageEditor: id }, isConnected,
-    closest: sel => (covered && sel.split(',').includes(covered) ? {} : null), checkVisibility: () => visible })
+  const editor = (id = 'one', { covered, visible = true, visibility = 'visible', isConnected = true } = {}) => ({ dataset: { pageEditor: id }, isConnected,
+    closest: sel => (covered && sel.split(',').includes(covered) ? {} : null), checkVisibility: options => visible && (visibility === 'visible' || !options?.visibilityProperty) })
   const key = (extra = {}) => fire('keydown', { isTrusted: true, key: 's', metaKey: true, ...extra, target: { closest: () => null } })
   const unsent = async (why, ...args) => assert.equal((await pages.save(draft, ...args)).state, 'unsent', why)
   const refuse = async (why, editors, { dialog = false, ...extra } = {}) => {
@@ -370,6 +370,7 @@ test('⌘S from outside the Page saves only the one Page on screen, once', async
   await refuse('an inert editor', [editor('one', { covered: '[inert]' })])
   await refuse('a hidden ancestor', [editor('one', { covered: '[hidden]' })])
   await refuse('an editor not visible', [editor('one', { visible: false })])
+  await refuse('an editor with visibility: hidden', [editor('one', { visibility: 'hidden' })])
   await refuse('an editor not in the page', [editor('one', { isConnected: false })])
   await refuse('another draft', [editor('two')])
   Object.assign(page, { editors: [editor()], dialog: false })
