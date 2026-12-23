@@ -330,6 +330,8 @@ test('conversation', { timeout: 240_000 }, async t => {
   const poster = marlotte('--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage: 'posters' })).entries.find(x => x.kind === 'decision')
   await back()
   await say(`[Mission](marlotte:mission/studio) [Paper](marlotte:decision/posters/${poster.id}) [Answered](marlotte:decision/${V}/${second.id})`); await idle()
+  // Recorded by another program, so the app has it at its next read.
+  await me.until(`document.body.innerText.includes('Print the posters')`, 'the Mission in the sidebar')
   await linkTo('mission/studio')
   await me.until(`!document.querySelector('[data-own=first-mate]')?.getClientRects().length && document.querySelector('main').innerText.includes('Print the posters')`, 'the Mission')
   await me.shot('15-mission')
