@@ -254,7 +254,7 @@ const doing = {
   opening: 'Marlotte is already opening. Its window comes up when it is ready.',
   open: 'Marlotte is open. Quit it first, or run: scripts/try-marlotte stop',
 }
-const OPEN = 'Marlotte is still open because it has words it can’t save. Copy them out, then quit its window.'
+const OPEN = 'Marlotte is still open. It may have words it can’t save. Copy them out, then quit its window.'
 let held
 // Whoever took the lock an instant ago has said what for by now.
 const holder = async () => { await wait(300); const [what, pid] = text(lock).split(' '); return { what, pid: Number(pid) } }
@@ -266,17 +266,21 @@ function take(what) {
   note(what)
   return true
 }
-// Whether the first version's folder holds a saved Page or a draft, or can't be read. It is read from
-// a duplicate, because reading a store can change the files beside it.
+// Where the first version left a saved Page or a draft, or something that can't be read. Its store is
+// read from a duplicate, because reading one can change the files beside it.
 function earlier() {
-  if (names(copies).some(copy => /^\d{4}-/.test(copy)) || names(path.join(before, WRITING[0][0])).length) return true
+  const found = names(copies).filter(copy => {
+    if (!/^\d{4}-/.test(copy)) return false
+    try { const { revisions, drafts } = manifest(copy); return revisions !== 0 || drafts !== 0 } catch { return true }
+  }).map(copy => path.join(copies, copy))
+  if (names(path.join(before, WRITING[0][0])).length) return [before, ...found]
   const from = path.join(before, 'fixture/fleet.sqlite')
-  if (!fs.existsSync(from)) return false
+  if (!fs.existsSync(from)) return found
   const duplicate = fs.mkdtempSync(path.join(os.tmpdir(), 'try-marlotte-'))
   try {
     for (const end of ['', '-wal']) if (fs.existsSync(from + end)) fs.copyFileSync(from + end, path.join(duplicate, 'store' + end))
-    return saved(path.join(duplicate, 'store')).count > 0
-  } catch { return true } finally { fs.rmSync(duplicate, { recursive: true }) }
+    return saved(path.join(duplicate, 'store')).count ? [before, ...found] : found
+  } catch { return [before, ...found] } finally { fs.rmSync(duplicate, { recursive: true }) }
 }
 async function alone(what) {
   if (!held && !take(what)) fail(doing[(await holder()).what] ?? 'Another scripts/try-marlotte command is running. Wait for it to finish, then run this again.')
@@ -284,7 +288,8 @@ async function alone(what) {
     const st = fs.lstatSync(dir, { throwIfNoEntry: false })
     if (st && !(st.isDirectory() && st.uid === process.getuid() && !(st.mode & 0o022))) fail(`Others can write to ${dir}, or it is not a folder of yours, so Marlotte won’t use it. Nothing was changed.`)
   }
-  if (!all().length && !fs.existsSync(ready) && earlier()) fail(`An earlier Marlotte left writing in ${before}, or in copies it made in ${copies}. This one can’t open it, so it has not started, and nothing was changed. macOS clears that first folder, so copy it somewhere safe before you restart this Mac.`)
+  const left = all().length || fs.existsSync(ready) ? [] : earlier()
+  if (left.length) fail(`An earlier Marlotte left writing here, and this one can’t open it. Nothing was changed.\n  ${left.join('\n  ')}\nTo start fresh, move what is listed somewhere safe, then run this again. macOS clears /private/tmp when this Mac restarts, so don’t leave it there.`)
   await clear()
   for (const [dir, ours] of [[copies, /^\.partial-[0-9a-f-]{36}$/], [kept, /^(parts|packaging)-[0-9a-f-]{36}$/]])
     for (const entry of names(dir)) if (ours.test(entry)) fs.rmSync(path.join(dir, entry), { recursive: true, force: true })
@@ -319,7 +324,7 @@ async function keep() {
     if (!hidden) spawn('/usr/bin/osascript', ['-e', 'on run argv', '-e', 'activate', '-e', 'display alert (item 1 of argv) message (item 2 of argv) as critical', '-e', 'end run', title, message], { detached: true, stdio: 'ignore' })
       .on('error', error => say('No alert was shown: ' + error.message)).unref()
   }
-  let engine, app, ending = false, told = false, lost = false
+  let engine, app, ending = false, told = false, lost = false, closed = false
   const begin = () => {
     engine = spawn(path.join(base, 'marlotte-fleetd'), { env: engineEnv, stdio: ['ignore', 'ignore', 'inherit'] })
     engine.once('error', error => say('The Engine did not run: ' + error.message))
@@ -331,12 +336,14 @@ async function keep() {
   // Without the store it opened, the Engine would go on answering that it saved.
   const same = () => [store, path.join(base, `fixture.crew-hosts/${SHIP}`)].map(file => fs.statSync(file, { throwIfNoEntry: false })?.ino).join()
   const opened = same()
-  const upTo = () => { const last = all().at(-1); return last ? 'the copy of ' + fs.statSync(path.join(copies, last)).ctime.toLocaleString() : 'the last time it was open' }
+  const backup = () => { const last = all().at(-1); return last && fs.statSync(path.join(copies, last)).ctime.toLocaleString() }
   const lose = why => {
     if (lost) return
     lost = ending = true
     engine.kill('SIGTERM')
-    tell('Marlotte has stopped saving', `${why} Everything up to ${upTo()} is safe. The window stays open: copy anything newer out of it, then quit it. Open Marlotte again and it goes on from there.`)
+    say(why)
+    tell('Marlotte has stopped saving', (backup() ? `Everything up to ${backup()} is safe.` : 'There is no backup.') +
+      (closed ? '' : ' The window stays open: copy anything newer out of it, then quit it.') + ' Open Marlotte again and it goes on from there.')
     app?.kill('SIGUSR2') // main.cjs has the window say so
   }
   const copy = () => {
@@ -344,7 +351,9 @@ async function keep() {
     try { copyNow(); told = false } catch (error) {
       if (error.stop) return lose(`${error.message}. It was in ${base}.`)
       say('No copy was made: ' + error.message)
-      if (!told) tell('Marlotte can’t copy your writing', `What you write is still saved in Marlotte, but nothing newer than ${upTo()} is copied. ${error.code === 'ENOSPC' || error.errcode === 13 ? 'The disk is full, so make some room on it.' : 'The reason given was: ' + error.message + '.'} It keeps trying.`)
+      const full = error.code === 'ENOSPC' || error.errcode === 13
+      if (!told) tell('Marlotte can’t back up your writing', `Last backup: ${backup() ?? 'none'}. ` + (closed ? 'Marlotte will try again when you open it.'
+        : 'Marlotte keeps trying.' + (full ? ' Your disk is full, so new words may not save. Make room now.' : '')))
       told = true
     }
   }
@@ -358,7 +367,7 @@ async function keep() {
   note('open')
   const code = await gone
   clearInterval(often); clearInterval(watch)
-  ending = true
+  ending = closed = true
   const stopped = engine.exitCode === null && engine.signalCode === null ? new Promise(go => engine.once('exit', go)) : undefined
   engine.kill('SIGTERM'); await stopped
   told = false

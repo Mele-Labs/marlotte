@@ -206,13 +206,17 @@ for (const [what, remove] of [['the store', () => { for (const end of ['', '-wal
     assert.equal(await me.status(), STOPPED)
     for (let i = 0; i < 2; i++) {
       const { code, said } = await run('stop')
-      assert.notEqual(code, 0); assert.match(said, /still open because it has words it can’t save\. Copy them out, then quit its window\./)
+      assert.notEqual(code, 0); assert.match(said, /still open\. It may have words it can’t save\. Copy them out, then quit its window\./)
     }
     assert.equal(await me.evaluate(`document.querySelector('[data-words]').textContent`), 'Saved words and newer ones typed after')
     assert.deepEqual(await me.step('questions'), [])
+    assert.doesNotMatch(await me.evaluate(`document.querySelector('section.pages').innerText`), /\bSave\b|Discard draft/)
+    await me.list(); await me.told(STOPPED)
     await me.step('quit')
     await until('asked', async () => (await me.step('questions')).length === 1)
     assert.equal(await me.status(), STOPPED)
+    // It says why in the log, and not to him.
+    assert.match(me.child.err, /(moved or deleted|The store is gone)[^]*Marlotte has stopped saving Everything up to \d.* is safe\. The window stays open/)
     await me.step('answer', 1)
     assert.notEqual(await me.quit(), 0)
     const again = await open()
@@ -232,6 +236,23 @@ it('2. words that cannot be kept survive every stop', async () => {
   assert.match(fs.readFileSync(path.join(drafts, names(drafts)[0]), 'utf8'), /and newer ones/)
 })
 
+it('2. a quit asks when the words in the composer cannot be kept', async () => {
+  const me = await open()
+  await me.list()
+  const folder = path.join(base, 'test/records/draft')
+  fs.chmodSync(folder, 0o500)
+  try {
+    await me.evaluate(`(() => { const t = document.querySelector('.private textarea'); t.value = 'Ask Ana'; t.dispatchEvent(new Event('input')) })()`)
+    await wait(1500)
+    assert.equal(await me.evaluate('window.unkept()'), true)
+    await me.step('quit')
+    await until('asked', async () => (await me.step('questions')).length === 1)
+    assert.equal(me.child.exitCode, null)
+    await me.step('answer', 1)
+    assert.equal(await me.quit(), 0)
+  } finally { fs.chmodSync(folder, 0o700) }
+})
+
 it('2. a full disk: he is told once, writing goes on, nothing partial stays, and copies start again', async () => {
   const file = path.join(HOME, 'small.dmg')
   execFileSync('/usr/bin/hdiutil', ['create', '-quiet', '-size', '24m', '-fs', 'HFS+', '-volname', name, file])
@@ -247,9 +268,9 @@ it('2. a full disk: he is told once, writing goes on, nothing partial stays, and
   fs.closeSync(fd)
   const had = count()
   await me.write('Watch', 'Written on a full disk'); await me.save()
-  await until('told', () => /can’t copy your writing.*The disk is full/.test(me.child.err), 1400)
+  await until('told', () => /can’t back up your writing Last backup: \d.*Marlotte keeps trying\. Your disk is full, so new words may not save\. Make room now\./.test(me.child.err), 1400)
   await wait(5000)
-  assert.equal(me.child.err.split('can’t copy your writing').length, 2)
+  assert.equal(me.child.err.split('can’t back up your writing').length, 2)
   assert.equal(count(), had)
   assert.deepEqual(names(copies).filter(entry => entry.startsWith('.partial')), ['.partial-mine'])
   fs.rmSync(filler)
@@ -337,12 +358,21 @@ it('a home at the first version’s path is left alone: passed over when empty, 
     const was = changes(before)
     for (const command of ['open', 'prepare']) {
       const { code, said } = await run(command)
-      assert.notEqual(code, 0); assert.match(said, /An earlier Marlotte left writing in .*nothing was changed/)
+      assert.notEqual(code, 0); assert.match(said, /An earlier Marlotte left writing here.*Nothing was changed.*\/d21-crew-.*To start fresh, move/s)
     }
     assert.ok(!fs.existsSync(base)); assert.equal(changes(before), was)
   }
   await atOldPath(me => me.list())
-  afresh()
+  // Its copies had only a time for a name. One of nothing is passed over, and any other is not.
+  fs.rmSync(base, { recursive: true, force: true })
+  for (const copy of good()) fs.renameSync(path.join(copies, copy), path.join(copies, copy.replace(/^copy-\d+-/, '')))
+  const dated = path.join(copies, good()[0], 'manifest.json'), none = fs.readFileSync(dated, 'utf8')
+  for (const other of [none.replace('"drafts":0', '"drafts":1'), none.replace('"revisions":0', '"revisions":1'), '']) {
+    fs.writeFileSync(dated, other)
+    const { code, said } = await run('open')
+    assert.notEqual(code, 0); assert.ok(said.includes(path.dirname(dated)), said); assert.ok(!said.includes(before))
+  }
+  fs.writeFileSync(dated, none)
   const empty = changes(before)
   const me = await open()
   await me.write('New', 'Here'); await me.save(); assert.equal(await me.quit(), 0)

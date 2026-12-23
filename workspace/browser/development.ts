@@ -1126,8 +1126,8 @@ function capture() {
   data[data.place] = next
   save()
 }
-// Whether a Page has words that this Mac could not keep.
-window.unkept = () => pages?.unkept() ?? false
+// Whether there are words, in the composer or a Page, that this Mac could not keep.
+window.unkept = () => dirty || (pages?.unkept() ?? false)
 window.prepareClose = async () => {
   if (composing || (dialog.open && dialog.querySelector('[data-alias]'))) return false
   capture()

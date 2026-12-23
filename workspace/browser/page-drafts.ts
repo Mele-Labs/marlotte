@@ -364,7 +364,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   const writingNow = () => pane.contains(document.activeElement) && document.activeElement!.matches(WRITING)
   // Called from the press itself, which is what lets the save through.
   function save(w: Writing, mine = false, fresh = false) {
-    if (w.sending || w.leaving || w.old || (w.gone && !fresh)) return
+    if (stopped || w.sending || w.leaving || w.old || (w.gone && !fresh)) return
     if (!mine && !w.pending) {
       if (!w.doc.title.trim()) {
         w.told = 'Add a title to save.'
@@ -549,19 +549,20 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       status.toggleAttribute('data-note', stopped || !w.sending && (w.failed || w.pending || !!w.old || !!w.note || !!w.told || (!!w.conflict && !!steps) || over(w)))
       const turned = status.hasAttribute('data-long') !== long
       status.toggleAttribute('data-long', long)
-      status.toggleAttribute('data-unsaved', dirty(w) && !w.sending)
+      status.toggleAttribute('data-stopped', stopped)
+      status.toggleAttribute('data-unsaved', !stopped && dirty(w) && !w.sending)
       box.dataset.pageEditor = press.dataset.pageSave = w.id
       press.textContent = w.pending ? 'Try again' : w.conflict ? 'Compare versions' : w.gone ? 'Save as a new Page' : 'Save'
       press.toggleAttribute('data-new', !!w.gone || !!w.conflict)
       if (w.gone || w.conflict) press.setAttribute('aria-describedby', status.id)
       else press.removeAttribute('aria-describedby')
       // With nothing to save there is no Save, and the caret goes back to the text.
-      const idle = (!!w.conflict && !steps) || !(dirty(w) || w.sending)
-      if ((w.old || (idle && !w.conflict)) && document.activeElement === press) write()
+      const idle = stopped || (!!w.conflict && !steps) || !(dirty(w) || w.sending)
+      if ((w.old || stopped || (idle && !w.conflict)) && document.activeElement === press) write()
       press.hidden = idle || !!w.old
       if (w.sending) press.setAttribute('aria-disabled', 'true')
       else press.removeAttribute('aria-disabled')
-      drop.hidden = !dirty(w) || w.pending || !!w.sending || !!w.conflict
+      drop.hidden = stopped || !dirty(w) || w.pending || !!w.sending || !!w.conflict
       // A draft just saved, or being saved, is no longer there to ask about.
       if (drop.hidden && ask.isConnected) {
         const held = ask.contains(document.activeElement)
@@ -750,6 +751,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     box.hidden = !rows.length
     const told = stopped ? STOPPED : listTold(list, rows.length).join(' '), said = pane.querySelector<HTMLElement>('[role=status]')!
     if (said.textContent !== told) said.textContent = told
+    said.toggleAttribute('data-stopped', stopped)
     pane.querySelector<HTMLElement>('[data-again]')!.hidden = !list || list.state === 'unsupported' || (list.state === 'ok' && list.unreadable === 0)
   }
   const row = (draft?: string, page?: string) =>

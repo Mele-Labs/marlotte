@@ -525,6 +525,25 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await sound(n('one text'), s); await s.close()
     })
 
+    for (const theme of ['midnight', 'fieldnotes']) for (const width of [1440, 390]) await part('stopped saving', async () => {
+      const s = await visit({ width, theme }), n = name => `${width} ${theme}: ${name}`, told = 'Marlotte has stopped saving. Copy your text before you quit.'
+      s.engine.write('Watch rota', 'Ana has the first watch.')
+      await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      await s.write(0, 'Ben has the first watch.'); await s.told('Draft on this Mac')
+      const warns = () => s.pane.locator('[role=status]').evaluate(x => { const p = document.createElement('p'); p.style.color = 'var(--attention)'; x.after(p); const want = getComputedStyle(p).color; p.remove(); return getComputedStyle(x).color === want })
+      await s.page.evaluate(() => window.__press.menu('lost'))
+      check(n('a Page says saving has stopped, as a warning'), await s.told(told) && await warns())
+      check(n('with no Save and no Discard draft'), !await s.press.isVisible() && !await s.pane.getByText('Discard draft').isVisible())
+      const calls = s.engine.calls.length; await s.page.keyboard.press('Meta+s')
+      check(n('and the shortcut sends nothing'), s.engine.calls.length === calls)
+      await s.shoot(`stopped-page-${width}-${theme}`); await sound(n('the Page'), s)
+      await s.pane.locator('[data-back]').click(); await s.pane.locator('[data-page-list]').waitFor()
+      check(n('the list says it too, as a warning'), await s.told(told) && await warns())
+      await s.shoot(`stopped-list-${width}-${theme}`); await sound(n('the list'), s)
+      check(n('and a quit has to ask'), await s.page.evaluate(() => window.unkept()) === true)
+      await s.close()
+    })
+
     await part('one text, by keys', async () => {
       const s = await noted(), { page, is } = s, keys = page.keyboard, press = async (key, times = 1) => { for (let i = 0; i < times; i++) await keys.press(key) }
       const at = async (name, want) => check(name, await s.at() === want, await s.at())

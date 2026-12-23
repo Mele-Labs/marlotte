@@ -375,3 +375,7 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-first-open-3 | Minor | Headings that use `--desk-label`: Pages and Crew headings ignore text size | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |
 | UXR-20261223-first-open-4 | Minor | Settings, Conversation defaults: conversation defaults with nobody to talk to | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |
 | UXR-20261223-first-open-5 | Suggestion | Search: search names Voyages when there are none | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |
+| UXR-20261223-trial-stops-saving-1 | Major | Pages, saving stopped: Save and Discard draft still offered, and no warning color | resolved | Desktop | [Implementation](2026-12-23-trial-stops-saving-implementation.md#resolution) |
+| UXR-20261223-trial-stops-saving-2 | Minor | Backup alert: explains the machinery, not what is at risk | resolved | Desktop | [Implementation](2026-12-23-trial-stops-saving-implementation.md#resolution) |
+| UXR-20261223-trial-stops-saving-3 | Minor | Stopped alert: shows a technical reason, and a window that is gone | resolved | Desktop | [Implementation](2026-12-23-trial-stops-saving-implementation.md#resolution) |
+| UXR-20261223-trial-stops-saving-4 | Minor | `try-marlotte stop`: claims to know why the window is open | resolved | Desktop | [Implementation](2026-12-23-trial-stops-saving-implementation.md#resolution) |

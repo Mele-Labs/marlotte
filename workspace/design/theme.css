@@ -3526,6 +3526,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .pages button[aria-disabled=true] { color:var(--ink-2); background:transparent; }
 .development .pages [role=status] { color:var(--ink-2); }
 .development .pages [role=status]:is([data-note],[data-unsaved]) { color:var(--ink); }
+.development .pages [role=status][data-stopped] { color:var(--attention); }
 /* Unsaved text has a mark as well as stronger ink. */
 .development .pages [role=status][data-unsaved]:not([data-long]) { font-weight:600; }
 .development .pages [data-unsaved]::before { content:'●' / ''; color:var(--primary); margin-right:var(--talk-space-4); }
