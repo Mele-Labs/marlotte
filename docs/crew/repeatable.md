@@ -97,6 +97,12 @@ Run `scripts/check-voyage-dialogue --record /absolute/path/to/Electron` with ffm
 
 ## Resume after quitting during a send
 
+### Packaged inbox through restart
+
+On the Mac, set `D3_INPUTS` to the verified offline development packaging seed and run `scripts/check-packaged-inbox`. The script prints a private test directory with `proof.log`, `first.png` and `second.png`. The debug bridge is compiled for this directory with a synthetic identity. A test-only hook includes a hidden input driver before signing. Both launches verify the same signed bundle. The driver clicks into the Voyage, checks the history disclosure, sends two three-file review requests and waits for both linked replies and an empty composer. After the app and Engine reopen, it verifies the replies before sending two more. The Engine counts four guarded receipts and one linked reply per request. The same private outbox must exist and be empty after each launch.
+
+This covers completed sends through the packaged composer, preload, main process, native bridge and Engine socket. The journal and reviewer are scripted. It does not exercise production credential loading, real crew, or a crash during a send. The separate native rehearsal below covers interruption.
+
 For the local messaging package, run `node --test desktop/tests/packaged-startup.cjs` and `MARLOTTE_DIALOGUE_STAGE=/absolute/path/to/stage/src node workspace/tools/inbox-press.cjs`. The first uses simulated Electron, signing, native service and journal inputs to exercise packaged startup. The second presses Return on Home for First mate and clicks Send in a Voyage for Engineer at desktop and phone widths. It uses the enrolled inbox projection and a simulated IPC receiver. Neither proves live delivery.
 
 The local packager’s `--messaging SHIP ROLE` selects one existing role for a fixed Voyage. It requires the reviewed bridge and digest, excludes the launcher, and cannot convert the read-only status build. A session can receive messages without reporting activity. On opening, the native host checks current standing rules as well as the holder. The roster omits one-time grants and delegation provenance. Posting pins the holder, without atomically rechecking permissions. Keep live activation separate.

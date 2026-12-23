@@ -16,6 +16,9 @@ crate-type = ["cdylib"]
 [lints.rust]
 unsafe_code = "forbid"
 
+[features]
+packaged-fixture = []
+
 [dependencies]
 marlotte-crew-bridge = { path = "..", features = ["node", "messaging-rehearsal"] }
 marlotte-approvals = { path = "../../marlotte-approvals", features = ["disposable-desktop"] }

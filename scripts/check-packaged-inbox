@@ -1,0 +1,24 @@
+#!/bin/sh
+# Real macOS development bundle with an input driver, synthetic credentials,
+# scripted journal and isolated Engine. D3_INPUTS is the verified offline seed.
+set -eu
+cd "$(dirname "$0")/.."
+: "${D3_INPUTS:?Set D3_INPUTS to the local development packaging seed}"
+unset CARGO_BUILD_TARGET CARGO_ENCODED_RUSTFLAGS
+base=$(mktemp -d /private/tmp/d21-crew-XXXXXXXX);echo "$base"
+export D3_INPUTS PACK_TOOLS="$base/tools"
+export STOCK_ZIP=$(python3 -B -c 'import sys,os;sys.path.insert(0,"scripts/d3-c2");from inputs import STOCK,DIGEST;print(os.path.join(os.environ["D3_INPUTS"],DIGEST,STOCK))')
+python3 -B -c 'from pathlib import Path; import sys,os;sys.path.insert(0,"scripts/d3-c2");import inputs;print(inputs.materialize(Path(os.environ["D3_INPUTS"]),Path(os.environ["PACK_TOOLS"])))'
+trap 'rm -rf "$base/target" "$base/real" "$base/tools" "$base/engine-test" "$base/crew_bridge.node"' EXIT
+export MARLOTTE_PACKAGED_FIXTURE="$base"
+RUSTFLAGS='--cfg crew_messaging' scripts/heavy cargo build --locked --offline -q --target-dir "$base/target" --features packaged-fixture --manifest-path crates/marlotte-crew-bridge/smoke/Cargo.toml
+cp "$base/target/debug/libmarlotte_structure_smoke.dylib" "$base/crew_bridge.node"
+chmod 500 "$base/crew_bridge.node"
+RUSTFLAGS='--cfg crew_messaging --cfg crew_rehearsal' scripts/heavy cargo test --locked --offline -p marlotte-engine --lib --no-run --message-format=json >"$base/engine.jsonl"
+node -e 'const fs=require("fs"),base=process.argv[1];const rows=fs.readFileSync(base+"/engine.jsonl","utf8").trim().split("\n").map(JSON.parse).filter(r=>r.executable&&r.target.name==="marlotte_engine");if(rows.length!==1)throw Error();fs.copyFileSync(rows[0].executable,base+"/engine-test",fs.constants.COPYFILE_EXCL)' "$base"
+
+node desktop/tests/fixtures/packaged-inbox.cjs "$base" >"$base/proof.log" 2>&1 || {
+  tail -30 "$base/proof.log"
+  exit 1
+}
+grep '^PASS ' "$base/proof.log"
