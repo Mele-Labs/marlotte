@@ -100,7 +100,7 @@ test('conversation', { timeout: 240_000 }, async t => {
   const said = async () => {
     const list = await owner('threads.list', { scope: { ship: 'marlotte' } })
     assert.equal(list.threads.length, 1)
-    return (await owner('threads.read', { thread: list.threads[0].thread })).messages.map(m => [m.from === 'owner', m.body])
+    return (await owner('threads.read', { thread: list.threads[0].thread, limit: 200 })).messages.map(m => [m.from === 'owner', m.body])
   }
   await wait(300)
   assert.deepEqual(await said(), [[true, 'Hello'], [false, 'You said **Hello**']])
@@ -253,6 +253,12 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.says('You said Are you back?')
   await idle()
 
+  const reopen = async () => {
+    me = await open('own')
+    // The page answers presses a moment after it is drawn.
+    await me.until(`document.querySelector('[data-own-open=first-mate]')?.getClientRects().length || (document.querySelector('[data-link=conversations], [data-place=conversations]')?.click(), false)`, 'the conversations')
+    await me.click('[data-own-open=first-mate]')
+  }
   // The owner releases the role while the app is open. The next reply isn't recorded, and says so.
   const mate = async () => (await owner('crew.roles', { scope: { ship: 'marlotte' } })).roles.find(r => r.name === 'first-mate').holder?.binding
   const released = await mate()
@@ -264,9 +270,7 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.shot('8a-released')
   // Opened again it asks once, takes the role again, and what wasn't recorded is.
   await me.quit()
-  me = await open('own')
-  await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
-  await me.click('[data-own-open=first-mate]')
+  await reopen()
   await me.run('answer', 1)
   await say('And now?')
   await me.says('You said And now?')
@@ -274,6 +278,32 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.trouble && !p.items.some(i => i.unrecorded))`, 'all of it kept')
   assert.ok((await said()).some(([, body]) => body === 'You said **Is this recorded?**'))
   assert.notEqual(await mate(), released)
+
+  // The app dies with words on their way to an Engine that isn't answering. They are there once, whichever had them.
+  const [saved] = fs.globSync('**/first-mate.own.json', { cwd: base, exclude: n => ['Electron.app', 'worktrees', 'node_modules'].includes(n) }).map(f => path.join(base, f))
+  engine.kill('SIGSTOP')
+  await say('Keep this one')
+  for (let n = 0; !JSON.parse(fs.readFileSync(saved)).owed.some(o => o.text === 'Keep this one' && o.asked); n++) { assert.ok(n < 200); await wait(20) }
+  app.kill('SIGKILL')
+  await gone(app)
+  engine.kill('SIGCONT')
+  await reopen()
+  await me.says('Keep this one')
+  await say('And this')
+  await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.state === 'idle' && p.items.some(i => i.text === 'And this' && !i.queued) && !p.items.some(i => i.unsent || i.stuck || i.queued))`, 'both to have gone')
+  assert.equal((await said()).filter(([, body]) => body === 'Keep this one').length, 1)
+  assert.equal((await page()).items.filter(i => i.kind === 'you' && i.text === 'Keep this one' && !i.unsent && !i.stuck).length, 1)
+  // It dies before the Engine is asked: they are shown as not sent, and one press sends them.
+  app.kill('SIGKILL')
+  await gone(app)
+  fs.writeFileSync(saved, JSON.stringify({ ...JSON.parse(fs.readFileSync(saved)), owed: [{ who: 'you', id: require('node:crypto').randomUUID(), text: 'Remind them on Monday', at: new Date().toISOString() }] }))
+  await reopen()
+  await me.says('Not sent.')
+  await me.shot('8b-not-sent')
+  await me.click('[data-own-act=again]')
+  await me.says('You said Remind them on Monday')
+  await idle()
+  assert.equal((await said()).filter(([, body]) => body === 'Remind them on Monday').length, 1)
 
   // Beside a Voyage, ⌘J opens the same conversation, and it knows what is open.
   const { cli } = JSON.parse(fs.readFileSync(path.join(base, 'own/src/package.json'), 'utf8')).buildPlan.journal

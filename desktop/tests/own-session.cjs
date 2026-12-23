@@ -262,9 +262,13 @@ test('the owner’s words are in the Engine before Claude Code has them, once', 
   assert.deepEqual(me.page().items, [])
   me.crew.offline = false
   me.crew.deaf = true
-  assert.deepEqual(await me.say('Hello'), { refused: 'record' }) // kept, but nobody saw the answer
+  assert.deepEqual(await me.say('Hello'), { ok: true }) // kept, but nobody saw the answer
+  const [press] = me.page().items
+  assert.deepEqual([press.text, press.stuck], ['Hello', 'unsure'])
+  assert.equal(me.last(), undefined)
   me.crew.deaf = false
-  assert.deepEqual(await me.say('Hello'), { ok: true })
+  assert.deepEqual(await me.act('drop', { id: press.id }), { refused: 'state' }) // the Engine may have it
+  assert.deepEqual(await me.act('again', { id: press.id }), { ok: true })
   await me.idle()
   assert.equal(me.last(), 'You said **Hello**')
   assert.deepEqual(me.crew.messages.map(m => m.body), ['Hello', 'You said **Hello**'])
@@ -312,41 +316,92 @@ test('a reply the Engine refuses says so, stays, and is offered again', { timeou
   assert.equal(me.crew.messages.length, 4)
 })
 
-test('words nobody saw kept are one message however they go again, and Claude Code has them once', { timeout: 60_000 }, async () => {
-  const had = text => me => fs.readFileSync(path.join(home, '.claude/projects', fs.readdirSync(path.join(home, '.claude/projects')).find(d => fs.existsSync(path.join(home, '.claude/projects', d, me.session + '.jsonl'))), me.session + '.jsonl'), 'utf8')
-    .split('\n').filter(Boolean).map(JSON.parse).filter(x => x.type === 'user' && !x.isMeta && JSON.stringify(x.message.content).includes(text)).length
+const owed = me => JSON.parse(fs.readFileSync(path.join(me.dir, 'first-mate.own.json'), 'utf8')).owed
+// How often Claude Code was given these words, from its own record.
+function given(me, text) {
+  const { session } = JSON.parse(fs.readFileSync(path.join(me.dir, 'first-mate.own.json'))), projects = path.join(home, '.claude/projects')
+  const file = fs.readdirSync(projects).map(d => path.join(projects, d, session + '.jsonl')).find(f => fs.existsSync(f))
+  return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(JSON.parse).filter(x => x.type === 'user' && !x.isMeta && JSON.stringify(x.message.content).includes(text)).length
+}
+
+test('one press nobody saw kept is one message, however it is found again, and Claude Code has it once', { timeout: 60_000 }, async () => {
   for (const [name, between] of Object.entries({
-    looked: async me => { await me.act('open'); return me },
-    reopened: async me => { await me.s.close(); const back = await session('looked-reopened'); await back.act('open'); return back },
-    // The next words take them along, so sending them again adds nothing.
-    other: async me => { assert.deepEqual(await me.say('Something else'), { ok: true }); await me.idle(); return me },
+    again: async (me, id) => { assert.deepEqual(await me.act('again', { id }), { ok: true }); return me },
+    looked: async me => { await me.act('open'); assert.equal(me.page().items.find(i => i.text === 'Add a reminder').unsent, true); return me },
+    reopened: async me => { await me.s.close(); const back = await session('pressed-reopened'); await back.act('open'); return back },
+    other: async me => me,
   })) {
-    let me = await session(name === 'reopened' ? 'looked-reopened' : 'looked-' + name)
+    let me = await session('pressed-' + name)
     await me.act('project')
     await me.say('Hello')
     await me.idle()
     me.crew.deaf = true
-    assert.deepEqual(await me.say('Add a reminder'), { refused: 'record' })
+    await me.say('Add a reminder')
     me.crew.deaf = false
-    const kept = () => fs.readFileSync(path.join(me.dir, 'first-mate.own.json'), 'utf8')
-    assert.equal(JSON.parse(kept()).owed.length, 1)
-    assert.doesNotMatch(kept(), /Add a reminder/)
-    me = await between(me)
-    assert.deepEqual(await me.say('Add a reminder'), { ok: true })
+    const press = me.page().items.find(i => i.stuck)
+    assert.deepEqual([press.text, press.stuck, owed(me).length], ['Add a reminder', 'unsure', 1])
+    me = await between(me, press.id)
+    // The next words take it along when it hasn't gone.
+    assert.deepEqual(await me.say('Something else'), { ok: true })
     await me.idle()
     assert.equal(me.crew.messages.filter(m => m.body === 'Add a reminder').length, 1, name)
     assert.equal(me.order().filter(i => i.text === 'Add a reminder').length, 1, name)
-    assert.ok(!me.page().items.some(i => i.unsent), name)
-    me.session = JSON.parse(fs.readFileSync(path.join(me.dir, 'first-mate.own.json'))).session
-    assert.equal(had('Add a reminder')(me), 1, name)
-    // The same words another day are another message.
-    await me.say('Hello')
-    await me.idle()
-    await me.say('Add a reminder')
-    await me.idle()
-    assert.equal(me.crew.messages.filter(m => m.body === 'Add a reminder').length, 2, name)
-    await me.until('nothing left on this Mac', () => JSON.parse(kept()).owed.length === 0)
+    assert.ok(!me.page().items.some(i => i.unsent || i.stuck), name)
+    assert.equal(given(me, 'Add a reminder'), 1, name)
+    await me.until('nothing left on this Mac', () => owed(me).length === 0)
   }
+})
+
+test('the same words pressed again are another message', { timeout: 60_000 }, async () => {
+  const me = await session('same')
+  await me.act('project')
+  await me.act('open')
+  me.crew.deaf = true
+  await me.say('Hello, yes')
+  me.crew.deaf = false
+  await me.say('Something else')
+  await me.idle()
+  assert.deepEqual(await me.say('Hello, yes'), { ok: true })
+  await me.idle()
+  assert.equal(me.last(), 'You said **Hello, yes**')
+  assert.equal(me.crew.messages.filter(m => m.body === 'Hello, yes').length, 2)
+  assert.equal(me.order().filter(i => i.text === 'Hello, yes').length, 2)
+  // And at once, with nothing between.
+  me.crew.deaf = true
+  await me.say('no')
+  me.crew.deaf = false
+  await me.say('no')
+  await me.idle()
+  assert.equal(me.crew.messages.filter(m => m.body === 'no').length, 2)
+})
+
+test('a press the app closed on is shown as not sent, and can be sent again or removed', { timeout: 60_000 }, async () => {
+  const me = await session('killed'), file = path.join(me.dir, 'first-mate.own.json')
+  await me.act('project')
+  await me.say('Hello')
+  await me.idle()
+  await me.s.close()
+  // As the app leaves it when it is killed before the Engine is asked.
+  const about = { kind: 'Page', id: 'p-1', name: 'Reminders' }, press = (n, text, more) => ({ who: 'you', id: `00000000-0000-4000-8000-00000000000${n}`, text, at: new Date().toISOString(), ...more })
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), owed: [press(1, 'Add a reminder', { about }), press(2, 'Never mind'), { ...press(3, 'Bad'), about: { kind: 'Thing' } }] }))
+  const back = await session('killed')
+  await back.read()
+  const left = () => back.order().filter(i => i.stuck).map(i => [i.text, i.stuck, i.about])
+  assert.deepEqual(left(), [['Add a reminder', 'not-sent', about], ['Never mind', 'not-sent', undefined]])
+  assert.equal(back.crew.messages.length, 2) // nothing went by itself
+  const [first, second] = back.order().filter(i => i.stuck)
+  assert.deepEqual(await back.act('drop', { id: second.id }), { ok: true })
+  back.crew.offline = true
+  assert.deepEqual(await back.act('again', { id: first.id }), { refused: 'start' })
+  assert.deepEqual(left(), [['Add a reminder', 'not-sent', about]])
+  back.crew.offline = false
+  assert.deepEqual(await back.act('again', { id: first.id }), { ok: true })
+  await back.idle()
+  assert.deepEqual(left(), [])
+  assert.equal(back.crew.messages.filter(m => m.body.startsWith('Add a reminder')).length, 1)
+  assert.deepEqual(back.order().find(i => i.text === 'Add a reminder').about, about)
+  assert.deepEqual(owed(back), [])
+  assert.deepEqual(await back.act('again', { id: first.id }), { refused: 'state' })
 })
 
 test('a reply the app closed on is kept, in its place, whatever the words around it', { timeout: 60_000 }, async () => {
@@ -478,6 +533,19 @@ test('a role given to someone else stops the session answering as First mate', {
   assert.equal(me.crew.asked, asked + 1)
   assert.equal(me.page().trouble, undefined)
   await me.until('all of it to be kept', p => !p.items.some(i => i.unrecorded))
+  // And when the app was opened again before the role was given back.
+  me.crew.lost = true
+  await me.say('Once more')
+  await me.idle()
+  await me.until('it to say so', p => p.trouble?.why === 'lost')
+  await me.s.close()
+  const back = await session('lost')
+  await back.read()
+  await back.until('it to say so', p => p.trouble?.why === 'lost')
+  await back.say('Here again')
+  await back.idle()
+  await back.until('all of it to be kept', p => !p.items.some(i => i.unrecorded))
+  assert.equal(back.page().trouble, undefined)
 })
 
 test('it works in the project itself when the owner chooses that', { timeout: 60_000 }, async () => {

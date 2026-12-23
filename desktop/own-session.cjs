@@ -15,7 +15,7 @@
 // given them, and each reply as soon as it is whole. What was done is in Claude Code's own record
 // (own-transcript.cjs). <role>.own.json, in the host folder, holds only what to go back to: the session,
 // its project, folder and mode, which claim holds the role, and until the Engine is known to have them, a
-// reply or a digest of the owner's words.
+// reply or the owner's words.
 const fs = require('node:fs')
 const os = require('node:os')
 const { join, isAbsolute, basename } = require('node:path')
@@ -45,7 +45,7 @@ const cut = s => s.length > SHOWN ? s.slice(0, SHOWN) + `\n… ${s.length - SHOW
 // The conversation before this session, newest kept when it is too long for one message.
 function recall(thread, title) {
   // Never what came before the owner asked for a new session.
-  const said = thread.slice(thread.findLastIndex(i => i.event === 'new') + 1).filter(i => ['you', 'role'].includes(i.kind) && i.text && !i.queued && !i.unsent && !i.writing)
+  const said = thread.slice(thread.findLastIndex(i => i.event === 'new') + 1).filter(i => ['you', 'role'].includes(i.kind) && i.text && !i.queued && !i.unsent && !i.stuck && !i.writing)
   const lines = []
   let size = 0
   for (const i of said.toReversed()) {
@@ -129,7 +129,7 @@ function open(cfg, o) {
   function role(name) {
     let r = roles.get(name)
     if (r) return r
-    r = { name, title: TITLES[name] ?? name, thread: [], rev: 0, state: 'off', since: now().toISOString(), asked: {}, waiting: new Map(), calls: new Map(), tasks: new Map(), known: new Set(), heads: new Map(), owed: [], late: {}, line: Promise.resolve() }
+    r = { name, title: TITLES[name] ?? name, thread: [], rev: 0, state: 'off', since: now().toISOString(), asked: {}, waiting: new Map(), calls: new Map(), tasks: new Map(), known: new Set(), heads: new Map(), owed: [], going: new Set(), late: {}, line: Promise.resolve() }
     roles.set(name, r)
     let kept
     try { kept = records.readJson(file(name)) } catch { /* nothing to go back to */ }
@@ -138,7 +138,7 @@ function open(cfg, o) {
       Object.assign(r, { project: str(kept.project), folder: str(kept.folder), tree: /^[a-z0-9-]+$/.test(kept.tree) ? kept.tree : undefined, direct: kept.direct === true, session: str(kept.session), asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model) },
         held: /^cl_\w+$/.test(held?.claim) && /^rq_\w+$/.test(held.request) ? { claim: held.claim, request: held.request } : undefined,
         readying: kept.readying === true,
-        owed: (Array.isArray(kept.owed) ? kept.owed : []).filter(o => ['you', 'role'].includes(o?.who) && UUID.test(o.id) && str(o.text) && !Number.isNaN(Date.parse(o.at))),
+        owed: (Array.isArray(kept.owed) ? kept.owed : []).filter(o => ['you', 'role'].includes(o?.who) && UUID.test(o.id) && typeof o.text === 'string' && !Number.isNaN(Date.parse(o.at)) && (o.about === undefined || fits(o.about)) && (o.pictures === undefined || (Array.isArray(o.pictures) && o.pictures.every(str)))),
         late: Object.fromEntries(Object.entries(kept.late ?? {}).filter(([id, at]) => /^ms_[\w-]+$/.test(id) && !Number.isNaN(Date.parse(at)))),
         renewed: Number.isSafeInteger(renewed?.after) && str(renewed.at) ? { at: renewed.at, after: renewed.after } : undefined })
     }
@@ -151,14 +151,35 @@ function open(cfg, o) {
   // ---- What the Engine keeps ----
   // `owed` is what was said and isn't known to be there: it is written down before the Engine is asked, and
   // goes again under the same key until the Engine answers. So the Engine decides, once, what was said.
-  // Of the owner's words only a digest is written, enough to know them if they are sent again.
+  // Each press of Send is a message of its own, with a key of its own, whatever its words. `asked` is
+  // set while the Engine may have it.
   // `late` is when a message was really said, for one the Engine was given afterwards.
-  function owe(r, who, { id, text, at }) { const o = { id, who, text, at }; r.owed.push(o); save(r); return o }
+  function owe(r, who, more) { const o = { who, ...more }; r.owed.push(o); save(r); return o }
   function paid(r, o) { r.owed = r.owed.filter(x => x !== o); save(r) }
+  // A press that hasn't gone, shown where it was made until the owner sends it again or removes it.
+  const stuck = ({ id, at, text, pictures, about, asked }) => ({ id, at, kind: 'you', text: text.trim(), ...(pictures ? { pictures } : {}), ...(about ? { about } : {}), stuck: asked ? 'unsure' : 'not-sent' })
+  function stick(r, press, images) {
+    const i = r.thread.find(i => i.id === press.id)
+    if (i) touch(r, Object.assign(i, stuck(press)))
+    else push(r, { ...stuck(press), ...(images.length ? { images } : {}) })
+  }
+  function unstick(r, press) { r.thread = r.thread.filter(i => i.id !== press.id); r.rev = ++revision; changed() }
+  // Asks the Engine to keep one press, or whether it did. Only in the line.
+  async function tell(r, press) {
+    const before = press.asked
+    press.asked = true
+    save(r)
+    const out = await o.engine.tell(r.name, press.id, said(press.text, press))
+    if (out.state === 'posted') { unstick(r, press); paid(r, press) }
+    else if (out.state !== 'unknown' && !before) { delete press.asked; save(r) }
+    return out
+  }
   // One thing at a time for each role, so messages are kept in the order they were said.
   const inLine = (r, fn) => r.line = r.line.then(fn).catch(error => { console.error('Conversation not read or kept:', error.message); return { state: 'unknown' } })
   // What was said since the last look, by anyone. The first look also finds what was done.
   const gather = r => inLine(r, async () => {
+    // A press whose answer nobody saw is there, or goes there now, under its own key.
+    for (const press of r.owed.filter(o => o.who === 'you' && o.asked)) await tell(r, press)
     const out = await o.engine.read(r.name, r.through)
     const none = out.state === 'refused' && out.code === 'not_found' // the Ship has no such role yet
     r.unheard = out.state !== 'ok' && !none
@@ -198,7 +219,7 @@ function open(cfg, o) {
   // What was said, with what this session did between, in the order Claude Code has it.
   function weave(r, items) {
     const { rows, helper } = r.session ? transcript(env?.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), r.session) : { rows: [] }
-    const yours = items.filter(i => i.kind === 'you'), theirs = items.filter(i => i.kind === 'role'), owed = new Map(r.owed.filter(o => o.who === 'role').map(({ id, text, at }) => [id, { id, at, kind: 'role', text, unrecorded: true }])), out = [...items, ...owed.values()], tools = new Map()
+    const yours = items.filter(i => i.kind === 'you'), theirs = items.filter(i => i.kind === 'role'), owed = new Map(r.owed.filter(o => o.who === 'role').map(({ id, text, at }) => [id, { id, at, kind: 'role', text, unrecorded: true }])), out = [...items, ...owed.values(), ...r.owed.filter(o => o.who === 'you' && !r.going.has(o.id)).map(stuck)], tools = new Map()
     // Rows can share a time. Their order in the record decides then.
     const turn = new Map(), stand = (row, i) => { i.at = row.timestamp; turn.set(i, turn.size + 1) }
     const add = (row, item) => { const i = { id: randomUUID(), ...item }; stand(row, i); out.push(i); return i }
@@ -247,12 +268,13 @@ function open(cfg, o) {
   }
   function keep(r, { thread, messages, seq }) { r.words = thread; r.last = seq; for (const id of messages) r.known.add(id) }
   // Someone else was given the role, or the owner released it.
-  function lose(r, { state }) { if (state === 'ended' && !r.lost) { r.lost = true; r.trouble = { why: 'lost' }; r.rev = ++revision; changed() } }
+  function lose(r, claim, { state }) { if (state === 'ended' && !r.lost && r.held?.claim === claim) { r.lost = true; r.trouble = { why: 'lost' }; r.rev = ++revision; changed() } }
   // A reply is kept under First mate's own name, once: its key is the id Claude Code gave it.
   const record = (r, i) => (r.owed.some(o => o.id === i.id) || owe(r, 'role', i), inLine(r, async () => {
     const owed = r.owed.find(o => o.id === i.id)
     if (!owed) return
-    const out = r.held && r.words ? await o.engine.answer(r.held.claim, r.words, i.id, i.text).catch(() => ({ state: 'unknown' })) : { state: 'offline' }
+    const claim = r.held?.claim
+    const out = claim && r.words ? await o.engine.answer(claim, r.words, i.id, i.text).catch(() => ({ state: 'unknown' })) : { state: 'offline' }
     if (out.state === 'posted') {
       const read = r.thread.findIndex(x => x !== i && x.kind === 'role' && out.messages.includes(x.last))
       if (read >= 0) { r.thread.splice(read, 1); r.rev = ++revision } // it was there after all
@@ -264,7 +286,7 @@ function open(cfg, o) {
     // Never left looking recorded. One the Engine won't take is offered again with the owner's next message.
     const why = out.state === 'refused' ? 'refused' : true
     if (i.unrecorded !== why) { i.unrecorded = why; touch(r, i) }
-    lose(r, out)
+    lose(r, claim, out)
     if (out.state === 'refused' || closed) return
     r.again ??= setTimeout(() => { r.again = undefined; for (const x of r.thread) if (x.unrecorded) void record(r, x) }, o.again ?? AGAIN).unref()
   }))
@@ -303,7 +325,9 @@ function open(cfg, o) {
     if (tree && !r.tree) { r.tree = `${r.name}-${randomUUID().slice(0, 8)}`; save(r) }
     const seat = await o.roles.take(r.name, { win, held: r.held, keep: held => { r.held = held; save(r) }, readying: r.readying, mark: on => { r.readying = on || undefined; save(r) } })
     if (seat.refused) return failed(seat.refused)
+    // A reply offered under the claim before this one may have said so meanwhile.
     r.lost = r.toolless = false
+    r.trouble = undefined
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages',
       '--permission-prompt-tool', 'stdio', '--append-system-prompt', instructions(r.name, r.title),
       '--settings', JSON.stringify({ permissions: { deny: ['Read', 'Edit'].map(tool => `${tool}(/${cfg.key}/**)`) } }),
@@ -484,7 +508,7 @@ function open(cfg, o) {
     const waits = r.thread.findIndex(x => x.queued)
     r.thread.splice(waits < 0 ? r.thread.length : waits, 0, i)
     touch(r, i)
-    void inLine(r, async () => lose(r, await o.engine.seen(r.held.claim, r.words, i.last)))
+    void inLine(r, async () => { const { claim } = r.held; lose(r, claim, await o.engine.seen(claim, r.words, i.last)) })
     return true
   }
   const printed = text => /<local-command-std(?:out|err)>([\s\S]*?)<\/local-command-std/.exec(text)?.[1].trim()
@@ -566,44 +590,72 @@ function open(cfg, o) {
 
   // ---- What the owner does ----
   const KINDS = ['Mission', 'Voyage', 'Page', 'Decision', 'Result']
+  const fits = about => KINDS.includes(about?.kind) && [about.id, about.name].every(s => typeof s === 'string' && s && s.length <= 500)
+  const block = url => {
+    const m = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/.exec(url)
+    need(m && m[2].length < 14_000_000)
+    return { type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } }
+  }
   async function send(r, { text = '', images = [], names = [], about }, win) {
     need(typeof text === 'string' && text.length <= 1_000_000 && text.isWellFormed() && Array.isArray(images) && images.length <= 20 && (text.trim() || images.length) && Array.isArray(names) && names.every(n => typeof n === 'string' && n.length < 300))
-    need(about === undefined || (KINDS.includes(about?.kind) && [about.id, about.name].every(s => typeof s === 'string' && s && s.length <= 500)))
-    const pictures = images.map(url => {
-      const m = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/.exec(url)
-      need(m && m[2].length < 14_000_000)
-      return { type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } }
-    })
+    need(about === undefined || fits(about))
+    images.forEach(block)
     if (!r.project) return { refused: 'project' }
+    // Written down before anything else happens, so from here the message box needn't hold it.
+    return deliver(r, owe(r, 'you', { id: randomUUID(), text, at: now().toISOString(), ...(images.length ? { pictures: images.map((_, n) => names[n] || `Picture ${n + 1}`) } : {}), ...(about ? { about: { kind: about.kind, id: about.id, name: about.name } } : {}) }), images, win)
+  }
+  // The same press, sent again.
+  async function again(r, { id }, win) {
+    const press = r.owed.find(o => o.who === 'you' && o.id === id)
+    if (!press || r.going.has(id)) return { refused: 'state' }
+    return deliver(r, press, r.thread.find(i => i.id === id)?.images ?? [], win)
+  }
+  function drop(r, { id }) {
+    const press = r.owed.find(o => o.who === 'you' && o.id === id)
+    // One the Engine may have can't be taken back.
+    if (!press || press.asked || r.going.has(id)) return { refused: 'state' }
+    unstick(r, press)
+    paid(r, press)
+    return { ok: true }
+  }
+  async function deliver(r, press, images, win) {
+    r.going.add(press.id)
+    let why
+    try { why = await give(r, press, images, win) } catch (error) { console.error('Message not sent:', error.message); why = 'start' }
+    r.going.delete(press.id)
+    if (!why) return { ok: true }
+    // The app is closing, so it is shown when it opens again.
+    if (closed) return { refused: why }
+    const shown = r.thread.some(i => i.id === press.id)
+    // Nothing was kept, so the words go back to the message box.
+    if (!press.asked && !shown) { paid(r, press); return { refused: why } }
+    stick(r, press, images)
+    return shown ? { refused: why } : { ok: true }
+  }
+  // Undefined once it has gone, or why it hasn't.
+  async function give(r, press, images, win) {
+    const { text, about, pictures } = press
     // Without the role it would answer as nobody.
     if (r.lost && !working(r)) await leave(r)
-    if (!r.child || r.starting) { if (!(await start(r, win))) return { refused: 'start' } }
-    if (!r.child || r.leaving) return { refused: 'state' }
+    if (!r.child || r.starting) { if (!(await start(r, win))) return 'start' }
+    if (!r.child || r.leaving) return 'state'
     // Something said before may be there though nobody saw the answer.
-    if ((!r.whole || r.owed.some(o => o.who === 'you')) && !(await gather(r))) return { refused: 'record' }
-    // The Engine has the owner's words before Claude Code does. Sent again after an answer that never
-    // came, the same words are the same message.
-    const more = { ...(images.length ? { pictures: images.map((_, n) => names[n] || `Picture ${n + 1}`) } : {}), ...(about ? { about: { kind: about.kind, id: about.id, name: about.name } } : {}) }
+    if ((!r.whole || r.owed.some(o => o.who === 'you' && o.asked)) && !(await gather(r))) return 'record'
     // In the order they were said.
     for (const i of r.thread) if (i.unrecorded) void record(r, i)
-    const words = said(text, more), unsure = r.owed.find(o => o.who === 'you' && o.text === digest(words))
-    const owed = unsure ?? owe(r, 'you', { id: randomUUID(), text: digest(words), at: now().toISOString() })
+    // The Engine has the owner's words before Claude Code does.
     const kept = await inLine(r, async () => {
-      const out = await o.engine.tell(r.name, owed.id, words)
+      const out = await tell(r, press)
       if (out.state === 'posted') keep(r, out)
       return out
     })
-    if (kept.state !== 'posted') { if (!unsure && kept.state !== 'unknown') paid(r, owed); return { refused: 'record' } }
-    // One they didn’t send again is remembered past one other message, not for good.
-    r.owed = r.owed.filter(o => o.who === 'role' || !o.passed)
-    for (const o of r.owed) if (o.who === 'you') o.passed = true
-    paid(r, owed)
+    if (kept.state !== 'posted') return 'record'
     // Read from the Engine already. If Claude Code has had it too, there is nothing left to send.
     const read = r.thread.find(i => i.kind === 'you' && kept.messages.includes(i.last))
-    if (read && !read.unsent) return { ok: true }
+    if (read && !read.unsent) return
     if (read) r.thread.splice(r.thread.indexOf(read), 1)
-    const line = { id: uuidOf(kept.messages[0]), last: kept.messages.at(-1), kind: 'you', text: text.trim(), ...more, ...(images.length ? { images } : {}) }
-    if (!r.child || r.leaving) { push(r, { ...line, unsent: true }); return { ok: true } }
+    const line = { id: uuidOf(kept.messages[0]), last: kept.messages.at(-1), kind: 'you', text: text.trim(), ...(pictures ? { pictures } : {}), ...(about ? { about } : {}), ...(images.length ? { images } : {}) }
+    if (!r.child || r.leaving) { push(r, { ...line, unsent: true }); return }
     // A slash command is Claude Code's own, so nothing goes in front of it.
     const earlier = r.recall && !text.startsWith('/') ? recall(r.thread, r.title) : undefined
     if (!text.startsWith('/')) r.recall = false
@@ -615,9 +667,8 @@ function open(cfg, o) {
     // Names are the owner's own data, so they go as quoted text on one line.
     const beside = about && !text.startsWith('/') ? `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.]\n\n` : ''
     const given = (earlier?.text ?? '') + before + beside + text
-    write(r, { type: 'user', uuid: item.id, parent_tool_use_id: null, message: { role: 'user', content: pictures.length ? [...pictures, ...(given ? [{ type: 'text', text: given }] : [])] : given } })
+    write(r, { type: 'user', uuid: item.id, parent_tool_use_id: null, message: { role: 'user', content: images.length ? [...images.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given } })
     if (r.state === 'idle') state(r, 'working')
-    return { ok: true }
   }
   // The first press ends the turn and keeps the session. Another, while that is still going on, ends
   // the program. The next message carries on from there.
@@ -741,6 +792,8 @@ function open(cfg, o) {
       }
       case 'retry': r.trouble = undefined; env = undefined; return await start(r, win) ? { ok: true } : { refused: 'start' }
       case 'send': return send(r, request, win)
+      case 'again': return again(r, request, win)
+      case 'drop': return drop(r, request)
       case 'stop': return stop(r)
       case 'answer': return answer(r, request)
       case 'project': return pick(r, win)

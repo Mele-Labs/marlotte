@@ -95,9 +95,9 @@ export function ownConversation(port: OwnPort, name: string) {
     } finally { reading = false }
   }
   // ---- Unsent words ----
-  // Kept as they are written. Words on their way are kept too, until they are known to have gone.
-  let going = '', kept = 'null', had = false, keeping = false, unkept = false
-  const draft = (): OwnDraft | null => { const text = [going, field.value].filter(Boolean).join('\n'); return text.trim() ? { text, ...(about ? { about } : {}) } : null }
+  // Kept as they are written. Once sent they are main's to keep, until the Engine has them.
+  let kept = 'null', had = false, keeping = false, unkept = false
+  const draft = (): OwnDraft | null => field.value.trim() ? { text: field.value, ...(about ? { about } : {}) } : null
   async function keep() {
     if (keeping || !had) return
     keeping = true
@@ -148,21 +148,22 @@ export function ownConversation(port: OwnPort, name: string) {
     if ((!field.value.trim() && !images.length) || !page) return
     // Sending is reason enough to ask where. The words wait in the box.
     if (!page.project && !await act({ action: 'project' })) return
-    // What it is about stays with the words until they have gone.
-    const text = going = field.value, sent = images, beside = about = tagged()
+    const text = field.value, sent = images, beside = tagged()
     pinned = true
     last = 0
     if (el.dataset.view === 'box') { el.dataset.view = 'whole'; then?.() }
+    // Main writes the words down before it hears that the box no longer holds them.
+    const sending = act({ action: 'send', text, images: sent.map(i => i.src), names: sent.map(i => i.name), ...(beside ? { about: beside } : {}) })
     field.value = ''
     images = []
+    // It went with those words. The next ones are about whatever is open then.
+    say(undefined)
     paintPictures()
     offer()
     controls()
+    if (await sending) return
     // Words that didn't go come back, before anything typed since.
-    const sentOn = await act({ action: 'send', text, images: sent.map(i => i.src), names: sent.map(i => i.name), ...(beside ? { about: beside } : {}) })
-    going = ''
-    // It went with those words. The next ones are about whatever is open then.
-    if (sentOn) return say(about === beside ? undefined : about)
+    if (!about) say(beside)
     field.value = [text, field.value].filter(Boolean).join('\n')
     images = [...sent, ...images]
     paintPictures()
@@ -351,6 +352,7 @@ export function ownConversation(port: OwnPort, name: string) {
       return void reply(row!, { action: 'answer', id, behavior: 'allow', answers })
     }
     if (['allow', 'always', 'deny'].includes(action) && id) return void reply(row!, { action: 'answer', id, behavior: action, message: row!.querySelector<HTMLInputElement>('[data-own-reason]')?.value })
+    if (['again', 'drop'].includes(action) && id) return void reply(row!, { action, id })
     void act({ action }).then(() => { if (action === 'project') field.focus() })
   })
   port.changed(() => { if (shown()) void refresh() })
