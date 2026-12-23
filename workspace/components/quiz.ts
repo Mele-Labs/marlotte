@@ -70,7 +70,7 @@ export type QuizCard = { unread: true } | { questions: number; voyage?: string; 
 export function quizCard(q: QuizCard): string {
   if ('unread' in q) return '<p data-crew-waits>First mate’s questions didn’t come through. Ask for them again.</p>'
   const n = q.questions, given = q.given ?? 0, left = given < n
-  const under = !q.voyage ? 'Open a Voyage to answer. Your answers are recorded there.' : `${given ? `${given} of ${n} answered or skipped · ` : ''}${e(q.title ?? '')}`
+  const under = !q.voyage ? 'Open a Voyage to answer. Your answers are recorded there.' : `${given && left ? `${given} of ${n} answered or skipped · ` : ''}${e(q.title ?? '')}`
   return `<section data-quiz-line data-quiz-card${left ? ' data-open' : ''}><div><p><strong>${left ? n === 1 ? 'A question for you' : `${n} questions for you` : 'Quiz finished'}</strong></p><p class="journey-note">${under}</p></div>`
     + (!q.voyage || (!q.claim && !q.newest) ? '' : `<button type="button"${left ? ' class="primary"' : ''} data-quiz-open="${e(q.voyage)}"${q.claim ? ` data-quiz-press data-quiz-claim="${e(q.claim)}"` : ''}>${!left ? 'See answers' : given ? 'Continue' : 'Answer'}</button>`) + '</section>'
 }

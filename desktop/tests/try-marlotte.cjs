@@ -129,6 +129,22 @@ test.beforeEach(async () => {
 test.afterEach(async () => { sweep(); await wait(500); eject() })
 const it = (what, body) => test(what, { timeout: 300_000 }, body)
 
+it('0. a quiz left halfway, and what was recorded in a Voyage, are there after a new build', async () => {
+  const { quiz } = require('./fixtures/quiz-journal.cjs'), kept = path.join(base, 'fixture.crew-hosts/marlotte/quiz-v1/quiz.json')
+  let app = await open()
+  execFileSync(path.join(base, 'marlotte'), ['--json', '--caller', 'person:owner', 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', 'quiz-voyage', '--input',
+    JSON.stringify({ voyage: 'reminders', kind: 'voyage', level: 'recorded', body: { title: 'Reminders', scope: 'ship', status: 'open' } })], { env: { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: path.join(base, 'fixture') } })
+  await app.until(`document.querySelector('#home-continue')`)
+  await app.quit()
+  fs.mkdirSync(path.dirname(kept), { recursive: true, mode: 0o700 })
+  fs.writeFileSync(kept, JSON.stringify({ version: 1, at: 1, quizzes: [{ id: 'q', voyage: 'reminders', questions: quiz.questions.map(q => ({ several: false, ...q })), answers: [{ skipped: true, tries: [] }, { tries: [] }, { tries: [] }] }] }), { mode: 0o600 })
+  await does('stop'); await does('prepare')
+  app = await open()
+  await app.click('#home-continue')
+  await app.click('#open-quiz')
+  await app.until(`document.querySelector('#quiz-title')?.textContent === 'How should it arrive?'`)
+  await app.quit()
+})
 it('1. one command at a time, and a refused one says what is running and what to do', async () => {
   const preparing = start('prepare')
   await wait(400)
