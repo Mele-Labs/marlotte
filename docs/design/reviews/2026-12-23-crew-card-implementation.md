@@ -17,7 +17,7 @@ The card could show one thing and stand for another, through lookalike letters, 
 
 The code review's last verdict, on `bc2034aa`, was changes required, for finding 8 only. Findings 8 and 9 were fixed after it. First mate reran finding 8's example and seven other paddings on `a94f3264`; the end stayed visible in each. That reviewer has not seen that commit, and that was not a UX review.
 
-The independent UX review of `e2509438` required findings 11 to 15. They are fixed in `fc5b7c64`, which the UX reviewer has not seen.
+The independent UX review of `e2509438` required findings 11 to 15. They are fixed in `fc5b7c64`, which the UX reviewer has not seen. First mate compared pictures of an ordinary file and a padded command in both themes with the prescribed fixes, and read the drawing code: all request text is escaped. On that basis the change lands, with finding 10 open.
 
 ## Findings
 
