@@ -144,6 +144,29 @@ fn only_messaging_in(name: &str, ship: &str, rules: &Value) {
 // ---------------------------------------------------------------------------------------------------------------
 // Tests
 
+/// CI also runs this with serde_json's `preserve_order`, the only build where a key order could show.
+#[test]
+fn rules_are_ordered_and_pinned_the_same_whatever_order_their_keys_were_written_in() {
+    // The same three rules, their keys inserted in different orders. By `id` they would sort the other way round.
+    let mut one = vec![
+        json!({"id":"au_1","scope":"ship:s","mode":"automatic","capability":"threads"}),
+        json!({"id":"au_2","mode":"ask","capability":"external.merge","scope":"ship:s"}),
+        json!({"id":"au_3","capability":"external.merge","mode":"ask","held":true,"scope":"ship:s"}),
+    ];
+    let mut other = vec![
+        json!({"mode":"ask","scope":"ship:s","id":"au_2","capability":"external.merge"}),
+        json!({"scope":"ship:s","held":true,"mode":"ask","id":"au_3","capability":"external.merge"}),
+        json!({"capability":"threads","id":"au_1","scope":"ship:s","mode":"automatic"}),
+    ];
+    preview::sort(&mut one);
+    preview::sort(&mut other);
+    assert_eq!(one, other);
+    let ids: Vec<_> = one.iter().map(|rule| rule["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["au_3", "au_2", "au_1"]);
+    // Fixed: stores hold pins made from this order, and a changed one would retire the cards they belong to.
+    assert_eq!(digest(&json!(one)), "d1c133f3de04da967c689a0154c1bd595a1cb29e00672880e63d70ee84560712");
+}
+
 #[test]
 fn one_call_limits_a_role_and_its_first_binding_matches_the_preview() {
     let f = Fixture::new();
@@ -180,7 +203,7 @@ fn one_call_limits_a_role_and_its_first_binding_matches_the_preview() {
         for rule in card.as_array_mut().unwrap() {
             rule.as_object_mut().unwrap().remove("id");
         }
-        card.as_array_mut().unwrap().sort_by_cached_key(Value::to_string);
+        preview::sort(card.as_array_mut().unwrap());
         assert_eq!(card, shown["after"]);
 
         // Binding, and binding a successor, open only threads.

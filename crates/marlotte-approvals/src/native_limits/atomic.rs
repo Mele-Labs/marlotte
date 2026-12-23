@@ -35,6 +35,8 @@ fn expected(plan: &Limits) -> Value {
         json!({"capability":"threads","scope":"ship:fixture","mode":"automatic",
         "source":"default","new":true,"delegable":false,"held":false,"expired":false,"known":true}),
     );
+    // The Engine's order: by text, every object's keys sorted, whatever serde_json features this build has.
+    rows.iter_mut().for_each(Value::sort_all_objects);
     rows.sort_by_cached_key(Value::to_string);
     Value::Array(rows)
 }

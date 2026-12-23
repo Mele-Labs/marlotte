@@ -2,6 +2,13 @@
 //! The request stores only a fingerprint. Only an authenticated owner sees the preview.
 use super::*;
 
+/// Orders rules by their text with every object's keys sorted. The order is part of what [`digest`] pins, in a claim's
+/// stored `rules_pin` and in a messaging limit's `pin`, so it must be the same in every build of the Engine.
+/// `Value::to_string` is not: a build that turns on serde_json's `preserve_order` writes keys as they were inserted.
+pub(super) fn sort(rules: &mut [Value]) {
+    rules.sort_by_cached_key(|rule| store::canonical("rule", 1, rule));
+}
+
 pub(super) fn rules(db: &Connection, target: &RoleInfo, now: i64) -> Result<Value, EngineError> {
     let rows = auths(
         db,
@@ -30,7 +37,7 @@ pub(super) fn rules(db: &Connection, target: &RoleInfo, now: i64) -> Result<Valu
             "new":true,"delegable":false,"held":false,"expired":false,"known":true}),
         );
     }
-    rules.sort_by_cached_key(Value::to_string);
+    sort(&mut rules);
     Ok(json!({"version":1,"role":target.id,"name":target.name,"ship":target.ship,"rules":rules}))
 }
 

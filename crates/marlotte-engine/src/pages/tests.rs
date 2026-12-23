@@ -576,6 +576,24 @@ fn a_lost_reply_retried_after_a_restart_saves_once() {
     assert_eq!((f.count("page_version"), f.count("page_receipt")), (2, 2));
 }
 
+/// Answering the second change with the first one's reply would tell the owner that text was saved when it was not.
+#[test]
+fn a_key_sent_again_with_another_change_is_refused_by_the_page_receipt_alone() {
+    let f = Fixture::new();
+    let first = ok(f.save("k", create()));
+    let edit = json!({"kind":"edit","page":first["page"],"base":1,"title":"Other","paragraphs":[]});
+    for other in [edit, json!({"kind":"create","title":"Other","paragraphs":[]})] {
+        // Retention forgets the general replay record, which would refuse this first. The Page receipt is kept.
+        f.engine.lock_db().execute("DELETE FROM idempotency", []).unwrap();
+        let reply = f.save("k", other);
+        assert!(reply.result.is_none());
+        assert_eq!(reply.error.unwrap().details["reason"], "idempotency_key_reused");
+        assert_eq!(f.count("idempotency"), 0, "nothing but the receipt could have refused it");
+    }
+    assert_eq!((f.count("page_version"), f.count("page_receipt")), (1, 1));
+    assert_eq!(ok(f.save("k", create())), first, "the first change still gets its own reply");
+}
+
 #[test]
 fn every_operation_denies_agents_unverified_callers_and_other_ships() {
     let f = Fixture::new();
