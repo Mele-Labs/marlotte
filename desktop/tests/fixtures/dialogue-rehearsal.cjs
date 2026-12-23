@@ -14,6 +14,21 @@ let ask,closed=false,posts=0,offline=false,online=true,generation=0
 const ended=Promise.withResolvers(),posted=Promise.withResolvers(),release=Promise.withResolvers()
 exports.posted=posted.promise
 let native, direct, hints=0, opened=0
+// On the second launch, earlier replies may be replayed. Withhold the
+// worker input until the desktop has painted the unanswered fourth request.
+let heldSample, baseline
+exports.nativeDelivery = () => !!direct
+exports.releaseSample = () => {
+  assert.ok(direct && exports.reopened && heldSample && !baseline)
+  baseline={hints,opened,generation}
+  process.stdout.write(heldSample)
+  heldSample=undefined
+}
+exports.confirmDelivery = () => {
+  assert.ok(baseline && hints > baseline.hints && opened === baseline.opened &&
+    generation === baseline.generation && online && !closed)
+  console.log('PASS fresh native hint after unanswered fourth request, same connection, linked worker reply displayed')
+}
 exports.enroll=({home,repo,dialogueStorage,nativeFixture})=>{
   const settings={home,repo,ship:'marlotte'}
   const state=require('./crew-state.cjs')
@@ -185,7 +200,9 @@ function exerciseReview(win,journal,storage,workKey){
       }finally{fs.closeSync(fd)}
     })
     unchanged()
-    process.stdout.write('PUBLIC-SAMPLE '+JSON.stringify([id,sources])+'\n')
+    const transfer='PUBLIC-SAMPLE '+JSON.stringify([id,sources])+'\n'
+    if(direct)heldSample=transfer
+    else process.stdout.write(transfer)
   }
   let receipt
   async function verify(){

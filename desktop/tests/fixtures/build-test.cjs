@@ -118,8 +118,16 @@ async function reopened(win,{evaluate,until,click,box,field,painted}){
   await evaluate(field+'.focus()')
   await wc.insertText(prepared.question)
   await click('[data-voyage-contact] [data-crew-action=send]')
+  if(driver.nativeDelivery()){
+    await until(texts+'.length===7 && '+receipts+'.length===4 && '+field+'.value==="" && !'+field+'.readOnly')
+    assert.equal(await evaluate(texts+'[6].innerText'),'You\n'+prepared.question)
+    assert.notEqual(await evaluate(receipts+'.at(-1)'),'replied')
+    await painted()
+    driver.releaseSample()
+  }
   await until(texts+'.length===8 && '+receipts+'.length===4 && '+linked+' && '+field+'.value==="" && !'+field+'.readOnly')
   await painted()
+  if(driver.nativeDelivery())driver.confirmDelivery()
   fs.writeFileSync(base+'/answer.png',(await wc.capturePage()).toPNG())
   const review=await prepared.present()
   const step='document.querySelector("[data-view=step]")'
