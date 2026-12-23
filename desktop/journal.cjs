@@ -287,7 +287,7 @@ function fold(voyage, brief, journal, check) {
       need(text(b.question, 4096) && text(b.resolution, 4096) && maybe(b.source, 1024))
       // The plan its question named, as an answer can be recorded just as that plan is replaced.
       const question = journal.partial ? undefined : byId.get(x.supersedes), about = question && planOf(question, journal.all)
-      return { question: b.question, resolution: b.resolution, said: b.source, ...source(x), ...(about ? { asked: x.supersedes, plan: about } : {}) }
+      return { question: b.question, resolution: b.resolution, said: b.source, ...source(x), ...(x.supersedes ? { asked: x.supersedes } : {}), ...(about ? { plan: about } : {}) }
     }).reverse()
   let handoff
   if (brief.handoff) {
@@ -600,8 +600,8 @@ async function open(pkg, handle, broadcast, options = {}) {
   const sitting = Sitting?.open(cfg, {
     // The whole journal, as the observer, for the check that an answer is still wanted.
     read: voyage => entries(cfg, voyage).catch(error => { throw error instanceof Unreachable ? new Sitting.Offline() : error }),
-    // A new record is read back at once; any other change only redraws.
-    changed: state => { if (!closed) { broadcast('voyage-changed'); if (state === 'recorded') void refresh(true) } },
+    // A new record is read back at once, and so is what made an answer stale; any other change only redraws.
+    changed: state => { if (!closed) { broadcast('voyage-changed'); if (state === 'recorded' || state === 'stale') void refresh(true) } },
   })
 
   // Main-only selection lifetime. This pins what was observed, never grants

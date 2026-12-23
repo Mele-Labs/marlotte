@@ -44,7 +44,8 @@ type Step = Source & { checkHistoryUnavailable?: boolean; messageKey?: string; i
 // `seq` is the decision entry's place in the journal, when the host read the entry.
 type Decision = Source & { entry: string; seq?: number; question: string; recommendation?: string; waiting?: string; options: string[]; plan?: AskedPlan }
 // The plan a decision names, when it names one: whether it is still in force, or isn't in the journal at all.
-type AskedPlan = { entry: string; revision?: number; missing?: boolean; current: boolean }
+// `changed` is when the plan that replaced it was recorded.
+type AskedPlan = { entry: string; revision?: number; missing?: boolean; current: boolean; changed?: string }
 // One of the owner's answers, as the host holds it. `said` is the owner's own words.
 export type Sitting = {
   state: 'sending' | 'held' | 'unknown' | 'unchecked' | 'recorded' | 'refused' | 'stale'
@@ -56,6 +57,8 @@ export type Sitting = {
   reason?: string
   // Unchecked for good: the journal is too long to check, so it won't be tried again.
   final?: boolean
+  // When an answer was found stale.
+  at?: string
   // The decision as it was shown when answered, so its card keeps its shape once it leaves the open list.
   decision?: Decision
 }
@@ -700,27 +703,49 @@ const refusal = new Map([
 const pressed = (p: Sitting) => p.state === 'recorded' ? 'Recorded'
   : p.state === 'sending' ? 'Recording…'
   : p.state === 'unknown' ? 'Checking whether it was recorded…'
+  : p.reason === 'earlier_recorded' ? 'Earlier answer recorded'
   : p.final || p.state === 'stale' ? 'Not recorded' : 'Not recorded yet'
 
 // Why the host recorded nothing for an answer about a plan, by its reason.
 const planStale = new Map([
   ['plan_replaced', 'The plan changed before your answer was recorded.'],
-  ['plan_missing', 'The plan this question names can’t be found in this journal.'],
+  ['plan_missing', 'Its plan can’t be found, so you can’t answer this here.'],
 ])
-const planNote = (p?: AskedPlan) => !p || p.current ? '' : p.missing ? 'Its plan can’t be found' : `About plan revision ${p.revision}, since replaced`
+const planGone = 'Its plan can’t be found', planChanged = 'The plan changed'
+const planNote = (p?: AskedPlan) => !p || p.current ? '' : p.missing ? planGone : `About plan revision ${p.revision}, since replaced`
 const askedPlan = (v: Ready, entry: string) => v.decisions.find(d => d.entry === entry)?.plan ?? v.decided.find(d => d.asked === entry)?.plan
 // A question whose plan is no longer in force is still open, but the owner can't answer it here.
 const outrun = (v: Ready, d: Decision) => !!v.sitting && d.plan?.current === false
-// Pressed, but not recorded, and open to answer again: refused, or outrun by a plan while its own is now back in force.
-const reopened = (d: Decision, p: Sitting) => p.state === 'refused' ||
-  (p.state === 'stale' && planStale.has(p.reason ?? '') && d.plan?.current === true)
+// Pressed, but not recorded, and open to answer again: refused, or outrun by a plan while its own is now back in
+// force. A journal read before the answer went stale still shows the old plan, so it can't say that.
+const reopened = (v: Ready, d: Decision, p: Sitting) => p.state === 'refused' ||
+  (p.state === 'stale' && planStale.has(p.reason ?? '') && d.plan?.current === true && !(p.at && v.read < p.at))
+// When the plan a question names was replaced, when the journal says.
+const changedAt = (p?: AskedPlan) => p?.changed && when(p.changed) ? ` Changed ${when(p.changed)}.` : ''
+
+// What became of an answer that something overtook: the owner's own earlier answer, quoted from the record
+// and never guessed, or a newer plan. The journal is read again just after the record lands. A long answer
+// goes under the line, as `more`.
+type Over = { text: string; more?: string }
+function overtaken(v: Ready, entry: string, p?: Sitting): Over | undefined {
+  if (p?.state !== 'stale') return undefined
+  if (planStale.has(p.reason ?? '')) return { text: '<strong>Not recorded.</strong> ' + planStale.get(p.reason!) + changedAt(askedPlan(v, entry)) }
+  if (p.reason !== 'earlier_recorded') return undefined
+  const first = v.decided.find(d => d.asked === entry)?.resolution
+  if (first && !folds(first)) return { text: `<strong>Your earlier answer was recorded:</strong> “${e(first)}”. This one wasn’t.` }
+  if (first) return { text: '<strong>Your earlier answer was recorded.</strong> This one wasn’t.',
+    more: '<p data-said-label>Your earlier answer</p>' + quoted('“' + e(first) + '”', first, entry + '-first') }
+  return { text: v.decisions.some(d => d.entry === entry) ? '<strong>Your earlier answer was recorded.</strong> This one wasn’t.'
+    : '<strong>Your earlier answer was recorded,</strong> but it can’t be read here. This one wasn’t.' }
+}
 
 // What became of an answer. Recorded is all it ever says: a record starts,
 // stops and verifies nothing. `quote` is off when a checked option already shows it.
 // `newer` is an accept or send-back pressed for a handback that a newer one has replaced.
 // `again` is an accept never sent whose handback still waits on the owner, or an answer whose plan is back in force.
 // Only a recorded accept or send-back is labelled as one; until then the words are just quoted.
-function outcome(p: Sitting, key: string, quote = true, newer = false, again = false): string {
+// `over` is what overtook the answer, in place of the usual text.
+function outcome(p: Sitting, key: string, quote = true, newer = false, again = false, over?: Over): string {
   const said = '“' + e(p.said) + '”'
   const accept = p.kind === 'acceptance', back = p.kind === 'return'
   const text = {
@@ -732,19 +757,19 @@ function outcome(p: Sitting, key: string, quote = true, newer = false, again = f
     recorded: '<strong>Recorded.</strong>' + (back ? ' This doesn’t start the work again.' : ''),
     refused: '<strong>Not recorded.</strong> The Engine refused it' + (refusal.get(p.reason ?? '') ?? '.'),
     stale: '<strong>Not recorded.</strong> ' + (newer ? 'A newer result arrived first.'
-      : again ? accept ? 'Accept it again if you still mean it.' : 'The plan this question names is in force again, so you can still answer.'
-      : p.reason === 'earlier_recorded' ? 'Your earlier answer was recorded first.'
-      : planStale.get(p.reason ?? '')
-      ?? (accept || back ? 'This was already accepted or sent back, or is no longer open.' : 'This was already answered elsewhere.')),
+      : again ? accept ? 'Accept it again if you still mean it.' : p.reason === 'plan_missing' ? 'Its plan is back in this journal. You can answer again.' : 'The plan changed, then changed back. You can answer again.'
+      : (accept || back ? 'This was already accepted or sent back, or is no longer open.' : 'This was already answered elsewhere.')),
   }[p.state]
-  return `<p data-sitting-state="${p.state}"${p.final ? ' data-final' : ''} role="status" tabindex="-1">${text}</p>
-    ${quote ? quoted((p.state !== 'recorded' ? '' : accept ? 'Accepted: ' : back ? 'Sent back: ' : '') + said, p, key) : ''}`
+  return `<p data-sitting-state="${p.state}"${p.final ? ' data-final' : ''} role="status" tabindex="-1">${over?.text ?? text}</p>
+    ${quote && over?.more ? over.more : ''}${quote && p.kind === 'decision' && p.state === 'stale' ? unsent : ''}${quote ? quoted((p.state !== 'recorded' ? '' : accept ? 'Accepted: ' : back ? 'Sent back: ' : '') + said, p.said, key) : ''}`
 }
 
 // The owner's words as recorded. A long answer shows its first lines, the rest one press away.
 const LONG = 280
-function quoted(html: string, p: Sitting, key: string): string {
-  if (p.said.length <= LONG && p.said.split('\n').length <= 3) return `<p data-said>${html}</p>`
+const folds = (said: string) => said.length > LONG || said.split('\n').length > 3
+const unsent = '<p data-said-label>Your unsent words</p>'
+function quoted(html: string, said: string, key: string): string {
+  if (!folds(said)) return `<p data-said>${html}</p>`
   return `<details data-said data-evidence="said-${e(key)}"><summary><span>${html}</span><span data-more>Show all</span><span data-less>Show less</span></summary></details>`
 }
 
@@ -768,8 +793,8 @@ function answer(d: Decision, mine: Sitting | undefined, open: boolean): string {
   return `<form data-answer="${id}" aria-labelledby="q-${id}">
     ${group}
     <label for="answer-${id}-text">${options ? 'Or in your words' : 'Your answer'}</label>
-    <textarea id="answer-${id}-text" rows="2" data-draft>${mine?.state === 'stale' && chosen < 0 ? e(mine.said) : ''}</textarea>
-    ${mine ? outcome(mine, d.entry, chosen < 0, false, true) : ''}
+    <textarea id="answer-${id}-text" rows="2" data-draft>${mine && chosen < 0 ? e(mine.said) : ''}</textarea>
+    ${mine ? outcome(mine, d.entry, false, false, true) : ''}
     <button type="button" data-sitting="${id}" data-sitting-action="answer" aria-keyshortcuts="Meta+Enter">${recordLabel}</button>
   </form>`
 }
@@ -981,7 +1006,7 @@ export function oldestFirst<T extends { seq?: number; at?: string }>(list: T[]):
 type Ready = Extract<JournalView, { state: 'ready' }>
 type Need = { seq?: number; at?: string } & ({ decision: Decision } | { step: Step; n: number; a: Assignment; mine?: Sitting; earlier: boolean })
 function needs(v: Ready): { open: Need[]; settled: Need[] } {
-  const isOpen = (d: Decision) => !outrun(v, d) && (!v.sitting?.[d.entry] || reopened(d, v.sitting[d.entry]))
+  const isOpen = (d: Decision) => !outrun(v, d) && (!v.sitting?.[d.entry] || reopened(v, d, v.sitting[d.entry]))
   const open: Need[] = [], settled: Need[] = []
   for (const d of v.decisions.filter(yours)) (isOpen(d) ? open : settled).push({ seq: d.seq, at: d.at, decision: d })
   v.steps.forEach((step, n) => {
@@ -1029,12 +1054,12 @@ type SittingRow = { d: Decision; state: RowState; open: boolean }
 function sittingRows(v: Ready): SittingRow[] {
   return oldestFirst(v.decisions.filter(yours)).flatMap((d): SittingRow[] => {
     const p = v.sitting?.[d.entry]
-    const state: RowState | undefined = !p ? (outrun(v, d) ? 'outrun' : 'waiting')
+    const state: RowState | undefined = !p || p.state === 'refused' && outrun(v, d) ? (outrun(v, d) ? 'outrun' : 'waiting')
       : p.state === 'sending' || p.state === 'unknown' ? 'recording'
       : p.state === 'held' || (p.state === 'unchecked' && !p.final) ? 'held'
       : p.state === 'refused' || p.state === 'unchecked' || planStale.has(p.reason ?? '') ? 'refused' : undefined
     // Refused, it is open again. Unchecked for good, it is listed as not recorded, and can't be sent again.
-    return state ? [{ d, state, open: !outrun(v, d) && (!p || reopened(d, p)) }] : []
+    return state ? [{ d, state, open: !outrun(v, d) && (!p || reopened(v, d, p)) }] : []
   })
 }
 
@@ -1092,14 +1117,14 @@ export function sittingFocus(v: JournalView | null, entry?: string): string {
 // What became of an answer, for the page to say when focus moves on from its card.
 export function sittingOutcome(v: JournalView | null, entry: string): string {
   const p = v?.state === 'ready' ? v.sitting?.[entry] : undefined
-  return p ? outcome(p, entry, false) : ''
+  return p && v?.state === 'ready' ? outcome(p, entry, false, false, false, overtaken(v, entry, p)) : ''
 }
 
 // One glyph means one thing: a decision waiting on the owner takes the decision diamond, as
 // in the rail and Needs you; the ring is only "not started" (UX Principal, v28 glyph table).
 const rowGlyph: Record<RowState, [string, string]> = {
   waiting: [diamond, ''], recording: [icon('pending'), 'Recording'], held: [icon('pause'), 'Not recorded yet'], refused: [icon('refused'), 'Not recorded'],
-  outrun: [diamond, 'Can’t be answered'],
+  outrun: [icon('blocked'), 'Can’t be answered'],
 }
 
 // Explain, Discuss, Clarify and Dismiss on the chosen decision, with the same subject, drafts and
@@ -1121,11 +1146,15 @@ function sittingCard(v: Ready, entry: string, talk?: Talk): string {
   const p = v.sitting?.[entry]
   const listed = v.decisions.find(d => d.entry === entry)
   const d = listed ?? (p?.decision?.entry === entry ? p.decision : undefined)
-  if (!d) return p ? `<article data-decision="${e(entry)}" data-sitting-card><h2>${e(p.question ?? '')}</h2>${outcome(p, entry)}</article>` : ''
+  const over = overtaken(v, entry, p)
+  if (!d) return p ? `<article data-decision="${e(entry)}" data-sitting-card><h2>${e(p.question ?? '')}</h2>${outcome(p, entry, true, false, false, over)}</article>` : ''
   const id = e(d.entry)
   const asks = !!v.sitting && yours(d)
   const plan = askedPlan(v, entry), past = outrun(v, d) && (!p || p.state === 'refused')
-  const free = !p || reopened(d, p), outran = past || (!free && planStale.has(p?.reason ?? ''))
+  const free = !p || reopened(v, d, p), outran = past || (!free && planStale.has(p?.reason ?? ''))
+  // Overtaken, there is nothing left to choose: no options, no recommendation, only what happened and the owner's words.
+  const closed = outran || (!!over && !free), missing = past ? plan?.missing : p?.reason === 'plan_missing'
+  const next = outran && !missing ? sittingRows(v).find(r => r.open && r.d.plan?.current)?.d.entry : undefined
   const open = asks && !!listed && !past && free
   // Open under Needs you is open here: still waiting, or not recorded and open again; read only, anything waiting.
   const pending = yours(d) && !!listed && !past && free
@@ -1133,14 +1162,16 @@ function sittingCard(v: Ready, entry: string, talk?: Talk): string {
   return `<article data-decision="${id}" data-sitting-card aria-labelledby="q-${id}">
     <h2 id="q-${id}" tabindex="-1">${e(d.question)}</h2>
     <p data-source>${meta([shared ? '' : source(d), d.at && when(d.at) ? 'Asked ' + when(d.at) : ''])}</p>
-    ${d.recommendation && recommended(d) < 0 ? '<p data-recommendation>Recommended: ' + e(d.recommendation) + '</p>' : ''}
-    ${past ? '<p role="status">' + (plan?.missing ? '<strong>Its plan can’t be found.</strong> This question names a plan that isn’t in this journal, so it can’t be answered here.'
-      : `<strong>The plan changed.</strong> This question is about revision ${plan?.revision}, which has been replaced, so it can’t be answered here.`) + '</p>' : ''}
-    ${asks ? answer(d, p, open) : d.options.length ? '<ul>' + d.options.map((o, i) => '<li>' + e(o) + mark(d, i) + '</li>').join('') + '</ul>' : ''}
+    ${!closed && d.recommendation && recommended(d) < 0 ? '<p data-recommendation>Recommended: ' + e(d.recommendation) + '</p>' : ''}
+    ${past ? '<p data-sitting-state="outrun" role="status" tabindex="-1">' + (missing ? '<strong>Its plan can’t be found, so you can’t answer this here.</strong>'
+      : `<strong>The plan changed, so this question no longer applies.</strong>${changedAt(plan)}`) + '</p>' : ''}
+    ${closed ? past ? '' : outcome(p!, entry, true, false, false, over) : asks ? answer(d, p, open) : d.options.length ? '<ul>' + d.options.map((o, i) => '<li>' + e(o) + mark(d, i) + '</li>').join('') + '</ul>' : ''}
     ${p?.state === 'recorded' && planNote(plan) ? '<p class="journey-note">' + planNote(plan) + '</p>' : ''}
-    ${past ? `<div data-answer="${id}" data-kept><label for="answer-${id}-text">Your words, not recorded</label><textarea id="answer-${id}-text" rows="2" placeholder=" " readonly data-draft></textarea></div>` : ''}
-    ${outran ? `<button type="button" data-slug="${e(v.voyage.slug)}">See the current plan</button>` : ''}
-    ${asks && !outran ? '<p class="journey-note" data-asserted>Marlotte records this as your answer. Work won’t start or stop when you answer.</p>' : ''}
+    ${past && p && d.options.includes(p.said) ? unsent + quoted('“' + e(p.said) + '”', p.said, entry) : ''}
+    ${past ? `<div data-answer="${id}" data-kept><label for="answer-${id}-text">Your unsent words</label><textarea id="answer-${id}-text" rows="2" placeholder=" " readonly data-draft>${p && !d.options.includes(p.said) ? e(p.said) : ''}</textarea></div>` : ''}
+    ${next ? `<button type="button" data-open-sitting="${e(next)}">Open the new plan’s question</button>`
+      : outran ? `<button type="button" data-slug="${e(v.voyage.slug)}">${missing ? 'Open Voyage' : 'See the current plan'}</button>` : ''}
+    ${asks && !closed ? '<p class="journey-note" data-asserted>Marlotte records this as your answer. Work won’t start or stop when you answer.</p>' : ''}
     ${talked}
   </article>`
 }
@@ -1174,7 +1205,7 @@ export function sittingHTML(v: JournalView | null, chosen?: string, unfolded = f
     <ol id="sitting-list" data-sitting-list aria-label="Open decisions"${unfolded ? ' data-unfolded' : ''}>${rows.map(r => {
       const [glyph, word] = rowGlyph[r.state]
       const here = r === shown
-      return `<li><button type="button" data-choose="${e(r.d.entry)}" data-row-state="${r.state}" tabindex="${here ? 0 : -1}"${here ? ' aria-current="true"' : ''}>${glyph}<span>${e(r.d.question)}</span>${word ? `<span class="visually-hidden">, ${word}</span>` : ''}</button></li>`
+      return `<li><button type="button" data-choose="${e(r.d.entry)}" data-row-state="${r.state}" tabindex="${here ? 0 : -1}"${r.d.entry === pick ? ' aria-current="true"' : ''}>${glyph}<span>${e(r.d.question)}</span>${word ? `<span class="visually-hidden">, ${word}</span>` : ''}</button></li>`
     }).join('')}</ol>`
     : nothing(v)
   const card = pick ? sittingCard(v, pick, talk) : ''
@@ -1626,7 +1657,15 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
   const gone = Object.entries(sitting ?? {}).filter(([k, p]) => p.kind === 'decision' && !v.decisions.some(d => d.entry === k))
   // When every record came the same way, say it once under the title instead of on each row.
   const shared = sharedSource(records(v))
-  const stood = (entry: string, p?: Sitting) => [p ? pressed(p) : '', planNote(askedPlan(v, entry))].filter(Boolean).join(' · ')
+  const stood = (entry: string, p?: Sitting) => {
+    const plan = askedPlan(v, entry)
+    if (p?.reason === 'earlier_recorded') return pressed(p)
+    if (p?.state === 'recorded') return [pressed(p), planNote(plan)].filter(Boolean).join(' · ')
+    // Its plan gone, an answer will never be sent.
+    const over = planStale.has(p?.reason ?? '') ? p!.reason === 'plan_missing' ? planGone : planChanged
+      : plan?.current === false ? plan.missing ? planGone : planChanged : ''
+    return [p ? over && p.state === 'refused' ? 'Not recorded' : pressed(p) : '', over].filter(Boolean).join(' · ')
+  }
   const card = (x: Need): Card => 'decision' in x
     ? { entry: x.decision.entry, question: x.decision.question, open: 'data-open-sitting',
         note: settled.includes(x) ? stood(x.decision.entry, sitting![x.decision.entry]) : x.decision.recommendation ? 'Recommended: ' + e(x.decision.recommendation) : '' }

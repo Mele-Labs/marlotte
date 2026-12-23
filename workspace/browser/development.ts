@@ -2434,24 +2434,30 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         views.review.hidden = view?.state !== 'ready'
         // An answer pressed in the Sitting: once the Engine says what became of it, focus
         // moves to the next open decision, or to "Nothing needs you", and the outcome is said.
-        // Refused, it stays where it is, its option still chosen.
+        // Refused, it stays where it is, its option still chosen, and so does one the owner's
+        // earlier answer beat: focus goes to what the card says of it.
         const pressed = advancing && view?.state === 'ready' ? view.sitting?.[advancing] : undefined
-        let onward: string | undefined
+        let onward: string | undefined, message = false
         if (advancing && view?.state === 'ready' && pressed?.state !== 'sending' && pressed?.state !== 'unknown') {
-          if (pressed?.state !== 'refused' && place.view === 'sitting' && !pane.hidden && pane.contains(document.activeElement)) {
-            const next = sittingNext(view)
-            if (next) place = { view: 'sitting', chosen: next }
-            onward = sittingFocus(view, next)
-            const told = document.createElement('div')
-            told.innerHTML = sittingOutcome(view, advancing)
-            // With none left, the answered card stays in view and already reads its outcome,
-            // so it is said to assistive technology only.
-            say(told.textContent ?? '', !next)
+          const stay = pressed?.state === 'refused' || pressed?.reason === 'earlier_recorded'
+          if (place.view === 'sitting' && !pane.hidden && pane.contains(document.activeElement)) {
+            if (stay) message = place.chosen === advancing
+            else {
+              const next = sittingNext(view)
+              if (next) place = { view: 'sitting', chosen: next }
+              onward = sittingFocus(view, next)
+              const told = document.createElement('div')
+              told.innerHTML = sittingOutcome(view, advancing)
+              // With none left, the answered card stays in view and already reads its outcome,
+              // so it is said to assistive technology only.
+              say(told.textContent ?? '', !next)
+            }
           }
           advancing = undefined
         }
         render(view)
         if (onward) document.getElementById(onward)?.focus()
+        else if (message) pane.querySelector<HTMLElement>('[data-sitting-card] [data-sitting-state]')?.focus()
         return
       }
       const html = data && 'steps' in data ? crewUpdates(data) : ''
@@ -2605,7 +2611,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       const wasInside = pane.contains(document.activeElement)
       const top = main.scrollTop
       for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]'))
-        drafts.set(field.id, field instanceof HTMLInputElement ? field.checked : field.value)
+        // One the owner hasn't touched keeps following what is drawn, such as words put back in it.
+        if (drafts.has(field.id) || (field instanceof HTMLInputElement ? field.checked !== field.defaultChecked : field.value !== field.defaultValue))
+          drafts.set(field.id, field instanceof HTMLInputElement ? field.checked : field.value)
       const active = document.activeElement as HTMLElement | null
       const focusedField = wasInside ? active?.id : ''
       // A discussion draft being written keeps its selection and scroll through a refresh.
@@ -2650,8 +2658,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         el.scrollTop = saved.top
         if (saved.focused) focusedPatch = el
       }
-      const again = focusedPatch || (focusedField && document.getElementById(focusedField) && pane.querySelector<HTMLElement>('#' + CSS.escape(focusedField)))
+      // An empty field kept from a question the plan outran isn't shown, so it can't take focus.
+      const field = focusedField ? pane.querySelector<HTMLElement>('#' + CSS.escape(focusedField)) : null
+      const again = focusedPatch || (field?.getClientRects().length && field)
         || (card && pane.querySelector<HTMLElement>(card + ' [data-sitting-state]'))
+        // "Nothing needs you" is gone because the question on show is open again: to what its card says.
+        || (focusedField === 'sitting-nothing' && pane.querySelector<HTMLElement>('[data-sitting-card] [data-sitting-state]'))
         || reviewFocus
         || (focusedKey && pane.querySelector<HTMLElement>(`details[data-evidence="${CSS.escape(focusedKey)}"] > summary`))
       if (again) again.focus({ preventScroll: true })

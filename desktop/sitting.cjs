@@ -41,15 +41,19 @@ const exactly = (o, keys) => o && typeof o === 'object' && !Array.isArray(o) &&
 // The plan a decision asks about: the plan entry one of its refs names by its
 // exact id. `current` while that is the plan in force, which the Engine takes to
 // be the live one with the highest revision, then the newest. A decision that
-// names no plan has none, and no plan can make its answer stale.
+// names no plan has none, and no plan can make its answer stale. `changed` is when
+// the plan that replaced it was recorded, when the journal says.
 function planOf(decision, all) {
   const newest = plans => plans.reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined)
   const plans = all.filter(x => x.kind === 'plan')
   const missing = decision.refs?.find(r => r.id?.startsWith('ve_') && !all.some(x => x.id === r.id))
   if (missing) return { entry: missing.id, missing: true, current: false }
   const named = newest(plans.filter(p => decision.refs?.some(r => r.id === p.id)))
-  return named && { entry: named.id, revision: named.body.revision,
-    current: newest(plans.filter(p => !all.some(x => x.supersedes === p.id))) === named }
+  if (!named) return
+  const current = newest(plans.filter(p => !all.some(x => x.supersedes === p.id))) === named
+  const inForce = upto => newest(plans.filter(p => p.seq <= upto && !plans.some(x => x.supersedes === p.id && x.seq <= upto)))
+  const changed = current ? undefined : plans.findLast(p => p.seq > named.seq && inForce(p.seq - 1) === named)?.recorded_at
+  return { entry: named.id, revision: named.body.revision, current, ...(changed ? { changed } : {}) }
 }
 
 // The only three records this app may write, field for field.
@@ -168,10 +172,20 @@ function open(binding, { read, changed }) {
   let busy = Promise.resolve(), looking
   const looked = new WeakMap()
 
+  // Written down first, so a write that fails changes nothing here.
   const update = (action, change) => {
-    Object.assign(action, change, { at: new Date().toISOString() })
-    save(actions)
+    const next = { ...action, ...change, at: new Date().toISOString() }
+    save(actions.map(a => a === action ? next : a))
+    Object.assign(action, next)
     changed(action.state)
+  }
+  // How a try that failed ended. If that can't be written down either, it is kept
+  // and shown from memory, and written with the next change.
+  const end = (action, change) => {
+    try { update(action, change) } catch {
+      Object.assign(action, change)
+      changed(action.state)
+    }
   }
 
   // Whether the target still waits on the owner, from a fresh read of the whole
@@ -211,17 +225,18 @@ function open(binding, { read, changed }) {
 
   // A stale answer reached the journal after all. A newer one to the same question then comes second.
   function landed(action, entry) {
-    update(action, { state: 'recorded', reason: undefined, entry: entry.id, seq: entry.seq })
     for (const a of actions.filter(x => x !== action && x.target === action.target && x.state === 'stale')) update(a, { reason: 'earlier_recorded' })
+    update(action, { state: 'recorded', reason: undefined, entry: entry.id, seq: entry.seq })
   }
 
   // A stale answer that was sent may still reach the journal late. It is only looked up, never
   // sent again, and only so often. It waits outside the queue, so it never holds up a press.
   async function look() {
     for (const a of actions.filter(x => x.state === 'stale' && x.tried && (looked.get(x) ?? 0) < LOOKUPS)) {
-      looked.set(a, (looked.get(a) ?? 0) + 1)
       const entry = await reconcile(a).catch(() => undefined)
-      if (entry && actions.includes(a)) landed(a, entry)
+      if (!entry) looked.set(a, (looked.get(a) ?? 0) + 1)
+      // Found but not written down, it stays stale and is found again.
+      else if (actions.includes(a)) try { landed(a, entry) } catch {}
     }
   }
 
@@ -234,7 +249,10 @@ function open(binding, { read, changed }) {
     try {
       if (action.tried) {
         const found = await reconcile(action)
-        if (found) return update(action, { state: 'recorded', entry: found.id, seq: found.seq })
+        if (found) {
+          sent = true
+          return update(action, { state: 'recorded', entry: found.id, seq: found.seq })
+        }
       }
       for (const a of actions.filter(x => x !== action && x.target === action.target && x.tried)) {
         const found = await reconcile(a)
@@ -244,8 +262,8 @@ function open(binding, { read, changed }) {
       }
       const { waits, reason } = await current(action)
       if (!waits) return update(action, { state: 'stale', reason })
-      sent = true
       update(action, { state: 'sending', tried: true })
+      sent = true
       const result = await call(binding, 'voyage.record', action.input, action.key)
       need(id(result.id) && Number.isSafeInteger(result.seq))
       update(action, { state: 'recorded', entry: result.id, seq: result.seq })
@@ -253,16 +271,16 @@ function open(binding, { read, changed }) {
       // Not sent this time. An unknown outcome stays unknown until its key is
       // looked up; otherwise the Engine was away, or the check couldn't be made.
       // A journal too long to check stays unchecked for good, and isn't tried again.
-      if (!sent) return update(action, before === 'unknown' ? { state: 'unknown' } : e instanceof Offline ? { state: 'held' }
+      if (!sent) return end(action, before === 'unknown' ? { state: 'unknown' } : e instanceof Offline ? { state: 'held' }
         : { state: 'unchecked', ...(e instanceof Unreadable ? { final: true } : {}) })
-      if (e instanceof Offline) update(action, { state: 'held' })
+      if (e instanceof Offline) end(action, { state: 'held' })
       // Answered elsewhere between the check and the send: the Engine's own check says so.
       // A return also meets an acceptance, or a corrected handback, recorded in between.
       // Refused, it can't reach the journal late, so it no longer counts as sent.
       else if (e instanceof Refusal && (e.code === 'already_superseded' || (action.input.kind === 'return' &&
-        (e.code === 'already_accepted' || (e.code === 'bad_input' && e.field === 'body.handback'))))) update(action, { state: 'stale', tried: undefined })
-      else if (e instanceof Refusal) update(action, { state: 'refused', reason: e.code })
-      else update(action, { state: 'unknown' })
+        (e.code === 'already_accepted' || (e.code === 'bad_input' && e.field === 'body.handback'))))) end(action, { state: 'stale', tried: undefined })
+      else if (e instanceof Refusal) end(action, { state: 'refused', reason: e.code })
+      else end(action, { state: 'unknown' })
     }
   }
 
@@ -307,11 +325,11 @@ function open(binding, { read, changed }) {
       permitted(input)
       // Written down, with its key, before anything is sent.
       // An earlier answer that was sent stays, to be looked up before this one goes.
-      actions = actions.filter(a => a.target !== r.target || (r.action === 'answer' && a.state === 'stale' && a.tried))
+      const kept = actions.filter(a => a.target !== r.target || (r.action === 'answer' && a.state === 'stale' && a.tried))
       const action = { key: 'desktop-' + randomUUID(), target: r.target, input, state: 'sending', at: new Date().toISOString(),
         ...(shown ? { shown } : {}), ...(handback ? { handback } : {}) }
-      actions.push(action)
-      save(actions)
+      save([...kept, action])
+      actions = [...kept, action]
       changed()
       void serial(() => deliver(action))
       return action.key
@@ -331,7 +349,7 @@ function open(binding, { read, changed }) {
         state: a.state, kind: a.input.kind,
         said: { decision: a.input.body.resolution, acceptance: a.input.body.judgment, return: a.input.body.reason }[a.input.kind],
         ...(a.handback ? { handback: a.handback } : {}),
-        question: a.input.body.question, ...(a.reason ? { reason: a.reason } : {}), ...(a.final ? { final: true } : {}), ...(a.shown ? { decision: a.shown } : {}),
+        question: a.input.body.question, ...(a.reason ? { reason: a.reason } : {}), ...(a.final ? { final: true } : {}), ...(a.state === 'stale' ? { at: a.at } : {}), ...(a.shown ? { decision: a.shown } : {}),
       }]))
     },
   }
