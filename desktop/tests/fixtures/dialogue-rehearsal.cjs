@@ -7,13 +7,13 @@ const events=new EventEmitter()
 exports.focus=new EventEmitter()
 assert.ok(['initial','reopen'].includes(process.env.DIALOGUE_PHASE))
 exports.reopened=process.env.DIALOGUE_PHASE==='reopen'
-let ask,closed=false,posts=0,offline=false
+let ask,closed=false,posts=0,offline=false,online=true,generation=0
 const ended=Promise.withResolvers(),posted=Promise.withResolvers(),release=Promise.withResolvers()
 exports.posted=posted.promise
-exports.enroll=({home,repo})=>{
+exports.enroll=({home,repo,dialogueStorage})=>{
   const settings={home,repo,ship:'marlotte'}
   const state=require('./crew-state.cjs')
-  const storage={...settings,...state.stage(settings)}
+  const storage={...dialogueStorage,...settings}
   state.verify(storage)
   return storage
 }
@@ -22,7 +22,9 @@ exports.subscribe=(fn,online)=>{
   events.on('connection',online)
   return ()=>{closed=true;events.off('posted',fn);events.off('connection',online)}
 }
-exports.target=async(storage,workKey)=>{
+exports.target=async(storage,journal)=>{
+  const workKey=journal.dialogueKey()
+  if(exports.reopened)exports.review=win=>exerciseReview(win,journal,storage,workKey)
   assert.match(workKey,/^[a-f0-9]{64}$/)
   const pending=[]
   ask=(command,prefix)=>new Promise((resolve,reject)=>{
@@ -35,8 +37,8 @@ exports.target=async(storage,workKey)=>{
   })
   require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
     if(line.startsWith('WAKE ')) events.emit('posted',line.slice(5))
-    else if(line.startsWith('DISCONNECTED ')) events.emit('connection',false)
-    else if(line==='CONNECTED') events.emit('connection',true)
+    else if(line.startsWith('DISCONNECTED ')){online=false;generation++;events.emit('connection',false)}
+    else if(line==='CONNECTED'){online=true;events.emit('connection',true)}
     else if(/^(SEAT|RESULT|DONE|REFUSED) /.test(line)) pending.shift()(line)
   })
   function unavailable(){
@@ -80,3 +82,55 @@ exports.finish=async()=>{
   await assert.rejects(ask('start','SEAT '),/Engine closed/)
 }
 exports.detached=()=>closed && !exports.focus.listenerCount('focus')
+
+// Test owner only. A chat message never chooses a path, a proposed byte,
+// the reviewer, the decision or an executable. No renderer IPC is added.
+function exerciseReview(win,journal,storage,workKey){
+  const fs=require('node:fs')
+  const {join}=require('node:path')
+  const {assignmentReview}=require('./pilot-turn.cjs')
+  const {original,visibilityProposal}=require('./pilot-menu.cjs')
+  const started=generation
+  const current=()=>!closed && !offline && online && generation===started && !win.isDestroyed() && journal.dialogueKey()===workKey
+  assert.ok(current() && posts===1)
+  require('./crew-state.cjs').verify(storage)
+  const root=fs.mkdtempSync(join(storage.worktrees,'source-'))
+  const stage=fs.mkdtempSync(join(storage.hostDir,'change-'))
+  const originals=[original,'module.exports = change => change.step\n',"module.exports = 'Ready'\n"]
+  const files=['policy.cjs','review-key.cjs','status.cjs'].map(name=>join(root,name))
+  files.forEach((file,i)=>fs.writeFileSync(file,originals[i],{flag:'wx',mode:0o600}))
+  // This exercise has isolated sample files, no Git project or provider.
+  function reserve(pin){
+    require('./crew-state.cjs').verify(storage)
+    const lock=require('./crew-supervisor.cjs').reserveWorktree(storage.hostDir,'engineer',root)
+    pin.signal.addEventListener('abort',lock.close,{once:true})
+    return {root,stage,current:()=>pin.current() && lock.current()}
+  }
+  const task=assignmentReview(journal,{role:'engineer',step:'review',entry:'ve_12'},
+    {parent:win,current,signal:new AbortController().signal,task:'Check change visibility'},reserve)
+  const decisions=[]
+  const pick=async parent=>{
+    assert.equal(parent,win)
+    return {canceled:false,filePaths:files}
+  }
+  const show=async(parent,sheet)=>{
+    assert.equal(parent,win)
+    assert.equal(sheet.buttons[0],'Deny')
+    assert.equal(sheet.defaultId,0)
+    assert.equal(sheet.cancelId,0)
+    const expected=['Next change','Next change','Next change','Next change','Stage copies once','Check once','Test once',
+      'Next change','Next change','Next change','Next change','Review check','Check once','Test once']
+    assert.equal(sheet.buttons[1],expected[decisions.length])
+    decisions.push(sheet.buttons[1])
+    return {response:1}
+  }
+  const unchanged=()=>files.forEach((file,i)=>assert.equal(fs.readFileSync(file,'utf8'),originals[i]))
+  const done=task.sample(visibilityProposal,pick,show,true).then(result=>{
+    unchanged()
+    assert.equal(result.status,'staged')
+    assert.equal(decisions.length,7)
+    console.log('PASS three original sources unchanged, separate private staging and offline check decisions')
+    return result
+  })
+  return {done,decisions,unchanged,decision:()=>task.decisionItem().click(null,win)}
+}

@@ -43,6 +43,7 @@ if [ "${1:-}" = --main ] || [ "${1:-}" = --socket ] || [ "${1:-}" = --pickup ]; 
     test -s "$base/verified"
     test -s "$base/resumed.png"
     test -s "$base/resumed-ok"
+    for image in proposal checked repeated; do test -s "$base/$image.png"; done
     exit 0
   fi
   env -i HOME="$base" TMPDIR="$base" LANG=en_US.UTF-8 PATH=/usr/bin:/bin MARLOTTE_DIALOGUE_SOCKET="$1" \

@@ -160,7 +160,7 @@ async function start(root) {
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
   if (dialogue) {
     crewHost = await require('./voyage-dialogue-host.cjs').serveDialogue({
-      target:await dialogue.target(journal.crew, voyage.dialogueKey()),
+      target:await dialogue.target(journal.crew, voyage),
       handle, pinDialogue:voyage.pinDialogue, changed:()=>broadcast('crew-changed'),
       accepts:sender=>views.has(sender) && !sender.isDestroyed() && sender.getURL()===url,
       subscribe:dialogue.subscribe, window:dialogue.focus

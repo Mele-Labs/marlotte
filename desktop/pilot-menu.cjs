@@ -113,4 +113,4 @@ function reopenSample(change) {
   if (change.relative==='review-policy.cjs' && change.oldText===original &&
       change.newText===proposal({relative:change.relative,text:original})) return 'policy'
 }
-module.exports = {menu,original,reopenSample}
+module.exports = {menu,original,reopenSample,visibilityProposal}

@@ -108,10 +108,56 @@ async function reopened(win,{evaluate,until,click,box,field,painted}){
   assert.doesNotMatch(all[5],/listOld|listCompleted/)
   await painted()
   fs.writeFileSync(base+'/resumed.png',(await wc.capturePage()).toPNG())
+  // The fixed public visibility-rule example, in this same window. Main owns
+  // the proposal and the native sheets; the page only shows what main saved.
+  const names=['policy.cjs','review-key.cjs','status.cjs']
+  const review=driver.review(win)
+  const step='document.querySelector("[data-view=step]")'
+  const files=step+'?.querySelector("[data-file-set]")'
+  await until('document.querySelector("[data-review-changes]")?.innerText.includes("Review changes · 3 proposed files")')
+  await click('[data-review-changes]')
+  await until(files+'?.querySelector("h2")?.innerText==="3 proposed changes" && '+files+'.querySelectorAll(":scope > [data-pilot-review]").length===3')
+  const proposed=await evaluate(files+'.innerText')
+  for(const name of names) assert.ok(proposed.includes(name),name+' proposed')
+  assert.equal(await evaluate('Boolean('+step+'.querySelector("[data-project-unchanged]")?.getClientRects().length)'),true)
+  assert.equal(await evaluate('Boolean('+step+'.querySelector("[data-example],[data-check-summary],[data-recheck]"))'),false)
+  await painted()
+  fs.writeFileSync(base+'/proposal.png',(await wc.capturePage()).toPNG())
+  assert.deepEqual(review.decisions,[])
+  // The native review: every page, one staging, one syntax check, one behavior test.
+  assert.equal(review.decision(),true)
+  await review.done
+  assert.deepEqual(review.decisions,['Next change','Next change','Next change','Next change','Stage copies once','Check once','Test once'])
+  await until(files+'?.querySelector("h2")?.innerText==="3 files · Local copy" && '+
+    step+'.querySelector("[data-example] h2")?.innerText==="Visibility checks · 7 of 7 passed"')
+  const copies=await evaluate('Array.from('+files+'.querySelectorAll(":scope > details > summary"),s=>s.innerText)')
+  assert.deepEqual(copies.map(s=>s.split(' · ')[0]),names)
+  for(const s of copies) assert.match(s,/ · (Saved · )?Syntax passed$/)
+  const summary=await evaluate(step+'.querySelector("[data-check-summary]")?.innerText ?? ""')
+  assert.match(summary,/on a private copy of 3 files/)
+  assert.equal(await evaluate(step+'.querySelectorAll("[data-check-summary] [data-file-check=passed]").length'),3)
+  assert.match(await evaluate(step+'.querySelector("[data-visibility-check]").innerText'),/7 of 7 passed/)
+  assert.equal(await evaluate('Boolean('+step+'.querySelector("[data-failed-requirements]"))'),false)
+  await painted()
+  fs.writeFileSync(base+'/checked.png',(await wc.capturePage()).toPNG())
+  const outcomes='Array.from(document.querySelectorAll("[data-example] tbody tr"),r=>Array.from(r.cells,c=>c.textContent))'
+  const first=await evaluate(outcomes)
+  assert.equal(first.length,7)
+  await click('[data-recheck]')
+  await until('document.body.innerText.includes("Both checks matched the previous run.")')
+  assert.deepEqual(await evaluate(outcomes),first)
+  assert.deepEqual(review.decisions.slice(7),['Next change','Next change','Next change','Next change','Review check','Check once','Test once'])
+  review.unchanged()
+  await click('[data-repeat-syntax] summary')
+  await until('document.querySelectorAll("[data-repeat-syntax] li").length===2')
+  await evaluate('document.querySelector("[data-repeat-syntax]").scrollIntoView({block:"center",behavior:"instant"})')
+  await painted()
+  fs.writeFileSync(base+'/repeated.png',(await wc.capturePage()).toPNG())
+  console.log('PASS two separately approved offline runs, same seven outcomes and two history entries')
   let finished=false
   win.once('closed',()=>{
     assert.ok(finished && driver.detached())
-    fs.writeFileSync(base+'/resumed-ok','reopened: two earlier requests and answers in order, no unsent draft, third review answered\n')
+    fs.writeFileSync(base+'/resumed-ok','reopened: two earlier requests and answers in order, no unsent draft, third review answered, three private copies checked offline\n')
     console.log('PASS reopened desktop main, same Engine, restored history and a third linked answer')
   })
   await driver.finish()
