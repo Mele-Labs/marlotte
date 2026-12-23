@@ -131,6 +131,15 @@ async function turn(content) {
   } else if (/My answers for/.test(t)) {
     const input = { voyage: voyageIn(t) }, out = await tool('mcp__marlotte__quiz_answers', input, { free: () => true, run: async () => [await marlotte('quiz_answers', input)] })
     await words(JSON.parse(out).answers.map(a => a.waiting ? 'Still open: ' + a.question : a.choice ? a.choice + (a.words ? ', and you added: ' + a.words : '') : 'In your words: ' + a.words).join('\n\n'))
+  } else if (/^(make|save) a (lost )?Page/.test(t)) {
+    const [name, input] = t.startsWith('make') ? ['page_make', { title: 'Plan', paragraphs: [] }] : ['page_save', { page: t.includes('lost') ? 'pg_lost' : 'pg_1', revision: 1, paragraphs: [] }]
+    await tool('mcp__marlotte__' + name, input, { free: () => true, run: async () => [await marlotte(name, input)] })
+    await words('That is the Page.')
+  } else if (/^add a line to this Page/m.test(t)) {
+    const page = /open, id "([^"]+)"/.exec(t)[1], { revision, paragraphs } = JSON.parse(await marlotte('page_read', { page }))
+    const input = { page, revision, paragraphs: [...paragraphs.map(({ id, text }) => ({ id, text })), { text: 'Ten minutes before is enough.' }] }
+    await tool('mcp__marlotte__page_save', input, { free: () => true, run: async () => [await marlotte('page_save', input)] })
+    await words('I added a line.')
   } else if (/^list the work/.test(t)) {
     await tool('TodoWrite', { todos: [{ content: 'Read the notes', status: 'completed' }, { content: 'Change them', status: 'in_progress' }, { content: 'Check the result', status: 'pending' }] }, { free: () => true, run: () => ['ok'] })
     await words('That is the list.')

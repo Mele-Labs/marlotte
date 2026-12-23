@@ -43,6 +43,26 @@ These are refused, and `attack` in `workspace/tools/pages-press.cjs` holds them:
 
 Added on `desktop/page-blocks`, and not reviewed yet. These count as an edit too: a press on a choice in a block's menu or on "+", Return while that menu is open, ⌘⇧↑, ⌘⇧↓ and Tab in the text, and a handle let go more than 4 px from where it was pressed. So is a choice under Turn Into in the Mac's own right-click menu, which only the app itself can send. So do ⌘B, ⌘I, ⌘E and ⌘⇧S or ⌘⇧X in the text, a press on the bar over a selection, and Return in its link field. A press that only opens the menu does not. What goes out is still exactly what the editor shows. Since words can be bold, italic, struck through, code or a link, and are stored as Markdown, the preload now reads a stored paragraph with the workspace's own reader (`workspace/model/page-text.ts`, put into the preload when it is built) and compares each stretch of words with its styles and address. A script could already put a Save button under a press. Now it could put a menu's button there instead, which gets it less: only what the editor shows, once, and within the rate.
 
+A link opens outside Marlotte only from a real press on it, or on its address in the bar over it. The preload passes on that one address, once, and only if it is the one under the press. The main process then opens it with the Mac's default app if it is an `http`, `https` or `mailto` address, and refuses every other kind (`desktop/page-link.cjs`). A script in the page could still change where a link goes just before a press, so a press can open an address the owner did not see. A link to a Page or a Voyage is stored as `marlotte:page/…` or `marlotte:voyage/…`, opens in the app, and never reaches the main process.
+
+A paragraph can also be a heading of three sizes (`# `, `## `, `### `), a divider (`---`) or code between fences, all stored as Markdown. The preload compares the language written on a fence too. A Page saved earlier with one of these written out as text now shows it as that block. Its stored text does not change until it is edited.
+
+While saving goes well the corner says "Saved" or nothing. It speaks when there is something to do or know: a Page with no title, a draft waiting for Save, a save that failed, or words still unsaved after three minutes.
+
+### Two writers
+
+First mate can save a Page too, and a save emits no event. Most of those saves come from First mate's session in this same app, which sees its own tool calls. Whatever knows of one calls `pagesChanged(id)`, on the desktop's crew host or as the `pages-changed` message to the window, and the window asks the Engine at once. Without that, it asks when he comes back to the window, when he opens a Page, and once a minute while the window can be seen. It never asks while hidden. Each question leaves a receipt that the Engine keeps for 90 days, so an hour in view is about 60. A session calls the hook only once the crew's own-session work joins this. Until then First mate's words can take a minute to show.
+
+If he is in the middle of something when a newer revision is heard of, such as a menu or a save on its way, it is tried again each second without asking the Engine.
+
+A newer revision of the open Page is joined into it (`workspace/model/page-join.ts`), before a save or when a save meets it. Changes to different blocks are joined. If both changed one block or the title, one took out a block the other changed, or both moved blocks, nothing is joined: the text stays as it is, and the save leads to the choice between two versions. Undo takes back only the owner's edits, and ends at a step that can't be joined.
+
+The draft on this Mac then moves to the new revision in one write (`keep` with the revision it stood on). The host refuses that while a save may still be made, and while there are two versions to choose from.
+
+When a save meets another edit, the desktop itself says whether the two join (`joinDraft` in the same file). If they don't, it files the conflict and the save permit ends, so nothing goes out until he chooses. Only that choice settles a filed conflict. If they do, no conflict is filed, and the preload keeps the permit: for what the editor shows, or, once he has left the Page, for the text as the desktop joined it. So words he leaves behind are joined and saved without a press, then or when the Engine is back. A join made on screen is told to the preload at once, which lets that text go out after he leaves only if the editor he edited shows it. The joined text can hold words First mate wrote, which the Engine already has.
+
+Still waiting for a press: a draft that was on this Mac when the app closed. The permit is not kept on disk, and keeping it would change the draft file.
+
 ## Not tested
 
 Real macOS dictation and Writing Tools, VoiceOver, and the packaged app. The corrections have had no second review.

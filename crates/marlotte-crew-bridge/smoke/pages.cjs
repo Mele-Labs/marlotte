@@ -137,7 +137,9 @@ test('Pages through trusted main and native to a disposable Engine', { timeout: 
 
   await t.test('two windows meet: nothing is saved over, and neither text is lost', async () => {
     const other = host('other'), { page } = (await app.list()).pages[0]
-    const { version } = await app.page(null, page)
+    const { version, by } = await app.page(null, page)
+    assert.equal(by, 'person:owner')
+    assert.deepEqual((await app.latest()).pages.map(p => p.by), (await app.list()).pages.map(() => 'person:owner'))
     assert.equal((await other.save(null, from(version, 'Theirs'))).state, 'saved')
     const draft = from(version, 'Mine'), met = await app.save(null, draft)
     assert.equal(met.state, 'conflict')

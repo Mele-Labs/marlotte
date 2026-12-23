@@ -222,7 +222,7 @@ function desktop(root, model) {
   }
   const port = open(dir, model, undefined, legacy ? '' : history || 'invalid', first)
   if (!history || port.draft.snapshot().problem) ship = undefined
-  return { ...port, first, history, ship }
+  return { ...port, first, history, ship, beside: apart(dir, 'beside', undefined, model.besideWidth) }
 }
 // Profile identity. A write-once record named `profile` at the root states
 // the profile's kind and data schema. It is assessed before anything in the
@@ -444,6 +444,38 @@ function attemptIdentity(root, expected, inject, revalidate) {
     a = assess(root, expected)
   }
   return { verdict: a.verdict, identity: a.identity }
+}
+
+// A choice an older build doesn't know would send that build into preferences recovery. So it is a file of
+// its own beside the stores, which such a build leaves alone. One that can't be read is set aside, never
+// written over.
+function apart(dir, name, none, fits) {
+  const file = path.join(dir, name)
+  let value = none, aside = false
+  try {
+    const kept = read(file)
+    valid(kept && Object.keys(kept).join() === `schema,${name}` && kept.schema === 1 && fits(kept[name]))
+    value = kept[name]
+  } catch (e) {
+    aside = e.code !== 'ENOENT'
+  }
+  return {
+    read: () => value,
+    save(next) {
+      if (!fits(next)) return false
+      try {
+        directory(dir)
+        if (aside) fs.renameSync(file, `${file}-unread-${Date.now()}`)
+        aside = false
+        fs.rmSync(path.join(dir, 'pending'), { force: true })
+        write(dir, name, { schema: 1, [name]: next })
+        value = next
+        return true
+      } catch {
+        return false
+      }
+    },
+  }
 }
 
 module.exports = { open, directory, desktop, assess, identify, kinds }

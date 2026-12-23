@@ -3,7 +3,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs'), os = require('node:os'), { join } = require('node:path')
-const { open } = require('../voyage-drafts.cjs')
+const { open, conversations, pictures } = require('../voyage-drafts.cjs')
 
 const words = { fields: { 'answer-ve_7-text': 'Two', 'answer-ve_8-1': true } }
 const place = t => {
@@ -20,6 +20,14 @@ test('what was kept is there when the app opens again, readable only by its owne
   assert.equal(fs.statSync(folder).mode & 0o777, 0o700)
   assert.equal(fs.statSync(file).mode & 0o777, 0o600)
   assert.deepEqual(fs.readdirSync(folder), ['drafts.json'])
+})
+test('Discuss notes an earlier build kept beside them stay on this Mac', t => {
+  const { dir, folder, file } = place(t), talk = { 'reminders/ve_7/discuss': { text: 'Why?', revision: 'r1', passage: '' } }
+  fs.mkdirSync(folder, { mode: 0o700 })
+  fs.writeFileSync(file, JSON.stringify({ at: 1, fields: { a: 'One' }, talk }), { mode: 0o600 })
+  assert.deepEqual(open(dir).read(), { fields: { a: 'One' } })
+  assert.equal(open(dir).keep(words), true)
+  assert.deepEqual([open(dir).read(), JSON.parse(fs.readFileSync(file)).talk], [words, talk])
 })
 test('anything but drafts is refused, and leaves what was kept', t => {
   const { dir } = place(t), d = open(dir)
@@ -41,13 +49,33 @@ test('a folder that can\'t be written says so', t => {
   try { assert.equal(open(dir).keep({ fields: {} }), false) } finally { fs.chmodSync(folder, 0o700) }
   assert.deepEqual(open(dir).read(), words)
 })
+test('a conversation’s words are kept apart, for each crew member', t => {
+  const { dir } = place(t), mine = open(dir, conversations), said = { 'first-mate': { text: 'Add reminders', about: { kind: 'Page', id: 'pg_1', name: 'Plan' } }, engineer: { text: 'Hello' } }
+  assert.deepEqual(mine.read(), {})
+  open(dir).keep(words)
+  assert.equal(mine.keep(said), true)
+  assert.deepEqual([open(dir, conversations).read(), open(dir).read()], [said, words])
+  for (const bad of [null, [], { '../x': { text: 'a' } }, { engineer: 'a' }, { engineer: { text: 1 } }, { engineer: { text: 'a', about: { kind: 'Page' } } }]) assert.equal(mine.keep(bad), false)
+  assert.deepEqual(mine.read(), said)
+})
+test('only pictures are kept as pictures, and only while something names them', t => {
+  const { dir } = place(t), mine = pictures(dir), src = 'data:image/png;base64,AAAA', file = mine.keep(src)
+  assert.equal(mine.read(file), src)
+  assert.equal(mine.keep(src), file)
+  for (const bad of ['file:///etc/passwd', 'data:text/html;base64,AAAA', undefined]) assert.equal(mine.keep(bad), false)
+  const other = mine.keep('data:image/gif;base64,AAAA')
+  mine.sweep(new Set([file]))
+  assert.deepEqual([mine.read(file), mine.read(other)], [src, undefined])
+})
 test('scripts/try-marlotte carries them to the next build', t => {
   const { dir } = place(t), host = join(dir, 'fixture.crew-hosts/marlotte')
   fs.mkdirSync(host, { recursive: true, mode: 0o700 })
   open(host).keep(words)
+  open(host, conversations).keep({ engineer: { text: 'Hello' } })
+  const file = pictures(host).keep('data:image/png;base64,AAAA')
   // Its own list of what to copy, and its own reading of it.
   const script = fs.readFileSync(join(__dirname, '../../scripts/try-marlotte'), 'utf8')
   const names = script.match(/^const names = .*$/m)[0], writing = script.match(/^const WRITING = \[[\s\S]*?^\]$/m)[0], beside = script.match(/^const beside = [\s\S]*?\]\)\)\)$/m)[0]
   const found = new Function('fs', 'path', 'SHIP', 'from', `${names}\n${writing}\n${beside}\nreturn beside(from)`)(fs, require('node:path'), 'marlotte', dir)
-  assert.deepEqual(Object.keys(found), ['fixture.crew-hosts/marlotte/voyage-drafts-v1/drafts.json'])
+  assert.deepEqual(Object.keys(found), ['voyage-drafts-v1/drafts', 'own-drafts-v1/drafts', 'own-pictures-v1/' + file].map(x => `fixture.crew-hosts/marlotte/${x}.json`))
 })

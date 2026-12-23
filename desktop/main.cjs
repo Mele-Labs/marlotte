@@ -5,6 +5,7 @@ process.umask(0o077)
 const { desktop } = require('./profile.cjs')
 const startup = require('./startup.cjs')
 const { editMenu } = require('./edit-menu.cjs')
+const { followLink } = require('./page-link.cjs')
 const model = require('./model/preferences')
 const pkg = require('./package.json')
 const { silent, codex } = pkg
@@ -112,6 +113,8 @@ async function start(root) {
       return fn(e.sender, ...args)
     })
   }
+  // The preload asks only for the link under a real press in a Page.
+  handle('page-link', (_, address) => !!crewHost?.hasPages && followLink(address, url => shell.openExternal(url)))
   const broadcast = (name, data) => {
     for (const view of views) if (!view.isDestroyed()) view.send(name, data)
   }
@@ -252,6 +255,12 @@ async function start(root) {
     await work.request('interrupt',{attempt})
   })
   handle('preferences', () => port.preferences.snapshot())
+  handle('beside', () => port.beside.read())
+  handle('beside-save', (sender, width) => {
+    const ok = port.beside.save(width)
+    if (ok) for (const v of views) if (v !== sender) v.send('beside-changed', width)
+    return ok
+  })
   handle('draft', () => port.draft.snapshot())
   handle('commit', (sender, n, edit) => {
     const r = port.preferences.save(n, edit)

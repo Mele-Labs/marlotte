@@ -69,7 +69,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       let api
       new Function('require', 'process', preload)(() => ({
         contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'offlineVoyage') api = value } },
-        ipcRenderer: { invoke: (channel, r, ...more) => channel === 'crew-read' ? window.readDialogueView() : channel === 'journal-recheck' ? Promise.resolve(window.repeatTicket = r) : channel === 'crew-act' ? host.act(r) : pages && channel.startsWith('pages-') ? window.pagesHost(channel.slice(6), r, ...more) : Promise.reject(Error(channel)), on: (name, fn) => { (window.__heard[name] ??= []).push(fn) }, removeListener() {}, send() {} },
+        ipcRenderer: { invoke: (channel, r, ...more) => channel === 'crew-read' ? window.readDialogueView() : channel === 'journal-recheck' ? Promise.resolve(window.repeatTicket = r) : channel === 'crew-act' ? host.act(r) : pages && /^pages?-/.test(channel) ? window.pagesHost(channel.replace(/^pages?-/, ''), r, ...more) : Promise.reject(Error(channel)), on: (name, fn) => { (window.__heard[name] ??= []).push(fn) }, removeListener() {}, send() {} },
       }), { argv: ['--operator-view', '--journal-view', ...(pages ? ['--pages'] : [])] })
       if (pages) window.offlineVoyage.pages = api.pages
       window.offlineVoyage.recheck = api.recheck

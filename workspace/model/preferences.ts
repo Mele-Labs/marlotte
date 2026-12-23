@@ -58,6 +58,10 @@ export const rail = {
   step: 1,
   initial: 240,
 } as const
+// The conversation beside a Page is sized the same way. Its width is kept in a file of its own
+// (desktop/profile.cjs): a build that doesn't know a preference can't open the preferences that hold it.
+export const beside = { min: 320, max: 640, step: 1, initial: 400 } as const
+export const besideWidth = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= beside.min && (v as number) <= beside.max
 const fixed = {
   theme: {
     section: 'appearance',

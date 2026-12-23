@@ -56,8 +56,8 @@ function engine({ cli, home, native, submit }) {
         let reply
         try { reply = JSON.parse(out) } catch { return resolve({ state: 'unknown' }) }
         if (reply.ok === true && reply.receipt?.op === op && reply.receipt.caller?.binding) return resolve({ state: 'ok', result: reply.result, binding: reply.receipt.caller.binding })
-        const { code, details } = reply.error ?? {}
-        if (['binding_ended', 'unknown_binding'].includes(details?.reason) || error?.code === 64) return resolve({ state: 'ended' })
+        const { code, reason } = reply.error ?? {}
+        if (['binding_ended', 'unknown_binding'].includes(reason) || error?.code === 64) return resolve({ state: 'ended' })
         resolve({ state: reply.ok === false && code && code !== 'internal' ? 'refused' : 'unknown', code })
       })
     child.stdin.on('error', () => {})
@@ -70,7 +70,7 @@ function engine({ cli, home, native, submit }) {
     for (const [n, body] of parts(text).entries()) {
       const once = () => post(body, `${id}-${n + 1}`, messages[0])
       let out = await once()
-      if (out.state === 'unknown') out = await once()
+      if (out.state === 'unknown') { const again = await once(); if (again.state === 'posted') out = again }
       // With its first part kept, the rest may only follow under the same keys.
       if (out.state !== 'posted') return { state: messages.length ? 'unknown' : out.state, code: out.code }
       messages.push(out.message)

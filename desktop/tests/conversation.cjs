@@ -41,7 +41,8 @@ async function open(stage) {
   app = child
   await loaded
   const run = (step, value) => new Promise((resolve, reject) => {
-    asked.set(++last, { resolve, reject })
+    // Electron says only that a script failed, so this says which.
+    asked.set(++last, { resolve, reject: error => reject(Error(`${error.message} | ${step} ${JSON.stringify(value)}`)) })
     child.once('exit', () => reject(Error('the app closed ' + said)))
     child.stdin.write(JSON.stringify({ id: last, step, value }) + '\n')
   })
@@ -64,16 +65,19 @@ async function open(stage) {
       await gone(child)
     },
   }
+  // The window can say it is loaded a moment before the app has drawn anything.
+  await until(`document.querySelector('[data-place=home]')`, 'the app to be drawn')
   return me
 }
-test('conversation', { timeout: 240_000 }, async t => {
+test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, async t => {
   t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
   await start()
   let me = await open('own')
   const page = () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate')`)
   const box = '[data-own=first-mate] textarea'
-  const say = async words => { await me.write(box, words); await me.run('key', ['Return']) }
-  const idle = async () => { for (let i = 0; i < 300; i++) { const p = await page(); if (p.state === 'idle' && !p.items.some(i => i.queued)) return p; await wait(30) } assert.fail('still working') }
+  const emptied = () => me.until(`!document.querySelector('${box}').value`, 'the box to empty')
+  const say = async words => { await me.write(box, words); await me.run('key', ['Return']); await emptied() }
+  const idle = async () => { for (let i = 0; i < 300; i++) { const p = await page(); if (p.state === 'idle' && !p.items.some(i => i.queued || i.sending)) return p; await wait(30) } assert.fail('still working') }
   const buttons = () => me.evaluate(`[...document.querySelectorAll('[data-own-bar] > button')].filter(b => b.getClientRects().length).map(b => b.dataset.ownAct).join()`)
   await me.run('size', [1280, 900])
 
@@ -102,7 +106,7 @@ test('conversation', { timeout: 240_000 }, async t => {
   const said = async () => {
     const list = await owner('threads.list', { scope: { ship: 'marlotte' } })
     assert.equal(list.threads.length, 1)
-    return (await owner('threads.read', { thread: list.threads[0].thread })).messages.map(m => [m.from === 'owner', m.body])
+    return (await owner('threads.read', { thread: list.threads[0].thread, limit: 200 })).messages.map(m => [m.from === 'owner', m.body])
   }
   await wait(300)
   assert.deepEqual(await said(), [[true, 'Hello'], [false, 'You said **Hello**']])
@@ -110,6 +114,7 @@ test('conversation', { timeout: 240_000 }, async t => {
   await say('look at the Voyages')
   await me.says('Those are the Voyages.')
   assert.equal((await idle()).items.find(i => i.name === 'mcp__marlotte__voyages').error, undefined)
+  await me.says('Looked at the Voyages')
 
   // A change waits, shows itself, and goes ahead when allowed.
   await say('change notes')
@@ -123,6 +128,7 @@ test('conversation', { timeout: 240_000 }, async t => {
   // Each line opens on what it did.
   await me.click('[data-own-item=tool] summary:has(small)')
   await me.until(`document.querySelector('details[open] [data-own-diff] [data-add]')`, 'the change, opened')
+  assert.ok(!(await me.evaluate(`document.querySelector('main').innerText`)).includes('@@'))
   await say('make a file')
   await me.click('[data-own-act=always]')
   await idle()
@@ -132,6 +138,7 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.says('The helper is done.')
   await me.click('[data-own-thread] > li:nth-last-child(2) summary')
   await me.until(`document.querySelectorAll('[data-own-inner] > li').length === 2`, 'what the helper did')
+  await me.says('A helper finished:')
   await me.shot('9-helper')
   await say('list the work')
   await me.says('1 of 3 done')
@@ -218,27 +225,40 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.run('size', [1280, 900])
 
   // The app opened again has all of it, and First mate remembers.
-  // Unless the Engine has the words, they aren't sent, and they stay in the box.
+  // Unless the Engine has the words, they aren't sent, and the conversation says so.
   engine.kill('SIGKILL')
   await gone(engine)
   await say('Are you there?')
   await me.says('Not sent')
-  assert.equal(await me.evaluate(`document.querySelector('${box}').value`), 'Are you there?')
   await me.shot('5b-engine')
   await start()
-  await me.run('key', ['Return'])
+  await me.click('[data-own-act=again]')
   await me.says('You said Are you there?')
   await idle()
   await wait(300)
   assert.equal((await said()).filter(([, body]) => body === 'Are you there?').length, 1)
 
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.items.some(i => i.unrecorded))`, 'all of it kept')
+  const paste = async () => {
+    await me.evaluate(`{ const c = document.createElement('canvas'), x = c.getContext('2d'); x.fillStyle = '#d97757'; x.fillRect(0, 0, 300, 150); new Promise(go => c.toBlob(go)).then(b => { const d = new DataTransfer(); d.items.add(new File([b], 'sketch.png', { type: 'image/png' })); document.querySelector('${box}').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) }) }`)
+    await me.until(`document.querySelector('[data-own-pictures] button')`, 'the picture')
+  }
+  // Words not sent are there when it opens again.
+  await me.write(box, 'And one more thing')
+  await paste()
+  await wait(300)
   const lines = p => p.order.map(id => p.items.find(i => i.id === id)).map(i => [i.kind, i.text ?? i.name, i.output, i.unrecorded])
   const before = lines(await page())
   await me.quit()
   me = await open('own')
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.reading)`, 'what was said')
   assert.deepEqual(lines(await page()), before)
+  await me.evaluate(`document.querySelector('[data-place=home]').click()`)
+  await me.until(`document.querySelector('[data-home-ask] textarea')?.value === 'And one more thing'`, 'the unsent words')
+  await me.evaluate(`{ const f = document.querySelector('[data-home-ask] textarea'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })) }`)
+  assert.equal(await me.evaluate(`document.querySelector('[data-home-ask] [data-own-pictures] button').getAttribute('aria-label')`), 'Remove sketch.png')
+  await me.shot('6a-draft')
+  await me.click('[data-home-ask] [data-own-pictures] button')
   // Written on Home, it opens the conversation.
   await me.evaluate(`document.querySelector('[data-place=home]').click()`)
   await me.until(`document.querySelector('[data-home-ask] textarea')?.getClientRects().length`, 'the box on Home')
@@ -246,7 +266,7 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.write('[data-home-ask] textarea', 'what have I said?')
   await me.run('key', ['Return'])
   await me.until(`document.querySelector('[data-own=first-mate]')?.getClientRects().length`, 'the conversation')
-  await me.says('ask me')
+  await me.says('what have I said?')
   const told = (await idle()).items.at(-1).text
   for (const words of ['Hello', 'change notes', 'ask me']) assert.match(told, new RegExp('^- ' + words + '$', 'm'))
   await me.shot('7-again')
@@ -350,6 +370,184 @@ test('conversation', { timeout: 240_000 }, async t => {
   await say('Are you back?')
   await me.says('You said Are you back?')
   await idle()
+
+  const reopen = async () => {
+    me = await open('own')
+    // The page answers presses a moment after it is drawn.
+    await me.until(`document.querySelector('[data-own-open=first-mate]')?.getClientRects().length || (document.querySelector('[data-link=conversations], [data-place=conversations]')?.click(), false)`, 'the conversations')
+    await me.click('[data-own-open=first-mate]')
+  }
+  // The owner releases the role while the app is open. The next reply isn't recorded, and says so.
+  const mate = async () => (await owner('crew.roles', { scope: { ship: 'marlotte' } })).roles.find(r => r.name === 'first-mate').holder?.binding
+  const released = await mate()
+  await owner('crew.release', { binding: released, reason: 'test' })
+  await say('Is this recorded?')
+  await me.says('Not recorded yet')
+  await me.says('role was given up here')
+  await idle()
+  await me.shot('8a-released')
+  // Opened again it asks once, takes the role again, and what wasn't recorded is.
+  await me.quit()
+  await reopen()
+  await me.run('answer', 1)
+  await say('And now?')
+  await me.says('You said And now?')
+  await idle()
+  await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.trouble && !p.items.some(i => i.unrecorded))`, 'all of it kept')
+  assert.ok((await said()).some(([, body]) => body === 'You said **Is this recorded?**'))
+  assert.notEqual(await mate(), released)
+
+  // The app dies with words on their way to an Engine that isn't answering. They are there once, whichever had them.
+  const [saved] = fs.globSync('**/own-drafts-v1/drafts.json', { cwd: base, exclude: n => ['Electron.app', 'worktrees', 'node_modules'].includes(n) }).map(f => path.join(base, f))
+  engine.kill('SIGSTOP')
+  await say('Keep this one')
+  // A look at the Engine already on its way can hold the line for ten seconds first.
+  for (let n = 0; !JSON.parse(fs.readFileSync(saved))['first-mate'].sent?.some(o => o.text === 'Keep this one' && o.asked); n++) { assert.ok(n < 800, fs.readFileSync(saved, 'utf8')); await wait(20) }
+  app.kill('SIGKILL')
+  await gone(app)
+  engine.kill('SIGCONT')
+  await reopen()
+  await me.says('Keep this one')
+  await say('And this')
+  await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.state === 'idle' && p.items.some(i => i.text === 'And this' && !i.queued) && !p.items.some(i => i.unsent || i.stuck || i.queued))`, 'both to have gone')
+  assert.equal((await said()).filter(([, body]) => body === 'Keep this one').length, 1)
+  assert.equal((await page()).items.filter(i => i.kind === 'you' && i.text === 'Keep this one' && !i.unsent && !i.stuck).length, 1)
+  // It dies before the Engine is asked: they are shown as not sent, and one press sends them.
+  app.kill('SIGKILL')
+  await gone(app)
+  fs.writeFileSync(saved, JSON.stringify({ at: 1, 'first-mate': { text: '', sent: [{ id: require('node:crypto').randomUUID(), text: 'Remind them on Monday', at: new Date().toISOString() }] } }))
+  await reopen()
+  await me.says('Not sent.')
+  await me.shot('8b-not-sent')
+  await me.click('[data-own-act=again]')
+  await me.says('You said Remind them on Monday')
+  await idle()
+  assert.equal((await said()).filter(([, body]) => body === 'Remind them on Monday').length, 1)
+  // Killed at any moment after Return, the words are in the box or in the conversation, never both and never neither.
+  const kills = process.env.EVERY_KILL ? Array.from({ length: 26 }, (_, n) => n * 2) : [4, 12, 24], found = []
+  for (const ms of kills) {
+    const words = `Killed after ${ms}.`, pictured = ms % 4 === 0
+    await me.write(box, words)
+    if (pictured) await paste()
+    await wait(60)
+    me.run('key', ['Return']).catch(() => {})
+    await wait(ms)
+    app.kill('SIGKILL')
+    await gone(app)
+    await reopen()
+    await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.reading && p.state === 'idle')`, 'what was said')
+    const inBox = await me.evaluate(`document.querySelector('${box}').value`), [line, ...more] = (await page()).items.filter(i => i.text === words)
+    assert.deepEqual([inBox === words, !!line, more.length], line ? [false, true, 0] : [true, false, 0], ms + ' ms: ' + inBox)
+    assert.equal(await me.evaluate(`document.querySelectorAll('[data-own-pictures] button').length`), pictured && !line ? 1 : 0)
+    if (pictured && line && (line.stuck || line.unsent)) assert.deepEqual([line.images?.length, line.missing], [1, undefined])
+    found.push(`${ms}: ${line ? line.stuck ?? (line.unsent ? 'unsent' : 'sent') : 'box'}`)
+    if (!line) { await me.evaluate(`document.querySelector('${box}').focus()`); await me.run('key', ['Return']); await emptied() }
+    if (line?.stuck) await me.click('[data-own-act=again]')
+    if (line?.stuck || !line) await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.items.some(i => i.kind === 'role' && i.text.includes(${JSON.stringify(words)}${pictured ? " + '** with '" : ''})))`, 'its answer')
+    await idle()
+  }
+  console.log('killed after Return,', found.join(', '))
+  await say('And that is all')
+  await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.items.some(i => i.kind === 'role' && i.text.includes('And that is all**')))`, 'the last answer')
+  await idle()
+  const once = await said(), shownNow = (await page()).items
+  for (const ms of kills) {
+    assert.equal(once.filter(([yours, body]) => yours && body.startsWith(`Killed after ${ms}.`)).length, 1, 'in the Engine once, ' + ms)
+    assert.deepEqual(shownNow.filter(i => i.text === `Killed after ${ms}.`).map(i => [i.stuck, i.unsent]), [[undefined, undefined]], 'shown once, ' + ms)
+  }
+
+  // In both themes, at the size he uses.
+  const both = async name => {
+    if (!shots) return
+    await me.run('size', [1440, 900])
+    for (const value of ['fieldnotes', 'midnight']) {
+      await me.evaluate(`development.read().then(r => development.commit(r.profile.revision, { scope: 'application', id: 'theme', value: '${value}' })).then(() => 1)`)
+      await me.until(`document.documentElement.dataset.theme === '${value}'`, value)
+      await wait(400)
+      await me.shot(name + '-' + value)
+    }
+    await me.run('size', [1280, 900])
+  }
+  // Beside a Voyage, ⌘J opens the same conversation, and it knows what is open.
+  const { cli } = JSON.parse(fs.readFileSync(path.join(base, 'own/src/package.json'), 'utf8')).buildPlan.journal
+  execFileSync(cli, ['--json', '--caller', 'person:owner', 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', 'voyage-1', '--input',
+    JSON.stringify({ voyage: 'reminders', kind: 'voyage', level: 'recorded', body: { title: 'Remind students before class', goal: 'Nobody forgets a class.', scope: 'ship', status: 'open' } })], { env })
+  const beside = '[data-beside] ' + box, jay = () => me.run('key', ['j', 'meta'])
+  const about = () => me.evaluate(`document.querySelector('[data-beside]:not([hidden]) [data-own-about]')?.innerText.trim() ?? null`)
+  const closed = () => me.until(`document.querySelector('[data-beside]').hidden`, 'the conversation put away')
+  const voyage = async () => { await me.evaluate(`document.querySelector('[data-place=home]').click()`); await me.click('[data-journey-row]') }
+  await voyage()
+  await me.until(`document.querySelector('[data-beside-toggle]')?.getClientRects().length`, 'the way to the conversation')
+  await jay()
+  await me.until(`document.activeElement === document.querySelector('${beside}')`, 'the box beside the Voyage')
+  assert.match(await about(), /Remind students before class/)
+  await me.shot('10-beside-voyage')
+  await me.write(beside, 'Hello from here')
+  await me.run('key', ['Return'])
+  await me.until(`document.querySelector('[data-beside]').innerText.includes('Hello from here**')`, 'the answer beside it')
+  assert.deepEqual((await idle()).items.findLast(i => i.kind === 'you').about, { kind: 'Voyage', id: 'reminders', name: 'Remind students before class' })
+  await both('10-beside-voyage')
+  // Still open, so still what the next words are about, until the tag is removed.
+  assert.match(await about(), /Remind students/)
+  await me.click('[data-beside] [data-own-act=about]')
+  assert.equal(await about(), '')
+  await me.write(beside, 'And this is about nothing')
+  await me.run('key', ['Return'])
+  await me.until(`document.querySelector('[data-beside]').innerText.includes('You said And this is about nothing')`, 'the answer')
+  assert.equal((await idle()).items.findLast(i => i.kind === 'you').about, undefined)
+  // Its edge widens it, and the width is kept.
+  const width = () => me.evaluate(`Math.round(document.querySelector('[data-beside]').getBoundingClientRect().width)`), was = await width()
+  await me.evaluate(`document.querySelector('[data-beside-edge]').focus()`)
+  for (let i = 0; i < 4; i++) await me.run('key', ['Left'])
+  await me.until(`document.querySelector('[data-beside]').getBoundingClientRect().width > ${was}`, 'wider')
+  await wait(600)
+  const wide = await width()
+  await me.evaluate(`document.querySelector('${beside}').focus()`)
+  await me.run('key', ['Escape'])
+  await closed()
+  // It follows to a Page, which brings its own tag.
+  await jay()
+  await me.click('[data-ship-pages]')
+  await closed()
+  await me.click('section.pages [data-new-page]')
+  await me.until(`document.activeElement?.getAttribute('aria-label') === 'Page title'`, 'a new Page')
+  await me.run('type', 'Reminder wording')
+  await me.until(`document.querySelector('[data-beside]:not([hidden]) [data-own-about]')?.innerText.includes('Reminder wording')`, 'the Page as its tag')
+  assert.equal(await me.evaluate(`document.activeElement.getAttribute('aria-label')`), 'Page title')
+  // What First mate saves shows in the open Page at once, not when the window next looks (a minute).
+  await me.write(beside, 'add a line to this Page')
+  await me.run('key', ['Return'])
+  await me.until(`document.querySelector('[data-beside]').innerText.includes('I added a line.')`, 'its answer')
+  const saving = (await idle()).items.findLast(i => i.name === 'mcp__marlotte__page_save')
+  assert.equal(saving.error, undefined, saving.output)
+  await me.until(`document.querySelector('section.pages').innerText.includes('Ten minutes before is enough.')`, 'the line First mate added')
+  await both('11-beside-page')
+  await me.run('size', [700, 800])
+  await me.shot('12-beside-narrow')
+  await me.run('size', [1280, 900])
+  await jay()
+  await closed()
+  // The conversation's own page takes it whole again, with no tag of its own.
+  await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
+  await me.click('[data-own-open=first-mate]')
+  await me.until(`document.querySelector('main [data-own=first-mate]')?.dataset.view === 'whole'`, 'the conversation')
+  assert.equal(await me.evaluate(`document.querySelector('main [data-own-about]').innerText`), '')
+  // The app dies under it. The role is not left held, and the width is the one chosen.
+  app.kill('SIGKILL')
+  await gone(app)
+  me = await open('own')
+  await voyage()
+  await jay()
+  await me.until(`document.querySelector('[data-beside]')?.hidden === false`, 'the conversation')
+  assert.equal(await width(), wide)
+  await me.write(beside, 'Hello after that')
+  await me.run('key', ['Return'])
+  await me.until(`document.querySelector('[data-beside]').innerText.includes('Hello after that**')`, 'an answer after the app died')
+  await idle()
+  await jay()
+  await closed()
+  await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
+  await me.click('[data-own-open=first-mate]')
 
   // Its program gone: the cause, and the way on.
   await say('crash')
