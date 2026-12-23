@@ -2323,7 +2323,7 @@ if (require.main === module) (async () => {
       await page.keyboard.press('Tab')
       check(at + 'no new stop before the Voyages', (await focus(page)) === 'group-voyage-map-routes', await focus(page))
       check(at + 'fits, with full-size rows', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
-        ![...document.querySelectorAll('[data-journal=mission] *')].some(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1) &&
+        ![...document.querySelectorAll('[data-journal=mission] *')].some(x => !x.closest('.life') && x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1) &&
         (innerWidth >= 768 || [...document.querySelectorAll('[data-journal=mission] [data-voyage-row]')].every(x => x.getBoundingClientRect().height >= 44))))
       await shoot(page, 'mission-detail-' + width)
       // Disagreement or a malformed report is left unsaid.

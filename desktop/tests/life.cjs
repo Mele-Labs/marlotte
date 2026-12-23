@@ -42,7 +42,7 @@ test('no two of a Voyage’s crew share an animal or a colour', () => {
 })
 
 test('every trait can be drawn, in both themes, with nothing missing', () => {
-  const worlds = ['nautical', 'space', 'forest'], homes = [...['space', 'forest'].map(w => ['harbor', '', w]), ...worlds.map(w => ['harbor', '', w, true])]
+  const worlds = ['nautical', 'space', 'forest'], homes = [...['space', 'forest'].map(w => ['harbor', '', w]), ...worlds.map(w => ['harbor', '', w, true]), ...worlds.map(w => ['mission', 'mission:tides one two three', w, true])]
   for (const [kind, of, world, short] of [...homes, ...worlds.flatMap(w => Array.from({ length: 80 }, (_, i) => ['voyage', 'v' + i, w]))]) for (const theme of ['midnight', 'fieldnotes']) {
     const d = life.drawing(kind, of, theme, world, short), all = d.pieces.map(p => p.art).join('')
     assert.doesNotMatch(all, /undefined|NaN/)
@@ -81,6 +81,16 @@ test('a short Home keeps its whole ship above the page, and open space beside it
   }
   assert.match(life.harborScene(undefined, 'short'), /data-height="short"/)
   assert.doesNotMatch(life.harborScene(), /data-height/)
+})
+
+test("a Mission's place holds its own Voyages' ships, at most three, and stays still", () => {
+  for (const world of ['nautical', 'space', 'forest']) {
+    const ships = of => life.drawing('mission', of, 'midnight', world, true).pieces.filter(p => /-ship/.test(p.art)).length
+    assert.equal(ships('mission:tides one'), 1)
+    assert.equal(ships('mission:tides one two three'), 3)
+    assert(!life.drawing('mission', 'mission:tides one two', 'midnight', world, true).pieces.some(p => p.loop?.startsWith('ship')))
+  }
+  assert.match(life.missionScene({ slug: 'm', voyages: ['a', 'b', 'c', 'd'] }), /data-of="m a b c"/)
 })
 
 test('only a world other than the usual one is named', () => {
