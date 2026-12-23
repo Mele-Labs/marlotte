@@ -8,7 +8,7 @@ import { confirmed, descendants, editRole, validateChart, type Chart, type Chang
 import { messageBody } from '../components/presentation'
 import { corrections, inboxLabel, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
 import { itemOf, type Talk } from '../components/discussion'
-import { answerText, evidenceView, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
+import { evidenceView, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
 import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
@@ -1412,7 +1412,7 @@ type Port = {
   records?(): Promise<ShipRecords>
   pages?: PagesPort
   // 'too-long' when the owner's words don't fit one record; nothing was sent.
-  answer?(request: Record<string, string>): Promise<boolean | 'too-long'>
+  answer?(request: Record<string, string | number | null>): Promise<boolean | 'too-long'>
   // Unsent answers and reasons, kept on this Mac.
   drafts?: { read(): Promise<Unsent>; keep(words: Unsent): Promise<boolean> }
   observe(): Promise<{compose:true} | OperatorView | (RecoveryView & { recovery: true }) | { journal: JournalView } | null>
@@ -2218,10 +2218,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         const action = sit.dataset.sittingAction === 'accept' || sit.dataset.sittingAction === 'return' ? sit.dataset.sittingAction : 'answer'
         // Its markup, keycap and all, to give it back as it was.
         const label = sit.innerHTML
-        const words = answerText(form.querySelector<HTMLInputElement>('input[type=radio]:checked')?.value ?? '', text.value.trim())
+        // The option chosen and the words go apart. The host puts them in the record.
+        const words = text.value.trim(), radios = [...form.querySelectorAll<HTMLInputElement>('input[type=radio]')]
+        const pick = radios.findIndex(r => r.checked), whole = [radios[pick]?.value, words].filter(Boolean).join('\n')
         clear(text)
-        if (!words || new TextEncoder().encode(words).length > 2000) {
-          invalid.set(text.id, words ? 'Keep it under 2,000 characters.' : action === 'accept' ? 'Say why you accept it.'
+        if (!whole || new TextEncoder().encode(whole).length > 2000) {
+          invalid.set(text.id, whole ? 'Keep it under 2,000 characters.' : action === 'accept' ? 'Say why you accept it.'
             : action === 'return' ? 'Say why you’re sending it back.' : 'Choose an option or write an answer.')
           explain(text)
           text.focus()
@@ -2237,7 +2239,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         sit.setAttribute('aria-disabled', 'true')
         text.readOnly = true
         sit.textContent = { accept: 'Accepting…', return: 'Sending back…', answer: 'Recording…' }[action]
-        const request = { action, target: sit.dataset.sitting!, [{ accept: 'judgment', return: 'reason', answer: 'answer' }[action]]: words }
+        const request = { action, target: sit.dataset.sitting!, [{ accept: 'judgment', return: 'reason', answer: 'answer' }[action]]: words, ...(action === 'answer' ? { pick: pick < 0 ? null : pick } : {}) }
         if (action === 'answer' && place.view === 'sitting') advancing.add(sit.dataset.sitting!)
         const about = action === 'answer' ? document.getElementById('q-' + sit.dataset.sitting)?.textContent : viewTitle
         // Nothing was recorded or sent: said here, on the same question, and the form given back as it was.

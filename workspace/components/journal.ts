@@ -804,12 +804,10 @@ const mark = (d: Decision, i: number) => i === recommended(d) ? ' <span data-rec
 // options stay where they were, the chosen one checked, and only the words and the
 // button give way to what became of it. Refused, the outcome sits just above Record
 // answer, beside the press it answers. Form and options are named by the question.
-// An answer in the record's one text: the option on the first line, then anything he added to it.
-export const answerText = (option: string, words: string) => option && words ? option + '\n' + words : option || words
 // The option an answer began with, if it was one of these, and the words beside it.
 export function answerParts(options: string[], said: string): { at: number; words: string } {
   const at = options.findIndex(o => said === o || said.startsWith(o + '\n'))
-  return { at, words: at < 0 ? said : said.slice(options[at].length + 1) }
+  return { at, words: at < 0 ? said.trim() : said.slice(options[at].length + 1) }
 }
 
 function answer(d: Decision, mine: Sitting | undefined, open: boolean, over?: Over): string {

@@ -218,6 +218,7 @@ if (journaling) {
   emit('journal.cjs', read(desktop + '/journal.cjs'))
   emit('private-files.cjs', read(desktop + '/private-files.cjs'))
   emit('sitting.cjs', read(desktop + '/sitting.cjs'))
+  emit('decision-text.cjs', read(desktop + '/decision-text.cjs'))
   emit('voyage-drafts.cjs', read(desktop + '/voyage-drafts.cjs'))
   emit('result-media.cjs', read(desktop + '/result-media.cjs'))
   emit('evidence-files.cjs', read(desktop + '/evidence-files.cjs'))
