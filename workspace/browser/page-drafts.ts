@@ -1323,8 +1323,25 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     create, openPage, openDraft, undo, changed, refresh,
     // The Page on screen, and every one whose words aren't all saved.
     at: () => shown && { id: shown.id, page: shown.page }, held: unsaved,
-    // The Page shown, once the Engine has it.
-    open: () => !pane.hidden && shown?.page ? { kind: 'Page' as const, id: shown.page, name: shown.doc.title.trim() || 'Untitled' } : undefined,
+    // The Page shown. `save` is for the press of Send beside it.
+    open() {
+      const w = pane.hidden ? undefined : shown
+      const about = () => ({ kind: 'Page' as const, id: w!.page ?? '', name: w!.doc.title.trim() || (w!.page ? 'Untitled' : 'New Page') })
+      return w && { ...about(), key: w.id, async save() {
+        // The Engine takes no Page without a title. This is the one the tag showed.
+        if (!w.page && !w.doc.title.trim()) {
+          w.doc = renamePage(w.doc, about().name)
+          if (w === shown) draw()
+        }
+        const { saved } = w
+        // A save under way may leave words written since, which get one more.
+        for (let i = 0; i < 2 && dirty(w); i++) {
+          if (ready(w)) save(w, false, false, false)
+          await w.sending
+        }
+        return { about: w.page ? about() : undefined, behind: dirty(w) && (w.saved === saved || trouble(w) || !!w.asks) }
+      } }
+    },
     turns: () => (steps && !covered() ? steps.turns() : []),
     turn: (kind: string) => { if (steps && !covered()) steps.turn(kind) },
     // Nothing typed after the last keep can be lost to a quit.

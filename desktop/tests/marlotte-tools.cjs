@@ -163,7 +163,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await fm.use('voyage_handoff', { voyage, next: 'Write the message.' })
   await fm.use('voyage_handoff', { voyage, next: 'Write the message, then send one.' })
   await fm.use('voyage_step', { voyage, step: 's1', state: 'done' })
-  await me.evaluate(`document.querySelector('li[data-view=overview]').click()`)
+  await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=overview]').click()`)
   await me.says('Write the message, then send one.')
   await me.shot('5-reported')
   const end = await fm.use('voyage_read', { voyage })

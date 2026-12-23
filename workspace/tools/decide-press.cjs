@@ -78,7 +78,7 @@ async function open(browser, journal, { dir = folder(), width = 1180, theme = 'm
   s.push = async next => { s.journal = next; await page.evaluate(() => window.__changed()); await page.waitForTimeout(120) }
   s.step = async id => { await page.locator(`button[data-open-step=${id}] >> visible=true`).click(); await page.waitForSelector('[data-view=step] [data-accept]') }
   s.back = async () => { await page.locator('[data-voyage-views] [data-view=overview]').click(); await page.waitForSelector('[data-journal=ready]:not([data-view]) >> visible=true') }
-  s.sitting = async () => { await page.locator('nav li[data-view=sitting]').click(); await page.waitForSelector('[data-sitting-card]') }
+  s.sitting = async () => { await page.locator('[data-voyage-views] [data-view=sitting]').click(); await page.waitForSelector('[data-sitting-card]') }
   s.words = sel => page.locator(sel).inputValue()
   s.close = async () => { check('no error on the page', !s.errors.length, s.errors); await context.close() }
   return s
