@@ -263,7 +263,7 @@ test('a plan row’s holder: its own portrait or its monogram, never another rol
   try {
     const own = journalHTML(view({ steps: [{ ...step, assignment: { ...step.assignment, holder: { role: 'surveyor' } } }] }))
     assert.match(own, /<img class="face" data-face alt="" src="data:image\/png;base64,AA">/)
-    assert.match(journalHTML(view({ steps: [step] })), /<div data-holder><img class="face" data-face alt="" src="data:image\/svg\+xml,[^"]+"><span class="face" data-face data-monogram/)
+    assert.match(journalHTML(view({ steps: [step] })), /<div data-holder><img class="face" data-face data-drawn="desktop-implementer" alt="" src="data:image\/svg\+xml,[^"]+"><span class="face" data-face data-monogram/)
   } finally { delete global.art }
 })
 

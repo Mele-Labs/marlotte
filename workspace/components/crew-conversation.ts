@@ -3,7 +3,8 @@
 // host's view of each role into markup. Every press is a button whose data
 // attributes name the crew action, so the preload can tie each answer to the
 // trusted press that made it; the page wiring sends them.
-import { escape as e, icon, roleFace, type Icon } from '../design/ui'
+import { escape as e, icon, roleFace, seatCrew, type Icon } from '../design/ui'
+export { roleArt } from '../design/ui'
 import { when } from './journal'
 import { emptyPlace } from './life'
 
@@ -61,6 +62,8 @@ export type CrewRole = {
   conversation?: number
   recoveredDraft?: { voyage: string; workKey: string; conversation: number; text: string }
   assignment?: 'unknown' | 'vacant' | { harness: string; label: string }
+  // Its place in the order the Ship's roles were registered.
+  seat?: number
   name: string; title: string; since?: string; status: string; notice?: string; composer?: string; local?: boolean; generation?: number
   busy?: boolean; running?: boolean; holding?: string; interruptedAt?: string; resumable?: boolean; resumeBlocked?: boolean; hosted?: boolean; unavailable?: boolean; providerBlocked?: boolean; recoveryChecked?: boolean
   earlier?: boolean; reviews?: CrewReviews
@@ -173,6 +176,12 @@ type Size = 'page' | 'thread' | 'sheet' | 'rail'
 const monogram = (title: string, size: Size) =>
   `<span class="crew-face" data-monogram data-size="${size}" aria-hidden="true">${e(initials(title))}</span>`
 export const face = (role: CrewRole, size: Size) => roleFace(role.name, monogram(role.title, size), ` data-size="${size}"`, size !== 'thread' && working(role))
+
+/** Seats a Ship's crew for their portraits. Says whether one already shown may have changed. */
+export function seated({ roles }: CrewView): boolean {
+  const seat = (r: CrewRole) => r.seat ?? roles.length
+  return !!roles.length && seatCrew([...roles].sort((a, b) => seat(a) - seat(b) || (a.name < b.name ? -1 : 1)).map(r => r.name))
+}
 
 // The rail row: portrait, the role's title, then its state's glyph; the state is said
 // once, for screen readers.

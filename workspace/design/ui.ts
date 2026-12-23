@@ -1,4 +1,4 @@
-import { rolePicture } from './scenery/role'
+import { rolePicture, seatRoles } from './scenery/role'
 
 declare const art: Record<string, string>
 export function emblem(mode: string) {
@@ -88,9 +88,13 @@ export function roleArt(role: string): string | undefined {
   const own = 'art/' + role + '.neutral.png'
   return Object.hasOwn(art, own) ? art[own] : rolePicture(role)
 }
+/** Tells the portraits who is in the Ship, in the order they were registered, so no two look alike. Says
+ * whether a portrait already shown may have changed. */
+export const seatCrew = (roles: string[]): boolean =>
+  typeof art !== 'undefined' && seatRoles(roles.filter(r => !Object.hasOwn(art, 'art/' + r + '.neutral.png')))
 // A role's face: its monogram, after its own portrait. No role borrows another's.
 // The page's `data-art` says which of the two shows, so changing the setting repaints nothing. One at work nods over its task (browser/life.ts). Any other is still.
 export function roleFace(role: string, monogram: string, attrs = '', atWork = false): string {
   const own = roleArt(role)
-  return (own ? `<img class="face" data-face${attrs}${atWork ? ' data-loop="nod"' : ''} alt="" src="${own}">` : '') + monogram
+  return (own ? `<img class="face" data-face${own.startsWith('data:image/svg') ? ` data-drawn="${escape(role)}"` : ''}${attrs}${atWork ? ' data-loop="nod"' : ''} alt="" src="${own}">` : '') + monogram
 }
