@@ -333,7 +333,10 @@ const settle = (w: Writing, page: string | null, base: number, ids: Map<string, 
   // Undoing past a save gives text for the revision it now stands on.
   for (const steps of [w.past, w.ahead]) for (const s of steps) s.doc = settlePage(s.doc, ids, moved)
 }
-const KEEP = 400
+// Typing is kept at least this often, so a crash loses no more than this. It is also how long
+// the text rests before the status speaks of it, so that doesn't change on every key.
+const KEEP = 1000
+const KEEPING = 'Keeping a draft…'
 
 // The owner's Pages in the main area: the list, and one Page being written. `leaving`
 // puts the page shown away, or refuses.
@@ -365,7 +368,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
 
   // Drafts are kept one at a time, in order.
   let keeping = Promise.resolve()
-  let timer = 0
+  let timer = 0, rest = 0
   const keep = (w: Writing) => (keeping = keeping.then(async () => {
     const text = textOf(w)
     if (!dirty(w)) {
@@ -394,13 +397,31 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     if (w === shown) refreshStatus()
     else if (!shown && !pane.hidden) drawRows()
   }
-  const soon = (w: Writing) => {
+  const hush = () => {
     clearTimeout(timer)
-    timer = setTimeout(() => void keep(w), KEEP)
+    clearTimeout(rest)
+    timer = rest = 0
   }
+  const soon = (w: Writing) => {
+    timer ||= setTimeout(() => {
+      timer = 0
+      void keep(w)
+    }, KEEP)
+    clearTimeout(rest)
+    rest = setTimeout(() => {
+      rest = 0
+      refreshStatus()
+    }, KEEP)
+  }
+  const now = (w: Writing) => {
+    hush()
+    return keep(w)
+  }
+  // Said only when the text on disk is the text on screen.
+  const onMac = (w: Writing) => (w !== shown || !rest) && w.kept === textOf(w)
   // True once every unsaved word is kept. A save under way is waited for first.
   async function flush() {
-    clearTimeout(timer)
+    hush()
     for (const w of [...live.values()]) {
       await w.sending
       await keep(w)
@@ -419,7 +440,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       }
       if (!dirty(w)) return
     }
-    clearTimeout(timer)
+    hush()
     w.note = ''
     w.filed = true
     w.sending = port.save(sent(w), mine).catch((): PageSaid => ({ state: 'unknown', pending: true })).then((said) => {
@@ -457,7 +478,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     if (w.failed) return 'Not saved, and Marlotte couldn’t keep a draft on this Mac. Copy your text before you quit.'
     if (w.note) return w.note
     if (w.pending) return 'Not confirmed as saved.'
-    if (dirty(w)) return w.kept === undefined ? 'Not saved' : 'Draft on this Mac'
+    if (dirty(w)) return onMac(w) ? 'Draft on this Mac' : KEEPING
     return w.page ? 'Saved' : ''
   }
   function drawPage(w: Writing, focus: boolean) {
@@ -482,9 +503,19 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     })
     let field: HTMLElement | undefined
     box.addEventListener('focusout', (e) => { if ((e.target as Element).matches('textarea,[aria-label="Page title"]')) field = e.target as HTMLElement })
+    // Leaving the text keeps it at once.
+    box.addEventListener('focusout', () => setTimeout(() => {
+      if (timer && w === shown && !(document.hasFocus() && document.activeElement?.matches('.pages textarea, .pages [aria-label="Page title"]'))) void now(w)
+    }))
+    let heard = ''
     refreshStatus = () => {
       const said = statusOf(w)
-      if (status.textContent !== said) status.textContent = said
+      if (status.textContent !== said) {
+        // The same news after every pause isn't read out again.
+        status.setAttribute('aria-live', said === KEEPING || said === heard ? 'off' : 'polite')
+        if (said !== KEEPING) heard = said
+        status.textContent = said
+      }
       status.toggleAttribute('data-note', !w.sending && (w.failed || w.pending || !!w.note))
       box.dataset.pageEditor = press.dataset.pageSave = w.id
       press.textContent = w.pending ? 'Try again' : 'Save'
@@ -529,12 +560,13 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
 
   async function discard(w: Writing) {
     if (w.sending) return
-    clearTimeout(timer)
+    hush()
     await keeping
     const said = await port.discard(w.id).catch(() => undefined)
     // Text this Mac never kept has no draft to drop.
     if (said?.state !== 'dropped' && w.filed) {
       w.note = 'Couldn’t discard this draft. Try again.'
+      void keep(w)
       if (w === shown) draw(true)
       return
     }
@@ -578,8 +610,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     refreshStatus = () => {}
     steps = undefined
     if (!w) return
-    clearTimeout(timer)
-    void keep(w)
+    void now(w)
   }
   // Shows this pane, or false when the page shown must stay or something newer was opened.
   async function enter() {
@@ -601,7 +632,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     const box = pane.querySelector<HTMLElement>('[data-page-list]')
     if (!box) return
     const held = [...live.values()].filter((w) => dirty(w) || w.sending).map((w) => ({ id: w.id, page: w.page, title: w.doc.title,
-      note: w.sending ? 'Saving…' : w.pending ? 'Not confirmed as saved' : w.kept === undefined ? 'Not saved' : 'Draft on this Mac' }))
+      note: w.sending ? 'Saving…' : w.pending ? 'Not confirmed as saved' : w.failed ? 'Not saved' : onMac(w) ? 'Draft on this Mac' : KEEPING }))
     const rows = pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, held)
     const html = pageRowsHTML(rows)
     if (box.innerHTML !== html) {
@@ -728,6 +759,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     rove(get('nav [role=tree]'))
   })
   for (const el of others) away.observe(el, { attributes: true, attributeFilter: ['hidden'] })
+  window.addEventListener('blur', () => { if (shown && timer) void now(shown) })
   window.addEventListener('focus', () => { if (!pane.hidden && !shown) void refresh() })
   return {
     create, openPage, undo,

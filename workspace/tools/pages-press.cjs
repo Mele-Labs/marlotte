@@ -26,12 +26,13 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
   const visit = async ({ engine = pagesEngine(), hostDir = folder(), width = 1440, theme = 'midnight' } = {}) => {
     const h = host({ native: engine.native, ship: 'demo', hostDir, submit: write => write(), check() {}, stopped: () => false })
     const names = { list: h.list, read: h.page, search: h.search, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save }
-    const sender = {}
+    const sender = {}, keeps = { count: 0, after: undefined }
+    names.keep = (from, sent) => { const said = h.keep(from, sent); if (said.state === 'kept') keeps.after?.(sent); return said }
     const { page, context } = await open(browser, { width, height: width < 700 ? 844 : 800, theme, journal: showing(voyages, 'harbor'),
       records: { state: 'ready', read: '2026-12-20T09:00:00Z', voyages: [harbor] }, pages: (name, ...args) => names[name](sender, ...args.map(x => x ?? undefined)) })
     const pane = page.locator('section.pages')
     const rail = async sel => { if (width < 1024) await page.locator('[data-rail-toggle]').click(); await page.locator(sel).click() }
-    const s = { page, pane, engine, hostDir, rail, close: () => context.close(),
+    const s = { page, pane, engine, hostDir, keeps, rail, close: () => context.close(),
       list: async () => { await rail('[data-ship-pages]'); await s.idle() },
       idle: () => page.waitForFunction(() => { const p = document.querySelector('section.pages:not([hidden]) [role=status]'); return p && !/Reading|Saving/.test(p.textContent) }),
       told: text => page.waitForFunction(t => document.querySelector('section.pages [role=status]')?.textContent.includes(t), text).then(() => true, async () => { console.log('  said: ' + await pane.locator('[role=status]').innerText().catch(() => '')); return false }),
@@ -72,6 +73,42 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await sound(width + ' list', s)
       check(width + ' saving left no draft behind', fs.readdirSync(path.join(s.hostDir, 'page-drafts-v1')).length === 0)
       await s.close()
+    })
+
+    await part('typing', async () => {
+      const s = await visit(), kept = [], folder = path.join(s.hostDir, 'page-drafts-v1')
+      s.engine.write('Log', '')
+      s.keeps.after = sent => kept.push({ at: Date.now(), text: sent.parts[0].text })
+      await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      await s.page.evaluate(() => {
+        const said = document.querySelector('section.pages [role=status]'), field = document.querySelector('section.pages textarea')
+        window.__said = []
+        new MutationObserver(() => window.__said.push({ at: Date.now(), said: said.textContent, text: field.value })).observe(said, { childList: true })
+      })
+      await s.block.first().click()
+      const times = []
+      const type = async ms => { for (const from = Date.now(); Date.now() - from < ms;) { times.push(Date.now()); await s.page.keyboard.type(String.fromCharCode(97 + times.length % 26)); await new Promise(go => setTimeout(go, 40)) } }
+      await type(3500)
+      const said = await s.page.evaluate(() => window.__said)
+      check('steady typing is kept as it goes', kept.length >= 3 && kept.every((k, i) => !i || k.text.startsWith(kept[i - 1].text)), kept.length)
+      check('and the status holds still meanwhile', said.length === 1 && said[0].said === 'Keeping a draft…', said.map(x => x.said))
+      check('at rest it is a draft on this Mac', await s.told('Draft on this Mac') && kept.at(-1).text.length === times.length)
+      await type(2200)
+      const claims = (await s.page.evaluate(() => window.__said)).filter(x => x.said === 'Draft on this Mac')
+      check('it said so only of the text on disk', claims.length === 1 && claims.every(c => kept.findLast(k => k.at <= c.at)?.text === c.text), claims)
+      const cdp = await s.page.context().newCDPSession(s.page), gone = Date.now()
+      cdp.send('Page.crash').catch(() => {})
+      await s.page.waitForEvent('crash').catch(() => {})
+      const disk = JSON.parse(fs.readFileSync(path.join(folder, fs.readdirSync(folder)[0]), 'utf8')).draft.parts[0].text.length
+      check('a crash loses no more than the last second', times.length > disk && gone - times[disk] <= 1200, { typed: times.length, disk, lost: gone - times[disk] })
+      await s.close()
+      const next = await visit({ engine: s.engine })
+      await next.list(); await next.pane.locator('[data-page]').click(); await next.told('Saved')
+      next.keeps.after = () => next.keeps.count++
+      await next.block.first().fill('left at once'); await next.pane.locator('[data-page-block] select').first().focus()
+      await next.page.waitForTimeout(200)
+      check('leaving the text keeps it at once', next.keeps.count === 1, next.keeps.count)
+      await next.close()
     })
 
     await part('undo', async () => {
