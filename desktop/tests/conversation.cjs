@@ -108,6 +108,7 @@ test('conversation', { timeout: 240_000 }, async t => {
   await say('look at the Voyages')
   await me.says('Those are the Voyages.')
   assert.equal((await idle()).items.find(i => i.name === 'mcp__marlotte__voyages').error, undefined)
+  await me.says('Looked at the Voyages')
 
   // A change waits, shows itself, and goes ahead when allowed.
   await say('change notes')
@@ -121,6 +122,7 @@ test('conversation', { timeout: 240_000 }, async t => {
   // Each line opens on what it did.
   await me.click('[data-own-item=tool] summary:has(small)')
   await me.until(`document.querySelector('details[open] [data-own-diff] [data-add]')`, 'the change, opened')
+  assert.ok(!(await me.evaluate(`document.querySelector('main').innerText`)).includes('@@'))
   await say('make a file')
   await me.click('[data-own-act=always]')
   await idle()
@@ -130,6 +132,7 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.says('The helper is done.')
   await me.click('[data-own-thread] > li:nth-last-child(2) summary')
   await me.until(`document.querySelectorAll('[data-own-inner] > li').length === 2`, 'what the helper did')
+  await me.says('A helper finished:')
   await me.shot('9-helper')
   await say('list the work')
   await me.says('1 of 3 done')

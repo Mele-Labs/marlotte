@@ -49,6 +49,26 @@ function changed(i: OwnTool): string {
   const edits = Array.isArray(i.input.edits) ? i.input.edits as Input[] : [i.input]
   return edits.flatMap(x => [...each(str(x.old_string), '-'), ...each(str(x.new_string ?? x.new_source), '+')]).join('\n')
 }
+// Marlotte's own tools (desktop/tools-server.cjs): what one is doing, what it did, and to what.
+const ours: Record<string, [Icon, doing: string, did: string, to?: (x: Input) => string]> = {
+  voyages: ['voyage', 'Looking at the Voyages', 'Looked at the Voyages'],
+  voyage_read: ['voyage', 'Reading a Voyage', 'Read a Voyage'],
+  voyage_create: ['voyage', 'Starting the Voyage', 'Started the Voyage', x => str(x.title)],
+  voyage_brief: ['voyage', 'Changing the Voyage’s brief', 'Changed the Voyage’s brief', x => str(x.title)],
+  voyage_plan: ['overview', 'Writing the plan', 'Wrote the plan'],
+  voyage_step: ['overview', 'Updating a step', 'Updated a step'],
+  voyage_report: ['done', 'Reporting a result', 'Reported a result'],
+  voyage_handoff: ['overview', 'Writing what comes next', 'Wrote what comes next'],
+  quiz_ask: ['sitting', 'Asking you a quiz', 'Asked you a quiz'],
+  quiz_answers: ['sitting', 'Reading your answers', 'Read your answers'],
+  pages: ['page', 'Looking at the Pages', 'Looked at the Pages'],
+  page_read: ['page', 'Reading a Page', 'Read a Page'],
+  page_make: ['page', 'Making the Page', 'Made the Page', x => str(x.title)],
+  page_save: ['page', 'Changing a Page', 'Changed a Page'],
+  reports: ['doc', 'Looking at your notes and issues', 'Looked at your notes and issues'],
+  report_read: ['doc', 'Reading report', 'Read report', x => String(x.report)],
+  report_reply: ['doc', 'Replying to report', 'Replied to report', x => String(x.report)],
+}
 const sum = (diff: string, sign: string) => diff.split('\n').filter(l => l.startsWith(sign)).length
 
 // One line that says what it did, or is doing.
@@ -56,22 +76,25 @@ export function toolLine(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>):
   const x = i.input, path = near(str(x.file_path ?? x.notebook_path ?? x.path), page), on = !!i.running || i.ask?.state === 'waiting'
   if (i.name === 'Read') return { icon: 'file', verb: on ? 'Reading' : 'Read', subject: path, code: true }
   if (changes[i.name]) return { icon: 'doc', verb: on ? 'Editing' : i.error ? 'Didn’t edit' : i.name === 'Write' ? 'Wrote' : 'Edited', subject: path, code: true }
-  if (i.name === 'Bash') return str(x.description) ? { icon: 'running', verb: on ? 'Running' : 'Ran', subject: str(x.description) } : { icon: 'running', verb: on ? 'Running' : 'Ran', subject: first(str(x.command)), code: true }
+  if (i.name === 'Bash') return str(x.description) ? { icon: 'terminal', verb: on ? 'Running' : 'Ran', subject: str(x.description) } : { icon: 'terminal', verb: on ? 'Running' : 'Ran', subject: first(str(x.command)), code: true }
   if (i.name === 'Grep' || i.name === 'Glob') return { icon: 'search', verb: on ? 'Searching for' : 'Searched for', subject: str(x.pattern), code: true }
   if (i.name === 'WebSearch') return { icon: 'search', verb: on ? 'Searching the web for' : 'Searched the web for', subject: str(x.query) }
   if (i.name === 'WebFetch') return { icon: 'open', verb: on ? 'Opening' : 'Opened', subject: str(x.url) }
-  if (i.name === 'Task' || i.name === 'Agent') return { icon: 'person', verb: on ? 'Agent working on' : 'Agent finished', subject: str(x.description) }
+  if (i.name === 'Task' || i.name === 'Agent') return { icon: 'person', verb: on ? 'A helper is working:' : i.error ? 'A helper stopped:' : 'A helper finished:', subject: str(x.description) }
   if (i.name === 'Skill') return { icon: 'overview', verb: on ? 'Using skill' : 'Used skill', subject: str(x.skill ?? x.command) }
   if (i.name === 'TaskCreate') return { icon: 'pending', verb: 'To do', subject: str(x.subject) }
-  if (i.name === 'TaskUpdate') return { icon: x.status === 'completed' ? 'done' : 'running', verb: x.status === 'completed' ? 'Done' : x.status === 'in_progress' ? 'Started' : 'Updated', subject: i.about ?? 'a task' }
+  if (i.name === 'TaskUpdate') return { icon: x.status === 'completed' ? 'done' : 'pending', verb: x.status === 'completed' ? 'Done' : x.status === 'in_progress' ? 'Started' : 'Updated', subject: i.about ?? 'a task' }
   if (i.name === 'ExitPlanMode') return { icon: 'overview', verb: 'Plan', subject: '' }
   const mcp = /^mcp__(.+?)__(.+)$/.exec(i.name)
+  const our = mcp?.[1] === 'marlotte' ? ours[mcp[2]] : undefined
+  if (our) return { icon: our[0], verb: on || i.error ? our[1] : our[2], subject: our[3]?.(x) ?? '' }
   return mcp ? { icon: 'engine', verb: on ? 'Using' : 'Used', subject: `${mcp[1].replace(/^claude_ai_/, '').replaceAll('_', ' ')} · ${mcp[2].replaceAll('_', ' ')}` }
-    : { icon: 'running', verb: on ? 'Using' : 'Used', subject: i.name }
+    : { icon: 'engine', verb: on ? 'Using' : 'Used', subject: i.name }
 }
 
+// Git's own line before each part says nothing to the owner. Between two parts it is a gap.
 function diff(text: string): string {
-  return `<pre data-own-diff tabindex="0">${text.split('\n').map(l => `<span${l.startsWith('+') ? ' data-add' : l.startsWith('-') ? ' data-del' : l.startsWith('@@') ? ' data-at' : ''}>${e(l) || ' '}</span>`).join('')}</pre>`
+  return `<pre data-own-diff tabindex="0">${text.replace(/^@@.*\n/, '').split('\n').map(l => l.startsWith('@@') ? '<span data-at>⋯</span>' : `<span${l.startsWith('+') ? ' data-add' : l.startsWith('-') ? ' data-del' : ''}>${e(l) || ' '}</span>`).join('')}</pre>`
 }
 const pre = (text: string, label: string) => text ? `<p>${label}</p><pre tabindex="0">${e(text)}</pre>` : ''
 function body(i: OwnTool, inner: string): string {
