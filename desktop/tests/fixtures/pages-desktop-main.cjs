@@ -2,7 +2,7 @@
 // The hidden entry of a staged desktop, for tests/pages-desktop.cjs. It supplies the crew bridge
 // that a packaged build pins, never shows or activates a window, and then runs the real main.
 // Each line on stdin is one step for the page; each line on stdout is its outcome.
-const { app, dialog } = require('electron')
+const { app, dialog, Menu } = require('electron')
 const { createHash } = require('node:crypto')
 const fs = require('node:fs'), path = require('node:path')
 const sleep = require('node:timers/promises').setTimeout
@@ -24,6 +24,9 @@ const say = x => process.stdout.write('@' + JSON.stringify(x) + '\n')
 const questions = []
 let answer = 0
 dialog.showMessageBox = async ({ message }) => { questions.push(message); return { response: answer } }
+// A menu that main would pop up is held here, as it would draw over whatever is on the screen.
+let popped
+Menu.prototype.popup = function () { popped = this }
 app.once('browser-window-created', (_, win) => {
   win.show = win.focus = () => {}
   const wc = win.webContents
@@ -35,6 +38,18 @@ app.once('browser-window-created', (_, win) => {
         const r = e.getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)
       for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 })
     },
+    // A right click on this word, and the menu main made for it.
+    async menu(word) {
+      const at = await evaluate(`(() => { for (const e of document.querySelectorAll('[data-words]')) { const walk = document.createTreeWalker(e, 4)
+        while (walk.nextNode()) { const n = walk.currentNode, i = n.data.indexOf(${JSON.stringify(word)}); if (i < 0) continue
+          const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + ${word.length}); const b = r.getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) } } } })()`)
+      popped = undefined
+      for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, ...at, button: 'right', clickCount: 1 })
+      for (let i = 0; i < 100 && !popped; i++) await sleep(20)
+      return popped?.items.map(x => ({ label: x.label, type: x.type, role: x.role, enabled: x.enabled, items: x.submenu?.items.map(y => [y.label, y.checked]) }))
+    },
+    // As a press on that item does.
+    choose([label, inner]) { let x = popped.items.find(i => i.label === label); if (inner) x = x.submenu.items.find(i => i.label === inner); x.click(undefined, win, wc) },
     type: text => wc.insertText(text),
     // A real Return also sends the character, which is what starts a new line.
     key([keyCode, ...modifiers]) { for (const type of ['keyDown', ...(keyCode === 'Return' ? ['char'] : []), 'keyUp']) wc.sendInputEvent({ type, keyCode, modifiers }) },

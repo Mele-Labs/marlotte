@@ -297,6 +297,33 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     }
   })
 
+  await step('7. a right click: spelling, Look Up, the usual three and Turn Into, each of which saves', async () => {
+    // The Mac checks a word as the space after it is typed, so these arrive a word at a time.
+    await me.list(); await write(me, 'Spelling', ['The'])
+    for (const part of [' ', 'harbr', ' ', 'lamp', ' ', 'is', ' ', 'lit.']) { await me.type(part); await wait(100) }
+    await me.key('Return'); await me.type('Second line.')
+    let menu
+    // The Mac's checker answers in its own time.
+    for (let i = 0; i < 20 && !menu?.some(x => x.label === 'harbor'); i++) { await wait(250); menu = await me.run('menu', 'harbr') }
+    note(menu)
+    const names = menu.map(x => x.label), kinds = menu.at(-1)
+    assert.ok(names.includes('harbor') && names.includes('Look Up “harbr”'), names.join())
+    assert.deepEqual(names.slice(-6), ['Cut', 'Copy', 'Paste', 'Paste Without Formatting', '', 'Turn Into'])
+    assert.ok(menu.find(x => x.label === 'Cut').enabled)
+    assert.deepEqual(kinds.items.filter(x => x[1]).map(x => x[0]), ['Text'])
+    await me.run('choose', ['harbor'])
+    await me.until(`document.querySelector('[data-words]').textContent === 'The harbor lamp is lit.'`, 'the word is put right')
+    await me.kept(); await me.key('z', 'meta')
+    await me.until(`document.querySelector('[data-words]').textContent === 'The harbr lamp is lit.'`, 'and one undo takes it back')
+    await me.key('z', 'meta', 'shift')
+    menu = await me.run('menu', 'Second')
+    assert.ok(!menu.some(x => /Guesses|harbor/.test(x.label)), 'a word that is right has no spelling')
+    await me.run('choose', ['Turn Into', 'Quote'])
+    await me.until(`document.querySelectorAll('[data-page-block]')[1].dataset.blockKind === 'Quote'`, 'the block turns')
+    await me.save(); await me.told('Saved')
+    assert.deepEqual(copy('Spelling').paragraphs.map(p => p.text), ['The harbor lamp is lit.', '> Second line.'])
+  })
+
   await step('3b. two copies change different lines: they join and save, on screen and after he has left', async () => {
     await me.list(); await write(me, 'Watch bill', ['First.', 'Second.', 'Third.']); await me.save(); await me.told('Saved')
     const now = () => copy('Watch bill').paragraphs.map(p => p.text), until = async want => {
