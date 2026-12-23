@@ -1,6 +1,6 @@
 import type { PageList, PagesPort } from '../application/page-editor'
-import { pageName, pageRows, RAIL_PAGES, railPageHTML, type HeldDraft, type ListRow } from '../components/pages'
-import { railHeadHTML, rove } from '../components/rail'
+import { pageName, pageRows, placeId, RAIL_PAGES, railPageHTML, type HeldDraft, type ListRow } from '../components/pages'
+import { expand, railHeadHTML, rove } from '../components/rail'
 
 // A group's name in the sidebar, with the + that adds to it.
 export function railHead(...what: Parameters<typeof railHeadHTML>): HTMLLIElement {
@@ -49,20 +49,22 @@ type Pages = { at(): { id: string; page: string | null } | undefined; openPage(p
 export const openRow = (pages: Pages, r: Pick<ListRow, 'draft' | 'page'>, from?: Back) => r.draft ? pages.openDraft(r.draft, from) : pages.openPage(r.page!, from)
 
 // The sidebar's Pages: the latest few of the Ship's own, each a press away, then the way to them all.
-// A Mission's or a Voyage's are on its page.
-export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore, pages: Pages) {
+// A Mission's or a Voyage's are listed under it, by the rail that lists those: `filed` gives a place's
+// rows, and `changed` says that one of them came, went or moved.
+export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore, pages: Pages, changed: () => void) {
   const all = tree.querySelector<HTMLElement>('[data-ship-pages]')!, pane = root.querySelector<HTMLElement>('main > .pages')!
   const head = railHead('rail-pages', 'Pages', 'page', 'New Page')
   tree.append(head, all)
   const rows = new Map<string, HTMLElement>()
+  let under = new Map<string, HTMLElement[]>(), was = ''
   function paint() {
     const here = pane.hidden ? undefined : pages.at()
-    const list = store.rows().filter(r => !r.place || r.place.kind === 'ship'), first = list.slice(0, RAIL_PAGES), kept = new Set<string>()
+    const list = store.rows(), by = new Map<string, ListRow[]>(), kept = new Set<string>()
+    for (const r of list) { const at = r.place ? placeId(r.place) : 'ship'; by.set(at, [...by.get(at) ?? [], r]) }
     // The Page being read keeps a row, however old it is.
     const open = here && list.find(r => (r.draft && r.draft === here.id) || (r.page && r.page === here.page))
-    if (open && !first.includes(open)) first.push(open)
-    let after: Element = head
-    for (const r of first) {
+    const latest = (at: string) => { const all = by.get(at) ?? [], first = all.slice(0, RAIL_PAGES); return open && all.includes(open) && !first.includes(open) ? [...first, open] : first }
+    const row = (r: ListRow, at: string) => {
       // A draft and the Page it becomes keep one row.
       const id = pageName(r), html = railPageHTML(r)
       kept.add(id)
@@ -72,7 +74,6 @@ export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore
         li.className = 'nav'
         li.tabIndex = -1
         li.setAttribute('role', 'treeitem')
-        li.setAttribute('aria-describedby', 'rail-pages')
         li.dataset.railPage = ''
         if (r.draft) li.dataset.draft = r.draft
         if (r.page) li.dataset.page = r.page
@@ -80,14 +81,31 @@ export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore
         rows.set(id, li)
       }
       li.draggable = r.number !== undefined
+      if (at === 'ship') { li.setAttribute('aria-describedby', 'rail-pages'); delete li.dataset.filed; li.removeAttribute('aria-level') }
+      else { li.removeAttribute('aria-describedby'); li.dataset.filed = at }
       if (li.innerHTML !== html) li.innerHTML = html
       if (r === open) li.setAttribute('aria-current', 'page')
       else li.removeAttribute('aria-current')
+      return li
+    }
+    let after: Element = head
+    for (const r of latest('ship')) {
+      const li = row(r, 'ship')
       if (after.nextElementSibling !== li) after.after(li)
       after = li
     }
+    under = new Map([...by.keys()].filter(at => at !== 'ship').map(at => [at, latest(at).map(r => row(r, at))]))
     for (const [id, li] of rows) if (!kept.has(id)) { li.remove(); rows.delete(id) }
     if (after.nextElementSibling !== all) after.after(all)
+    const now = JSON.stringify([[...under].map(([at, all]) => [at, all.map(li => li.dataset.page ?? li.dataset.draft)]), open && pageName(open)])
+    if (now !== was) {
+      const before = was
+      was = now
+      changed()
+      // A Page newly opened is never folded away in its Mission.
+      const fold = open && JSON.parse(before || '[]')[1] !== pageName(open) && rows.get(pageName(open))?.closest<HTMLElement>('[data-rail-mission][aria-expanded=false]')
+      if (fold) expand(fold, true)
+    }
     if (open || pane.hidden) all.removeAttribute('aria-current')
     else all.setAttribute('aria-current', 'page')
     rove(tree)
@@ -95,6 +113,7 @@ export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore
   store.listen(paint)
   new MutationObserver(paint).observe(pane, { childList: true, attributes: true, attributeFilter: ['hidden'] })
   paint()
+  return { filed: (at: string) => under.get(at) ?? [] }
 }
 
 // A small menu at a point: what can be done with one thing. Closing it goes back to where he was.

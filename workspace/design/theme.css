@@ -3638,6 +3638,11 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 /* Clear of the word at the bar's end that says how the Page stands. */
 @media (max-width: 47.99em) { .development [data-page-away] { margin-inline-end: 5em; } }
 @media (max-width: 47.99em) { .development :is([data-page-told] button, [data-restore], [data-archived] summary) { min-height: var(--desk-target); } }
+/* On a phone it has the foot of the window to itself, and the page ends above it. */
+@media (max-width: 47.99em) {
+  .development [data-page-told][data-page-told][data-page-told] { inset: auto 0 0; width: auto; max-width: none; justify-content: space-between; border-width: var(--talk-rule) 0 0; border-radius: 0; box-shadow: none; min-height: var(--told-bar); }
+  .development:has([data-page-told]:not([hidden])) main { margin-block-end: var(--told-bar); }
+}
 
 /* The sidebar's groups, each with what it adds. */
 .development nav [data-rail-label] { display: flex; align-items: center; justify-content: space-between; min-height: var(--talk-space-24); }
@@ -3648,6 +3653,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development nav [data-rail-page]:has(> [data-unsaved]) { grid-template-columns: var(--talk-space-24) minmax(0, 1fr) auto; }
 .development nav [data-rail-page]:is(:hover, :focus-visible, :focus-within) { padding-inline-end: calc(var(--talk-space-24) + var(--talk-space-10)); }
 .development nav [data-rail-page] [data-page-actions] { position: absolute; inset-block-start: calc(50% - var(--talk-space-24) / 2); inset-inline-end: var(--talk-space-6); width: var(--talk-space-24); height: var(--talk-space-24); background: none; }
+/* A Page filed in a Mission or a Voyage, a step in from it. */
+.development nav [data-filed^='voyage '] { padding-inline-start: calc(var(--talk-space-10) + var(--talk-space-16)); }
 .development nav [data-ship-pages] { color: var(--ink-2); }
 .development kbd { font: var(--desk-keycap); color: var(--muted); }
 
@@ -3794,6 +3801,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   --place: 176px;
   --voyage-mark: 56px;
   --menu-drop: -6px;
+  --told-bar: 60px;
 }
 .development .life { position: relative; overflow: hidden; container-type: size; pointer-events: none; }
 .development .life[hidden], :root[data-art=initials] .development .life { display: none; }

@@ -89,6 +89,8 @@ export const archivedHTML = (rows: ListRow[], where?: (place: PagePlace) => stri
 export const awayHTML = (page: string) => page && `Archived<button type="button" data-restore="${e(page)}">Restore</button>`
 // The sidebar's Pages: the latest few, then the way to the rest.
 export const RAIL_PAGES = 8
+// A place's name in this app's own lists, such as `voyage tides`.
+export const placeId = (p: PagePlace) => p.kind === 'ship' ? 'ship' : p.kind + ' ' + p.id
 export const railPageHTML = (r: ListRow) => `${icon('page')}<span data-title>${e(named(r.title))}</span>${r.unsaved ? '<small data-unsaved>Draft</small>' : ''}${pageActions(r, false)}`
 // What the list can't show, or that there is nothing yet. Empty when the list is whole.
 export function listTold(list: PageList | undefined, rows: number): string[] {

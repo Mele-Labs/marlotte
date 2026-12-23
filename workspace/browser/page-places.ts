@@ -1,6 +1,6 @@
 import type { Arranged, PageChange, PagePlace } from '../application/page-editor'
 import { matching, type Item } from '../components/palette'
-import { placePagesHTML, type ListRow } from '../components/pages'
+import { placeId, placePagesHTML, type ListRow } from '../components/pages'
 import { expand } from '../components/rail'
 import { openRow, type PageStore } from './page-list'
 import { palette } from './palette'
@@ -8,12 +8,12 @@ import { palette } from './palette'
 // Where a Page can go, named as he knows it. `ship` is the Ship's own name.
 export type Places = { ship(): string; all(): Item[]; shown(): string; open(place: PagePlace): void }
 export const samePlace = (a: PagePlace, b: PagePlace) => a.kind === b.kind && (a.kind === 'ship' || a.id === (b as { id: string }).id)
-export const placeId = (p: PagePlace) => p.kind === 'ship' ? 'ship' : p.kind + ' ' + p.id
 type Pages = Parameters<typeof openRow>[0] & { refresh(): Promise<void>; create(title?: string, source?: string, at?: PagePlace, from?: { label: string; run(): void }): unknown }
 
 // Moving a Page to its Ship, a Mission or a Voyage, and archiving it, from its menu or by dragging.
 // Every change can be undone. None of it is offered when the Engine can't hold it.
 export function pagePlaces(root: HTMLElement, store: PageStore, pages: Pages, places: Places) {
+  const nav = root.querySelector<HTMLElement>('nav')!
   const name = (p: PagePlace) => places.all().find(i => i.id === placeId(p))?.title ?? (p.kind === 'ship' ? places.ship() : p.kind === 'mission' ? 'a Mission' : 'a Voyage')
 
   // What just happened, with the way back. It waits while it is pointed at or holds the focus.
@@ -53,6 +53,9 @@ export function pagePlaces(root: HTMLElement, store: PageStore, pages: Pages, pl
       const now = next.arrangement
       return tell(now ? `This Page had just ${now.archived ? 'been archived' : 'been moved to ' + name(now.place)}. Nothing changed.` : why(next.state))
     }
+    // It stays in sight: a folded Mission opens on what was just filed in it.
+    const fold = nav.querySelector(`[data-filed][data-page="${CSS.escape(r.page!)}"]`)?.closest<HTMLElement>('[data-rail-mission][aria-expanded=false]')
+    if (fold) expand(fold, true)
     const back: PageChange = change.kind === 'move' ? { kind: 'move', place: r.place! } : { kind: change.kind === 'archive' ? 'unarchive' : 'archive' }
     tell(undoing ? 'Undone' : does(r, change), undoing ? undefined : () => void arrange({ ...r, number: next.arrangement!.number }, back, true))
   }
@@ -112,10 +115,12 @@ export function pagePlaces(root: HTMLElement, store: PageStore, pages: Pages, pl
   store.listen(paint)
 
   // Dragging a Page's row onto a place in the sidebar.
-  const nav = root.querySelector<HTMLElement>('nav')!
   let held: ListRow | undefined, over: HTMLElement | undefined, unfold = 0
   function onto(ev: DragEvent): { row: HTMLElement; place: PagePlace } | undefined {
-    const row = (ev.target as Element).closest<HTMLElement>('[role=treeitem], [data-rail-label]')
+    let row = (ev.target as Element).closest<HTMLElement>('[role=treeitem], [data-rail-label]')
+    // Over a Page that is filed somewhere, the place is the one it is filed in.
+    const filed = row?.dataset.filed && placeOf(row.dataset.filed)
+    if (filed && filed.kind !== 'ship') row = nav.querySelector<HTMLElement>(filed.kind === 'mission' ? `[data-rail-mission="${CSS.escape(filed.id)}"]` : filed.id === places.shown() ? '[data-journey-row]' : `[data-slug="${CSS.escape(filed.id)}"]`)
     if (!row || !held?.place) return
     const place: PagePlace | undefined = row.dataset.railMission ? { kind: 'mission', id: row.dataset.railMission }
       : row.dataset.slug ? { kind: 'voyage', id: row.dataset.slug } : row.hasAttribute('data-journey-row') && places.shown() ? { kind: 'voyage', id: places.shown() }

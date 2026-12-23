@@ -64,6 +64,8 @@ let journey: ReturnType<typeof attachJourney>
 let crew: ReturnType<typeof attachCrew>
 let pages: ReturnType<typeof attachPages> | undefined
 let placing: ReturnType<typeof pagePlaces> | undefined
+// The sidebar's rows for the Pages filed in a Mission or a Voyage.
+let filed: ReturnType<typeof railPages>['filed'] | undefined
 // The Mission or Voyage a Page belongs to, by name.
 const whereName = (place: PagePlace) => placing?.name(place) ?? ''
 // The selected open Voyage and the work its chat would address, as the Voyage
@@ -1343,7 +1345,8 @@ async function start() {
     placing = pagePlaces(root, store, own, { ship, shown: () => journey?.shownVoyage() ?? '',
       open: place => place.kind === 'mission' ? journey?.openMission(place.id) : place.kind === 'voyage' ? journey?.openVoyage(place.id) : undefined,
       all: () => shipPlaces(ship()) })
-    railPages(root, root.querySelector<HTMLElement>('nav [role=tree]')!, store, own)
+    filed = railPages(root, root.querySelector<HTMLElement>('nav [role=tree]')!, store, own, () => journey?.relist()).filed
+    journey?.relist()
     pageMenu(root, {
       open: r => void openRow(own, r),
       rename: r => void Promise.resolve(openRow(own, r)).then(() => root.querySelector<HTMLTextAreaElement>('.pages [aria-label="Page title"]')?.select()),
@@ -2453,6 +2456,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
           after = li
         }
       }
+      // The Pages filed in a place, right under it.
+      const placed = new Set<Element>()
+      const under = (at: string, level: number) => (filed?.(at) ?? []).map(li => { li.setAttribute('aria-level', String(level)); placed.add(li); return li })
       const missionRow = ([id, all]: [string, typeof listed]) => {
         let li = missionItems.get(id)
         if (!li) {
@@ -2475,14 +2481,17 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
           group.setAttribute("hidden","")
           li.querySelector('[data-rail-fold]')?.remove()
         }
-        arrange(group, all.map(v => item(v)), null)
+        arrange(group, [...under('mission ' + id, 2), ...all.flatMap(v => [item(v), ...under('voyage ' + v.slug, 3)])], null)
         return li
       }
       const missions = [...groups.missions].map(missionRow)
       const ship = groups.ship.map(v => item(v, 'rail-voyages')), other = groups.other.map(v => item(v, 'rail-other'))
+      const withPages = (all: typeof listed, rows: HTMLElement[]) => all.flatMap((v, i) => [rows[i], ...under('voyage ' + v.slug, 2)])
+      const shipRows = withPages(groups.ship, ship), otherRows = withPages(groups.other, other)
       // The Voyage shown keeps a row even when no list names it.
-      if (!own) { ship.unshift(rail); rail.setAttribute('aria-describedby', 'rail-voyages') }
-      arrange(tree, [railMissions, ...missions, railLabel, ...ship, railOther, ...other], railMissions.previousElementSibling)
+      if (!own) { ship.unshift(rail); shipRows.unshift(rail, ...under('voyage ' + shown, 2)); rail.setAttribute('aria-describedby', 'rail-voyages') }
+      arrange(tree, [railMissions, ...missions, railLabel, ...shipRows, railOther, ...otherRows], railMissions.previousElementSibling)
+      for (const li of tree.querySelectorAll('[data-filed]')) if (!placed.has(li)) li.remove()
       for (const [slug, li] of railItems) if (slug === shown || !listed.some(v => v.slug === slug)) { li.remove(); railItems.delete(slug); drawn.delete(li.querySelector('button')!) }
       for (const [id, li] of missionItems) if (!groups.missions.has(id)) { li.remove(); missionItems.delete(id) }
       // With no Voyage recorded there is none to list, and its label goes with it.
@@ -3103,7 +3112,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     return { select, leave, menu, needsYou: port.journal ? needsYou : undefined, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false, unkept, close,
       // For the palette and the crew: what is listed, and the ways in.
       finds: !!port.journal,
-      view: () => lastView, voyages: () => lastView?.voyages ?? [], shownVoyage: shownSlug, openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
+      view: () => lastView, voyages: () => lastView?.voyages ?? [], shownVoyage: shownSlug, relist() { if (lastView) paintRail(lastView, shownSlug()) }, openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
       openRecord(record: Found, back?: () => void) { foundBack = back; openFound?.(record) },
       // What the crew can take decides whether a new Voyage can start from here.
       crewChanged() {
@@ -3361,7 +3370,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     focus: () => pane.focus(),
     inspecting: () => layer.open,
     unkept, close,
-    needsYou: undefined, finds: false, view: () => null, voyages: () => [], shownVoyage: () => '', openVoyage() {}, openMission() {}, openRecord() {}, crewChanged() {},
+    needsYou: undefined, finds: false, view: () => null, voyages: () => [], shownVoyage: () => '', relist() {}, openVoyage() {}, openMission() {}, openRecord() {}, crewChanged() {},
   }
 }
 
