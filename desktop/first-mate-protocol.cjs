@@ -212,9 +212,11 @@ const TOOLS = {
 const HIDDEN = /(?! )[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu
 const JOINED = /(?<=(?=\p{L})\p{scx=Arabic})[\u200c\u200d](?=(?=\p{L})\p{scx=Arabic})|(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}])(?:\ufe0f?\u200d(?=\p{Extended_Pictographic})|\ufe0f)/u
 const PROSE = new RegExp(`(${JOINED.source})|${HIDDEN.source}`, 'gu')
-// In a command or path, a long run of whitespace is counted instead, so it can't
-// push what follows out of sight. A mixed run is spelled out on one line.
-const RUN = /[ \t\r\n]{17,}/g, BLANKS = { ' ': 'spaces', '\t': 'tabs', '\n': 'line breaks', '\r': 'carriage returns' }
+// A long run of whitespace is counted instead, so it can't push what follows out of
+// sight. A mixed run is spelled out on one line. Prose allows for an indent (the
+// deepest in this repository is 52 spaces) and a few blank lines.
+const RUN = /[ \t\r\n]{17,}/g, GAP = /[ \t\r\n]{61,}|(?: *\t){17,}[ \t]*|(?:[ \t\r]*\n){6,}[ \t]*/g
+const BLANKS = { ' ': 'spaces', '\t': 'tabs', '\n': 'line breaks', '\r': 'carriage returns' }
 const counted = run => run.replace(/([^])\1*/g, (same, ch) => same.length > 3
   ? `\\{${same.length.toLocaleString('en-US')} ${BLANKS[ch]}}` : (ch === ' ' ? '\\x20' : named(ch).trimEnd()).repeat(same.length))
 const SPELT = { '\n': '\\n\n', '\t': '\\t', '\r': '\\r' }
@@ -225,8 +227,8 @@ function named(ch) {
 }
 const prose = s => s.replace(PROSE, (ch, joined) => joined ?? named(ch))
 const shown = (s, kind) => {
-  const t = s.replaceAll('\\', '\\\\')
-  return (kind === 'prose' ? prose(t) : t.replace(RUN, counted).replace(HIDDEN, named)).replace(/ +$/, x => '\\x20'.repeat(x.length))
+  const t = s.replaceAll('\\', '\\\\').replace(kind === 'prose' ? GAP : RUN, counted)
+  return (kind === 'prose' ? prose(t) : t.replace(HIDDEN, named)).replace(/ +$/, x => '\\x20'.repeat(x.length))
 }
 
 function subject(tool, input) {

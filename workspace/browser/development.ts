@@ -3797,7 +3797,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const id = card.dataset.cardId!, box = card.getBoundingClientRect()
     if (!again && id === revealed) return
     revealed = id
-    if (!read.has(id) && box.height > floor - top) { main.scrollTop += box.top - top - room; return }
+    if (box.height > floor - top) { main.scrollTop += box.top - top - room; return }
     const answers = (card.querySelector<HTMLElement>('[data-card-actions]') ?? card).getBoundingClientRect()
     // Up to the card's foot, as far as its answers stay in view; at least the answers.
     const by = Math.max(answers.bottom - floor, Math.min(box.bottom - floor, answers.top - top - room))

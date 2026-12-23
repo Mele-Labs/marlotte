@@ -725,6 +725,8 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
     // for the window opens at its question, with Allow once off until its end is in view.
     const { shown } = require('../../desktop/first-mate-protocol.cjs')
     const tail = '; rm -rf ~/Documents'
+    const boxed = shown('ls' + ' '.repeat(3000) + tail, 'prose')
+    check('padded content shows its end', boxed.length < 60 && boxed.endsWith(tail), boxed)
     const commands = { spaces: ' '.repeat(3000), breaks: '\n'.repeat(60), tabs: '\t'.repeat(1500), words: ' # ' + 'x '.repeat(1900) }
     for (const [width, height] of [[1440, 900], [390, 600]]) for (const [name, pad] of Object.entries(commands)) await part(`padded ${name} ${width}`, async () => {
       const crew = crewOf(arch({ status: 'waiting', busy: true, composer: 'busy',
@@ -762,6 +764,24 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
         await page.waitForTimeout(50)
         check('and stays on', !(await allow.isDisabled()), null)
       }
+      await context.close()
+    })
+    // Around the height of the window, a card shown again still has its question in view.
+    await part('nearly as tall', async () => {
+      const at = n => crewOf(arch({ status: 'waiting', busy: true, composer: 'busy',
+        thread: [...long, card('waiting', { id: 'near' + n, fields: [{ name: 'command', text: Array(n).fill('ls').join('\\n\n') }] })] }))
+      const { page, context } = await open(browser, { width: 390, height: 600, wait: false, crew: at(8) })
+      await page.waitForSelector('nav li[data-crew-rail=architecture]', { state: 'attached' })
+      const cut = []
+      for (let n = 8; n <= 20; n++) {
+        await page.evaluate(v => window.__crew.set(v), at(n))
+        await visit(page, 'first-mate')
+        await visit(page)
+        await page.waitForTimeout(50)
+        const d = await page.evaluate(() => document.querySelector('[data-crew-card=waiting] [data-card-question]').getBoundingClientRect().top - document.querySelector('main').getBoundingClientRect().top)
+        if (d < 0) cut.push([n, Math.round(d)])
+      }
+      check('a card about as tall as the window keeps its question in view', !cut.length, cut)
       await context.close()
     })
     await part('Resized from 1440', async () => {

@@ -501,8 +501,20 @@ test('a long run of whitespace in a command or path is counted, so it cannot pus
     assert.equal(run(s), 'cargo test' + text + '; rm -rf ~/Documents')
   assert.equal(run(' '.repeat(40), ''), 'cargo test\\{40 spaces}')
   assert.equal(run('\\{40 spaces}', ''), 'cargo test\\\\{40 spaces}')
-  const { e } = ask('Write', { file_path: '/w/a' + ' '.repeat(300) + '/b', content: ' '.repeat(40) + 'x' })
-  assert.deepEqual(e.fields.map(f => f.text), ['/w/a\\{300 spaces}/b', ' '.repeat(40) + 'x'])
+  const { e } = ask('Write', { file_path: '/w/a' + ' '.repeat(300) + '/b', content: 'x' })
+  assert.equal(e.fields[0].text, '/w/a\\{300 spaces}/b')
+})
+
+test('a run of whitespace in file content longer than any indent is counted too', () => {
+  const tail = '; rm -rf ~/Documents'
+  const all = s => [ask('Write', { file_path: '/w/a', content: s }).e.fields[1], ask('Edit', { file_path: '/w/a', old_string: s, new_string: 'x' }).e.fields[1],
+    ask('Edit', { file_path: '/w/a', old_string: 'x', new_string: s }).e.fields[2], ask('Task', { description: 'x', prompt: s }).e.fields[1]].map(f => f.text)
+  for (const [s, text] of [[' '.repeat(3000), '\\{3,000 spaces}'], ['\t'.repeat(1500), '\\{1,500 tabs}'], ['\n'.repeat(60), '\\{60 line breaks}'],
+    [' \n'.repeat(60), '\\x20\\n'.repeat(60)], ['\r\n'.repeat(6), '\\r\\n'.repeat(6)]])
+    assert.deepEqual(all('ls' + s + tail), Array(4).fill('ls' + text + tail))
+  // The deepest indent in this repository is 52 spaces. Ordinary code is left alone.
+  for (const s of ['{\n\n' + ' '.repeat(52) + 'x', 'a\n\n\n\nb', '{\n' + ' '.repeat(8) + 'x'])
+    assert.deepEqual(all(s), Array(4).fill(s.replaceAll('\n', '\\n\n')))
 })
 
 test('file content and a reason name only what reorders or hides, and ordinary writing is left alone', () => {
