@@ -2400,7 +2400,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development [data-journal] [data-plan-status] > [data-tone=problem] { color: var(--ink); }
   /* The breakdown says what the counts above and the bar said, so a phone shows it once. */
   .development [data-journal] [data-plan][data-long] :is([data-progress-label], [data-progress-track]) { display: none; }
-  .development .journey:has([data-plan-status]) [data-plan-summary] > :is(span, [data-progress-track]) { display: none; }
+  .development .journey:has([data-plan-status]) [data-plan-summary] [data-home-tally] { display: none; }
   .development .journey:has([data-plan-status]) [data-plan-summary]:not(:has([data-held-list], details)) { display: none; }
   /* Each row: its number, its whole title, and its state in one column, so the glyphs line up down
      the plan. The row opens its step from anywhere on it. Source and routine verification are on the step. */

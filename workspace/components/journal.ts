@@ -671,7 +671,7 @@ function planStatus(v: Ready, reviewNote: boolean): string {
     [issues('stale'), icon('unknown'), 'problem', 'may be out of date'],
     [count('running'), icon('running'), '', 'in progress', 'running'],
     [count('queued'), icon('ring'), 'quiet', 'queued'],
-    [count('held'), icon('held'), 'quiet', reviewNote ? 'waiting for review' : 'paused steps', 'held'],
+    [count('held'), icon('held'), 'quiet', reviewNote ? 'waiting for review' : count('held') === 1 ? 'step on hold' : 'steps on hold', 'held'],
     [count('reported'), icon('reported'), 'quiet', 'reported done'],
     [count('waiting'), icon('ring'), 'quiet', 'not started'],
     [count('unknown'), icon('unknown'), 'quiet', 'unknown'],
@@ -728,8 +728,7 @@ const outranAt = (p?: AskedPlan) => {
 }
 
 // Not recorded and free to answer again, but its question is no longer listed, so its card has no form.
-const leftList = (v: Ready, entry: string, p: Sitting) => p.kind === 'decision' && !v.decisions.some(d => d.entry === entry) &&
-  (p.decision ? !outrun(v, p.decision) && reopened(v, p.decision, p) : p.state === 'refused')
+const leftList = (v: Ready, entry: string, p: Sitting) => p.kind === 'decision' && p.state === 'refused' && !v.decisions.some(d => d.entry === entry)
 
 // What became of an answer that something overtook: the owner's own earlier answer, quoted from the record
 // and never guessed, or a newer plan. The journal is read again just after the record lands. A long answer
@@ -2016,7 +2015,7 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
   </section>` : ''
   // A short plan keeps its strip of stops; a long one is told by the lines above it instead.
   const stops = long ? '' : v.steps.map((s,i) => `<button type="button" data-route-step="${e(s.id)}" id="waypoint-${e(s.id)}" data-mark="${e(marks[i])}">
-      <small>${homePhase(s, actionable)}${freshRead(v) && inHand(s) ? `<span data-home-holder>${holder(inHand(s)!.holder)}</span>` : ''}</small><strong>${e(s.title)}</strong></button>`).join('')
+      <small>${homePhase(s, actionable)}${freshRead(v) && inHand(s) ? `<span data-home-holder>${face(inHand(s)!.holder.role)}<span>${holder(inHand(s)!.holder)}</span></span>` : ''}</small><strong>${e(s.title)}</strong></button>`).join('')
   const plan = stops ? `<div data-plan-strip>${route}<div data-plan-track${route ? ' data-charted' : ''}>${stops}</div></div>` : ''
   return `
     ${activity}
@@ -2060,8 +2059,7 @@ function reportLine(r: Listed, asks: number, now = clock.now()): string {
   return [asks ? 'Needs you' : '',
     r.status !== 'open' ? state : !a?.running && state === 'Not started' ? state : '',
     a?.running ? `${a.running} running${day ? ' as of ' + day : ''}` : '',
-
-    a ? `${a.done} of ${a.total} steps complete according to the crew` : r.status === 'open' ? 'No step reports' : ''].filter(Boolean).join(' · ')
+    a ? `${a.done} of ${a.total} steps reported done` : r.status === 'open' ? 'No step reports' : ''].filter(Boolean).join(' · ')
 }
 
 // Mission-first Home: the selected Mission, its outcome, then its open Voyages as plain rows
