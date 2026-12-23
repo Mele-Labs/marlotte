@@ -144,56 +144,6 @@ const scenarios = {
   stubborn() { init(); onInterrupt = () => {}; onEnd = () => {}; process.on('SIGTERM', () => {}); alive() },
 }
 
-// A conversation with no tools: --safe-mode, as the desktop's talk starts it. It streams as the CLI
-// does and remembers by session id, in a file, as the CLI does. It says what its guard refuses.
-const talking = process.argv.includes('--safe-mode')
-const resumed = process.argv.includes('--resume') && process.argv[process.argv.indexOf('--resume') + 1]
-const heardStop = x => out({ type: 'control_response', response: { subtype: 'success', request_id: x.request_id, response: { still_queued: [] } } })
-if (talking) onInterrupt = heardStop // between turns there is nothing to end
-const memory = id => join(process.env.HOME, '.claude', 'fake-' + id + '.json')
-function talk(t) {
-  const id = resumed || (talk.id ??= require('node:crypto').randomUUID())
-  // A new session's first message can carry the conversation before it.
-  const before = /<earlier>\n([\s\S]*)\n<\/earlier>\n\n\[The owner now says:\]\n([\s\S]*)$/.exec(t)
-  if (before) t = before[2]
-  const heard = [...(fs.existsSync(memory(id)) ? JSON.parse(fs.readFileSync(memory(id), 'utf8')) : []),
-    ...(before ? before[1].split('\n\n').filter(x => x.startsWith('Owner: ')).map(x => x.slice(7)) : []), t]
-  const row = x => out({ ...x, session_id: id })
-  const stream = event => row({ type: 'stream_event', event, parent_tool_use_id: null })
-  const end = x => row({ type: 'result', subtype: 'success', is_error: false, duration_ms: 1, usage: { input_tokens: 1, output_tokens: 1 }, ...x })
-  const say = words => row({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: words }] } })
-  row({ type: 'system', subtype: 'init', model: 'example-model', permissionMode: 'default', cwd: process.cwd(), sandbox_enabled: true,
-    apiKeySource: 'none', mcp_servers: [], plugins: [], tools: process.argv[process.argv.indexOf('--tools') + 1].split(',').filter(Boolean) })
-  // As claude 2.1.351 answered with no login (23 Dec 2026).
-  if (t === 'signed out') { say('Not logged in · Please run /login'); return end({ is_error: true, terminal_reason: 'api_error', result: 'Not logged in · Please run /login' }) }
-  fs.mkdirSync(join(process.env.HOME, '.claude'), { recursive: true })
-  fs.writeFileSync(memory(id), JSON.stringify(heard))
-  const finish = words => { say(words); end({ result: words }) }
-  const write = (words, then) => {
-    const parts = words.match(/[\s\S]{1,12}/g)
-    const tick = setInterval(() => {
-      if (!parts.length) { clearInterval(tick); onInterrupt = heardStop; return then() }
-      stream({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: parts.shift() } })
-    }, 40)
-    onInterrupt = x => {
-      clearInterval(tick)
-      onInterrupt = heardStop
-      heardStop(x)
-      end({ subtype: 'error_during_execution', is_error: true, terminal_reason: 'aborted_streaming' })
-    }
-  }
-  const reach = () => {
-    const tried = f => { try { f(); return 'yes' } catch (error) { return error.code } }
-    const project = process.env.HOME + '/project', home = process.env.HOME + '/fixture'
-    return `project ${tried(() => fs.readdirSync(project))}, write ${tried(() => fs.writeFileSync(project + '/x', ''))}, copy ${tried(() => fs.readdirSync(process.cwd()))}, owner ${tried(() => fs.readFileSync(home + '/private/owner.token'))}, home ${tried(() => fs.readFileSync(process.env.HOME + '/private words.txt'))}`
-  }
-  if (t === 'reach') return void require('node:net').connect(process.env.HOME + '/fixture/fleet.sock').on('connect', () => finish(reach() + ', Engine yes')).on('error', error => finish(reach() + ', Engine ' + error.code))
-  const words = t === 'what have I said?' ? 'You said:\n\n' + heard.slice(0, -1).map(x => '- ' + x).join('\n')
-    : t.startsWith('take your time') ? 'One moment. '.repeat(40)
-    : 'Here is **a table**:\n\n| Tide | Time |\n|---|---|\n| Low | 06:10 |\n\n1. First\n2. Second\n\n```\nlow = 6\n```'
-  write(words, () => finish(words))
-}
-
 let buf = ''
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', d => {
@@ -205,8 +155,7 @@ process.stdin.on('data', d => {
     try { x = JSON.parse(line) } catch { continue }
     if (x.type === 'user') {
       const t = x.message.content[0].text
-      if (talking) talk(t)
-      else if (scenario === undefined) {
+      if (scenario === undefined) {
         // The last line, so a briefing notice before it is allowed.
         scenario = t.split('\n').pop().replace(/^scenario /, '')
         scenarios[scenario]()

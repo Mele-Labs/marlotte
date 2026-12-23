@@ -54,8 +54,8 @@ const STOCK = '6ccded869a1211225ae94258a0988429fe02aedbdafd979e09fb91c9445a01b3/
 // What is copied beside the store: a folder of the live base, and which of its files.
 const WRITING = [
   [`fixture.crew-hosts/${SHIP}/page-drafts-v1`, /^[0-9a-f-]{36}\.json$/],
-  // What the owner and the crew said. A new base gives it to a new session (crew-host.cjs recall).
-  [`fixture.crew-hosts/${SHIP}`, /^[a-z-]+\.conversation(-unread-\d+|-earlier)?\.jsonl?$/],
+  // What the owner and the crew said and did, and which session and project each belongs to.
+  [`fixture.crew-hosts/${SHIP}`, /^(own-project\.json|[a-z-]+\.conversation(-unread-\d+|-earlier)?\.jsonl?)$/],
   ['test/records', /^conversation-id$/], ['test/records/draft', /^[a-z]+$/], ['test/records/preferences', /^[a-z]+$/],
 ]
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -195,14 +195,13 @@ const engineEnv = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home
 const holds = copy => digest(saved(store), beside(base)) === manifest(copy).digest
 // A new base from the parts, holding what `copy` holds. The old one goes only once this one stands.
 async function lay(copy, keepOld) {
-  const program = claude()
   // One that was never finished holds nothing that its copy does not.
   if (!fs.existsSync(ready)) fs.rmSync(base, { recursive: true, force: true })
   const old = `${base}-${keepOld ? 'kept' : 'old'}-${Date.now()}`, had = fs.existsSync(base)
   if (had) fs.renameSync(base, old)
   try {
     fs.mkdirSync(base, { recursive: true, mode: 0o700 })
-    await tied('scripts/assemble-desktop', ['lay', base, path.join(parts, 'desktop-enrollment'), program])
+    await tied('scripts/assemble-desktop', ['lay', base, path.join(parts, 'desktop-enrollment')])
     for (const part of ['marlotte-fleetd', 'marlotte', 'crew_bridge.node']) fs.copyFileSync(path.join(parts, part), path.join(base, part), fs.constants.COPYFILE_FICLONE)
     if (copy) {
       for (const file of Object.keys(manifest(copy).files)) write(path.join(file === 'fleet.sqlite' ? home : base, file), fs.readFileSync(path.join(copies, copy, file)))
@@ -214,7 +213,7 @@ async function lay(copy, keepOld) {
     const bridge = path.join(base, 'crew_bridge.node')
     const env = { STOCK_ZIP: path.join(seed, STOCK), PACK_TOOLS: path.join(seed, 'tools') }
     await tied(process.execPath, ['desktop/package.mjs', base, 'real', 'test', 'journal', path.join(base, 'marlotte'), home, path.join(base, 'project')],
-      { ...env, CREW_CLAUDE: path.join(base, 'launch/claude.app/Contents/MacOS/claude'), CREW_TALK: 'claude', CREW_SHIP: SHIP, CREW_BRIDGE: bridge, CREW_BRIDGE_SHA256: sha(fs.readFileSync(bridge)) })
+      { ...env, CREW_CLAUDE: path.join(base, 'launch/claude'), CREW_OWN: 'claude', CREW_SHIP: SHIP, CREW_BRIDGE: bridge, CREW_BRIDGE_SHA256: sha(fs.readFileSync(bridge)) })
     if (hidden) await tied(process.execPath, ['desktop/tests/fixtures/hidden-bundle.mjs', base], env)
     write(ready, '')
     sync(base)
@@ -229,13 +228,6 @@ async function lay(copy, keepOld) {
   for (const entry of names(trials)) if (entry.startsWith(path.basename(base) + '-old-')) fs.rmSync(path.join(trials, entry), { recursive: true, force: true })
 }
 
-// Claude Code as the owner installed it: the signed bundle its command leads to.
-function claude() {
-  const found = [...(process.env.PATH ?? '').split(':'), path.join(os.userInfo().homedir, '.local/bin')]
-    .map(dir => { try { return fs.realpathSync(path.join(dir, 'claude')) } catch { return '' } }).find(file => file.endsWith('.app/Contents/MacOS/claude'))
-  if (!found) fail('Claude Code isn’t installed on this Mac, so First mate couldn’t answer. Install it from claude.com/claude-code, run claude once to sign in, then run this again. Nothing was changed.')
-  return found.slice(0, -'/Contents/MacOS/claude'.length)
-}
 const works = (file, ...args) => spawnSync(file, args, { stdio: 'ignore' }).status === 0
 // Both sets of files. Of two versions of one draft, the one kept later.
 function both(older, newer) {
@@ -391,7 +383,6 @@ const commands = {
   async prepare() {
     fs.mkdirSync(copies, { recursive: true, mode: 0o700 })
     await alone('prepare')
-    claude() // before the minutes a build takes
     await build()
     const { last, wrong } = settle()
     await lay(last, wrong)

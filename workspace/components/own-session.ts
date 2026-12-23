@@ -1,0 +1,191 @@
+// The owner's conversation with one crew member, which is a Claude Code session on their own setup:
+// what was said, each thing it did as one line that opens, what it asks, and the message box.
+// Main holds the session (desktop/own-session.cjs). This only draws what main reports.
+import { escape as e, icon, type Icon } from '../design/ui'
+import { face, type CrewRole } from './crew-conversation'
+import { messageBody } from './presentation'
+
+export type OwnQuestion = { question: string; header?: string; multiSelect?: boolean; options?: Array<{ label: string; description?: string }> }
+type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; why?: string; path?: string; always?: string; said?: string }
+type Input = Record<string, unknown>
+export type OwnItem = { id: string; at: string; rev: number } & (
+  | { kind: 'you'; text: string; queued?: boolean; unsent?: boolean; images?: string[]; pictures?: number }
+  | { kind: 'role'; text: string; writing?: boolean }
+  | { kind: 'note'; text: string }
+  | { kind: 'event'; event: string; text?: string }
+  | OwnTool)
+export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; error?: boolean; parent?: string
+  output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string> }
+export type OwnPage = {
+  rev: number; name: string; title: string; state: 'off' | 'starting' | 'idle' | 'working' | 'waiting'; since: string; stopping: boolean; sample: boolean
+  project?: string; name_of_project?: string; folder?: string; copy: boolean; session: boolean; trouble?: { why: string; said?: string }
+  mode?: string; modes: string[]; model: string; models: Array<{ value: string; name: string; about?: string }>; commands: Array<{ name: string; about?: string; hint?: string }>
+  order: string[]; items: OwnItem[]
+}
+export type OwnPort = {
+  page(role: string, since?: number): Promise<OwnPage>
+  files(role: string, query: string): Promise<string[]>
+  act(request: { action: string; role: string; [more: string]: unknown }): Promise<{ ok?: boolean; refused?: string; why?: string } | false>
+  changed(fn: () => void): () => void
+}
+
+const str = (v: unknown) => typeof v === 'string' ? v : ''
+const first = (s: string) => s.trim().split('\n')[0]
+const act = (action: string, words: string, primary = false, extra = '') => `<button type="button" data-own-act="${action}"${primary ? ' class="primary"' : ''}${extra}>${words}</button>`
+
+// A path as the owner would say it: from the folder the session works in.
+export function near(path: string, page: Pick<OwnPage, 'folder' | 'project'>): string {
+  for (const dir of [page.folder, page.project]) if (dir && path.startsWith(dir + '/')) return path.slice(dir.length + 1)
+  return path
+}
+
+const changes: Record<string, string> = { Edit: 'Edit', MultiEdit: 'Edit', Write: 'Write', NotebookEdit: 'Edit' }
+function changed(i: OwnTool): string {
+  if (i.patch) return i.patch
+  const each = (s: string, sign: string) => s ? s.replace(/\n$/, '').split('\n').map(l => sign + l) : []
+  if (i.name === 'Write') return each(str(i.input.content), '+').join('\n')
+  const edits = Array.isArray(i.input.edits) ? i.input.edits as Input[] : [i.input]
+  return edits.flatMap(x => [...each(str(x.old_string), '-'), ...each(str(x.new_string ?? x.new_source), '+')]).join('\n')
+}
+const sum = (diff: string, sign: string) => diff.split('\n').filter(l => l.startsWith(sign)).length
+
+// One line that says what it did, or is doing.
+export function toolLine(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>): { icon: Icon; verb: string; subject: string; code?: boolean } {
+  const x = i.input, path = near(str(x.file_path ?? x.notebook_path ?? x.path), page), on = !!i.running || i.ask?.state === 'waiting'
+  if (i.name === 'Read') return { icon: 'file', verb: on ? 'Reading' : 'Read', subject: path, code: true }
+  if (changes[i.name]) return { icon: 'doc', verb: on ? 'Editing' : i.error ? 'Didn’t edit' : i.name === 'Write' ? 'Wrote' : 'Edited', subject: path, code: true }
+  if (i.name === 'Bash') return str(x.description) ? { icon: 'running', verb: on ? 'Running' : 'Ran', subject: str(x.description) } : { icon: 'running', verb: on ? 'Running' : 'Ran', subject: first(str(x.command)), code: true }
+  if (i.name === 'Grep' || i.name === 'Glob') return { icon: 'search', verb: on ? 'Searching for' : 'Searched for', subject: str(x.pattern), code: true }
+  if (i.name === 'WebSearch') return { icon: 'search', verb: on ? 'Searching the web for' : 'Searched the web for', subject: str(x.query) }
+  if (i.name === 'WebFetch') return { icon: 'open', verb: on ? 'Opening' : 'Opened', subject: str(x.url) }
+  if (i.name === 'Task' || i.name === 'Agent') return { icon: 'person', verb: on ? 'Agent working on' : 'Agent finished', subject: str(x.description) }
+  if (i.name === 'Skill') return { icon: 'overview', verb: on ? 'Using skill' : 'Used skill', subject: str(x.skill ?? x.command) }
+  if (i.name === 'TaskCreate') return { icon: 'pending', verb: 'To do', subject: str(x.subject) }
+  if (i.name === 'TaskUpdate') return { icon: x.status === 'completed' ? 'done' : 'running', verb: x.status === 'completed' ? 'Done' : x.status === 'in_progress' ? 'Started' : 'Updated', subject: i.about ?? 'a task' }
+  if (i.name === 'ExitPlanMode') return { icon: 'overview', verb: 'Plan', subject: '' }
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(i.name)
+  return mcp ? { icon: 'engine', verb: on ? 'Using' : 'Used', subject: `${mcp[1].replace(/^claude_ai_/, '').replaceAll('_', ' ')} · ${mcp[2].replaceAll('_', ' ')}` }
+    : { icon: 'running', verb: on ? 'Using' : 'Used', subject: i.name }
+}
+
+function diff(text: string): string {
+  return `<pre data-own-diff tabindex="0">${text.split('\n').map(l => `<span${l.startsWith('+') ? ' data-add' : l.startsWith('-') ? ' data-del' : l.startsWith('@@') ? ' data-at' : ''}>${e(l) || ' '}</span>`).join('')}</pre>`
+}
+const pre = (text: string, label: string) => text ? `<p>${label}</p><pre tabindex="0">${e(text)}</pre>` : ''
+function body(i: OwnTool, inner: string): string {
+  if (changes[i.name]) return diff(changed(i)) + (i.error ? pre(i.output ?? '', 'Why not') : '')
+  if (i.name === 'Bash') return pre(str(i.input.command), 'Command') + pre(i.output ?? '', i.error ? 'Error' : 'Output')
+  if (i.name === 'ExitPlanMode') return `<div class="rich-body">${messageBody(str(i.input.plan) || 'The plan is in the reply above.')}</div>`
+  if (i.name === 'Task' || i.name === 'Agent') return pre(str(i.input.prompt), 'Asked') + (inner ? `<ol data-own-inner>${inner}</ol>` : '') + (i.output ? `<div class="rich-body">${messageBody(i.output)}</div>` : '')
+  const given = Object.entries(i.input).filter(([, v]) => v !== '' && v !== undefined)
+  return (given.length && i.name !== 'Read' ? `<dl>${given.map(([k, v]) => `<dt>${e(k)}</dt><dd>${e(typeof v === 'string' ? v : JSON.stringify(v))}</dd>`).join('')}</dl>` : '') + pre(i.output ?? '', i.error ? 'Error' : 'Result')
+}
+
+const outcome: Record<Ask['state'], string> = { waiting: '', allowed: 'You allowed this', always: 'You always allow this', denied: 'You said no', withdrawn: 'No longer needed' }
+function answers(i: OwnTool): string {
+  const a = i.ask!
+  const why = [a.why, a.path && !changes[i.name] ? `It reaches ${a.path}` : ''].filter(Boolean).map(w => `<p data-own-why>${e(w!)}</p>`).join('')
+  const plan = i.name === 'ExitPlanMode'
+  return `${why}<div data-own-answers>${act('allow', plan ? 'Approve plan' : 'Allow once', true)}${a.always && !plan ? act('always', e(a.always)) : ''}${act('deny', plan ? 'Keep planning' : 'Deny')}`
+    + `<input type="text" data-own-reason aria-label="${plan ? 'What to change' : 'Say what to do instead'}" placeholder="${plan ? 'What to change' : 'Or say what to do instead'}"></div>`
+}
+function question(i: OwnTool): string {
+  const all = (Array.isArray(i.input.questions) ? i.input.questions : []) as OwnQuestion[]
+  if (i.ask?.state !== 'waiting') return `<dl data-own-answered>${all.map(q => `<dt>${e(q.question)}</dt><dd>${e(i.answers?.[q.question] ?? (i.ask ? outcome[i.ask.state] : 'Not answered'))}</dd>`).join('')}</dl>`
+  return `<form data-own-question>${all.map((q, n) => `<fieldset><legend>${e(q.question)}</legend>${(q.options ?? []).map(o =>
+    `<label><input type="${q.multiSelect ? 'checkbox' : 'radio'}" name="${e(i.id)}-${n}" value="${e(o.label)}"><span><strong>${e(o.label)}</strong>${o.description ? `<small>${e(o.description)}</small>` : ''}</span></label>`).join('')}`
+    + `<input type="text" data-own-other aria-label="Your own answer to: ${e(q.question)}" placeholder="Or answer in your own words"></fieldset>`).join('')}`
+    + `<div data-own-answers>${act('answers', 'Send answers', true)}${act('deny', 'Skip')}</div></form>`
+}
+function todos(i: OwnTool): string {
+  const list = (Array.isArray(i.input.todos) ? i.input.todos : []) as Array<{ content?: string; status?: string; activeForm?: string }>
+  const done = list.filter(t => t.status === 'completed').length
+  return `<section data-own-todos aria-label="To do"><p>${done} of ${list.length} done</p><ul>${list.map(t => `<li data-state="${e(t.status ?? 'pending')}">${icon(t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'running' : 'pending')}<span>${e(t.content ?? '')}</span><span class="visually-hidden">${t.status === 'completed' ? ', done' : t.status === 'in_progress' ? ', in progress' : ''}</span></li>`).join('')}</ul></section>`
+}
+
+function eventWords(i: { event: string; text?: string }, title: string): string {
+  const t = e(title)
+  const words: Record<string, string> = {
+    'signed-out': 'Claude Code isn’t signed in on this Mac. Open Terminal, run claude, sign in, then send your message again.',
+    failed: `${t} couldn’t finish that turn. Send your message again to retry.`,
+    cut: 'You stopped this turn', new: 'New session', compacted: 'Claude Code summarised the conversation so far to make room',
+    recalled: `New session. ${t} was given the conversation above.`,
+    'recalled-part': `New session. ${t} was given the latest part of the conversation above. The oldest part was too long.`,
+    unsaved: 'Marlotte couldn’t save this conversation. It stays here until you close the app, and Marlotte tries again after each turn.',
+    shelved: 'Older messages were moved to a file on this Mac to keep this page quick.',
+    unread: 'Marlotte couldn’t read the earlier conversation. Its file is kept on this Mac.',
+  }
+  return (words[i.event] ?? '') + (i.text ? `<span data-own-said>${e(i.text)}</span>` : '')
+}
+
+// One line of the conversation. `opened` says whether the owner opened it, `inner` is what an agent
+// it started did.
+export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: OwnItem[] = [], isOpen: (id: string) => boolean = () => false): string {
+  const li = (kind: string, html: string, extra = '') => `<li data-own-item="${kind}" data-id="${e(i.id)}"${extra}>${html}</li>`
+  switch (i.kind) {
+    case 'you': return li('you', `<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${i.pictures ? `<small>${i.pictures === 1 ? 'A picture' : i.pictures + ' pictures'}</small>` : ''}${e(i.text)}</div>`
+      + (i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : 'Sending'}</small>` : i.unsent ? '<small>Not sent</small>' : ''))
+    case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${messageBody(i.text)}</div>`)
+    case 'note': return li('note', `<pre tabindex="0">${e(i.text)}</pre>`)
+    case 'event': return li('event', eventWords(i, page.title))
+    case 'tool': {
+      const waiting = i.ask?.state === 'waiting'
+      if (i.name === 'TodoWrite') return li('todos', todos(i))
+      if (i.name === 'AskUserQuestion') return li('ask', `<section aria-label="Question"${waiting ? ' data-waiting' : ''}>${question(i)}</section>`)
+      const line = toolLine(i, page), delta = changes[i.name] && !i.error ? changed(i) : ''
+      const summary = `${icon(i.error ? 'refused' : line.icon)}<span>${line.verb}${line.subject ? ` ${line.code ? `<code>${e(line.subject)}</code>` : e(line.subject)}` : ''}</span>`
+        + (delta ? `<small>+${sum(delta, '+')} −${sum(delta, '-')}</small>` : '')
+        + (i.ask && !waiting ? `<small>${outcome[i.ask.state]}${i.ask.said ? `: ${e(i.ask.said)}` : ''}</small>` : i.error ? '<small>Didn’t work</small>' : i.running && !waiting ? '<small>Now</small>' : '')
+      const nested = inner.map(x => ownItemHTML(x, page, isOpen(x.id))).join('')
+      return li(waiting ? 'ask' : 'tool', waiting
+        ? `<section data-waiting aria-label="${e(page.title)} needs your answer"><p data-own-line>${summary}</p>${body(i, nested)}${answers(i)}</section>`
+        : `<details${opened ? ' open' : ''}><summary>${summary}${icon('chev')}</summary><div>${opened ? body(i, nested) : ''}</div></details>`, i.running ? ' data-running' : '')
+    }
+  }
+}
+
+export const modeWords: Record<string, string> = { default: 'Ask first', acceptEdits: 'Accept edits', plan: 'Plan', auto: 'Auto', bypassPermissions: 'Skip permissions', dontAsk: 'Don’t ask' }
+export function ownStateWords(p: OwnPage): string {
+  if (p.stopping) return 'Stopping'
+  return p.state === 'waiting' ? 'Needs your answer' : p.state === 'working' ? 'Working' : p.state === 'starting' ? 'Starting' : p.trouble ? 'Not running' : p.sample ? 'Stand-in, no live agent' : 'Ready'
+}
+export function ownHeadHTML(p: OwnPage): string {
+  return `${face({ name: p.name, title: p.title, status: p.state, thread: [] }, 'page')}<div><h1 tabindex="-1">${e(p.title)}</h1><p data-state="${p.state}" role="status">${ownStateWords(p)}</p></div>`
+    + (p.session ? act('new', 'New session', false, p.state === 'working' || p.state === 'waiting' ? ' disabled' : '') : '')
+}
+// Why nothing is running, and the way on.
+export function ownNoticeHTML(p: OwnPage): string {
+  const t = e(p.title)
+  if (!p.project) return `<h2>Which project should ${t} work in?</h2><p>${t} is Claude Code on this Mac, with your settings and tools. In a git project it works in its own copy, so your files stay as they are.</p><div>${act('project', 'Choose a project', true)}</div>`
+  if (!p.trouble) return ''
+  const { why, said } = p.trouble
+  const more = said ? `<pre tabindex="0">${e(said)}</pre>` : ''
+  if (why === 'no-project') return `<h2>The project folder isn’t there</h2><p>${e(p.project)} was moved or deleted. Put it back and try again, or choose another project.</p><div>${act('retry', 'Try again', true)}${act('project', 'Choose a project')}</div>`
+  if (why === 'no-claude') return `<h2>Claude Code isn’t installed on this Mac</h2><p>Install it from claude.com/claude-code, run claude once in Terminal to sign in, then try again.</p><div>${act('retry', 'Try again', true)}</div>`
+  if (why === 'didnt-start') return `<h2>Claude Code didn’t start</h2>${more || '<p>It gave no reason. Run claude in Terminal in this project to see what it says.</p>'}<div>${act('retry', 'Try again', true)}${act('project', 'Choose another project')}</div>`
+  return `<h2>Claude Code stopped</h2>${more}<p>Your next message carries on from here. What it was doing when it stopped may be half done.</p>`
+}
+export function ownBarHTML(p: OwnPage): string {
+  const models = p.models.length ? p.models : [{ value: p.model, name: p.model === 'default' ? 'Default model' : p.model }]
+  const pick = (what: string, label: string, all: Array<{ value: string; name: string; about?: string }>, now: string) =>
+    `<select data-own-pick="${what}" aria-label="${label}">${all.map(o => `<option value="${e(o.value)}"${o.value === now ? ' selected' : ''}${o.about ? ` title="${e(o.about)}"` : ''}>${e(o.name)}</option>`).join('')}</select>`
+  return act('project', `${icon('folder')}<span>${e(p.name_of_project ?? 'Choose a project')}${p.copy ? ' · own copy' : ''}</span>`, false, ` title="${e(p.folder ?? p.project ?? '')}"${p.state === 'working' || p.state === 'waiting' ? ' disabled' : ''}`)
+    + pick('mode', 'Permission mode', p.modes.map(value => ({ value, name: modeWords[value] ?? value })), p.mode ?? 'default')
+    + pick('model', 'Model', models.some(m => m.value === p.model) ? models : [...models, { value: p.model, name: p.model }], p.model)
+}
+
+// Everyone the owner can write to, newest words first.
+export function ownListHTML(roles: readonly CrewRole[]): string {
+  const last = (r: CrewRole) => r.thread.at(-1) as { kind: string; text?: string; at?: string } | undefined
+  return `<h1 tabindex="-1">Conversations</h1><ul data-own-list>${[...roles].sort((a, b) => (last(b)?.at ?? '').localeCompare(last(a)?.at ?? '')).map(r => {
+    const l = last(r), state = r.status === 'waiting' ? 'Needs your answer' : r.status === 'working' ? 'Working' : ''
+    return `<li><button type="button" data-own-open="${e(r.name)}">${face(r, 'page')}<span><strong>${e(r.title)}</strong><span>${l?.text ? e((l.kind === 'you' ? 'You: ' : '') + l.text.replace(/[*`#]+/g, '').replace(/\s+/g, ' ').slice(0, 160)) : 'Start a conversation'}</span></span>${state ? `<small>${state}</small>` : ''}</button></li>`
+  }).join('')}</ul>`
+}
+
+// The page before anything is read: where each part goes.
+export const ownBoxHTML = (name: string) => '<div data-own-head></div><ol data-own-thread role="log" aria-label="Conversation"></ol><section data-own-notice hidden></section>'
+  + `<form data-own-box><ul data-own-offers role="listbox" id="own-offers-${e(name)}" aria-label="Suggestions" hidden></ul><div data-own-pictures></div>`
+  + `<textarea rows="1" data-crew-composer="${e(name)}" aria-controls="own-offers-${e(name)}" aria-autocomplete="list"></textarea>`
+  + `<div data-own-bar><div data-own-picks></div><button type="button" data-own-act="stop" aria-label="Stop">${icon('stop')}</button><button type="button" data-own-act="send" class="primary" aria-label="Send">${icon('send')}</button></div>`
+  + '<p data-own-feedback role="status"></p></form>'

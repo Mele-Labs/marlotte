@@ -65,10 +65,6 @@ const ARGV = Object.freeze(['-p', '--input-format', 'stream-json', '--output-for
 // The one file it asks for, written as <role>.settings.json.
 const SETTINGS = 'settings.json'
 
-// A conversation only (o.talk, its instructions): no tool, and none of the customizations a person,
-// a project or a plugin could add one with.
-const TALK = Object.freeze([...ARGV.slice(0, ARGV.indexOf('--tools') + 1), '', '--safe-mode', '--disable-slash-commands'])
-
 function checkSettings(dir) {
   for (const name of ['settings.json', 'settings.local.json']) {
     const text = readSmall(join(dir, name), 'settings')
@@ -105,7 +101,7 @@ function checkSettings(dir) {
 //   on the role's own token; its CLI reads it from Bash.
 // - The direct CLI permits the Engine socket. Offline workers communicate
 //   exclusively through main and receive neither exception, even on Resume.
-function hostSettings({ fleetHome, hostDir, worktree, token, locks, protectedRoots = [], offline = false, hosted = false, talk = false }) {
+function hostSettings({ fleetHome, hostDir, worktree, token, locks, protectedRoots = [], offline = false, hosted = false }) {
   need(typeof offline === 'boolean', 'settings')
   const local = [`${worktree}/.claude/settings.json`, `${worktree}/.claude/settings.local.json`]
   // Engine upgrade snapshots and backups contain private store material.
@@ -120,9 +116,6 @@ function hostSettings({ fleetHome, hostDir, worktree, token, locks, protectedRoo
     ...(hosted ? { disableAllHooks: true } : {}),
     permissions: {
       deny: [
-        // The program reads a file named @like/this in a message by itself, tool or no tool. Only a bare
-        // rule stops it everywhere.
-        ...(talk ? ['Read'] : []),
         ...['Read', 'Edit'].flatMap(tool => shut.map(p => `${tool}(/${p})`)),
         ...local.map(p => `Edit(/${p})`),
         'Bash(marlotte-fleetd upgrade:*)', 'Bash(marlotte-fleetd rollback:*)',
@@ -172,10 +165,10 @@ function checkProfile(o) {
 }
 
 function plan(o, ctx) {
-  const settings = hostSettings({ hosted: o.hostedClaim !== undefined, offline: o.offline !== undefined || o.talk !== undefined, talk: o.talk !== undefined, protectedRoots: ctx.protectedRoots, fleetHome: ctx.fleetHome, hostDir: ctx.hostDir, worktree: ctx.worktree, token: ctx.token, locks: ctx.locks })
+  const settings = hostSettings({ hosted: o.hostedClaim !== undefined, offline: o.offline !== undefined, protectedRoots: ctx.protectedRoots, fleetHome: ctx.fleetHome, hostDir: ctx.hostDir, worktree: ctx.worktree, token: ctx.token, locks: ctx.locks })
   return {
     writeProtected: ['settings.json', 'settings.local.json'].map(name => join(ctx.worktree, '.claude', name)),
-    argv: [...(o.talk === undefined ? ARGV : [...TALK, '--append-system-prompt', o.talk]), '--settings', ctx.file(SETTINGS), ...(o.resume ? ['--resume', o.resume] : [])],
+    argv: [...ARGV, '--settings', ctx.file(SETTINGS), ...(o.resume ? ['--resume', o.resume] : [])],
     // A shared login leaves it unset, so the CLI uses its default profile.
     env: o.login === 'shared' ? {} : { CLAUDE_CONFIG_DIR: o.profile },
     files: [{ name: SETTINGS, text: JSON.stringify(settings, null, 2) + '\n' }],
@@ -188,17 +181,17 @@ function plan(o, ctx) {
 // A0 observed these reports on every user turn. They are a consistency
 // check on the harness, never a substitute for the external OS guard.
 const tools = new Set(ARGV[ARGV.indexOf('--tools') + 1].split(','))
-function isolatedInit(worktree, talk = false) {
+function isolatedInit(worktree) {
   need(typeof worktree === 'string' && isAbsolute(worktree), 'worktree')
   return row => row.cwd === worktree && row.sandbox_enabled === true && row.apiKeySource === 'none' &&
     Array.isArray(row.mcp_servers) && row.mcp_servers.length === 0 &&
-    Array.isArray(row.tools) && (row.tools.length > 0) !== talk && row.tools.every(tool => tools.has(tool)) &&
+    Array.isArray(row.tools) && row.tools.length > 0 && row.tools.every(tool => tools.has(tool)) &&
     Array.isArray(row.plugins) && row.plugins.every(p => p?.path === 'builtin' &&
       typeof p.name === 'string' && /^cc-plugin-[a-z0-9-]+$/.test(p.name) && p.source === p.name + '@builtin')
 }
 
-function session({ resume, isolatedWorktree, talk } = {}) {
-  const s = fm.session(undefined, resume, isolatedWorktree === undefined ? undefined : isolatedInit(isolatedWorktree, talk))
+function session({ resume, isolatedWorktree } = {}) {
+  const s = fm.session(undefined, resume, isolatedWorktree === undefined ? undefined : isolatedInit(isolatedWorktree))
   s.open = () => []
   s.decline = id => fm.encodeDecline(id)
   return s
@@ -206,4 +199,4 @@ function session({ resume, isolatedWorktree, talk } = {}) {
 
 const connector = Object.freeze({ checkOptions, checkResume, checkProject, checkProfile, plan, session })
 
-module.exports = { ARGV, TALK, SETTINGS, hostSettings, connector }
+module.exports = { ARGV, SETTINGS, hostSettings, connector }
