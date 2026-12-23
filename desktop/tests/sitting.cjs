@@ -687,7 +687,7 @@ test('read only, a handback the Engine shows waiting is listed and counted, as q
   assert.doesNotMatch(html, /<button(?! type="button" (?:data-open-(?:step|sitting)=|data-choose=|data-plan-clear |id="sitting-fold"|id="talk-[^"]+" data-talk="(?:explain|discuss|clarify|dismiss)"|id="open-[^"]+" data-open-(?:sitting|handback)=))|data-sitting=|data-asserted|<form/)
   // Nothing here can be answered, so nothing claims to wait on the owner; the count is under its own heading.
   assert.equal(journalWaiting(v), '')
-  assert.match(html, /<h2 id="journal-waiting"><span>Submitted for review<\/span><span data-count>3<\/span><\/h2>/)
+  assert.match(html, /<h2 id="journal-waiting"><span>Pending work<\/span><span data-count>3<\/span><\/h2>/)
   assert.equal(journalWaiting({ ...v, sitting: {} }), '2 questions and 1 review wait on you in Build Marlotte')
 })
 
@@ -2284,7 +2284,7 @@ test('a window doesn\'t stay on Checking once the check is done', async () => {
   }
 })
 
-test('an answer whose plan is back in force, but whose question is no longer listed, says it can\'t be answered here', async () => {
+test('an answer whose plan is back in force, but whose question is no longer listed, says what beat it and offers no form', async () => {
   const s = setup(), asked = approval(s), h = await host(s)
   replan(s)
   await h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
@@ -2298,12 +2298,11 @@ test('an answer whose plan is back in force, but whose question is no longer lis
   assert.equal(v.decisions.some(d => d.entry === asked.id), false)
   // The host keeps the question without its plan's standing, so the card can only say what beat the answer.
   assert.equal(p.decision.plan, undefined)
-  assert.doesNotMatch(sittingHTML(v, asked.id), notListed)
-  // Told the plan's standing, the card goes by it: back in force it says why there is no form, still replaced it doesn't.
-  const told = current => sittingHTML({ ...v, sitting: { [asked.id]: { ...p, decision: { ...p.decision, plan: { current } } } } }, asked.id)
-  assert.match(told(true), notListed)
-  assert.doesNotMatch(told(true), /before your answer was recorded|<form/)
-  assert.doesNotMatch(told(false), notListed)
+  const card = sittingHTML(v, asked.id)
+  assert.match(card, /<strong>Not recorded\.<\/strong> The plan changed before your answer was recorded\./)
+  assert.match(card, /“Approve”/)
+  assert.match(card, />See the current plan</)
+  assert.doesNotMatch(card, /<form|You can answer again/)
   nothing(s)
 })
 

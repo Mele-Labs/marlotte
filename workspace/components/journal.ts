@@ -671,7 +671,7 @@ function planStatus(v: Ready, reviewNote: boolean): string {
     [issues('stale'), icon('unknown'), 'problem', 'may be out of date'],
     [count('running'), icon('running'), '', 'in progress', 'running'],
     [count('queued'), icon('ring'), 'quiet', 'queued'],
-    [count('held'), icon('held'), 'quiet', reviewNote ? 'waiting for review' : 'paused steps', 'held'],
+    [count('held'), icon('held'), 'quiet', reviewNote ? 'waiting for review' : count('held') === 1 ? 'step on hold' : 'steps on hold', 'held'],
     [count('reported'), icon('reported'), 'quiet', 'reported done'],
     [count('waiting'), icon('ring'), 'quiet', 'not started'],
     [count('unknown'), icon('unknown'), 'quiet', 'unknown'],
@@ -728,8 +728,7 @@ const outranAt = (p?: AskedPlan) => {
 }
 
 // Not recorded and free to answer again, but its question is no longer listed, so its card has no form.
-const leftList = (v: Ready, entry: string, p: Sitting) => p.kind === 'decision' && !v.decisions.some(d => d.entry === entry) &&
-  (p.decision ? !outrun(v, p.decision) && reopened(v, p.decision, p) : p.state === 'refused')
+const leftList = (v: Ready, entry: string, p: Sitting) => p.kind === 'decision' && p.state === 'refused' && !v.decisions.some(d => d.entry === entry)
 
 // What became of an answer that something overtook: the owner's own earlier answer, quoted from the record
 // and never guessed, or a newer plan. The journal is read again just after the record lands. A long answer
@@ -905,8 +904,9 @@ type Card = { entry: string; question: string; note: string; open: string; subje
 // A settled row opens its card only when its question has left the Sitting's list, the one other way to it.
 // Each open row also offers Explain, Discuss, Clarify and Dismiss. A dismissed row stays listed
 // and counted, with its Open and Reopen; the primary Open moves to the first row not dismissed.
-// ⌘⇧D still lands on the first row's Open, which a dismissed row keeps.
-function needsYou(open: Card[], settled: Card[], talk?: Talk, empty = 'Nothing needs you in this Voyage.', viewOnly = false): string {
+// ⌘⇧D still lands on the first row's Open, which a dismissed row keeps. `viewOnly` is the heading
+// in place of Needs you when nothing here can be answered.
+function needsYou(open: Card[], settled: Card[], talk?: Talk, empty = 'Nothing needs you in this Voyage.', viewOnly = ''): string {
   const quiet = settled.length ? '<ul data-settled>' + settled.map(c =>
 {
     const name = c.open ? `<button type="button" id="open-${e(c.entry)}" ${c.open}="${e(c.entry)}">${e(c.question)}</button>` : e(c.question)
@@ -916,7 +916,7 @@ function needsYou(open: Card[], settled: Card[], talk?: Talk, empty = 'Nothing n
     <p id="journal-waiting" data-nothing tabindex="-1" aria-keyshortcuts="Meta+Shift+D">${empty}</p>
     ${quiet}
   </section>`
-  const headline = viewOnly ? 'Submitted for review' : 'Needs you'
+  const headline = viewOnly || 'Needs you'
   const states = open.map(c => c.subject ? talkState(talk, c.subject) : { collapsed: false, returned: false })
   const lead = Math.max(0, states.findIndex(s => !s.collapsed))
   return `<section data-waiting data-needs-you="${viewOnly ? 'none' : open.length > 1 ? 'several' : 'one'}" aria-labelledby="journal-waiting">
@@ -1698,9 +1698,11 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
       : plan?.current === false ? plan.missing ? planGone : planChanged : ''
     return [p ? over && p.state === 'refused' ? 'Not recorded' : pressed(p) : '', over].filter(Boolean).join(' · ')
   }
+  const viewOnly = !sitting || !freshRead(v) ? waitsTitle(v) : ''
   const card = (x: Need): Card => 'decision' in x
     ? { entry: x.decision.entry, question: x.decision.question, open: 'data-open-sitting',
-        note: settled.includes(x) ? stood(x.decision.entry, sitting![x.decision.entry]) : x.decision.recommendation ? 'Recommended: ' + e(x.decision.recommendation) : '' }
+        note: settled.includes(x) ? stood(x.decision.entry, sitting![x.decision.entry])
+          : [viewOnly ? 'Decision requested' : '', x.decision.recommendation ? 'Recommended: ' + e(x.decision.recommendation) : ''].filter(Boolean).join(' · ') }
     : { entry: x.a.entry, question: handbackName(x), open: 'data-open-handback', note: x.mine && settled.includes(x) ? pressed(x.mine)
         : v.steps.length > 1 ? reportPreview(x,shared) : '' }
   const asked = (x: Need): Card => ({ ...card(x), subject: subject(x, shared, v.voyage.slug) })
@@ -1735,7 +1737,6 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
   const linked = pending ?? checks
   const work = complete && active.length > 3 ? '<p>' + active.length + ' steps in progress</p>' + (linked ? current(linked) : '') : complete && active.length ? active.map(current).join('') : ''
   const quietNeeds = quiet(v)
-  const viewOnly = !sitting || !freshRead(v)
   const requests = !freshRead(v) && quietNeeds ? '' : needsYou(open.map(asked), [...settled.map(x => ({ ...card(x), open: '' })), ...gone.map(([k, p]) =>
         ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: 'data-open-sitting', note: stood(k, p) }))], talk,
         pending ? 'No other requests. The proposed change above waits for your review.' : undefined, viewOnly)
@@ -1880,7 +1881,7 @@ function planSummary(v: Ready): string {
   return `<div data-plan-summary>
     ${underwayHTML(v, true)}
     ${!held.length ? '' : `<section data-held-list aria-labelledby="journal-held"><h3 id="journal-held">On hold</h3>${held.map(s => `<div data-held-step>
-      <button type="button" data-open-step="${e(s.id)}"><span><strong>${e(s.title)}</strong><small>${pausedBy(s)}</small></span>${icon('chev')}</button>
+      <button type="button" data-open-step="${e(s.id)}"><span><strong>${e(s.title)}</strong>${heldBy(s) ? `<small>${heldBy(s)}</small>` : ''}</span>${icon('chev')}</button>
       ${holdHTML(v, s)}</div>`).join('')}</section>`}
   </div>`
 }
@@ -1919,13 +1920,16 @@ function underwayHTML(v: Ready, overview = false): string {
   </div>`
 }
 
+// The role a held step names, if it names one.
+function heldBy(s: Step): string {
+  const role = s.assignment?.holder.role ?? s.role
+  return role ? e(person(role)) : ''
+}
+// Work the owner can't act on from here: current from a complete read, otherwise what was last recorded.
+const waitsTitle = (v: Ready) => freshRead(v) ? 'Pending work' : 'Previous updates'
 // What work waits on, and on whom, as the record names it. A wait on the owner that Home can't
 // act on reads as a wait, never as Needs you. A held step keeps its own recorded lines, and a
 // step whose handback waits is named once, with the owner's waits.
-function pausedBy(s: Step): string {
-  const role = s.assignment?.holder.role ?? s.role
-  return (role ? e(person(role)) + ' · ' : '') + (s.outcome ? 'Paused' : 'Paused · No reason recorded')
-}
 function waitsHTML(v: Ready, owed: Need[], others: Listed[], home = true, compact = false): string {
   const go = (hook: string, title: string, why: string) => `<button type="button" ${hook}><span><strong>${title}</strong><small>${why}</small></span>${icon('chev')}</button>`
   const items = owed.map(x => 'decision' in x
@@ -1935,10 +1939,10 @@ function waitsHTML(v: Ready, owed: Need[], others: Listed[], home = true, compac
     `Waiting on your ${r.waiting === 1 ? 'decision' : decisionCount(r.waiting!)} in ${e(named(r))}`)}</li>`)
   if (home) for (const d of v.decisions) if (d.waiting && !owner(d.waiting)) items.push(`<li data-wait="crew"><p><strong>${e(d.question)}</strong><small>Waiting on ${e(person(d.waiting))}</small></p></li>`)
   const held = home && !compact ? v.steps.filter(s => s.status === 'held' && !(s.assignment && standing(s.assignment).waiting)) : []
-  for (const s of held.slice(0, 3)) items.push(`<li data-wait="held">${go(`data-route-step="${e(s.id)}"`, e(s.title), pausedBy(s))}${holdHTML(v, s)}</li>`)
+  for (const s of held.slice(0, 3)) items.push(`<li data-wait="held">${go(`data-route-step="${e(s.id)}"`, e(s.title), [heldBy(s), 'On hold'].filter(Boolean).join(' · '))}${holdHTML(v, s)}</li>`)
   if (!items.length) return ''
   const more = held.length - 3
-  return `<section data-home-waits aria-labelledby="home-waits"><h2 id="home-waits">${!freshRead(v) ? 'Previous updates' : compact ? 'From the crew' : 'Pending work'}</h2>
+  return `<section data-home-waits aria-labelledby="home-waits"><h2 id="home-waits">${compact && freshRead(v) ? 'From the crew' : waitsTitle(v)}</h2>
     <ul>${items.join('')}</ul>
     ${more > 0 ? `<p data-home-note>${more} more ${more === 1 ? 'step is' : 'steps are'} on hold. Open the Voyage to see ${more === 1 ? 'it' : 'them'}.</p>` : ''}
   </section>`
@@ -2016,7 +2020,7 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
   </section>` : ''
   // A short plan keeps its strip of stops; a long one is told by the lines above it instead.
   const stops = long ? '' : v.steps.map((s,i) => `<button type="button" data-route-step="${e(s.id)}" id="waypoint-${e(s.id)}" data-mark="${e(marks[i])}">
-      <small>${homePhase(s, actionable)}${freshRead(v) && inHand(s) ? `<span data-home-holder>${holder(inHand(s)!.holder)}</span>` : ''}</small><strong>${e(s.title)}</strong></button>`).join('')
+      <small>${homePhase(s, actionable)}${freshRead(v) && inHand(s) ? `<span data-home-holder>${face(inHand(s)!.holder.role)}<span>${holder(inHand(s)!.holder)}</span></span>` : ''}</small><strong>${e(s.title)}</strong></button>`).join('')
   const plan = stops ? `<div data-plan-strip>${route}<div data-plan-track${route ? ' data-charted' : ''}>${stops}</div></div>` : ''
   return `
     ${activity}
@@ -2060,8 +2064,7 @@ function reportLine(r: Listed, asks: number, now = clock.now()): string {
   return [asks ? 'Needs you' : '',
     r.status !== 'open' ? state : !a?.running && state === 'Not started' ? state : '',
     a?.running ? `${a.running} running${day ? ' as of ' + day : ''}` : '',
-
-    a ? `${a.done} of ${a.total} steps complete according to the crew` : r.status === 'open' ? 'No step reports' : ''].filter(Boolean).join(' · ')
+    a ? `${a.done} of ${a.total} steps reported done` : r.status === 'open' ? 'No step reports' : ''].filter(Boolean).join(' · ')
 }
 
 // Mission-first Home: the selected Mission, its outcome, then its open Voyages as plain rows

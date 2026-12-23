@@ -1,14 +1,11 @@
 import {
-  changeBlock,
   insertBlock,
   newPage,
   pageParts,
-  removeBlock,
   renamePage,
   pageSave,
   restorePage,
   settlePage,
-  type BlockKind,
   type PageDocument,
   type PageDraft,
   type PageFound,
@@ -18,225 +15,19 @@ import {
   type PageVersion,
 } from '../application/page-editor'
 import { rove } from '../components/rail'
-import { backHTML, conflictHTML, discardAsk, isGone, listTold, LOOKING, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, unread } from '../components/pages'
-const labels: Record<BlockKind, string> = {
-  paragraph: 'Paragraph',
-  heading: 'Heading',
-  bullet: 'Bullet',
-  'to-do': 'To-do',
-  quote: 'Quote',
-}
-const kinds = Object.keys(labels) as BlockKind[]
-const element = <K extends keyof HTMLElementTagNameMap>(tag: K, label = '') => {
-  const el = document.createElement(tag)
-  el.textContent = label
-  return el
-}
+import { element, tooLong, writer, type Editing, type Step } from './page-writer'
+import { backHTML, conflictHTML, discardAsk, isGone, listTold, LOOKING, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
 const button = (name: string, run: () => void) => {
   const b = element('button', name)
   b.type = 'button'
   b.onclick = run
   return b
 }
-
-// A Page's own undo: the text before each change, with the caret on both sides of it.
-// The title's key is ''.
-type Place = { key: string; from: number; to: number }
-type Step = { doc: PageDocument; before: Place; after: Place }
-type Editing = { doc: PageDocument; past: Step[]; ahead: Step[] }
-const STEPS = 500, PAUSE = 1000
-// Typed at the start of a paragraph, these change its type.
-const typed: Record<string, BlockKind> = { '# ': 'heading', '- ': 'bullet', '[] ': 'to-do', '> ': 'quote' }
-// The same at the start of a pasted line, or as a Page is saved.
-function readLine(line: string): { kind?: BlockKind; text: string; done?: boolean } {
-  const [mark, , box] = /^\s*(- \[([ xX])\] |\[\] |## |[#>-] )/.exec(line) ?? []
-  if (!mark) return { text: line }
-  const sign = mark.trimStart()
-  return { kind: box ? 'to-do' : typed[sign] ?? 'heading', text: line.slice(mark.length), done: /x/i.test(box ?? '') }
-}
-// The Engine's own limits, with room for what it stores beside the text.
-const BLOCKS = 256, BYTES = 65536 - 512
-const tooLong = (doc: PageDocument) => new TextEncoder().encode(JSON.stringify([doc.title,
-  ...pageParts(doc).map((p) => ({ id: 'para_' + 'x'.repeat(26), text: p.text }))])).length > BYTES
-
-// A title and its blocks. Every edit is one step of undo, or joins the typing before it.
-// With `refused`, a paste the Engine could never save is left out whole, and that is called.
-function writer(on: Editing, changed: () => void, refused?: () => void) {
-  const title = element('input')
-  title.placeholder = 'Untitled'
-  title.setAttribute('aria-label', 'Page title')
-  title.value = on.doc.title
-  const body = element('div')
-  let run: { key: string; kind: string; at: number; time: number } | undefined
-  let composing = false
-  function change(doc: PageDocument, before: Place, after: Place, joins = false) {
-    if (joins && on.past.length) on.past.push({ ...on.past.pop()!, after })
-    else on.past.push({ doc: on.doc, before, after })
-    if (on.past.length > STEPS) on.past.shift()
-    on.ahead = []
-    on.doc = doc
-    changed()
-  }
-  function step(from: Step[], to: Step[], side: 'before' | 'after') {
-    const last = composing ? undefined : from.pop()
-    if (!last) return
-    to.push({ ...last, doc: on.doc })
-    // Keys are never used twice, even for a block that undo took away.
-    on.doc = { ...last.doc, next: Math.max(last.doc.next, on.doc.next) }
-    title.value = on.doc.title
-    render(last[side])
-    changed()
-  }
-  const undo = () => step(on.past, on.ahead, 'before')
-  const redo = () => step(on.ahead, on.past, 'after')
-  // A change of structure is always its own step.
-  function shape(doc: PageDocument, before: Place, after: Place) {
-    change(doc, before, after)
-    render(after)
-  }
-  function listen(field: HTMLInputElement | HTMLTextAreaElement, key: string, edit: (text: string) => PageDocument, then?: (e: InputEvent) => void) {
-    const at = (): Place => ({ key, from: field.selectionStart ?? 0, to: field.selectionEnd ?? 0 })
-    let before = at(), first = false
-    field.addEventListener('beforeinput', (ev) => {
-      const e = ev as InputEvent
-      if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
-        e.preventDefault()
-        ;(e.inputType === 'historyUndo' ? undo : redo)()
-      } else if (!composing) before = at()
-    })
-    // Text composed with an input method is one step, however many keys it took.
-    field.addEventListener('compositionstart', () => { composing = first = true; before = at() })
-    field.addEventListener('compositionend', () => { composing = false; run = undefined })
-    field.addEventListener('input', (ev) => {
-      const e = ev as InputEvent, kind = e.inputType, now = at()
-      const joins = composing ? !first : !!run && run.key === key && run.kind === kind &&
-        before.from === before.to && before.from === run.at && e.timeStamp - run.time < PAUSE
-      first = false
-      run = !composing && (kind === 'insertText' || kind.startsWith('deleteContent')) ? { key, kind, at: now.from, time: e.timeStamp } : undefined
-      change(edit(field.value), before, now, joins)
-      before = now
-      if (!composing) then?.(e)
-    })
-  }
-  // The caret goes to `at` when it is given.
-  function render(at?: Place) {
-    run = undefined
-    body.replaceChildren()
-    for (const [i, b] of on.doc.blocks.entries()) {
-      const text = () => on.doc.blocks[i].text
-      const place = (from: number): Place => ({ key: b.key, from, to: from })
-      const line = element('div')
-      line.dataset.pageBlock = b.key
-      line.dataset.blockKind = labels[b.kind]
-      const picker = element('select')
-      picker.setAttribute('aria-label', 'Block ' + (i + 1) + ' type')
-      for (const kind of kinds) picker.add(new Option(labels[kind], labels[kind]))
-      picker.value = labels[b.kind]
-      picker.onchange = () => shape(changeBlock(on.doc, b.key, kinds[picker.selectedIndex], text()), place(text().length), place(text().length))
-      const field = element('textarea')
-      field.rows = 1
-      field.placeholder = b.kind === 'paragraph' ? 'Start writing…' : b.kind === 'bullet' ? 'List item' : labels[b.kind]
-      field.setAttribute('aria-label', labels[b.kind] + ' ' + (i + 1))
-      field.value = b.text
-      listen(field, b.key, (value) => changeBlock(on.doc, b.key, b.kind, value), (e) => {
-        const mark = field.value.slice(0, field.selectionStart), kind = typed[mark]
-        if (b.kind === 'paragraph' && e.inputType === 'insertText' && e.data === ' ' && kind)
-          shape(changeBlock(on.doc, b.key, kind, field.value.slice(mark.length)), place(mark.length), place(0))
-      })
-      // Pasted lines become blocks, in one step of undo. Blank ones hold no text.
-      // In a list, lines go on as items only when none of them has a mark of its own.
-      field.onpaste = (e) => {
-        const raw = (e.clipboardData?.getData('text/plain') ?? '').replace(/\r\n?/g, '\n')
-        const { selectionStart: from, selectionEnd: to, value } = field, head = value.slice(0, from), tail = value.slice(to)
-        const several = raw.includes('\n'), lines = raw.split('\n').filter((x) => x.trim()).map(readLine)
-        if (composing || !(several || (!head && lines[0]?.kind))) return
-        e.preventDefault()
-        const rows = lines.length ? lines : [{ text: '' }]
-        // After other text, a line with a mark, or one after a break, is a block of its own.
-        if (head && (rows[0].kind || !raw.split('\n')[0].trim())) rows.unshift({ text: '' })
-        // So is the text after a last line with a mark, which keeps its own type.
-        if (tail && rows.at(-1)!.kind) rows.push({ text: '' })
-        if (refused && on.doc.blocks.length + rows.length - 1 > BLOCKS) return refused()
-        const last = rows.length - 1, marked = rows.some((row) => row.kind), listed = b.kind === 'to-do' || b.kind === 'bullet'
-        // The block goes on where its own text does, with its tick: the one it has now, as ticking doesn't render.
-        const own = !head && tail ? last : 0, ticked = on.doc.blocks[i].done
-        let doc = on.doc
-        rows.forEach((row, n) => {
-          const joined = (!n && !!head) || (n === last && !!tail)
-          const kind = row.kind ?? (joined || (!marked && (listed || n === own)) ? b.kind : 'paragraph')
-          const text = (n ? '' : head) + row.text + (n === last ? tail : ''), done = joined && b.kind === 'to-do' ? ticked : !!row.done
-          doc = n === own ? changeBlock(doc, b.key, kind, text, done) : insertBlock(doc, i + n, kind, text, done)
-        })
-        if (refused && tooLong(doc)) return refused()
-        const at = rows[last].text.length + (last ? 0 : head.length)
-        shape(doc, { key: b.key, from, to }, { key: doc.blocks[i + last].key, from: at, to: at })
-      }
-      field.onkeydown = (e) => {
-        if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
-        const { selectionStart: start, selectionEnd: end, value } = field
-        const beside = (key: string, step: number) => body.querySelectorAll('textarea')[e.key === key ? i + step : -1]
-        const up = !start && !end ? beside('ArrowUp', -1) : undefined
-        const down = start === value.length ? beside('ArrowDown', 1) : undefined
-        if (e.key === 'Enter') {
-          e.preventDefault()
-          const listed = b.kind === 'to-do' || b.kind === 'bullet', now = { key: b.key, from: start, to: end }
-          // An empty item ends its list.
-          if (listed && !value) return shape(changeBlock(on.doc, b.key, 'paragraph', ''), now, now)
-          // The block stays with its text, and so does its tick: before that, the new one goes above.
-          const above = !start && end < value.length
-          const doc = insertBlock(changeBlock(on.doc, b.key, b.kind, above ? value.slice(end) : value.slice(0, start), above || start ? undefined : false), above ? i : i + 1, listed ? b.kind : 'paragraph', above ? '' : value.slice(end))
-          shape(doc, now, { key: doc.blocks[i + 1].key, from: 0, to: 0 })
-        } else if (e.key === 'Backspace' && !start && !end && b.kind !== 'paragraph') {
-          // At its start, a block loses its mark first.
-          e.preventDefault()
-          shape(changeBlock(on.doc, b.key, 'paragraph', value), place(0), place(0))
-        } else if (e.key === 'Backspace' && !start && !end && i) {
-          // Then it joins the one before it.
-          e.preventDefault()
-          const last = on.doc.blocks[i - 1], from = last.text.length
-          shape(removeBlock(value ? changeBlock(on.doc, last.key, last.kind, last.text + value) : on.doc, b.key), place(0), { key: last.key, from, to: from })
-        } else if (up || down) {
-          e.preventDefault()
-          ;(up ?? down)!.focus()
-        }
-      }
-      line.append(picker)
-      if (b.kind === 'to-do') {
-        const check = element('input')
-        check.type = 'checkbox'
-        check.checked = b.done
-        check.setAttribute('aria-label', 'Completed task ' + (i + 1))
-        check.onchange = () => {
-          run = undefined
-          change(changeBlock(on.doc, b.key, b.kind, text(), check.checked), place(text().length), place(text().length))
-        }
-        line.append(check)
-      }
-      line.append(field)
-      body.append(line)
-    }
-    if (at) {
-      const field = at.key ? [...body.children].find((x) => (x as HTMLElement).dataset.pageBlock === at.key)?.querySelector('textarea') : title
-      field?.focus()
-      field?.setSelectionRange(at.from, at.to)
-    }
-  }
-  listen(title, '', (value) => renamePage(on.doc, value))
-  title.onkeydown = (e) => {
-    if (e.key === 'Enter' && !e.isComposing) {
-      e.preventDefault()
-      body.querySelector('textarea')?.focus()
-    }
-  }
-  render()
-  const add = button('+ Add block', () => {
-    const doc = insertBlock(on.doc, on.doc.blocks.length, 'paragraph'), last = on.doc.blocks.at(-1)
-    shape(doc, last ? { key: last.key, from: last.text.length, to: last.text.length } : { key: '', from: 0, to: 0 }, { key: doc.blocks.at(-1)!.key, from: 0, to: 0 })
-  })
-  return { title, body, add, undo, redo }
-}
 // ⌘Z, or ⇧⌘Z for redo.
 const undoKey = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && !e.altKey && !e.isComposing && e.key.toLowerCase() === 'z'
+
+// The two fields a Page is written in.
+const WRITING = '[data-page-text],[aria-label="Page title"]'
 
 type Page = Editing & { id: string; source: string }
 // Without a Pages host: drafts in this window only.
@@ -255,7 +46,7 @@ export function pageDrafts(root: HTMLElement, tools: HTMLElement) {
   const info = element('p', 'Drafts stay in this window only. Copy your work before quitting. Nothing is sent.')
   const pages: Page[] = []
   let selected: Page | undefined
-  let steps: { undo(): void; redo(): void } | undefined
+  let steps: Omit<ReturnType<typeof writer>, 'title' | 'body'> | undefined
   sheet.addEventListener('keydown', (e) => {
     if (e.target === search || !steps || !undoKey(e)) return
     e.preventDefault()
@@ -283,7 +74,7 @@ export function pageDrafts(root: HTMLElement, tools: HTMLElement) {
     selected = page
     area.dataset.localPage = page.id
     index()
-    const { title, body, add, ...own } = writer(page, index)
+    const { title, body, ...own } = writer(page, index)
     steps = own
     const copy = button('Select Markdown', () => {
       const text = element('textarea')
@@ -313,9 +104,9 @@ export function pageDrafts(root: HTMLElement, tools: HTMLElement) {
     })
     area.replaceChildren(title)
     if (page.source) area.append(element('small', page.source))
-    area.append(body, add, copy)
+    area.append(body, copy)
     if (!sheet.open) sheet.showModal()
-    if (page.doc.title) body.querySelector('textarea')?.focus()
+    if (page.doc.title) own.focus()
     else title.focus()
   }
   function create(title = '', source = '') {
@@ -483,7 +274,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   let list: PageList | undefined
   let asked = 0, turn = 0
   let refreshStatus = () => {}
-  let steps: { undo(): void; redo(): void } | undefined
+  let steps: Omit<ReturnType<typeof writer>, 'title' | 'body'> | undefined
 
   // Drafts are kept one at a time, in order.
   let keeping = Promise.resolve()
@@ -568,14 +359,16 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     return [...live.values()].every(safe)
   }
 
+  // What the owner is writing keeps the focus: no notice takes it.
+  const writingNow = () => pane.contains(document.activeElement) && document.activeElement!.matches(WRITING)
   // Called from the press itself, which is what lets the save through.
   function save(w: Writing, mine = false, fresh = false) {
     if (w.sending || w.leaving || w.old || (w.gone && !fresh)) return
     if (!mine && !w.pending) {
       if (!w.doc.title.trim()) {
-        w.note = 'Add a title to save.'
+        w.told = 'Add a title to save.'
         refreshStatus()
-        return pane.querySelector<HTMLElement>('[aria-label="Page title"]')?.focus()
+        return writingNow() ? undefined : pane.querySelector<HTMLElement>('[aria-label="Page title"]')?.focus()
       }
       if (!dirty(w)) return
     }
@@ -619,7 +412,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       }
       // The host may have moved the draft on, so this text is kept again.
       if (dirty(w) && !w.conflict) w.kept = undefined
-      if (w === shown && (from || w.conflict)) draw(true)
+      if (w === shown && (from || (w.conflict && !writingNow()))) draw(true)
       void keep(w)
       if (!shown && !pane.hidden) void refresh()
     })
@@ -635,16 +428,27 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     const trouble = w.failed || w.old || w.pending || missed(w)
     return w.told && !w.sending ? w.told + (trouble ? ' ' + standing(w) : '') : standing(w)
   }
+  const over = (w: Writing) => dirty(w) && tooLong(w.doc)
   function standing(w: Writing) {
     if (w.sending) return 'Saving…'
     if (w.failed) return 'Not saved, and Marlotte couldn’t keep a draft on this Mac. Copy your text before you quit.'
     if (w.old) return (w.pending ? 'Not confirmed as saved. ' : '') + 'This Engine needs an update before it can save Pages.' +
       (onMac(w) ? ' Your draft is safe on this Mac.' : '') + ' After the update, open this Page again to save.'
     if (w.pending) return (w.note || 'Not confirmed as saved.') + (onMac(w) ? ' Your text is safe on this Mac. Trying again won’t make a second copy.' : '')
+    if (w.conflict && steps) return 'Not saved. ' + twoVersions(w.base, w.conflict) + (onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (w.note) return w.note + (missed(w) && onMac(w) ? ' Your draft is safe on this Mac.' : '')
+    if (over(w)) return 'This Page is too long to save. Shorten it or split it in two.' + (onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (dirty(w)) return onMac(w) ? 'Draft on this Mac' : KEEPING
     return w.page ? 'Saved' : ''
   }
+  // A notice stays at the top of the view, wherever in the Page the owner is. The line being
+  // written is kept out from under it.
+  function makeRoom() {
+    const bar = pane.querySelector<HTMLElement>('[data-page-editor]:has([data-page-text]) > [data-pages-bar]:has([data-long])')
+    main.style.scrollPaddingTop = bar ? bar.offsetHeight + 'px' : ''
+    if (bar && document.activeElement?.matches('[data-page-text]')) steps?.reveal()
+  }
+  const barSize = new ResizeObserver(makeRoom)
   function drawPage(w: Writing, focus: boolean) {
     steps = undefined
     const box = element('div')
@@ -657,7 +461,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     const status = element('p')
     status.setAttribute('role', 'status')
     status.id = 'page-status'
-    const press = button('Save', () => save(w, false, w.gone))
+    const press = button('Save', () => (w.conflict ? draw(true) : save(w, false, w.gone)))
     // Asked first, on a line of its own. The button's place stays empty until it is answered,
     // so nothing is ever under the press that asked.
     const drop = button('Discard draft', () => {
@@ -718,15 +522,16 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       if (!w.leaving) closeAsk()
     })
     let field: HTMLElement | undefined
-    box.addEventListener('focusout', (e) => { if ((e.target as Element).matches('textarea,[aria-label="Page title"]')) field = e.target as HTMLElement })
+    const write = () => (field?.matches('textarea') ? field.focus({ preventScroll: true }) : steps?.focus(0, true))
+    box.addEventListener('focusout', (e) => { if ((e.target as Element).matches(WRITING)) field = e.target as HTMLElement })
     // Leaving the text keeps it at once.
     box.addEventListener('focusout', () => setTimeout(() => {
-      if (timer && w === shown && !(document.hasFocus() && document.activeElement?.matches('.pages textarea, .pages [aria-label="Page title"]'))) void now(w)
+      if (timer && w === shown && !(document.hasFocus() && document.activeElement?.matches(WRITING))) void now(w)
     }))
     let heard = ''
     refreshStatus = () => {
       const said = statusOf(w)
-      const long = !w.sending && (w.failed || w.pending || !!w.old || !!w.told || missed(w) || !!w.gone || (!!w.conflict && !!w.note))
+      const long = !w.sending && (w.failed || w.pending || !!w.old || !!w.told || missed(w) || !!w.gone || (!!w.conflict && (!!steps || !!w.note)) || over(w))
       // While typing, a notice says less than it did but takes the same room, so the text holds still.
       if (!long || onMac(w)) status.style.minHeight = ''
       else if (status.hasAttribute('data-long')) status.style.minHeight ||= status.offsetHeight + 'px'
@@ -737,17 +542,18 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         if (!quiet) heard = said
         status.textContent = said
       }
-      status.toggleAttribute('data-note', !w.sending && (w.failed || w.pending || !!w.old || !!w.note || !!w.told))
+      status.toggleAttribute('data-note', !w.sending && (w.failed || w.pending || !!w.old || !!w.note || !!w.told || (!!w.conflict && !!steps) || over(w)))
+      const turned = status.hasAttribute('data-long') !== long
       status.toggleAttribute('data-long', long)
       status.toggleAttribute('data-unsaved', dirty(w) && !w.sending)
       box.dataset.pageEditor = press.dataset.pageSave = w.id
-      press.textContent = w.pending ? 'Try again' : w.gone ? 'Save as a new Page' : 'Save'
-      press.toggleAttribute('data-new', !!w.gone)
-      if (w.gone) press.setAttribute('aria-describedby', status.id)
+      press.textContent = w.pending ? 'Try again' : w.conflict ? 'Compare versions' : w.gone ? 'Save as a new Page' : 'Save'
+      press.toggleAttribute('data-new', !!w.gone || !!w.conflict)
+      if (w.gone || w.conflict) press.setAttribute('aria-describedby', status.id)
       else press.removeAttribute('aria-describedby')
       // With nothing to save there is no Save, and the caret goes back to the text.
-      const idle = !!w.conflict || !(dirty(w) || w.sending)
-      if ((w.old || (idle && !w.conflict)) && document.activeElement === press) (field ?? box.querySelector('textarea'))?.focus({ preventScroll: true })
+      const idle = (!!w.conflict && !steps) || !(dirty(w) || w.sending)
+      if ((w.old || (idle && !w.conflict)) && document.activeElement === press) write()
       press.hidden = idle || !!w.old
       if (w.sending) press.setAttribute('aria-disabled', 'true')
       else press.removeAttribute('aria-disabled')
@@ -756,8 +562,9 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       if (drop.hidden && ask.isConnected) {
         const held = ask.contains(document.activeElement)
         settleAsk()
-        if (held) (field ?? box.querySelector('textarea'))?.focus({ preventScroll: true })
+        if (held) write()
       }
+      if (turned) makeRoom()
     }
     const does = element('div')
     does.dataset.draftDoes = ''
@@ -766,6 +573,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     // More presses where the button was leave focus on the answer.
     bar.addEventListener('mousedown', (e) => { if (ask.isConnected && !(e.target as Element).closest('button')) e.preventDefault() })
     box.append(bar)
+    barSize.disconnect()
+    barSize.observe(bar)
     if (w.conflict) {
       const choice = element('div')
       choice.innerHTML = conflictHTML(w.id, w.doc.title, pageParts(w.doc).map((p) => p.text), w.base, w.conflict)
@@ -802,7 +611,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         choice.querySelector<HTMLElement>('h1')!.focus({ preventScroll: true })
       }
     } else {
-      const { title, body, add, ...own } = writer(w, () => {
+      const { title, body, ...own } = writer(w, () => {
         w.note = (w.gone && w.missed) || ''
         w.told = undefined
         soon(w)
@@ -812,10 +621,9 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         refreshStatus()
       })
       steps = own
-      add.dataset.add = ''
-      box.append(title, body, add)
+      box.append(title, body)
       pane.replaceChildren(box)
-      if (focus) (w.doc.title ? body.querySelector('textarea') ?? title : title).focus({ preventScroll: true })
+      if (focus) w.doc.title ? own.focus(0, true) : title.focus({ preventScroll: true })
     }
     refreshStatus()
   }
@@ -1042,19 +850,9 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     if (title) w.doc = renamePage(source ? insertBlock(w.doc, 0, 'quote', source) : w.doc, title)
     show(w)
     if (title) {
-      pane.querySelectorAll('textarea')[source ? 1 : 0]?.focus()
+      steps?.focus(source ? 1 : 0)
       void keep(w)
     }
-  }
-  // ⌘S never makes a new Page. When only that is left, it goes to the button that does, with
-  // the reason in view, unless the owner has gone on writing.
-  async function saveOrShow(w: Writing) {
-    const text = textOf(w)
-    save(w)
-    await w.sending
-    if (w !== shown || !w.gone || w.sending || covered() || textOf(w) !== text) return
-    main.scrollTop = 0
-    pane.querySelector<HTMLElement>('[data-page-save]')?.focus({ preventScroll: true })
   }
   link.onclick = () => void visit()
   const covered = () => !!root.querySelector('dialog[open]') || !!pane.closest('[inert]')
@@ -1072,17 +870,16 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       if (undo(e.shiftKey)) e.preventDefault()
     } else if (e.key.toLowerCase() === 's' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
       e.preventDefault()
-      if (!e.repeat && !shown.conflict) void saveOrShow(shown)
+      // It never makes a new Page, nor chooses between two versions.
+      if (!e.repeat && !shown.conflict) save(shown)
     }
   })
   // A press on blank space leaves the caret where it is. Under the text, it goes to the end.
   main.addEventListener('mousedown', (e) => {
-    const last = steps && !covered() ? [...pane.querySelectorAll('textarea')].at(-1) : undefined
-    if (!last || e.button || (e.target !== main && e.target !== pane && !(e.target as Element).matches('[data-page-editor]'))) return
+    const text = steps && !covered() ? pane.querySelector('[data-page-text]') : undefined
+    if (!text || e.button || (e.target !== main && e.target !== pane && !(e.target as Element).matches('[data-page-editor]'))) return
     e.preventDefault()
-    if (e.clientY < last.getBoundingClientRect().bottom) return
-    last.focus()
-    last.setSelectionRange(last.value.length, last.value.length)
+    if (e.clientY >= text.lastElementChild!.getBoundingClientRect().bottom) steps!.end()
   })
   // Another page shown, by any route, puts Pages away with its text kept.
   const away = new MutationObserver(() => {
