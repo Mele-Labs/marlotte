@@ -198,8 +198,6 @@ const complaint = 'Ask a second pilot.'
       await s.sitting()
       await s.page.locator('[data-choose=ve_7]').click(); await s.page.locator(answer).pressSequentially('Two, by tide')
       await s.page.locator('[data-choose=ve_8]').click(); await s.page.locator('#answer-ve_8-1').check()
-      await s.page.locator('[data-talk=discuss]').click()
-      await s.page.locator('[data-talk-field]').pressSequentially('Which light?')
       const dir = s.dir
       // As a quit does, right after the last key.
       check('a quit waits for the last word', await s.page.evaluate(() => window.prepareClose()))
@@ -212,14 +210,12 @@ const complaint = 'Ask a second pilot.'
       check('the answer is still there', await s.words(answer) === 'Two, by tide', await s.words(answer))
       await s.page.locator('[data-choose=ve_8]').click()
       check('the choice is still there', await s.page.locator('#answer-ve_8-1').isChecked())
-      await s.page.locator('[data-talk=discuss]').click()
-      check('the Discuss words are still there', await s.words('[data-talk-field]') === 'Which light?', await s.words('[data-talk-field]'))
       // Recorded, its draft goes, also from this Mac.
       await s.page.locator('[data-choose=ve_7]').click(); await s.page.locator(record).click()
       await s.push(view(journal.steps, [ask('ve_8', 'Keep the light?')], { ve_7: { state: 'recorded', kind: 'decision', said: 'Two, by tide', question: 'One chart or two?', decision: ask('ve_7', 'One chart or two?') } }))
       await s.page.waitForTimeout(80)
       const kept = fs.readdirSync(dir, { recursive: true }).filter(f => f.endsWith('.json')).map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join()
-      check('a recorded answer is no longer kept as a draft, and the rest are', !kept.includes('Two, by tide') && kept.includes(complaint) && kept.includes('Which light?'), kept)
+      check('a recorded answer is no longer kept as a draft, and the rest are', !kept.includes('Two, by tide') && kept.includes(complaint), kept)
       await s.close()
     })
     // A name in the evidence opens what it names, or it doesn't look as if it would.

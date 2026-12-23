@@ -1,6 +1,6 @@
 'use strict'
-// Main only. The owner's unsent words on a Voyage: answers, reasons for a result and Discuss notes,
-// kept on this Mac as they are written. Nothing here is sent, and nothing here is a record.
+// Main only. The owner's unsent words on a Voyage, answers and reasons for a result, kept on
+// this Mac as they are written. Nothing here is sent, and nothing here is a record.
 //
 // One file for the Ship, in a folder of its own whose name no build changes, so
 // scripts/try-marlotte can carry it to the next build with the Page drafts.
@@ -10,10 +10,9 @@ const { readJson, writeJson, syncFolder } = require('./private-files.cjs')
 
 const FOLDER = 'voyage-drafts-v1', LARGEST = 4 * 1024 * 1024
 const plain = x => !!x && typeof x === 'object' && !Array.isArray(x)
-// `fields` by the form field they were written in, `talk` by the Voyage, item and panel.
-const valid = kept => plain(kept) && Object.keys(kept).sort().join() === 'fields,talk' && plain(kept.fields) && plain(kept.talk) &&
+// `fields` by the form field they were written in.
+const valid = kept => plain(kept) && Object.keys(kept).join() === 'fields' && plain(kept.fields) &&
   Object.values(kept.fields).every(x => typeof x === 'boolean' || typeof x === 'string') &&
-  Object.values(kept.talk).every(d => plain(d) && typeof d.text === 'string' && typeof d.revision === 'string' && typeof d.passage === 'string') &&
   Buffer.byteLength(JSON.stringify(kept)) <= LARGEST
 
 function open(parent) {
@@ -23,7 +22,7 @@ function open(parent) {
     read() {
       let row
       try { row = readJson(file) } catch (error) {
-        if (error.code === 'ENOENT') return { fields: {}, talk: {} }
+        if (error.code === 'ENOENT') return { fields: {} }
         throw error
       }
       const { at, ...kept } = row

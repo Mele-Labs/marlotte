@@ -4,13 +4,13 @@ Proposed for component interchange v2, 22 Dec 2026. Design only. The [accepted i
 
 ## Needs you
 
-Keep the question, options, draft and **Record answer** visible. Open each action inline. Closing a panel returns focus to its trigger and preserves the draft.
+Keep the question, options, draft and **Record answer** visible. Explain opens inline, and closing it returns focus to its trigger. Discuss and Clarify are left out where First mate can't be asked. They go to First mate, who can bring in whoever raised the item; the rules below for writing to that person directly are still a proposal.
 
 | Action | What happens |
 |---|---|
-| Explain | Show the available rationale, evidence and consequences for this revision. If missing, offer a drafted question for the author. Opening it sends nothing. |
-| Discuss | Open the conversation with the crew member who raised this question. Show the exact passage under discussion and the audience before Send. |
-| Clarify | Draft a focused request for the author to reword the question or explain a selected option. A reply can propose a revision. Show what changed and require a fresh answer on that revision. |
+| Explain | Show the available rationale, evidence and consequences for this revision. If missing, offer to ask First mate why. Opening it sends nothing. |
+| Discuss | Open First mate's conversation with the item attached, ready for the owner's words. Nothing is sent until the owner sends it there. |
+| Clarify | The same, with a request to reword the question or explain the result already written. |
 | Dismiss | Collapse this item for me at this revision. Keep a visible pending row and Reopen. A new revision returns to attention. Never hide a blocker from the count, clear a request or change its deadline. |
 
 Only **Record answer** submits the current decision through its own authorized operation. One exception, for First mate's quiz before a plan: **Next** submits that question's answer and **Finish** the last one, which says first that the answers become decisions. Discussion cannot approve, deny, execute or resolve anything. A stale answer stays a draft for comparison.

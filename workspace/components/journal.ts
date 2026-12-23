@@ -303,19 +303,6 @@ function verification(a: Assignment): string {
   return meta([...state, ...accepted, ...returned])
 }
 
-// The same verification state as plain words, unescaped, for saying what changed under a
-// draft. The shown line above stays the source for the page; this only names its state.
-function verificationWords(a: Assignment): string {
-  const check = verified(a), f = a.failed
-  const reported = (c: { by?: string; ranBy: string }) => c.by && c.by !== c.ranBy ? ', reported by ' + person(c.by) : ''
-  if (a.changed) return 'Assigned before this step changed'
-  if (a.unknown) return 'Evidence may be out of date'
-  if (f) return (f.other ? 'Another assignment failed verification' : 'Verification failed') + ', run by ' + person(f.ranBy) + reported(f)
-  if (check && check.exit !== 0) return 'Verification failed, run by ' + person(check.ranBy) + reported(check)
-  if (check) return 'Verified by ' + person(check.ranBy) + ' at ' + check.candidate.slice(0, 7) + reported(check)
-  return a.files?.suites ? 'Independent review pending' : 'Awaiting verification'
-}
-
 // The plan's own word is a report. Done in the accent needs a passing independent check.
 function status(s: Step): { text: string; tone: string } {
   const check = s.assignment && verified(s.assignment)
@@ -972,11 +959,13 @@ function needsYou(open: Card[], settled: Card[], talk?: Talk, empty = 'Nothing n
   </section>`
 }
 
+const brief = (words: string) => words.length > 200 ? words.slice(0, 199) + '…' : words
+
 // What each open ask is, for discussing it where it appears. The identity stays the same across
 // revisions; the revision is everything the owner is asked to judge, so any change to it is new.
 function subject(x: Need, shared: string, voyage: string): Subject {
   if ('decision' in x) {
-    const d = x.decision, by = d.by ? person(d.by) : undefined
+    const d = x.decision
     const explains = [
       ...(d.recommendation ? [{ label: 'Recommended', html: e(d.recommendation) }] : []),
       ...(d.options.length ? [{ label: 'Options', html: '<ul>' + d.options.map(o => '<li>' + e(o) + '</li>').join('') + '</ul>' }] : []),
@@ -985,19 +974,13 @@ function subject(x: Need, shared: string, voyage: string): Subject {
     return {
       voyage, key: 'decision-' + d.entry,
       revision: JSON.stringify([d.entry, d.seq ?? null, d.question, d.options, d.recommendation ?? null]),
-      where: d.seq === undefined ? 'Open decision' : 'Journal entry ' + d.seq,
-      passage: d.question, author: by, explains,
-      facts: [{ label: 'Options', text: d.options.join(', ') || 'None' }, { label: 'Recommendation', text: d.recommendation ?? 'None recorded' }],
+      about: { kind: 'Decision', id: `${d.entry} in Voyage ${voyage}`, name: brief(d.question) }, explains,
       // The journal records no reasoning with a decision, so Explain always offers to ask for it.
       missing: d.recommendation ? `Why do you recommend “${d.recommendation}”? What happens with the other options?` : 'What should I weigh in deciding this?',
-      about: [{ label: 'The question', draft: 'Please reword this question so the choice is clear.' },
-        ...d.options.map(o => ({ label: o, draft: `What happens if I choose “${o}”?` }))],
+      clarify: 'Please reword this question so the choice is clear.',
     }
   }
   const a = x.a, h = a.handback!
-  // Only the handback's own recorder is its author. The holder may not have written it, so a
-  // missing recorder stays unknown rather than borrowed.
-  const by = h.by
   const explains = [
     { label: 'Reported result', html: e(h.outcome) },
     ...(h.claims.length ? [{ label: 'Crew notes', html: '<ul>' + h.claims.map(c => '<li>' + e(c) + '</li>').join('') + '</ul>' }] : []),
@@ -1007,26 +990,14 @@ function subject(x: Need, shared: string, voyage: string): Subject {
   return {
     voyage, key: 'handback-' + a.entry,
     // What the owner judges includes how it is verified and whose assignment it now is, so a
-    // newly failed check or a reassignment returns a dismissed handback and flags older drafts.
+    // newly failed check or a reassignment returns a dismissed handback.
     revision: JSON.stringify([a.entry, h.entry, h.seq ?? null, h.outcome, h.claims, h.commits, h.by ?? null,
       verification(a), a.checks.map(c => [c.candidate, c.exit, c.ranBy, c.by ?? null, c.independent, c.at ?? null]),
       a.failed ? [a.failed.ranBy, a.failed.other, a.failed.by ?? null] : null, !!a.changed, !!a.unknown,
       x.earlier, x.step.id, x.step.assignment?.entry ?? null, x.step.assignment?.holder.role ?? null]),
-    where: h.seq === undefined ? 'Handback for step ' + (x.n + 1) : 'Journal entry ' + h.seq,
-    passage: h.outcome, author: by ? person(by) : undefined, explains,
-    // Its state in plain words, kept with a draft so a later change can be named. Anything else
-    // in the revision changes without a named fact, and is said to be unknown, not guessed.
-    facts: [
-      { label: 'Verification', text: verificationWords(a) },
-      { label: 'Assignment', text: !x.earlier ? 'Held by ' + person(a.holder.alias ?? a.holder.role)
-        : x.step.assignment ? 'Earlier work; the step is now assigned to ' + person(x.step.assignment.holder.alias ?? x.step.assignment.holder.role)
-        : 'Earlier work; the step has no current assignment' },
-      { label: 'Recorded by', text: by ? person(by) : 'Unknown' },
-      { label: 'Crew notes', text: h.claims.join(' · ') || 'None' },
-      { label: 'Commits', text: h.commits.map(c => c.slice(0, 7)).join(', ') || 'None' },
-    ],
+    about: { kind: 'Result', id: `${h.entry} in Voyage ${voyage}`, name: brief(h.outcome) }, explains,
     missing: h.claims.length ? undefined : 'What did you check, and what is still open?',
-    about: [{ label: 'The result', draft: 'Please explain what this result covers and what it leaves out.' }],
+    clarify: 'Please explain what this result covers and what it leaves out.',
   }
 }
 
@@ -1208,7 +1179,7 @@ function cardTalk(s: Subject, talk: Talk | undefined, said: string, answered = f
   const { collapsed, returned } = answered ? { collapsed: false, returned: false } : talkState(talk, s)
   const note = collapsed ? 'Dismissed for now. Still waiting on you.' : returned ? 'Changed since you dismissed it.' : ''
   return `<div data-talk-card${collapsed ? ' data-dismissed' : ''}>${note ? `<p class="journey-note">${note}</p>` : ''}${collapsed ? talkCollapsed(s, said)
-    : talkActions(s, talk, said, !answered) + talkPanel(s, talk, { passage: true, explains: ['Options', 'Recommended'] })}</div>`
+    : talkActions(s, talk, said, !answered) + talkPanel(s, talk, ['Options', 'Recommended'])}</div>`
 }
 
 // The decision card: the question as its heading, the answer form, and the note.
@@ -1651,6 +1622,9 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
   </section>`
 }
 
+// The way on from a Voyage with no plan, where First mate can be asked for one.
+const askPlan = (v: Ready) => v.steps.length || v.partial || v.voyage.status !== 'open' ? '' : '<button type="button" class="primary" data-ask-plan data-ask-mate>Ask First mate for a plan</button>'
+
 // The Review: every step's evidence and receipts, as the journal records them, each step
 // one card that opens it. Accept and Send back stay in the step.
 export function reviewHTML(v: JournalView | null): string {
@@ -1679,7 +1653,7 @@ export function reviewHTML(v: JournalView | null): string {
   return `<section class="journey" data-journal="ready" data-view="review" tabindex="-1" aria-labelledby="review-title">
     <h1 id="review-title" class="visually-hidden" tabindex="-1">Review</h1>
     ${lostLine(v)}
-    ${cards.length ? '<div data-reviews>' + cards.join('') + '</div>' : '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>'}
+    ${cards.length ? '<div data-reviews>' + cards.join('') + '</div>' : '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>' + askPlan(v)}
   </section>`
 }
 
@@ -1827,7 +1801,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking)
           </div>` : ''}
           ${steps ? v.steps.map((s, i) =>
             (s === paused ? '<p data-plan-pause>' + e(v.holdNote!) + '</p>' : '') +
-            row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '', !!sitting && freshRead(v) && (!s.assignment || standing(s.assignment, sitting).open))).join('') : '<p>No plan recorded.</p>'}
+            row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '', !!sitting && freshRead(v) && (!s.assignment || standing(s.assignment, sitting).open))).join('') : '<p>No plan recorded.</p>' + askPlan(v)}
         </section>
         ${allActive ? '</details>' : ''}
         ${others.length ? '<section data-decisions aria-labelledby="journal-decisions"><h2 id="journal-decisions">Other open decisions</h2>' + others.map(d => decision(d, shared)).join('') + '</section>' : ''}

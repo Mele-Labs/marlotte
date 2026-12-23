@@ -185,6 +185,12 @@ He also showed a hovered row in the Pages list whose text touches the edges of i
 
 **Shared records go in the Engine, and a check holds it.** The owner had to point out that notes were kept in files beside the Engine: "Once again missing something and I needed to remind you." The rule was already in AGENTS.md. The same mistake was then found in the quiz's questions and in First mate's conversation. All three move to the Engine. `scripts/check-engine-deps` now fails when the app gains a store that is not listed with its reason. Unsent words may stay on the Mac as drafts.
 
+**An idea, not yet a decision: a UI system of whole blocks.** The owner is thinking about "a Marlotte UI system. Some way to quickly iterate on these changes without the need to write crazy amounts of code", with tests, contracts, design elements, state and business logic bundled for each module. "And I don't mean a typical component library. I mean an entire way of building complex UIs that can be composed together and quickly iterated on and agents have all the knowledge about that block right there."
+
+- It builds on [Blocks of a kind](#blocks-of-a-kind) and [the design library](#the-next-interchange-version-takes-the-design-library).
+- Codex's experiment 026 (21 Dec 2026, uncommitted) described three small blocks as data. An author given the exact recipe passed on the first try. Given only a goal, the author scored 0 of 2 on format. It ran in a terminal with fixtures, so it shows nothing about real screens or composition.
+- First mate's proposal: after the next copy, rebuild the quiz as one block, use the same block in a Voyage, a conversation and a Page, and compare files touched, lines written and time to a visible change. Nothing is built until then.
+
 **Programs catch drift.** "I'm sick of constantly reminding agents that what they're building is not part of the agreed plan or deviates from the plan. There has to be a deterministic way to enforce and check these things." The owner named a Lookout, static analysis, linting and tests, and named build metrics, code modularity, settings and earlier decisions as likely misses. This covers the development of any Ship.
 
 **No forgetting, no repeated work, no bloated start.** The owner asked how agents can avoid forgetting and repeating checks without a large initial context. First mate's working rule from this: record each owner decision here, where every agent can find it, and never only in an agent's private notes.
