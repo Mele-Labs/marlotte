@@ -299,11 +299,11 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
         await context.close()
       })
     }
-    // A Ship with no crew listed: Conversations says so, and the rail has no Crew group.
+    // A Ship with no crew listed: the rail says so in place of rows.
     await part('No crew', async () => {
       const { page, context } = await open(browser, { crew: { state: 'none', roles: [] }, wait: false })
       await page.waitForSelector('.page[data-no-crew]', { state: 'attached' })
-      check('the rail has no Crew group', !(await page.locator('#rail-crew').isVisible()) && !(await page.locator('nav [data-crew-rail-empty]').isVisible()), null)
+      check('the rail says there is no crew yet', await page.locator('#rail-crew').isVisible() && (await page.locator('nav [data-crew-rail-empty]').innerText()) === 'No crew yet', null)
       check('and offers no Org chart', !(await page.locator('nav [data-crew-chart]').isVisible()), null)
       await shoot(page, 'midnight-1440-none')
       await context.close()

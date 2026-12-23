@@ -179,13 +179,14 @@ export function crewRailRow(role: CrewRole): string {
   return face(role, 'rail') + `<span>${e(role.title)}</span>` + roleMark(role)
     + `<span class="visually-hidden">, ${e(inboxLabel(role) ?? heldSession(role) ?? crewGlyph(role.status).words)}</span>`
 }
-// The Engine answered, and this Ship has no crew.
+// The roster is empty. The host can't say whether this build has no crew or none has started.
 export const noCrew = (view: CrewView) => !view.roles.length && (view.state === 'none' || view.state === 'ready')
-export const noCrewHTML = (draft: string) => '<h1 tabindex="-1">Conversations</h1><p>This build has no crew to talk to.</p>'
+export const noCrewHTML = (draft: string) => '<h1 tabindex="-1">Conversations</h1><p>There’s no crew to talk to yet.</p>'
   + (draft.trim() ? `<h2>Unsent draft</h2><p data-kept-draft>${e(draft)}</p>` : '')
-// What the crew group says when the Engine can't name its rows. With no crew there is no group.
+// What the crew group says in place of rows, when it has none to show.
 export function crewRailEmpty(view: CrewView): string | undefined {
-  return !view.roles.length && (view.state === 'unreachable' || view.state === 'unavailable') ? 'Engine not reached' : undefined
+  if (view.state === 'loading' || view.roles.length) return undefined
+  return noCrew(view) ? 'No crew yet' : 'Engine not reached'
 }
 
 const act = (action: string, role: string, words: string, primary = false, extra = '') =>

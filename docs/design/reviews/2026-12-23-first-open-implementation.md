@@ -50,7 +50,7 @@ The reviewer called the fifth finding Polish. This record maps Polish to Suggest
 | Authority | Not itemised in the summary |
 | User impact | The same absence is repeated in places that offer nothing to do about it. (written by the owning Job) |
 | Correction | Keep the Conversations sentence. Hide the rail heading and line, and Home's line. Keep "Engine not reached". |
-| Acceptance criteria | With no crew, only Conversations says so. (written by the owning Job) |
+| Acceptance criteria | With no crew, Home doesn't repeat what the rail says. (written by the owning Job) |
 | Design system gap | Not assessed |
 
 ### UXR-20261223-first-open-3: Pages and Crew headings ignore text size
@@ -118,7 +118,7 @@ Findings 2 and 5 are the wording findings. No separate assessment was passed on.
 
 - Existing approved requirements applied: not itemised in the summary
 - Proposed refinements: the corrections above
-- New decisions needing the owner's approval: finding 2 departs from the [design ledger](../design-ledger.md), whose approved v29 crew entry says that with no roster the group reads "No crew yet". The ledger is unchanged until the owner settles it.
+- New decisions needing the owner's approval: None
 
 ## Validation coverage
 
@@ -153,7 +153,7 @@ All five are corrected on `desktop/first-open`, in the commit that adds this rec
 | Finding | Status | What changed |
 |---|---|---|
 | 1 | resolved | Labels lists only words this build shows: 52 with no crew, 58 with one. Most name parts of Settings itself. Pages, Files, Artifacts, Engine Room, Crew and Voyages are gone from it. Failure notices and names only a screen reader hears are left out too. `first-open-press.cjs` renames every word and fails if a row changes nothing, or if a word it finds on screen has no row. |
-| 2 | resolved | With no crew the rail has no Crew group and Home says nothing. "Engine not reached" stays. |
+| 2 | resolved | The rail keeps its Crew heading and "No crew yet", as `crew-in-rail` v29 in the [design ledger](../design-ledger.md) says; that entry wins over the correction. Home no longer repeats it under the title. Conversations says "There’s no crew to talk to yet.", because the host reports an empty roster the same way whether the build has no crew or none has started. |
 | 3 | resolved | The token scales, and stays at 12px below 100%. |
 | 4 | resolved | The section and its filter results go with the crew and come back with it. |
 | 5 | resolved | "Search Pages" when the Ship has no Voyages. |

@@ -3698,7 +3698,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const role = (name = chosen) => view.roles.find(r => r.name === name)
 
   function paintRail() {
-    label.hidden = view.state === 'loading' || noCrew(view)
+    label.hidden = view.state === 'loading'
     const chartRow = tree.querySelector<HTMLElement>('[data-crew-chart]')
     if (chartRow) chartRow.hidden = !view.roles.length
     const none = crewRailEmpty(view)

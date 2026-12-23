@@ -49,10 +49,10 @@ test('the rail row says the state once, for screen readers, and escapes the titl
   assert.match(row, /data-crew-glyph="attention"/)
   assert.equal((row.match(/Waiting on you/g) ?? []).length, 1)
   assert.equal(c.crewRailEmpty({ state: 'loading', roles: [] }), undefined)
-  assert.equal(c.crewRailEmpty({ state: 'none', roles: [] }), undefined)
+  assert.equal(c.crewRailEmpty({ state: 'none', roles: [] }), 'No crew yet')
   assert.equal(c.crewRailEmpty({ state: 'unreachable', roles: [] }), 'Engine not reached')
   assert.equal(c.crewRailEmpty({ state: 'unreachable', roles: [role()] }), undefined)
-  assert.equal(c.crewRailEmpty({ state: 'ready', roles: [] }), undefined)
+  assert.equal(c.crewRailEmpty({ state: 'ready', roles: [] }), 'No crew yet')
 })
 
 test('a waiting card offers Deny and Allow once, each naming its card, and nothing else', () => {
