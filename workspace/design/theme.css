@@ -3866,7 +3866,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-home-brief]:not([data-needs-shown]) [data-home-needs] li:nth-child(n+4), .development [data-needs-shown] [data-needs-all] { display: none; }
 @media (min-width: 48em) and (max-height: 52em) { .development [data-home-brief]:not([data-needs-shown]) [data-home-needs] li:nth-child(3) { display: none; } }
 @media not ((min-width: 48em) and (max-height: 52em)) { .development [data-needs-all="3"] { display: none; } }
-.development .home-brief [data-home-needs] li button { box-sizing: border-box; height: var(--home-open); min-height: 0; min-width: var(--home-open-wide); padding: 0 var(--talk-space-12); font: 600 .93em/1 var(--font); }
+.development .home-brief [data-home-needs] li button { box-sizing: border-box; height: var(--home-open); min-height: 0; min-width: var(--home-open-wide); padding: 0 var(--talk-space-12); font: 600 .93em/1 var(--font); justify-content: center; text-align: center; }
 .development [data-needs-all] { min-height: var(--desk-row); margin: var(--talk-space-6) 0 0 calc(-1 * var(--talk-space-10)); padding: 0 var(--talk-space-10); border-radius: var(--r-sm); color: var(--ink-2); }
 .development [data-needs-all]:hover { background: var(--elevated); color: var(--ink); }
 /* A Mission's name and what it is for, on one line. */
