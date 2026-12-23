@@ -2,7 +2,7 @@ import { confirmed, descendants, editRole, validateChart, type Chart, type Chang
 import { messageBody } from '../components/presentation'
 import { corrections, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
 import { draftOf, drafted, itemOf, panels, templates, type Talk } from '../components/discussion'
-import { crewReviewKey, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
+import { crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
 import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
@@ -1568,7 +1568,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     player?.querySelector('video')?.pause()
     player?.close()
   }
+  let forgetReading: (() => void) | undefined
   function leave() {
+    forgetReading?.()
     closePlayer()
     if (!pane.hidden) scroll = main.scrollTop
     pane.hidden = true
@@ -1585,6 +1587,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   }
   // Set where the journal is drawn; it redraws the pane and the rail for `place`.
   let sync: (() => void) | undefined
+  // A field the owner is typing in that a journal Back must leave focused (see go()).
+  let holding: HTMLElement | undefined
   const visit = async () => {
     get('#destinations').hidden = true
     get('.ship').setAttribute('aria-expanded', 'false')
@@ -1592,8 +1596,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     pane.hidden = false
     sessionActivity(pane, crew?.snapshot())
     select()
-    // Every page takes focus at its title (v28 page frame), or the pane when it has none.
-    ;(pane.querySelector<HTMLElement>('h1[tabindex="-1"]') ?? pane).focus({ preventScroll: true })
+    // Every page takes focus at its title (v28 page frame), or the pane when it has none,
+    // unless that would take it from a field being typed in.
+    if (!(holding?.isConnected && document.activeElement === holding))
+      (pane.querySelector<HTMLElement>('h1[tabindex="-1"]') ?? pane).focus({ preventScroll: true })
     main.scrollTop = scroll
   }
   entry.onclick = menu.onclick = crumb.onclick = visit
@@ -2053,14 +2059,63 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         }
       })
     }
-    // Opens a place in the Voyage, then focuses `focus` there, or the view.
-    const go = async (next: Place, focus?: string) => {
+    // Overview → step → Back: where the owner was reading the selected crew snapshot, what they
+    // had open in it and what opened the step. In memory only, and only for main's verified
+    // selection with this work key (crewReviewReturn). render() drops it the moment the
+    // selection, work, Voyage or access changes, even while the step is shown.
+    type Opener = { attr: 'openStep' | 'openHandback'; value: string; n: number }
+    type Return = { key: string; top: number; read: ReturnType<typeof reading>; opener?: Opener }
+    let returning: Return | undefined
+    forgetReading = () => { returning = undefined }
+    const openers = (attr: Opener['attr'], value: string) =>
+      [...pane.querySelectorAll<HTMLElement>(attr === 'openStep' ? '[data-open-step]' : '[data-open-handback]')].filter(x => x.dataset[attr] === value)
+    const remember = (): Return | undefined => {
+      const key = crewReviewReturn(lastView), thread = pane.querySelector<HTMLElement>('[data-review-thread]')
+      if (pane.hidden || !key || key !== reviewShown || !thread) return undefined
+      const at = document.activeElement instanceof HTMLElement && pane.contains(document.activeElement) ? document.activeElement : undefined
+      const attr = at?.dataset.openStep !== undefined ? 'openStep' as const : at?.dataset.openHandback !== undefined ? 'openHandback' as const : undefined
+      const value = attr && at?.dataset[attr]
+      return { key, top: main.scrollTop, read: reading(thread), opener: attr && at && value !== undefined ? { attr, value, n: openers(attr, value).indexOf(at) } : undefined }
+    }
+    // A field being typed in, which Back must leave focused.
+    const editing = () => {
+      const a = document.activeElement
+      return a instanceof HTMLElement && a.matches('input:not([type=radio], [type=checkbox], [type=button], [type=submit], [type=reset]), textarea, select, [contenteditable]:not([contenteditable=false])') ? a : undefined
+    }
+    // Back on the Overview: the same snapshot opens as it was left and sits where it was read;
+    // focus returns to what opened the step, unless the owner is typing in a field.
+    const restore = (kept: Return, field?: HTMLElement) => {
+      const thread = pane.querySelector<HTMLElement>('[data-review-thread]')
+      if (place.view !== 'overview' || !thread || kept.key !== reviewShown || kept.key !== crewReviewReturn(lastView)) return false
+      ;[...thread.querySelectorAll('details')].reverse().forEach((d, i) => { d.open = kept.read.open[i] ?? false })
+      main.scrollTop = kept.top
+      const group = kept.read.groupIndex >= 0 ? thread.querySelectorAll<HTMLElement>('details[data-review-history]')[kept.read.groupIndex] : thread
+      const mark = kept.read.mark >= 0 ? group?.querySelectorAll<HTMLElement>(readingMarks)[kept.read.mark] : undefined
+      if (mark?.getClientRects().length) main.scrollTop += mark.getBoundingClientRect().top - main.getBoundingClientRect().top - kept.read.offset
+      if (field?.isConnected) return true
+      const o = kept.opener
+      const target = (o && o.n >= 0 ? openers(o.attr, o.value)[o.n] : undefined)
+        ?? (kept.read.focused >= 0 ? [...thread.querySelectorAll<HTMLElement>('summary')].reverse()[kept.read.focused] : undefined)
+        ?? pane.querySelector<HTMLElement>('h1[tabindex="-1"]') ?? pane
+      target.focus({ preventScroll: true })
+      return true
+    }
+    // Opens a place in the Voyage, then focuses `focus` there, or the view. `back` is the step's
+    // way back to its Overview, which returns to the remembered reading place.
+    const go = async (next: Place, focus?: string, back = false) => {
+      const from = place
+      const kept = back && from.view === 'step' && next.view === 'overview' ? returning : undefined
+      returning = from.view === 'overview' && next.view === 'step' ? remember()
+        : from.view === 'step' && next.view === 'step' ? returning : undefined
+      const field = kept ? editing() : undefined
       if (next.view !== place.view || next.step !== place.step || next.view === 'mission') scroll = 0
       place = next
       unfolded = false
       render(lastView)
-      await visit()
+      holding = field
+      try { await visit() } finally { holding = undefined }
       if (pane.hidden) return
+      if (kept && restore(kept, field)) return
       const target = focus ? document.getElementById(focus) : null
       if (target && pane.contains(target)) {
         const fold = target.closest('details')
@@ -2244,6 +2299,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       if (!port.journal) return
       // A step no longer in the plan falls back to the overview; the Sitting keeps a decision chosen.
       if (place.view === 'step' && !(view?.state === 'ready' && view.steps.some(s => s.id === place.step))) place = { view: 'overview' }
+      // What Back would return to goes as soon as it stops matching: another selection, work,
+      // Voyage or lost access, the step no longer shown, or the pane left.
+      if (returning && (pane.hidden || place.view !== 'step' || crewReviewReturn(view) !== returning.key)) returning = undefined
       if (place.view === 'sitting') place.chosen = sittingChosen(view, place.chosen)
       const step = place.view === 'step' && view?.state === 'ready' ? view.steps.find(s => s.id === place.step) : undefined
       viewTitle = place.view === 'mission' ? place.mission : step?.title ?? { overview: 'Overview', sitting: 'Sitting', review: 'Review', step: 'Overview' }[place.view]
@@ -2268,7 +2326,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       const active = document.activeElement as HTMLElement | null
       const focusedField = wasInside ? active?.id : ''
       // A discussion draft being written keeps its selection and scroll through a refresh.
-      const typing = wasInside && active instanceof HTMLTextAreaElement && active.matches('[data-talk-field]')
+      const typing = wasInside && active instanceof HTMLTextAreaElement && active.matches('[data-talk-field], [data-draft]')
         ? { start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection, top: active.scrollTop } : undefined
       // A pressed answer keeps focus on its card, now named by what became of it.
       const focusedCard = wasInside ? active?.closest<HTMLElement>('[data-decision],[data-accept]') : null
@@ -2384,7 +2442,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       send.click()
     })
     if (port.journal) {
-      entry.onclick = menu.onclick = crumb.onclick = () => go({ view: 'overview' })
+      entry.onclick = menu.onclick = () => go({ view: 'overview' })
+      // From a step the crumb is its Back (‹ on a phone).
+      crumb.onclick = () => go({ view: 'overview' }, undefined, place.view === 'step')
       rail.onclick = event => {
         expand(rail, true)
         const view = (event.target as Element).closest<HTMLElement>('[data-view]')?.dataset.view

@@ -1261,6 +1261,13 @@ export function crewReviewKey(v: JournalView | null): string {
   return JSON.stringify([v.voyage.slug, v.workKey ?? null, review.connected, review.subject ?? null, exchange(review), (review.history ?? []).map(exchange)])
 }
 
+// The snapshot the Overview may remember while the owner inspects a step: only main's verified
+// selection, connected, for this Voyage's work key. '' otherwise, so nothing is remembered.
+export function crewReviewReturn(v: JournalView | null): string {
+  const review = v?.state === 'ready' ? shownReview(v) : undefined
+  return v?.state === 'ready' && v.workKey && review?.selection && review.connected ? crewReviewKey(v) : ''
+}
+
 function crewReview(v: Ready): string {
   if (hidesReview(v)) return ''
   if (!v.crewReview) return v.workKey && v.voyage.status === 'open'

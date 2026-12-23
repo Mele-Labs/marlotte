@@ -1548,6 +1548,117 @@ if (require.main === module) (async () => {
         && !(await pressed(page)).acts.length && !(await pressed(page)).errors.length, [await leaks(), await pressed(page)])
       await context.close()
     })
+    // Overview → step → Back: a verified selection comes back as it was read and opened. In
+    // memory only; another selection, work, Voyage or lost access while in the step forgets it,
+    // and nothing here takes focus from a field being typed in.
+    for (const width of [390, 1440]) part('Crew review return ' + width, async () => {
+      const at = `at ${width}`, hash = 'e'.repeat(40)
+      const request = 'Inspect the replay step for quartz-ledger. ' + 'Keep both sessions, their receipts and the earlier answers exactly as recorded. '.repeat(5)
+      const reply = Array.from({ length: 60 }, (_, i) => `${i + 1}. npm --prefix workspace run press -- --only "Crew review" /srv/example/marlotte/workspace/browser/development.ts@${hash}`).join('\n')
+      const earlier = n => ({ title: `Earlier request ${n}`, question: `Earlier question ${n}.`, replies: [{ text: `Earlier answer ${n}.`, original: true }] })
+      const review = { voyage: 'alpha-one', connected: true, selection: 'original', subject: 'First mate and Engineer', title: 'Replay step', question: request, replies: [{ text: reply, original: true }], history: [earlier(1), earlier(2)] }
+      const base = showing(mixed, 'alpha-one', { workKey: 'review-a', crewReview: review })
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, journal: base, theme: width < 500 ? 'midnight' : 'fieldnotes' })
+      let n = 1
+      const thread = page.locator('[data-review-thread]'), summary = i => thread.locator('summary').nth(i)
+      const opened = () => thread.locator('details').evaluateAll(a => a.map(d => d.open).join())
+      const line = thread.locator('[data-review-line] p').filter({ hasText: '60. npm' })
+      const place = () => line.evaluate(p => Math.round(p.getBoundingClientRect().top - document.querySelector('main').getBoundingClientRect().top))
+      const top = () => page.evaluate(() => document.querySelector('main').scrollTop)
+      const refresh = async (more, wait) => { await change(page, { ...base, revision: ++n, ...more }); await page.waitForFunction(wait) }
+      const inStep = () => page.waitForFunction(() => document.querySelector('[data-view=step]') && document.querySelector('[data-review-thread]') === null)
+      // Read a third of the way into the long reply with the assignment and the second earlier request open,
+      // then open the step from the plan without scrolling, as Tab and Return would.
+      const readThenInspect = async () => {
+        if (await summary(0).evaluate(s => !s.parentElement.open)) await summary(0).click()
+        if (await summary(2).evaluate(s => !s.parentElement.open)) await summary(2).click()
+        await line.evaluate(p => { const m = document.querySelector('main'), r = p.getBoundingClientRect(); m.scrollTop += r.top - m.getBoundingClientRect().top + r.height / 3 })
+        const was = await place()
+        await page.locator('[data-plan] [data-open-step=d2]').evaluate(b => { b.focus({ preventScroll: true }); b.click() })
+        await until(page, 'step-title')
+        return was
+      }
+      const back = async () => { await page.locator('header [data-crumb]').click(); await thread.waitFor() }
+      const forgotten = async name => {
+        await back()
+        const seen = { opened: await opened(), top: await top(), focus: await focus(page) }
+        check(`${name}: Back starts the Overview as drawn, at its top, focus on its title ${at}`, seen.opened === 'false,false,false' && seen.top === 0 && seen.focus === 'journal-title', seen)
+      }
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await page.locator(mission('example-alpha')).click(); await until(page, 'mission-title')
+      await page.locator('#group-voyage-alpha-one').click(); await until(page, 'journal-title')
+      await thread.waitFor()
+
+      // Back returns to the same reading place, disclosures and opener, through unrelated refreshes in the step.
+      const before = await readThenInspect()
+      check(`reading inside the long reply before the step ${at}`, before < 0, before)
+      check(`Back is offered on the step as a full target ${at}`, await page.locator('header [data-crumb]').isVisible()
+        && (width >= 768 || (await page.locator('header [data-crumb]').evaluate(b => b.getBoundingClientRect().height)) >= 44))
+      await refresh({ read: '2026-12-16T21:41:00Z', crewReview: { ...review, receipt: 'read', replies: [...review.replies, { text: 'Replay inspected.', original: false }] } },
+        () => document.querySelector('[data-view=step]'))
+      await refresh({ decisions: [ask, { ...ask, entry: 've_9', seq: 9, question: 'Also keep the second example?' }], crewReview: { ...review, replies: [...review.replies, { text: 'Replay inspected.', original: false }] } },
+        () => document.querySelector('[data-view=step]'))
+      await back()
+      const after = await place()
+      check(`Back reopens the assignment and the earlier request ${at}`, (await opened()) === 'true,false,true', await opened())
+      check(`Back returns to the same place in the long reply ${at}`, Math.abs(after - before) <= 2, [before, after])
+      check(`focus returns to the plan row that opened the step ${at}`, await page.evaluate(() => document.activeElement?.matches('[data-plan] [data-open-step=d2]')), await focus(page))
+      await shoot(page, `crew-review-return-${width}`)
+
+      // Remembered once: the Overview's own link starts as drawn.
+      await readThenInspect()
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await thread.waitFor()
+      check(`the Overview link isn't Back, nothing reopened ${at}`, (await opened()) === 'false,false,false', await opened())
+
+      // Changed while in the step, even when changed back before Back: forgotten each time.
+      await readThenInspect()
+      await refresh({ crewReview: { ...review, selection: 'replacement' } }, () => document.querySelector('[data-view=step]'))
+      await refresh({}, () => document.querySelector('[data-view=step]'))
+      await forgotten('another selection')
+      await readThenInspect()
+      await refresh({ workKey: 'review-b' }, () => document.querySelector('[data-voyage-contact]')?.dataset.workKey === 'review-b')
+      await refresh({}, () => document.querySelector('[data-voyage-contact]')?.dataset.workKey === 'review-a')
+      await forgotten('another work key')
+      await readThenInspect()
+      await refresh({ lost: 'unreachable' }, () => document.querySelector('[data-view=step]'))
+      await refresh({}, () => document.querySelector('[data-view=step]'))
+      await forgotten('access lost and back')
+      await readThenInspect()
+      await change(page, showing(mixed, 'alpha-two', { revision: ++n, workKey: 'review-a', crewReview: { ...review, voyage: 'alpha-two' } }))
+      await page.waitForFunction(() => document.querySelector('[data-view=step]') && document.querySelector('header [data-crumb]')?.textContent === 'Second example Voyage')
+      await refresh({}, () => document.querySelector('header [data-crumb]')?.textContent === 'First example Voyage')
+      await forgotten('another Voyage')
+      await readThenInspect()
+      await refresh({ crewReview: { ...review, connected: false } }, () => document.querySelector('[data-view=step]'))
+      await refresh({}, () => document.querySelector('[data-view=step]'))
+      await forgotten('disconnected and back')
+
+      // Not a verified selection: nothing is remembered.
+      const { selection: _, ...unverified } = review
+      await refresh({ crewReview: unverified }, () => document.querySelector('[data-review-thread]'))
+      await readThenInspect()
+      await forgotten('an unselected snapshot')
+      await refresh({}, () => document.querySelector('[data-review-thread]'))
+
+      // Typing in the step while the selection changes: the field keeps focus, its words and its caret.
+      await readThenInspect()
+      const reason = page.locator('[data-view=step] textarea[data-draft]').first()
+      await reason.click(); await page.keyboard.type('Still reading'); await reason.evaluate(f => f.setSelectionRange(5,5))
+      await refresh({ crewReview: { ...review, selection: 'replacement' } }, () => document.querySelector('[data-view=step]'))
+      check(`a discard in the step leaves the field being typed in focused ${at}`, await reason.evaluate(f => document.activeElement === f && f.value === 'Still reading' && f.selectionStart === 5 && f.selectionEnd === 5), await focus(page))
+      await refresh({}, () => document.querySelector('[data-view=step]'))
+
+      // Back with a field elsewhere being typed in: the reading place returns and focus stays in the field.
+      await page.locator('header [data-crumb]').click(); await thread.waitFor()
+      const kept = await readThenInspect()
+      await page.evaluate(() => { const f = document.createElement('input'); f.id = 'press-probe'; f.setAttribute('aria-label', 'Probe'); document.body.append(f); f.focus() })
+      await page.evaluate(() => document.querySelector('header [data-crumb]').click()); await thread.waitFor()
+      check(`Back never takes focus from a field being typed in ${at}`, (await focus(page)) === 'press-probe', await focus(page))
+      check(`and still returns to the reading place and disclosures ${at}`, Math.abs((await place()) - kept) <= 2 && (await opened()) === 'true,false,true', [kept, await place(), await opened()])
+      check(`Back sends nothing and raises no errors ${at}`, !(await pressed(page)).sent.length && !(await pressed(page)).acts.length && !(await pressed(page)).errors.length, await pressed(page))
+      await context.close()
+    })
     async function worker() {
       while (scenarios.length) await scenarios.shift()()
     }
