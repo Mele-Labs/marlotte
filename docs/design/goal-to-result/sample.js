@@ -143,7 +143,7 @@ let quiz = {
     { id: 'dropin', title: 'Drop-in classes', rec: true, saves: 'drop-in classes' }, { id: 'course', title: 'Courses', rec: true, saves: 'courses' },
     { id: 'private', title: 'Private lessons', saves: 'private lessons' }, { id: 'online', title: 'Online classes', saves: 'online classes' }] },
 }
-const path = Object.keys(quiz)
+let path = Object.keys(quiz)
 // Not a quiz question, because it doesn't change the plan. First mate assumed it, then the owner settled it for the Ship in a Sitting.
 quiz.never = { sample: 'Wake anyone up. Nothing late, nothing first thing.', heard: 'No messages before 8 AM or after 9 PM.' }
 // The same card with two pictures, and with four where one has none.

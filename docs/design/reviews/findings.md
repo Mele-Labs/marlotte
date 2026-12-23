@@ -370,3 +370,12 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-goal-to-result-7 | Blocking | Voyage, Decisions: changing a choice erases the approved plan and work under way | resolved | design/goal-to-result designer | [Review](2026-12-23-goal-to-result-review.md) |
 | UXR-20261223-goal-to-result-8 | Major | Decisions: an answer in his own words loses its question | resolved | design/goal-to-result designer | [Review](2026-12-23-goal-to-result-review.md) |
 | UXR-20261223-goal-to-result-9 | Minor | Decisions: "Not checked" and "Not tested yet" read alike | resolved | design/goal-to-result designer | [Review](2026-12-23-goal-to-result-review.md) |
+| UXR-20261223-stale-decisions-1 | Major | Plan, Decisions: "Answer now" drops the rule from the plan | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
+| UXR-20261223-stale-decisions-2 | Major | Quiz, Decisions: First mate's words read as the owner's | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
+| UXR-20261223-stale-decisions-3 | Major | Quiz, plan: Skipping hides the doubt | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
+| UXR-20261223-stale-decisions-4 | Major | Decisions: "First mate asks when a goal needs one" isn't true for the 120 limit | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
+| UXR-20261223-stale-decisions-5 | Major | Quiz: Keep contradicts itself | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
+| UXR-20261223-stale-decisions-6 | Major | Quiz: "Change it" says nothing | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
+| UXR-20261223-stale-decisions-7 | Minor | Decisions: "2 Voyages still follow it" counts finished ones | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
+| UXR-20261223-stale-decisions-8 | Major | Voyage, Sitting: "Keep the approved plan" silently cancels a recorded answer about another Voyage | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
+| UXR-20261223-stale-decisions-9 | Minor | Voyage at 390: the heading breaks as "Pla / n" | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |

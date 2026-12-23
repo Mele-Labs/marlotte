@@ -68,7 +68,7 @@ These follow the owner's rulings of 23 December 2026, in [docs/DECISIONS.md](../
 | A question changed after it was answered | It is asked again with nothing chosen. The old answer is quoted and not counted |
 | Finished | "Saved as decisions for Studio Bookings", with each answer as the decision it became and "Change" |
 | Carried through | Every answer, picked or written, shows in the same words in the plan's step, in Decisions and in the result. One written in the owner's words is carried as written, with its question beside it in Decisions. A result with nothing to draw has no picture |
-| A later Voyage | It follows the Ship's decisions and doesn't ask again. Its plan lists the rules that apply. With an older Engine it says "Already decided" |
+| A later Voyage | It follows the Ship's decisions and doesn't ask again, unless [something suggests one no longer fits](#when-an-earlier-decision-may-no-longer-fit). Its plan lists the rules that apply. With an older Engine it says "Already decided" |
 | A choice changes | Its question is asked again, with what will happen beside "Save". See [Changing a choice](#changing-a-choice) |
 | A rule changes | It applies to all work from now on. Finished work stays. Approved plans keep their steps. First mate asks if a step should change. Plans not yet approved are made again |
 | Crew finds something that changes the plan | The steps it affects pause. The others carry on. One decision shows the new plan whole, with each step's standing |
@@ -138,6 +138,67 @@ The owner ruled that a finding that changes an approved plan pauses only the ste
 | No plan is approved yet | First mate makes the plan again. Nothing is on hold |
 
 A second changed choice after the new plan is approved isn't drawn, so Decisions shows no "Change" then.
+
+### When an earlier decision may no longer fit
+
+**Proposed, and none of it is built.** It answers the owner's ruling of 23 December 2026 that the quiz is where decisions that have gone stale are caught, in [docs/DECISIONS.md](../../DECISIONS.md#owner-rulings-23-dec-2026). "Goal" in the strip switches between the first goal and three later ones in each Ship: nothing in doubt, one decision in doubt, and several. [again.js](again.js) holds them.
+
+Later work follows past decisions without asking. A decision is asked about again only when there is a sign. Age is never one.
+
+| Sign | Who sees it | What the owner reads |
+|---|---|---|
+| A rule or plan still follows an earlier version of a decision | The Engine | "On April 20 you decided to keep phone numbers too. This rule still leaves them out." |
+| Something the decision relied on was changed | The Engine | "Since April 14, students can also book on the website. They may not have the app." |
+| Work keeps breaking it, or the owner keeps allowing exceptions | The Engine | "You've allowed a longer reminder 3 times since March." |
+| The new goal seems to go against it | First mate, as an opinion | "I think this goal goes against your rule: …" It marks nothing in Decisions. The plan mentions it only when he skips the question |
+
+How many exceptions make a sign is a Ship setting. It starts at 3. After "Keep it", the count starts again.
+
+| Moment | What happens |
+|---|---|
+| The question | One more in the quiz, counted with the others. The title asks it, the line under it says what changed, then his earlier answer with its date, its Voyage and why. "Keep it", "Change it" or "It no longer applies". "Change it" says what First mate suggests. What each does shows beside the button once it is chosen |
+| Keep | Work follows it as before. "This question won't come back unless something else changes." |
+| Change | The new answer is picked, written or typed as a number in the same place. "Applies to all work from now on. Finished work stays." |
+| No longer applies | Nothing follows it from now on. If the plan still needs an answer, First mate picks one and lists it under "First mate assumed" |
+| Skipped | The decision still holds and the sign stays, so a later goal can ask. The quiz's last screen and the plan both say "You skipped this. Still followed, but it may no longer fit." and why. It is never listed as something First mate assumed |
+| Several in doubt | At most two are asked, and only ones whose answer would change this plan. The ones that change the most steps come first, then the oldest sign |
+| The rest | They still hold. The plan says "3 rules apply, 1 may no longer fit" and why. Decisions lists every one under "May no longer fit", where "Answer now" asks that question alone: "Still followed. First mate asks about two at most for each goal." Once answered, a decision this plan uses stays on the plan with his answer |
+| None in doubt | Goal, quiz, plan and Voyage are as they were |
+| On the plan | "Earlier decisions" lists the ones he was asked about: "You kept this", "You changed this" with what it was before, "You ended this" or "You skipped this" |
+| In the Voyage | The same list, and a line under "Decided" for every answer he gives, in order. "Before" and "You ended" name what held just before that answer, never an older one. While a new plan waits, the approved plan keeps its answers and says "You have since ended it." or what he has since changed it to |
+| Asked again after he changed or ended it | The question adds what he said today, and "Keep it" reads "Go back to the first answer" |
+| In Decisions | Kept and changed ones stay in their place, marked. Ended ones move to "No longer apply". Each counts only the Voyages under way that still follow the earlier answer. Its page also names the finished ones, which stay as they are. After two changes the page shows the answer just before and the first one |
+| Another Voyage under way follows it | The question says so before he saves. First mate asks on Home once the plan with the new answer is approved, never before: change its plan too, or let it finish as approved. What he records stands until he answers again. If he later changes the decision once more, the new question says what he chose before |
+| Changed after the plan is approved | As in [Changing a choice](#changing-a-choice). The steps it affects go on hold, accepted ones stay, the others carry on, and one decision shows the new plan. If an affected step was already accepted, the new plan adds a step. Until he approves, the approved plan and its earlier answers stand. "Keep the approved plan" puts the earlier answer and its reason back, says so under "Decided", and undoes nothing else |
+
+**Why he decided it** is kept with each decision, on its page in Decisions.
+
+| Where it comes from | Shown as |
+|---|---|
+| The line the quiz showed under the answer he picked, word for word | "First mate's note", with "Edit". It is never in quotes. Saved without a change, it stays First mate's |
+| What he types under "Why?", or in "Edit" | His words, in quotes |
+| Neither | "Add why". Nothing is made up |
+
+A new answer is marked the same way: "You chose" for one he picked, "You accepted" for First mate's wording left as it was, and "You wrote" only for his own words.
+
+The first goal's quiz is unchanged, so this costs him nothing. "Why?" is asked only when a decision is in doubt, and is optional.
+
+#### Data each sign needs
+
+Compared with `ops/decisions.rs`, `ops/rules.rs` and `docs/amendments/draft-ship-rules.md` on branch `engine/rules` at `ff9ff90b`, which isn't on `main`. Read in the source, not seen at runtime.
+
+| It needs | That branch has | No record holds |
+|---|---|---|
+| **Follows an earlier version** | Decisions have revisions and can replace one another. Reading one lists the rules and plans that follow it, and which are `behind` | A list of every one behind in a Ship. Plans there belong to one assignment, not a Voyage. An accepted assignment's plan is still listed, so finished work must be told apart |
+| **Relied on something that changed** | `replaces`, between two decisions | What a decision relied on. First mate would propose the link when the answer is saved, and the Engine would then compare revisions. Only another decision can be compared, because the Engine can't see that the world changed |
+| **Keeps being broken or excepted** | Every answer to a rule is kept, with its reason | A list or count of them across a Ship. An exception as a record of its own. The Ship setting for how many make a sign |
+| **The goal goes against it** | Nothing | First mate's doubt, the decision and version it is about, and that it is an opinion |
+| **Keep** | Nothing | The sign he was shown and his answer to it, so the same sign doesn't ask twice |
+| **No longer applies** | A rule can be retired. The draft lists ending a decision without another in its place as not built | An ended decision, when and in which quiz |
+| **Why** | The question and his exact words | The reason, who wrote it, and the option it was copied from |
+| **What the plan does without it** | Nothing | A plan's assumptions |
+
+Not drawn: accepting a later Voyage's steps and results, changing an answer again after its new plan is approved, and the screen for the exceptions setting.
 
 ### What the Engine's records lack for this
 
@@ -297,6 +358,7 @@ An answer that wasn't recorded says one of these:
 | Sitting and Review | Open, recording, answered offline, outcome unknown, couldn't save, couldn't save and will retry, Engine refused it, closed before it finished, changed while reading, earlier answer recorded, recorded, offline, nothing there, loading, couldn't load |
 | Quiz | Open, reading your words, how First mate understood it, changed after you answered, couldn't save, offline, finished, nothing to ask, loading, couldn't load |
 | Page | Before approval, after approval, edited after approval, asked for a new plan, couldn't save, offline, loading, couldn't load |
+| A later goal | Nothing in doubt, one in doubt, several in doubt. Each from the goal to work under way. An answer changed during work: new plan on the way, new plan ready, approved, kept as it was, sent back |
 | Decisions | All kept, one being fixed, one needs you, one not checked in a finished step, one rule or choice, changing it, changed, a program started, one rule with a program started, not used yet, couldn't save, none yet, offline, loading, couldn't load, an Engine without rules |
 
 With two decisions open, the list sits left of the answer. In a narrower window it goes above, and below 768 it folds into one row with the chosen question and "1 of 2". Each answer is recorded on its own, then focus moves to the next.
@@ -320,7 +382,7 @@ Rail icons and row heights keep the app's fixed sizes at every scale.
 
 | Reused | New |
 |---|---|
-| Frame, rail, path, buttons, keycap, status glyphs, portraits, connection notice, v28's Needs you list, acceptance page, plan rows, facts and answer form, v27's Sitting and its list | Before and Now pictures, plain check list, "Changed" and "New" marks, "Your words, not recorded", the notice that another answer was recorded, "Visual evidence" rows (in the app today), the quiz question with pictures, the list of answers so far, the Page link on a plan, the Page's sketch and quiz answer blocks with their handle |
+| Frame, rail, path, buttons, keycap, status glyphs, portraits, connection notice, v28's Needs you list, acceptance page, plan rows, facts and answer form, v27's Sitting and its list | Before and Now pictures, plain check list, "Changed" and "New" marks, "Your words, not recorded", the notice that another answer was recorded, "Visual evidence" rows (in the app today), the quiz question with pictures, the question about an earlier decision with its change in place, the list of answers so far, the Page link on a plan, the Page's sketch and quiz answer blocks with their handle |
 
 New shared components still need the [UX review](../ux-review-workflow.md). The preview button waits for the planned Preview lifecycle component.
 
@@ -372,6 +434,7 @@ Nothing here changes a contract. Building it would need:
 | Quiz questions, answers and confirmations | The same. [agents.md](../../contracts/agents.md) already states the behaviour |
 | A plan revision that names its assumptions, its Page and the decisions it follows | The plan record |
 | Page blocks for a sketch and for linked quiz answers | The Page format, which has text blocks only |
+| What a decision relied on, why it was made, the sign that put it in doubt, an answer to that sign, and an end without a replacement | The decision record |
 | A step put on hold by an open decision or a changed choice | The step's states. [agents.md](../../contracts/agents.md) already says affected steps are held |
 | First mate receiving an answer | Not possible today |
 
@@ -385,7 +448,7 @@ Nothing here changes a contract. Building it would need:
 
 In [renders/](renders). They illustrate the design. They are not a specification.
 
-[renders/](renders) keeps 13 of them, to keep the repository small. The rest, and every one under `renders/proposed/`, are on the local branch `design/goal-to-result` at `908f79b3`. Each can also be reached from the strip in [index.html](index.html).
+[renders/](renders) keeps 19 of them, to keep the repository small. The rest, and every one under `renders/proposed/`, are on the local branch `design/goal-to-result` at `908f79b3`. Each can also be reached from the strip in [index.html](index.html).
 
 | Picture | Shows |
 |---|---|
@@ -438,6 +501,9 @@ In [renders/](renders). They illustrate the design. They are not a specification
 | `107-rule-answered` | The question after it is answered |
 | `93-garden-decisions`, `94-garden-plan`, `95-garden-being-fixed`, `96-garden-rule-must-change`, `97-garden-result` | The same for a Ship that isn't software |
 | `118-garden-goal-sent`, `119-garden-quiz-pictures`, `120-garden-quiz-pictures-390`, `121-garden-quiz-finished-390`, `122-garden-page`, `123-garden-finished` | Garden Club's goal, quiz, Page and finished Voyage |
+| `132-earlier-decision-390`, `133-garden-earlier-decision-390` | One decision in doubt, and changing one |
+| `134-earlier-changed-plan-390`, `135-garden-skipped-plan` | A plan after a decision was changed, and one with two skipped and another that wasn't asked about |
+| `136-may-no-longer-fit-390`, `137-garden-answer-changed-390` | Decisions with the ones that weren't asked about, and a Voyage after he ended a decision its approved plan used |
 | `98-decisions-none`, `99-decisions-older-engine`, `100-decisions-today` | No decisions yet, an Engine without rules, and today |
 | `101-decisions-1024`, `102-rule-must-change-size-1.5`, `103-decisions-390-size-2` | Decisions at 1024 and with larger text |
 
