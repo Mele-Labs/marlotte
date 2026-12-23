@@ -199,6 +199,6 @@ Number A-010 was allocated by Architecture on 17 Dec 2026 after checking the reg
 
 > **Draft, not accepted.** Written on 23 Dec 2026 to carry out the owner's ruling of that day in [DECISIONS.md](../DECISIONS.md#owner-rulings-23-dec-2026), "First mate can do everything a Claude Code session can". The text above stands until the owner accepts these lines.
 
-In "Resolving the caller", add to the row for a live binding: when the binding's role is `first-mate`, the grants also hold `reports.read`. No other role's do. A report records no Ship, so this covers every report in the Engine.
+In "Resolving the caller", add to the row for a live binding: when the binding's role is `first-mate`, the grants also hold `reports.read`. No other role's do. It is shown the reports whose `attached` names its Ship, and those that name none.
 
 `pages.list`, `pages.read` and `pages.save` take no permission. The Engine admits the owner and the live First mate of the Ship the call names, and records either as the writer of what it saves. [A-011](A-011-delegated-authority.md#proposed-first-mates-pages-and-reports) has the authorization each call runs under.

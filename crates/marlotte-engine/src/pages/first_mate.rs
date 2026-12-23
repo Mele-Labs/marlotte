@@ -277,3 +277,41 @@ fn a_first_mate_limited_to_messaging_gets_none_of_it() {
     assert!(f.read(&mate, &page, Some(1)).ok);
     assert!(!f.read(&mate, &page, None).ok);
 }
+
+#[test]
+fn first_mate_sees_reports_that_name_its_ship_or_none() {
+    let f = Fixture::new();
+    let (mate, _) = bind(&f, "ship", "first-mate", "mate");
+    let (elsewhere, _) = bind(&f, "other", "first-mate", "elsewhere");
+    let named = |ids: &[&str]| {
+        let mut attached = vec![json!({"kind":"note","id":"other"})];
+        attached.extend(ids.iter().map(|id| json!({"kind":"ship","id":id})));
+        json!({"note":"Look","attached":attached})
+    };
+    for (n, input) in [named(&["ship"]), named(&["other"]), named(&[]), named(&["other", "ship"]), json!({"note":"Bare"})]
+        .into_iter()
+        .enumerate()
+    {
+        ok(run(&f.engine, &f.owner, "reports.create", input, &format!("report-{n}")));
+    }
+    for (who, sees) in [(&mate, vec![5, 4, 3, 1]), (&elsewhere, vec![5, 4, 3, 2]), (&f.owner, vec![5, 4, 3, 2, 1])] {
+        // Two at a time: a hidden report neither shortens a page nor ends the list.
+        let (mut got, mut before) = (Vec::new(), Value::Null);
+        loop {
+            let page = ok(run(&f.engine, who, "reports.list", json!({"limit":2,"before":before}), ""));
+            got.extend(page["reports"].as_array().unwrap().iter().map(|r| r["report"].as_u64().unwrap()));
+            before = page["next_before"].clone();
+            if before.is_null() {
+                break;
+            }
+        }
+        assert_eq!(got, sees);
+        for number in 1..=5 {
+            let shown = run(&f.engine, who, "reports.show", json!({"report":number}), "");
+            assert_eq!(shown.ok, sees.contains(&number), "{number}");
+            if !shown.ok {
+                assert_eq!(shown.error.unwrap().code, ErrorCode::NotFound);
+            }
+        }
+    }
+}

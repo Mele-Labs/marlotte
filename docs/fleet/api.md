@@ -55,7 +55,7 @@ By the [owner's ruling of 23 Dec 2026](../DECISIONS.md#owner-rulings-23-dec-2026
 
 - Every First mate holds both authorizations by default, so an existing binding needs no change. One that is held, set to Never or limited to messaging refuses these calls too.
 - The Engine reads the role and Ship from the binding's row, never from the name a caller gives. Any other role's binding is `forbidden` for reports, `pages.list` and `pages.save`. A released or replaced First mate is refused with `binding_ended`, also when the release lands while its call waits.
-- A report records no Ship. The First mate of any Ship in this Engine can read every report.
+- A report has no Ship field. When its `attached` holds refs of kind `ship`, only the First mates of those Ships are shown it: `reports.list` leaves it out for the others and `reports.show` answers them `not_found`. A report that names no Ship, and the note left when one is removed, go to every First mate. The sender writes the refs, so this sorts reports and is not a guarded boundary. The event `report.created` still goes to every live binding, with the note's first line.
 - First mate cannot create a report. It answers one with `threads.post`.
 
 ## Quality targets

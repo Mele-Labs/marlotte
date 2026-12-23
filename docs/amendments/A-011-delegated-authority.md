@@ -346,7 +346,7 @@ Add to the capability table:
 
 | Capability | Also covers, for the role `first-mate` only |
 |---|---|
-| `voyage.read` | `reports.list`, `reports.show`, `pages.list` and `pages.read` of every revision in its own Ship |
+| `voyage.read` | `reports.list` and `reports.show` of reports that name its own Ship or none, `pages.list` and `pages.read` of every revision in its own Ship |
 | `voyage.write` | `pages.save` in its own Ship to create, edit and restore. Sharing a Page stays the owner's |
 
 - No capability, default or stored row is added. First mate's existing `voyage.*` authorizations decide, so a hold, a Never or a messaging-only limit applies to these calls too.
