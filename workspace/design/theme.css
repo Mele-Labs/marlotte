@@ -3496,7 +3496,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [role=list] > [data-page-block] { padding-left:calc(1em + var(--talk-space-8)); }
 .development [data-words] { min-height:1lh; white-space:pre-wrap; overflow-wrap:anywhere; }
 /* An empty block says what it is. In a Page with text, an empty paragraph is only a space. */
-.development [data-words][data-empty]::before { content:attr(data-hint) / ''; float:left; height:0; color:var(--ink-2); pointer-events:none; }
+.development [data-words][data-empty]::before { content:attr(data-prompt) / ''; float:left; height:0; color:var(--ink-2); pointer-events:none; }
 .development [data-block-kind=Paragraph]:not(:only-child) > [data-words]::before { content:none; }
 .development [data-block-kind=Heading] { font-size:1.25em; font-weight:600; }
 .development [data-page-text] > [data-block-kind=Heading]:not(:first-child) { padding-top:var(--talk-space-12); }

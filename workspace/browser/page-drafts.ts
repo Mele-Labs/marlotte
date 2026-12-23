@@ -164,6 +164,18 @@ type Writing = Editing & {
   // It is being saved as a new Page, which is said once it is.
   anew?: boolean
   sending?: Promise<void>
+  // That save is his own press, so it is spoken of.
+  pressed?: boolean
+  // The next save by itself, and when the words it is for were first written.
+  due?: number
+  since?: number
+  // How many saves in a row have failed, and when the next may go.
+  misses: number
+  after: number
+  // It has words that only a press of Save may send.
+  asks?: boolean
+  // He is being asked whether to discard it.
+  asking?: boolean
   // The host is asked to drop a draft that reads as the saved text again.
   tidying?: Promise<void>
   // The owner is discarding it, or taking the saved version.
@@ -195,8 +207,14 @@ type Back = { label: string; run: () => void }
 const wording = (title: string, texts: readonly string[]) => JSON.stringify([title, texts])
 const textOf = (w: Writing) => wording(w.doc.title, pageParts(w.doc).map((p) => p.text))
 const dirty = (w: Writing) => w.pending || !!w.conflict || w.saved !== textOf(w)
-// Safe to let go of: nothing under way, and any unsaved text is kept on this Mac.
-const safe = (w: Writing) => !w.sending && (!dirty(w) || w.kept === textOf(w))
+// Its words are saved, or kept on this Mac.
+const held = (w: Writing) => !dirty(w) || w.kept === textOf(w)
+// Safe to let go of: nothing under way or still to come either.
+const safe = (w: Writing) => !w.sending && w.due === undefined && held(w)
+// The Engine takes no Page without a title, so its words wait on this Mac for one.
+const untitled = (w: Writing) => !w.pending && dirty(w) && !w.doc.title.trim()
+// It can be saved without asking him anything.
+const ready = (w: Writing) => dirty(w) && !w.sending && !w.leaving && !w.asking && !w.old && !w.gone && !w.conflict && !untitled(w) && (w.pending || !tooLong(w.doc))
 const sent = ({ id, page, base, doc }: Writing): PageDraft => ({ id, page, base, title: doc.title, parts: pageParts(doc) })
 // There is no saved text to go back to, so all of it is a draft.
 const markGone = (w: Writing, both = false) => {
@@ -236,6 +254,14 @@ function fit({ doc, past, ahead }: Editing) {
 // the text rests before the status speaks of it, so that doesn't change on every key.
 const KEEP = 1000
 const KEEPING = 'Keeping a draft…'
+// A Page saves by itself when the owner has stopped writing for this long, or has written for
+// the longest without stopping. Each save is a version the Engine keeps for good, and the
+// draft on this Mac has the words until then.
+const PAUSE = 10_000, LONGEST = 120_000
+// After a failed save, how long until the next.
+const GAPS = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000]
+// How long a quit waits for a save. The draft has the words, and the host the save's key.
+const QUIT = 2000
 
 // The owner's Pages in the main area: the list, and one Page being written. `leaving`
 // puts the page shown away, or refuses.
@@ -284,10 +310,13 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   function recall(w: Writing) {
     const id = w.page ?? w.id, was = histories.get(id)
     histories.delete(id)
-    const stands = (doc: PageDocument) =>
-      JSON.stringify([doc.title, pageParts(doc).map((p) => [w.filed && p.key, p.id, p.text])])
-    if (was?.base === w.base && stands(was.doc) === stands(w.doc))
+    const now = pageParts(w.doc), then = was && pageParts(was.doc)
+    // A block deleted and written again as it was had no id of its own yet, and takes the saved one.
+    if (was?.base === w.base && was.doc.title === w.doc.title && then!.length === now.length &&
+      then!.every((p, i) => p.text === now[i].text && (p.id ?? now[i].id) === now[i].id && (!w.filed || p.key === now[i].key))) {
       Object.assign(w, { doc: was.doc, past: was.past, ahead: was.ahead, saved: was.saved ?? w.saved })
+      if (w.page && then!.some((p, i) => p.id !== now[i].id)) settle(w, w.page, w.base, new Map(then!.map((p, i) => [p.key, now[i].id!])))
+    }
     return w
   }
   let shown: Writing | undefined
@@ -365,25 +394,62 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     hush()
     return keep(w)
   }
+  const cancel = (w: Writing) => {
+    clearTimeout(w.due)
+    w.due = undefined
+  }
+  function arm(w: Writing, wait: number) {
+    cancel(w)
+    w.due = setTimeout(() => {
+      w.due = undefined
+      // Half a word from an input method is not one to keep.
+      if (w === shown && steps?.composing()) arm(w, KEEP)
+      else {
+        auto(w)
+        // One put away is let go of when there was nothing to send.
+        if (!w.sending) void keep(w)
+      }
+    }, Math.max(wait, w.after - Date.now()))
+  }
+  // Only words not saved yet are sent, and only for a Page still held here.
+  function auto(w: Writing) {
+    cancel(w)
+    w.since = undefined
+    if (live.get(w.id) === w && ready(w)) save(w, false, false, false)
+  }
+  // Takes up the saves that something else stopped.
+  const again = (w: Writing) => { if (ready(w) && !w.asks) arm(w, KEEP) }
+  function written(w: Writing) {
+    w.since ??= Date.now()
+    arm(w, Math.min(PAUSE, w.since + LONGEST - Date.now()))
+  }
   // Said only when the text on disk is the text on screen.
   const onMac = (w: Writing) => (w !== shown || !rest) && w.kept === textOf(w)
   // True once every unsaved word is kept. A save under way is waited for first.
   async function flush() {
     hush()
-    for (const w of [...live.values()]) {
-      await w.sending
+    const late = new Promise<void>((go) => setTimeout(go, QUIT))
+    await Promise.all([...live.values()].map(async (w) => {
+      // A save under way may leave words written since, which get one more.
+      for (let i = 0; i < 2 && w.sending; i++) await Promise.race([w.sending, late])
+      cancel(w)
       await keep(w)
-      if (safe(w) || !w.tidying) continue
+      if (held(w) || !w.tidying) return
       await w.tidying
       await keep(w)
-    }
-    return [...live.values()].every(safe)
+    }))
+    return [...live.values()].every(held)
   }
 
   // What the owner is writing keeps the focus: no notice takes it.
   const writingNow = () => pane.contains(document.activeElement) && document.activeElement!.matches(WRITING)
-  // Called from the press itself, which is what lets the save through.
-  function save(w: Writing, mine = false, fresh = false) {
+  // Called from the press itself, which is what lets the save through, or not `pressed`, when
+  // the host lets out only what he has just written. That one is not spoken of.
+  function save(w: Writing, mine = false, fresh = false, pressed = true) {
+    if (w.sending && pressed && !w.pressed) {
+      w.pressed = true
+      refreshStatus()
+    }
     if (w.sending || w.leaving || w.old || (w.gone && !fresh)) return
     if (!mine && !w.pending) {
       if (!w.doc.title.trim()) {
@@ -394,17 +460,31 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       if (!dirty(w)) return
     }
     hush()
+    cancel(w)
+    w.since = undefined
     if (w.gone) {
       w.gone = false
       w.anew = true
       settle(w, null, 0, new Map())
     }
-    w.note = ''
-    w.told = undefined
+    if (pressed) {
+      w.note = ''
+      w.told = undefined
+    }
+    w.pressed = pressed
     w.filed = true
     w.sending = port.save(sent(w), mine).catch((): PageSaid => ({ state: 'unknown', pending: true })).then((said) => {
       w.sending = undefined
-      const from = w.conflict
+      const from = w.conflict, spoken = w.pressed
+      if (!pressed && said.state === 'unsent') {
+        // Nothing was asked of the Engine.
+        if (said.wait === undefined) w.asks = true
+        else arm(w, said.wait)
+        void keep(w)
+        return
+      }
+      const failed = said.pending || ['unavailable', 'unknown', 'unkept', 'stale'].includes(said.state)
+      w.after = failed ? Date.now() + GAPS[Math.min(w.misses++, GAPS.length - 1)] : (w.misses = 0)
       if (said.state === 'saved' && said.version && said.keys) {
         const { version, keys } = said
         settle(w, version.page, version.revision, new Map(keys.map((key, i) => [key, version.paragraphs[i].id])))
@@ -412,7 +492,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         w.pending = false
         w.conflict = undefined
         w.kept = undefined
-        const rest = dirty(w) ? ', except what you wrote since.' : ''
+        w.asks = false
+        const rest = spoken && dirty(w) ? ', except what you wrote since.' : ''
         w.note = w.anew ? 'Saved as a new Page' + rest : rest ? 'Saved' + rest : from ? 'Saved. The other version is a draft on this Mac.' : ''
         w.anew = false
       } else {
@@ -433,9 +514,13 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       }
       // The host may have moved the draft on, so this text is kept again.
       if (dirty(w) && !w.conflict) w.kept = undefined
-      const asks = !!w.conflict && !from && !writingNow()
+      const asks = !!w.conflict && !from && spoken && !writingNow()
       w.comparing = !!w.conflict && (asks || w.comparing)
       if (w === shown && (from || asks)) draw(true)
+      if (ready(w)) {
+        if (failed) arm(w, 0)
+        else if (said.state === 'saved') w === shown && !pane.inert ? written(w) : auto(w)
+      }
       void keep(w)
       if (!shown && !pane.hidden) void refresh()
     })
@@ -448,12 +533,16 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   }
   function statusOf(w: Writing) {
     // Trouble with the text itself is never hidden.
-    const trouble = w.failed || w.old || w.pending || missed(w)
-    return w.told && !w.sending ? w.told + (trouble ? ' ' + standing(w) : '') : standing(w)
+    const also = w.failed || w.old || w.pending || missed(w)
+    return w.told && !busy(w) ? w.told + (also ? ' ' + standing(w) : '') : standing(w)
   }
   const over = (w: Writing) => dirty(w) && tooLong(w.doc)
+  // A save by itself changes nothing on screen until it is answered.
+  const busy = (w: Writing) => !!w.sending && !!w.pressed
+  // Something stands between his words and the Engine that waiting won't settle, or hasn't yet.
+  const trouble = (w: Writing) => w.failed || w.pending || !!w.old || missed(w) || !!w.gone || !!w.conflict || over(w)
   function standing(w: Writing) {
-    if (w.sending) return 'Saving…'
+    if (busy(w)) return 'Saving…'
     if (w.failed) return 'Not saved, and Marlotte couldn’t keep a draft on this Mac. Copy your text before you quit.'
     if (w.old) return (w.pending ? 'Not confirmed as saved. ' : '') + 'This Engine needs an update before it can save Pages.' +
       (onMac(w) ? ' Your draft is safe on this Mac.' : '') + ' After the update, open this Page again to save.'
@@ -461,7 +550,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     if (w.conflict && steps) return 'Not saved. ' + twoVersions(w.base, w.conflict) + (onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (w.note) return w.note + (missed(w) && onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (over(w)) return 'This Page is too long to save. Shorten it or split it in two.' + (onMac(w) ? ' Your draft is safe on this Mac.' : '')
-    if (dirty(w)) return onMac(w) ? 'Draft on this Mac' : KEEPING
+    if (dirty(w)) return !onMac(w) ? KEEPING : untitled(w) ? 'Draft on this Mac until it has a title' : 'Draft on this Mac'
     return w.page ? 'Saved' : ''
   }
   // A notice stays at the top of the view, wherever in the Page the owner is. The line being
@@ -509,6 +598,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         out.style.visibility = ''
       }
       drop.style.visibility = 'hidden'
+      w.asking = true
       bar.append(ask)
       stay.focus()
       if (!w.page || w.gone) return put()
@@ -543,6 +633,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       drop.style.visibility = ''
       for (const b of [stay, out]) b.removeAttribute('aria-disabled')
       ask.remove()
+      w.asking = false
+      again(w)
     }
     const closeAsk = () => {
       const held = ask.contains(document.activeElement)
@@ -567,23 +659,26 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     let heard = ''
     refreshStatus = () => {
       const said = statusOf(w)
-      const long = !w.sending && (w.failed || w.pending || !!w.old || !!w.told || missed(w) || !!w.gone || (!!w.conflict && (!!steps || !!w.note)) || over(w))
+      const calm = !status.hasAttribute('data-note') && heard !== 'Saving…'
+      const long = !busy(w) && (w.failed || w.pending || !!w.old || !!w.told || missed(w) || !!w.gone || (!!w.conflict && (!!steps || !!w.note)) || over(w))
       // While typing, a notice says less than it did but takes the same room, so the text holds still.
       if (!long || onMac(w)) status.style.minHeight = ''
       else if (status.hasAttribute('data-long')) status.style.minHeight ||= status.offsetHeight + 'px'
       if (status.textContent !== said) {
         // Nothing is read out while typing, nor the same news again after every pause.
-        const quiet = said === KEEPING || (!!rest && (!w.note || w.gone) && !w.told)
+        // Nor that a Page is a draft and then saved, over and over, as it is written.
+        const quiet = said === KEEPING || (calm && !long && !w.note && !w.told && !busy(w)) || (!!rest && (!w.note || w.gone) && !w.told)
         status.setAttribute('aria-live', quiet || said === heard ? 'off' : 'polite')
         if (!quiet) heard = said
         status.textContent = said
       }
-      status.toggleAttribute('data-note', !w.sending && (w.failed || w.pending || !!w.old || !!w.note || !!w.told || (!!w.conflict && !!steps) || over(w)))
+      status.toggleAttribute('data-note', !busy(w) && (w.failed || w.pending || !!w.old || !!w.note || !!w.told || (!!w.conflict && !!steps) || over(w)))
       const turned = status.hasAttribute('data-long') !== long
       status.toggleAttribute('data-long', long)
-      status.toggleAttribute('data-unsaved', dirty(w) && !w.sending)
-      // A draft that is only waiting is safe. One that could not be saved is trouble.
-      status.toggleAttribute('data-trouble', dirty(w) && !w.sending && (w.failed || w.pending || !!w.old || missed(w) || !!w.gone || !!w.conflict || over(w)))
+      // A draft on its way to the Engine needs nothing from him. One that can't get there does.
+      const needs = dirty(w) && !busy(w) && (trouble(w) || (!!w.asks && !untitled(w)))
+      status.toggleAttribute('data-unsaved', needs)
+      status.toggleAttribute('data-trouble', needs && trouble(w))
       box.dataset.pageEditor = press.dataset.pageSave = w.id
       press.textContent = w.pending ? 'Try again' : w.conflict ? 'Compare versions' : w.gone ? 'Save as a new Page' : 'Save'
       press.toggleAttribute('data-new', !!w.gone || !!w.conflict)
@@ -591,11 +686,13 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       else press.removeAttribute('aria-describedby')
       // With nothing to save there is no Save, and the caret goes back to the text.
       const idle = (!!w.conflict && !steps) || !(dirty(w) || w.sending)
-      if ((w.old || (idle && !w.conflict)) && document.activeElement === press) write()
-      press.hidden = idle || !!w.old
-      if (w.sending) press.setAttribute('aria-disabled', 'true')
+      // A press of Save stays under his hand until it is answered.
+      const holds = document.activeElement === press, off = idle || !!w.old || !(needs || (busy(w) && holds))
+      if (off && holds && !w.conflict) write()
+      press.hidden = off
+      if (busy(w)) press.setAttribute('aria-disabled', 'true')
       else press.removeAttribute('aria-disabled')
-      drop.hidden = !dirty(w) || w.pending || !!w.sending || !!w.conflict
+      drop.hidden = !(needs || untitled(w)) || w.pending || !!w.sending || !!w.conflict
       // A draft just saved, or being saved, is no longer there to ask about.
       if (drop.hidden && ask.isConnected) {
         const held = ask.contains(document.activeElement)
@@ -652,6 +749,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       const { title, body, ...own } = writer(w, () => {
         w.note = (w.gone && w.missed) || ''
         w.told = undefined
+        written(w)
         soon(w)
         refreshStatus()
       }, () => {
@@ -741,7 +839,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   const blank = (doc: PageDocument) => (doc.blocks.length ? doc : insertBlock(doc, 0, 'paragraph'))
   function writing(v?: PageVersion): Writing {
     const doc = blank(v ? restorePage(v.ship, v.title, v.paragraphs.map((p) => ({ key: p.id, ...p }))) : newPage('draft'))
-    const w: Writing = { id: crypto.randomUUID(), page: v?.page ?? null, base: v?.revision ?? 0, doc, past: [], ahead: [], filed: false, note: '', failed: false, pending: false }
+    const w: Writing = { id: crypto.randomUUID(), page: v?.page ?? null, base: v?.revision ?? 0, doc, past: [], ahead: [], filed: false, note: '', failed: false, pending: false, misses: 0, after: 0 }
     w.saved = textOf(w)
     return w
   }
@@ -753,6 +851,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     shown = w
     if (!w.left) main.scrollTop = 0
     draw(true)
+    // Words from before that never got there.
+    again(w)
   }
   function putAway() {
     const w = shown
@@ -761,6 +861,10 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     steps = undefined
     if (!w) return
     w.left = undefined
+    w.asking = false
+    // At once, unless the last save failed and the next is waiting its turn.
+    if (w.misses && ready(w)) arm(w, 0)
+    else auto(w)
     void now(w)
   }
   // Shows this pane, or false when the page shown must stay or something newer was opened.
@@ -869,7 +973,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     }
     const { draft: d, pending, conflict } = said
     const doc = blank(restorePage('draft', d.title, d.parts))
-    const w: Writing = { ...d, doc, past: [], ahead: [], filed: true, note: '', failed: false, pending, conflict: conflict ?? undefined }
+    const w: Writing = { ...d, doc, past: [], ahead: [], filed: true, note: '', failed: false, pending, misses: 0, after: 0, conflict: conflict ?? undefined, asks: true }
     w.kept = textOf(w)
     show(recall(w))
   }
@@ -898,6 +1002,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     if (title) w.doc = renamePage(source ? insertBlock(w.doc, 0, 'quote', source) : w.doc, title)
     show(w)
     if (title) {
+      // These words came with the press that made the Page, and not from his hands.
+      w.asks = true
       steps?.focus(source ? 1 : 0)
       void keep(w)
     }
@@ -946,12 +1052,14 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     create, openPage, undo,
     // Nothing typed after the last keep can be lost to a quit.
     async close() {
+      for (const w of [...live.values()]) auto(w)
       pane.inert = true
       return flush()
     },
     // A quit that stopped because a draft couldn't be kept shows that draft.
     resume() {
       pane.inert = false
+      for (const w of live.values()) again(w)
       const w = [...live.values()].find((w) => w.failed)
       if (w && w !== shown) void openDraft(w.id)
     },

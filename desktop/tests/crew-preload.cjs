@@ -13,7 +13,7 @@ const { join } = require('node:path')
 const source = ['preload.cjs', 'inspection-preload.cjs'].map(f => fs.readFileSync(join(__dirname, '..', f), 'utf8')).join('\n')
 
 function load(chart = false, status = false, pages = false) {
-  const listeners = { click: [], keydown: [] }, sent = [], timers = []
+  const listeners = { click: [], keydown: [], beforeinput: [], paste: [], cut: [], compositionstart: [] }, sent = [], timers = []
   const exposed = {}
   const electron = {
     contextBridge: { exposeInMainWorld: (name, api) => { exposed[name] = api } },
@@ -346,6 +346,19 @@ test('a Page is saved only from a trusted press of its own Save, or its own ⌘S
   key('one')
   await pages.save(draft)
   assert.deepEqual(sent, [['pages-save', draft, false], ['pages-save', draft, true], ['pages-save', draft, false]])
+})
+
+// What typing lets through is held in a real browser, by workspace/tools/pages-press.cjs.
+test('input nobody made opens no automatic save', async () => {
+  const { pages, fire, tick, sent } = load(false, false, true)
+  const draft = { id: 'one', page: null, base: null, title: 'Plan', parts: [{ id: null, text: 'Words' }] }
+  for (const type of ['beforeinput', 'paste', 'cut', 'compositionstart', 'click', 'keydown']) {
+    fire(type, { isTrusted: false, key: 'z', metaKey: true, inputType: 'insertText', data: 'Words', target: { closest: () => assert.fail(type + ' was looked at') } })
+    tick()
+    assert.equal((await pages.save(draft)).state, 'unsent', type)
+  }
+  for (const odd of [undefined, null, {}, { id: 'one' }]) assert.equal((await pages.save(odd)).state, 'unsent')
+  assert.deepEqual(sent, [])
 })
 
 test('⌘S from outside the Page saves only the one Page on screen, once', async () => {

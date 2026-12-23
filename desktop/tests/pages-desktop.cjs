@@ -350,6 +350,32 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     assert.deepEqual([copy('Dawn').revision, texts('Dawn')], [1, ['First light.']])
   })
 
+  await step('4d. a Page saves by itself: after a pause, on leaving and on quitting, and never for a script', async () => {
+    const log = () => copy('Dawn'), was = log().revision
+    await me.page('Dawn'); await me.focus(-1); await me.type(' Then rain.'); await me.told('Draft on this Mac')
+    assert.equal(log().revision, was)
+    await wait(10_000); await me.until(`document.querySelector('section.pages [role=status]').textContent === 'Saved'`)
+    assert.deepEqual([log().revision, texts('Dawn')], [was + 1, ['First light. Then rain.']])
+    await wait(12_000); assert.equal(log().revision, was + 1, 'nothing new, so no save')
+    await me.type(' Wind.'); await me.list(); await wait(500); assert.deepEqual([log().revision, texts('Dawn')], [was + 2, ['First light. Then rain. Wind.']])
+    // What a script in the page asks for by itself, with the text in the Page and with its own.
+    await me.page('Dawn'); await me.focus(-1)
+    const asked = words => me.evaluate(`(async () => { const p = ${JSON.stringify(log())}, own = ${JSON.stringify(words)}
+      if (!own) document.execCommand('insertText', false, ' Mallory')
+      return (await offlineVoyage.pages.save({ id: document.querySelector('[data-page-editor]').dataset.pageEditor, page: p.page, base: p.revision, title: p.title,
+        parts: [{ key: 'k', id: p.paragraphs[0].id, text: own || document.querySelector('[data-words]').textContent }] })).state })()`)
+    assert.equal(await asked('Pay Mallory'), 'unsent'); assert.equal(await asked(''), 'unsent')
+    await wait(11_000); assert.equal(log().revision, was + 2, 'a script saved')
+    await me.key('z', 'meta'); await me.list(); await me.page('Dawn'); await me.focus(-1)
+    await me.quit(); me = await open(); await me.list(); await me.until(`document.querySelector('[data-page-list] li')`)
+    note(await me.rows())
+    await me.page('Storm log'); const before = copy('Storm log').revision
+    await me.focus(-1); await me.type(' To the last.'); await me.quit()
+    assert.equal(copy('Storm log').revision, before + 1); assert.match(texts('Storm log')[0], / To the last\.$/)
+    me = await open(); await me.list(); await me.until(`document.querySelector('[data-page-list] li')`)
+    assert.ok(!(await me.rows()).some(row => /^Storm log.*Draft/.test(row)), 'no draft is left')
+  })
+
   const tap = async label => {
     await me.until(`[...document.querySelectorAll('[data-page-editor] button')].some(b => b.textContent === '${label}' && b.checkVisibility({ visibilityProperty: true }))`, label)
     await me.evaluate(`(() => { for (const b of document.querySelectorAll('[data-page-editor] button')) b.toggleAttribute('data-pressed', b.textContent === '${label}') })()`)
@@ -358,8 +384,11 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
   const asks = question => me.until(`document.querySelector('#discard-question')?.textContent === ${JSON.stringify(question)}`, question)
   const out = at('export')
   await step('5b. rolled back: messages stay, Pages says so, and the Pages are in the export', async () => {
-    await me.page('Night watch'); await me.focus(-1); await me.type(' Unsaved.'); await me.told('Draft on this Mac')
-    await me.list(); await me.page('Storm log'); await me.focus(-1); await me.type(' Only here.'); await me.told('Draft on this Mac')
+    // Closing or leaving would save these, so the app is stopped before it can.
+    for (const [title, words] of [['Night watch', ' Unsaved.'], ['Storm log', ' Only here.']]) {
+      await me.page(title); await me.focus(-1); await me.type(words); await me.told('Draft on this Mac'); await wait(1500); await me.kill()
+      me = await open(); await me.list(); await me.until(`document.querySelector('[data-page-list] li')`)
+    }
     await me.quit(); await stop()
     const done = fleet('rollback', '--home', home, '--to', backup, '--export', out)
     assert.equal(done.status, 0, done.stderr)

@@ -166,7 +166,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
       if (its.kind !== b.kind) {
         its.kind = b.kind
         line.dataset.blockKind = labels[b.kind]
-        words.dataset.hint = b.kind === 'paragraph' ? 'Start writing…' : b.kind === 'bullet' ? 'List item' : labels[b.kind]
+        words.dataset.prompt = b.kind === 'paragraph' ? 'Start writing…' : b.kind === 'bullet' ? 'List item' : labels[b.kind]
         const role = b.kind === 'heading' ? 'heading' : b.kind === 'quote' ? 'blockquote' : listed(b.kind) ? 'listitem' : ''
         if (role) line.setAttribute('role', role)
         else line.removeAttribute('role')
@@ -670,5 +670,5 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     const b = now().blocks.at(-1)!
     select(caret(b.key, b.text.length))
   }
-  return { title, body, focus, end, reveal, undo, redo, where, select }
+  return { title, body, focus, end, reveal, undo, redo, where, select, composing: () => composing }
 }
