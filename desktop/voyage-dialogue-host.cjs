@@ -29,6 +29,7 @@ async function serveDialogue({ target, handle, pinMessage, accepts, changed, sub
     view = {state:'ready',roles:[{
       name,title:target.title,assignment:{harness:'Fixture',label:'Test'},conversation,
       status:'idle',offline:true,running:false,messagingOnly:true,holding:target.since,thread,
+      messageScope:{voyage,workKey},
       ...(state.pending ? {recoveredDraft:{voyage,workKey,conversation,text:state.draft}} : {})
     }]}
   }

@@ -75,10 +75,23 @@ fn competing_recovered_drafts() {
 }
 
 fn owner_exchange(interrupt: bool, competing: bool) {
+    check_exchange(interrupt, competing, false);
+}
+
+#[test]
+#[ignore = "requires staged renderer and Chromium"]
+fn home_first_mate_restart() {
+    if std::env::var_os("MARLOTTE_DIALOGUE_STAGE").is_some() {
+        check_exchange(false, false, true);
+    }
+}
+
+fn check_exchange(interrupt: bool, competing: bool, home: bool) {
     use std::io::{BufRead, BufReader, Write};
     let mut pair = Pair::start();
     let roster = pair.as_owner("crew.roles", json!({}), "");
-    let seat = roster["roles"].as_array().unwrap().iter().find(|r| r["name"] == "engineer").unwrap();
+    let role = if home { "first-mate" } else { "engineer" };
+    let seat = roster["roles"].as_array().unwrap().iter().find(|r| r["name"] == role).unwrap();
     let drafts = short_dir();
     let desktop = |pair: &Pair, step: &str| {
         let mut cmd = Command::new("node");
@@ -87,6 +100,7 @@ fn owner_exchange(interrupt: bool, competing: bool) {
             .arg(step).arg(seat.to_string()).arg(drafts.path()).env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap())
             .stdin(Stdio::piped()).stdout(Stdio::piped());
+        if home { cmd.env("HOME_FIRST_MATE", "1"); }
         if interrupt { cmd.env("DRAFT_INTERRUPT", "1"); }
         if let Some(stage) = std::env::var_os("MARLOTTE_DIALOGUE_STAGE") {
             cmd.env("MARLOTTE_DIALOGUE_STAGE", stage).env("HOME", std::env::var_os("HOME").unwrap());
@@ -115,13 +129,15 @@ fn owner_exchange(interrupt: bool, competing: bool) {
         assert_eq!(posts, usize::from(matches!(step, "send" | "competing")));
     };
     if interrupt { desktop(&pair, "interrupted"); }
-    let listener = scoped_wait(&pair, &["--voyage", "review"]);
+    let recipient = if home { pair.mate.clone() } else { pair.engineer.clone() };
+    let listener = pair.running.command(&["--json", "crew", "wait", "--ship", "marlotte", "--voyage", "review"])
+        .env(BINDING_FILE, &recipient).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     until_listening(&pair.running, 1);
     desktop(&pair, if competing { "competing" } else { "send" });
-    let (thread, request) = pair.receive(&pair.engineer, listener);
+    let (thread, request) = pair.receive(&recipient, listener);
     assert_eq!(request["from"], "owner");
     assert_eq!(request["body"], "Which checks block the desktop change?");
-    pair.reply(&pair.engineer, &thread, &request, "The API review and the restart test.");
+    pair.reply(&recipient, &thread, &request, "The API review and the restart test.");
     // Lose both the desktop process and the serving Engine after the
     // owner post committed but before its acknowledgement was recovered.
     if !interrupt {
@@ -131,18 +147,18 @@ fn owner_exchange(interrupt: bool, competing: bool) {
         pair.running.serve();
     }
     if !competing { desktop(&pair, "resume"); }
-    assert_eq!(pair.history(&pair.engineer, &thread).len(), 2);
-    if !interrupt {
-        let history = pair.history(&pair.engineer, &thread);
+    assert_eq!(pair.history(&recipient, &thread).len(), 2);
+    if !interrupt && !home {
+        let history = pair.history(&recipient, &thread);
         let previous = history[1]["message"].as_str().unwrap();
-        pair.ok(&pair.engineer, &[
+        pair.ok(&recipient, &[
             "threads", "post", &thread, "--corrects", previous,
             "--body", "The API review passed. Only the restart test remains.",
             "--idempotency-key", "correct-review",
         ]);
         desktop(&pair, "corrected");
-        assert_eq!(pair.history(&pair.engineer, &thread).len(), 3);
+        assert_eq!(pair.history(&recipient, &thread).len(), 3);
     }
-    let _next = pair.bind("engineer", "second");
+    let _next = pair.bind(role, "second");
     desktop(&pair, "changed");
 }

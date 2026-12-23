@@ -45,6 +45,17 @@ declare global {
 }
 let journey: ReturnType<typeof attachJourney>
 let crew: ReturnType<typeof attachCrew>
+// The selected open Voyage and the work its chat would address, as the Voyage
+// page draws it. Home's messaging-only chat opens only when the role's own
+// message scope names exactly this Voyage and work key.
+type Scope = { slug: string; workKey: string; step: string }
+let homeScope: Scope | undefined
+function scopeOf(view: JournalView | null): Scope | undefined {
+  if (view?.state !== 'ready' || !view.workKey || view.lost || view.partial || (view.omitted && !view.reconciled) ||
+    view.voyage.status !== 'open') return
+  const one = view.steps.length === 1 ? view.steps[0] : undefined
+  return { slug: view.voyage.slug, workKey: one?.messageKey ?? view.workKey, step: one?.id ?? '' }
+}
 
 function vacantMate(view?: CrewView) {
   const seats = view?.state === 'ready' ? view.roles.filter(r => r.name === firstMate) : []
@@ -74,8 +85,9 @@ function sessionActivity(root: HTMLElement, view?: CrewView) {
       saved.hidden = false
     }
   }
-  const contacts = root.querySelector<HTMLElement>('[data-voyage-contact]')
-  if (contacts && view && !contacts.closest('[hidden]')) crew?.voyage(contacts, view)
+  // Home's scoped chat and a Voyage's share this selector; only the one in view is drawn.
+  const contacts = [...root.querySelectorAll<HTMLElement>('[data-voyage-contact]')].find(el => !el.closest('[hidden]'))
+  if (contacts && view) crew?.voyage(contacts, view)
   const output = root.querySelector<HTMLElement>('[data-session-readout]')
   if (!output) return
   const names = new Set(Array.from(root.querySelectorAll<HTMLElement>('[data-running-role]'), row => row.dataset.runningRole))
@@ -2147,6 +2159,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
             say('Assignment changed. The previous private review is hidden.', true)
         } else if (!next || next.entry !== reassigned?.entry) reassigned = undefined
         lastView = view
+        homeScope = scopeOf(view)
+        crew?.home()
         voyageTitle = journalTitle(view)
         redraw(brief, homeHTML(view, shownMission(view)))
         library.update(view)
@@ -2747,7 +2761,7 @@ function updateCrewDraft(field: HTMLTextAreaElement, said: string, blocked = fie
 // A Voyage keeps the selected Ship conversation in place. It never injects
 // the Voyage title, a suggested question or other content into the message.
 function voyageComposer(port: CrewPort) {
-  const selected = new Map<string,string>()
+  const selected = new Map<string,string>(), pinnedTo = new Map<string,string>()
   const rendered = new WeakMap<HTMLElement,{thread:CrewView['roles'][number]['thread'];first?:string}>()
   const drafts = new Map<string,{address:string; text:string; pending?:boolean; unknown?:boolean; changed?:boolean; recovered?:boolean; error?:string}>()
   const key = (r: CrewView['roles'][number]) => JSON.stringify([r.name,r.conversation])
@@ -2757,16 +2771,29 @@ function voyageComposer(port: CrewPort) {
     const slug = host.dataset.voyageContact!
     const workKey = host.dataset.workKey
     if (!workKey) return
+    // One composer in the document: drawing this chat takes down any other
+    // one, so Home and a Voyage never hold the same field at once. Drafts stay.
+    for (const other of document.querySelectorAll<HTMLElement>('[data-voyage-contact]')) {
+      if (other === host || !other.hasChildNodes()) continue
+      other.replaceChildren()
+      other.removeAttribute('data-options')
+    }
+    // Home's scoped chat is First mate's alone. It neither reads nor changes the
+    // recipient chosen in the Voyage, so an Engineer picked there never shows here.
+    const pinned = host.dataset.homeScope !== undefined
     const addressFor = (recipient:string) => JSON.stringify([slug,host.dataset.draftStep,recipient])
     const address = (role: CrewView['roles'][number]) => addressFor(key(role))
     const draftKey = (role: CrewView['roles'][number]) => JSON.stringify([address(role),workKey])
     const rows = view.state === 'ready' ? view.roles : []
     const ready = rows.filter(r => !r.providerBlocked && (r.running || (r.offline && r.messagingOnly)) && r.holding && Number.isSafeInteger(r.conversation) &&
       r.assignment && typeof r.assignment === 'object' && !r.notice && !r.unavailable && !localTarget(r) &&
-      ['working','waiting','idle'].includes(r.status) && rows.filter(other => other.name === r.name).length === 1)
+      ['working','waiting','idle'].includes(r.status) && rows.filter(other => other.name === r.name).length === 1 &&
+      (!pinned || r.name === firstMate))
     const mate = ready.find(r => r.name === firstMate)
-    if (!selected.has(slug) && mate) selected.set(slug,key(mate))
-    const to = selected.get(slug)
+    // Each place remembers its own recipient, so a replaced session is never picked up silently.
+    const choice = pinned ? pinnedTo : selected
+    if (!choice.has(slug) && mate) choice.set(slug,key(mate))
+    const to = choice.get(slug)
     const r = ready.find(r => key(r) === to)
     // Count only messages this recipient would show on opening each step.
     // This is local navigation, never a read acknowledgement.
@@ -2836,7 +2863,7 @@ function voyageComposer(port: CrewPort) {
         const pick = box.querySelector('select')!
         pick.onchange = () => {
           if (!pick.value || !host.isConnected || !latest) return
-          selected.set(slug,pick.value)
+          choice.set(slug,pick.value)
           paint(host,latest)
           host.querySelector('textarea')?.focus()
         }
@@ -2934,8 +2961,10 @@ function voyageComposer(port: CrewPort) {
               else if (ok) draft.text = ''
               else draft.error = stale ? 'Work changed or unavailable. Message not sent.' : 'Message not sent. Check the recipient and try again.'
               if (active()) field.value = draft.text
-              const current = document.querySelector<HTMLElement>('[data-voyage-contact]')
-              if (current && latest && !current.closest('[hidden]')) paint(current,latest)
+              // A late result lands wherever the owner is now: Home's chat, the
+              // Voyage's, or neither. A hidden chat is never drawn again from here.
+              for (const current of document.querySelectorAll<HTMLElement>('[data-voyage-contact]'))
+                if (latest && !current.closest('[hidden]')) { paint(current,latest); break }
             }
             void result.then(out=>settle(!!out && out.ok === true,!!out && out.refused === 'work',!!out && out.refused === 'unknown',!!out && out.refused === 'recipient_changed'),()=>settle(false,false,true))
           }
@@ -3229,8 +3258,38 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       el.hidden = !html
       if (id) document.getElementById(id)?.focus({ preventScroll: true })
     }
-    const mate = role(firstMate), prev = ask.firstElementChild
+    const mate = role(firstMate)
+    let prev = ask.firstElementChild
     if (home.hidden || !pane.hidden || !mate || mate.status === 'nobody') return ask.replaceChildren()
+    // A messaging-only First mate takes no unscoped message: the host refuses a send
+    // without a work key and conversation. Home offers its Voyage chat instead, only
+    // while the role's scope names exactly the selected open Voyage and its work.
+    if (mate.messagingOnly) {
+      const scope = homeScope, own = mate.messageScope
+      const exact = view.state === 'ready' && !!scope && !!own && own.voyage === scope.slug && own.workKey === scope.workKey &&
+        view.roles.filter(r => r.name === firstMate).length === 1
+      if (!exact || !scope) {
+        const words = 'To message ' + mate.title + ', open the Voyage its inbox is for.'
+        if (prev?.matches('[data-home-inbox-route]')) { if (prev.textContent !== words) prev.textContent = words; return }
+        const route = document.createElement('p')
+        route.dataset.homeInboxRoute = ''
+        route.textContent = words
+        return ask.replaceChildren(route)
+      }
+      let host = prev instanceof HTMLElement && prev.dataset.homeScope !== undefined ? prev : undefined
+      if (!host) {
+        host = document.createElement('div')
+        host.dataset.homeScope = ''
+        ask.replaceChildren(host)
+      }
+      // Changed work redraws the chat; the earlier draft stays under its own work key.
+      host.dataset.voyageContact = scope.slug
+      host.dataset.workKey = scope.workKey
+      host.dataset.draftStep = scope.step
+      return voyage(host, view)
+    }
+    // Back from a messaging-only First mate, the ordinary composer starts fresh.
+    if (prev && !prev.matches('form[data-crew-compose]')) { ask.replaceChildren(); prev = null }
     const next = document.createElement('div')
     next.innerHTML = crewComposer(mate, said.get(firstMate) ?? '')
     if (prev) compose(prev, next.firstElementChild!)
@@ -3462,6 +3521,8 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   function send(field: HTMLTextAreaElement) {
     const name = field.dataset.crewComposer!, text = field.value, key = draftKey(name), edit = edits.get(key) ?? 0
     if (!text.trim() || crewDraftWarning(text) || (pane.contains(field) && origin?.setup)) return
+    // This send carries no work key: never for a scoped chat or a messaging-only role.
+    if (field.closest('[data-voyage-contact]') || role(name)?.messagingOnly) return
     // Words written for the role never pass to the local session, or back, or to
     // the session that replaced it, on one press: the first says where they would
     // go now. A refusal from the host changes none of this.
@@ -3537,20 +3598,22 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   strip?.parentElement!.addEventListener('click', ev => {
     const b = (ev.target as Element).closest<HTMLButtonElement>('button:enabled')
     if (b?.dataset.homeRole) return void visit(b.dataset.homeRole)
-    const field = b?.dataset.crewAction === 'send' && ask!.querySelector('textarea')
+    // A scoped chat sends through its own press, with its work key. Never twice, never unscoped.
+    if (b?.closest('[data-voyage-contact]')) return
+    const field = b?.dataset.crewAction === 'send' && ask!.querySelector<HTMLTextAreaElement>('form[data-crew-compose] > textarea')
     if (field) send(field)
   })
   const typed = (ev: KeyboardEvent) => {
     // A held Return on Hide would go on to press the Show drawn in its place.
     if (ev.repeat && (ev.target as Element).closest?.('[data-crew-reviews] button')) return ev.preventDefault()
     const field = (ev.target as Element).closest?.('textarea[data-crew-composer]')
-    if (!(field instanceof HTMLTextAreaElement) || ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || field.disabled) return
+    if (!(field instanceof HTMLTextAreaElement) || field.closest('[data-voyage-contact]') || ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || field.disabled) return
     ev.preventDefault()
     if (!ev.repeat) send(field)
   }
   const drafted = (ev: Event) => {
     const field = ev.target
-    if (!(field instanceof HTMLTextAreaElement) || !field.dataset.crewComposer) return
+    if (!(field instanceof HTMLTextAreaElement) || !field.dataset.crewComposer || field.closest('[data-voyage-contact]')) return
     const name = field.dataset.crewComposer
     const key = draftKey(name)
     const r = role(name)
@@ -3631,7 +3694,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const off = port.changed(() => void refresh())
   window.addEventListener('pagehide', () => off(), { once: true })
   void refresh()
-  return { visible: () => !pane.hidden, focus: () => pane.focus(), quit, leave, contact, setup, voyage, snapshot: () => view }
+  return { visible: () => !pane.hidden, focus: () => pane.focus(), quit, leave, contact, setup, voyage, home: paintHome, snapshot: () => view }
 }
 
 // Crew structure editor.

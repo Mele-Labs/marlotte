@@ -21,6 +21,8 @@ else
   test -s "$base/draft.png"
   test -s "$base/send.png"
   test -s "$base/resume.png"
+  test -s "$base/home-send.png"
+  test -s "$base/home-resume.png"
 fi
 HEAVY_WAIT=60 scripts/heavy cargo test --locked --offline -j 2 -p marlotte-engine --lib --no-run --message-format=json > "$base/engine.jsonl"
 engine=$(node -e '

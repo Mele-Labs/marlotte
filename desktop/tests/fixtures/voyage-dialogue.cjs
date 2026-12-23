@@ -2,7 +2,8 @@
 const assert = require('node:assert/strict')
 const { createInterface } = require('node:readline')
 const { voyageDialogue } = require('../../voyage-dialogue.cjs')
-const guarded = process.env.GUARDED_COMPOSER === '1'
+const homeMate = process.env.HOME_FIRST_MATE === '1'
+const guarded = homeMate || process.env.GUARDED_COMPOSER === '1'
 const lines = createInterface({input:process.stdin})
 const incoming = lines[Symbol.asyncIterator]()
 const step = process.argv[2]
@@ -33,7 +34,7 @@ async function run() {
     require('../fixture-enroll.cjs').enroll(settings)
   }
   const storage = {...settings,...require('../../crew-state.cjs').stage(settings)}
-  const config = {ship:'marlotte',voyage:'review',name:'engineer',peer:seat.role.id,
+  const config = {ship:'marlotte',voyage:'review',name:homeMate?'first-mate':'engineer',peer:seat.role.id,
     binding:seat.holder.binding,epoch:seat.holder.epoch,conversation:step === 'send' ? 7 : 12,workKey:'review-2',
     storage,transport,current:()=>active}
   if (step === 'changed') return assert.rejects(voyageDialogue(config), /unavailable/)
@@ -58,13 +59,13 @@ async function run() {
     }
     const routes = new Map()
     const host = await require('../../voyage-dialogue-host.cjs').serveDialogue({
-      target:{...config,transport:probe,title:'Engineer',since:seat.holder.since},
+      target:{...config,transport:probe,title:homeMate?'First mate':'Engineer',since:seat.holder.since},
       handle:(channel,fn)=>routes.set(channel,fn), accepts:s=>allowed && s===sender,changed:()=>notify(),
       pinMessage:async key=>()=>active && key===config.workKey
     })
     const read = () => routes.get('crew-read')(sender)
     const send = request => routes.get('crew-act')(sender,request)
-    const draft = {action:'send',role:'engineer',conversation:config.conversation,workKey:config.workKey,
+    const draft = {action:'send',role:config.name,conversation:config.conversation,workKey:config.workKey,
       text:'Which checks block the desktop change?'}
     assert.equal(routes.get('crew-read')({}).state,'unavailable')
     assert.equal(await routes.get('crew-act')({},draft),false)
@@ -73,6 +74,7 @@ async function run() {
     assert.equal(await send({...draft,text:'🛶'.repeat(1025)}),false)
     const view = read()
     assert.ok(!JSON.stringify(view).includes(seat.holder.binding))
+    assert.deepEqual(view.roles[0].messageScope,{voyage:config.voyage,workKey:config.workKey})
     assert.equal(view.roles[0].thread.length,step === 'resume' ? 2 : 0)
     checking = true
     if (step === 'before') {
@@ -163,7 +165,7 @@ async function press(chat, draft, thread, recovered) {
   const { open, showing, v, crewRole, mission, until, pw, EXE } = require('../../../workspace/tools/mission-press.cjs')
   const capture = async box => {
     if (process.env.MARLOTTE_DIALOGUE_SHOTS) await box.screenshot({
-      path:require('node:path').join(process.env.MARLOTTE_DIALOGUE_SHOTS,step+'.png'),animations:'disabled'
+      path:require('node:path').join(process.env.MARLOTTE_DIALOGUE_SHOTS,(homeMate?'home-':'')+step+'.png'),animations:'disabled'
     })
   }
   const browser = await pw.chromium.launch({executablePath:EXE,headless:true,args:['--disable-background-networking']})
@@ -180,6 +182,31 @@ async function press(chat, draft, thread, recovered) {
     const {page} = await open(browser,{journal,theme:'midnight',crew:chat.read ? chat.read() : {state:'ready',roles:[engineer]},sendDraft,readDialogue:chat.read})
     const notifications = []
     chat.subscribe?.(()=>notifications.push(page.evaluate(()=>window.__press.setCrew(window.__press.crew))))
+    if (homeMate) {
+      const field = page.locator('[data-home-hero] textarea[data-crew-composer="first-mate"]:visible')
+      await field.waitFor()
+      assert.equal(await field.getAttribute('data-work-key'), draft.workKey)
+      assert.equal(await field.getAttribute('data-conversation'),String(draft.conversation))
+      assert.equal(await page.locator('textarea[data-crew-composer]').count(),1)
+      if (step === 'send') {
+        await field.fill(draft.text)
+        await page.getByRole('button',{name:'Send to First mate'}).click()
+        await page.getByText(/Delivery unconfirmed/).first().waitFor()
+        assert.equal(await field.inputValue(),draft.text)
+        assert.equal(await page.evaluate(()=>window.__press.acts.length),1)
+      } else {
+        assert.equal(step,'resume')
+        const log = page.locator('[data-exchange]:visible')
+        await log.getByText(/The API review and the restart test/).waitFor()
+        assert.equal(await log.locator('p').count(),2)
+        assert.equal(await field.inputValue(),'')
+        assert.equal(await page.evaluate(()=>window.__press.acts.length),0)
+      }
+      assert.deepEqual(await page.evaluate(()=>window.__press.errors),[])
+      await capture(page.locator('[data-home-hero]'))
+      console.error('PASS First mate from Home '+step)
+      return
+    }
     await page.locator(mission('development')).click()
     await page.locator('#group-voyage-review').click()
     await until(page,'journal-title')

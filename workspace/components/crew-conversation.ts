@@ -53,6 +53,7 @@ export type CrewReviews = {
 export type CrewRole = {
   offline?: boolean
   messagingOnly?: boolean
+  messageScope?: { voyage: string; workKey: string }
   conversation?: number
   recoveredDraft?: { voyage: string; workKey: string; conversation: number; text: string }
   assignment?: 'unknown' | 'vacant' | { harness: string; label: string }

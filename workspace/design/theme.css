@@ -2915,6 +2915,13 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .journey [data-voyage-chat] [data-crew-compose]:focus-within { outline:var(--pref-ring) solid var(--focus); }
 .development .journey:has([data-voyage-contact]) > h1 { margin-bottom:var(--talk-space-8); }
 .development .journey:has([data-voyage-contact]) > .voyage-goal { margin-top:0; }
+/* Home's scoped chat for a messaging-only First mate draws like the Voyage's. */
+.development [data-home-ask] [data-voyage-chat] header { display:flex; align-items:center; gap:var(--talk-space-8); background:transparent; padding:0; border:0; position:static; height:auto; }
+.development [data-home-ask] [data-voyage-chat] [data-crew-said]:empty { display:none; }
+.development [data-home-ask] [data-voyage-chat] textarea:focus-visible { outline:none; }
+.development [data-home-ask] [data-voyage-chat] [data-crew-compose]:focus-within { outline:var(--pref-ring) solid var(--focus); }
+.development [data-home-ask] [data-voyage-contact]:not(:empty) { margin-block:0; }
+.development [data-home-inbox-route] { margin:0; color:var(--ink-2); font-size:var(--talk-label); }
 .development .journey [data-columns] [data-progress-view] > h2 { margin-block:var(--talk-space-16) var(--talk-space-4); }
 .development .journey [data-current-work] { margin-block:0; gap:0; }
 .development .journey [data-current-work] button { justify-content:space-between; text-align:left; }

@@ -91,7 +91,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
         const x = p.journal.voyages.find(x => x.slug === slug)
         p.journal = { ...p.journal, voyage: { slug, title: x.title, status: x.status, recorded: x.recorded } }; return true },
       changed: sub('voyage-changed'), dismissed: sub('dismissed'),
-      ...(view ? { crew: { read: async () => structuredClone(p.crew), act: async r => { p.acts.push(r); if (dialogue) return window.sendDialogueDraft(r); if (p.changedRecipient) return {refused:'recipient_changed'}; if (p.defer) await new Promise(resolve => { window.finishSend = resolve }); return { ok: true } }, quit: async () => {}, changed: sub('crew') } } : {}) }
+      ...(view ? { crew: { read: async () => structuredClone(p.crew), act: async r => { p.acts.push(r); if (dialogue) return window.sendDialogueDraft(r); if (p.changedRecipient) return {refused:'recipient_changed'}; if (p.refused) return {refused:p.refused}; if (p.defer) await new Promise(resolve => { window.finishSend = resolve }); return { ok: true } }, quit: async () => {}, changed: sub('crew') } } : {}) }
     if (view) window.offlineVoyage.crew = permitted(window.offlineVoyage.crew)
   }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft })
   const page = await context.newPage()
@@ -714,6 +714,110 @@ if (require.main === module) (async () => {
       check('receipts '+width+': nothing sent',!(await pressed(page)).acts.length && !(await pressed(page)).sent?.length)
       await context.close()
     })
+    part('Home scoped inbox chat 1440', async () => {
+      const journal=showing([v('crew-conversations','Crew conversations','mission:development',{started:true})],
+        'crew-conversations',{workKey:'overview',steps:[{...going,title:'Recover replies after a restart'}],decisions:[]})
+      const topic={workKey:'overview',conversation:1}
+      const mate=crewRole('first-mate','First mate','idle',{running:false,conversation:1,offline:true,messagingOnly:true,
+        assignment:{harness:'Fixture',label:'Test'},messageScope:{voyage:'crew-conversations',workKey:'overview'},
+        thread:[{kind:'role',text:'Ready for questions about this Voyage.',topic}]})
+      const engineer=crewRole('engineer','Engineer','idle',{running:true,conversation:2,assignment:{harness:'Fixture',label:'Builder'}})
+      const {page,context}=await open(browser,{journal,theme:'midnight',crew:{state:'ready',roles:[mate,engineer]}})
+      const ask=page.locator('[data-home-ask]'), chat=ask.locator('[data-voyage-contact]'), field=chat.locator('textarea')
+      const fields=()=>page.locator('textarea[data-crew-composer]').count()
+      const acts=async()=>(await pressed(page)).acts
+      const sends=n=>page.waitForFunction(n=>window.__press.acts.length===n,n)
+      const toVoyage=async()=>{
+        if (!(await page.locator('#group-voyage-crew-conversations').isVisible())) await page.locator(mission('development')).click()
+        await page.locator('#group-voyage-crew-conversations').click()
+        await until(page,'journal-title')
+      }
+      await field.waitFor()
+      check('home inbox: First mate reads as a test inbox, never available or active',
+        (await page.locator('#home-crew-first-mate').innerText()).includes('Test inbox') &&
+        !/available|working|running|stopp|repl/i.test(await page.locator('#home-crew-first-mate').innerText()))
+      check('home inbox: one scoped field, no unscoped form, First mate only',await fields()===1 &&
+        await ask.locator(':scope > form').count()===0 && await chat.locator('option').count()===1 &&
+        await field.getAttribute('placeholder')==='Message First mate…' && await field.isEnabled())
+      await shoot(page,'home-scoped-inbox')
+      await field.fill('Draft from Home')
+      await toVoyage()
+      const voyageChat=page.locator('.journey [data-voyage-contact]')
+      await voyageChat.locator('textarea').waitFor()
+      check('home inbox: the draft follows to the Voyage, with no hidden copy left on Home',
+        await voyageChat.locator('textarea').inputValue()==='Draft from Home' && await fields()===1 &&
+        await ask.locator('textarea').count()===0)
+      await voyageChat.locator('select').selectOption({label:'Engineer'})
+      await voyageChat.locator('textarea[data-crew-composer=engineer]').waitFor()
+      await goHome(page)
+      await field.waitFor()
+      check('home inbox: Engineer picked in the Voyage never becomes Home’s recipient',
+        await chat.locator('option').count()===1 && await field.getAttribute('data-crew-composer')==='first-mate' &&
+        await field.inputValue()==='Draft from Home' && await fields()===1)
+      await field.press('Enter')
+      await sends(1)
+      let sent=await acts()
+      check('home inbox: Return sends once, scoped to this Voyage’s work and conversation',sent.length===1 &&
+        sent[0].action==='send' && sent[0].role==='first-mate' && sent[0].workKey==='overview' && sent[0].conversation===1 &&
+        sent[0].text==='Draft from Home',sent)
+      await page.waitForFunction(()=>document.querySelector('[data-home-ask] textarea')?.value==='')
+      await field.fill('Second from Home')
+      await chat.getByRole('button',{name:'Send to First mate'}).click()
+      await sends(2)
+      await page.waitForTimeout(100)
+      sent=await acts()
+      check('home inbox: Send presses once, never through the unscoped path',sent.length===2 && sent[1].workKey==='overview' &&
+        sent[1].conversation===1 && sent[1].text==='Second from Home',sent)
+      // A result that comes back after the owner moved on lands without reviving Home's field.
+      await page.evaluate(()=>{ window.__press.defer=true })
+      await page.waitForFunction(()=>document.querySelector('[data-home-ask] textarea')?.value==='')
+      await field.fill('Late reply check')
+      await field.press('Enter')
+      await sends(3)
+      await toVoyage()
+      await page.evaluate(()=>{ window.finishSend(); window.__press.defer=false })
+      await page.waitForTimeout(100)
+      check('home inbox: a late result while away leaves no field in Home',await ask.locator('textarea').count()===0 && await fields()===1)
+      await goHome(page)
+      await field.waitFor()
+      check('home inbox: back on Home, the confirmed message is gone from the field',await field.inputValue()==='' &&
+        !(await field.evaluate(el=>el.readOnly)) && (await acts()).length===3)
+      // Stale work: the selected Voyage now names other work than the role's scope.
+      await field.fill('Keep me')
+      await change(page,{...journal,revision:2,workKey:'review-b'})
+      await ask.locator('[data-home-inbox-route]').waitFor()
+      check('home inbox: stale work key offers no field and sends nothing',await ask.locator('textarea').count()===0 &&
+        await fields()===0 && (await acts()).length===3)
+      await change(page,{...journal,revision:3})
+      await field.waitFor()
+      check('home inbox: matching work again restores the unsent draft',await field.inputValue()==='Keep me' && await fields()===1)
+      await page.evaluate(r=>window.__press.setCrew({state:'ready',roles:[r]}),{...mate,messageScope:{voyage:'another-voyage',workKey:'overview'}})
+      await ask.locator('[data-home-inbox-route]').waitFor()
+      check('home inbox: a scope for another Voyage offers no field',await fields()===0 && (await acts()).length===3)
+      await page.evaluate(r=>window.__press.setCrew({state:'ready',roles:[r]}),mate)
+      await field.waitFor()
+      await page.evaluate(()=>{ window.__press.refused='work' })
+      await field.press('Enter')
+      await sends(4)
+      await chat.locator('[data-crew-said]').filter({hasText:'Work changed or unavailable'}).waitFor()
+      check('home inbox: a host refusal for stale work keeps the draft',await field.inputValue()==='Keep me')
+      await page.evaluate(()=>{ window.__press.refused=undefined })
+      // The standalone page reads the thread and points back to the scoped chat.
+      await page.locator('#home-crew-first-mate').click()
+      const rolePage=page.locator('[data-crew-page=first-mate]')
+      await rolePage.locator('[data-crew-inbox-route]').waitFor()
+      check('home inbox: role page keeps the thread readable without a send form or stop',
+        (await rolePage.innerText()).includes('Ready for questions about this Voyage.') && await fields()===0 &&
+        await rolePage.locator('form,[data-crew-stop]').count()===0 && (await rolePage.innerText()).includes('Test inbox'))
+      await shoot(page,'inbox-role-page')
+      await goHome(page)
+      await field.waitFor()
+      check('home inbox: back on Home, the draft is still there',await field.inputValue()==='Keep me' && await fields()===1 &&
+        (await acts()).length===4)
+      check('home inbox: no page errors',!(await pressed(page)).errors.length,(await pressed(page)).errors)
+      await context.close()
+    })
+
     part('Live session hold', async () => {
       const journal=showing([v('crew-conversations','Crew conversations','mission:development',{started:true})],
         'crew-conversations',{workKey:'private',steps:[{...going,title:'Review the proposed changes',assignment:{...going.assignment,holder:{role:'engineer'}}}],decisions:[]})
