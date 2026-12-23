@@ -1880,3 +1880,24 @@ test('plan dependencies require a matching current plan and unambiguous graph',a
   await check([steps[0],{...steps[1],needs:['nightly']},held])
   await check([steps[0],{...steps[1],status:'done'},held])
 })
+
+test('a handback\'s pictures are listed with it and open by ticket through the journal', async () => {
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d', 'hex'), Buffer.from('IHDR'), Buffer.alloc(32)])
+  fs.writeFileSync(join(repo, 'after.png'), png)
+  const shown = { ...d1back, refs: [{ kind: 'file', id: join(repo, 'after.png'), sha256: sha(png) },
+    { kind: 'file', id: join(base, 'outside.png'), sha256: sha(png) }] }
+  fixture({ entries: entries.map(x => x.id === d1back.id ? shown : x) }); mode('')
+  const { port, read, handlers } = await opened()
+  const { journal: v } = read()
+  const { media } = v.steps.find(x => x.id === 'd1').assignment.handback
+  assert.deepEqual(media.map(m => [m.name, m.kind, m.state]), [['after.png', 'image', 'ready'], ['outside.png', 'image', 'refused']])
+  assert.equal('media' in v.steps.find(x => x.id === 'r1').assignment.handback, false, 'None where none is named')
+  const load = ticket => handlers['journal-visual'](null, ticket)
+  assert.deepEqual(load(media[0].ticket), { state: 'ready', kind: 'image', src: 'data:image/png;base64,' + png.toString('base64') })
+  assert.equal(load(media[1].ticket).state, 'refused')
+  assert.equal(load('another'), null, 'Packaged evidence is not enrolled here')
+  mode('down')
+  await port.refresh()
+  assert.equal(load(media[0].ticket).state, 'unavailable', 'Nothing opens from a record that can\'t be read now')
+  fixture(); mode('')
+})

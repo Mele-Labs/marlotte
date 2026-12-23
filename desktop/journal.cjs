@@ -147,6 +147,7 @@ function checker(repo) {
   // The actual digest stays in the main process, including for a mismatch.
   check.observed = ref => [ref.hash, ['matches','changed'].includes(ref.hash) ? cache.get(ref.id)?.sha : undefined]
   check.forget = ids => { for (const id of ids) cache.delete(id) }
+  check.media = require('./result-media.cjs').open(repo)
   check.label = ref => ref.kind === 'file' && root && ref.id.startsWith(root + sep) ? ref.id.slice(root.length + 1) : undefined
   return check
 }
@@ -165,6 +166,12 @@ function fold(voyage, brief, journal, check) {
   // the work (run_by, accepted_by) is a claim and keeps its own field.
   const source = x => x ? { level: x.level, by: who(x.caller), agent: x.caller.startsWith('agent:'), at: x.recorded_at } : { level: null }
   const latest = (kind, test) => journal.all.filter(x => x.kind === kind && !superseded.has(x.id) && test(x.body)).at(-1)
+
+  // Listed only for a handback that names pictures or videos.
+  const media = back => {
+    const rows = check.media?.list(voyage.slug, { entry: back.id, refs: back.refs })
+    return rows?.length ? { media: rows } : {}
+  }
 
   function assignment(id) {
     const x = byId.get(id)
@@ -191,7 +198,7 @@ function fold(voyage, brief, journal, check) {
       entry: id, step: b.step, holder: b.holder, branch: b.branch, failed: outweighing(x), ...source(x),
       ...({ changed: { changed: true }, unknown: { unknown: true } }[basis(x)]),
       handback: back && { entry: back.id, seq: back.seq, outcome: back.body.outcome, claims: back.body.claims ?? [], commits: back.body.commits ?? [],
-        refs: refs(back.refs, check), ...source(back),
+        refs: refs(back.refs, check), ...media(back), ...source(back),
         ...(returned ? { returned: { reason: returned.body.reason, ...source(returned) } } : {}) },
       checks,
       accepted: accepted && { acceptedBy: accepted.body.accepted_by, judgment: accepted.body.judgment, ...source(accepted) },
@@ -877,9 +884,10 @@ async function open(pkg, handle, broadcast, options = {}) {
       finally { reading = false }
     })
   }
-  if (cfg.visuals) handle('journal-visual', (_,ticket) => {
+  if (cfg.visuals || cfg.repo) handle('journal-visual', (_,ticket) => {
     if (closed || (wanted && wanted!==view?.voyage?.slug)) return null
-    return require('./visual-evidence.cjs').load(cfg,view,ticket)
+    if (typeof ticket === 'string' && ticket.startsWith('result-')) return check.media.load(view,ticket)
+    return cfg.visuals ? require('./visual-evidence.cjs').load(cfg,view,ticket) : null
   })
   handle('journal-recheck', async (sender,ticket) => {
     revalidate()
