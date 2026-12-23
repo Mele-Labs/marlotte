@@ -1307,6 +1307,11 @@ async function start() {
     }
   })
   port.menu((id) => {
+    // Edit › Undo and Redo: the Page's own, or the text field's.
+    if (id === 'undo' || id === 'redo') {
+      if (!pages?.undo(id === 'redo')) document.execCommand(id)
+      return
+    }
     if (id === 'resume') {
       frozen = false
       editor.readOnly = blocked

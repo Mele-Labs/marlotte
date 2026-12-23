@@ -3503,6 +3503,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-page-editor] [data-page-block] select { order:1; opacity:0; flex:none; width:7em; color:var(--ink-2); font-size:var(--desk-label); }
 .development [data-page-editor] [data-page-block]:is(:hover,:focus-within) select { opacity:1; }
 .development [data-page-editor] [data-block-kind=Heading] textarea { font-size:1.25em; font-weight:600; }
+.development [data-page-block][data-block-kind=Bullet]::before { content:'•'; color:var(--ink-2); padding-left:var(--talk-space-4); }
 .development [data-page-editor] [data-block-kind=Quote] textarea { border-left:solid var(--divider); padding-left:var(--talk-space-10); }
 .development [data-page-versions] > div { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 16em), 1fr)); gap:var(--talk-space-24); margin-top:var(--talk-space-16); }
 .development [data-page-versions] article { min-width:0; border:0; padding:0; }

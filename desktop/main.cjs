@@ -374,7 +374,13 @@ async function start(root) {
             { role: 'close' },
           ],
         },
-        { role: 'editMenu' },
+        // A Page keeps its own undo, which the native one knows nothing of, so the window is asked.
+        crewHost?.hasPages ? {
+          label: 'Edit',
+          submenu: [action('Undo', 'Cmd+Z', 'undo'), action('Redo', 'Shift+Cmd+Z', 'redo'), { type: 'separator' },
+            ...['cut', 'copy', 'paste', 'pasteAndMatchStyle', 'delete', 'selectAll'].map(role => ({ role })), { type: 'separator' },
+            { label: 'Speech', submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] }],
+        } : { role: 'editMenu' },
         ...(pilot ? [pilot] : []),
         ...(crewHost?.menu ? [crewHost.menu(() => {
           const win = BrowserWindow.getFocusedWindow()

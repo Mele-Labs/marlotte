@@ -21,6 +21,7 @@ import { backHTML, conflictHTML, listTold, notSaved, pageRows, pageRowsHTML, pag
 const labels: Record<BlockKind, string> = {
   paragraph: 'Paragraph',
   heading: 'Heading',
+  bullet: 'Bullet',
   'to-do': 'To-do',
   quote: 'Quote',
 }
@@ -37,18 +38,80 @@ const button = (name: string, run: () => void) => {
   return b
 }
 
-// A title and its blocks, for the document `read` gives. Every edit goes through `write`.
-function writer(read: () => PageDocument, write: (doc: PageDocument) => void) {
+// A Page's own undo: the text before each change, with the caret on both sides of it.
+// The title's key is ''.
+type Place = { key: string; from: number; to: number }
+type Step = { doc: PageDocument; before: Place; after: Place }
+type Editing = { doc: PageDocument; past: Step[]; ahead: Step[] }
+const STEPS = 500, PAUSE = 1000
+// Typed at the start of a paragraph, these change its type.
+const typed: Record<string, BlockKind> = { '# ': 'heading', '- ': 'bullet', '[] ': 'to-do', '> ': 'quote' }
+
+// A title and its blocks. Every edit is one step of undo, or joins the typing before it.
+function writer(on: Editing, changed: () => void) {
   const title = element('input')
   title.placeholder = 'Untitled'
   title.setAttribute('aria-label', 'Page title')
-  title.value = read().title
-  title.oninput = () => write(renamePage(read(), title.value))
+  title.value = on.doc.title
   const body = element('div')
-  // Focus goes to the start of a block, or to `at` within it.
-  function render(focus?: string, at = 0) {
+  let run: { key: string; kind: string; at: number; time: number } | undefined
+  let composing = false
+  function change(doc: PageDocument, before: Place, after: Place, joins = false) {
+    if (joins && on.past.length) on.past.push({ ...on.past.pop()!, after })
+    else on.past.push({ doc: on.doc, before, after })
+    if (on.past.length > STEPS) on.past.shift()
+    on.ahead = []
+    on.doc = doc
+    changed()
+  }
+  function step(from: Step[], to: Step[], side: 'before' | 'after') {
+    const last = composing ? undefined : from.pop()
+    if (!last) return
+    to.push({ ...last, doc: on.doc })
+    // Keys are never used twice, even for a block that undo took away.
+    on.doc = { ...last.doc, next: Math.max(last.doc.next, on.doc.next) }
+    title.value = on.doc.title
+    render(last[side])
+    changed()
+  }
+  const undo = () => step(on.past, on.ahead, 'before')
+  const redo = () => step(on.ahead, on.past, 'after')
+  // A change of structure is always its own step.
+  function shape(doc: PageDocument, before: Place, after: Place) {
+    change(doc, before, after)
+    render(after)
+  }
+  function listen(field: HTMLInputElement | HTMLTextAreaElement, key: string, edit: (text: string) => PageDocument, then?: (e: InputEvent) => void) {
+    const at = (): Place => ({ key, from: field.selectionStart ?? 0, to: field.selectionEnd ?? 0 })
+    let before = at(), first = false
+    field.addEventListener('beforeinput', (ev) => {
+      const e = ev as InputEvent
+      if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
+        e.preventDefault()
+        ;(e.inputType === 'historyUndo' ? undo : redo)()
+      } else if (!composing) before = at()
+    })
+    // Text composed with an input method is one step, however many keys it took.
+    field.addEventListener('compositionstart', () => { composing = first = true; before = at() })
+    field.addEventListener('compositionend', () => { composing = false; run = undefined })
+    field.addEventListener('input', (ev) => {
+      const e = ev as InputEvent, kind = e.inputType, now = at()
+      const joins = composing ? !first : !!run && run.key === key && run.kind === kind &&
+        before.from === before.to && before.from === run.at && e.timeStamp - run.time < PAUSE
+      first = false
+      run = !composing && (kind === 'insertText' || kind.startsWith('deleteContent')) ? { key, kind, at: now.from, time: e.timeStamp } : undefined
+      change(edit(field.value), before, now, joins)
+      before = now
+      if (!composing) then?.(e)
+    })
+  }
+  // The caret goes to `at` when it is given.
+  function render(at?: Place) {
+    run = undefined
     body.replaceChildren()
-    for (const [i, b] of read().blocks.entries()) {
+    for (const [i, b] of on.doc.blocks.entries()) {
+      const text = () => on.doc.blocks[i].text
+      const place = (from: number): Place => ({ key: b.key, from, to: from })
       const line = element('div')
       line.dataset.pageBlock = b.key
       line.dataset.blockKind = labels[b.kind]
@@ -56,16 +119,17 @@ function writer(read: () => PageDocument, write: (doc: PageDocument) => void) {
       picker.setAttribute('aria-label', 'Block ' + (i + 1) + ' type')
       for (const kind of kinds) picker.add(new Option(labels[kind], labels[kind]))
       picker.value = labels[b.kind]
-      picker.onchange = () => {
-        write(changeBlock(read(), b.key, kinds[picker.selectedIndex], read().blocks[i].text))
-        render(b.key)
-      }
+      picker.onchange = () => shape(changeBlock(on.doc, b.key, kinds[picker.selectedIndex], text()), place(text().length), place(text().length))
       const field = element('textarea')
       field.rows = 1
-      field.placeholder = b.kind === 'paragraph' ? 'Start writing…' : labels[b.kind]
+      field.placeholder = b.kind === 'paragraph' ? 'Start writing…' : b.kind === 'bullet' ? 'List item' : labels[b.kind]
       field.setAttribute('aria-label', labels[b.kind] + ' ' + (i + 1))
       field.value = b.text
-      field.oninput = () => write(changeBlock(read(), b.key, b.kind, field.value))
+      listen(field, b.key, (value) => changeBlock(on.doc, b.key, b.kind, value), (e) => {
+        const mark = field.value.slice(0, field.selectionStart), kind = typed[mark]
+        if (b.kind === 'paragraph' && e.inputType === 'insertText' && e.data === ' ' && kind)
+          shape(changeBlock(on.doc, b.key, kind, field.value.slice(mark.length)), place(mark.length), place(0))
+      })
       field.onkeydown = (e) => {
         if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
         const { selectionStart: start, selectionEnd: end, value } = field
@@ -74,15 +138,16 @@ function writer(read: () => PageDocument, write: (doc: PageDocument) => void) {
         const down = start === value.length ? beside('ArrowDown', 1) : undefined
         if (e.key === 'Enter') {
           e.preventDefault()
-          const left = changeBlock(read(), b.key, b.kind, value.slice(0, start))
-          write(insertBlock(left, i + 1, b.kind === 'to-do' ? 'to-do' : 'paragraph', value.slice(end)))
-          render(read().blocks[i + 1].key)
+          const listed = b.kind === 'to-do' || b.kind === 'bullet', now = { key: b.key, from: start, to: end }
+          // An empty item ends its list.
+          if (listed && !value) return shape(changeBlock(on.doc, b.key, 'paragraph', ''), now, now)
+          const doc = insertBlock(changeBlock(on.doc, b.key, b.kind, value.slice(0, start)), i + 1, listed ? b.kind : 'paragraph', value.slice(end))
+          shape(doc, now, { key: doc.blocks[i + 1].key, from: 0, to: 0 })
         } else if (e.key === 'Backspace' && !start && !end && i) {
           // At its start, a block joins the one before it.
           e.preventDefault()
-          const before = read().blocks[i - 1]
-          write(removeBlock(value ? changeBlock(read(), before.key, before.kind, before.text + value) : read(), b.key))
-          render(before.key, before.text.length)
+          const last = on.doc.blocks[i - 1], from = last.text.length
+          shape(removeBlock(value ? changeBlock(on.doc, last.key, last.kind, last.text + value) : on.doc, b.key), place(0), { key: last.key, from, to: from })
         } else if (up || down) {
           e.preventDefault()
           ;(up ?? down)!.focus()
@@ -94,18 +159,22 @@ function writer(read: () => PageDocument, write: (doc: PageDocument) => void) {
         check.type = 'checkbox'
         check.checked = b.done
         check.setAttribute('aria-label', 'Completed task ' + (i + 1))
-        check.onchange = () =>
-          write(changeBlock(read(), b.key, b.kind, read().blocks[i].text, check.checked))
+        check.onchange = () => {
+          run = undefined
+          change(changeBlock(on.doc, b.key, b.kind, text(), check.checked), place(text().length), place(text().length))
+        }
         line.append(check)
       }
       line.append(field)
       body.append(line)
-      if (focus === b.key) {
-        field.focus()
-        field.setSelectionRange(at, at)
-      }
+    }
+    if (at) {
+      const field = at.key ? [...body.children].find((x) => (x as HTMLElement).dataset.pageBlock === at.key)?.querySelector('textarea') : title
+      field?.focus()
+      field?.setSelectionRange(at.from, at.to)
     }
   }
+  listen(title, '', (value) => renamePage(on.doc, value))
   title.onkeydown = (e) => {
     if (e.key === 'Enter' && !e.isComposing) {
       e.preventDefault()
@@ -113,10 +182,16 @@ function writer(read: () => PageDocument, write: (doc: PageDocument) => void) {
     }
   }
   render()
-  return { title, body, render }
+  const add = button('+ Add block', () => {
+    const doc = insertBlock(on.doc, on.doc.blocks.length, 'paragraph'), last = on.doc.blocks.at(-1)
+    shape(doc, last ? { key: last.key, from: last.text.length, to: last.text.length } : { key: '', from: 0, to: 0 }, { key: doc.blocks.at(-1)!.key, from: 0, to: 0 })
+  })
+  return { title, body, add, undo, redo }
 }
+// ⌘Z, or ⇧⌘Z for redo.
+const undoKey = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && !e.altKey && !e.isComposing && e.key.toLowerCase() === 'z'
 
-type Page = { id: string; doc: PageDocument; source: string }
+type Page = Editing & { id: string; source: string }
 // Without a Pages host: drafts in this window only.
 export function pageDrafts(root: HTMLElement, tools: HTMLElement) {
   const sheet = element('dialog')
@@ -133,6 +208,12 @@ export function pageDrafts(root: HTMLElement, tools: HTMLElement) {
   const info = element('p', 'Drafts stay in this window only. Copy your work before quitting. Nothing is sent.')
   const pages: Page[] = []
   let selected: Page | undefined
+  let steps: { undo(): void; redo(): void } | undefined
+  sheet.addEventListener('keydown', (e) => {
+    if (e.target === search || !steps || !undoKey(e)) return
+    e.preventDefault()
+    ;(e.shiftKey ? steps.redo : steps.undo)()
+  })
   function index() {
     const q = search.value.trim().toLowerCase()
     list.replaceChildren()
@@ -155,10 +236,8 @@ export function pageDrafts(root: HTMLElement, tools: HTMLElement) {
     selected = page
     area.dataset.localPage = page.id
     index()
-    const { title, body, render } = writer(() => page.doc, (doc) => {
-      page.doc = doc
-      index()
-    })
+    const { title, body, add, ...own } = writer(page, index)
+    steps = own
     const copy = button('Select Markdown', () => {
       const text = element('textarea')
       text.readOnly = true
@@ -177,6 +256,7 @@ export function pageDrafts(root: HTMLElement, tools: HTMLElement) {
       ]
         .filter(Boolean)
         .join('\n\n')
+      steps = undefined
       area.replaceChildren(
         button('Back to page', () => open(page)),
         text,
@@ -186,10 +266,6 @@ export function pageDrafts(root: HTMLElement, tools: HTMLElement) {
     })
     area.replaceChildren(title)
     if (page.source) area.append(element('small', page.source))
-    const add = button('+ Add block', () => {
-      page.doc = insertBlock(page.doc, page.doc.blocks.length, 'paragraph')
-      render(page.doc.blocks.at(-1)!.key)
-    })
     area.append(body, add, copy)
     if (!sheet.open) sheet.showModal()
     if (page.doc.title) body.querySelector('textarea')?.focus()
@@ -197,7 +273,7 @@ export function pageDrafts(root: HTMLElement, tools: HTMLElement) {
   }
   function create(title = '', source = '') {
     search.value = ''
-    const page = { id: crypto.randomUUID(), source, doc: insertBlock(newPage('draft', title), 0, 'paragraph') }
+    const page = { id: crypto.randomUUID(), source, doc: insertBlock(newPage('draft', title), 0, 'paragraph'), past: [], ahead: [] }
     pages.unshift(page)
     open(page)
   }
@@ -227,11 +303,10 @@ export function pageDrafts(root: HTMLElement, tools: HTMLElement) {
 
 // One Page being written. `saved` is the text of the revision it stands on, unknown for a
 // draft reopened from this Mac. `kept` is the text last kept on this Mac.
-type Writing = {
+type Writing = Editing & {
   id: string
   page: string | null
   base: number
-  doc: PageDocument
   saved?: string
   kept?: string
   // This Mac may hold a draft of it.
@@ -251,9 +326,12 @@ const dirty = (w: Writing) => w.pending || !!w.conflict || w.saved !== textOf(w)
 const safe = (w: Writing) => !w.sending && (!dirty(w) || w.kept === textOf(w))
 const sent = ({ id, page, base, doc }: Writing): PageDraft => ({ id, page, base, title: doc.title, parts: pageParts(doc) })
 const settle = (w: Writing, page: string | null, base: number, ids: Map<string, string | null>) => {
+  const moved = w.page !== page || w.base !== base
   w.page = page
   w.base = base
-  w.doc = settlePage(w.doc, ids)
+  w.doc = settlePage(w.doc, ids, moved)
+  // Undoing past a save gives text for the revision it now stands on.
+  for (const steps of [w.past, w.ahead]) for (const s of steps) s.doc = settlePage(s.doc, ids, moved)
 }
 const KEEP = 400
 
@@ -283,6 +361,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   let list: PageList | undefined
   let asked = 0, turn = 0
   let refreshStatus = () => {}
+  let steps: { undo(): void; redo(): void } | undefined
 
   // Drafts are kept one at a time, in order.
   let keeping = Promise.resolve()
@@ -382,6 +461,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     return w.page ? 'Saved' : ''
   }
   function drawPage(w: Writing, focus: boolean) {
+    steps = undefined
     const box = element('div')
     const bar = element('div')
     bar.dataset.pagesBar = ''
@@ -427,18 +507,12 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       pane.replaceChildren(box)
       if (focus) choice.querySelector<HTMLElement>('h1')!.focus({ preventScroll: true })
     } else {
-      const { title, body, render } = writer(() => w.doc, (doc) => {
-        w.doc = doc
+      const { title, body, add, ...own } = writer(w, () => {
         w.note = ''
         soon(w)
         refreshStatus()
       })
-      const add = button('+ Add block', () => {
-        w.doc = insertBlock(w.doc, w.doc.blocks.length, 'paragraph')
-        render(w.doc.blocks.at(-1)!.key)
-        soon(w)
-        refreshStatus()
-      })
+      steps = own
       add.dataset.add = ''
       box.append(title, body, add)
       pane.replaceChildren(box)
@@ -488,7 +562,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   const blank = (doc: PageDocument) => (doc.blocks.length ? doc : insertBlock(doc, 0, 'paragraph'))
   function writing(v?: PageVersion): Writing {
     const doc = blank(v ? restorePage(v.ship, v.title, v.paragraphs.map((p) => ({ key: p.id, ...p }))) : newPage('draft'))
-    const w: Writing = { id: crypto.randomUUID(), page: v?.page ?? null, base: v?.revision ?? 0, doc, filed: false, note: '', failed: false, pending: false }
+    const w: Writing = { id: crypto.randomUUID(), page: v?.page ?? null, base: v?.revision ?? 0, doc, past: [], ahead: [], filed: false, note: '', failed: false, pending: false }
     w.saved = textOf(w)
     return w
   }
@@ -502,6 +576,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     const w = shown
     shown = undefined
     refreshStatus = () => {}
+    steps = undefined
     if (!w) return
     clearTimeout(timer)
     void keep(w)
@@ -600,7 +675,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     }
     const { draft: d, pending, conflict } = said
     const doc = blank(restorePage('draft', d.title, d.parts))
-    const w: Writing = { ...d, doc, filed: true, note: '', failed: false, pending, conflict: conflict ?? undefined }
+    const w: Writing = { ...d, doc, past: [], ahead: [], filed: true, note: '', failed: false, pending, conflict: conflict ?? undefined }
     w.kept = textOf(w)
     show(w)
   }
@@ -634,6 +709,14 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     }
   }
   link.onclick = () => void visit()
+  // The Page shown takes ⌘Z, unless the caret is in some other text field.
+  function undo(again: boolean) {
+    const at = document.activeElement
+    if (!steps || root.querySelector('dialog[open]') || pane.closest('[inert]') || (at && !pane.contains(at) && at.matches('input,textarea,[contenteditable]'))) return false
+    ;(again ? steps.redo : steps.undo)()
+    return true
+  }
+  document.addEventListener('keydown', (e) => { if (!e.defaultPrevented && undoKey(e) && undo(e.shiftKey)) e.preventDefault() })
   // Another page shown, by any route, puts Pages away with its text kept.
   const away = new MutationObserver(() => {
     if (pane.hidden || others.every((el) => el.hidden)) return
@@ -647,7 +730,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   for (const el of others) away.observe(el, { attributes: true, attributeFilter: ['hidden'] })
   window.addEventListener('focus', () => { if (!pane.hidden && !shown) void refresh() })
   return {
-    create, openPage,
+    create, openPage, undo,
     // Nothing typed after the last keep can be lost to a quit.
     async close() {
       pane.inert = true
