@@ -116,3 +116,11 @@ In the local desktop rehearsal, the selected role and portrait identify incoming
 Run the socket check above and compare `socket-phone.png` with `socket-recovered.png`. Both show the same conversation after the first outage. The API and restart answers are scripted. No product test was requested or executed by the chat.
 
 In Voyage, Home and the full crew chat, Send is an inline text action with no filled shape. Keep the recipient in the accessible name. At phone width its target measures at least 44 by 44 CSS pixels. Hover underlines the text and keyboard focus remains visible.
+
+## Check a large Voyage before messaging
+
+The brief is a bounded summary. A long Voyage can lose steps, assignments and handbacks from the end of each list in the brief even when the desktop read every journal page. For messaging, the desktop compares the brief with the active records at the same journal position. It checks the plan entry, step IDs and states, open assignments, requested decisions and handbacks in Engine order. Assignment labels in the brief have an 80 character limit. Only the exact Engine shortening is valid, and identity still comes from the entry ID.
+
+An omitted decision, a partial read, mismatched counts or changed references keep messaging unavailable. Reconciliation retains the omission notice and provides no evidence, review or execution authority. Replacing a plan retires existing conversation and step pins even when the revision number stays the same. Local drafts tied to an earlier pin must never be sent under the new plan.
+
+Run `node --test --test-name-pattern='bounded brief|plan entry replacement' desktop/tests/journal.cjs` to check both successful reconstruction and refusal cases. A valid work key identifies the work being discussed. It says nothing about who holds the recipient role or whether that session can receive messages.

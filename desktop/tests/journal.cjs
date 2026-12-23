@@ -1549,3 +1549,70 @@ test('the status stage pins the Ship, never returns a raw roster or reads with c
   assert.equal(await check(sender),null)
   mode('')
 })
+
+test('a bounded brief permits conversation only after exact reconciliation with all journal pages', async()=>{
+  mode('')
+  const label='⚓'+'📘'.repeat(78)
+  const long={...d1,body:{...d1.body,step:label+' finish the migration'}}
+  const full=entries.map(x=>x===d1?long:x)
+  const shortened={...brief,plan:{...brief.plan,steps:steps.slice(0,2)},
+    assignments:[{...brief.assignments[0],step:label+'…'}],
+    omitted:{...brief.omitted,steps:1,handbacks:1}}
+  fixture({brief:shortened,entries:full})
+  const {port,read}=await opened()
+  try {
+    const v=read().journal
+    assert.equal(v.reconciled,true)
+    assert.equal(v.omitted,2)
+    assert.equal(v.steps.length,3)
+    assert.equal(v.earlier[0].assignment.entry,d1.id)
+    assert.ok((await port.pinMessage(v.workKey))())
+    assert.match(journalHTML(v),/data-voyage-contact/)
+    assert.doesNotMatch(journalHTML(v),/data-file-suite|data-local-change/)
+    for (const patch of [
+      {omitted:{...shortened.omitted,handbacks:2}},
+      {omitted:{...shortened.omitted,decisions:1}},
+      {assignments:[{...shortened.assignments[0],step:label+'?'}]},
+      {assignments:[{...shortened.assignments[0],entry:r1.id}]},
+      {plan:{...shortened.plan,steps:[steps[1],steps[0]]}},
+      {handbacks:[{...shortened.handbacks[0],assignment:r1.id}]},
+      {decisions:[...brief.decisions].reverse()}
+    ]) {
+      fixture({brief:{...shortened,...patch},entries:full})
+      await port.refresh()
+      assert.equal(read().journal.workKey,undefined)
+      assert.equal(await port.pinMessage(v.workKey),undefined)
+      assert.doesNotMatch(journalHTML(read().journal),/data-voyage-contact/)
+    }
+    fixture({brief:shortened,entries:full.slice(1)})
+    await port.refresh()
+    assert.equal(read().journal.workKey,undefined)
+  } finally {fixture()}
+})
+
+test('a plan entry replacement at the same revision retires both conversation pins', async()=>{
+  mode('')
+  const compact={...brief,plan:{...brief.plan,steps:steps.slice(0,2)},omitted:{...brief.omitted,steps:1,handbacks:1}}
+  fixture({brief:compact})
+  const {port,read}=await opened()
+  try {
+    const before=read().journal
+    const work=await port.pinMessage(before.workKey)
+    const step=await port.pinMessage(before.steps[1].messageKey)
+    assert.ok(work() && step())
+    const changed=steps.map(s=>s.id==='d1'?{...s,outcome:'An entirely new goal'}:s)
+    const next={...plan,id:'ve_789',seq:summary.through+1,body:{...plan.body,steps:changed}}
+    const state={...summary,entries:entries.length+1,through:next.seq}
+    fixture({voyages:[state],entries:[...entries,next],brief:{...compact,voyage:state,
+      plan:{...compact.plan,entry:next.id,steps:changed.slice(0,2)}}})
+    await port.refresh()
+    const after=read().journal
+    assert.equal(after.revision,before.revision)
+    assert.equal(after.reconciled,true)
+    assert.ok(after.workKey && after.workKey!==before.workKey)
+    assert.ok(after.steps[1].messageKey && after.steps[1].messageKey!==before.steps[1].messageKey)
+    assert.equal(work(),false)
+    assert.equal(step(),false)
+    assert.equal(await port.pinMessage(before.workKey),undefined)
+  } finally {fixture()}
+})

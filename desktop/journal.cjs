@@ -329,7 +329,7 @@ function oldestAsk(v, brief) {
 const consistent = new WeakMap()
 const consistentReports = new WeakSet()
 const checkArchives = new WeakMap()
-const messageSteps = new WeakSet()
+const messageSteps = new WeakMap() // validated steps → immutable plan entry, or null when unplanned
 // Reuse the observer's read. Only display text crosses to the renderer.
 // Never derive a destination or runnable action from a historical reference.
 function pastRecord(slug, brief, pages) {
@@ -364,6 +364,37 @@ function pastRecord(slug, brief, pages) {
   return { rows, judgments }
 }
 
+// The Engine trims the tail of each brief list to fit its byte budget.
+// For conversation scope only, account for each trimmed row against a
+// complete, ordered journal at the same revision. Never infer a missing
+// decision, or use this reconstruction to grant review or execution.
+function reconcilesWork(brief, all) {
+  const o = brief.omitted
+  if (!brief.plan || o.decisions !== 0 || Object.values(o).some(n=>!Number.isSafeInteger(n) || n < 0)) return false
+  const replaced = new Set(all.map(x=>x.supersedes).filter(Boolean))
+  const positions = new Map(all.map(x=>[x.id,x.seq]))
+  if (all.some(x=>x.supersedes && !(positions.get(x.supersedes)<x.seq))) return false
+  const live = all.filter(x=>!replaced.has(x.id)).reverse()
+  const plans = live.filter(x=>x.kind==='plan')
+  const latest = plans.reduce((a,x)=>!a || x.body.revision>a.body.revision ? x : a, null)
+  if (latest?.id!==brief.plan.entry || latest.body.revision!==brief.plan.revision ||
+      !Array.isArray(latest.body.steps) || new Set(latest.body.steps.map(x=>x.id)).size!==latest.body.steps.length) return false
+  const accepted = new Set(live.filter(x=>x.kind==='acceptance').map(x=>x.body.assignment))
+  const assignments = live.filter(x=>x.kind==='assignment')
+  const ids = new Set(assignments.map(x=>x.id))
+  const reports = live.filter(x=>x.kind==='handback')
+  if (reports.some(x=>!ids.has(x.body.assignment) || positions.get(x.body.assignment)>=x.seq)) return false
+  // A-009 brief v1 cuts labels at 80 Unicode scalar values. Compare
+  // the exact projection only after the immutable entry ID matches.
+  const label = word => [...word].length > 80 ? [...word].slice(0,79).join('')+'…' : word
+  const same = (rows,short,n,match) => rows.length===short.length+n && short.every((x,i)=>match(rows[i],x))
+  return same(latest.body.steps,brief.plan.steps,o.steps,(x,y)=>x.id===y.id && x.status===y.status) &&
+    same(assignments.filter(x=>!accepted.has(x.id)),brief.assignments,o.assignments,
+      (x,y)=>x.id===y.entry && label(x.body.step)===y.step && label(x.body.holder.role)===y.holder?.role) &&
+    same(reports,brief.handbacks,o.handbacks,(x,y)=>x.id===y.entry && x.body.assignment===y.assignment) &&
+    same(live.filter(x=>x.kind==='decision' && x.body.status==='requested'),brief.decisions,0,(x,y)=>x.id===y.entry)
+}
+
 async function observe(binding, check, chosen, proof) {
   if (chosen === undefined) chosen = (await choose(binding)).chosen
   if (!chosen) return { state: 'empty' }
@@ -390,9 +421,15 @@ async function observe(binding, check, chosen, proof) {
       all.length === brief.voyage.entries && all.at(-1)?.seq === v.through &&
       new Set(all.map(x=>x.id)).size === all.length &&
       all.every((x,i)=>x.voyage === v.slug && x.seq > (all[i-1]?.seq ?? 0)) &&
-      Object.values(brief.omitted).every(n=>n === 0) &&
       (brief.plan ? all.some(x=>x.kind === 'plan' && x.id === brief.plan.entry && x.body.revision === result.revision)
         : !all.some(x=>x.kind === 'plan'))) {
+    if (!Object.values(brief.omitted).every(n=>n === 0)) {
+      if (result.omitted>0 && reconcilesWork(brief,all)) {
+        result.reconciled = true
+        messageSteps.set(result.steps,brief.plan?.entry ?? null)
+      }
+      return result
+    }
     // The brief includes earlier unaccepted assignments, even on a retired
     // step. Validate their records too, without treating them as current work.
     const records = new Map(all.map(x=>[x.id,x]))
@@ -402,7 +439,7 @@ async function observe(binding, check, chosen, proof) {
     }) && brief.assignments.every(a=>{
       const x = records.get(a.entry)
       return x?.kind === 'assignment' && x.body.step === a.step && x.body.holder?.role === a.holder?.role
-    })) messageSteps.add(result.steps)
+    })) messageSteps.set(result.steps,brief.plan?.entry ?? null)
     if (!brief.plan) return result
     for (const row of result.steps) {
       const a = row.assignment
@@ -495,14 +532,14 @@ async function open(pkg, handle, broadcast, options = {}) {
   // Local draft identity only. A role conversation is still Ship-wide. Never
   // send this key, the assignment or evidence to the provider as message text.
   function workKey() {
-    if (closed || view?.state !== 'ready' || view.lost || view.partial || view.omitted ||
+    if (closed || view?.state !== 'ready' || view.lost || view.partial || (view.omitted && !view.reconciled) ||
         view.voyage.status !== 'open' || (wanted && wanted !== view.voyage.slug)) return
     if (!messageSteps.has(view.steps)) return
     const steps = view.steps.map(s=>{
       const a = s.assignment, h = a?.handback
       return [s.id,s.status,a?.entry,h?.entry,h?.commits,!!h?.returned,!!a?.accepted]
     })
-    return createHash('sha256').update(JSON.stringify([view.voyage.slug,view.revision,steps])).digest('hex')
+    return createHash('sha256').update(JSON.stringify([view.voyage.slug,view.revision,messageSteps.get(view.steps),steps])).digest('hex')
   }
   // A one-step plan shares the Voyage exchange. On longer plans the
   // same role can be discussing more than one step in the same session.
@@ -668,7 +705,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   }, () => refresh(true), () => { if (!closed) broadcast('voyage-changed') }, undefined,
   {read: () => history.read(recorded()), save: history.save})
   function eligibility(v) {
-    return v?.state === 'ready' ? [messageSteps.has(v.steps), ...v.steps.map(row => consistentReports.has(row.assignment))] : []
+    return v?.state === 'ready' ? [messageSteps.has(v.steps),messageSteps.get(v.steps), ...v.steps.map(row => consistentReports.has(row.assignment))] : []
   }
   async function refresh(full = false) {
     clearTimeout(timer)

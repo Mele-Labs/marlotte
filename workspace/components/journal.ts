@@ -80,6 +80,7 @@ export type JournalView =
       visuals?: {ticket:string; title:string; seq:number; journal:number; kind:'image'|'video'}[]
       handoff?: Source & { from: string; next: string; inFlight: string[]; questions: string[] }
       omitted: number
+      reconciled?: boolean
       partial: boolean
       voyages?: Listed[]
       // Present only when this app may record the owner's answers.
@@ -1227,7 +1228,7 @@ function changeStatus(v: Ready, s: Step) {
 
 function crewReview(v: Ready): string {
   const review = v.crewReview
-  if (v.lost || v.partial || v.omitted) return ''
+  if (v.lost || v.partial || (v.omitted && !(v.reconciled && v.workKey))) return ''
   if (!review) return v.workKey && v.voyage.status === 'open'
     ? `<div data-saved-review="${e(v.voyage.slug)}" hidden></div>` : ''
   if (review.voyage !== v.voyage.slug) return ''
@@ -1255,7 +1256,7 @@ function crewReview(v: Ready): string {
 }
 
 function contact(v: Ready, step?: Step): string {
-  if (!v.workKey || v.lost || v.partial || v.omitted || v.voyage.status !== 'open') return ''
+  if (!v.workKey || v.lost || v.partial || (v.omitted && !v.reconciled) || v.voyage.status !== 'open') return ''
   const target = step ?? (v.steps.length === 1 ? v.steps[0] : undefined)
   return `<div data-voyage-contact="${e(v.voyage.slug)}" data-work-key="${e(target?.messageKey ?? v.workKey)}" data-draft-step="${e(target?.id ?? '')}"></div>`
 }
