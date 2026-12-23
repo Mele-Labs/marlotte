@@ -18,6 +18,9 @@ compile_error!("a test addon has no release build");
 #[cfg(all(feature = "messaging-review", feature = "disposable-desktop"))]
 compile_error!("connection review requires a sealed non-disposable build");
 
+#[cfg(all(feature = "messaging-dialogue", feature = "disposable-desktop"))]
+compile_error!("enrolled messaging cannot use disposable desktop");
+
 mod credential;
 use marlotte_approvals::Approvals;
 use marlotte_crew_bridge::{install_desktop, NativeCrew};

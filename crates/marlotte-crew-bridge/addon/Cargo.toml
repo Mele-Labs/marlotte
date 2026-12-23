@@ -18,6 +18,8 @@ unsafe_code = "forbid"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(crew_messaging)"] }
 
 [features]
+# Local pilot only. Independent of claim comparison and never enabled by default.
+messaging-dialogue = ["marlotte-crew-bridge/messaging-dialogue"]
 # Off by default. For a separately reviewed, sealed build only.
 messaging-review = ["marlotte-crew-bridge/messaging-review"]
 # scripts/check-opener-native only. The addon then opens a disposable fixture and never the dogfood

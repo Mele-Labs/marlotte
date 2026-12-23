@@ -88,4 +88,29 @@ async function connect(host,voyage,role,{binding,epoch}){
   }
   return Object.freeze(transport)
 }
-module.exports={connect,recipient}
+// Build the target in main, before registering renderer handlers. Revalidate
+// the original work and enrollment across both asynchronous native calls.
+async function prepare({host,journal,storage,voyage,name,conversation,current}){
+  storage=Object.freeze({...storage})
+  const {ship,home,hostDir,repo,worktrees}=storage
+  const title=name==='engineer'?'Engineer':name==='first-mate'?'First mate':undefined
+  const workKey=journal.dialogueKey()
+  const valid=()=>current()===true && journal.dialogueKey()===workKey
+  function check(){
+    require('./crew-state.cjs').verify(storage)
+    if(!valid() || host.matches(ship,home,hostDir,repo,worktrees)!==true)
+      throw Error('Conversation unavailable')
+  }
+  if(!title || typeof voyage!=='string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(voyage) ||
+     !Number.isSafeInteger(conversation) || conversation<1 ||
+     typeof workKey!=='string' || !/^[a-f0-9]{64}$/.test(workKey))
+    throw Error('Conversation unavailable')
+  check()
+  const person=await recipient(host,name)
+  check()
+  const transport=await connect(host,voyage,name,person)
+  check()
+  return Object.freeze({...person,ship,voyage,name,title,conversation,roleHistory:true,
+    workKey,storage,current:valid,transport})
+}
+module.exports={connect,recipient,prepare}

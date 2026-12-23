@@ -1,0 +1,33 @@
+#!/bin/sh
+# Check the actual desktop addon without a Ship seal or a running Engine.
+set -eu
+cd "$(dirname "$0")/.."
+unset MARLOTTE_BRIDGE_HOME MARLOTTE_BRIDGE_SHIP MARLOTTE_BRIDGE_REPO
+unset CARGO_BUILD_TARGET CARGO_ENCODED_RUSTFLAGS
+export RUSTFLAGS="--cfg crew_messaging"
+base=$(mktemp -d /private/tmp/d21-addon-XXXXXX)
+trap 'rm -rf "$base"' EXIT
+build(){
+  scripts/heavy cargo build --offline --locked -j 2 --target-dir "$base/target" \
+    --manifest-path crates/marlotte-crew-bridge/addon/Cargo.toml "$@"
+}
+check(){
+  cp "$base/target"/debug/libmarlotte_crew_addon.dylib "$base/$1.node"
+  node - "$base/$1.node" "$1" <<'JS'
+const assert=require('node:assert/strict')
+const addon=require(process.argv[2])
+const enabled=process.argv[3]==='pilot'
+for(const name of ['dialogueRecipient','ownerDialogue'])
+  assert.equal(typeof addon.NativeCrew.prototype[name],enabled?'function':'undefined')
+assert.equal(typeof addon.NativeCrew.prototype.reviewMessaging,'undefined')
+assert.throws(()=>addon.takeDesktop())
+console.log('PASS',process.argv[3],'expected messaging surface and unsealed startup refused')
+JS
+}
+build
+check default
+build --features messaging-dialogue
+check pilot
+if build --features messaging-dialogue,disposable-desktop >"$base/mixed.log" 2>&1; then exit 1; fi
+grep -F 'error: enrolled messaging cannot use disposable desktop' "$base/mixed.log" >/dev/null
+echo 'PASS mixed enrollment rejected'

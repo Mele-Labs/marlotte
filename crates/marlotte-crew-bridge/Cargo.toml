@@ -10,6 +10,8 @@ description = "Main-process Node bindings for the desktop crew host"
 workspace = true
 
 [features]
+# Local pilot only. Independent of claim comparison and never enabled by default.
+messaging-dialogue = []
 messaging-review = []
 messaging-rehearsal = ["marlotte-approvals/disposable-desktop"]
 default = []

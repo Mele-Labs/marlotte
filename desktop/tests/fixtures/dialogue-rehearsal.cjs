@@ -90,9 +90,27 @@ exports.target=async(storage,journal)=>{
   const seat=await ask('start','SEAT ')
   if(native)assert.equal(seat,true)
   const resolve=()=>require('./native-owner-dialogue.cjs').recipient(native,'engineer')
-  const target=native ? await resolve() : {peer:seat.role.id,...seat.holder}
+  const options={host:native,journal,storage,voyage:'review',name:'engineer',
+    conversation:exports.reopened?8:7,current:()=>!closed && !offline}
+  const target=native ? await require('./native-owner-dialogue.cjs').prepare(options)
+    : {...options,ship:storage.ship,title:'Engineer',workKey,roleHistory:true,peer:seat.role.id,...seat.holder}
   if(native && !exports.reopened){
     assert.ok(Object.isFrozen(target))
+    const {prepare}=require('./native-owner-dialogue.cjs')
+    let key=workKey,attempted=false
+    const host={
+      matches:(...args)=>native.matches(...args),
+      async dialogueRecipient(name){
+        const row=await native.dialogueRecipient(name)
+        key=workKey==='0'.repeat(64)?'1'.repeat(64):'0'.repeat(64)
+        return row
+      },
+      ownerDialogue(){attempted=true;throw Error('unexpected open')}
+    }
+    await assert.rejects(prepare({...options,host,journal:{dialogueKey:()=>key}}),/Conversation unavailable/)
+    assert.notEqual(key,workKey)
+    assert.equal(attempted,false)
+    console.log('PASS changed work during recipient lookup stopped conversation opening')
     await assert.rejects(native.dialogueRecipient('Engineer'))
     await assert.rejects(native.dialogueRecipient('first-mate'))
     console.log('PASS native recipient resolved from enrolled Ship without supervisor identity')
@@ -120,11 +138,9 @@ exports.target=async(storage,journal)=>{
     await assert.rejects(probe(roster))
     console.log('PASS native refusal of unguarded post, foreign Ship and replaced project; retired handle stayed closed')
   }
-  direct=native && await require('./native-owner-dialogue.cjs').connect(native,'review','engineer',target)
+  direct=native && target.transport
   if(direct)console.log('PASS native host opened restricted conversation after enrollment and catalogue checks')
-  return {ship:storage.ship,voyage:'review',name:'engineer',title:'Engineer',since:target.since,
-    peer:target.peer,binding:target.binding,epoch:target.epoch,conversation:exports.reopened?8:7,roleHistory:true,
-    workKey,storage,current:()=>!closed && !offline,transport:async call=>{
+  return {...target,transport:async call=>{
       assert.notEqual(call.op,'threads.post')
       if(call.op==='threads.post_to_holder')posts++
       // Only count the post and recovery keys in the parent. No message
