@@ -347,6 +347,18 @@ fn rollback_with(home: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
         Err(e) => return Err(format!("The backup {} could not be read ({e}). {unchanged}", backup.display())),
     }
 
+    // Opening the backup would have SQLite replay a journal left beside it into it, and could empty it.
+    for kind in ["journal", "wal"] {
+        let stray = PathBuf::from(format!("{}-{kind}", backup.display()));
+        if stray.symlink_metadata().is_ok() {
+            return Err(format!(
+                "{} is beside the backup and would damage it. Both are kept as they are. Move it to a folder where you \
+                 will keep it, then run this again. {unchanged}",
+                stray.display()
+            ));
+        }
+    }
+
     let store = home.join(STORE);
     let kept = dir.join(KEPT);
     let staged = home.join(format!("{STORE}.restoring"));

@@ -409,6 +409,40 @@ fn a_rollback_refuses_a_backup_that_changed_since_the_upgrade() {
     assert_same(&snapshot(&home), &before, "unchanged");
 }
 
+/// Opening the backup replays a journal beside it: this one is a real hot journal, which would cut it to 0 bytes.
+#[test]
+fn a_rollback_refuses_a_backup_with_a_journal_beside_it_before_opening_it() {
+    let (dir, home) = home_at_previous();
+    let (backup, _) = upgraded(&home);
+    write_after_upgrade(&home);
+    let export = dir.path().join("export");
+    // A journal's header for a database that was empty when its transaction began: magic, then no pages to restore.
+    let mut journal = vec![0u8; 512];
+    journal[..8].copy_from_slice(&[0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7]);
+    journal[20..24].copy_from_slice(&512u32.to_be_bytes());
+    journal[24..28].copy_from_slice(&4096u32.to_be_bytes());
+    let copy = dir.path().join("opened.backup");
+    fs::copy(&backup, &copy).unwrap();
+    fs::write(dir.path().join("opened.backup-journal"), &journal).unwrap();
+    let _ = read_only(&copy).and_then(|c| schema(&c).map_err(|e| e.message));
+    assert_eq!(fs::metadata(&copy).unwrap().len(), 0, "the journal is one SQLite replays");
+
+    for kind in ["journal", "wal"] {
+        let stray = PathBuf::from(format!("{}-{kind}", backup.display()));
+        fs::write(&stray, &journal).unwrap();
+        let before = snapshot(&home);
+        let why = rollback(&home, &backup, &export).unwrap_err();
+        assert!(why.contains(&format!("store.backup-{kind} is beside the backup")), "{why}");
+        assert!(why.ends_with("Nothing was changed."), "{why}");
+        assert_same(&snapshot(&home), &before, "the refusal left every file as it was");
+        assert!(!export.exists());
+        // What the message says to do.
+        fs::rename(&stray, dir.path().join(format!("aside-{kind}"))).unwrap();
+    }
+    rollback(&home, &backup, &export).unwrap();
+    assert_eq!(version(&home.join(STORE)), previous());
+}
+
 #[test]
 fn u9_an_export_that_fails_its_check_stops_before_the_restore() {
     let (dir, home) = home_at_previous();
