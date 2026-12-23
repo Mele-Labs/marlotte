@@ -16,7 +16,7 @@ import {
 } from '../application/page-editor'
 import { rove } from '../components/rail'
 import { element, tooLong, writer, type Editing, type Step } from './page-writer'
-import { backHTML, conflictHTML, discardAsk, isGone, listTold, LOOKING, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, unread } from '../components/pages'
+import { backHTML, conflictHTML, discardAsk, isGone, listTold, LOOKING, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
 const button = (name: string, run: () => void) => {
   const b = element('button', name)
   b.type = 'button'
@@ -359,14 +359,16 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     return [...live.values()].every(safe)
   }
 
+  // What the owner is writing keeps the focus: no notice takes it.
+  const writingNow = () => pane.contains(document.activeElement) && document.activeElement!.matches(WRITING)
   // Called from the press itself, which is what lets the save through.
   function save(w: Writing, mine = false, fresh = false) {
     if (w.sending || w.leaving || w.old || (w.gone && !fresh)) return
     if (!mine && !w.pending) {
       if (!w.doc.title.trim()) {
-        w.note = 'Add a title to save.'
+        w.told = 'Add a title to save.'
         refreshStatus()
-        return pane.querySelector<HTMLElement>('[aria-label="Page title"]')?.focus()
+        return writingNow() ? undefined : pane.querySelector<HTMLElement>('[aria-label="Page title"]')?.focus()
       }
       if (!dirty(w)) return
     }
@@ -410,7 +412,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       }
       // The host may have moved the draft on, so this text is kept again.
       if (dirty(w) && !w.conflict) w.kept = undefined
-      if (w === shown && (from || w.conflict)) draw(true)
+      if (w === shown && (from || (w.conflict && !writingNow()))) draw(true)
       void keep(w)
       if (!shown && !pane.hidden) void refresh()
     })
@@ -433,6 +435,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     if (w.old) return (w.pending ? 'Not confirmed as saved. ' : '') + 'This Engine needs an update before it can save Pages.' +
       (onMac(w) ? ' Your draft is safe on this Mac.' : '') + ' After the update, open this Page again to save.'
     if (w.pending) return (w.note || 'Not confirmed as saved.') + (onMac(w) ? ' Your text is safe on this Mac. Trying again won’t make a second copy.' : '')
+    if (w.conflict && steps) return 'Not saved. ' + twoVersions(w.base, w.conflict) + (onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (w.note) return w.note + (missed(w) && onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (over(w)) return 'This Page is too long to save. Shorten it or split it in two.' + (onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (dirty(w)) return onMac(w) ? 'Draft on this Mac' : KEEPING
@@ -458,7 +461,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     const status = element('p')
     status.setAttribute('role', 'status')
     status.id = 'page-status'
-    const press = button('Save', () => save(w, false, w.gone))
+    const press = button('Save', () => (w.conflict ? draw(true) : save(w, false, w.gone)))
     // Asked first, on a line of its own. The button's place stays empty until it is answered,
     // so nothing is ever under the press that asked.
     const drop = button('Discard draft', () => {
@@ -519,7 +522,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       if (!w.leaving) closeAsk()
     })
     let field: HTMLElement | undefined
-    const write = () => (field?.matches('input') ? field.focus({ preventScroll: true }) : steps?.focus(0, true))
+    const write = () => (field?.matches('textarea') ? field.focus({ preventScroll: true }) : steps?.focus(0, true))
     box.addEventListener('focusout', (e) => { if ((e.target as Element).matches(WRITING)) field = e.target as HTMLElement })
     // Leaving the text keeps it at once.
     box.addEventListener('focusout', () => setTimeout(() => {
@@ -528,7 +531,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     let heard = ''
     refreshStatus = () => {
       const said = statusOf(w)
-      const long = !w.sending && (w.failed || w.pending || !!w.old || !!w.told || missed(w) || !!w.gone || (!!w.conflict && !!w.note) || over(w))
+      const long = !w.sending && (w.failed || w.pending || !!w.old || !!w.told || missed(w) || !!w.gone || (!!w.conflict && (!!steps || !!w.note)) || over(w))
       // While typing, a notice says less than it did but takes the same room, so the text holds still.
       if (!long || onMac(w)) status.style.minHeight = ''
       else if (status.hasAttribute('data-long')) status.style.minHeight ||= status.offsetHeight + 'px'
@@ -539,17 +542,17 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         if (!quiet) heard = said
         status.textContent = said
       }
-      status.toggleAttribute('data-note', !w.sending && (w.failed || w.pending || !!w.old || !!w.note || !!w.told || over(w)))
+      status.toggleAttribute('data-note', !w.sending && (w.failed || w.pending || !!w.old || !!w.note || !!w.told || (!!w.conflict && !!steps) || over(w)))
       const turned = status.hasAttribute('data-long') !== long
       status.toggleAttribute('data-long', long)
       status.toggleAttribute('data-unsaved', dirty(w) && !w.sending)
       box.dataset.pageEditor = press.dataset.pageSave = w.id
-      press.textContent = w.pending ? 'Try again' : w.gone ? 'Save as a new Page' : 'Save'
-      press.toggleAttribute('data-new', !!w.gone)
-      if (w.gone) press.setAttribute('aria-describedby', status.id)
+      press.textContent = w.pending ? 'Try again' : w.conflict ? 'Compare versions' : w.gone ? 'Save as a new Page' : 'Save'
+      press.toggleAttribute('data-new', !!w.gone || !!w.conflict)
+      if (w.gone || w.conflict) press.setAttribute('aria-describedby', status.id)
       else press.removeAttribute('aria-describedby')
       // With nothing to save there is no Save, and the caret goes back to the text.
-      const idle = !!w.conflict || !(dirty(w) || w.sending)
+      const idle = (!!w.conflict && !steps) || !(dirty(w) || w.sending)
       if ((w.old || (idle && !w.conflict)) && document.activeElement === press) write()
       press.hidden = idle || !!w.old
       if (w.sending) press.setAttribute('aria-disabled', 'true')
@@ -851,16 +854,6 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       void keep(w)
     }
   }
-  // ⌘S never makes a new Page. When only that is left, it goes to the button that does, with
-  // the reason in view, unless the owner has gone on writing.
-  async function saveOrShow(w: Writing) {
-    const text = textOf(w)
-    save(w)
-    await w.sending
-    if (w !== shown || !w.gone || w.sending || covered() || textOf(w) !== text) return
-    main.scrollTop = 0
-    pane.querySelector<HTMLElement>('[data-page-save]')?.focus({ preventScroll: true })
-  }
   link.onclick = () => void visit()
   const covered = () => !!root.querySelector('dialog[open]') || !!pane.closest('[inert]')
   // The Page shown takes ⌘Z, unless the caret is in some other text field.
@@ -877,7 +870,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       if (undo(e.shiftKey)) e.preventDefault()
     } else if (e.key.toLowerCase() === 's' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
       e.preventDefault()
-      if (!e.repeat && !shown.conflict) void saveOrShow(shown)
+      // It never makes a new Page, nor chooses between two versions.
+      if (!e.repeat && !shown.conflict) save(shown)
     }
   })
   // A press on blank space leaves the caret where it is. Under the text, it goes to the end.

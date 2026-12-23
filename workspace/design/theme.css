@@ -3476,7 +3476,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-page-library] :is(textarea,input:not([type=checkbox])) { color:var(--ink); font:inherit; background:transparent; border:0; padding:var(--talk-space-8); min-width:0; }
 .development [data-page-library] :is(textarea,input:not([type=checkbox])) { width:100%; }
 .development [data-page-library] textarea { field-sizing:content; resize:vertical; }
-.development [data-page-library] section > input:not([type=checkbox]) { font-size:1.8em; font-weight:650; }
+.development [data-page-library] section > [aria-label="Page title"] { font-size:1.8em; font-weight:650; max-height:none; resize:none; }
 /* A Page's text is one field. Its blocks look as they will read. */
 .development [data-page-text] { color:var(--ink); line-height:1.6; min-height:12em; padding-bottom:var(--desk-top); outline:none; cursor:text; }
 /* Blocks and their words are plain boxes, one under another. Beside a flex line, the browser reads a drag past the edge as its start. */
@@ -3489,7 +3489,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-block-kind=Heading] { font-size:1.25em; font-weight:600; }
 .development [data-page-text] > [data-block-kind=Heading]:not(:first-child) { padding-top:var(--talk-space-12); }
 .development [data-block-kind=Bullet]::before { content:'•' / ''; color:var(--ink-2); position:absolute; left:0; width:1em; text-align:center; }
-.development [data-block-kind=Quote] [data-words] { border-left:solid var(--divider); padding-left:var(--talk-space-10); }
+.development [data-block-kind=Quote] [data-words] { border-left:solid var(--control-border); padding-left:var(--talk-space-10); }
 @media(max-width: 42em) { .development dialog[data-page-library][open] { grid-template-columns:1fr; grid-template-rows:auto auto 1fr; } .development [data-page-library] aside { max-height:12em; } }
 /* Pages: a title and text on the reading column. A block's type shows when it is wanted. */
 .development .pages { container-type:inline-size; width:min(100%, var(--desk-width)); overflow-wrap:anywhere; padding-bottom:var(--desk-top); }
@@ -3541,12 +3541,14 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-page-list] strong { font-weight:500; }
 .development [data-page-list] small { color:var(--ink-2); }
 .development [data-page-list] small[data-unsaved] { color:var(--ink); }
-.development [data-page-editor] [aria-label="Page title"] { color:var(--ink); font:inherit; line-height:1.6; background:transparent; border:0; border-radius:0; padding:0; min-width:0; min-height:0; }
+.development [data-page-editor] [aria-label="Page title"] { color:var(--ink); font:inherit; line-height:1.3; flex:none; max-height:none; field-sizing:content; resize:none; overflow:hidden; background:transparent; border:0; border-radius:0; padding:0; min-width:0; min-height:0; }
 /* In a text field the caret shows where the keyboard is. */
 .development [data-page-editor] [aria-label="Page title"] { width:100%; outline:none; box-shadow:none; }
 .development [data-page-editor] [aria-label="Page title"] { font-family:var(--font-display); font-size:1.8em; font-weight:650; margin-bottom:var(--talk-space-12); }
 .development [data-page-editor] ::placeholder { color:var(--ink-2); opacity:1; }
-.development [data-page-text] input[type=checkbox] { position:absolute; font:inherit; left:0; width:1em; height:1em; margin:calc((1lh - 1em) / 2) 0 0; accent-color:var(--primary); }
+.development [data-box] { position:absolute; top:var(--talk-space-4); left:0; height:1lh; display:flex; align-items:center; user-select:none; }
+.development [data-box] input { font:inherit; width:1em; height:1em; margin:0; accent-color:var(--primary); }
+.development [data-box] input:not(:checked) { appearance:none; border:var(--talk-rule) solid var(--control-border); border-radius:var(--r-sm); }
 .development [data-page-versions] > div { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 16em), 1fr)); gap:var(--talk-space-24); margin-top:var(--talk-space-24); }
 .development [data-page-versions] [data-choices] { display:grid; gap:var(--talk-space-12); list-style:none; margin:0; padding:0; }
 .development [data-page-versions] [data-choices] li { display:flex; flex-direction:column; align-items:flex-start; gap:var(--talk-space-4); }
@@ -3567,7 +3569,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-page-versions] article p { white-space:pre-wrap; }
 .development [data-page-versions] [data-kind=heading] { font-weight:600; }
 .development [data-page-versions] [data-kind=bullet]::before { content:'• '; }
-.development [data-page-versions] [data-kind=quote] { border-left:solid var(--divider); padding-left:var(--talk-space-10); }
+.development [data-page-versions] [data-kind=quote] { border-left:solid var(--control-border); padding-left:var(--talk-space-10); }
 @media(max-width: 42em) {
   /* The place has its line before the first press, which then moves nothing. */
   .development [data-places]:has([data-step]:not([hidden])) [data-place-said] { flex-basis:100%; min-height:1lh; } }

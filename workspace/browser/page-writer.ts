@@ -29,22 +29,24 @@ export type Editing = { doc: PageDocument; past: Step[]; ahead: Step[] }
 const STEPS = 500, PAUSE = 1000
 const caret = (key: string, at: number): Place => ({ anchor: { key, at }, focus: { key, at } })
 const collapsed = ({ anchor, focus }: Place) => anchor.key === focus.key && anchor.at === focus.at
-// Typed at the start of a paragraph, these change its type. A box does so in a bullet too.
+// Typed at the start of a block, these change its type.
 const typed: Record<string, BlockKind> = {
-  '# ': 'heading', '## ': 'heading', '- ': 'bullet', '* ': 'bullet', '> ': 'quote', '[] ': 'to-do', '[ ] ': 'to-do', '[x] ': 'to-do',
+  '# ': 'heading', '## ': 'heading', '- ': 'bullet', '* ': 'bullet', '• ': 'bullet', '> ': 'quote', '[] ': 'to-do', '[ ] ': 'to-do', '[x] ': 'to-do',
 }
 // The same at the start of a pasted line, or as a Page is saved.
 type Row = { kind?: BlockKind; text: string; done?: boolean; part?: boolean }
 function readLine(line: string): Row {
-  const [mark, sign] = /^\s*(?:[-*] (?=\[[ xX]?\] ))?(\[[ xX]?\] |##? |[>*-] )/.exec(line) ?? []
-  return mark ? { kind: typed[sign.toLowerCase()], text: line.slice(mark.length), done: /x/i.test(sign) } : { text: line }
+  const [mark, sign] = /^\s*(?:[-*] (?=\[[ xX]?\] ))?(\[[ xX]?\] |##? |[>*-] |•\s*)/.exec(line) ?? []
+  return mark ? { kind: sign[0] === '•' ? 'bullet' : typed[sign.toLowerCase()], text: line.slice(mark.length), done: /x/i.test(sign) } : { text: line }
 }
 // Blocks copied here come back as they were, line breaks and all. Another app gets the plain text.
 const COPIED = 'application/x-marlotte-blocks'
+// The Mac refuses a draft with half of a character in it.
+const wellFormed = (text: string) => !/\p{Surrogate}/u.test(text)
 function readRows(raw: string): Row[] | undefined {
   try {
     const rows: Row[] = JSON.parse(raw)
-    if (rows.length && rows.every((r) => typeof r.text === 'string' && !r.text.includes('\0') && (r.kind === undefined || Object.hasOwn(labels, r.kind))))
+    if (rows.length && rows.every((r) => typeof r.text === 'string' && wellFormed(r.text) && !r.text.includes('\0') && (r.kind === undefined || Object.hasOwn(labels, r.kind))))
       return rows.map(({ kind, text, done, part }) => ({ kind, text, done: done === true, part: part === true }))
   } catch {}
 }
@@ -87,9 +89,12 @@ function fill(el: HTMLElement, text: string) {
 // Every edit is one step of undo, or joins the typing before it in the same word.
 // With `refused`, a paste the Engine could never save is left out whole, and that is called.
 export function writer(on: Editing, changed: () => void, refused?: () => void) {
-  const title = element('input')
+  // It wraps, and still holds one line of text.
+  const title = element('textarea')
+  title.rows = 1
   title.placeholder = 'Untitled'
   title.setAttribute('aria-label', 'Page title')
+  title.setAttribute('aria-multiline', 'false')
   title.value = on.doc.title
   const body = element('div')
   body.dataset.pageText = ''
@@ -98,8 +103,9 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
   body.setAttribute('role', 'textbox')
   body.setAttribute('aria-multiline', 'true')
   body.setAttribute('aria-label', 'Page text')
+  body.setAttribute('aria-description', 'To leave the text, press Escape, then Tab.')
   // What each block shows now.
-  const shown = new Map<string, { line: HTMLElement; words: HTMLElement; box?: HTMLInputElement; kind?: BlockKind }>()
+  const shown = new Map<string, { line: HTMLElement; words: HTMLElement; box?: HTMLElement; kind?: BlockKind }>()
   let run: { key: string; kind: string; from: number; at: number; time: number } | undefined
   let composing = false, first = false
   // A Page with no blocks shows an empty one, which is only added once it is written in.
@@ -167,9 +173,9 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
         else line.removeAttribute('aria-level')
         its.box?.remove()
         its.box = b.kind === 'to-do' ? tick(b.key, words.id) : undefined
-        if (its.box) line.prepend(its.box)
+        if (its.box) line.append(its.box)
       }
-      if (its.box) its.box.checked = b.done
+      if (its.box) its.box.querySelector('input')!.checked = b.done
       fill(words, b.text)
       words.toggleAttribute('data-empty', !b.text)
       // Items one after another are one list.
@@ -200,10 +206,16 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     box.setAttribute('aria-label', 'To-do')
     box.setAttribute('aria-labelledby', words)
     box.setAttribute('aria-keyshortcuts', 'Meta+Enter')
-    // The caret stays where the owner is writing.
-    box.onmousedown = (e) => e.preventDefault()
     box.onchange = () => mark([key], box.checked)
-    return box
+    // After the words, in a block of its own that can't be written in, it is no place for the caret.
+    // Before them, it makes the browser drop an accent composed at their start. Selectable, it breaks Select All.
+    const holds = element('div')
+    holds.dataset.box = ''
+    holds.contentEditable = 'false'
+    // The caret stays where the owner is writing.
+    holds.onmousedown = (e) => e.preventDefault()
+    holds.append(box)
+    return holds
   }
   function mark(keys: string[], done: boolean) {
     let doc = on.doc
@@ -224,6 +236,9 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
       return { key: words.parentElement!.dataset.pageBlock!, at: range.toString().length }
     }
     range.setStart(node, offset)
+    // Beside a box is the end of its own words.
+    const own = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('[data-page-block]')
+    if (own) return { key: own.dataset.pageBlock!, at: offset || node !== own ? own.querySelector('[data-words]')!.textContent!.length : 0 }
     const all = [...body.querySelectorAll<HTMLElement>('[data-words]')]
     const after = all.findIndex((x) => range.comparePoint(x, 0) >= 0)
     const back = after < 0 || (end && after > 0), el = back ? all.at(after < 0 ? -1 : after - 1)! : all[after]
@@ -284,24 +299,26 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     const stays = i !== j && !head && tail ? b : a
     for (const x of doc.blocks.slice(i, j + 1)) if (x !== stays) doc = removeBlock(doc, x.key)
     if (head + tail !== stays.text) doc = changeBlock(doc, stays.key, stays.kind, head + tail, i !== j && !head && !tail ? false : undefined)
-    // With nothing left at all, the Page starts again as plain text.
     if (i !== j && doc.blocks.length === 1 && !head && !tail) doc = changeBlock(doc, stays.key, 'paragraph', '')
     return { doc, at: { key: stays.key, at: head.length } }
   }
   // A paste must fit, unless the Page was longer than that before it.
   const heavy = (doc: PageDocument) => !!refused && bytes(doc) > Math.max(BYTES, bytes(now()))
   function put(text: string, before: Place, kind = '', time = 0) {
-    const { doc, at } = cut(now(), ordered(before)), b = doc.blocks[index(doc, at.key)]
+    let { doc, at } = cut(now(), ordered(before))
+    // Everything cleared, the Page starts again as plain text.
+    if (!text && !composing && doc.blocks.length === 1 && !doc.blocks[0].text) doc = changeBlock(doc, at.key, 'paragraph', '')
+    const b = doc.blocks[index(doc, at.key)]
     const after = caret(at.key, at.at + text.length)
     const next = text ? changeBlock(doc, at.key, b.kind, b.text.slice(0, at.at) + text + b.text.slice(at.at)) : doc
     if (kind === 'paste' && heavy(next)) return refused!()
     shape(next, before, after)
     if (kind === 'insertText') run = { key: at.key, kind, from: at.at, at: after.focus.at, time }
   }
-  // A mark typed at the start of a paragraph gives it its type, as a step of its own.
+  // A mark typed at the start of a block gives it its type, as a step of its own.
   function convert(e: InputEvent) {
     const at = place()!.focus, b = on.doc.blocks[index(on.doc, at.key)], sign = b.text.slice(0, at.at), kind = typed[sign.toLowerCase()]
-    if (e.data === ' ' && kind && (b.kind === 'paragraph' || (b.kind === 'bullet' && kind === 'to-do')))
+    if (e.data === ' ' && kind)
       shape(changeBlock(on.doc, b.key, kind, b.text.slice(sign.length), /x/i.test(sign)), caret(b.key, sign.length), caret(b.key, 0))
   }
   function enter(before: Place) {
@@ -330,8 +347,9 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
       // At its start, a block loses its mark first. Then it joins the one before it.
       if (b.kind !== 'paragraph') return shape(changeBlock(doc, key, 'paragraph', b.text), before, before)
       const last = doc.blocks[i - 1]
-      if (last) shape(removeBlock(b.text ? changeBlock(doc, last.key, last.kind, last.text + b.text) : doc, key), before, caret(last.key, last.text.length))
-      return
+      if (!last) return
+      const { doc: joined, at } = cut(doc, [{ key: last.key, at: last.text.length }, before.focus])
+      return shape(joined, before, caret(at.key, at.at))
     }
     if (!back && at === b.text.length) {
       const next = doc.blocks[i + 1]
@@ -414,6 +432,43 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     words.toggleAttribute('data-empty', !text)
     if (!composing && fill(words, text)) select(at, true)
   }
+  // Should the text on screen ever not be the document's, the words on screen are kept as an
+  // edit and all of it is drawn again. Nothing here should come to that.
+  const astray = () => body.textContent !== now().blocks.map((b) => b.text).join('') ||
+    now().blocks.some((b) => shown.get(b.key)?.words.textContent !== b.text || !body.contains(shown.get(b.key)!.words))
+  function rescue() {
+    if (composing || !astray()) return
+    const all: { node: Node; key?: string; kind: BlockKind; text: string }[] = []
+    const read = (from: Node) => from.childNodes.forEach((node) => {
+      const line = node instanceof HTMLElement ? node : undefined, key = line?.dataset.pageBlock, text = node.textContent!
+      if (key !== undefined) {
+        const b = now().blocks[index(now(), key)]
+        all.push({ node, key: b && shown.get(key)?.line === line ? key : undefined, kind: b?.kind ?? 'paragraph', text })
+      } else if (line?.querySelector('[data-page-block]')) read(line)
+      else if (text) all.push({ node, kind: 'paragraph', text })
+    })
+    read(body)
+    const chosen = document.getSelection()!, held = all.findIndex((x) => x.node.contains(chosen.focusNode)), range = document.createRange()
+    if (held >= 0) {
+      range.setStart(all[held].node, 0)
+      range.setEnd(chosen.focusNode!, chosen.focusOffset)
+    }
+    let doc = now()
+    for (const b of doc.blocks) if (!all.some((x) => x.key === b.key)) doc = removeBlock(doc, b.key)
+    all.forEach(({ key, kind, text }, i) => {
+      if (key === undefined) doc = insertBlock(doc, i, kind, text)
+      else if (doc.blocks[i].text !== text) doc = changeBlock(doc, key, kind, text)
+    })
+    if (!doc.blocks.length) doc = insertBlock(doc, 0, 'paragraph')
+    const at = held < 0 ? caret(doc.blocks[0].key, 0) : caret(doc.blocks[held].key, range.toString().length)
+    change(doc, before, at)
+    run = undefined
+    shown.clear()
+    body.replaceChildren()
+    draw()
+    if (document.activeElement === body) select(at, true)
+  }
+  new MutationObserver(rescue).observe(body, { subtree: true, childList: true, characterData: true })
   const history = (e: InputEvent) => {
     if (e.inputType !== 'historyUndo' && e.inputType !== 'historyRedo') return false
     e.preventDefault()
@@ -441,7 +496,8 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     if (!at) return e.preventDefault()
     before = at
     const { inputType: kind } = e, text = e.data ?? e.dataTransfer?.getData('text/plain')
-    if (kind === 'insertText' && collapsed(at) && text && !text.includes('\n')) return
+    const own = document.getSelection()!.focusNode!, inWords = (own instanceof Element ? own : own.parentElement!).closest('[data-words]')
+    if (kind === 'insertText' && inWords && collapsed(at) && text && !text.includes('\n')) return
     e.preventDefault()
     if (kind === 'insertParagraph') enter(at)
     else if (kind === 'insertLineBreak') put('\n', at)
@@ -462,6 +518,11 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
   body.addEventListener('input', (ev) => {
     const e = ev as InputEvent
     readBack(e)
+    // A command given part way through composing can reach past the block being written, and end it unsaid.
+    if (composing && astray()) {
+      composing = false
+      rescue()
+    }
     if (!composing && e.inputType === 'insertText') convert(e)
   })
   composed(body, place)
@@ -469,6 +530,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     readBack(new InputEvent('input'))
     composing = false
     run = undefined
+    rescue()
     const at = place(), words = at && shown.get(at.focus.key)!.words
     if (words && fill(words, words.textContent!)) select(at, true)
   })
@@ -483,13 +545,23 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     if (!composing && at && e.clipboardData) paste(e.clipboardData, at)
   })
   const plain = (e: KeyboardEvent) => !(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing)
+  // Tab holds the caret where it is, in every block. After Escape it goes on to the next control.
+  let free = false
+  body.addEventListener('keydown', (e) => {
+    if (e.isComposing || ['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) return
+    if (e.key === 'Tab' && !free && !(e.metaKey || e.ctrlKey || e.altKey)) e.preventDefault()
+    free = e.key === 'Escape'
+  })
+  body.addEventListener('mousedown', () => { free = false })
   // From the start of the text, Left and Up go on to the title.
   body.addEventListener('keydown', (e) => {
     const at = plain(e) && (e.key === 'ArrowLeft' || e.key === 'ArrowUp') && place()
     if (!at || !collapsed(at) || at.focus.at || at.focus.key !== now().blocks[0].key) return
     e.preventDefault()
     run = undefined
-    select(caret('', e.key === 'ArrowLeft' ? title.value.length : 0))
+    select(caret('', title.value.length))
+    // Up goes to the start of its last line.
+    if (e.key === 'ArrowUp') document.getSelection()!.modify('move', 'backward', 'lineboundary')
   })
   body.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.isComposing) return
@@ -524,9 +596,26 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
   title.addEventListener('beforeinput', (e) => { if (!history(e) && !composing) before = inTitle() })
   composed(title, inTitle)
   title.addEventListener('compositionend', () => { composing = false; run = undefined })
-  title.addEventListener('input', (e) => typing(e as InputEvent, renamePage(on.doc, title.value), inTitle(), title.value))
+  title.addEventListener('input', (e) => {
+    // A pasted line break is a space.
+    if (!composing && title.value.includes('\n')) {
+      const flat = (text: string) => text.replace(/\n+/g, ' '), at = flat(title.value.slice(0, title.selectionEnd)).length
+      title.value = flat(title.value)
+      title.setSelectionRange(at, at)
+    }
+    typing(e as InputEvent, renamePage(on.doc, title.value), inTitle(), title.value)
+  })
+  // Whether the caret is on the title's last line on screen.
+  function onLastLine() {
+    const at = title.selectionStart
+    document.getSelection()!.modify('extend', 'forward', 'lineboundary')
+    const last = title.selectionEnd === title.value.length
+    title.setSelectionRange(at, at)
+    return last
+  }
   title.onkeydown = (e) => {
-    const leaves = title.selectionStart === title.value.length && plain(e) && (e.key === 'ArrowRight' || e.key === 'ArrowDown')
+    const leaves = title.selectionStart === title.selectionEnd && plain(e) &&
+      ((e.key === 'ArrowRight' && title.selectionStart === title.value.length) || (e.key === 'ArrowDown' && onLastLine()))
     if (leaves) {
       e.preventDefault()
       run = undefined
@@ -540,7 +629,18 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
   draw()
   // The caret goes back to where it was in the text, or to the end of one of its blocks.
   let left: Place | undefined
-  body.addEventListener('blur', () => { left = place() })
+  // A press or a drag that ends on an empty to-do can leave the selection in its box, where typing goes nowhere.
+  const inText = () => {
+    const { anchorNode, focusNode } = document.getSelection()!
+    const at = !composing && [anchorNode, focusNode].some((x) => (x instanceof Element ? x : x?.parentElement)?.closest('[data-box]')) && place()
+    if (at) select(at, true)
+  }
+  body.addEventListener('focus', () => document.addEventListener('selectionchange', inText))
+  body.addEventListener('blur', () => {
+    document.removeEventListener('selectionchange', inText)
+    left = place()
+    free = false
+  })
   function focus(n = 0, still = false) {
     const { blocks } = now(), b = blocks.at(n) ?? blocks[0]
     const known = left && [left.anchor, left.focus].every((p) => index(now(), p.key) >= 0)
