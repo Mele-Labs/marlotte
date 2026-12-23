@@ -15,7 +15,7 @@ import {
   type PageVersion,
 } from '../application/page-editor'
 import { rove } from '../components/rail'
-import { element, writer, type Editing, type Step } from './page-writer'
+import { element, tooLong, writer, type Editing, type Step } from './page-writer'
 import { backHTML, conflictHTML, discardAsk, isGone, listTold, LOOKING, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, unread } from '../components/pages'
 const button = (name: string, run: () => void) => {
   const b = element('button', name)
@@ -426,6 +426,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     const trouble = w.failed || w.old || w.pending || missed(w)
     return w.told && !w.sending ? w.told + (trouble ? ' ' + standing(w) : '') : standing(w)
   }
+  const over = (w: Writing) => dirty(w) && tooLong(w.doc)
   function standing(w: Writing) {
     if (w.sending) return 'Saving…'
     if (w.failed) return 'Not saved, and Marlotte couldn’t keep a draft on this Mac. Copy your text before you quit.'
@@ -433,9 +434,18 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       (onMac(w) ? ' Your draft is safe on this Mac.' : '') + ' After the update, open this Page again to save.'
     if (w.pending) return (w.note || 'Not confirmed as saved.') + (onMac(w) ? ' Your text is safe on this Mac. Trying again won’t make a second copy.' : '')
     if (w.note) return w.note + (missed(w) && onMac(w) ? ' Your draft is safe on this Mac.' : '')
+    if (over(w)) return 'This Page is too long to save. Shorten it or split it in two.' + (onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (dirty(w)) return onMac(w) ? 'Draft on this Mac' : KEEPING
     return w.page ? 'Saved' : ''
   }
+  // A notice stays at the top of the view, wherever in the Page the owner is. The line being
+  // written is kept out from under it.
+  function makeRoom() {
+    const bar = pane.querySelector<HTMLElement>('[data-page-editor]:has([data-page-text]) > [data-pages-bar]:has([data-long])')
+    main.style.scrollPaddingTop = bar ? bar.offsetHeight + 'px' : ''
+    if (bar && document.activeElement?.matches('[data-page-text]')) steps?.reveal()
+  }
+  const barSize = new ResizeObserver(makeRoom)
   function drawPage(w: Writing, focus: boolean) {
     steps = undefined
     const box = element('div')
@@ -518,7 +528,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     let heard = ''
     refreshStatus = () => {
       const said = statusOf(w)
-      const long = !w.sending && (w.failed || w.pending || !!w.old || !!w.told || missed(w) || !!w.gone || (!!w.conflict && !!w.note))
+      const long = !w.sending && (w.failed || w.pending || !!w.old || !!w.told || missed(w) || !!w.gone || (!!w.conflict && !!w.note) || over(w))
       // While typing, a notice says less than it did but takes the same room, so the text holds still.
       if (!long || onMac(w)) status.style.minHeight = ''
       else if (status.hasAttribute('data-long')) status.style.minHeight ||= status.offsetHeight + 'px'
@@ -529,7 +539,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         if (!quiet) heard = said
         status.textContent = said
       }
-      status.toggleAttribute('data-note', !w.sending && (w.failed || w.pending || !!w.old || !!w.note || !!w.told))
+      status.toggleAttribute('data-note', !w.sending && (w.failed || w.pending || !!w.old || !!w.note || !!w.told || over(w)))
+      const turned = status.hasAttribute('data-long') !== long
       status.toggleAttribute('data-long', long)
       status.toggleAttribute('data-unsaved', dirty(w) && !w.sending)
       box.dataset.pageEditor = press.dataset.pageSave = w.id
@@ -550,6 +561,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         settleAsk()
         if (held) write()
       }
+      if (turned) makeRoom()
     }
     const does = element('div')
     does.dataset.draftDoes = ''
@@ -558,6 +570,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     // More presses where the button was leave focus on the answer.
     bar.addEventListener('mousedown', (e) => { if (ask.isConnected && !(e.target as Element).closest('button')) e.preventDefault() })
     box.append(bar)
+    barSize.disconnect()
+    barSize.observe(bar)
     if (w.conflict) {
       const choice = element('div')
       choice.innerHTML = conflictHTML(w.id, w.doc.title, pageParts(w.doc).map((p) => p.text), w.base, w.conflict)

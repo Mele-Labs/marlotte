@@ -320,13 +320,13 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await leave(); await s.pane.locator('[data-new-page]').click(); await s.title.fill('Fresh'); await s.write(0, 'One'); await s.told('Draft on this Mac')
       await leave(); await open('[data-draft]'); await keys.press('Meta+z'); await is('a draft never saved keeps its undo too', '')
       await leave(); await s.pane.locator('[data-new-page]').click(); await s.block.first().waitFor(); await keys.press('Meta+z'); await is('and a new Page has none', '')
-      // Forty changes of 0.5 MB each are 20 MB, so only the last of two such Pages is held.
+      // 160 changes of 0.12 MB each are 20 MB, so only the last of two such Pages is held.
       const big = engine.write('Big', 'b'), huge = engine.write('Huge', 'h')
       await s.list()
       for (const name of ['Big', 'Huge']) {
         await s.pane.locator('[data-page]', { hasText: name }).click(); await s.block.first().waitFor()
         await s.block.first().click()
-        for (let i = 0; i < 40; i++) { await keys.press('Meta+a'); await s.paste(name + i + 'harbor log '.repeat(22727)) }
+        for (let i = 0; i < 160; i++) { await keys.press('Meta+a'); await s.paste(name + i + 'harbor log '.repeat(5681)) }
         await keys.press('Meta+a'); await s.paste(name)
         await saved(); await leave()
       }
@@ -595,6 +595,100 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const e = await s.errors(); check('one text, kept: no error', !e[0].length && !e[1], e); await s.close()
     })
 
+    await part('one text, past its edges', async () => {
+      // Every kind of block, last reached with more below it, and let go beside the column.
+      const s = await visit(), { page } = s, { mouse, keyboard: keys } = page, rows = ['- milk', '- bread', '- eggs', 'Done', '- [ ] tick', 'Then', '> said', 'para', '- next', 'After']
+      s.engine.write('Edges', ...rows); await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      const whole = await s.kinds(), first = await s.block.first().boundingBox(), box = i => s.block.nth(i).boundingBox(), middle = b => b.y + b.height / 2
+      for (const [i, kind] of [[2, 'Bullet'], [4, 'To-do'], [6, 'Quote'], [7, 'Paragraph']]) for (const by of [2, 12, 60, 200]) {
+        const b = await box(i), y = middle(b), text = await s.block.nth(i).textContent()
+        await mouse.move(first.x + 1, middle(first)); await mouse.down(); await mouse.move(b.x + 20, y, { steps: 4 }); await mouse.move(b.x + b.width + by, y, { steps: 4 }); await mouse.up()
+        const seen = await s.at(); await keys.press('Backspace'); const left = await s.kinds()
+        check(`a drag to a ${kind.toLowerCase()} and ${by} px past the edge takes all of it`, seen === `Bullet 1,0>${kind} ${i + 1},${text.length}` && left === ['Bullet:', ...whole.split('|').slice(i + 1)].join('|'), [seen, left])
+        await keys.press('Meta+z'); await s.block.nth(9).waitFor()
+      }
+      const third = await box(2), eighth = await box(7), last = await box(9), text = await s.pane.locator('[data-page-text]').boundingBox(), right = third.x + third.width
+      const from = async (name, x, y, want) => { await mouse.move(x, y); await mouse.down(); await mouse.move(eighth.x + 60, middle(eighth), { steps: 6 }); await mouse.up(); check(`a drag that starts ${name} selects`, want.test(await s.at()), await s.at()) }
+      const reach = async (name, x, y, want) => { await s.block.nth(4).click(); await keys.press('Home'); await keys.down('Shift'); await mouse.click(x, y); await keys.up('Shift'); check(`and Shift+click ${name} goes on to there`, await s.at() === want, await s.at()) }
+      await from('in the left margin', third.x - 40, middle(third), /^Bullet 3,0>Paragraph 8,4$/); await reach('in the left margin', third.x - 40, middle(third), 'To-do 5,0>Bullet 3,0')
+      await from('in the right margin', right + 100, middle(third), /^Bullet 3,4>Paragraph 8,4$/); await reach('in the right margin', right + 100, middle(eighth), 'To-do 5,0>Paragraph 8,4')
+      await from('below the last line', last.x + 60, last.y + 150, /^Paragraph 10,5>Paragraph 8,4$/); await reach('below the last line', last.x + 60, last.y + 150, 'To-do 5,0>Paragraph 10,5')
+      for (const [name, x, y, want] of [['left margin', third.x - 40, middle(third), 'Bullet 3,0,0'], ['right margin', right + 100, middle(third), 'Bullet 3,4,4'], ['space below', last.x + 1, last.y + 150, 'Paragraph 10,5,5']]) {
+        await s.block.nth(5).click(); await mouse.click(x, y); check(`a click in the ${name} puts the caret on that line`, await s.at() === want, await s.at())
+        await mouse.click(x, y, { clickCount: 3 }); check('and three clicks take only its block', new RegExp('^' + want.split(',')[0] + ',0,[45]$').test(await s.at()), await s.at())
+      }
+      check('and nothing scrolls sideways', await page.evaluate(() => { const m = document.querySelector('main'); return m.scrollWidth <= m.clientWidth }))
+      await s.close()
+    })
+
+    await part('one text, and its title', async () => {
+      const s = await noted(), { page, is } = s, keys = page.keyboard, title = s.pane.getByLabel('Page title')
+      const inTitle = () => title.evaluate(x => document.activeElement === x && [x.selectionStart, x.selectionEnd].join()), end = 'Harbor notes'.length
+      for (const key of ['ArrowDown', 'ArrowRight']) {
+        await title.click(); await keys.press('End'); await keys.press(key); check(`${key} at the end of the title goes to the text`, await s.at() === 'Heading 1,0,0', await s.at())
+      }
+      await keys.press('ArrowLeft'); check('ArrowLeft at its start goes to the end of the title', await inTitle() === `${end},${end}`, await inTitle())
+      await keys.press('ArrowLeft'); await keys.press('ArrowRight'); check('ArrowRight inside the title stays in it', await inTitle() === `${end},${end}`, await inTitle())
+      await keys.press('ArrowRight'); await keys.press('ArrowUp'); check('ArrowUp goes to the title', /^\d+,\d+$/.test(await inTitle()), await inTitle())
+      await keys.press('ArrowDown'); await keys.press('ArrowRight'); await keys.press('ArrowRight'); await keys.press('ArrowLeft'); check('ArrowLeft after a letter stays in the text', await s.at() === 'Heading 1,0,0', await s.at())
+      await keys.press('Shift+ArrowLeft'); check('and so does a selection', await s.at() === 'Heading 1,0,0', await s.at())
+      await title.click(); await keys.press('End'); await keys.press('Shift+ArrowRight'); check('in the title too', await inTitle() === `${end},${end}`, await inTitle())
+      await is('and nothing is changed', SHOWN); await s.close()
+    })
+
+    await part('one text, marks', async () => {
+      const s = await visit(), { page } = s, keys = page.keyboard, is = async (name, want) => check(name, await s.kinds() === want, await s.kinds())
+      s.engine.write('Marks', ''); await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved'); await s.block.first().click()
+      for (const [mark, kind] of [['# ', 'Heading'], ['## ', 'Heading'], ['- ', 'Bullet'], ['* ', 'Bullet'], ['> ', 'Quote'], ['[] ', 'To-do'], ['[ ] ', 'To-do'], ['[x] ', 'To-do✓'], ['- [ ] ', 'To-do'], ['* [ ] ', 'To-do'], ['- [x] ', 'To-do✓'], ['### ', '']]) {
+        await keys.type(mark + 'Oil'); await is(kind ? `“${mark}” typed makes a ${kind.toLowerCase()}` : 'three marks have no block of their own, and stay text', kind ? `${kind}:Oil` : `Paragraph:${mark}Oil`)
+        await keys.press('Meta+a'); await keys.press('Backspace'); await keys.press('Backspace'); await is('two Backspaces leave plain text', 'Paragraph:')
+        await s.paste(mark + 'Oil'); await is(`and “${mark}” pasted does the same`, kind ? `${kind}:Oil` : `Paragraph:${mark}Oil`)
+        await keys.press('Meta+a'); await keys.press('Backspace'); await keys.press('Backspace')
+      }
+      await keys.type('- '); await keys.type('[ ] '); await is('a bullet becomes a to-do', 'To-do:'); await keys.press('Meta+z'); await is('one undo gives back what was typed', 'Bullet:[ ] ')
+      await keys.press('Meta+a'); await keys.press('Backspace'); await keys.press('Backspace'); await keys.type('Oil [ ] lamp * rope ## end'); await is('and a mark inside a line is only text', 'Paragraph:Oil [ ] lamp * rope ## end')
+      await s.close()
+    })
+
+    await part('one text, undo by words', async () => {
+      const s = await noted(), { page } = s, keys = page.keyboard, title = s.pane.getByLabel('Page title'), last = () => s.block.last().textContent()
+      await s.click(7, 17); await keys.press('Enter'); const words = 'One sentence typed without a pause. Then another.'
+      await keys.type(words); const seen = []; while (await last()) { await s.undo(); seen.push(await last()); if (seen.length > 20) break }
+      check('each undo takes back a word typed', seen.join('|') === 'One sentence typed without a pause. Then |One sentence typed without a pause. |One sentence typed without a |One sentence typed without |One sentence typed |One sentence |One |', seen)
+      for (let i = 0; i < seen.length; i++) await s.redo(); check('and redo puts them back', await last() === words, await last())
+      await title.click(); await keys.press('End'); await keys.type(' for May'); await s.undo(); check('in the title too', await title.inputValue() === 'Harbor notes for ', await title.inputValue())
+      await s.close()
+    })
+
+    for (const [width, height] of [[1440, 900], [390, 844]]) await part('one text, in view ' + width, async () => {
+      const s = await visit({ width }), { page, engine } = s, keys = page.keyboard, n = name => `${width}: ${name}`
+      engine.write('Long log', ...Array.from({ length: 200 }, (_, i) => `Line ${i} of the harbor log.`))
+      await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      // The notice is in view, whole, over no words the owner is writing, and the caret and focus are where they were.
+      const view = () => page.evaluate(() => { const m = document.querySelector('main').getBoundingClientRect(), r = document.querySelector('.pages [role=status]').getBoundingClientRect(), bar = document.querySelector('[data-pages-bar]').getBoundingClientRect(), g = getSelection().getRangeAt(0), c = [...g.getClientRects()].at(-1) ?? g.startContainer.getBoundingClientRect()
+        return { shown: r.height > 0 && r.top >= m.top && r.bottom <= m.bottom, clear: c.top >= bar.bottom && c.bottom <= m.bottom, text: document.activeElement.matches('[data-page-text]'), top: c.top, bar: bar.bottom - m.top, seen: document.elementFromPoint(r.left + 4, r.top + r.height / 2)?.closest('[role=status]') !== null } })
+      const good = async (name, text, at) => { check(n(name), await s.told(text), await s.pane.locator('[role=status]').innerText()); await page.waitForTimeout(80); const v = await view(); check(n(name + ', in view, with the writing beside it'), v.shown && v.seen && v.clear && v.text && await s.at() === at, [v, await s.at()]) }
+      const REFUSED = 'Nothing was pasted. This Page would be too long to save.'
+      await s.block.nth(150).scrollIntoViewIfNeeded(); await s.block.nth(150).click(); await keys.press('Meta+ArrowRight')
+      const end = await s.at(); await s.paste(Array.from({ length: 100 }, (_, i) => 'More ' + i).join('\n')); await good('a refused paste says so', REFUSED, end); await s.shoot(`notice-${width}`)
+      await keys.type('!'); check(n('and goes with the next edit'), await s.told('Draft on this Mac')); await keys.press('Backspace')
+      // With the line at the very top of the view, it comes down just far enough.
+      await page.evaluate(() => { const m = document.querySelector('main'), l = document.querySelectorAll('[data-words]')[150]; m.scrollTop += l.getBoundingClientRect().top - m.getBoundingClientRect().top - 2 }); await page.waitForTimeout(50)
+      await s.paste(Array.from({ length: 100 }, (_, i) => 'More ' + i).join('\n')); await good('a refused paste at the top of the view', REFUSED, end)
+      for (let i = 0; i < 25; i++) await keys.press('ArrowUp'); const v = await view(); check(n('and the caret never goes under it'), v.clear, v)
+      await s.block.nth(199).scrollIntoViewIfNeeded(); await s.block.nth(199).click(); await keys.press('Meta+ArrowRight'); await s.paste('\n' + Array.from({ length: 56 }, (_, i) => 'More ' + i).join('\n'))
+      check(n('256 blocks are fine'), await s.block.count() === 256 && !(await s.pane.locator('[data-long]').count()), await s.block.count())
+      const LONG = 'This Page is too long to save. Shorten it or split it in two.'
+      await keys.press('Enter'); await keys.type('one more'); await good('one block more says so at once', LONG, 'Paragraph 257,8,8'); await s.shoot(`too-long-${width}`)
+      check(n('and the draft is kept'), await s.told('This Page is too long to save. Shorten it or split it in two. Your draft is safe on this Mac.'), await s.pane.locator('[role=status]').innerText())
+      await keys.press('Meta+s'); await good('a refused save says so', 'Not saved. This Page is too long. Shorten it or split it in two.', 'Paragraph 257,8,8'); await s.shoot(`refused-${width}`)
+      for (let i = 0; i < 9; i++) await keys.press('Backspace'); check(n('and short enough again, it goes'), await s.block.count() === 256 && await s.told('Draft on this Mac'), await s.pane.locator('[role=status]').innerText())
+      await keys.press('Meta+s'); check(n('and it saves'), await s.told('Saved'))
+      // One long line counts as much as many.
+      await s.paste('harbor log '.repeat(5000)); await good('a long line pasted is refused too', REFUSED, 'Paragraph 256,7,7')
+      await s.close()
+    })
+
     await part('one text, input methods', async () => {
       const s = await noted(), { page, is } = s, keys = page.keyboard, cdp = await page.context().newCDPSession(page)
       const compose = (text, replacementStart, replacementEnd) => cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length, replacementStart, replacementEnd }), commit = text => cdp.send('Input.insertText', { text })
@@ -607,7 +701,6 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.drag(1, 5, 4, 5); await long('か', 'かん'); await commit('缶'); await is('over a selection of several blocks', [SHOWN[0], 'Paragraph:Buoys缶 the lamps', ...SHOWN.slice(5)], 'Paragraph 2,6,6')
       await s.undo(); await is('is one undo too', SHOWN, 'Paragraph 2,5>To-do 5,5')
       await s.click(7, 17); await keys.press('Enter'); await long('に', 'にほん'); await commit('日本'); await is('in an empty block', [...SHOWN, 'Paragraph:日本'], 'Paragraph 9,2,2')
-      await long('ご'); await s.click(2, 1); check('and leaving part way keeps what was written', (await s.kinds()).endsWith('|Paragraph:日本ご') && await s.at() === 'Bullet 3,1,1', [await s.kinds(), await s.at()])
       // No key or mouse here makes these two, so the events are made up: a correction from the spelling menu, and text dropped from another app.
       const made = (inputType, i, from, to, text) => page.evaluate(([inputType, i, from, to, text]) => {
         const node = document.querySelectorAll('[data-words]')[i].firstChild, dataTransfer = new DataTransfer(); dataTransfer.setData('text/plain', text)
@@ -615,6 +708,8 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       }, [inputType, i, from, to, text])
       const whole = (await s.kinds()).split('|'); await made('insertReplacementText', 6, 0, 3, 'Mist'); await is('a correction replaces the words it names', whole.with(6, 'Quote:Mist lifts by nine.'), 'Quote 7,4,4'); await s.undo(); check('in one undo', await s.kinds() === whole.join('|'), await s.kinds())
       await made('insertFromDrop', 2, 4, 4, ' and chain\n- Tar'); check('dropped lines become blocks where they land', (await s.kinds()).includes('|Bullet:Rope and chain|Bullet:Tar|Bullet:Lamp oil|'), await s.kinds()); await s.undo()
+      // Last, as a press made here does not end the composing as a real one does.
+      await s.click(8, 2); await long('ご'); await s.click(2, 1); check('and leaving part way keeps what was written', (await s.kinds()).endsWith('|Paragraph:日本ご') && await s.at() === 'Bullet 3,1,1', [await s.kinds(), await s.at()])
       await sound('input methods', s); await s.close()
     })
 
@@ -1284,7 +1379,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.shoot('old-engine-page-1440')
       await s.pane.locator('[data-back]').click(); await s.idle()
       s.engine.old = false
-      await s.pane.locator('[data-new-page]').click(); await s.title.fill('Long'); await s.write(0, 'x'.repeat(70000)); await s.press.click()
+      await s.pane.locator('[data-new-page]').click(); await s.title.fill('Long'); await s.block.first().click(); await s.page.keyboard.insertText('x'.repeat(70000)); await s.press.click()
       check('a refusal gives its reason', await s.told('Not saved. This Page is too long. Shorten it or split it in two. Your draft is safe on this Mac.'))
       await s.shoot('not-saved-1440'); await sound('a failed save', s)
       await s.title.fill(''); await s.press.click()
