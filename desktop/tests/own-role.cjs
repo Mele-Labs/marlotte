@@ -51,6 +51,17 @@ test('one press adds the role and gives it, and says what that allows', async ()
   assert.equal(t.log.filter(x => x === 'finish').length, 1)
 })
 
+// Every rule is said, in the part of the sentence that says how it is used.
+const SAID = {
+  'voyage.read': /\bread\b.*\bVoyages/, 'voyage.write': /\bchange (Pages and )?Voyages/, 'voyage.close': /\bclose Voyages/, threads: /\bmessage the crew/, 'assignments.manage': /\bassign (their )?work/,
+  'narrative.write': /\bwrite the updates you read/, 'crew.bind': /\b(manage|change) the crew/, 'crew.roles': /\b(manage|change) the crew/, 'authority.delegate': /\btheir permissions/, 'ship.settings': /\bsettings/,
+  'app.settings': /\bsettings/, 'external.merge': /\bmerge\b/, 'external.release': /\brelease\b/,
+}
+for (const [role, { says, usual }] of Object.entries(AGREE)) test('what the owner agrees to says each thing ' + role + ' may do', () => {
+  const [, freely, asks, never = ''] = /without asking first, it can (.*?),(?: and)? it asks you before (.*?)(?:, and it can’t (.*))?\.$/.exec(says)
+  for (const [capability, mode] of Object.entries(usual)) assert.match({ automatic: freely, notify: freely, approval_required: asks, prohibited: never }[mode], SAID[capability] ?? /^$/, capability)
+})
+
 test('Cancel changes nothing, and so does a start nobody pressed', async () => {
   const t = setup({ press: [0] })
   assert.deepEqual(await t.take(), { refused: 'declined' })
