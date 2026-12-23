@@ -18,7 +18,7 @@ export type Command = { id: string; title: string; icon: Icon; keys?: string; al
 export function moduleActions(root: HTMLElement, read: () => JournalView | null, currentStep: () => string | undefined, port: {
   reports?: ReportsPort
   deck?: DeckPort
-  sections: Parameters<typeof customizing>[1]
+  sections?: Parameters<typeof customizing>[1]
   crew?: () => CrewView | undefined
   page?: PagesPort['read']
   pages?: () => Promise<Map<string, string> | undefined>
@@ -27,7 +27,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
   const all = port.reports, drafts = all && unfinished(all), report = all && reporting(root, all, drafts!, back => void feedback(back))
   const notes = all && noting(root, all, drafts!, { view: read, step: currentStep, pages: port.pages, go: port.go })
   const below = port.deck && deck(root, port.deck, { view: read, step: currentStep, crew: port.crew ?? (() => undefined), page: port.page })
-  const custom = customizing(root, port.sections)
+  const custom = port.sections && customizing(root, port.sections)
   let shown: (() => void) | undefined
   all?.changed(() => void notes!.load().then(() => shown?.()))
 
@@ -69,7 +69,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
       { id: 'feedback', title: 'Notes and reports', icon: 'review' as const, also: 'annotations comments issues bugs feedback list crew replies', run: () => void feedback(back()) },
     ] : []),
     ...(below ? [{ id: 'deck', title: 'Below Deck', icon: 'layers' as const, keys: '⌥⌘I', also: 'inspect records raw session tool calls logs engine health debug', run: () => below.toggle(thingAt(pointed(), root, read(), currentStep()), back()) }] : []),
-    { id: 'customize', title: 'Customize', icon: 'settings' as const, also: 'hide show move order size spacing density text layout section', run: () => { const on = custom.here(pointed()); if (on) custom.open(on, back()) } },
+    ...(custom ? [{ id: 'customize', title: 'Customize', icon: 'settings' as const, also: 'hide show move order size spacing density text layout section', run: () => { const on = custom.here(pointed()); if (on) custom.open(on, back()) } }] : []),
   ]
 
   function show(hit: Element, at?: { x: number; y: number }) {
@@ -118,8 +118,8 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
       item('Report an issue', 'flag', () => void report.open(notes.aim(hit).place, from), '⇧⌘R')
       item('Notes and reports', 'review', () => void feedback(from), notes.count() ? String(notes.count()) : '')
     }
-    if (custom.at(hit)) { if (notes) divide(); item('Customize', 'settings', () => custom.open(hit, from)) }
-    if (below) { if (notes && !custom.at(hit)) divide(); item('Below Deck', 'layers', () => below.open(thing, from), '⌥⌘I') }
+    if (custom?.at(hit)) { if (notes) divide(); item('Customize', 'settings', () => custom.open(hit, from)) }
+    if (below) { if (notes && !custom?.at(hit)) divide(); item('Below Deck', 'layers', () => below.open(thing, from), '⌥⌘I') }
     box.append(list)
 
     box.oncancel = e => { e.preventDefault(); close() }
@@ -167,5 +167,5 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
       show(e.target)
     }
   }, true)
-  return { commands, redraw: custom.draw, unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
+  return { commands, redraw: () => custom?.draw(), unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
 }

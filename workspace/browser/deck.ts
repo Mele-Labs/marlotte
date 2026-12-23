@@ -1,4 +1,4 @@
-import { concerning, deckFacts, kindName, lasted, leftOut, linked, size, summary, type Entry, type SessionRow } from '../components/deck'
+import { called, concerning, deckFacts, kindName, lasted, leftOut, linked, size, summary, type Entry, type SessionRow } from '../components/deck'
 import { icon } from '../components/module-menu'
 import { person, when, type JournalView } from '../components/journal'
 import type { CrewView } from '../components/crew-conversation'
@@ -55,7 +55,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
     const box = node('aside', '', 'deck'), head = node('header'), title = node('h2', 'Below Deck'), on = node('p', '', 'deckOn'), body = node('div', '', 'deckBody')
     box.setAttribute('aria-label', 'Below Deck')
     title.tabIndex = -1
-    const stay = press('Follow', () => { follow = !follow; screen = screenOf(root, at.view(), at.step()).key; paintHead() })
+    const stay = press('Keep on this', () => { follow = !follow; screen = screenOf(root, at.view(), at.step()).key; paintHead() })
     const close = press('', () => shut?.())
     close.setAttribute('aria-label', 'Close Below Deck')
     close.innerHTML = icon('close')
@@ -81,8 +81,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
 
     function paintHead() {
       on.textContent = thing.name
-      stay.setAttribute('aria-pressed', String(follow))
-      stay.title = follow ? 'Moves with you. Press to stay on this.' : 'Stays on this. Press to move with you.'
+      stay.setAttribute('aria-pressed', String(!follow))
       for (const b of tabs.children) {
         const mine = b.textContent === tab
         b.setAttribute('aria-selected', String(mine))
@@ -123,7 +122,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
         b.dataset.entry = e.id
         b.append(node('strong', kindName(e.kind)), text)
         const replaced = all.some(x => x.supersedes === e.id)
-        foot.append(node('code', '#' + e.seq), ` ${e.caller} · ${when(e.recorded_at)}${replaced ? ' · replaced' : ''}`)
+        foot.append(node('code', '#' + e.seq), ` ${called(e.caller)} · ${when(e.recorded_at)}${replaced ? ' · replaced' : ''}`)
         b.toggleAttribute('data-replaced', replaced)
         b.append(foot)
         li.append(b)
@@ -139,9 +138,9 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
           back.append(trail.length > 1 ? 'Back' : 'All records')
           back.dataset.deckBack = ''
           const { to, from } = linked(entry, all), missing = leftOut(entry), by = all.find(x => x.supersedes === entry.id)
-          parts.push(back, node('h3', `${kindName(entry.kind)} #${entry.seq}`), node('p', summary(entry, all), 'deckWords'), facts([['Written by', entry.caller],
+          parts.push(back, node('h3', `${kindName(entry.kind)} #${entry.seq}`), node('p', summary(entry, all), 'deckWords'), facts([['Written by', called(entry.caller)],
             ['Written', when(entry.recorded_at)], ...(entry.occurred_at !== entry.recorded_at ? [['Happened', when(entry.occurred_at)] as [string, string]] : []),
-            ['Caller', entry.trust === 'authenticated' ? 'Proven to the Engine' : 'As it named itself'], ['Kept as', entry.level], ['Id', node('code', entry.id)],
+            ['Caller', entry.trust === 'authenticated' ? 'Proven to the Engine' : 'As it named itself'], ['Kept as', entry.level],
             ...(by ? [['Replaced by', '#' + by.seq] as [string, string]] : []), ...(missing.length ? [['Not recorded', missing.join(', ')] as [string, string]] : [])]))
           if (to.length) parts.push(node('h3', 'Points to'), list(to))
           if (from.length) parts.push(node('h3', 'Pointed to by'), list(from))
@@ -160,7 +159,8 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
           if (!narrow && !['voyage', 'mission'].includes(about.kind) && about.key !== 'screen:home') parts.push(node('p', `Nothing is recorded about ${about.kind === 'screen' ? 'this screen' : '“' + about.name + '”'} itself. This is the Voyage in view.`, 'quiet'))
           const v = ready(at.view())
           if (narrow && !whole && about.kind !== 'handback' && v?.voyage.slug === which()) parts.push(facts(deckFacts(v!, { kind: about.kind, ...(about.kind === 'step' ? { step: id } : about.kind === 'role' ? { role: id } : { decision: id }) })
-            .filter(([k]) => !['Module', 'Read', 'Voyage', 'Voyage status', 'Revision', 'Step', 'Step source', 'Decision', 'Decision source'].includes(k))))
+            // The handback itself is in the list below, by its number.
+            .filter(([k, value]) => !(k === 'Handback' && value !== 'None') && !['Module', 'Read', 'Voyage', 'Voyage status', 'Revision', 'Step', 'Step source', 'Decision', 'Decision source'].includes(k))))
           if (narrow) {
             const both = node('div', '', 'deckFilters')
             both.setAttribute('role', 'group')
@@ -234,7 +234,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
           li.append(fold)
           list.append(li)
         }
-        body.replaceChildren(facts([['Page', node('code', version.page)], ['Ship', version.ship], ['Saved versions', String(last)], ['Paragraphs', String(version.paragraphs.length)], ['Who saved each', undefined]]), list)
+        body.replaceChildren(facts([['Saved versions', String(last)], ['Paragraphs', String(version.paragraphs.length)], ['Who saved each', undefined]]), list)
       }
     }
 

@@ -13,7 +13,6 @@ export type Definition = {
   | { kind: 'choice'; initial: Scalar; options: readonly (readonly [Scalar, Word])[] }
   | { kind: 'scale'; initial: number; min: number; max: number; step: number }
   | { kind: 'binding'; initial: string; chords: readonly string[] }
-  | { kind: 'sections'; initial: '' }
 )
 const personal: Scope[] = ['application']
 const local: Scope[] = ['device']
@@ -60,14 +59,14 @@ export const rail = {
   initial: 240,
 } as const
 // How each Ship's sections are shown, set where they are, by Customize. One JSON text for all Ships, and
-// empty until something is chosen.
+// empty until something is chosen. It is kept in a file of its own (desktop/profile.cjs): a build that
+// doesn't know a preference can't open the preferences that hold it.
 export const sectionSizes = { min: 90, max: 150, step: 10 } as const
 export const spaces = ['tight', 'roomy'] as const
 export type Look = { hide?: true; size?: number; space?: typeof spaces[number] }
 export type Arrangement = { order?: string[]; parts: Record<string, Look> }
 // By Ship, then by screen.
 export type Arrangements = Record<string, Record<string, Arrangement>>
-const sections = { label: 'navigation', section: 'layout', kind: 'sections', allowed: local, initial: '' } as const
 const fixed = {
   theme: {
     section: 'appearance',
@@ -93,7 +92,6 @@ const fixed = {
   },
   scale,
   rail,
-  sections,
   focus: {
     section: 'appearance',
     label: 'focus',
@@ -174,9 +172,9 @@ export interface PreferenceHost {
 }
 export function arrangements(value: unknown): Arrangements {
   const text = value as string
-  return text ? JSON.parse(text) : {}
+  return text && arranged(text) ? JSON.parse(text) : {}
 }
-function arranged(value: unknown): boolean {
+export function arranged(value: unknown): boolean {
   if (value === '') return true
   if (typeof value !== 'string' || value.length > 16_384) return false
   let all: unknown
@@ -198,8 +196,6 @@ export function valid(d: Definition, v: unknown) {
       return typeof v === 'string' && d.chords.includes(v)
     case 'scale':
       return typeof v === 'number' && v >= d.min && v <= d.max && (v - d.min) % d.step === 0
-    case 'sections':
-      return arranged(v)
     case 'text':
       return (
         typeof v === 'string' &&

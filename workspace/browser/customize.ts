@@ -36,12 +36,12 @@ const spaceNames = { tight: 'Tight', standard: 'Standard', roomy: 'Roomy' }
 
 // Each choice is a rule in one style sheet, so it holds through every redraw and changes nothing until
 // something is chosen. Kept for each Ship on this Mac.
-export function customizing(root: HTMLElement, port: { ship(): string; read(): string; save(value: string): Promise<boolean> }) {
+export function customizing(root: HTMLElement, port: { ship(): string; read(): Promise<string>; save(value: string): Promise<boolean>; changed(fn: (value: string) => void): () => void }) {
   const sheet = new CSSStyleSheet()
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
   // Null once what he chose is saved.
-  let unsaved: Arrangements | null = null, saving: Promise<boolean> | undefined, chosen: { screen: Screen; section: Section } | undefined
-  const all = () => unsaved ?? arrangements(port.read())
+  let kept = '', unsaved: Arrangements | null = null, saving: Promise<boolean> | undefined, chosen: { screen: Screen; section: Section } | undefined
+  const all = () => unsaved ?? arrangements(kept)
   const mine = (screen: Screen): Arrangement => all()[port.ship()]?.[screen.id] ?? { parts: {} }
   const within = (screen: Screen, s: Section) => `.development ${screen.at} ${s.at}`
 
@@ -93,7 +93,9 @@ export function customizing(root: HTMLElement, port: { ship(): string; read(): s
     saving = (async () => {
       for (;;) {
         const now: Arrangements = unsaved!
-        if (!await port.save(JSON.stringify(now) === '{}' ? '' : JSON.stringify(now)).catch(() => false)) return false
+        const text = JSON.stringify(now) === '{}' ? '' : JSON.stringify(now)
+        if (!await port.save(text).catch(() => false)) return false
+        kept = text
         if (unsaved === now) { unsaved = null; draw(); return true }
       }
     })().finally(() => { saving = undefined })
@@ -250,6 +252,8 @@ export function customizing(root: HTMLElement, port: { ship(): string; read(): s
   }
   // For a command, which can be given anywhere: what is pointed at, else the screen, else the sidebar.
   const here = (hit: Element) => [hit, ...screens.flatMap(s => [...root.querySelectorAll(s.at)])].find(el => shown(el) && at(el))
-  draw()
+  const shows = (value: string) => { kept = value; draw() }
+  port.changed(shows)
+  void port.read().then(shows).catch(() => {})
   return { at, open, draw, here }
 }

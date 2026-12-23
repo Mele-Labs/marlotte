@@ -44,6 +44,7 @@ declare global {
       follow(fn: (s: State) => void): () => void
       menu(fn: (id: string) => void): () => void
       displayed(): Promise<void>
+      sections?: { read(): Promise<string>; save(value: string): Promise<boolean>; changed(fn: (value: string) => void): () => void }
       history(): Promise<{ work?: WorkView; connection?: { account:string; plan:string; model:string; connection:string; failed?:boolean; fixture:boolean }; history: string; ship?: { id: string; name: string; history: string; destinations: Place[] } }>
       readTurn(): Promise<Snapshot | null>
       submit(text: string, revision: number): Promise<Question | false>
@@ -2410,7 +2411,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (port.journal) {
       if (!port.pages) pageDrafts(root,root.querySelector<HTMLElement>('[data-ship-tools]')!)
       actions = moduleActions(root,()=>lastView,()=>place.step,{ reports: window.development.reports, deck: window.development.deck,
-        sections: { ship: () => shipId, read: () => String(p.get('sections')), save: async value => !await p.commit({ id: 'sections', scope: 'device', value }) },
+        sections: window.development.sections && { ship: () => shipId, ...window.development.sections },
         crew: () => crew?.snapshot(), page: port.pages && ((id, at) => port.pages!.read(id, at)),
         // Every Page and draft by id, or nothing when the Engine can't say.
         pages: port.pages && (async () => {

@@ -341,7 +341,7 @@ Right-click anything and choose Below Deck, or press ⌥⌘I. It only reads: a V
 
 ### Customize
 
-Right-click a section of Home, a Voyage or the sidebar and choose Customize to hide it, move it, or change its size and spacing. Each choice shows at once. It is kept for that Ship on this Mac, as the `sections` preference (`workspace/browser/customize.ts`). Needs you and what waits on you can be moved and sized but not hidden.
+Right-click a section of Home, a Voyage or the sidebar and choose Customize to hide it, move it, or change its size and spacing. Each choice shows at once. It is kept for that Ship on this Mac, in a `sections` file of its own beside the preferences (`desktop/profile.cjs`), so an older build still opens those and ignores this. Needs you and what waits on you can be moved and sized but not hidden.
 
 ## Speeds
 

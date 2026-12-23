@@ -1,4 +1,4 @@
-import type { JournalView } from './journal'
+import { person, when, type JournalView } from './journal'
 
 type Ready = Extract<JournalView, { state: 'ready' }>
 type Step = Ready['steps'][number]
@@ -12,11 +12,16 @@ const voyageText = new Map([['open', 'Open'], ['held', 'On hold'], ['done', 'Don
 
 const status = (s: string) => statusText.get(s) ?? `Unknown (${s})`
 
+// Who wrote something, by name. The raw entry has it as it was written.
+export function called(caller: string): string {
+  const id = caller.slice(caller.indexOf(':') + 1)
+  return caller === 'owner' || caller.startsWith('person:') ? 'You' : person(id)
+}
+
 function source(s: Source): string {
   const parts = [s.level ?? 'unknown level']
-  if (s.by) parts.push(`by ${s.by}`)
-  if (s.agent) parts.push('agent')
-  if (s.at) parts.push(s.at)
+  if (s.by) parts.push(`by ${called(s.by)}`)
+  if (s.at) parts.push(when(s.at))
   return parts.join(', ')
 }
 
@@ -37,16 +42,16 @@ function stepFacts(v: Ready, id: string, rows: Row[]) {
     const p = v.steps.find(s => s.id === r)
     return p ? `${p.title} (${status(p.status)})` : `${r} (missing)`
   }).join('; ')])
-  rows.push(['Role', step.role ?? 'Not recorded'], ['Step source', source(step)])
+  rows.push(['Role', step.role ? person(step.role) : 'Not recorded'], ['Step source', source(step)])
   if (step.checkHistoryUnavailable) rows.push(['Check history', 'Unavailable'])
   const a = step.assignment
   if (!a) { rows.push(['Assignment', 'None']); return }
-  const holder = [a.holder.role, a.holder.alias, a.holder.provider].filter(Boolean).join(', ')
-  rows.push(['Assignment', a.entry], ['Holder', holder], ['Assignment source', source(a)])
+  const holder = person(a.holder.alias ?? a.holder.role) + (a.holder.provider ? `, ${a.holder.provider}` : '')
+  rows.push(['Holder', holder], ['Assignment source', source(a)])
   if (a.step !== step.id) rows.push(['Assignment step', `Mismatch (${a.step})`])
   if (a.changed) rows.push(['Assignment state', 'Stale: changed since recorded'])
   if (a.unknown) rows.push(['Assignment state', 'Stale: outcome unknown'])
-  if (a.failed) rows.push(['Failure', `Reported by ${a.failed.ranBy}${a.failed.other ? ' on another assignment' : ''}, ${source(a.failed)}`])
+  if (a.failed) rows.push(['Failure', `Reported by ${called(a.failed.ranBy)}${a.failed.other ? ' on another assignment' : ''}, ${source(a.failed)}`])
   const h = a.handback
   if (h) {
     rows.push(['Handback', h.seq === undefined ? h.entry : `${h.entry} (seq ${h.seq})`],
@@ -57,10 +62,10 @@ function stepFacts(v: Ready, id: string, rows: Row[]) {
   if (checks.length) {
     const passed = checks.filter(c => c.exit === 0).length
     const indep = checks.filter(c => c.independent).length
-    const by = [...new Set(checks.map(c => c.ranBy))].join(', ')
+    const by = [...new Set(checks.map(c => called(c.ranBy)))].join(', ')
     rows.push(['Verification', `${checks.length} checks, ${passed} passed, ${checks.length - passed} failed, ${indep} independent`], ['Checked by', by])
   } else rows.push(['Verification', 'No checks'])
-  rows.push(['Accepted', a.accepted ? `By ${a.accepted.acceptedBy}, ${source(a.accepted)}` : 'Not accepted'])
+  rows.push(['Accepted', a.accepted ? `By ${called(a.accepted.acceptedBy)}, ${source(a.accepted)}` : 'Not accepted'])
   const refs: Ref[] = [...(h?.refs ?? []), ...checks.flatMap(c => c.refs)]
   if (refs.length) rows.push(['Evidence', refCounts(refs)])
 }
@@ -82,12 +87,12 @@ export function deckFacts(v: JournalView | null, key: DeckKey): Row[] {
     const d = v.decisions.find(x => x.entry === key.decision)
     if (!d) rows.push(['Decision', `Missing (${key.decision})`])
     else rows.push(['Decision', d.seq === undefined ? d.entry : `${d.entry} (seq ${d.seq})`], ['Options', String(d.options.length)],
-      ['Waiting on', d.waiting ?? 'Not recorded'], ['Decision source', source(d)])
+      ['Waiting on', d.waiting ? called(d.waiting) : 'Not recorded'], ['Decision source', source(d)])
   }
   if (key.role !== undefined && !key.step) {
     const mine = v.steps.filter((s: Step) => s.role === key.role || s.assignment?.holder.role === key.role)
     if (!mine.length) rows.push(['Role', `Missing (${key.role})`])
-    else rows.push(['Role', key.role], ['Steps', `${mine.length}: ${mine.map(s => `${s.title} (${status(s.status)})`).join('; ')}`])
+    else rows.push(['Role', person(key.role)], ['Steps', `${mine.length}: ${mine.map(s => `${s.title} (${status(s.status)})`).join('; ')}`])
   }
   return rows
 }
@@ -114,11 +119,11 @@ export function summary(e: Entry, all: Entry[]): string {
   if (e.kind === 'plan') return `Revision ${b.revision}, ${planned(e).length} steps`
   if (e.kind === 'assignment') {
     const title = [...all].reverse().flatMap(planned).find(s => s.id === b.step)?.title ?? words(b.step)
-    return title + ' to ' + words((b.holder as { role?: string } | undefined)?.role)
+    return title + ' to ' + person(words((b.holder as { role?: string } | undefined)?.role))
   }
   if (e.kind === 'verification') return (b.exit_code === 0 ? 'Passed: ' : `Exit ${b.exit_code}: `) + words(b.command)
   if (e.kind === 'decision') return words(b.question) + (b.resolution ? ' ' + words(b.resolution) : '')
-  return words(b.title) || words(b.outcome) || words(b.judgment) || words(b.reason) || words(b.next) || e.id
+  return words(b.title) || words(b.outcome) || words(b.judgment) || words(b.reason) || words(b.next) || kindName(e.kind)
 }
 
 function within(v: unknown, seen: (s: string) => void) {

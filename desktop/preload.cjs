@@ -63,6 +63,12 @@ contextBridge.exposeInMainWorld('development', {
   interrupt: (attempt) => !consume('stop-turn') ? Promise.reject(Error('gesture')) : ipc.invoke('turn-stop', attempt),
   observe: (fn) => subscribe('turn-changed', fn),
   ready: () => ipc.send('ready'),
+  // How Customize shows each Ship's sections, kept on this Mac.
+  sections: {
+    read: () => ipc.invoke('sections'),
+    save: text => ipc.invoke('sections-save', text),
+    changed: fn => subscribe('sections-changed', fn),
+  },
   // The owner's notes and reports, which the Engine keeps.
   ...(process.argv.includes('--reports') && { reports: {
     start: place => ipc.invoke('report-start', place),

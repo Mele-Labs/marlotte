@@ -271,6 +271,12 @@ async function start(root) {
     await work.request('interrupt',{attempt})
   })
   handle('preferences', () => port.preferences.snapshot())
+  handle('sections', () => port.sections.read())
+  handle('sections-save', (sender, text) => {
+    const ok = port.sections.save(text)
+    if (ok) for (const v of views) if (v !== sender) v.send('sections-changed', text)
+    return ok
+  })
   handle('draft', () => port.draft.snapshot())
   handle('commit', (sender, n, edit) => {
     const r = port.preferences.save(n, edit)

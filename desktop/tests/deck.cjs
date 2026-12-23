@@ -4,6 +4,8 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+require('node:module').registerHooks({ resolve: (id, context, next) =>
+  next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
 const { deck } = require('../deck.cjs')
 const { history } = require('../reports.cjs')
 const fixture = require('./fixtures/deck.cjs')
@@ -62,4 +64,17 @@ test('the records about a step are those that name it and those that name them',
   assert.deepEqual(seqs(concerning(entries, 'step', 'review')), [43])
   const back = entries.find(e => e.id === id(5)), { to, from } = linked(back, entries)
   assert.deepEqual([seqs(to), seqs(from), leftOut(back)], [[44], [47], ['claims']])
+})
+
+test('everyone is named, and an id is only in the raw entry', async () => {
+  const { called, summary, deckFacts } = await import('../../workspace/components/deck.ts')
+  assert.deepEqual(['agent:first-mate', 'agent:engineer', 'inspector', 'person:owner', 'owner'].map(called), ['First mate', 'Engineer', 'Inspector', 'You', 'You'])
+  assert.equal(summary(fixture.entries[3], fixture.entries), 'Resume after restart to Engineer')
+  const by = { level: 'recorded', by: 'first-mate', agent: true, at: '2026-12-23T14:00:00Z' }
+  const step = { id: 'wake', title: 'Resume', status: 'running', role: 'engineer', ...by, assignment: { entry: 've_4', step: 'wake', holder: { role: 'engineer' }, ...by, checks: [{ ranBy: 'inspector', exit: 0, refs: [] }], handback: { entry: 've_5', claims: [], commits: [], refs: [], ...by } } }
+  const rows = deckFacts({ state: 'ready', read: by.at, voyage: { title: 'Build', slug: 'build', status: 'open' }, steps: [step], decisions: [], omitted: 0 }, { kind: 'step', step: 'wake' })
+  // The handback keeps its identity here, and the panel shows it as a record.
+  const said = Object.fromEntries(rows)
+  assert.deepEqual([said.Role, said.Holder, said['Checked by']], ['Engineer', 'Engineer', 'Inspector'])
+  assert.doesNotMatch(JSON.stringify(rows.filter(([k]) => k !== 'Handback')), /first-mate|agent|ve_/)
 })
