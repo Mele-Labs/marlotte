@@ -62,7 +62,7 @@ export type JournalView =
       state: 'ready'
       read: string
       workKey?: string
-      crewReview?: { voyage: string; connected: boolean; question: string; replies: { text: string; original: boolean }[] }
+      crewReview?: { voyage: string; connected: boolean; question: string; subject?: string; receipt?: 'sent' | 'delivered' | 'read'; replies: { text: string; original: boolean }[] }
       lost?: 'unreachable' | 'unavailable' | 'outdated'
       voyage: { slug: string; title: string; goal?: string; status: string; recorded: string }
       revision?: number
@@ -1142,11 +1142,17 @@ function crewReview(v: Ready): string {
     ? `<div data-saved-review="${e(v.voyage.slug)}" hidden></div>` : ''
   if (review.voyage !== v.voyage.slug) return ''
   const replies = review.replies
-  const status = !review.connected ? 'Disconnected · Last update' : replies.length ? 'Answered' : 'Awaiting reply'
-  const line = (role: string, title: string, text: string) =>
-    `<div data-review-line>${face(role)}<div><strong>${title}</strong><p>${e(text)}</p></div></div>`
+  const status = !review.connected ? 'Disconnected · Last update' : replies.length ? (replies.length === 1 ? '1 reply' : replies.length + ' replies')
+    : review.receipt === 'read' ? 'Marked read' : review.receipt === 'delivered' ? 'Delivered'
+    : review.receipt === 'sent' ? 'Sent' : 'Awaiting reply'
+  const line = (role: string, title: string, text: string) => {
+    const body = `<p>${e(text)}</p>`
+    const message = role === 'first-mate' && replies.length && text.length > 240
+      ? `<details><summary>View assignment</summary>${body}</details>` : body
+    return `<div data-review-line>${face(role)}<div><strong>${title}</strong>${message}</div></div>`
+  }
   return `<section data-review-thread aria-label="Crew conversation">
-    <div data-review-heading><h2>Crew conversation</h2><span role="status" data-online="${review.connected}">${status}</span></div>
+    <div data-review-heading><h2>${e(review.subject || 'Crew conversation')}</h2><span role="status" data-online="${review.connected}">${status}</span></div>
     ${line('first-mate', 'First mate', review.question)}
     <div role="log" aria-label="Replies">${replies.map(r => line('engineer', r.original ? 'Engineer' : 'Engineer · Different session', r.text)).join('')}</div>
   </section>`
