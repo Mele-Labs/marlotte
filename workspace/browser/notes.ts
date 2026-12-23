@@ -53,7 +53,8 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
   function boxFor(el: HTMLElement, n: { name: string }): DOMRect {
     const line = el.closest('[data-page-block]'), title = el.querySelector('[aria-label="Page title"]')
     if (line || title) return boxOf(line ?? title!)
-    if (el.matches(CONTROL + ',[data-life]')) return boxOf(el)
+    const own = el.matches(CONTROL + ',[data-life]') ? boxOf(el) : undefined
+    if (own && !el.matches('button,summary,a')) return own
     const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), words = n.name.replace(/…$/, '')
     let named: Text | undefined, heading: Text | undefined
     while (!named && walk.nextNode()) {
@@ -63,10 +64,12 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
       else if (at.parentElement!.closest('h1,h2,h3')) heading ??= at
     }
     const by = named ?? heading
-    if (!by) return boxOf(el)
+    if (!by) return own ?? boxOf(el)
     const range = document.createRange()
     range.selectNodeContents(by)
-    return [...range.getClientRects()].filter(r => r.width > 1).at(-1) ?? boxOf(el)
+    const said = [...range.getClientRects()].filter(r => r.width > 1).at(-1)
+    // A row as wide as its column ends far from its words.
+    return own && (!said || own.right - said.right < 2 * SIZE) ? own : said ?? boxOf(el)
   }
   // A marker hangs on the outside corner of its thing, or as near to it as covers nothing.
   function seat(el: HTMLElement, n: { name: string }, taken = drawn(), w = SIZE + GAP): DOMRect | undefined {

@@ -424,6 +424,13 @@ async function placing(browser,width,theme){
     // Each touches, or is a few points from, the corner of its own thing.
     const by=async(name,selector)=>{ const a=await marks.and(page.locator(`[title="${name}"]`)).boundingBox(), b=await page.locator(selector).first().boundingBox(); return a.x<=b.x+b.width+8 && a.x+a.width>=b.x-8 && a.y<=b.y+b.height+8 && a.y+a.height>=b.y-8 }
     for (const [name,selector] of [['More rain here','main [data-journal=ready] [data-life=voyage]'],['Too far from the goal','main h1:visible'],['Smaller, please','[data-rail-toggle]'],...(width<768 ? [] : [['Say what this filters','#plan-filter'],['Why is this held?','main article[data-step=wake]']])]) assert.ok(await by(name,selector),name)
+    // In a row as wide as its column, it is by the words.
+    if (width>=768) {
+      await page.evaluate(()=>{ const b=document.querySelector('main article[data-step=wake] [data-open-step]'); b.style.width='100%'; b.style.textAlign='left'; b.style.justifyContent='flex-start'; dispatchEvent(new Event('resize')) })
+      await page.waitForTimeout(100)
+      const at=await marks.and(page.locator('[title="Why is this held?"]')).boundingBox(), end=await page.locator('main article[data-step=wake] [data-open-step]').evaluate(b=>{ const r=document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect().right })
+      assert.ok(Math.abs(at.x-end)<=12,`${at.x} by ${end}`)
+    }
     await marks.and(page.locator('[title="Too far from the goal"]')).click()
     assert.match(await pop.innerText(),/Too far from the goal/)
     assert.doesNotMatch(await pop.innerText(),/More rain|Example Ship/)
