@@ -31,8 +31,8 @@ impl<T, E: Display> Internal<T> for Result<T, E> {
 const MIGRATIONS: &[(u32, &str)] = SHIPPED;
 
 /// The shipped migrations, then the crew-messaging pilot's schema 5, its narratives and ledger at 6, the authority
-/// store at 7 (A-011), the crew structure at 8, the Ship's Pages at 9 and its rules at 10 (all three experimental,
-/// their numbers provisional). Only a `crew_messaging` build, for the dogfood Engine and disposable homes, takes a store past 4; a
+/// store at 7 (A-011), the crew structure at 8, the Ship's Pages at 9, its rules at 10, and where Pages belong at 11 (all four
+/// experimental, their numbers provisional). Only a `crew_messaging` build, for the dogfood Engine and disposable homes, takes a store past 4; a
 /// default build stays at 4 and refuses a store at 5 or above. One lineage: each number means the same tables in every build, and when the pilot is
 /// promoted the default build takes these same migrations in this order.
 #[cfg(crew_messaging)]
@@ -46,6 +46,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (8, STRUCTURE),
     (9, PAGES),
     (10, RULES),
+    (11, PLACES),
 ];
 
 /// The migrations every build has.
@@ -880,14 +881,80 @@ CREATE TRIGGER rule_answer_never_goes BEFORE DELETE ON rule_answer
 BEGIN SELECT RAISE(ABORT, 'Rule answers are append-only.'); END;
 "#;
 
+/// Schema 11, over the records of 1 to 10: where each Page belongs and whether it is archived, whether each report is
+/// open, and the chosen look of a Ship or Voyage. Each is a history of numbered changes, and the last one holds. It only
+/// adds tables, so a rollback to 9 or 10 can keep every other record in the store ([`upgrade::KEEPS_FROM`]).
+///
+/// Frozen from the first upgrade of a home anyone uses, as [`RULES`] is.
+#[cfg(crew_messaging)]
+const PLACES: &str = r#"
+-- A Page with no row belongs to its Ship and is not archived. `place_id` is a Mission's or Voyage's slug.
+CREATE TABLE page_arrangement (
+    ship TEXT NOT NULL,
+    page TEXT NOT NULL,
+    number INTEGER NOT NULL CHECK (number > 0),
+    place TEXT NOT NULL CHECK (place IN ('ship', 'mission', 'voyage')),
+    place_id TEXT CHECK ((place = 'ship') = (place_id IS NULL)),
+    archived INTEGER NOT NULL CHECK (archived IN (0, 1)),
+    changed_by TEXT NOT NULL,
+    changed_at INTEGER NOT NULL,
+    PRIMARY KEY (ship, page, number)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER page_arrangement_in_order BEFORE INSERT ON page_arrangement
+WHEN NEW.number <> 1 + (SELECT coalesce(max(number), 0) FROM page_arrangement WHERE ship = NEW.ship AND page = NEW.page)
+BEGIN SELECT RAISE(ABORT, 'A Page arrangement follows the last one.'); END;
+CREATE TRIGGER page_arrangement_has_a_page BEFORE INSERT ON page_arrangement
+WHEN NOT EXISTS (SELECT 1 FROM page_version WHERE ship = NEW.ship AND page = NEW.page)
+BEGIN SELECT RAISE(ABORT, 'A Page arrangement needs its Page.'); END;
+CREATE TRIGGER page_arrangement_never_changes BEFORE UPDATE ON page_arrangement
+BEGIN SELECT RAISE(ABORT, 'Page arrangements are append-only.'); END;
+CREATE TRIGGER page_arrangement_never_goes BEFORE DELETE ON page_arrangement
+BEGIN SELECT RAISE(ABORT, 'Page arrangements are append-only.'); END;
+
+-- A report with no row is open.
+CREATE TABLE report_state (
+    report INTEGER NOT NULL REFERENCES reports(number),
+    number INTEGER NOT NULL CHECK (number > 0),
+    resolved INTEGER NOT NULL CHECK (resolved IN (0, 1)),
+    set_by TEXT NOT NULL,
+    set_at INTEGER NOT NULL,
+    PRIMARY KEY (report, number)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER report_state_in_order BEFORE INSERT ON report_state
+WHEN NEW.number <> 1 + (SELECT coalesce(max(number), 0) FROM report_state WHERE report = NEW.report)
+BEGIN SELECT RAISE(ABORT, 'A report state follows the last one.'); END;
+CREATE TRIGGER report_state_never_changes BEFORE UPDATE ON report_state
+BEGIN SELECT RAISE(ABORT, 'Report states are append-only.'); END;
+CREATE TRIGGER report_state_never_goes BEFORE DELETE ON report_state
+BEGIN SELECT RAISE(ABORT, 'Report states are append-only.'); END;
+
+-- `voyage` is empty for the Ship's own look. `content` is the look as JSON, and null once the choice was cleared.
+CREATE TABLE ship_look (
+    ship TEXT NOT NULL,
+    voyage TEXT NOT NULL,
+    number INTEGER NOT NULL CHECK (number > 0),
+    content TEXT CHECK (content IS NULL OR (json_valid(content) AND length(content) <= 4096)),
+    set_by TEXT NOT NULL,
+    set_at INTEGER NOT NULL,
+    PRIMARY KEY (ship, voyage, number)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER ship_look_in_order BEFORE INSERT ON ship_look
+WHEN NEW.number <> 1 + (SELECT coalesce(max(number), 0) FROM ship_look WHERE ship = NEW.ship AND voyage = NEW.voyage)
+BEGIN SELECT RAISE(ABORT, 'A look follows the last one.'); END;
+CREATE TRIGGER ship_look_never_changes BEFORE UPDATE ON ship_look
+BEGIN SELECT RAISE(ABORT, 'Looks are append-only.'); END;
+CREATE TRIGGER ship_look_never_goes BEFORE DELETE ON ship_look
+BEGIN SELECT RAISE(ABORT, 'Looks are append-only.'); END;
+"#;
+
 /// The schema this Engine writes.
 pub(crate) const LATEST: u32 = MIGRATIONS[MIGRATIONS.len() - 1].0;
 
 /// `user_version` 3 belongs to the isolated qualified-read (Q2) store (A-005). A v1 store never takes it, so a
 /// number alone never mixes the two up. Until the crew-messaging pilot is promoted, a default build never migrates
-/// past 4, so a store at 5 to 10 was made by the crew build, and a default build refuses it by name.
+/// past 4, so a store at 5 to 11 was made by the crew build, and a default build refuses it by name.
 #[cfg(not(crew_messaging))]
-const RESERVED: &[u32] = &[3, 5, 6, 7, 8, 9, 10];
+const RESERVED: &[u32] = &[3, 5, 6, 7, 8, 9, 10, 11];
 #[cfg(crew_messaging)]
 const RESERVED: &[u32] = &[3];
 
@@ -900,6 +967,7 @@ fn reserved_for(version: u32) -> &'static str {
         8 => "the crew structure",
         9 => "the Pages tables",
         10 => "the Ship rules tables",
+        11 => "the Page places tables",
         _ => "the crew-messaging pilot",
     }
 }
@@ -1054,6 +1122,7 @@ fn migration_name(id: u32) -> &'static str {
         8 => "crew_structure",
         9 => "pages",
         10 => "ship_rules",
+        11 => "page_places",
         _ => "unnamed",
     }
 }

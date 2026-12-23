@@ -140,6 +140,10 @@ mod pages;
 #[cfg(crew_messaging)]
 pub use pages::*;
 #[cfg(crew_messaging)]
+mod places;
+#[cfg(crew_messaging)]
+pub use places::*;
+#[cfg(crew_messaging)]
 mod decisions;
 #[cfg(crew_messaging)]
 pub use decisions::*;
@@ -199,6 +203,13 @@ pub fn catalogue() -> Catalogue {
             OpInfo::of::<ReportsCreate>(),
             OpInfo::of::<ReportsList>(),
             OpInfo::of::<ReportsShow>(),
+            // At schema 11, not approved for real data, as are the Pages' version 3 and the looks below.
+            #[cfg(crew_messaging)]
+            OpInfo::of::<ReportsListV2>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<ReportsShowV2>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<ReportsResolve>(),
             OpInfo::of::<EventsSinceOp>(),
             OpInfo::of::<SettingsGet>(),
             OpInfo::of::<SettingsSet>(),
@@ -312,6 +323,16 @@ pub fn catalogue() -> Catalogue {
             OpInfo::of::<PagesList>(),
             #[cfg(crew_messaging)]
             OpInfo::of::<PagesListV2>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<PagesReadV3>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<PagesListV3>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<PagesArrange>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<LooksSet>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<LooksList>(),
             // What a Ship has decided, and its rules: crew build only, not approved for real data (schema 10).
             #[cfg(crew_messaging)]
             OpInfo::of::<DecisionsSave>(),

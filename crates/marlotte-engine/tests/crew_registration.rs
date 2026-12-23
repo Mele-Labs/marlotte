@@ -758,7 +758,7 @@ fn already_current_stores_finish_the_private_move_on_upgrade_or_open() {
         fs::remove_dir(home.join("private")).unwrap();
         if explicit {
             use marlotte_engine::upgrade::{upgrade, Upgrade};
-            assert!(matches!(upgrade(home).unwrap(), Upgrade::Current(10)));
+            assert!(matches!(upgrade(home).unwrap(), Upgrade::Current(11)));
         } else {
             drop(Engine::open(home).unwrap());
         }

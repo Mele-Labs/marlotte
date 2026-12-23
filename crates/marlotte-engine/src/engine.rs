@@ -35,6 +35,9 @@ mod narratives;
 #[path = "pages.rs"]
 pub(crate) mod pages;
 #[cfg(crew_messaging)]
+#[path = "places.rs"]
+pub(crate) mod places;
+#[cfg(crew_messaging)]
 #[path = "rules.rs"]
 mod rules;
 #[cfg(crew_messaging)]
@@ -143,6 +146,12 @@ fn operations() -> Vec<Op> {
         op::<ReportsCreate>(reports::create),
         op::<ReportsList>(reports::list),
         op::<ReportsShow>(reports::show),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::ReportsListV2>(reports::list_v2),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::ReportsShowV2>(reports::show_v2),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::ReportsResolve>(reports::resolve),
         op::<EventsSinceOp>(events::since),
         op::<SettingsGet>(settings::get),
         op::<SettingsSet>(settings::set),
@@ -255,6 +264,16 @@ fn operations() -> Vec<Op> {
         op::<marlotte_engine_api::PagesList>(pages::list_v1),
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::PagesListV2>(pages::list),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::PagesReadV3>(places::read),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::PagesListV3>(places::list),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::PagesArrange>(places::arrange),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::LooksSet>(places::looks::set),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::LooksList>(places::looks::list),
         // What a Ship has decided, and its rules: crew build only, not approved for real data (schema 10).
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::DecisionsSave>(decisions::save),
@@ -558,7 +577,7 @@ impl Engine {
         #[cfg(not(voyage_offline))]
         let early_key = key;
         #[cfg(crew_messaging)]
-        let early_key = early_key.filter(|_| op.name != "pages.save");
+        let early_key = early_key.filter(|_| !pages::private(op.name));
         let canonical = key.map(|_| store::canonical(op.name, op.v, &call.input));
         if let (Some(key), Some(canonical)) = (early_key, &canonical) {
             match store::remembered(&conn, caller, key) {
@@ -630,7 +649,7 @@ impl Engine {
         #[cfg(crew_messaging)]
         crate::registry::not_a_registered_role(&tx, caller, op.name)?;
         #[cfg(crew_messaging)]
-        if matches!(op.name, "pages.save" | "pages.read" | "pages.list") {
+        if pages::private(op.name) {
             if let Some(existing) = pages::replay(&tx, presented, caller, op.name, key)? {
                 return Ok((existing, Vec::new()));
             }

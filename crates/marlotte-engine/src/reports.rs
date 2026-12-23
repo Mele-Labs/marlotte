@@ -1,4 +1,5 @@
-//! `reports.create`, `reports.list` and `reports.show`.
+//! `reports.create`, `reports.list` and `reports.show`, and in the crew build `reports.resolve`.
+#![allow(unexpected_cfgs)]
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -260,6 +261,11 @@ fn list_row(row: &Row<'_>) -> rusqlite::Result<ReportRow> {
 }
 
 pub(crate) fn list(ctx: &mut Ctx<'_>, input: ListReports) -> Result<ReportList, EngineError> {
+    list_where(ctx, input, "1")
+}
+
+/// [`list`], of the reports `condition` holds for, in SQL.
+fn list_where(ctx: &Ctx<'_>, input: ListReports, condition: &str) -> Result<ReportList, EngineError> {
     let limit = match input.limit.unwrap_or(ListReports::DEFAULT_LIMIT) {
         limit @ 1..=ListReports::MAX_LIMIT => limit,
         _ => {
@@ -271,16 +277,16 @@ pub(crate) fn list(ctx: &mut Ctx<'_>, input: ListReports) -> Result<ReportList, 
     };
     let mut stmt = ctx
         .db
-        .prepare_cached(concat!(
+        .prepare_cached(&format!(
             "SELECT number, created_at, expired_at, build_channel, build_version, sent_by, summary,
                     EXISTS (SELECT 1 FROM attachments
                             WHERE report = number AND kind = 'screenshot' AND pruned_at IS NULL),
                     expired_note
              FROM reports
-             WHERE (?1 IS NULL OR number < ?1) AND (?2 IS NULL OR build_channel = ?2) AND ",
-            for_ship!("?4"),
-            " ORDER BY number DESC
+             WHERE (?1 IS NULL OR number < ?1) AND (?2 IS NULL OR build_channel = ?2) AND {condition} AND {}
+             ORDER BY number DESC
              LIMIT ?3",
+            for_ship!("?4"),
         ))
         .internal()?;
     // One more than asked for, to know whether an older report matches.
@@ -342,6 +348,96 @@ pub(crate) fn show(ctx: &mut Ctx<'_>, input: ShowReport) -> Result<ReportShown, 
         report.attachments = attachments(ctx, number)?;
     }
     Ok(shown)
+}
+
+/// Whether the report was last resolved, in SQL over `reports`. One nobody resolved is open.
+#[cfg(crew_messaging)]
+const RESOLVED: &str =
+    "coalesce((SELECT resolved FROM report_state WHERE report = reports.number ORDER BY report_state.number DESC LIMIT 1), 0)";
+
+#[cfg(crew_messaging)]
+fn state(db: &rusqlite::Connection, report: u64) -> Result<marlotte_engine_api::ReportStateNow, EngineError> {
+    use marlotte_engine_api::{ReportState, ReportStateNow};
+    let last: Option<(bool, String, i64)> = db
+        .prepare_cached("SELECT resolved, set_by, set_at FROM report_state WHERE report = ?1 ORDER BY number DESC LIMIT 1")
+        .and_then(|mut stmt| stmt.query_row([report as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional())
+        .internal()?;
+    let state = if last.as_ref().is_some_and(|l| l.0) { ReportState::Resolved } else { ReportState::Open };
+    let (state_by, state_at) = last.map(|(_, by, at)| (by, rfc3339(at))).unzip();
+    Ok(ReportStateNow { report, state, state_by, state_at })
+}
+
+/// `reports.list` version 2.
+#[cfg(crew_messaging)]
+pub(crate) fn list_v2(
+    ctx: &mut Ctx<'_>,
+    input: marlotte_engine_api::ListReportsV2,
+) -> Result<marlotte_engine_api::ReportListV2, EngineError> {
+    use marlotte_engine_api::{ReportListV2, ReportRowV2, ReportState};
+    let condition = match input.state {
+        None => "1".to_owned(),
+        Some(ReportState::Open) => format!("(expired_at IS NULL AND NOT {RESOLVED})"),
+        Some(ReportState::Resolved) => format!("(expired_at IS NULL AND {RESOLVED})"),
+    };
+    let v1 = ListReports { limit: input.limit, before: input.before, channel: input.channel };
+    let ReportList { reports, next_before } = list_where(ctx, v1, &condition)?;
+    let reports = reports
+        .into_iter()
+        .map(|row| {
+            if row.expired {
+                return Ok(ReportRowV2 { row, state: None, state_by: None, state_at: None });
+            }
+            let now = state(ctx.db, row.report)?;
+            Ok(ReportRowV2 { row, state: Some(now.state), state_by: now.state_by, state_at: now.state_at })
+        })
+        .collect::<Result<_, EngineError>>()?;
+    Ok(ReportListV2 { reports, next_before })
+}
+
+/// `reports.show` version 2.
+#[cfg(crew_messaging)]
+pub(crate) fn show_v2(ctx: &mut Ctx<'_>, input: ShowReport) -> Result<marlotte_engine_api::ReportShownV2, EngineError> {
+    use marlotte_engine_api::{ReportShownV2, ReportV2};
+    Ok(match show(ctx, input)? {
+        ReportShown::Expired(gone) => ReportShownV2::Expired(gone),
+        ReportShown::Kept(report) => {
+            let now = state(ctx.db, report.report)?;
+            ReportShownV2::Kept(Box::new(ReportV2 { report: *report, state: now.state, state_by: now.state_by, state_at: now.state_at }))
+        }
+    })
+}
+
+/// `reports.resolve`: the owner, or the live First mate of a Ship the report is shown to. Two callers who ask for the
+/// same state both get the one record of it.
+#[cfg(crew_messaging)]
+pub(crate) fn resolve(
+    ctx: &mut Ctx<'_>,
+    input: marlotte_engine_api::ResolveReport,
+) -> Result<marlotte_engine_api::ReportStateNow, EngineError> {
+    use marlotte_engine_api::{Operation, ReportState, ReportsResolve};
+    let mate = match only_ship(ctx.caller) {
+        Some(ship) => crate::engine::pages::first_mate(ctx.db, ship, ctx.caller)?,
+        None => false,
+    };
+    if !mate && !crate::engine::pages::owner(ctx.caller) {
+        return Err(EngineError::forbidden(ReportsResolve::NAME, "the authenticated owner or a First mate"));
+    }
+    crate::engine::places::keyed(ctx, ReportsResolve::NAME)?;
+    if let ReportShown::Expired(gone) = show(ctx, ShowReport { report: input.report })? {
+        return Err(EngineError::refused("report_removed", gone.note));
+    }
+    let now = state(ctx.db, input.report)?;
+    if (now.state == ReportState::Resolved) == input.resolved {
+        return Ok(now);
+    }
+    ctx.db
+        .execute(
+            "INSERT INTO report_state (report, number, resolved, set_by, set_at)
+             VALUES (?1, 1 + (SELECT coalesce(max(number), 0) FROM report_state WHERE report = ?1), ?2, ?3, ?4)",
+            params![input.report as i64, input.resolved, crate::registry::caller_name(ctx.caller), ctx.now_unix()],
+        )
+        .internal()?;
+    state(ctx.db, input.report)
 }
 
 fn attachments(ctx: &Ctx<'_>, number: u64) -> Result<Vec<Attachment>, EngineError> {

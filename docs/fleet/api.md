@@ -10,7 +10,7 @@ This guide describes the local reports service, eight operations and four emitte
 | Operations | Named, versioned operations on one route; CLI, API and agent tools come from one catalogue |
 | Wire | HTTP with JSON; events over a WebSocket that resumes from a cursor; the caller's identity on every call |
 | Listeners | Local socket only. Network access is a proposal |
-| Retention | Screenshots and logs go oldest first past 2 GB; whole reports go after 90 days and leave a one-line note. Both limits are settings |
+| Retention | Screenshots and logs go oldest first past 2 GB; whole reports go after 90 days and leave a one-line note, and in the crew-messaging build only once resolved. Both limits are settings |
 | Startup | Optional login item. Most CLI commands can start the Engine on demand |
 | Report numbers | One sequence per Engine store |
 
@@ -52,6 +52,8 @@ By the [owner's ruling of 23 Dec 2026](../DECISIONS.md#owner-rulings-23-dec-2026
 | `reports.list`, `reports.show` | `voyage.read` on its Ship |
 | `pages.list`, `pages.read` | `voyage.read` on its Ship |
 | `pages.save` to create, edit or restore | `voyage.write` on its Ship |
+| `looks.list` | `voyage.read` on its Ship |
+| `pages.arrange`, `looks.set`, `reports.resolve` | `voyage.write` on its Ship |
 
 - Every First mate holds both authorizations by default, so an existing binding needs no change. One that is held, set to Never or limited to messaging refuses these calls too. An exact retry of a call already answered still gets its first reply, and writes nothing.
 - The Engine reads the role and Ship from the binding's row, never from the name a caller gives. Any other role's binding is `forbidden` for reports, `pages.list` and `pages.save`. A released or replaced First mate is refused with `binding_ended`, also when the release lands while its call waits.
@@ -115,6 +117,8 @@ An operation is a name, a version, a permission, a JSON Schema for its input and
 | `reports.create` | 1 | `reports.write` | Saves a report and returns its number |
 | `reports.list` | 1 | `reports.read` | Reports newest first, one line each |
 | `reports.show` | 1 | `reports.read` | One report in full, or the note left when it was removed |
+| `reports.list`, `reports.show` | 2 | `reports.read` | Version 1 with whether each report is [open or resolved](#open-and-resolved-reports). Crew-messaging build only |
+| `reports.resolve` | 1 | none; see [Open and resolved reports](#open-and-resolved-reports) | Resolves a report or opens it again. Crew-messaging build only |
 | `events.since` | 1 | `events.read` | Events after a cursor, in order |
 | `settings.get` | 1 | `settings.read` | The Engine's settings and their defaults |
 | `settings.set` | 1 | `settings.write` | Changes one setting |
@@ -124,9 +128,11 @@ An operation is a name, a version, a permission, a JSON Schema for its input and
 | `voyage.entries` | 1, 2 | `voyage.read` | A Voyage's entries in order, a page at a time. Version 2 adds `return` entries |
 | `narratives.record` | 1 | `narrative.write` | Appends the owner-facing line for the Ship or one Voyage. Crew-messaging build only |
 | `narratives.latest` | 1 | `voyage.read` | The newest narrative for a subject, and whether the journal has moved past it. Crew-messaging build only |
-| `pages.read` | 1, 2 | none; see [Pages](#pages) | One Ship Page at a revision, newest by default. Version 2 adds who saved it. Crew-messaging build only |
+| `pages.read` | 1, 2, 3 | none; see [Pages](#pages) | One Ship Page at a revision, newest by default. Version 2 adds who saved it, version 3 where it belongs. Crew-messaging build only |
 | `pages.save` | 1 | none; see [Pages](#pages) | Creates, edits, restores or shares a Page. Crew-messaging build only |
-| `pages.list` | 1, 2 | none; see [Pages](#pages) | A Ship's Pages at their newest revision, a page at a time. Version 2 adds who saved it. Crew-messaging build only |
+| `pages.list` | 1, 2 | none; see [Pages](#pages) | A Ship's Pages at their newest revision, a page at a time. Version 2 adds who saved it. Version 3 adds where each belongs and leaves archived ones out. Crew-messaging build only |
+| `pages.arrange` | 1 | none; see [Pages](#pagesarrange) | Moves, archives or unarchives a Page. Crew-messaging build only |
+| `looks.set`, `looks.list` | 1 | none; see [Looks](#looks) | The chosen look of a Ship and its Voyages. Crew-messaging build only |
 
 Names are a plural noun and a verb. A change that would break a client adds a version (`reports.show` v2) and keeps the old one answering.
 
@@ -260,7 +266,7 @@ The result is `{ reports, next_before }`. `next_before` is the number to send as
 | Setting | Default | Rule |
 |---|---|---|
 | `retention.attachments_max_bytes` | 2147483648 (2 GB) | Past it, the oldest reports' screenshots and logs are removed, oldest first, until the total is under the limit |
-| `retention.report_max_age_days` | 90 | A report older than this is removed whole |
+| `retention.report_max_age_days` | 90 | A report older than this is removed whole. In the crew-messaging build, only a [resolved](#open-and-resolved-reports) one is, this long after it was last resolved |
 
 `settings.get` returns `{ settings: [{ key, value, default }] }`. `settings.set { key, value }` changes one setting. `value` is a whole number from 1, and `retention.report_max_age_days` takes at most 36500; anything else is `bad_input` with `field` `value`, and a key the Engine does not have is `bad_input` with `field` `key`. The result is `{ key, value, previous }`, the same data as the `settings.changed` event.
 
@@ -269,6 +275,14 @@ The Engine sweeps after each `reports.create` and once an hour. The sweep also d
 A removed attachment leaves `pruned: { at, note }`. A removed report keeps only its number, its dates and a one-line note, such as "Report 142 was removed on 10 Mar 2027 because it was older than 90 days." `reports.show 142` returns that note in `note`, with `expired: true`, `created_at` and `expired_at`, so a removed report never reads as one that never existed.
 
 A sweep can get under the size limit partway through a report. A later sweep may then remove the rest of that report's attachments, and the report gets a second `report.pruned`.
+
+### Open and resolved reports
+
+Crew-messaging build only, at schema 11 and not approved for real data. A report is open until someone resolves it, and an open one never expires. The size limit still applies: past it, an open report can lose its screenshot and logs, never its note.
+
+`reports.resolve { report, resolved }` needs an idempotency key. `resolved` true resolves the report and false opens it again. The owner's credential may call it, and the live [First mate](#first-mates-reads-and-pages) for a report it can read. It returns what holds now, `{ report, state, state_by, state_at }`: `state` is `open` or `resolved`, and `state_by` (`kind:id`) and `state_at` say who last changed it and when, null for a report nobody has resolved. Resolving one that is already resolved records nothing and names whoever resolved it, so two people who do it at once get the same answer. A removed report is `refused` with `reason` `report_removed`.
+
+`reports.list` version 2 adds those three fields to each row, null for a removed report, and takes `state` to list only open or only resolved ones. `reports.show` version 2 adds them too. Version 1 of each answers as before. A call that names no version gets the newest.
 
 ## Voyage journal
 
@@ -419,11 +433,11 @@ A wrong shape is `bad_input` naming the field. The same key and input return the
 
 ## Pages
 
-A Page is a document the owner or First mate writes in a Ship. Pages are built on a branch, in the crew-messaging build only, and are not approved for real data: no amendment yet covers their operations or schema 9. A default build serves none of the three operations and answers each with `unknown_op`.
+A Page is a document the owner or First mate writes in a Ship. Pages are built on a branch, in the crew-messaging build only, and are not approved for real data: no amendment yet covers their operations or schemas 9 and 11. A default build serves none of the operations and answers each with `unknown_op`.
 
 Who may call:
 
-| Caller | `pages.list` | `pages.read` | `pages.save` |
+| Caller | `pages.list`, `pages.arrange` | `pages.read` | `pages.save` |
 |---|---|---|---|
 | The owner's credential | Any Ship | Any revision | Every change |
 | The live [First mate](#first-mates-reads-and-pages) of the Ship | Its Ship | Any revision in its Ship | `create`, `edit` and `restore` in its Ship. A `share` is `forbidden`, `reason` `owner_only` |
@@ -458,6 +472,27 @@ A draft the owner has not saved is not in the Engine, so no crew member can read
 `pages.list { ship, limit?, before? }` returns `{ pages, next_before }`. Each row is `{ page, title, revision, saved_at }` at the Page's newest revision, without its text. Version 2 adds `saved_by`. `limit` is 1 to 1000, 50 by default.
 
 Rows are in the order of their ids, newest first, which an edit never changes. To read on, send `next_before` as `before`; it is null when no Page follows.
+
+Version 3 adds `arrangement` to each row and leaves archived Pages out. `archived` asks for them: `hide` (the default), `include` or `only`. `place` lists only the Pages that belong exactly there, so a Mission's list has none of its Voyages' Pages. Versions 1 and 2 keep listing archived Pages, unmarked. `pages.read` version 3 adds the Page's `arrangement` now, whichever revision is read, and null for a crew member the owner shared one revision with.
+
+### `pages.arrange`
+
+`pages.arrange { ship, page, base, change }` needs an idempotency key and returns `{ id, page, arrangement, conflict? }`.
+
+- An `arrangement` is `{ number, place, archived, by, at }`. `place` is `{ kind: "ship" }`, `{ kind: "mission", id }` or `{ kind: "voyage", id }`. A Page nobody has moved or archived is at `number` 0, belongs to its Ship, and has `by` and `at` null.
+- `change` is `{ kind: "move", place }`, `{ kind: "archive" }` or `{ kind: "unarchive" }`. Each makes the next number and is kept with who made it and when. None touches the Page's text or revisions, and an archived Page still reads and saves.
+- `base` is the `number` the change was made from. When the Page has moved past it, nothing changes, and the reply is `ok` with the current `arrangement` and `conflict` `{ base, proposed }`. A change to what already holds records nothing.
+- A Voyage that does not exist, or a Mission no Voyage names in its `scope`, is `not_found`. One of another Ship is `refused` with `reason` `other_ship`.
+- The journal records no Ship for a Voyage. The Engine knows one from the crew member who wrote the Voyage's record, or from an assignment that names a Ship. A Voyage with neither, such as one only the owner wrote, can be used by any Ship.
+
+## Looks
+
+How a Ship and each of its Voyages is drawn, when someone chose it. Same build, schema and callers as `pages.arrange`. With none saved, the app draws from the id.
+
+- `looks.set { ship, voyage?, base, look }` needs an idempotency key. Without `voyage` it is the Ship's own. `look` null clears the choice, and must be sent. It returns `{ id, saved, conflict? }`. `saved` is `{ voyage, number, look, by, at }` as it holds now. A stale `base` changes nothing and returns `conflict` `{ base, proposed }`.
+- `looks.list { ship, limit?, after? }` returns `{ looks, next_after }`: the Ship's own first, with `voyage` null, then its Voyages' by slug. One that was cleared is listed with a null `look`. `limit` is 1 to 1000, 200 by default.
+- A look is `{ v, parts }`. `v` is the artwork's version, from 1. `parts` holds 1 to 32 named parts, such as `world`, `scene`, `vessel` and `crew`, each `{ choice, locked }`. A `choice` is a text, a set of named texts, or a list of at most 32 such sets. A look is at most 4 KiB as JSON, else `too_large`.
+- The Engine checks that shape and size and reads no name or value in it, so new artwork needs no new Engine.
 
 ## Ship decisions
 
@@ -639,7 +674,7 @@ The login item sets `KeepAlive` to `{ SuccessfulExit = false }`, so launchd rest
 
 **A store the Engine refuses keeps it down.** Before it moves `fleet.sqlite` to a newer schema, the Engine runs `PRAGMA integrity_check`, empties the store's log into the file, and copies the store with `VACUUM INTO` to `backups/fleet-schema<n>-<print>.sqlite.partial`, named for the file's content. It flushes the copy, checks its integrity and schema, takes `.partial` off its name and flushes the folder, so a run stopped partway leaves nothing under a backup's name. The next run on the same content replaces that `.partial` file and no other. Then it applies every pending migration in one transaction. If any step fails it changes nothing, removes a copy that failed its check, and keeps a good one. When a copy of the same content is already there, from an earlier start that was refused, the Engine checks that copy and uses it instead of making another; if it no longer checks out, the migration is `refused` and the copy is left as it is ([what to do](recovery.md#when-a-backup-no-longer-checks-out)). A refused migration names SQLite's message, never the migration's SQL. It refuses a store with a newer schema, and schema 3, which is kept for the qualified-read store ([A-005](../amendments/A-005-qualified-reads.md)), before it changes anything in it, its journal mode included. Each of these is `refused` with `reason` `migration_refused`, `schema_newer` or `schema_reserved`.
 
-A schema number means one set of tables in every build. The default build stays at 4 and refuses a store at 5 or higher as `schema_newer`; `schema_reserved` is for a reserved number below a build's newest, which today is 3. Only the pilot, a build with `--cfg crew_messaging` under the [local pilot contract](#crew-authority), uses 1, 2, 4, 5, 6, 7. The local experimental build also includes provisional schema 8 for crew structure and provisional schema 9 for [Pages](#pages) and provisional schema 10 for [Ship decisions](#ship-decisions) and [rules](#ship-rules), both built on a branch and not approved for real data. Schema 9 adds `page_version`, one row per revision with who saved it and when; `page_access`, each sharing decision; and `page_receipt`, each save's call and reply. All three are append-only and it changes no existing table. A-013 adds no schema and authorizes no migration. Schema 7 adds the [authority store](#crew-authority). Schema 6 adds the `narratives` table and a migration ledger, `schema_migrations { id, name, digest, applied_at }`, one row per migration applied: its number, its name and the SHA-256 of its SQL. It records no build. Migration 6 writes rows for the migrations already applied, then its own; each later migration writes its row in its own transaction. The pilot refuses a store above its newest schema as `schema_newer` before it reads the ledger. From schema 6 up to its newest, the ledger must record exactly the pilot's migrations up to the store's schema: a migration it does not have is `refused` with `reason` `schema_unknown_migration` and `migrations` listing their numbers; one missing, one it has with other SQL, or a store at 6 without a ledger, is `refused` with `reason` `schema_mismatch` and `migration` naming it. Each refusal leaves the file as it was. When the pilot is promoted, the default build applies the same migrations in the same order. At startup the pilot refuses any populated store below its current schema as `upgrade_required`, naming `marlotte-fleetd upgrade --home <home>`, the only way to that schema ([recovery.md](recovery.md)). It creates an empty store at its current schema directly. The Engine writes the reason to `fleet.refused` and exits 0, so the login item does not restart it into the same refusal and another backup. A client start reports that reason. Each client start tries the store again and is refused again, at the cost of an integrity check and, for a failed migration, a check of the copy it already has; it makes no new copy unless the store changed. The store opens again only once the cause is fixed, for example a new Engine or a repaired store. Any other failure to start exits 1, and launchd restarts it. See [A-009](../amendments/A-009-voyage-journal.md). To put a home back on its backup by hand, with no Engine running, follow [recovery.md](recovery.md).
+A schema number means one set of tables in every build. The default build stays at 4 and refuses a store at 5 or higher as `schema_newer`; `schema_reserved` is for a reserved number below a build's newest, which today is 3. Only the pilot, a build with `--cfg crew_messaging` under the [local pilot contract](#crew-authority), uses 1, 2, 4, 5, 6, 7. The local experimental build also includes provisional schema 8 for crew structure and provisional schema 9 for [Pages](#pages) and provisional schema 10 for [Ship decisions](#ship-decisions) and [rules](#ship-rules), both built on a branch and not approved for real data. Provisional schema 11, on a branch too, adds `page_arrangement`, `report_state` and `ship_look`, each an append-only history with who and when, and changes no existing table. Schema 9 adds `page_version`, one row per revision with who saved it and when; `page_access`, each sharing decision; and `page_receipt`, each save's call and reply. All three are append-only and it changes no existing table. A-013 adds no schema and authorizes no migration. Schema 7 adds the [authority store](#crew-authority). Schema 6 adds the `narratives` table and a migration ledger, `schema_migrations { id, name, digest, applied_at }`, one row per migration applied: its number, its name and the SHA-256 of its SQL. It records no build. Migration 6 writes rows for the migrations already applied, then its own; each later migration writes its row in its own transaction. The pilot refuses a store above its newest schema as `schema_newer` before it reads the ledger. From schema 6 up to its newest, the ledger must record exactly the pilot's migrations up to the store's schema: a migration it does not have is `refused` with `reason` `schema_unknown_migration` and `migrations` listing their numbers; one missing, one it has with other SQL, or a store at 6 without a ledger, is `refused` with `reason` `schema_mismatch` and `migration` naming it. Each refusal leaves the file as it was. When the pilot is promoted, the default build applies the same migrations in the same order. At startup the pilot refuses any populated store below its current schema as `upgrade_required`, naming `marlotte-fleetd upgrade --home <home>`, the only way to that schema ([recovery.md](recovery.md)). It creates an empty store at its current schema directly. The Engine writes the reason to `fleet.refused` and exits 0, so the login item does not restart it into the same refusal and another backup. A client start reports that reason. Each client start tries the store again and is refused again, at the cost of an integrity check and, for a failed migration, a check of the copy it already has; it makes no new copy unless the store changed. The store opens again only once the cause is fixed, for example a new Engine or a repaired store. Any other failure to start exits 1, and launchd restarts it. See [A-009](../amendments/A-009-voyage-journal.md). To put a home back on its backup by hand, with no Engine running, follow [recovery.md](recovery.md).
 
 **After an update, the new app restarts the Engine when its binary changed.** While both bundles exist, the updater compares the sha256 of each one's `Contents/MacOS/marlotte-fleetd`, since a Nightly does not bump `version`. If they differ, the new app on its first healthy launch restarts the Engine as `marlotte engine restart` does:
 
