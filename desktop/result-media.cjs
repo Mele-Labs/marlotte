@@ -9,7 +9,7 @@
 // `refused` is one this app won't open, with the reason in plain words.
 const fs = require('node:fs')
 const os = require('node:os')
-const { basename, join, normalize, sep } = require('node:path')
+const { basename, isAbsolute, join, normalize, sep } = require('node:path')
 const { createHash } = require('node:crypto')
 
 const SIZE = 16 * 1024 * 1024, COUNT = 12
@@ -62,6 +62,7 @@ function open(repo) {
   function inspect(file, whole) {
     if (file.over) return refused(`Only the first ${COUNT} files of a result are shown.`)
     if (!file.sha256) return refused('It was recorded without a SHA-256, so it can’t be checked.')
+    if (!isAbsolute(file.id) && !file.id.startsWith('~/')) return refused('Its path is relative, so which file it names isn’t known.')
     const path = inside(file.id)
     if (!path) return refused('It is outside the repository this app reads.')
     try {

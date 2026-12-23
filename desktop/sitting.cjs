@@ -45,6 +45,8 @@ const exactly = (o, keys) => o && typeof o === 'object' && !Array.isArray(o) &&
 function planOf(decision, all) {
   const newest = plans => plans.reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined)
   const plans = all.filter(x => x.kind === 'plan')
+  const missing = decision.refs?.find(r => r.id?.startsWith('ve_') && !all.some(x => x.id === r.id))
+  if (missing) return { entry: missing.id, missing: true, current: false }
   const named = newest(plans.filter(p => decision.refs?.some(r => r.id === p.id)))
   return named && { entry: named.id, revision: named.body.revision,
     current: newest(plans.filter(p => !all.some(x => x.supersedes === p.id))) === named }
@@ -172,22 +174,25 @@ function open(binding, { read, changed }) {
   // live accepted the assignment and nothing sent that handback back. An accept or
   // a send-back applies only to the handback the owner was shown: a newer one,
   // which they never saw, makes it stale. An answer about a plan applies only
-  // while that plan is in force.
+  // while that plan is in force, and `reason` says when that alone made it stale.
   async function current(action) {
     const { all, partial } = await read(action.input.voyage)
     need(Array.isArray(all))
     if (partial) throw new Unreadable()
     const t = action.target
     const x = all.find(y => y.id === t)
-    if (!x || all.some(y => y.supersedes === t)) return false
-    if (action.input.kind === 'decision') return x.kind === 'decision' && x.body?.status === 'requested' && owner(x.body.waiting_on) &&
-      planOf(x, all)?.current !== false
+    if (!x || all.some(y => y.supersedes === t)) return { waits: false }
+    if (action.input.kind === 'decision') {
+      if (x.kind !== 'decision' || x.body?.status !== 'requested' || !owner(x.body.waiting_on)) return { waits: false }
+      const plan = planOf(x, all)
+      return plan?.current === false ? { waits: false, reason: plan.missing ? 'plan_missing' : 'plan_replaced' } : { waits: true }
+    }
     const live = y => !all.some(z => z.supersedes === y.id)
     const back = all.filter(y => y.kind === 'handback' && y.body?.assignment === t && live(y)).at(-1)
     const waiting = x.kind === 'assignment' && back &&
       !all.some(y => y.kind === 'acceptance' && y.body?.assignment === t && live(y)) &&
       !all.some(y => y.kind === 'return' && y.body?.handback === back.id && live(y))
-    return !!waiting && back.id === action.handback
+    return { waits: !!waiting && back.id === action.handback }
   }
 
   async function reconcile(action) {
@@ -208,7 +213,8 @@ function open(binding, { read, changed }) {
         const found = await reconcile(action)
         if (found) return update(action, { state: 'recorded', entry: found.id, seq: found.seq })
       }
-      if (!(await current(action))) return update(action, { state: 'stale' })
+      const { waits, reason } = await current(action)
+      if (!waits) return update(action, { state: 'stale', reason })
       sent = true
       update(action, { state: 'sending', tried: true })
       const result = await call(binding, 'voyage.record', action.input, action.key)
@@ -281,9 +287,14 @@ function open(binding, { read, changed }) {
     },
     // Held, unknown and unchecked actions go again once the Engine answers, each looked up first.
     // One whose journal is too long to check never can be, so it isn't.
+    // A stale one that was sent may still reach the journal late. It is only looked up, never sent again.
     resume() {
       return serial(async () => {
         for (const a of actions.filter(x => ['held', 'unknown', 'unchecked'].includes(x.state) && !x.final)) await deliver(a)
+        for (const a of actions.filter(x => x.state === 'stale' && x.tried)) {
+          const found = await reconcile(a).catch(() => undefined)
+          if (found) update(a, { state: 'recorded', reason: undefined, entry: found.id, seq: found.seq })
+        }
       })
     },
     idle: () => busy,

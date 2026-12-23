@@ -76,10 +76,11 @@ test('nothing outside the repository is read, whatever path a record names', () 
   const s = setup(), sibling = join(s.dir, 'repo-other')
   fs.mkdirSync(sibling)
   const out = s.put('out.png', png, s.dir), near = s.put('near.png', png, sibling)
-  const ids = [out.id, near.id, s.repo + '/../out.png', s.repo + '/shots/../../out.png', '~/out.png', '~/../out.png', 'shots/a.png', '../out.png', s.repo + '\0/a.png']
-  for (const id of ids) {
+  const ids = [out.id, near.id, s.repo + '/../out.png', s.repo + '/shots/../../out.png', '~/out.png', '~/../out.png', s.repo + '\0/a.png']
+  const relative = ['shots/a.png', '../out.png']
+  for (const id of [...ids, ...relative]) {
     const [row] = s.list({ ...out, id })
-    assert.deepEqual([row.state, row.reason], ['refused', 'It is outside the repository this app reads.'], id)
+    assert.deepEqual([row.state, row.reason], ['refused', relative.includes(id) ? 'Its path is relative, so which file it names isn’t known.' : 'It is outside the repository this app reads.'], id)
     assert.equal(s.files.load(s.view([{ ...out, id }]), row.ticket).state, 'refused')
   }
   // Not there either, which isn't said.

@@ -2421,6 +2421,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-journal] [data-accept] { min-width: 0; }
 .development [data-journal] [data-recommended] { margin-inline-start: var(--talk-space-4); color: var(--ink-2); font-size: .91em; }
 .development [data-journal] :is([data-answer], [data-accept] form) { display: grid; gap: var(--talk-space-8); margin-top: var(--talk-space-12); max-width: 40em; }
+/* Words typed before the plan changed, or nothing when there were none. */
+.development [data-journal] [data-kept]:has(textarea:placeholder-shown) { display: none; }
+.development [data-journal] [data-sitting-card] > button[data-slug] { margin-top: var(--talk-space-12); border: var(--talk-rule) solid var(--control-border); }
 .development [data-journal] [data-answer] fieldset { display: grid; gap: var(--talk-space-6); margin: 0; padding: 0; border: 0; }
 .development [data-journal] [data-answer] fieldset label { display: flex; gap: var(--talk-space-8); align-items: baseline; }
 .development [data-journal] :is([data-answer], [data-accept]) label:not(fieldset label) { color: var(--ink-2); font-size: .91em; }

@@ -285,7 +285,9 @@ function fold(voyage, brief, journal, check) {
     .map(x => {
       const b = x.body
       need(text(b.question, 4096) && text(b.resolution, 4096) && maybe(b.source, 1024))
-      return { question: b.question, resolution: b.resolution, said: b.source, ...source(x) }
+      // The plan its question named, as an answer can be recorded just as that plan is replaced.
+      const question = journal.partial ? undefined : byId.get(x.supersedes), about = question && planOf(question, journal.all)
+      return { question: b.question, resolution: b.resolution, said: b.source, ...source(x), ...(about ? { asked: x.supersedes, plan: about } : {}) }
     }).reverse()
   let handoff
   if (brief.handoff) {

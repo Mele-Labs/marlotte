@@ -23,7 +23,7 @@ after(() => fs.rmSync(base, { recursive: true, force: true }))
 const out = join(base, 'out')
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck',
   '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-const { journalHTML, journalStatus, clock, sittingHTML, stepHTML } = require(join(out, 'components/journal.js'))
+const { journalHTML, journalStatus, clock, sittingCount, sittingHTML, stepHTML } = require(join(out, 'components/journal.js'))
 // What the owner sees across the Voyage's views: the overview, the Sitting with its
 // card for each decision, and each step, where a handback is judged.
 // Every page the owner can reach: the overview, the Sitting on each decision listed or answered
@@ -86,6 +86,11 @@ else if (op === 'voyage.record') {
   if (mode === 'refuse' || mode === 'refuse-other') {
     console.log(JSON.stringify({ ok: false, error: { code: 'refused', reason: 'idempotency_key_reused', message: 'no' }, receipt: { ...receipt, outcome: 'refused' } }))
     process.exit(1)
+  }
+  // A newer plan lands between the host's check and this record. The Engine checks no plan.
+  if (mode === 'replan-first') {
+    const journal = data.entries[input.voyage], plan = journal.find(x => x.kind === 'plan')
+    journal.push({ ...plan, id: 've_newer', seq: Math.max(...journal.map(x => x.seq)) + 1, body: { ...plan.body, revision: plan.body.revision + 1 } })
   }
   let found = data.recorded.find(e => e.key === key && e.caller === caller)
   // The Engine's own checks of a new return.
@@ -1237,4 +1242,198 @@ test('a newer plan changes nothing for a decision that names no plan', async () 
   await k.act({ action: 'answer', target: other.id, answer: 'Yes' })
   await k.settle()
   assert.equal(k.read().sitting[other.id].state, 'recorded')
+})
+
+// The Sitting on one question, as the owner reads it.
+const card = (h, entry) => sittingHTML(h.read(), entry).match(/<article data-decision[\s\S]*?<\/article>/)[0]
+const elsewhere = /already answered elsewhere/
+
+test('an answer the plan outran says the plan changed, keeps the owner\'s words, and leads to the current plan', async () => {
+  const s = setup(), asked = approval(s)
+  const h = await host(s)
+  assert.match(card(h, asked.id), /data-sitting-action="answer"/)
+  replan(s)
+  await h.act({ action: 'answer', target: asked.id, answer: 'Approve, but <rename> it' })
+  await h.settle()
+  nothing(s)
+  const { state, reason } = h.read().sitting[asked.id]
+  assert.deepEqual({ state, reason }, { state: 'stale', reason: 'plan_replaced' })
+  const html = card(h, asked.id)
+  assert.match(html, /<strong>Not recorded\.<\/strong> The plan changed before your answer was recorded\./)
+  assert.doesNotMatch(html, elsewhere)
+  assert.match(html, /“Approve, but &lt;rename&gt; it”/)
+  assert.match(html, /<button type="button" data-slug="build-marlotte">See the current plan<\/button>/)
+  assert.doesNotMatch(html, /data-sitting-action|data-asserted/)
+  // Still open in the journal, so still listed, and never counted as something the owner can answer.
+  assert.match(sittingHTML(h.read(), s.open.id), new RegExp(`data-choose="${asked.id}"`))
+  assert.match(journalHTML(h.read()), /Approve this plan\? <span>· Not recorded · About plan revision 1, since replaced/)
+})
+
+test('a question about a replaced plan says so before the owner answers, with nothing to press', async () => {
+  const s = setup(), asked = approval(s)
+  const h = await host(s)
+  const waiting = sittingCount(h.read())
+  replan(s)
+  await h.settle()
+  const html = card(h, asked.id)
+  assert.match(html, /<strong>The plan changed\.<\/strong> This question is about revision 1, which has been replaced, so it can’t be answered here\./)
+  assert.match(html, /See the current plan/)
+  assert.doesNotMatch(html, /data-sitting-action|data-asserted|data-talk=/)
+  // Words typed before the plan changed stay readable: the page puts a draft back by this id.
+  assert.match(html, new RegExp(`<textarea id="answer-${asked.id}-text"[^>]* readonly[^>]* data-draft`))
+  assert.equal(sittingCount(h.read()), waiting - 1)
+  assert.match(sittingHTML(h.read(), s.open.id), new RegExp(`data-choose="${asked.id}"`))
+  assert.match(journalHTML(h.read()), /Approve this plan\? <span>· About plan revision 1, since replaced/)
+  // One that names no plan keeps its form.
+  assert.match(card(h, s.open.id), /data-sitting-action="answer"/)
+})
+
+test('an answer someone else gave first still says it was answered elsewhere, also when its plan was replaced', async () => {
+  const s = setup(), asked = approval(s)
+  const h = await host(s)
+  h.read()
+  replan(s)
+  edit(s, (data, all) => {
+    all.push(e('build-marlotte', 'decision', { question: 'Approve this plan?', status: 'resolved', resolution: 'No' }, { supersedes: asked.id }))
+    data.briefs['build-marlotte'].decisions = data.briefs['build-marlotte'].decisions.filter(d => d.entry !== asked.id)
+  })
+  await h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
+  await h.settle()
+  assert.equal(s.records().length, 0)
+  assert.equal(h.read().sitting[asked.id].reason, undefined)
+  assert.match(card(h, asked.id), elsewhere)
+})
+
+test('a stale answer whose record appears late becomes recorded, looked up and never sent again', async () => {
+  const s = setup(), asked = approval(s)
+  const h = await host(s)
+  s.mode('lost')
+  await h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
+  await h.port.sitting.idle()
+  // The first send hasn't been committed yet when its key is looked up.
+  let recorded, entry
+  edit(s, data => {
+    recorded = data.recorded
+    entry = data.entries['build-marlotte'].find(x => x.supersedes === asked.id)
+    data.recorded = []
+    data.entries['build-marlotte'] = data.entries['build-marlotte'].filter(x => x !== entry)
+  })
+  replan(s)
+  s.mode('')
+  await h.settle()
+  assert.equal(h.read().sitting[asked.id].state, 'stale')
+  await h.settle()
+  assert.equal(h.read().sitting[asked.id].state, 'stale', 'Looked up again, and still not there')
+  s.mode('down')
+  await h.port.sitting.resume()
+  assert.equal(h.read().sitting[asked.id].state, 'stale', 'A lookup that fails says nothing new')
+  s.mode('')
+  edit(s, data => { data.recorded = recorded; data.entries['build-marlotte'].push({ ...entry, seq: 900 }) })
+  await h.settle()
+  const p = h.read().sitting[asked.id]
+  assert.equal(p.state, 'recorded')
+  assert.equal(p.reason, undefined)
+  assert.equal(s.records().length, 1, 'Sent once, before it was stale')
+  assert.match(card(h, asked.id), /<strong>Recorded\.<\/strong>/)
+})
+
+test('an answer never sent is not looked up once it is stale', async () => {
+  const s = setup(), asked = approval(s)
+  replan(s)
+  const h = await host(s)
+  await h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
+  await h.settle()
+  await h.settle()
+  assert.equal(s.calls().filter(c => c.input.key !== undefined).length, 0)
+})
+
+test('an answer recorded just as its plan is replaced is shown as about the plan it named, never the newer one', async () => {
+  const s = setup(), asked = approval(s)
+  const h = await host(s)
+  // The Engine takes the answer without checking the plan: the new plan lands after the host's check.
+  s.mode('replan-first')
+  await h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
+  await h.port.sitting.idle()
+  const all = () => JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8')).entries['build-marlotte']
+  assert.deepEqual(all().slice(-2).map(x => x.kind), ['plan', 'decision'], 'The answer was recorded after the newer plan')
+  // Before the brief is read again, and after.
+  s.mode('')
+  await h.settle()
+  const v = h.read()
+  assert.equal(v.sitting[asked.id].state, 'recorded')
+  assert.deepEqual(v.decided.find(d => d.asked === asked.id).plan, { entry: asked.refs[0].id, revision: 1, current: false })
+  assert.match(card(h, asked.id), /<strong>Recorded\.<\/strong>[\s\S]*About plan revision 1, since replaced/)
+  assert.match(journalHTML(v), /Approve this plan\? <span>· Recorded · About plan revision 1, since replaced/)
+  assert.match(journalHTML(v).match(/<article data-ruling>[\s\S]*?<\/article>/)[0], /About plan revision 1, since replaced/)
+})
+
+test('a decision naming an entry the whole journal lacks records nothing, and says its plan can\'t be found', async () => {
+  // Alone, or beside a plan that is in force.
+  for (const beside of [false, true]) {
+    const s = setup()
+    const plan = s.data.entries['build-marlotte'].find(x => x.kind === 'plan')
+    const asked = approval(s, { refs: [...(beside ? [{ kind: 'url', id: plan.id }] : []), { kind: 'url', id: 've_nowhere' }] })
+    const h = await host(s)
+    assert.deepEqual(h.read().decisions.find(d => d.entry === asked.id).plan, { entry: 've_nowhere', missing: true, current: false })
+    assert.match(card(h, asked.id), /<strong>Its plan can’t be found\.<\/strong> This question names a plan that isn’t in this journal, so it can’t be answered here\./)
+    assert.doesNotMatch(card(h, asked.id), /data-sitting-action/)
+    await h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
+    await h.settle()
+    nothing(s)
+    const { state, reason } = h.read().sitting[asked.id]
+    assert.deepEqual({ state, reason }, { state: 'stale', reason: 'plan_missing' })
+    assert.match(card(h, asked.id), /<strong>Not recorded\.<\/strong> The plan this question names can’t be found in this journal\./)
+    assert.match(card(h, asked.id), /“Approve”/)
+    assert.doesNotMatch(card(h, asked.id), elsewhere)
+  }
+})
+
+test('a journal read in part never records an answer that names a plan, found or not', async () => {
+  for (const refs of [undefined, [{ kind: 'url', id: 've_nowhere' }]]) {
+    const s = setup(), asked = approval(s, refs ? { refs } : {})
+    s.mode('long')
+    const h = await host(s)
+    assert.equal(h.read().partial, true)
+    assert.equal(h.read().decisions.find(d => d.entry === asked.id).plan, undefined, 'Which plan can\'t be told')
+    await h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
+    await h.port.sitting.idle()
+    nothing(s)
+    const p = h.read().sitting[asked.id]
+    assert.equal(p.state, 'unchecked')
+    assert.equal(p.final, true)
+    assert.match(card(h, asked.id), /too long to check that it’s still open/)
+  }
+})
+
+// Written by the host at d8e8a29, before a decision's plan was read: this file's fake CLI and
+// world, run against that commit's sitting.cjs and journal.cjs. `ve_6` and `ve_9` were sent and
+// their replies lost; `ve_5` and `ve_8` were pressed with the Engine away. `ve_8` and `ve_9` name the plan.
+// engine.json is what that fake Engine held then. Both are the bytes as written.
+test('answers an earlier build left on disk open as they were left, and end as they should under a plan that holds or not', async () => {
+  const from = join(__dirname, 'fixtures/pending-d8e8a29')
+  const left = JSON.parse(fs.readFileSync(join(from, 'pending.json'), 'utf8')).actions
+  assert.deepEqual(left.map(a => [a.target, a.state]), [['ve_6', 'unknown'], ['ve_9', 'unknown'], ['ve_5', 'held'], ['ve_8', 'held']])
+  for (const replaced of [false, true]) {
+    const s = setup()
+    fs.writeFileSync(join(s.home, 'fixture.json'), fs.readFileSync(join(from, 'engine.json')))
+    fs.writeFileSync(join(s.state, 'pending.json'), fs.readFileSync(join(from, 'pending.json')), { mode: 0o600 })
+    if (replaced) replan(s, { id: 've_newer', seq: 900 })
+    // The Engine takes no record yet, so what was restored can be read as it was left.
+    s.mode('down')
+    const h = await host(s)
+    await h.port.sitting.idle()
+    assert.deepEqual(s.pending().actions.map(a => [a.key, a.target, a.input, a.shown]), left.map(a => [a.key, a.target, a.input, a.shown]))
+    assert.deepEqual(s.pending().actions.map(a => a.state), ['unknown', 'unknown', 'held', 'held'])
+    s.mode('')
+    await h.settle()
+    await h.settle()
+    const v = h.read()
+    const became = id => { const { state, reason } = v.sitting[id]; return reason ? [state, reason] : [state] }
+    assert.deepEqual(['ve_6', 've_9', 've_5'].map(became), [['recorded'], ['recorded'], ['recorded']])
+    assert.deepEqual(became('ve_8'), replaced ? ['stale', 'plan_replaced'] : ['recorded'])
+    // The two already sent were found by their keys. Only what was held is sent, under its own key.
+    assert.deepEqual(s.records().map(c => c.key), left.filter(a => a.state === 'held' && !(replaced && a.target === 've_8')).map(a => a.key))
+    const { recorded } = JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8'))
+    assert.deepEqual(recorded.map(r => r.supersedes), ['ve_6', 've_9', 've_5', ...(replaced ? [] : ['ve_8'])], 'Each once')
+  }
 })
