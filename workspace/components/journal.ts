@@ -64,7 +64,7 @@ export type JournalView =
       state: 'ready'
       read: string
       workKey?: string
-      crewReview?: CrewExchange & { voyage: string; connected: boolean; subject?: string; history?: CrewExchange[] }
+      crewReview?: CrewExchange & { selection?: string; voyage: string; connected: boolean; subject?: string; history?: CrewExchange[] }
       lost?: 'unreachable' | 'unavailable' | 'outdated'
       voyage: { slug: string; title: string; goal?: string; status: string; recorded: string }
       revision?: number
@@ -1254,6 +1254,10 @@ const shownReview = (v: Ready) => hidesReview(v) || v.crewReview?.voyage !== v.v
 export function crewReviewKey(v: JournalView | null): string {
   const review = v?.state === 'ready' ? shownReview(v) : undefined
   if (v?.state !== 'ready' || !review) return ''
+  // Only main's verified selection guarantees append-only replies and stable
+  // request order. A new selection resets reading state even for identical text.
+  if (review.selection) return JSON.stringify([v.voyage.slug, v.workKey, review.connected, review.selection,
+    review.question.length > 240 && review.replies.length > 0])
   const exchange = (x: CrewExchange) => [x.title ?? null, x.question, x.replies.map(r => [r.text, r.original])]
   return JSON.stringify([v.voyage.slug, v.workKey ?? null, review.connected, review.subject ?? null, exchange(review), (review.history ?? []).map(exchange)])
 }

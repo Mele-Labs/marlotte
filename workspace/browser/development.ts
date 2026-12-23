@@ -2222,10 +2222,20 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       const box = main.getBoundingClientRect(), at = thread.getBoundingClientRect()
       const marks = [...thread.querySelectorAll<HTMLElement>(readingMarks)]
       const inView = !pane.hidden && at.bottom > box.top && at.top < box.top + box.height / 2
-      const mark = inView ? marks.findIndex(m => m.getClientRects().length > 0 && m.getBoundingClientRect().bottom > box.top) : -1
+      // At the bottom of a conversation the last few lines of the latest
+      // reply can still be visible above the disclosure being read.
+      const focus = marks.findIndex(m => m === document.activeElement && m.getBoundingClientRect().top >= box.top &&
+        m.getBoundingClientRect().bottom <= box.bottom)
+      const mark = focus >= 0 ? focus : inView ? marks.findIndex(m => m.getClientRects().length > 0 && m.getBoundingClientRect().bottom > box.top) : -1
+      // Index the mark inside its exchange. New replies above earlier
+      // requests change the global paragraph index, even on the same thread.
+      const history = 'details[data-review-history]'
+      const group = mark < 0 ? null : marks[mark].closest(history)
+      const groupIndex = group ? [...thread.querySelectorAll(history)].indexOf(group) : -1
+      const localMark = group ? [...group.querySelectorAll(readingMarks)].indexOf(marks[mark]) : mark
       return { open: [...thread.querySelectorAll('details')].map(d => d.open),
         focused: [...thread.querySelectorAll('summary')].indexOf(document.activeElement as HTMLElement),
-        mark, offset: mark < 0 ? 0 : marks[mark].getBoundingClientRect().top - box.top }
+        mark: localMark, groupIndex, offset: mark < 0 ? 0 : marks[mark].getBoundingClientRect().top - box.top }
     }
     // Draws the journal for where the pane is, keeping disclosures, drafts, focus and scroll.
     const render = (view: JournalView | null) => {
@@ -2306,7 +2316,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       }
       if (!pane.hidden) main.scrollTop = top
       // Being read, the snapshot holds its place on screen even when what's above it grows or shrinks.
-      const mark = same && same.read.mark >= 0 && !pane.hidden ? same.thread.querySelectorAll<HTMLElement>(readingMarks)[same.read.mark] : undefined
+      const group = same && same.read.groupIndex >= 0
+        ? same.thread.querySelectorAll<HTMLElement>('details[data-review-history]')[same.read.groupIndex] : same?.thread
+      const mark = same && same.read.mark >= 0 && !pane.hidden ? group?.querySelectorAll<HTMLElement>(readingMarks)[same.read.mark] : undefined
       if (mark?.getClientRects().length) main.scrollTop += mark.getBoundingClientRect().top - main.getBoundingClientRect().top - same!.read.offset
     }
     const unsubscribe = port.changed(() => void observe())
