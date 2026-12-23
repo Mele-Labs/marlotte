@@ -73,6 +73,13 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         s.converse()
         await s.shot(file + '-0-voyage')
         check(`${name}: the Voyage doesn’t say nothing needs you`, !/Nothing needs you/.test(await page.locator('[data-view=overview], [data-journal=ready]').first().textContent()))
+        // The same question in the Sitting: its first line is the title and what it says more is under it.
+        const under = (a, b) => page.evaluate(([a, b]) => { const [x, y] = [a, b].map(q => document.querySelector(q)?.getBoundingClientRect()); return !!x && !!y && y.top >= x.bottom - 1 }, [a, b])
+        await page.evaluate(() => document.querySelector('li.nav[data-view=sitting]').click())
+        await page.waitForSelector('[data-sitting-card] h2')
+        check(`${name}: the Sitting names a question by its first line`, await page.locator('[data-sitting-card] h2').textContent() === 'Who should get a reminder?' && await under('[data-sitting-card] h2', '[data-sitting-card] h2 + [data-about]') && await fits(page))
+        await s.shot(file + '-0b-sitting')
+        await page.evaluate(() => document.querySelector('li.nav[data-view=overview]').click())
         await page.locator('#open-quiz').click()
         check(`${name}: the quiz opens on its first question, with focus there`, await heading(page) === 'Who should get a reminder?' && await focusId(page) === 'quiz-title', await focusId(page))
         check(`${name}: nothing is chosen until the owner chooses`, await page.locator('[data-quiz-form] input:checked').count() === 0)
@@ -136,6 +143,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         check(`${name}: a change goes to First mate when the owner sends it, alone`, s.thread.length === 2 && /changed an answer[\s\S]*Only people who ask for one$/.test(s.thread[1].text), s.thread)
         await page.locator('[data-quiz-done]').click()
         check(`${name}: and the Voyage says one is still open, and lists it once`, await page.locator('#quiz-line').textContent() === 'A question is still open' && await page.locator('[data-need]').count() === 0, await page.locator('#quiz-line').textContent())
+        check(`${name}: Decided puts what a question says more under it`, await under('[data-ruling]:has([data-about]) strong', '[data-ruling] [data-about]'))
         await s.shot(file + '-6-open')
         check(`${name}: no errors`, !s.errors.length, s.errors)
       } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 9)) }

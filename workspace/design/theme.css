@@ -2326,7 +2326,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-journal] article:is([data-decision], [data-ruling]) { grid-template-columns: minmax(0, 1fr); }
 .development [data-journal] [data-recommendation] { color: var(--ink-2); }
 .development [data-journal] [data-about] { color: var(--ink-2); font-weight: 400; white-space: pre-line; overflow-wrap: anywhere; }
-.development [data-journal] small[data-about] { display: block; }
+.development [data-journal] [data-about][data-about] { display: block; }
 .development [data-journal] :is(ul, h3) { margin-block: var(--talk-space-8) 0; }
 .development [data-journal] ul { padding-inline-start: var(--talk-space-16); }
 .development [data-journal] h3 { font-size: 1em; }

@@ -127,7 +127,7 @@ const complaint = 'Ask a second pilot.'
       if (own) await s.page.locator(answer).fill('Two, by tide'); else await s.page.locator('#answer-ve_7-0').check()
       await s.page.keyboard.press('Meta+Enter')
       await s.page.waitForTimeout(120)
-      check(name + ' records the answer once', JSON.stringify(s.sent) === JSON.stringify([{ action: 'answer', target: 've_7', answer: own ? 'Two, by tide' : 'Keep it' }]), s.sent)
+      check(name + ' records the answer once', JSON.stringify(s.sent) === JSON.stringify([{ action: 'answer', target: 've_7', answer: own ? '\nTwo, by tide' : 'Keep it' }]), s.sent)
       check(name + ' reports no failure', !(await s.page.locator('[data-sitting-card]').innerText()).includes('Not recorded'))
       await s.close()
     })
