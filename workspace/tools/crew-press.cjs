@@ -661,6 +661,169 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await shoot(page, `${theme}-360-unclear-${why}`)
       await context.close()
     })
+    // The exact subject as drawn: code around right-to-left words keeps the
+    // request's order, and a long run of spaces takes its room.
+    for (const width of [360, 1000]) await part(`exact subject ${width}`, async () => {
+      const rtl = "if (role != 'א' && 1 < 2 || 'ב') { grant() }", gap = 'x' + ' '.repeat(300) + 'rm()'
+      const { page, context } = await open(browser, { width, height: 844, theme: 'midnight', wait: false,
+        crew: crewOf(arch({ status: 'waiting', busy: true, composer: 'busy',
+          thread: [card('waiting', { tool: 'Edit', fields: [{ name: 'old_string', prose: true, text: rtl }, { name: 'new_string', prose: true, text: gap }] })] })) })
+      await page.waitForSelector('nav li[data-crew-rail=architecture]', { state: 'attached' })
+      await visit(page)
+      await page.waitForSelector('[data-crew-card=waiting]')
+      const drawn = await page.evaluate(() => [...document.querySelectorAll('[data-card-subject]')].map(pre => {
+        const walk = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT), out = []
+        for (let n; (n = walk.nextNode());) for (let i = 0; i < n.length; i++) {
+          const r = document.createRange()
+          r.setStart(n, i); r.setEnd(n, i + 1)
+          const b = r.getBoundingClientRect()
+          out.push({ ch: n.data[i], x: b.left, y: Math.round(b.top + b.height / 2) })
+        }
+        return { out, line: parseFloat(getComputedStyle(pre).lineHeight), box: pre.getBoundingClientRect().height }
+      }))
+      const order = drawn[0].out.map((c, i) => ({ ...c, i })).sort((a, b) => Math.abs(a.y - b.y) > drawn[0].line / 2 ? a.y - b.y : a.x - b.x)
+      check(`${width}: right-to-left words leave the code in order`, order.map(c => c.ch).join('') === rtl, order.map(c => c.ch).join(''))
+      check(`${width}: 300 spaces take more than one line`, drawn[1].box > drawn[1].line * 3, drawn[1].box)
+      await context.close()
+    })
+    // A long file: the question, the path and the answers are all in view, and the content scrolls.
+    const text = Array.from({ length: 90 }, (_, i) => `export const line${i} = ${i}\\n\n`).join('')
+    const file = { name: 'file_path', text: '/Users/me/marlotte/crates/marlotte-engine-api/src/ԁеѵ/binding.rs', mark: true }
+    const tall = {
+      write: { tool: 'Write', reason: undefined, fields: [file, { name: 'content', prose: true, text }] },
+      edit: { tool: 'Edit', reason: undefined, fields: [file, { name: 'old_string', prose: true, text }, { name: 'new_string', prose: true, text }] },
+      command: { fields: [{ name: 'command', mark: true, text: 'mv אלף בית && cat /ԁеѵ/x a∖n a\u00a0b' }], reason: 'Привет, \\u{202E}שלום' },
+    }
+    for (const [width, height] of [[1440, 900], [390, 844], [1440, 600], [390, 600]]) for (const [name, extra] of Object.entries(tall)) await part(`tall ${name} ${width}x${height}`, async () => {
+      const { page, context } = await open(browser, { width, height, wait: false,
+        crew: crewOf(arch({ status: 'waiting', busy: true, composer: 'busy', thread: [...long, card('waiting', extra)] })) })
+      await page.waitForSelector('nav li[data-crew-rail=architecture]', { state: 'attached' })
+      await visit(page)
+      await page.waitForTimeout(50)
+      const b = await bounds(page)
+      const got = await page.evaluate(() => {
+        const card = document.querySelector('[data-crew-card=waiting]'), r = el => el.getBoundingClientRect(), pres = [...card.querySelectorAll('pre')]
+        return { question: r(card.querySelector('[data-card-question]')).top, first: r(pres[0]).top, scrolls: pres.at(-1).scrollHeight > pres.at(-1).clientHeight + 1,
+          words: [...card.querySelectorAll('pre bdi')].map(x => r(x).left), marks: [...card.querySelectorAll('mark')].map(x => r(x).width) }
+      })
+      check(`${width}x${height} ${name}: the question, the first field and both answers are in view`, above(b) && !(await page.locator('[data-crew-behavior=allow]').isDisabled()) && got.question >= b.view && got.first >= b.view, { b, got })
+      check(`${width} ${name}: every marked character takes room`, got.marks.length > 0 && got.marks.every(w => w >= 4), got.marks)
+      if (name === 'command') check(`${width}: right-to-left names keep their order`, got.words.length === 2 && got.words[0] < got.words[1], got.words)
+      else {
+        check(`${width} ${name}: the content scrolls by itself`, got.scrolls, got)
+        const last = page.locator('[data-crew-card=waiting] pre').last()
+        await page.locator('[data-crew-behavior=deny]').focus()
+        await page.keyboard.press('Shift+Tab')
+        await page.keyboard.press('End')
+        await page.waitForTimeout(300)
+        check(`${width} ${name}: and by keyboard`, await last.evaluate(el => el.scrollTop > 0), await focused(page))
+        await last.evaluate(el => { el.scrollTop = 0 })
+      }
+      await shoot(page, `midnight-${width}x${height}-tall-${name}`)
+      await context.close()
+    })
+    // What the protocol spells for a padded command shows its end; one still too long
+    // for the window opens at its question, with Allow once off until its end is in view.
+    const { shown } = require('../../desktop/first-mate-protocol.cjs')
+    const tail = '; rm -rf ~/Documents'
+    const boxed = shown('ls' + ' '.repeat(3000) + tail, 'prose')
+    check('padded content shows its end', boxed.length < 60 && boxed.endsWith(tail), boxed)
+    const commands = { spaces: ' '.repeat(3000), breaks: '\n'.repeat(60), tabs: '\t'.repeat(1500), words: ' # ' + 'x '.repeat(1900) }
+    for (const [width, height] of [[1440, 900], [390, 600]]) for (const [name, pad] of Object.entries(commands)) await part(`padded ${name} ${width}`, async () => {
+      const crew = crewOf(arch({ status: 'waiting', busy: true, composer: 'busy',
+        thread: [...long, card('waiting', { fields: [{ name: 'command', text: shown('cargo test' + pad + tail) }] })] }))
+      const { page, context } = await open(browser, { width, height, wait: false, crew })
+      await page.waitForSelector('nav li[data-crew-rail=architecture]', { state: 'attached' })
+      await visit(page)
+      await page.waitForTimeout(100)
+      const allow = page.locator('[data-crew-behavior=allow]'), deny = page.locator('[data-crew-behavior=deny]')
+      const look = () => page.evaluate(() => {
+        const pre = document.querySelector('[data-crew-card=waiting] pre'), r = document.createRange()
+        r.setStart(pre.lastChild, pre.lastChild.length - 1); r.setEnd(pre.lastChild, pre.lastChild.length)
+        return { end: r.getBoundingClientRect().bottom, question: document.querySelector('[data-crew-card=waiting] [data-card-question]').getBoundingClientRect().top,
+          view: document.querySelector('main').getBoundingClientRect().top, floor: document.querySelector('[data-crew-compose]').getBoundingClientRect().top, inner: pre.scrollHeight - pre.clientHeight }
+      })
+      let at = await look()
+      const seen = at.end <= at.floor
+      check(`${width} ${name}: it opens at its question, and nothing of it is boxed away`, at.question >= at.view && at.question < at.floor && at.inner <= 1, at)
+      check(`${width} ${name}: Allow once is on only if the end shows`, (await allow.isDisabled()) === !seen && !(await deny.isDisabled()), at)
+      if (name !== 'words') check(`${width} ${name}: the end shows`, seen, at)
+      if (width === 390 && name === 'words') {
+        check('the long command does not fit', !seen, at)
+        await shoot(page, 'midnight-390x600-unread')
+        await page.evaluate(v => window.__crew.set(v), { ...crew })
+        await page.waitForTimeout(50)
+        check('a redraw does not turn it on', await allow.isDisabled(), null)
+        const hint = () => page.locator('[data-crew-compose] textarea').getAttribute('placeholder')
+        check('the composer says to read to the end', await hint() === 'Read to the end of the request to answer', await hint())
+        await page.evaluate(() => { document.querySelector('main').scrollTop += 100 })
+        await page.waitForTimeout(50)
+        check('nor does part of the way', await allow.isDisabled(), await look())
+        await page.evaluate(() => { document.querySelector('main').scrollTop = 1e6 })
+        await page.waitForTimeout(50)
+        at = await look()
+        check('at its end Allow once turns on', at.end <= at.floor && !(await allow.isDisabled()), at)
+        check('and the composer asks for the answer', await hint() === 'Answer the request above first', await hint())
+        await page.evaluate(() => { document.querySelector('main').scrollTop = 0 })
+        await page.waitForTimeout(50)
+        check('and stays on', !(await allow.isDisabled()), null)
+      }
+      await context.close()
+    })
+    // Marks for blanks: dim line breaks, tabs with room, counted runs marked. What is
+    // copied is what is shown (Chromium leaves off a last line feed, marks or not), and text that spells a mark is drawn as text.
+    const makefile = 'BIN := bin/marlotte\n\nbuild:\n\tcargo build --release\n\tcp target/release/marlotte $(BIN)\n\ntest: build\n\tcargo test -p marlotte-engine\n'
+    const forged = 'printf "a\\n\\tb" \\\\{3,000 spaces} \\{3,000 spaces} <mark>x</mark> \\\\\n\tend'
+    const spelled = {
+      file: ['Write', 'content', makefile, { breaks: 8, tabs: 3, marks: 0 }],
+      padded: ['Bash', 'command', 'cargo test' + commands.spaces + tail, { breaks: 0, tabs: 0, marks: 1 }],
+      forged: ['Bash', 'command', forged, { breaks: 1, tabs: 1, marks: 0 }],
+    }
+    for (const theme of ['midnight', 'fieldnotes']) for (const [name, [tool, field, source, want]] of Object.entries(spelled)) await part(`${theme} spelled ${name}`, async () => {
+      const text = shown(source, field === 'content' ? 'prose' : 'text')
+      const fields = [...(tool === 'Write' ? [{ name: 'file_path', text: '/Users/me/marlotte/Makefile' }] : []), { name: field, text, ...(field === 'content' ? { prose: true } : {}) }]
+      const { page, context } = await open(browser, { theme, wait: false, crew: crewOf(arch({ status: 'waiting', busy: true, composer: 'busy',
+        thread: [...chat, card('waiting', { tool, reason: undefined, fields })] })) })
+      await page.waitForSelector('nav li[data-crew-rail=architecture]', { state: 'attached' })
+      await visit(page)
+      await page.waitForTimeout(50)
+      const got = await page.evaluate(() => {
+        const pre = [...document.querySelectorAll('[data-crew-card=waiting] pre')].at(-1), all = q => [...pre.querySelectorAll(q)]
+        const ink = getComputedStyle(pre).color, breaks = all('[data-card-escape=""]'), tabs = all('[data-card-escape=tab]')
+        const probe = document.createElement('span'); probe.style.cssText = 'display:inline-block;width:4ch'; pre.append(probe)
+        const four = probe.getBoundingClientRect().width; probe.remove()
+        const seen = { breaks: breaks.length, tabs: tabs.length, marks: all('mark').length,
+          dim: [...breaks, ...tabs].every(x => getComputedStyle(x).color !== ink), room: tabs.every(x => x.getBoundingClientRect().width >= four - .1) }
+        const copy = () => { getSelection().selectAllChildren(pre); const s = getSelection().toString(); getSelection().removeAllRanges(); return s }
+        const copied = copy(), html = pre.innerHTML
+        pre.textContent = pre.textContent
+        const bare = copy()
+        pre.innerHTML = html
+        return { ...seen, copied, bare }
+      })
+      check(`${theme} ${name}: only real blanks are drawn as marks`, ['breaks', 'tabs', 'marks'].every(k => got[k] === want[k]) && got.dim && got.room, got)
+      check(`${theme} ${name}: a copy is what the card shows`, got.copied === got.bare && got.copied === text.replace(/\n$/, ''), [got.copied, text])
+      await shoot(page, `${theme}-spelled-${name}`)
+      await context.close()
+    })
+    // Around the height of the window, a card shown again still has its question in view.
+    await part('nearly as tall', async () => {
+      const at = n => crewOf(arch({ status: 'waiting', busy: true, composer: 'busy',
+        thread: [...long, card('waiting', { id: 'near' + n, fields: [{ name: 'command', text: Array(n).fill('ls').join('\\n\n') }] })] }))
+      const { page, context } = await open(browser, { width: 390, height: 600, wait: false, crew: at(8) })
+      await page.waitForSelector('nav li[data-crew-rail=architecture]', { state: 'attached' })
+      const cut = []
+      for (let n = 8; n <= 20; n++) {
+        await page.evaluate(v => window.__crew.set(v), at(n))
+        await visit(page, 'first-mate')
+        await visit(page)
+        await page.waitForTimeout(50)
+        const d = await page.evaluate(() => document.querySelector('[data-crew-card=waiting] [data-card-question]').getBoundingClientRect().top - document.querySelector('main').getBoundingClientRect().top)
+        if (d < 0) cut.push([n, Math.round(d)])
+      }
+      check('a card about as tall as the window keeps its question in view', !cut.length, cut)
+      await context.close()
+    })
     await part('Resized from 1440', async () => {
       const { page, context } = await open(browser, { crew: asking })
       await visit(page)
