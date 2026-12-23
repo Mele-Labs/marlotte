@@ -19,7 +19,7 @@ Where one of these and `DIRECTION.md` or a contract in `contracts/` disagree, Ro
 - Every style value is a named token, and a test fails a literal.
 - Each animation is its own setting.
 
-On 10 Dec he dropped the Customise mode for dragging and resizing modules. Placing blocks follows `contracts/app.md`.
+On 10 Dec he dropped the Customise mode for dragging and resizing modules. On 23 Dec he asked for dragging and resizing on the Voyage overview, which [replaces that there](#owner-rulings-23-dec-2026). Placing blocks follows `contracts/app.md`.
 
 ## Blocks of a kind
 
@@ -216,5 +216,17 @@ First mate's working rules from this, which the owner has not ruled on separatel
 - It covers one storage upgrade, from schema 9 to 11, on the trial app's home only, and the trial app built to go with it. The crew's own Engine and its data are not part of it and need their own approval.
 - His condition: after the upgrade every Mission, Voyage, Page, message, note and decision that was there is there again, and he can see it in the app. First mate checks this record by record on a copy, and again in the app, before handing it over. If anything is missing, the upgrade doesn't run on his data.
 - Only the owner runs the upgrade. It makes a checked backup first.
+
+**The Voyage overview is built from blocks the owner arranges.** "I should be able to customize the voyage overview page with any block I want from The voyage. A snipped from a page, a view of PRs, the plan, a first mate chat. I should be able to drag them around and resize them".
+
+- This replaces, for the Voyage overview, the 10 Dec decision that dropped dragging and resizing. It brings forward the movable blocks that [`desktop-overview-panels`](design/design-ledger.md#desktop-overview-panels) left for a later step. The drag, resize and keyboard rulings of 10 Dec apply.
+- The blocks he named: part of a Page, the Voyage's pull requests, the plan, and a First mate conversation.
+
+First mate's working rules from this, which the owner has not ruled on separately:
+
+- An arrangement is shared state, so the Engine keeps it, for each Voyage. It goes into the same storage upgrade the owner approved, before that upgrade runs on his data.
+- Each block is live and shows the thing itself: a First mate block is the same conversation, and a Page block changes when the Page does.
+- What waits on the owner stays visible: "Needs you" can be moved and not removed.
+- This is the first use of the whole blocks he described above, in place of the quiz trial. It comes in the copy after the next one, so the next one isn't held up.
 
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
