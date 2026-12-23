@@ -190,7 +190,8 @@ button {
   line-height: 18px;
   overflow-wrap: anywhere;
 }
-button:hover {
+/* What is selected looks it under the pointer too. */
+button:where(:not([aria-current], [aria-pressed=true], [aria-checked=true], [aria-selected=true])):hover {
   background: var(--elevated);
   color: var(--ink);
 }
@@ -480,10 +481,10 @@ dialog::backdrop {
     gap: 2px;
   }
 }
-[data-theme='fieldnotes'] button:not(.primary):hover {
+[data-theme='fieldnotes'] button:not(.primary):where(:not([aria-current], [aria-pressed=true], [aria-checked=true], [aria-selected=true])):hover {
   background: #e8e1d2;
 }
-[data-theme='fieldnotes'] button:not(.primary):active {
+[data-theme='fieldnotes'] button:not(.primary):where(:not([aria-current], [aria-pressed=true], [aria-checked=true], [aria-selected=true])):active {
   background: #e5ddcd;
 }
 [data-theme='fieldnotes'] button[aria-current] {
@@ -3692,9 +3693,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development nav [data-rail-add] { width: var(--desk-target); height: var(--desk-target); margin-block: calc(-1 * var(--talk-space-10)); }
   .development nav [data-rail-page][data-rail-page] { padding-inline-end: var(--desk-target); }
   .development nav [data-rail-page] [data-page-actions] { inset-block-start: 0; inset-inline-end: 0; width: var(--desk-target); height: 100%; }
-  .development [data-page-list] li > button:first-child { min-height: calc(var(--desk-target) + var(--talk-space-8)); padding-inline-end: var(--desk-target); }
-  .development [data-page-list] :is([data-edited], [data-note]) { grid-column: 2 / -1; justify-self: start; }
-  .development [data-page-list] strong:not(:has(+ [data-unsaved])) { grid-column: 2 / -1; }
+  .development [data-page-list] li > button:first-child { grid-template-columns: var(--desk-glyph) minmax(0, max-content) auto; justify-content: start; min-height: calc(var(--desk-target) + var(--talk-space-8)); padding-inline-end: var(--desk-target); }
+  .development [data-page-list] :is([data-edited], [data-note]), .development [data-page-list] [data-by-row]::after { grid-column: 2 / -1; justify-self: start; }
   .development [data-page-list] [data-page-actions] { inset-block-start: var(--talk-space-4); background: none; width: var(--desk-target); height: var(--desk-target); }
   .development [data-palette] { width: 96vw; margin-top: 4dvh; max-height: 84dvh; }
   .development #palette-list [role=option] { min-height: var(--desk-target); }
@@ -3732,8 +3732,10 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development :is(.home-brief, .journey) [data-home-work] li > button > [data-home-report] { display: flex; margin: 0; }
 .development :is(.home-brief, .journey) [data-home-report] > [data-monogram] { flex: none; align-self: flex-start; height: var(--desk-face); width: var(--desk-face); border-radius: 50%; background: var(--selection); }
 .development :is(.home-brief, .journey) [data-home-work] [data-voyage-state] :is(svg, [data-diamond]) { color: inherit; }
-/* Three of what needs the owner, then the rest when asked for. */
+/* Three of what needs the owner, two in a low window, then the rest when asked for. */
 .development [data-home-brief]:not([data-needs-shown]) [data-home-needs] li:nth-child(n+4), .development [data-needs-shown] [data-needs-all] { display: none; }
+@media (min-width: 48em) and (max-height: 52em) { .development [data-home-brief]:not([data-needs-shown]) [data-home-needs] li:nth-child(3) { display: none; } }
+@media not ((min-width: 48em) and (max-height: 52em)) { .development [data-needs-all="3"] { display: none; } }
 .development .home-brief [data-home-needs] li button { height: var(--home-open); min-height: 0; padding: 0 var(--talk-space-12); }
 .development [data-needs-all] { min-height: var(--desk-row); margin: var(--talk-space-6) 0 0 calc(-1 * var(--talk-space-10)); padding: 0 var(--talk-space-10); border-radius: var(--r-sm); color: var(--ink-2); }
 .development [data-needs-all]:hover { background: var(--elevated); color: var(--ink); }

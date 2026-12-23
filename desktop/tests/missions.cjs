@@ -129,10 +129,12 @@ test('a Voyage stands the same on its card and in Search', () => {
   assert.equal(voyageStands({ ...view, lost: true }, view.voyages[1]).word, 'Running')
 })
 
-test('more than three waiting: Home offers the rest by their full count', () => {
+test('more waiting than Home shows: it offers the rest by their full count', () => {
   const waiting = n => homeHTML(ready([v('a', 'ship'), ...Array.from({ length: n }, (_, i) => v('b' + i, 'ship', { waiting: 2 }))], 'a'))
-  assert(!waiting(3).includes('data-needs-all'))
-  assert.match(waiting(4), /<button type="button" data-needs-all>Show all 8<\/button>/)
+  assert(!waiting(2).includes('data-needs-all'))
+  // A low window shows two, so three can have more to show too.
+  assert.match(waiting(3), /<button type="button" data-needs-all="3">Show all 6<\/button>/)
+  assert.match(waiting(4), /<button type="button" data-needs-all="4">Show all 8<\/button>/)
 })
 
 test('Home gives another Voyage its oldest question when read, and its count when not', () => {

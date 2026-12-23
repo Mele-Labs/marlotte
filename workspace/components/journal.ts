@@ -2007,7 +2007,7 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
       <button type="button" data-slug="${e(r.slug)}" data-voyage-row id="need-voyage-${e(r.slug)}" aria-label="Open ${e(named(r))}" aria-describedby="need-ask-${e(r.slug)}"${!i && !asks ? ' class="primary"' : ''}>Open</button></li>`
   }).join('')
   const total = actionable ? open.length + others.reduce((n,r) => n + r.waiting!,0) : 0
-  const needsYou = total ? `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span><span data-count>${total}</span></h2><ul>${asks}${elsewhere}</ul>${open.length + others.length > 3 ? `<button type="button" data-needs-all>Show all ${total}</button>` : ''}</section>` : ''
+  const needsYou = total ? `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span><span data-count>${total}</span></h2><ul>${asks}${elsewhere}</ul>${open.length + others.length > 2 ? `<button type="button" data-needs-all="${open.length + others.length}">Show all ${total}</button>` : ''}</section>` : ''
   if (shipHome && v.voyage.status === 'open' && !actionable) {
     const assigned = freshRead(v) && v.steps.some(s => !!inHand(s))
     const selection = v.voyages?.find(r => r.slug === v.voyage.slug)

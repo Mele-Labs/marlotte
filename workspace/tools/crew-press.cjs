@@ -449,7 +449,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await page.waitForFunction(() => document.querySelector('[data-crew-said]').textContent !== '')
       const said = await page.locator('[data-crew-said]').innerText()
       check('the field, its label and its target name the local session together', JSON.stringify(await field.evaluate(el =>
-        [el.placeholder, el.labels[0].textContent, el.dataset.crewTarget])) === JSON.stringify(['Message local session…', 'Message local session', 'local:1']), null)
+        [el.placeholder, el.labels[0].textContent, el.dataset.crewTarget])) === JSON.stringify(['Message local session', 'Message local session', 'local:1']), null)
       check('the first press says the recipient changed', (await acts()).length === 0 && said.includes('would now go to the local session'), said)
       await shoot(page, 'midnight-1440-recipient')
       // The field says one recipient and the page asks for the other: neither way out sends.

@@ -2113,8 +2113,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // Home's briefing opens the same places the Voyage's own pages do.
     duties.onclick = brief.onclick = event => {
       if ((event.target as Element).closest('[data-needs-all]')) {
+        const more = [...brief.querySelectorAll<HTMLElement>('[data-home-needs] li button')].find(b => !b.checkVisibility())
         brief.toggleAttribute('data-needs-shown', true)
-        return brief.querySelector<HTMLElement>('[data-home-needs] li:nth-child(4) button')?.focus()
+        return more?.focus()
       }
       const button = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
       if (!button) return
@@ -2479,9 +2480,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       // With no Voyage recorded there is none to list, and its label goes with it.
       rail.hidden = view?.state === 'empty'
       railMissions.hidden = !missions.length
-      // With no Voyage at all, the group still says so, and offers the first.
+      // With no Voyage outside a Mission the group still offers a new one, and with none at all it says so.
       railNone.hidden = view?.state !== 'empty'
-      railLabel.hidden = railNone.hidden && !ship.some(li => !li.hidden)
+      railLabel.hidden = false
       railOther.hidden = !other.length
       // A Voyage newly shown is never folded away.
       if (!directory && railShown !== shown && mission) expand(missionItems.get(mission)!, true)
