@@ -4,6 +4,8 @@ Proposed for component interchange v2, 22 Dec 2026. Design only. The [accepted i
 
 ## Needs you
 
+On 23 Dec 2026 First mate read the owner's call for refinement as fewer words here. The desktop shows Discuss, and Dismiss in a menu. Discuss covers what Explain and Clarify did, by asking First mate. The table below is the earlier proposal.
+
 Keep the question, options, draft and **Record answer** visible. Open each action inline. Closing a panel returns focus to its trigger and preserves the draft.
 
 | Action | What happens |

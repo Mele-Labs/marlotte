@@ -203,7 +203,7 @@ export function checkPreferences(src) {
     throw Error('Unregistered style')
   for (const [, body] of css.matchAll(/(?:animation|transition)\s*:\s*([^;}]+)/g))
     if (
-      !['crew-breathe var(--t-crew-signal) ease-in-out infinite', 'crew-signal var(--t-crew-signal) ease-in-out infinite'].includes(body.trim()) &&
+      !['crew-breathe var(--t-crew-signal) steps(9) infinite', 'crew-signal var(--t-crew-signal) steps(9) infinite'].includes(body.trim()) &&
       !/^(none\b|reply-arrival\s+var\(--t-arrival\)|background\s+var\(--t-feedback\)|view-arrival var\(--t-standard\)|menu-arrival var\(--t-fast\))/.test(
         body.trim(),
       )

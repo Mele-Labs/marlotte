@@ -2304,7 +2304,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-journal] :is(article[data-step], [data-review] h2) button:hover { text-decoration: underline; text-underline-offset: .2em; }
 /* A plan row's state: its glyph, then the words that name it. */
 .development [data-journal] .phase { display: inline-flex; align-items: flex-start; gap: var(--talk-space-6); }
-.development [data-journal] .phase > :is(svg, [data-diamond]) { flex: none; margin-top: calc((1lh - var(--desk-glyph)) / 2); }
+.development [data-journal] .phase > :is(svg, [data-diamond], [data-glyph]) { flex: none; margin-top: calc((1lh - var(--desk-glyph)) / 2); }
 .development [data-journal] article[data-status=done] .phase > svg { color: var(--success); }
 .development [data-journal] article[data-status=running] .phase { color: var(--ink); }
 .development [data-journal] article:is([data-status=waiting], [data-status=queued], [data-status=held]) .phase > svg { color: var(--muted); }
@@ -2593,16 +2593,23 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-role-session] strong { display: flex; gap: var(--talk-space-8); align-items: center; color: var(--ink); font: var(--desk-label); }
 .development [data-signal] { display: inline-flex; align-items: center; gap: var(--talk-space-2); height: 1em; }
 .development [data-signal] i { border-radius: var(--r-md); width: var(--talk-space-2); height: .8em; background: var(--primary); }
-.development [data-signal] i:nth-child(2) { height: 1.15em; animation-delay: calc(-.3 * var(--t-crew-signal)) !important; }
-.development [data-signal] i:nth-child(3) { animation-delay: calc(-.6 * var(--t-crew-signal)) !important; }
-@keyframes crew-signal { 50% { opacity: .65; transform: scaleY(.45); } }
-@keyframes crew-breathe { 50% { opacity: .65; transform: scale(.88); } }
-@media (prefers-reduced-motion: no-preference) {
-  .development:not([data-reduce=on]):not([data-no-identity]) [data-signal] i { animation: crew-signal var(--t-crew-signal) ease-in-out infinite; }
-  .development:not([data-reduce=on]):not([data-no-identity]) [data-working-now] [data-crew-glyph] { animation: crew-breathe var(--t-crew-signal) ease-in-out infinite; }
+.development [data-signal] i:nth-child(2) { height: 1.15em; animation-delay: calc(-.25 * var(--t-crew-signal)) !important; }
+.development [data-signal] i:nth-child(3) { animation-delay: calc(-.625 * var(--t-crew-signal)) !important; }
+/* Eased by hand: nine steps between each pair is 30 a second, on the scenery's beat (browser/life.ts). */
+@keyframes crew-signal {
+  12.5%, 87.5% { opacity: .95; transform: scaleY(.92); } 25%, 75% { opacity: .82; transform: scaleY(.72); }
+  37.5%, 62.5% { opacity: .7; transform: scaleY(.53); } 50% { opacity: .65; transform: scaleY(.45); }
 }
-.development[data-reduce=off]:not([data-no-identity]) [data-signal] i { animation: crew-signal var(--t-crew-signal) ease-in-out infinite; }
-.development[data-reduce=off]:not([data-no-identity]) [data-working-now] [data-crew-glyph] { animation: crew-breathe var(--t-crew-signal) ease-in-out infinite; }
+@keyframes crew-breathe {
+  12.5%, 87.5% { opacity: .95; transform: scale(.98); } 25%, 75% { opacity: .82; transform: scale(.94); }
+  37.5%, 62.5% { opacity: .7; transform: scale(.9); } 50% { opacity: .65; transform: scale(.88); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .development:not([data-reduce=on]):not([data-no-identity]) [data-signal] i { animation: crew-signal var(--t-crew-signal) steps(9) infinite; }
+  .development:not([data-reduce=on]):not([data-no-identity]) [data-working-now] [data-crew-glyph] { animation: crew-breathe var(--t-crew-signal) steps(9) infinite; }
+}
+.development[data-reduce=off]:not([data-no-identity]) [data-signal] i { animation: crew-signal var(--t-crew-signal) steps(9) infinite; }
+.development[data-reduce=off]:not([data-no-identity]) [data-working-now] [data-crew-glyph] { animation: crew-breathe var(--t-crew-signal) steps(9) infinite; }
 /* A step, and the Review: read at the reading width. */
 .development .journey[data-journal=ready]:is([data-view=step], [data-view=review]) { max-width: var(--desk-width); }
 .development [data-view=step] [data-requirement] { border-inline-start: var(--talk-space-2) solid var(--primary); padding-inline-start: var(--talk-space-16); margin-block: var(--talk-space-16); }
@@ -3250,8 +3257,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-plan-tools] [data-plan-result] { color:var(--ink-2); }
 .development [data-plan] [hidden] { display:none !important; }
 @media (prefers-reduced-motion: no-preference) {
-  .development:not([data-reduce=on]) [data-current-plan] article[data-status=running] .phase:not([data-tone=attention]) > svg {
-    animation:crew-breathe var(--t-crew-signal) ease-in-out infinite;
+  .development:not([data-reduce=on]) [data-current-plan] article[data-status=running] .phase:not([data-tone=attention]) > [data-glyph] {
+    display:flex;
+    animation:crew-breathe var(--t-crew-signal) steps(9) infinite;
     color:var(--primary);
   }
 }
@@ -3290,7 +3298,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-duty=paused] strong::before { background:var(--attention); }
 .development [data-duty=assigned] strong::before { background:var(--primary); }
 @media (prefers-reduced-motion:no-preference) {
-  main-host.development:not([data-reduce=on]) [data-duty=assigned] strong::before { animation:crew-breathe var(--t-crew-signal) ease-in-out infinite; }
+  main-host.development:not([data-reduce=on]) [data-duty=assigned] strong::before { animation:crew-breathe var(--t-crew-signal) steps(9) infinite; }
 }
 .development .home-brief [data-voyage-heading] { font-size:1.3em; line-height:1.25; }
 .development :is([data-home-underway],[data-home-waits]) ul { list-style:none; margin:0; padding:0; }
@@ -3721,9 +3729,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 }
 .development .life { position: relative; overflow: hidden; container-type: size; pointer-events: none; }
 .development .life[hidden], :root[data-art=initials] .development .life { display: none; }
-.development .life-picture { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.development .life-picture { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: var(--picture); font-size: calc(var(--picture) / 100); }
 .development .life-picture > div { position: absolute; }
-.development .life-picture > div > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.development .life-picture > div > div, .development .life-picture svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .development .life-picture [data-loop] { will-change: transform, opacity; transform-origin: 50% 100%; }
 .development .life-picture [data-loop=needle] { transform-origin: 50% 50%; }
 .development .life-picture [data-loop=pennant] { transform-origin: 0 50%; }
@@ -3736,7 +3744,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 /* The page's own colour over the picture's foot, which costs less to move under than a mask. */
 .development :is([data-life=harbor], [data-life=voyage])::after { content: ''; position: absolute; inset: 0; background: linear-gradient(transparent 52%, color-mix(in srgb, var(--canvas) 72%, transparent) 74%, var(--canvas) 88%); }
 .development [data-life=voyage]::after { background: linear-gradient(transparent 70%, color-mix(in srgb, var(--canvas) 70%, transparent) 90%, var(--canvas) 99%); }
-.development [data-life=harbor] .life-picture { top: 0; transform: translate(-50%, -3%); width: max(100cqw, 100cqh * 720 / 206); aspect-ratio: 720 / 220; }
+.development [data-life=harbor] .life-picture { top: 0; transform: translate(-50%, -3%); --picture: max(100cqw, 100cqh * 720 / 206); aspect-ratio: 720 / 220; }
 :root:not([data-art=initials]) .development main:has(> .home-brief:not([hidden])) { background-image: none; padding-top: var(--harbor-lead); }
 .development main > .home-brief { position: relative; }
 /* A Voyage opens on its own scene the same way. On Home it heads the Voyage's plan. */
@@ -3747,15 +3755,15 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .journey[data-journal=ready]:has(> [data-found]) > [data-life=voyage] { display: none; }
 .development [data-life=voyage] { height: var(--voyage-art); }
 .development [data-plan-strip] > [data-life=voyage] { --voyage-art: 180px; border-radius: var(--r-md) var(--r-md) 0 0; }
-.development [data-life=voyage] .life-picture { width: max(100cqw, 100cqh * 3); aspect-ratio: 3; }
+.development [data-life=voyage] .life-picture { --picture: max(100cqw, 100cqh * 3); aspect-ratio: 3; }
 /* On a phone the ship clears the Voyage's views. */
-@media (max-width: 540px) { .development .journey > [data-life=voyage] .life-picture { top: 60%; width: calc(100cqh * 3.6); } }
+@media (max-width: 540px) { .development .journey > [data-life=voyage] .life-picture { top: 60%; --picture: calc(100cqh * 3.6); } }
 /* A Voyage's mark: the same ship and water, small enough for a row. */
 .development [data-life=mark] { flex: none; width: var(--voyage-mark); height: calc(var(--voyage-mark) * .72); border-radius: var(--r-sm); }
-.development [data-life=mark] .life-picture { width: 100cqw; aspect-ratio: 840 / 600; }
+.development [data-life=mark] .life-picture { --picture: 100cqw; aspect-ratio: 840 / 600; }
 /* An empty place, small, beside the action that starts things. */
 .development [data-life=place] { width: var(--place); height: calc(var(--place) * .7); margin-block: var(--talk-space-12); }
-.development [data-life=place] .life-picture { width: 100cqw; aspect-ratio: 200 / 140; }
+.development [data-life=place] .life-picture { --picture: 100cqw; aspect-ratio: 200 / 140; }
 /* What comes on screen fades in, and a menu drops the last few points. Both are over before a hand gets there. */
 @keyframes view-arrival { from { opacity: 0; } }
 @keyframes menu-arrival { from { opacity: 0; transform: translateY(var(--menu-drop)); } }

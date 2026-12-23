@@ -210,6 +210,8 @@ export type Scene = {
   sky: string; clouds: string; waves: string[]; land: string; glints: string[]; vessel: string; wash: string; front: string
   /** Where the ship may stand, as a share of the scene's width from its middle, in percent. */
   berth: { from: number; to: number; rest: number }
+  /** What the layers that move cover. The less that is, the less there is to redraw. */
+  boxes: Record<'clouds' | 'waves' | 'glints' | 'vessel' | 'wash' | 'front', readonly [number, number, number, number]>
 }
 /** A scene's layers, back to front, each filling the same 2400 by 800 box. Clouds, waves, glints and the
  * wash at the waterline may drift. The ship itself moves only when a step is done. */
@@ -258,5 +260,9 @@ export function scene(set: VoyageSet, theme: Theme, id = 'v'): Scene {
     waves: [swell[0], swell[1] + swell[2]].map(mirror), land: beam(p) + mirror(place.art + mark), glints: glints.map(mirror),
     vessel, wash, front: mirror(front),
     berth: { from: share(start), to: share(start + b1 - b0), rest: share(left ? W - shipX : shipX) },
+    boxes: {
+      clouds: [0, 0, W, HORIZON], waves: [0, HORIZON, W, H - HORIZON], front: [0, 420, W, H - 420],
+      glints: [n1((left ? W - dx : dx) - dr * 2.6), HORIZON, n1(dr * 5.2), 220], vessel: [sx - 280, by - 310, 560, 370], wash: [sx - 210, by - 16, 440, 60],
+    },
   }
 }
