@@ -188,6 +188,7 @@ He also showed a hovered row in the Pages list whose text touches the edges of i
 
 - It builds on [Blocks of a kind](#blocks-of-a-kind) and [the design library](#the-next-interchange-version-takes-the-design-library).
 - Codex's experiment 026 (21 Dec 2026, uncommitted) described three small blocks as data. An author given the exact recipe passed on the first try. Given only a goal, the author scored 0 of 2 on format. It ran in a terminal with fixtures, so it shows nothing about real screens or composition.
+- "We could even track analytics and build metrics around specific blocks to get real insights into where inefficiencies in the app are." Each block would carry its own numbers: what it costs to build, how it runs and how it is used. Where usage numbers are kept, and whether they ever leave the Mac, is not decided.
 - First mate's proposal: after the next copy, rebuild the quiz as one block, use the same block in a Voyage, a conversation and a Page, and compare files touched, lines written and time to a visible change. Nothing is built until then.
 
 **Programs catch drift.** "I'm sick of constantly reminding agents that what they're building is not part of the agreed plan or deviates from the plan. There has to be a deterministic way to enforce and check these things." The owner named a Lookout, static analysis, linting and tests, and named build metrics, code modularity, settings and earlier decisions as likely misses. This covers the development of any Ship.
