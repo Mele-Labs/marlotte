@@ -112,9 +112,14 @@ function differing(a: readonly string[], b: readonly string[], retitled: boolean
 const differs = (html: string, place: number) => `<div data-differs="${place}" role="group" aria-label="Different"><small aria-hidden="true">Different</small>${html}</div>`
 const TAGS = { link: 'u', bold: 'strong', italic: 'em', strike: 's', code: 'code' }
 const styledHTML = (all: Stretch[]) => all.map(({ text, kinds }) => MARKS.reduceRight((html, k) => (kinds.includes(k) ? `<${TAGS[k]}>${html}</${TAGS[k]}>` : html), e(text))).join('')
-function versionHTML(name: string, title: string, retitled: boolean, texts: readonly string[], marks: number[]): string {
-  const read = texts.map(readBlock), counts = ordinals(read), blocks = read.map((b, i) =>
+// A Page's blocks as they read, each its own markup. Links are shown and never followed here.
+export function readHTML(texts: readonly string[]): string[] {
+  const read = texts.map(readBlock), counts = ordinals(read)
+  return read.map((b, i) =>
     `<p data-kind="${b.kind}"${b.level ? ` style="--level:${b.level}"` : ''}>${counts[i] === undefined ? '' : numeral(counts[i], b.level) + '. '}${b.kind === 'to-do' ? `<span role="img" aria-label="${b.done ? 'Done' : 'To do'}">${b.done ? '☑' : '☐'}</span> ` : ''}${b.kind === 'divider' ? '<span role="img" aria-label="Divider">———</span>' : styledHTML(stretches(b))}</p>`)
+}
+function versionHTML(name: string, title: string, retitled: boolean, texts: readonly string[], marks: number[]): string {
+  const blocks = readHTML(texts)
   // Neighbours that differ are marked once, together.
   let html = '', run = ''
   blocks.forEach((block, i) => {

@@ -1,0 +1,11 @@
+/* The conversation fills its block: what was said scrolls inside, and the box stays at the foot. */
+.development [data-kind=conversation] [data-board-body] { overflow: hidden; }
+.development [data-kind=conversation] [data-board-inner] { box-sizing: border-box; height: 100%; padding-top: var(--talk-space-24); }
+.development [data-journal] [data-kind=conversation] [data-own] { display: flex; border: 0; padding: 0; }
+.development [data-journal] [data-kind=conversation] [data-own-thread] { padding-inline-start: 0; }
+.development [data-journal] [data-kind=conversation] [data-own-thread] > li { margin-bottom: 0; }
+/* With the conversation itself here, the way to it isn't needed. */
+.development [data-board]:has([data-kind=conversation] [data-own]) [data-voyage-ask] { display: none; }
+.development [data-kind=conversation] [data-own-head] { padding: 0 0 var(--talk-space-8); }
+.development [data-kind=conversation] [data-own-scroll] > [data-own-head] { position: sticky; top: 0; z-index: 1; padding-top: 0; background: var(--canvas); }
+.development [data-kind=conversation][data-board-lift] [data-own-scroll] > [data-own-head] { background: var(--elevated); }

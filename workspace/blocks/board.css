@@ -1,0 +1,93 @@
+/* The Voyage's overview as blocks. At rest it is the page and nothing else: handles, edges and the Add
+   button show for the pointer or the keyboard, in room that is always kept for them. */
+.development {
+  --board-gutter: 24px;
+  --board-grip: 20px;
+  --board-hit: 8px;
+  --board-pill: 40px;
+  --board-edge: 48px;
+  --board-line: 2px;
+  --board-lift: 220px;
+  --board-in: 12px;
+  --board-wide: 100vw;
+}
+.development [data-board][data-columns] { display: block; position: relative; }
+.development [data-board][data-reading] { visibility: hidden; }
+.development [data-board-row] { display: flex; column-gap: var(--desk-gap); align-items: stretch; }
+.development [data-board-column] { position: relative; min-width: 0; flex: 0 0 calc(var(--w) / 12 * (100% + var(--desk-gap)) - var(--desk-gap)); }
+/* Until he sizes them, two columns keep the design's widths. */
+.development [data-board-row][data-usual] > [data-board-column]:first-child { flex: 1 1 0; }
+.development [data-board-row][data-usual] > [data-board-column]:nth-child(2) { flex: 0 0 var(--home-side); }
+/* A column with nothing to show gives its room to the others. */
+.development [data-board-column]:not(:has(> [data-board-block]:not([data-unseen]))) { flex: 0 0 0; margin-inline-start: calc(-1 * var(--desk-gap)); }
+.development [data-board-row]:has(> [data-board-column]:not(:has(> [data-board-block]:not([data-unseen])))) > [data-board-column]:has(> [data-board-block]:not([data-unseen])) { flex-grow: 1; }
+
+.development [data-board-block] { position: relative; min-width: 0; }
+.development [data-board-body] { overflow: visible; }
+.development [data-board-body][style*=height] { overflow: auto; overscroll-behavior: contain; }
+.development [data-board-inner] { display: flow-root; min-width: 0; }
+.development [data-board] [data-board-inner] > div > section > h2, .development [data-board] [data-board-inner] > section > h2, .development [data-board-inner] > h2 { margin-block: var(--talk-space-24) var(--talk-space-8); }
+.development [data-board] [data-needs-you=none]:has(> [data-nothing]:only-child):not(:focus-within) { position: absolute; clip-path: inset(50%); }
+
+/* The handle, in the gutter beside its block and level with its heading. */
+.development [data-journal] [data-board-handle] {
+  position: absolute; z-index: 2; top: var(--talk-space-24); inset-inline-start: calc(-1 * var(--board-gutter) - var(--talk-space-4)); margin-inline: var(--talk-space-2);
+  display: grid; place-items: center; width: var(--board-grip); min-height: 0; height: var(--board-gutter); padding: 0;
+  border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); cursor: grab; touch-action: none; opacity: 0;
+}
+.development [data-journal] [data-board-handle]:hover { background: var(--selection); color: var(--ink); }
+.development [data-journal] [data-board-handle]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
+.development [data-board-block]:hover > [data-board-handle], .development [data-board-handle]:is(:focus-visible, :hover) { opacity: 1; }
+/* The room beside a block counts as the block, so the handle doesn't leave as the pointer goes to it. */
+.development [data-board-block]::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: calc(-1 * var(--board-gutter) - var(--talk-space-4)); width: calc(var(--board-gutter) + var(--talk-space-4)); }
+.development [data-board-block][data-unseen] > :is([data-board-handle], [data-board-edge]), .development [data-board-block][data-unseen]::before,
+.development [data-board][data-fixed] :is([data-board-handle], [data-board-edge], [data-board-split], [data-board-tools]) { display: none; }
+
+/* Edges to size by: under a block for its height, after a column for its width. */
+.development [data-board-edge] { position: absolute; z-index: 1; inset-inline: 0; bottom: calc(-1 * var(--board-hit)); height: var(--board-hit); cursor: ns-resize; touch-action: none; }
+.development [data-board-split] { position: absolute; z-index: 1; inset-block: var(--talk-space-24) 0; inset-inline-end: calc(-1 * var(--board-hit) - var(--talk-space-2)); width: var(--board-hit); cursor: ew-resize; touch-action: none; }
+.development :is([data-board-edge], [data-board-split])::after { content: ''; position: absolute; border-radius: var(--r-sm); background: var(--control-border); opacity: 0; }
+.development [data-board-edge]::after { inset-inline-start: calc(50% - var(--board-edge) / 2); width: var(--board-edge); top: var(--talk-space-2); height: var(--talk-space-4); }
+.development [data-board-split]::after { position: sticky; display: block; top: 50%; width: var(--talk-space-4); height: var(--board-pill); margin-inline: auto; }
+.development :is([data-board-edge], [data-board-split]):is(:hover, [data-on])::after { opacity: 1; }
+.development :is([data-board-edge], [data-board-split])[data-on]::after { background: var(--primary); }
+.development [data-board]:is([data-holding=pointer], [data-pulling]) { user-select: none; }
+.development [data-board][data-pulling=width] * { cursor: ew-resize; }
+.development [data-board][data-pulling=height] * { cursor: ns-resize; }
+.development [data-board][data-holding=pointer] * { cursor: grabbing; }
+.development [data-board]:is([data-holding], [data-pulling]) [data-board-block]:not([data-held]) > [data-board-handle], .development [data-board][data-holding] :is([data-board-edge], [data-board-split]) { opacity: 0; }
+
+/* Picked up: the block itself, lifted flat and locked to the pointer, and a dashed place where it was. */
+.development [data-board-block][data-held=pointer] > :not([data-board-handle]) { visibility: hidden; }
+/* Out of sight and still holding the keyboard, so Escape reaches it. */
+.development [data-journal] [data-board-block][data-held=pointer] > [data-board-handle] { opacity: 0; }
+.development [data-board-block][data-held]::after { content: ''; position: absolute; inset: var(--talk-space-10) calc(-1 * var(--talk-space-8)) calc(-1 * var(--talk-space-2)); border: var(--talk-rule) dashed var(--control-border); border-radius: var(--r-lg); pointer-events: none; }
+.development [data-board-block][data-held=keys]::after { border: var(--board-line) solid var(--primary); }
+.development [data-board-block][data-held=keys] > [data-board-handle] { opacity: 1; background: var(--selection); color: var(--ink); }
+.development [data-board] [data-board-lift] {
+  position: fixed; z-index: 6; box-sizing: content-box; max-height: var(--board-lift); overflow: hidden; pointer-events: none; will-change: transform;
+  margin: calc(var(--talk-space-10)) 0 0 calc(-1 * var(--board-in)); padding-inline: var(--board-in); background: var(--elevated); border: var(--talk-rule) solid var(--primary); border-radius: var(--r-lg);
+}
+.development [data-board-lift] [data-board-body] { margin-top: calc(-1 * var(--talk-space-10)); }
+.development [data-board-lift] [data-board-handle], .development [data-board-lift]::before, .development [data-board-lift]::after { display: none; }
+.development [data-board-tag] { position: absolute; z-index: 2; top: var(--talk-space-8); inset-inline-end: var(--talk-space-8); padding: var(--talk-space-2) var(--talk-space-8); border-radius: var(--r-sm); background: var(--primary); color: var(--on-primary); font: var(--desk-label); }
+.development [data-board-line] { position: absolute; z-index: 7; top: calc(-1 * var(--board-line) / 2); left: 0; width: var(--long); height: var(--board-line); border-radius: var(--board-line); background: var(--primary); pointer-events: none; will-change: transform; }
+.development [data-board-line][data-way=down] { width: var(--board-line); height: var(--long); }
+
+/* Add: on the goal's line, where the page is empty, while the pointer or the keyboard is on the page. */
+.development [data-board-tools] { position: absolute; z-index: 2; inset-inline-end: 0; bottom: calc(100% + var(--talk-space-8)); opacity: 0; }
+.development .journey:is(:hover, :focus-within) [data-board-tools], .development [data-board-tools]:has(:focus-visible) { opacity: 1; }
+.development .journey:focus-within:not(:hover) [data-board-tools]:not(:has(:focus-visible)) { opacity: 0; }
+.development [data-journal] [data-board-add] { display: inline-flex; align-items: center; gap: var(--talk-space-6); min-height: var(--home-open); padding: 0 var(--talk-space-8); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); font: inherit; cursor: pointer; }
+.development [data-journal] [data-board-add]:hover { background: var(--selection); color: var(--ink); }
+.development [data-journal] [data-board-add]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
+.development [data-module-menu] button > svg { vertical-align: -.2em; margin-inline-end: var(--talk-space-10); color: var(--ink-2); }
+.development [data-module-menu] button:disabled { color: var(--muted); }
+
+.development [data-board-toast] {
+  position: fixed; z-index: 9; bottom: var(--talk-space-24); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--talk-space-12);
+  max-width: calc(var(--board-wide) - var(--desk-gap)); padding: var(--talk-space-6) var(--talk-space-6) var(--talk-space-6) var(--talk-space-16); background: var(--elevated); color: var(--ink); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg);
+}
+.development [data-board-toast] button { flex: none; display: inline-flex; align-items: center; gap: var(--talk-space-8); min-height: var(--home-open); padding: 0 var(--talk-space-10); border: 0; border-radius: var(--r-sm); background: var(--selection); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+.development [data-board-toast] button:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
+.development [data-board-toast] kbd { font: var(--desk-keycap); color: var(--ink-2); }

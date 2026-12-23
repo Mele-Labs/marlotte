@@ -1,0 +1,454 @@
+import { menuUnder } from '../browser/page-list'
+import { icon } from '../design/ui'
+import { all, find, fromLayout, home, move, MOST, newId, put, reach, remove, roomBeside, stacked, step, tall, toLayout, TWELFTHS, widen, widths, type Arrangement, type Layout, type Spot } from './arrangement'
+import type { Host, Kind } from './block'
+import { drag, type Drag } from './drag'
+import { keeper, type LayoutsPort, type Standing } from './keep'
+import { kinds, usual } from './kinds'
+import { toaster } from './toast'
+
+// The Voyage's overview as blocks he can move, size, add and remove. It knows no kind by name: what a
+// block shows is its own folder's. `pane` holds the overview, and is redrawn whenever the Voyage is read
+// again; the blocks stay the same elements through it, so words being typed and a place being read stay.
+const kindOf = (name: string) => kinds.find(k => k.kind === name)
+const least = (name: string) => kindOf(name)?.width ?? 3
+const nameOf = (name: string) => kindOf(name)?.name ?? 'Block'
+const HEIGHTS = [['Compact height', 160], ['Standard height', 280], ['Tall height', 440]] as const
+const BLANK = '<svg width="16" height="16" aria-hidden="true"></svg>'
+const same = (a: Arrangement, b: Arrangement) => JSON.stringify(a) === JSON.stringify(b)
+const make = <K extends keyof HTMLElementTagNameMap>(tag: K, what: string, html = '') => {
+  const el = document.createElement(tag)
+  el.dataset[what] = ''
+  el.innerHTML = html
+  return el
+}
+type Item = { el: HTMLElement; body: HTMLElement; inner: HTMLElement; handle: HTMLButtonElement; shows: ReturnType<Kind['show']> }
+type Voyage = { now: Arrangement; start: Arrangement; past: Arrangement[]; ahead: Arrangement[]; read: boolean; standing: Standing; keep?: ReturnType<typeof keeper> }
+
+export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'part'>, port?: LayoutsPort) {
+  const grid = make('div', 'board'), line = make('div', 'boardLine'), said = make('p', 'boardSaid'), tools = make('div', 'boardTools')
+  const plus = make('button', 'boardAdd', icon('plus') + '<span>Add a block</span>')
+  grid.dataset.columns = ''
+  line.hidden = true
+  said.setAttribute('role', 'status')
+  said.className = 'visually-hidden'
+  plus.type = 'button'
+  plus.setAttribute('aria-haspopup', 'menu')
+  tools.append(plus)
+  grid.append(tools, line, said)
+  const narrow = matchMedia('(max-width: 74.99em)'), scroller = pane.closest('main')!
+  const voyages = new Map<string, Voyage>(), items = new Map<string, Item>(), toast = toaster(root, () => (items.get(last)?.handle ?? plus).focus({ preventScroll: true }))
+  let at: Voyage | undefined, slug = '', parts: Element[] = [], held: Drag | undefined, run = { id: '', at: 0 }, last = ''
+  const host: Host = { ...lent, part: name => parts.find(el => el.hasAttribute('data-' + name)) }
+  const say = (words: string) => { said.textContent = words }
+  const can = () => !!port && !!at?.read && !narrow.matches
+
+  // A block with nothing to show takes no room, and has no handle.
+  // Out of sight, nothing has a height, and what was known still holds.
+  const mark = () => { if (grid.getClientRects().length) for (const { el, inner } of items.values()) el.toggleAttribute('data-unseen', !inner.offsetHeight) }
+  let marking = 0
+  const seen = new ResizeObserver(() => { marking ||= requestAnimationFrame(() => { marking = 0; mark() }) })
+  // What he calls it: a Page's block by its Page, any other by its kind.
+  const called = (id: string) => { const kind = kindOf(find(at!.now, id)!.kind); return (!kind?.once && items.get(id)?.inner.querySelector('h2')?.textContent) || kind?.name || 'Block' }
+  const unseen = (id: string) => !!items.get(id)?.el.hasAttribute('data-unseen')
+
+  function item(id: string): Item {
+    const had = items.get(id)
+    if (had) return had
+    const block = find(at!.now, id)!, kind = kindOf(block.kind), el = make('section', 'boardBlock')
+    el.dataset.boardBlock = id
+    el.dataset.kind = block.kind
+    const handle = make('button', 'boardHandle', icon('grip')), body = make('div', 'boardBody'), inner = make('div', 'boardInner'), edge = make('div', 'boardEdge')
+    handle.type = 'button'
+    handle.title = 'Drag to move, press for more'
+    handle.setAttribute('aria-label', `Move or change ${nameOf(block.kind)}`)
+    handle.setAttribute('aria-haspopup', 'menu')
+    handle.setAttribute('aria-keyshortcuts', 'Space Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown')
+    body.append(inner)
+    el.append(handle, body, edge)
+    handle.onpointerdown = ev => { if (ev.button === 0 && can()) lift(id, ev) }
+    handle.onclick = ev => { if (!ev.detail) more(id) }
+    handle.onkeydown = ev => keys(id, ev)
+    handle.onkeyup = ev => { if (ev.key === ' ') ev.preventDefault() }
+    handle.onfocus = () => { last = id }
+    handle.onblur = () => { if (held?.by === 'keys') held.cancel() }
+    edge.onpointerdown = ev => { if (ev.button === 0 && can()) stretch(id, edge, ev) }
+    edge.ondblclick = () => change(tall(at!.now, id, 0), `${nameOf(block.kind)} fits its contents`)
+    const shows = kind?.show(inner, host, block.shows) ?? { draw() { inner.innerHTML = '<p role="status">This version of Marlotte can’t show this block.</p>' } }
+    const made = { el, body, inner, handle, shows }
+    items.set(id, made)
+    seen.observe(inner)
+    return made
+  }
+
+  // Puts every block in its place, moving only those out of it. A moved block keeps its scroll and focus.
+  const into = (parent: Element, el: Element, before: Element | null) => {
+    if (el.parentElement === parent && el.nextElementSibling === before) return
+    const p = parent as Element & { moveBefore?(el: Element, before: Element | null): void }
+    if (p.moveBefore && el.isConnected && parent.isConnected) p.moveBefore(el, before)
+    else parent.insertBefore(el, before)
+  }
+  function place() {
+    if (!at) return
+    const shown = narrow.matches ? stacked(at.now) : at.now, fresh: Item[] = []
+    grid.toggleAttribute('data-fixed', !can())
+    shown.forEach((row, r) => {
+      let rowEl = grid.querySelectorAll<HTMLElement>(':scope > [data-board-row]')[r]
+      if (!rowEl) grid.insertBefore(rowEl = make('div', 'boardRow'), line)
+      const own = widths(row), usualSplit = row.length === 2 && row.some(c => !c.width)
+      rowEl.toggleAttribute('data-usual', usualSplit)
+      row.forEach((column, n) => {
+        let el = rowEl.children[n] as HTMLElement | undefined
+        if (!el) {
+          rowEl.append(el = make('div', 'boardColumn'))
+          const split = make('div', 'boardSplit')
+          split.onpointerdown = ev => { if (ev.button === 0 && can()) stretchColumn(split, ev) }
+          el.append(split)
+        }
+        el.style.setProperty('--w', String(own[n]))
+        column.blocks.forEach((b, i) => {
+          const known = items.has(b.id), it = item(b.id)
+          into(el, it.el, el.querySelectorAll(':scope > [data-board-block]')[i] === it.el ? it.el.nextElementSibling : el.querySelectorAll(':scope > [data-board-block]')[i] ?? el.querySelector(':scope > [data-board-split]'))
+          it.body.style.height = b.height ? b.height + 'px' : ''
+          if (!known) fresh.push(it)
+        })
+      })
+    })
+    for (const [id, it] of items) if (!find(at.now, id)) { it.shows.close?.(); seen.unobserve(it.inner); it.el.remove(); items.delete(id) }
+    grid.querySelectorAll<HTMLElement>(':scope > [data-board-row]').forEach((rowEl, r) => {
+      if (!shown[r]) return rowEl.remove()
+      ;[...rowEl.children].slice(shown[r].length).forEach(el => el.remove())
+    })
+    for (const it of fresh) it.shows.draw()
+    mark()
+    return fresh
+  }
+
+  // ---- Changing it ----
+  const calm = () => root.dataset.reduce === 'on' || (root.dataset.reduce !== 'off' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const speed = () => { const css = getComputedStyle(root); return { duration: parseFloat(css.getPropertyValue('--t-standard')) || 0, easing: css.getPropertyValue('--ease').trim() || 'linear' } }
+  // Blocks slide from where they were, the one dropped from under the pointer.
+  function slide(run: () => void, from?: { id: string; rect: DOMRect }) {
+    if (calm()) return run()
+    const was = new Map([...items].map(([id, it]) => [id, it.el.getBoundingClientRect()]))
+    if (from) was.set(from.id, from.rect)
+    run()
+    const timing = speed()
+    for (const [id, it] of items) {
+      const a = was.get(id), b = it.el.getBoundingClientRect()
+      if (!b.height) continue
+      if (!a) it.el.animate([{ opacity: 0 }, { opacity: 1 }], timing)
+      else if (a.height && (Math.abs(a.left - b.left) > 1 || Math.abs(a.top - b.top) > 1))
+        it.el.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)`, zIndex: id === from?.id ? 1 : 0 }, { transform: 'none', zIndex: id === from?.id ? 1 : 0 }], timing)
+    }
+  }
+  const save = () => at!.keep?.save(same(at!.now, at!.start) ? null : toLayout(at!.now))
+  function set(next: Arrangement, from?: Parameters<typeof slide>[1]) {
+    at!.now = next
+    slide(() => void place(), from)
+    save()
+  }
+  // One change is one step of undo. A run of the same key on one block is one change.
+  function change(next: Arrangement, words: string, more: { undo?: string; from?: Parameters<typeof slide>[1]; run?: string } = {}) {
+    if (!at || same(next, at.now)) return
+    const joins = !!more.run && run.id === more.run && performance.now() - run.at < 1000
+    run = { id: more.run ?? '', at: performance.now() }
+    if (!joins) at.past = [...at.past.slice(-49), at.now]
+    at.ahead = []
+    set(next, more.from)
+    say(words)
+    if (more.undo) toast.show(more.undo, [['Undo', () => undo(false), '⌘Z']])
+    else if (!joins && at.standing === 'kept') toast.hide()
+  }
+  function undo(again: boolean): boolean {
+    const field = document.activeElement as HTMLElement | null
+    if (!at || !can() || held || !grid.getClientRects().length || document.querySelector('dialog[open]') || field?.matches('input, textarea, [contenteditable]')) return false
+    const from = again ? at.ahead : at.past, to = again ? at.past : at.ahead, next = from.pop()
+    if (!next) return false
+    to.push(at.now)
+    run = { id: '', at: 0 }
+    const id = field?.closest<HTMLElement>('[data-board-block]')?.dataset.boardBlock
+    set(next)
+    if (at.standing === 'kept') toast.hide()
+    if (id) items.get(id)?.handle.focus({ preventScroll: true })
+    say(again ? 'Done again' : 'Undone')
+    return true
+  }
+  const describe = (spot: Spot, rest: Arrangement) => {
+    if (spot.in === 'row') return 'A row of its own'
+    if (spot.in === 'side') return spot.column ? 'A new column on the right' : 'A new column on the left'
+    const row = rest[spot.row], blocks = row[spot.column].blocks.filter(b => !unseen(b.id))
+    const side = row.length < 2 ? '' : (row.length === 2 ? ['Left', 'Right'] : ['Left', 'Middle', 'Right'])[spot.column] + ' column, '
+    const n = row[spot.column].blocks.slice(0, spot.at).filter(b => !unseen(b.id)).length + 1
+    const words = `${side}position ${n} of ${blocks.length + 1}`
+    return words[0].toUpperCase() + words.slice(1)
+  }
+
+  // ---- Moving ----
+  function begin(id: string, by: Drag['by'], ev?: PointerEvent) {
+    const block = find(at!.now, id)!, rest = remove(at!.now, id), it = items.get(id)!, name = called(id)
+    toast.hide()
+    held = drag({
+      by, id, el: it.el, grid, line, scroller, rest, start: home(at!.now, id), pointer: ev,
+      block: other => items.get(other)?.el, unseen,
+      room: row => roomBeside(row, block.kind, least),
+      aimed: spot => { if (by === 'keys') say(describe(spot, rest)) },
+      end(spot, from) {
+        held = undefined
+        const next = spot ? move(at!.now, id, spot, least) : at!.now
+        if (same(next, at!.now)) {
+          slide(() => {}, from && { id, rect: from })
+          say(spot ? `${name} stays where it was` : 'Cancelled')
+        } else change(next, `${name} moved. ${describe(spot!, rest)}`, { undo: `Moved “${name}”`, from: from && { id, rect: from } })
+        it.handle.focus({ preventScroll: true })
+        if (by === 'keys' && spot) it.el.scrollIntoView({ block: 'nearest' })
+      },
+    })
+    return held
+  }
+  // A press that doesn't move opens the menu, as it does on a Page.
+  function lift(id: string, down: PointerEvent) {
+    const { handle } = items.get(id)!
+    down.preventDefault()
+    handle.focus({ preventScroll: true })
+    handle.setPointerCapture(down.pointerId)
+    let moving: Drag | undefined
+    const stop = () => { handle.onpointermove = handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = null }
+    handle.onpointermove = ev => {
+      if (!moving && Math.hypot(ev.clientX - down.clientX, ev.clientY - down.clientY) < 4) return
+      moving ??= begin(id, 'pointer', down)
+      moving.to(ev.clientX, ev.clientY)
+    }
+    handle.onpointerup = () => { stop(); if (!moving) more(id); else if (held === moving) moving.drop() }
+    handle.onpointercancel = handle.onlostpointercapture = () => { stop(); if (held === moving) moving?.cancel() }
+  }
+  function keys(id: string, ev: KeyboardEvent) {
+    if (!can() || ev.isComposing) return
+    const arrow = ({ ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' } as const)[ev.key], block = find(at!.now, id)!, name = called(id)
+    const done = () => { ev.preventDefault(); ev.stopPropagation() }
+    if (held) {
+      done()
+      if (held.by !== 'keys') { if (ev.key === 'Escape') held.cancel(); return }
+      if (ev.key === ' ' || ev.key === 'Enter') { if (!ev.repeat) held.drop() }
+      else if (ev.key === 'Escape') held.cancel()
+      else if (arrow) held.aim(step(held.rest, block.kind, held.spot, arrow, least, unseen))
+      return
+    }
+    if (ev.key === ' ') { done(); if (!ev.repeat) { begin(id, 'keys'); say(`${name} picked up. Arrows move it, Space puts it down, Escape cancels.`) } return }
+    if (ev.key === 'Backspace' || ev.key === 'Delete') { done(); return drop(id) }
+    if (!ev.altKey || ev.metaKey || ev.ctrlKey || !arrow) return
+    done()
+    if (arrow === 'up' || arrow === 'down') {
+      const kind = kindOf(block.kind), now = block.height || Math.round(items.get(id)!.body.offsetHeight / 4) * 4
+      const height = Math.max(kind?.height.least ?? 80, now + (arrow === 'up' ? -1 : 1) * (ev.shiftKey ? 40 : 4))
+      return change(tall(at!.now, id, height), `Height ${height}`, { run: 'height ' + id })
+    }
+    const spot = where(id), row = at!.now[spot.row], w = widths(row)[spot.column]
+    change(widen(at!.now, spot.row, spot.column, w + (arrow === 'left' ? -1 : 1), least), 'Width changed', { run: 'width ' + id })
+    const wide = widths(at!.now[spot.row])[spot.column]
+    say(wide === w ? 'As far as it goes' : `Width ${wide} of ${TWELFTHS}`)
+  }
+  function where(id: string) {
+    const row = at!.now.findIndex(r => r.some(c => c.blocks.some(b => b.id === id)))
+    return { row, column: at!.now[row].findIndex(c => c.blocks.some(b => b.id === id)) }
+  }
+
+  // ---- Sizing ----
+  // One pointer drag on an edge: `to` each frame, then `end` once, or `undone` on Escape.
+  function pull(edge: HTMLElement, down: PointerEvent, to: (dx: number, dy: number) => void, end: () => void, undone: () => void) {
+    down.preventDefault()
+    edge.setPointerCapture(down.pointerId)
+    const top = scroller.scrollTop
+    grid.dataset.pulling = edge.matches('[data-board-edge]') ? 'height' : 'width'
+    edge.dataset.on = ''
+    let last: PointerEvent | undefined, frame = 0
+    const paint = () => { frame = 0; if (last) to(last.clientX - down.clientX, last.clientY - down.clientY + scroller.scrollTop - top) }
+    const stop = (finish: () => void) => {
+      cancelAnimationFrame(frame)
+      edge.onpointermove = edge.onpointerup = edge.onpointercancel = edge.onlostpointercapture = null
+      document.removeEventListener('keydown', escape, true)
+      delete grid.dataset.pulling
+      delete edge.dataset.on
+      finish()
+    }
+    const escape = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); stop(undone) } }
+    document.addEventListener('keydown', escape, true)
+    edge.onpointermove = ev => { last = ev; frame ||= requestAnimationFrame(paint) }
+    edge.onpointerup = () => stop(() => { paint(); end() })
+    edge.onpointercancel = edge.onlostpointercapture = () => stop(undone)
+  }
+  function stretch(id: string, edge: HTMLElement, down: PointerEvent) {
+    const it = items.get(id)!, block = find(at!.now, id)!, from = it.body.offsetHeight, floor = kindOf(block.kind)?.height.least ?? 80
+    let height = block.height
+    pull(edge, down, (_, dy) => it.body.style.height = (height = Math.max(floor, Math.round((from + dy) / 4) * 4)) + 'px',
+      () => change(tall(at!.now, id, height), `${nameOf(block.kind)}, height ${height}`), () => void place())
+  }
+  function stretchColumn(split: HTMLElement, down: PointerEvent) {
+    const el = split.parentElement!, rowEl = el.parentElement!, r = [...grid.querySelectorAll(':scope > [data-board-row]')].indexOf(rowEl), n = [...rowEl.children].indexOf(el)
+    const row = at!.now[r], gap = parseFloat(getComputedStyle(rowEl).columnGap), part = (rowEl.clientWidth + gap) / TWELFTHS
+    const cols = [...rowEl.children] as HTMLElement[], from = cols.map(c => (c.offsetWidth + gap) / part), [low, high] = reach(row, n, least), next = cols[n + 1]
+    // Whatever the design's own split is, the pointer starts from where the edge is now.
+    let w = from[n]
+    const paint = (all: number[]) => { rowEl.removeAttribute('data-usual'); cols.forEach((c, i) => c.style.setProperty('--w', String(all[i]))) }
+    pull(split, down, dx => {
+      w = Math.max(low, Math.min(high, from[n] + dx / part))
+      paint(from.map((x, i) => i === n ? w : i === n + 1 ? from[n] + from[i] - w : x))
+    }, () => {
+      if (Math.abs(w - from[n]) < .02) return void place()
+      const was = cols.map(c => c.offsetWidth), before = widths(row), to = Math.round(w)
+      // The nearest twelfth, even when that is the width the row already counts as having.
+      const sized = widen(row.some(c => !c.width) ? at!.now.map((x, i) => i !== r ? x : x.map((c, k) => ({ ...c, width: before[k] }))) : at!.now, r, n, to, least)
+      change(sized, `Width ${to} of ${TWELFTHS}`)
+      if (!calm()) cols.forEach((c, i) => c.offsetWidth !== was[i] && (i === n || c === next) && c.animate([{ flexBasis: was[i] + 'px' }, { flexBasis: c.offsetWidth + 'px' }], speed()))
+    }, () => void place())
+  }
+
+  // ---- Adding and removing ----
+  function drop(id: string) {
+    const block = find(at!.now, id)!, kind = kindOf(block.kind), name = called(id)
+    if (kind?.stays) return say(`${name} can move, and always stays on the page`)
+    const order = all(stacked(at!.now)).filter(b => !unseen(b.id)), next = order[order.findIndex(b => b.id === id) + 1] ?? order.at(-2)
+    change(remove(at!.now, id), `${name} removed`, { undo: `Removed “${name}”` })
+    if (next) items.get(next.id)?.handle.focus({ preventScroll: true })
+  }
+  async function add(kind: Kind, after?: string) {
+    const voyage = at, shows = kind.choose ? await kind.choose(host) : {}
+    if (!shows || !at || at !== voyage) return
+    const id = newId(at.now), next = put(at.now, { id, kind: kind.kind, shows, height: kind.height.first }, after && find(at.now, after) ? below(after) : roomiest(), least)
+    change(next, `${kind.name} added`, { undo: `Added “${kind.name}”` })
+    const it = items.get(id)!
+    it.el.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' })
+    it.handle.focus({ preventScroll: true })
+  }
+  const below = (id: string): Spot => { const { row, column } = where(id); return { in: 'column', row, column, at: at!.now[row][column].blocks.findIndex(b => b.id === id) + 1 } }
+  // The end of the last row's shortest column, which is where there is room.
+  function roomiest(): Spot {
+    const row = at!.now.length - 1, ends = at!.now[row].map(c => Math.max(0, ...c.blocks.map(b => items.get(b.id)!.el.getBoundingClientRect().bottom))), column = ends.indexOf(Math.min(...ends))
+    return { in: 'column', row, column, at: at!.now[row][column].blocks.length }
+  }
+  function adding(button: HTMLElement, after?: string) {
+    const have = new Set(all(at!.now).map(b => b.kind)), full = all(at!.now).length >= MOST
+    const more = kinds.filter(k => !(k.once && have.has(k.kind)) && (!k.choose || lent.pages))
+    menuUnder(root, button, 'Add a block', [...more.map(k => [k.name, () => void add(k, after), full, icon(k.icon)] as Parameters<typeof menuUnder>[3][number]),
+      ...(after ? [] : [['Return to the default', () => change(at!.start, 'Back to the default', { undo: 'Back to the default' }), same(at!.now, at!.start), icon('reset')] as Parameters<typeof menuUnder>[3][number]])])
+  }
+  plus.onclick = () => adding(plus)
+  function more(id: string) {
+    if (!can()) return
+    const it = items.get(id)!, block = find(at!.now, id)!, kind = kindOf(block.kind), name = called(id)
+    menuUnder(root, it.handle, name, [
+      ['Add below', () => adding(it.handle, id), false, icon('plus')],
+      ['Fit its contents', () => change(tall(at!.now, id, 0), `${name} fits its contents`), !block.height, block.height ? BLANK : icon('check')],
+      ...HEIGHTS.map(([label, height]) => [label, () => change(tall(at!.now, id, height), `${name}, ${label}`), height < (kind?.height.least ?? 0) || block.height === height, block.height === height ? icon('check') : BLANK] as Parameters<typeof menuUnder>[3][number]),
+      ...(kind?.stays ? [] : [['Remove', () => drop(id), false, icon('close')] as Parameters<typeof menuUnder>[3][number]]),
+    ])
+  }
+
+  // ---- Keeping it ----
+  function told(voyage: Voyage, now: Standing) {
+    voyage.standing = now
+    if (voyage !== at) return
+    if (now === 'kept') return toast.hide('trouble')
+    if (now === 'unsaved') return toast.show('This arrangement isn’t saved. The Engine isn’t answering.', [['Try again', () => voyage.keep!.mine()]], 'trouble')
+    toast.show('This page was arranged somewhere else too.', [['Keep mine', () => voyage.keep!.mine()], ['Use theirs', () => {
+      const layout = voyage.keep!.others()
+      voyage.standing = 'kept'
+      voyage.past.push(voyage.now)
+      voyage.ahead = []
+      voyage.now = layout ? whole(layout) : voyage.start
+      slide(() => void place())
+      say('Now arranged as it is elsewhere')
+    }]], 'trouble')
+  }
+  // What must always be there is, whoever wrote the arrangement.
+  function whole(layout: Layout): Arrangement {
+    let a = fromLayout(layout)
+    for (const k of kinds) if (k.stays && !all(a).some(b => b.kind === k.kind)) a = put(a, { id: newId(a), kind: k.kind, shows: {}, height: 0 }, { in: 'row', row: 0 }, least)
+    return a
+  }
+  function open(next: string) {
+    if (slug === next && at) return
+    leave()
+    for (const it of items.values()) { it.shows.close?.(); seen.unobserve(it.inner); it.el.remove() }
+    items.clear()
+    toast.hide('trouble')
+    toast.hide()
+    slug = next
+    at = voyages.get(next)
+    if (at) return void (at.standing !== 'kept' && told(at, at.standing))
+    const voyage: Voyage = at = { now: usual, start: usual, past: [], ahead: [], read: false, standing: 'kept' }
+    voyages.set(next, voyage)
+    if (port) voyage.keep = keeper(port, next, now => told(voyage, now))
+    look(voyage)
+  }
+  // Reads what the Engine has, and takes it unless something here isn't saved yet.
+  function look(voyage: Voyage) {
+    const first = !voyage.read
+    if (!voyage.keep || !voyage.keep.settled() || held) return
+    if (first) {
+      grid.dataset.reading = ''
+      setTimeout(() => delete grid.dataset.reading, 300)
+    }
+    void voyage.keep.read().then(kept => {
+      if (voyage === at) delete grid.dataset.reading
+      if (!kept || held || !voyage.keep!.settled()) return
+      voyage.read = true
+      voyage.start = kept.ship ? whole(kept.ship) : usual
+      const next = kept.own ? whole(kept.own) : voyage.start
+      if (voyage !== at) { voyage.now = next; return }
+      if (same(next, voyage.now)) return void place()
+      voyage.now = next
+      if (first) place()
+      else slide(() => void place())
+    })
+  }
+  function leave() {
+    held?.cancel()
+    for (const it of items.values()) it.shows.away?.()
+    toast.hide()
+  }
+
+  narrow.addEventListener('change', () => { held?.cancel(); place() })
+  window.addEventListener('focus', () => { if (at && grid.isConnected) look(at) })
+  document.addEventListener('keydown', ev => {
+    if (!(ev.metaKey || ev.ctrlKey) || ev.altKey || ev.key.toLowerCase() !== 'z' || ev.defaultPrevented) return
+    if (undo(ev.shiftKey)) ev.preventDefault()
+  })
+  // Home and other places can take the conversation while this is out of sight.
+  new MutationObserver(() => { if (grid.isConnected) { if (pane.hidden) leave(); else for (const it of items.values()) it.shows.draw() } }).observe(pane, { attributes: true, attributeFilter: ['hidden'] })
+
+  return {
+    undo,
+    // Draws the overview around the blocks. Anything else in the pane replaces them.
+    draw(html: string, voyage?: string) {
+      const t = document.createElement('template')
+      t.innerHTML = html
+      const next = t.content.firstElementChild as HTMLElement, columns = voyage === undefined ? undefined : next.querySelector('[data-columns]')
+      if (!columns || voyage === undefined) {
+        if (grid.isConnected) leave()
+        return pane.replaceChildren(t.content)
+      }
+      parts = [...columns.children]
+      const now = grid.parentElement
+      if (now && grid.isConnected && slug === voyage) {
+        // The blocks never leave the page, so a caret in one stays.
+        for (const { name } of [...now.attributes]) if (!next.hasAttribute(name)) now.removeAttribute(name)
+        for (const { name, value } of [...next.attributes]) if (now.getAttribute(name) !== value) now.setAttribute(name, value)
+        for (const child of [...now.childNodes]) if (child !== grid) child.remove()
+        let after = false
+        for (const child of [...next.childNodes]) {
+          if (child === columns) after = true
+          else if (after) now.append(child)
+          else now.insertBefore(child, grid)
+        }
+      } else {
+        columns.replaceWith(grid)
+        pane.replaceChildren(next)
+      }
+      open(voyage)
+      const fresh = new Set(place())
+      for (const it of items.values()) if (!fresh.has(it)) it.shows.draw()
+      mark()
+    },
+  }
+}

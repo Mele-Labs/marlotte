@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
-import { inputs, bundle } from '../workspace/tools/guard.mjs'
+import { inputs, bundle, styles } from '../workspace/tools/guard.mjs'
 const [base, slot, profile, trial] = process.argv.slice(2)
 assert(createRequire(import.meta.url)('./startup.cjs').disposableBase.test(base) && fs.realpathSync(base) === base)
 assert(['dev', 'preview', 'test'].includes(profile) && /^[a-z]+$/.test(slot))
@@ -302,7 +302,7 @@ if (trial === 'exercise') {
   emit('launch.cjs', read(desktop + '/tests/launch.cjs'))
   emit('example.cjs', read(desktop + '/tests/example.cjs'))
 }
-emit('theme.css', snapshot.get('design/theme.css'))
+emit('theme.css', styles(snapshot))
 const artwork = Object.fromEntries(['emblem-dark.svg', 'emblem-light.svg', ...['bosun', 'carpenter', 'engineer', 'first-mate', 'lookout', 'navigator', 'quartermaster', 'surveyor'].map(role => role + '.neutral.png')].map(name => [
   'art/' + name, 'data:image/' + (name.endsWith('.svg') ? 'svg+xml' : 'png') +
     ';base64,' + snapshot.get('design/art/' + name).toString('base64'),

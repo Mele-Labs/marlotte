@@ -2,6 +2,8 @@ import { moduleActions } from './module-actions'
 import { attachPages, pageDrafts } from './page-drafts'
 import type { PagesPort } from '../application/page-editor'
 import { palette } from './palette'
+import { board } from '../blocks/board'
+import type { LayoutsPort } from '../blocks/keep'
 import { menuUnder, openRow, pageMenu, railHead, railPages, pageStore, type PageStore } from './page-list'
 import type { Item } from '../components/palette'
 import { findHTML, foundHTML, gaps, key, listed, pageGaps, pageReader, rows, search, words, type Found, type FoundPages, type ShipRecords } from '../components/ship-search'
@@ -1476,7 +1478,7 @@ async function start() {
   port.menu((id) => {
     // Edit › Undo and Redo: the Page's own, or the text field's.
     if (id === 'undo' || id === 'redo') {
-      if (!pages?.undo(id === 'redo')) document.execCommand(id)
+      if (!pages?.undo(id === 'redo') && !journey?.undo(id === 'redo')) document.execCommand(id)
       return
     }
     if (id.startsWith('turn:')) return pages?.turn(id.slice(5))
@@ -1531,6 +1533,8 @@ type Port = {
   // Every Voyage's records, for Search.
   records?(): Promise<ShipRecords>
   pages?: PagesPort
+  // How he arranged a Voyage's overview, kept by the Engine.
+  layouts?: LayoutsPort
   // 'too-long' when the owner's words don't fit one record; nothing was sent.
   answer?(request: Record<string, string>): Promise<boolean | 'too-long'>
   // Unsent answers, reasons and Discuss words, kept on this Mac.
@@ -1878,6 +1882,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     void store.refresh()
   }
   let paintBrief = () => {}
+  // Takes back his last change to the overview's blocks. False when there is none to take back.
+  let undo = (_again: boolean) => false
   tree.append(railLabel, rail)
   if (port.journal) {
     railLabel.before(railMissions)
@@ -2879,6 +2885,19 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     }
     // Draws the journal for where the pane is, keeping disclosures, drafts, focus and scroll.
     const explore = planExplorer()
+    // The overview's blocks. A block asks for the conversation only while the overview is on screen.
+    const overview = board(root, pane, {
+      conversation(name, el) {
+        if (!crew?.own(name)) return false
+        if (!pane.hidden) crew.place(name, el)
+        return true
+      },
+      ...(store ? { pages: {
+        rows: store.rows, read: (page: string) => store.port.read(page), changed: store.listen,
+        open: (page: string, paragraph?: string) => void pages?.openPage(page).then(() => { if (paragraph) pages?.goTo(paragraph) }),
+      } } : {}),
+    }, port.layouts)
+    undo = overview.undo
     const render = (view: JournalView | null) => {
       if (!port.journal) return
       // A step no longer in the plan falls back to the overview; the Sitting keeps a decision chosen.
@@ -2929,10 +2948,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       reviewShown = crewReviewKey(view)
       closePlayer()
       placeTabs(true)
-      pane.innerHTML = place.view === 'mission' ? missionHTML(view, place.mission)
+      overview.draw(place.view === 'mission' ? missionHTML(view, place.mission)
         : place.view === 'sitting' ? sittingHTML(view, place.chosen, unfolded, talk)
         : place.view === 'review' ? reviewHTML(view)
-        : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk)
+        : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk), place.view === 'overview' && view?.state === 'ready' ? view.voyage.slug : undefined)
       placeTabs()
       if (place.view === 'mission') crew?.askAbout(pane, { kind: 'Mission', id: place.mission, name: viewTitle.slice(0, 200) })
       else if (view?.state === 'ready') crew?.askAbout(pane, { kind: 'Voyage', id: view.voyage.slug, name: view.voyage.title.slice(0, 200) })
@@ -2988,7 +3007,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         || reviewFocus
         || (focusedKey && pane.querySelector<HTMLElement>(`details[data-evidence="${CSS.escape(focusedKey)}"] > summary`))
       if (again) again.focus({ preventScroll: true })
-      else if (wasInside) pane.focus({ preventScroll: true })
+      else if (wasInside && !pane.contains(document.activeElement)) pane.focus({ preventScroll: true })
       if (typing && again instanceof HTMLTextAreaElement && again.id === focusedField) {
         again.setSelectionRange(typing.start, typing.end, typing.direction)
         again.scrollTop = typing.top
@@ -3093,7 +3112,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         if (view) void go(view === 'sitting' ? { view: 'sitting', chosen: place.chosen } : { view: view === 'review' ? 'review' : 'overview' })
       }
     }
-    return { select, leave, menu, needsYou: port.journal ? needsYou : undefined, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false, unkept, close,
+    return { undo, select, leave, menu, needsYou: port.journal ? needsYou : undefined, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false, unkept, close,
       // For the palette and the crew: what is listed, and the ways in.
       finds: !!port.journal,
       view: () => lastView, voyages: () => lastView?.voyages ?? [], openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
@@ -3347,6 +3366,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   )
   void update()
   return {
+    undo,
     select,
     leave,
     menu,
