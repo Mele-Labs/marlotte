@@ -252,7 +252,7 @@ function open(cfg, o) {
   const record = (r, i) => (r.owed.some(o => o.id === i.id) || owe(r, 'role', i), inLine(r, async () => {
     const owed = r.owed.find(o => o.id === i.id)
     if (!owed) return
-    const out = r.held && r.words ? await o.engine.answer(r.held.claim, r.words, i.id, i.text) : { state: 'offline' }
+    const out = r.held && r.words ? await o.engine.answer(r.held.claim, r.words, i.id, i.text).catch(() => ({ state: 'unknown' })) : { state: 'offline' }
     if (out.state === 'posted') {
       const read = r.thread.findIndex(x => x !== i && x.kind === 'role' && out.messages.includes(x.last))
       if (read >= 0) { r.thread.splice(read, 1); r.rev = ++revision } // it was there after all
@@ -261,7 +261,9 @@ function open(cfg, o) {
       paid(r, owed)
       return
     }
-    if (!i.unrecorded) { i.unrecorded = true; touch(r, i) }
+    // Never left looking recorded. One the Engine won't take is offered again with the owner's next message.
+    const why = out.state === 'refused' ? 'refused' : true
+    if (i.unrecorded !== why) { i.unrecorded = why; touch(r, i) }
     lose(r, out)
     if (out.state === 'refused' || closed) return
     r.again ??= setTimeout(() => { r.again = undefined; for (const x of r.thread) if (x.unrecorded) void record(r, x) }, o.again ?? AGAIN).unref()

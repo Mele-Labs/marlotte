@@ -296,6 +296,22 @@ test('a reply the Engine didn’t keep is shown, says so, and is kept once later
   assert.deepEqual(back.order().map(i => i.text), back.crew.messages.map(m => m.body))
 })
 
+test('a reply the Engine refuses says so, stays, and is offered again', { timeout: 60_000 }, async () => {
+  const me = await session('refused')
+  await me.act('project')
+  await me.act('open')
+  me.crew.refuses = true
+  await me.say('Hello')
+  await me.idle()
+  await me.until('it to say so', p => p.items.find(i => i.kind === 'role')?.unrecorded === 'refused')
+  assert.match(fs.readFileSync(path.join(me.dir, 'first-mate.own.json'), 'utf8'), /You said/)
+  me.crew.refuses = false
+  await me.say('Hello again')
+  await me.idle()
+  await me.until('it to be kept', p => !p.items.some(i => i.unrecorded))
+  assert.equal(me.crew.messages.length, 4)
+})
+
 test('words nobody saw kept are one message however they go again, and Claude Code has them once', { timeout: 60_000 }, async () => {
   const had = text => me => fs.readFileSync(path.join(home, '.claude/projects', fs.readdirSync(path.join(home, '.claude/projects')).find(d => fs.existsSync(path.join(home, '.claude/projects', d, me.session + '.jsonl'))), me.session + '.jsonl'), 'utf8')
     .split('\n').filter(Boolean).map(JSON.parse).filter(x => x.type === 'user' && !x.isMeta && JSON.stringify(x.message.content).includes(text)).length

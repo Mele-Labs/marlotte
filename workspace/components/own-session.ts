@@ -10,7 +10,7 @@ type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; w
 type Input = Record<string, unknown>
 export type OwnItem = { id: string; at: string; rev: number } & (
   | { kind: 'you'; text: string; about?: OwnAbout; queued?: boolean; unsent?: boolean; images?: string[]; pictures?: string[] }
-  | { kind: 'role'; text: string; writing?: boolean; unrecorded?: boolean }
+  | { kind: 'role'; text: string; writing?: boolean; unrecorded?: true | 'refused' }
   | { kind: 'note'; text: string }
   | { kind: 'event'; event: string; text?: string }
   | OwnTool)
@@ -152,7 +152,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
   switch (i.kind) {
     case 'you': return li('you', `${i.about ? ownAboutHTML(i.about) : ''}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${e(i.text)}</div>`
       + (i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : 'Sending'}</small>` : i.unsent ? `<small>${e(page.title)} hasn’t read this. It goes with your next message.</small>` : ''))
-    case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${messageBody(i.text)}</div>${i.unrecorded ? '<small>Not recorded yet. Marlotte keeps trying.</small>' : ''}`)
+    case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${messageBody(i.text)}</div>${i.unrecorded ? `<small>${i.unrecorded === 'refused' ? 'Not recorded: Marlotte’s Engine refused it. It’s kept on this Mac, and offered again with your next message.' : 'Not recorded yet. Marlotte keeps trying.'}</small>` : ''}`)
     case 'note': return li('note', `<pre tabindex="0">${e(i.text)}</pre>`)
     case 'event': return li('event', eventWords(i, page.title))
     case 'tool': {

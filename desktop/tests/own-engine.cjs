@@ -6,6 +6,7 @@ const { engine, parts, said, heard } = require('../own-engine.cjs')
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'own-engine-')), cli = path.join(base, 'marlotte')
 after(() => fs.rmSync(base, { recursive: true, force: true }))
 const answers = (reply, code = 0) => fs.writeFileSync(cli, `#!/bin/sh\necho "$@" >> "${base}/calls"\ncat >> "${base}/input"\ncat <<'END'\n${JSON.stringify(reply)}\nEND\nexit ${code}\n`, { mode: 0o700 })
+const failed = (code, more) => ({ ok: false, error: { code, message: 'Said by the Engine.', ...more } })
 const receipt = op => ({ op, caller: { binding: 'bd_1' } })
 
 test('long words are cut at paragraphs into what the Engine keeps, and joined are the same words', () => {
@@ -36,6 +37,9 @@ test('the owner’s words go as the owner, in parts, and an outcome nobody saw i
   const out = await e.tell('first-mate', 'id', 'a'.repeat(5000))
   assert.deepEqual([out.state, out.thread, out.messages], ['posted', 'th_1', ['ms_id-1', 'ms_id-2']])
   assert.deepEqual(posts, [['first-mate', 'id-1', undefined], ['first-mate', 'id-2', 'ms_id-1'], ['first-mate', 'id-2', 'ms_id-1']])
+  // Asked for twice, and only the second never got there: the first may still be kept.
+  const twice = [{ state: 'unknown' }, { state: 'unavailable' }]
+  assert.equal((await engine({ cli, home: base, native: { postConversation: async () => twice.shift() }, submit: fn => fn() }).tell('first-mate', 'id', 'a')).state, 'unknown')
   for (const [answer, state] of [[{ state: 'unavailable' }, 'offline'], [{ state: 'refused', code: 'x' }, 'refused'], [{ state: 'unsupported' }, 'refused'], [{ state: 'unknown' }, 'unknown']])
     assert.equal((await engine({ cli, home: base, native: { postConversation: async () => answer }, submit: fn => fn() }).tell('first-mate', 'id', 'a')).state, state)
 })
@@ -48,10 +52,14 @@ test('First mate’s words go under its own binding', async () => {
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(base, 'input'), 'utf8')), { thread: 'th_1', kind: 'message', body: 'Done' })
   for (const [reply, code, state] of [
     [{ ok: true, receipt: receipt('threads.read'), result: {} }, 0, 'unknown'],
-    [{ ok: false, error: { code: 'unauthenticated', details: { reason: 'binding_ended' } } }, 1, 'ended'],
-    [{ ok: false, error: { code: 'forbidden' } }, 1, 'refused'],
-    [{ ok: false, error: { code: 'internal' } }, 1, 'unknown'],
-    [{}, 2, 'offline'], [{}, 64, 'ended'], [{}, 1, 'unknown'],
+    // As the real CLI answers: an error's fields stand beside its code. tests/conversation.cjs asks the real one.
+    [failed('forbidden', { reason: 'binding_ended' }), 1, 'ended'],
+    [failed('forbidden', { reason: 'unknown_binding' }), 1, 'ended'],
+    [failed('forbidden', { reason: 'not_participant' }), 1, 'refused'],
+    [failed('refused', { reason: 'idempotency_key_reused' }), 1, 'refused'],
+    [failed('bad_input', { field: 'body' }), 1, 'refused'],
+    [failed('internal'), 1, 'unknown'],
+    [failed('unreachable'), 2, 'offline'], [failed('usage'), 64, 'ended'], [{}, 1, 'unknown'],
   ]) { answers(reply, code); assert.equal((await e.answer('cl_1', 'th_1', 'id', 'Done')).state, state, JSON.stringify(reply)) }
 })
 
@@ -61,4 +69,7 @@ test('only the binding that holds the role now counts as holding it', async () =
     answers({ ok: true, receipt: receipt('crew.roles'), result: { roles: [{ ...row, ship: 'other', holder: { binding: 'bd_1' } }, { ...row, holder }] } })
     assert.equal((await e.holder('cl_1', 'test', 'first-mate')).state, state)
   }
+  // Released: the Engine refuses its token, which is an end to it and not a refusal of the question.
+  answers(failed('forbidden', { reason: 'binding_ended' }), 1)
+  assert.deepEqual(await e.holder('cl_1', 'test', 'first-mate'), { state: 'ended' })
 })

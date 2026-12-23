@@ -253,6 +253,28 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.says('You said Are you back?')
   await idle()
 
+  // The owner releases the role while the app is open. The next reply isn't recorded, and says so.
+  const mate = async () => (await owner('crew.roles', { scope: { ship: 'marlotte' } })).roles.find(r => r.name === 'first-mate').holder?.binding
+  const released = await mate()
+  await owner('crew.release', { binding: released, reason: 'test' })
+  await say('Is this recorded?')
+  await me.says('Not recorded yet')
+  await me.says('role was given up here')
+  await idle()
+  await me.shot('8a-released')
+  // Opened again it asks once, takes the role again, and what wasn't recorded is.
+  await me.quit()
+  me = await open('own')
+  await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
+  await me.click('[data-own-open=first-mate]')
+  await me.run('answer', 1)
+  await say('And now?')
+  await me.says('You said And now?')
+  await idle()
+  await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.trouble && !p.items.some(i => i.unrecorded))`, 'all of it kept')
+  assert.ok((await said()).some(([, body]) => body === 'You said **Is this recorded?**'))
+  assert.notEqual(await mate(), released)
+
   // Beside a Voyage, ⌘J opens the same conversation, and it knows what is open.
   const { cli } = JSON.parse(fs.readFileSync(path.join(base, 'own/src/package.json'), 'utf8')).buildPlan.journal
   execFileSync(cli, ['--json', '--caller', 'person:owner', 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', 'voyage-1', '--input',
