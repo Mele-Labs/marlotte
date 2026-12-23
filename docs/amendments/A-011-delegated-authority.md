@@ -337,3 +337,18 @@ A-010's fixed binding set gave a role either too little to manage work or, throu
   - Paid sessions: budget refusal, the hold at the limit, and failing closed on unknown usage or a unit mismatch.
   - Attribution on every receipt.
   - Migration, rollback and upgrading again from schema-5 and schema-6 fixtures: every record kept, the old token file removed, every role's migrated rows and defaults held at the first upgrade and again after a rollback.
+
+## Proposed: First mate's Pages and reports
+
+> **Draft, not accepted.** Written on 23 Dec 2026 to carry out the owner's ruling of that day in [DECISIONS.md](../DECISIONS.md#owner-rulings-23-dec-2026), "First mate can do everything a Claude Code session can". The text above stands until the owner accepts these lines.
+
+Add to the capability table:
+
+| Capability | Also covers, for the role `first-mate` only |
+|---|---|
+| `voyage.read` | `reports.list` and `reports.show` of reports that name its own Ship or none, `pages.list` and `pages.read` of every revision in its own Ship |
+| `voyage.write` | `pages.save` in its own Ship to create, edit and restore. Sharing a Page stays the owner's |
+
+- No capability, default or stored row is added. First mate's existing `voyage.*` authorizations decide, so a hold, a Never or a messaging-only limit applies to these calls too.
+- "A role's name grants nothing" changes to: a role's name grants nothing, but it decides what `voyage.read` and `voyage.write` cover for `first-mate`. Only the owner binds that role. The Engine takes the name from the binding's row.
+- Another role's binding never reaches these calls through either capability. It reads only a Page revision the owner shared with it.

@@ -190,7 +190,7 @@ pub(crate) fn resolve(conn: &Connection, caller: &Caller) -> Result<Option<Calle
                     token_sha256,
                 ));
             };
-            let bound = Caller {
+            let mut bound = Caller {
                 kind: CallerKind::Agent,
                 id: format!("{name}@{ship}"),
                 binding: Some(binding),
@@ -199,6 +199,10 @@ pub(crate) fn resolve(conn: &Connection, caller: &Caller) -> Result<Option<Calle
                 credential: None,
                 ..caller.clone()
             };
+            // Only First mate reads what the owner reports. Its role's authorization decides past this gate.
+            if super::is_first_mate(&bound) {
+                bound.grants = bound.grants.iter().chain([Permission::ReportsRead]).collect();
+            }
             if ended_at.is_some() {
                 return Err(refused("binding_ended", ended_message(&bound), Caller { grants: Grants::none(), ..bound }, token_sha256));
             }
