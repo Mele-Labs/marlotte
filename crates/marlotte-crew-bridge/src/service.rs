@@ -6,6 +6,7 @@ mod comparison;
 compile_error!("enrolled messaging cannot use rehearsal credentials");
 #[cfg(any(feature = "messaging-dialogue", feature = "messaging-rehearsal"))]
 mod dialogue;
+mod pages;
 mod release;
 mod structure;
 use crate::SessionThreads;

@@ -1,10 +1,12 @@
 //! Desktop pilot only. The supervisor and native main must agree on one
 //! stable private directory before either a new claim or a resume.
+mod pages;
 mod recipient;
 mod release;
 mod roots;
 mod structure;
 use super::{threads::outbox::Store, Approvals, Outcome, Session, Start};
+pub use pages::PageError;
 pub use release::HolderError;
 use std::{path::Path, sync::Arc};
 
