@@ -165,6 +165,7 @@ async function start(root) {
       accepts:sender=>views.has(sender) && !sender.isDestroyed() && sender.getURL()===url,
       subscribe:dialogue.subscribe, window:dialogue.focus
     })
+    dialogue.attach(crewHost.proposal)
   }
   const work = require('./package.json').assignment
     ? await require('./assignment.cjs').open(root, port, () => broadcast('turn-changed'))

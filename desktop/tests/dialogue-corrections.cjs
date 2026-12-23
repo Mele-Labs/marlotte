@@ -46,3 +46,22 @@ test('role history distinguishes the first fetch from a role-wide read after rep
   assert.deepEqual(Object.keys(project([read])[0]).sort(),['at','delivery','kind','text','topic'])
   assert.equal(dialogueRows([read],{binding:'earlier',epoch:1,roleHistory:false})[0].delivery,'read')
 })
+
+test('only one later, uncorrected reply from the assigned Engineer can supply a proposal',()=>{
+  const {verifiedReply}=require('../voyage-dialogue.cjs')
+  const q={message:'q',seq:10,kind:'request',from:'me',body:'Propose changes'}
+  const r={message:'r',seq:12,kind:'message',from:'peer',fromBinding:'bound',fromEpoch:3,replyTo:'q',body:'Candidate'}
+  const expected={request:'q',body:q.body,binding:'bound',epoch:3}
+  const result=verifiedReply([q,r],expected)
+  assert.deepEqual(result,{request:'q',reply:'r',body:r.body})
+  assert.ok(Object.isFrozen(result))
+  const bad=[
+    [],[q],[r],[q,q,r],[q,r,r],[q,r,{...r,message:'ambiguous',seq:13}],
+    [q,r,{...r,message:'change',seq:13,corrects:'r',replyTo:null}],
+    [q,r,{...q,message:'change',seq:13,corrects:'q'}],
+    ...[{kind:'message'},{body:q.body+' '},{message:'different'},{from:'peer'},{corrects:'other'}].map(x=>[{...q,...x},r]),
+    ...[{fromBinding:'successor'},{fromEpoch:2},{from:'me'},{replyTo:'other'},{kind:'request'},
+      {seq:10},{seq:9},{corrects:'earlier'}].map(x=>[q,{...r,...x}])
+  ]
+  for(const messages of bad)assert.throws(()=>verifiedReply(messages,expected),/unavailable/)
+})

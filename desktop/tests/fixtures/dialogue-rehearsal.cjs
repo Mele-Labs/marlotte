@@ -3,6 +3,8 @@
 // executable with a temporary store. No provider or account configuration.
 const {EventEmitter}=require('node:events')
 const assert=require('node:assert/strict')
+let readProposal
+exports.attach=read=>{assert.equal(readProposal,undefined);readProposal=read}
 const events=new EventEmitter()
 exports.focus=new EventEmitter()
 assert.ok(['initial','reopen'].includes(process.env.DIALOGUE_PHASE))
@@ -76,20 +78,21 @@ exports.finish=async()=>{
     release.resolve()
     return
   }
-  assert.equal(posts,1)
-  assert.deepEqual(await ask('finish','DONE '),{owner:3,engineer:3,replaced:false})
+  assert.equal(posts,2)
+  assert.deepEqual(await ask('finish','DONE '),{owner:4,engineer:4,replaced:false})
   await ended.promise
   await assert.rejects(ask('start','SEAT '),/Engine closed/)
 }
 exports.detached=()=>closed && !exports.focus.listenerCount('focus')
 
-// Test owner only. A chat message never chooses a path, a proposed byte,
+// Test owner only. A chat message never chooses a path,
 // the reviewer, the decision or an executable. No renderer IPC is added.
 function exerciseReview(win,journal,storage,workKey){
   const fs=require('node:fs')
   const {join}=require('node:path')
   const {assignmentReview}=require('./pilot-turn.cjs')
-  const {original,visibilityProposal}=require('./pilot-menu.cjs')
+  const {original}=require('./pilot-menu.cjs')
+  const question='Propose changes to the three sample files so only the current assignment can see a private change.'
   const started=generation
   const current=()=>!closed && !offline && online && generation===started && !win.isDestroyed() && journal.dialogueKey()===workKey
   assert.ok(current() && posts===1)
@@ -108,6 +111,22 @@ function exerciseReview(win,journal,storage,workKey){
   }
   const task=assignmentReview(journal,{role:'engineer',step:'review',entry:'ve_12'},
     {parent:win,current,signal:new AbortController().signal,task:'Check change visibility'},reserve)
+  const stamps=files.map(file=>fs.lstatSync(file,{bigint:true}))
+  const unchanged=()=>files.forEach((file,i)=>{
+    const st=fs.lstatSync(file,{bigint:true})
+    assert.ok(st.isFile() && st.nlink===1n && st.dev===stamps[i].dev && st.ino===stamps[i].ino && st.ctimeNs===stamps[i].ctimeNs)
+    assert.equal(fs.readFileSync(file,'utf8'),originals[i])
+  })
+  let receipt
+  async function verify(){
+    assert.ok(current() && posts===2)
+    unchanged()
+    const item=await readProposal(question)
+    if(receipt)assert.deepEqual(item,receipt)
+    assert.ok(current() && posts===2)
+    unchanged()
+    return item
+  }
   const decisions=[]
   const pick=async parent=>{
     assert.equal(parent,win)
@@ -121,16 +140,35 @@ function exerciseReview(win,journal,storage,workKey){
     const expected=['Next change','Next change','Next change','Next change','Stage copies once','Check once','Test once',
       'Next change','Next change','Next change','Next change','Review check','Check once','Test once']
     assert.equal(sheet.buttons[1],expected[decisions.length])
+    if(sheet.buttons[1]!=='Next change')await verify()
     decisions.push(sheet.buttons[1])
     return {response:1}
   }
-  const unchanged=()=>files.forEach((file,i)=>assert.equal(fs.readFileSync(file,'utf8'),originals[i]))
-  const done=task.sample(visibilityProposal,pick,show,true).then(result=>{
-    unchanged()
-    assert.equal(result.status,'staged')
-    assert.equal(decisions.length,7)
-    console.log('PASS three original sources unchanged, separate private staging and offline check decisions')
-    return result
-  })
-  return {done,decisions,unchanged,decision:()=>task.decisionItem().click(null,win)}
+  async function present(){
+    assert.equal(receipt,undefined)
+    receipt=await verify()
+    // Exact public sample only. Never interpret the reply as a path or run it.
+    const [intro,...blocks]=receipt.body.split('\n\n')
+    assert.ok(intro && blocks.length===3)
+    const change=blocks.map((block,i)=>{
+      const newline=block.indexOf('\n')
+      const relative=['policy.cjs','review-key.cjs','status.cjs'][i]
+      assert.equal(block.slice(0,newline),relative)
+      return {relative,oldText:originals[i],newText:block.slice(newline+1)+(i===2?'':'\n')}
+    })
+    assert.ok(require('./pilot-example.cjs').matches(change))
+    console.log('PASS current Engineer reply tied to the exact owner request, assignment and selected sample')
+    const done=task.sample(selected=>{
+      assert.deepEqual(selected.map(x=>[x.relative,x.text]),change.map(x=>[x.relative,x.oldText]))
+      return change.map(x=>x.newText)
+    },pick,show,true).then(result=>{
+      unchanged()
+      assert.equal(result.status,'staged')
+      assert.equal(decisions.length,7)
+      console.log('PASS three original sources unchanged, separate private staging and offline check decisions')
+      return result
+    })
+    return {done,decisions,unchanged,decision:()=>task.decisionItem().click(null,win)}
+  }
+  return {question,present}
 }

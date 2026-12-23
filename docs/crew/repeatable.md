@@ -102,17 +102,19 @@ Run `scripts/check-voyage-dialogue --main /absolute/path/to/Electron` with the s
 1. Open `main.png` to see the Engineer flag a missing test and an outdated caller. The desktop sends the corrected example and quits while confirmation is withheld.
 2. Look for the pending second request in the test output. Its key must still be present in the outbox after the first desktop exits.
 3. The harness stops the Engine and reopens its store. The new desktop must match the original role and assignment, look up the pending key once and restore both exchanges without a second post.
-4. Open `resumed.png` to check the fresh review. The run must end with three distinct requests, three replies and an empty outbox. A missing `resumed-ok` or a nonzero exit means the run failed.
+4. Open `resumed.png` to check the fresh review. The following proposal is the fourth exchange. The run must end with four distinct requests, four linked replies and an empty outbox. A missing `resumed-ok` or a nonzero exit means the run failed.
 
 ### Inspect the private change after reopening
 
-The same window then opens a separate fixed example for the active Engineer step. The reply neither supplies the proposed code nor authorizes the change. The test selects three sample files and scripts each native decision. No project checkout or real consent is involved.
+In that window, the test pins the running Engineer assignment and three public sample files. It sends a fourth request through the composer. The scripted Engineer responds with fixed replacement text for those files. The desktop obtains the proposed bytes from that reply. Only the exact public example is eligible for this offline behavior check. The test scripts each native decision. No project checkout or real consent is involved.
+
+- In `answer.png`, find the request and the proposed text. Main checks the exact sent request ID and body, the reply link, and the current Engineer binding and epoch. A correction, duplicate reply, different holder, changed selection or interrupted connection invalidates the review. Each consequential approval requires another read.
 
 - In `proposal.png`, inspect the proposed files before any decision. The test requires four pages of changes before staging private copies.
 - In `checked.png`, check the syntax results for all three files and the seven visibility cases. Syntax and behavior require separate decisions.
 - In `repeated.png`, inspect both runs. The test clicks **Run checks again**, reviews the saved files again and compares all seven rows. It verifies that the originals are unchanged after each run.
 
-Treat these captures as local evidence of review and recovery. They cannot establish that a crew member produced the change. That needs a verified link from the selected assignment and source versions through the original request to the specific reply.
+The scripted worker has no project access. This proves the local path from a verified reply to a comparison for this fixed example. It does not establish live provider operation. After an interrupted send the desktop can recover history, but only a request successfully posted by this desktop session is eligible for a new proposal review.
 
 ## Verify automatic pickup in a Voyage
 

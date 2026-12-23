@@ -164,6 +164,23 @@ async function serveDialogue({ target, handle, pinDialogue, accepts, changed, su
   // process runs here, so nothing is busy and quit stops what close does.
   return {
     close,
+    // Trusted main only. The renderer cannot select a message or a reply.
+    async proposal(body) {
+      const started=generation
+      const valid=()=>connected && started===generation && current() && view.state==='ready'
+      if (!valid() || busy) throw Error('Conversation unavailable')
+      busy=true
+      try {
+        const fresh=await pinDialogue(scope)
+        if (!fresh?.() || !valid()) throw Error('Work changed')
+        const item=await chat.proposal(body)
+        if (!fresh() || !valid() || dirty) throw Error('Conversation changed')
+        return item
+      } finally {
+        busy=false
+        if (dirty) await refresh()
+      }
+    },
     quit: close,
     busy: () => [],
     refresh

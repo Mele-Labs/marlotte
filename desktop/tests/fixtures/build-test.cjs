@@ -108,10 +108,16 @@ async function reopened(win,{evaluate,until,click,box,field,painted}){
   assert.doesNotMatch(all[5],/listOld|listCompleted/)
   await painted()
   fs.writeFileSync(base+'/resumed.png',(await wc.capturePage()).toPNG())
-  // The fixed public visibility-rule example, in this same window. Main owns
-  // the proposal and the native sheets; the page only shows what main saved.
+  // Main selects and pins the public example before the owner asks for a proposal.
   const names=['policy.cjs','review-key.cjs','status.cjs']
-  const review=driver.review(win)
+  const prepared=driver.review(win)
+  await evaluate(field+'.focus()')
+  await wc.insertText(prepared.question)
+  await click('[data-voyage-contact] [data-crew-action=send]')
+  await until(texts+'.length===8 && '+receipts+'.length===4 && '+linked+' && '+field+'.value==="" && !'+field+'.readOnly')
+  await painted()
+  fs.writeFileSync(base+'/answer.png',(await wc.capturePage()).toPNG())
+  const review=await prepared.present()
   const step='document.querySelector("[data-view=step]")'
   const files=step+'?.querySelector("[data-file-set]")'
   await until('document.querySelector("[data-review-changes]")?.innerText.includes("Review changes · 3 proposed files")')

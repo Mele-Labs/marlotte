@@ -41,7 +41,11 @@ async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conver
   const thread = opened.thread
   const topic = Object.freeze({workKey,conversation})
   let retry, unsettled
+  // Main only: the last request this session posted, with its exact body.
+  // Any later send attempt clears it, whatever its outcome.
+  let proposed
   async function send(request) {
+    proposed = undefined
     need(request.action === 'send' && request.role === name && request.conversation === conversation &&
       request.workKey === workKey && !request.local && typeof request.text === 'string')
     const body = request.text
@@ -57,9 +61,10 @@ async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conver
     } else intent = outbox.reserve(thread,body)
     unsettled = intent
     try {
-      await client.post({key:intent.key,body,kind:'request'})
+      const posted = await client.post({key:intent.key,body,kind:'request'})
       outbox.settle(thread,intent)
       unsettled = undefined
+      proposed = Object.freeze({request:posted.message,body})
       return {ok:true}
     } catch (error) {
       // Leave the draft with its original assignment. Never offer it to the
@@ -70,7 +75,7 @@ async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conver
       return {refused:'unknown'}
     }
   }
-  async function history() {
+  async function complete() {
     await held()
     const messages = []
     let after
@@ -80,7 +85,21 @@ async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conver
       after = page.nextAfter
     } while (after !== null)
     await held()
-    return dialogueRows(messages,{binding,epoch,roleHistory,topic})
+    return messages
+  }
+  async function history() {
+    return dialogueRows(await complete(),{binding,epoch,roleHistory,topic})
+  }
+  // Main only. Returns the current holder's single reply to the request this
+  // session last sent with exactly this body. Grants and parses nothing.
+  async function proposal(body) {
+    const want = proposed
+    need(want && typeof body === 'string' && body === want.body)
+    const messages = await complete()
+    check()
+    need(proposed === want)
+    dialogueRows(messages,{binding,epoch,roleHistory,topic})
+    return verifiedReply(messages,{request:want.request,body,binding,epoch})
   }
   async function recover() {
     await held()
@@ -110,7 +129,30 @@ async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conver
     writing = true
     try { return await action(...args) } finally { writing = false }
   }
-  return Object.freeze({send:exclusive(send),history,recover:exclusive(recover),matches:id=>id===thread})
+  return Object.freeze({send:exclusive(send),history,recover:exclusive(recover),
+    proposal:exclusive(proposal),matches:id=>id===thread})
+}
+
+// Pure. Exactly one uncorrected owner request with this body and exactly one
+// later uncorrected peer message replying to it, posted by this binding and
+// epoch. Anything else linked to the request, or a duplicate ID, refuses.
+function verifiedReply(messages,{request,body,binding,epoch}) {
+  need(Array.isArray(messages) && typeof request === 'string' && typeof body === 'string' &&
+    typeof binding === 'string' && Number.isSafeInteger(epoch) && epoch > 0)
+  const ids = new Set()
+  for (const m of messages) { need(m && typeof m.message === 'string' && !ids.has(m.message)); ids.add(m.message) }
+  const asked = messages.filter(m => m.message === request)
+  need(asked.length === 1)
+  const q = asked[0]
+  need(q.from === 'me' && q.kind === 'request' && q.body === body && q.corrects == null)
+  const linked = messages.filter(m => m.replyTo === request)
+  need(linked.length === 1)
+  const r = linked[0]
+  need(r.from === 'peer' && r.kind === 'message' && typeof r.body === 'string' && r.corrects == null &&
+    Number.isSafeInteger(q.seq) && Number.isSafeInteger(r.seq) && r.seq > q.seq &&
+    r.fromBinding === binding && r.fromEpoch === epoch)
+  need(!messages.some(m => m.corrects === q.message || m.corrects === r.message))
+  return Object.freeze({request:q.message,reply:r.message,body:r.body})
 }
 
 // Project only after the complete read. Positions count both participants and
@@ -154,4 +196,4 @@ function dialogueRows(messages,{binding,epoch,roleHistory,topic}) {
   return rows
 }
 
-module.exports = { voyageDialogue, dialogueRows }
+module.exports = { voyageDialogue, dialogueRows, verifiedReply }

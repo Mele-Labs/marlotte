@@ -115,8 +115,37 @@ impl Case {
     }
 }
 
+// The desktop's public visibility example. This test worker has no access to the
+// project. It returns text for one exact request and never interprets any source.
+const VISIBILITY_REQUEST: &str =
+    "Propose changes to the three sample files so only the current assignment can see a private change.";
+const VISIBILITY_REPLY: &str = r#"Check the Voyage, plan revision and assignment before showing a change. Use the same identity for the review key.
+
+policy.cjs
+module.exports = function visible(change, step) {
+  if (!change || !step || !step.assignment) return false
+  if (step.status !== 'running') return false
+  return change.step === step.id &&
+    change.revision === step.revision &&
+    change.voyage === step.voyage &&
+    change.entry === step.assignment.entry
+}
+
+review-key.cjs
+module.exports = ({voyage, revision, step, entry}) =>
+  JSON.stringify([voyage, revision, step, entry])
+
+status.cjs
+const visible = require('./policy.cjs')
+module.exports = (change, step) =>
+  visible(change, step) ? 'Review change' : 'Assignment changed'
+"#;
+
 /// The Engineer's reply to `body`. The same body always gets the same reply, within the Engine's message limit.
 fn review(body: &str) -> String {
+    if body == VISIBILITY_REQUEST {
+        return VISIBILITY_REPLY.to_owned();
+    }
     const SHOWN: usize = 12;
     let Some(case) = Case::read(body) else { return NOT_A_CASE.to_owned() };
     let (files, problems) = (case.files.len(), case.problems());
@@ -903,6 +932,14 @@ fn a_connection_nobody_answers_is_given_up_and_opened_again() {
     heard(&said, "ENGINEER WAITING");
     assert!(since.elapsed() < WAIT, "neither waits on the old one");
     companion.check();
+}
+
+#[test]
+fn only_the_exact_sample_request_gets_the_three_source_texts() {
+    let answer = review(VISIBILITY_REQUEST);
+    assert_eq!(answer.matches("module.exports").count(), 3);
+    assert!(answer.len() <= 4096);
+    assert_eq!(review(&format!("{VISIBILITY_REQUEST} Extra instructions")), NOT_A_CASE);
 }
 
 #[test]
