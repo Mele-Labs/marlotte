@@ -150,11 +150,6 @@ export const commands = ['search', 'larger', 'smaller', 'normal'] as const
 export function chord(key: string) {
   return key === '=' ? '+' : key.toUpperCase()
 }
-export const retention = [
-  ['retention.attachments_max_bytes', 'attachments', '2147483648'],
-  ['retention.report_max_age_days', 'age', '90'],
-] as const
-// The example is a projection. No host edit is dispatched to the Engine.
 export type Layer = Partial<Record<Id, Scalar>>
 export type Profile = { schema: 1; revision: number; application: Layer; device: Layer }
 export const fresh = (): Profile => ({ schema: 1, revision: 0, application: {}, device: {} })

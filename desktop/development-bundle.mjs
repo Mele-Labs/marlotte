@@ -12,7 +12,7 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 
 export async function prepareBundle({ out, stage, name, profile, silent, STOCK_ZIP, PACK_TOOLS }) {
   assert(name === 'Marlotte Development' && ['dev','test','preview'].includes(profile))
-  assert(/^\/private\/tmp\/d21-[\w-]+\/[a-z]+$/.test(out) && fs.realpathSync.native(out) === out)
+  assert(createRequire(import.meta.url)('./startup.cjs').disposableBase.test(path.dirname(out)) && /^[a-z]+$/.test(path.basename(out)) && fs.realpathSync.native(out) === out)
   const app = path.join(out, name + '.app')
   const c = app + '/Contents'
   assert.equal(sha(fs.readFileSync(STOCK_ZIP)),

@@ -84,16 +84,20 @@ const garden = {
     get not() { return { paper: 'Not checked: how it looks printed.', mail: 'Not checked: how it looks on a phone.' }[via()] || '' } },
 }
 garden.plans = { 2: Object.values(garden.step) }
-const studio = { ship, voyage, other, goal, mission, quiz, fixedCheck, step, written, checks, pictures, changedFiles, decided, ruleSteps, story, plans, say: {} }
+const studio = { ship, voyage, other, goal, mission, quiz, fixedCheck, step, written, checks, pictures, changedFiles, decided, ruleSteps, story, plans, say: {}, path }
+garden.path = path
 let say = studio.say
-const board = name => ({ ship, voyage, other, goal, mission, quiz, fixedCheck, step, written, checks, pictures, changedFiles, decided, ruleSteps, story, plans, say } = name === 'garden' ? garden : studio)
+const board = (name, which) => ({ ship, voyage, other, goal, mission, quiz, fixedCheck, step, written, checks, pictures, changedFiles, decided, ruleSteps, story, plans, say, path } = which ? laterBoard(name, which) : name === 'garden' ? garden : studio)
 const inGarden = () => S.ship === 'garden'
+// One straight way through, with no turns drawn.
+const straight = () => inGarden() || !!S.later
+const drawnStates = () => S.later ? laterStates : gardenStates
 // The second Ship draws one straight way through. The first draws the turns.
 const gardenStates = { home: ['start', 'sent', 'question', 'resumed', 'plan', 'work', 'rule', 'step', 'stepnext', 'sentback', 'accepted', 'replan', 'newplan'], overview: ['none', 'question', 'plan', 'asked', 'approved', 'work', 'fixing', 'rule', 'step', 'stepnext', 'sentback', 'accepted', 'replan', 'newplan'], sitting: ['open', 'recording', 'recorded', 'nosave', 'offline'], review: ['open', 'recording', 'recorded', 'nosave', 'offline'], quiz: Object.keys(planning.statuses.quiz), page: Object.keys(planning.statuses.page), ship: Object.keys(planning.statuses.ship) }
 const gardenResults = { setting: 'Step 1', send: 'Step 2', skip: 'Step 3', test: 'Step 4, the last', unchecked: 'A rule not checked', returned: 'After sending back', redo: 'Changed choice' }
 
 const rules = () => S.crew === 'planned'
-const ruleText = id => D[id]?.text || decided[id].text
+const ruleText = id => D[id]?.text || textNow(id)
 const heldBy = id => D[id]?.held || decided[id].held
 const holds = { program: 'A program checks this', crew: 'The crew check this' }
 // Whoever did the work never checks it.
@@ -104,15 +108,15 @@ const missed = () => rules() && S.on === 'unchecked' ? ['names'] : []
 const gap = () => missed().length ? missed() : rules() && A.unchecked && !(A.unchecked.sent && A.unchecked.choice === 'back') ? ['names'] : []
 const gapWords = () => `Not checked in “${step.send.title}”`
 // Only the rules the plan's steps use, with any unchecked one last.
-const planRules = (r, only) => [...new Set(plans[r].filter(p => !only || p.id === only).flatMap(p => ruleSteps[p.id] || []))].sort((a, b) => gap().includes(a) - gap().includes(b))
-const ruleCount = r => { const n = rules() ? planRules(r).length : 0, out = gap().length; return n ? `${count(n, 'rule')} ${n === 1 ? 'applies' : 'apply'}${out ? `, ${out} not checked` : ''}` : '' }
+const planRules = (r, only) => [...new Set(plans[r].filter(p => !only || p.id === only).flatMap(p => ruleSteps[p.id] || []))].filter(id => !ended(id)).sort((a, b) => gap().includes(a) - gap().includes(b))
+const ruleCount = r => asPlanned(r, () => { const n = rules() ? planRules(r).length : 0, out = gap().length, maybe = n ? planDoubts(r) : 0; return n ? `${count(n, 'rule')} ${n === 1 ? 'applies' : 'apply'}${out ? `, ${out} not checked` : ''}${maybe ? `, ${count(maybe, 'decision')} may no longer fit` : ''}` : '' })
 const inPlan = id => id === 'length' && A.rule?.sent && A.rule.choice === 'plan' ? `${ruleText(id).replace(decided[id].value, story.to).slice(0, -1)}, as you allowed for this ${story.only}.` : ruleText(id)
-const cites = r => {
+const cites = r => asPlanned(r, () => {
   if (today()) return ''
   if (!rules()) return r !== 6 ? '' : `<section class="cites" aria-labelledby="cites"><h2 id="cites">Already decided</h2><ul class="rulings"><li><span>${e(ruleText('quiet'))}</span><small>${decided.quiet.from}, ${decided.quiet.at}</small></li></ul></section>`
-  const list = planRules(r), state = id => gap().includes(id) ? 'Not checked' : id !== 'length' || S.screen !== 'overview' ? holds[heldBy(id)] : stage() === 'fixing' ? 'The crew are fixing this' : stage() === 'rule' && !A.rule?.sent ? 'Needs you' : holds[heldBy(id)]
-  return list.length ? `<section class="cites" aria-labelledby="cites"><h2 id="cites">Rules for this plan ${chip(list.length)}</h2><ul class="rulings">${list.map(id => `<li>${go('ship/detail?on=' + id, e(inPlan(id)), 'link')}<small>${state(id)}</small></li>`).join('')}</ul></section>` : ''
-}
+  const list = planRules(r).filter(id => !lookedAt().includes(id)), state = id => since(id) ? e(since(id)) : doubtful(id) ? `May no longer fit. ${quiz[id].sign}` : gap().includes(id) ? 'Not checked' : id !== 'length' || S.screen !== 'overview' ? holds[heldBy(id)] : stage() === 'fixing' ? 'The crew are fixing this' : stage() === 'rule' && !A.rule?.sent ? 'Needs you' : holds[heldBy(id)]
+  return earlierDecisions() + (!list.length ? '' : `<section class="cites" aria-labelledby="cites"><h2 id="cites">${planRules(r).length > list.length ? 'Other rules' : 'Rules'} for this plan ${chip(list.length)}</h2><ul class="rulings">${list.map(id => `<li>${go('ship/detail?on=' + id, e(inPlan(id)), 'link')}<small>${state(id)}</small></li>`).join('')}</ul></section>`)
+})
 // The rules one result was held to. Every one is checked, and broken work goes back, before the owner sees it. A check that didn't run is named, never shown as kept.
 const resultRules = (id, who) => {
   const list = rules() ? planRules(S.plan, id) : [], kept = list.filter(x => !missed().includes(x))
@@ -125,13 +129,14 @@ const choices = () => { if (!Object.keys(Q).length && !early()) sampleAnswers();
 const followed = ([name, how]) => name !== voyage ? [name, how] : /^overview\/(none|question)\b/.test(S.onNow) ? '' : [name, waitingOn() ? (S.change.ready ? 'renewed' : 'coming') : /^overview\/(plan|asked)\b/.test(S.onNow) ? 'proposed' : how]
 function decisionRows() {
   const find = (S.find || '').trim().toLowerCase(), has = text => !find || text.toLowerCase().includes(find)
-  const all = Object.keys(decided).filter(id => has(ruleText(id) + (decided[id].said || '') + decided[id].from)), picks = choices().filter(on => has(becomes(on) + said(on) + quiz[on].title + voyage))
+  const known = id => has(ruleText(id) + (decided[id].q || '') + (decided[id].said || '') + decided[id].from)
+  const all = Object.keys(decided).filter(id => !decided[id].choice && !ended(id) && !doubtful(id) && has(ruleText(id) + (decided[id].said || '') + decided[id].from)), picks = choices().filter(on => !asked(on) && has(becomes(on) + said(on) + quiz[on].title + voyage))
   const state = id => id === 'length' && S.status === 'needs' && !A.rule?.sent ? 'needs' : (id === 'length' && S.status === 'fixing') || D[id]?.leak ? 'broken' : gap().includes(id) ? 'unchecked' : decided[id].untested ? 'untested' : 'kept'
   const about = { needs: () => story.why, broken: id => D[id]?.leak ? story.found : `${story.broke} ${story.fix}`, unchecked: () => `“${step.send.title}”` }
-  const row = id => `<li>${go('ship/detail?on=' + id, e(ruleText(id)), 'link')}<small>${D[id]?.text ? 'Changed today · ' : ''}${about[state(id)]?.(id) || holds[heldBy(id)]}</small>${D[id]?.since && state(id) === 'broken' ? `<small>${holds.program}, since ${D[id].since}</small>` : ''}${state(id) === 'needs' ? go('sitting/open?on=rule&plan=2', 'Answer', 'primary') : ''}</li>`
+  const row = id => `<li ${turn(id) ? 'data-stacked' : ''}>${go('ship/detail?on=' + id, e(ruleText(id)), 'link')}<small>${D[id]?.text ? 'Changed today · ' : todays(id) ? todays(id) + ' · ' : ''}${about[state(id)]?.(id) || holds[heldBy(id)]}</small>${D[id]?.since && state(id) === 'broken' ? `<small>${holds.program}, since ${D[id].since}</small>` : ''}${state(id) === 'needs' ? go('sitting/open?on=rule&plan=2', 'Answer', 'primary') : ''}</li>`
   const group = (id, glyph, title) => { const list = all.filter(x => state(x) === id); return list.length ? `<section aria-labelledby="${id}" data-group="${glyph}"><h3 id="${id}">${icon(glyph)}${title} ${chip(list.length)}</h3><ul class="rulings">${list.map(row).join('')}</ul></section>` : '' }
   const held = group('needs', 'diamond', 'Needs you') + group('broken', 'running', 'Broken, being fixed') + group('unchecked', 'pending', 'Not checked in a finished step') + group('kept', 'done', 'Kept') + group('untested', 'ring', 'Not used yet')
-  return (held && `<section class="kind" aria-labelledby="rules"><h2 id="rules">Rules</h2>${held}</section>`) + (picks.length ? `<section class="kind" aria-labelledby="choices"><h2 id="choices">Choices</h2><p class="hint">Later Voyages follow these.</p><ul class="rulings">${picks.map(on => `<li><small>${quiz[on].title}</small>${go('ship/detail?on=' + on, e(becomes(on)), 'link')}</li>`).join('')}</ul></section>` : '') || '<p class="nothing">Nothing matches.</p>'
+  return mayNotFit(known) + (held && `<section class="kind" aria-labelledby="rules"><h2 id="rules">Rules</h2>${held}</section>`) + (picks.length || pastChoices(known) ? `<section class="kind" aria-labelledby="choices"><h2 id="choices">Choices</h2><p class="hint">Later Voyages follow these.</p><ul class="rulings">${picks.map(on => `<li><small>${quiz[on].title}</small>${go('ship/detail?on=' + on, e(becomes(on)), 'link')}</li>`).join('')}${pastChoices(known)}</ul></section>` : '') + noLonger(known) || '<p class="nothing">Nothing matches.</p>'
 }
 // What any change to a rule does, said the same way everywhere.
 const ruleReach = 'Applies to all work from now on. Finished work stays.'
@@ -147,8 +152,9 @@ planning.ship = () => {
   if (s === 'empty') return head + '<p class="nothing">No decisions yet. What you decide in a quiz or a Sitting is kept here.</p>'
   if (['open', 'offline', 'fixing', 'needs', 'unchecked', 'found'].includes(s)) return `${s === 'offline' ? '<p class="notice" role="status"><strong>Connection lost.</strong> You can read these, but not change them.</p>' : ''}${head}<input type="search" id="find" class="find" aria-label="Find a decision" placeholder="Find a decision" value="${e(S.find || '')}"><div id="found">${decisionRows()}</div>`
   const back = `<p class="up">${go('ship/open', 'All decisions', 'link')}</p>`
-  const follows = list => list.length ? `<section aria-labelledby="follows"><h2 id="follows">Followed by</h2><ul class="effects">${list.map(([name, how]) => `<li><span>${name}</span><small>${{ approved: 'Plan approved', renewed: 'New plan waiting for you', coming: 'New plan on the way' }[how] || 'Plan waiting for you'}</small></li>`).join('')}</ul></section>` : ''
-  if (path.includes(on)) return !choices().includes(on) ? back + '<p class="nothing">You haven’t decided this.</p>' : `${back}<div class="top"><p class="eyebrow">${quiz[on].title}</p><h1 tabindex="-1">${e(becomes(on))}</h1></div><dl class="facts"><dt>${chose(on).length ? 'You chose' : 'You wrote'}</dt><dd>${quote(chose(on).length ? said(on) : Q[on].words)}</dd><dt>Decided</dt><dd>Quiz, ${voyage}, Mar 2</dd></dl>${follows([[voyage, 'approved']].map(followed).filter(Boolean))}
+  const follows = list => list.length ? `<section aria-labelledby="follows"><h2 id="follows">Followed by</h2><ul class="effects">${list.map(([name, how]) => `<li><span>${name}</span><small>${{ approved: 'Plan approved', renewed: 'New plan waiting for you', coming: 'New plan on the way', finished: 'Finished', going: 'Under way' }[how] || 'Plan waiting for you'}</small></li>`).join('')}</ul></section>` : ''
+  if (S.later && s === 'detail' && (path.includes(on) ? choices().includes(on) || decided[on] : decided[on].choice || asked(on))) return planning.laterDetail(on, back)
+  if (path.includes(on)) return !choices().includes(on) ? back + '<p class="nothing">You haven’t decided this.</p>' : `${back}<div class="top"><p class="eyebrow">${quiz[on].title}</p><h1 tabindex="-1">${e(becomes(on))}</h1></div><dl class="facts"><dt>${chose(on).length ? 'You chose' : 'You wrote'}</dt><dd>${chose(on).length ? `<p>${e(said(on))}</p>` : quote(Q[on].words)}</dd>${whyRow(on)}<dt>Decided</dt><dd>Quiz, ${voyage}, Mar 2</dd></dl>${follows([[voyage, 'approved']].map(followed).filter(Boolean))}
     ${S.change?.approved ? '' : `${warning(on) ? `<p class="then">If you change this, ${warning(on)}</p>` : ''}<p class="then">${act('rechoose', 'Change', 'outline')}</p>`}`
   const value = D[on]?.value || d.value
   if (s === 'change' || s === 'nosave') return `${back}<div class="top"><p class="eyebrow">Change rule</p><h1 tabindex="-1">${e(ruleText(on))}</h1></div><form class="answer" aria-label="Change rule"><label for="ruling" class="words">${value ? 'New limit' : 'New rule'}</label>${value ? `<p class="limit"><input id="ruling" inputmode="numeric" value="${e(S.ruling ?? value)}"><span>${d.unit}</span></p>` : `<textarea id="ruling" rows="2">${e(S.ruling ?? ruleText(on))}</textarea>`}</form>
@@ -158,7 +164,7 @@ planning.ship = () => {
   const was = D[on]?.was, held = heldBy(on)
   const how = `<p>${held !== 'program' ? 'The crew' : D[on]?.since ? `A program, since ${D[on].since}. Lookout found it and First mate turned it on.` : 'A program'}</p>${d.untested ? '<p>Not used yet by any finished work.</p>' : ''}`
   return `${back}<div class="top"><h1 tabindex="-1">${e(ruleText(on))}</h1>${gap().includes(on) && !D[on]?.leak ? `<p class="line">${gapWords()}.</p>` : ''}</div>${s === 'changed' ? `<p class="saved-now" role="status">${icon('done')}<span>Changed at 10:12 AM. ${ruleReach}</span></p>` : ''}
-    <dl class="facts">${D[on]?.leak ? `<dt>Broken</dt><dd>${story.found}</dd>` : ''}${d.said && !was ? `<dt>${d.chose ? 'You chose' : 'You wrote'}</dt><dd>${quote(d.said)}</dd>` : ''}<dt>Decided</dt><dd>${d.how}, ${d.from}, ${d.at}</dd>${was ? `<dt>Before</dt><dd>${e(was)}</dd>` : ''}<dt>Checked by</dt><dd>${how}</dd>${d.caught ? `<dt>Stopped work</dt><dd>${d.caught}</dd>` : ''}</dl>
+    <dl class="facts">${D[on]?.leak ? `<dt>Broken</dt><dd>${story.found}</dd>` : ''}${d.said && !was ? `<dt>${d.chose ? 'You chose' : 'You wrote'}</dt><dd>${d.chose ? `<p>${e(d.said)}</p>` : quote(d.said)}</dd>` : ''}<dt>Decided</dt><dd>${d.how}, ${d.from}, ${d.at}</dd>${was ? `<dt>Before</dt><dd>${e(was)}</dd>` : ''}<dt>Checked by</dt><dd>${how}</dd>${d.caught ? `<dt>Stopped work</dt><dd>${d.caught}</dd>` : ''}</dl>
     ${follows(d.used.map(followed).filter(Boolean))}
     <p class="then">${go('ship/change?on=' + on, 'Change', 'outline')}</p>`
 }

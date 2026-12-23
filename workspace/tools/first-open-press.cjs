@@ -1,0 +1,229 @@
+// Development only. A Ship just opened, with nothing in it: Home, the Ship menu, the rail,
+// Conversations and Settings, pressed in headless Chromium against a staged renderer.
+// The preload and the host's Pages module are the real ones; the Engine under them is a fake.
+// Not the packaged Electron build.
+//
+//   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/first-open-press.cjs
+//
+// Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
+const path = require('node:path'), fs = require('node:fs'), os = require('node:os')
+const { open, showing, crew, v, pw, EXE } = require('./mission-press.cjs')
+const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs')
+const { pages: host } = require('../../desktop/pages-main.cjs')
+let failed = 0
+const check = (name, ok, seen) => { if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
+const none = { state: 'none', roles: [] }, empty = { state: 'empty' }
+
+// The same browser, opening on a saved profile: every word renamed to @its id@, or a text size.
+const words = [...fs.readFileSync(path.join(__dirname, '../model/words.ts'), 'utf8').split('} as const')[0].matchAll(/^  (\w+):/gm)].map(m => m[1])
+const settled = (browser, renamed, scale) => ({ newContext: async options => {
+  const context = await browser.newContext(options), add = context.addInitScript.bind(context)
+  const profile = { schema: 1, revision: 0, application: renamed ? Object.fromEntries(words.map(x => ['word.' + x, `@${x}@`])) : {},
+    device: { ...renamed ? { reduce: 'on' } : {}, ...scale ? { scale } : {} } }
+  context.addInitScript = async (...args) => {
+    await add(...args)
+    await add(profile => { if (window.development) Object.assign(window.development, {
+      read: async () => ({ profile }),
+      commit: async (_, { scope, id, value }) => ({ profile: profile = { ...profile, revision: profile.revision + 1, [scope]: { ...profile[scope], [id]: value } } }),
+    }) }, profile)
+  }
+  return context
+} })
+
+;(async () => {
+  const browser = await pw.chromium.launch({ executablePath: EXE, headless: true }), dirs = []
+  const visit = async ({ engine = pagesEngine('demo', 9), journal = empty, crew: view = none, width = 1440, theme = 'midnight', renamed, scale } = {}) => {
+    const hostDir = fs.mkdtempSync(path.join(os.tmpdir(), 'first-open-')); fs.chmodSync(hostDir, 0o700); dirs.push(hostDir)
+    const h = host({ native: engine.native, ship: 'demo', hostDir, submit: write => write(), check() {}, stopped: () => false })
+    const names = { list: h.list, read: h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save }
+    const { page, context } = await open(renamed || scale ? settled(browser, renamed, scale) : browser, { width, height: width < 700 ? 844 : 800, theme, journal, crew: view,
+      records: { state: 'ready', read: '2026-12-20T09:00:00Z', voyages: [] }, pages: (name, ...args) => names[name]({}, ...args.map(x => x ?? undefined)) })
+    const home = page.locator('.private'), section = page.locator('[data-home-pages]'), menu = page.locator('#destinations')
+    const s = { page, engine, home, section, menu, close: () => context.close(),
+      rail: async sel => { if (width < 1024) await page.locator('[data-rail-toggle]').click(); await page.locator('nav ' + sel).click() },
+      rows: () => section.locator('li').allInnerTexts().then(a => a.map(x => x.replace(/\s+/g, ' ').trim())),
+      menuRows: () => menu.locator('button:not([hidden]) > span').allInnerTexts(),
+      shown: sel => page.locator(sel).isVisible(),
+      focused: () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent),
+      count: n => page.waitForFunction(n => document.querySelectorAll('[data-home-pages] li').length === n, n).then(() => true, () => false),
+      sound: async name => { const f = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, errors: window.__press.errors,
+        small: [...document.querySelectorAll('[data-home-pages] button')].filter(b => b.getClientRects().length && b.getBoundingClientRect().height < (innerWidth < 768 ? 44 : 28)).map(b => b.innerText) }))
+      check(name + ' fits, with full-size targets and no error', f.over <= 0 && !f.errors.length && !f.small.length, f) } }
+    return s
+  }
+  const part = async (name, fn) => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3).join(' ')) } }
+  try {
+    for (const width of [1440, 390]) for (const theme of ['midnight', 'fieldnotes']) await part(`empty ${width} ${theme}`, async () => {
+      const at = `${width} ${theme}: `, s = await visit({ width, theme }), make = s.section.locator('[data-new-page]')
+      await make.waitFor()
+      check(at + 'New Page is the one main action on Home', await s.home.locator('button.primary:visible').allInnerTexts().then(x => x.join()) === 'New Page')
+      const said = await s.home.innerText()
+      check(at + 'Home names no Voyage, no crew and nothing waiting', !/Voyage|crew|First mate|needs you/i.test(said), said)
+      await s.sound(at + 'Home')
+      await make.click()
+      check(at + 'it opens a Page at its title', await s.page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Page title').then(() => true, () => false), await s.focused())
+      // Without a title only this Mac has it, and Home still leads back to it.
+      await s.page.locator('[data-page-text]').click(); await s.page.keyboard.type('Oil is low')
+      await s.rail('[data-place=home]')
+      check(at + 'a draft is listed on Home', await s.count(1) && /^Untitled Draft on this Mac$/.test((await s.rows())[0]), await s.rows())
+      const draft = await s.section.locator('li button').getAttribute('data-draft')
+      await s.section.locator('li button').click()
+      check(at + 'and opens from there', await s.page.waitForFunction(() => document.querySelector('[data-page-text]')?.textContent === 'Oil is low').then(() => true, () => false))
+      await s.page.locator('[aria-label="Page title"]').click(); await s.page.keyboard.type('Kitchen')
+      await s.rail('[data-place=home]')
+      check(at + 'with a title it is saved on leaving, and Home says so', await s.page.waitForFunction(() => /Kitchen\s*Saved/.test(document.querySelector('[data-home-pages] li')?.textContent)).then(() => true, () => false), await s.rows())
+      await s.sound(at + 'Home with a Page')
+      // Home can still show the draft for a moment after it was saved.
+      await s.section.locator('li button').evaluate((b, id) => { delete b.dataset.page; b.dataset.draft = id }, draft); await s.section.locator('li button').click()
+      check(at + 'a row for the draft it was opens the Page', await s.page.waitForFunction(() => document.querySelector('[aria-label="Page title"]')?.value === 'Kitchen').then(() => true, () => false))
+      await s.close()
+    })
+    await part('recent', async () => {
+      const s = await visit()
+      for (let i = 1; i <= 7; i++) s.engine.write('Page ' + i, 'Text')
+      await s.page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      check('Home lists the five latest Pages', await s.count(5) && (await s.rows()).map(x => x.slice(0, 6)).join() === 'Page 7,Page 6,Page 5,Page 4,Page 3', await s.rows())
+      await s.section.locator('li button').first().click()
+      check('a saved Page opens', await s.page.waitForFunction(() => document.querySelector('[aria-label="Page title"]')?.value === 'Page 7').then(() => true, () => false))
+      await s.close()
+    })
+    await part('no Engine', async () => {
+      const engine = pagesEngine(); engine.off = true
+      const s = await visit({ engine })
+      await s.section.locator('[data-new-page]').waitFor()
+      check('without the Engine, Home says saved Pages can’t be shown', await s.page.waitForFunction(() => /Saved Pages can’t be shown/.test(document.querySelector('[data-home-pages] [role=status]')?.textContent)).then(() => true, () => false))
+      await s.close()
+    })
+    await part('conversations', async () => {
+      const s = await visit()
+      await s.page.waitForSelector('.page[data-no-crew]', { state: 'attached' })
+      check('no crew: the rail says so under its Crew heading', await s.shown('#rail-crew') && await s.page.locator('nav [data-crew-rail-empty]').innerText() === 'No crew yet')
+      await s.rail('[data-place=conversations]')
+      check('no crew: no message box', !(await s.shown('.page textarea')) && !(await s.shown('.page [data-do=send-turn]')))
+      const said = await s.page.locator('.page').innerText()
+      check('and it says why', /There’s no crew to talk to yet\./.test(said) && !/Disconnected|Offline|Direct messages/.test(said), said)
+      check('focus lands on the title', await s.focused() === 'Conversations', await s.focused())
+      check('Org chart is not offered', !(await s.shown('nav [data-crew-chart]')))
+      await s.page.evaluate(c => window.__press.setCrew(c), crew)
+      check('a crew takes that line’s place', await s.shown('#rail-crew') && !(await s.shown('nav [data-crew-rail-empty]')))
+      check('a crew brings the message box back', await s.page.locator('.page textarea').waitFor().then(() => true, () => false))
+      await s.close()
+    })
+    await part('kept words', async () => {
+      const s = await visit({ crew })
+      await s.rail('[data-place=conversations]')
+      await s.page.locator('.page textarea').fill('Ask about <b>tides</b>')
+      await s.page.evaluate(c => window.__press.setCrew(c), none)
+      check('words already in the box stay readable without a crew', await s.page.waitForFunction(() => document.querySelector('[data-kept-draft]')?.textContent === 'Ask about <b>tides</b>').then(() => true, () => false))
+      check('and focus is not lost', await s.focused() === 'Conversations', await s.focused())
+      await s.close()
+    })
+    await part('menu', async () => {
+      const s = await visit()
+      await s.section.waitFor()
+      const press = async name => { await s.page.locator('header .ship').click(); await s.menu.locator('button', { hasText: name }).click() }
+      await s.page.locator('header .ship').click()
+      check('the Ship menu matches the rail, with no empty Voyage', (await s.menuRows()).join() === 'Home,Search,Pages,Conversations,Settings', await s.menuRows())
+      check('the arrow keys reach Search', await (async () => { await s.page.keyboard.press('ArrowDown'); return s.focused() })() === 'Search', await s.focused())
+      await s.page.keyboard.press('Escape')
+      await press('Pages')
+      check('Pages opens', await s.page.locator('section.pages h1').innerText() === 'Pages' && !(await s.menu.isVisible()))
+      await s.page.locator('header .ship').click()
+      check('and is marked as the current place', await s.menu.locator('[aria-current=page]').innerText() === 'Pages')
+      await s.page.keyboard.press('Escape')
+      await press('Search')
+      check('Search opens', await s.shown('dialog[open] input'))
+      const field = s.page.locator('dialog[open] input')
+      check('with no Voyages, Search names only Pages', [await field.getAttribute('placeholder'), await field.getAttribute('aria-label')].join() === 'Search Pages,Search Pages', await field.getAttribute('placeholder'))
+      await s.page.keyboard.press('Escape')
+      await s.page.locator('header [data-do=settings]').click()
+      const said = await s.page.locator('dialog.prefs').innerText()
+      check('Settings shows no example', !/example|retention/i.test(said), said)
+      await s.page.locator('dialog.prefs [data-filter]').fill('retention')
+      check('nor does its filter', !/example/i.test(await s.page.locator('dialog.prefs').innerText()))
+      const sections = () => s.page.locator('dialog.prefs [data-section]').allInnerTexts().then(a => a.join())
+      check('no crew: Settings has no Conversation defaults', await sections() === 'Appearance,Labels,Motion,Shortcuts', await sections())
+      await s.page.locator('dialog.prefs [data-filter]').fill('activity for new')
+      check('nor does its filter find one', await s.page.locator('dialog.prefs [data-row]').count() === 0)
+      await s.page.locator('dialog.prefs [data-filter]').fill('')
+      await s.page.evaluate(c => window.__press.setCrew(c), crew)
+      check('a crew brings them back', await s.page.locator('dialog.prefs [data-section=behavior]').waitFor().then(() => true, () => false))
+      await s.page.locator('dialog.prefs [data-section=behavior]').click()
+      await s.page.evaluate(c => window.__press.setCrew(c), none)
+      check('losing the crew on that page returns to Appearance', await s.page.waitForFunction(() => document.querySelector('dialog.prefs [data-section=appearance]')?.getAttribute('aria-current') === 'true' && document.querySelector('dialog.prefs [data-group=appearance]')).then(() => true, () => false))
+      check('and focus stays in Settings', await s.page.evaluate(() => !!document.activeElement?.closest('dialog.prefs')))
+      await s.close()
+    })
+    // Settings > Labels lists a word only if renaming it changes what this build shows.
+    for (const [name, view] of [['no crew', none], ['crew', crew]]) await part('labels, ' + name, async () => {
+      const s = await visit({ crew: view, renamed: true })
+      const seen = new Set(), prefs = s.page.locator('dialog.prefs'), look = async () => { for (const id of await s.page.evaluate(() => {
+        const out = [], has = text => { for (const m of (text || '').matchAll(/@(\w+)@/g)) out.push(m[1]) }
+        for (const el of document.querySelectorAll('*')) {
+          if (!(el.tagName === 'OPTION' ? el.parentElement : el).checkVisibility({ visibilityProperty: true })) continue
+          for (const n of el.childNodes) if (n.nodeType === 3) has(n.data)
+          has(el.title); has(el.getAttribute('placeholder'))
+        }
+        return out
+      })) seen.add(id) }
+      const settled = () => s.page.waitForFunction(none => document.querySelector('.page')?.hasAttribute('data-no-crew') === none, view === none)
+      await s.section.waitFor(); await settled(); await look()
+      await s.page.locator('header .ship').click(); await look(); await s.page.keyboard.press('Escape')
+      await s.rail('[data-place=conversations]'); await look()
+      await s.page.locator('header [data-do=settings]').click()
+      for (const section of await prefs.locator('[data-section]').evaluateAll(a => a.map(x => x.dataset.section))) {
+        await prefs.locator(`[data-section=${section}]`).click()
+        await prefs.locator('details').evaluateAll(a => a.forEach(x => { x.open = true })); await look()
+      }
+      await prefs.locator('[data-section=motion]').click()
+      await prefs.locator('[data-row=reduce] summary').click(); await prefs.locator('[data-layer=reduce]').selectOption({ index: 0 }); await look()
+      await prefs.locator('[data-control=press]').selectOption({ index: 1 }); await s.page.waitForFunction(() => document.querySelector('dialog.prefs [role=status]')?.textContent); await look()
+      await prefs.locator('[data-filter]').fill('barnacle'); await look(); await prefs.locator('[data-filter]').fill('')
+      await prefs.locator('[data-section=labels]').click()
+      const listed = await prefs.locator('[data-row]').evaluateAll(a => a.map(x => x.dataset.row.slice(5)))
+      await prefs.locator('[data-cfg=word]').first().click(); await look(); await prefs.locator('[data-cfg=cancel]').click()
+      await prefs.locator('[data-cfg=pick]').click(); await look()
+      check(name + ': every row in Labels renames something shown', listed.length > 0 && listed.every(x => seen.has(x)), listed.filter(x => !seen.has(x)))
+      check(name + ': every word shown has its row', [...seen].every(x => listed.includes(x)), [...seen].filter(x => !listed.includes(x)))
+      check(name + ': Labels names nothing this build lacks', !listed.some(x => ['pages', 'files', 'artifacts', 'engineRoom', 'crew', 'voyages'].includes(x)), listed)
+      await s.close()
+    })
+    await part('text size', async () => {
+      const sizes = async scale => {
+        const s = await visit({ crew, scale })
+        s.engine.write('Log', 'Fog'); await s.page.evaluate(() => window.dispatchEvent(new Event('focus'))); await s.count(1)
+        const out = await s.page.evaluate(() => ['#rail-crew', '[data-home-pages] h2'].map(x => { const c = getComputedStyle(document.querySelector(x)); return c.fontSize + '/' + c.lineHeight }).join())
+        await s.sound('text at ' + scale + '%'); await s.close(); return out
+      }
+      const [small, plain, large] = [await sizes(90), await sizes(100), await sizes(150)]
+      check('the Crew and Pages headings are 12px at 100%', plain === '12px/16px,12px/16px', plain)
+      check('and grow with the text', large === '18px/24px,18px/24px', large)
+      check('and never go below 12px', small.split(',').every(x => x.startsWith('12px/')), small)
+    })
+    await part('voyages', async () => {
+      const journal = showing([v('harbor', 'Harbor charts', 'ship', { started: true })], 'harbor')
+      const s = await visit({ journal, crew })
+      check('with a Voyage and no Page, Home has no Pages', !(await s.shown('[data-home-pages]')))
+      s.engine.write('Log', 'Fog')
+      await s.page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      check('its Pages are listed', await s.count(1))
+      check('after the briefing, with no second main action', await s.page.evaluate(() => {
+        const [brief, own] = ['[data-home-brief]', '[data-home-pages]'].map(x => document.querySelector(x))
+        return !!(brief.compareDocumentPosition(own) & 4) && own.getBoundingClientRect().top >= brief.getBoundingClientRect().bottom && !own.querySelector('.primary:not([hidden])')
+      }))
+      await s.page.locator('header .ship').click()
+      check('the Ship menu offers the Voyage', (await s.menuRows()).includes('Voyage'), await s.menuRows())
+      await s.page.keyboard.press('Escape')
+      await s.rail('[data-ship-find]')
+      check('and Search names both', await s.page.locator('dialog[open] input').getAttribute('placeholder') === 'Search Voyages and Pages')
+      await s.close()
+      const alone = await visit({ journal })
+      await alone.page.waitForSelector('.page[data-no-crew]', { state: 'attached' })
+      const said = await alone.home.innerText()
+      check('with a Voyage and no crew, Home doesn’t say so again', !/No crew|No First mate/.test(said), said)
+      await alone.close()
+    })
+  } finally { await browser.close(); for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }) }
+  console.log(failed ? failed + ' failed' : 'all passed')
+  process.exitCode = failed ? 1 : 0
+})()

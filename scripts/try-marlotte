@@ -1,0 +1,449 @@
+#!/usr/bin/env node
+// Marlotte to use, built from this checkout, with an Engine and a profile of its own.
+//
+//     scripts/try-marlotte prepare           build it, or rebuild it for newer code. Pages stay.
+//     scripts/try-marlotte open              start its Engine and open the window
+//     scripts/try-marlotte stop              quit the window and stop that Engine, and nothing else
+//     scripts/try-marlotte copies            list the copies of what was written
+//     scripts/try-marlotte restore <copy>    go back to one. What is there now is copied first.
+//
+// The first prepare needs D3_INPUTS, the verified offline packaging seed (scripts/d3-c2/README.md).
+// It needs macOS, Node, tsc, python3 and the crates in the Cargo cache. It uses no network.
+//
+// WHERE THE WRITING LIVES. The live Engine is in `~/.marlotte-trial/d21-crew-<name>`, the one folder
+// outside /private/tmp that a disposable build accepts, because macOS clears /private/tmp at every
+// restart. `~/Marlotte Trial/<name>/copies` holds checked copies of it: the Engine's store, the
+// unsaved drafts and the app's own settings. One is made when it opens, each minute that anything was
+// written, and when it closes. The live folder is only ever built from the newest good copy, and
+// `ready` is written into it last, so one that was half built is built again.
+//
+// One command at a time holds `lock`, from its first look at the live folder to its last, and `open`
+// holds it until the window has closed. The system lets go of it if its holder is killed.
+//
+// --name <name> makes a second, separate one, for tests. --hidden never shows a window and takes
+// steps on stdin (desktop/tests/fixtures/pages-desktop-main.cjs).
+'use strict'
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), http = require('node:http')
+const { spawn, spawnSync, execFileSync } = require('node:child_process')
+const { createHash, randomUUID } = require('node:crypto')
+const { parseArgs } = require('node:util')
+const quiet = process.emitWarning
+process.emitWarning = () => {} // node:sqlite says it is experimental
+const { DatabaseSync } = require('node:sqlite')
+process.emitWarning = quiet
+process.umask(0o077)
+
+const fail = message => { console.error(message); process.exit(1) }
+const usage = () => { console.error('usage: scripts/try-marlotte prepare | open | stop | copies | restore <copy>'); process.exit(64) }
+let given
+try { given = parseArgs({ allowPositionals: true, options: { name: { type: 'string', default: 'marlotte' }, hidden: { type: 'boolean', default: false } } }) } catch { usage() }
+const { values: { name, hidden }, positionals: [command, which, ...extra] } = given
+if (extra.length || !/^[a-z][a-z0-9]{0,20}$/.test(name) || (which !== undefined) !== (command === 'restore')) usage()
+
+const SHIP = 'marlotte', EVERY = hidden ? 2000 : 60_000
+const root = path.join(__dirname, '..')
+const trials = path.join(os.userInfo().homedir, '.marlotte-trial')
+const base = path.join(trials, 'd21-crew-' + name)
+// Where the first version of this script kept it. That one is never opened, moved or changed.
+const before = '/private/tmp/d21-crew-' + name
+const kept = path.join(os.homedir(), 'Marlotte Trial', name)
+const copies = path.join(kept, 'copies'), parts = path.join(kept, 'parts'), seed = path.join(kept, 'packaging')
+const lock = path.join(kept, 'lock'), log = path.join(kept, 'log'), ready = path.join(base, 'ready')
+const home = path.join(base, 'fixture'), store = path.join(home, 'fleet.sqlite')
+const STOCK = '6ccded869a1211225ae94258a0988429fe02aedbdafd979e09fb91c9445a01b3/electron-v45.7.0-darwin-arm64.zip'
+// What is copied beside the store: a folder of the live base, and which of its files.
+const WRITING = [
+  [`fixture.crew-hosts/${SHIP}/page-drafts-v1`, /^[0-9a-f-]{36}\.json$/],
+  ['test/records', /^conversation-id$/], ['test/records/draft', /^[a-z]+$/], ['test/records/preferences', /^[a-z]+$/],
+]
+const sha = bytes => createHash('sha256').update(bytes).digest('hex')
+const wait = ms => new Promise(go => setTimeout(go, ms))
+// Runs a program that ends with this command, however this one ends: the pipe it watches closes then.
+function tied(file, args, env = {}, output = 'pipe') {
+  const child = spawn('/bin/sh', ['-c', '(read -r _ <&3; kill -KILL 0) >/dev/null 2>&1 & "$@" 3<&-', 'sh', file, ...args], { cwd: root, detached: true, stdio: ['ignore', output, output, 'pipe'], env: { ...process.env, ...env } })
+  let said = ''
+  for (const stream of [child.stdout, child.stderr]) stream?.on('data', part => { said += part })
+  return new Promise((go, stop) => {
+    child.once('error', stop)
+    child.once('exit', () => child.stdio[3].destroy())
+    child.once('close', code => code === 0 ? go() : stop(Error(said || file + ' failed, ' + code)))
+  })
+}
+const names = dir => { try { return fs.readdirSync(dir).sort() } catch (error) { if (error.code === 'ENOENT') return []; throw error } }
+const text = file => { try { return fs.readFileSync(file, 'utf8') } catch (error) { if (error.code === 'ENOENT') return ''; throw error } }
+
+// Every saved revision of every Page, in one digest.
+function saved(file) {
+  const db = new DatabaseSync(file, { readOnly: true })
+  try {
+    const [{ integrity_check: whole }] = db.prepare('PRAGMA integrity_check').all()
+    if (whole !== 'ok') throw Object.assign(Error('The store is damaged'), { errcode: 11 })
+    const hash = createHash('sha256')
+    let count = 0
+    const has = db.prepare(`SELECT 1 FROM sqlite_schema WHERE name = 'page_version'`).get()
+    if (has) for (const row of db.prepare('SELECT ship, page, revision, content, saved_by, saved_at FROM page_version ORDER BY ship, page, revision').iterate()) { hash.update(JSON.stringify(row)); count++ }
+    return { digest: hash.digest('hex'), count }
+  } finally { db.close() }
+}
+const beside = from => Object.fromEntries(WRITING.flatMap(([dir, wanted]) => names(path.join(from, dir)).filter(file => wanted.test(file))
+  .map(file => [path.join(dir, file), fs.readFileSync(path.join(from, dir, file))])))
+const digest = (pages, files) => sha(JSON.stringify([pages.digest, Object.entries(files).map(([file, bytes]) => [file, sha(bytes)]).sort()]))
+
+function write(file, bytes) {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+  const fd = fs.openSync(file, 'wx', 0o600)
+  try { fs.writeFileSync(fd, bytes); fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
+}
+const manifest = copy => JSON.parse(fs.readFileSync(path.join(copies, copy, 'manifest.json')))
+const inCopy = (copy, file = 'fleet.sqlite') => path.join(copies, copy, file)
+// Numbered, so whatever the clock does the last is the newest.
+const all = () => names(copies).filter(copy => /^copy-\d{6}-/.test(copy))
+function good(copy) {
+  try {
+    const { files, digest: whole } = manifest(copy), at = file => path.join(copies, copy, file)
+    return Object.entries(files).every(([file, hash]) => sha(fs.readFileSync(at(file))) === hash) && digest(saved(at('fleet.sqlite')), beside(at('.'))) === whole
+  } catch { return false }
+}
+function newest() {
+  const list = all()
+  while (list.length) {
+    const copy = list.pop()
+    if (good(copy)) return copy
+    console.error(`The copy ${path.join(copies, copy)} is damaged. Trying the one before it.`)
+  }
+}
+// What is wrong with a store, given the newest good copy. The Engine never removes a revision, so one
+// that lacks any the copy has was put back from an earlier time.
+function trouble(file, last) {
+  if (!fs.existsSync(file)) return 'is gone'
+  try { saved(file) } catch (error) { if ([11, 26].includes(error.errcode)) return 'is damaged'; throw error }
+  if (!last || !saved(inCopy(last)).count) return
+  if (!saved(file).count) return 'is older than the last copy'
+  const db = new DatabaseSync(file, { readOnly: true })
+  try {
+    db.prepare('ATTACH ? AS copy').run(inCopy(last))
+    if (db.prepare(`SELECT 1 FROM copy.page_version AS was WHERE NOT EXISTS (SELECT 1 FROM main.page_version AS now
+      WHERE now.ship = was.ship AND now.page = was.page AND now.revision = was.revision AND now.content = was.content)`).get()) return 'is older than the last copy'
+  } finally { db.close() }
+}
+const sync = dir => { const fd = fs.openSync(dir, 'r'); try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) } }
+// A new newest copy, of a store and the files beside it. It is whole or it is not there.
+function put(from, files) {
+  const partial = path.join(copies, '.partial-' + randomUUID())
+  const copy = `copy-${String(Number(all().at(-1)?.slice(5, 11) ?? 0) + 1).padStart(6, '0')}-${new Date().toISOString().replace(/[:.]/g, '-')}`
+  try {
+    fs.mkdirSync(partial, { recursive: true, mode: 0o700 })
+    for (const [file, bytes] of Object.entries(files)) write(path.join(partial, file), bytes)
+    const target = path.join(partial, 'fleet.sqlite'), db = new DatabaseSync(from, { readOnly: true })
+    try { db.prepare('VACUUM INTO ?').run(target) } finally { db.close() }
+    const pages = saved(target), listed = { 'fleet.sqlite': sha(fs.readFileSync(target)) }
+    for (const file of Object.keys(files)) listed[file] = sha(fs.readFileSync(path.join(partial, file)))
+    fs.chmodSync(target, 0o600)
+    sync(target)
+    write(path.join(partial, 'manifest.json'), JSON.stringify({ version: 1, digest: digest(pages, files), revisions: pages.count, drafts: Object.keys(files).filter(f => f.includes('page-drafts')).length, files: listed }))
+    sync(partial)
+    fs.renameSync(partial, path.join(copies, copy))
+    sync(copies)
+  } catch (error) { fs.rmSync(partial, { recursive: true, force: true }); throw error }
+  // The newest 30, and the last of each day before them.
+  const list = all(), day = name => name.slice(12, 22)
+  for (const [i, old] of list.slice(0, -30).entries()) if (day(list[i + 1]) === day(old)) fs.rmSync(path.join(copies, old), { recursive: true })
+  return copy
+}
+// Drafts first: a draft saved meanwhile is then in the store, so no text can be in neither.
+function copyNow() {
+  const files = beside(base), last = newest(), wrong = trouble(store, last)
+  if (wrong) throw Object.assign(Error('The store ' + wrong), { stop: true })
+  return last && manifest(last).digest === digest(saved(store), files) ? last : put(store, files)
+}
+
+// Which code the parts came from, uncommitted changes included.
+const git = (...args) => execFileSync('git', args, { cwd: root, maxBuffer: 1 << 28 })
+const source = () => sha([base, git('rev-parse', 'HEAD'), git('status', '--porcelain'), git('diff', 'HEAD', '--binary')].join())
+async function build() {
+  if (!fs.existsSync(seed)) {
+    const from = process.env.D3_INPUTS
+    if (!from) fail('The first prepare needs D3_INPUTS, the offline packaging seed. See scripts/d3-c2/README.md.')
+    const made = seed + '-' + randomUUID()
+    fs.mkdirSync(path.join(made, path.dirname(STOCK)), { recursive: true })
+    fs.copyFileSync(path.join(from, STOCK), path.join(made, STOCK), fs.constants.COPYFILE_FICLONE)
+    // Checks the archive and every tool against their recorded hashes.
+    await tied('python3', ['-B', '-c', 'import sys; sys.path.insert(0, "scripts/d3-c2"); import inputs; from pathlib import Path; inputs.materialize(Path(sys.argv[1]), Path(sys.argv[2]))', from, path.join(made, 'tools')])
+    fs.renameSync(made, seed)
+  }
+  const wanted = source()
+  if (text(path.join(parts, 'source')) === wanted) return
+  console.log('Building. This can take a few minutes, and waits for any other heavy command on this Mac.')
+  const out = path.join(root, 'target/pages-desktop')
+  await tied('scripts/heavy', ['scripts/assemble-desktop', 'build', base, SHIP, out], {}, 'inherit')
+  const made = parts + '-' + randomUUID()
+  fs.mkdirSync(made)
+  for (const [from, to] of [['debug/marlotte-fleetd', 'marlotte-fleetd'], ['debug/marlotte', 'marlotte'],
+    ['addon/debug/examples/desktop-enrollment', 'desktop-enrollment'], ['addon/debug/libmarlotte_crew_addon.dylib', 'crew_bridge.node']]) {
+    fs.copyFileSync(path.join(out, from), path.join(made, to), fs.constants.COPYFILE_FICLONE)
+    fs.chmodSync(path.join(made, to), 0o700)
+  }
+  write(path.join(made, 'source'), wanted)
+  fs.rmSync(parts, { recursive: true, force: true })
+  fs.renameSync(made, parts)
+}
+
+const bundle = slot => path.join(base, slot, 'Marlotte Development.app')
+const engineEnv = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
+const holds = copy => digest(saved(store), beside(base)) === manifest(copy).digest
+// A new base from the parts, holding what `copy` holds. The old one goes only once this one stands.
+async function lay(copy, keepOld) {
+  // One that was never finished holds nothing that its copy does not.
+  if (!fs.existsSync(ready)) fs.rmSync(base, { recursive: true, force: true })
+  const old = `${base}-${keepOld ? 'kept' : 'old'}-${Date.now()}`, had = fs.existsSync(base)
+  if (had) fs.renameSync(base, old)
+  try {
+    fs.mkdirSync(base, { recursive: true, mode: 0o700 })
+    await tied('scripts/assemble-desktop', ['lay', base, path.join(parts, 'desktop-enrollment')])
+    for (const part of ['marlotte-fleetd', 'marlotte', 'crew_bridge.node']) fs.copyFileSync(path.join(parts, part), path.join(base, part), fs.constants.COPYFILE_FICLONE)
+    if (copy) {
+      for (const file of Object.keys(manifest(copy).files)) write(path.join(file === 'fleet.sqlite' ? home : base, file), fs.readFileSync(path.join(copies, copy, file)))
+      if (!holds(copy)) throw Error('What was put back is not what was copied')
+      const moved = spawnSync(path.join(base, 'marlotte-fleetd'), ['upgrade', '--home', home], { env: engineEnv, encoding: 'utf8' })
+      if (moved.status !== 0) throw Error(moved.stderr || 'The Engine could not take the store')
+      if (!holds(copy)) throw Error('The upgrade changed the Pages')
+    }
+    const bridge = path.join(base, 'crew_bridge.node')
+    const env = { STOCK_ZIP: path.join(seed, STOCK), PACK_TOOLS: path.join(seed, 'tools') }
+    await tied(process.execPath, ['desktop/package.mjs', base, 'real', 'test', 'journal', path.join(base, 'marlotte'), home, path.join(base, 'project')],
+      { ...env, CREW_CLAUDE: path.join(base, 'launch/claude'), CREW_SHIP: SHIP, CREW_BRIDGE: bridge, CREW_BRIDGE_SHA256: sha(fs.readFileSync(bridge)) })
+    if (hidden) await tied(process.execPath, ['desktop/tests/fixtures/hidden-bundle.mjs', base], env)
+    write(ready, '')
+    sync(base)
+  } catch (error) {
+    // The one that failed is no use, and the one before it is as it was.
+    fs.rmSync(base, { recursive: true, force: true })
+    if (had) fs.renameSync(old, base)
+    throw error
+  }
+  if (had && keepOld) console.log('The folder it replaces is kept at ' + old)
+  // Any left by a command that was killed go too: each was copied before it was set aside.
+  for (const entry of names(trials)) if (entry.startsWith(path.basename(base) + '-old-')) fs.rmSync(path.join(trials, entry), { recursive: true, force: true })
+}
+
+const works = (file, ...args) => spawnSync(file, args, { stdio: 'ignore' }).status === 0
+// Both sets of files. Of two versions of one draft, the one kept later.
+function both(older, newer) {
+  const at = bytes => { try { return JSON.parse(bytes).at ?? 0 } catch { return 0 } }
+  return { ...older, ...Object.fromEntries(Object.entries(newer).filter(([file, bytes]) => !older[file] || at(bytes) >= at(older[file]))) }
+}
+// Leaves the newest copy holding everything, and says whether the live base can be used as it is.
+function settle() {
+  const last = newest(), whole = fs.existsSync(ready), there = whole && fs.existsSync(store)
+  if (!last && all().length && !there) throw Error('No copy in ' + copies + ' can be read. Nothing was changed.')
+  if (!whole) return { last, usable: false }
+  const usable = works(path.join(parts, 'desktop-enrollment'), '--verify') &&
+    works('/usr/bin/codesign', '--verify', '--deep', '--strict', bundle(hidden ? 'hidden' : 'real'))
+  // Its Engine has never run.
+  if (!last && !there) return { usable }
+  const wrong = trouble(store, last)
+  if (!wrong) return { last: copyNow(), usable }
+  if (!last) throw Error(`The store in ${base} ${wrong}, and there is no copy that can be read. Nothing was changed.`)
+  return { last: put(inCopy(last), both(beside(path.join(copies, last)), beside(base))), usable: false, wrong }
+}
+
+const doing = {
+  prepare: 'Marlotte is being built. That can take a few minutes. Wait for it to finish, then run this again.',
+  restore: 'An earlier copy is being put back. Wait for it to finish, then run this again.',
+  stop: 'Marlotte is closing. Wait a moment, then run this again.',
+  opening: 'Marlotte is already opening. Its window comes up when it is ready.',
+  open: 'Marlotte is open. Quit it first, or run: scripts/try-marlotte stop',
+}
+const OPEN = 'Marlotte is still open. It may have words it can’t save. Copy them out, then quit its window.'
+let held
+// Whoever took the lock an instant ago has said what for by now.
+const holder = async () => { await wait(300); const [what, pid] = text(lock).split(' '); return { what, pid: Number(pid) } }
+// What the lock is held for. Only a message depends on it, and `stop` to find the process.
+const note = what => { try { fs.ftruncateSync(held); fs.writeSync(held, `${what} ${process.pid}`, 0) } catch { /* a full disk */ } }
+function take(what) {
+  const { O_RDWR, O_CREAT, O_NONBLOCK } = fs.constants, O_EXLOCK = 0x20 // macOS: flock(2) as it opens
+  try { held = fs.openSync(lock, O_RDWR | O_CREAT | O_NONBLOCK | O_EXLOCK, 0o600) } catch (error) { if (error.code === 'EAGAIN') return false; throw error }
+  note(what)
+  return true
+}
+// Where the first version left a saved Page or a draft, or something that can't be read. Its store is
+// read from a duplicate, because reading one can change the files beside it.
+function earlier() {
+  const found = names(copies).filter(copy => {
+    if (!/^\d{4}-/.test(copy)) return false
+    try { const { revisions, drafts } = manifest(copy); return revisions !== 0 || drafts !== 0 } catch { return true }
+  }).map(copy => path.join(copies, copy))
+  if (names(path.join(before, WRITING[0][0])).length) return [before, ...found]
+  const from = path.join(before, 'fixture/fleet.sqlite')
+  if (!fs.existsSync(from)) return found
+  const duplicate = fs.mkdtempSync(path.join(os.tmpdir(), 'try-marlotte-'))
+  try {
+    for (const end of ['', '-wal']) if (fs.existsSync(from + end)) fs.copyFileSync(from + end, path.join(duplicate, 'store' + end))
+    return saved(path.join(duplicate, 'store')).count ? [before, ...found] : found
+  } catch { return [before, ...found] } finally { fs.rmSync(duplicate, { recursive: true }) }
+}
+async function alone(what) {
+  if (!held && !take(what)) fail(doing[(await holder()).what] ?? 'Another scripts/try-marlotte command is running. Wait for it to finish, then run this again.')
+  for (const dir of [trials, base]) {
+    const st = fs.lstatSync(dir, { throwIfNoEntry: false })
+    if (st && !(st.isDirectory() && st.uid === process.getuid() && !(st.mode & 0o022))) fail(`Others can write to ${dir}, or it is not a folder of yours, so Marlotte won’t use it. Nothing was changed.`)
+  }
+  const left = all().length || fs.existsSync(ready) ? [] : earlier()
+  if (left.length) fail(`An earlier Marlotte left writing here, and this one can’t open it. Nothing was changed.\n  ${left.join('\n  ')}\nTo start fresh, move what is listed somewhere safe, then run this again. macOS clears /private/tmp when this Mac restarts, so don’t leave it there.`)
+  await clear()
+  for (const [dir, ours] of [[copies, /^\.partial-[0-9a-f-]{36}$/], [kept, /^(parts|packaging)-[0-9a-f-]{36}$/]])
+    for (const entry of names(dir)) if (ours.test(entry)) fs.rmSync(path.join(dir, entry), { recursive: true, force: true })
+}
+const built = () => { if (!fs.existsSync(parts)) fail('Nothing is built yet. Run: scripts/try-marlotte prepare') }
+
+const processes = () => spawnSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n').map(line => /^\s*(\d+) (.*)$/.exec(line))
+  .filter(Boolean).map(([, pid, command]) => ({ pid: Number(pid), command }))
+const apps = [bundle('real'), bundle('hidden')]
+// Programs that outlived the process that opened them. The window first, while its Engine can still
+// save for it, and it is never forced: it may hold words that are nowhere else.
+async function clear() {
+  const windows = () => processes().filter(p => apps.some(app => p.command.startsWith(app + '/Contents/MacOS/')))
+  const left = () => processes().filter(p => p.command.startsWith(path.join(base, 'marlotte-fleetd')) || apps.some(app => p.command.startsWith(app + '/')))
+  const end = async (list, signal) => {
+    for (const { pid } of list()) try { process.kill(pid, signal) } catch { /* gone */ }
+    for (let i = 0; i < 100 && list().length; i++) await wait(100)
+  }
+  await end(windows, 'SIGTERM')
+  if (windows().length) fail(OPEN)
+  for (const signal of ['SIGTERM', 'SIGKILL']) await end(left, signal)
+}
+const answers = () => new Promise(go => http.request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST', timeout: 1000 }, res => { res.resume(); go(true) })
+  .on('error', () => go(false)).end('{}'))
+
+// Owns the Engine and the window from start to finish. `open` hands it the lock.
+async function keep() {
+  const say = message => console.error(new Date().toISOString() + ' ' + message)
+  // On screen, over whatever is there, and in the log.
+  const tell = (title, message) => {
+    say(title + ' ' + message)
+    if (!hidden) spawn('/usr/bin/osascript', ['-e', 'on run argv', '-e', 'activate', '-e', 'display alert (item 1 of argv) message (item 2 of argv) as critical', '-e', 'end run', title, message], { detached: true, stdio: 'ignore' })
+      .on('error', error => say('No alert was shown: ' + error.message)).unref()
+  }
+  let engine, app, ending = false, told = false, lost = false, closed = false
+  const begin = () => {
+    engine = spawn(path.join(base, 'marlotte-fleetd'), { env: engineEnv, stdio: ['ignore', 'ignore', 'inherit'] })
+    engine.once('error', error => say('The Engine did not run: ' + error.message))
+    engine.once('exit', code => { if (!ending) { say('The Engine stopped, ' + code + '. Starting it again.'); setTimeout(() => { if (!ending) begin() }, 1000) } })
+  }
+  begin()
+  for (let i = 0; i < 200 && !(await answers()); i++) await wait(50)
+  if (!(await answers())) { ending = true; engine.kill(); throw Error('The Engine did not start') }
+  // Without the store it opened, the Engine would go on answering that it saved.
+  const same = () => [store, path.join(base, `fixture.crew-hosts/${SHIP}`)].map(file => fs.statSync(file, { throwIfNoEntry: false })?.ino).join()
+  const opened = same()
+  const backup = () => { const last = all().at(-1); return last && fs.statSync(path.join(copies, last)).ctime.toLocaleString() }
+  const lose = why => {
+    if (lost) return
+    lost = ending = true
+    engine.kill('SIGTERM')
+    say(why)
+    tell('Marlotte has stopped saving', (backup() ? `Everything up to ${backup()} is safe.` : 'There is no backup.') +
+      (closed ? '' : ' The window stays open: copy anything newer out of it, then quit it.') + ' Open Marlotte again and it goes on from there.')
+    app?.kill('SIGUSR2') // main.cjs has the window say so
+  }
+  const copy = () => {
+    if (lost) return
+    try { copyNow(); told = false } catch (error) {
+      if (error.stop) return lose(`${error.message}. It was in ${base}.`)
+      say('No copy was made: ' + error.message)
+      const full = error.code === 'ENOSPC' || error.errcode === 13
+      if (!told) tell('Marlotte can’t back up your writing', `Last backup: ${backup() ?? 'none'}. ` + (closed ? 'Marlotte will try again when you open it.'
+        : 'Marlotte keeps trying.' + (full ? ' Your disk is full, so new words may not save. Make room now.' : '')))
+      told = true
+    }
+  }
+  const at = bundle(hidden ? 'hidden' : 'real')
+  app = spawn(path.join(at, 'Contents/MacOS/Marlotte Development'), ['--build-marlotte'], { cwd: '/', env: { HOME: base, PATH: '/usr/bin:/bin' }, stdio: hidden ? 'inherit' : ['ignore', 'ignore', 'inherit'] })
+  const gone = new Promise(go => { app.once('exit', (code, signal) => go(code ?? signal)); app.once('error', error => go(error.message)) })
+  process.on('SIGTERM', () => app.kill('SIGTERM'))
+  copy()
+  const often = setInterval(copy, EVERY)
+  const watch = setInterval(() => { if (same() !== opened) lose(`The folder it saves in was moved or deleted. It was ${base}.`) }, 250)
+  note('open')
+  const code = await gone
+  clearInterval(often); clearInterval(watch)
+  ending = closed = true
+  const stopped = engine.exitCode === null && engine.signalCode === null ? new Promise(go => engine.once('exit', go)) : undefined
+  engine.kill('SIGTERM'); await stopped
+  told = false
+  copy()
+  say('Closed, ' + code)
+  process.exit(code === 0 && !lost && !told ? 0 : 1)
+}
+
+const tally = copy => { const { revisions, drafts } = manifest(copy); return `${revisions} saved versions, ${drafts} drafts` }
+const commands = {
+  async prepare() {
+    fs.mkdirSync(copies, { recursive: true, mode: 0o700 })
+    await alone('prepare')
+    await build()
+    const { last, wrong } = settle()
+    await lay(last, wrong)
+    console.log('Ready' + (last ? ', with ' + tally(last) : '') + '. To open it: ' + path.join(root, 'scripts/try-marlotte') + ' open')
+  },
+  async open() {
+    built()
+    await alone('opening')
+    const { last, usable, wrong } = settle()
+    if (!usable) {
+      const what = last ? ': ' + tally(last) : ''
+      console.log(wrong ? `The store in ${base} ${wrong}. Putting it back from the last copy, with any newer drafts${what}.` : `Putting Marlotte back together${what}.`)
+      await build(); await lay(last, wrong)
+    }
+    if (hidden) return keep()
+    const out = fs.openSync(log, 'w', 0o600)
+    const child = spawn(process.execPath, [__filename, 'keep', '--name', name], { detached: true, stdio: ['ignore', out, out, held] })
+    let ended = false
+    child.once('exit', () => { ended = true })
+    child.unref()
+    // Asked to quit before its page is up, the app would not.
+    const page = () => processes().some(({ command }) => command.startsWith(bundle('real')) && command.includes('--type=renderer'))
+    for (let i = 0; i < 300 && !(page() && (await holder()).what === 'open') && !ended; i++) await wait(100)
+    await wait(1500)
+    if (ended) fail('Marlotte did not open.\n' + text(log))
+    console.log('Marlotte is open. What you write is copied to ' + copies)
+    process.exit(0)
+  },
+  async stop() {
+    built()
+    if (!take('stop')) {
+      const { what, pid } = await holder()
+      if (what !== 'open') fail(doing[what] ?? 'Another scripts/try-marlotte command is running. Wait for it to finish.')
+      process.kill(pid, 'SIGTERM')
+      for (let i = 0; i < 100 && !take('stop'); i++) await wait(100)
+      if (!held) fail(OPEN)
+    }
+    await alone('stop')
+    if (fs.existsSync(ready) && fs.existsSync(store)) copyNow()
+    const last = all().at(-1)
+    console.log('Stopped.' + (last ? ` The last copy, ${last}, has ${tally(last)}.` : ''))
+  },
+  copies() { for (const copy of all()) console.log(`${copy}  ${good(copy) ? tally(copy) : 'damaged'}`) },
+  async restore() {
+    built()
+    await alone('restore')
+    if (!all().includes(which) || !good(which)) fail('There is no good copy of that name. See: scripts/try-marlotte copies')
+    await build()
+    const { wrong } = settle()
+    // As the newest copy, it is what any later command puts back if this one is cut short.
+    const copy = put(inCopy(which), beside(path.join(copies, which)))
+    await lay(copy, wrong)
+    console.log('Put back: ' + tally(copy) + '. What was there before is still in copies.')
+  },
+  keep() {
+    if (fs.fstatSync(3, { throwIfNoEntry: false })?.ino !== fs.statSync(lock).ino) usage()
+    held = 3
+    return keep()
+  },
+}
+if (!Object.hasOwn(commands, command)) usage()
+void (async () => commands[command]())().catch(async error => {
+  // It owned the Engine and the window, so neither is left behind it.
+  if (command === 'keep' || (command === 'open' && hidden)) await clear()
+  fail(error.stderr || error.message)
+})

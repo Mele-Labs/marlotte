@@ -434,10 +434,12 @@ test('a role carries its own portrait beside its monogram, and no other role bor
   } finally { delete global.art }
 })
 
-test('Home says why there is no First mate, and says nothing while the crew loads', () => {
+test('Home says why there is no First mate, and says nothing with no crew or while it loads', () => {
   assert.equal(c.crewHomeMate({ state: 'loading', roles: [] }), '')
   assert.equal(text(c.crewHomeMate({ state: 'ready', roles: [role()] })), 'No First mate yet')
-  assert.equal(text(c.crewHomeMate({ state: 'none', roles: [] })), 'No crew yet')
+  assert.equal(c.crewHomeMate({ state: 'none', roles: [] }), '')
+  assert.equal(c.crewHomeMate({ state: 'ready', roles: [] }), '')
+  assert.equal(text(c.crewHomeMate({ state: 'unreachable', roles: [] })), 'Engine not reached')
   assert.equal(c.crewHomeStrip({ state: 'none', roles: [] }), '')
 })
 

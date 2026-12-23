@@ -1,0 +1,412 @@
+'use strict'
+// scripts/try-marlotte, with a home folder made here, a name of its own and hidden windows:
+//
+//     TRY_PACKAGING=<folder> node desktop/tests/try-marlotte.cjs
+//
+// The folder is `packaging` in the kept folder of any earlier prepare (`~/Marlotte Trial/<name>`). It is
+// copied and never changed. Without one, set D3_INPUTS to the seed that scripts/d3-c2/README.md makes.
+// With neither, nothing here runs, and it says so. It also needs `cargo` and `tsc` on PATH.
+// It builds the Engine and the crew bridge, and needs macOS. The full disk is a small image of its own.
+// The alert itself is not shown here: a hidden run writes its words to the log.
+const test = require('node:test'), assert = require('node:assert/strict')
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
+const { spawn, spawnSync, execFileSync } = require('node:child_process')
+const { DatabaseSync } = require('node:sqlite')
+const { TRY_PACKAGING, D3_INPUTS } = process.env
+if (!TRY_PACKAGING && !D3_INPUTS) {
+  console.error('\nNOT RUN: every test of scripts/try-marlotte. Set TRY_PACKAGING or D3_INPUTS. The top of this file says to what.\n')
+  return test('try-marlotte: NOT RUN', { skip: 'needs TRY_PACKAGING or D3_INPUTS' })
+}
+
+const name = 'trytest' + process.pid, root = path.join(__dirname, '../..')
+let script = path.join(root, 'scripts/try-marlotte')
+const user = os.userInfo().homedir, trials = path.join(user, '.marlotte-trial')
+const base = path.join(trials, 'd21-crew-' + name), before = '/private/tmp/d21-crew-' + name
+const HOME = fs.mkdtempSync('/private/tmp/try-test-'), kept = path.join(HOME, 'Marlotte Trial', name), copies = path.join(kept, 'copies')
+const env = { CARGO_HOME: path.join(user, '.cargo'), RUSTUP_HOME: path.join(user, '.rustup'), ...process.env, HOME }
+const store = path.join(base, 'fixture/fleet.sqlite'), drafts = path.join(base, 'fixture.crew-hosts/marlotte/page-drafts-v1'), ready = path.join(base, 'ready')
+const wait = ms => new Promise(go => setTimeout(go, ms))
+const names = dir => fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []
+const good = () => names(copies).filter(copy => !copy.startsWith('.'))
+const until = async (what, holds, tries = 400) => { for (let i = 0; i < tries; i++) { if (await holds()) return; await wait(50) } throw Error('never: ' + what) }
+const children = new Set()
+function start(...args) {
+  const child = spawn(process.execPath, [script, ...args, '--name', name, '--hidden'], { env, stdio: ['pipe', 'pipe', 'pipe'] })
+  children.add(child)
+  child.out = child.err = ''
+  child.stderr.on('data', part => { child.err += part })
+  child.stdout.on('data', part => { child.out += part })
+  child.ended = new Promise(go => child.once('close', code => { children.delete(child); go(code) }))
+  return child
+}
+async function run(...args) { const child = start(...args); return { code: await child.ended, said: child.out + child.err } }
+async function does(...args) { const { code, said } = await run(...args); assert.equal(code, 0, said); return said }
+
+// The app, driven a step at a time as a person would.
+async function open() {
+  const child = start('open'), asked = new Map()
+  let up, last = 0
+  const ready = new Promise((go, stop) => { up = go; child.ended.then(code => stop(Error(`it closed, ${code} ${child.out}${child.err}`))) })
+  ready.catch(() => {})
+  require('node:readline').createInterface({ input: child.stdout }).on('line', line => {
+    if (line[0] !== '@') return
+    const { id, ready, result, error } = JSON.parse(line.slice(1))
+    if (ready) return up()
+    error ? asked.get(id).reject(Error(error)) : asked.get(id).resolve(result)
+  })
+  await ready
+  const step = (step, value) => new Promise((resolve, reject) => {
+    asked.set(++last, { resolve, reject }); child.ended.then(() => reject(Error('the app closed')))
+    child.stdin.write(JSON.stringify({ id: last, step, value }) + '\n')
+  })
+  const evaluate = text => step('evaluate', text)
+  const shown = selector => `document.querySelector(${JSON.stringify(selector)})?.getClientRects().length`
+  const pane = 'section.pages:not([hidden]) '
+  const me = {
+    child, evaluate, step,
+    until: text => until(text, () => evaluate(`Boolean(${text})`)),
+    status: () => evaluate(`document.querySelector('${pane}[role=status]').textContent`),
+    async click(selector) { await me.until(shown(selector)); await step('click', selector) },
+    async told(text) { try { await me.until(`document.querySelector('${pane}[role=status]')?.textContent.includes(${JSON.stringify(text)})`) } catch { throw Error(`not told ${text} but ${await me.status()}`) } },
+    async list() {
+      await me.click('[data-ship-pages]'); await me.until(shown(pane))
+      if (await evaluate(`Boolean(${shown(pane + '[data-back]')})`)) await me.click(pane + '[data-back]')
+      await me.until(shown(pane + '[data-new-page]'))
+      await me.until(`!/Reading/.test(document.querySelector('${pane}[role=status]')?.textContent ?? 'Reading')`)
+    },
+    rows: async () => { await me.list(); return evaluate(`document.querySelector('${pane}').innerText`) },
+    type: text => step('type', text),
+    async write(title, text) {
+      await me.list(); await me.click(pane + '[data-new-page]')
+      await me.until(`document.activeElement?.getAttribute('aria-label') === 'Page title'`)
+      await me.type(title)
+      await evaluate(`document.querySelector('[data-page-text]').focus(); getSelection().selectAllChildren(document.querySelector('[data-words]')); getSelection().collapseToEnd()`)
+      await me.type(text); await me.told('Draft on this Mac')
+    },
+    async save() { await step('key', ['s', 'meta']); await me.told('Saved') },
+    async quit() { step('quit').catch(() => {}); return child.ended },
+    // Its Engine and window are left behind, as when the process is killed.
+    async kill() { child.kill('SIGKILL'); await until('killed', () => child.exitCode !== null || child.signalCode !== null) },
+  }
+  return me
+}
+const revisions = file => { const db = new DatabaseSync(file, { readOnly: true }); try { return db.prepare(`SELECT json_extract(content, '$.title') AS title FROM page_version`).all().map(row => row.title) } finally { db.close() } }
+const changes = at => execFileSync('/usr/bin/find', [at, '-exec', '/usr/bin/stat', '-f', '%N %m %c %z', '{}', '+'], { encoding: 'utf8', maxBuffer: 1 << 28 })
+let image
+const eject = () => { if (image) spawnSync('/usr/bin/hdiutil', ['detach', '-force', copies]); image = undefined }
+function sweep() {
+  for (const child of children) child.kill('SIGKILL')
+  for (const line of spawnSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n')) {
+    const [, pid, command] = /^\s*(\d+) (.*)$/.exec(line) ?? []
+    if ([base, before].some(at => command?.startsWith(at + '/'))) try { process.kill(pid, 'SIGKILL') } catch { /* gone */ }
+  }
+}
+// This test's folders: the live one and any set aside.
+const others = (wanted = entry => entry !== path.basename(base)) => {
+  for (const entry of names(trials)) if (entry.startsWith('d21-crew-' + name) && wanted(entry)) fs.rmSync(path.join(trials, entry), { recursive: true, force: true })
+}
+process.on('exit', () => {
+  sweep(); eject()
+  others(entry => entry)
+  for (const at of [before, HOME]) fs.rmSync(at, { recursive: true, force: true })
+  try { fs.rmdirSync(trials) } catch { /* others are using it */ }
+})
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(1))
+
+test.before(async () => {
+  fs.mkdirSync(kept, { recursive: true, mode: 0o700 })
+  if (TRY_PACKAGING) execFileSync('/bin/cp', ['-Rc', TRY_PACKAGING, path.join(kept, 'packaging')])
+  await does('prepare')
+})
+// Each starts from nothing written.
+test.beforeEach(async () => {
+  if (!good().length) return
+  await does('stop')
+  for (const at of [base, before, copies]) fs.rmSync(at, { recursive: true, force: true })
+  others()
+  await does('prepare')
+})
+test.afterEach(async () => { sweep(); await wait(500); eject() })
+const it = (what, body) => test(what, { timeout: 300_000 }, body)
+
+it('1. one command at a time, and a refused one says what is running and what to do', async () => {
+  const preparing = start('prepare')
+  await wait(400)
+  const early = await run('open')
+  assert.notEqual(early.code, 0); assert.match(early.said, /is being built.*Wait for it to finish/)
+  assert.equal(await preparing.ended, 0, preparing.err)
+
+  const both = [start('open'), start('open')]
+  const first = await Promise.race(both.map(child => child.ended.then(() => child)))
+  assert.match(first.err, /already opening|is open/)
+  const other = both.find(child => child !== first)
+  await until('the other opened', () => other.out.includes('"ready":true'))
+  // Asked to quit before its page is up, the app does not.
+  await wait(2000)
+  other.stdin.write(JSON.stringify({ id: 1, step: 'quit' }) + '\n')
+  assert.equal(await other.ended, 0, other.err)
+
+  const me = await open(), inode = fs.statSync(base).ino
+  await me.write('Watch', 'First words'); await me.save()
+  for (const args of [['prepare'], ['open'], ['restore', good()[0]]]) {
+    const { code, said } = await run(...args)
+    assert.notEqual(code, 0); assert.match(said, /Marlotte is open\. Quit it first, or run: .*stop/)
+  }
+  assert.equal(fs.statSync(base).ino, inode)
+  await me.type(' and the last ones'); await me.save()
+  assert.equal(await me.quit(), 0)
+  assert.equal(revisions(store).length, 2)
+})
+
+it('1. the lock goes with a holder that is killed, and what it left running is closed first', async () => {
+  const me = await open()
+  await me.write('Watch', 'Kept only as a draft')
+  await me.kill()
+  const again = await open()
+  assert.match(await again.rows(), /Watch/)
+  assert.equal(await again.quit(), 0)
+  const preparing = start('prepare')
+  await until('it holds the lock', () => fs.existsSync(path.join(kept, 'lock')) && fs.readFileSync(path.join(kept, 'lock'), 'utf8').startsWith('prepare'))
+  preparing.kill('SIGKILL'); await preparing.ended
+  await does('prepare')
+})
+
+it('1. the process that open leaves behind holds the lock until the window closes', async () => {
+  // Without --hidden. In place of the app is a program that shows nothing.
+  const app = path.join(base, 'real/Marlotte Development.app'), main = path.join(app, 'Contents/MacOS/Marlotte Development')
+  fs.rmSync(main)
+  fs.writeFileSync(main, '#!/bin/bash\nexec -a "$0 --type=renderer" /bin/sleep 1000\n', { mode: 0o755 })
+  execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', app], { stdio: 'ignore' })
+  const plain = (...args) => { const done = spawnSync(process.execPath, [script, ...args, '--name', name], { env, encoding: 'utf8' }); return { code: done.status, said: done.stdout + done.stderr } }
+  for (const end of ['stop', 'kill']) {
+    const opened = plain('open')
+    assert.equal(opened.code, 0, opened.said); assert.match(opened.said, /Marlotte is open/)
+    assert.match(plain('open').said, /Marlotte is open\. Quit it first/)
+    assert.match(plain('prepare').said, /Marlotte is open\. Quit it first/)
+    if (end === 'kill') process.kill(Number(fs.readFileSync(path.join(kept, 'lock'), 'utf8').split(' ')[1]), 'SIGKILL')
+    const stopped = plain('stop')
+    assert.equal(stopped.code, 0, stopped.said); assert.match(stopped.said, /Stopped\. The last copy/)
+    assert.ok(!spawnSync('/bin/ps', ['-axo', 'command='], { encoding: 'utf8' }).stdout.includes(base + '/'))
+  }
+  assert.notEqual(plain('keep').code, 0)
+})
+
+const STOPPED = 'Marlotte has stopped saving. Copy your text before you quit.'
+for (const [what, remove] of [['the store', () => { for (const end of ['', '-wal', '-shm']) fs.rmSync(store + end, { force: true }) }], ['the whole folder', () => fs.renameSync(base, base + '-moved')]])
+  it(`2. ${what} deleted under the window: it stays open with the words, says so, and only the owner can quit it`, async () => {
+    const me = await open()
+    await me.write('Watch', 'Saved words'); await me.save()
+    await until('a copy', () => good().some(copy => revisions(path.join(copies, copy, 'fleet.sqlite')).length === 1), 1400)
+    await me.type(' and newer ones'); await me.save()
+    remove()
+    await me.told(STOPPED)
+    assert.match(me.child.err, /Marlotte has stopped saving/)
+    await me.type(' typed after')
+    await wait(1500)
+    assert.equal(await me.status(), STOPPED)
+    for (let i = 0; i < 2; i++) {
+      const { code, said } = await run('stop')
+      assert.notEqual(code, 0); assert.match(said, /still open\. It may have words it can’t save\. Copy them out, then quit its window\./)
+    }
+    assert.equal(await me.evaluate(`document.querySelector('[data-words]').textContent`), 'Saved words and newer ones typed after')
+    assert.deepEqual(await me.step('questions'), [])
+    assert.doesNotMatch(await me.evaluate(`document.querySelector('section.pages').innerText`), /\bSave\b|Discard draft/)
+    await me.list(); await me.told(STOPPED)
+    await me.step('quit')
+    await until('asked', async () => (await me.step('questions')).length === 1)
+    assert.equal(await me.status(), STOPPED)
+    // It says why in the log, and not to him.
+    assert.match(me.child.err, /(moved or deleted|The store is gone)[^]*Marlotte has stopped saving Everything up to \d.* is safe\. The window stays open/)
+    await me.step('answer', 1)
+    assert.notEqual(await me.quit(), 0)
+    const again = await open()
+    assert.match(again.child.out, /Putting (it|Marlotte) back/)
+    assert.match(await again.rows(), /Watch/)
+    assert.equal(await again.quit(), 0)
+  })
+
+it('2. words that cannot be kept survive every stop', async () => {
+  const me = await open()
+  await me.write('Watch', 'Saved words'); await me.save()
+  fs.chmodSync(drafts, 0o500)
+  await me.type(' and newer ones'); await me.told('Not saved, and Marlotte couldn’t keep a draft')
+  for (let i = 0; i < 2; i++) assert.match((await run('stop')).said, /words it can’t save/)
+  fs.chmodSync(drafts, 0o700)
+  await does('stop')
+  assert.match(fs.readFileSync(path.join(drafts, names(drafts)[0]), 'utf8'), /and newer ones/)
+})
+
+it('2. a quit asks when the words in the composer cannot be kept', async () => {
+  const me = await open()
+  await me.list()
+  const folder = path.join(base, 'test/records/draft')
+  fs.chmodSync(folder, 0o500)
+  try {
+    await me.evaluate(`(() => { const t = document.querySelector('.private textarea'); t.value = 'Ask Ana'; t.dispatchEvent(new Event('input')) })()`)
+    await wait(1500)
+    assert.equal(await me.evaluate('window.unkept()'), true)
+    await me.step('quit')
+    await until('asked', async () => (await me.step('questions')).length === 1)
+    assert.equal(me.child.exitCode, null)
+    await me.step('answer', 1)
+    assert.equal(await me.quit(), 0)
+  } finally { fs.chmodSync(folder, 0o700) }
+})
+
+it('2. a full disk: he is told once, writing goes on, nothing partial stays, and copies start again', async () => {
+  const file = path.join(HOME, 'small.dmg')
+  execFileSync('/usr/bin/hdiutil', ['create', '-quiet', '-size', '24m', '-fs', 'HFS+', '-volname', name, file])
+  execFileSync('/usr/bin/hdiutil', ['attach', '-quiet', '-nobrowse', '-owners', 'on', '-mountpoint', copies, file])
+  image = file
+  const old = path.join(copies, '.partial-6f0d5a7e-0000-4000-8000-000000000000'), theirs = path.join(copies, '.partial-mine')
+  fs.mkdirSync(old); fs.mkdirSync(theirs)
+  const me = await open()
+  assert.ok(!fs.existsSync(old) && fs.existsSync(theirs))
+  await until('a first copy', () => good().some(copy => /T/.test(copy)), 1400)
+  const filler = path.join(copies, 'filler'), fd = fs.openSync(filler, 'w'), count = () => good().filter(copy => /T/.test(copy)).length
+  for (const size of [1 << 20, 4096]) try { for (;;) fs.writeSync(fd, Buffer.alloc(size, 1)) } catch (error) { assert.equal(error.code, 'ENOSPC') }
+  fs.closeSync(fd)
+  const had = count()
+  await me.write('Watch', 'Written on a full disk'); await me.save()
+  await until('told', () => /can’t back up your writing Last backup: \d.*Marlotte keeps trying\. Your disk is full, so new words may not save\. Make room now\./.test(me.child.err), 1400)
+  await wait(5000)
+  assert.equal(me.child.err.split('can’t back up your writing').length, 2)
+  assert.equal(count(), had)
+  assert.deepEqual(names(copies).filter(entry => entry.startsWith('.partial')), ['.partial-mine'])
+  fs.rmSync(filler)
+  await until('a copy again', () => count() > had, 1400)
+  assert.equal(await me.quit(), 0)
+  eject()
+})
+
+it('3. a store put back to an earlier time is not taken for the newest', async () => {
+  let me = await open()
+  await me.write('Early', 'One'); await me.save(); assert.equal(await me.quit(), 0)
+  const early = path.join(HOME, 'early.sqlite')
+  fs.copyFileSync(store, early)
+  me = await open(); await me.write('Late', 'Two'); await me.save(); await me.write('Unsaved', 'Three'); assert.equal(await me.quit(), 0)
+  fs.copyFileSync(early, store)
+  me = await open()
+  assert.match(me.child.out, /older than the last copy/)
+  const rows = await me.rows()
+  for (const title of ['Early', 'Late', 'Unsaved']) assert.match(rows, new RegExp(title))
+  assert.equal(await me.quit(), 0)
+  assert.equal(names(trials).filter(entry => entry.startsWith('d21-crew-' + name + '-kept-')).length, 1)
+})
+
+it('3. a command killed while it lays the folder down loses no draft', async () => {
+  let me = await open()
+  await me.write('Page', 'One'); await me.save(); await me.write('Unsaved', 'Two'); assert.equal(await me.quit(), 0)
+  // By hand, at the worst moment: the store is down and the drafts are not.
+  fs.rmSync(drafts, { recursive: true }); fs.rmSync(ready)
+  me = await open(); assert.match(await me.rows(), /Unsaved/); assert.equal(await me.quit(), 0)
+  // And for real.
+  const preparing = start('prepare')
+  const inode = fs.statSync(base).ino
+  await until('the store is laid', () => fs.statSync(base, { throwIfNoEntry: false })?.ino !== inode && fs.existsSync(store), 2000)
+  preparing.kill('SIGKILL'); await preparing.ended
+  assert.ok(!fs.existsSync(ready))
+  me = await open(); assert.match(await me.rows(), /Unsaved/); assert.equal(await me.quit(), 0)
+  assert.deepEqual(names(trials).filter(entry => entry.startsWith('d21-crew-' + name + '-')), [])
+})
+
+it('4. a clock set back does not lengthen names or change which copy is newest', async () => {
+  let me = await open(); await me.write('A', 'One'); await me.save(); assert.equal(await me.quit(), 0)
+  const last = good().at(-1)
+  fs.renameSync(path.join(copies, last), path.join(copies, last.replace(/\d{4}-/.exec(last.replace(/^copy-\d+-/, ''))[0], '2099-')))
+  for (const title of ['B', 'C', 'D']) { me = await open(); await me.write(title, title); await me.save(); assert.equal(await me.quit(), 0) }
+  assert.ok(good().every(copy => copy.length === last.length), good().join(' '))
+  assert.deepEqual(revisions(path.join(copies, good().at(-1), 'fleet.sqlite')).sort(), ['A', 'B', 'C', 'D'])
+})
+
+it('5. an upgrade that adds a column does not stop prepare', async () => {
+  const me = await open(); await me.write('A', 'One'); await me.save(); assert.equal(await me.quit(), 0)
+  const engine = path.join(kept, 'parts/marlotte-fleetd'), real = fs.readFileSync(engine)
+  fs.writeFileSync(engine, `#!/bin/sh\n[ "$1" = upgrade ] && exec /usr/bin/sqlite3 "$3/fleet.sqlite" "ALTER TABLE page_version ADD COLUMN extra TEXT"\nexit 1\n`)
+  try { await does('prepare') } finally { fs.writeFileSync(engine, real) }
+  assert.deepEqual(revisions(store), ['A'])
+})
+
+it('damaged copies do not stop a good store from opening', async () => {
+  let me = await open(); await me.write('A', 'One'); await me.save(); assert.equal(await me.quit(), 0)
+  for (const copy of good()) fs.appendFileSync(path.join(copies, copy, 'fleet.sqlite'), 'x')
+  me = await open(); assert.match(await me.rows(), /\bA\b/); assert.equal(await me.quit(), 0)
+  assert.match(await does('copies'), /1 saved versions, 0 drafts/)
+})
+
+it('restore puts an earlier copy back, and what was there stays in copies', async () => {
+  let me = await open(); await me.write('A', 'One'); await me.save(); assert.equal(await me.quit(), 0)
+  const early = good().at(-1)
+  me = await open(); await me.write('B', 'Two'); await me.save(); assert.equal(await me.quit(), 0)
+  await does('restore', early)
+  assert.deepEqual(revisions(store), ['A'])
+  me = await open(); assert.doesNotMatch(await me.rows(), /\bB\b/); assert.equal(await me.quit(), 0)
+  assert.ok(good().some(copy => revisions(path.join(copies, copy, 'fleet.sqlite')).length === 2))
+})
+
+// Used through the script itself, with only its folder changed, so this is a home really laid there.
+async function atOldPath(use) {
+  const at = path.join(root, 'scripts', '.' + name), text = fs.readFileSync(script, 'utf8')
+  fs.writeFileSync(at, text.replace(/^const trials = .*$/m, `const trials = '/private/tmp'`).replace('[trials, base]', '[base]'))
+  script = at
+  try { await does('prepare'); const me = await open(); await use(me); assert.equal(await me.quit(), 0) } finally { script = path.join(root, 'scripts/try-marlotte'); fs.rmSync(at) }
+}
+const afresh = () => { for (const at of [base, copies]) fs.rmSync(at, { recursive: true, force: true }) }
+it('a home at the first version’s path is left alone: passed over when empty, refused when it holds words', async () => {
+  const refuses = async () => {
+    afresh()
+    const was = changes(before)
+    for (const command of ['open', 'prepare']) {
+      const { code, said } = await run(command)
+      assert.notEqual(code, 0); assert.match(said, /An earlier Marlotte left writing here.*Nothing was changed.*\/d21-crew-.*To start fresh, move/s)
+    }
+    assert.ok(!fs.existsSync(base)); assert.equal(changes(before), was)
+  }
+  await atOldPath(me => me.list())
+  // Its copies had only a time for a name. One of nothing is passed over, and any other is not.
+  fs.rmSync(base, { recursive: true, force: true })
+  for (const copy of good()) fs.renameSync(path.join(copies, copy), path.join(copies, copy.replace(/^copy-\d+-/, '')))
+  const dated = path.join(copies, good()[0], 'manifest.json'), none = fs.readFileSync(dated, 'utf8')
+  for (const other of [none.replace('"drafts":0', '"drafts":1'), none.replace('"revisions":0', '"revisions":1'), '']) {
+    fs.writeFileSync(dated, other)
+    const { code, said } = await run('open')
+    assert.notEqual(code, 0); assert.ok(said.includes(path.dirname(dated)), said); assert.ok(!said.includes(before))
+  }
+  fs.writeFileSync(dated, none)
+  const empty = changes(before)
+  const me = await open()
+  await me.write('New', 'Here'); await me.save(); assert.equal(await me.quit(), 0)
+  assert.equal(changes(before), empty)
+
+  afresh()
+  await atOldPath(me => me.write('Unsaved', 'Only a draft'))
+  await refuses()
+  fs.rmSync(before, { recursive: true })
+  await atOldPath(async me => { await me.write('Saved', 'A Page'); await me.save() })
+  await refuses()
+  fs.writeFileSync(path.join(before, 'fixture/fleet.sqlite'), 'not a store')
+  await refuses()
+  fs.rmSync(before, { recursive: true })
+  await does('prepare')
+})
+
+it('5. what a killed command was running ends with it', async () => {
+  fs.rmSync(path.join(kept, 'parts'), { recursive: true, force: true })
+  const running = () => spawnSync('/bin/ps', ['-axo', 'command='], { encoding: 'utf8' }).stdout.split('\n').filter(line => line.includes(`build ${base} marlotte`))
+  for (const signal of ['SIGKILL', 'SIGTERM']) {
+    const preparing = start('prepare')
+    await until('it builds', () => running().length, 600)
+    preparing.kill(signal)
+    await until('the build ended', () => !running().length, 100)
+    await preparing.ended
+  }
+  await does('prepare')
+})
+
+it('5. a folder that others can write to is refused', async () => {
+  // The folder above is the owner's too, so it is only tried while nothing else is in it.
+  for (const at of names(trials).every(entry => entry.startsWith('d21-crew-' + name)) ? [trials, base] : [base]) {
+    fs.chmodSync(at, 0o777)
+    try { const { code, said } = await run('open'); assert.notEqual(code, 0); assert.match(said, /Others can write to/) } finally { fs.chmodSync(at, 0o700) }
+  }
+})

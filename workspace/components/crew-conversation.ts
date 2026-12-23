@@ -179,12 +179,14 @@ export function crewRailRow(role: CrewRole): string {
   return face(role, 'rail') + `<span>${e(role.title)}</span>` + roleMark(role)
     + `<span class="visually-hidden">, ${e(inboxLabel(role) ?? heldSession(role) ?? crewGlyph(role.status).words)}</span>`
 }
+// The roster is empty. The host can't say whether this build has no crew or none has started.
+export const noCrew = (view: CrewView) => !view.roles.length && (view.state === 'none' || view.state === 'ready')
+export const noCrewHTML = (draft: string) => '<h1 tabindex="-1">Conversations</h1><p>There’s no crew to talk to yet.</p>'
+  + (draft.trim() ? `<h2>Unsent draft</h2><p data-kept-draft>${e(draft)}</p>` : '')
 // What the crew group says in place of rows, when it has none to show.
 export function crewRailEmpty(view: CrewView): string | undefined {
-  if (view.state === 'loading') return undefined
-  if (view.state === 'none') return 'No crew yet'
-  if (view.state === 'unreachable' || view.state === 'unavailable') return view.roles.length ? undefined : 'Engine not reached'
-  return view.roles.length ? undefined : 'No crew yet'
+  if (view.state === 'loading' || view.roles.length) return undefined
+  return noCrew(view) ? 'No crew yet' : 'Engine not reached'
 }
 
 const act = (action: string, role: string, words: string, primary = false, extra = '') =>
@@ -565,7 +567,7 @@ export function crewHomeMate(view: CrewView): string {
   const mate = view.roles.find(r => r.name === firstMate)
   // The large portrait stands beside this line, so the monogram shows only without it.
   if (mate) return present(mate, monogram(mate.title, 'thread'))
-  const why = view.state === 'loading' ? '' : crewRailEmpty(view) ?? (view.state === 'ready' ? 'No First mate yet' : '')
+  const why = view.state === 'loading' || noCrew(view) ? '' : crewRailEmpty(view) ?? (view.state === 'ready' ? 'No First mate yet' : '')
   return why ? `<p role="status">${e(why)}</p>` : ''
 }
 export function crewHomeStrip(view: CrewView): string {

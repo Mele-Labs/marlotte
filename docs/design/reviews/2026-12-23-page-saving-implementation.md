@@ -65,3 +65,5 @@ Of `287a68ba`, by both reviewers. First mate made these three changes from their
 - At 1440 a notice covered half of the last visible line. The room kept for it is now `6em`.
 
 The UX reviewer confirmed page-writing findings 1 to 4, and could not confirm 5. Not tested: carried-over words, the packaged app and VoiceOver.
+
+Not reviewed since either: once Marlotte has stopped saving, no save goes out by itself or by a press, that notice stands in place of every other, and a comparison closes to show his text. A draft opened from Home as it is being saved opens its Page.

@@ -273,7 +273,7 @@ The host uses this at startup through `desktop/startup.cjs`. Read in the source;
 | Build | Profile it opens |
 |---|---|
 | A plain `dev` build | The persistent development profile, only when `identify` returns `compatible` |
-| A `dev` build with a trial, and every `preview` or `test` build | A disposable root in the slot's folder under its `/private/tmp/d21-*` base. Harnesses seed control files there before launch, so a root with no identity is allowed and gets none. When an identity is present, `assess` must return `compatible` for the build's kind and schema: a development identity, a linked or malformed identity, an unsafe pending entry or a mismatch is refused. The location, the parent folder and the private-folder check apply as for development |
+| A `dev` build with a trial, and every `preview` or `test` build | A disposable root in the slot's folder under its `/private/tmp/d21-*` base, or for `scripts/try-marlotte`, which is written in for days, `~/.marlotte-trial/d21-crew-<name>`. Harnesses seed control files there before launch, so a root with no identity is allowed and gets none. When an identity is present, `assess` must return `compatible` for the build's kind and schema: a development identity, a linked or malformed identity, an unsafe pending entry or a mismatch is refused. The location, the parent folder and the private-folder check apply as for development |
 
 Startup order, in `launch` in `desktop/startup.cjs`, which `desktop/main.cjs` carries out:
 
@@ -301,7 +301,7 @@ These checks run on Linux and macOS without Electron or packaging. Set `TMPDIR` 
 | `node desktop/tests/profile.cjs` | Node and `tsc`, which it runs itself | Verified on Linux with Node 24.21.0 and TypeScript 7.0.2 |
 | `node desktop/tests/markdown.cjs` | Node and `tsc`, which it runs itself | Verified on Linux, same versions |
 
-`node --test 'desktop/tests/*.cjs'` runs the rest, with `tsc` on `PATH` and macOS for the sandbox tests. Files that need more than the source say so and are reported as skipped, which means not run, never passed: six run only inside a packaged test build, which `desktop/package.mjs` makes on macOS only, and five need a built Engine or example, or `scripts/check-pages-desktop`.
+`node --test 'desktop/tests/*.cjs'` runs the rest, with `tsc` on `PATH` and macOS for the sandbox tests. Files that need more than the source say so and are reported as skipped, which means not run, never passed: six run only inside a packaged test build, which `desktop/package.mjs` makes on macOS only, and six need a built Engine or example, `scripts/check-pages-desktop`, or for `try-marlotte.cjs` the packaging seed it names.
 
 ## Speeds
 

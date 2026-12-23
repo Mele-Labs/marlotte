@@ -13,7 +13,7 @@ const journey = build || rehearsal
 if (build || pkg.main === 'build-test.cjs') {
   if (pkg.buildPlan?.version !== 1 || pkg.profile !== 'test' || pkg.folder !== 'test' ||
       pkg.assignment || pkg.development || codex || pkg.schema !== 1 ||
-      !/^\/private\/tmp\/d21-[\w-]+$/.test(pkg.base) ||
+      !startup.disposableBase.test(pkg.base) ||
       !((pkg.main === 'build-test.cjs' && silent === true) ||
         (pkg.main === 'main.cjs' && silent === false && process.argv.includes('--build-marlotte'))))
     process.exit(2)
@@ -302,7 +302,21 @@ async function start(root) {
   const closing = require('./closing.cjs').closer({
     app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, voyage, work, chat,
   })
-  const close = closing.close
+  // Words that can't be kept stop a quit. Only the owner, asked here, can leave them behind.
+  async function close(list, quit) {
+    if (closing.closing || await closing.close(list, quit) || crewHost?.busy().length) return
+    const unkept = await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))
+    if (!unkept.some(Boolean)) return
+    const { response } = await dialog.showMessageBox({ type: 'warning', buttons: ['Cancel', 'Quit'], defaultId: 0, cancelId: 0,
+      message: 'Quit without your latest words?', detail: 'Marlotte can’t save them. Copy them out first, or they are lost.' })
+    if (response !== 1) return
+    await Promise.allSettled([crewHost?.close(), voyage?.close()])
+    app.exit(0)
+  }
+  // Asked to stop from outside: the same quit, but it never asks and never forces.
+  process.on('SIGTERM', () => void closing.close([...views], true))
+  // scripts/try-marlotte says that the folder a disposable build saves in is gone.
+  if (pkg.base) process.on('SIGUSR2', () => { for (const v of views) v.send('menu', 'lost') })
   function windowForDraft() {
     // Pages drafts rely on one window: see ONE WINDOW ONLY in pages-main.cjs before raising this.
     if (views.size >= (codex || work || journey ? 1 : 2) || closing.closing) return

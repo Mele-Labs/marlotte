@@ -262,6 +262,7 @@ const PAUSE = 10_000, LONGEST = 120_000
 const GAPS = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000]
 // How long a quit waits for a save. The draft has the words, and the host the save's key.
 const QUIT = 2000
+const STOPPED = 'Marlotte has stopped saving. Copy your text before you quit.'
 
 // The owner's Pages in the main area: the list, and one Page being written. `leaving`
 // puts the page shown away, or refuses.
@@ -453,6 +454,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   // Called from the press itself, which is what lets the save through, or not `pressed`, when
   // the host lets out only what he has just written. That one is not spoken of.
   function save(w: Writing, mine = false, fresh = false, pressed = true) {
+    if (stopped) return
     if (w.sending && pressed && !w.pressed) {
       w.pressed = true
       refreshStatus()
@@ -494,6 +496,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       w.after = failed ? Date.now() + GAPS[Math.min(w.misses++, GAPS.length - 1)] : (w.misses = 0)
       if (said.state === 'saved' && said.version && said.keys) {
         const { version, keys } = said
+        made.set(w.id, version.page)
         settle(w, version.page, version.revision, new Map(keys.map((key, i) => [key, version.paragraphs[i].id])))
         w.saved = wording(version.title, version.paragraphs.map((p) => p.text))
         w.pending = false
@@ -521,7 +524,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       }
       // The host may have moved the draft on, so this text is kept again.
       if (dirty(w) && !w.conflict) w.kept = undefined
-      const asks = !!w.conflict && !from && spoken && !writingNow()
+      const asks = !stopped && !!w.conflict && !from && spoken && !writingNow()
       w.comparing = !!w.conflict && (asks || w.comparing)
       if (w === shown && (from || asks)) draw(true)
       if (ready(w)) {
@@ -538,7 +541,10 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     if (shown) drawPage(shown, focus)
     else drawList(focus)
   }
+  // Nothing saved or kept since is on this Mac, whatever was answered at the time.
+  let stopped = false
   function statusOf(w: Writing) {
+    if (stopped) return STOPPED
     // Trouble with the text itself is never hidden.
     const also = w.failed || w.old || w.pending || missed(w)
     return w.told && !busy(w) ? w.told + (also ? ' ' + standing(w) : '') : standing(w)
@@ -662,19 +668,20 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       const said = statusOf(w)
       const calm = !status.hasAttribute('data-note') && heard !== 'Saving…'
       // A press of Save leaves the button where it is until it is answered.
-      const long = busy(w) ? status.hasAttribute('data-long') : (asks(w) || w.failed || w.pending || !!w.old || !!w.told || missed(w) || !!w.gone || (!!w.conflict && (!!steps || !!w.note)) || over(w))
+      const long = stopped || (busy(w) ? status.hasAttribute('data-long') : asks(w) || w.failed || w.pending || !!w.old || !!w.told || missed(w) || !!w.gone || (!!w.conflict && (!!steps || !!w.note)) || over(w))
       if (status.textContent !== said) {
         // Nothing is read out while typing, nor the same news again after every pause.
         // Nor that a Page is a draft and then saved, over and over, as it is written.
-        const quiet = said === KEEPING || (calm && !long && !w.note && !w.told && !busy(w)) || (!!rest && (!w.note || w.gone) && !w.told)
+        const quiet = !stopped && (said === KEEPING || (calm && !long && !w.note && !w.told && !busy(w)) || (!!rest && (!w.note || w.gone) && !w.told))
         status.setAttribute('aria-live', quiet || said === heard ? 'off' : 'polite')
         if (!quiet) heard = said
         status.textContent = said
       }
-      status.toggleAttribute('data-note', !busy(w) && (w.failed || w.pending || !!w.old || !!w.note || !!w.told || (!!w.conflict && !!steps) || over(w)))
+      status.toggleAttribute('data-note', stopped || !busy(w) && (w.failed || w.pending || !!w.old || !!w.note || !!w.told || (!!w.conflict && !!steps) || over(w)))
       status.toggleAttribute('data-long', long)
+      status.toggleAttribute('data-stopped', stopped)
       // A draft on its way to the Engine needs nothing from him. One that can't get there does.
-      const needs = dirty(w) && !busy(w) && (trouble(w) || asks(w))
+      const needs = !stopped && dirty(w) && !busy(w) && (trouble(w) || asks(w))
       status.toggleAttribute('data-unsaved', needs)
       status.toggleAttribute('data-trouble', needs && trouble(w))
       box.dataset.pageEditor = press.dataset.pageSave = w.id
@@ -685,14 +692,14 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       if (w.gone || w.conflict) press.setAttribute('aria-describedby', status.id)
       else press.removeAttribute('aria-describedby')
       // With nothing to save there is no Save, and the caret goes back to the text.
-      const idle = (!!w.conflict && !steps) || !(dirty(w) || w.sending)
+      const idle = stopped || (!!w.conflict && !steps) || !(dirty(w) || w.sending)
       // A press of Save stays under his hand until it is answered.
       const holds = document.activeElement === press, off = idle || !!w.old || !(needs || (busy(w) && holds))
-      if (off && holds && !w.conflict) write()
+      if (off && holds && (stopped || !w.conflict)) write()
       press.hidden = off
       if (busy(w)) press.setAttribute('aria-disabled', 'true')
       else press.removeAttribute('aria-disabled')
-      drop.hidden = !(needs || untitled(w)) || w.pending || !!w.sending || !!w.conflict
+      drop.hidden = stopped || !(needs || untitled(w)) || w.pending || !!w.sending || !!w.conflict
       // A draft just saved, or being saved, is no longer there to ask about.
       if (drop.hidden && ask.isConnected) {
         const held = ask.contains(document.activeElement)
@@ -778,7 +785,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   // `agreed` is the revision the question offered, or true when it offered none. The host reads
   // the Page again before it drops anything; whatever it finds instead, the draft stays.
   async function discard(w: Writing, agreed: number | true, close: () => void) {
-    if (w.sending || w.leaving) return
+    if (stopped || w.sending || w.leaving) return
     w.leaving = true
     hush()
     const text = textOf(w)
@@ -813,7 +820,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     refreshStatus()
   }
   async function takeSaved(w: Writing) {
-    if (w.sending || w.leaving) return
+    if (stopped || w.sending || w.leaving) return
     w.leaving = true
     await keep(w)
     const said = await port.useSaved(sent(w)).catch(() => undefined)
@@ -900,8 +907,9 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       if (at) row(at.draft, at.page)?.focus({ preventScroll: true })
     }
     box.hidden = !rows.length
-    const told = listTold(list, rows.length).join(' '), said = pane.querySelector<HTMLElement>('[role=status]')!
+    const told = stopped ? STOPPED : listTold(list, rows.length).join(' '), said = pane.querySelector<HTMLElement>('[role=status]')!
     if (said.textContent !== told) said.textContent = told
+    said.toggleAttribute('data-stopped', stopped)
     pane.querySelector<HTMLElement>('[data-again]')!.hidden = !list || list.state === 'unsupported' || (list.state === 'ok' && list.unreadable === 0)
   }
   const row = (draft?: string, page?: string) =>
@@ -961,9 +969,13 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     w.note = ''
     if (w === shown) refreshStatus()
   }
-  async function openDraft(id: string, from?: Back) {
+  // The Page each draft was saved as.
+  const made = new Map<string, string>()
+  async function openDraft(id: string, from?: Back): Promise<void> {
     const held = live.get(id), mine = turn
     const said = held ? undefined : await port.draft(id).catch(() => ({ state: 'failed' as const }))
+    // A row can outlast its draft: one just saved opens as its Page.
+    if (mine === turn && said?.state === 'gone' && made.has(id)) return openPage(made.get(id)!, from)
     if (mine !== turn || !(await enter())) return
     back = from
     if (held) {
@@ -1053,12 +1065,22 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   window.addEventListener('blur', () => { if (shown && timer) void now(shown) })
   window.addEventListener('focus', () => { if (!pane.hidden && !shown) void refresh() })
   return {
-    create, openPage, undo,
+    create, openPage, openDraft, undo,
     // Nothing typed after the last keep can be lost to a quit.
     async close() {
       for (const w of [...live.values()]) auto(w)
       pane.inert = true
-      return flush()
+      return (await flush()) && !stopped
+    },
+    unkept: () => stopped || [...live.values()].some((w) => w.failed),
+    lost() {
+      stopped = true
+      // There is no version left to choose, only his text to copy.
+      if (shown?.comparing) {
+        shown.comparing = false
+        draw(true)
+      } else if (shown) refreshStatus()
+      else if (!pane.hidden) drawRows()
     },
     // A quit that stopped because a draft couldn't be kept shows that draft.
     resume() {

@@ -376,3 +376,21 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-page-saving-4 | Major | Pages: a script makes a kept draft read as lost | resolved | desktop/page-saving builder | [Implementation](2026-12-23-page-saving-implementation.md) |
 | UXR-20261223-page-saving-5 | Major | Pages: a draft from before, or Cut and Paste from the menu, still needs a press after he writes in it | resolved | desktop/page-saving builder | [Implementation](2026-12-23-page-saving-implementation.md) |
 | UXR-20261223-page-saving-6 | Minor | Pages: picture parts fail, and a check is hard to find | resolved | desktop/page-saving builder | [Implementation](2026-12-23-page-saving-implementation.md) |
+| UXR-20261223-first-open-1 | Major | Settings, Labels: offers renames that do nothing | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |
+| UXR-20261223-first-open-2 | Minor | Rail, Home and Conversations with no crew: no crew is said more than once | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |
+| UXR-20261223-first-open-3 | Minor | Headings that use `--desk-label`: Pages and Crew headings ignore text size | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |
+| UXR-20261223-first-open-4 | Minor | Settings, Conversation defaults: conversation defaults with nobody to talk to | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |
+| UXR-20261223-first-open-5 | Suggestion | Search: search names Voyages when there are none | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |
+| UXR-20261223-trial-stops-saving-1 | Major | Pages, saving stopped: Save and Discard draft still offered, and no warning color | resolved | Desktop | [Implementation](2026-12-23-trial-stops-saving-implementation.md#resolution) |
+| UXR-20261223-trial-stops-saving-2 | Minor | Backup alert: explains the machinery, not what is at risk | resolved | Desktop | [Implementation](2026-12-23-trial-stops-saving-implementation.md#resolution) |
+| UXR-20261223-trial-stops-saving-3 | Minor | Stopped alert: shows a technical reason, and a window that is gone | resolved | Desktop | [Implementation](2026-12-23-trial-stops-saving-implementation.md#resolution) |
+| UXR-20261223-trial-stops-saving-4 | Minor | `try-marlotte stop`: claims to know why the window is open | resolved | Desktop | [Implementation](2026-12-23-trial-stops-saving-implementation.md#resolution) |
+| UXR-20261223-stale-decisions-1 | Major | Plan, Decisions: "Answer now" drops the rule from the plan | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
+| UXR-20261223-stale-decisions-2 | Major | Quiz, Decisions: First mate's words read as the owner's | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
+| UXR-20261223-stale-decisions-3 | Major | Quiz, plan: Skipping hides the doubt | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
+| UXR-20261223-stale-decisions-4 | Major | Decisions: "First mate asks when a goal needs one" isn't true for the 120 limit | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
+| UXR-20261223-stale-decisions-5 | Major | Quiz: Keep contradicts itself | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
+| UXR-20261223-stale-decisions-6 | Major | Quiz: "Change it" says nothing | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
+| UXR-20261223-stale-decisions-7 | Minor | Decisions: "2 Voyages still follow it" counts finished ones | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
+| UXR-20261223-stale-decisions-8 | Major | Voyage, Sitting: "Keep the approved plan" silently cancels a recorded answer about another Voyage | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
+| UXR-20261223-stale-decisions-9 | Minor | Voyage at 390: the heading breaks as "Pla / n" | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |

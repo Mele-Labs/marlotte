@@ -258,7 +258,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await keys.press('Meta+s'); await s.told('Saved'); await s.pane.locator('[data-page-save]').waitFor({ state: 'hidden' })
       const texts = [...s.engine.pages.values()][0].at(-1).version.paragraphs.map(p => p.text)
       check('it is saved as plain text', texts.join('|') === '- Rope|- Lamp oil|- [ ] Count them|a - b|\\- kept', texts)
-      await s.pane.locator('[data-back]').click(); await s.page.waitForSelector('[data-page]'); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      await s.pane.locator('[data-back]').click(); await s.pane.locator('[data-page]').first().waitFor(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
       await is('and reads back as it was', 'Bullet:Rope|Bullet:Lamp oil|To-do:Count them|Paragraph:a - b|Paragraph:- kept')
       await s.rail('[data-ship-find]'); await s.page.locator('[data-ship-search] input').fill('lamp')
       await s.page.waitForFunction(() => document.querySelector('[data-ship-search] li'))
@@ -527,6 +527,25 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await sound(n('one text'), s); await s.close()
     })
 
+    for (const theme of ['midnight', 'fieldnotes']) for (const width of [1440, 390]) await part('stopped saving', async () => {
+      const s = await visit({ width, theme }), n = name => `${width} ${theme}: ${name}`, told = 'Marlotte has stopped saving. Copy your text before you quit.'
+      s.engine.write('Watch rota', 'Ana has the first watch.')
+      await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      await s.write(0, 'Ben has the first watch.'); await s.told('Draft on this Mac')
+      const warns = () => s.pane.locator('[role=status]').evaluate(x => { const p = document.createElement('p'); p.style.color = 'var(--attention)'; x.after(p); const want = getComputedStyle(p).color; p.remove(); return getComputedStyle(x).color === want })
+      await s.page.evaluate(() => window.__press.menu('lost'))
+      check(n('a Page says saving has stopped, as a warning'), await s.told(told) && await warns())
+      check(n('with no Save and no Discard draft'), !await s.press.isVisible() && !await s.pane.getByText('Discard draft').isVisible())
+      const calls = s.engine.calls.length; await s.page.keyboard.press('Meta+s')
+      check(n('and the shortcut sends nothing'), s.engine.calls.length === calls)
+      await s.shoot(`stopped-page-${width}-${theme}`); await sound(n('the Page'), s)
+      await s.pane.locator('[data-back]').click(); await s.pane.locator('[data-page-list]').waitFor()
+      check(n('the list says it too, as a warning'), await s.told(told) && await warns())
+      await s.shoot(`stopped-list-${width}-${theme}`); await sound(n('the list'), s)
+      check(n('and a quit has to ask'), await s.page.evaluate(() => window.unkept()) === true)
+      await s.close()
+    })
+
     await part('one text, by keys', async () => {
       const s = await noted(), { page, is } = s, keys = page.keyboard, press = async (key, times = 1) => { for (let i = 0; i < times; i++) await keys.press(key) }
       const at = async (name, want) => check(name, await s.at() === want, await s.at())
@@ -755,7 +774,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.block.first().click(); await s.page.keyboard.press('End'); await s.page.keyboard.type(' is Ana')
       await s.page.locator('[data-place=home] >> visible=true').click()
       check('Home puts Pages away', await s.pane.isHidden() && await s.page.locator('[data-home-brief]').isVisible())
-      await s.list(); await s.page.waitForSelector('[data-page]')
+      await s.list(); await s.pane.locator('[data-page]').first().waitFor()
       check('and saves what he wrote', /^Watch bill Saved /.test((await s.rows()).join()) && s.engine.pages.get(page).length === 2 && s.engine.pages.get(page)[1].version.paragraphs[0].text === 'First watch is Ana', await s.rows())
       await s.pane.locator('[data-page]').click(); await s.told('Saved')
       check('the text is still there', await s.block.first().textContent() === 'First watch is Ana')
@@ -813,7 +832,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await slow.close(); s.engine.during = undefined; answer(); await new Promise(go => setTimeout(go, 100))
       check('the save it made lands once', [...s.engine.pages.values()][0].map(x => x.version.paragraphs[0].text).join('|') === 'Written just before quitting|First words')
       const again = await visit({ engine: s.engine, hostDir: s.hostDir })
-      await again.list(); await again.page.waitForSelector('[data-draft], [data-page]'); await again.pane.locator('[data-draft]').click()
+      await again.list(); await again.pane.locator('[data-draft]').first().waitFor(); await again.pane.locator('[data-draft]').click()
       check('the next start has every word, and offers Save', await again.block.first().textContent() === 'First words, and then more' && await again.press.isVisible(), await again.block.first().textContent())
       await again.press.click(); await again.idle(); if (await again.press.isVisible()) await again.press.click()
       check('and saves them once', await again.told('Saved') && s.engine.pages.size === 1 && [...s.engine.pages.values()][0].map(x => x.version.paragraphs[0].text).join('|') === 'Written just before quitting|First words|First words, and then more', [...s.engine.pages.values()][0].map(x => x.version.paragraphs[0].text))
@@ -837,7 +856,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.write(0, 'Written after the lost reply')
       check('typing doesn’t hide that', await s.told('Not confirmed as saved'))
       await s.told('Your text is safe')
-      await s.pane.locator('[data-back]').click(); await s.page.waitForSelector('[data-page]'); await s.page.waitForSelector('[data-draft]')
+      await s.pane.locator('[data-back]').click(); await s.pane.locator('[data-page]').first().waitFor(); await s.pane.locator('[data-draft]').first().waitFor()
       const both = await s.rows()
       check('the list says the two rows may be one Page', both.length === 2 && both.some(x => x.includes('It may also be listed as a saved Page. Trying again won’t make a second copy.')), both)
       await s.shoot('unconfirmed-list-1440')
@@ -867,10 +886,10 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         check(when + ' both texts are there to choose from', await s.pane.locator('[data-mine]').isVisible() && await s.pane.locator('[data-use-saved]').isVisible() && (await s.pane.locator('article').allInnerTexts()).map(x => /Dee/.test(x) + '/' + /Cal/.test(x)).join() === 'true/false,false/true')
       }
       await settled(s, 'on screen,')
-      await s.pane.locator('[data-back]').click(); await s.page.waitForSelector('[data-draft]')
+      await s.pane.locator('[data-back]').click(); await s.pane.locator('[data-draft]').first().waitFor()
       check('nor in the list', !/confirm|second copy/i.test((await s.rows()).join()), await s.rows())
       const next = await visit({ engine: s.engine, hostDir: s.hostDir })
-      await next.list(); await next.page.waitForSelector('[data-draft]')
+      await next.list(); await next.pane.locator('[data-draft]').first().waitFor()
       check('nor in the list after a restart', !/confirm|second copy/i.test((await next.rows()).join()), await next.rows())
       await next.pane.locator('[data-draft]').click(); await next.told('saved somewhere else'); await next.press.click(); await next.page.waitForSelector('[data-page-versions]')
       await settled(next, 'after a restart,')
@@ -916,7 +935,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       check(choice + ': the other becomes a draft', await two.told(choice === 'mine' ? 'The other version is a draft' : 'Your version is a draft'))
       check(choice + ': the chosen text is shown', (await two.block.first().textContent()).startsWith(choice === 'mine' ? 'Dee' : 'Ana, then Cal'))
       check(choice + ': the Engine has the chosen text last', engine.pages.get(page).at(-1).version.paragraphs[0].text.startsWith(choice === 'mine' ? 'Dee' : 'Ana, then Cal'))
-      await two.pane.locator('[data-back]').click(); await two.page.waitForSelector('[data-draft]')
+      await two.pane.locator('[data-back]').click(); await two.pane.locator('[data-draft]').first().waitFor()
       check(choice + ': both are in the list', (await two.rows()).length === 2, await two.rows())
       await two.pane.locator('[data-draft]').click()
       check(choice + ': the version not chosen is whole', (await two.block.first().textContent()).startsWith(choice === 'mine' ? 'Ana, then Cal' : 'Dee, then Ben ' + markup))
@@ -1006,7 +1025,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         await s.back(`Keep writing, by ${how}, goes back to where he was`, 'Paragraph 45,6,6')
         await page.keyboard.type('?'); check(n('and he writes on there'), await s.block.nth(44).textContent() === 'Entry!? 45 of the harbor log.', await s.block.nth(44).textContent())
         check(n('with nothing chosen, and still told'), await s.told('saved somewhere else') && await s.press.innerText() === 'Compare versions' && s.engine.pages.get(s.at0).length === 2)
-        await s.told('Your draft is safe'); await s.pane.locator('[data-back]').click(); await s.page.waitForSelector('[data-draft]'); await s.pane.locator('[data-draft]').click()
+        await s.told('Your draft is safe'); await s.pane.locator('[data-back]').click(); await s.pane.locator('[data-draft]').first().waitFor(); await s.pane.locator('[data-draft]').click()
         check(n('opened again it is his text, not the choice'), await s.block.count() === 60 && await s.told('saved somewhere else'))
         await sound(n('back from two versions'), s); await s.close()
       }
@@ -1423,9 +1442,9 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.shoot('unreachable-1440')
       await s.pane.locator('[data-new-page]').click(); await s.title.fill('While away'); await s.save()
       check('a save it never got says why', await s.told('Not saved. The Engine isn’t answering. Your draft is safe on this Mac.') && !(await s.pane.locator('[role=status]').innerText()).startsWith('Saved'))
-      await s.pane.locator('[data-back]').click(); await s.page.waitForSelector('[data-draft]')
+      await s.pane.locator('[data-back]').click(); await s.pane.locator('[data-draft]').first().waitFor()
       s.engine.off = false
-      await s.pane.locator('[data-again]').click(); await s.page.waitForSelector('[data-page]')
+      await s.pane.locator('[data-again]').click(); await s.pane.locator('[data-page]').first().waitFor()
       check('nothing is sent when it returns', s.engine.pages.size === 1, await s.rows())
       s.engine.old = true
       await s.list()
@@ -1690,7 +1709,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         if (seed % 2 && n % 10 < 9) continue
         const kinds = await s.kinds()
         if (seed % 2) {
-          await s.pane.locator('[data-back]').click(); await s.page.waitForSelector('[data-page]'); await s.pane.locator('[data-draft], [data-page]').first().click(); await s.block.first().waitFor()
+          await s.pane.locator('[data-back]').click(); await s.pane.locator('[data-page]').first().waitFor(); await s.pane.locator('[data-draft], [data-page]').first().click(); await s.block.first().waitFor()
         } else await keys.press('Meta+s')
         const saved = await page.waitForFunction(() => /^Saved/.test(document.querySelector('.pages [role=status]').textContent), undefined, { timeout: 5000 }).then(() => true, () => false)
         const stored = engine.pages.get(id).at(-1).version.paragraphs.map(p => reads(p.text)).join('|')
@@ -1740,7 +1759,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const open = async () => { await s.pane.locator('[data-page="' + s.id + '"]').click(); await s.block.first().click(); await keys.press('End') }
       await open(); await keys.type(' 2'); await s.page.locator('[data-ship-find]').click(); await s.page.locator('[data-ship-search] input').fill('Other'); await s.page.locator('[data-ship-search] li button').first().click()
       check('switching to another Page saves', await on('Ana 1 2') && await page.waitForFunction(() => document.querySelector('[data-words]')?.textContent === 'Fog').then(() => true, () => false), s.texts())
-      await s.list(); await s.page.waitForSelector('[data-page]'); await open(); await keys.type(' 3'); await page.locator('[data-place=home] >> visible=true').click(); check('going Home saves', await on('Ana 1 2 3'), s.texts())
+      await s.list(); await s.pane.locator('[data-page]').first().waitFor(); await open(); await keys.type(' 3'); await page.locator('[data-place=home] >> visible=true').click(); check('going Home saves', await on('Ana 1 2 3'), s.texts())
       check('each saved once, and the other Page not at all', s.texts().length === 4 && engine.pages.get(other).length === 1); await s.close()
     })
 
@@ -1834,6 +1853,34 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       check('refused: a draft nobody has edited', planted === 'kept' && !calls(s).length && await s.press.isVisible(), calls(s)); await s.close()
     })
 
+    // Saving stops for good while he types, with one save on its way and the next one due.
+    for (const reply of ['saved', 'lost', 'conflict']) await part('stopped mid-typing, ' + reply, async () => {
+      const told = 'Marlotte has stopped saving. Copy your text before you quit.', n = name => `stopped mid-typing, ${reply}: ${name}`
+      const engine = pagesEngine(), id = engine.write('Rota', 'Ana'), s = await visit({ engine }), keys = s.page.keyboard, status = s.pane.locator('[role=status]')
+      await s.page.clock.install(); await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      await s.page.evaluate(() => { const says = window.__says = [], on = () => { const x = document.querySelector('section.pages [role=status]')?.textContent; if (x && says.at(-1) !== x) says.push(x) }; new MutationObserver(on).observe(document.querySelector('section.pages'), { subtree: true, childList: true, characterData: true }) })
+      let answer; engine.during = () => new Promise(go => { answer = go }); if (reply === 'lost') engine.lose = 'reply'; if (reply === 'conflict') engine.edit(id, 'Rota', 'Cal')
+      await s.block.first().click(); await keys.press('End'); await keys.type(' one'); await later(s, 11); await s.page.waitForTimeout(60)
+      check(n('one save is on its way'), calls(s).length === 1 && !!answer, calls(s).length)
+      await keys.type(' two'); await s.page.evaluate(() => { window.__says.length = 0; window.__press.menu('lost') }); await keys.type(' three')
+      const only = async when => check(n(when), await status.innerText() === told && await status.evaluate(x => x.hasAttribute('data-stopped') && x.hasAttribute('data-long')) && !await s.press.isVisible() && !await s.pane.getByText('Discard draft').isVisible(), await status.innerText())
+      await only('it says so at once'); engine.during = undefined; answer(); await s.page.waitForTimeout(150); await only('and still when the answer comes')
+      const size = engine.pages.get(id).length
+      await later(s, 11); await s.page.waitForTimeout(60); await later(s, 700); await s.page.waitForTimeout(60); await keys.type(' four'); await keys.press('Meta+s'); await later(s, 130); await s.page.waitForTimeout(60)
+      await only('and after the next save was due'); check(n('his words are still on screen'), await s.block.first().textContent() === 'Ana one two three four' && await s.page.evaluate(() => document.activeElement.matches('[data-page-text]')))
+      await s.pane.locator('[data-back]').click(); await s.pane.locator('[data-page-list]').waitFor(); await s.page.waitForTimeout(60); check(n('the list says it too'), await status.innerText() === told, await status.innerText())
+      const quit = s.page.evaluate(() => window.prepareClose()); await s.page.waitForTimeout(60); await later(s, 3)
+      check(n('a quit is held, and has to ask'), await quit !== true && await s.page.evaluate(() => window.unkept()) === true)
+      check(n('nothing more was sent'), calls(s).length === 1 && engine.pages.get(id).length === size, calls(s).length)
+      const says = await s.page.evaluate(() => window.__says); check(n('and nothing else was ever said'), says.every(x => x === told), says); await s.close()
+    })
+    await part('stopped while comparing', async () => {
+      const engine = pagesEngine(), id = engine.write('Rota', 'Ana'), s = await visit({ engine })
+      await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved'); await s.write(0, 'Dee'); engine.edit(id, 'Rota', 'Cal'); await s.save(); await s.told('saved somewhere else'); await s.press.click(); await s.page.waitForSelector('[data-page-versions]')
+      await s.page.evaluate(() => window.__press.menu('lost'))
+      check('stopped while comparing: his text is there to copy, with nothing to press', await s.told('Marlotte has stopped saving') && await s.block.first().textContent() === 'Dee' && !await s.press.isVisible() && !await s.pane.locator('[data-mine]').count()); await s.close()
+    })
+
     // His own ways of changing a Page, which all save by themselves.
     await part('every way in', async () => {
       const send = (type, more) => (k, c) => c.send(type, more), command = name => send('Input.dispatchKeyEvent', { type: 'keyDown', commands: [name] })
@@ -1886,9 +1933,9 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       engine.write('Tide tables', 'High water at nine'); const asked = engine.write('What the harbor office asked us for last winter, what we told them, and what is still open', '## Still open', '- [ ] Ask Dee about the north wall', '- [x] Post the rota', '- [ ] ', '> Two people on deck after dark.', 'The pilots meet on Thursday.')
       const rota = engine.write('Watch rota', '## This week', 'Ana has the first watch and Ben has the second. Cal is ashore until Thursday, so the third is still open.', '- [x] Post the rota', '- [ ] Ask Dee about Friday', '- Rope', '- Lamp oil', '> Two people on deck after dark.')
       const s = await visit({ engine, width, theme })
-      await s.list(); await s.page.waitForSelector('[data-page]')
+      await s.list(); await s.pane.locator('[data-page]').first().waitFor()
       await s.pane.locator('[data-new-page]').click(); await s.write(0, 'Night orders'); await s.told('until it has a title')
-      await s.pane.locator('[data-back]').click(); await s.page.waitForSelector('[data-draft]'); await s.shoot(name('list')); await sound(name('list'), s)
+      await s.pane.locator('[data-back]').click(); await s.pane.locator('[data-draft]').first().waitFor(); await s.shoot(name('list')); await sound(name('list'), s)
       await s.pane.locator(`[data-page="${asked}"]`).click(); await s.told('Saved'); await s.shoot(name('long-title'))
       await s.block.last().click(); await s.page.keyboard.press('End'); await s.page.keyboard.type(' Bring lamps.'); engine.edit(asked, 'Asked', 'Theirs'); await s.page.keyboard.press('Meta+s'); await s.told('saved somewhere else'); await s.shoot(name('elsewhere')); await sound(name('elsewhere'), s)
       await s.pane.locator('[data-back]').click(); await s.idle()
@@ -1902,7 +1949,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.write(0, 'Wicks trimmed. Oil is low.'); engine.pages.delete(last); await s.save(); await s.told('no longer has this Page. Your draft is safe'); await s.shoot(name('gone')); await sound(name('gone'), s)
       await s.pane.locator('[data-back]').click(); await s.idle(); await s.pane.locator('[data-new-page]').click(); await s.shoot(name('new'))
       await s.title.fill('Lost reply'); engine.lose = 'reply'; await s.save(); await s.told('Not confirmed as saved'); await s.told('Your text is safe'); await s.shoot(name('unconfirmed'))
-      await s.pane.locator('[data-back]').click(); await s.page.waitForSelector('[data-draft]'); await s.idle(); await s.shoot(name('unconfirmed-list')); await sound(name('unconfirmed-list'), s)
+      await s.pane.locator('[data-back]').click(); await s.pane.locator('[data-draft]').first().waitFor(); await s.idle(); await s.shoot(name('unconfirmed-list')); await sound(name('unconfirmed-list'), s)
       await s.rail('[data-ship-find]'); await s.page.waitForFunction(() => document.querySelector('[data-ship-search] li')); await s.shoot(name('search'))
       await s.page.keyboard.press('Escape'); engine.old = true; await s.list(); await s.shoot(name('old-engine'))
       await s.close()

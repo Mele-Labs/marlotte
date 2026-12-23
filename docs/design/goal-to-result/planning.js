@@ -27,13 +27,13 @@ const reply = on => today() && on === 'who' ? { picks: [A.who?.choice], words: A
 const chose = on => quiz[on].options.filter(o => reply(on)?.picks.includes(o.id))
 const heard = on => reply(on).words.trim() === quiz[on].sample && quiz[on].heard
 // Words added to a pick-several answer stand beside the picks. On a choose-one question they are the answer.
-const said = on => { const a = Q[on], names = and(chose(on).map((o, i) => i ? o.title.toLowerCase() : o.title)); return a.skipped ? 'Skipped' : !a.words.trim() ? names : names ? `${names}. ${sentence(a.words)}` : heard(on)?.said || sentence(a.words) }
-const becomes = on => { const picks = chose(on), words = reply(on).words.trim(); return !picks.length ? heard(on)?.saves || sentence(words) : (quiz[on].several ? quiz[on].whole(and(picks.map(o => o.saves))) : picks[0].saves) + (words ? ' ' + sentence(words) : '') }
+const said = on => { if (asked(on)) return Q[on].skipped ? 'Skipped' : turn(on) === 'change' ? `Changed. ${newText(on)}` : outcomeOf(on) || ''; const a = Q[on], names = and(chose(on).map((o, i) => i ? o.title.toLowerCase() : o.title)); return a.skipped ? 'Skipped' : !a.words.trim() ? names : names ? `${names}. ${sentence(a.words)}` : heard(on)?.said || sentence(a.words) }
+const becomes = on => { if (asked(on)) return `${outcomeOf(on)}: ${textNow(on)}`; const picks = chose(on), words = reply(on).words.trim(); return !picks.length ? heard(on)?.saves || sentence(words) : (quiz[on].several ? quiz[on].whole(and(picks.map(o => o.saves))) : picks[0].saves) + (words ? ' ' + sentence(words) : '') }
 // First mate goes with its own pick for a skipped question, and the plan says so.
-const picked = on => { const q = quiz[on], rec = q.options.filter(o => o.rec); return q.several ? q.whole(and(rec.map(o => o.saves))) : rec[0]?.saves }
-const skipped = () => path.filter(on => Q[on]?.skipped).map(picked).filter(Boolean)
+const picked = on => { if (asked(on)) return decided[on].text; const q = quiz[on], rec = q.options.filter(o => o.rec); return q.several ? q.whole(and(rec.map(o => o.saves))) : rec[0]?.saves }
+const skipped = () => path.filter(on => Q[on]?.skipped && !asked(on)).map(picked).filter(Boolean)
 // What a rule already holds is not an assumption, so a plan with rules doesn't say its quiet hours twice.
-const assumptions = r => [...(inGarden() ? [] : assumed[r] || []).filter(t => !rules() || t !== guessedHours), ...([1, 2].includes(r) ? skipped() : [])]
+const assumptions = r => [...(straight() ? [] : assumed[r] || []).filter(t => !rules() || t !== guessedHours), ...([1, 2].includes(r) || S.later ? [...skipped(), ...endedGuess()] : [])]
 // Every answer is read from here, so the plan, the decision and the result say the same words.
 const decidedOn = on => !!reply(on)?.sent && !reply(on).skipped
 const live = on => decidedOn(on) ? chose(on) : quiz[on].options.filter(o => o.rec)
@@ -48,22 +48,23 @@ const carries = {
   studio: { setting: () => now('who') + ({ everyone: ' They can turn them off.', asked: ' They turn them on in Settings.' }[live('who')[0]?.id] || ''), send: p => p.outcome.replace(/^It arrives (at .*)\.$/, (all, when) => 'It ' + arrives(when)) },
   garden: { send: () => theIssue('One short issue') },
 }
-const carried = p => carries[S.ship][p.id]?.(p) ?? p.outcome
+const carried = p => (!S.later && carries[S.ship][p.id]?.(p)) || p.outcome
 const promise = p => keptWords(p)
 
 function sampleAnswers(upTo) {
-  for (const on of path) { if (on === upTo) break; Q[on] ||= { picks: quiz[on].options.filter(o => o.rec).map(o => o.id), words: '', sent: true } }
+  for (const on of path) { if (on === upTo) break; Q[on] ||= { picks: quiz[on].options.filter(o => o.rec).map(o => o.id), words: '', sent: true, ...(asked(on) && { pick: quiz[on].to.options?.[0].id }) } }
 }
 planning.read = q => {
   const on = q.get('on'), s = S.status
-  const r = +q.get('plan'); S.plan = S.change && r === S.change.next ? r : inGarden() ? 2 : [1, 2, 3, 4, 7].includes(r) && !(r === 3 && ['open', 'offline'].includes(s)) ? r : 2; S.from = ''
-  S.on = (S.screen === 'ship' ? !['found', 'held'].includes(s) && { ...decided, ...quiz } : planning.subjects[S.screen])?.[on] && (S.screen !== 'quiz' || quiz[on]) ? on : S.screen === 'quiz' ? 'who' : S.screen !== 'ship' ? '' : ['found', 'held'].includes(s) ? 'names' : 'length'
+  const r = +q.get('plan'); S.plan = S.change && r === S.change.next ? r : straight() ? 2 : [1, 2, 3, 4, 7].includes(r) && !(r === 3 && ['open', 'offline'].includes(s)) ? r : 2; S.from = ''
+  S.on = (S.screen === 'ship' ? !['found', 'held'].includes(s) && { ...decided, ...quiz } : S.later ? quiz : planning.subjects[S.screen])?.[on] && (S.screen !== 'quiz' || quiz[on]) && (S.screen !== 'ship' || decided[on] || path.includes(on)) ? on : S.screen === 'quiz' ? path[0] : S.screen !== 'ship' ? '' : ['found', 'held'].includes(s) ? 'names' : 'length'
   if (s === 'changed' && S.screen === 'quiz' && !path.includes(S.on)) S.on = 'who'
   // A choice is changed by answering its question again, so it has no form of its own.
   if (S.screen === 'ship' && path.includes(S.on) && ['change', 'nosave', 'changed'].includes(s)) S.status = 'detail'
   if (S.screen === 'ship' && s === 'unchecked') A.unchecked ||= { choice: 'accept', words: '', sent: true }
   if (S.screen !== 'quiz') return
   if (path.includes(S.on) || s === 'done') sampleAnswers(['done', 'changed'].includes(s) ? '' : S.on)
+  if (asked(S.on) && Q[S.on]?.sent && s === 'open' && !S.editing) S.editing = { was: copy(Q), now: S.onNow, home: S.homeTo, on: S.on, quiz: true }
   const a = answerOf(S.on)
   if (['reading', 'confirm'].includes(s) && !a.words.trim()) { a.words = quiz[S.on].sample || 'Ask the teacher first.'; a.picks = quiz[S.on].several ? [quiz[S.on].options[1].id] : [] }
   if (s === 'changed' && !a.was && a.sent) { a.was = said(S.on) === 'Skipped' ? '' : said(S.on); a.picks = []; a.words = ''; a.sent = false }
@@ -83,8 +84,9 @@ planning.quiz = () => {
   if (s === 'failed') return bare + failed
   if (s === 'none') return bare + `<p class="nothing">First mate has no questions.</p><p class="then">${go('overview/none', 'Open Voyage', 'outline')}</p>`
   if (s === 'done') return finishedQuiz()
-  const at = path.indexOf(on) + 1, earlier = extra || S.editing ? [] : path.slice(0, at - 1).filter(isAnswered)
-  const top = (title, line) => `${s === 'offline' ? `<p class="notice" role="status"><strong>Connection lost.</strong> Your answers stay on this Mac and are sent when you’re back.</p>` : ''}${earlier.length ? heardSoFar(earlier) : ''}<div class="top"><p class="eyebrow">${face('first-mate')}<span>First mate</span>${extra || S.editing ? '' : `<span class="steps">${at} of ${path.length}</span>`}</p><h1 tabindex="-1">${title}</h1>${line ? `<p class="line">${line}</p>` : ''}</div>`
+  const at = path.indexOf(on) + 1, earlier = extra || (S.editing && !S.editing.quiz) ? [] : path.slice(0, at - 1).filter(isAnswered)
+  const top = (title, line) => `${s === 'offline' ? `<p class="notice" role="status"><strong>Connection lost.</strong> Your answers stay on this Mac and are sent when you’re back.</p>` : ''}${earlier.length ? heardSoFar(earlier) : ''}<div class="top"><p class="eyebrow">${face('first-mate')}<span>First mate</span>${extra || (S.editing && !S.editing.quiz) ? '' : `<span class="steps">${at} of ${path.length}</span>`}</p><h1 tabindex="-1">${title}</h1>${line ? `<p class="line">${line}</p>` : ''}</div>`
+  if (q.again) return planning.again(top, !extra && left().every(x => x === on))
   if (s === 'reading') return top(q.title, '') + `<div class="mine">${quote(a.words)}</div><p class="hint" role="status">First mate is reading this. You can leave; your answers are saved.</p>`
   // The last answer turns them all into decisions, so it says so first.
   const last = !extra && left().every(x => x === on), saves = S.editing ? (S.editing.warn ? `<span class="hint saves">${S.editing.warn}</span>` : '') : last || a.sent ? `<span class="hint saves">Saves your answer${last ? 's as decisions' : ' as a decision'} for ${ship}.</span>` : ''
@@ -106,12 +108,13 @@ planning.quiz = () => {
 function finishedQuiz() {
   const kept = path.filter(on => !Q[on].skipped), guess = skipped()
   return `<div class="top"><p class="eyebrow">${face('first-mate')}<span>First mate</span></p><h1 tabindex="-1">Thanks. I’ll plan from this.</h1></div>
-  ${kept.length ? `<section aria-labelledby="saved"><h2 id="saved">Saved as decisions for ${ship} ${chip(kept.length)}</h2><ul class="heard">${kept.map(on => `<li><span>${quiz[on].title}</span><strong>${e(becomes(on))}</strong>${go('quiz/open?on=' + on, 'Change', 'link', `aria-label="Change: ${e(becomes(on))}"`)}</li>`).join('')}</ul><p class="hint">Later Voyages follow these. ${rules() ? go('ship/open', 'All decisions', 'link') : ''}</p></section>` : ''}
+  ${kept.length ? `<section aria-labelledby="saved"><h2 id="saved">Saved as decisions for ${ship} ${chip(kept.length)}</h2><ul class="heard">${kept.map(on => `<li><span>${quiz[on].title}</span><strong>${e(becomes(on))}</strong>${go('quiz/open?on=' + on, 'Change', 'link', `aria-label="Change: ${e(becomes(on))}"`)}</li>`).join('')}</ul><p class="hint">Later Voyages follow these${path.some(ended) ? ' answers' : ''}. ${rules() ? go('ship/open', 'All decisions', 'link') : ''}</p></section>` : ''}
   ${guess.length ? `<section aria-labelledby="guess"><h2 id="guess">You skipped, so First mate assumes</h2><ul class="plain">${guess.map(t => `<li>${t}</li>`).join('')}</ul></section>` : ''}
-  <p class="then">${go('overview/none', 'Open Voyage', 'primary')}</p>`
+  ${skippedAgain()}<p class="then">${go('overview/none', 'Open Voyage', 'primary')}</p>`
 }
 const onward = on => { if (S.editing) return planning.saveChange(); const to = left().find(x => path.indexOf(x) > path.indexOf(on)) || left()[0]; return to ? move(`quiz/${S.status === 'offline' ? 'offline' : 'open'}?on=${to}`) : move('quiz/done') }
 planning.act.next = () => {
+  if (quiz[S.on].again) return planning.nextAgain()
   const on = S.on, a = answerOf(on), words = a.words.trim()
   if (!a.picks.length && !words) { $('#missing').textContent = 'Choose one, write one or skip.'; return $('.options input').focus() }
   a.skipped = false; a.was = ''
@@ -130,7 +133,7 @@ planning.act.skip = () => { Q[S.on] = { picks: [], words: '', skipped: true, sen
 // The plan's Page says why the plan is what it is. The steps themselves stay in the plan. page.js draws it.
 
 const pageName = () => inGarden() ? 'The spring issue' : 'Reminders before class'
-const pageLink = (r = S.plan) => today() ? '' : `<p class="page-link">${go([5, 6].includes(r) ? 'out:Page' : `page/${['plan', 'asked'].includes(S.status) || S.screen === 'sitting' ? 'open' : 'approved'}?plan=${r}`, icon('page') + ({ 5: clear, 6: cited }[r] || e(S.doc?.title || pageName())), 'link')}<small>${[5, 6].includes(r) ? 'Why this plan' : 'Why this plan, sketches and your quiz answers'}</small></p>`
+const pageLink = (r = S.plan) => today() ? '' : `<p class="page-link">${go(S.later || [5, 6].includes(r) ? 'out:Page' : `page/${['plan', 'asked'].includes(S.status) || S.screen === 'sitting' ? 'open' : 'approved'}?plan=${r}`, icon('page') + ({ 5: clear, 6: cited }[r] || (S.later ? voyage : e(S.doc?.title || pageName()))), 'link')}<small>${S.later || [5, 6].includes(r) ? 'Why this plan' : 'Why this plan, sketches and your quiz answers'}</small></p>`
 planning.act.replan = () => move(`page/asked?plan=${S.plan}`)
 
 const guesses = r => assumptions(r).length && !today() ? `<section class="guesses" aria-labelledby="guesses"><h2 id="guesses">First mate assumed</h2><ul class="plain">${assumptions(r).map(t => `<li>${t}</li>`).join('')}</ul></section>` : ''
@@ -139,6 +142,7 @@ document.addEventListener('change', event => {
   const { name, value, checked } = event.target
   if (name !== 'pick') return
   const a = answerOf(S.on)
+  if (quiz[S.on].again) { a.picks = [value]; S.focus = `.options [value=${value}]`; return draw() }
   a.picks = quiz[S.on].several ? quiz[S.on].options.map(o => o.id).filter(id => id === value ? checked : a.picks.includes(id)) : [value]
   $('[data-act=next]').removeAttribute('aria-disabled'); $('#missing').textContent = ''
   // A choice and words can't both be the answer to a choose-one question. The words are put aside, not lost.
