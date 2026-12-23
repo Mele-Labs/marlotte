@@ -42,14 +42,14 @@ test('no two of a Voyage’s crew share an animal or a colour', () => {
 })
 
 test('every trait can be drawn, in both themes, with nothing missing', () => {
-  const worlds = ['nautical', 'space', 'forest'], homes = ['space', 'forest'].map(w => ['harbor', '', w])
-  for (const [kind, of, world] of [...homes, ...worlds.flatMap(w => Array.from({ length: 80 }, (_, i) => ['voyage', 'v' + i, w]))]) for (const theme of ['midnight', 'fieldnotes']) {
-    const d = life.drawing(kind, of, theme, world), all = d.pieces.map(p => p.art).join('')
+  const worlds = ['nautical', 'space', 'forest'], homes = [...['space', 'forest'].map(w => ['harbor', '', w]), ...worlds.map(w => ['harbor', '', w, true])]
+  for (const [kind, of, world, short] of [...homes, ...worlds.flatMap(w => Array.from({ length: 80 }, (_, i) => ['voyage', 'v' + i, w]))]) for (const theme of ['midnight', 'fieldnotes']) {
+    const d = life.drawing(kind, of, theme, world, short), all = d.pieces.map(p => p.art).join('')
     assert.doesNotMatch(all, /undefined|NaN/)
-    assert(Object.values(d.berth).every(Number.isFinite))
+    assert(Object.values(d.berth ?? {}).every(Number.isFinite))
     const ids = [...all.matchAll(/\bid="([^"]+)"/g)].map(m => m[1])
     assert.equal(new Set(ids).size, ids.length)
-    for (const [, id] of all.matchAll(/url\(#([^)]+)\)/g)) assert(ids.includes(id), id)
+    for (const [, id] of all.matchAll(/(?:url\(|href=")#([^)"]+)/g)) assert(ids.includes(id), id)
   }
   for (const [kind, of] of [['harbor', ''], ...['conversations', 'voyages', 'pages', 'calm'].map(k => ['place', k])])
     for (const theme of ['midnight', 'fieldnotes']) assert.doesNotMatch(JSON.stringify(life.drawing(kind, of, theme)), /undefined|NaN/)
@@ -70,6 +70,17 @@ test('the ship moves on a verified step, and not on one only reported done', () 
 test('an incomplete record says nothing about where the ship is', () => {
   assert.equal(way(view({ partial: true, steps: [step('a', 'done', true)] })), undefined)
   assert.equal(way(view({ omitted: 3, steps: [step('a', 'done', true)] })), undefined)
+})
+
+test('a short Home keeps its whole ship above the page, and open space beside it', () => {
+  for (const world of ['nautical', 'space', 'forest']) {
+    const d = life.drawing('harbor', '', 'midnight', world, true), art = d.pieces.map(p => p.art).join('')
+    assert(d.w / d.h > 7)
+    for (const p of d.pieces.filter(p => p.loop?.startsWith('ship'))) assert(p.box[1] >= 0 && p.box[1] + p.box[3] <= d.h, world)
+    assert.match(art, world === 'nautical' ? /ml-harbor-vessel/ : /-ship/)
+  }
+  assert.match(life.harborScene(undefined, 'short'), /data-height="short"/)
+  assert.doesNotMatch(life.harborScene(), /data-height/)
 })
 
 test('only a world other than the usual one is named', () => {

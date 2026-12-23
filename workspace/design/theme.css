@@ -3699,6 +3699,11 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-life=harbor] .life-picture { top: 0; transform: translate(-50%, -3%); --picture: max(100cqw, 100cqh * 720 / 206); aspect-ratio: 720 / 220; }
 /* Home in another world is one of its scenes, wide like a Voyage's. In a narrow pane it moves over to keep the ship in view. */
 .development [data-life=harbor][data-world] .life-picture { left: calc(50% + min((var(--picture) - 100cqw) / 2, var(--picture) * .13)); transform: translate(-50%, -14%); --picture: max(100cqw, 100cqh * 3.6); aspect-ratio: 3; }
+/* A short scene keeps its whole ship, so it goes into the page lower down. It is as tall as its host, wherever that is. */
+.development .life[data-height=short] .life-picture { left: calc(50% + var(--picture) * var(--strip-over, 0)); top: 0; transform: translateX(-50%); --picture: max(100cqw, 100cqh * 2100 / 248); aspect-ratio: 2100 / 248; }
+.development .life[data-height=short][data-world] .life-picture { --picture: max(100cqw, 100cqh * 3400 / 470); aspect-ratio: 3400 / 470; }
+.development .life[data-height=short]::after { background: linear-gradient(transparent 70%, color-mix(in srgb, var(--canvas) 72%, transparent) 86%, var(--canvas) 98%); }
+@media (max-width: 47.99em) { .development .life[data-height=short][data-world] { --strip-over: .076; } }
 :root:not([data-art=initials]) .development main:has(> .home-brief:not([hidden])) { background-image: none; padding-top: var(--harbor-lead); }
 .development main > .home-brief { position: relative; }
 /* A Voyage opens on its own scene the same way. On Home it heads the Voyage's plan. */

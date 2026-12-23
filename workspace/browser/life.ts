@@ -51,8 +51,8 @@ export function life(root: HTMLElement) {
   type Kept = { key: string; theme: string; el: HTMLElement; berth: Drawn['berth']; ships: HTMLElement[]; at: number }
   let kept: Kept[] = []
   const KEEP = 24
-  function draw(key: string, kind: string, of: string, world?: World): Kept | undefined {
-    const d = drawing(kind, of, theme(), world)
+  function draw(key: string, kind: string, of: string, world?: World, short = false): Kept | undefined {
+    const d = drawing(kind, of, theme(), world, short)
     if (!d) return
     const el = document.createElement('div'), ships: HTMLElement[] = []
     el.className = 'life-picture'
@@ -94,12 +94,12 @@ export function life(root: HTMLElement) {
   const watched = new WeakMap<Element, string>()
   function fill() {
     for (const host of hosts as HTMLCollectionOf<HTMLElement>) {
-      const { life: kind = '', of = '', way, world } = host.dataset, key = [kind, world, of].join(' '), now = `${key} ${way} ${theme()}`
+      const { life: kind = '', of = '', way, world, height } = host.dataset, key = [kind, world, height, of].join(' '), now = `${key} ${way} ${theme()}`
       if (watched.get(host) === now && host.firstChild) continue
       const same = kept.filter(k => k.key === key)
       let k = same.find(k => k.el.parentElement === host) ?? same.find(k => !k.el.isConnected)
       if (k?.theme !== theme()) {
-        const next = draw(key, kind, of, world as World | undefined), last = k ?? same.at(-1)
+        const next = draw(key, kind, of, world as World | undefined, height === 'short'), last = k ?? same.at(-1)
         if (!next) continue
         if (last) stand(next, last.at)
         if (k) { k.el.remove(); kept.splice(kept.indexOf(k), 1) }
@@ -146,7 +146,7 @@ export function life(root: HTMLElement) {
   root.addEventListener('animationstart', ({ target, animationName }) => {
     if (animationName.startsWith('crew-')) { signals.unobserve(target as Element); signals.observe(target as Element) }
   })
-  new MutationObserver(fill).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-way', 'data-reduce', 'data-no-identity', 'data-loop', 'data-world'] })
+  new MutationObserver(fill).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-way', 'data-reduce', 'data-no-identity', 'data-loop', 'data-world', 'data-height'] })
   new MutationObserver(fill).observe(page, { attributes: true, attributeFilter: ['data-theme'] })
   document.addEventListener('visibilitychange', wind)
   asked.addEventListener('change', wind)
