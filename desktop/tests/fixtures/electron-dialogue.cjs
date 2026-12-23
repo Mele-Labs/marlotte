@@ -382,6 +382,15 @@ async function run() {
     }
     if (record) await evaluate('document.querySelector("#journal-title").scrollIntoView({block:"center"})')
     await hold(20)
+    // A different draft for the same role can remain mounted outside the active pane.
+    await evaluate(`(() => {
+      const other = ${field}.cloneNode()
+      other.removeAttribute('id')
+      other.hidden = true
+      other.value = 'Unrelated draft'
+      other.dataset.workKey = 'other-voyage'
+      document.body.prepend(other)
+    })()`)
     cutBefore = true
     await click('[data-voyage-contact] [data-crew-action=send]')
     await until(box+'.innerText.includes("Your draft is still in this window")','lost preflight')
@@ -489,6 +498,9 @@ async function run() {
     await until(box+'.querySelectorAll("[data-exchange] p").length===7','complete history after restart')
     assert.equal(await evaluate(box+'.querySelector("[data-exchange] p").innerText.includes("Which checks block")'),true)
     assert.equal(actions,6)
+    assert.equal(await evaluate('document.querySelector("textarea[data-work-key=other-voyage]")?.value'),'Unrelated draft')
+    assert.equal(await evaluate(box+'.innerText.includes("Unrelated draft")'),false)
+    console.log('PASS unrelated same-role draft preserved and absent from the Voyage after recovery')
     // Invalidate the sending page while its roster read is in flight.
     await evaluate(field+'.focus()')
     await wc.insertText('Do not send after navigation')

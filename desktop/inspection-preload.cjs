@@ -61,11 +61,17 @@ if (process.argv.includes('--operator-view')) {
       setTimeout(() => { crewPressed = undefined }, 0)
     }
     const words = field => field ? [field.value, field.dataset.conversation ?? null, field.dataset.crewTarget ?? null, field.dataset.workKey ?? null] : null
-    const composer = role => document.querySelector(`textarea[data-crew-composer="${CSS.escape(role)}"]`)
+    // A hidden pane may still contain another draft for the very same role.
+    const composer = (button, role) => {
+      const fields = button.closest('form[data-crew-compose]')?.querySelectorAll('textarea')
+      if (fields?.length !== 1) return null
+      const field = fields[0]
+      return field.dataset.crewComposer === role && !field.disabled && !field.hidden ? field : null
+    }
     window.addEventListener('click', event => {
       const b = event.isTrusted && event.target.closest?.('button[data-crew-action]:enabled')
       const d = b && b.dataset, role = d && (d.crewRole ?? '')
-      crewPress(b ? JSON.stringify([d.crewAction, role, d.crewId ?? '', d.crewBehavior ?? '', d.crewAction === 'send' ? words(composer(role)) : null]) : undefined)
+      crewPress(b ? JSON.stringify([d.crewAction, role, d.crewId ?? '', d.crewBehavior ?? '', d.crewAction === 'send' ? words(composer(b, role)) : null]) : undefined)
     }, true)
     window.addEventListener('keydown', event => {
       if (event.repeat && event.key === 'Enter') { crewPressed = undefined; return }

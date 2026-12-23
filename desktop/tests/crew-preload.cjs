@@ -36,8 +36,13 @@ function load(chart = false, status = false) {
   })
   const fire = (type, event) => listeners[type].forEach(fn => fn(event))
   // A press: the element the click's target is inside, matched by the preload's selector.
-  const press = (dataset, trusted = true) => fire('click', {
-    isTrusted: trusted, target: { closest: sel => (/button\[data-crew-action\]/.test(sel) ? { dataset } : null) },
+  const press = (dataset, trusted = true, fields) => fire('click', {
+    isTrusted: trusted, target: { closest: sel => (/button\[data-crew-action\]/.test(sel) ? { dataset, closest: selector => {
+      assert.equal(selector, 'form[data-crew-compose]')
+      if (fields === null) return null
+      const field = document.querySelector('textarea[data-crew-composer="' + dataset.crewRole + '"]')
+      return { querySelectorAll: () => fields ?? (field ? [field] : []) }
+    } } : null) },
   })
   const enter = (role, extra = {}, value = 'hi', conversation, target = 'role') => fire('keydown', {
     isTrusted: true, key: 'Enter', shiftKey: false, isComposing: false, ...extra,
@@ -283,4 +288,23 @@ test('a reply check needs the exact press, role and request once',async()=>{
   await crew.act(request)
   assert.equal(await crew.act(request),false)
   assert.deepEqual(sent,[['crew-act',request]])
+})
+
+
+test('a Send press binds only the unique enabled composer in its own form', async () => {
+  const p = load()
+  p.composers.engineer = { value: 'unrelated draft', target: 'role', workKey: 'other' }
+  const button = { crewAction: 'send', crewRole: 'engineer' }
+  const field = { value: 'review this', dataset: { crewComposer: 'engineer', crewTarget: 'role', workKey: 'here' } }
+  const request = { action: 'send', role: 'engineer', text: field.value, workKey: 'here' }
+  p.press(button, true, [field])
+  assert.equal(await p.crew.act({...request,text:'unrelated draft',workKey:'other'}), false)
+  for (const fields of [null, [], [field,field], [{...field,hidden:true}], [{...field,disabled:true}],
+    [{...field,dataset:{...field.dataset,crewComposer:'inspector'}}]]) {
+    p.press(button, true, fields)
+    assert.equal(await p.crew.act(request), false)
+  }
+  p.press(button, true, [field])
+  assert.deepEqual(await p.crew.act(request), {ok:true})
+  assert.deepEqual(p.sent, [['crew-act',request]])
 })
