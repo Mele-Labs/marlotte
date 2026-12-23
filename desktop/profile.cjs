@@ -222,7 +222,7 @@ function desktop(root, model) {
   }
   const port = open(dir, model, undefined, legacy ? '' : history || 'invalid', first)
   if (!history || port.draft.snapshot().problem) ship = undefined
-  return { ...port, first, history, ship }
+  return { ...port, first, history, ship, sections: sections(dir, model) }
 }
 // Profile identity. A write-once record named `profile` at the root states
 // the profile's kind and data schema. It is assessed before anything in the
@@ -444,6 +444,38 @@ function attemptIdentity(root, expected, inject, revalidate) {
     a = assess(root, expected)
   }
   return { verdict: a.verdict, identity: a.identity }
+}
+
+// How each Ship's sections are shown (Customize), as one JSON text. It is a file of its own beside the
+// stores, which a build that doesn't know it leaves alone. One that can't be read is set aside, never written over.
+function sections(dir, model) {
+  const file = path.join(dir, 'sections')
+  const mine = (v) => v && Object.keys(v).join() === 'schema,sections' && v.schema === 1 && model.arranged(v.sections)
+  let value = '', aside = false
+  try {
+    const kept = read(file)
+    valid(mine(kept))
+    value = kept.sections
+  } catch (e) {
+    aside = e.code !== 'ENOENT'
+  }
+  return {
+    read: () => value,
+    save(next) {
+      if (!model.arranged(next)) return false
+      try {
+        directory(dir)
+        if (aside) fs.renameSync(file, `${file}-unread-${Date.now()}`)
+        aside = false
+        fs.rmSync(path.join(dir, 'pending'), { force: true })
+        write(dir, 'sections', { schema: 1, sections: next })
+        value = next
+        return true
+      } catch {
+        return false
+      }
+    },
+  }
 }
 
 module.exports = { open, directory, desktop, assess, identify, kinds }
