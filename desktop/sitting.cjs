@@ -38,6 +38,18 @@ const id = s => typeof s === 'string' && /^[\x21-\x7e]{1,128}$/.test(s)
 const exactly = (o, keys) => o && typeof o === 'object' && !Array.isArray(o) &&
   Object.keys(o).sort().join() === [...keys].sort().join()
 
+// The plan a decision asks about: the plan entry one of its refs names by its
+// exact id. `current` while that is the plan in force, which the Engine takes to
+// be the live one with the highest revision, then the newest. A decision that
+// names no plan has none, and no plan can make its answer stale.
+function planOf(decision, all) {
+  const newest = plans => plans.reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined)
+  const plans = all.filter(x => x.kind === 'plan')
+  const named = newest(plans.filter(p => decision.refs?.some(r => r.id === p.id)))
+  return named && { entry: named.id, revision: named.body.revision,
+    current: newest(plans.filter(p => !all.some(x => x.supersedes === p.id))) === named }
+}
+
 // The only three records this app may write, field for field.
 function permitted(input) {
   need(exactly(input, input?.kind === 'decision' ? ['voyage', 'kind', 'level', 'supersedes', 'body'] : ['voyage', 'kind', 'level', 'body']))
@@ -159,7 +171,8 @@ function open(binding, { read, changed }) {
   // A handback waits on the owner while it is its assignment's newest, nothing
   // live accepted the assignment and nothing sent that handback back. An accept or
   // a send-back applies only to the handback the owner was shown: a newer one,
-  // which they never saw, makes it stale.
+  // which they never saw, makes it stale. An answer about a plan applies only
+  // while that plan is in force.
   async function current(action) {
     const { all, partial } = await read(action.input.voyage)
     need(Array.isArray(all))
@@ -167,7 +180,8 @@ function open(binding, { read, changed }) {
     const t = action.target
     const x = all.find(y => y.id === t)
     if (!x || all.some(y => y.supersedes === t)) return false
-    if (action.input.kind === 'decision') return x.kind === 'decision' && x.body?.status === 'requested' && owner(x.body.waiting_on)
+    if (action.input.kind === 'decision') return x.kind === 'decision' && x.body?.status === 'requested' && owner(x.body.waiting_on) &&
+      planOf(x, all)?.current !== false
     const live = y => !all.some(z => z.supersedes === y.id)
     const back = all.filter(y => y.kind === 'handback' && y.body?.assignment === t && live(y)).at(-1)
     const waiting = x.kind === 'assignment' && back &&
@@ -238,7 +252,9 @@ function open(binding, { read, changed }) {
       if (r.action === 'answer') {
         const d = view.decisions.find(x => x.entry === r.target)
         need(d && owner(d.waiting))
-        shown = d
+        // Its plan's standing is of the moment, so it isn't kept.
+        const { plan, ...asked } = d
+        shown = asked
         input = fit({ voyage: view.voyage.slug, kind: 'decision', level: 'recorded', supersedes: d.entry,
           body: { question: d.question, status: 'resolved', resolution: r.answer.trim(), source: SOURCE } })
       } else {
@@ -283,4 +299,4 @@ function open(binding, { read, changed }) {
   }
 }
 
-module.exports = { open, permitted, request, fit, SOURCE, Offline, TooLong }
+module.exports = { open, planOf, permitted, request, fit, SOURCE, Offline, TooLong }

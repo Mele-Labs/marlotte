@@ -1115,3 +1115,126 @@ test('an acceptance that was superseded no longer counts: the handback can still
   assert.equal(s.records().length, 1)
   assert.equal(h.read().sitting[s.assigned.id].state, 'recorded')
 })
+
+// A decision that asks about a plan names that plan's entry in its refs.
+const approval = (s, extra = {}) => {
+  let asked
+  edit(s, (data, all) => {
+    asked = e('build-marlotte', 'decision', { question: 'Approve this plan?', status: 'requested', waiting_on: 'owner' },
+      { refs: [{ kind: 'url', id: all.find(x => x.kind === 'plan').id }], ...extra })
+    all.push(asked)
+    data.briefs['build-marlotte'].decisions.push({ entry: asked.id, question: asked.body.question, waiting_on: 'owner' })
+  })
+  return asked
+}
+const replan = (s, extra = {}) => edit(s, (_, all) => all.push(e('build-marlotte', 'plan',
+  { revision: 2, steps: [{ id: 'd2', title: 'Decide elsewhere', status: 'waiting' }] }, extra)))
+const nothing = s => assert.equal(JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8')).recorded.length, 0, 'Nothing recorded')
+
+test('an answer about the plan in force is recorded, and the view says which plan it asks about', async () => {
+  const s = setup(), asked = approval(s)
+  const h = await host(s)
+  const plan = h.read().decisions.find(d => d.entry === asked.id).plan
+  assert.deepEqual(plan, { entry: asked.refs[0].id, revision: 1, current: true })
+  assert.equal(h.read().decisions.find(d => d.entry === s.open.id).plan, undefined, 'No plan named, none shown')
+  await h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
+  await h.settle()
+  assert.equal(s.records().length, 1)
+  assert.equal(h.read().sitting[asked.id].state, 'recorded')
+  assert.equal(s.pending().actions[0].shown.plan, undefined, 'What is kept on disk has the shape it had')
+})
+
+test('an answer about a plan replaced before the press records nothing and ends stale', async () => {
+  const s = setup(), asked = approval(s)
+  replan(s)
+  const h = await host(s)
+  assert.equal(h.read().decisions.find(d => d.entry === asked.id).plan.current, false, 'Shown as replaced')
+  await h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
+  await h.port.sitting.idle()
+  assert.equal(s.records().length, 0)
+  assert.equal(h.read().sitting[asked.id].state, 'stale')
+})
+
+test('a plan replaced after it was shown makes the answer stale, also when the new entry supersedes it', async () => {
+  for (const supersedes of [false, true]) {
+    const s = setup(), asked = approval(s)
+    const h = await host(s)
+    assert.equal(h.read().decisions.find(d => d.entry === asked.id).plan.current, true)
+    replan(s, supersedes ? { supersedes: asked.refs[0].id } : {})
+    await h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
+    await h.port.sitting.idle()
+    assert.equal(s.records().length, 0)
+    assert.equal(h.read().sitting[asked.id].state, 'stale')
+  }
+})
+
+test('a plan replaced between the press and the send makes the answer stale', async () => {
+  const s = setup(), asked = approval(s)
+  const h = await host(s)
+  // The first answer is still being sent, so the second is written down and waits its turn.
+  const first = h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
+  const second = h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
+  replan(s)
+  await Promise.all([first, second])
+  assert.equal(s.pending().actions.find(a => a.target === asked.id).state, 'sending', 'Pressed before the plan was replaced')
+  await h.settle()
+  assert.deepEqual(s.records().map(c => c.input.supersedes), [s.open.id], 'Only the answer that names no plan')
+  assert.equal(h.read().sitting[asked.id].state, 'stale')
+})
+
+test('an answer held while its plan is replaced ends stale once the Engine answers', async () => {
+  const s = setup(), asked = approval(s)
+  const h = await host(s)
+  s.mode('down')
+  await h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
+  await h.port.sitting.idle()
+  assert.equal(h.read().sitting[asked.id].state, 'held')
+  replan(s)
+  s.mode('')
+  await h.settle()
+  nothing(s)
+  assert.equal(h.read().sitting[asked.id].state, 'stale')
+})
+
+test('an unknown answer is looked up by its key before a replaced plan can make it stale', async () => {
+  for (const arrived of [true, false]) {
+    const s = setup(), asked = approval(s)
+    const h = await host(s)
+    s.mode('lost')
+    await h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
+    await h.port.sitting.idle()
+    assert.equal(h.read().sitting[asked.id].state, 'unknown')
+    // Or it never reached the journal.
+    if (!arrived) edit(s, data => {
+      data.recorded = []
+      data.entries['build-marlotte'] = data.entries['build-marlotte'].filter(x => x.supersedes !== asked.id)
+    })
+    replan(s)
+    s.mode('')
+    const before = s.calls().length
+    await h.settle()
+    const after = s.calls().slice(before).filter(c => c.caller === 'person:owner')
+    assert.equal(after[0].op, 'voyage.entries')
+    assert.equal(after[0].input.key, s.records()[0].key, 'Its key is looked up first')
+    assert.equal(s.records().length, 1, 'Never sent again')
+    assert.equal(h.read().sitting[asked.id].state, arrived ? 'recorded' : 'stale')
+  }
+})
+
+test('a newer plan changes nothing for a decision that names no plan', async () => {
+  const s = setup()
+  const h = await host(s)
+  replan(s)
+  await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
+  await h.settle()
+  assert.equal(s.records().length, 1)
+  assert.equal(h.read().sitting[s.open.id].state, 'recorded')
+  // Naming something else, a pull request or another entry, is naming no plan.
+  const t = setup(), other = approval(t, { refs: [{ kind: 'pr', id: '41' }, { kind: 'url', id: t.assigned.id }] })
+  replan(t)
+  const k = await host(t)
+  assert.equal(k.read().decisions.find(d => d.entry === other.id).plan, undefined)
+  await k.act({ action: 'answer', target: other.id, answer: 'Yes' })
+  await k.settle()
+  assert.equal(k.read().sitting[other.id].state, 'recorded')
+})

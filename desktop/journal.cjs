@@ -14,6 +14,7 @@ const os = require('node:os')
 const { join, isAbsolute, sep } = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
+const { planOf } = require('./sitting.cjs')
 
 const READS = new Set(['voyage.list', 'voyage.brief', 'voyage.entries'])
 const CALLER = 'app:observer'
@@ -266,8 +267,11 @@ function fold(voyage, brief, journal, check) {
     need(text(d.entry, 128) && text(d.question, 4096) && maybe(d.recommendation, 4096) && maybe(d.waiting_on, 128))
     const x = byId.get(d.entry), whole = x?.body ?? {}
     need(maybe(whole.question, 4096) && maybe(whole.recommendation, 4096))
+    const about = x && !journal.partial ? planOf(x, journal.all) : undefined
     return { entry: d.entry, ...(x ? { seq: x.seq } : {}), question: whole.question ?? d.question, recommendation: whole.recommendation ?? d.recommendation, waiting: d.waiting_on,
-      options: Array.isArray(x?.body.options) ? x.body.options.filter(o => text(o, 1024)).slice(0, 16) : [], ...source(x) }
+      options: Array.isArray(x?.body.options) ? x.body.options.filter(o => text(o, 1024)).slice(0, 16) : [], ...source(x),
+      // Which plan it asks about can't be told from a journal read in part.
+      ...(about ? { plan: about } : {}) }
   })
   // The brief keeps open decisions only. What was decided stays in the journal.
   const decided = journal.all.filter(x => x.kind === 'decision' && !superseded.has(x.id) && x.body.status === 'resolved')
