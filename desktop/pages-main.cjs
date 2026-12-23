@@ -42,6 +42,17 @@ const change = ({ page, base, title, parts }) => page === null
 const newDraft = (title, texts) => ({ id: randomUUID(), page: null, base: 0, title,
   parts: texts.map((words, i) => ({ key: 'draft:' + (i + 1), id: null, text: words })) })
 // Refusals that can only mean the change was never made, even when it was sent before.
+// The most characters the Engine takes in a title.
+const TITLE = 256, OTHER = ' (other version)'
+// A title with room for the ending, cut between whole characters as a reader sees them.
+function otherTitle(title) {
+  let short = '', left = TITLE - OTHER.length
+  for (const { segment } of new Intl.Segmenter().segment(title)) {
+    if ((left -= [...segment].length) < 0) break
+    short += segment
+  }
+  return short.trimEnd() + OTHER
+}
 const final = new Set(['too_large', 'bad_input', 'not_found'])
 
 function pages({ native, ship, hostDir, check, submit, stopped }) {
@@ -189,7 +200,7 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
     } catch { return { state: 'failed' } }
   }
 
-  const other = (title, texts) => store({ pending: null, conflict: null, draft: newDraft(title + ' (other version)', texts) })
+  const other = (title, texts) => store({ pending: null, conflict: null, draft: newDraft(otherTitle(title), texts) })
 
   // The owner takes the saved version. Their own text becomes a draft of a new Page first.
   function useSaved(_sender, sent) {

@@ -223,6 +223,23 @@ test('a view names a draft and text, never a Ship, key, operation or path', asyn
   assert.equal(version.paragraphs[0].text, '<script>one</script>')
 })
 
+test('a long title is cut between whole characters, so the other version can be saved', async t => {
+  const family = '👨‍👩‍👧‍👦', accented = 'e\u0301'
+  for (const [title, start] of [['x'.repeat(256), 'x'.repeat(240)], [family.repeat(36), family.repeat(34)],
+    [accented.repeat(128), accented.repeat(120)], ['x'.repeat(240), 'x'.repeat(240)], ['Plan', 'Plan']]) {
+    const f = setup(t), host = f.host()
+    const { version } = await host.save(null, write(title, 'One'))
+    f.engine.edit(version.page, title, 'Theirs')
+    assert.equal((await host.save(null, from(version, 'Mine'))).state, 'conflict')
+    const [{ id }] = (await host.list()).drafts
+    host.useSaved(null, host.draft(null, id).draft)
+    const [kept] = (await host.list()).drafts
+    assert.equal(kept.title, start + ' (other version)')
+    assert.ok([...kept.title].length <= 256)
+    assert.equal((await host.save(null, host.draft(null, kept.id).draft)).state, 'saved')
+  }
+})
+
 test('every Pages request goes through the trusted gate', async () => {
   const main = fs.readFileSync(join(__dirname, '..', 'main.cjs'), 'utf8')
   const gate = main.slice(main.indexOf('  const trusted = (e) =>'), main.indexOf('  const broadcast = '))
