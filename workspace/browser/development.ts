@@ -4306,7 +4306,7 @@ function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => v
     <div data-gaps hidden><div role="status"></div><button type="button">Try again</button></div>
     <div data-found-list><ul aria-label="Results"></ul><button type="button" data-more>Show more</button></div>`
   const get = <T extends HTMLElement>(s: string) => el.querySelector<T>(s)!
-  const input = get<HTMLInputElement>('input'), count = get('[data-count]'), gap = get('[data-gaps]')
+  const input = get<HTMLInputElement>('input'), count = get('[data-count]'), gap = get('[data-gaps]'), retry = get<HTMLButtonElement>('[data-gaps] button')
   const list = get('ul'), more = get('[data-more]'), box = get('[data-found-list]')
   const set = (node: HTMLElement, html: string) => { if (node.innerHTML !== html) node.innerHTML = html }
   let data: Extract<ShipRecords, { state: 'ready' }> | undefined, failed: Exclude<ShipRecords['state'], 'ready'> | undefined
@@ -4334,6 +4334,8 @@ function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => v
     const said = some && !waiting ? countText(hits.length, all.length, input.value, type, care, !!readPages) : failed && !waiting ? '' : 'Reading the Ship’s records…'
     if (count.textContent !== said) count.textContent = said
     gap.hidden = !missing.length
+    // Another read can't help an Engine that is too old.
+    retry.hidden = missing.length === (failed === 'outdated' ? 1 : 0) + (found?.state === 'unsupported' ? 1 : 0)
     const told = document.createElement('div')
     told.append(...missing.map(text => Object.assign(document.createElement('p'), { textContent: text })))
     set(gap.querySelector('div')!, told.innerHTML)
@@ -4364,7 +4366,7 @@ function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => v
       if (next.state === 'ready') { data = next; failed = undefined } else failed = next.state
       all = [...rows(data?.voyages ?? []), ...found?.state === 'ok' ? found.rows : []]
       draw()
-      if (held && gap.hidden) input.focus({ preventScroll: true })
+      if (held && (gap.hidden || retry.hidden)) input.focus({ preventScroll: true })
     }
     if (behind) land()
     found = await pages
@@ -4375,7 +4377,7 @@ function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => v
   const reopen = () => { waiting = true; draw(); void refresh() }
   const fresh = () => { limit = PAGE; draw(); box.scrollTop = 0 }
   input.oninput = fresh
-  gap.querySelector('button')!.onclick = reopen
+  retry.onclick = reopen
   more.onclick = () => {
     const from = limit
     limit += PAGE

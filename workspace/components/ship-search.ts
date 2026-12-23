@@ -1,5 +1,6 @@
 import { escape as e, icon } from '../design/ui'
 import { typeName, when } from './journal'
+import { OLD } from './pages'
 import { readBlock, type ListedPage, type PagesPort, type PageTrouble } from '../application/page-editor'
 
 // Search across every Voyage of the Ship. Matching, ranking and markup only: the
@@ -168,7 +169,7 @@ export function gaps(voyages: SearchedVoyage[], failed?: keyof typeof failure, r
 export function pageGaps(found?: FoundPages): string[] {
   if (!found || (found.state === 'ok' && !found.unread)) return []
   return [found.state === 'ok' ? found.unread === 1 ? 'One Page couldn’t be read, so it isn’t in these results.' : `${found.unread.toLocaleString()} Pages couldn’t be read, so they aren’t in these results.`
-    : found.state === 'unsupported' ? 'This Engine is older than Pages needs, so they aren’t in these results.' : 'Pages couldn’t be read, so they aren’t in these results.']
+    : found.state === 'unsupported' ? OLD + ', so they aren’t in these results.' : 'Pages couldn’t be read, so they aren’t in these results.']
 }
 
 // What a count has to add when the results may not be everything. Empty when they are.

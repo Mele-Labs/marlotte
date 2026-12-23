@@ -219,7 +219,7 @@ test('Pages join the results under their own type, with their markup as text', (
   assert.deepEqual([undefined, { state: 'ok', unread: 0, rows: [], drafts: 0 }].map(ui.pageGaps), [[], []])
   assert.match(ui.pageGaps({ state: 'ok', unread: 1, rows: [], drafts: 0 })[0], /One Page couldn’t be read/)
   assert.match(ui.pageGaps({ state: 'unavailable' })[0], /Pages couldn’t be read/)
-  assert.match(ui.pageGaps({ state: 'unsupported' })[0], /older than Pages needs/)
+  assert.match(ui.pageGaps({ state: 'unsupported' })[0], /^This Engine needs an update before it can save or show Pages, so they aren’t in these results\.$/)
   assert.equal(ui.countText(0, 5, 'x', 'all', '', true), 'No results match “x”.')
   assert.equal(ui.countText(1, 5, 'x', 'page', '', true), '1 Page found.')
 })

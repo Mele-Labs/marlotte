@@ -149,6 +149,7 @@ const journal = (more = {}) => showing(list, 'flags', more)
     for (const [state, words] of [['unreachable', 'isn’t answering'], ['outdated', 'older than Search'], ['unavailable', 'couldn’t read']]) {
       s = await visit({ state }); await s.start(); await s.el.locator('[data-gaps]').waitFor()
       check(state + ' is said, with no count', (await s.el.locator('[data-gaps]').innerText()).includes(words) && await s.count() === '')
+      check(state + (state === 'outdated' ? ' offers no retry, which can’t help' : ' offers another try'), await s.el.locator('[data-gaps] button').isVisible() === (state !== 'outdated'))
       if (state === 'unreachable') await s.shoot('unreachable')
       await s.close()
     }

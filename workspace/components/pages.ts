@@ -8,7 +8,8 @@ export const pagesRailHTML = icon('page') + '<span>Pages</span>'
 export const backHTML = (label: string) => icon('back') + '<span>' + e(label) + '</span>'
 const named = (title: string) => title.trim() || 'Untitled'
 
-const trouble: Record<PageTrouble, string> = { unavailable: 'The Engine isn’t answering.', unsupported: 'This Engine needs an update before it can save or show Pages.',
+export const OLD = 'This Engine needs an update before it can save or show Pages'
+const trouble: Record<PageTrouble, string> = { unavailable: 'The Engine isn’t answering.', unsupported: OLD + '.',
   refused: 'The Engine refused.' }
 const refusals: Record<string, string> = { too_large: 'This Page is too long. Shorten it or split it in two.',
   bad_input: 'The Engine doesn’t accept this title or text.', not_found: 'The Engine no longer has this Page.' }
