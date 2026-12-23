@@ -135,6 +135,10 @@ mod authority;
 pub use authority::*;
 #[cfg(crew_messaging)]
 pub use threads::*;
+#[cfg(crew_messaging)]
+mod pages;
+#[cfg(crew_messaging)]
+pub use pages::*;
 /// The credential headers, re-exported here so their `cfg` sits where unknown cfgs are allowed.
 #[cfg(crew_messaging)]
 pub use crate::caller::{Credential, BINDING_HEADER, OWNER_HEADER};

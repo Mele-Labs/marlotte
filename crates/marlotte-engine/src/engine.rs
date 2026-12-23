@@ -31,6 +31,9 @@ use crate::{events, journal, reports, settings};
 #[cfg(crew_messaging)]
 #[path = "narratives.rs"]
 mod narratives;
+#[cfg(crew_messaging)]
+#[path = "pages.rs"]
+mod pages;
 
 #[cfg(voyage_offline)]
 mod crew;
@@ -449,6 +452,8 @@ impl Engine {
         #[cfg(crew_messaging)]
         let proved;
         #[cfg(crew_messaging)]
+        let presented = caller;
+        #[cfg(crew_messaging)]
         let caller = match crate::registry::resolve(&conn, caller) {
             Ok(None) => caller,
             Ok(Some(found)) => {
@@ -484,6 +489,11 @@ impl Engine {
         if let Some(permission) = op.permission.filter(|p| !caller.grants.allows(*p)) {
             return refuse(&conn, receipt, EngineError::forbidden(op.name, permission.as_str()), now);
         }
+        // Even a replay of a private Page conflict requires a freshly resolved identity.
+        #[cfg(crew_messaging)]
+        if let Err(error) = pages::authorize(caller, presented.credential.is_some(), op.name) {
+            return refuse(&conn, receipt, error, now);
+        }
         // Registration can invalidate an asserted label after a successful
         // call. A cached reply must not bypass the in-transaction guard.
         #[cfg(crew_messaging)]
@@ -501,6 +511,8 @@ impl Engine {
         let early_key = key.filter(|_| !op.name.starts_with("crew."));
         #[cfg(not(voyage_offline))]
         let early_key = key;
+        #[cfg(crew_messaging)]
+        let early_key = early_key.filter(|_| op.name != "pages.save");
         let canonical = key.map(|_| store::canonical(op.name, op.v, &call.input));
         if let (Some(key), Some(canonical)) = (early_key, &canonical) {
             match store::remembered(&conn, caller, key) {
@@ -537,7 +549,7 @@ impl Engine {
         if let Some(hook) = self.before_write.lock().unwrap_or_else(PoisonError::into_inner).take() {
             hook();
         }
-        match self.run(&mut conn, op, call.input, caller, now, &receipt, key, pre) {
+        match self.run(&mut conn, op, call.input, caller, now, &receipt, key, pre, #[cfg(crew_messaging)] presented) {
             Ok((reply, mut events)) => {
                 if op.name == ReportsCreate::NAME {
                     // The report is saved whatever the sweep does; the hourly sweep tries again.
@@ -563,6 +575,7 @@ impl Engine {
         receipt: &Receipt,
         key: Option<(&str, &str)>,
         #[allow(unused_variables)] pre: Pre,
+        #[cfg(crew_messaging)] presented: &Caller,
     ) -> Result<(Reply, Vec<Event>), EngineError> {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).internal()?;
         // A binding replaced while this call waited is refused here, in the transaction that would commit it.
@@ -570,6 +583,12 @@ impl Engine {
         crate::registry::still_live(&tx, caller)?;
         #[cfg(crew_messaging)]
         crate::registry::not_a_registered_role(&tx, caller, op.name)?;
+        #[cfg(crew_messaging)]
+        if matches!(op.name, "pages.save" | "pages.read") {
+            if let Some(existing) = pages::replay(&tx, presented, caller, op.name, key)? {
+                return Ok((existing, Vec::new()));
+            }
+        }
         #[cfg(voyage_offline)]
         if op.name.starts_with("crew.") {
             crew::authorize(&tx, caller, op.name, op.mutating, key.map(|(id, _)| id))?;
