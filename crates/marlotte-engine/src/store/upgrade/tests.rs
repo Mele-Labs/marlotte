@@ -1395,6 +1395,29 @@ fn upgraded_from_9(home: &Path) -> PathBuf {
     backup
 }
 
+/// The calls [`used_home_from_9`] makes: five whose records 9 can hold, and then those that make each kind it can't.
+fn uses() -> Vec<(&'static str, Value)> {
+    let entry = |kind: &str, body: Value| json!({"voyage": "after", "kind": kind, "level": "recorded", "body": body});
+    let place = json!({"kind": "voyage", "id": "after"});
+    let look = json!({"v": 1, "parts": {"world": {"choice": "space", "locked": true}}});
+    vec![
+        new_page("After"),
+        ("voyage.record", entry("voyage", json!({"title": "After", "status": "open", "scope": "mission:m"}))),
+        ("voyage.record", entry("assignment", json!({"step": "s", "holder": {"role": "builder"}}))),
+        note("after"),
+        ("crew.register", json!({"scope": {"ship": "marlotte"}, "role": "checker", "title": "Checker"})),
+        ("pages.arrange", json!({"ship": "marlotte", "page": "pg_0", "base": 0, "change": {"kind": "move", "place": place}})),
+        ("pages.arrange", json!({"ship": "marlotte", "page": "pg_0", "base": 1, "change": {"kind": "archive"}})),
+        ("reports.resolve", json!({"report": 1, "resolved": true})),
+        ("looks.set", json!({"ship": "marlotte", "voyage": "after", "base": 0, "look": look})),
+        ("decisions.save", json!({"ship": "marlotte", "decision": "house", "base": 0,
+            "from": {"kind": "owner", "question": "How?", "words": "Plainly."}})),
+        ("rules.save", json!({"ship": "marlotte", "rule": "plain", "base": 0, "statement": "Write plainly.",
+            "source": {"decision": "house", "revision": 1}, "areas": ["words"],
+            "held_by": {"kind": "reviewer", "role": "checker"}, "standing": "watching"})),
+    ]
+}
+
 /// A home at 9 with a Page, taken to this schema, then used through the Engine: a Page, a Voyage and a report made
 /// after the upgrade, and something in each of the new places. Returns its folder, itself and the backup.
 fn used_home_from_9() -> (tempfile::TempDir, PathBuf, PathBuf) {
@@ -1412,23 +1435,15 @@ fn used_home_from_9() -> (tempfile::TempDir, PathBuf, PathBuf) {
     .unwrap();
     drop(conn);
     let backup = upgraded_from_9(&home);
-    let voyage = json!({"voyage": "after", "kind": "voyage", "level": "recorded", "body": {"title": "After", "status": "open", "scope": "mission:m"}});
-    let place = json!({"kind": "voyage", "id": "after"});
-    let look = json!({"v": 1, "parts": {"world": {"choice": "space", "locked": true}}});
-    calls(&home, "use", vec![
-        new_page("After"),
-        ("voyage.record", voyage),
-        note("after"),
-        ("pages.arrange", json!({"ship": "marlotte", "page": "pg_0", "base": 0, "change": {"kind": "move", "place": place}})),
-        ("pages.arrange", json!({"ship": "marlotte", "page": "pg_0", "base": 1, "change": {"kind": "archive"}})),
-        ("reports.resolve", json!({"report": 1, "resolved": true})),
-        ("looks.set", json!({"ship": "marlotte", "voyage": "after", "base": 0, "look": look})),
-    ]);
+    calls(&home, "use", uses());
     (dir, home, backup)
 }
 
 fn rows_in(path: &Path) -> BTreeMap<String, Value> {
-    summarize(&read_only(path).unwrap()).unwrap()
+    let conn = read_only(path).unwrap();
+    let mut rows = summarize(&conn).unwrap();
+    rows.insert("answers 9 keeps".to_owned(), summary_of(&conn, "idempotency", &format!("NOT {}", undone(9))).unwrap());
+    rows
 }
 
 /// Asserts `home`'s store is at 9 with every row of `before` that 9 can hold, those made after the upgrade included.
@@ -1439,7 +1454,8 @@ fn assert_kept(home: &Path, before: &BTreeMap<String, Value>, backup: &Path, wha
     assert_eq!(master(&store).unwrap(), master(&read_only(backup).unwrap()).unwrap(), "{what}");
     for (table, summary) in summarize(&store).unwrap() {
         if !["settings", "schema_migrations"].contains(&&*table) {
-            assert_eq!(&summary, &before[&table], "{what}: {table}");
+            let kept = if table == "idempotency" { "answers 9 keeps" } else { &table };
+            assert_eq!(&summary, &before[kept], "{what}: {table}");
         }
     }
     assert_eq!(report_folders(&home.join(REPORTS)), ["1", "2"], "{what}: later reports keep their files");
@@ -1478,9 +1494,9 @@ fn going_back_to_9_keeps_every_record_9_can_hold_and_exports_the_rest() {
     let manifest: Value = serde_json::from_slice(&fs::read(export.join(MANIFEST)).unwrap()).unwrap();
     let exported: Vec<&String> = manifest["tables"].as_object().unwrap().keys().collect();
     let held = rows_in(&backup);
-    let added: Vec<&String> = before.keys().filter(|t| *t == "settings" || !held.contains_key(*t)).collect();
+    let added: Vec<&String> = before.keys().filter(|t| ["idempotency", "settings"].contains(&t.as_str()) || !held.contains_key(*t)).collect();
     assert_eq!(exported, added);
-    for (table, holds) in [("page_arrangement", "\"place_id\":\"after\""), ("report_state", "person:owner"), ("ship_look", "space")] {
+    for (table, holds) in [("page_arrangement", "\"place_id\":\"after\""), ("report_state", "person:owner"), ("ship_look", "space"), ("ship_decision", "Plainly."), ("idempotency", "decisions.save")] {
         let text = fs::read_to_string(export.join(format!("{table}.jsonl"))).unwrap();
         assert!(text.contains(holds), "{table}: {text}");
     }
@@ -1505,6 +1521,7 @@ fn going_back_to_9_keeps_every_record_9_can_hold_and_exports_the_rest() {
     assert!(listed[1]["reports"].as_array().unwrap().iter().all(|r| r["state"] == "open"));
     assert_eq!(listed[2]["looks"], json!([]));
     assert!(listed[3].to_string().contains("After"));
+    assert_eq!(listed[4]["arrangement"]["number"], 1);
     let before = rows_in(&home.join(STORE));
     rollback(&home, &second, &dir.path().join("second")).unwrap();
     assert_kept(&home, &before, &second, "the second time");
@@ -1566,18 +1583,108 @@ fn an_upgrade_killed_at_any_step_leaves_9_or_the_new_schema_whole_and_a_rerun_fi
     }
 }
 
-/// The limit is raised only when the older Engine would remove a report this one keeps.
+/// Up, back and up again, then every call sent again under its first key. One whose record is still there gets its first
+/// reply. One whose record went is made again, so a success always means it is stored.
 #[test]
-fn going_back_leaves_the_age_limit_alone_when_no_report_would_go() {
+fn a_call_repeated_after_going_back_is_saved_again_or_answered_from_a_record_that_is_there() {
     let (dir, home, backup) = used_home_from_9();
-    calls(&home, "resolve", vec![("reports.resolve", json!({"report": 2, "resolved": true}))]);
-    // Report 1 was made in 1970, so it goes from an older Engine at once, resolved today or not.
-    let export = dir.path().join("export");
-    let conn = Connection::open(home.join(STORE)).unwrap();
-    assert!(ages_out(&conn).unwrap());
-    conn.execute("UPDATE reports SET created_at = strftime('%s', 'now') WHERE number = 1", []).unwrap();
-    assert!(!ages_out(&conn).unwrap());
-    drop(conn);
-    let done = rollback(&home, &backup, &export).unwrap();
+    let count = |table: &str| {
+        let store = read_only(&home.join(STORE)).unwrap();
+        store.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get::<_, u32>(0)).unwrap()
+    };
+    let old = ["page_version", "voyage_entries", "reports"];
+    let new = ["page_arrangement", "report_state", "ship_look", "ship_decision", "ship_rule"];
+    let made = (old.map(count), new.map(count));
+    assert_eq!(made.1, [2, 1, 1, 1, 1]);
+    rollback(&home, &backup, &dir.path().join("export")).unwrap();
+    upgraded_from_9(&home);
+    assert_eq!((old.map(count), new.map(count)), (made.0, [0; 5]));
+    let again = calls(&home, "use", uses());
+    assert_eq!((old.map(count), new.map(count)), made);
+    // And once more, now from the kept answers.
+    assert_eq!(calls(&home, "use", uses()), again);
+    assert_eq!((old.map(count), new.map(count)), made);
+}
+
+/// From 10 the decisions and rules stay, and so do their answers. Only what 11 added is made again.
+#[test]
+fn going_back_to_10_keeps_the_answers_to_the_decisions_it_keeps() {
+    let (dir, home) = home_at(10);
+    let content = r#"{"ship":"marlotte","page":"pg_0","revision":1,"title":"Before","paragraphs":[]}"#;
+    Connection::open(home.join(STORE))
+        .unwrap()
+        .execute("INSERT INTO page_version VALUES ('marlotte', 'pg_0', 1, ?1, 'person:owner', 1)", [content])
+        .unwrap();
+    let Upgrade::Upgraded { from: 10, backup, .. } = upgrade(&home).unwrap() else { panic!("expected 10") };
+    let some = || vec![
+        ("decisions.save", json!({"ship": "marlotte", "decision": "house", "base": 0,
+            "from": {"kind": "owner", "question": "How?", "words": "Plainly."}})),
+        ("pages.arrange", json!({"ship": "marlotte", "page": "pg_0", "base": 0, "change": {"kind": "archive"}})),
+    ];
+    let first = calls(&home, "some", some());
+    rollback(&home, &backup, &dir.path().join("export")).unwrap();
+    upgrade(&home).unwrap();
+    let again = calls(&home, "some", some());
+    assert_eq!(again[0], first[0], "the decision is there, and so is its first reply");
+    assert_ne!(again[1]["id"], first[1]["id"], "the Page was archived again");
+}
+
+/// An assignment outlives a rollback to 9, and the Ship it named does not. Its repeat is refused rather than answered.
+#[test]
+fn a_repeated_assignment_whose_ship_was_not_kept_is_refused() {
+    let (dir, home, backup) = used_home_from_9();
+    let input = json!({"voyage": "after", "kind": "assignment", "level": "recorded", "ship": "marlotte",
+        "body": {"step": "t", "holder": {"role": "builder"}}});
+    let repeat = || {
+        let call = marlotte_engine_api::Call::new("voyage.record", input.clone()).with_idempotency_key("assign");
+        crate::Engine::open(&home).unwrap().dispatch(call, &owner_of(&home))
+    };
+    let first = repeat();
+    assert!(first.ok && repeat().result == first.result, "{:?}", first.error);
+    rollback(&home, &backup, &dir.path().join("export")).unwrap();
+    upgraded_from_9(&home);
+    let error = repeat().error.unwrap();
+    assert_eq!(error.details["reason"], "needs_ship", "{}", error.message);
+}
+
+/// Every call that changes something is either one 9 can hold the record of, or in [`ANSWERS`]. A new one must choose.
+#[test]
+fn every_call_whose_record_a_rollback_drops_is_known() {
+    let known: std::collections::BTreeSet<&str> = ANSWERS.iter().map(|(_, op)| *op).collect();
+    let nine = [
+        "authority.", "crew.", "narratives.record", "pages.save", "reports.create", "settings.set", "threads.", "voyage.record",
+    ];
+    let rest: Vec<_> = crate::engine::mutating().into_iter().filter(|op| !nine.iter().any(|n| op.starts_with(n))).collect();
+    assert_eq!(rest, known.into_iter().collect::<Vec<_>>());
+}
+
+/// An older Engine removes a report 90 days after it was made, so a rollback raises its limit while any is kept: one
+/// resolved and just short of 90 days would go within seconds, and one of 84 days within the week.
+#[test]
+fn going_back_raises_the_age_limit_while_any_report_is_kept() {
+    const DAY: i64 = 86_400;
+    for (age, later) in [(90 * DAY - 5, 60), (84 * DAY, 7 * DAY), (0, 400 * DAY)] {
+        let (dir, home, backup) = used_home_from_9();
+        calls(&home, "resolve", vec![("reports.resolve", json!({"report": 2, "resolved": true}))]);
+        let now = OffsetDateTime::now_utc().unix_timestamp();
+        Connection::open(home.join(STORE)).unwrap().execute("UPDATE reports SET created_at = ?1", [now - age]).unwrap();
+        let done = rollback(&home, &backup, &dir.path().join("export")).unwrap();
+        assert!(matches!(done, Rollback::RolledBack { records: Records::Kept { age_was: Some(90) }, .. }), "{age}: {done:?}");
+        // What the older Engine's sweep asks.
+        let conn = read_only(&home.join(STORE)).unwrap();
+        let days = crate::settings::read(&conn, REPORT_MAX_AGE_DAYS).unwrap() as i64;
+        let goes = |days: i64| -> u32 {
+            let cutoff = now + later - days * DAY;
+            conn.query_row("SELECT count(*) FROM reports WHERE expired_at IS NULL AND created_at < ?1", [cutoff], |r| r.get(0)).unwrap()
+        };
+        assert_eq!((goes(90), goes(days)), (2, 0), "{age}");
+    }
+}
+
+#[test]
+fn going_back_leaves_the_age_limit_alone_when_no_report_is_kept() {
+    let (dir, home, backup) = used_home_from_9();
+    Connection::open(home.join(STORE)).unwrap().execute("UPDATE reports SET expired_at = 1, expired_note = 'gone'", []).unwrap();
+    let done = rollback(&home, &backup, &dir.path().join("export")).unwrap();
     assert!(matches!(done, Rollback::RolledBack { records: Records::Kept { age_was: None }, .. }), "{done:?}");
 }

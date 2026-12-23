@@ -256,10 +256,41 @@ def across_an_upgrade(old_schema, new_schema):
     with Running(new):
         assert everything() == older, "the second upgrade changed a record"
         assert all(p["arrangement"]["number"] == 0 for p in call("pages.list", {"ship": "demo"}, "owner")["pages"])
-        arrange(page, "older")
+        # The first calls again, under their first keys. Going back took their records, so each must be made again.
+        arrange(page, "before")
+        again = call("pages.read", {"ship": "demo", "page": page}, "owner")["arrangement"]
+        assert again["number"] == 2 and again["archived"], "a repeat was answered as saved and is not"
+        assert call("reports.show", {"report": 1}, "owner")["state"] == "resolved"
+        assert len(call("looks.list", {"ship": "demo"}, "owner")["looks"]) == 1
     print(f"older Engine: ok (schema {old_schema} to {new_schema}, back and up again; every Page, message, Voyage and report read by both)")
     print(killed("the upgrade", f"{work}/older", lambda: ("upgrade",), engines))
     print(killed("the rollback", f"{work}/newer", lambda: ("rollback", "--to", backup(home), "--export", f"{work}/ke"), engines))
+
+
+def aged(age, later):
+    """A resolved report `age` seconds old at the upgrade is still there, with its file, when the older Engine sweeps
+    `later` seconds after going back."""
+    global home
+    home = f"{work}/a{age}"
+    os.mkdir(home)
+
+    def made(at):
+        subprocess.run(["/usr/bin/sqlite3", f"{home}/fleet.sqlite", f"UPDATE reports SET created_at = {int(at)} WHERE number = 1"], check=True)
+
+    with Running(old):
+        call("reports.create", {"note": "Old", "fleet_log": "kept"}, "owner", "first")
+    start = time.time()
+    made(start - age)
+    run("upgrade")
+    with Running(new):
+        call("reports.resolve", {"report": 1, "resolved": True}, "owner", "resolve")
+    run("rollback", "--to", backup(home), "--export", f"{work}/ae{age}")
+    made(start - age - later)
+    with Running(old):
+        # Each create sweeps.
+        call("reports.create", {"note": "New"}, "owner", "second")
+        shown = call("reports.show", {"report": 1}, "owner")
+        assert not shown["expired"] and os.path.isfile(shown["attachments"][0]["path"]), "the older Engine removed a kept report"
 
 
 def timed(pages):
@@ -293,6 +324,9 @@ try:
     else:
         assert 9 <= old_schema < new_schema, "give a checkout at schema 9 or later"
         across_an_upgrade(old_schema, new_schema)
+        aged(90 * 86400 - 60, 120)
+        aged(84 * 86400, 7 * 86400)
+        print("resolved reports of just under 90 days and of 84, a week on: kept by the older Engine")
     if len(sys.argv) == 3:
         timed(int(sys.argv[2]))
 finally:
