@@ -2086,10 +2086,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         text.readOnly = true
         sit.textContent = { accept: 'Accepting…', return: 'Sending back…', answer: 'Recording…' }[action]
         const request = { action, target: sit.dataset.sitting!, [{ accept: 'judgment', return: 'reason', answer: 'answer' }[action]]: words }
-        if (action === 'answer' && place.view === 'sitting') advancing = sit.dataset.sitting
+        if (action === 'answer' && place.view === 'sitting') advancing.add(sit.dataset.sitting!)
+        const about = action === 'answer' ? document.getElementById('q-' + sit.dataset.sitting)?.textContent : viewTitle
         // Nothing was recorded or sent: said here, on the same question, and the form given back as it was.
         const back = (why: unknown) => {
-          advancing = undefined
+          advancing.delete(sit.dataset.sitting!)
           for (const b of others) b.disabled = false
           sit.removeAttribute('aria-disabled')
           text.readOnly = false
@@ -2101,7 +2102,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
           if (now) explain(now)
           const at = document.activeElement, note = document.getElementById(text.id + '-invalid')
           if (now && note && !pane.hidden && (at === document.body || answering(now)?.contains(at))) (why === 'too-long' ? now : note).focus()
-          else say(why === 'too-long' ? invalid.get(text.id)! : 'Not recorded. ' + failed.get(text.id))
+          else say(naming(about, 'Not recorded. ' + (why === 'too-long' ? invalid : failed).get(text.id)))
           if (why !== 'too-long') void observe()
         }
         void port.answer(request).then(ok => { if (ok !== true) back(ok) }).catch(back)
@@ -2244,8 +2245,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const shownSlug = () => lastView?.state === 'ready' ? lastView.voyage.slug : ''
     // The Sitting's list, opened under its one row in a narrow window.
     let unfolded = false
-    // A decision answered in the Sitting, until the Engine says what became of it.
-    let advancing: string | undefined
+    // The decisions answered in the Sitting, until the Engine says what became of each.
+    const advancing = new Set<string>()
+    // An outcome said away from its card names what it is about.
+    const naming = (about: string | null | undefined, text: string) => !about ? text : about + (/[?.!…]$/.test(about) ? ' ' : ': ') + text
     // Explain, Discuss, Clarify and Dismiss under Needs you and on the Sitting's chosen decision:
     // the open panel, what the owner dismissed at which revision, and each panel's draft, all kept
     // per Voyage and item and shared by both places. Held in this view only. Nothing here sends,
@@ -2453,26 +2456,32 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         views.review.hidden = view?.state !== 'ready'
         // An answer pressed in the Sitting: once it is recorded, focus moves to the next open
         // decision, or to "Nothing needs you", and that is said. Anything else that became of
-        // it stays where it is, and focus goes to what the card says of it.
-        const pressed = advancing && view?.state === 'ready' ? view.sitting?.[advancing] : undefined
-        let onward: string | undefined, message = false
-        if (advancing && view?.state === 'ready' && pressed?.state !== 'sending' && pressed?.state !== 'unknown'
-          && (pressed || !view.decisions.some(d => d.entry === advancing))) {
-          if (pressed && place.view === 'sitting' && !pane.hidden && pane.contains(document.activeElement)) {
-            if (pressed.state !== 'recorded') message = place.chosen === advancing
-            else {
-              const next = sittingNext(view)
-              if (next) place = { view: 'sitting', chosen: next }
-              onward = sittingFocus(view, next)
-              const told = document.createElement('div')
-              told.innerHTML = sittingOutcome(view, advancing)
-              // With none left, the answered card stays in view and already reads its outcome,
-              // so it is said to assistive technology only.
-              say(told.textContent ?? '', !next)
-            }
+        // it stays where it is, and focus goes to what the card says of it. When the owner has
+        // gone on to another question, or is writing to the crew, nothing moves and it is only said.
+        let onward: string | undefined, message = false, news: string[] = [], quietly = false
+        if (view?.state === 'ready') for (const entry of advancing) {
+          const pressed = view.sitting?.[entry]
+          if (pressed ? ['sending', 'unknown'].includes(pressed.state) : view.decisions.some(d => d.entry === entry)) continue
+          advancing.delete(entry)
+          if (!pressed || place.view !== 'sitting' || pane.hidden) continue
+          const at = document.activeElement
+          const told = document.createElement('div')
+          told.innerHTML = sittingOutcome(view, entry)
+          const outcome = told.textContent!.trim()
+          if (place.chosen !== entry || at?.matches('[data-talk-field]')) news.push(naming(pressed.question, outcome))
+          else if (!pane.contains(at)) continue
+          else if (pressed.state !== 'recorded') message = true
+          else {
+            const next = sittingNext(view)
+            if (next) place = { view: 'sitting', chosen: next }
+            onward = sittingFocus(view, next)
+            // With none left, the answered card stays in view and already reads its outcome,
+            // so it is said to assistive technology only.
+            news.push(outcome)
+            quietly = !next
           }
-          advancing = undefined
         }
+        if (news.length) say(news.join(' '), quietly && news.length === 1)
         render(view)
         if (onward) document.getElementById(onward)?.focus()
         else if (message) pane.querySelector<HTMLElement>('[data-sitting-card] [data-sitting-state]')?.focus()

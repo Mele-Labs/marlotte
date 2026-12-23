@@ -2,8 +2,8 @@
 // against a staged renderer with its bridges stubbed. Not the packaged Electron build:
 // the press, focus and styles are Chromium's, the bridge and the host are fakes.
 //
-//   B=$(mktemp -d /private/tmp/sitting-press-XXXX) && printf '#!/bin/sh\nexit 2\n' > $B/cli && chmod 700 $B $B/cli && mkdir -m 700 $B/home
-//   node desktop/package.mjs $B/stage stage test journal $B/cli $B/home
+//   B=$(mktemp -d /private/tmp/d21-press-XXXX) && printf '#!/bin/sh\nexit 2\n' > $B/cli && chmod 700 $B $B/cli && mkdir -m 700 $B/home
+//   node desktop/package.mjs $B stage test journal $B/cli $B/home
 //   node workspace/tools/sitting-press.cjs $B/stage/src
 //
 // Prints one line per check and exits 1 if any fails.
@@ -286,6 +286,117 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
         await page.locator('[data-sitting-card] [data-said]').evaluate(x => getComputedStyle(x).userSelect !== 'none'))
       await push(page, no(first)); await page.waitForSelector(record)
       check('refused, then a new plan: back in the field if the plan returns', await page.locator(text).inputValue() === said, await page.locator(text).inputValue())
+      await context.close()
+    })
+    // The owner has gone on to another question when the outcome comes: only said, with its question.
+    const third = { ...ask('ve_11', 'Split the rail?') }, all = [first, other, third]
+    const live = page => page.locator('[data-shortcut-said]').textContent()
+    const answerFirst = async page => { await page.locator('#answer-ve_7-0').check(); await page.locator(record).click() }
+    const choose = async (page, entry) => {
+      const row = page.locator(`[data-choose=${entry}]`)
+      if (!await row.isVisible()) await page.locator('#sitting-fold').click()
+      await row.click(); await page.waitForSelector(`[data-sitting-card][data-decision=${entry}]`)
+    }
+    const kept = page => page.evaluate(() => { const a = document.activeElement
+      return { card: document.querySelector('[data-sitting-card]')?.dataset.decision, focus: a?.id, words: a?.value, ticked: document.querySelectorAll('[data-sitting-card] input:checked:enabled').length } })
+    for (const width of [1440, 390]) for (const at of ['ve_9', 've_11']) for (const [name, now, words] of [
+      ['recorded', deciding([other, third], mine({ state: 'recorded' })), 'Approve this plan? Recorded.'],
+      ['refused', deciding(all, mine({ state: 'refused', reason: 'conflict' })), 'Approve this plan? Not recorded. The Engine refused it. Try again if you still mean it.'],
+      ['a new plan', deciding([outrun, other, third], mine(gone)), /^Approve this plan\? Not recorded\. The plan changed /],
+    ]) await part(`${width} ${name}, writing in ${at}`, async () => {
+      const { page, context } = await open(browser, { width, journal: deciding(all), next: { answer: now } })
+      // A narrow window hides the rail, so the question's own Open is the way in.
+      await page.locator('[data-open-sitting=ve_7] >> visible=true').first().click()
+      await answerFirst(page)
+      await choose(page, at)
+      await page.locator(`#answer-${at}-text`).focus()
+      await page.keyboard.type('Keep')
+      await page.waitForTimeout(1000)
+      const heard = await live(page)
+      await page.keyboard.type(' it')
+      const k = await kept(page)
+      check(`${width} ${name}, writing in ${at}: the card, focus and words stay, and no option is ticked`,
+        k.card === at && k.focus === `answer-${at}-text` && k.words === 'Keep it' && k.ticked === 0, k)
+      check(`${width} ${name}, writing in ${at}: said, with its question`, words instanceof RegExp ? words.test(heard) : heard === words, heard)
+      await context.close()
+    })
+    for (const reply of ['not-saved', 'throw']) await part(`${reply}, on another question`, async () => {
+      const { page, context } = await open(browser, { journal: deciding(all) })
+      await page.evaluate(r => { window.offlineVoyage.answer = () => new Promise((ok, no) => setTimeout(() => r === 'throw' ? no(new Error('no')) : ok(r), 600)) }, reply)
+      await sitting(page)
+      await answerFirst(page)
+      await choose(page, 've_9')
+      await page.locator('#answer-ve_9-text').focus()
+      await page.keyboard.type('Keep')
+      await page.waitForTimeout(800)
+      const heard = await live(page)
+      await page.keyboard.type(' it')
+      const k = await kept(page)
+      check(`${reply}, on another question: nothing moves`, k.card === 've_9' && k.words === 'Keep it' && k.ticked === 0, k)
+      check(`${reply}, on another question: said, with its question`, heard === 'Approve this plan? ' + why[reply], heard)
+      await context.close()
+    })
+    await part('two in flight', async () => {
+      const { page, context } = await open(browser, { journal: deciding(all) })
+      await page.evaluate(() => { window.offlineVoyage.answer = async () => true })
+      await sitting(page)
+      await answerFirst(page)
+      await choose(page, 've_9')
+      await page.locator('#answer-ve_9-0').check(); await page.locator(record).click()
+      const nine = { ...mine({}).ve_7, question: other.question, decision: other, said: 'Yes' }
+      await push(page, deciding([other, third], { ...mine({ state: 'recorded' }), ve_9: { ...nine, state: 'sending' } }))
+      await page.waitForTimeout(80)
+      check('two in flight: the first is said and the second stays', await card(page) === 've_9' && await live(page) === 'Approve this plan? Recorded.', [await card(page), await live(page)])
+      await push(page, deciding([third], { ...mine({ state: 'recorded' }), ve_9: { ...nine, state: 'recorded' } }))
+      await page.waitForTimeout(80)
+      check('two in flight: the second moves on when it is recorded', await card(page) === 've_11' && await live(page) === 'Recorded.', [await card(page), await live(page)])
+      await context.close()
+    })
+    // Clarify under the answered question: words to the crew aren't interrupted either.
+    await part('recorded, writing to the crew', async () => {
+      const { page, context } = await open(browser, { journal: deciding(all), next: { answer: deciding([other, third], mine({ state: 'recorded' })) } })
+      await sitting(page)
+      await answerFirst(page)
+      const clarify = page.locator('[data-sitting-card] button >> text=Clarify')
+      if (await clarify.count()) {
+        await clarify.click()
+        await page.locator('[data-sitting-card] [data-talk-field]').first().focus()
+        await page.keyboard.type('Keep')
+        await page.waitForTimeout(1000)
+        await page.keyboard.type(' it')
+        const k = await kept(page)
+        check('recorded, writing to the crew: nothing is ticked and the card stays', k.card === 've_7' && k.ticked === 0, k)
+        check('recorded, writing to the crew: said, with its question', await live(page) === 'Approve this plan? Recorded.', await live(page))
+      }
+      await context.close()
+    })
+    for (const action of ['accept', 'return']) await part(`${action}, then writing in the Sitting`, async () => {
+      const both = v => ({ ...v, decisions: [first, other] })
+      const { page, context } = await open(browser, { journal: both(offered), next: { [action]: both(after[action]) } })
+      await openStep(page)
+      await page.locator('[data-accept] textarea').fill(said)
+      await page.locator(`[data-accept] button[data-sitting-action=${action}]`).click()
+      await sitting(page)
+      await page.locator(text).focus()
+      await page.keyboard.type('Keep')
+      await page.waitForTimeout(1000)
+      await page.keyboard.type(' it')
+      const k = await kept(page)
+      check(`${action}, then writing in the Sitting: nothing moves`, k.card === 've_7' && k.focus === 'answer-ve_7-text' && k.words === 'Keep it' && k.ticked === 0, k)
+      await context.close()
+    })
+    // The settled line under Needs you reads as a link, and a finger can hit it.
+    for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) await part(`${theme} ${width} settled line`, async () => {
+      const { page, context } = await open(browser, { width, theme, journal: deciding([], mine({ ...gone, reason: 'earlier_recorded' })) })
+      const line = page.locator('[data-settled] button >> visible=true')
+      check(`${theme} ${width}: the settled line is underlined at rest`, (await line.evaluate(b => getComputedStyle(b).textDecorationLine)) === 'underline')
+      if (width === 390) {
+        const row = await page.locator('[data-settled] > li >> visible=true').boundingBox()
+        check(`${theme} ${width}: its row is a 44 px target`, row.height >= 44, row)
+        await page.mouse.click(row.x + row.width - 3, row.y + row.height - 3)
+        await page.waitForTimeout(80)
+        check(`${theme} ${width}: pressing the row's corner opens it`, await card(page).catch(() => null) === 've_7')
+      }
       await context.close()
     })
   } finally { await browser.close() }
