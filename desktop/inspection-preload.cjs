@@ -109,6 +109,14 @@ if (process.argv.includes('--operator-view')) {
       quit: () => crewConsume(JSON.stringify(['quit', '', '', '', null])) ? ipc.invoke('crew-quit') : Promise.resolve(false),
       changed: fn => subscribe('crew-changed', fn),
     }
+    // The owner's own Claude Code sessions. A page can read them. Anything that acts needs a real press
+    // or keystroke in this window a moment before.
+    if (process.argv.includes('--own-sessions')) actions.crew.own = {
+      page: (role, since) => ipc.invoke('own-page', role, since),
+      files: (role, query) => ipc.invoke('own-files', role, query),
+      act: request => request?.action === 'open' || navigator.userActivation.isActive ? ipc.invoke('own-act', request) : Promise.resolve(false),
+      changed: fn => subscribe('own-changed', fn),
+    }
     if (process.argv.includes('--crew-structure')) {
       // Only one role, captured at the trusted press. Never forward a
       // renderer-supplied snapshot, caller, key, Ship or operation.

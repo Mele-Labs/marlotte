@@ -1,0 +1,43 @@
+#!/bin/sh
+# A working session with First mate in the real desktop, main, preload and renderer in a hidden window,
+# beside a disposable Engine.
+#
+#     scripts/heavy scripts/check-conversation /path/to/Electron.app [new folder for pictures]
+#
+# First mate is desktop/tests/fakes/own-claude.cjs, started as the owner's own Claude Code would be: the
+# same launch, arguments and protocol. No provider is called. `OWN_REAL=1 node --test
+# desktop/tests/own-session.cjs` runs the installed Claude Code offline through the same host.
+# It needs macOS, Node, tsc and the crates in the Cargo cache. It uses no network.
+#
+# What a pass does not show: a live model, its login or its cost, or a packaged and signed app.
+set -eu
+[ $# -ge 1 ] && [ -x "$1/Contents/MacOS/Electron" ] && [ ! -e "${2:-/nonexistent}" ] ||
+    { echo "usage: scripts/check-conversation <Electron.app> [new folder for pictures]" >&2; exit 64; }
+root=$(cd "$(dirname "$0")/.." && pwd)
+electron=$(cd "$1" && pwd); shots=${2:-}
+[ -z "$shots" ] || { mkdir "$shots"; shots=$(cd "$shots" && pwd); }
+base=$(mktemp -d /private/tmp/d21-crew-XXXXXX)
+trap 'rm -rf "$base"' EXIT
+trap 'exit 1' HUP INT TERM
+out="$root/target/conversation"
+"$root/scripts/assemble-desktop" build "$base" marlotte "$out"
+"$root/scripts/assemble-desktop" lay "$base" "$out/addon/debug/examples/desktop-enrollment"
+printf '#!%s\nrequire(%s)\n' "$(node -p process.execPath)" "'$root/desktop/tests/fakes/own-claude.cjs'" > "$base/own-claude"
+chmod 700 "$base/own-claude"
+mkdir "$base/work"
+printf 'one\ntwo\nthree\n' > "$base/work/notes.txt"
+git -C "$base/work" init --quiet
+git -C "$base/work" add .
+git -C "$base/work" -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit --quiet --message Start
+cp -Rc "$electron" "$base/Electron.app"
+bridge="$base/Electron.app/Contents/Resources/crew_bridge.node"
+cp "$out/addon/debug/libmarlotte_crew_addon.dylib" "$bridge"
+chmod 600 "$bridge"
+for work in own off; do
+    [ $work = own ] && on="$base/own-claude" || on=
+    CREW_OWN=$on CREW_CLAUDE="$base/launch/claude" CREW_SHIP=marlotte node "$root/desktop/package.mjs" "$base" $work test journal "$out/debug/marlotte" "$base/fixture" "$base/project" >/dev/null
+    stage="$base/$work/src"
+    cp "$root/desktop/tests/fixtures/pages-desktop-main.cjs" "$stage/build-test.cjs"
+    node -e 'const fs = require("fs"), f = process.argv[1]; fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), main: "build-test.cjs", silent: true }))' "$stage/package.json"
+done
+env -i PATH="$PATH" node "$root/desktop/tests/conversation.cjs" "$base/Electron.app/Contents/MacOS/Electron" "$out/debug/marlotte-fleetd" "$base" "$out/addon/debug/examples/desktop-enrollment" $shots

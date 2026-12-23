@@ -1,0 +1,50 @@
+'use strict'
+// Stands in for the provider, on this Mac only, so the real Claude Code can run a turn with no network,
+// login or cost. It answers the same words own-claude.cjs does with the tool calls a model would make.
+const http = require('node:http'), { join } = require('node:path')
+exports.start = async () => {
+  const seen = []
+  const server = http.createServer(async (req, res) => {
+    const parts = []
+    for await (const p of req) parts.push(p)
+    if (!/^\/v1\/messages(\?|$)/.test(req.url)) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"input_tokens":1}') }
+    const body = JSON.parse(Buffer.concat(parts))
+    const said = m => typeof m.content === 'string' ? [m.content] : m.content.filter(b => b.type === 'text').map(b => b.text)
+    const own = body.messages.filter(m => m.role === 'user').flatMap(said).map(t => /\[The owner now says:\]\n([\s\S]*)$/.exec(t)?.[1] ?? t).filter(t => /^(Hello|change notes|make a file|ask me|take your time|what have I said|send a helper|read |cat )/.test(t))
+    const t = (own.at(-1) ?? '').trim(), last = body.messages.findLast(m => m.role === 'user')
+    const results = Array.isArray(last.content) ? last.content.filter(b => b.type === 'tool_result') : []
+    const system = JSON.stringify(body.system), cwd = /Primary working directory: ([^\\"]+)/.exec(system + JSON.stringify(body.messages))?.[1] ?? process.cwd()
+    seen.push(JSON.stringify(body))
+    const file = join(cwd, 'notes.txt'), words = text => [{ type: 'text', text }], use = (name, input) => [{ type: 'tool_use', id: 'toolu_' + seen.length, name, input }]
+    const steps = body.messages.slice(body.messages.findLastIndex(m => m.role === 'user' && said(m).some(x => x.includes(t)))).filter(m => m.role === 'assistant').length
+    const answer = results.map(b => typeof b.content === 'string' ? b.content : JSON.stringify(b.content)).join()
+    let content = words(`You said **${t}**${JSON.stringify(body.messages).includes('"image"') ? ' with 1 picture' : ''}`)
+    if (!body.tools?.length) content = words('ok')
+    else if (t.startsWith('change notes')) content = [use('Read', { file_path: file }), use('Edit', { file_path: file, old_string: 'two', new_string: 'TWO' })][steps] ?? words('That is all.')
+    else if (t.startsWith('make a file')) content = steps ? words('That is all.') : use('Bash', { command: 'touch made && echo made it', description: 'Make a file' })
+    else if (t.startsWith('ask me')) content = steps ? words('You answered ' + answer) : use('AskUserQuestion', { questions: [{ question: 'Who gets a reminder?', header: 'Who', multiSelect: false, options: [{ label: 'Everyone', description: 'Anyone with a class' }, { label: 'Only people who ask', description: 'They turn it on' }] }] })
+    else if (t.startsWith('send a helper')) content = steps ? words('The helper is done.') : use('Agent', { description: 'Change the notes', prompt: 'change notes', subagent_type: 'general-purpose' })
+    else if (t.startsWith('read ')) content = steps ? words('It says ' + answer) : use('Read', { file_path: t.slice(5) })
+    else if (t.startsWith('cat ')) content = steps ? words('It says ' + answer) : use('Bash', { command: t, description: 'Show a file' })
+    else if (t.startsWith('what have I said')) content = words(JSON.stringify(body.messages).includes('<earlier>') ? /<earlier>\n([\s\S]*?)\n<\/earlier>/.exec(body.messages.flatMap(said).join('\n'))[1] : own.map(x => '- ' + x).join('\n'))
+    const slow = t.startsWith('take your time')
+    if (slow) content = words('One thing after another. '.repeat(40))
+    const stop_reason = content[0].type === 'tool_use' ? 'tool_use' : 'end_turn'
+    const message = { id: 'msg_' + seen.length, type: 'message', role: 'assistant', model: body.model, content, stop_reason, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }
+    if (!body.stream) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(message)) }
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    const send = (type, x) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...x })}\n\n`)
+    send('message_start', { message: { ...message, content: [], stop_reason: null } })
+    for (const [index, b] of content.entries()) {
+      send('content_block_start', { index, content_block: b.type === 'text' ? { type: 'text', text: '' } : { ...b, input: {} } })
+      if (b.type === 'text') for (const text of b.text.match(/[\s\S]{1,9}/g)) { send('content_block_delta', { index, delta: { type: 'text_delta', text } }); if (slow) await new Promise(go => setTimeout(go, 40)) }
+      else send('content_block_delta', { index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(b.input) } })
+      send('content_block_stop', { index })
+    }
+    send('message_delta', { delta: { stop_reason, stop_sequence: null }, usage: { output_tokens: 1 } })
+    send('message_stop', {})
+    res.end()
+  })
+  await new Promise(go => server.listen(0, '127.0.0.1', go))
+  return { url: 'http://127.0.0.1:' + server.address().port, seen, close: () => { server.closeAllConnections(); server.close() } }
+}

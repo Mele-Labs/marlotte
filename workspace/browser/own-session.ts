@@ -1,0 +1,283 @@
+// Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
+import { ownAboutHTML, ownBarHTML, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
+
+// The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
+// `place` moves it there. The host gives it a height and nothing else: what was said scrolls inside,
+// and the message box stays at the foot. In the `box` view only the message box shows, until something
+// is sent; then what was said takes the space above it and `started` tells the host.
+export function ownConversation(port: OwnPort, name: string) {
+  const el = document.createElement('article')
+  el.dataset.own = name
+  el.innerHTML = ownBoxHTML(name)
+  const get = <T extends HTMLElement>(s: string) => el.querySelector<T>(s)!
+  const head = get('[data-own-head]'), thread = get('[data-own-thread]'), notice = get('[data-own-notice]'), field = get<HTMLTextAreaElement>('textarea'),
+    picks = get('[data-own-picks]'), offers = get('[data-own-offers]'), pictures = get('[data-own-pictures]'), feedback = get('[data-own-feedback]'),
+    sendButton = get<HTMLButtonElement>('[data-own-act=send]'), stopButton = get<HTMLButtonElement>('[data-own-act=stop]')
+  const items = new Map<string, OwnItem>(), rows = new Map<string, HTMLElement>(), opened = new Set<string>()
+  let started: (() => void) | undefined
+  const scroller = get('[data-own-scroll]'), tag = get('[data-own-about]')
+  let page: OwnPage | undefined, about: OwnAbout | undefined, last = 0, images: string[] = [], pinned = true, reading = false, again = false
+  const shown = () => el.isConnected && !el.closest('[hidden]')
+
+  // The page follows its newest line until the owner scrolls away from it.
+  scroller.addEventListener('scroll', () => { if (shown()) pinned = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 24 }, { passive: true })
+  const follow = () => {
+    if (!pinned || !shown()) return
+    // Scrolled up since, though its event hasn't come yet.
+    if (scroller.scrollTop < Math.min(last, scroller.scrollHeight - scroller.clientHeight) - 1) { pinned = false; return }
+    scroller.scrollTop = scroller.scrollHeight
+    last = scroller.scrollTop
+  }
+
+  new ResizeObserver(follow).observe(scroller)
+
+  const put = (host: HTMLElement, html: string) => { if (host.dataset.drawn === html) return; host.dataset.drawn = html; host.innerHTML = html }
+  // What a helper does is folded under its line. What waits for the owner never is.
+  const above = (i?: OwnItem) => i?.kind === 'tool' && i.parent && i.ask?.state !== 'waiting' ? [...items.values()].find(x => x.kind === 'tool' && x.use === i.parent) : undefined
+  function draw(id: string) {
+    const i = items.get(id)
+    if (!i || !page) return
+    const inner = i.kind === 'tool' ? [...items.values()].filter(x => above(x) === i) : []
+    const t = document.createElement('template')
+    t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x))
+    const next = t.content.firstElementChild as HTMLElement, old = rows.get(id)
+    const held = old?.contains(document.activeElement)
+    if (old) old.replaceWith(next)
+    rows.set(id, next)
+    // The line answered is gone from under the keyboard, so the message box takes it.
+    if (held && !next.querySelector('[data-waiting]')) field.focus({ preventScroll: true })
+  }
+  async function refresh() {
+    if (reading) { again = true; return }
+    reading = true
+    try {
+      do {
+        again = false
+        const next = await port.page(name, page?.rev ?? 0)
+        const before = page?.state
+        page = next
+        const dirty = new Set<string>()
+        for (const i of next.items) {
+          items.set(i.id, i)
+          const parent = above(i)
+          dirty.add(parent?.id ?? i.id)
+          if (parent) { rows.get(i.id)?.remove(); rows.delete(i.id) }
+        }
+        // A message still waiting says what it waits for.
+        if (before !== next.state) for (const i of items.values()) if (i.kind === 'you' && i.queued) dirty.add(i.id)
+        const there = new Set(next.order)
+        for (const id of [...items.keys()]) if (!there.has(id)) { items.delete(id); rows.get(id)?.remove(); rows.delete(id) }
+        for (const id of dirty) draw(id)
+        let at: Element | null = thread.firstElementChild
+        for (const id of next.order) {
+          const row = rows.get(id), i = items.get(id)
+          if (!row || above(i)) continue
+          if (row === at) at = at.nextElementSibling
+          else thread.insertBefore(row, at)
+        }
+        put(head, ownHeadHTML(next))
+        const words = ownNoticeHTML(next)
+        put(notice, words)
+        notice.hidden = !words
+        if (!picks.contains(document.activeElement) || before !== next.state) put(picks, ownBarHTML(next))
+        field.placeholder = next.project ? `Message ${next.title}` : 'Choose a project first'
+        field.setAttribute('aria-label', `Message ${next.title}`)
+        el.dataset.state = next.state
+        controls()
+        follow()
+      } while (again)
+    } finally { reading = false }
+  }
+  const busy = () => !!page && ['starting', 'working', 'waiting'].includes(page.state)
+  function controls() {
+    const words = !!field.value.trim() || images.length > 0
+    sendButton.disabled = !words || !page?.project
+    // One button: Stop while it works, until there are words to send.
+    sendButton.hidden = busy() && !words
+    stopButton.hidden = !busy() || words
+  }
+
+  const refusals: Record<string, string> = { project: 'Choose a project first.', start: 'Not sent. Claude Code isn’t running.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '' }
+  async function act(request: { action: string; [more: string]: unknown }) {
+    let out: Awaited<ReturnType<OwnPort['act']>>
+    try { out = await port.act({ role: name, ...request }) } catch { out = false }
+    feedback.textContent = out && out.ok ? '' : out && out.why ? out.why : out && out.refused !== undefined ? refusals[out.refused] ?? '' : 'That didn’t go through. Try again.'
+    return !!out && !!out.ok
+  }
+  // One press is one answer. The card can be pressed again only if the answer didn't go.
+  async function reply(row: HTMLElement, request: { action: string; [more: string]: unknown }) {
+    const parts = [...row.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input')]
+    for (const x of parts) x.disabled = true
+    if (!await act(request)) for (const x of parts) x.disabled = false
+  }
+  async function send() {
+    const text = field.value, sent = images, open = about
+    if ((!text.trim() && !sent.length) || !page?.project) return
+    pinned = true
+    last = 0
+    if (el.dataset.view === 'box') { el.dataset.view = 'whole'; started?.() }
+    field.value = ''
+    images = []
+    paintPictures()
+    offer()
+    controls()
+    // Words that didn't go come back, before anything typed since.
+    if (await act({ action: 'send', text, images: sent, ...(open ? { about: open } : {}) })) return
+    field.value = [text, field.value].filter(Boolean).join('\n')
+    images = [...sent, ...images]
+    paintPictures()
+    controls()
+  }
+
+  // ---- / for commands and @ for files ----
+  let found: Array<{ value: string; about?: string }> = [], at = 0, from = 0, asking = 0
+  async function offer() {
+    const mine = ++asking, left = field.value.slice(0, field.selectionStart)
+    const slash = /^\/([\w:-]*)$/.exec(left), file = /(?:^|\s)@([^\s@]*)$/.exec(left)
+    let next: typeof found = []
+    if (slash && page) {
+      from = 0
+      const q = slash[1].toLowerCase()
+      next = page.commands.filter(c => c.name.toLowerCase().includes(q)).sort((a, b) => Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q))).slice(0, 12).map(c => ({ value: '/' + c.name, about: c.about }))
+    } else if (file) {
+      from = left.length - file[1].length - 1
+      next = (await port.files(name, file[1]).catch(() => [])).map(f => ({ value: '@' + (f.includes(' ') ? `"${f}"` : f) }))
+    }
+    if (mine !== asking) return
+    found = next
+    at = 0
+    paintOffers()
+  }
+  function paintOffers() {
+    offers.hidden = !found.length
+    offers.replaceChildren(...found.map((f, n) => {
+      const li = document.createElement('li')
+      li.id = `${offers.id}-${n}`
+      li.setAttribute('role', 'option')
+      li.setAttribute('aria-selected', String(n === at))
+      li.append(f.value)
+      if (f.about) { const s = document.createElement('small'); s.textContent = f.about; li.append(s) }
+      li.onmousedown = ev => { ev.preventDefault(); at = n; take() }
+      return li
+    }))
+    if (found.length) { field.setAttribute('aria-activedescendant', `${offers.id}-${at}`); offers.children[at].scrollIntoView({ block: 'nearest' }) }
+    else field.removeAttribute('aria-activedescendant')
+  }
+  function take() {
+    field.setRangeText(found[at].value + ' ', from, field.selectionStart, 'end')
+    found = []
+    paintOffers()
+    controls()
+  }
+
+  // ---- Pictures ----
+  function paintPictures() {
+    pictures.replaceChildren(...images.map((src, n) => {
+      const b = document.createElement('button'), img = document.createElement('img')
+      b.type = 'button'
+      b.setAttribute('aria-label', 'Remove picture ' + (n + 1))
+      img.src = src
+      img.alt = ''
+      b.append(img)
+      b.onclick = () => { images = images.filter((_, i) => i !== n); paintPictures(); controls(); field.focus() }
+      return b
+    }))
+  }
+  function add(files: Iterable<File>) {
+    for (const f of files) if (/^image\/(png|jpeg|gif|webp)$/.test(f.type)) {
+      const r = new FileReader()
+      r.onload = () => { images = [...images, String(r.result)]; paintPictures(); controls(); follow() }
+      r.readAsDataURL(f)
+    }
+  }
+
+  // Its own keys and presses: the crew page around it has others for the same names.
+  el.addEventListener('keydown', ev => {
+    ev.stopPropagation()
+    if (ev.target instanceof HTMLInputElement && ev.key === 'Enter' && ev.target.matches('[data-own-reason]')) {
+      ev.preventDefault()
+      const id = ev.target.closest<HTMLElement>('[data-id]')?.dataset.id, message = ev.target.value
+      if (id && message.trim()) void act({ action: 'answer', id, behavior: 'deny', message })
+      return
+    }
+    if (ev.target !== field) return
+    if (found.length && !ev.isComposing) {
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); at = (at + (ev.key === 'ArrowDown' ? 1 : found.length - 1)) % found.length; return paintOffers() }
+      if (ev.key === 'Tab' || (ev.key === 'Enter' && !ev.shiftKey && field.value.slice(from, field.selectionStart) !== found[at].value)) { ev.preventDefault(); return take() }
+      if (ev.key === 'Escape') { ev.preventDefault(); found = []; return paintOffers() }
+    }
+    if (ev.key === 'Escape' && busy()) { ev.preventDefault(); return void act({ action: 'stop' }) }
+    if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return
+    ev.preventDefault()
+    if (!ev.repeat) void send()
+  })
+  el.addEventListener('input', ev => {
+    ev.stopPropagation()
+    if (ev.target !== field) return
+    controls()
+    follow()
+    void offer()
+  })
+  el.addEventListener('paste', ev => { const files = ev.clipboardData?.files; if (files?.length) { ev.preventDefault(); add(files) } })
+  el.addEventListener('dragover', ev => { if (ev.dataTransfer?.types.includes('Files')) ev.preventDefault() })
+  el.addEventListener('drop', ev => { if (ev.dataTransfer?.files.length) { ev.preventDefault(); add(ev.dataTransfer.files) } })
+  el.addEventListener('submit', ev => ev.preventDefault())
+  el.addEventListener('change', ev => {
+    ev.stopPropagation()
+    const pick = ev.target
+    if (pick instanceof HTMLSelectElement && pick.dataset.ownPick) void act({ action: pick.dataset.ownPick, value: pick.value }).then(ok => { if (!ok) { delete picks.dataset.drawn; if (page) put(picks, ownBarHTML(page)) } })
+  })
+  // Nothing is drawn inside a line until it is opened: some hold a lot.
+  el.addEventListener('click', ev => {
+    ev.stopPropagation()
+    const target = ev.target as Element
+    const summary = target.closest('summary'), row = target.closest<HTMLElement>('[data-id]')
+    if (summary && row) {
+      ev.preventDefault()
+      const id = row.dataset.id!, i = items.get(id)
+      opened.has(id) ? opened.delete(id) : opened.add(id)
+      draw(above(i)?.id ?? id)
+      return el.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"] summary`)?.focus({ preventScroll: true })
+    }
+    const b = target.closest<HTMLButtonElement>('button[data-own-act]:enabled')
+    if (!b) return
+    const action = b.dataset.ownAct!, id = row?.dataset.id
+    if (action === 'about') { say(undefined); return field.focus() }
+    if (action === 'send') return void send()
+    if (action === 'answers' && id) {
+      const i = items.get(id), answers: Record<string, string> = {}
+      const all = i?.kind === 'tool' && Array.isArray(i.input.questions) ? i.input.questions as Array<{ question: string }> : []
+      row!.querySelectorAll('fieldset').forEach((f, n) => {
+        const picked = [...f.querySelectorAll<HTMLInputElement>('input:checked')].map(x => x.value), own = f.querySelector<HTMLInputElement>('[data-own-other]')!.value.trim()
+        if (own) picked.push(own)
+        if (picked.length) answers[all[n].question] = picked.join(', ')
+      })
+      if (Object.keys(answers).length < all.length) { feedback.textContent = 'Answer each question, or choose Skip.'; return }
+      return void reply(row!, { action: 'answer', id, behavior: 'allow', answers })
+    }
+    if (['allow', 'always', 'deny'].includes(action) && id) return void reply(row!, { action: 'answer', id, behavior: action, message: row!.querySelector<HTMLInputElement>('[data-own-reason]')?.value })
+    void act({ action }).then(() => { if (action === 'project') field.focus() })
+  })
+  port.changed(() => { if (shown()) void refresh() })
+  const show = async () => { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) }
+  function say(next?: OwnAbout) { about = next; tag.innerHTML = next ? ownAboutHTML(next, true) : '' }
+  return {
+    el,
+    place(host: HTMLElement, view: 'whole' | 'box' = 'whole', then?: () => void) {
+      started = then
+      el.dataset.view = view
+      if (el.parentElement === host) return
+      host.replaceChildren(el)
+      last = 0
+      void show()
+    },
+    // Ready to write in, about something if it is given. Words already there are kept, below the new ones.
+    start({ text, about }: { text?: string; about?: OwnAbout } = {}) {
+      if (about) say(about)
+      if (text) field.value = [text, field.value].filter(Boolean).join('\n')
+      controls()
+      field.focus()
+      field.setSelectionRange(field.value.length, field.value.length)
+    },
+  }
+}
