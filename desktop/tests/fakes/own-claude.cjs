@@ -13,7 +13,7 @@ const session = arg('--resume') ?? randomUUID()
 if (arg('--resume') && !fs.existsSync(memory(session))) { process.stderr.write(`No conversation found with session ID: ${session}\n`); process.exit(1) }
 if (arg('--worktree')) {
   const dir = join(fs.realpathSync(process.cwd()), '.claude/worktrees', arg('--worktree'))
-  execFileSync('/usr/bin/git', ['worktree', 'add', '-q', '-b', 'worktree-' + arg('--worktree'), dir], { stdio: 'ignore' })
+  if (!fs.existsSync(dir)) execFileSync('/usr/bin/git', ['worktree', 'add', '-q', '-b', 'worktree-' + arg('--worktree'), dir], { stdio: 'ignore' })
   process.chdir(dir)
 }
 let settings = {}
@@ -21,9 +21,9 @@ try { settings = JSON.parse(fs.readFileSync(join(process.env.HOME, '.claude/sett
 let mode = arg('--permission-mode') ?? settings.permissions?.defaultMode ?? 'default', model = arg('--model') ?? 'default'
 const heard = arg('--resume') ? JSON.parse(fs.readFileSync(memory(session), 'utf8')) : []
 const rules = new Set(), asked = new Map()
-let stopped = false, n = 0
+let stopped = false, n = 0, helper = null
 const row = x => ({ ...x, session_id: session, uuid: randomUUID() })
-const assistant = content => say(row({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', content: [content] } }))
+const assistant = content => say(row({ type: 'assistant', parent_tool_use_id: helper, message: { role: 'assistant', content: [content] } }))
 async function words(text, slow) {
   const parts = text.match(/[\s\S]{1,9}/g) ?? []
   for (const part of parts) {
@@ -36,7 +36,7 @@ async function words(text, slow) {
 async function tool(name, input, { suggestions, run, free }) {
   const id = `toolu_${++n}`
   assistant({ type: 'tool_use', id, name, input })
-  const result = (content, more, error) => say(row({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(error ? { is_error: true } : {}) }] }, tool_use_result: more ?? content }))
+  const result = (content, more, error) => say(row({ type: 'user', parent_tool_use_id: helper, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(error ? { is_error: true } : {}) }] }, tool_use_result: more ?? content }))
   if (!free?.()) {
     const request_id = randomUUID()
     const answer = new Promise(go => asked.set(request_id, go))
@@ -52,6 +52,14 @@ async function tool(name, input, { suggestions, run, free }) {
   try { const [content, more] = await run(input); result(content, more); return content } catch (error) { result(error.message, undefined, true) }
 }
 const EDITS = [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }]
+async function edit() {
+  const file = resolve('notes.txt')
+  await tool('Read', { file_path: file }, { free: () => true, run: () => [fs.readFileSync(file, 'utf8')] })
+  await tool('Edit', { file_path: file, old_string: 'two', new_string: 'TWO' }, { suggestions: EDITS, free: () => mode === 'acceptEdits', run: () => {
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('two', 'TWO'))
+    return ['Updated', { filePath: file, structuredPatch: [{ oldStart: 1, oldLines: 3, newStart: 1, newLines: 3, lines: [' one', '-two', '+TWO', ' three'] }] }]
+  } })
+}
 async function turn(content) {
   const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : content
   let t = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
@@ -62,13 +70,16 @@ async function turn(content) {
   fs.mkdirSync(dirname(memory(session)), { recursive: true })
   fs.writeFileSync(memory(session), JSON.stringify(heard))
   say(row({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Edit', 'Read'], mcp_servers: [], model, permissionMode: mode }))
-  if (/^change notes/.test(t)) {
-    const file = resolve('notes.txt')
-    await tool('Read', { file_path: file }, { free: () => true, run: () => [fs.readFileSync(file, 'utf8')] })
-    await tool('Edit', { file_path: file, old_string: 'two', new_string: 'TWO' }, { suggestions: EDITS, free: () => mode === 'acceptEdits', run: () => {
-      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('two', 'TWO'))
-      return ['Updated', { filePath: file, structuredPatch: [{ oldStart: 1, oldLines: 3, newStart: 1, newLines: 3, lines: [' one', '-two', '+TWO', ' three'] }] }]
+  if (/^send a helper/.test(t)) {
+    await tool('Agent', { description: 'Change the notes', prompt: 'change notes', subagent_type: 'general-purpose' }, { free: () => true, run: async () => {
+      helper = `toolu_${n}`
+      await edit()
+      helper = null
+      return ['Changed']
     } })
+    await words('The helper is done.')
+  } else if (/^change notes/.test(t)) {
+    await edit()
     if (!stopped) await words('That is all.')
   } else if (/^make a file/.test(t)) {
     const command = 'touch made && echo made it'

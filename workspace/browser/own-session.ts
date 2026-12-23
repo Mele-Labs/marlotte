@@ -1,7 +1,11 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
-import { ownBarHTML, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
+import { ownAboutHTML, ownBarHTML, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
 
-export function ownConversation(port: OwnPort, name: string, scroller: HTMLElement) {
+// The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
+// `place` moves it there. The host gives it a height and nothing else: what was said scrolls inside,
+// and the message box stays at the foot. In the `box` view only the message box shows, until something
+// is sent; then what was said takes the space above it and `started` tells the host.
+export function ownConversation(port: OwnPort, name: string) {
   const el = document.createElement('article')
   el.dataset.own = name
   el.innerHTML = ownBoxHTML(name)
@@ -10,20 +14,30 @@ export function ownConversation(port: OwnPort, name: string, scroller: HTMLEleme
     picks = get('[data-own-picks]'), offers = get('[data-own-offers]'), pictures = get('[data-own-pictures]'), feedback = get('[data-own-feedback]'),
     sendButton = get<HTMLButtonElement>('[data-own-act=send]'), stopButton = get<HTMLButtonElement>('[data-own-act=stop]')
   const items = new Map<string, OwnItem>(), rows = new Map<string, HTMLElement>(), opened = new Set<string>()
-  let page: OwnPage | undefined, images: string[] = [], pinned = true, reading = false, again = false
+  let started: (() => void) | undefined
+  const scroller = get('[data-own-scroll]'), tag = get('[data-own-about]')
+  let page: OwnPage | undefined, about: OwnAbout | undefined, last = 0, images: string[] = [], pinned = true, reading = false, again = false
   const shown = () => el.isConnected && !el.closest('[hidden]')
 
   // The page follows its newest line until the owner scrolls away from it.
   scroller.addEventListener('scroll', () => { if (shown()) pinned = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 24 }, { passive: true })
-  const follow = () => { if (pinned && shown()) scroller.scrollTop = scroller.scrollHeight }
+  const follow = () => {
+    if (!pinned || !shown()) return
+    // Scrolled up since, though its event hasn't come yet.
+    if (scroller.scrollTop < Math.min(last, scroller.scrollHeight - scroller.clientHeight) - 1) { pinned = false; return }
+    scroller.scrollTop = scroller.scrollHeight
+    last = scroller.scrollTop
+  }
 
   new ResizeObserver(follow).observe(scroller)
 
   const put = (host: HTMLElement, html: string) => { if (host.dataset.drawn === html) return; host.dataset.drawn = html; host.innerHTML = html }
+  // What a helper does is folded under its line. What waits for the owner never is.
+  const above = (i?: OwnItem) => i?.kind === 'tool' && i.parent && i.ask?.state !== 'waiting' ? [...items.values()].find(x => x.kind === 'tool' && x.use === i.parent) : undefined
   function draw(id: string) {
     const i = items.get(id)
     if (!i || !page) return
-    const inner = i.kind === 'tool' ? [...items.values()].filter(x => x.kind === 'tool' && x.parent === i.use) : []
+    const inner = i.kind === 'tool' ? [...items.values()].filter(x => above(x) === i) : []
     const t = document.createElement('template')
     t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x))
     const next = t.content.firstElementChild as HTMLElement, old = rows.get(id)
@@ -45,8 +59,9 @@ export function ownConversation(port: OwnPort, name: string, scroller: HTMLEleme
         const dirty = new Set<string>()
         for (const i of next.items) {
           items.set(i.id, i)
-          const parent = i.kind === 'tool' && i.parent ? [...items.values()].find(x => x.kind === 'tool' && x.use === i.parent) : undefined
+          const parent = above(i)
           dirty.add(parent?.id ?? i.id)
+          if (parent) { rows.get(i.id)?.remove(); rows.delete(i.id) }
         }
         // A message still waiting says what it waits for.
         if (before !== next.state) for (const i of items.values()) if (i.kind === 'you' && i.queued) dirty.add(i.id)
@@ -56,7 +71,7 @@ export function ownConversation(port: OwnPort, name: string, scroller: HTMLEleme
         let at: Element | null = thread.firstElementChild
         for (const id of next.order) {
           const row = rows.get(id), i = items.get(id)
-          if (!row || (i?.kind === 'tool' && i.parent)) continue
+          if (!row || above(i)) continue
           if (row === at) at = at.nextElementSibling
           else thread.insertBefore(row, at)
         }
@@ -89,17 +104,25 @@ export function ownConversation(port: OwnPort, name: string, scroller: HTMLEleme
     feedback.textContent = out && out.ok ? '' : out && out.why ? out.why : out && out.refused !== undefined ? refusals[out.refused] ?? '' : 'That didn’t go through. Try again.'
     return !!out && !!out.ok
   }
+  // One press is one answer. The card can be pressed again only if the answer didn't go.
+  async function reply(row: HTMLElement, request: { action: string; [more: string]: unknown }) {
+    const parts = [...row.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input')]
+    for (const x of parts) x.disabled = true
+    if (!await act(request)) for (const x of parts) x.disabled = false
+  }
   async function send() {
-    const text = field.value, sent = images
+    const text = field.value, sent = images, open = about
     if ((!text.trim() && !sent.length) || !page?.project) return
     pinned = true
+    last = 0
+    if (el.dataset.view === 'box') { el.dataset.view = 'whole'; started?.() }
     field.value = ''
     images = []
     paintPictures()
     offer()
     controls()
     // Words that didn't go come back, before anything typed since.
-    if (await act({ action: 'send', text, images: sent })) return
+    if (await act({ action: 'send', text, images: sent, ...(open ? { about: open } : {}) })) return
     field.value = [text, field.value].filter(Boolean).join('\n')
     images = [...sent, ...images]
     paintPictures()
@@ -213,13 +236,13 @@ export function ownConversation(port: OwnPort, name: string, scroller: HTMLEleme
       ev.preventDefault()
       const id = row.dataset.id!, i = items.get(id)
       opened.has(id) ? opened.delete(id) : opened.add(id)
-      const parent = i?.kind === 'tool' && i.parent ? [...items.values()].find(x => x.kind === 'tool' && x.use === i.parent) : undefined
-      draw(parent?.id ?? id)
+      draw(above(i)?.id ?? id)
       return el.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"] summary`)?.focus({ preventScroll: true })
     }
     const b = target.closest<HTMLButtonElement>('button[data-own-act]:enabled')
     if (!b) return
     const action = b.dataset.ownAct!, id = row?.dataset.id
+    if (action === 'about') { say(undefined); return field.focus() }
     if (action === 'send') return void send()
     if (action === 'answers' && id) {
       const i = items.get(id), answers: Record<string, string> = {}
@@ -230,16 +253,31 @@ export function ownConversation(port: OwnPort, name: string, scroller: HTMLEleme
         if (picked.length) answers[all[n].question] = picked.join(', ')
       })
       if (Object.keys(answers).length < all.length) { feedback.textContent = 'Answer each question, or choose Skip.'; return }
-      return void act({ action: 'answer', id, behavior: 'allow', answers })
+      return void reply(row!, { action: 'answer', id, behavior: 'allow', answers })
     }
-    if (['allow', 'always', 'deny'].includes(action) && id) return void act({ action: 'answer', id, behavior: action, message: row!.querySelector<HTMLInputElement>('[data-own-reason]')?.value })
+    if (['allow', 'always', 'deny'].includes(action) && id) return void reply(row!, { action: 'answer', id, behavior: action, message: row!.querySelector<HTMLInputElement>('[data-own-reason]')?.value })
     void act({ action }).then(() => { if (action === 'project') field.focus() })
   })
   port.changed(() => { if (shown()) void refresh() })
+  const show = async () => { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) }
+  function say(next?: OwnAbout) { about = next; tag.innerHTML = next ? ownAboutHTML(next, true) : '' }
   return {
     el,
-    // Shown: what changed while it was away is read, and the session is there to talk to.
-    async show() { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) },
-    write(text: string) { field.value = text; controls(); field.focus() },
+    place(host: HTMLElement, view: 'whole' | 'box' = 'whole', then?: () => void) {
+      started = then
+      el.dataset.view = view
+      if (el.parentElement === host) return
+      host.replaceChildren(el)
+      last = 0
+      void show()
+    },
+    // Ready to write in, about something if it is given. Words already there are kept, below the new ones.
+    start({ text, about }: { text?: string; about?: OwnAbout } = {}) {
+      if (about) say(about)
+      if (text) field.value = [text, field.value].filter(Boolean).join('\n')
+      controls()
+      field.focus()
+      field.setSelectionRange(field.value.length, field.value.length)
+    },
   }
 }

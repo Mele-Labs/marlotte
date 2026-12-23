@@ -17,6 +17,7 @@ import type { WorkView } from '../application/assignment'
 import { assignmentHTML, disposableScope, headline, running } from '../components/assignment'
 import { frame } from '../components/desktop'
 import { ownListHTML, type OwnPort } from '../components/own-session'
+import type { OwnAbout } from '../components/own-session'
 import { ownConversation } from './own-session'
 import { conversation, type Conversation } from '../application/turn'
 import type { Question, Snapshot, ComposerDraft } from '../application/turn'
@@ -3788,7 +3789,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // The owner's own sessions draw themselves. Each keeps its place and unsent words while the app is open.
   const talks = new Map<string, ReturnType<typeof ownConversation>>()
   const talk = (name: string) => {
-    if (!talks.has(name)) talks.set(name, ownConversation(port!.own!, name, main))
+    if (!talks.has(name)) talks.set(name, ownConversation(port!.own!, name))
     return talks.get(name)!
   }
   page.addEventListener('click', ev => {
@@ -3799,9 +3800,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (pane.hidden) return
     const r = role()
     if (r?.own && port!.own) {
-      const { el, show } = talk(r.name)
-      if (pane.firstElementChild !== el) { pane.replaceChildren(el); void show() }
-      return
+      return talk(r.name).place(pane)
     }
     if (chosen === '@chart' && chart) {
       if (!pane.contains(chart.page)) { pane.append(chart.page); chart.load() }
@@ -4091,7 +4090,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
         // Said from Home: the conversation is where the answer comes, and where words that didn't go wait.
         const went = out && out.ok
         if (went) { drafts.set(key, ''); field.value = '' }
-        return void visit(name).then(() => { if (!went) { talk(name).write(text); drafts.set(key, '') } })
+        return void visit(name).then(() => { if (!went) { talk(name).start({ text }); drafts.set(key, '') } })
       }
       if (key === draftKey(name)) sent(name, key, out, (edits.get(key) ?? 0) !== edit)
       // Only the words that went: any typed meanwhile, here or after a switch
@@ -4260,7 +4259,16 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const off = port.changed(() => void refresh())
   window.addEventListener('pagehide', () => off(), { once: true })
   void refresh()
-  return { visible: () => !pane.hidden, focus: () => pane.focus(), quit, leave, contact, setup, voyage, home: paintHome, snapshot: () => view }
+  // For the owner's own sessions. `place` shows one in any element; `start` opens it on their page, unless
+  // it is already on screen, ready to write in.
+  const ownRole = (name: string) => !!port?.own && !!role(name)?.own
+  const place = (name: string, host: HTMLElement, sized?: 'whole' | 'box', started?: () => void) => ownRole(name) && (talk(name).place(host, sized, started), true)
+  async function start(name = firstMate, given: { text?: string; about?: OwnAbout } = {}) {
+    if (!ownRole(name)) return void await visit(name)
+    if (!talk(name).el.getClientRects().length) await visit(name)
+    talk(name).start(given)
+  }
+  return { visible: () => !pane.hidden, focus: () => pane.focus(), quit, leave, contact, setup, voyage, home: paintHome, snapshot: () => view, place, start }
 }
 
 // Crew structure editor.
