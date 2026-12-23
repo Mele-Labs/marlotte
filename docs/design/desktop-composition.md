@@ -165,6 +165,8 @@ Every section `journalHTML` draws today keeps a place. Nothing that reports stat
 
 ## Home and Voyage briefing (version 28)
 
+The message box, a Voyage's columns and where its views are chosen changed on 23 Dec 2026. The notes at the head of [`home-briefing`](design-ledger.md#home-briefing), [`voyage-overview-briefing`](design-ledger.md#voyage-overview-briefing) and [`sitting-in-rail`](design-ledger.md#sitting-in-rail) win over the text below.
+
 From [ledger version 28](design-ledger.md#the-briefing-version-28). First mate owns the narrative and the Engine owns the facts. The app never writes First mate's sentence, a recommendation or an outcome. Each part below shows only once the Engine records what it needs ([what the briefing needs](#what-the-briefing-needs-from-the-engine)). Until then, leave the part out or keep today's section in its place. Never fill a part from fixtures.
 
 References: the `v28-*` renders in [references/desktop/](references/desktop/), simulated captures of the UX Principal's mock. They show composition, type and states, not data.

@@ -32,7 +32,7 @@ async function session(name, picks = project) {
   await ready
   const dir = path.join(base, 'host-' + name)
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const s = open({ dir, program, key }, { changed() {}, pick: async () => picks })
+  const s = open({ dir, program, key }, { changed() {}, pick: async () => typeof picks === 'function' ? picks() : picks })
   all.push(s)
   const me = {
     s, dir, page: () => s.page('first-mate'), act: (action, more) => s.act({ role: 'first-mate', action, ...more }), say: (text, more) => s.act({ role: 'first-mate', action: 'send', text, ...more }),
@@ -167,8 +167,49 @@ test('the conversation and its memory outlive the app, and a session Claude Code
   const anew = await session('restart')
   assert.deepEqual(await anew.say('what have I said'), { ok: true })
   await anew.idle()
+  assert.equal(anew.page().folder, folder) // and what was made there
   assert.ok(anew.page().items.some(i => i.event === 'recalled'))
   assert.match(anew.last(), /Hello/)
+})
+
+test('a copy opened and never used is used the next time', { timeout: 60_000 }, async () => {
+  const copies = () => git('worktree', 'list').trim().split('\n').length, before = copies()
+  for (let n = 0; n < 2; n++) {
+    const me = await session('unused')
+    if (!n) await me.act('project')
+    assert.deepEqual(await me.act('open'), { ok: true })
+    await me.s.close()
+    assert.equal(copies(), before + 1)
+  }
+  const me = await session('unused')
+  await me.say('Hello')
+  await me.idle()
+  assert.equal(copies(), before + 1)
+  await me.act('new')
+  await me.say('Hello')
+  await me.idle()
+  assert.equal(copies(), before + 2)
+})
+
+test('another project, or a new session, starts afresh', { timeout: 60_000 }, async () => {
+  const other = path.join(base, 'other')
+  fs.mkdirSync(other)
+  let picks = project
+  const me = await session('afresh', () => picks)
+  await me.act('project')
+  await me.act('open')
+  picks = other
+  assert.deepEqual(await me.act('project'), { ok: true })
+  await me.say('Hello')
+  await me.idle()
+  assert.equal(me.page().folder, other) // no git there, so no copy
+  await me.act('new')
+  await me.s.close()
+  const back = await session('afresh', () => picks)
+  await back.say('what have I said')
+  await back.idle()
+  assert.doesNotMatch(back.last(), /Hello/)
+  assert.ok(back.page().items.some(i => i.text === 'Hello')) // still there to read
 })
 
 test('a history that can’t be read is set aside, and a long one is moved, never dropped', async () => {
@@ -220,6 +261,17 @@ test('Claude Code’s own commands answer below the words that asked', { timeout
   assert.match(items[1].text, /Context Usage/)
 })
 
+test('First mate is told what the owner has open', { timeout: 60_000 }, async () => {
+  const me = await session('about')
+  await me.act('project')
+  await me.say('Hello', { about: { kind: 'Page', id: 'p-1', name: 'Reminders\n"now"', more: 1 } })
+  await me.idle()
+  assert.deepEqual([me.page().items[0].text, me.page().items[0].about], ['Hello', { kind: 'Page', id: 'p-1', name: 'Reminders\n"now"' }])
+  if (real) assert.ok(provider.seen.some(x => x.includes(JSON.stringify('the owner has the Page "Reminders\\n\\"now\\"" open, id "p-1"').slice(1, -1))))
+  else assert.match(me.last(), /the owner has the Page "Reminders\\n\\"now\\"" open, id "p-1"/)
+  await assert.rejects(me.say('Hello', { about: { kind: 'Thing', id: 'p-1', name: 'x' } }))
+})
+
 test('@ offers the project’s files', { timeout: 60_000 }, async () => {
   const me = await session('files')
   await me.act('project')
@@ -229,6 +281,20 @@ test('@ offers the project’s files', { timeout: 60_000 }, async () => {
   await me.idle()
   assert.equal(me.last(), 'You said **Hello** with 1 picture')
   await assert.rejects(me.say('Hello', { images: ['file:///etc/passwd'] }))
+})
+
+test('a helper’s work shows under it, and what it asks is answered the same way', { timeout: 60_000 }, async () => {
+  const me = await session('helper')
+  await me.act('project')
+  await me.say('send a helper')
+  const ask = await me.asks()
+  assert.equal(ask.name, 'Edit')
+  await me.act('answer', { id: ask.id, behavior: 'allow' })
+  await me.until('the helper to end', p => p.state === 'idle' && p.items.some(i => i.text === 'The helper is done.') && p)
+  await wait(500)
+  const tools = me.page().items.filter(i => i.kind === 'tool'), helper = tools.find(i => i.name === 'Agent')
+  assert.deepEqual(tools.map(i => [i.name, i.parent === helper.use, !!i.running, !!i.error]), [['Agent', false, false, false], ['Read', true, false, false], ['Edit', true, false, false]])
+  assert.match(fs.readFileSync(path.join(me.page().folder, 'notes.txt'), 'utf8'), /TWO/)
 })
 
 test('the file tools can’t read the Engine’s owner key', { timeout: 60_000, skip: !real && 'needs the real program' }, async () => {

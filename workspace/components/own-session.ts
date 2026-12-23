@@ -9,7 +9,7 @@ export type OwnQuestion = { question: string; header?: string; multiSelect?: boo
 type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; why?: string; path?: string; always?: string; said?: string }
 type Input = Record<string, unknown>
 export type OwnItem = { id: string; at: string; rev: number } & (
-  | { kind: 'you'; text: string; queued?: boolean; unsent?: boolean; images?: string[]; pictures?: number }
+  | { kind: 'you'; text: string; about?: OwnAbout; queued?: boolean; unsent?: boolean; images?: string[]; pictures?: number }
   | { kind: 'role'; text: string; writing?: boolean }
   | { kind: 'note'; text: string }
   | { kind: 'event'; event: string; text?: string }
@@ -22,6 +22,8 @@ export type OwnPage = {
   mode?: string; modes: string[]; model: string; models: Array<{ value: string; name: string; about?: string }>; commands: Array<{ name: string; about?: string; hint?: string }>
   order: string[]; items: OwnItem[]
 }
+// What the owner has open beside the conversation. First mate is told its name and id.
+export type OwnAbout = { kind: 'Mission' | 'Voyage' | 'Page' | 'Decision'; id: string; name: string }
 export type OwnPort = {
   page(role: string, since?: number): Promise<OwnPage>
   files(role: string, query: string): Promise<string[]>
@@ -123,7 +125,7 @@ function eventWords(i: { event: string; text?: string }, title: string): string 
 export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: OwnItem[] = [], isOpen: (id: string) => boolean = () => false): string {
   const li = (kind: string, html: string, extra = '') => `<li data-own-item="${kind}" data-id="${e(i.id)}"${extra}>${html}</li>`
   switch (i.kind) {
-    case 'you': return li('you', `<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${i.pictures ? `<small>${i.pictures === 1 ? 'A picture' : i.pictures + ' pictures'}</small>` : ''}${e(i.text)}</div>`
+    case 'you': return li('you', `${i.about ? ownAboutHTML(i.about) : ''}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${i.pictures ? `<small>${i.pictures === 1 ? 'A picture' : i.pictures + ' pictures'}</small>` : ''}${e(i.text)}</div>`
       + (i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : 'Sending'}</small>` : i.unsent ? '<small>Not sent</small>' : ''))
     case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${messageBody(i.text)}</div>`)
     case 'note': return li('note', `<pre tabindex="0">${e(i.text)}</pre>`)
@@ -184,8 +186,9 @@ export function ownListHTML(roles: readonly CrewRole[]): string {
 }
 
 // The page before anything is read: where each part goes.
-export const ownBoxHTML = (name: string) => '<div data-own-head></div><ol data-own-thread role="log" aria-label="Conversation"></ol><section data-own-notice hidden></section>'
-  + `<form data-own-box><ul data-own-offers role="listbox" id="own-offers-${e(name)}" aria-label="Suggestions" hidden></ul><div data-own-pictures></div>`
+export const ownAboutHTML = (a: OwnAbout, remove = false) => `<span data-about>${e(a.kind)} <b>${e(a.name)}</b>${remove ? `<button type="button" data-own-act="about" aria-label="Don’t mention ${e(a.name)}">${icon('close')}</button>` : ''}</span>`
+export const ownBoxHTML = (name: string) => '<div data-own-scroll><div data-own-head></div><ol data-own-thread role="log" aria-label="Conversation"></ol><section data-own-notice hidden></section></div>'
+  + `<form data-own-box><ul data-own-offers role="listbox" id="own-offers-${e(name)}" aria-label="Suggestions" hidden></ul><div data-own-about></div><div data-own-pictures></div>`
   + `<textarea rows="1" data-crew-composer="${e(name)}" aria-controls="own-offers-${e(name)}" aria-autocomplete="list"></textarea>`
   + `<div data-own-bar><div data-own-picks></div><button type="button" data-own-act="stop" aria-label="Stop">${icon('stop')}</button><button type="button" data-own-act="send" class="primary" aria-label="Send">${icon('send')}</button></div>`
   + '<p data-own-feedback role="status"></p></form>'

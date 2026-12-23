@@ -24,17 +24,32 @@ const list = [v('harbor', 'Harbor charts', 'mission:sea', { started: true, missi
 const team = { state: 'ready', login: 'shared', roles: [crewRole('first-mate', 'First mate', 'idle', { running: true }), crewRole('engine-builder', 'Engine builder', 'working', { busy: true, running: true, composer: 'busy' })] }
 const nobody = { state: 'none', roles: [] }
 const dirs = []
+// The owner's own session with First mate, faked: what it says back waits for `__reply`.
+const ownSession = () => {
+  const heard = [], at = new Date().toISOString(), pg = { rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: at, stopping: false, sample: false, project: '/Users/me/harbor', name_of_project: 'harbor', folder: '/Users/me/harbor', copy: true, session: true,
+    mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Default' }], commands: [], items: [] }
+  const put = (i, state) => {
+    pg.items.push({ at, rev: ++pg.rev, ...i }); pg.state = state
+    const mate = window.__press.crew.roles.find(x => x.name === 'first-mate')
+    Object.assign(mate, { thread: pg.items.map(({ kind, text }) => ({ kind, text, at })), status: state, busy: state !== 'idle' })
+    window.__press.setCrew({ ...window.__press.crew }); heard.forEach(f => f())
+  }
+  window.__reply = text => put({ id: 'r', kind: 'role', text }, 'idle')
+  window.offlineVoyage.crew = { ...window.offlineVoyage.crew, own: { files: async () => [], changed: f => { heard.push(f); return () => {} },
+    page: async (_, since = 0) => structuredClone({ ...pg, order: pg.items.map(i => i.id), items: pg.items.filter(i => i.rev > since) }),
+    act: async a => { if (a.action === 'send') put({ id: 'y', kind: 'you', text: a.text }, 'working'); return { ok: true } } } }
+}
 
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true })
-  const visit = async ({ width = 1440, theme = 'midnight', work = true, crew = work ? team : nobody, records = { state: 'ready', read: ago(0), voyages: work ? [harbor, flags] : [] }, write } = {}) => {
+  const visit = async ({ width = 1440, theme = 'midnight', work = true, crew = work ? team : nobody, records = { state: 'ready', read: ago(0), voyages: work ? [harbor, flags] : [] }, write, own } = {}) => {
     const engine = pagesEngine('demo', 9), hostDir = fs.mkdtempSync(path.join(os.tmpdir(), 'palette-press-'))
     fs.chmodSync(hostDir, 0o700); dirs.push(hostDir)
     const host = pagesHost({ native: engine.native, ship: 'demo', hostDir, submit: w => w(), check() {}, stopped: () => false })
     if (work) { engine.clock = Date.now() - 30 * 3600e3; engine.write('Pricing', 'Free for one lantern.'); engine.write('Reading list', 'Celestial navigation') }
     write?.(host)
     const names = { list: host.list, read: host.page, draft: host.draft, keep: host.keep, discard: host.discard, 'use-saved': host.useSaved, save: host.save }
-    const { page, context } = await open(browser, { width, height: width < 700 ? 844 : 900, theme, journal: work ? showing(list, 'flags') : { state: 'empty' }, crew, records,
+    const { page, context } = await open(own ? { newContext: async o => { const c = await browser.newContext(o), add = c.addInitScript.bind(c); c.addInitScript = async (...a) => { await add(...a); await add(ownSession) }; return c } } : browser, { width, height: width < 700 ? 844 : 900, theme, journal: work ? showing(list, 'flags') : { state: 'empty' }, crew, records,
       pages: (n, ...a) => names[n]({}, ...a.map(x => x ?? undefined)) })
     // The app's own rule (inspection-preload.cjs): a Voyage opens only inside a trusted press of its button.
     await page.evaluate(() => {
@@ -101,7 +116,7 @@ const dirs = []
     // Home and the sidebar.
     s = await visit({ write: draft })
     const order = await s.page.evaluate(() => [...document.querySelectorAll('[data-home-ask], [data-home-work], [data-home-pages]')].map(x => Object.keys(x.dataset)[0]).join())
-    check('Home puts First mate’s box, then the work, then Pages', order === 'homeAsk,homeWork,homePages', order)
+    check('Home shows the work, then Pages, with First mate’s box at the foot', order === 'homeWork,homePages,homeAsk', order)
     const home = await s.page.locator('[data-home-work]').innerText()
     check('Home shows each Mission and Voyage, and New Voyage beside them', ['Sea room', 'Harbor charts', 'Signal flags', 'New Voyage'].every(t => home.includes(t)), home)
     await s.page.locator('[data-home-work] [data-slug=harbor]').click(); await s.page.waitForTimeout(200)
@@ -130,6 +145,25 @@ const dirs = []
     await s.page.locator('[data-new-voyage]').click()
     check('New Voyage puts the owner in front of First mate', await s.page.evaluate(() => document.activeElement.tagName) === 'TEXTAREA')
     await s.close()
+    // One message box: sending from Home leaves it where it is and opens the conversation around it.
+    for (const width of [1440, 390]) {
+      const roles = structuredClone(team.roles); Object.assign(roles[0], { own: true, thread: [] })
+      s = await visit({ width, own: true, crew: { ...team, roles } })
+      const at = width + ' ', box = s.page.locator('[data-own-box] >> visible=true'), place = async () => { const b = await box.boundingBox(); return [b.x, b.y + b.height, b.width].map(Math.round).join() }
+      await box.locator('textarea').fill('Make tides work offline')
+      const was = await place()
+      await box.locator('textarea').press('Enter'); await s.page.locator('.crew [data-own-thread]', { hasText: 'Make tides work offline' }).waitFor()
+      check(at + 'sending opens the conversation and the message box doesn’t move', await place() === was && await s.page.locator('.home-brief').isHidden(), [was, await place()])
+      check(at + 'and the keyboard stays in it', await s.page.evaluate(() => document.activeElement.matches('[data-own-box] textarea')))
+      await s.page.evaluate(() => window.__reply('Three steps get us there.')); await s.page.locator('.crew [data-own-thread]', { hasText: 'Three steps' }).waitFor()
+      await s.shoot('conversation-' + width)
+      await s.page.keyboard.press('Escape'); await s.page.locator('[data-home-hero]').waitFor()
+      check(at + 'Escape goes back to Home, with First mate’s last words and the box in the same place', (await s.page.locator('[data-home-said]').innerText()).includes('Three steps get us there.') && await place() === was, await place())
+      await s.page.locator('#home-crew-first-mate').click()
+      check(at + 'and those words open the conversation again', await s.page.locator('.crew [data-own-thread]').isVisible())
+      check(at + 'no page errors', !(await s.errors())[0].length, await s.errors())
+      await s.close()
+    }
   } catch (error) { check('could not go on', false, error.message.split('\n').slice(0, 3).join(' ')) } finally { await browser.close(); dirs.forEach(d => fs.rmSync(d, { recursive: true })) }
   process.exit(failed ? 1 : 0)
 })()

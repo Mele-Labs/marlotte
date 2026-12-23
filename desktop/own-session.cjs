@@ -34,7 +34,8 @@ const cut = s => s.length > SHOWN ? s.slice(0, SHOWN) + `\n… ${s.length - SHOW
 
 // The conversation before this session, newest kept when it is too long for one message.
 function recall(thread, title) {
-  const said = thread.filter(i => ['you', 'role'].includes(i.kind) && !i.queued && !i.unsent && !i.writing)
+  // Never what came before the owner asked for a new session.
+  const said = thread.slice(thread.findLastIndex(i => i.event === 'new') + 1).filter(i => ['you', 'role'].includes(i.kind) && !i.queued && !i.unsent && !i.writing)
   const lines = []
   let size = 0
   for (const i of said.toReversed()) {
@@ -119,7 +120,7 @@ function open(cfg, o) {
       // An earlier file that couldn't be read or moved is never written over.
       need(!r.sealed)
       shelve(r)
-      records.writeJson(file(r.name, 'conversation.json'), { version: 1, at: now().getTime(), project: r.project, folder: r.folder, session: r.session, mode: r.asked.mode, model: r.asked.model,
+      records.writeJson(file(r.name, 'conversation.json'), { version: 1, at: now().getTime(), project: r.project, folder: r.folder, tree: r.tree, session: r.session, mode: r.asked.mode, model: r.asked.model,
         thread: r.thread.filter(i => !i.writing).map(({ rev, queued, images, ...i }) => ({ ...i, ...(images ? { pictures: images.length } : {}), ...(queued ? { unsent: true } : {}) })) })
       r.unsaved = false
     } catch {
@@ -136,7 +137,7 @@ function open(cfg, o) {
     try { kept = records.readJson(path) } catch (error) { if (error.code === 'ENOENT') kept = null }
     if (kept?.version === 1 && Array.isArray(kept.thread)) {
       const str = v => typeof v === 'string' ? v : undefined
-      Object.assign(r, { project: str(kept.project), folder: str(kept.folder), session: str(kept.session), asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model) } })
+      Object.assign(r, { project: str(kept.project), folder: str(kept.folder), tree: /^[a-z0-9-]+$/.test(kept.tree) ? kept.tree : undefined, session: str(kept.session), asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model) } })
       for (const i of kept.thread) if (i && typeof i.kind === 'string') {
         // Nothing runs or waits from before this opening.
         if (i.ask?.state === 'waiting') i.ask.state = 'withdrawn'
@@ -175,16 +176,19 @@ function open(cfg, o) {
     r.trouble = undefined
     const failed = (why, more) => { r.trouble = { why, ...more }; state(r, 'off'); return false }
     if (!fs.existsSync(r.project)) return failed('no-project')
-    if (r.session && !fs.existsSync(r.folder ?? '')) { r.session = r.folder = undefined; r.recall = true }
+    if (r.session && !fs.existsSync(r.folder ?? '')) { r.session = r.folder = r.tree = undefined; r.recall = true }
     env ??= await terminalEnv({ ...process.env, HOME: home })
     const program = sample ? cfg.program : onPath(env, home)
     if (!program) { env = undefined; return failed('no-claude') }
     // A new session works in its own copy of a git project, as Claude Code's desktop app does.
-    const tree = !r.session && r.own !== false && await git(r.project, 'rev-parse', '--verify', 'HEAD') !== undefined
+    const tree = !r.session && await git(r.project, 'rev-parse', '--verify', 'HEAD') !== undefined
+    // One copy until a session of its own is asked for: opened and never used, or lost by Claude Code, it
+    // is the same copy next time.
+    if (tree && !r.tree) { r.tree = `${r.name}-${randomUUID().slice(0, 8)}`; save(r) }
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages',
       '--permission-prompt-tool', 'stdio', '--append-system-prompt', instructions(r.name, r.title),
       '--settings', JSON.stringify({ permissions: { deny: ['Read', 'Edit'].map(tool => `${tool}(/${cfg.key}/**)`) } }),
-      ...(r.session ? ['--resume', r.session] : tree ? ['--worktree', `${r.name}-${randomUUID().slice(0, 8)}`] : []),
+      ...(r.session ? ['--resume', r.session] : tree ? ['--worktree', r.tree] : []),
       ...(r.asked.mode ? ['--permission-mode', r.asked.mode] : []), ...(r.asked.model ? ['--model', r.asked.model] : [])]
     if (closed) return false
     const child = r.child = spawn(program, args, { cwd: r.session ? r.folder : r.project, env, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -235,6 +239,8 @@ function open(cfg, o) {
       r.trouble = { why: was === 'starting' ? 'didnt-start' : 'ended', said: said.trim().split('\n').slice(-6).join('\n').slice(-600) }
     } else if (working({ state: was })) event(r, 'cut')
     r.leaving = false
+    // It ended before it had a session to go back to.
+    if (!r.session) r.recall = true
     state(r, 'off')
     save(r)
   }
@@ -311,7 +317,7 @@ function open(cfg, o) {
   const toolItem = (r, id) => id && r.thread.findLast(i => i.kind === 'tool' && i.use === id)
   function tool(r, { id, name, input }, parent) {
     const have = toolItem(r, id)
-    if (have) return have
+    if (have) { if (parent) have.parent = parent; return have }
     return push(r, { kind: 'tool', use: id, name, input: bounded(input), running: true, ...(parent ? { parent } : {}) })
   }
   function bounded(value) {
@@ -377,7 +383,7 @@ function open(cfg, o) {
   function asks(r, { request_id, request }) {
     if (request?.subtype !== 'can_use_tool')
       return write(r, { type: 'control_response', response: { subtype: 'error', request_id, error: 'Not supported by this app' } })
-    const i = tool(r, { id: request.tool_use_id ?? request_id, name: request.tool_name, input: request.input }, request.agent_id)
+    const i = tool(r, { id: request.tool_use_id ?? request_id, name: request.tool_name, input: request.input })
     const more = always(request.permission_suggestions)
     // The exact request is kept beside the item. Only what is shown is shortened.
     r.waiting.set(request_id, i)
@@ -415,8 +421,10 @@ function open(cfg, o) {
   }
 
   // ---- What the owner does ----
-  async function send(r, { text = '', images = [] }) {
+  const KINDS = ['Mission', 'Voyage', 'Page', 'Decision']
+  async function send(r, { text = '', images = [], about }) {
     need(typeof text === 'string' && text.length <= 1_000_000 && text.isWellFormed() && Array.isArray(images) && images.length <= 20 && (text.trim() || images.length))
+    need(about === undefined || (KINDS.includes(about?.kind) && [about.id, about.name].every(s => typeof s === 'string' && s && s.length <= 500)))
     const pictures = images.map(url => {
       const m = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/.exec(url)
       need(m && m[2].length < 14_000_000)
@@ -428,8 +436,10 @@ function open(cfg, o) {
     // A slash command is Claude Code's own, so nothing goes in front of it.
     const earlier = r.recall && !text.startsWith('/') ? recall(r.thread, r.title) : undefined
     if (earlier) { r.recall = false; event(r, earlier.whole ? 'recalled' : 'recalled-part') }
-    const item = push(r, { kind: 'you', text, ...(images.length ? { images } : {}), queued: true })
-    const words = (earlier?.text ?? '') + text
+    const item = push(r, { kind: 'you', text, ...(images.length ? { images } : {}), ...(about ? { about: { kind: about.kind, id: about.id, name: about.name } } : {}), queued: true })
+    // Names are the owner's own data, so they go as quoted text on one line.
+    const beside = about && !text.startsWith('/') ? `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.]\n\n` : ''
+    const words = (earlier?.text ?? '') + beside + text
     write(r, { type: 'user', uuid: item.id, parent_tool_use_id: null, message: { role: 'user', content: pictures.length ? [...pictures, ...(words ? [{ type: 'text', text: words }] : [])] : words } })
     if (r.state === 'idle') state(r, 'working')
     save(r)
@@ -451,7 +461,7 @@ function open(cfg, o) {
     const project = await o.pick(win)
     if (!project) return { refused: 'cancelled' }
     need(isAbsolute(project) && fs.statSync(project).isDirectory())
-    if (r.project !== project && r.session) await renew(r)
+    if (r.project !== project && (r.session || r.child)) await renew(r)
     r.project = project
     records.writeJson(shared, { project })
     // The others follow until they have a session of their own.
@@ -465,6 +475,7 @@ function open(cfg, o) {
   async function renew(r) {
     if (working(r)) return { refused: 'busy' }
     await leave(r)
+    if (r.session) r.tree = undefined
     r.session = r.folder = r.trouble = undefined
     r.recall = false
     r.tasks.clear()

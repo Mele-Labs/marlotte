@@ -114,7 +114,11 @@ const change = (page, next) => page.evaluate(n => window.__press.change(n), next
 const pressed = page => page.evaluate(() => window.__press)
 const mission = id => `#rail-mission-${id} > [data-row]`
 const atHome = page => page.waitForSelector('[data-home-brief] >> visible=true')
-const goHome = page => page.locator('[data-place=home] >> visible=true').click().then(() => atHome(page))
+const goHome = async page => {
+  const home = page.locator('[data-place=home] >> visible=true')
+  if (!await home.count()) await page.locator('[data-rail-toggle]').click() // folded away on a phone
+  await home.click(); await atHome(page)
+}
 const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('aria-expanded')
 // Needs you with its actions or a panel open: nothing wider than the window, and below 768 every
 // action, Close and choice at least the 44 point target.

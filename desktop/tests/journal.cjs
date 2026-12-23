@@ -212,7 +212,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(text(html), /data-step="r1".*Engine implementer · Claude<\/p>/s)
   // The plan names who checked and who accepted. The step's page has the commit and who reported it.
   assert.match(text(html), /data-verification>Checked by Architecture reviewer · Accepted by First mate</)
-  assert.match(whole(view), /<code data-short title="b1407f4c0ffee">b1407f4c0ffee<\/code>/)
+  assert.match(whole(v), /<code data-short title="b1407f4c0ffee">b1407f4c0ffee<\/code>/)
   assert.match(html, /data-step="r1"(?:(?!<article).)*<span class="phase"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Done<\/span>/s)
   const r1html = stepHTML(v, 'r1'), d1html = stepHTML(v, 'd1')
   assert.match(r1html, /<code title="[^"]*\/repo\/same.rs">same.rs<\/code>&nbsp;· <span data-hash="matches">Matches the record.*Changed since recorded.*Missing.*outside.log<\/code>&nbsp;· <span data-hash="unchecked">Not checked/s)
@@ -256,7 +256,9 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   const cardControl = new RegExp(localControl.source.replace('need-', 'q-').replace('decision|handback','decision'), 'g')
   assert.equal(sitting.match(cardControl)?.length, 4)
   const clearFilters = '<button type="button" data-plan-clear hidden>Clear filters</button>'
-  assert.ok(html.includes(clearFilters))
+  // A plan read at a glance has nothing to search. A longer one does.
+  assert.ok(!html.includes(clearFilters))
+  assert.ok(journalHTML({ ...v, steps: Array.from({ length: 7 }, (_, n) => ({ ...v.steps[0], id: 'long-' + n })) }).includes(clearFilters))
   for (const page of [html.replace(clearFilters,''), sitting, r1html, d1html]) assert.doesNotMatch(page.replace(page===sitting ? cardControl : localControl, ''), /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-recheck="files-[a-f0-9]{64}"|data-open-(?:step|sitting)=|id="open-[^"]+" data-open-(?:sitting|handback)=|data-choose=|id="sitting-fold"))|<a |No handback recorded|<form/)
   // Every Voyage row carries the same fields; this older list has no waiting count.
   assert.match(journalStatus(v), /^Last recorded /)
