@@ -139,6 +139,26 @@ test('the crew’s answers show on their reports, and each report is read from t
   assert.equal(engine.asked, asked)
 })
 
+test('one the crew resolves or reopens is told of, with an answer or without', async t => {
+  const { engine, store, host } = make(t)
+  await host.note({}, randomUUID(), 'One', place())
+  await host.list()
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let told = 0
+  const pass = async ms => { t.mock.timers.tick(ms); for (let i = 0; i < 20; i++) await new Promise(setImmediate) }
+  t.after(store.watch(() => { told++ }))
+  await pass(0)
+  for (let i = 0; i < 6; i++) await pass(5000)
+  assert.equal(told, 0, 'nothing has changed')
+  for (const resolved of [true, false]) {
+    engine.resolve(1, resolved, 'agent:first-mate')
+    for (let i = 0; i < 3 && !told; i++) await pass(5000)
+    assert.equal(told, 1)
+    assert.equal(!!(await host.list()).reports[0].resolved, resolved)
+    told = 0
+  }
+})
+
 test('an issue holds what was shown, and leaves out what the owner left out', async t => {
   const { engine, root, host } = make(t)
   fs.writeFileSync(path.join(root, 'fleet.log'), 'line one\nsecret=abc123\n', { mode: 0o600 })

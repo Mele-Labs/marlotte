@@ -218,6 +218,18 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
     answers = said.answers
     return JSON.stringify(answers) !== was
   }
+  // Whether the crew has resolved or reopened one since it was last listed.
+  async function moves() {
+    const known = new Map(last.map(r => [r.report, !!r.resolved]))
+    for (let before; ;) {
+      const said = await native.listReports(before)
+      if (said?.state !== 'ok') return false
+      if (said.list.reports.some(r => known.has(r.report) && known.get(r.report) !== (r.state === 'resolved'))) return true
+      const next = said.list.next_before
+      if (!number(next) || (before && next >= before)) return false
+      before = next
+    }
+  }
   // The bridge refuses another Ship's report. This app asks for none, either.
   async function show(n) {
     const said = await native.showReport(n)
@@ -273,7 +285,7 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
     },
     // Tells of a report sent late and of the crew's answers.
     watch(changed) {
-      let first = true
+      let first = true, since = 0
       tell = changed
       look = async () => {
         timer = undefined
@@ -281,7 +293,12 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
         let news = false
         try { news = await flush(first); first = false } catch { /* tried again */ }
         // Each question leaves a receipt in the Engine, so none is asked while there is nothing to answer.
-        if (last.length) try { news = await hear() || news } catch { /* tried again */ }
+        if (last.length) try {
+          const heard = await hear()
+          // The crew answers one and then resolves it, so that is asked after an answer and otherwise less often.
+          if (heard) since = 0
+          news = heard || news || (since++ % 3 === 0 && await moves())
+        } catch { /* tried again */ }
         if (news) changed()
         if (!stopped()) { timer = setTimeout(look, EVERY); timer.unref?.() }
       }
