@@ -14,15 +14,23 @@ const decision = require('./decision-text.cjs')
 
 const { MARLOTTE_TOOLS_CLI: CLI, MARLOTTE_FLEET_HOME: HOME, MARLOTTE_BINDING_FILE: BINDING, MARLOTTE_TOOLS_FOLDER: FOLDER } = process.env
 const VERSION = { 'voyage.list': 1, 'voyage.entries': 2, 'voyage.record': 2, 'pages.list': 2, 'pages.read': 2, 'pages.save': 1,
-  'reports.list': 1, 'reports.show': 1, 'threads.list': 1, 'threads.read': 1, 'threads.open': 1, 'threads.post': 1 }
+  'pages.arrange': 1, 'reports.resolve': 1, 'catalogue.list': 1, 'reports.list': 1, 'reports.show': 1, 'threads.list': 1, 'threads.read': 1, 'threads.open': 1, 'threads.post': 1 }
+// Asked for only where the Engine lists it. An Engine without it is asked as above.
+const NEWER = { 'pages.list': 3, 'pages.read': 3, 'reports.list': 2, 'reports.show': 2 }
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const STATES = ['waiting', 'queued', 'running', 'done', 'failed', 'held']
 
 // Said to First mate as the tool's failure.
 class Said extends Error { constructor(message, reason) { super(message); this.reason = reason } }
 
-function run(op, input, key) {
-  const args = ['--json', 'call', op, '--op-version', String(VERSION[op]), '--binding', BINDING, ...(key ? ['--idempotency-key', key] : []), '--input', JSON.stringify(input)]
+let listed
+async function can(op, v = VERSION[op]) {
+  try { return (await (listed ??= run('catalogue.list', {}))).result.operations.some(o => o.name === op && o.v === v) }
+  catch { listed = undefined; return false }
+}
+async function run(op, input, key) {
+  const v = NEWER[op] && await can(op, NEWER[op]) ? NEWER[op] : VERSION[op]
+  const args = ['--json', 'call', op, '--op-version', String(v), '--binding', BINDING, ...(key ? ['--idempotency-key', key] : []), '--input', JSON.stringify(input)]
   return new Promise((resolve, reject) => execFile(CLI, args, { env: { MARLOTTE_FLEET_HOME: HOME, PATH: '/usr/bin:/bin' }, timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
     if (error?.code === 2) return reject(new Said('Marlotte’s Engine isn’t running, so nothing was read or changed.'))
     if (error?.code === 64) return reject(new Said('This session no longer holds its crew role, so nothing was read or changed. ' + stderr.trim().slice(0, 300)))
@@ -127,7 +135,7 @@ const show = result => app({ op: 'changed' }, 3000).then(() => result, () => res
 
 const S = (description, more) => ({ type: 'string', description, ...more })
 const L = (items, description) => ({ type: 'array', items, description })
-const O = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false })
+const O = (properties, required = [], description) => ({ type: 'object', ...(description ? { description } : {}), properties, required, additionalProperties: false })
 const VOYAGE = S('The Voyage’s id, from voyages.')
 const STEP = O({ id: S('Keep the id of a step that is already in the plan. Leave it out for a new one.'), title: S('Short and plain.'), outcome: S('What will be true when it is done.'),
   role: S('Who does it, such as first-mate or engineer.'), needs: L(S('A step’s id.'), 'Steps that must finish first.'), state: S('A new step waits.', { enum: STATES }) }, ['title'])
@@ -136,6 +144,18 @@ const PAGE = S('The Page’s id, from pages.')
 const BLOCK = 'One paragraph. Start it with ## for a heading, - for a bullet, 1. for a number, - [ ] for a to-do or > for a quote. **bold**, *italic*, ~~struck~~, `code` and [links](https://…) work in it.'
 const link = to => ` To show it to them, put a link in your reply: [its title](marlotte:${to}). It opens in the app when they press it.`
 const REPORT = { type: 'integer', description: 'Its number, from reports.' }
+// Where a Page belongs, and what the Engine is sent for it.
+const PLACE = what => O({ kind: S('ship for the Ship itself.', { enum: ['ship', 'mission', 'voyage'] }), id: S('Which Mission or Voyage, as voyages names it.') }, ['kind'], what)
+function placed({ kind, id }) {
+  if ((kind === 'ship') === (id !== undefined)) throw new Said(kind === 'ship' ? 'The Ship needs no id. Nothing was changed.' : `Say which ${kind} by its id. Nothing was changed.`)
+  return { kind, ...(id === undefined ? {} : { id }) }
+}
+// From the arrangement as it is now. A change that came between is never undone.
+async function arrange(page, base, change_) {
+  const said = await change('pages.arrange', { ship: await ship(), page, base, change: change_ }, 'Read the Page')
+  if (said.conflict) throw new Said('Someone moved or archived this Page at the same moment, and nothing of yours was changed. Read it, then decide again.')
+  return said.arrangement
+}
 const by = caller => `${caller.kind}:${caller.id}`
 
 async function shownPage(page, revision) {
@@ -277,12 +297,12 @@ const tools = [
       })
       return { voyage, done: rows.every(r => !r.waiting), answers: rows }
     } },
-  { name: 'pages', reads: true, input: O({}), description: 'List this Ship’s Pages, newest first, with who saved each last. A Page is a document the owner reads and edits in the app. Look here before you make one.' + link('page/ID'),
-    async call() {
-      const all = []
+  { name: 'pages', reads: true, input: O({}), also: { op: 'pages.arrange', input: { place: PLACE('Only the Pages that belong exactly here.'), archived: S('Archived ones are left out unless you ask.', { enum: ['hide', 'include', 'only'] }) }, says: ' Each one’s arrangement says where it belongs.' }, description: 'List this Ship’s Pages, newest first, with who saved each last. A Page is a document the owner reads and edits in the app. Look here before you make one.' + link('page/ID'),
+    async call({ place, archived }) {
+      const all = [], which = { ...(place ? { place: placed(place) } : {}), ...(archived ? { archived } : {}) }
       let before
       do {
-        const { pages, next_before } = (await run('pages.list', { ship: await ship(), limit: 1000, ...(before ? { before } : {}) })).result
+        const { pages, next_before } = (await run('pages.list', { ship: await ship(), limit: 1000, ...which, ...(before ? { before } : {}) })).result
         all.push(...pages)
         before = next_before
       } while (before)
@@ -291,11 +311,14 @@ const tools = [
   { name: 'page_read', reads: true, input: O({ page: PAGE, revision: { type: 'integer', description: 'An earlier one. Leave out for the newest.' } }, ['page']),
     description: 'Read a Page: its title, its paragraphs with their ids, who saved it and when. What the owner is still typing isn’t in it.',
     async call({ page, revision }) { return shownPage(page, revision) } },
-  { name: 'page_make', input: O({ title: S('A few plain words.'), paragraphs: L(S(BLOCK), 'The text in order, one block each.') }, ['title', 'paragraphs']),
+  { name: 'page_make', also: { op: 'pages.arrange', input: { place: PLACE('Where it belongs. The Ship when left out.') }, says: ' Put it in the Voyage or Mission it is about.' }, input: O({ title: S('A few plain words.'), paragraphs: L(S(BLOCK), 'The text in order, one block each.') }, ['title', 'paragraphs']),
     description: 'Make a Page for something the owner will read again or edit, such as a plan in full or a comparison. Then tell them in a sentence. Don’t write it out in the chat.' + link('page/ID'),
-    async call({ title, paragraphs }) {
+    async call({ title, paragraphs, place }) {
+      const to = place && placed(place)
       const { page, revision } = await change('pages.save', { ship: await ship(), change: { kind: 'create', title, paragraphs } }, 'Look at pages')
-      return { page, revision, title }
+      if (!to || to.kind === 'ship') return { page, revision, title }
+      try { return { page, revision, title, arrangement: await arrange(page, 0, { kind: 'move', place: to }) } }
+      catch (error) { return { page, revision, title, not_placed: error.message + ' The Page was made and belongs to the Ship. Use page_move to place it.' } }
     } },
   { name: 'page_save', input: O({ page: PAGE, revision: { type: 'integer', description: 'The revision you read and changed.' }, title: S('Only to rename it.'),
     paragraphs: L(O({ id: S('The id of a paragraph that was already there, changed or not. Leave it out for a new one.'), text: S(BLOCK) }, ['text']), 'The whole Page in order. A paragraph you leave out is removed.') }, ['page', 'revision', 'paragraphs']),
@@ -306,11 +329,21 @@ const tools = [
       if (!said.conflict) return { page, saved: true, revision: said.revision }
       return { page, saved: false, why: 'Someone saved this Page after the revision you changed. Put your change into the Page as it is now, and save it with that revision.', now: await shownPage(page) }
     } },
-  { name: 'reports', reads: true, input: O({ before: { type: 'integer', description: 'For older ones: next_before from the last answer.' } }),
+  { name: 'page_move', needs: 'pages.arrange', input: O({ page: PAGE, place: PLACE('Where it belongs now.'), archive: { type: 'boolean', description: 'true to archive it, false to bring it back.' } }, ['page']),
+    description: 'Move a Page to the Ship, a Mission or a Voyage, or archive it or bring it back: one of them at a time. Its text stays as it is, and nothing is deleted. Archive one only when the owner is done with it.',
+    async call({ page, place, archive }) {
+      if (!place === (archive === undefined)) throw new Said('Give either place or archive. Nothing was changed.')
+      const to = place ? { kind: 'move', place: placed(place) } : { kind: archive ? 'archive' : 'unarchive' }
+      const { title, arrangement } = await shownPage(page)
+      return { page, title, arrangement: await arrange(page, arrangement.number, to) }
+    } },
+  { name: 'reports', reads: true, also: { op: 'reports.resolve', input: { resolved: { type: 'boolean', description: 'true for only the resolved ones.' } }, says: ' The open ones come first, then a few resolved lately.' }, input: O({ before: { type: 'integer', description: 'For older ones: next_before from the last answer.' } }),
     description: 'List the notes and issues the owner left while using the app, newest first: each one’s number and first line.',
-    async call({ before }) {
-      const { reports, next_before } = (await run('reports.list', { limit: 50, ...(before === undefined ? {} : { before }) })).result
-      return { reports: reports.map(x => x.expired ? { report: x.report, removed: x.note } : { report: x.report, first_line: x.summary, from: x.sent_by && by(x.sent_by), on: x.created_at, picture: x.has_screenshot || undefined }), next_before: next_before ?? undefined }
+    async call({ before, resolved }) {
+      const page = async (limit, state) => (await run('reports.list', { limit, ...(before === undefined ? {} : { before }), ...(state ? { state } : {}) })).result
+      const states = await can('reports.resolve'), { reports, next_before } = await page(50, states ? resolved ? 'resolved' : 'open' : undefined)
+      if (states && !resolved && before === undefined && !next_before) reports.push(...(await page(10, 'resolved')).reports)
+      return { reports: reports.map(x => x.expired ? { report: x.report, removed: x.note } : { report: x.report, first_line: x.summary, from: x.sent_by && by(x.sent_by), on: x.created_at, state: x.state, picture: x.has_screenshot || undefined }), next_before: next_before ?? undefined }
     } },
   { name: 'report_read', reads: true, input: O({ report: REPORT }, ['report']),
     description: 'Read one note or issue in full: the owner’s words, where in the app they were, the files with its picture and logs, and what you already replied. Open the picture before you judge how something looks.',
@@ -321,16 +354,18 @@ const tools = [
       return { ...said, from: by(sent_by), files: attachments.filter(a => !a.pruned).map(a => ({ kind: a.kind, path: a.path })),
         replied: mine.filter(m => m.body.startsWith(start)).map(m => ({ reply: m.body.slice(start.length).trim(), on: m.posted_at })) }
     } },
-  { name: 'report_reply', input: O({ report: REPORT, reply: S('What you did about it or need to know, in plain language.') }, ['report', 'reply']),
+  { name: 'report_reply', also: { op: 'reports.resolve', input: { resolve: { type: 'boolean', description: 'true only when the thing the note asked for is done.' } }, says: ' Resolve the note with it only when the thing it asked for is done, never because you replied or started. The owner can open it again.' }, input: O({ report: REPORT, reply: S('What you did about it or need to know, in plain language.') }, ['report', 'reply']),
     description: 'Reply to one of the owner’s notes or issues. Your reply shows under it in the app. Say it is fixed only when it is, and where they can see it.',
-    async call({ report, reply }) {
+    async call({ report, reply, resolve }) {
       const { expired, note } = (await run('reports.show', { report })).result
       if (expired) throw new Said(`${note} Nothing was sent.`)
       const lost = 'Read the report'
       const thread = (await replies()).thread ?? (await change('threads.open', { with: ['owner'], subject: REPLIES, scope: { ship: await ship() } }, lost)).thread
       // The app finds the report by the number the message starts with.
       await change('threads.post', { thread, kind: 'message', body: `Report ${report}: ${reply.trim()}` }, lost)
-      return { report, replied: true }
+      if (!resolve) return { report, replied: true }
+      try { return { report, replied: true, state: (await change('reports.resolve', { report, resolved: true }, lost)).state } }
+      catch (error) { return { report, replied: true, not_resolved: error.message } }
     } },
 ]
 
@@ -355,9 +390,21 @@ function shaped(value, schema, at = '') {
   for (const k of Object.keys(value)) Object.hasOwn(schema.properties, k) ? shaped(value[k], schema.properties[k], at ? at + '.' + k : k) : bad('has no ' + k)
 }
 
+// What the Engine can't do yet isn't offered: a whole tool, or part of one.
+async function offered() {
+  const all = []
+  for (const { also, needs, ...tool } of tools) {
+    if (needs && !await can(needs)) continue
+    if (!also || !await can(also.op)) all.push(tool)
+    else all.push({ ...tool, description: tool.description + also.says, input: { ...tool.input, properties: { ...tool.input.properties, ...also.input } } })
+  }
+  return all
+}
+
 let writing = Promise.resolve()
 async function call({ name, arguments: input = {} }) {
-  const tool = tools.find(t => t.name === name)
+  const tool = (await offered()).find(t => t.name === name)
+  if (!tool && tools.some(t => t.name === name)) return { isError: true, content: [{ type: 'text', text: 'Marlotte’s Engine isn’t running or can’t do that yet. Nothing was changed.' }] }
   if (!tool) throw Object.assign(Error('Unknown tool: ' + name), { rpc: -32602 })
   try {
     shaped(input, tool.input)
@@ -372,7 +419,8 @@ const methods = {
   initialize: p => ({ protocolVersion: PROTOCOLS.includes(p?.protocolVersion) ? p.protocolVersion : PROTOCOLS[0], capabilities: { tools: {} },
     serverInfo: { name: 'marlotte', version: '1' }, instructions: INSTRUCTIONS }),
   ping: () => ({}),
-  'tools/list': () => ({ tools: tools.map(({ name, description, input, reads }) => ({ name, description, inputSchema: input, annotations: { readOnlyHint: !!reads, destructiveHint: false, openWorldHint: false } })) }),
+  // Asked afresh, as the Engine may have been replaced by a newer one.
+  'tools/list': async () => (listed = undefined, { tools: (await offered()).map(({ name, description, input, reads }) => ({ name, description, inputSchema: input, annotations: { readOnlyHint: !!reads, destructiveHint: false, openWorldHint: false } })) }),
   'tools/call': p => call(p ?? {}),
 }
 function start() {

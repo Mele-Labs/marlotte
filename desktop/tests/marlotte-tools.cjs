@@ -88,8 +88,13 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   fm.notify('notifications/initialized')
   assert.deepEqual((await fm.rpc('ping')).result, {})
   assert.equal((await fm.rpc('resources/list')).error.code, -32601)
-  const names = (await fm.rpc('tools/list')).result.tools.map(x => x.name)
-  assert.deepEqual(names, ['voyages', 'voyage_read', 'voyage_create', 'voyage_brief', 'voyage_plan', 'voyage_step', 'voyage_report', 'voyage_handoff', 'quiz_ask', 'quiz_answers',
+  const offered = (await fm.rpc('tools/list')).result.tools, names = offered.map(x => x.name), takes = name => Object.keys(offered.find(x => x.name === name).inputSchema.properties)
+  // Places and note states are offered only by an Engine that has them.
+  const places = names.includes('page_move')
+  assert.equal(places, marlotte('call', 'catalogue.list', '--input', '{}').operations.some(o => o.name === 'pages.arrange'))
+  assert.deepEqual([takes('pages'), takes('page_make'), takes('reports'), takes('report_reply')], places
+    ? [['place', 'archived'], ['title', 'paragraphs', 'place'], ['before', 'resolved'], ['report', 'reply', 'resolve']] : [[], ['title', 'paragraphs'], ['before'], ['report', 'reply']])
+  assert.deepEqual(names.filter(n => n !== 'page_move'), ['voyages', 'voyage_read', 'voyage_create', 'voyage_brief', 'voyage_plan', 'voyage_step', 'voyage_report', 'voyage_handoff', 'quiz_ask', 'quiz_answers',
     'pages', 'page_read', 'page_make', 'page_save', 'reports', 'report_read', 'report_reply'])
 
   // A Voyage with its brief and plan shows at once, without a restart or a press.
@@ -219,6 +224,35 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.equal(ours.length, 1)
   assert.deepEqual((await owner('threads.read', { thread: ours[0].thread })).messages.map(m => [m.from === 'owner', m.body]),
     [[false, 'Report 1: Seen. Looking now.'], [false, 'Report 3: Which terminal?'], [false, 'Report 1: It is narrower in the next build.']])
+
+  if (places) {
+    const at = async page => { const { arrangement: a } = await fm.use('page_read', { page }); return [a.place.kind, a.place.id, a.archived] }
+    const { page: plan, arrangement } = await fm.use('page_make', { title: 'Plan in full', paragraphs: ['One'], place: { kind: 'voyage', id: voyage } })
+    assert.deepEqual([arrangement.place, arrangement.by], [{ kind: 'voyage', id: voyage }, 'agent:first-mate@marlotte'])
+    assert.deepEqual((await fm.use('pages', { place: { kind: 'voyage', id: voyage } })).pages.map(p => p.title), ['Plan in full'])
+    const lost = await fm.use('page_make', { title: 'Astray', paragraphs: [], place: { kind: 'voyage', id: 'nowhere' } })
+    assert.match(lost.not_placed, /was made and belongs to the Ship/)
+    assert.deepEqual(await at(lost.page), ['ship', undefined, false])
+    await fm.use('page_move', { page: plan, place: { kind: 'mission', id: 'studio-calendar' } })
+    await fm.use('page_move', { page: plan, archive: true })
+    assert.deepEqual(await at(plan), ['mission', 'studio-calendar', true])
+    assert.equal((await fm.use('pages', {})).pages.some(p => p.page === plan), false)
+    assert.deepEqual((await fm.use('pages', { archived: 'only' })).pages.map(p => p.page), [plan])
+    await fm.use('page_move', { page: plan, archive: false })
+    assert.deepEqual(await at(plan), ['mission', 'studio-calendar', false])
+    await fm.refused('page_move', { page: plan }, /either place or archive/)
+    await fm.refused('page_move', { page: plan, place: { kind: 'ship' }, archive: true }, /either place or archive/)
+    await fm.refused('page_move', { page: plan, place: { kind: 'voyage' } }, /which voyage/)
+
+    // Open notes first. Replying alone leaves a note open.
+    assert.deepEqual((await fm.use('reports', {})).reports.map(x => [x.report, x.state]), [[3, 'open'], [1, 'open']])
+    assert.equal((await fm.use('report_reply', { report: 3, reply: 'Done.', resolve: true })).state, 'resolved')
+    assert.deepEqual((await fm.use('reports', {})).reports.map(x => [x.report, x.state]), [[1, 'open'], [3, 'resolved']])
+    assert.deepEqual((await fm.use('reports', { resolved: true })).reports.map(x => x.report), [3])
+    const done = await fm.use('report_read', { report: 3 })
+    assert.deepEqual([done.state, done.state_by, done.replied.at(-1).reply], ['resolved', 'agent:first-mate@marlotte', 'Done.'])
+    await fm.refused('report_reply', { report: 2, reply: 'Mine?', resolve: true }, /./)
+  } else await fm.refused('page_move', { page, archive: true }, /can’t do that yet/)
 
   // Two changes at once: neither is lost.
   await Promise.all([fm.use('voyage_step', { voyage, step: 's3', state: 'running' }), fm.use('voyage_brief', { voyage, title: 'Class reminders' })])
