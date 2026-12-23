@@ -1619,3 +1619,41 @@ test('a plan entry replacement at the same revision retires both conversation pi
     assert.equal(await port.pinMessage(before.workKey),undefined)
   } finally {fixture()}
 })
+
+test('a selected crew exchange stays in one window and a late result cannot restore it',async()=>{
+  fixture(); mode('')
+  const {port,handlers,read}=await opened()
+  const {fakeThreadEngine}=require('./fakes/thread-engine.cjs')
+  const {crewRequest}=require('../crew-request.cjs')
+  const engine=fakeThreadEngine()
+  const role={name:'first-mate',id:engine.role('first-mate')}, peer=engine.role('engineer')
+  const owner=engine.bind(role.id), engineer=engine.bind(peer)
+  const scope={ship:'marlotte',voyage:summary.voyage}
+  const thread=engine.open(scope,[role.id,peer])
+  const {message:request}=(await engine.as(owner.binding).post(thread,'Please check',{kind:'request'})).result
+  await engine.as(engineer.binding).post(thread,'Checked',{reply_to:request})
+  const result=await crewRequest({...scope,...owner,peer,role,engineer,thread,request,transport:engine.transportFor(owner.binding)})
+  const sender={}, other={}, controller=new AbortController()
+  const options={...scope,key:read().journal.workKey,signal:controller.signal,read:async()=>result}
+  const review=who=>handlers['operator-read'](who).journal.crewReview
+  await assert.rejects(port.showConversation(sender,{...options,read:async()=>structuredClone(result)}))
+  await assert.rejects(port.showConversation(sender,{...options,ship:'different'}))
+  await assert.rejects(port.showConversation(sender,{...options,voyage:'other'}))
+  result.question='Unverified replacement'
+  assert.ok(await port.showConversation(sender,options))
+  assert.equal(review(sender).question,'Please check')
+  assert.equal(review(other),undefined)
+  assert.equal(review(),undefined)
+  review(sender).replies.length=0
+  assert.equal(review(sender).replies[0].text,'Checked')
+  controller.abort()
+  assert.equal(review(sender),undefined)
+  const pending=Promise.withResolvers(), started=Promise.withResolvers()
+  const late=port.showConversation(sender,{...options,signal:new AbortController().signal,read:signal=>{started.resolve(signal);return pending.promise}})
+  const reading=await started.promise
+  port.dismiss()
+  assert.ok(reading.aborted)
+  pending.resolve(result)
+  assert.equal(await late,false)
+  assert.equal(review(sender),undefined)
+})

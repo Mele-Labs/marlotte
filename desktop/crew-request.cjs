@@ -4,10 +4,18 @@
 // Trusted main selects a request and the Engineer it addressed. Reading
 // records delivery to First mate, never acceptance or a read acknowledgement.
 const { createThreadClient } = require('./thread-delivery.cjs')
+// Only an object produced by this reader can supply a window excerpt.
+// Keep the verified copy private even if the caller modifies its result.
+const verified = new WeakMap()
+function forDisplay(result, ship, voyage) {
+  const copy = verified.get(result)
+  check(copy && copy.ship === ship && copy.data.voyage === voyage)
+  return structuredClone(copy.data)
+}
 function check(ok) {
   if (!ok) throw Error('Cannot verify crew conversation')
 }
-async function crewRequest({ request, earlier = [], titles = new Map(), engineer, ...pins }) {
+async function crewRequest({ signal, request, earlier = [], titles = new Map(), engineer, ...pins }) {
   engineer = { ...engineer }
   pins.role = { ...pins.role }
   check(pins.role?.name === 'first-mate' && pins.peer !== 'owner' &&
@@ -22,6 +30,7 @@ async function crewRequest({ request, earlier = [], titles = new Map(), engineer
   titles = new Map(titles)
   for (const [id, title] of titles)
     check(selected.has(id) && typeof title === 'string' && title.trim() && title.length <= 100)
+  signal?.throwIfAborted()
   const client = createThreadClient(pins)
   const { subject } = await client.attach()
   const groups = new Map(), seen = new Set()
@@ -30,7 +39,9 @@ async function crewRequest({ request, earlier = [], titles = new Map(), engineer
   const excerpt = new Set(selected), corrected = new Set()
   let after
   do {
+    signal?.throwIfAborted()
     const page = await client.read({ after })
+    signal?.throwIfAborted()
     for (const m of page.messages) {
       check(!seen.has(m.message) && seen.size < 5000)
       seen.add(m.message)
@@ -61,6 +72,8 @@ async function crewRequest({ request, earlier = [], titles = new Map(), engineer
     return { question:question.body, receipt, replies, title:titles.get(question.message) }
   }
   const history = [...groups.values()].slice(0,-1).reverse().map(project)
-  return { voyage:pins.voyage, connected:true, subject, ...project(groups.get(request)), history }
+  const result = { voyage:pins.voyage, connected:true, subject, ...project(groups.get(request)), history }
+  verified.set(result,{ship:pins.ship,data:structuredClone(result)})
+  return result
 }
-module.exports = { crewRequest }
+module.exports = { crewRequest, forDisplay }

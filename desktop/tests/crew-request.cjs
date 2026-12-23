@@ -86,3 +86,20 @@ test('a later correction cannot leave an obsolete selected excerpt visible', asy
   }
   await assert.rejects(crewRequest({...pins,transport}),/Cannot verify crew conversation/)
 })
+
+test('dismissal during a read cannot fetch another page or yield an excerpt', async()=>{
+  const {pins,other} = await setup()
+  for (let i=0;i<100;i++) await other.post(pins.thread,'Unrelated')
+  const stop = new AbortController()
+  let reads=0
+  const transport=async request=>{
+    const result=await pins.transport(request)
+    if(request.op==='threads.read'){
+      reads++
+      stop.abort()
+    }
+    return result
+  }
+  await assert.rejects(crewRequest({...pins,transport,signal:stop.signal}),{name:'AbortError'})
+  assert.equal(reads,1)
+})

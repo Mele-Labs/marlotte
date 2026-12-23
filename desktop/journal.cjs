@@ -566,7 +566,21 @@ async function open(pkg, handle, broadcast, options = {}) {
 
   // Main-only selection lifetime. This pins what was observed, never grants
   // an Engine capability or substitutes for the host's workspace lease.
-  let pinned, preview, choosing
+  let pinned, preview, choosing, conversation
+  // A main-selected, point-in-time excerpt belongs only to the requesting
+  // window. Never cache it on the shared journal view or the list of Voyages.
+  function forgetConversation() {
+    if (!conversation) return
+    const old = conversation
+    conversation = undefined
+    old.signal.removeEventListener('abort',old.clear)
+    old.controller.abort()
+    if (!closed && old.snapshot) broadcast('voyage-changed')
+  }
+  function selected(item) {
+    return conversation === item && !item.signal.aborted && !closed &&
+      view?.voyage?.slug === item.voyage && item.key === workKey()
+  }
   // A private, point-in-time comparison for the originating window. Never
   // put selected source into the Engine projection, broadcasts or files.
   function clearPreview() {
@@ -576,6 +590,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (!closed) broadcast('voyage-changed')
   }
   function revalidate() {
+    if (conversation && !selected(conversation)) forgetConversation()
     if (choosing?.rows && !isDeepStrictEqual(choosing.rows,reviewSteps())) choosing.controller.abort()
     if (pinned && (!pinned.current() || (pinned.workspace && !pinned.workspace()))) release()
     if (preview && !preview.matches()) clearPreview()
@@ -889,6 +904,8 @@ async function open(pkg, handle, broadcast, options = {}) {
         return { ...projected, assignment: { ...row.assignment, files } }
       }) }
     }
+    if (conversation?.snapshot && sender === conversation.sender && selected(conversation))
+      journal = {...journal,crewReview:structuredClone(conversation.snapshot)}
     const observation = proof?.project(view)
     if (observation) journal = {...journal,observation}
     if (preview && sender === preview.sender && preview.matches())
@@ -916,6 +933,24 @@ async function open(pkg, handle, broadcast, options = {}) {
   })
   await refresh()
   return {
+    // Main only. No renderer handler chooses a reader, role, thread or message.
+    // The caller owns the sender lifetime and checks both role pins at fetch.
+    async showConversation(sender,{key,ship,voyage,signal,read}) {
+      need(sender && typeof ship === 'string' && ship && typeof key === 'string' && key && signal instanceof AbortSignal && !signal.aborted &&
+        typeof read === 'function' && voyage === view?.voyage?.slug && key === workKey())
+      forgetConversation()
+      const item = {sender,key,voyage,signal,controller:new AbortController(),clear:()=>{if (conversation===item) forgetConversation()}}
+      conversation = item
+      signal.addEventListener('abort',item.clear,{once:true})
+      try {
+        if (!(await refresh(true)) || !selected(item)) return false
+        const snapshot = await read(item.controller.signal)
+        if (!selected(item) || !(await refresh(true)) || !selected(item)) return false
+        item.snapshot = require('./crew-request.cjs').forDisplay(snapshot,ship,voyage)
+        broadcast('voyage-changed')
+        return true
+      } finally { if (!item.snapshot) item.clear() }
+    },
     cancelReplay(sender) {
       suites?.invalidate()
       if (cfg.pilot && preview?.sender === sender && preview.data.replay === 'pending') {
@@ -956,12 +991,12 @@ async function open(pkg, handle, broadcast, options = {}) {
           (!wanted || wanted === view.voyage.slug)) return view.voyage.slug
     },
     pinAssignment,
-    dismiss() { choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview() },
+    dismiss() { forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview() },
     refresh: () => refresh(true),
     sitting,
     // Pending journal work finished, the journal still open: a quit can be cancelled.
     idle: () => sitting?.idle(),
-    async close() { closed = true; choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await sitting?.idle() },
+    async close() { closed = true; forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await sitting?.idle() },
   }
 }
 
