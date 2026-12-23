@@ -137,7 +137,7 @@ fn explicit_extension_and_private_replay() {
             .iter()
             .filter(|i| i["name"].as_str().unwrap().starts_with("pages."))
             .count(),
-        5
+        8
     );
     assert!(!f.save("", create()).ok);
     let first = ok(f.save("a", create()));
@@ -714,6 +714,9 @@ fn each_revision_records_who_saved_it_and_when() {
 
 #[path = "first_mate.rs"]
 mod first_mate;
+
+#[path = "arrange.rs"]
+mod arrange;
 
 #[path = "editor.rs"]
 mod editor;

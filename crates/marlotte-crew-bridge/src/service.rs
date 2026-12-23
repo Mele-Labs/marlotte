@@ -24,6 +24,7 @@ use marlotte_engine_api::RoleHolder;
 use napi::bindgen_prelude::{Either, Null};
 use napi_derive::napi;
 use std::{
+    io::Write as _,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU32, Ordering},
@@ -33,6 +34,14 @@ use std::{
 
 fn fault<T>(_: T) -> napi::Error {
     napi::Error::from_reason("Crew hosting unavailable")
+}
+/// JavaScript still gets the one message. What went wrong goes to the app's stderr, so a crew that
+/// does not open can be explained. An outcome holds no path, credential or message.
+fn told(what: &str) -> impl FnOnce(Outcome) -> napi::Error + '_ {
+    move |outcome| {
+        let _ = writeln!(std::io::stderr(), "{what}: {outcome:?}");
+        fault(outcome)
+    }
 }
 static NEXT: AtomicU32 = AtomicU32::new(1);
 
@@ -58,8 +67,8 @@ impl NativeCrew {
         repo: &Path,
         worktrees: &Path,
     ) -> napi::Result<Self> {
-        let host =
-            DesktopHost::open_enrolled(app.clone(), host_dir, repo, worktrees).map_err(fault)?;
+        let host = DesktopHost::open_enrolled(app.clone(), host_dir, repo, worktrees)
+            .map_err(told("The crew's folders did not open"))?;
         Ok(Self {
             host: Arc::new(host),
             app,
@@ -180,12 +189,19 @@ impl NativeCrew {
             && self.host_dir.as_os_str() == host_dir.as_str()
             && self.repo.as_os_str() == repo.as_str()
             && self.worktrees.as_os_str() == worktrees.as_str()
-            && self.host.verify().is_ok()
+            && self
+                .host
+                .verify()
+                .map_err(told("The crew's folders are not as they were"))
+                .is_ok()
     }
     /// Bound service only. Never accepts a path or a caller from JavaScript.
     #[napi]
     pub async fn check_desktop(&self) -> napi::Result<bool> {
-        self.host.check_desktop().await.map_err(fault)?;
+        self.host
+            .check_desktop()
+            .await
+            .map_err(told("The Engine did not pass its check"))?;
         Ok(true)
     }
 

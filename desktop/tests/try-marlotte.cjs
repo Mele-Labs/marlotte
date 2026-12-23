@@ -128,7 +128,29 @@ test.beforeEach(async () => {
   await does('prepare')
 })
 test.afterEach(async () => { sweep(); await wait(500); eject() })
-const it = (what, body) => test(what, { timeout: 300_000 }, body)
+// Whether a build of ours is still queued for the lock that scripts/heavy keeps for every worktree on
+// this Mac. Once it has the lock, `lockf` runs scripts/assemble-desktop as a program of its own.
+const queued = () => {
+  const ours = spawnSync('/bin/ps', ['-axo', 'command='], { encoding: 'utf8' }).stdout.split('\n').filter(line => [base, before].some(at => line.includes(`scripts/assemble-desktop build ${at} `)))
+  return ours.some(line => line.startsWith('/usr/bin/lockf ')) && !ours.some(line => /^\S*sh scripts\/assemble-desktop /.test(line))
+}
+// Five minutes for each, not counting that queue: how long it is depends on the other worktrees.
+const LIMIT = 300_000
+const it = (what, body) => test(what, async t => {
+  let used = 0, waited = 0, at = Date.now(), clock
+  const late = new Promise((_, stop) => {
+    clock = setInterval(() => {
+      const now = Date.now()
+      if (queued()) waited += now - at; else used += now - at
+      at = now
+      if (used > LIMIT) stop(Error(`it took over ${LIMIT / 1000} s, besides ${Math.round(waited / 1000)} s queued for scripts/heavy`))
+    }, 1000)
+  })
+  try { await Promise.race([body(), late]) } finally {
+    clearInterval(clock)
+    if (waited) t.diagnostic(`${what}: ${Math.round(waited / 1000)} s queued for scripts/heavy, ${Math.round((used + Date.now() - at) / 1000)} s of its own`)
+  }
+})
 
 it('0. what was recorded in a Voyage, and a question still open in it, are there after a new build', async () => {
   const record = (caller, key, input) => execFileSync(path.join(base, 'marlotte'), ['--json', '--caller', caller, 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', key, '--input', JSON.stringify({ voyage: 'reminders', level: 'recorded', ...input })],
@@ -145,28 +167,42 @@ it('0. what was recorded in a Voyage, and a question still open in it, are there
   await app.until(`document.querySelector('#quiz-title')?.textContent === 'Who should get a reminder?'`)
   await app.quit()
 })
-it('0. what is said to First mate is copied while the window is open, and is there after a lost folder', async () => {
-  const home = path.join(base, 'fixture'), file = () => path.join(copies, good().at(-1), 'fleet.sqlite')
+it('0. each message, Voyage record and answer is in a copy while the window is open, and is there after a lost folder', async () => {
+  const home = path.join(base, 'fixture'), key = require('node:crypto').randomUUID
   const owner = async (op, input) => {
     const reply = await new Promise((resolve, reject) => require('node:http').request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST',
       headers: { 'content-type': 'application/json', 'marlotte-owner': fs.readFileSync(path.join(home, 'private/owner.token'), 'utf8').trim() } }, async res => {
       const parts = []; for await (const part of res) parts.push(part); resolve(JSON.parse(Buffer.concat(parts)))
-    }).on('error', reject).end(JSON.stringify({ op, v: 1, input, idempotency_key: require('node:crypto').randomUUID() })))
+    }).on('error', reject).end(JSON.stringify({ op, v: 1, input, idempotency_key: key() })))
     assert.ok(reply.ok, JSON.stringify(reply.error))
     return reply.result
   }
-  const said = at => { const db = new DatabaseSync(at, { readOnly: true }); try { return db.prepare('SELECT body FROM crew_message').all().map(row => row.body) } finally { db.close() } }
+  const record = (caller, input) => JSON.parse(execFileSync(path.join(base, 'marlotte'), ['--json', '--caller', caller, 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', key(), '--input', JSON.stringify({ voyage: 'reminders', level: 'recorded', ...input })],
+    { env: { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }, encoding: 'utf8' })).result
+  const all = (at, sql) => { const db = new DatabaseSync(at, { readOnly: true }); try { return db.prepare(sql).all().map(row => row.x) } finally { db.close() } }
+  const MESSAGES = 'SELECT body AS x FROM crew_message', ENTRIES = 'SELECT body AS x FROM voyage_entries'
+  const inCopy = (sql, words) => until('a copy with ' + words, () => all(path.join(copies, good().at(-1), 'fleet.sqlite'), sql).some(x => x.includes(words)))
   const me = await open(), scope = { ship: 'marlotte' }
   await owner('crew.register', { scope, role: 'first-mate', title: 'First mate' })
   const { thread } = await owner('threads.open', { with: [{ ship: 'marlotte', role: 'first-mate' }], subject: 'Conversation with First mate', scope })
-  await until('a copy with the thread', () => good().length)
   await owner('threads.post', { thread, kind: 'message', body: 'Only said here' })
-  await until('a copy with what was said', () => said(file()).includes('Only said here'))
+  await inCopy(MESSAGES, 'Only said here')
+  record('person:owner', { kind: 'voyage', body: { title: 'Reminders', scope: 'ship', status: 'open' } })
+  await inCopy(ENTRIES, 'Reminders')
+  const asked = record('agent:first-mate', { kind: 'decision', body: { question: 'Who?', options: ['Everyone', 'Nobody'], status: 'requested', waiting_on: 'owner' } })
+  await inCopy(ENTRIES, 'Who?')
+  record('person:owner', { kind: 'decision', supersedes: asked.entry ?? asked.id, body: { question: 'Who?', resolution: 'Everyone\nNot in August', status: 'resolved' } })
+  await inCopy(ENTRIES, 'Not in August')
+  // The app goes on reading, and that alone makes no copy.
+  await wait(3000)
+  const still = good()
+  await wait(7000)
+  assert.deepEqual(good(), still)
   assert.equal(await me.quit(), 0)
   await does('stop')
   fs.rmSync(base, { recursive: true, force: true })
   const again = await open()
-  assert.deepEqual(said(store), ['Only said here'])
+  assert.deepEqual([all(store, MESSAGES), all(store, ENTRIES).length], [['Only said here'], 3])
   assert.equal(await again.quit(), 0)
 })
 it('1. one command at a time, and a refused one says what is running and what to do', async () => {
@@ -399,6 +435,35 @@ it('where First mate works outlives a prepare, a lost folder and a restore', asy
   assert.equal(await shows(), '/tmp/one')
 })
 
+// Zeroes one packed file where it lies, as an archive cut short reads.
+const zero = (archive, file) => {
+  const bytes = fs.readFileSync(archive), { offset, size } = JSON.parse(bytes.toString('utf8', 16, 16 + bytes.readUInt32LE(12))).files[file]
+  const from = 8 + bytes.readUInt32LE(4) + Number(offset)
+  fs.writeFileSync(archive, bytes.fill(0, from, from + size))
+}
+it('a damaged app is never handed over by packaging, nor opened', async () => {
+  let me = await open(); await me.write('A', 'One'); await me.save(); assert.equal(await me.quit(), 0)
+  const app = path.join(base, 'hidden/Marlotte Development.app'), archive = path.join(app, 'Contents/Resources/app.asar')
+  zero(archive, 'journal.cjs')
+  execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', app], { stdio: 'ignore' })
+  assert.equal(spawnSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]).status, 0, 'its signature holds, so only its files can tell')
+  me = await open()
+  assert.match(me.child.out, /The Marlotte app in .* is damaged: journal\.cjs is not what was packed\. Making it again: 1 saved versions, 0 drafts\./)
+  assert.match(await me.rows(), /\bA\b/); assert.equal(await me.quit(), 0)
+  // The packing tool, in this test's own copy, damages what it has just written.
+  const tool = require.resolve('@electron/asar', { paths: [path.join(kept, 'packaging/tools')] }), text = fs.readFileSync(tool, 'utf8')
+  fs.writeFileSync(tool, text + `
+const pack = exports.createPackage
+exports.createPackage = async (from, to) => { const out = await pack(from, to); await require('node:stream/promises').finished(out); (${zero})(to, 'journal.cjs'); return out }
+`.replace('=> {', '=> { const fs = require("node:fs");'))
+  try {
+    zero(archive, 'journal.cjs')
+    const { code, said } = await run('open')
+    assert.notEqual(code, 0); assert.match(said, /The packaged app is damaged: journal\.cjs is not what was packed/)
+  } finally { fs.writeFileSync(tool, text) }
+  me = await open(); assert.match(await me.rows(), /\bA\b/); assert.equal(await me.quit(), 0)
+})
+
 it('restore puts an earlier copy back, and what was there stays in copies', async () => {
   let me = await open(); await me.write('A', 'One'); await me.save(); assert.equal(await me.quit(), 0)
   const early = good().at(-1)
@@ -466,6 +531,17 @@ it('5. what a killed command was running ends with it', async () => {
     await preparing.ended
   }
   await does('prepare')
+})
+
+it('an app that closes itself while opening says why', async () => {
+  await does('prepare')
+  const claude = path.join(base, 'launch/claude')
+  fs.chmodSync(claude, 0o777)
+  try {
+    const { code, said } = await run('open')
+    assert.equal(code, 1, said)
+    assert.match(said, /Marlotte did not open: Error: Crew package unavailable\n +at /)
+  } finally { fs.chmodSync(claude, 0o700) }
 })
 
 it('5. a folder that others can write to is refused', async () => {
