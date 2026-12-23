@@ -1315,6 +1315,7 @@ main-host.development {
   --crew-compose: 36px;
   --crew-sheet: 440px;
   --crew-subject-height: 20vh;
+  --crew-tab-room: 4ch;
   --crew-gutter: 28px;
   overflow: hidden;
 }
@@ -2715,7 +2716,10 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-card-prose] { max-height: min(var(--crew-subject-height), var(--crew-prose-room, var(--crew-subject-height))); overflow-y: auto; }
 .development [data-card-prose]::-webkit-scrollbar { width: var(--talk-space-8); }
 .development [data-card-prose]::-webkit-scrollbar-thumb { border-radius: var(--r-sm); background: var(--muted); }
-.development [data-card-subject] mark { padding-inline: .15em; border-bottom: calc(2 * var(--talk-rule)) solid var(--attention); background: color-mix(in srgb, var(--attention) 25%, transparent); color: inherit; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.development [data-card-subject] mark { padding-inline: .15em; border-bottom: calc(2 * var(--talk-rule)) solid color-mix(in srgb, var(--attention) 60%, var(--on-code)); background: color-mix(in srgb, var(--attention) 45%, transparent); color: inherit; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+/* A line break or tab the host spelled out steps back from the text; a tab still takes its room. */
+.development [data-card-escape] { color: color-mix(in srgb, var(--on-code) 55%, var(--code)); }
+.development [data-card-escape=tab] { display: inline-block; min-width: var(--crew-tab-room); }
 .development :is([data-card-reason], [data-card-marked]) { margin: 0 0 var(--talk-space-12); color: var(--muted); }
 .development [data-card-label] { display: flex; gap: var(--talk-space-8); margin: 0 0 var(--talk-space-4); color: var(--muted); }
 .development [data-card-label] small { font-size: inherit; }

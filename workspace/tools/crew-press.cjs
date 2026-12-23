@@ -753,6 +753,8 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
         await page.evaluate(v => window.__crew.set(v), { ...crew })
         await page.waitForTimeout(50)
         check('a redraw does not turn it on', await allow.isDisabled(), null)
+        const hint = () => page.locator('[data-crew-compose] textarea').getAttribute('placeholder')
+        check('the composer says to read to the end', await hint() === 'Read to the end of the request to answer', await hint())
         await page.evaluate(() => { document.querySelector('main').scrollTop += 100 })
         await page.waitForTimeout(50)
         check('nor does part of the way', await allow.isDisabled(), await look())
@@ -760,10 +762,47 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
         await page.waitForTimeout(50)
         at = await look()
         check('at its end Allow once turns on', at.end <= at.floor && !(await allow.isDisabled()), at)
+        check('and the composer asks for the answer', await hint() === 'Answer the request above first', await hint())
         await page.evaluate(() => { document.querySelector('main').scrollTop = 0 })
         await page.waitForTimeout(50)
         check('and stays on', !(await allow.isDisabled()), null)
       }
+      await context.close()
+    })
+    // Marks for blanks: dim line breaks, tabs with room, counted runs marked. What is
+    // copied is what is shown (Chromium leaves off a last line feed, marks or not), and text that spells a mark is drawn as text.
+    const makefile = 'BIN := bin/marlotte\n\nbuild:\n\tcargo build --release\n\tcp target/release/marlotte $(BIN)\n\ntest: build\n\tcargo test -p marlotte-engine\n'
+    const forged = 'printf "a\\n\\tb" \\\\{3,000 spaces} \\{3,000 spaces} <mark>x</mark> \\\\\n\tend'
+    const spelled = {
+      file: ['Write', 'content', makefile, { breaks: 8, tabs: 3, marks: 0 }],
+      padded: ['Bash', 'command', 'cargo test' + commands.spaces + tail, { breaks: 0, tabs: 0, marks: 1 }],
+      forged: ['Bash', 'command', forged, { breaks: 1, tabs: 1, marks: 0 }],
+    }
+    for (const theme of ['midnight', 'fieldnotes']) for (const [name, [tool, field, source, want]] of Object.entries(spelled)) await part(`${theme} spelled ${name}`, async () => {
+      const text = shown(source, field === 'content' ? 'prose' : 'text')
+      const fields = [...(tool === 'Write' ? [{ name: 'file_path', text: '/Users/me/marlotte/Makefile' }] : []), { name: field, text, ...(field === 'content' ? { prose: true } : {}) }]
+      const { page, context } = await open(browser, { theme, wait: false, crew: crewOf(arch({ status: 'waiting', busy: true, composer: 'busy',
+        thread: [...chat, card('waiting', { tool, reason: undefined, fields })] })) })
+      await page.waitForSelector('nav li[data-crew-rail=architecture]', { state: 'attached' })
+      await visit(page)
+      await page.waitForTimeout(50)
+      const got = await page.evaluate(() => {
+        const pre = [...document.querySelectorAll('[data-crew-card=waiting] pre')].at(-1), all = q => [...pre.querySelectorAll(q)]
+        const ink = getComputedStyle(pre).color, breaks = all('[data-card-escape=""]'), tabs = all('[data-card-escape=tab]')
+        const probe = document.createElement('span'); probe.style.cssText = 'display:inline-block;width:4ch'; pre.append(probe)
+        const four = probe.getBoundingClientRect().width; probe.remove()
+        const seen = { breaks: breaks.length, tabs: tabs.length, marks: all('mark').length,
+          dim: [...breaks, ...tabs].every(x => getComputedStyle(x).color !== ink), room: tabs.every(x => x.getBoundingClientRect().width >= four - .1) }
+        const copy = () => { getSelection().selectAllChildren(pre); const s = getSelection().toString(); getSelection().removeAllRanges(); return s }
+        const copied = copy(), html = pre.innerHTML
+        pre.textContent = pre.textContent
+        const bare = copy()
+        pre.innerHTML = html
+        return { ...seen, copied, bare }
+      })
+      check(`${theme} ${name}: only real blanks are drawn as marks`, ['breaks', 'tabs', 'marks'].every(k => got[k] === want[k]) && got.dim && got.room, got)
+      check(`${theme} ${name}: a copy is what the card shows`, got.copied === got.bare && got.copied === text.replace(/\n$/, ''), [got.copied, text])
+      await shoot(page, `${theme}-spelled-${name}`)
       await context.close()
     })
     // Around the height of the window, a card shown again still has its question in view.

@@ -318,10 +318,25 @@ const exact = (text: string) => e(text).replace(runs, '<bdi dir="rtl">$&</bdi>')
 // Every run of characters outside ASCII, with the letter an accent draws on.
 const marked = (text: string) => text.split(/((?:[!-~]\p{M}|[^\0-\x7f])+)/u)
   .map((part, i) => i % 2 ? `<mark>${exact(part)}</mark>` : e(part)).join('')
+// What the host spelled in place of blanks (shown() in first-mate-protocol.cjs): line breaks
+// and tabs are drawn dim, a counted run is marked. A backslash the request carries comes
+// doubled, so reading left to right with the pair first, no text can pass for one of these.
+const SPELT = /(\\\\|\\n\n|\\t|\\\{[^}]*\})/
+const counts = (text: string) => text.split(SPELT).some((part, i) => i % 2 && part[1] === '{')
+function spelt(text: string, draw: (text: string) => string): string {
+  let html = '', own = ''
+  text.split(SPELT).forEach((part, i) => {
+    if (i % 2 === 0 || part === '\\\\') { own += part; return }
+    html += draw(own) + (part[1] === '{' ? `<mark>${e(part)}</mark>`
+      : part === '\\t' ? '<span data-card-escape="tab">\\t</span>' : '<span data-card-escape>\\n</span>\n')
+    own = ''
+  })
+  return html + draw(own)
+}
 function field(f: CrewField): string {
   const note = f.empty ? '<small>Empty</small>' : f.cut ? '<small>Shown in part</small>' : ''
   return `<div data-card-field><p data-card-label>${e(Object.hasOwn(labels, f.name) ? labels[f.name] : f.name)}${note}</p>`
-    + (f.empty ? '' : `<pre data-card-subject dir="ltr"${f.prose ? ' data-card-prose' : ''}>${(f.prose ? exact : marked)(f.text)}</pre>`) + '</div>'
+    + (f.empty ? '' : `<pre data-card-subject dir="ltr"${f.prose ? ' data-card-prose' : ''}>${spelt(f.text, f.prose ? exact : marked)}</pre>`) + '</div>'
 }
 // Why Allow once is off: the request can't be shown exactly, so it can only be denied.
 const unclearWords = (why: string) => why === 'long'
@@ -330,6 +345,7 @@ const unclearWords = (why: string) => why === 'long'
   : "Marlotte can't show this request exactly, so Allow once is off."
 // `read`: whether a card has been seen to its end; until then it can only be denied.
 type Read = (card: string) => boolean
+const unreadCard = (c: CrewCard, read: Read) => c.state === 'waiting' && !c.unclear && !read(c.id)
 function card(c: CrewCard, role: CrewRole, now: Date, read: Read): string {
   const t = e(role.title), at = when(c.answeredAt, now)
   const waiting = c.state === 'waiting', pressed = c.state === 'allowing' || c.state === 'denying'
@@ -337,8 +353,9 @@ function card(c: CrewCard, role: CrewRole, now: Date, read: Read): string {
     ? `Let ${t} run this once?` : asks(c.tool, role.title)
   const head = `<p data-card-question>${waiting ? icon('diamond') : icon('terminal')}<strong>${question}</strong>`
     + `<time>${e(when(c.at, now))}</time></p>`
-  const subject = (c.fields ?? []).map(field).join('')
-    + (c.fields?.some(f => f.mark) ? '<p data-card-marked>This contains characters that can look like others, marked or spelled out above.</p>' : '')
+  const notes = [c.fields?.some(f => f.mark) && 'Marked characters may not be the letters they look like.',
+    c.fields?.some(f => counts(f.text)) && 'Long blank space is counted above.'].filter(Boolean)
+  const subject = (c.fields ?? []).map(field).join('') + (notes.length ? `<p data-card-marked>${notes.join(' ')}</p>` : '')
   const reason = c.reason ? `<p data-card-reason>${t} says: “<bdi>${e(c.reason)}</bdi>”</p>` : ''
   let foot = ''
   if (waiting || pressed) {
@@ -346,7 +363,7 @@ function card(c: CrewCard, role: CrewRole, now: Date, read: Read): string {
     const going = pressed ? (c.state === 'allowing' ? 'allow' : 'deny') : undefined
     const answer = (b: 'deny' | 'allow', words: string, off: boolean) => act('answer', role.name, words, false,
       ` data-crew-id="${e(c.id)}" data-crew-behavior="${b}"${off ? ' disabled' : ''}${b === going ? ' data-pressed' : ''}`)
-    const unread = waiting && !c.unclear && !read(c.id)
+    const unread = unreadCard(c, read)
     foot = (c.unclear ? `<p data-card-unclear>${icon('refused')}${unclearWords(c.unclear)}</p>` : '')
       + `<div data-card-actions>${answer('deny', 'Deny', pressed)}${answer('allow', 'Allow once', pressed || !!c.unclear || unread)}`
       + (unread ? '<small>Read to the end of this request to turn on Allow once.</small>' : '') + '</div>'
@@ -454,13 +471,14 @@ export function crewTarget(role: CrewRole): string {
   return localTarget(role) ? `local:${role.generation ?? ''}` : 'role'
 }
 
-export function crewPlaceholder(role: CrewRole): string {
+export function crewPlaceholder(role: CrewRole, read: Read = () => true): string {
   // Busy on a question of its own, the role needs the answer before anything else.
   // A messaging-only inbox has no session to start, stop or wait on.
   if (role.messagingOnly) return role.providerBlocked || role.composer ? 'Not ready for a message' : `Message ${role.title}…`
   if (role.providerBlocked) return 'Live chat unavailable'
   if (role.resumeBlocked) return 'Resume to check the previous session'
-  if (role.composer === 'busy' && role.status === 'waiting') return 'Answer the request above first'
+  if (role.composer === 'busy' && role.status === 'waiting')
+    return role.thread.some(i => i.kind === 'card' && unreadCard(i, read)) ? 'Read to the end of the request to answer' : 'Answer the request above first'
   return role.composer ? (placeholders[role.composer] ?? (() => 'Not ready for a message'))(role.title) : `Message ${localTarget(role) ? 'local session' : role.title}…`
 }
 
@@ -530,10 +548,10 @@ function reviews(role: CrewRole, now: Date): string {
 
 // Send reads the single textarea in its own form. Keep the role, recipient
 // and work context on that field so another draft cannot authorize a send.
-export function crewComposer(role: CrewRole, said = ''): string {
+export function crewComposer(role: CrewRole, said = '', read?: Read): string {
   const t = localTarget(role) ? 'local session' : e(role.title), n = role.name, off = !!role.providerBlocked || role.composer !== undefined
   return `<form data-crew-compose><label class="visually-hidden" for="crew-say-${e(n)}">Message ${t}</label>`
-    + `<textarea id="crew-say-${e(n)}" rows="1" data-crew-composer="${e(n)}" data-crew-target="${crewTarget(role)}" placeholder="${e(crewPlaceholder(role))}"${off ? ' disabled' : ''}></textarea>`
+    + `<textarea id="crew-say-${e(n)}" rows="1" data-crew-composer="${e(n)}" data-crew-target="${crewTarget(role)}" placeholder="${e(crewPlaceholder(role, read))}"${off ? ' disabled' : ''}></textarea>`
     + act('send', n, 'Send', false, ` aria-label="Send to ${t}"${off ? ' disabled' : ''}`)
     + `<p data-crew-said role="status">${e(said)}</p></form>`
 }
@@ -619,7 +637,7 @@ export function crewPageHTML(role: CrewRole, open = false, now = new Date(), sai
     ? `<div data-crew-actions data-crew-after>${role.resumable ? act('resume', n, 'Resume', true) : ''}${act('new', n, 'Start a new session', !role.resumable)}</div>` : ''
   const links = corrections(role.thread)
   const thread = `<ol data-crew-thread role="log" aria-label="Conversation with ${t}">${role.thread.map((i, at) => item(i, role, now, at, links, read)).join('')}</ol>`
-  const composer = crewComposer(role, said)
+  const composer = crewComposer(role, said, read)
   return `<article data-crew-page="${e(n)}" data-status="${e(role.status)}">${head}${state}${turnUsage(role)}${source}${boxed}${nobody}${reviews(role, now)}${gap(role, !!box)}${thread}${after}${composer}</article>`
 }
 

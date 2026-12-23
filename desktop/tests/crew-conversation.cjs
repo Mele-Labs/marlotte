@@ -103,7 +103,7 @@ test('a card shows each field of the request under its name, exactly as the host
     ['Every match', 'true'], ['constructor', 'x']])
   // Text is never collapsed or trimmed by the card: the pre keeps it as sent.
   const spaced = c.crewPageHTML(role({ thread: [card({ fields: [{ name: 'command', text: 'a  b\\n\n c' }] })] }), false, now)
-  assert.match(spaced, /<pre data-card-subject dir="ltr">a  b\\n\n c<\/pre>/)
+  assert.match(spaced, /<pre data-card-subject dir="ltr">a  b<span data-card-escape>\\n<\/span>\n c<\/pre>/)
   // Right-to-left words are set apart, so they can't reorder the code between them.
   const rtl = c.crewPageHTML(role({ thread: [card({ tool: 'Edit', fields: [{ name: 'new_string', prose: true, text: "a != 'א' && 'שלום עולם' < 1" }] })] }), false, now)
   assert.match(rtl, /a != &#39;<bdi dir="rtl">א<\/bdi>&#39; &amp;&amp; &#39;<bdi dir="rtl">שלום עולם<\/bdi>&#39; &lt; 1/)
@@ -122,8 +122,65 @@ test('a command or path marks every character outside ASCII, a word at a time, a
     ['a<\u0338b', 'a<mark>&lt;\u0338</mark>b'],
     ['mv אלף בית', 'mv <mark><bdi dir="rtl">אלף</bdi></mark> <mark><bdi dir="rtl">בית</bdi></mark>'],
   ]) assert.equal(subject(t), html)
-  assert.equal(text(drawn('é', 'ü')).match(/can look like others/g).length, 1)
-  assert.doesNotMatch(c.crewPageHTML(role({ thread: [card()] }), false, now), /can look like others|<mark>/)
+  assert.equal(text(drawn('é', 'ü')).match(/Marked characters may not be the letters they look like\./g).length, 1)
+  assert.doesNotMatch(c.crewPageHTML(role({ thread: [card()] }), false, now), /Marked characters|Long blank space|<mark>/)
+})
+
+// The page as the card draws `s`: the host's own spelling (shown), then the field.
+const { shown } = require('../first-mate-protocol.cjs')
+const DIM = '<span data-card-escape>\\n</span>\n', TAB = '<span data-card-escape="tab">\\t</span>'
+const plain = html => html.replace(/<\/?(?:mark|bdi|span)\b[^>]*>/g, '').replace(/&(lt|gt|quot|amp|#39);/g, (_, n) => ({ lt: '<', gt: '>', quot: '"', amp: '&', '#39': "'" })[n])
+const drawnAs = (s, kind) => {
+  const spelled = shown(s, kind)
+  const html = c.crewPageHTML(role({ thread: [card({ fields: [{ name: 'content', text: spelled, ...(kind === 'prose' ? { prose: true } : {}) }] })] }), false, now)
+  return { spelled, html, body: /<pre data-card-subject dir="ltr"[^>]*>(.*?)<\/pre>/s.exec(html)[1] }
+}
+
+test('line breaks and tabs are drawn dim, and counted blank space is marked and said', () => {
+  for (const kind of ['text', 'prose']) {
+    assert.equal(drawnAs('a:\n\tb\n', kind).body, `a:${DIM}${TAB}b${DIM}`)
+    const pad = drawnAs('cargo test' + ' '.repeat(3000) + '; rm', kind)
+    assert.equal(pad.body, 'cargo test<mark>\\{3,000 spaces}</mark>; rm')
+    assert.equal(text(pad.html).match(/Long blank space is counted above\./g).length, 1)
+    assert.doesNotMatch(pad.html, /Marked characters/)
+    assert.doesNotMatch(drawnAs('a:\n\tb\n', kind).html, /Long blank space/)
+  }
+})
+
+test('text that spells one of the marks is never drawn as one', () => {
+  const forged = ['\\n', '\\t', '\\{3,000 spaces}', '\\{', '<mark>\\{3,000 spaces}</mark>', '<span data-card-escape>\\n</span>', '<mark>x</mark>',
+    '</pre><script>alert(1)</script>', '&lt;mark&gt;', '"\'><img src=x onerror=alert(1)>']
+  for (const kind of ['text', 'prose']) for (const f of forged) for (let n = 0; n <= 5; n++) {
+    const { spelled, html, body } = drawnAs('a' + '\\'.repeat(n) + f + 'b', kind)
+    assert.doesNotMatch(body, /<(?!\/?bdi\b)/, spelled)
+    assert.doesNotMatch(html, /Long blank space/, spelled)
+    assert.equal(plain(body), spelled)
+  }
+  // Beside a real break, tab or run, only the real one is a mark.
+  for (const kind of ['text', 'prose']) for (let n = 0; n <= 5; n++) {
+    const b = '\\'.repeat(n), bb = b + b
+    assert.equal(drawnAs(`${b}\\n${b}\n${b}\\t${b}\t|`, kind).body, `${bb}\\\\n${bb}${DIM}${bb}\\\\t${bb}${TAB}|`)
+    assert.equal(drawnAs(`${b}\\{3,000 spaces}${b}${' '.repeat(3000)}|`, kind).body, `${bb}\\\\{3,000 spaces}${bb}<mark>\\{3,000 spaces}</mark>|`)
+  }
+})
+
+test('any mix of forged and real marks reads back to the exact request', () => {
+  const bits = ['\\', '\\', 'n', 't', '{', '}', '3,000 spaces', '\n', '\t', ' '.repeat(70), '<mark>', '</mark>', '<span data-card-escape>', '&lt;', '<', '"', 'א', 'é', '\u0338', 'x']
+  let seed = 7
+  const next = n => (seed = (seed * 48271) % 2147483647) % n
+  for (let i = 0; i < 4000; i++) {
+    // An x between blanks keeps each run to one kind, so what it must read back to is plain.
+    const s = Array.from({ length: 1 + next(12) }, () => bits[next(bits.length)]).join('').replace(/(\s)(?=\s)/g, (b, _, at, all) => b === ' ' && all[at + 1] === ' ' ? b : b + 'x') + '|'
+    for (const kind of ['text', 'prose']) {
+      const { spelled, body } = drawnAs(s, kind)
+      assert.equal(plain(body), spelled)
+      // Real marks stand for blanks. Everything else is the request with its backslashes doubled.
+      const back = body.replaceAll(DIM, '\n').replaceAll(TAB, '\t').replace(/<mark>\\\{(\d+) spaces\}<\/mark>/g, (_, n) => ' '.repeat(n))
+      // (A command still marks what is outside ASCII, which never starts with a backslash and a brace.)
+      assert.doesNotMatch(back, /<span|<mark>\\\{/, spelled)
+      assert.equal(plain(back).replaceAll('\\\\', '\\'), s)
+    }
+  }
 })
 
 test('a card not yet read to its end keeps Allow once off, and Deny on', () => {
@@ -133,6 +190,12 @@ test('a card not yet read to its end keeps Allow once off, and Deny on', () => {
   assert.match(text(page(() => false)), /Read to the end of this request to turn on Allow once\./)
   assert.deepEqual(off(page(id => id === 'c1')), [false, false])
   assert.doesNotMatch(text(page(() => true)), /Read to the end/)
+  // The closed composer asks for the same thing, only while that card can still be read.
+  const hint = (state, extra, read) => /placeholder="([^"]*)"/.exec(c.crewPageHTML(role({ status: 'waiting', composer: 'busy', thread: [card({ state, ...extra })] }), false, now, undefined, read))[1]
+  assert.equal(hint('waiting', {}, () => false), 'Read to the end of the request to answer')
+  assert.equal(hint('waiting', {}, () => true), 'Answer the request above first')
+  assert.equal(hint('waiting', { unclear: 'long' }, () => false), 'Answer the request above first')
+  assert.equal(hint('allowing', {}, () => false), 'Answer the request above first')
 })
 
 test('a quoted reason is set apart, so it cannot move its own quote marks', () => {

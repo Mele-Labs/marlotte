@@ -132,7 +132,7 @@ for (const [name, [make, expect, marked = false]] of Object.entries(exact)) test
     const f = fields.find(x => x.label === label || x.label === label + 'Empty')
     assert.deepEqual([f?.text, f?.label], [typeof text === 'function' ? text() : text, text === undefined ? label + 'Empty' : label])
   }
-  assert.equal(/can look like others/.test(words), marked)
+  assert.equal(/Marked characters may not be the letters they look like/.test(words), marked)
 
   // Deny and Allow once, both on, for this card alone. Nothing is changed yet.
   assert.deepEqual(buttons, [{ words: 'Deny', behavior: 'deny', id: card.id, off: false }, { words: 'Allow once', behavior: 'allow', id: card.id, off: false }])
