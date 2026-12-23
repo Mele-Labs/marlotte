@@ -177,6 +177,10 @@ export function crewRailRow(role: CrewRole): string {
   return face(role, 'rail') + `<span>${e(role.title)}</span>` + roleMark(role)
     + `<span class="visually-hidden">, ${e(inboxLabel(role) ?? heldSession(role) ?? crewGlyph(role.status).words)}</span>`
 }
+// The Engine answered, and this Ship has no crew.
+export const noCrew = (view: CrewView) => !view.roles.length && (view.state === 'none' || view.state === 'ready')
+export const noCrewHTML = (draft: string) => '<h1 tabindex="-1">Conversations</h1><p>This build has no crew to talk to.</p>'
+  + (draft.trim() ? `<h2>Unsent draft</h2><p data-kept-draft>${e(draft)}</p>` : '')
 // What the crew group says in place of rows, when it has none to show.
 export function crewRailEmpty(view: CrewView): string | undefined {
   if (view.state === 'loading') return undefined

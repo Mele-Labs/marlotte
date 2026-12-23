@@ -4,7 +4,6 @@ import {
   ids,
   operations,
   commands,
-  retention,
   type Id,
   type Edit,
   type Scope,
@@ -39,9 +38,8 @@ export function settings(root: HTMLElement, p: Preferences, profile: string, dra
     query = '',
     pending = false
   const desktop = root.classList.contains('development')
-  const sections = [...groups, 'retention'] as const
-  let section: typeof sections[number] = 'appearance'
-  const symbols = ['palette', 'doc', 'overview', 'workspace', 'conversation', 'engine'] as const
+  let section: typeof groups[number] = 'appearance'
+  const symbols = ['palette', 'doc', 'overview', 'workspace', 'conversation'] as const
   function samples() {
     return '<div class="samples">' + (['midnight', 'fieldnotes'] as const).map(mode =>
       `<button data-mode="${mode}" aria-pressed="${p.get('theme') === mode}" data-theme="${mode}">
@@ -120,9 +118,6 @@ export function settings(root: HTMLElement, p: Preferences, profile: string, dra
           : ''
       })
       .join('')
-    if (desktop && (!needle ? section === 'retention' : w('retention').toLowerCase().includes(needle)))
-      return rows + '<h2>' + text('retention') + '</h2><small>' + text('readOnly') + '</small>' +
-        retention.map(([, label, value]) => '<p>' + text(label) + ' · ' + value + '</p>').join('')
     return rows || '<p>' + text('none') + '</p>'
   }
   function draw(focus = '', notice = '') {
@@ -136,13 +131,12 @@ export function settings(root: HTMLElement, p: Preferences, profile: string, dra
       <div class="tools">${button('cancel', 'cancel')}<button class="primary" data-cfg="save">${text('save')}</button></div>`
       : `<small>${text('profile')} · ${e(profile)}</small><input type="search" data-filter aria-label="${text('filter')}" placeholder="${text('filter')}">
       <div data-list>${list()}</div>
-      <details><summary>${text('retention')}</summary><small>${text('readOnly')}</small>${retention.map(([, label, value]) => '<p>' + text(label) + ' · ' + value + '</p>').join('')}</details>
       ${button('back', 'back')}`
     if (desktop && !editing) {
       const previous = el.querySelector('[data-list]')?.scrollTop ?? 0
       el.innerHTML = `<aside><h2 id="pref-title">${text('settings')}</h2>
         <input type="search" data-filter aria-label="${text('filter')}" placeholder="${text('filter')}">
-        ${sections.map((id,i) => `<button data-section="${id}" ${id === section && !query ? 'aria-current="true"' : ''}>${icon(symbols[i])}<span>${text(id)}</span></button>`).join('')}
+        ${groups.map((id,i) => `<button data-section="${id}" ${id === section && !query ? 'aria-current="true"' : ''}>${icon(symbols[i])}<span>${text(id)}</span></button>`).join('')}
         <small>${text('profile')} · ${text('application')}</small></aside>
         <div data-list>${list()}</div>
         <button data-cfg="close" aria-label="${text('close')}">${icon('close')}</button>
