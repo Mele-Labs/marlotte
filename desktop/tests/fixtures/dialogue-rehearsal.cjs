@@ -210,7 +210,9 @@ function exerciseReview(win,journal,storage,workKey){
     assert.ok(st.isFile() && st.nlink===1n && st.dev===stamps[i].dev && st.ino===stamps[i].ino && st.ctimeNs===stamps[i].ctimeNs)
     assert.equal(fs.readFileSync(file,'utf8'),originals[i])
   })
+  let selectedRequest
   selectedSample=(id,request)=>{
+    selectedRequest=id
     assert.ok(current() && request.kind==='request' && request.body===question)
     unchanged()
     const sources=files.map((file,i)=>{
@@ -228,15 +230,10 @@ function exerciseReview(win,journal,storage,workKey){
     if(direct)heldSample=transfer
     else process.stdout.write(transfer)
   }
-  let receipt
-  async function verify(){
+  async function read(){
     assert.ok(current() && posts===2)
     unchanged()
-    const item=await readProposal(question)
-    if(receipt)assert.deepEqual(item,receipt)
-    assert.ok(current() && posts===2)
-    unchanged()
-    return item
+    return readProposal(question)
   }
   const decisions=[]
   const pick=async parent=>{
@@ -251,15 +248,12 @@ function exerciseReview(win,journal,storage,workKey){
     const expected=['Next change','Next change','Next change','Next change','Stage copies once','Check once','Test once',
       'Next change','Next change','Next change','Next change','Review check','Check once','Test once']
     assert.equal(sheet.buttons[1],expected[decisions.length])
-    if(sheet.buttons[1]!=='Next change')await verify()
     decisions.push(sheet.buttons[1])
     return {response:1}
   }
-  async function present(){
-    assert.equal(receipt,undefined)
-    receipt=await verify()
+  function decode(body){
     // Exact public sample only. Never interpret the reply as a path or run it.
-    const [intro,...blocks]=receipt.body.split('\n\n')
+    const [intro,...blocks]=body.split('\n\n')
     assert.ok(intro && blocks.length===3)
     const change=blocks.map((block,i)=>{
       const newline=block.indexOf('\n')
@@ -269,10 +263,11 @@ function exerciseReview(win,journal,storage,workKey){
     })
     assert.ok(require('./pilot-example.cjs').matches(change))
     console.log('PASS current Engineer reply tied to the exact owner request, assignment and selected sample')
-    const done=task.sample(selected=>{
-      assert.deepEqual(selected.map(x=>[x.relative,x.text]),change.map(x=>[x.relative,x.oldText]))
-      return change.map(x=>x.newText)
-    },pick,show,true).then(result=>{
+    return change.map(x=>x.newText)
+  }
+  async function present(){
+    const expected=['policy.cjs','review-key.cjs','status.cjs'].map((relative,i)=>({relative,text:originals[i]}))
+    const done=task.linked({request:selectedRequest,read,expected,decode},pick,show,true).then(result=>{
       unchanged()
       assert.equal(result.status,'staged')
       assert.equal(decisions.length,7)

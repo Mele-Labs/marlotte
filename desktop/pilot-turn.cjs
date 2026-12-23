@@ -91,7 +91,15 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
   catch (error) { pin.release(); throw error }
   // Only main can reconstruct a check. Reacquire custody and compare the
   // original pair of file stamps before presenting fresh native decisions.
-  let dialog,example=false
+  let dialog,example=false,linked
+  // The assignment and the message can change independently while the owner
+  // reads the preview or a sheet. Check both again before using a decision.
+  function checked(confirm) {
+    return async ()=>{
+      if (linked) await linked()
+      await confirm()
+    }
+  }
   const openHistory = (stage,pair,relative) =>
     require('./pilot-change.cjs').checkHistory(stage,pair,Array.isArray(relative)?relative.length:1,example,pin.receipts)
   const validateHistory = (...args) => { if (pin.receipts) openHistory(...args) }
@@ -100,7 +108,7 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
     return async (fresh,confirm,watchSaved) => {
       const held = reserve?.(fresh)
       if (held) fresh.watchWorkspace(held.current)
-      const review = reopen({parent:options.parent,relative,expectedPair,confirm,example,validateHistory,
+      const review = reopen({parent:options.parent,relative,expectedPair,confirm:linked ? checked(confirm) : confirm,example,validateHistory,
         root:held ? held.root : options.root,stage:held ? held.stage : options.stage,
         current:held ? held.current : fresh.current,signal:fresh.signal,assignmentKey:fresh.key},dialog)
       watchSaved?.(review.assertSaved,history(held ? held.stage : options.stage,expectedPair,relative))
@@ -137,7 +145,7 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
     // The comparison may have been open for a long time. Refresh before
     // asking for a decision, in addition to confirming after approval.
     if (!requested || !bound.current()) return false
-    try { await pin.confirm() } catch { return false }
+    try { await checked(pin.confirm)() } catch { return false }
     return bound.current()
   }
   function requestDecision(parent) {
@@ -239,6 +247,44 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
       // A profile can change while the Engine reconfirms the assignment.
       driver.assertProfile?.()
       return turn.close(exit)
+    })),
+    // Trusted main supplies the request id and the exact inputs it offered.
+    // read() must be the verified Voyage dialogue lookup, never a cached row.
+    // The response can only replace text, never select a file or a command.
+    linked:({request,read,expected,decode},showPicker,show,visibility=false)=>once(()=>finish(async ()=>{
+      need(workspace && role==='engineer' && typeof pin.confirm==='function' &&
+        typeof request==='string' && /^ms_[0-9A-HJKMNP-TV-Z]{26}$/.test(request) &&
+        Array.isArray(expected) && expected.length>=1 && expected.length<=12)
+      const inputs=Array.from(expected,({relative,text})=>{
+        need(typeof relative==='string' && typeof text==='string')
+        return Object.freeze({relative,text})
+      })
+      const {request:owner,reply,body}=await read()
+      need(owner===request && typeof reply==='string' && /^ms_[0-9A-HJKMNP-TV-Z]{26}$/.test(reply) &&
+        reply!==request && typeof body==='string' && body.isWellFormed() && Buffer.byteLength(body)<=4096)
+      linked=async ()=>{
+        const fresh=await read()
+        need(fresh.request===request && fresh.reply===reply && fresh.body===body)
+      }
+      const confirm=checked(pin.confirm)
+      await confirm()
+      need(bound.current())
+      example=visibility===true && inputs.length===3
+      dialog=show
+      const chosen=await require('./pilot-select.cjs').chooseSource({
+        parent:bound.parent,root:bound.root,current:bound.current,signal:pin.signal,count:inputs.length
+      },showPicker)
+      if (!chosen || !bound.current()) return {status:'denied'}
+      await confirm()
+      need(bound.current())
+      const change=review({...bound,relative:chosen.relative,confirm,preview,example},show)
+      const sources=Array.isArray(change.source)?change.source:[change.source]
+      need(sources.length===inputs.length && sources.every((source,i)=>
+        source.relative===inputs[i].relative && source.text===inputs[i].text))
+      const texts=decode(body)
+      need(Array.isArray(texts) && texts.length===inputs.length &&
+        Array.from(texts).every(text=>typeof text==='string' && text.isWellFormed() && !text.includes('\0')))
+      return change.propose(inputs.length===1?texts[0]:texts.slice())
     })),
     // Local sample only. The proposal function is supplied by trusted main,
     // with no executable, source path or worker selected by a renderer.
