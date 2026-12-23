@@ -1327,24 +1327,26 @@ function crewStatus(read: NonNullable<Port['roster']>) {
 // Keep the Ship's search local and the input intact when the journal changes.
 // An archived Voyage may never have finished. Never infer completion from age.
 function pastLibrary() {
-  const el = document.createElement('details')
+  const el = document.createElement('section')
   el.dataset.pastLibrary = ''
-  el.innerHTML = '<summary>Past Voyages</summary><input type="search" aria-label="Search past Voyages" placeholder="Search by Voyage or Mission"><div data-past-results></div>'
+  el.setAttribute('aria-labelledby','past-title')
+  el.innerHTML = '<h2 id="past-title">Past Voyages</h2><input type="search" aria-label="Search past Voyages" placeholder="Search by Voyage or Mission"><div data-past-results></div>'
   const input = el.querySelector('input')!
   const results = el.querySelector<HTMLElement>('[data-past-results]')!
   input.maxLength = 160
   let view: JournalView | null = null
   let rendered = ''
   function draw() {
-    if (!el.open) { results.replaceChildren(); rendered = ''; return }
     const ready = view?.state === 'ready' && !view.lost
     const past = ready ? (view?.voyages ?? []).filter(v => v.status === 'done' || v.status === 'archived') : []
+    el.hidden = !past.length && !input.value
+    input.hidden = past.length < 2 && !input.value
     const terms = input.value.trim().toLowerCase().split(/\s+/)
     const found = past.filter(v => {
-      const label = [v.title, v.slug, missionOf(v.scope)].join(' ').toLowerCase()
+      const label = [v.title, v.slug, v.missionTitle, missionOf(v.scope)].join(' ').toLowerCase()
       return terms.every(term => label.includes(term))
     })
-    const signature = JSON.stringify([ready, past.length, found.map(v => [v.slug, v.title, v.scope, v.status, v.recorded])])
+    const signature = JSON.stringify([ready, past.length, found.map(v => [v.slug, v.title, v.missionTitle, v.scope, v.status, v.recorded])])
     if (signature === rendered) return
     rendered = signature
     const focus = results.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.slug : null
@@ -1353,7 +1355,7 @@ function pastLibrary() {
       button.type = 'button'
       button.dataset.slug = v.slug
       button.dataset.voyageRow = ''
-      const scope = missionOf(v.scope) ?? (v.scope === 'ship' ? 'Ship' : '')
+      const scope = v.missionTitle ?? missionOf(v.scope) ?? (v.scope === 'ship' ? 'Ship' : '')
       button.innerHTML = voyageRow(v, [v.status === 'done' ? 'Completed' : 'Archived', scope].filter(Boolean).join(' · '))
       return button
     })
@@ -1362,7 +1364,6 @@ function pastLibrary() {
     if (focus) (buttons.find(b => b.dataset.slug === focus) ?? input).focus({ preventScroll: true })
   }
   input.oninput = draw
-  el.ontoggle = draw
   return { el, update(next: JournalView | null) { view = next; draw() } }
 }
 

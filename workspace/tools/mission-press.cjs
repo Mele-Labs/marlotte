@@ -191,7 +191,7 @@ if (require.main === module) (async () => {
       check('the briefing says the active step once and places its holder on it', text.split('Second example step').length === 2 && !text.includes(goal) && (await page.locator('#waypoint-d3 [data-home-holder]').count()) === 1)
       check('rail retains verification totals and the chart shows both steps', (await page.locator('[data-rail-work]').innerText()).includes('0/2 verified') && (await page.locator('[data-route-step]').count()) === 2)
       check('a waiting handback and an active step have separate marks', (await page.locator('[data-plan-track] [data-mark]').evaluateAll(items => items.map(i => i.dataset.mark))).join() === 'ask,running')
-      check('Home lists no Voyages of its own', (await page.locator('.home-brief [data-slug]').count()) === 0 && (await page.locator('.home-columns').count()) === 0)
+      check('Home shows the completed Voyage once without duplicating the rail', (await page.locator('.home-brief [data-slug]').count()) === 1 && (await page.locator('[data-past-library] [data-slug=ship-two]').count()) === 1 && (await page.locator('.home-columns').count()) === 0)
       check('one primary action in the briefing', (await page.locator('[data-home-brief] .primary').count()) === 1)
       await page.locator('#home-open-ve_7').click()
       await page.waitForSelector('[data-view=sitting] [data-answer] >> visible=true'); check('a decision opens in the Sitting', true)
@@ -210,7 +210,7 @@ if (require.main === module) (async () => {
       const list = [...mixed, v('retired', hostile, 'mission:old', { status: 'archived' })]
       const { page, context } = await open(browser, { width: 390, height: 840, theme: 'midnight', journal: showing(list, 'alpha-one') })
       const past = page.locator('[data-past-library]')
-      await past.locator('summary').click()
+      check('past Voyages are directly readable without expanding anything', await past.locator('h2').isVisible() && !(await past.locator('summary').count()))
       const rows = past.locator('button')
       await rows.first().waitFor()
       check('past includes completed and archived, omits held and active', (await rows.count()) === 2 && (await rows.last().innerText()).includes('Archived'))
