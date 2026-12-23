@@ -141,17 +141,22 @@ test('Home says a list not read or a lost Engine, and doesn\'t claim nothing is 
   }
 })
 
-test('Home\'s calm line covers the Ship, and only when every Voyage says nothing waits', () => {
-  const calm = /Nothing needs you\. The crew will ask here when something does\./
-  const all = b => [v('a', 'ship'), { ...v('b', 'ship'), ...b }]
+test('Home\'s calm line speaks for the Ship only when it has no other Voyage, and never while something waits', () => {
+  const whole = /Nothing needs you\. The crew will ask here when something does\./, here = /Nothing needs you in this Voyage\./, any = /Nothing needs you/
+  const assigned = step('s1', 'running', { assignment: { entry: 'a1', holder, checks: [] } })
+  const proposed = { revision: 1, steps: [assigned], localChange: { copy: 'proposed', check: 'not-run', voyage: 'a', revision: 1, step: 's1', entry: 'a1' } }
   for (const ship of [false, true]) for (const sitting of [{}, undefined]) {
-    const html = (b, more) => homeHTML(ready(all(b), 'a', { sitting, ...more }), undefined, !!sitting, ship)
-    assert.match(html({ waiting: 0 }), calm)
-    // Unknown, or something waits, here or elsewhere.
-    assert.doesNotMatch(html({}), calm)
-    assert.doesNotMatch(html({ waiting: 1 }), calm)
-    assert.doesNotMatch(html({ waiting: 0 }, { decisions: [{ entry: 'd1', question: 'Q?', options: [], waiting: 'owner' }] }), calm)
-    assert.doesNotMatch(html({ waiting: 0 }, { lost: 'unreachable' }), calm)
-    assert.doesNotMatch(html({ waiting: 0 }, { partial: true }), calm)
+    const html = (b, more) => homeHTML(ready([v('a', 'ship'), ...(b ? [{ ...v('b', 'ship'), ...b }] : [])], 'a', { sitting, ...more }), undefined, !!sitting, ship)
+    assert.match(html(), whole)
+    // Another Voyage's `waiting` leaves out acceptances, so 0 there never speaks for the Ship. Nor does a list not read.
+    for (const said of [html({ waiting: 0 }), html({}), html(undefined, { voyages: undefined })]) {
+      assert.match(said, here)
+      assert.doesNotMatch(said, whole)
+    }
+    assert.doesNotMatch(html({ waiting: 1 }), any)
+    // The same step without its proposal is calm, so only the proposal takes the line away.
+    assert.match(html(undefined, { ...proposed, localChange: undefined }), whole)
+    for (const b of [undefined, { waiting: 0 }]) for (const more of [proposed, { lost: 'unreachable' }, { partial: true },
+      { decisions: [{ entry: 'd1', question: 'Q?', options: [], waiting: 'owner' }] }]) assert.doesNotMatch(html(b, more), any)
   }
 })
