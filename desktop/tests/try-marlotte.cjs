@@ -406,6 +406,17 @@ it('5. what a killed command was running ends with it', async () => {
   await does('prepare')
 })
 
+it('an app that closes itself while opening says why', async () => {
+  await does('prepare')
+  const claude = path.join(base, 'launch/claude')
+  fs.chmodSync(claude, 0o777)
+  try {
+    const { code, said } = await run('open')
+    assert.equal(code, 1, said)
+    assert.match(said, /Marlotte did not open: Error: Crew package unavailable\n +at /)
+  } finally { fs.chmodSync(claude, 0o700) }
+})
+
 it('5. a folder that others can write to is refused', async () => {
   // The folder above is the owner's too, so it is only tried while nothing else is in it.
   for (const at of names(trials).every(entry => entry.startsWith('d21-crew-' + name)) ? [trials, base] : [base]) {

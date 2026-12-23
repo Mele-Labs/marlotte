@@ -25,18 +25,20 @@ mod credential;
 use marlotte_approvals::Approvals;
 use marlotte_crew_bridge::{install_desktop, NativeCrew};
 use marlotte_engine_client::EngineClient;
-use std::{path::Path, sync::Arc};
+use std::{io::Write as _, path::Path, sync::Arc};
 
 mod seal;
 use seal::{Seal, SEAL};
 
 /// JavaScript sees one message for every refusal, from `take_desktop`.
-fn refused<T>(_: T) -> napi::Error {
+/// The app's stderr gets which one it was: an outcome or an I/O error, never the credential.
+fn refused(why: impl std::fmt::Debug) -> napi::Error {
+    let _ = writeln!(std::io::stderr(), "The enrolled Ship did not open: {why:?}");
     napi::Error::from_reason("The enrolled Ship did not open")
 }
 
 fn open() -> napi::Result<NativeCrew> {
-    let Seal { home, ship, repo } = SEAL.ok_or_else(|| refused(()))?;
+    let Seal { home, ship, repo } = SEAL.ok_or_else(|| refused("no Ship is sealed in"))?;
     let (hosts, trees) = (
         format!("{home}.crew-hosts/{ship}"),
         format!("{home}.crew-worktrees/{ship}"),
