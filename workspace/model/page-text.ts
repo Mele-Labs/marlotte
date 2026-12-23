@@ -161,7 +161,11 @@ function signed(rich: Rich, all: boolean, around = false): string {
   let out = '', space = '', link: Mark | undefined
   const stack: MarkKind[] = []
   // A word's own backslash before a sign would undo it.
-  const sign = (s: string) => { out += /\\*$/.exec(out)![0] + s }
+  const sign = (s: string) => {
+    let n = out.length
+    while (out[n - 1] === '\\') n--
+    out += out.slice(n) + s
+  }
   const own = (s: string, from: number) => {
     const signs = link ? (all ? /(\\*)([*~`[\]])/g : /(\\*)([[\]])/g) : /(\\*)([*~`[])/g
     return s.replace(signs, (whole, slashes, mark, at) =>

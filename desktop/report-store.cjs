@@ -65,6 +65,11 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
     return row
   }
   const onDraft = place => place.key.startsWith('page:') && uuid(place.key.slice(5)) ? place.key.slice(5) : undefined
+  // Where a draft stands now. It is on the Page it was saved as, also once its own file has gone.
+  function whereIs(draft) {
+    const now = standing(draft)
+    return now === 'draft' ? now : moved.get(draft) ?? now
+  }
   // Unsent words on a Page that has been saved since are on the Page it became.
   function placedNow(all) {
     const found = {}
@@ -140,7 +145,7 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
     return said
   }
   async function first(key, input, words) {
-    const draft = draftOf(input), page = draft && (standing(draft) ?? (lost.has(draft) ? null : undefined))
+    const draft = draftOf(input), page = draft && (whereIs(draft) ?? (lost.has(draft) ? null : undefined))
     let row = { ship, key, at: Date.now(), refused: false, ...(draft && { draft }), ...(words && { words }), input }
     writeJson(file(key), row)
     if (words) taken.set(key, { words })
@@ -161,7 +166,7 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
     for (let row of waiting().rows) {
       if (row.refused || stopped()) continue
       if (row.draft) {
-        const page = standing(row.draft)
+        const page = whereIs(row.draft)
         if (page === 'draft' || (page === undefined && !first)) continue
         row = settle(row, page)
       }
