@@ -74,7 +74,7 @@ async function open() {
       await me.list(); await me.click('[data-new-page]')
       await me.until(`document.activeElement?.getAttribute('aria-label') === 'Page title'`)
       await me.type(title)
-      await evaluate(`document.querySelector('[data-page-block] textarea').focus()`)
+      await evaluate(`document.querySelector('[data-page-text]').focus(); getSelection().selectAllChildren(document.querySelector('[data-words]')); getSelection().collapseToEnd()`)
       await me.type(text); await me.told('Draft on this Mac')
     },
     async save() { await step('key', ['s', 'meta']); await me.told('Saved') },
