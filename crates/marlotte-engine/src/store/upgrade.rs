@@ -5,15 +5,20 @@
 //! mismatch it stops and the home is left as it was.
 //!
 //! `rollback` never loses a record: it exports every row the backup does not hold, and every backup row the store no
-//! longer holds, checks the export, stages a copy of the backup, sets the post-upgrade store aside for good, and only
-//! then puts the staged copy in its place. Nothing is imported back.
+//! longer holds, checks the export, stages a copy of the backup, moves the folders of reports made after the backup
+//! beside the upgrade, keeps the post-upgrade store there for good, and only then puts the staged copy in its place.
+//! Nothing is imported back.
+//!
+//! The restored store hands out the numbers of later reports again, and an Engine clears the folder of a number it is
+//! about to use. So the folders move first, and the home has one whole store at every moment: a run stopped anywhere
+//! leaves either the upgraded store, or the backup with no later report's folder beside it.
 //!
 //! The caller holds the home's lock, so no Engine runs on the home meanwhile.
 
 use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use rusqlite::types::ValueRef;
@@ -36,6 +41,10 @@ const MANIFEST: &str = "manifest.json";
 const KEPT: &str = "store.post-upgrade";
 /// A store an Engine made from nothing while a rollback was stopped in its window, kept beside the upgrade.
 const MADE: &str = "made-during-rollback";
+/// The home's folder of report attachments, one folder per report number, and its counterpart beside an upgrade.
+const REPORTS: &str = "reports";
+/// Written beside the upgrade before [`REPORTS`] is made there, so a rerun knows that folder for a rollback's own.
+const MOVING: &str = "rollback.json";
 const STOPPED: &str = "Upgrade stopped: the backup did not verify. Nothing was changed.";
 
 /// What `upgrade` did.
@@ -52,11 +61,28 @@ pub enum Upgrade {
 pub enum Rollback {
     /// The backup is in place, at `schema`. `returned` backup rows the store no longer held, deleted or changed
     /// since the upgrade, are back as they were; the export lists them. `made` is a store an Engine made while an earlier run was
-    /// stopped in its window, kept, and its export.
-    RolledBack { schema: u32, export: PathBuf, kept: PathBuf, returned: u64, made: Option<(PathBuf, PathBuf)> },
+    /// stopped in its window, kept, and its export. `earlier` is the export of a stopped run, kept because the store
+    /// changed after it.
+    RolledBack {
+        schema: u32,
+        export: PathBuf,
+        kept: PathBuf,
+        returned: u64,
+        made: Option<(PathBuf, PathBuf)>,
+        earlier: Option<PathBuf>,
+        reports: Option<LaterReports>,
+    },
     /// An earlier run already put the backup back: the store is still the backup, and the export still checks out.
-    /// Nothing was done.
-    Already { schema: u32, export: PathBuf, kept: PathBuf },
+    /// Nothing was done, unless `moved`: a build before this one rolled back and left later reports' folders in the
+    /// home, and this run moved them.
+    Already { schema: u32, export: PathBuf, kept: PathBuf, reports: Option<LaterReports>, moved: bool },
+}
+
+/// The folders of reports made after the backup, which a rollback moved out of the home.
+#[derive(Debug, PartialEq)]
+pub struct LaterReports {
+    pub at: PathBuf,
+    pub numbers: Vec<u64>,
 }
 
 /// Faults the tests inject. Production passes none.
@@ -72,10 +98,21 @@ struct Faults {
     scratch_unreadable: bool,
     /// Change an export file after it is written, so the re-read check fails (U9).
     export_changed: bool,
-    /// Stop after the store is set aside and before the backup is put back, as a crash would (U11).
+    /// Set the store aside and stop with none in the home, as a build before this one did when it was killed between
+    /// its two renames (U11). This build never leaves a home so.
     stop_after_set_aside: bool,
+    /// Stop at the named step of a rollback, as a kill would.
+    stop_at: Option<&'static str>,
+    /// Take the upgrade's folder for one on another disk.
+    other_disk: bool,
     /// Fail the backup's staged copy, after the export is written and checked (N8).
     staging_fails: bool,
+}
+
+impl Faults {
+    fn stop(&self, at: &str) -> Result<(), String> {
+        if self.stop_at == Some(at) { Err(format!("stopped at {at}")) } else { Ok(()) }
+    }
 }
 
 pub fn upgrade(home: &Path) -> Result<Upgrade, String> {
@@ -366,13 +403,45 @@ fn rollback_with(home: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
     // kept store means an earlier run stopped between the two.
     let in_window = kept.exists() && staged.exists();
     let store_schema = if store.is_file() { Some(schema(&read_only(&store)?).map_err(|e| e.message)?) } else { None };
-    let (mut returned, mut made, mut wrote_export) = (0, None, false);
+    // An earlier run stopped after it gave the store its kept name and before the backup took its place: one file
+    // under two names, and still the home's store.
+    let linked = match (fs::metadata(&store), fs::metadata(&kept)) {
+        (Ok(a), Ok(b)) => (a.dev(), a.ino()) == (b.dev(), b.ino()),
+        _ => false,
+    };
+    // Checked before anything is written, and again when they move.
+    let movable = || later_reports(home, dir, backup, faults).map_err(|e| format!("Rollback stopped: {e}. {unchanged}"));
+    let stage = || stage_backup(home, backup, want, &staged, faults);
+    let (mut returned, mut made, mut earlier) = (0, None, None);
     match store_schema {
-        // The normal case: the store is the upgraded one. 2-4. Export, then check the export.
-        Some(version) if u64::from(version) == to && !kept.exists() => {
-            returned = write_export(&store, backup, export, faults)
-                .map_err(|e| format!("Rollback stopped: {e}. The store is still at schema {version}. {unchanged}"))?;
-            wrote_export = true;
+        // The normal case: the store is the upgraded one. 2-4. Export, check the export, and stage the backup.
+        Some(version) if u64::from(version) == to && (!kept.exists() || linked) => {
+            movable()?;
+            let still = |e: String| format!("Rollback stopped: {e}. The store is still at schema {version}. {unchanged}");
+            let (place, partial) = export_places(export, dir).map_err(still)?;
+            // The export takes its name only once the backup is staged, so a staged copy beside a whole export of
+            // this backup means an earlier run of this command stopped.
+            let resumed = staged.exists() && is_export_of(&place, backup);
+            if !resumed && !is_empty(&place).map_err(still)? {
+                return Err(still(format!("the export folder {} is not empty, and nothing is written over", export.display())));
+            }
+            if linked {
+                fs::remove_file(&kept).map_err(|e| e.to_string()).and_then(|()| sync_dir(dir)).map_err(still)?;
+            }
+            clear_partial(&partial).map_err(still)?;
+            returned = write_export(&store, backup, &partial, faults).map_err(still)?;
+            faults.stop("exported")?;
+            let is_staged = stage();
+            faults.stop("staged")?;
+            earlier = publish_export(&partial, &place, resumed)
+                .map_err(|e| format!("Rollback stopped: the export could not be put at {} ({e}). The store was not moved. Run it again, with another --export DIR if this repeats.", export.display()))?;
+            faults.stop("published")?;
+            is_staged.map_err(|e| {
+                // N8: the export this run wrote stays, and with no staged copy a rerun refuses a folder that is not
+                // empty, so say which to use.
+                let next = if staged.exists() { "the same --export" } else { "a new, empty --export DIR" };
+                format!("Rollback stopped: the backup could not be staged ({e}). The store was not moved. The export at {} was kept. Run the rollback again with {next}.", export.display())
+            })?;
         }
         // An earlier run stopped in its window, and an Engine then started on the home and made a store from nothing.
         // It is not the backup and not the upgraded store. Keep it, export what it holds, then finish.
@@ -380,12 +449,13 @@ fn rollback_with(home: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
             check_export(export).map_err(|e| {
                 format!("The store was set aside at {} but the export at {} does not check out ({e}). The backup was not put back. {unchanged}", kept.display(), export.display())
             })?;
+            movable()?;
             let at = stamp();
             let (aside, its_export) = (dir.join(format!("store.{MADE}-{at}")), export.join(format!("{MADE}-{at}")));
             write_export(&store, backup, &its_export, faults).map_err(|e| {
                 format!("Rollback stopped: a store at schema {version} was made in {} after an earlier run set the upgraded store aside, and it could not be exported ({e}). The backup was not put back. {unchanged}", home.display())
             })?;
-            set_aside(home, dir, &aside)?;
+            stage().map_err(|e| restage(&e, export))?;
             made = Some((aside, its_export));
         }
         // U12: an earlier run finished. The store must still be the backup, and its export must still check out.
@@ -402,13 +472,20 @@ fn rollback_with(home: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
             same.map_err(|why| {
                 format!("The store is at schema {version} and the post-upgrade store is kept at {}, but the store is not the backup: {why}. It changed after the rollback, or another store took its place. {unchanged}", kept.display())
             })?;
-            return Ok(Rollback::Already { schema: version, export: export.to_owned(), kept });
+            drop(conn);
+            let moved = !movable()?.is_empty();
+            if moved {
+                move_later_reports(home, dir, backup, faults)?;
+            }
+            return Ok(Rollback::Already { schema: version, export: export.to_owned(), kept, reports: moved_reports(dir), moved });
         }
         // U11: an earlier run stopped after setting the store aside. Its export was checked before that.
         None if kept.is_file() => {
             check_export(export).map_err(|e| {
                 format!("The store was set aside at {} but the export at {} does not check out ({e}). The backup was not put back. {unchanged}", kept.display(), export.display())
             })?;
+            movable()?;
+            stage().map_err(|e| restage(&e, export))?;
         }
         Some(version) => {
             return Err(format!(
@@ -420,42 +497,30 @@ fn rollback_with(home: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
         None => return Err(format!("There is no store at {} and no kept store at {}. {unchanged}", store.display(), kept.display())),
     }
 
-    // 5. Stage a copy of the backup beside the store, so setting the store aside and putting the backup in its place
-    // are two adjacent renames.
-    let _ = fs::remove_file(&staged);
-    let staging = (|| {
-        if faults.staging_fails {
-            return Err("injected".to_owned());
-        }
-        fs::copy(backup, &staged).map_err(|e| e.to_string())?;
-        fs::set_permissions(&staged, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
-        File::open(&staged).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
-        match sha256_file(&staged).map_err(|e| e.to_string())? {
-            got if got == want => sync_dir(home),
-            got => Err(format!("the staged copy has SHA-256 {got}, not {want}")),
-        }
-    })();
-    staging.map_err(|e| {
-        let _ = fs::remove_file(&staged);
-        // N8: the export this run wrote stays, and a rerun refuses a folder that is not empty, so say which to use.
-        let next = if wrote_export {
-            format!("The export at {} was kept. Run the rollback again with a new, empty --export DIR.", export.display())
-        } else {
-            format!("The export at {} was kept. Run the rollback again with the same --export.", export.display())
-        };
-        format!("Rollback stopped: the backup could not be staged ({e}). The store was not moved. {next}")
-    })?;
-
-    // 6. Set the post-upgrade store aside, with its log, for good. Renames only; resumable.
-    set_aside(home, dir, &kept)?;
     if faults.stop_after_set_aside {
+        set_aside(home, dir, &kept)?;
         return Err("Rollback stopped after setting the store aside. Run it again to finish.".to_owned());
     }
 
-    // 7. Put the staged backup in place, then check it is the backup, as an Engine at schema `from` would open it.
+    // 5. Move the folders of reports made after the backup, while the store that names them is still in place.
+    move_later_reports(home, dir, backup, faults)?;
+
+    // 6. Give the store its kept name beside the upgrade, for good, then put the staged backup in its place. The
+    // rename replaces the store's name in the home in one step, so there is never none for an Engine to make anew.
+    if store.exists() {
+        let aside = made.as_ref().map_or(&kept, |(aside, _)| aside);
+        keep_store(home, dir, aside)?;
+    } else {
+        // Its log, when an older build stopped before it moved that too.
+        set_aside(home, dir, &kept)?;
+    }
+    faults.stop("linked")?;
     fs::rename(&staged, &store).map_err(|e| e.to_string()).and_then(|()| sync_dir(home)).map_err(|e| {
         format!("Rollback stopped: the backup could not be put in place ({e}). The post-upgrade store is kept at {}. Run it again to finish.", kept.display())
     })?;
+    faults.stop("in place")?;
+
+    // 7. Check it is the backup, as an Engine at schema `from` would open it.
     let conn = read_only(&store)?;
     if let Some(problem) = integrity(&conn).map_err(|e| e.to_string())? {
         return Err(format!("The restored store failed its integrity check ({problem}). The post-upgrade store is kept at {}.", kept.display()));
@@ -466,10 +531,213 @@ fn rollback_with(home: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
     if u64::from(version) != from {
         return Err(format!("The restored store has schema {version}, not {from}. The post-upgrade store is kept at {}.", kept.display()));
     }
-    Ok(Rollback::RolledBack { schema: version, export: export.to_owned(), kept, returned, made })
+    Ok(Rollback::RolledBack { schema: version, export: export.to_owned(), kept, returned, made, earlier, reports: moved_reports(dir) })
 }
 
-/// Moves the home's store and its log to `aside`, never over a file. Renames only; resumable.
+/// What a run that found an earlier one's export says when the backup cannot be staged.
+fn restage(e: &str, export: &Path) -> String {
+    format!(
+        "Rollback stopped: the backup could not be staged ({e}). The store was not moved. The export at {} was kept. Run the rollback again with the same --export.",
+        export.display()
+    )
+}
+
+/// Copies the backup beside the store and checks the copy. It takes the name `staged` whole, over an earlier run's.
+fn stage_backup(home: &Path, backup: &Path, want: &str, staged: &Path, faults: &Faults) -> Result<(), String> {
+    if faults.staging_fails {
+        return Err("injected".to_owned());
+    }
+    let partial = PathBuf::from(format!("{}.partial", staged.display()));
+    let _ = fs::remove_file(&partial);
+    let copied = (|| {
+        fs::copy(backup, &partial).map_err(|e| e.to_string())?;
+        fs::set_permissions(&partial, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+        File::open(&partial).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
+        match sha256_file(&partial).map_err(|e| e.to_string())? {
+            got if got == want => {}
+            got => return Err(format!("the staged copy has SHA-256 {got}, not {want}")),
+        }
+        fs::rename(&partial, staged).map_err(|e| e.to_string())?;
+        sync_dir(home)
+    })();
+    copied.inspect_err(|_| drop(fs::remove_file(&partial)))
+}
+
+/// Where the export goes, any symbolic link resolved, and the name beside it that it is written under first.
+fn export_places(export: &Path, dir: &Path) -> Result<(PathBuf, PathBuf), String> {
+    let place = if export.exists() { fs::canonicalize(export).map_err(|e| e.to_string())? } else { export.to_owned() };
+    let (Some(name), Some(upgrade)) = (place.file_name(), dir.file_name()) else {
+        return Err(format!("{} does not name a folder", export.display()));
+    };
+    let partial = place.with_file_name(format!("{}.partial-{}", name.to_string_lossy(), upgrade.to_string_lossy()));
+    Ok((place, partial))
+}
+
+fn is_empty(dir: &Path) -> Result<bool, String> {
+    Ok(!dir.exists() || fs::read_dir(dir).map_err(|e| e.to_string())?.next().is_none())
+}
+
+/// Whether `export` is a whole export made against `backup`.
+fn is_export_of(export: &Path, backup: &Path) -> bool {
+    let manifest = fs::read(export.join(MANIFEST)).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+    manifest.is_some_and(|m| m["backup"] == backup.display().to_string()) && check_export(export).is_ok()
+}
+
+/// Removes the unfinished export an earlier run of this command left. The store it was made from has not moved.
+fn clear_partial(partial: &Path) -> Result<(), String> {
+    match partial.symlink_metadata() {
+        Err(_) => Ok(()),
+        Ok(m) if m.is_dir() => fs::remove_dir_all(partial).map_err(|e| format!("could not clear {} ({e})", partial.display())),
+        Ok(_) => Err(format!("{} is in the way and is not a folder", partial.display())),
+    }
+}
+
+/// Gives the checked export its name. A stopped run's export already there stays if it says the same. If the store
+/// changed since, that one is kept under a new name, which is returned.
+fn publish_export(partial: &Path, place: &Path, resumed: bool) -> Result<Option<PathBuf>, String> {
+    let mut earlier = None;
+    if resumed {
+        let read = |dir: &Path| fs::read(dir.join(MANIFEST)).map_err(|e| e.to_string());
+        if read(partial)? == read(place)? {
+            return clear_partial(partial).map(|()| None);
+        }
+        let mut name = place.as_os_str().to_owned();
+        name.push(format!(".earlier-{}", stamp()));
+        let aside = PathBuf::from(name);
+        fs::rename(place, &aside).map_err(|e| e.to_string())?;
+        earlier = Some(aside);
+    }
+    fs::rename(partial, place).map_err(|e| e.to_string())?;
+    let parent = place.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    sync_dir(parent).map(|()| earlier)
+}
+
+/// The numbered folders in `reports`.
+fn numbered(reports: &Path) -> Result<Vec<(u64, String)>, String> {
+    let entries = match fs::read_dir(reports) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(format!("{} could not be read ({e})", reports.display())),
+    };
+    let mut out = Vec::new();
+    for entry in entries {
+        let name = entry.map_err(|e| format!("{} could not be read ({e})", reports.display()))?.file_name();
+        let name = name.to_string_lossy();
+        if name.bytes().all(|b| b.is_ascii_digit()) {
+            out.extend(name.parse().ok().map(|n: u64| (n, name.into_owned())));
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// The home's report folders above the last number the backup gave out, if each can be moved beside the upgrade by a
+/// rename that replaces nothing. The runbook's manual restore picks the same ones (`docs/fleet/recovery.md`, step 5).
+fn later_reports(home: &Path, dir: &Path, backup: &Path, faults: &Faults) -> Result<Vec<(u64, String)>, String> {
+    let last: i64 = read_only(backup)?
+        .query_row(
+            "SELECT max(coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'reports'), 0),
+                        coalesce((SELECT max(number) FROM reports), 0))",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("the backup's last report number could not be read ({e})"))?;
+    let (from, to) = (home.join(REPORTS), dir.join(REPORTS));
+    let mut later = numbered(&from)?;
+    later.retain(|(number, _)| *number > last as u64);
+    if later.is_empty() {
+        return Ok(later);
+    }
+    if to.symlink_metadata().is_ok() && !dir.join(MOVING).is_file() {
+        return Err(format!(
+            "{} already exists and no rollback made it. The files of reports made after the upgrade go there. Move it to a folder where you will keep it, then run this again",
+            to.display()
+        ));
+    }
+    let disk = |path: &Path| match path.symlink_metadata() {
+        Ok(m) if m.file_type().is_symlink() => Err(format!(
+            "{} is a symbolic link, and the files of reports made after the upgrade are moved only between real folders. Put the folder itself there, then run this again",
+            path.display()
+        )),
+        Ok(m) => Ok(Some(m.dev())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{} could not be read ({e})", path.display())),
+    };
+    disk(&home.join(UPGRADES))?;
+    let here = disk(dir)?.map(|dev| if faults.other_disk { !dev } else { dev });
+    let folders = later.iter().map(|(_, name)| from.join(name));
+    for path in [from.clone()].into_iter().chain(folders) {
+        if disk(&path)? != here {
+            return Err(format!(
+                "{} is on another disk than {}, so it cannot be moved in one step. Put both on one disk, then run this again",
+                path.display(),
+                dir.display()
+            ));
+        }
+    }
+    disk(&to)?;
+    for (_, name) in &later {
+        if to.join(name).symlink_metadata().is_ok() {
+            return Err(format!("both {} and {} exist, and neither is written over", from.join(name).display(), to.join(name).display()));
+        }
+    }
+    Ok(later)
+}
+
+/// Moves the folders [`later_reports`] names beside the upgrade, one rename each. A rerun moves the rest.
+fn move_later_reports(home: &Path, dir: &Path, backup: &Path, faults: &Faults) -> Result<(), String> {
+    let moved = (|| {
+        let later = later_reports(home, dir, backup, faults)?;
+        if later.is_empty() {
+            return Ok(());
+        }
+        let (from, to, marker) = (home.join(REPORTS), dir.join(REPORTS), dir.join(MOVING));
+        if !marker.exists() {
+            let body = json!({ "reports": "The folders of reports made after this upgrade, moved here by a rollback." });
+            write_file(&marker, body.to_string().as_bytes()).map_err(|e| format!("could not write {} ({e})", marker.display()))?;
+            sync_dir(dir)?;
+        }
+        faults.stop("marked")?;
+        make_dir(&to)?;
+        for (_, name) in &later {
+            fs::rename(from.join(name), to.join(name))
+                .map_err(|e| format!("{} could not be moved to {} ({e})", from.join(name).display(), to.display()))?;
+            faults.stop("one moved")?;
+        }
+        sync_dir(&to)?;
+        sync_dir(dir)?;
+        sync_dir(&from)
+    })();
+    moved.map_err(|e| format!("Rollback stopped while moving the files of reports made after the upgrade: {e}. Nothing was deleted, and the store was not replaced. Run it again to finish."))?;
+    faults.stop("all moved")
+}
+
+/// The report folders a rollback moved beside this upgrade, in this run or one before.
+fn moved_reports(dir: &Path) -> Option<LaterReports> {
+    let at = dir.join(REPORTS);
+    let numbers: Vec<u64> = numbered(&at).ok()?.into_iter().map(|(number, _)| number).collect();
+    (dir.join(MOVING).is_file() && !numbers.is_empty()).then_some(LaterReports { at, numbers })
+}
+
+/// Gives the home's store a second name, `aside`, never over a file. Its log must be folded in already: this run's
+/// own reads did that when they closed, unless another program holds the store open.
+fn keep_store(home: &Path, dir: &Path, aside: &Path) -> Result<(), String> {
+    for suffix in SIDE {
+        let side = home.join(format!("{STORE}{suffix}"));
+        if side.exists() {
+            return Err(format!(
+                "Rollback stopped: {} is still there, so another program may have the store open. The store was not moved. Close that program, then run it again.",
+                side.display()
+            ));
+        }
+    }
+    fs::hard_link(home.join(STORE), aside)
+        .map_err(|e| e.to_string())
+        .and_then(|()| sync_dir(dir))
+        .map_err(|e| format!("Rollback stopped: the store could not be kept at {} ({e}). It is still in place. Run it again to finish.", aside.display()))
+}
+
+/// Moves the home's store, if there is one, and its log to `aside`, never over a file. Renames only; resumable.
 fn set_aside(home: &Path, dir: &Path, aside: &Path) -> Result<(), String> {
     for suffix in std::iter::once(&"").chain(SIDE) {
         let at = home.join(format!("{STORE}{suffix}"));

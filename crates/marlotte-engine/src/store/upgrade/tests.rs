@@ -919,3 +919,184 @@ fn pages_saved_after_the_upgrade_are_in_the_checked_export_and_8_is_restored() {
     assert_eq!(summarize(&read_only(&home.join(STORE)).unwrap()).unwrap()["page_version"]["rows"], 0);
     drop(crate::Engine::open(&home).expect("starts after upgrading again"));
 }
+
+/// A home upgraded from 8 with report 1's files from before and reports 2 and 3 made after, plus a folder that is
+/// not a report's.
+fn home_with_later_reports() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let (dir, home) = home_at(8);
+    let (backup, _) = upgraded(&home);
+    let conn = Connection::open(home.join(STORE)).unwrap();
+    // Made now, so an Engine's start does not take them for reports old enough to remove.
+    conn.execute_batch(
+        "UPDATE reports SET created_at = unixepoch() * 1000;
+         INSERT INTO reports (created_at, note) VALUES (unixepoch() * 1000, 'two'), (unixepoch() * 1000, 'three')",
+    )
+    .unwrap();
+    for name in ["1", "2", "3", "notes"] {
+        let folder = home.join(REPORTS).join(name);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("screenshot.png"), format!("files of {name}")).unwrap();
+    }
+    (dir, home, backup)
+}
+
+fn report_folders(at: &Path) -> Vec<String> {
+    let mut names: Vec<_> =
+        fs::read_dir(at).map(|e| e.map(|e| e.unwrap().file_name().into_string().unwrap()).collect()).unwrap_or_default();
+    names.sort();
+    names
+}
+
+fn files_of(at: &Path, name: &str) -> String {
+    fs::read_to_string(at.join(name).join("screenshot.png")).unwrap()
+}
+
+#[test]
+fn a_rollback_moves_later_reports_files_beside_the_upgrade_and_leaves_the_rest() {
+    let (dir, home, backup) = home_with_later_reports();
+    let export = dir.path().join("export");
+    let Rollback::RolledBack { reports: Some(moved), .. } = rollback(&home, &backup, &export).unwrap() else { panic!("not rolled back") };
+    let at = backup.parent().unwrap().join(REPORTS);
+    assert_eq!(moved, LaterReports { at: at.clone(), numbers: vec![2, 3] });
+    assert_eq!(report_folders(&home.join(REPORTS)), ["1", "notes"]);
+    assert_eq!(files_of(&home.join(REPORTS), "1"), "files of 1");
+    assert_eq!((files_of(&at, "2"), files_of(&at, "3")), ("files of 2".to_owned(), "files of 3".to_owned()));
+
+    // A finished rollback says the same again and moves nothing.
+    let before = snapshot(dir.path());
+    let Rollback::Already { reports: Some(again), moved: false, .. } = rollback(&home, &backup, &export).unwrap() else {
+        panic!("not already")
+    };
+    assert_eq!(again, moved);
+    assert_same(&snapshot(dir.path()), &before, "unchanged");
+}
+
+/// Stopped at every step, with and without an Engine started and a report made before the rerun: the restored store
+/// is never in the home beside a later report's folder, the home always has a store, and the same command finishes.
+#[test]
+fn a_rollback_stopped_at_any_step_never_leaves_the_old_store_beside_later_reports_and_finishes_on_a_rerun() {
+    use marlotte_engine_api::{Call, Caller, CallerKind};
+    use serde_json::json;
+    for step in ["exported", "staged", "published", "marked", "one moved", "all moved", "linked", "in place"] {
+        for engine_between in [false, true] {
+            let what = format!("{step}, Engine between: {engine_between}");
+            let (dir, home, backup) = home_with_later_reports();
+            let (export, at) = (dir.path().join("export"), backup.parent().unwrap().join(REPORTS));
+            let error = rollback_with(&home, &backup, &export, &Faults { stop_at: Some(step), ..Faults::default() }).unwrap_err();
+            assert!(error.contains(&format!("stopped at {step}")), "{what}: {error}");
+
+            let restored = version(&home.join(STORE)) == 8;
+            assert_eq!(restored, step == "in place", "{what}");
+            if restored {
+                assert_eq!(report_folders(&home.join(REPORTS)), ["1", "notes"], "{what}");
+            }
+            let mut later = 3;
+            if engine_between && !restored {
+                let engine = crate::Engine::open(&home).unwrap();
+                let made = engine.dispatch(
+                    Call::new("reports.create", json!({"note": "between", "screenshot": {"data": "iVBORw0KGgo=", "media_type": "image/png"}}))
+                        .with_idempotency_key("between"),
+                    &Caller::socket(CallerKind::Person, "owner", Some(501)),
+                );
+                assert!(made.ok, "{what}: {:?}", made.error);
+                later = 4;
+            }
+
+            let reports = match rollback(&home, &backup, &export).unwrap_or_else(|e| panic!("{what}: {e}")) {
+                Rollback::RolledBack { reports, earlier, .. } => {
+                    // The store changed after a whole export was published, so both exports stay.
+                    let published = matches!(step, "published" | "marked" | "one moved" | "all moved" | "linked");
+                    assert_eq!(earlier.is_some(), engine_between && published, "{what}");
+                    if let Some(earlier) = earlier {
+                        check_export(&earlier).unwrap();
+                    }
+                    reports
+                }
+                Rollback::Already { reports, moved: false, .. } if restored => reports,
+                other => panic!("{what}: {other:?}"),
+            };
+            assert_eq!(reports, Some(LaterReports { at: at.clone(), numbers: (2..=later).collect() }), "{what}");
+            assert_eq!(version(&home.join(STORE)), 8, "{what}");
+            assert_eq!(version(&backup.with_file_name(KEPT)), 9, "{what}");
+            assert_eq!(report_folders(&home.join(REPORTS)), ["1", "notes"], "{what}");
+            assert_eq!(files_of(&home.join(REPORTS), "1"), "files of 1", "{what}");
+            assert_eq!((files_of(&at, "2"), files_of(&at, "3")), ("files of 2".to_owned(), "files of 3".to_owned()), "{what}");
+            if later == 4 {
+                assert_eq!(fs::read(at.join("4/screenshot.png")).unwrap(), b"\x89PNG\r\n\x1a\n", "{what}");
+            }
+            check_export(&export).unwrap();
+            let manifest: Value = serde_json::from_slice(&fs::read(export.join(MANIFEST)).unwrap()).unwrap();
+            assert_eq!(manifest["tables"]["reports"]["rows"], later, "{what}: every report made or changed since the upgrade");
+            assert!(named(dir.path(), "export.partial").is_empty() && named(&home, "fleet.sqlite.").is_empty(), "{what}");
+        }
+    }
+}
+
+#[test]
+fn a_rollback_that_cannot_move_later_reports_safely_refuses_and_changes_nothing() {
+    use std::os::unix::fs::symlink;
+    type Arrange = fn(&Path, &Path, &Path);
+    let cases: [(&str, Arrange, &str); 7] = [
+        ("the place exists", |_, at, _| fs::create_dir(at).unwrap(), "already exists and no rollback made it"),
+        ("the place is a link", |_, at, else_| symlink(else_, at).unwrap(), "already exists and no rollback made it"),
+        ("a folder is a link", |home, _, else_| {
+            fs::rename(home.join("reports/3"), else_.join("3")).unwrap();
+            symlink(else_.join("3"), home.join("reports/3")).unwrap();
+        }, "reports/3 is a symbolic link"),
+        ("reports is a link", |home, _, else_| {
+            fs::rename(home.join("reports"), else_.join("reports")).unwrap();
+            symlink(else_.join("reports"), home.join("reports")).unwrap();
+        }, "home/reports is a symbolic link"),
+        ("our place holds a folder", |home, at, _| {
+            fs::write(at.with_file_name(MOVING), b"{}").unwrap();
+            fs::create_dir_all(at.join("3")).unwrap();
+            assert!(home.join("reports/3").exists());
+        }, "neither is written over"),
+        ("our place became a link", |_, at, else_| {
+            fs::write(at.with_file_name(MOVING), b"{}").unwrap();
+            symlink(else_, at).unwrap();
+        }, "is a symbolic link"),
+        ("another disk", |_, _, _| {}, "is on another disk"),
+    ];
+    for (what, arrange, says) in cases {
+        let (dir, home, backup) = home_with_later_reports();
+        let elsewhere = dir.path().join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        arrange(&home, &backup.with_file_name(REPORTS), &elsewhere);
+        drop(read_only(&home.join(STORE)).unwrap());
+        let before = snapshot(dir.path());
+        let faults = Faults { other_disk: what == "another disk", ..Faults::default() };
+        let error = rollback_with(&home, &backup, &dir.path().join("export"), &faults).unwrap_err();
+        assert!(error.contains(says) && error.contains("Nothing was changed"), "{what}: {error}");
+        assert_same(&snapshot(dir.path()), &before, what);
+    }
+}
+
+/// With no later report's folder there is nothing to move, so nothing about folders can stop a rollback.
+#[test]
+fn a_rollback_with_no_later_report_files_moves_nothing_and_makes_no_place() {
+    let (dir, home) = home_at(8);
+    let (backup, _) = upgraded(&home);
+    assert!(matches!(rollback(&home, &backup, &dir.path().join("export")).unwrap(), Rollback::RolledBack { reports: None, .. }));
+    assert!(!backup.with_file_name(REPORTS).exists() && !backup.with_file_name(MOVING).exists());
+}
+
+/// A build before this one put the backup back and left later reports' folders: running it again moves them.
+#[test]
+fn a_rollback_an_older_build_finished_has_its_later_reports_moved_on_the_next_run() {
+    let (dir, home, backup) = home_with_later_reports();
+    let export = dir.path().join("export");
+    rollback(&home, &backup, &export).unwrap();
+    let at = backup.with_file_name(REPORTS);
+    for name in ["2", "3"] {
+        fs::rename(at.join(name), home.join(REPORTS).join(name)).unwrap();
+    }
+    fs::remove_dir(&at).unwrap();
+    fs::remove_file(at.with_file_name(MOVING)).unwrap();
+    let Rollback::Already { reports: Some(moved), moved: true, .. } = rollback(&home, &backup, &export).unwrap() else {
+        panic!("not moved")
+    };
+    assert_eq!(moved.numbers, [2, 3]);
+    assert_eq!(report_folders(&home.join(REPORTS)), ["1", "notes"]);
+    assert_eq!(files_of(&at, "2"), "files of 2");
+}

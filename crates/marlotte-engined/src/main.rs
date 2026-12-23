@@ -82,7 +82,7 @@ fn main() -> ExitCode {
         #[cfg(crew_messaging)]
         ["rollback", "--home", home, "--to", backup, "--export", export] => stopped(home, |home| {
             match upgrade::rollback(home, Path::new(backup), Path::new(export))? {
-                Rollback::RolledBack { schema, export, kept, returned, made } => {
+                Rollback::RolledBack { schema, export, kept, returned, made, earlier, reports } => {
                     let mut said = format!(
                         "Rolled the store back to schema {schema}. Run the Engine that matches it.\nExport: {}\nUpgraded store kept: {}",
                         export.display(),
@@ -100,12 +100,21 @@ fn main() -> ExitCode {
                             its_export.display()
                         ));
                     }
+                    if let Some(earlier) = earlier {
+                        said.push_str(&format!(
+                            "\nThe store changed after an earlier rollback was stopped. That run's export was kept: {}",
+                            earlier.display()
+                        ));
+                    }
+                    said.push_str(&later_reports(reports));
                     Ok(said)
                 }
-                Rollback::Already { schema, export, kept } => Ok(format!(
-                    "The store was already rolled back to schema {schema}. Nothing was changed.\nExport: {}\nUpgraded store kept: {}",
+                Rollback::Already { schema, export, kept, reports, moved } => Ok(format!(
+                    "The store was already rolled back to schema {schema}. {}\nExport: {}\nUpgraded store kept: {}{}",
+                    if moved { "Only the files of later reports were moved." } else { "Nothing was changed." },
                     export.display(),
-                    kept.display()
+                    kept.display(),
+                    later_reports(reports)
                 )),
             }
         }),
@@ -118,6 +127,18 @@ fn main() -> ExitCode {
             ExitCode::from(64)
         }
     }
+}
+
+/// Says where a rollback put the files of reports made after the upgrade.
+#[cfg(crew_messaging)]
+fn later_reports(moved: Option<upgrade::LaterReports>) -> String {
+    let Some(upgrade::LaterReports { at, numbers }) = moved else { return String::new() };
+    let numbers: Vec<String> = numbers.iter().map(u64::to_string).collect();
+    format!(
+        "\nFiles attached to reports made after the upgrade were moved to: {}\nReport numbers: {}. The older Engine will use these numbers again for new reports. The export has the reports' text but not these files.",
+        at.display(),
+        numbers.join(", ")
+    )
 }
 
 /// Runs `step` on a home only while no Engine runs on it: it holds the home's lock throughout, and refuses, changing
