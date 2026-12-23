@@ -108,6 +108,7 @@ For engineering and design agents alike. The standard is the owner's [editorial 
 
 | Rule | Held by |
 |---|---|
+| Before UI handback run the Above Deck checks (Node 24). Fix each failing rule before claiming readiness. | `node workspace/tools/ux-contracts.cjs`, CI and desktop packaging |
 | Both harnesses read the same charter | `scripts/check-guidance`, in CI on every push and pull request |
 | Every path in the source map exists, and every contract is listed in it | `scripts/check-guidance` |
 | An accepted amendment names its authorization, the files it changes point to it, and the conflicts it closes are no longer open | `scripts/check-guidance` |

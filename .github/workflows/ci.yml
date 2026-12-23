@@ -17,6 +17,11 @@ jobs:
         run: |
           scripts/check-guidance
           scripts/check-engine-deps
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Above Deck contracts
+        run: node workspace/tools/ux-contracts.cjs
       # A change to docs and guidance alone still reports `ci`, passed, without the four-minute gpui build.
       # Guidance: AGENTS.md and its CLAUDE.md link, docs/, scripts/check-guidance, scripts/check-engine-deps, scripts/heavy, and .gitignore.
       - name: Does the change touch code

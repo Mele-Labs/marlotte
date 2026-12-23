@@ -1,3 +1,4 @@
+import { homeCrew } from '../components/home-crew'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
 import { corrections, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
@@ -1237,7 +1238,16 @@ async function start() {
   root.querySelector('.shell')!.append(scrim)
   const drawer = (open: boolean, back = true) => {
     const was = root.hasAttribute('data-rail-open')
-    open &&= narrow.matches
+    if (!narrow.matches) {
+      root.removeAttribute('data-rail-open')
+      root.removeAttribute('data-rail-collapsed')
+      toggle.setAttribute('aria-expanded', 'true')
+      toggle.title = 'Hide sidebar (⌘\\)'
+      scrim.hidden = true
+      root.querySelector('main')!.inert = false
+      return
+    }
+    root.removeAttribute('data-rail-collapsed')
     root.toggleAttribute('data-rail-open', open)
     toggle.setAttribute('aria-expanded', String(open))
     toggle.title = (open ? 'Hide' : 'Show') + ' sidebar (⌘\\)'
@@ -1252,7 +1262,15 @@ async function start() {
   }
   attachRailEdge()
   attachRailTitles(tree)
-  toggle.onclick = () => drawer(!root.hasAttribute('data-rail-open'))
+  const toggleSidebar = () => {
+    if (narrow.matches) return drawer(!root.hasAttribute('data-rail-open'))
+    if (tree.closest('nav')!.contains(document.activeElement)) toggle.focus()
+    const collapsed = root.toggleAttribute('data-rail-collapsed')
+    toggle.setAttribute('aria-expanded', String(!collapsed))
+    toggle.title = (collapsed ? 'Show' : 'Hide') + ' sidebar (⌘\\)'
+  }
+  drawer(false, false)
+  toggle.onclick = toggleSidebar
   scrim.onclick = () => drawer(false)
   narrow.addEventListener('change', () => drawer(false, false))
   // Closed before the pick is handled, so main is no longer inert when the page focuses its h1.
@@ -1262,13 +1280,13 @@ async function start() {
       ev.preventDefault()
       return drawer(false)
     }
-    if (!ev.metaKey || ev.altKey || ev.ctrlKey) return
-    if (ev.key === '\\' && !ev.shiftKey && narrow.matches) {
+    if (ev.defaultPrevented || ev.isComposing || !ev.metaKey || ev.altKey || ev.ctrlKey || root.querySelector('dialog[open]')) return
+    if ((ev.key === '\\' || ev.code === 'Backslash') && !ev.shiftKey) {
       ev.preventDefault()
-      drawer(!root.hasAttribute('data-rail-open'))
+      toggleSidebar()
     } else if (ev.shiftKey && ev.key.toLowerCase() === 'd' && journey?.needsYou) {
       ev.preventDefault()
-      drawer(false, false)
+      if (narrow.matches) drawer(false, false)
       void journey.needsYou()
     }
   })
@@ -1507,6 +1525,41 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const brief = document.createElement('div')
   brief.dataset.homeBrief = ''
   const library = pastLibrary()
+  const duties = document.createElement('div')
+  const archive = document.createElement('button')
+  if (port.journal) {
+    const tools = document.createElement('div')
+    tools.dataset.shipTools = ''
+    const destination = (link: HTMLButtonElement, title: string, content: HTMLElement) => {
+      const sheet = document.createElement('dialog')
+      sheet.dataset.shipSheet = ''
+      sheet.setAttribute('aria-label',title)
+      const close = document.createElement('button')
+      close.type = 'button'
+      close.textContent = 'Close'
+      close.onclick = () => sheet.close()
+      link.type = 'button'
+      link.textContent = title
+      link.setAttribute('aria-haspopup','dialog')
+      link.onclick = () => {
+        sheet.showModal()
+        content.querySelector<HTMLElement>('input:not([hidden]),button')?.focus()
+      }
+      sheet.append(close, content)
+      root.append(sheet)
+      tools.append(link)
+    }
+    archive.hidden = true
+    destination(archive,'Past Voyages',library.el)
+    if (port.roster) {
+      const detail = crewStatus(port.roster)
+      const title = document.createElement('h2')
+      title.textContent = 'Below Deck'
+      detail.prepend(title)
+      destination(document.createElement('button'),'Below Deck',detail)
+    }
+    tree.closest('nav')!.append(tools)
+  }
   if (port.buildPlan) {
     home.classList.add('build-home')
     const title = get('[data-home-heading]')
@@ -1558,8 +1611,15 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       title.tabIndex = -1
       hero.querySelector('[data-home-title]')!.prepend(title)
       home.classList.add('home-brief')
-      if (port.roster) hero.append(crewStatus(port.roster))
-      home.append(hero, brief, library.el, notes)
+      if (port.roster) {
+        hero.querySelector('[data-home-portrait]')?.remove()
+        hero.append(duties)
+        home.dataset.shipHome = ''
+        duties.dataset.homeDuties = ''
+      }
+      if (port.roster) {
+        home.append(title, brief, duties, notes)
+      } else home.append(hero, brief, notes)
     } else {
       const columns = document.createElement('div')
       columns.className = 'home-columns'
@@ -1739,7 +1799,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   if (port.operator) {
     const focusHandback = (entry: string) => pane.querySelector<HTMLElement>(`[data-evidence="${CSS.escape(entry)}"] > h2`)?.focus()
     // Home's briefing opens the same places the Voyage's own pages do.
-    brief.onclick = event => {
+    duties.onclick = brief.onclick = event => {
       const button = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
       if (!button) return
       const { mission, openSitting, openHandback } = button.dataset
@@ -1758,7 +1818,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const openListed = (slug: string) => lastView?.state === 'ready' && lastView.voyage.slug === slug ? go({ view: 'overview' }) : choose(slug)
     library.el.onclick = event => {
       const row = (event.target as Element).closest<HTMLButtonElement>('button[data-voyage-row]:enabled')
-      if (row?.dataset.slug) void openListed(row.dataset.slug)
+      if (row?.dataset.slug) {
+        library.el.closest('dialog')?.close()
+        if (root.hasAttribute('data-rail-open')) root.querySelector<HTMLButtonElement>('[data-rail-toggle]')?.click()
+        void openListed(row.dataset.slug)
+      }
     }
     // Back to Home by its own path, which saves first, then to the Mission it left.
     const backHome = async (id: string) => {
@@ -2275,8 +2339,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         homeScope = scopeOf(view)
         crew?.home()
         voyageTitle = journalTitle(view)
-        redraw(brief, homeHTML(view, shownMission(view)))
+        redraw(brief, homeHTML(view, shownMission(view), !!(view?.state === 'ready' && view.sitting), !!port.roster))
+        if (port.roster) redraw(duties, homeCrew(view))
         library.update(view)
+        archive.hidden = library.el.hidden
         const shown = view?.state === 'ready' ? view.voyage.slug : ''
         if (!pane.hidden) crumb.textContent = crumb.title = voyageTitle
         menu.hidden = false
