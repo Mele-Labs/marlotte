@@ -135,10 +135,10 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
   const typed = words => words.replace(/\r\n?/g, '\n').trim()
 
   // Gathered once, so what is shown is what is saved.
-  async function start(sender, place) {
-    if (!placed(place)) return { state: 'failed' }
+  async function start(sender, place, id = randomUUID()) {
+    if (!placed(place) || !uuid(id)) return { state: 'failed' }
     const picture = await capture(sender).catch(() => null)
-    gathered = { id: randomUUID(), place, picture, app: log.events(), engine: engineLog(engineHome) }
+    gathered = { id, place, picture, app: log.events(), engine: engineLog(engineHome) }
     return { state: 'ok', id: gathered.id, picture: picture && 'data:image/jpeg;base64,' + picture.toString('base64'),
       source: sourceOf(parts, place.marks), app: log.lines(), engine: gathered.engine }
   }
@@ -149,7 +149,7 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
     const has = part => !sent.without.includes(part), words = typed(sent.words)
     gathered = undefined
     const said = await store.create(g.id, input('issue', g.id, words, g.place, { voyage: has('voyage'), part: has('part'),
-      picture: has('picture') && g.picture, app: has('app') && g.app, engine: has('engine') && g.engine?.join('\n') })).catch(() => ({ state: 'failed' }))
+      picture: has('picture') && g.picture, app: has('app') && g.app, engine: has('engine') && g.engine?.join('\n') }), sent.words).catch(() => ({ state: 'failed' }))
     // Nothing was kept, so the words can be sent again.
     if (said.state !== 'saved' && said.state !== 'waiting') gathered = g
     return said
@@ -167,16 +167,17 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
   async function note(_sender, id, words, place) {
     if (!uuid(id) || !text(words, WORDS) || !words.trim() || !placed(place)) return { state: 'failed' }
     const taken = pictures.get(id)
-    const said = await store.create(id, input('note', id, typed(words), place, { picture: taken })).catch(() => ({ state: 'failed' }))
+    const said = await store.create(id, input('note', id, typed(words), place, { picture: taken }), words).catch(() => ({ state: 'failed' }))
     if (said.state === 'saved' || said.state === 'waiting') pictures.delete(id)
     return { ...said, picture: !!taken }
   }
 
-  // Unsent words, kept on this Mac by the thing they are on. Nothing here is sent.
+  // Unsent words, kept on this Mac by the thing they are on. Nothing here is sent. `key` is the one it goes under.
   const drafted = kept => plain(kept) && Object.keys(kept).join() === 'drafts' && plain(kept.drafts) && Object.entries(kept.drafts).every(([key, d]) =>
-    text(key, 2000) && plain(d) && Object.keys(d).sort().join() === 'at,place,words' && text(d.words, WORDS) && text(d.at, 40) && placed(d.place))
-  const drafts = () => store.drafts(drafted).read().drafts
-  const keep = (_sender, all) => store.drafts(drafted).keep({ drafts: all })
+    text(key, 2000) && plain(d) && Object.keys(d).sort().join() === 'at,key,place,words' && uuid(d.key) && text(d.words, WORDS) && text(d.at, 40) && placed(d.place))
+  const kept = store.drafts(drafted)
+  const drafts = () => kept.read()
+  const keep = (_sender, all) => kept.keep(all)
 
   // One report as a view shows it. Any of it may have come from a terminal, so nothing is assumed.
   function row(r, more) {
@@ -188,7 +189,7 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
   async function list() {
     try {
       const said = await store.list()
-      return { state: said.state, resolves: said.resolves, unreadable: said.unreadable, reports: [
+      return { state: said.state, resolves: said.resolves, unreadable: said.unreadable, moved: said.moved, reports: [
         ...said.waiting.map(w => row(w.input, { number: null, at: new Date(w.at).toISOString(), refused: w.refused, resolved: null, answers: [], page: !!w.draft })),
         ...said.reports.map(r => row(r, { number: r.report, at: r.created_at, refused: false, resolved: r.resolved && { by: r.resolved.by ?? '', at: r.resolved.at ?? '' }, answers: r.answers.map(({ text, at, from }) => ({ text, at, from })), page: false })),
       ].sort((a, b) => b.at.localeCompare(a.at)) }

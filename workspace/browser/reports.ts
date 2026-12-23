@@ -7,7 +7,8 @@ import type { Drafts, Unfinished } from './unfinished'
 type Part = 'picture' | 'part' | 'voyage' | 'app' | 'engine'
 type Gathered = { state: 'ok'; id: string; picture: string | null; source: string[]; app: string[]; engine: string[] | null }
 // `waiting` is kept on this Mac and sent when the Engine is back, or once the `page` it is on is saved.
-export type Sent = { state: 'saved'; number: number } | { state: 'waiting'; page?: boolean } | { state: 'refused' | 'failed' }
+// `before` says an earlier press had sent it already, as `words`.
+export type Sent = ({ state: 'saved'; number: number } | { state: 'waiting'; page?: boolean } | { state: 'refused' | 'failed' }) & { before?: true; words?: string }
 export type Answer = { text: string; at: string; from: string }
 // One that waits has no number yet, and `page` when it waits for its Page.
 export type Report = { type: 'note' | 'issue' | 'report'; id: string; number: number | null; words: string; at: string; refused: boolean; page: boolean; answers: Answer[]; draft?: true
@@ -15,9 +16,10 @@ export type Report = { type: 'note' | 'issue' | 'report'; id: string; number: nu
   resolved?: { by: string; at: string } | null
   kind: Kind | null; key: string; name: string; quote: string; was: string; part: string; path: string; screen: string }
 // `resolves` when this Engine can resolve one and open it again.
-export type Reports = { state: 'ok' | 'unavailable' | 'unsupported'; resolves?: boolean; unreadable: number; reports: Report[] }
+// `moved` names the Page that each draft of one was saved as.
+export type Reports = { state: 'ok' | 'unavailable' | 'unsupported'; resolves?: boolean; unreadable: number; reports: Report[]; moved?: Record<string, string> }
 export type ReportsPort = {
-  start(place: Place): Promise<Gathered | { state: 'failed' }>
+  start(place: Place, id?: string): Promise<Gathered | { state: 'failed' }>
   save(report: { id: string; words: string; without: Part[] }): Promise<Sent>
   picture(id: string): Promise<boolean>
   note(id: string, words: string, place: Place): Promise<Sent & { picture?: boolean }>
@@ -81,7 +83,8 @@ export function reporting(root: HTMLElement, port: ReportsPort, drafts: Unfinish
   async function open(place: Place, back?: HTMLElement) {
     // The menu is gone from the window before its picture is taken.
     await new Promise(go => requestAnimationFrame(() => requestAnimationFrame(go)))
-    const got = await port.start(place).catch(() => ({ state: 'failed' as const }))
+    await drafts.loaded
+    const got = await port.start(place, drafts.key(REPORT)).catch(() => ({ state: 'failed' as const }))
     const { box, title, body, foot } = sidePanel(root, 'Report an issue', back)
     if (got.state !== 'ok') {
       body.append(node('p', 'Marlotte couldn’t gather what goes with a report.'))
@@ -135,7 +138,7 @@ export function reporting(root: HTMLElement, port: ReportsPort, drafts: Unfinish
     body.append(field, node('h3', 'Goes with it'), list)
     if (!got.engine) body.append(node('p', 'The Engine’s log isn’t with it: there is none this app can read.', 'quiet'))
     const ready = () => { save.disabled = !field.value.trim() }
-    field.oninput = () => { drafts.set(REPORT, field.value, place); ready() }
+    field.oninput = () => { drafts.set(REPORT, field.value, place, got.id); ready() }
     ready()
     field.focus()
     field.onkeydown = e => {
@@ -146,17 +149,18 @@ export function reporting(root: HTMLElement, port: ReportsPort, drafts: Unfinish
     const keep = async () => {
       if (got.state !== 'ok') return
       save.disabled = true
-      const words = field.value, kept = await port.save({ id: got.id, words, without: [...without] }).catch(() => ({ state: 'failed' as const }))
+      const words = field.value, { id } = got
+      const kept = await port.save({ id, words, without: [...without] }).catch((): Sent => ({ state: 'failed' }))
       if (kept.state !== 'saved' && kept.state !== 'waiting') {
         said.textContent = kept.state === 'refused' ? 'The Engine wouldn’t take this. Your words are still here.' : 'Not saved. Your words are still here. Try again.'
         said.dataset.failed = ''
         save.disabled = false
         return
       }
-      const rest = drafts.sent(REPORT, words)
+      const rest = drafts.sent(REPORT, id, kept.words ?? words, kept.before)
       title.textContent = kept.state === 'saved' ? `Report ${kept.number} saved` : 'Not sent yet'
       body.replaceChildren(node('p', (kept.state === 'saved' ? 'Your crew can read it now.' : kept.page ? 'It’s about a Page that isn’t saved yet, and goes once it is.' : 'Marlotte can’t reach the Engine. Your report is kept on this Mac and goes when the Engine is back.') +
-        (rest ? ' What you typed after that is kept for your next report.' : '')))
+        (rest ? ` What you ${kept.before ? 'changed' : 'typed'} after that is kept for your next report.` : '')))
       foot.replaceChildren(press('Notes and reports', () => seeAll(back)), press('Done', () => box.close(), true))
       title.focus()
     }

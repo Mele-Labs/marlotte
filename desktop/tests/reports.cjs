@@ -173,7 +173,7 @@ test('his words are never changed, and what the app collects still is', async t 
 
 test('unsent words are there when the app opens again, and nothing but them is kept', async t => {
   const { host, root, engine } = make(t), file = path.join(root, 'report-drafts-v1/drafts.json')
-  const all = { 'step:one:d2': { words: 'Half', at: '2026-12-23T10:00:00Z', place: place() } }
+  const all = { 'step:one:d2': { key: randomUUID(), words: 'Half', at: '2026-12-23T10:00:00Z', place: place() } }
   assert.deepEqual(host.drafts(), {})
   assert.equal(host.keep({}, all), true)
   assert.deepEqual(make(t, engine, root).host.drafts(), all)
@@ -185,6 +185,100 @@ test('unsent words are there when the app opens again, and nothing but them is k
   fs.writeFileSync(file, '{')
   assert.throws(() => host.drafts())
   assert.equal(engine.reports.length, 0)
+})
+
+test('unsent words on a Page are on the Page it becomes, as it is saved and when the app opens again', async t => {
+  const { pages } = require('../pages-main.cjs'), { pagesEngine } = require('./fakes/pages-engine.cjs')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'reports-'))), crew = reportsEngine(), engine = pagesEngine(), told = []
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const open = () => {
+    const common = { ship: 'demo', hostDir: root, check() {}, submit: write => write(), stopped: () => false }
+    const writer = pages({ ...common, native: engine.native, placed: (draft, page) => store.placed(draft, page) }), store = reportStore({ ...common, native: crew.native, standing: writer.standing })
+    return { writer, store, host: reports({ store, build: { version: '1' }, log: history(), capture: async () => null }) }
+  }
+  const draft = title => ({ id: randomUUID(), page: null, base: 0, title, parts: [{ key: 'draft:1', id: null, text: 'Ships wait.' }] })
+  const ids = {}, half = (key, words) => ({ [key + '\nShips wait.\n']: { key: ids[words] ??= randomUUID(), words, at: '2026-12-23T10:00:00Z', place: place({ kind: 'page', key, name: 'Harbor', quote: 'Ships wait.', part: '', path: '' }) } })
+  const one = draft('Harbor'), two = draft('Bar'), was = half('page:' + one.id, 'Half'), file = path.join(root, 'report-drafts-v1/drafts.json')
+  let app = open()
+  t.after(app.store.watch(() => told.push('changed')))
+  app.writer.keep({}, one)
+  assert.equal(app.host.keep({}, was), true)
+  const { version } = await app.writer.save({}, one), now = half('page:' + version.page, 'Half')
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)).drafts, now, 'in the same step')
+  assert.ok(told.length)
+  assert.deepEqual((await app.host.list()).moved, { [one.id]: version.page })
+  // The window writes before it has heard.
+  assert.equal(app.host.keep({}, was), true)
+  assert.deepEqual(app.host.drafts(), now)
+  assert.deepEqual(open().host.drafts(), now)
+  // This Mac can't keep them as the Page is saved. The next opening finds where they belong.
+  app.writer.keep({}, two)
+  assert.equal(app.host.keep({}, half('page:' + two.id, 'Late')), true)
+  const kept = fs.readFileSync(file)
+  fs.chmodSync(path.dirname(file), 0o500)
+  const other = await app.writer.save({}, two)
+  assert.equal(other.state, 'saved')
+  assert.deepEqual(fs.readFileSync(file), kept)
+  fs.chmodSync(path.dirname(file), 0o700)
+  app = open()
+  assert.deepEqual(app.host.drafts(), half('page:' + other.version.page, 'Late'))
+  assert.equal((await app.host.note({}, randomUUID(), 'Late', half('page:' + two.id, '')['page:' + two.id + '\nShips wait.\n'].place)).state, 'saved')
+  // One on a Page that nobody can save any more does not wait for it.
+  const gone = half('page:' + randomUUID(), 'Lost')
+  fs.writeFileSync(file, JSON.stringify({ at: 1, drafts: gone }), { mode: 0o600 })
+  app = open()
+  assert.deepEqual(app.host.drafts(), gone)
+  assert.equal((await app.host.note({}, randomUUID(), 'Lost', Object.values(gone)[0].place)).state, 'saved')
+})
+
+test('unsent words are sent in one write, whatever their own file says and whenever the app stops', async t => {
+  const engine = reportsEngine(), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'reports-'))), file = path.join(root, 'report-drafts-v1/drafts.json')
+  const key = randomUUID(), one = (words, id = key) => ({ a: { key: id, words, at: '2026-12-23T10:00:00Z', place: place() } }), outbox = path.join(root, 'report-outbox-v1')
+  let { host } = make(t, engine, root)
+  assert.deepEqual(host.drafts(), {})
+  host.keep({}, one('First'))
+  const before = fs.readFileSync(file)
+  engine.lose = 'reply'
+  assert.equal((await host.note({}, key, 'First', place())).state, 'waiting')
+  assert.deepEqual(host.drafts(), {})
+  // The window still has it, and what he typed since.
+  assert.equal(host.keep({}, one('First')), true)
+  assert.deepEqual(host.drafts(), {})
+  host.keep({}, one('First and second'))
+  const { key: next, words } = host.drafts().a
+  assert.ok(next !== key && words === ' and second')
+  // Stopped after the one write, before the draft's file was changed.
+  fs.writeFileSync(file, before)
+  assert.deepEqual(make(t, engine, root).host.drafts(), {})
+  // The same, and what waits goes out before any window opens.
+  fs.writeFileSync(file, before)
+  let app = make(t, engine, root)
+  assert.deepEqual((await app.host.list()).reports.map(r => r.words), ['First'])
+  await app.store.flush(true)
+  assert.deepEqual([engine.reports.length, fs.readdirSync(outbox), app.host.drafts()], [1, [], {}])
+  // The draft's file can't be changed: the report's stays, and is settled later.
+  const two = randomUUID()
+  app.host.keep({}, one('Two', two))
+  fs.chmodSync(path.dirname(file), 0o500)
+  assert.equal((await app.host.note({}, two, 'Two', place())).state, 'saved')
+  assert.equal(fs.readdirSync(outbox).length, 1)
+  fs.chmodSync(path.dirname(file), 0o700)
+  app = make(t, engine, root)
+  assert.deepEqual(app.host.drafts(), {})
+  await app.store.flush(true)
+  assert.deepEqual([engine.reports.map(r => r.note), fs.readdirSync(outbox)], [['First', 'Two'], []])
+  // A second press before the first was heard of sends nothing more.
+  const three = randomUUID(), twice = await Promise.all([app.host.note({}, three, 'Three', place()), app.host.note({}, three, 'Three, changed', place())])
+  assert.deepEqual(twice, [{ state: 'saved', number: 3, picture: false }, { state: 'saved', number: 3, picture: false, before: true, words: 'Three' }])
+  // Refused, it is unsent again, and goes under the same key.
+  const four = randomUUID()
+  app.host.keep({}, one('Four', four))
+  engine.refuse = true
+  assert.equal((await app.host.note({}, four, 'Four', place())).state, 'refused')
+  assert.deepEqual([app.host.drafts(), fs.readdirSync(outbox)], [one('Four', four), []])
+  engine.refuse = false
+  assert.equal((await app.host.note({}, four, 'Four', place())).state, 'saved')
+  assert.deepEqual([app.host.drafts(), engine.reports.length], [{}, 4])
 })
 
 test('another Ship’s report is neither shown nor pictured', async t => {

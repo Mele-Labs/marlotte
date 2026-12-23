@@ -3540,6 +3540,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-note-pop] button:hover { background:var(--selection); }
 .development [data-note-changed]:empty { display:none; }
 .development [data-panel] [data-does] { display:flex; align-items:center; gap:var(--talk-space-8); }
+.development [data-panel] [data-note-changed] + [data-does] { margin-top:var(--talk-space-6); }
 .development [data-note-words] { margin:0; }
 @media (max-width: 47.99em) {
   .development dialog[data-panel] { inset:auto 0 0 0; width:100%; max-width:none; max-height:88dvh; border-radius:var(--talk-space-12) var(--talk-space-12) 0 0; }
