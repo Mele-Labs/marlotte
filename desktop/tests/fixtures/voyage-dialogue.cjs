@@ -61,7 +61,8 @@ async function run() {
     const host = await require('../../voyage-dialogue-host.cjs').serveDialogue({
       target:{...config,transport:probe,title:homeMate?'First mate':'Engineer',since:seat.holder.since},
       handle:(channel,fn)=>routes.set(channel,fn), accepts:s=>allowed && s===sender,changed:()=>notify(),
-      pinMessage:async key=>()=>active && key===config.workKey
+      pinDialogue:async scope=>()=>active && scope.workKey===config.workKey &&
+        scope.voyage===config.voyage && scope.ship===config.ship && scope.home===storage.home
     })
     const read = () => routes.get('crew-read')(sender)
     const send = request => routes.get('crew-act')(sender,request)
@@ -173,7 +174,7 @@ async function press(chat, draft, thread, recovered) {
     const journal = showing([v('review','Review the desktop change','mission:development',{started:true})],
       'review',{workKey:draft.workKey,decisions:[]})
     const engineer = crewRole('engineer','Engineer','idle',{running:true,offline:true,conversation:draft.conversation,
-      assignment:{harness:'Fixture',label:'Test'},thread,messagingOnly:step === 'corrected',
+      assignment:{harness:'Fixture',label:'Test'},thread,messagingOnly:step === 'corrected',messageScope:{voyage:'review',workKey:draft.workKey},
       recoveredDraft:recovered && {voyage:'review',workKey:draft.workKey,conversation:draft.conversation,text:recovered}})
     const sendDraft = async request => {
       assert.deepEqual(request,draft)

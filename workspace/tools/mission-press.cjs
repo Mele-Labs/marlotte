@@ -676,7 +676,7 @@ if (require.main === module) (async () => {
       const message = i => ({kind:i%2===0?'role':'you',delivery:i%2===0?undefined:i===27?'delivered':'replied',text:recent[i-25] ?? 'Review '+i+' · Confirm the assignment before reopening the saved change.',
         topic:{workKey:'overview',conversation:1}})
       const mate=crewRole('first-mate','First mate','idle',{running:false,conversation:1,offline:true,messagingOnly:true,
-        assignment:{harness:'Fixture',label:'Test'},thread:[{...message(99),topic:{workKey:'other',conversation:1}},
+        assignment:{harness:'Fixture',label:'Test'},messageScope:{voyage:'crew-conversations',workKey:'overview'},thread:[{...message(99),topic:{workKey:'other',conversation:1}},
           ...Array.from({length:28},(_,i)=>message(i))]})
       const {page,context}=await open(browser,{journal,width:390,height:844,theme:'midnight',crew:{state:'ready',roles:[mate]}})
       await page.locator('[data-rail-toggle]').click()
@@ -743,7 +743,7 @@ if (require.main === module) (async () => {
         {kind:'role',text:'Two export files were skipped.',correctionOf:1,topic},
       ]
       const mate=crewRole('first-mate','First mate','idle',{running:false,conversation:1,offline:true,messagingOnly:true,
-        assignment:{harness:'Fixture',label:'Test'},thread:structuredClone(said)})
+        assignment:{harness:'Fixture',label:'Test'},messageScope:{voyage:'crew-conversations',workKey:'overview'},thread:structuredClone(said)})
       const {page,context}=await open(browser,{journal,width,height:width<1024?844:900,theme:'midnight',crew:{state:'ready',roles:[mate]}})
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
       await page.locator(mission('development')).click()
@@ -827,7 +827,7 @@ if (require.main === module) (async () => {
         {kind:'you',text:'Ping.',delivery:'toString',topic},
       ]
       const mate=crewRole('first-mate','First mate','idle',{running:false,conversation:1,offline:true,messagingOnly:true,
-        assignment:{harness:'Fixture',label:'Test'},thread:structuredClone(said)})
+        assignment:{harness:'Fixture',label:'Test'},messageScope:{voyage:'crew-conversations',workKey:'overview'},thread:structuredClone(said)})
       const {page,context}=await open(browser,{journal,width,height:width<1024?844:900,theme:'midnight',crew:{state:'ready',roles:[mate]}})
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
       await page.locator(mission('development')).click()
@@ -870,6 +870,110 @@ if (require.main === module) (async () => {
       check('receipts '+width+': the composer is left as it was',await chat.locator('textarea').isEnabled() &&
         await chat.locator('textarea').inputValue()==='')
       check('receipts '+width+': nothing sent',!(await pressed(page)).acts.length && !(await pressed(page)).sent?.length)
+      await context.close()
+    })
+    // A messaging-only inbox pinned by main to one Voyage and work. Another Voyage with the
+    // same work key, a revised work key or a moved scope shows none of it and sends nothing;
+    // ordinary Ship chat is still offered there, and going back restores the chat and draft.
+    for (const width of [390, 1440]) part('Voyage inbox scope ' + width, async () => {
+      const at_='voyage inbox scope '+width+': '
+      const steps=['Recover replies after a restart','Keep the outbox after a crash'].map((title,i)=>{
+        const id=i?'outbox':'restart'
+        return {...going,title,id,messageKey:id,assignment:{...going.assignment,entry:'ve_'+(81+i),step:id,holder:{role:'engineer'}}}
+      })
+      const voyages=[v('crew-conversations','Crew conversations','mission:development',{started:true}),
+        v('crew-followup','Crew follow-up','mission:development',{started:true})]
+      const journal=showing(voyages,'crew-conversations',{workKey:'overview',steps,decisions:[]})
+      const topic={workKey:'overview',conversation:1}
+      // The recovered draft names the revised work, so only a chat ignoring the scope would take it up.
+      const mate=crewRole('first-mate','First mate','idle',{running:false,conversation:1,offline:true,messagingOnly:true,
+        assignment:{harness:'Fixture',label:'Test'},messageScope:{voyage:'crew-conversations',workKey:'overview'},
+        recoveredDraft:{voyage:'crew-conversations',workKey:'review-b',conversation:1,text:'Recovered after the revision'},
+        thread:[{kind:'you',text:'Is the restart fix in?',delivery:'replied',topic},{kind:'role',text:'Inbox reply for this Voyage.',topic},
+          {kind:'role',text:'Step note for the restart.',topic:{workKey:'restart',conversation:1}}]})
+      const engineer=crewRole('engineer','Engineer','idle',{running:true,conversation:2,assignment:{harness:'Fixture',label:'Builder'}})
+      const {page,context}=await open(browser,{journal,width,height:width<1024?844:900,theme:width<1024?'midnight':'fieldnotes',crew:{state:'ready',roles:[mate,engineer]}})
+      const chat=page.locator('.journey [data-voyage-contact]'), field=chat.locator('textarea[data-crew-composer=first-mate]')
+      const acts=async()=>(await pressed(page)).acts
+      const sends=n=>page.waitForFunction(n=>window.__press.acts.length===n,n)
+      const roles=list=>page.evaluate(roles=>window.__press.setCrew({state:'ready',roles}),list)
+      const words=['Is the restart fix in?','Inbox reply for this Voyage.','Recovered after the revision','Anyone who takes over','Kept for this Voyage']
+      const shown=()=>page.evaluate(()=>{
+        const c=document.querySelector('.journey [data-voyage-contact]'), root=c?.closest('[data-journal]')
+        return {rooted:!!root,slug:c?.dataset.voyageContact,work:c?.dataset.workKey,text:root?.textContent??'',
+          values:[...(root?.querySelectorAll('textarea')??[])].map(t=>t.value),
+          mate:document.querySelectorAll('textarea[data-crew-composer=first-mate]').length,
+          hints:[...(root?.querySelectorAll('[data-step-chat]')??[])].map(h=>h.textContent).filter(Boolean),
+          options:[...(c?.querySelectorAll('option')??[])].map(o=>o.textContent),
+          send:c?.querySelectorAll('[data-crew-action=send]').length??0}
+      })
+      const here=s=>s.rooted && s.slug==='crew-conversations' && s.work==='overview' && s.mate===1 &&
+        s.text.includes('Is the restart fix in?') && s.text.includes('Inbox reply for this Voyage.') &&
+        s.hints.length>0 && s.hints.every(h=>h==='First mate · 1 message') && !s.text.includes('Recovered after the revision') &&
+        !s.values.some(x=>x.includes('Recovered after the revision'))
+      const away=s=>s.rooted && s.mate===0 && !s.hints.length && !s.options.includes('First mate') &&
+        !words.some(w=>s.text.includes(w) || s.values.some(x=>x.includes(w)))
+      const toVoyage=async slug=>{
+        const row=page.locator('#group-voyage-'+slug)
+        if (width<1024 && !(await row.isVisible()) && !(await page.locator(mission('development')).isVisible())) await page.locator('[data-rail-toggle]').click()
+        if (!(await row.isVisible())) await page.locator(mission('development')).click()
+        await row.click()
+        await page.waitForFunction(s=>document.querySelector('.journey [data-voyage-contact]')?.dataset.voyageContact===s,slug)
+      }
+      await toVoyage('crew-conversations')
+      await field.waitFor()
+      let seen=await shown()
+      check(at_+'in its own Voyage and work: history, step hints and an empty field',here(seen) && await field.inputValue()==='',seen)
+      await field.fill('Kept for this Voyage')
+      // Live refresh: main revises the work while the chat is open.
+      await change(page,{...journal,revision:2,workKey:'review-b'})
+      await page.waitForFunction(()=>{ const c=document.querySelector('.journey [data-voyage-contact]'); return c?.dataset.workKey==='review-b' && !!c.querySelector('option') })
+      await page.waitForTimeout(100)
+      seen=await shown()
+      check(at_+'after a work revision: no history, hint, draft, recovered draft or field for the inbox',away(seen) && seen.send===0,seen)
+      check(at_+'after a work revision: ordinary Ship chat is still offered, without the inbox',seen.options.join('|')==='Choose crew…|Engineer',seen)
+      check(at_+'after a work revision: nothing sent',(await acts()).length===0)
+      await shoot(page,'voyage-inbox-revised-'+width)
+      await change(page,{...journal,revision:3})
+      await field.waitFor()
+      seen=await shown()
+      check(at_+'matching work again restores history, hints and the unsent draft',here(seen) && await field.inputValue()==='Kept for this Voyage',seen)
+      await field.press('Enter')
+      await sends(1)
+      const sent=(await acts())[0]
+      check(at_+'Return sends once, to this work and conversation',sent.action==='send' && sent.role==='first-mate' &&
+        sent.workKey==='overview' && sent.conversation===1 && sent.text==='Kept for this Voyage',sent)
+      await page.waitForFunction(()=>document.querySelector('.journey [data-voyage-contact] textarea[data-crew-composer=first-mate]')?.value==='')
+      // Live refresh: main moves the inbox to other work while it is open.
+      await roles([{...mate,messageScope:{voyage:'crew-conversations',workKey:'review-b'}},engineer])
+      await field.waitFor({state:'detached'})
+      await page.waitForTimeout(100)
+      seen=await shown()
+      check(at_+'a scope moved to other work takes the inbox down and sends nothing',away(seen) && seen.send===0 && (await acts()).length===1,seen)
+      await roles([mate,engineer])
+      await field.waitFor()
+      seen=await shown()
+      check(at_+'the scope back on this work restores the inbox',here(seen) && await field.inputValue()==='',seen)
+      await field.fill('Kept for this Voyage')
+      await toVoyage('crew-followup')
+      await page.waitForFunction(()=>!!document.querySelector('.journey [data-voyage-contact] option'))
+      await page.waitForTimeout(100)
+      seen=await shown()
+      check(at_+'another Voyage with the same work key: no inbox history, hint, draft or field',seen.slug==='crew-followup' && seen.work==='overview' &&
+        away(seen) && seen.send===0,seen)
+      check(at_+'another Voyage: ordinary Ship chat stays, without the inbox',seen.options.join('|')==='Choose crew…|Engineer',seen)
+      await shoot(page,'voyage-inbox-elsewhere-'+width)
+      await chat.locator('select').selectOption({label:'Engineer'})
+      await chat.locator('textarea[data-crew-composer=engineer]').waitFor()
+      check(at_+'another Voyage: Engineer can be chosen and written to there',await chat.locator('textarea[data-crew-composer=engineer]').inputValue()==='' &&
+        await chat.locator('[data-crew-action=send]').count()===1 && (await shown()).mate===0 && (await acts()).length===1)
+      await toVoyage('crew-conversations')
+      await field.waitFor()
+      seen=await shown()
+      check(at_+'back in its Voyage, the inbox and its unsent draft return',here(seen) && await field.inputValue()==='Kept for this Voyage' &&
+        (await acts()).length===1 && (await pressed(page)).chosen.join()==='crew-followup,crew-conversations',seen)
+      check(at_+'fits',await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      check(at_+'no page errors',!(await pressed(page)).errors.length,(await pressed(page)).errors)
       await context.close()
     })
     part('Home scoped inbox chat 1440', async () => {

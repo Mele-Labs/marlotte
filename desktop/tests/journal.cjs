@@ -1330,6 +1330,67 @@ test('file recheck binds the handback and links only the same bytes on the same 
   } finally { fs.writeFileSync(path,'same');mode('');fixture() }
 })
 
+test('a messaging-only dialogue must match the enrolled Ship, Engine home and selected Voyage before opening or sending',async()=>{
+  fixture(); mode('')
+  const ship='example', voyage=summary.voyage
+  const settings={ship,home,repo}
+  for(const folder of [home+'.crew-hosts',home+'.crew-worktrees']){
+    fs.mkdirSync(folder,{mode:0o700})
+    fs.mkdirSync(join(folder,ship),{mode:0o700})
+  }
+  require('./fixture-enroll.cjs').enroll(settings)
+  const storage={...settings,...require('../crew-state.cjs').stage(settings)}
+  const {port,read}=await opened({crew:storage,voyage})
+  const v=read().journal
+  const scope={ship,home,crewStorageId:storage.crewStorageId,voyage,workKey:v.workKey}
+  const valid=await port.pinDialogue(scope)
+  assert.equal(valid(),true)
+  assert.ok((await port.pinDialogue({...scope,workKey:v.steps[0].messageKey}))())
+  for(const over of [{ship:'other'},{crewStorageId:'other'},{home:home+'-other'},{voyage:'other'},{workKey:'other'}])
+    assert.equal(await port.pinDialogue({...scope,...over}),undefined)
+  const status=await opened({statusShip:ship,voyage})
+  assert.equal(await status.port.pinDialogue(scope),undefined)
+  const ordinary=await opened({voyage})
+  assert.equal(await ordinary.port.pinDialogue(scope),undefined)
+  // Exercise the actual journal pin at the host boundary. The Engine here
+  // only needs to answer the roster and initial empty thread reads.
+  const engine=require('./fakes/thread-engine.cjs').fakeThreadEngine({ship})
+  const name='engineer',peer=engine.role(name),seat=engine.bind(peer)
+  const owner=engine.transportFor(engine.OWNER)
+  let calls=0
+  const transport=async req=>{
+    calls++
+    assert.notEqual(req.op,'threads.post_to_holder')
+    if(req.op!=='crew.roles')return owner(req)
+    const reply=await owner({op:'threads.list',v:1,input:{scope:{ship,voyage}}})
+    reply.receipt.op='crew.roles'
+    reply.result={roles:[{ship,name,role:{id:peer},holder:seat}]}
+    return reply
+  }
+  const sender={},handlers={}
+  const serve=over=>require('../voyage-dialogue-host.cjs').serveDialogue({
+    target:{...scope,...seat,storage,name,peer,title:'Engineer',conversation:1,
+      current:()=>true,transport,...over},pinDialogue:port.pinDialogue,
+    accepts:who=>who===sender,changed:()=>{},handle:(k,fn)=>{handlers[k]=fn}
+  })
+  await assert.rejects(serve({voyage:'other'}),/Work unavailable/)
+  await assert.rejects(serve({storage:{...storage,crewStorageId:'other'}}),/Work unavailable/)
+  assert.equal(calls,0)
+  const host=await serve({})
+  assert.equal(handlers['crew-read'](sender).state,'ready')
+  assert.equal(handlers['crew-read']({}).state,'unavailable')
+  const reads=calls
+  fixture({brief:{...brief,voyage:{...summary,entries:summary.entries+1,through:summary.through+1}}})
+  const result=await handlers['crew-act'](sender,{action:'send',role:name,conversation:1,workKey:v.workKey,text:'Do not send'})
+  assert.deepEqual(result,{refused:'work'})
+  assert.equal(calls,reads)
+  assert.equal(handlers['crew-read'](sender).state,'unavailable')
+  host.close()
+  assert.equal(await port.pinDialogue(scope),undefined)
+  assert.equal(valid(),false)
+  fixture()
+})
+
 test('a Voyage message pins the reviewed assignment and refuses stale or offline work',async()=>{
   fixture(); mode('')
   const {port,read}=await opened()

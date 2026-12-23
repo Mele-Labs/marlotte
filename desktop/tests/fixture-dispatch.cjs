@@ -37,7 +37,7 @@ async function dispatch(src,group=false) {
     assert.equal(change.relative,group?'policy.cjs':'review-policy.cjs')
     assert.ok(change.newText.includes('change.entry === step.assignment.entry'))
     assert.ok(actions.find(a=>a.label.startsWith('Review proposed')).click(null,parent))
-  })
+  },{reopenSample:require(join(src,'pilot-menu.cjs')).reopenSample})
   try {
     if(group){
       await assert.rejects(port.pilotChoice())

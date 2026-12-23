@@ -2850,10 +2850,15 @@ function voyageComposer(port: CrewPort) {
     const address = (role: CrewView['roles'][number]) => addressFor(key(role))
     const draftKey = (role: CrewView['roles'][number]) => JSON.stringify([address(role),workKey])
     const rows = view.state === 'ready' ? view.roles : []
+    // A messaging-only inbox serves the one Voyage and work main names for it. Anywhere
+    // else, or once that work is revised, it is no recipient here: no history, hint,
+    // recovered draft or field, and nothing to send. A missing scope is unavailable.
+    const matchesInbox = (r: CrewView['roles'][number]) => !r.messagingOnly ||
+      (!!r.messageScope && r.messageScope.voyage === slug && r.messageScope.workKey === workKey)
     const ready = rows.filter(r => !r.providerBlocked && (r.running || (r.offline && r.messagingOnly)) && r.holding && Number.isSafeInteger(r.conversation) &&
       r.assignment && typeof r.assignment === 'object' && !r.notice && !r.unavailable && !localTarget(r) &&
       ['working','waiting','idle'].includes(r.status) && rows.filter(other => other.name === r.name).length === 1 &&
-      (!pinned || r.name === firstMate))
+      (!pinned || r.name === firstMate) && matchesInbox(r))
     const mate = ready.find(r => r.name === firstMate)
     // Each place remembers its own recipient, so a replaced session is never picked up silently.
     const choice = pinned ? pinnedTo : selected

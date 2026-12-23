@@ -706,7 +706,7 @@ async function open(pkg, handle, broadcast, options = {}) {
       const check = files ? ['failed','unavailable','not-run','passed'].find(state=>files.some(f=>f.check===state)) : change.check
       if (files) need(files.length>=2 && files.every(f=>f.copy===copy && (copy==='saved' || f.check==='not-run')))
       need(copy === 'saved' || (copy === 'proposed' && check === 'not-run'))
-      const reopenSample=cfg.pilot && copy==='saved' && require('./pilot-menu.cjs').reopenSample(files ?? change)
+      const reopenSample=cfg.pilot && copy==='saved' && options.reopenSample?.(files ?? change)
       const saved=record?.(files?files.map(f=>f.check):[check],behavior)
       const data = Object.freeze({voyage:view.voyage.slug,revision:view.revision,step,entry,
         relative,oldText,newText,copy,check,...(reopenSample ? {reopenSample} : {}),...(files ? {files,behavior,experiments:behavior!==undefined && check!=='not-run'?[behavior]:[]} : {}),
@@ -1053,6 +1053,14 @@ async function open(pkg, handle, broadcast, options = {}) {
         if (controller.signal.aborted || !isDeepStrictEqual(rows,reviewSteps())) return null
         return rows[index].choice
       } finally { choosing=undefined }
+    },
+    // A messaging-only thread belongs to a particular Engine, Ship and
+    // Voyage. A current work key alone cannot select a thread or confer access.
+    async pinDialogue({ship,home,crewStorageId,voyage,workKey:key}) {
+      const current = () => typeof ship === 'string' && !!ship && cfg.crew?.ship === ship &&
+        !!crewStorageId && cfg.crew.crewStorageId === crewStorageId && cfg.home === home &&
+        view?.voyage?.slug === voyage && typeof key === 'string' && matchesWork(key)
+      if (current() && await refresh(true) && current()) return current
     },
     async pinMessage(key) {
       const current = () => typeof key === 'string' && matchesWork(key)

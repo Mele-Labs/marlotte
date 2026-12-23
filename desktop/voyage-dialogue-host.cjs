@@ -6,13 +6,14 @@
 const { voyageDialogue } = require('./voyage-dialogue.cjs')
 const unavailable = () => ({state:'unavailable',roles:[]})
 
-async function serveDialogue({ target, handle, pinMessage, accepts, changed, subscribe, window }) {
-  target = Object.freeze({...target})
+async function serveDialogue({ target, handle, pinDialogue, accepts, changed, subscribe, window }) {
+  target = Object.freeze({...target,storage:Object.freeze({...target.storage})})
   const {name,workKey,conversation,voyage} = target
   let closed = false, busy = false, dirty = false, view = unavailable()
   let sending, uncertain, connected = true, generation = 0
 
-  const pin = await pinMessage(workKey)
+  const scope = Object.freeze({ship:target.ship,home:target.storage.home,crewStorageId:target.storage.crewStorageId,voyage,workKey})
+  const pin = await pinDialogue(scope)
   const assigned = () => !closed && pin?.() === true && target.current() === true
   const current = () => assigned() &&
     (!sending || (connected && sending.generation === generation && accepts(sending.sender) && sending.fresh() === true))
@@ -94,7 +95,7 @@ async function serveDialogue({ target, handle, pinMessage, accepts, changed, sub
     let outcome, pending
     busy = true
     try {
-      const fresh = await pinMessage(workKey)
+      const fresh = await pinDialogue(scope)
       if (!fresh?.() || !connected || started !== generation || !accepts(sender) || !current()) return {refused:'work'}
       sending = {sender,fresh,generation:started}
       if (uncertain) {

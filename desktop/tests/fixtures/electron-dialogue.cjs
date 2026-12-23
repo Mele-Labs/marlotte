@@ -195,7 +195,9 @@ async function run() {
     const serve = (recipient,conversation) => require('../../voyage-dialogue-host.cjs').serveDialogue({
       target:{ship,voyage,name:'engineer',title:'Engineer',since:recipient.holder.since,peer:recipient.role.id,
         binding:recipient.holder.binding,epoch:recipient.holder.epoch,conversation,roleHistory,workKey,storage,transport,current:()=>!wc.isDestroyed()},
-      window:win,handle,accepts:sender=>!invalidated && sender===wc && wc.getURL()===url,pinMessage:async key=>()=>key===workKey,
+      window:win,handle,accepts:sender=>!invalidated && sender===wc && wc.getURL()===url,
+      pinDialogue:async scope=>()=>scope.workKey===workKey && scope.ship===ship &&
+        scope.voyage===voyage && scope.home===storage.home,
       changed:()=>wc.send('crew-changed'),subscribe:(fn,online)=>{
         events.on('posted',fn)
         events.on('connection',online)
