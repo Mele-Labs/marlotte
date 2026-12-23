@@ -310,7 +310,21 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const nth = async () => (await s.block.first().inputValue()).split(' ')[0]
       await keys.press('Meta+z'); check('a history over the cap keeps its newest steps', await nth() === '499', await nth())
       for (let i = 0; i < 500; i++) await keys.press('Meta+z')
-      check('and only its oldest are gone', Number(await nth()) > 1 && Number(await nth()) < 150, await nth())
+      const edge = Number(await nth()); check('and only its oldest are gone', edge > 1 && edge < 150, edge)
+      await keys.press('Shift+Meta+z'); check('redo goes on from the oldest one kept', await nth() === String(edge + 1), await nth())
+      for (let i = 0; i < 500; i++) await keys.press('Shift+Meta+z')
+      check('to the newest', await nth() === '500', await nth())
+      // Left halfway, the steps nearest that place are kept, on both sides of it.
+      engine.write('Both', 'first'); await s.told('Saved'); await leave(); await s.list()
+      const both = async () => { await s.pane.locator('[data-page]', { hasText: 'Both' }).click(); await s.block.first().waitFor() }
+      await both()
+      await s.block.first().evaluate(x => { for (let i = 1; i <= 500; i++) { x.value = i + ' ' + 'x'.repeat(40000); x.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste', bubbles: true })) } })
+      for (let i = 0; i < 250; i++) await keys.press('Meta+z')
+      await saved(); await leave(); await both(); check('a history left halfway comes back there', await nth() === '250', await nth())
+      await keys.press('Shift+Meta+z'); check('and redoes the next step', await nth() === '251', await nth())
+      for (let i = 0; i < 500; i++) await keys.press('Shift+Meta+z')
+      const far = Number(await nth()); check('up to the newest one kept', far > 400 && far < 500, far)
+      await keys.press('Meta+z'); await keys.press('Shift+Meta+z'); check('and back over that edge', await nth() === String(far), await nth())
       await sound('undo after leaving', s); await s.close()
     })
 
@@ -410,6 +424,27 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.block.nth(2).evaluate(x => { x.focus(); x.setSelectionRange(0, 0) }); await keys.press('Enter')
       await is('Enter at the start of a heading puts an empty paragraph above it', 'To-do:Oil|To-do✓:Tar|Paragraph:|Heading:Tides'); check('and it keeps its identity', await key(3) === was3)
       await keys.press('Meta+z'); await is('in one step', start)
+
+      const again = async (name, was, want) => {
+        await is(name, want); await keys.press('Meta+z'); await is(name + ': one undo', was)
+        await keys.press('Shift+Meta+z'); await is(name + ': one redo', want); await keys.press('Meta+z')
+      }
+      await s.block.nth(1).evaluate(x => { x.focus(); x.setSelectionRange(0, 3) }); await keys.press('Enter')
+      await again('Enter over a whole done to-do leaves no tick', start, 'To-do:Oil|To-do:|To-do:|Heading:Tides')
+      s.engine.write('Types', '## Tides', '> Said', '- [x] Oil', 'Low'); await s.list(); await s.pane.locator('[data-page]', { hasText: 'Types' }).click(); await s.block.first().waitFor()
+      const types = ['Heading:Tides', 'Quote:Said', 'To-do✓:Oil', 'Paragraph:Low'], had = types.join('|')
+      for (const [name, n, from, to, text, want] of [
+        ['lines before a heading leave it a heading', 0, 0, 0, 'a\nb', 'Paragraph:a|Heading:bTides'],
+        ['and before a quote', 1, 0, 0, 'a\nb', 'Paragraph:a|Quote:bSaid'],
+        ['and over its start', 1, 0, 2, 'a\nb', 'Paragraph:a|Quote:bid'],
+        ['and after a marked line', 0, 0, 0, '- a\nb', 'Bullet:a|Heading:bTides'],
+        ['a marked last line before a heading is its own block', 0, 0, 0, 'a\n- b', 'Paragraph:a|Bullet:b|Heading:Tides'],
+        ['and before a quote, alone', 1, 0, 0, '- a', 'Bullet:a|Quote:Said'],
+        ['and before a done to-do', 2, 0, 0, '- [ ] a\n- [ ] b', 'To-do:a|To-do:b|To-do✓:Oil'],
+        ['lines inside a heading leave both halves headings', 0, 2, 2, 'a\nb', 'Heading:Tia|Heading:bdes'],
+        ['lines after a heading are text', 0, 5, 5, 'a\nb', 'Heading:Tidesa|Paragraph:b'],
+        ['lines over a whole heading start with one', 0, 0, 5, 'a\nb', 'Heading:a|Paragraph:b'],
+      ]) { await paste(n, from, to, text); await again(name, had, types.with(n, want).join('|')) }
       await s.close()
     })
 

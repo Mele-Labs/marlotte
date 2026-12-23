@@ -153,6 +153,8 @@ function writer(on: Editing, changed: () => void, refused?: () => void) {
         const rows = lines.length ? lines : [{ text: '' }]
         // After other text, a line with a mark, or one after a break, is a block of its own.
         if (head && (rows[0].kind || !raw.split('\n')[0].trim())) rows.unshift({ text: '' })
+        // So is the text after a last line with a mark, which keeps its own type.
+        if (tail && rows.at(-1)!.kind) rows.push({ text: '' })
         if (refused && on.doc.blocks.length + rows.length - 1 > BLOCKS) return refused()
         const last = rows.length - 1, marked = rows.some((row) => row.kind), listed = b.kind === 'to-do' || b.kind === 'bullet'
         // The block goes on where its own text does, with its tick: the one it has now, as ticking doesn't render.
@@ -160,7 +162,7 @@ function writer(on: Editing, changed: () => void, refused?: () => void) {
         let doc = on.doc
         rows.forEach((row, n) => {
           const joined = (!n && !!head) || (n === last && !!tail)
-          const kind = row.kind ?? ((n && !listed) || (marked && !joined) ? 'paragraph' : b.kind)
+          const kind = row.kind ?? (joined || (!marked && (listed || n === own)) ? b.kind : 'paragraph')
           const text = (n ? '' : head) + row.text + (n === last ? tail : ''), done = joined && b.kind === 'to-do' ? ticked : !!row.done
           doc = n === own ? changeBlock(doc, b.key, kind, text, done) : insertBlock(doc, i + n, kind, text, done)
         })
@@ -179,9 +181,9 @@ function writer(on: Editing, changed: () => void, refused?: () => void) {
           const listed = b.kind === 'to-do' || b.kind === 'bullet', now = { key: b.key, from: start, to: end }
           // An empty item ends its list.
           if (listed && !value) return shape(changeBlock(on.doc, b.key, 'paragraph', ''), now, now)
-          // The block stays with its text: before that, the new one goes above.
+          // The block stays with its text, and so does its tick: before that, the new one goes above.
           const above = !start && end < value.length
-          const doc = insertBlock(changeBlock(on.doc, b.key, b.kind, above ? value.slice(end) : value.slice(0, start)), above ? i : i + 1, listed ? b.kind : 'paragraph', above ? '' : value.slice(end))
+          const doc = insertBlock(changeBlock(on.doc, b.key, b.kind, above ? value.slice(end) : value.slice(0, start), above || start ? undefined : false), above ? i : i + 1, listed ? b.kind : 'paragraph', above ? '' : value.slice(end))
           shape(doc, now, { key: doc.blocks[i + 1].key, from: 0, to: 0 })
         } else if (e.key === 'Backspace' && !start && !end && b.kind !== 'paragraph') {
           // At its start, a block loses its mark first.
