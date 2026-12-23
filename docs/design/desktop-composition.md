@@ -107,7 +107,7 @@ From top to bottom:
 
 - Each row has the number, the title, the holder's portrait and name, and the status word.
 - The status word and its tone come from `status()` in `journal.ts`, unchanged. A step the plan calls done without a passing independent check reads "Reported done", in the quiet tone.
-- A role without its own portrait shows its monogram ([`crew-role-portraits`](design-ledger.md#crew-role-portraits)). Never borrow another role's portrait.
+- Every role has its own portrait, from the crew pack or drawn from its id ([`crew-role-portraits-drawn`](design-ledger.md#crew-role-portraits-drawn)). Its monogram shows only when Crew portraits is set to Initials. Never borrow another role's portrait.
 
 **Artifacts.** Not in pull request A. `JournalView` has no artifacts, and the app has no other source for them. The section ships when the Engine gives the app a read for them. Never fill it from fixtures. See [Open](#open-dont-settle-these-in-code).
 
@@ -380,7 +380,7 @@ The images in [references/desktop/](references/desktop/) are simulated captures.
 - Everything in [Crew conversations](#crew-conversations-version-29) until the owner approves it. The owner chose their own Claude login for the crew ("Using your Claude login") and the label "Hosted on this Mac", and asked for the review's refinements before approving; those are folded in.
 - Artifacts on the overview: the Engine needs to give the app a read for them first.
 - Ordering several decisions by the work they block: the Engine records nothing about what a decision blocks.
-- Generated portraits and animation for custom roles, and illustrations for each Voyage: [`crew-and-voyage-art-generation`](design-ledger.md#crew-and-voyage-art-generation).
+- Animated portraits, portraits made by a model, what a custom role is, and illustrations for each Voyage: [`crew-and-voyage-art-generation`](design-ledger.md#crew-and-voyage-art-generation).
 - The app-wide pack selection, until Architecture amends [runtime themes](../contracts/runtime-themes.md).
 
 If the work needs one of these, stop and ask.
