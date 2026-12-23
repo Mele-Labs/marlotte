@@ -214,7 +214,10 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(html, /<code data-short title="b1407f4c0ffee">b1407f4c0ffee<\/code>/)
   assert.match(html, /data-step="r1"(?:(?!<article).)*<span class="phase"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Done<\/span>/s)
   const r1html = stepHTML(v, 'r1'), d1html = stepHTML(v, 'd1')
-  assert.match(r1html, /<code title="[^"]*\/repo\/same.rs">same.rs<\/code>&nbsp;· <span data-hash="matches">Matches the record.*Changed since recorded.*Missing.*outside.log<\/code>&nbsp;· <span data-hash="unchecked">Not checked/s)
+  assert.match(r1html, /<code title="[^"]*\/repo\/same.rs">same.rs<\/code><\/button>&nbsp;· <span data-hash="matches">Matches the record.*Changed since recorded.*Missing.*outside.log<\/code>&nbsp;· <span data-hash="unchecked">Not checked/s)
+  // What this Mac has opens. What it can't open is only words.
+  const opens = [...r1html.matchAll(/data-open-evidence="([^"]*)"/g)].map(m => m[1].split('/').at(-1))
+  assert.deepEqual([...new Set(opens)].sort(), ['edited.rs', 'same.rs'])
   const revised = { ...v, sitting: {}, steps: [{ ...r, assignment: { ...r.assignment, accepted: undefined,
     handback: { ...r.assignment.handback, commits: ['revision-b'] },
     checks: [{ ...r.assignment.checks[0], candidate: 'revision-b', independent: false, exit: 1 }, ...r.assignment.checks] } }] }
@@ -249,14 +252,14 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(d1html, /<span data-check data-meta><span>Desktop implementer \(not&nbsp;independent\) ·<\/span> <span>Exit/)
   assert.match(html, /data-step="nightly"(?:(?!<article).)*data-tone="quiet"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Not started</s)
   assert.match(html, /<strong>Next:<\/strong> Review D1 screenshots.*From First mate/s)
-  // Only these four local discussion controls may accompany navigation and file comparisons.
-  const localControl = /<button type="button" id="talk-(explain|discuss|clarify|dismiss)-((?:decision|handback)-(ve_\d+))" data-talk="\1" data-talk-key="\2"(?: aria-expanded="false")? aria-describedby="need-\3">/g
+  // Only these four discussion controls may accompany navigation and file comparisons. The two that ask First mate say so.
+  const localControl = /<button type="button" id="talk-(explain|discuss|clarify|dismiss)-((?:decision|handback)-(ve_\d+))" data-talk="\1" data-talk-key="\2"(?:(?<=data-talk="explain"[^>]*) aria-expanded="false"|(?<=data-talk="(?:discuss|clarify)"[^>]*) data-ask-mate|(?<=data-talk="dismiss"[^>]*)) aria-describedby="need-\3">/g
   // The Sitting describes the action by the selected question, not the Overview row.
   const cardControl = new RegExp(localControl.source.replace('need-', 'q-').replace('decision|handback','decision'), 'g')
   assert.equal(sitting.match(cardControl)?.length, 4)
   const clearFilters = '<button type="button" data-plan-clear hidden>Clear filters</button>'
   assert.ok(html.includes(clearFilters))
-  for (const page of [html.replace(clearFilters,''), sitting, r1html, d1html]) assert.doesNotMatch(page.replace(page===sitting ? cardControl : localControl, ''), /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-recheck="files-[a-f0-9]{64}"|data-open-(?:step|sitting)=|id="open-[^"]+" data-open-(?:sitting|handback)=|data-choose=|id="sitting-fold"))|<a |No handback recorded|<form/)
+  for (const page of [html.replace(clearFilters,''), sitting, r1html, d1html]) assert.doesNotMatch(page.replace(page===sitting ? cardControl : localControl, ''), /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-recheck="files-[a-f0-9]{64}"|data-open-evidence="|data-open-(?:step|sitting)=|id="open-[^"]+" data-open-(?:sitting|handback)=|data-choose=|id="sitting-fold"))|<a |No handback recorded|<form/)
   // Every Voyage row carries the same fields; this older list has no waiting count.
   assert.match(journalStatus(v), /^Last recorded /)
   assert.match(journalRow(v), /<strong>Build Marlotte<\/strong><small id="journal-row-status">Last recorded [^<]+<\/small>/)

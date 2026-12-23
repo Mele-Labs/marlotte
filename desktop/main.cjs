@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, session, protocol, dialog } = require('electron')
+const { app, BrowserWindow, ipcMain, Menu, session, protocol, dialog, shell } = require('electron')
 const { join } = require('node:path')
 
 process.umask(0o077)
@@ -170,10 +170,11 @@ async function start(root) {
     }
   }
   const voyage = pkg.buildPlan?.journal ? await require('./journal.cjs').open(pkg, handle, broadcast,
-    externalDialogue ? {externalDialogue} : journal.pilot ? { evidence: require('./pilot-evidence.cjs').evidence, reopenSample: require('./pilot-menu.cjs').reopenSample } : {})
+    { openPath: path => shell.openPath(path), ...(externalDialogue ? {externalDialogue} : journal.pilot ? { evidence: require('./pilot-evidence.cjs').evidence, reopenSample: require('./pilot-menu.cjs').reopenSample } : {}) })
     : pkg.buildPlan?.operator ? await require('./operator.cjs').open(pkg, handle, broadcast)
     : build ? await require('./build.cjs').open(pkg, handle, broadcast)
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
+  crewHost?.join?.(voyage?.quiz)
   if (dialogue) {
     try {
       crewHost = await require('./voyage-dialogue-host.cjs').serveDialogue({
@@ -318,9 +319,10 @@ async function start(root) {
   process.on('SIGTERM', () => void closing.close([...views], true))
   // scripts/try-marlotte says that the folder a disposable build saves in is gone.
   if (pkg.base) process.on('SIGUSR2', () => { for (const v of views) v.send('menu', 'lost') })
+  // Pages drafts rely on one window: see ONE WINDOW ONLY in pages-main.cjs before raising this.
+  const windows = codex || work || journey ? 1 : 2
   function windowForDraft() {
-    // Pages drafts rely on one window: see ONE WINDOW ONLY in pages-main.cjs before raising this.
-    if (views.size >= (codex || work || journey ? 1 : 2) || closing.closing) return
+    if (views.size >= windows || closing.closing) return
     const win = new BrowserWindow({
       show: false,
       focusable: !silent,
@@ -332,7 +334,7 @@ async function start(root) {
       minWidth: 360,
       minHeight: 420,
       webPreferences: {
-        additionalArguments: pkg.buildPlan?.journal ? ['--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
+        additionalArguments: pkg.buildPlan?.journal ? ['--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : []), ...(crewHost?.hasOwn ? ['--own-sessions'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
         session: isolated,
         sandbox: true,
         contextIsolation: true,
@@ -383,6 +385,8 @@ async function start(root) {
   function menu() {
     const p = port.preferences.snapshot().profile
     const value = (id) => model.inspect(p, id, 'device').effective
+    // The desktop renames nothing yet, so a menu says each name as it was written.
+    const name = id => model.catalog['word.' + id].initial
     const action = (label, key, id) => ({
       label,
       accelerator: key,
@@ -392,12 +396,13 @@ async function start(root) {
       Menu.buildFromTemplate([
         {
           label: app.name,
-          submenu: [action(value('word.settings'), 'Cmd+,', 'settings'), { role: 'quit' }],
+          submenu: [action(name('settings'), 'Cmd+,', 'settings'), { role: 'quit' }],
         },
         {
           label: 'File',
           submenu: [
-            { label: 'New Window', accelerator: 'Cmd+N', click: windowForDraft },
+            // Left out where the app keeps to one window.
+            ...(windows > 1 ? [{ label: 'New Window', accelerator: 'Cmd+N', click: windowForDraft }] : []),
             { role: 'close' },
           ],
         },
@@ -417,7 +422,7 @@ async function start(root) {
           label: 'View',
           submenu: model.commands.map((id) =>
             action(
-              value('word.' + model.catalog[id].label),
+              name(model.catalog[id].label),
               'Cmd+' + (value(id) === '+' ? 'Plus' : value(id)),
               id,
             ),

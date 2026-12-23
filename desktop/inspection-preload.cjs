@@ -20,8 +20,8 @@ if (process.argv.includes('--operator-view')) {
     let pressed
     window.addEventListener('click', event => {
       if (!event.isTrusted) return
-      const button = event.target.closest?.('button[data-voyage-row]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled, button[data-visual]:enabled')
-      pressed = button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting : 'choose:' + button.dataset.slug) : undefined
+      const button = event.target.closest?.('button[data-voyage-row]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled, button[data-visual]:enabled, button[data-open-evidence]:enabled')
+      pressed = button?.dataset?.openEvidence ? 'evidence:' + button.dataset.openEvidence : button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting : 'choose:' + button.dataset.slug) : undefined
       setTimeout(() => { pressed = undefined }, 0)
     }, true)
     // ⌘↵ in an answer is a press of that form's own Record answer. The page then clicks the button
@@ -52,6 +52,8 @@ if (process.argv.includes('--operator-view')) {
     }
     actions.visual = ticket => typeof ticket==='string' && consume('visual:' + ticket)
       ? ipc.invoke('journal-visual',ticket) : Promise.resolve(null)
+    actions.evidence = ticket => typeof ticket === 'string' && consume('evidence:' + ticket)
+      ? ipc.invoke('journal-evidence', ticket) : Promise.resolve(null)
     // Unsent words, kept on this Mac. Neither sends anything, so neither needs a press.
     actions.drafts = { read: () => ipc.invoke('voyage-drafts-read'), keep: kept => ipc.invoke('voyage-drafts-keep', kept) }
     actions.recheck = ticket => typeof ticket === 'string' && consume('recheck:' + ticket)
@@ -61,6 +63,21 @@ if (process.argv.includes('--operator-view')) {
     actions.choose = slug => consume('choose:' + slug) ? ipc.invoke('journal-choose', slug) : Promise.resolve(false)
     actions.answer = request => request && typeof request === 'object' && consume('act:' + request.target)
       ? ipc.invoke('sitting-act', request) : Promise.resolve(false)
+    // A quiz answer goes out from a trusted press of its button, or ⌘↵ in the quiz, once.
+    let quizPress = false
+    const quizPressed = ok => {
+      quizPress = ok
+      setTimeout(() => { quizPress = false }, 0)
+    }
+    window.addEventListener('click', event => { if (event.isTrusted) quizPressed(!!event.target.closest?.('button[data-quiz-press]:enabled')) }, true)
+    window.addEventListener('keydown', event => {
+      if (event.isTrusted && !event.repeat && event.key === 'Enter' && event.metaKey) quizPressed(!!event.target.closest?.('[data-quiz]'))
+    }, true)
+    actions.quiz = request => {
+      const ok = quizPress
+      quizPress = false
+      return ok && request && typeof request === 'object' ? ipc.invoke('quiz-act', request) : Promise.resolve(false)
+    }
   }
   if (process.argv.includes('--journal-view') && !process.argv.includes('--journal-only')) {
     // A crew action goes out only from a trusted press of its own button, or
@@ -106,6 +123,14 @@ if (process.argv.includes('--operator-view')) {
         ? ipc.invoke('crew-act', request) : Promise.resolve(false),
       quit: () => crewConsume(JSON.stringify(['quit', '', '', '', null])) ? ipc.invoke('crew-quit') : Promise.resolve(false),
       changed: fn => subscribe('crew-changed', fn),
+    }
+    // The owner's own Claude Code sessions. A page can read them. Anything that acts needs a real press
+    // or keystroke in this window a moment before.
+    if (process.argv.includes('--own-sessions')) actions.crew.own = {
+      page: (role, since) => ipc.invoke('own-page', role, since),
+      files: (role, query) => ipc.invoke('own-files', role, query),
+      act: request => request?.action === 'open' || navigator.userActivation.isActive ? ipc.invoke('own-act', request) : Promise.resolve(false),
+      changed: fn => subscribe('own-changed', fn),
     }
     if (process.argv.includes('--crew-structure')) {
       // Only one role, captured at the trusted press. Never forward a

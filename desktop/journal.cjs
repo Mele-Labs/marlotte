@@ -152,7 +152,8 @@ function checker(repo) {
   return check
 }
 
-const who = caller => caller.slice(caller.indexOf(':') + 1)
+// A role's own session is named with its Ship, `agent:first-mate@marlotte`. It is still that role.
+const who = caller => caller.slice(caller.indexOf(':') + 1).replace(/@[a-z0-9-]+$/, '')
 const refs = (rs, check) => (rs ?? []).map(r => ({ kind: r.kind, id: r.id, label: check.label?.(r),
   ...(r.sha256 ? { sha256: r.sha256, hash: check(r) } : {}) }))
 
@@ -194,7 +195,11 @@ function fold(voyage, brief, journal, check) {
       }).reverse()
     const accepted = latest('acceptance', a => a.assignment === id)
     if (accepted) need(text(accepted.body.accepted_by, 128) && text(accepted.body.judgment))
+    const named = [...(b.branch ? [{ kind: 'branch', id: b.branch }] : []), ...(back?.body.commits ?? []).map(c => ({ kind: 'commit', id: c })),
+      ...(back?.refs ?? []), ...checks.flatMap(c => c.refs)]
+    const opens = Object.fromEntries(named.map(r => [r.kind + ' ' + r.id, check.opener?.ticket(r.kind, r.id)]).filter(x => x[1]))
     return {
+      ...(Object.keys(opens).length ? { opens } : {}),
       entry: id, step: b.step, holder: b.holder, branch: b.branch, failed: outweighing(x), ...source(x),
       ...({ changed: { changed: true }, unknown: { unknown: true } }[basis(x)]),
       handback: back && { entry: back.id, seq: back.seq, outcome: back.body.outcome, claims: back.body.claims ?? [], commits: back.body.commits ?? [],
@@ -342,6 +347,7 @@ function oldestAsk(v, brief) {
 const consistent = new WeakMap()
 const consistentReports = new WeakSet()
 const checkArchives = new WeakMap()
+const journals = new WeakMap() // validated steps → the whole journal they were read from
 const messageSteps = new WeakMap() // validated steps → immutable plan entry, or null when unplanned
 // Reuse the observer's read. Only display text crosses to the renderer.
 // Never derive a destination or runnable action from a historical reference.
@@ -419,8 +425,12 @@ async function observe(binding, check, chosen, proof) {
   ])
   need(brief.voyage?.voyage === chosen.slug)
   const v = summary(brief.voyage)
+  await check.opener?.find(journal.all.flatMap(x => [...(x.refs ?? []),
+    ...(x.kind === 'assignment' && typeof x.body.branch === 'string' ? [{ kind: 'branch', id: x.body.branch }] : []),
+    ...(x.kind === 'handback' && Array.isArray(x.body.commits) ? x.body.commits.filter(c => typeof c === 'string').map(id => ({ kind: 'commit', id })) : [])]))
   const result = { state:'ready', ...fold(v, brief, journal, check) }
   const all = journal.all
+  if (!journal.partial) journals.set(result.steps, all)
   if (v.status === 'done' || v.status === 'archived') {
     result.past = null
     if (!journal.partial && mark(chosen) === mark(v) && chosen.status === v.status) {
@@ -567,6 +577,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   }
   const proof = cfg.pilot && options.evidence?.(cfg)
   const check = checker(cfg.repo)
+  check.opener = require('./evidence-files.cjs').open(cfg.repo, options.openPath)
   const poll = options.poll ?? POLL, recheck = options.recheck ?? RECHECK
   let closed = false, timer, view = null, last, generation = 0, whole = 0, wanted = cfg.voyage
   // Local draft identity only. A role conversation is still Ship-wide. Never
@@ -603,6 +614,9 @@ async function open(pkg, handle, broadcast, options = {}) {
     // A new record is read back at once, and so is what made an answer stale; any other change only redraws.
     changed: state => { if (!closed) { broadcast('voyage-changed'); if (state === 'recorded' || state === 'stale') void readBack() } },
   })
+
+  const quiz = Sitting && require('./quiz.cjs').open({ sitting, changed: () => { if (!closed) broadcast('voyage-changed') },
+    now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { view, all: journals.get(view.steps) } : undefined })
 
   // Main-only selection lifetime. This pins what was observed, never grants
   // an Engine capability or substitutes for the host's workspace lease.
@@ -845,7 +859,8 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (changed || replayChanged || withdrawn) broadcast('voyage-changed')
     sitting?.keep()
     // Once the Engine answers, held and unknown answers go again, each looked up first.
-    if (sitting && !next.lost && next.state === 'ready') void sitting.resume(next)
+    if (sitting && !next.lost && next.state === 'ready') { void sitting.resume(next); quiz.follow() }
+    if (quiz && changed) quiz.moved()
     timer = setTimeout(refresh, poll)
     if (!next.lost && next.state === 'ready') void peek()
     return true
@@ -905,6 +920,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (typeof ticket === 'string' && ticket.startsWith('result-')) return check.media.load(view,ticket)
     return cfg.visuals ? require('./visual-evidence.cjs').load(cfg,view,ticket) : null
   })
+  handle('journal-evidence', (_, ticket) => closed || typeof ticket !== 'string' ? null : check.opener.load(ticket))
   handle('journal-recheck', async (sender,ticket) => {
     revalidate()
     if (choosing || suites?.busy()) return false
@@ -984,7 +1000,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     revalidate()
     if (!view) return view
     let journal = sitting && view.state === 'ready'
-      ? { ...view, sitting: sitting.view(view) } : view
+      ? { ...view, sitting: sitting.view(view), quiz: quiz.view(view.voyage.slug) } : view
     if (journal.state === 'ready') {
       const key=workKey()
       journal = { ...journal, workKey:key, steps: journal.steps.map(row => {
@@ -1036,6 +1052,17 @@ async function open(pkg, handle, broadcast, options = {}) {
     need(view?.state === 'ready')
     try { sitting.act(request, view) } catch (error) {
       // Said to the owner, who can shorten it. Nothing was written down.
+      if (error instanceof Sitting.TooLong) return 'too-long'
+      if (error instanceof Sitting.Unsaved) return 'not-saved'
+      throw error
+    }
+    return true
+  })
+  if (quiz) handle('quiz-act', async (_, request) => {
+    need(view?.state === 'ready' && request && request.voyage === view.voyage.slug)
+    if (request.action === 'ask') return quiz.startQuiz(request.voyage)
+    if (request.action === 'tell') return quiz.send(request.voyage)
+    try { quiz.act(request, request.voyage) } catch (error) {
       if (error instanceof Sitting.TooLong) return 'too-long'
       if (error instanceof Sitting.Unsaved) return 'not-saved'
       throw error
@@ -1117,6 +1144,8 @@ async function open(pkg, handle, broadcast, options = {}) {
     dismiss() { forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview() },
     refresh: () => refresh(true),
     sitting,
+    // First mate's conversation joins it with connect(). See quiz.cjs.
+    quiz,
     // Pending journal work finished, the journal still open: a quit can be cancelled.
     idle: () => sitting?.idle(),
     async close() { closed = true; forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await sitting?.idle() },

@@ -228,6 +228,26 @@ test('only a resolved decision, an acceptance and a return, field for field, are
     assert.throws(() => sitting.request(r), /Refused/, JSON.stringify(r))
 })
 
+test('an answer keeps the option chosen and the words with it', async () => {
+  for (const [pick, answer, resolution] of [[1, 'after lunch', '\nafter lunch'], [1, '', ''], [null, 'Neither', '\nNeither']]) {
+    const s = setup(), h = await host(s), options = h.read().decisions.find(d => d.entry === s.asked.id).options
+    await assert.rejects(async () => h.act({ action: 'answer', target: s.asked.id, answer: 'x', pick: options.length }), /Refused/)
+    await h.act({ action: 'answer', target: s.asked.id, answer, pick })
+    await h.settle()
+    assert.equal(s.records()[0].input.body.resolution, (pick === null ? '' : options[pick]) + resolution)
+  }
+  // Nothing to choose from, so nothing is said about a choice.
+  const s = setup(), h = await host(s)
+  await h.act({ action: 'answer', target: s.open.id, answer: ' Marlotte ', pick: null })
+  // Already written as the record holds it, as the quiz sends it.
+  await h.act({ action: 'answer', target: s.asked.id, answer: '\nNeither' })
+  await h.settle()
+  assert.deepEqual(s.records().map(r => r.input.body.resolution).sort(), ['\nNeither', 'Marlotte'])
+  for (const r of [{ answer: '', pick: null }, { answer: ' ', pick: 0 }, { answer: 'x', pick: -1 }, { answer: 'x', pick: '0' }, { answer: 'x', pick: 1.5 }, { answer: '' }])
+    assert.throws(() => sitting.request({ action: 'answer', target: 've_1', ...r }), /Refused/, JSON.stringify(r))
+  assert.throws(() => sitting.request({ action: 'accept', target: 've_1', judgment: 'ok', pick: 0 }), /Refused/)
+})
+
 test('an answer is written down with its key before it is sent, and recorded once as the owner', async () => {
   const s = setup()
   const h = await host(s)
@@ -694,14 +714,17 @@ test('read only, a handback the Engine shows waiting is listed and counted, as q
 test('the recommended option is marked when the recommendation names it', async () => {
   const s = setup()
   const data = JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8'))
-  data.entries['build-marlotte'].find(x => x.id === s.asked.id).body.recommendation = 'Wait for review'
+  // Asked by the engineer: a choice First mate asks for is on the quiz's line instead of in Needs you.
+  const asked = data.entries['build-marlotte'].find(x => x.id === s.asked.id)
+  asked.caller = 'agent:engineer'
+  asked.body.recommendation = 'Wait for review'
   data.entries['build-marlotte'].find(x => x.id === s.open.id).body.recommendation = 'Something new'
   fs.writeFileSync(join(s.home, 'fixture.json'), JSON.stringify(data))
   const h = await host(s)
   const v = h.read()
   const html = pages(v)
   const card = sittingHTML(v, s.asked.id)
-  assert.match(card, /value="Wait for review" data-draft> Wait for review <span data-recommended>Recommended<\/span>/)
+  assert.match(card, /value="Wait for review" data-draft> <span>Wait for review <span data-recommended>Recommended<\/span>/)
   assert.doesNotMatch(card, /Recommended: Wait for review/, 'Said on the option, not again as a line')
   assert.match(sittingHTML(v, s.open.id), /<p data-recommendation>Recommended: Something new<\/p>/, 'Kept as a line when it names no option')
   // The overview's Needs you row has no options to mark, so it says the recommendation on its line.
@@ -709,6 +732,20 @@ test('the recommended option is marked when the recommendation names it', async 
   // Marked once, on its Sitting card.
   assert.equal(html.match(/data-recommended>/g).length, 1)
   for (const page of html.split(/(?=<section class="journey")/)) assert.ok((page.match(/data-recommended>/g) ?? []).length <= 1)
+})
+
+test('a decision that says more is shown by its first line, with the rest under it', async () => {
+  const s = setup(), file = join(s.home, 'fixture.json'), data = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const asked = data.entries['build-marlotte'].find(x => x.id === s.asked.id)
+  asked.caller = 'agent:engineer'
+  Object.assign(asked.body, { question: 'Publish tonight?\nIt is the last night before the break.', options: ['Publish\nPeople get it by morning.', 'Wait for review'], recommendation: 'Publish\nThe checks passed.' })
+  fs.writeFileSync(file, JSON.stringify(data))
+  const h = await host(s), v = h.read(), card = sittingHTML(v, s.asked.id)
+  assert.match(card, /<h2 [^>]*>Publish tonight\?<\/h2><p data-about>It is the last night before the break\.<\/p>/)
+  assert.match(card, /value="Publish" data-draft> <span>Publish <span data-recommended>Recommended<\/span><small data-about>People get it by morning\.<\/small>/)
+  assert.match(card, /<strong>Why it’s recommended:<\/strong> The checks passed\./)
+  assert.match(journalHTML(v), new RegExp(`<p id="need-${s.asked.id}">Publish tonight\\?</p>`))
+  for (const html of [pages(v), card]) assert.doesNotMatch(html, /(tonight\?|Publish)\s+(It is the last|People get|The checks)/, 'never run together')
 })
 
 test('every call is pinned to the version this host knows, and a second supersede refused by the Engine reads as stale', async () => {

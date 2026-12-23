@@ -33,6 +33,8 @@ const showing = (voyages, slug, more = {}) => { const { scope, started, ...voyag
   return { state: 'ready', read: at, voyage, revision: 1, steps: [step], decisions: [ask], decided: [], omitted: 0, partial: false, sitting: {}, voyages, ...more } }
 
 const crewRole = (name, title, status, more = {}) => ({ name, title, since: at, status, busy: false, running: false, holding: at, thread: [], ...more })
+// The crew with First mate as the owner's own session, who can be asked something.
+const asked = () => ({ own: true, crew: { state: 'ready', login: 'shared', roles: [crewRole('first-mate', 'First mate', 'idle', { running: true, own: true })] } })
 const crew = { state: 'ready', login: 'shared', roles: [crewRole('first-mate', 'First mate', 'idle', { running: true }),
   crewRole('architecture', 'Architecture', 'working', { busy: true, running: true, composer: 'busy' }),
   crewRole('inspector', 'Inspector', 'nobody', { composer: 'nobody' }), crewRole('engine-builder', 'Engine builder', 'stopped', { composer: 'stopped' })] }
@@ -49,7 +51,7 @@ const check = (name, ok, seen) => { results.push(ok); console.log((ok ? 'PASS ' 
 const scenarios = []
 const part = (name, fn) => scenarios.push(async () => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n')[0]) } })
 
-async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages } = {}) {
+async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, own } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -60,7 +62,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
   if (readDialogue) await context.exposeFunction('readDialogueView', readDialogue)
   if (pages) await context.exposeFunction('pagesHost', pages)
   if (sendDraft) await context.exposeFunction('sendDialogueDraft', sendDraft)
-  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages }) => {
+  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, own }) => {
     // The real preload stands between the page and the fake host, so a press here
     // passes the same one-use permit the app's does.
     const permitted = host => {
@@ -95,10 +97,14 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
         p.journal = { ...p.journal, voyage: { slug, title: x.title, status: x.status, recorded: x.recorded } }; return true },
       changed: sub('voyage-changed'), dismissed: sub('dismissed'),
       ...(view ? { crew: { read: async () => { if (p.failRead) throw Error('crew read failed'); return structuredClone(p.crew) }, act: async r => { p.acts.push(r); if (dialogue) return window.sendDialogueDraft(r); if (p.changedRecipient) return {refused:'recipient_changed'}; if (p.refused) return {refused:p.refused}; if (p.defer) await new Promise(resolve => { window.finishSend = resolve }); return { ok: true } }, quit: async () => {}, changed: sub('crew') } } : {}) }
+    // First mate as the owner's own session, which keeps what it was asked to do.
+    if (own) { p.own = []
+      window.offlineVoyage.crew.own = { files: async () => [], changed: sub('own'), act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
+        page: async (name, since) => ({ rev: 1, name, title: 'First mate', state: 'idle', since: '', stopping: false, sample: false, copy: false, session: true, folder: '/work', project: '/work', name_of_project: 'work', modes: ['default'], mode: 'default', model: '', models: [], commands: [], order: [], items: [] }) } }
     if (records) { p.records = records; window.offlineVoyage.records = async () => { p.reads = (p.reads || 0) + 1; if (p.hold) await p.hold; return structuredClone(p.records) } }
     if (statusOnly) window.offlineVoyage.roster = async () => { p.checks=(p.checks||0)+1; return null }
     if (view) window.offlineVoyage.crew = permitted(window.offlineVoyage.crew)
-  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages })
+  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, own })
   const page = await context.newPage()
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')
@@ -2415,17 +2421,24 @@ if (require.main === module) (async () => {
       check(at_ + 'nothing is sent and no page errors', !p.sent.length && !p.acts.length && !p.errors.length, p)
       await context.close()
     })
-    // Explain, Discuss, Clarify and Dismiss on Needs you (docs/crew/inline-discussion.md): opening
-    // sends nothing, drafts outlive closing and a new revision, Dismiss keeps the count and undoes.
-    for (const width of [360, 390, 1440]) part('Inline discussion ' + width, async () => {
-      const theme = width === 390 ? 'midnight' : 'fieldnotes'
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme })
-      const at = `at ${width}`
-      const quiet = async () => { const p = await pressed(page); return !p.sent.length && !p.acts.length }
-      const D = 'decision-ve_7', H = 'handback-ve_3'
+    // Explain, Discuss, Clarify and Dismiss on Needs you (docs/crew/inline-discussion.md): Explain opens
+    // in place; Discuss and Clarify open First mate about the item and send nothing; Dismiss keeps the count.
+    const conversation = page => page.evaluate(() => { const box = document.querySelector('section.crew:not([hidden]) [data-own-box]'), field = box?.querySelector('textarea')
+      return { about: box?.querySelector('[data-about]')?.innerText.replace(/\s+/g, ' ').trim(), text: field?.value, ready: !!field && document.activeElement === field && field.selectionStart === field.value.length,
+        over: document.documentElement.scrollWidth - innerWidth, own: window.__press.own.filter(r => r.action === 'send') } })
+    const toVoyage = async (page, width) => {
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
       await page.locator(mission('example-alpha')).click(); await until(page, 'mission-title')
       await page.locator('#group-voyage-alpha-one').click(); await until(page, 'journal-title')
+    }
+    const talking = page => page.waitForFunction(() => document.activeElement?.closest('section.crew [data-own-box]'))
+    for (const width of [360, 390, 1440]) part('Inline discussion ' + width, async () => {
+      const theme = width === 390 ? 'midnight' : 'fieldnotes'
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, ...asked() })
+      const at = `at ${width}`
+      const quiet = async () => { const p = await pressed(page); return !p.sent.length && !p.acts.length }
+      const D = 'decision-ve_7', H = 'handback-ve_3'
+      await toVoyage(page, width)
       const names = sel => page.locator(sel).evaluateAll(a => a.map(b => b.textContent.trim()).join())
       check(`a decision and a handback each offer the four actions ${at}`, (await names(`li[data-need=ve_7] [data-talk-actions] button`)) === 'Explain,Discuss,Clarify,Dismiss'
         && (await names(`li[data-need=ve_3] [data-talk-actions] button`)) === 'Explain,Discuss,Clarify,Dismiss')
@@ -2442,36 +2455,13 @@ if (require.main === module) (async () => {
       const explained = await page.locator(`#talk-panel-${D}`).innerText()
       check(`Explain opens in place, focused, and sends nothing ${at}`, (await page.locator(`#talk-explain-${D}`).getAttribute('aria-expanded')) === 'true'
         && (await page.locator(`#talk-explain-${D}`).getAttribute('aria-controls')) === `talk-panel-${D}` && await quiet(), await pressed(page))
-      check(`Explain shows what the record holds and says no reasoning was recorded ${at}`, ['Options', 'Yes', 'Source', 'No reasoning was recorded', 'Draft only · Nothing is sent'].every(x => explained.includes(x)), explained)
+      check(`Explain shows what the record holds and offers to ask why ${at}`, ['Options', 'Yes', 'Source', 'No reasoning was recorded', 'Ask First mate why'].every(x => explained.includes(x)), explained)
+      await fitsTalk(page, `Explain open ${at}`)
+      await page.locator(`#talk-close-${D}`).focus()
+      await change(page, showing(mixed, 'alpha-one', { read: '2026-12-16T21:36:00Z' })); await page.waitForTimeout(150)
+      check(`Close keeps focus through a refresh ${at}`, (await focus(page)) === `talk-close-${D}`, await focus(page))
       await page.keyboard.press('Escape'); await until(page, `talk-explain-${D}`)
       check(`Escape closes Explain back to its action ${at}`, !(await page.locator('[data-talk-panel]').count()) && (await page.locator(`#talk-explain-${D}`).getAttribute('aria-expanded')) === 'false')
-
-      await page.keyboard.press('Tab'); await page.keyboard.press('Enter')
-      await until(page, `talk-field-discuss-${D}`)
-      const discussing = await page.locator(`#talk-panel-${D}`).innerText()
-      check(`Discuss shows the passage, where it is and who raised it ${at}`, ['Keep the example?', 'Journal entry 7', 'Raised by First mate, as recorded', 'Draft only · Nothing is sent'].every(x => discussing.includes(x)), discussing)
-      check(`nothing in the panel reads as addressed or delivered ${at}`, !/(^|\n)To\b/.test(discussing) && !/window/i.test(discussing), discussing)
-      check(`"Draft only" comes before the field and describes it ${at}`, await page.evaluate(k => {
-        const note = document.getElementById('talk-unsent-' + k), field = document.getElementById('talk-field-discuss-' + k)
-        return !!note && !!field && !!(note.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING) && field.getAttribute('aria-describedby').split(' ').includes(note.id)
-      }, D))
-      check(`Discuss offers no Send while origin is unproven ${at}`, !(await page.locator(`#talk-panel-${D}`).getByRole('button', { name: /send/i }).count()))
-      await page.keyboard.type('My draft words')
-      await page.keyboard.press('Escape'); await until(page, `talk-discuss-${D}`)
-      await page.keyboard.press('Enter'); await until(page, `talk-field-discuss-${D}`)
-      check(`a closed draft comes back as written, and nothing is sent ${at}`, (await page.locator(`#talk-field-discuss-${D}`).inputValue()) === 'My draft words' && await quiet(), await page.locator(`#talk-field-discuss-${D}`).inputValue())
-      await fitsTalk(page, `discuss open ${at}`)
-
-      await page.locator(`#talk-clarify-${D}`).click(); await until(page, `talk-field-clarify-${D}`)
-      const request = page.locator(`#talk-field-clarify-${D}`)
-      check(`one panel at a time ${at}`, (await page.locator('[data-talk-panel]').count()) === 1 && (await page.locator(`#talk-discuss-${D}`).getAttribute('aria-expanded')) === 'false')
-      check(`Clarify starts from a drafted request about the question ${at}`, (await request.inputValue()).includes('reword this question'), await request.inputValue())
-      await page.locator(`#talk-about-${D}`).selectOption('1')
-      check(`choosing an option replaces an untouched request ${at}`, (await request.inputValue()).includes('choose “Yes”'), await request.inputValue())
-      await request.fill('My own clarification')
-      await page.locator(`#talk-about-${D}`).selectOption('2')
-      check(`choosing again keeps what the owner wrote ${at}`, (await request.inputValue()) === 'My own clarification', await request.inputValue())
-      await fitsTalk(page, `clarify open ${at}`)
 
       await page.locator(`#talk-dismiss-${D}`).click(); await until(page, `talk-reopen-${D}`)
       const row = page.locator('li[data-need=ve_7]')
@@ -2482,161 +2472,98 @@ if (require.main === module) (async () => {
       await page.keyboard.press('Enter'); await until(page, `talk-dismiss-${D}`)
       check(`Reopen undoes it, back to Dismiss ${at}`, (await row.getAttribute('data-dismissed')) === null && (await page.locator('#open-ve_7').getAttribute('class')) === 'primary')
 
-      // A new revision of a dismissed ask comes back, and a draft says what changed under it.
+      // A new revision of a dismissed ask comes back.
       await page.locator(`#talk-dismiss-${D}`).click(); await until(page, `talk-reopen-${D}`)
       await change(page, showing(mixed, 'alpha-one', { revision: 2, decisions: [{ ...ask, question: 'Keep the renamed example?' }] }))
       await page.waitForFunction(() => document.querySelector('li[data-need=ve_7]') && !document.querySelector('li[data-need=ve_7][data-dismissed]'))
       check(`a changed ask returns from Dismiss and says so ${at}`, (await row.innerText()).includes('Changed since you dismissed it.'), await row.innerText())
-      await page.locator(`#talk-discuss-${D}`).click(); await until(page, `talk-field-discuss-${D}`)
-      const changed = await page.locator(`#talk-panel-${D} [data-talk-changed]`).innerText().catch(() => '')
-      check(`the draft is kept beside what changed, before and now ${at}`, (await page.locator(`#talk-field-discuss-${D}`).inputValue()) === 'My draft words'
-        && ['Changed since you wrote this.', 'Keep the example?', 'Keep the renamed example?'].every(x => changed.includes(x)), changed)
 
       await page.locator(`#talk-explain-${H}`).click(); await until(page, `talk-title-${H}`)
       const reported = await page.locator(`#talk-panel-${H}`).innerText()
       check(`a handback explains its reported result and source ${at}`, ['Reported result', 'Example built.', 'Verification', 'Source', 'No reasoning was recorded'].every(x => reported.includes(x)), reported)
-      await page.locator(`#talk-panel-${H} [data-talk=close]`).click(); await until(page, `talk-explain-${H}`)
-      check(`Close returns focus to the action ${at}`, true)
+      await shoot(page, `inline-discussion-${width}-${theme}`)
 
+      // Discuss: the item, and room for his own words. The item is the one shown now.
+      await page.locator(`#talk-discuss-${D}`).click(); await talking(page)
+      let said = await conversation(page)
+      check(`Discuss opens First mate about the item, ready to write ${at}`, said.about === 'Decision Keep the renamed example?' && said.text === '' && said.ready && said.over <= 0, said)
+      check(`and nothing was sent ${at}`, !said.own.length && await quiet(), said)
+      await page.keyboard.type('Why now?')
+      await shoot(page, `discuss-${width}-${theme}`)
+      // Clarify adds its request, once, and keeps his words.
+      for (const again of [false, true]) {
+        await toVoyage(page, width)
+        await page.locator(`#talk-clarify-${D}`).click(); await talking(page)
+        said = await conversation(page)
+        check(`Clarify brings its request beside words already there${again ? ', and only once' : ''} ${at}`, said.text === 'Please reword this question so the choice is clear.\nWhy now?' && said.ready, said)
+      }
+      await page.keyboard.press('Enter'); await page.waitForFunction(() => window.__press.own.some(r => r.action === 'send'))
+      said = await conversation(page)
+      check(`his Return sends the words with the item ${at}`, said.own.length === 1 && said.own[0].about?.kind === 'Decision' && said.own[0].about.id === 've_7 in Voyage alpha-one' && said.own[0].text.endsWith('Why now?'), said.own)
+      await toVoyage(page, width)
+      if (!await page.locator(`#talk-panel-${H}`).count()) await page.locator(`#talk-explain-${H}`).click()
+      await page.locator(`#talk-ask-${H}`).click(); await talking(page)
+      said = await conversation(page)
+      check(`Ask First mate why names the result ${at}`, said.about === 'Result Example built.' && said.text.includes('What did you check, and what is still open?'), said)
+
+      await toVoyage(page, width)
       await change(page, showing(mixed, 'alpha-one', { revision: 3, decisions: [{ ...ask, question: hostile, options: [hostile], recommendation: hostile }] }))
       await page.waitForFunction(h => document.querySelector('#need-ve_7')?.textContent === h, hostile)
-      await page.locator(`#talk-clarify-${D}`).click(); await until(page, `talk-field-clarify-${D}`)
-      await page.locator(`#talk-about-${D}`).selectOption('1')
       await page.locator(`#talk-explain-${D}`).click(); await until(page, `talk-title-${D}`)
-      check(`recorded words are text in every panel ${at}`, !(await page.locator('main img[src=x]').count()) && !(await page.evaluate(() => window.__hit)))
-      await shoot(page, `inline-discussion-${width}-${theme}`)
+      await page.locator(`#talk-discuss-${D}`).click(); await talking(page)
+      check(`recorded words are text everywhere ${at}`, !(await page.locator('main img[src=x]').count()) && !(await page.evaluate(() => window.__hit)))
       check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })
-    // Review fixes: drafts kept per Voyage, item and panel; one panel's edit leaves another's change
-    // notice; untouched templates redraft from new options; edited words, their context, Clarify's
-    // choice, the caret and Close's focus survive a refresh.
-    for (const width of [390, 1440]) part('Inline discussion drafts ' + width, async () => {
-      const A = { ...ask }, B = { ...ask, question: 'Keep the example for now?', options: ['Yes', 'No', 'Later'] }
-      const C = { ...ask, question: 'Keep the example at all?', options: ['No', 'Yes'] }
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, journal: showing(mixed, 'alpha-one', { decisions: [A] }) })
+    // With nobody to ask, whatever would ask isn't there. What shows the record still is.
+    for (const width of [390, 1440]) part('Inline discussion, no conversation ' + width, async () => {
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900 })
       const at = `at ${width}`, D = 'decision-ve_7'
-      const field = p => page.locator(`#talk-field-${p}-${D}`), about = page.locator(`#talk-about-${D}`)
-      const notice = p => page.locator(`#talk-changed-${p}-${D}`)
-      const read = (decision, n) => change(page, showing(mixed, 'alpha-one', { revision: n, read: '2026-12-16T21:3' + n + ':00Z', decisions: [decision] }))
-      const quietly = () => page.waitForTimeout(150)
-      if (width < 1024) await page.locator('[data-rail-toggle]').click()
-      await page.locator(mission('example-alpha')).click(); await until(page, 'mission-title')
-      await page.locator('#group-voyage-alpha-one').click(); await until(page, 'journal-title')
-
-      // On A: a Discuss draft, and Clarify left as drafted with "No" chosen.
-      await page.locator(`#talk-discuss-${D}`).click(); await until(page, `talk-field-discuss-${D}`)
-      await page.keyboard.type('Discuss on A')
-      await page.locator(`#talk-clarify-${D}`).click(); await until(page, `talk-field-clarify-${D}`)
-      await about.selectOption('2')
-      check(`an untouched request follows its choice ${at}`, (await field('clarify').inputValue()).includes('choose “No”'), await field('clarify').inputValue())
-
-      // B adds an option: the untouched request is redrafted from the start, with the new options.
-      await read(B, 2)
-      await page.waitForFunction(() => document.querySelector('#need-ve_7')?.textContent === 'Keep the example for now?')
-      check(`a new revision redrafts an untouched request and resets its choice ${at}`, (await about.inputValue()) === '0'
-        && (await about.locator('option').allInnerTexts()).join() === 'The question,Yes,No,Later'
-        && (await field('clarify').inputValue()).includes('reword this question') && !(await notice('clarify').count()), [await about.inputValue(), await field('clarify').inputValue()])
-
-      // Editing Clarify on B leaves the Discuss draft's notice about A.
-      await field('clarify').focus(); await field('clarify').fill('Clarify on B')
-      await page.locator(`#talk-discuss-${D}`).click(); await until(page, `talk-field-discuss-${D}`)
-      const discussNotice = await notice('discuss').innerText().catch(() => '')
-      check(`editing Clarify on B keeps Discuss's change notice from A ${at}`, (await field('discuss').inputValue()) === 'Discuss on A'
-        && ['Changed since you wrote this.', 'Keep the example?', 'Keep the example for now?', 'Options: “Yes, No”, now “Yes, No, Later”.'].every(x => discussNotice.includes(x)), discussNotice)
-      check(`the change notice describes the Discuss field ${at}`, ((await field('discuss').getAttribute('aria-describedby')) || '').split(' ').includes(`talk-changed-discuss-${D}`))
-      // End doesn't reach the end of a textarea on every platform, so place the caret explicitly.
-      await field('discuss').evaluate(f => { f.focus(); f.setSelectionRange(f.value.length, f.value.length) })
-      await page.keyboard.type(' still')
-      // Redrawn from what was kept, not from the markup typed into: the words and both passages.
-      await read(B, 3); await quietly()
-      const edited = await notice('discuss').innerText().catch(() => '')
-      check(`editing a stale draft keeps the context it was written against ${at}`, (await field('discuss').inputValue()) === 'Discuss on A still'
-        && edited.includes('Changed since you wrote this.') && edited.includes('Keep the example?') && edited.includes('Keep the example for now?'),
-        [await field('discuss').inputValue(), edited])
-
-      // A refresh at B keeps edited words, the choice and the caret.
-      await page.locator(`#talk-clarify-${D}`).click(); await until(page, `talk-field-clarify-${D}`)
-      await about.selectOption('2')
-      check(`choosing on an edited request keeps the words ${at}`, (await field('clarify').inputValue()) === 'Clarify on B')
-      await field('clarify').focus(); await field('clarify').evaluate(f => f.setSelectionRange(2, 5))
-      await read(B, 4); await quietly()
-      check(`a refresh keeps the words, the choice, focus and the caret ${at}`, (await field('clarify').inputValue()) === 'Clarify on B' && (await about.inputValue()) === '2'
-        && (await focus(page)) === `talk-field-clarify-${D}` && (await field('clarify').evaluate(f => [f.selectionStart, f.selectionEnd].join())) === '2,5',
-        [await field('clarify').inputValue(), await about.inputValue(), await focus(page)])
-
-      // C reorders the options: the edited request keeps its words, its context and "No" by name.
-      await read(C, 5)
-      await page.waitForFunction(() => document.querySelector('#need-ve_7')?.textContent === 'Keep the example at all?')
-      const clarifyNotice = await notice('clarify').innerText().catch(() => '')
-      check(`an edited request keeps its words, what it was written against and its choice by name ${at}`, (await field('clarify').inputValue()) === 'Clarify on B'
-        && clarifyNotice.includes('Keep the example for now?') && clarifyNotice.includes('Keep the example at all?')
-        && (await about.inputValue()) === '1' && (await about.locator('option:checked').innerText()) === 'No', [clarifyNotice, await about.inputValue()])
-
-      // Close has a stable name: focus stays on it through a refresh, and it returns to Clarify.
-      await page.locator(`#talk-close-${D}`).focus()
-      await read(C, 6); await quietly()
-      check(`Close keeps focus through a refresh ${at}`, (await focus(page)) === `talk-close-${D}`, await focus(page))
-      await page.keyboard.press('Enter'); await until(page, `talk-clarify-${D}`)
-      check(`Close returns to its action, with nothing sent ${at}`, !(await page.locator('[data-talk-panel]').count()) && !(await pressed(page)).sent.length && !(await pressed(page)).acts.length)
-
-      // Dismiss, a refresh while dismissed, then Reopen: edited drafts and their context come back, and nothing is sent.
-      await page.locator(`#talk-discuss-${D}`).click(); await until(page, `talk-field-discuss-${D}`)
-      await page.locator(`#talk-dismiss-${D}`).click(); await until(page, `talk-reopen-${D}`)
-      await read(C, 7); await quietly()
-      check(`a dismissed item stays dismissed through a refresh, its panel closed ${at}`, (await page.locator('li[data-need=ve_7]').getAttribute('data-dismissed')) !== null
-        && !(await page.locator('[data-talk-panel]').count()) && (await focus(page)) === `talk-reopen-${D}`, await focus(page))
-      await page.keyboard.press('Enter'); await until(page, `talk-dismiss-${D}`)
-      await page.locator(`#talk-discuss-${D}`).click(); await until(page, `talk-field-discuss-${D}`)
-      const restored = await notice('discuss').innerText().catch(() => '')
-      check(`Reopen restores the edited Discuss draft with what it was written against ${at}`, (await field('discuss').inputValue()) === 'Discuss on A still'
-        && restored.includes('Keep the example?') && restored.includes('Keep the example at all?'), [await field('discuss').inputValue(), restored])
-      await page.locator(`#talk-clarify-${D}`).click(); await until(page, `talk-field-clarify-${D}`)
-      check(`Reopen restores the edited Clarify draft and its choice ${at}`, (await field('clarify').inputValue()) === 'Clarify on B' && (await about.locator('option:checked').innerText()) === 'No')
-      check(`dismissing and restoring sends nothing ${at}`, !(await pressed(page)).sent.length && !(await pressed(page)).acts.length, await pressed(page))
-
-      // Another Voyage with the same entry starts clean: no panel, no draft, no notice.
-      await page.locator(`#talk-discuss-${D}`).click(); await until(page, `talk-field-discuss-${D}`)
-      if (width < 1024) await page.locator('[data-rail-toggle]').click()
-      await page.locator(mission('example-alpha')).click(); await until(page, 'mission-title')
-      await page.locator('#group-voyage-alpha-two').click(); await until(page, 'journal-title')
-      check(`another Voyage opens with no panel of the first ${at}`, !(await page.locator('[data-talk-panel]').count()) && (await page.locator(`#open-ve_7`).count()) === 1)
-      await page.locator(`#talk-discuss-${D}`).click(); await until(page, `talk-field-discuss-${D}`)
-      check(`drafts are kept per Voyage ${at}`, (await field('discuss').inputValue()) === '' && !(await notice('discuss').count()), await field('discuss').inputValue())
-      check(`no page errors in the draft cases ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await toVoyage(page, width)
+      check(`only Explain and Dismiss are offered ${at}`, (await texts(page, 'li[data-need=ve_7] [data-talk-actions] button')).join() === 'Explain,Dismiss')
+      await page.locator(`#talk-explain-${D}`).click(); await until(page, `talk-title-${D}`)
+      check(`Explain doesn't offer to ask ${at}`, !await page.locator(`#talk-ask-${D}`).isVisible())
+      await change(page, showing(mixed, 'alpha-one', { revision: 2, steps: [], decisions: [] }))
+      await page.waitForFunction(() => !document.querySelector('[data-talk-actions]'))
+      check(`nor does a Voyage with no plan ${at}`, !(await texts(page, '[data-ask-plan]')).length)
       await context.close()
     })
-    // Inspector's review: a handback's revision includes its verification and whose assignment it
-    // is, and its author is only the handback's own recorder, never the holder.
+    for (const width of [390, 1440]) part('Asking for a plan ' + width, async () => {
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, journal: showing(mixed, 'alpha-one', { steps: [], decisions: [] }), ...asked() })
+      const at = `at ${width}`, ask = page.locator('[data-ask-plan] >> visible=true')
+      await toVoyage(page, width)
+      check(`a Voyage with no plan offers to ask for one ${at}`, await ask.count() === 1 && (await ask.boundingBox()).height >= (width < 768 ? 44 : 24), await ask.count())
+      await shoot(page, `ask-plan-${width}`)
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await page.locator('#rail-mission-example-alpha [data-view=review]').click(); await page.locator('[data-journal][data-view=review]').waitFor()
+      check(`and so does its empty Review, which says there is no plan ${at}`, await ask.count() === 1 && (await page.locator('[data-no-evidence]').innerText()) === 'No plan recorded.', await ask.count())
+      await shoot(page, `ask-plan-review-${width}`)
+      await ask.click(); await talking(page)
+      const said = await conversation(page)
+      check(`it opens First mate about the Voyage with the request written, not sent ${at}`, said.about?.startsWith('Voyage ') && said.text === 'Please propose a plan for this Voyage.' && said.ready && !said.own.length, said)
+      await toVoyage(page, width)
+      await change(page, showing(mixed, 'alpha-one', { revision: 2, decisions: [] }))
+      await page.waitForFunction(() => document.querySelector('[data-journal] article[data-step]'))
+      check(`with a plan it isn't offered ${at}`, await ask.count() === 0)
+      check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
+    // A handback's revision includes its verification and whose assignment it is.
     for (const width of [390, 1440]) part('Inline discussion handbacks ' + width, async () => {
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900 })
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, ...asked() })
       const at = `at ${width}`, H = 'handback-ve_3'
       const row = page.locator('li[data-need=ve_3]'), panel = page.locator(`#talk-panel-${H}`)
       const fail = { ...by, by: 'engineer', ranBy: 'inspector', candidate: 'a'.repeat(40), command: 'npm test', exit: 1, independent: true, refs: [] }
       const failed = { ...step.assignment, checks: [fail] }
       const back = () => page.waitForFunction(() => document.querySelector('li[data-need=ve_3]') && !document.querySelector('li[data-need=ve_3][data-dismissed]'))
-      if (width < 1024) await page.locator('[data-rail-toggle]').click()
-      await page.locator(mission('example-alpha')).click(); await until(page, 'mission-title')
-      await page.locator('#group-voyage-alpha-one').click(); await until(page, 'journal-title')
-
-      await page.locator(`#talk-discuss-${H}`).click(); await until(page, `talk-field-discuss-${H}`)
-      check(`a handback with a recorder names it ${at}`, (await panel.locator('[data-talk-audience]').innerText()) === 'Raised by First mate, as recorded')
-      await page.keyboard.type('Handback draft')
-      await page.keyboard.press('Escape'); await until(page, `talk-discuss-${H}`)
-
-      // Dismiss, then a newly failed independent check: the handback returns and the draft is flagged.
+      await toVoyage(page, width)
+      // Dismiss, then a newly failed independent check: the handback returns.
       await page.locator(`#talk-dismiss-${H}`).click(); await until(page, `talk-reopen-${H}`)
       await change(page, showing(mixed, 'alpha-one', { revision: 2, steps: [{ ...step, assignment: failed }] }))
       await back()
       check(`a newly failed check returns a dismissed handback ${at}`, (await row.innerText()).includes('Changed since you dismissed it.'), await row.innerText())
-      await page.locator(`#talk-discuss-${H}`).click(); await until(page, `talk-field-discuss-${H}`)
-      const flagged = await page.locator(`#talk-changed-discuss-${H}`).innerText().catch(() => '')
-      check(`the older handback draft is kept and flagged ${at}`, (await page.locator(`#talk-field-discuss-${H}`).inputValue()) === 'Handback draft' && flagged.includes('Changed since you wrote this.'), flagged)
-      check(`the notice says how verification changed, in plain words, with the same result text ${at}`,
-        flagged.includes('Verification: “Awaiting verification”, now “Verification failed, run by Inspector, reported by Engineer”.') && !flagged.includes('Before') && !flagged.includes('can’t say'), flagged)
       await page.locator(`#talk-explain-${H}`).click(); await until(page, `talk-title-${H}`)
       check(`Explain says verification failed ${at}`, (await panel.innerText()).includes('Verification failed'), await panel.innerText())
-
       // Dismiss, then the step is assigned again: the earlier handback returns as changed.
       await page.locator(`#talk-dismiss-${H}`).click(); await until(page, `talk-reopen-${H}`)
       const again = { ...going.assignment, entry: 've_10', step: 'd2', holder: { role: 'second-role', provider: 'claude' } }
@@ -2644,64 +2571,25 @@ if (require.main === module) (async () => {
         earlier: [{ title: 'Example step', step: 'd2', retired: false, assignment: failed }] }))
       await back()
       check(`a reassignment returns a dismissed handback ${at}`, (await row.innerText()).includes('Changed since you dismissed it.'), await row.innerText())
-      await page.locator(`#talk-discuss-${H}`).click(); await until(page, `talk-field-discuss-${H}`)
-      const moved = await page.locator(`#talk-changed-discuss-${H}`).innerText().catch(() => '')
-      check(`an edited draft keeps its first verification and assignment, and says both changes ${at}`, (await page.locator(`#talk-field-discuss-${H}`).inputValue()) === 'Handback draft'
-        && moved.includes('Assignment: “Held by Example role”, now “Earlier work; the step is now assigned to Second role”.')
-        && moved.includes('Verification: “Awaiting verification”, now “Verification failed, run by Inspector, reported by Engineer”.'), moved)
-      await page.keyboard.press('Escape'); await until(page, `talk-discuss-${H}`)
-
-      // No recorder: the author is unknown, and the holder isn't put in its place.
-      const { by: _, ...unsigned } = handback
-      await change(page, showing(mixed, 'alpha-one', { revision: 4, steps: [{ ...step, assignment: { ...step.assignment, handback: unsigned } }] }))
-      await page.waitForFunction(() => document.querySelector('li[data-need=ve_3]'))
-      await page.locator(`#talk-discuss-${H}`).click(); await until(page, `talk-field-discuss-${H}`)
-      const unknown = await panel.innerText()
-      check(`a handback with no recorder says its author is unknown ${at}`, (await panel.locator('[data-talk-audience]').innerText()).startsWith('Author unknown')
-        && (await panel.locator('h3').innerText()) === 'Discuss' && !unknown.includes('Example role') && !unknown.includes('Raised by'), unknown)
-      check(`only what differs from the draft's first state is named ${at}`, unknown.includes('Recorded by: “First mate”, now “Unknown”.')
-        && !unknown.includes('Verification:') && !unknown.includes('Assignment:'), unknown)
-      await page.locator(`#talk-explain-${H}`).click(); await until(page, `talk-title-${H}`)
-      check(`its Explain asks whoever raised it, not the holder ${at}`, (await panel.innerText()).includes('Question for whoever raised this') && !(await panel.innerText()).includes('Question for Example role'))
-
-      // A change with nothing nameable: the handback is recorded again under a new entry, same words and state.
-      await page.locator(`#talk-clarify-${H}`).click(); await until(page, `talk-field-clarify-${H}`)
-      await page.locator(`#talk-field-clarify-${H}`).fill('Clarify unsigned')
-      await change(page, showing(mixed, 'alpha-one', { revision: 5, steps: [{ ...step, assignment: { ...step.assignment, handback: { ...unsigned, entry: 've_5' } } }] }))
-      await page.waitForSelector(`#talk-changed-clarify-${H}`)
-      const unnamed = await page.locator(`#talk-changed-clarify-${H}`).innerText()
-      check(`a change that can't be named is said to be unknown, not guessed ${at}`, unnamed.includes('Changed since you wrote this.') && unnamed.includes('Marlotte can’t say what changed.')
-        && !unnamed.includes('”, now “') && !unnamed.includes('Before') && (await page.locator(`#talk-field-clarify-${H}`).inputValue()) === 'Clarify unsigned', unnamed)
       check(`handback cases send nothing and raise no errors ${at}`, !(await pressed(page)).sent.length && !(await pressed(page)).acts.length && !(await pressed(page)).errors.length, await pressed(page))
       await context.close()
     })
-    // The same four actions on the decision in the Sitting: one draft, panel and dismissal shared
-    // with the Overview, after the answer and outside it, so nothing in them can record an answer
-    // or hide the decision; the question isn't repeated, and the phone stays one column.
+    // The same four actions on the decision in the Sitting, after the answer and outside it, with one
+    // panel and dismissal shared with the Overview; leaving to discuss keeps the answer begun.
     for (const width of [390, 1440]) part('Sitting discussion ' + width, async () => {
       const theme = width === 390 ? 'midnight' : 'fieldnotes'
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme })
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, ...asked() })
       const at = `at ${width}`, D = 'decision-ve_7'
       const card = page.locator('[data-sitting-card]'), talk = card.locator('[data-talk-card]'), form = card.locator('form[data-answer]')
-      const field = p => page.locator(`#talk-field-${p}-${D}`)
       const quiet = async () => { const p = await pressed(page); return !p.sent.length && !p.acts.length }
-      const toOverview = async () => {
-        if (width < 1024) await page.locator('[data-rail-toggle]').click()
-        await page.locator('#rail-mission-example-alpha [data-view=overview]').click()
-        await page.locator('li[data-need=ve_7]').waitFor()
-      }
+      const begun = async () => await page.locator('#answer-ve_7-1').isChecked() && (await page.locator('#answer-ve_7-text').inputValue()) === 'Answer in progress'
       const fits = name => page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth,
         wide: [...document.querySelectorAll('[data-sitting-card] *')].filter(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1).map(x => x.id || x.tagName),
-        small: [...document.querySelectorAll('[data-sitting-card] [data-talk-card] button, [data-sitting-card] [data-talk-card] select')]
+        small: [...document.querySelectorAll('[data-sitting-card] [data-talk-card] button')]
           .filter(x => x.getClientRects().length && x.getBoundingClientRect().height < 44).map(x => x.id || x.dataset.talk) }))
         .then(seen => check(`${name}: fits, with full-size targets`, seen.over <= 0 && !seen.wide.length && !seen.small.length, seen))
-      if (width < 1024) await page.locator('[data-rail-toggle]').click()
-      await page.locator(mission('example-alpha')).click(); await until(page, 'mission-title')
-      await page.locator('#group-voyage-alpha-one').click(); await until(page, 'journal-title')
-
-      // A Discuss draft written on the Overview, then Open.
-      await page.locator(`#talk-discuss-${D}`).click(); await until(page, `talk-field-discuss-${D}`)
-      await page.keyboard.type('Overview words')
+      await toVoyage(page, width)
+      await page.locator(`#talk-explain-${D}`).click(); await until(page, `talk-title-${D}`)
       await page.locator('#open-ve_7').click()
       await card.waitFor()
       check(`the Sitting decision offers the four actions, naming its question ${at}`,
@@ -2712,58 +2600,24 @@ if (require.main === module) (async () => {
         return !!f && !!t && !f.contains(t) && !t.contains(f) && !!(f.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)
           && t.getBoundingClientRect().top >= f.getBoundingClientRect().bottom - 1 && !t.querySelector('[data-sitting-action], [data-draft]')
       }))
-      check(`the Overview draft and its open panel come along ${at}`, (await field('discuss').inputValue()) === 'Overview words', await field('discuss').inputValue().catch(() => ''))
-      check(`the Sitting doesn't repeat the question ${at}`, !(await card.locator('blockquote[data-talk-passage]').count())
-        && (await card.innerText()).split('Keep the example?').length === 2, await card.innerText())
-      await fits(`Sitting discuss open ${at}`)
-
-      // An answer in progress, then the talk field: ⌘↵ there records nothing and the answer stays.
-      await page.locator('label:has(#answer-ve_7-1)').click()
-      check(`choosing an option selects it ${at}`,await page.locator('#answer-ve_7-1').isChecked())
-      await page.locator('#answer-ve_7-text').fill('Answer in progress')
-      check(`custom text replaces the selection ${at}`,!(await form.locator('input:checked').count()))
-      await field('discuss').evaluate(f => { f.focus(); f.setSelectionRange(f.value.length, f.value.length) })
-      await page.keyboard.type(' and Sitting words')
-      await page.keyboard.press('Meta+Enter'); await page.waitForTimeout(150)
-      check(`⌘↵ in a discussion draft records no answer ${at}`, await quiet() && (await field('discuss').inputValue()) === 'Overview words and Sitting words', await pressed(page))
-      check(`the answer in progress is untouched ${at}`, !(await form.locator('input:checked').count()) && (await page.locator('#answer-ve_7-text').inputValue()) === 'Answer in progress')
-      check(`Discuss offers no Send here either ${at}`, !(await talk.getByRole('button', { name: /send/i }).count()))
-      await page.keyboard.press('Escape'); await until(page, `talk-discuss-${D}`)
-      check(`Escape closes back to its action ${at}`, !(await talk.locator('[data-talk-panel]').count()))
-
-      await page.locator(`#talk-explain-${D}`).click(); await until(page, `talk-title-${D}`)
-      const labels = await talk.locator('dt').allInnerTexts(), explainedHere = await page.locator(`#talk-panel-${D}`).innerText()
-      check(`Explain leaves out the options and recommendation already on the card ${at}`, !labels.includes('Options') && !labels.includes('Recommended')
-        && ['Source', 'No reasoning was recorded', 'Draft only · Nothing is sent'].every(x => explainedHere.includes(x)), [labels, explainedHere])
+      const labels = await talk.locator('dt').allInnerTexts()
+      check(`the open Explain comes along, without the options the card already shows ${at}`, labels.length > 0 && !labels.includes('Options') && !labels.includes('Recommended') && (await card.innerText()).split('Keep the example?').length === 2, labels)
       await fits(`Sitting explain open ${at}`)
-      await page.locator(`#talk-clarify-${D}`).click(); await until(page, `talk-field-clarify-${D}`)
-      check(`Clarify drafts a request without quoting the question again ${at}`, (await field('clarify').inputValue()).includes('reword this question')
-        && !(await card.locator('blockquote[data-talk-passage]').count()))
-      await fits(`Sitting clarify open ${at}`)
 
-      // Dismiss doesn't hide a pending decision: the card, its answer and its row stay, with Reopen.
+      await page.locator('label:has(#answer-ve_7-1)').click()
+      await page.locator('#answer-ve_7-text').fill('Answer in progress')
+      check(`a note keeps the option ${at}`, await begun())
       await page.locator(`#talk-dismiss-${D}`).click(); await until(page, `talk-reopen-${D}`)
       check(`Dismiss in the Sitting keeps the decision, its answer and a way back ${at}`, (await talk.getAttribute('data-dismissed')) !== null
-        && (await talk.innerText()).includes('Dismissed for now. Still waiting on you.') && await form.isVisible()
-        && await page.locator('[data-sitting-action=answer]').isVisible() && !(await form.locator('input:checked').count())
-        && (await page.locator('#answer-ve_7-text').inputValue()) === 'Answer in progress' && (await card.locator('h2').innerText()).includes('Keep the example?') && !(await talk.locator('[data-talk-panel]').count()) && await quiet())
-      await fits(`Sitting dismissed ${at}`)
-      await shoot(page, `sitting-discussion-dismissed-${width}-${theme}`)
-
-      // The Overview shares it: the row is dismissed there too, and Reopen brings back the draft.
-      await toOverview()
-      const row = page.locator('li[data-need=ve_7]')
-      check(`a Sitting dismissal shows on the Overview, row kept ${at}`, (await row.getAttribute('data-dismissed')) !== null && await page.locator('#open-ve_7').isVisible())
+        && (await talk.innerText()).includes('Dismissed for now. Still waiting on you.') && await form.isVisible() && await page.locator('[data-sitting-action=answer]').isVisible()
+        && await begun() && (await card.locator('h2').innerText()).includes('Keep the example?') && !(await talk.locator('[data-talk-panel]').count()) && await quiet())
       await page.locator(`#talk-reopen-${D}`).click(); await until(page, `talk-dismiss-${D}`)
-      await page.locator(`#talk-discuss-${D}`).click(); await until(page, `talk-field-discuss-${D}`)
-      check(`words added in the Sitting are the Overview's draft ${at}`, (await field('discuss').inputValue()) === 'Overview words and Sitting words')
-      check(`the Overview still quotes the question in its panel ${at}`, (await page.locator(`#talk-panel-${D} blockquote[data-talk-passage]`).innerText()) === 'Keep the example?', await page.locator(`#talk-panel-${D}`).innerText())
-
-      // Back in the Sitting: still offered, and the answer in progress is still there.
+      await page.locator(`#talk-discuss-${D}`).click(); await talking(page)
+      const said = await conversation(page)
+      check(`Discuss opens First mate about the question ${at}`, said.about === 'Decision Keep the example?' && said.ready && !said.own.length && await quiet(), said)
+      await toVoyage(page, width)
       await page.locator('#open-ve_7').click(); await card.waitFor()
-      check(`returning to the Sitting keeps the answer in progress and the draft ${at}`, (await page.locator('#answer-ve_7-text').inputValue()) === 'Answer in progress'
-        && (await field('discuss').inputValue()) === 'Overview words and Sitting words')
-      await fits(`Sitting returned ${at}`)
+      check(`and the answer in progress is there on the way back ${at}`, await begun())
       await shoot(page, `sitting-discussion-${width}-${theme}`)
 
       // Answered: no discussion actions remain on a decision that no longer waits.
