@@ -105,6 +105,8 @@ async function open() {
   const me = {
     child, run, evaluate, until,
     async click(selector) { await until(shown(selector)); await run('click', selector) },
+    // Every word is on this Mac. He is not told, as nothing is wrong.
+    kept: () => until(`document.querySelector('section.pages:not([hidden]) [data-page-editor]')?.dataset.draft === 'kept'`, 'kept'),
     told: text => until(`document.querySelector('section.pages:not([hidden]) [role=status]')?.textContent.includes(${JSON.stringify(text)})`, 'told ' + text),
     status: () => evaluate(`document.querySelector('section.pages:not([hidden]) [role=status]').textContent`),
     async list() {
@@ -190,7 +192,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     assert.equal(await me.status(), older8)
     await me.shoot('older-list')
     await write(me, 'Before the update', ['Written while Pages could not be saved'])
-    await me.told('Draft on this Mac')
+    await me.kept()
     await me.save()
     await me.told('This Engine needs an update before it can save Pages. Your draft is safe on this Mac.')
     await me.shoot('older-page')
@@ -226,7 +228,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
   await step('1. a Page is the same after the app and the Engine have both restarted', async () => {
     await me.list(); await write(me, 'Night watch', lines)
     await me.click('[data-page-block] input[type=checkbox]')
-    await me.told('Draft on this Mac'); await me.save(); await me.told('Saved')
+    await me.kept(); await me.save(); await me.told('Saved')
     whole = await me.shows()
     note(whole)
     assert.equal(whole.title, 'Night watch')
@@ -261,7 +263,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     }
     assert.deepEqual(await find('barnacle'), [])
     await me.list(); await me.page('Night watch'); await me.focus(-1); await me.type(' Scrape the barnacle.')
-    await me.told('Draft on this Mac')
+    await me.kept()
     assert.deepEqual(await find('barnacle'), [], 'a draft is not in Search')
     await me.list(); await me.page('Night watch'); await me.save(); await me.told('Saved')
     const found = await find('barnacle')
@@ -275,7 +277,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
   await step('3. two copies change one Page: the conflict shows and neither text is lost', async () => {
     for (const [choice, mine, theirs] of [['[data-use-saved]', 'Mine first.', 'Theirs first.'], ['[data-mine]', 'Mine second.', 'Theirs second.']]) {
       await me.list(); await me.page('Aft stores'); await me.focus(0)
-      await me.key('a', 'meta'); await me.evaluate(`getSelection().selectAllChildren(document.querySelector('[data-words]'))`); await me.type(mine); await me.told('Draft on this Mac')
+      await me.key('a', 'meta'); await me.evaluate(`getSelection().selectAllChildren(document.querySelector('[data-words]'))`); await me.type(mine); await me.kept()
       assert.equal(copy('Aft stores', [theirs]).state, 'saved')
       await me.save(); await me.told('saved somewhere else'); await me.click('[data-page-save]')
       await me.until(`document.querySelector('[data-page-versions]')?.getClientRects().length`, 'the conflict')
@@ -304,7 +306,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     await me.save(); await me.told('The Engine isn’t answering.')
     note(await me.status())
     await me.shoot('engine-stopped')
-    await me.focus(-1); await me.type(' at two.'); await me.told('Draft on this Mac').catch(() => {})
+    await me.focus(-1); await me.type(' at two.'); await me.kept().catch(() => {})
     note(await me.status())
     await start(); await wait(1000)
     note(await me.status())
@@ -317,7 +319,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
 
   await step('4b. the app is force-stopped mid-edit: what it had kept is a draft, not Saved', async () => {
     await me.page('Storm log'); await me.focus(-1); await me.type(' Kept words.')
-    await me.told('Draft on this Mac'); await wait(1500)
+    await me.kept(); await wait(1500)
     await me.type(' Last words.'); await me.kill()
     me = await open(); await me.list()
     note(await me.rows())
@@ -331,7 +333,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
   })
 
   await step('4c. a save lands but its answer never does: the Page is made once', async () => {
-    await me.list(); await write(me, 'Dawn', ['First light.']); await me.told('Draft on this Mac'); await wait(1500)
+    await me.list(); await write(me, 'Dawn', ['First light.']); await me.kept(); await wait(1500)
     // The save waits in a paused Engine. Then the app is paused, so the Engine commits and answers nobody.
     engine.kill('SIGSTOP'); await me.save(); await wait(1000)
     me.child.kill('SIGSTOP'); engine.kill('SIGCONT')
@@ -352,7 +354,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
 
   await step('4d. a Page saves by itself: after a pause, on leaving and on quitting, and never for a script', async () => {
     const log = () => copy('Dawn'), was = log().revision
-    await me.page('Dawn'); await me.focus(-1); await me.type(' Then rain.'); await me.told('Draft on this Mac')
+    await me.page('Dawn'); await me.focus(-1); await me.type(' Then rain.'); await me.kept()
     assert.equal(log().revision, was)
     await wait(10_000); await me.until(`document.querySelector('section.pages [role=status]').textContent === 'Saved'`)
     assert.deepEqual([log().revision, texts('Dawn')], [was + 1, ['First light. Then rain.']])
@@ -386,7 +388,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
   await step('5b. rolled back: messages stay, Pages says so, and the Pages are in the export', async () => {
     // Closing or leaving would save these, so the app is stopped before it can.
     for (const [title, words] of [['Night watch', ' Unsaved.'], ['Storm log', ' Only here.']]) {
-      await me.page(title); await me.focus(-1); await me.type(words); await me.told('Draft on this Mac'); await wait(1500); await me.kill()
+      await me.page(title); await me.focus(-1); await me.type(words); await me.kept(); await wait(1500); await me.kill()
       me = await open(); await me.list(); await me.until(`document.querySelector('[data-page-list] li')`)
     }
     await me.quit(); await stop()

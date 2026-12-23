@@ -170,6 +170,8 @@ type Writing = Editing & {
   // The next save by itself, and when the words it is for were first written.
   due?: number
   since?: number
+  // When the first of the words not saved yet was written.
+  unsaved?: number
   // How many saves in a row have failed, and when the next may go.
   misses: number
   after: number
@@ -252,13 +254,15 @@ function fit({ doc, past, ahead }: Editing) {
   return { doc, past: near(past), ahead: near(ahead), size }
 }
 // Typing is kept at least this often, so a crash loses no more than this. It is also how long
-// the text rests before the status speaks of it, so that doesn't change on every key.
+// the text rests before it counts as kept.
 const KEEP = 1000
 const KEEPING = 'Keeping a draft…'
 // A Page saves by itself when the owner has stopped writing for this long, or has written for
 // the longest without stopping. Each save is a version the Engine keeps for good, and the
 // draft on this Mac has the words until then.
 const PAUSE = 10_000, LONGEST = 120_000
+// How long words may stand unsaved, with nothing known to be wrong, before he is told.
+const LATE = 180_000
 // After a failed save, how long until the next.
 const GAPS = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000]
 // How long a quit waits for a save. The draft has the words, and the host the save's key.
@@ -503,6 +507,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
         w.pending = false
         w.conflict = undefined
         w.kept = undefined
+        w.unsaved = undefined
         w.asks = false
         const rest = spoken && dirty(w) ? ', except what you wrote since.' : ''
         w.note = w.anew ? 'Saved as a new Page' + rest : rest ? 'Saved' + rest : from ? 'Saved. The other version is a draft on this Mac.' : ''
@@ -556,6 +561,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   // Something stands between his words and the Engine that waiting won't settle, or hasn't yet.
   const trouble = (w: Writing) => w.failed || w.pending || !!w.old || missed(w) || !!w.gone || !!w.conflict || over(w)
   const asks = (w: Writing) => dirty(w) && !!w.asks && onMac(w) && !untitled(w) && !trouble(w)
+  const late = (w: Writing) => w.unsaved !== undefined && Date.now() - w.unsaved >= LATE
   function standing(w: Writing) {
     if (busy(w)) return 'Saving…'
     if (w.failed) return 'Not saved, and Marlotte couldn’t keep a draft on this Mac. Copy your text before you quit.'
@@ -566,7 +572,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     if (w.note) return w.note + (missed(w) && onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (over(w)) return 'This Page is too long to save. Shorten it or split it in two.' + (onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (asks(w)) return 'Draft on this Mac. Press Save to save this Page.'
-    if (dirty(w)) return !onMac(w) ? KEEPING : untitled(w) ? 'Draft on this Mac until it has a title' : 'Draft on this Mac'
+    // Words on their way to the Engine are not spoken of, unless they are long about it.
+    if (dirty(w)) return untitled(w) ? 'Add a title to save.' : !trouble(w) && !late(w) ? '' : (late(w) ? 'Not saved yet.' : '') + (onMac(w) ? (late(w) ? ' ' : '') + 'Draft on this Mac' : '')
     return w.page ? 'Saved' : ''
   }
   function drawPage(w: Writing, focus: boolean) {
@@ -665,7 +672,13 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       if (timer && w === shown && !(document.hasFocus() && document.activeElement?.matches(WRITING))) void now(w)
     }))
     let heard = ''
+    let overdue = 0
     refreshStatus = () => {
+      clearTimeout(overdue)
+      w.unsaved = dirty(w) ? w.unsaved ?? Date.now() : undefined
+      if (w.unsaved !== undefined && !late(w)) overdue = setTimeout(() => { if (w === shown) refreshStatus() }, w.unsaved + LATE - Date.now())
+      // Whether this Mac has every word not saved yet.
+      box.dataset.draft = !dirty(w) ? '' : onMac(w) ? 'kept' : 'keeping'
       const said = statusOf(w)
       const calm = !status.hasAttribute('data-note') && heard !== 'Saving…'
       // A press of Save leaves the button where it is until it is answered.
@@ -673,7 +686,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       if (status.textContent !== said) {
         // Nothing is read out while typing, nor the same news again after every pause.
         // Nor that a Page is a draft and then saved, over and over, as it is written.
-        const quiet = !stopped && (said === KEEPING || (calm && !long && !w.note && !w.told && !busy(w)) || (!!rest && (!w.note || w.gone) && !w.told))
+        const quiet = !stopped && (!said || (calm && !long && !w.note && !w.told && !busy(w)) || (!!rest && (!w.note || w.gone) && !w.told))
         status.setAttribute('aria-live', quiet || said === heard ? 'off' : 'polite')
         if (!quiet) heard = said
         status.textContent = said

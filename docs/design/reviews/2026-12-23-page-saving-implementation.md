@@ -47,6 +47,8 @@ A link opens outside Marlotte only from a real press on it, or on its address in
 
 A paragraph can also be a heading of three sizes (`# `, `## `, `### `), a divider (`---`) or code between fences, all stored as Markdown. The preload compares the language written on a fence too. A Page saved earlier with one of these written out as text now shows it as that block. Its stored text does not change until it is edited.
 
+While saving goes well the corner says "Saved" or nothing. It speaks when there is something to do or know: a Page with no title, a draft waiting for Save, a save that failed, or words still unsaved after three minutes.
+
 ## Not tested
 
 Real macOS dictation and Writing Tools, VoiceOver, and the packaged app. The corrections have had no second review.
