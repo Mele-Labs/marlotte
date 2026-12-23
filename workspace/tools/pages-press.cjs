@@ -256,6 +256,54 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await sound('marks', s); await s.close()
     })
 
+    await part('undo after leaving', async () => {
+      const s = await visit(), keys = s.page.keyboard, { engine } = s
+      const page = engine.write('Rota', 'Ana'), texts = () => s.block.evaluateAll(a => a.map(x => x.value).join('|'))
+      const is = async (name, want) => { const seen = await texts(); check(name, seen === want, seen) }
+      const leave = async () => { await s.pane.locator('[data-back]').click(); await s.idle(); await s.page.waitForSelector('[data-page-list] li') }
+      const open = async sel => { await s.pane.locator(sel).first().click(); await s.block.first().waitFor() }
+      const saved = async () => { await keys.press('Meta+s'); await s.told('Saved'); await s.press.waitFor({ state: 'hidden' }) }
+      await s.list(); await open('[data-page]')
+      await s.block.first().click(); await keys.press('End'); await keys.press('Enter'); await keys.type('Ben'); await saved()
+      await leave(); await open('[data-page]')
+      await s.told('Saved'); await is('a saved Page opens as it was', 'Ana|Ben')
+      await keys.press('Meta+z'); await is('⌘Z works after coming back to it', 'Ana|')
+      await keys.press('Meta+z'); await is('as far as it went before', 'Ana')
+      await s.told('Draft on this Mac'); await leave(); await open('[data-draft]')
+      await is('a draft opens as it was', 'Ana')
+      await keys.press('Shift+Meta+z'); await keys.press('Shift+Meta+z'); await is('redo works after coming back to a draft', 'Ana|Ben')
+      check('and back at the saved text it is Saved', await s.told('Saved'))
+      await leave(); check('with no draft left', await s.pane.locator('[data-draft]').count() === 0, await s.rows())
+      await s.page.locator('[data-ship-find]').click(); await s.page.locator('[data-ship-search] input').fill('Ben'); await s.page.waitForSelector('[data-ship-search] li button')
+      await s.page.locator('[data-ship-search] li button').first().click(); await s.block.first().waitFor()
+      await keys.press('Meta+z'); await is('it works when a Page is opened from Search', 'Ana|')
+      await keys.press('Shift+Meta+z'); await saved(); await keys.press('Meta+z'); await saved()
+      check('and saves to the same paragraphs', engine.pages.get(page).at(-1).version.paragraphs[0].id === engine.pages.get(page)[0].version.paragraphs[0].id)
+      await s.list(); await s.page.waitForSelector('[data-page-list] li'); engine.edit(page, 'Rota', 'Ana', 'Cal'); await open('[data-page]')
+      await is('a Page saved elsewhere opens with that text', 'Ana|Cal')
+      await keys.press('Meta+z'); await is('and its old undo is gone', 'Ana|Cal')
+      await s.block.first().fill('Dee'); await s.told('Draft on this Mac')
+      await s.pane.getByRole('button', { name: 'Discard draft' }).click(); await s.pane.getByRole('button', { name: 'Discard', exact: true }).click(); await s.told('Saved')
+      await keys.press('Meta+z'); await is('a discarded draft doesn’t come back', 'Ana|Cal')
+      await leave(); await s.pane.locator('[data-new-page]').click(); await s.title.fill('Fresh'); await s.block.first().fill('One'); await s.told('Draft on this Mac')
+      await leave(); await open('[data-draft]'); await keys.press('Meta+z'); await is('a draft never saved keeps its undo too', '')
+      await leave(); await s.pane.locator('[data-new-page]').click(); await s.block.first().waitFor(); await keys.press('Meta+z'); await is('and a new Page has none', '')
+      // Forty changes of 0.5 MB each are 20 MB, so only the last of two such Pages is held.
+      const big = engine.write('Big', 'b'), huge = engine.write('Huge', 'h')
+      await s.list()
+      for (const name of ['Big', 'Huge']) {
+        await s.pane.locator('[data-page]', { hasText: name }).click(); await s.block.first().waitFor()
+        await s.block.first().evaluate((x, name) => { for (let i = 0; i < 40; i++) { x.value = name + i + 'x'.repeat(250000); x.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste', bubbles: true })) }
+          x.value = name; x.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste', bubbles: true })) }, name)
+        await saved(); await leave()
+      }
+      const start = async name => { await s.pane.locator('[data-page]', { hasText: name }).click(); await s.block.first().waitFor(); await keys.press('Meta+z'); return (await s.block.first().inputValue()).length }
+      check('the Page left last keeps its undo', await start('Huge') > 1000)
+      await keys.press('Shift+Meta+z'); await s.told('Saved'); await leave()
+      check('and the oldest gives way to the cap', await start('Big') === 3 && engine.pages.has(big) && engine.pages.has(huge))
+      await sound('undo after leaving', s); await s.close()
+    })
+
     await part('paste', async () => {
       const s = await visit(), keys = s.page.keyboard
       const kinds = () => s.pane.locator('[data-page-block]').evaluateAll(a => a.map(x => x.dataset.blockKind + (x.querySelector('input')?.checked ? '✓' : '') + ':' + x.querySelector('textarea').value).join('|'))

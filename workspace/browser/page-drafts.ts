@@ -379,6 +379,20 @@ const settle = (w: Writing, page: string | null, base: number, ids: Map<string, 
   // Undoing past a save gives text for the revision it now stands on.
   for (const steps of [w.past, w.ahead]) for (const s of steps) s.doc = settlePage(s.doc, ids, moved)
 }
+// How much undo is held for Pages put away, all together.
+const HELD = 32 * 1024 * 1024
+// About what a history takes in memory. Steps share most of their text, which counts once.
+function weigh({ doc, past, ahead }: Editing) {
+  const seen = new Set<unknown>()
+  let total = 0
+  const add = (thing: unknown, size: number) => { if (!seen.has(thing)) { seen.add(thing); total += size } }
+  for (const d of [doc, ...past.map((s) => s.doc), ...ahead.map((s) => s.doc)]) {
+    total += 8 * d.blocks.length
+    add(d.title, 2 * d.title.length)
+    for (const b of d.blocks) { add(b, 100); add(b.text, 2 * b.text.length) }
+  }
+  return total
+}
 // Typing is kept at least this often, so a crash loses no more than this. It is also how long
 // the text rests before the status speaks of it, so that doesn't change on every key.
 const KEEP = 1000
@@ -412,6 +426,31 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
 
   // Every Page whose text this Mac can't be trusted with yet, and the one shown.
   const live = new Map<string, Writing>()
+  // The undo of Pages put away, until the app quits. The one put away last is last.
+  const histories = new Map<string, Editing & { base: number; saved?: string; size: number }>()
+  function remember(w: Writing) {
+    const { doc, past, ahead, base, saved } = w
+    if (!past.length && !ahead.length) return
+    const id = w.page ?? w.id
+    histories.delete(id)
+    histories.set(id, { doc, past, ahead, base, saved, size: weigh(w) })
+    let total = [...histories.values()].reduce((sum, h) => sum + h.size, 0)
+    for (const [old, h] of histories) {
+      if (total <= HELD) return
+      histories.delete(old)
+      total -= h.size
+    }
+  }
+  // Undo goes on only from the very text and revision it was left at.
+  function recall(w: Writing) {
+    const id = w.page ?? w.id, was = histories.get(id)
+    histories.delete(id)
+    const stands = (doc: PageDocument) =>
+      JSON.stringify([doc.title, pageParts(doc).map((p) => [w.filed && p.key, p.id, p.text])])
+    if (was?.base === w.base && stands(was.doc) === stands(w.doc))
+      Object.assign(w, { doc: was.doc, past: was.past, ahead: was.ahead, saved: was.saved ?? w.saved })
+    return w
+  }
   let shown: Writing | undefined
   let back: Back | undefined
   let list: PageList | undefined
@@ -446,7 +485,10 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     live.set(w.id, w)
   }
   function settled(w: Writing) {
-    if (w !== shown && safe(w)) live.delete(w.id)
+    if (w !== shown && safe(w) && live.get(w.id) === w) {
+      live.delete(w.id)
+      remember(w)
+    }
     if (w === shown) refreshStatus()
     else if (!shown && !pane.hidden) drawRows()
   }
@@ -788,7 +830,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     const doc = blank(restorePage('draft', d.title, d.parts))
     const w: Writing = { ...d, doc, past: [], ahead: [], filed: true, note: '', failed: false, pending, conflict: conflict ?? undefined }
     w.kept = textOf(w)
-    show(w)
+    show(recall(w))
   }
   // A Page with a draft on this Mac opens that draft, so there is never a second one.
   async function openPage(page: string, from?: Back) {
@@ -803,7 +845,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     const said = await port.read(page).catch(() => ({ state: 'unavailable' as const }))
     if (mine !== turn || !(await enter())) return
     back = from
-    if (said.state === 'ok') return show(writing(said.version))
+    if (said.state === 'ok') return show(recall(writing(said.version)))
     draw(true)
     await refresh()
     lost('Couldn’t open that Page. Try again.')
