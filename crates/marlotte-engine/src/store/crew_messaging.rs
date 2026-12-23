@@ -67,7 +67,7 @@ fn schema_4_fixture(dir: &Path) -> PathBuf {
 }
 
 fn dump(conn: &Connection, table: &str) -> Vec<String> {
-    let mut statement = conn.prepare(&format!("SELECT * FROM {table} ORDER BY rowid")).unwrap();
+    let mut statement = conn.prepare(&format!("SELECT * FROM {table}")).unwrap();
     let columns = statement.column_count();
     statement
         .query_map([], |row| {
@@ -518,10 +518,13 @@ fn rule_rows_cannot_be_edited_deleted_replaced_or_saved_out_of_order() {
         refused(&conn, &row("INSERT", 2), says);
         conn.execute_batch(&row("INSERT", 1)).unwrap();
         refused(&conn, &row("INSERT OR REPLACE", 1), says);
+        let by_rowid = row("INSERT OR REPLACE", 1).replace("(ship,", "(rowid, ship,").replace("('marlotte', 'a'", "(1, 'marlotte', 'b'");
+        refused(&conn, &by_rowid, "no column named rowid");
     }
     let entry: String = conn.query_row("SELECT id FROM voyage_entries LIMIT 1", [], |r| r.get(0)).unwrap();
     let ship = |verb: &str| format!("{verb} INTO assignment_ship (assignment, ship) VALUES ('{entry}', 'marlotte')");
     conn.execute_batch(&ship("INSERT")).unwrap();
+    refused(&conn, "INSERT OR REPLACE INTO assignment_ship (rowid, assignment, ship) VALUES (1, 'x', 'y')", "no column named rowid");
     for sql in [&*ship("INSERT OR REPLACE"), "UPDATE assignment_ship SET ship = 'x'", "DELETE FROM assignment_ship"] {
         refused(&conn, sql, "An assignment keeps its Ship.");
     }
@@ -531,7 +534,7 @@ fn rule_rows_cannot_be_edited_deleted_replaced_or_saved_out_of_order() {
              VALUES (1, 'marlotte', 'a', 'e', 't', '{{}}', 'x', 'bd_1', 1)"
         )
     };
-    let answer = |verb: &str, seq: u32, id: &str| {
+    let answer = |verb: &str, seq: i32, id: &str| {
         format!(
             "{verb} INTO rule_answer (seq, id, ship, assignment, rule, asks, basis, outcome, content, answered_by, receipt, answered_at)
              VALUES ({seq}, '{id}', 'marlotte', 'a', 'r', 'q', 'b', 'holds', '{{}}', 'x', 'rc_1', 1)"
@@ -539,6 +542,12 @@ fn rule_rows_cannot_be_edited_deleted_replaced_or_saved_out_of_order() {
     };
     conn.execute_batch(&work("INSERT")).unwrap();
     refused(&conn, &work("INSERT OR REPLACE"), "Presented work is append-only.");
+    // A row at -1, which is what a trigger sees before a number is given, would refuse every later one.
+    for seq in [-1, 0] {
+        refused(&conn, &work("INSERT").replace("(1, 'marlotte'", &format!("({seq}, 'marlotte'")), "CHECK constraint failed");
+        refused(&conn, &answer("INSERT", seq, "ra_0"), "CHECK constraint failed");
+    }
+    conn.execute_batch(&work("INSERT").replace("(seq, ", "(").replace("(1, 'marlotte'", "('marlotte'")).unwrap();
     conn.execute_batch(&answer("INSERT", 1, "ra_1")).unwrap();
     refused(&conn, &answer("INSERT OR REPLACE", 1, "ra_2"), "Rule answers are append-only.");
     refused(&conn, &answer("INSERT OR REPLACE", 2, "ra_1"), "Rule answers are append-only.");

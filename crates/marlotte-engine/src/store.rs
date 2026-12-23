@@ -711,8 +711,13 @@ BEGIN SELECT RAISE(ABORT, 'Page receipts are append-only.'); END;
 
 /// Schema 10, a Ship's rules: every revision of each rule and of each assignment's plan, each exact piece of work
 /// presented, and each answer. Nothing here is edited or removed, so what a result answered stays readable.
+///
+/// Frozen from the first upgrade of a home anyone uses. The store records this text's digest, comments included, and an
+/// Engine with any other text refuses to open it. A later change, such as the shared Ship decision record, is then
+/// schema 11 (docs/amendments/draft-ship-rules.md).
 #[cfg(crew_messaging)]
 const RULES: &str = r#"
+-- WITHOUT ROWID, so nothing replaces a row by a number no trigger sees.
 -- One row per change to a rule, numbered from 1 with no gaps. `content` is the rule as JSON.
 CREATE TABLE ship_rule (
     ship TEXT NOT NULL,
@@ -722,7 +727,7 @@ CREATE TABLE ship_rule (
     saved_by TEXT NOT NULL,
     saved_at INTEGER NOT NULL,
     PRIMARY KEY (ship, rule, revision)
-) STRICT;
+) STRICT, WITHOUT ROWID;
 CREATE TRIGGER ship_rule_in_order BEFORE INSERT ON ship_rule
 WHEN NEW.revision <> 1 + (SELECT coalesce(max(revision), 0) FROM ship_rule WHERE ship = NEW.ship AND rule = NEW.rule)
 BEGIN SELECT RAISE(ABORT, 'A rule revision follows the last one.'); END;
@@ -735,7 +740,7 @@ BEGIN SELECT RAISE(ABORT, 'Rule revisions are append-only.'); END;
 CREATE TABLE assignment_ship (
     assignment TEXT PRIMARY KEY NOT NULL REFERENCES voyage_entries (id),
     ship TEXT NOT NULL
-) STRICT;
+) STRICT, WITHOUT ROWID;
 CREATE TRIGGER assignment_ship_never_replaced BEFORE INSERT ON assignment_ship
 WHEN EXISTS (SELECT 1 FROM assignment_ship WHERE assignment = NEW.assignment)
 BEGIN SELECT RAISE(ABORT, 'An assignment keeps its Ship.'); END;
@@ -753,7 +758,7 @@ CREATE TABLE rule_plan (
     saved_by TEXT NOT NULL,
     saved_at INTEGER NOT NULL,
     PRIMARY KEY (ship, assignment, revision)
-) STRICT;
+) STRICT, WITHOUT ROWID;
 CREATE TRIGGER rule_plan_in_order BEFORE INSERT ON rule_plan
 WHEN NEW.revision <> 1 + (SELECT coalesce(max(revision), 0) FROM rule_plan WHERE ship = NEW.ship AND assignment = NEW.assignment)
 BEGIN SELECT RAISE(ABORT, 'A plan revision follows the last one.'); END;
@@ -764,7 +769,7 @@ BEGIN SELECT RAISE(ABORT, 'Plan revisions are append-only.'); END;
 
 -- Each piece of work presented. `exact` is the digest of all of it, `touched` of its items alone.
 CREATE TABLE rule_work (
-    seq INTEGER PRIMARY KEY,
+    seq INTEGER PRIMARY KEY CHECK (seq > 0),
     ship TEXT NOT NULL,
     assignment TEXT NOT NULL,
     exact TEXT NOT NULL,
@@ -786,7 +791,7 @@ BEGIN SELECT RAISE(ABORT, 'Presented work is append-only.'); END;
 -- Each answer. It counts only where both digests match: `asks`, what the rule said and how it is held, and
 -- `basis`, the work it was given for. `binding` is null for the owner.
 CREATE TABLE rule_answer (
-    seq INTEGER PRIMARY KEY,
+    seq INTEGER PRIMARY KEY CHECK (seq > 0),
     id TEXT UNIQUE NOT NULL,
     ship TEXT NOT NULL,
     assignment TEXT NOT NULL,
