@@ -20,7 +20,7 @@ import {
 import { emptyPlace } from '../components/life'
 import { rove } from '../components/rail'
 import { element, SIGNED, tooLong, writer, type Editing, type Linked, type Place, type Step } from './page-writer'
-import { backHTML, conflictHTML, discardAsk, isGone, listTold, LOOKING, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
+import { backHTML, conflictHTML, wroteIt, discardAsk, isGone, listTold, LOOKING, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
 const button = (name: string, run: () => void) => {
   const b = element('button', name)
   b.type = 'button'
@@ -750,6 +750,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       steps?.name()
       press.textContent = w.pending ? 'Try again' : w.conflict ? 'Compare versions' : w.gone ? 'Save as a new Page' : 'Save'
       press.toggleAttribute('data-new', !!w.gone || !!w.conflict)
+      press.classList.toggle('primary', !!w.conflict && !w.pending)
       if (w.gone || w.conflict) press.setAttribute('aria-describedby', status.id)
       else press.removeAttribute('aria-describedby')
       // With nothing to save there is no Save, and the caret goes back to the text.
@@ -781,7 +782,10 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     box.append(bar)
     if (compared && w.conflict) {
       const choice = element('div')
-      choice.innerHTML = conflictHTML(w.id, w.doc.title, pageParts(w.doc).map((p) => p.text), w.base, w.conflict)
+      const { page, revision } = w.conflict, by = list?.pages?.find((p) => p.page === page && p.revision === revision)?.by
+      choice.innerHTML = conflictHTML(w.id, w.doc.title, pageParts(w.doc).map((p) => p.text), w.base, w.conflict, by)
+      // The version itself doesn't say who wrote it.
+      if (!by) void port.read(page, revision).then((said) => { if (said.state === 'ok') choice.querySelector('[data-wrote]')!.textContent = wroteIt(said.by) }, () => {})
       choice.querySelector<HTMLButtonElement>('[data-page-save]')!.onclick = () => save(w, true)
       choice.querySelector<HTMLButtonElement>('[data-use-saved]')!.onclick = () => void takeSaved(w)
       // Down the Page a place at a time, in your draft and then in the saved version.

@@ -99,6 +99,12 @@ function differing(a: readonly string[], b: readonly string[], retitled: boolean
 const differs = (html: string, place: number) => `<div data-differs="${place}" role="group" aria-label="Different"><small aria-hidden="true">Different</small>${html}</div>`
 const TAGS = { link: 'u', bold: 'strong', italic: 'em', strike: 's', code: 'code' }
 const styledHTML = (all: Stretch[]) => all.map(({ text, kinds }) => MARKS.reduceRight((html, k) => (kinds.includes(k) ? `<${TAGS[k]}>${html}</${TAGS[k]}>` : html), e(text))).join('')
+// Who wrote a version, from the name its save was signed with.
+export function wroteIt(by: string | undefined): string {
+  if (by?.startsWith('agent:first-mate@')) return 'Written by First mate'
+  if (by?.startsWith('agent:')) return 'Written by a crew member'
+  return by === 'person:owner' ? 'Written by you, somewhere else' : 'Saved somewhere else'
+}
 function versionHTML(name: string, title: string, retitled: boolean, texts: readonly string[], marks: number[]): string {
   const read = texts.map(readBlock), counts = ordinals(read), blocks = read.map((b, i) =>
     `<p data-kind="${b.kind}"${b.level ? ` style="--level:${b.level}"` : ''}>${counts[i] === undefined ? '' : numeral(counts[i], b.level) + '. '}${b.kind === 'to-do' ? `<span role="img" aria-label="${b.done ? 'Done' : 'To do'}">${b.done ? '☑' : '☐'}</span> ` : ''}${b.kind === 'divider' ? '<span role="img" aria-label="Divider">———</span>' : styledHTML(stretches(b))}</p>`)
@@ -110,7 +116,7 @@ function versionHTML(name: string, title: string, retitled: boolean, texts: read
     if (!marks[i]) html += block
   })
   const heading = `<h3>${e(named(title))}</h3>`
-  return `<article><h2>${name}</h2>${retitled ? differs(heading, 1) : heading}${html}</article>`
+  return `<article aria-label="${name}"><h2>${name}</h2>${retitled ? differs(heading, 1) : heading}${html}</article>`
 }
 // Why there are two versions.
 export function twoVersions(base: number, saved: PageVersion): string {
@@ -119,14 +125,14 @@ export function twoVersions(base: number, saved: PageVersion): string {
   // At the revision the draft began from, it can only have taken the place of one shown before.
   return saved.revision === base ? 'The Engine now has a different version of this Page than the one shown before.' : 'This Page was saved somewhere else after you began.'
 }
-export function conflictHTML(id: string, title: string, texts: readonly string[], base: number, saved: PageVersion): string {
+export function conflictHTML(id: string, title: string, texts: readonly string[], base: number, saved: PageVersion, by?: string): string {
   const older = saved.revision < base, its = older ? 'older' : 'saved'
   const theirs = saved.paragraphs.map(p => p.text), retitled = title !== saved.title, [a, b, places] = differing(texts, theirs, retitled)
   return `<div data-page-versions><h1 tabindex="-1">Choose a version</h1>
     <p>${twoVersions(base, saved)}${places ? '' : ' Both versions read the same.'}</p>
-    <ul data-choices><li><button type="button" data-page-save="${e(id)}" data-mine="true" aria-describedby="keep-mine">Save my draft</button>
+    <ul data-choices><li><h2>Your draft</h2><small>Written by you</small><button type="button" data-page-save="${e(id)}" data-mine="true" aria-describedby="keep-mine">Save my draft</button>
       <p id="keep-mine">Replaces the ${its} text. The ${its} version becomes a separate draft Page named “(other version)”.</p></li>
-    <li><button type="button" data-use-saved aria-describedby="keep-saved">Use the ${its} version</button>
+    <li><h2>${older ? 'Older version' : 'Saved version'}</h2><small data-wrote>${wroteIt(by)}</small><button type="button" data-use-saved aria-describedby="keep-saved">Use the ${its} version</button>
       <p id="keep-saved">Leaves the ${its} text as it is. Your draft becomes a separate draft Page named “(other version)”.</p></li></ul>
     ${places ? `<p data-places role="group" aria-label="Differences"><strong>${places === 1 ? '1 place differs' : places + ' places differ'}</strong>
       <button type="button" data-step="-1"${places > 1 ? '' : ' hidden'} aria-label="Previous difference">Previous</button><button type="button" data-step="1"${places > 1 ? '' : ' hidden'} aria-label="Next difference">Next</button>
