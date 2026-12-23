@@ -112,12 +112,12 @@ async function open() {
       await until(shown('section.pages:not([hidden])'))
       // The pane reopens on the Page last shown.
       if (await evaluate(`Boolean(${shown('section.pages:not([hidden]) [data-back]')})`)) await me.click('section.pages:not([hidden]) [data-back]')
-      await until(shown('[data-new-page]'))
+      await until(shown('section.pages [data-new-page]'))
       await until(`!/Reading/.test(document.querySelector('section.pages:not([hidden]) [role=status]')?.textContent ?? 'Reading')`)
     },
     rows: () => evaluate(`[...document.querySelectorAll('section.pages [data-page-list] li')].map(x => x.innerText.replace(/\\s+/g, ' ').trim())`),
     async page(title) {
-      const row = `[...document.querySelectorAll('[data-page-list] li button')].find(x => x.innerText.split('\\n')[0].trim() === ${JSON.stringify(title)})`
+      const row = `[...document.querySelectorAll('section.pages [data-page-list] li button')].find(x => x.innerText.split('\\n')[0].trim() === ${JSON.stringify(title)})`
       await until(row, 'listed ' + title)
       await evaluate(`${row}.setAttribute('data-wanted', '')`)
       await me.click('[data-wanted]'); await until(`document.querySelector('[aria-label="Page title"]')?.value === ${JSON.stringify(title)}`)
@@ -146,7 +146,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exi
 
 const lines = ['# Watches', 'Ana has the first watch.  Two spaces, “quotes”, naïve café, 潮汐 🌊', '- Check the lamp', '[] Post the rota', '> Steady as she goes', '<b>not markup</b> & a tab\there', 'Last line.']
 async function write(me, title, texts) {
-  await me.click('[data-new-page]')
+  await me.click('section.pages [data-new-page]')
   await me.until(`document.activeElement?.getAttribute('aria-label') === 'Page title'`)
   await me.type(title)
   await me.focus(0)
@@ -248,7 +248,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
   await step('2. an edit is saved, Search finds its new word, and the list is newest first', async () => {
     await me.list(); await write(me, 'Aft stores', ['Rope and tar.']); await me.save(); await me.told('Saved')
     const names = async () => (await me.rows()).map(row => ['Before the update', 'Night watch', 'Aft stores'].find(name => row.startsWith(name)) ?? row)
-    await me.list(); await me.until(`document.querySelectorAll('[data-page-list] li').length === 3`)
+    await me.list(); await me.until(`document.querySelectorAll('section.pages [data-page-list] li').length === 3`)
     assert.deepEqual(await names(), ['Aft stores', 'Night watch', 'Before the update'])
     const find = async word => {
       await me.click('[data-ship-find]'); await me.click('[data-ship-search] input')
@@ -339,10 +339,10 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     assert.equal(copy('Dawn').revision, 1, 'the Engine has the save')
     await me.kill()
     me = await open(); await me.list()
-    await me.until(`[...document.querySelectorAll('[data-page-list] li')].filter(x => x.innerText.trim().startsWith('Dawn')).length === 2`, 'the saved Page and the unconfirmed draft')
+    await me.until(`[...document.querySelectorAll('section.pages [data-page-list] li')].filter(x => x.innerText.trim().startsWith('Dawn')).length === 2`, 'the saved Page and the unconfirmed draft')
     note(await me.rows())
     await me.shoot('unconfirmed')
-    await me.click('[data-draft]'); await me.until(`document.querySelector('[aria-label="Page title"]')?.value === 'Dawn'`)
+    await me.click('section.pages [data-draft]'); await me.until(`document.querySelector('[aria-label="Page title"]')?.value === 'Dawn'`)
     note(await me.status())
     await me.save(); await me.told('Saved')
     await me.list(); await wait(500)
@@ -404,7 +404,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     me = await open(); await me.list(); await me.page('Storm log')
     assert.deepEqual(await me.shows(), only, 'Keep draft kept it')
     await tap('Discard draft'); await asks('Discard this draft?'); await tap('Discard')
-    await me.until(`document.querySelector('[data-page-list] li')`)
+    await me.until(`document.querySelector('section.pages [data-page-list] li')`)
     note(await me.rows())
     assert.ok(!(await me.rows()).some(row => row.startsWith('Storm log')))
     await me.page('Night watch'); note(await me.status())
@@ -422,7 +422,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     assert.deepEqual(await me.shows(), mine)
     assert.equal(copy('Night watch').revision, 1, 'a new Page')
     await me.quit(); await stop(); await start()
-    me = await open(); await me.list(); await me.until(`document.querySelector('[data-page-list] li')`)
+    me = await open(); await me.list(); await me.until(`document.querySelector('section.pages [data-page-list] li')`)
     note(await me.rows())
     assert.equal((await night()).length, 1)
     assert.doesNotMatch((await night())[0], /Draft/)
