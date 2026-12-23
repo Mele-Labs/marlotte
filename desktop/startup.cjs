@@ -18,7 +18,8 @@ const path = require('node:path')
 const { resolve, guarded } = require('./location.cjs')
 const { identify, assess, directory, kinds } = require('./profile.cjs')
 
-const disposableBase = /^\/private\/tmp\/d21-[\w-]+$/
+// The second is where scripts/try-marlotte keeps the owner's trial: macOS clears /private/tmp.
+const disposableBase = /^(?:\/private\/tmp\/d21-[\w-]+|\/Users\/[^/]+\/\.marlotte-trial\/d21-crew-[\w-]+)$/
 // Confirmed: the identity was read and this build must not use it.
 const confirmed = ['wrong-kind', 'refuse-newer-data', 'migration-required', 'unknown-format']
 // Uncertain: the profile could not be established. It may be intact.
@@ -383,4 +384,4 @@ function selectable(manifest, { appData, home = os.homedir(), env = process.env 
   return { ok: ['absent', 'fresh', 'compatible'].includes(a.verdict), verdict: a.verdict, root: place.root }
 }
 
-module.exports = { decide, recheck, holding, heldSafely, release, launch, notice, selectable, profileOf, confirmed, uncertain }
+module.exports = { disposableBase, decide, recheck, holding, heldSafely, release, launch, notice, selectable, profileOf, confirmed, uncertain }

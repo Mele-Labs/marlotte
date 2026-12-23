@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { inputs, bundle } from '../workspace/tools/guard.mjs'
 const [base, slot, profile, trial] = process.argv.slice(2)
-assert(/^\/private\/tmp\/d21-[\w-]+$/.test(base) && fs.realpathSync(base) === base)
+assert(createRequire(import.meta.url)('./startup.cjs').disposableBase.test(base) && fs.realpathSync(base) === base)
 assert(['dev', 'preview', 'test'].includes(profile) && /^[a-z]+$/.test(slot))
 const fixture = trial === 'qualification' && profile === 'preview'
 const attended = trial === 'attended' && profile === 'dev'

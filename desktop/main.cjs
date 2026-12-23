@@ -13,7 +13,7 @@ const journey = build || rehearsal
 if (build || pkg.main === 'build-test.cjs') {
   if (pkg.buildPlan?.version !== 1 || pkg.profile !== 'test' || pkg.folder !== 'test' ||
       pkg.assignment || pkg.development || codex || pkg.schema !== 1 ||
-      !/^\/private\/tmp\/d21-[\w-]+$/.test(pkg.base) ||
+      !startup.disposableBase.test(pkg.base) ||
       !((pkg.main === 'build-test.cjs' && silent === true) ||
         (pkg.main === 'main.cjs' && silent === false && process.argv.includes('--build-marlotte'))))
     process.exit(2)

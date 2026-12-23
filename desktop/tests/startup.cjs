@@ -146,6 +146,12 @@ for (const pkg of [
   undefined,
 ])
   assert.equal(decide(pkg, { ...w, basePattern: pattern }).verdict, 'location', JSON.stringify(pkg))
+// Outside /private/tmp, only the one folder of scripts/try-marlotte.
+const { disposableBase } = require('../startup.cjs')
+for (const base of ['/private/tmp/d21-slot', '/Users/ana/.marlotte-trial/d21-crew-marlotte']) assert.ok(disposableBase.test(base), base)
+for (const base of ['/Users/ana/d21-crew-marlotte', '/Users/ana/.marlotte-trial', '/Users/ana/.marlotte-trial/d21-slot', '/Users/ana/.marlotte-trial/d21-crew-x/y',
+  '/Users/ana/b/.marlotte-trial/d21-crew-x', '/Users/ana/.marlotte-trial/../d21-crew-x', '/Users/ana/Library/Application Support/Marlotte/d21-crew-x', '/tmp/d21-slot'])
+  assert.ok(!disposableBase.test(base), base)
 console.log('startup PASS disposable folders, harness contract and package checks')
 
 // A disposable root may carry no identity. One that is present must be

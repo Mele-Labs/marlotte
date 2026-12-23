@@ -17,6 +17,16 @@ pub(super) const TEMP: &str = if cfg!(target_os = "macos") {
     "/tmp"
 };
 
+/// `/Users/<user>/.marlotte-trial`, where `scripts/try-marlotte` keeps the one disposable
+/// build that is written in for days, because macOS clears `/private/tmp`.
+#[cfg(any(test, feature = "disposable-desktop"))]
+fn trials(folder: &Path) -> bool {
+    folder
+        .parent()
+        .is_some_and(|user| user.parent() == Some(Path::new("/Users")))
+        && folder.file_name() == Some(std::ffi::OsStr::new(".marlotte-trial"))
+}
+
 fn dogfood(home: &Path) -> bool {
     let Some(user) = home.ancestors().nth(4) else {
         return false;
@@ -44,7 +54,9 @@ pub(super) fn target(home: &Path, ship: &str, repo: &Path) -> Result<(), Outcome
         let base = home.parent().ok_or(Outcome::Storage)?;
         require(
             !dogfood(home)
-                && base.parent() == Some(Path::new(TEMP))
+                && base
+                    .parent()
+                    .is_some_and(|p| p == Path::new(TEMP) || trials(p))
                 && base
                     .file_name()
                     .and_then(|n| n.to_str())
@@ -169,6 +181,22 @@ mod tests {
             valid.replace("Fleet", "../Marlotte/Fleet"),
         ] {
             assert!(!dogfood(Path::new(&bad)));
+        }
+    }
+
+    #[test]
+    fn only_the_exact_trial_folder_qualifies() {
+        assert!(trials(Path::new("/Users/someone/.marlotte-trial")));
+        for bad in [
+            "/Users/.marlotte-trial",
+            "/Users/someone",
+            "/Users/someone/marlotte-trial",
+            "/Users/someone/.marlotte-trial/nested",
+            "/Users/someone/nested/.marlotte-trial",
+            "/Users/someone/Library/Application Support/Marlotte Dogfood",
+            "/tmp/someone/.marlotte-trial",
+        ] {
+            assert!(!trials(Path::new(bad)), "{bad}");
         }
     }
 
