@@ -160,4 +160,6 @@ First mate's working rules from this, which the owner has not ruled on separatel
 
 **Better and faster, with less.** "We have to be better at consuming less tokens, not forgetting things, deterministically enforcing our coding patterns and business requirements, consuming less resources. All while moving quicker." "This app must be better, the way we develop the app must be better. We must think outside of the box." The owner asked to be shown the difference, so First mate reports it in measured numbers, before and after.
 
+**An app the owner can use.** "It is insane we have this many problems and I haven't even been able to use the app yet." First mate's working rule from this: keep a build of `main` the owner can open and use ahead of more tooling. Opening or installing one still needs the owner's go-ahead.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
