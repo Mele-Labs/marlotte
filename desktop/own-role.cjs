@@ -20,7 +20,7 @@ const CARD = { 'first-mate': 'firstMate', engineer: 'engineer' }
 // and `says` is that in words. Change them together.
 const AGREE = {
   'first-mate': { title: 'First mate',
-    says: 'Claude Code on this Mac becomes First mate of this Ship: without asking first, it can change and close Voyages, manage the crew and their permissions, change the Ship’s settings and merge finished work, and it asks you before a release or a change to the app’s settings.',
+    says: 'Claude Code on this Mac becomes First mate of this Ship: without asking first, it can read your reports, change Pages and Voyages, close Voyages, manage the crew and their permissions, change the Ship’s settings and merge finished work, and it asks you before a release or a change to the app’s settings.',
     usual: { 'voyage.read': 'automatic', 'voyage.write': 'automatic', threads: 'automatic', 'assignments.manage': 'automatic', 'narrative.write': 'automatic', 'voyage.close': 'notify', 'crew.bind': 'notify',
       'crew.roles': 'notify', 'authority.delegate': 'notify', 'ship.settings': 'notify', 'app.settings': 'approval_required', 'external.merge': 'notify', 'external.release': 'approval_required' } },
   engineer: { title: 'Engineer',
