@@ -247,6 +247,38 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-pages-21 | Major | Page editor, to-dos: a paste after ticking a to-do puts the old tick back | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
 | UXR-20261223-pages-22 | Minor | Page editor, to-dos: Enter at the start of a done to-do moves its tick | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
 | UXR-20261223-pages-23 | Suggestion | Page editor, to-dos: Enter over a whole done to-do leaves an empty ticked item | open | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261217-restyle-a-1 | Blocking | Voyage overview layout width | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-2 | Major | Needs you band after answering | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-3 | Major | Plan row portraits | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-4 | Minor | Needs you row disclosure cue | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-5 | Minor | Rail open Voyage glyph | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-6 | Minor | Needs you heading keycap | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-7 | Minor | Shortcut and rail names for assistive technology | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-8 | Minor | Record answer keycap and ⌘↵ | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-9 | Minor | Path spacing at 380 | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-10 | Minor | Missing overlay, focus and long renders | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-11 | Major | Rail with no Voyage recorded | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-12 | Major | Needs you band attention colour in Midnight | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-13 | Minor | ⌘⇧D when what waits is unknown | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-14 | Minor | Needs you band double rule | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-15 | Minor | Needs you band handback rows | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-16 | Minor | Rail and path full Voyage title | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-17 | Suggestion | Decision option radio alignment | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-18 | Major | Handback glyph wraps alone at 380 | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-19 | Minor | Invalid field border amber in the Midnight band | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-20 | Minor | Opened band row repeats its question | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-21 | Minor | Settled handback in full ink | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-22 | Suggestion | Radio and Recommended baseline | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-railfix-1 | Blocking | Rail title tip runs off the bottom of the window | resolved | Desktop | [Implementation](2026-12-17-desktop-rail-fixes-implementation.md#resolution) |
+| UXR-20261217-railfix-2 | Major | Rail title tip covers the rows below and the next keyboard stop | resolved | Desktop | [Implementation](2026-12-17-desktop-rail-fixes-implementation.md#resolution) |
+| UXR-20261217-railfix-3 | Major | Escape doesn't cancel a rail edge pointer drag | resolved | Desktop | [Implementation](2026-12-17-desktop-rail-fixes-implementation.md#resolution) |
+| UXR-20261217-railfix-4 | Minor | Rail title tip text off the title's x | resolved | Desktop | [Implementation](2026-12-17-desktop-rail-fixes-implementation.md#resolution) |
+| UXR-20261217-railfix-5 | Suggestion | Saved rail width can't return to the fluid default | declined | Desktop | [Implementation](2026-12-17-desktop-rail-fixes-implementation.md#resolution) |
+| UXR-20261217-railfix-6 | Suggestion | Rail separator value read as a bare number | resolved | Desktop | [Implementation](2026-12-17-desktop-rail-fixes-implementation.md#resolution) |
+| UXR-20261217-railfix-7 | Major | The ring marks both "not started" and a waiting Sitting decision | resolved | Desktop | [Re-review](2026-12-17-desktop-rail-fixes-review-2.md#resolution) |
+| UXR-20261217-railfix-8 | Minor | Every open Voyage gets the running mark, started or not | resolved | Desktop | [Re-review](2026-12-17-desktop-rail-fixes-review-2.md#resolution) |
+| UXR-20261217-railfix-9 | Minor | The running mark reads lighter than the ring | resolved | Desktop | [Re-review](2026-12-17-desktop-rail-fixes-review-2.md#resolution) |
+| UXR-20261217-railfix-10 | Suggestion | Stale rail tip comment; the tip's ink differs from a focused row | resolved | Desktop | [Re-review](2026-12-17-desktop-rail-fixes-review-2.md#resolution) |
 | UXR-20261217-briefing-v28-1 | Blocking | A-011 gate and the Reported done ring | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
 | UXR-20261217-briefing-v28-2 | Blocking | Acceptance page Checked glyph in references | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
 | UXR-20261217-briefing-v28-3 | Blocking | Voyage overview stacking order | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
@@ -263,6 +295,14 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261217-briefing-v28-14 | Minor | Narrow-window cross-reference and v28 index entries | open | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
 | UXR-20261217-briefing-v28-15 | Minor | Mock nothing-waiting overview after the step 4 fix | open | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
 | UXR-20261217-briefing-v28-16 | Minor | sitting-shortcut acceptance-only rule | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-1 | Blocking | Plan step titles lost their button reset | resolved | Desktop | [Implementation](2026-12-17-desktop-briefing-frame-implementation.md#resolution) |
+| UXR-20261217-briefing-2 | Minor | Running state not in ink | resolved | Desktop | [Implementation](2026-12-17-desktop-briefing-frame-implementation.md#resolution) |
+| UXR-20261217-briefing-3 | Minor | Sitting and Review start lower than other pages | open | Desktop | [Implementation](2026-12-17-desktop-briefing-frame-implementation.md#resolution) |
+| UXR-20261217-briefing-4 | Minor | Needs you count chip tinted | resolved | Desktop | [Implementation](2026-12-17-desktop-briefing-frame-implementation.md#resolution) |
+| UXR-20261217-briefing-5 | Suggestion | Plan rows name two states | open | Desktop | [Implementation](2026-12-17-desktop-briefing-frame-implementation.md#resolution) |
+| UXR-20261217-briefing-6 | Minor | Rail hidden word "Open" | resolved | Desktop | [Implementation](2026-12-17-desktop-briefing-frame-implementation.md#resolution) |
+| UXR-20261217-briefing-7 | Suggestion | Queued shares the empty ring with Not started | open | Desktop | [Implementation](2026-12-17-desktop-briefing-frame-implementation.md#resolution) |
+| UXR-20261217-briefing-8 | Blocking | Step titles and Review headings 20 pt tall below 768 pt; the 6845481 fix breaks wrapped titles, is partly covered and moves the focus ring | resolved | Desktop | [Implementation](2026-12-17-desktop-briefing-frame-implementation.md#resolution-of-the-reopened-finding-8) |
 | UXR-20261217-crew-v29-1 | Blocking | Crew source disclosure and state copy overclaim the host | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
 | UXR-20261217-crew-v29-2 | Blocking | Role claim approval on the crew conversation page | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
 | UXR-20261217-crew-v29-3 | Blocking | Crew permission card outcome credited to the Engine; no unknown state | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
@@ -296,3 +336,6 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261217-crew-always-9 | Minor | Crew Always allow: rules hard to find; time without date | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
 | UXR-20261217-crew-always-10 | Minor | Crew permission answers overrun the card at 360 | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
 | UXR-20261217-crew-always-11 | Suggestion | Crew Always allow: note wording | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261223-plan-answer-1 | Major | Sitting: a card with no form asks for another try | resolved | Desktop | [Implementation](2026-12-23-plan-answer-implementation.md#resolution) |
+| UXR-20261223-plan-answer-2 | Minor | Sitting announcements: a success hides a failure still showing | resolved | Desktop | [Implementation](2026-12-23-plan-answer-implementation.md#resolution) |
+| UXR-20261223-plan-answer-3 | Minor | Sitting list: focus leaves the row when an answer comes back | resolved | Desktop | [Implementation](2026-12-23-plan-answer-implementation.md#resolution) |

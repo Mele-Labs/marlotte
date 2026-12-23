@@ -1,5 +1,6 @@
 // Packaged only in the unsigned source stage. No visible window or listener.
 'use strict'
+if (!process.versions.electron) return require('node:test')('build', { skip: 'not run: runs only inside a packaged test build (desktop/package.mjs)' })
 const { app, BrowserWindow, webContents } = require('electron')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')

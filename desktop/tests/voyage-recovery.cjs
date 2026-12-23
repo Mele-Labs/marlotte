@@ -1,5 +1,6 @@
 // Offline interruption controls. Capture only the test's own launch handle.
 'use strict'
+if (!process.argv[2]) return require('node:test')('voyage-recovery', { skip: 'not run: needs the folder of a built Voyage engine as its argument' })
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const { join, resolve } = require('node:path')

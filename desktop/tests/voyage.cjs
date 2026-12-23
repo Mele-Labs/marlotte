@@ -1,5 +1,6 @@
 // Hidden process integration. No Electron or installed profile.
 'use strict'
+if (!process.argv[2]) return require('node:test')('voyage', { skip: 'not run: needs the folder of a built Voyage engine as its argument' })
 const { openVoyage, goal } = require('../voyage.cjs')
 const { join, resolve } = require('node:path')
 const { tmpdir } = require('node:os')

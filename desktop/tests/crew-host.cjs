@@ -414,7 +414,7 @@ test('a role that fails before it is ready is Didn’t start, and Try again star
   assert.equal(h.made.length, 1)
 })
 
-test('the package carries every module the crew host requires', () => {
+test('the package carries every module the crew app requires', () => {
   const desktop = join(__dirname, '..')
   const pkg = fs.readFileSync(join(desktop, 'package.mjs'), 'utf8')
   // The crew list, and what the journal path emits beside it.
@@ -425,7 +425,7 @@ test('the package carries every module the crew host requires', () => {
     assert.ok(pkg.includes(`emit('${name}'`), name)
     packed.add(name)
   }
-  const seen = new Set(), queue = ['crew-host.cjs']
+  const seen = new Set(), queue = ['crew-runtime.cjs'] // Where main.cjs starts a crew app.
   while (queue.length) {
     const name = queue.pop()
     if (seen.has(name)) continue
@@ -435,15 +435,19 @@ test('the package carries every module the crew host requires', () => {
       // Optional journal-only stages are mutually exclusive with a crew package.
       const flag = dep === 'visual-evidence.cjs' ? '--visuals' : dep === 'crew-enrollment-status.cjs' ? '--crew-status' : null
       if (name === 'journal.cjs' && flag) {
-        const stage = pkg.split(`else if (process.argv[10] === '${flag}') {`)[1]?.split('} else')[0]
+        const stage = pkg.split(new RegExp(`else if \\((?:namedStatus \\|\\| )?process\\.argv\\[10\\] === '${flag}'\\) \\{`))[1]?.split('} else')[0]
         assert.ok(stage?.includes('assert(!CREW_CLAUDE') && stage.includes(`emit('${dep}'`), dep)
         continue
       }
       queue.push(dep)
     }
   }
-  for (const name of seen) assert.ok(packed.has(name), `${name} is required by the crew host but not packaged`)
-  assert.ok(seen.has('crew-supervisor.cjs') && seen.has('claude-connector.cjs'))
+  // Every stage that turns the status on carries its module, and none of them hosts a crew.
+  const status = pkg.split(/\} else if /).filter(x => /journal\.statusShip ?= ?/.test(x))
+  assert.equal(status.length, 2)
+  for (const stage of status) assert.ok(stage.includes('assert(!CREW_CLAUDE') && stage.includes("'crew-enrollment-status"))
+  for (const name of seen) assert.ok(packed.has(name), `${name} is required by the crew app but not packaged`)
+  assert.ok(seen.has('crew-host.cjs') && seen.has('crew-supervisor.cjs') && seen.has('claude-connector.cjs'))
 })
 
 // A supervisor the test drives by hand: it records answers and sends the

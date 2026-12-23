@@ -125,6 +125,14 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
         await page.evaluate(() => document.activeElement === document.querySelector('[data-view=step] h1#step-title')), await focused(page))
       await context.close()
     })
+    // The calm line keeps its room beside a running step (v28).
+    await part('calm while a step runs', async () => {
+      const { page, context } = await open(browser, { journal: view({ handback: undefined }) })
+      const calm = page.locator('[data-waiting] [data-nothing] >> visible=true'), box = await calm.boundingBox()
+      check('the calm line shows in full while a step runs', await page.locator('[data-current-work]').count() > 0 && box?.width > 150 &&
+        await calm.evaluate(x => getComputedStyle(x).clipPath) === 'none', box)
+      await context.close()
+    })
     // A decision waiting with nothing pressed takes the decision diamond, in the attention
     // colour, as the rail and Needs you do; the pressed states keep their own glyphs.
     for (const theme of ['fieldnotes', 'midnight']) await part(`${theme} Sitting list glyphs`, async () => {
@@ -438,8 +446,10 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
       await answerFirst(page)
       await go(page)
       await page.waitForTimeout(1000)
-      const on = await page.evaluate(() => !document.activeElement.closest('[data-sitting-card]'))
-      check(`${name}, focus on ${where}: the card and focus stay`, await card(page) === 've_7' && on, [await card(page), await focused(page)])
+      const on = await page.evaluate(() => document.activeElement.closest('[data-sitting-card]') ? document.activeElement.id : document.activeElement.dataset.choose ?? 'elsewhere')
+      // Its row stays focused while it is listed; once it is gone, the question itself is.
+      const want = where !== 'its row in the list' ? 'elsewhere' : name === 'recorded' ? 'q-ve_7' : 've_7'
+      check(`${name}, focus on ${where}: the card and focus stay`, await card(page) === 've_7' && on === want, [await card(page), on, await focused(page)])
       check(`${name}, focus on ${where}: said, with its question`, await live(page) === words, await live(page))
       await context.close()
     })
@@ -457,6 +467,49 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
       await page.waitForTimeout(4000)
       check(`${width} ${name}: ${name === 'refused' ? 'still said' : 'gone'} after four seconds`, !!await live(page) === (name === 'refused'), await live(page))
       if (name === 'refused') { await page.waitForTimeout(6000); check(`${width} ${name}: gone after ten`, await live(page) === '', await live(page)) }
+      await context.close()
+    })
+    // A success goes beside a failure still up, and neither goes early.
+    await part('a failure, then a success', async () => {
+      const { page, context } = await open(browser, { journal: deciding(all) })
+      await page.evaluate(() => { window.offlineVoyage.answer = async () => true })
+      await sitting(page)
+      await answerFirst(page)
+      await choose(page, 've_9')
+      await page.locator('#answer-ve_9-0').check(); await page.locator(record).click()
+      await choose(page, 've_11')
+      const nine = { ...mine({}).ve_7, question: other.question, decision: other, said: 'Yes' }
+      const no = mine({ state: 'refused', reason: 'conflict' }), failed = 'Approve this plan? Not recorded. The Engine refused it. Try again if you still mean it.'
+      await push(page, deciding(all, { ...no, ve_9: { ...nine, state: 'sending' } }))
+      await page.waitForTimeout(300)
+      await push(page, deciding([first, third], { ...no, ve_9: { ...nine, state: 'recorded' } }))
+      await page.waitForTimeout(80)
+      check('a failure, then a success: both are said', await live(page) === failed + ' Keep the rail? Recorded.', await live(page))
+      await page.waitForTimeout(8500)
+      check('a failure, then a success: the failure is still up near ten seconds', (await live(page)).startsWith(failed), await live(page))
+      await page.waitForTimeout(1500)
+      check('a failure, then a success: then both go', await live(page) === '', await live(page))
+      await context.close()
+    })
+    // Not recorded, and its question has left the list: the card can't take another answer, so it doesn't ask for one.
+    for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) for (const reason of ['conflict', 'interrupted', 'too_large']) await part(`${theme} ${width} ${reason}, left the list`, async () => {
+      const { page, context } = await open(browser, { width, theme, journal: deciding([other], mine({ state: 'refused', reason })) })
+      await page.locator('[data-settled] [data-open-sitting=ve_7] >> visible=true').click()
+      const name = `${theme} ${width} ${reason}, left the list`, words = await page.locator('[data-sitting-card]').innerText()
+      check(`${name}: says so, and asks for nothing`, words.includes('This question isn’t in the current list, so you can’t answer it here.') && !/try again|Marlotte records/i.test(words), words)
+      await page.locator('[data-sitting-card] button >> text=Open Voyage').click()
+      await page.waitForTimeout(80)
+      check(`${name}: Open Voyage opens the overview`, await page.locator('#journal-title >> visible=true').count() === 1 && await page.locator('section[data-view=sitting]').count() === 0, await focused(page))
+      await context.close()
+    })
+    // ⌘⇧D opens the Sitting read only and while the Engine is away, not just when it can be answered.
+    for (const [name, more] of [['read only', { sitting: undefined }], ['the connection lost', { lost: 'unreachable' }]]) await part(`⌘⇧D, ${name}`, async () => {
+      const { page, context } = await open(browser, { journal: { ...deciding(all), ...more } })
+      await page.locator('nav [data-place=home]').click()
+      await page.keyboard.press('Meta+Shift+D')
+      await page.waitForTimeout(150)
+      check(`⌘⇧D, ${name}: the oldest question, focused`, await card(page).catch(() => null) === 've_7' &&
+        await page.evaluate(() => !!document.activeElement.closest('[data-sitting-card]')), await focused(page))
       await context.close()
     })
     for (const action of ['accept', 'return']) await part(`${action}, then writing in the Sitting`, async () => {

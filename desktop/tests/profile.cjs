@@ -1,8 +1,12 @@
 const fs = require('node:fs'),
   assert = require('node:assert/strict')
 const { open } = require('../profile.cjs')
-const model = require('../../workspace/out/model/preferences')
-const root = process.env.TMPDIR
+const path = require('node:path')
+const root = fs.realpathSync(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'profile-test-')))
+process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }))
+require('node:child_process').execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck',
+  '--outDir', root + '/out', 'workspace/model/preferences.ts', 'workspace/application/preferences.ts'], { cwd: path.join(__dirname, '../..'), stdio: 'inherit' })
+const model = require(root + '/out/model/preferences')
 const edit = { id: 'theme', scope: 'application', value: 'fieldnotes' }
 for (const mode of [
   'normal',
@@ -97,7 +101,7 @@ assert.equal(
 current.close()
 other.close()
 console.log('PASS isolated profiles, reset, stale drafts, identical labels')
-const { preferences } = require('../../workspace/out/application/preferences')
+const { preferences } = require(root + '/out/application/preferences')
 let notify
 const projection = preferences({
   subscribe(fn) {
@@ -143,7 +147,6 @@ legacy.close()
 console.log('PASS stable local Ship, mismatched binding held, legacy profile unassigned')
 
 // Profile identity. Every refusal leaves the root byte for byte as found.
-const path = require('node:path')
 const { assess, identify } = require('../profile.cjs')
 const dev = { kind: 'development', schema: 1 }
 function tree(dir) {
