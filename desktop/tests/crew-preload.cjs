@@ -23,7 +23,10 @@ function load(chart = false, status = false, pages = false) {
   // Each role's composer, by role; the preload reads it at the press. Words alone
   // stand for a composer that shows the role.
   const composers = {}
-  const document = { querySelector: sel => {
+  // The Page editors on screen, and whether a dialog is open.
+  const page = { editors: [], dialog: false }
+  const document = { querySelectorAll: sel => (sel === '[data-page-editor]' ? page.editors : []), querySelector: sel => {
+    if (sel === 'dialog[open]') return page.dialog ? {} : null
     const m = /^textarea\[data-crew-composer="([^"]*)"\]$/.exec(sel)
     if (!m || !(m[1] in composers)) return null
     const { value, conversation, target, workKey } = typeof composers[m[1]] === 'string' ? { value: composers[m[1]], target: 'role' } : composers[m[1]]
@@ -49,7 +52,7 @@ function load(chart = false, status = false, pages = false) {
     target: { closest: sel => (/textarea\[data-crew-composer\]/.test(sel) ? { dataset: { crewComposer: role, conversation, crewTarget: target === null ? undefined : target }, value } : null) },
   })
   const tick = () => timers.splice(0).forEach(fn => fn())
-  return { pages: exposed.offlineVoyage.pages, roster: exposed.offlineVoyage.roster, crew: exposed.offlineVoyage.crew, fire, press, enter, tick, sent, composers }
+  return { pages: exposed.offlineVoyage.pages, roster: exposed.offlineVoyage.roster, crew: exposed.offlineVoyage.crew, fire, press, enter, tick, sent, composers, page }
 }
 const allow = { crewAction: 'answer', crewRole: 'architecture', crewId: 'c1', crewBehavior: 'allow' }
 const request = { action: 'answer', role: 'architecture', id: 'c1', behavior: 'allow' }
@@ -343,4 +346,44 @@ test('a Page is saved only from a trusted press of its own Save, or its own ⌘S
   key('one')
   await pages.save(draft)
   assert.deepEqual(sent, [['pages-save', draft, false], ['pages-save', draft, true], ['pages-save', draft, false]])
+})
+
+test('⌘S from outside the Page saves only the one Page on screen, once', async () => {
+  const { pages, page, fire, tick, sent } = load(false, false, true)
+  const draft = { id: 'one', title: 'Plan' }
+  // `covered` is the selector an ancestor matches.
+  const editor = (id = 'one', { covered, visible = true, isConnected = true } = {}) => ({ dataset: { pageEditor: id }, isConnected,
+    closest: sel => (covered && sel.split(',').includes(covered) ? {} : null), checkVisibility: () => visible })
+  const key = (extra = {}) => fire('keydown', { isTrusted: true, key: 's', metaKey: true, ...extra, target: { closest: () => null } })
+  const unsent = async (why, ...args) => assert.equal((await pages.save(draft, ...args)).state, 'unsent', why)
+  const refuse = async (why, editors, { dialog = false, ...extra } = {}) => {
+    Object.assign(page, { editors, dialog })
+    key(extra)
+    await unsent(why)
+  }
+  for (const extra of [{ isTrusted: false }, { repeat: true }, { metaKey: false }, { shiftKey: true }, { altKey: true }, { key: 'a' }, { key: undefined }]) {
+    await refuse(JSON.stringify(extra), [editor()], extra)
+  }
+  await refuse('an open dialog', [editor()], { dialog: true })
+  await refuse('no editor', [])
+  await refuse('two editors', [editor(), editor('two')])
+  await refuse('an inert editor', [editor('one', { covered: '[inert]' })])
+  await refuse('a hidden ancestor', [editor('one', { covered: '[hidden]' })])
+  await refuse('an editor not visible', [editor('one', { visible: false })])
+  await refuse('an editor not in the page', [editor('one', { isConnected: false })])
+  await refuse('another draft', [editor('two')])
+  Object.assign(page, { editors: [editor()], dialog: false })
+  key()
+  await unsent('⌘S never chooses a version', true)
+  await unsent('and that spent it')
+  key()
+  tick()
+  await unsent('the next task')
+  assert.deepEqual(sent, [])
+  key()
+  await pages.save(draft)
+  await unsent('a spent permit')
+  key({ key: 'S' })
+  await pages.save(draft)
+  assert.deepEqual(sent, [['pages-save', draft, false], ['pages-save', draft, false]], 'Caps Lock is no different')
 })

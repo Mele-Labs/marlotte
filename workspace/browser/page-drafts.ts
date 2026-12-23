@@ -758,14 +758,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       if (undo(e.shiftKey)) e.preventDefault()
     } else if (e.key.toLowerCase() === 's' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
       e.preventDefault()
-      if (e.repeat || shown.conflict) return
-      const text = pane.querySelector<HTMLElement>('[data-page-block] textarea')
-      // The host takes ⌘S only from inside the Page, so from elsewhere the first press goes there.
-      if (text && (dirty(shown) || shown.pending) && !shown.old && !shown.sending && !(e.target as Element).closest('[data-page-editor]')) {
-        text.focus()
-        shown.note = 'Press ⌘S again to save.'
-        refreshStatus()
-      } else save(shown)
+      if (!e.repeat && !shown.conflict) save(shown)
     }
   })
   // A press on blank space leaves the caret where it is. Under the text, it goes to the end.

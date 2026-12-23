@@ -125,7 +125,7 @@ if (process.argv.includes('--operator-view')) {
   }
   if (process.argv.includes('--journal-view') && !process.argv.includes('--journal-only') && process.argv.includes('--pages')) {
     // A save goes out only from a trusted press of that draft's own button, or
-    // ⌘S inside its editor, once. Reads and drafts on this Mac need no press.
+    // ⌘S for the one Page on screen, once. Reads and drafts on this Mac need no press.
     let saving
     const press = permit => {
       saving = permit
@@ -135,10 +135,17 @@ if (process.argv.includes('--operator-view')) {
       const button = event.isTrusted && event.target.closest?.('button[data-page-save]:enabled')
       press(button ? { id: button.dataset.pageSave, mine: button.dataset.mine === 'true' } : undefined)
     }, true)
+    // From outside an editor, the only one shown, with no dialog over it.
+    const editorShown = () => {
+      if (document.querySelector('dialog[open]')) return
+      const shown = [...document.querySelectorAll('[data-page-editor]')].filter(el =>
+        el.isConnected && !el.closest('[inert],[hidden]') && el.checkVisibility({ visibilityProperty: true }))
+      return shown.length === 1 ? shown[0] : undefined
+    }
     window.addEventListener('keydown', event => {
-      const wanted = event.isTrusted && !event.repeat && event.key === 's' && (event.metaKey || event.ctrlKey) &&
+      const wanted = event.isTrusted && !event.repeat && event.key?.toLowerCase() === 's' && (event.metaKey || event.ctrlKey) &&
         !event.shiftKey && !event.altKey
-      const editor = wanted && event.target.closest?.('[data-page-editor]')
+      const editor = wanted && (event.target.closest?.('[data-page-editor]') || editorShown())
       press(editor ? { id: editor.dataset.pageEditor, mine: false } : undefined)
     }, true)
     actions.pages = {
