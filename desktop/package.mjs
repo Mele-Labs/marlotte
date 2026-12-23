@@ -218,6 +218,7 @@ if (journaling) {
   emit('journal.cjs', read(desktop + '/journal.cjs'))
   emit('private-files.cjs', read(desktop + '/private-files.cjs'))
   emit('sitting.cjs', read(desktop + '/sitting.cjs'))
+  emit('result-media.cjs', read(desktop + '/result-media.cjs'))
 }
 if (building) {
   const engine = process.argv[6]

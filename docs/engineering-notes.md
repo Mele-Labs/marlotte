@@ -15,7 +15,7 @@ Nothing requires you to write a note. Write one when you learn something consequ
 | Raw evidence from an investigation | Kept unchanged as evidence. Anything sensitive stays outside the repository, as [SOURCES.md](SOURCES.md) says |
 | Anything else that is consequential and reusable | A note on this page |
 
-Private harness memory must not be the sole source of knowledge required to work correctly on Marlotte.
+Never keep a finding only in private harness memory. [AGENTS.md](../AGENTS.md#where-the-truth-is) holds the rule.
 
 ## How to write a note
 

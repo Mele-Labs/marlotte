@@ -21,7 +21,7 @@ Work as the principal engineer accountable for the outcome, not as someone execu
 - Proposals and historical records are not current decisions.
 - When two sources disagree, name the conflict in your change note. If the conflict decides your work, stop and ask. State accepted rules directly in maintained specifications. Preserve historical text and [allocate amendment numbers through Architecture](docs/amendments/README.md#rules) under [A-007](docs/amendments/A-007-documentation-governance.md). Settling it takes an [amendment](docs/amendments/README.md) the owner authorizes.
 - Say how you know each claim: read in the source, seen at runtime, simulated, inferred or unknown. Never claim a test or check you did not run.
-- Retain consequential, reusable engineering knowledge where future contributors can discover it. Prefer code, tests, existing guides and authoritative specifications; use [engineering notes](docs/engineering-notes.md) when no more appropriate home exists. Private harness memory must not be the sole source of knowledge required to work correctly on Marlotte. Retained observations and interpretations do not establish authority.
+- Retain consequential, reusable engineering knowledge where future contributors can discover it. Prefer code, tests, existing guides and authoritative specifications; use [engineering notes](docs/engineering-notes.md) when no more appropriate home exists. Don't keep project knowledge in private harness memory. Write each owner decision in [product decisions](docs/DECISIONS.md), or the [design ledger](docs/design/design-ledger.md) for design, before you act on it or brief anyone. A private note may hold only a link to that record. Keep secrets and personal details out of both. Retained observations and interpretations do not establish authority.
 
 ## Architecture to keep
 
@@ -65,19 +65,20 @@ The change note goes in the pull request description or your final report, with 
 
 ## Development discipline
 
-Three speeds, each with its own checks. Don't pay a slower speed's cost at a faster one.
+Four speeds, each with its own checks. Don't pay a slower speed's cost at a faster one.
 
 | Speed | When | What runs |
 |---|---|---|
 | Iterate | While you work, in your own worktree | The tests of the crate you touch (`cargo test -p <crate>`) and the two check scripts. No pull request, no review |
-| Integrate | A coherent change is ready: one pull request to `main` | `ci`, and an independent review if the change is consequential |
-| Release | Nightly after code reaches `main`; Beta and Stable by promotion | Signed build, migration checks and full validation. Promotion needs the owner |
+| Land | A coherent change is ready: merge it into local `main` the same day, with no pull request | The local checks for what it touches, and an independent review if the change is consequential |
+| Publish | The owner asks for GitHub: one batched pull request | `ci`, which GitHub requires |
+| Release | Nightly after code reaches `main` on GitHub; Beta and Stable by promotion | Signed build, migration checks and full validation. Promotion needs the owner |
 
 - A change to guidance alone (this file, `docs/`, the check scripts, `scripts/heavy`) runs the checks only. It builds nothing and publishes no Nightly. A change to `nightly.yml` or `.gitignore` publishes no Nightly either. A change to `ci.yml` builds once in CI, so the build step it gates is tested.
-- No merge queue and no pull request per edit. Batch edits into one coherent change.
+- Finished work lands in local `main` without waiting for the owner, GitHub or other branches ([how to land](docs/development.md#landing-in-main), [owner ruling](docs/DECISIONS.md#owner-rulings-23-dec-2026)). Merge local `main` into your branch when you start, when told it moved, and before you hand back.
 - Work in your own worktree with disposable data. Never run against the daily instance or its data.
 - Run heavy commands (a workspace build, a full test run, a release build) through `scripts/heavy`, such as `scripts/heavy cargo test --workspace`. It sets `CARGO_BUILD_JOBS=2` and `RUST_TEST_THREADS=2` and waits until no other worktree on this Mac is running one. A command run without it is not stopped, so use it every time.
-- Paid provider calls, live credentials, installing services, merging and deploying each need an authorization that names them.
+- Paid provider calls, live credentials, installing services, pushing to GitHub, merging there and deploying each need an authorization that names them.
 - Never promise background work that nothing actually runs.
 - Never delete preserved evidence.
 - Never bypass a required check.

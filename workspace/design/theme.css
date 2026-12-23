@@ -2186,6 +2186,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   border: var(--talk-rule) solid var(--divider); box-shadow: var(--desk-shadow);
 }
 .development [data-shortcut-said]:empty { display: none; }
+@media (max-width: 47.99em) { .development [data-shortcut-said] { box-sizing: border-box; width: calc(100vw - 2 * var(--talk-space-16)); } }
 /* Said only to assistive technology, when the words are already on screen. */
 .development [data-shortcut-said][data-off-screen] { width: var(--talk-rule); height: var(--talk-rule); padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; box-shadow: none; }
 .development [data-scrim] { position: fixed; inset: var(--desk-path) 0 0 0; z-index: 7; background: var(--desk-scrim); }
@@ -2421,6 +2422,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-journal] [data-accept] { min-width: 0; }
 .development [data-journal] [data-recommended] { margin-inline-start: var(--talk-space-4); color: var(--ink-2); font-size: .91em; }
 .development [data-journal] :is([data-answer], [data-accept] form) { display: grid; gap: var(--talk-space-8); margin-top: var(--talk-space-12); max-width: 40em; }
+/* Words typed before the plan changed, or nothing when there were none. */
+.development [data-journal] [data-kept]:has(textarea:placeholder-shown) { display: none; }
+.development [data-journal] [data-sitting-card] > :is(button[data-slug], button[data-open-sitting]) { margin-top: var(--talk-space-12); border: var(--talk-rule) solid var(--control-border); }
 .development [data-journal] [data-answer] fieldset { display: grid; gap: var(--talk-space-6); margin: 0; padding: 0; border: 0; }
 .development [data-journal] [data-answer] fieldset label { display: flex; gap: var(--talk-space-8); align-items: baseline; }
 .development [data-journal] :is([data-answer], [data-accept]) label:not(fieldset label) { color: var(--ink-2); font-size: .91em; }
@@ -2444,12 +2448,18 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 /* In the Sitting's empty state, a handback lines up under "No open decisions", its glyph at the line's edge. */
 .development [data-view=sitting] [data-sitting-side] [data-waiting-handback] { margin: 0; padding: var(--talk-space-6) var(--talk-space-10) var(--talk-space-6) calc(var(--talk-space-10) + var(--desk-glyph) + var(--talk-space-8)); }
 .development [data-view=sitting] [data-sitting-side] [data-waiting-handback] > svg { inset-inline-start: var(--talk-space-10); top: calc(var(--talk-space-6) + (1lh - var(--desk-glyph)) / 2); width: var(--desk-glyph); height: var(--desk-glyph); }
-.development [data-journal] [data-waiting-handback] button { min-height: 0; padding: 0; font: inherit; color: var(--ink); text-align: start; background: none; border: 0; }
-.development [data-journal] [data-settled] [data-waiting-handback] button { color: inherit; }
-.development [data-journal] [data-waiting-handback] button:hover { text-decoration: underline; text-underline-offset: .2em; }
+.development [data-journal] :is([data-waiting-handback], [data-settled] > li) button { min-height: 0; padding: 0; font: inherit; color: var(--ink); text-align: start; background: none; border: 0; }
+.development [data-journal] [data-settled] :is(li, [data-waiting-handback]) button { display: inline; color: inherit; text-decoration: underline; text-underline-offset: .2em; }
+.development [data-journal] :is([data-waiting-handback], [data-settled] > li) button:hover { text-decoration: underline; text-underline-offset: .2em; }
+/* On a phone the whole line opens it, as a plan row does. */
+@media (max-width: 47.99em) {
+  .development [data-journal] [data-settled] > li { position: relative; padding-block: var(--talk-space-12); }
+  .development [data-journal] [data-settled] > li button::after { content: ''; position: absolute; inset: 0; }
+}
 .development [data-journal] [data-sitting-state] { margin-top: var(--talk-space-12); color: var(--ink); }
 .development [data-journal] :is([data-sitting-state=held], [data-sitting-state=unknown], [data-sitting-state=refused], [data-sitting-state=stale]) strong { color: var(--attention); }
 .development [data-journal] [data-sitting-state][data-final] strong { color: var(--failure); }
+.development [data-journal] [data-said-label] { margin-top: var(--talk-space-12); color: var(--ink-2); font-size: .91em; }
 .development [data-journal] [data-said] { color: var(--ink-2); overflow-wrap: anywhere; }
 /* A long answer shows four lines; the rest is one press away. */
 .development [data-journal] details[data-said] { grid-column: auto; }

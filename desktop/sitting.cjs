@@ -38,6 +38,24 @@ const id = s => typeof s === 'string' && /^[\x21-\x7e]{1,128}$/.test(s)
 const exactly = (o, keys) => o && typeof o === 'object' && !Array.isArray(o) &&
   Object.keys(o).sort().join() === [...keys].sort().join()
 
+// The plan a decision asks about: the plan entry one of its refs names by its
+// exact id. `current` while that is the plan in force, which the Engine takes to
+// be the live one with the highest revision, then the newest. A decision that
+// names no plan has none, and no plan can make its answer stale. `changed` is when
+// the plan that replaced it was recorded, when the journal says.
+function planOf(decision, all) {
+  const newest = plans => plans.reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined)
+  const plans = all.filter(x => x.kind === 'plan')
+  const missing = decision.refs?.find(r => r.id?.startsWith('ve_') && !all.some(x => x.id === r.id))
+  if (missing) return { entry: missing.id, missing: true, current: false }
+  const named = newest(plans.filter(p => decision.refs?.some(r => r.id === p.id)))
+  if (!named) return
+  const current = newest(plans.filter(p => !all.some(x => x.supersedes === p.id))) === named
+  const inForce = upto => newest(plans.filter(p => p.seq <= upto && !plans.some(x => x.supersedes === p.id && x.seq <= upto)))
+  const changed = current ? undefined : plans.findLast(p => p.seq > named.seq && inForce(p.seq - 1) === named)?.recorded_at
+  return { entry: named.id, revision: named.body.revision, current, ...(changed ? { changed } : {}) }
+}
+
 // The only three records this app may write, field for field.
 function permitted(input) {
   need(exactly(input, input?.kind === 'decision' ? ['voyage', 'kind', 'level', 'supersedes', 'body'] : ['voyage', 'kind', 'level', 'body']))
@@ -60,6 +78,8 @@ class Offline extends Error {}
 class Unknown extends Error {}
 // The owner's words don't fit in one record. Nothing was written down or sent.
 class TooLong extends Error { constructor() { super('Too long') } }
+// An answer that couldn't be written down, so it wasn't taken.
+class Unsaved extends Error {}
 // The journal is longer than the desktop reads, so whether a target is still open can't be checked, now or later.
 class Unreadable extends Error {}
 
@@ -115,6 +135,9 @@ function call(binding, op, input, key) {
   })
 }
 
+// How often an answer that may still land late is looked up, once for each refresh that reached the Engine.
+const LOOKUPS = 10
+
 // What the owner may say. Everything else about the record comes from the host.
 const WORD = { answer: 'answer', accept: 'judgment', return: 'reason' }
 function request(r) {
@@ -130,28 +153,53 @@ function open(binding, { read, changed }) {
     if (binding.crew) require('./crew-state.cjs').verify({ ...binding.crew, home: binding.home, repo: binding.repo, state: binding.state })
   }
   check()
+  // Whether the file may differ from what is kept here, because a write failed. Any later write puts it right.
+  let unsaved = false
   const save = actions => {
     check()
     records.writeJson(file, { version: 1, actions })
+    unsaved = false
   }
-  // An action that was being sent when the app stopped has an unknown outcome.
-  // One already recorded, refused or stale was shown; it is not kept.
+  // Sent, and may still reach the journal though it no longer counts: found stale, or cut off by a stop.
+  const late = a => a.tried && (a.state === 'stale' || a.reason === 'interrupted')
+  // Nothing found `sending` at the start is sent by itself: the press may never have been taken, or the send
+  // may have landed or been refused, and that not been written down. It is looked up, then shown as not recorded.
+  // It stays `sending` on disk until it has been looked up, however often the app stops before that.
+  const cut = new WeakSet(), stopped = a => a.state === 'sending' && cut.has(a)
+  // What isn't settled is kept over a restart, with the owner's words. A stale one that may still land is kept
+  // only for an action on the same target that must look it up first.
   let actions = []
   try {
     const stored = records.readJson(file)
     need(stored.version === 1 && Array.isArray(stored.actions))
-    actions = stored.actions.filter(a => ['sending', 'unknown', 'held', 'unchecked'].includes(a.state))
-      .map(a => ({ ...a, input: permitted(a.input), state: a.state === 'sending' ? 'unknown' : a.state,
+    const kept = a => !['recorded', 'stale'].includes(a.state)
+    actions = stored.actions.filter(a => kept(a) || (late(a) && stored.actions.some(b => b.target === a.target && kept(b))))
+      .map(a => ({ ...a, input: permitted(a.input), ...(a.state === 'sending' ? { tried: true } : {}),
         // A send-back names its handback. An accept written down before the shown handback was kept has none, so it can only be stale.
         ...(a.input?.kind === 'return' ? { handback: a.input.body.handback } : {}) }))
   } catch (e) { if (e.code !== 'ENOENT') throw e }
+  for (const a of actions) if (a.state === 'sending') cut.add(a)
   save(actions)
-  let busy = Promise.resolve()
+  let busy = Promise.resolve(), looking
+  // How often each was looked up, and what had settled its target, in which journal by its newest entry, when each was last checked.
+  const looked = new WeakMap(), checked = new WeakMap()
 
-  const update = (action, change) => {
-    Object.assign(action, change, { at: new Date().toISOString() })
-    save(actions)
-    changed(action.state)
+  // Written down first, in one write, so a write that fails changes nothing here.
+  const write = changes => {
+    const at = new Date().toISOString(), next = new Map(changes.map(([a, change]) => [a, { ...a, ...change, at }]))
+    save(actions.map(a => next.get(a) ?? a))
+    for (const [a, n] of next) Object.assign(a, n)
+    for (const a of next.keys()) changed(a.state)
+  }
+  const update = (action, change) => write([[action, change]])
+  // How a try ended without its answer recorded. If that can't be written down either, it is
+  // kept and shown from memory, and written on a later poll or with the next change.
+  const end = (...changes) => {
+    try { write(changes) } catch {
+      unsaved = true
+      for (const [a, change] of changes) Object.assign(a, change, { at: new Date().toISOString() })
+      for (const [a] of changes) changed(a.state)
+    }
   }
 
   // Whether the target still waits on the owner, from a fresh read of the whole
@@ -159,21 +207,26 @@ function open(binding, { read, changed }) {
   // A handback waits on the owner while it is its assignment's newest, nothing
   // live accepted the assignment and nothing sent that handback back. An accept or
   // a send-back applies only to the handback the owner was shown: a newer one,
-  // which they never saw, makes it stale.
+  // which they never saw, makes it stale. An answer about a plan applies only
+  // while that plan is in force, and `reason` says when that alone made it stale.
   async function current(action) {
     const { all, partial } = await read(action.input.voyage)
     need(Array.isArray(all))
     if (partial) throw new Unreadable()
     const t = action.target
     const x = all.find(y => y.id === t)
-    if (!x || all.some(y => y.supersedes === t)) return false
-    if (action.input.kind === 'decision') return x.kind === 'decision' && x.body?.status === 'requested' && owner(x.body.waiting_on)
+    if (!x || all.some(y => y.supersedes === t)) return { waits: false }
+    if (action.input.kind === 'decision') {
+      if (x.kind !== 'decision' || x.body?.status !== 'requested' || !owner(x.body.waiting_on)) return { waits: false }
+      const plan = planOf(x, all)
+      return plan?.current === false ? { waits: false, reason: plan.missing ? 'plan_missing' : 'plan_replaced' } : { waits: true }
+    }
     const live = y => !all.some(z => z.supersedes === y.id)
     const back = all.filter(y => y.kind === 'handback' && y.body?.assignment === t && live(y)).at(-1)
     const waiting = x.kind === 'assignment' && back &&
       !all.some(y => y.kind === 'acceptance' && y.body?.assignment === t && live(y)) &&
       !all.some(y => y.kind === 'return' && y.body?.handback === back.id && live(y))
-    return !!waiting && back.id === action.handback
+    return { waits: !!waiting && back.id === action.handback }
   }
 
   async function reconcile(action) {
@@ -184,35 +237,90 @@ function open(binding, { read, changed }) {
     return found
   }
 
+  // The changes when an answer is in the journal. Any other to the same question, `newer` too, then comes second.
+  function landed(action, entry, newer) {
+    return [...actions.filter(x => x !== action && x.target === action.target && (x === newer || ['refused', 'stale'].includes(x.state)))
+      .map(a => [a, { state: 'stale', reason: 'earlier_recorded' }]),
+    [action, { state: 'recorded', reason: undefined, entry: entry.id, seq: entry.seq }]]
+  }
+
+  // What the journal shown says settled the target of one shown as not recorded: its own send may have landed.
+  const settling = (a, view) => {
+    if (!(a.state === 'refused' || (late(a) && a.reason !== 'earlier_recorded')) || a.input.voyage !== view?.voyage?.slug) return
+    if (a.input.kind === 'decision') return view.decisions.some(d => d.entry === a.target && owner(d.waiting)) ? undefined : 'closed'
+    const x = answerable(view, a.target)
+    if (!x?.handback) return 'gone'
+    return x.accepted ? 'accepted' : x.handback.returned ? 'returned' : x.handback.entry !== a.handback ? x.handback.entry : undefined
+  }
+
+  // An answer that may still reach the journal late is only looked up, never sent again, and only so often,
+  // then once more each time the journal changes while its target is settled. One the journal doesn't have then was settled by someone else.
+  // It waits outside the queue, so it never holds up a press.
+  async function look(view) {
+    for (const a of actions.filter(x => late(x) || x.state === 'refused')) {
+      const how = settling(a, view), last = checked.get(a)
+      const due = how && last?.through !== view.voyage.through
+      const n = looked.get(a) ?? 0
+      if (!due && !(late(a) && n < LOOKUPS)) continue
+      looked.set(a, n + 1)
+      try {
+        // The brief may leave out a question that is still open, so the whole journal says. One too long to read can't.
+        const gone = due && a.state === 'refused' && await current(a).then(c => !c.waits && !c.reason, e => { if (!(e instanceof Unreadable)) throw e })
+        const entry = a.tried && await reconcile(a)
+        if (!actions.includes(a)) continue
+        // Found but not written down, it stays as it was and is found again.
+        if (entry) { write(landed(a, entry)); continue }
+        if (due) checked.set(a, { how, through: view.voyage.through })
+        if (gone && a.state === 'refused') end([a, { state: 'stale', reason: undefined }])
+        // The view stops saying it is being checked.
+        else if (due && a.tried && last?.how !== how) changed()
+      } catch {}
+    }
+  }
+
   // Sends one action, after a fresh check that it is still wanted. A held or
-  // unknown action is first looked up by its key, so nothing is recorded twice.
+  // unknown action is first looked up by its key, so nothing is recorded twice. So is
+  // an earlier answer to the same question that was sent and then found stale.
   async function deliver(action) {
     const before = action.state
     let sent = false
     try {
       if (action.tried) {
         const found = await reconcile(action)
-        if (found) return update(action, { state: 'recorded', entry: found.id, seq: found.seq })
+        if (found) {
+          sent = true
+          return write(landed(action, found))
+        }
+        if (stopped(action)) return update(action, { state: 'refused', reason: 'interrupted' })
       }
-      if (!(await current(action))) return update(action, { state: 'stale' })
+      for (const a of actions.filter(x => x !== action && x.target === action.target && x.tried)) {
+        const found = await reconcile(a)
+        if (!found) continue
+        return end(...landed(a, found, action))
+      }
+      const { waits, reason } = await current(action)
+      if (!waits) return end([action, { state: 'stale', reason }])
+      // Never sent before it is written down. `unsaved` says that is why it waits, not a check that failed.
+      try { update(action, { state: 'sending', tried: true, reason: undefined }) }
+      catch { return end([action, { state: 'unchecked', reason: 'unsaved' }]) }
       sent = true
-      update(action, { state: 'sending', tried: true })
       const result = await call(binding, 'voyage.record', action.input, action.key)
       need(id(result.id) && Number.isSafeInteger(result.seq))
-      update(action, { state: 'recorded', entry: result.id, seq: result.seq })
+      write(landed(action, result))
     } catch (e) {
+      if (stopped(action)) return
       // Not sent this time. An unknown outcome stays unknown until its key is
       // looked up; otherwise the Engine was away, or the check couldn't be made.
       // A journal too long to check stays unchecked for good, and isn't tried again.
-      if (!sent) return update(action, before === 'unknown' ? { state: 'unknown' } : e instanceof Offline ? { state: 'held' }
-        : { state: 'unchecked', ...(e instanceof Unreadable ? { final: true } : {}) })
-      if (e instanceof Offline) update(action, { state: 'held' })
+      if (!sent) return end([action, { reason: undefined, ...(before === 'unknown' ? { state: 'unknown' } : e instanceof Offline ? { state: 'held' }
+        : { state: 'unchecked', ...(e instanceof Unreadable ? { final: true } : {}) }) }])
+      if (e instanceof Offline) end([action, { state: 'held' }])
       // Answered elsewhere between the check and the send: the Engine's own check says so.
       // A return also meets an acceptance, or a corrected handback, recorded in between.
-      else if (e instanceof Refusal && (e.code === 'already_superseded' || (action.input.kind === 'return' &&
-        (e.code === 'already_accepted' || (e.code === 'bad_input' && e.field === 'body.handback'))))) update(action, { state: 'stale' })
-      else if (e instanceof Refusal) update(action, { state: 'refused', reason: e.code })
-      else update(action, { state: 'unknown' })
+      // Refused, it can't reach the journal late, so it no longer counts as sent.
+      else if (e instanceof Refusal) end([action, { tried: undefined, ...(e.code === 'already_superseded' || (action.input.kind === 'return' &&
+        (e.code === 'already_accepted' || (e.code === 'bad_input' && e.field === 'body.handback'))) ? { state: 'stale' } : { state: 'refused', reason: e.code }) }])
+      else end([action, { state: 'unknown' }])
     }
   }
 
@@ -238,7 +346,9 @@ function open(binding, { read, changed }) {
       if (r.action === 'answer') {
         const d = view.decisions.find(x => x.entry === r.target)
         need(d && owner(d.waiting))
-        shown = d
+        // Its plan's standing is of the moment, so it isn't kept.
+        const { plan, ...asked } = d
+        shown = asked
         input = fit({ voyage: view.voyage.slug, kind: 'decision', level: 'recorded', supersedes: d.entry,
           body: { question: d.question, status: 'resolved', resolution: r.answer.trim(), source: SOURCE } })
       } else {
@@ -254,33 +364,46 @@ function open(binding, { read, changed }) {
       }
       permitted(input)
       // Written down, with its key, before anything is sent.
-      actions = actions.filter(a => a.target !== r.target)
-      const action = { key: 'desktop-' + randomUUID(), target: r.target, input, state: 'sending', at: new Date().toISOString(),
+      // An earlier answer that was sent stays, to be looked up before this one goes.
+      const kept = actions.filter(a => a.target !== r.target || (late(a) && (r.action === 'answer' || a.state === 'refused')))
+      // The same words again go under the same key, so the Engine records them once even if the first send lands in between.
+      const same = kept.find(a => a.target === r.target && JSON.stringify(a.input) === JSON.stringify(input))
+      const next = kept.filter(a => a !== same)
+      const action = { key: same?.key ?? 'desktop-' + randomUUID(), target: r.target, input, state: 'sending', at: new Date().toISOString(), ...(same ? { tried: true } : {}),
         ...(shown ? { shown } : {}), ...(handback ? { handback } : {}) }
-      actions.push(action)
-      save(actions)
+      // A write can fail once it is on disk. It is taken back, so an answer said to be unsaved isn't found there later.
+      try { save([...next, action]) } catch { try { save(actions) } catch { unsaved = true } throw new Unsaved() }
+      actions = [...next, action]
       changed()
       void serial(() => deliver(action))
       return action.key
     },
+    // A write that failed, tried again once a poll, whether or not the Engine answers.
+    keep() { if (unsaved) try { save(actions) } catch {} },
     // Held, unknown and unchecked actions go again once the Engine answers, each looked up first.
     // One whose journal is too long to check never can be, so it isn't.
-    resume() {
-      return serial(async () => {
-        for (const a of actions.filter(x => ['held', 'unknown', 'unchecked'].includes(x.state) && !x.final)) await deliver(a)
+    resume(view) {
+      const sent = serial(async () => {
+        for (const a of actions.filter(x => (['held', 'unknown', 'unchecked'].includes(x.state) && !x.final) || stopped(x))) await deliver(a)
       })
+      return looking ??= sent.then(() => look(view)).finally(() => { looking = undefined })
     },
-    idle: () => busy,
-    // What the renderer shows, for one Voyage.
-    view(voyage) {
-      return Object.fromEntries(actions.filter(a => a.input.voyage === voyage).map(a => [a.target, {
-        state: a.state, kind: a.input.kind,
+    idle: () => Promise.all([busy, looking]),
+    // What the renderer shows beside `view`, the journal read of one Voyage. Not recorded is never said
+    // of a send that journal may hold, until it has been looked up.
+    view(view) {
+      const checking = (a, how = settling(a, view)) => a.tried && how && checked.get(a)?.how !== how
+      const stands = a => stopped(a) || checking(a) ? 'unknown' : a.state
+      return Object.fromEntries(actions.filter(a => a.input.voyage === view.voyage.slug).map(a => [a.target, {
+        state: stands(a), kind: a.input.kind,
+        // Nothing is being checked until the connection is back, and the card says so.
+        ...(stands(a) === 'unknown' && view.lost === 'unreachable' ? { offline: true } : {}),
         said: { decision: a.input.body.resolution, acceptance: a.input.body.judgment, return: a.input.body.reason }[a.input.kind],
         ...(a.handback ? { handback: a.handback } : {}),
-        question: a.input.body.question, ...(a.reason ? { reason: a.reason } : {}), ...(a.final ? { final: true } : {}), ...(a.shown ? { decision: a.shown } : {}),
+        question: a.input.body.question, ...(a.reason ? { reason: a.reason } : {}), ...(a.final ? { final: true } : {}), ...(a.state === 'stale' ? { at: a.at } : {}), ...(a.shown ? { decision: a.shown } : {}),
       }]))
     },
   }
 }
 
-module.exports = { open, permitted, request, fit, SOURCE, Offline, TooLong }
+module.exports = { open, planOf, permitted, request, fit, SOURCE, Offline, TooLong, Unsaved }

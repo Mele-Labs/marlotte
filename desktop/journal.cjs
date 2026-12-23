@@ -14,6 +14,7 @@ const os = require('node:os')
 const { join, isAbsolute, sep } = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
+const { planOf } = require('./sitting.cjs')
 
 const READS = new Set(['voyage.list', 'voyage.brief', 'voyage.entries'])
 const CALLER = 'app:observer'
@@ -146,6 +147,7 @@ function checker(repo) {
   // The actual digest stays in the main process, including for a mismatch.
   check.observed = ref => [ref.hash, ['matches','changed'].includes(ref.hash) ? cache.get(ref.id)?.sha : undefined]
   check.forget = ids => { for (const id of ids) cache.delete(id) }
+  check.media = require('./result-media.cjs').open(repo)
   check.label = ref => ref.kind === 'file' && root && ref.id.startsWith(root + sep) ? ref.id.slice(root.length + 1) : undefined
   return check
 }
@@ -164,6 +166,12 @@ function fold(voyage, brief, journal, check) {
   // the work (run_by, accepted_by) is a claim and keeps its own field.
   const source = x => x ? { level: x.level, by: who(x.caller), agent: x.caller.startsWith('agent:'), at: x.recorded_at } : { level: null }
   const latest = (kind, test) => journal.all.filter(x => x.kind === kind && !superseded.has(x.id) && test(x.body)).at(-1)
+
+  // Listed only for a handback that names pictures or videos.
+  const media = back => {
+    const rows = check.media?.list(voyage.slug, { entry: back.id, refs: back.refs })
+    return rows?.length ? { media: rows } : {}
+  }
 
   function assignment(id) {
     const x = byId.get(id)
@@ -190,7 +198,7 @@ function fold(voyage, brief, journal, check) {
       entry: id, step: b.step, holder: b.holder, branch: b.branch, failed: outweighing(x), ...source(x),
       ...({ changed: { changed: true }, unknown: { unknown: true } }[basis(x)]),
       handback: back && { entry: back.id, seq: back.seq, outcome: back.body.outcome, claims: back.body.claims ?? [], commits: back.body.commits ?? [],
-        refs: refs(back.refs, check), ...source(back),
+        refs: refs(back.refs, check), ...media(back), ...source(back),
         ...(returned ? { returned: { reason: returned.body.reason, ...source(returned) } } : {}) },
       checks,
       accepted: accepted && { acceptedBy: accepted.body.accepted_by, judgment: accepted.body.judgment, ...source(accepted) },
@@ -266,15 +274,20 @@ function fold(voyage, brief, journal, check) {
     need(text(d.entry, 128) && text(d.question, 4096) && maybe(d.recommendation, 4096) && maybe(d.waiting_on, 128))
     const x = byId.get(d.entry), whole = x?.body ?? {}
     need(maybe(whole.question, 4096) && maybe(whole.recommendation, 4096))
+    const about = x && !journal.partial ? planOf(x, journal.all) : undefined
     return { entry: d.entry, ...(x ? { seq: x.seq } : {}), question: whole.question ?? d.question, recommendation: whole.recommendation ?? d.recommendation, waiting: d.waiting_on,
-      options: Array.isArray(x?.body.options) ? x.body.options.filter(o => text(o, 1024)).slice(0, 16) : [], ...source(x) }
+      options: Array.isArray(x?.body.options) ? x.body.options.filter(o => text(o, 1024)).slice(0, 16) : [], ...source(x),
+      // Which plan it asks about can't be told from a journal read in part.
+      ...(about ? { plan: about } : {}) }
   })
   // The brief keeps open decisions only. What was decided stays in the journal.
   const decided = journal.all.filter(x => x.kind === 'decision' && !superseded.has(x.id) && x.body.status === 'resolved')
     .map(x => {
       const b = x.body
       need(text(b.question, 4096) && text(b.resolution, 4096) && maybe(b.source, 1024))
-      return { question: b.question, resolution: b.resolution, said: b.source, ...source(x) }
+      // The plan its question named, as an answer can be recorded just as that plan is replaced.
+      const question = journal.partial ? undefined : byId.get(x.supersedes), about = question && planOf(question, journal.all)
+      return { question: b.question, resolution: b.resolution, said: b.source, ...source(x), ...(x.supersedes ? { asked: x.supersedes } : {}), ...(about ? { plan: about } : {}) }
     }).reverse()
   let handoff
   if (brief.handoff) {
@@ -587,8 +600,8 @@ async function open(pkg, handle, broadcast, options = {}) {
   const sitting = Sitting?.open(cfg, {
     // The whole journal, as the observer, for the check that an answer is still wanted.
     read: voyage => entries(cfg, voyage).catch(error => { throw error instanceof Unreachable ? new Sitting.Offline() : error }),
-    // A new record is read back at once; any other change only redraws.
-    changed: state => { if (!closed) { broadcast('voyage-changed'); if (state === 'recorded') void refresh(true) } },
+    // A new record is read back at once, and so is what made an answer stale; any other change only redraws.
+    changed: state => { if (!closed) { broadcast('voyage-changed'); if (state === 'recorded' || state === 'stale') void readBack() } },
   })
 
   // Main-only selection lifetime. This pins what was observed, never grants
@@ -785,7 +798,20 @@ async function open(pkg, handle, broadcast, options = {}) {
   function eligibility(v) {
     return v?.state === 'ready' ? [messageSteps.has(v.steps),messageSteps.get(v.steps), ...v.steps.map(row => consistentReports.has(row.assignment))] : []
   }
-  async function refresh(full = false) {
+  // Read back after any read under way, never over it, so a switch of Voyage finishes and says so.
+  let reading, due = false
+  async function readBack() {
+    if (due) return
+    due = true
+    while (reading) await reading.catch(() => {})
+    due = false
+    if (!closed) await refresh(true)
+  }
+  function refresh(full) {
+    const mine = reading = readJournal(full).finally(() => { if (reading === mine) reading = undefined })
+    return mine
+  }
+  async function readJournal(full = false) {
     clearTimeout(timer)
     const ticket = ++generation
     let next
@@ -817,8 +843,9 @@ async function open(pkg, handle, broadcast, options = {}) {
     proof?.project(view)
     revalidate()
     if (changed || replayChanged || withdrawn) broadcast('voyage-changed')
+    sitting?.keep()
     // Once the Engine answers, held and unknown answers go again, each looked up first.
-    if (sitting && !next.lost && next.state === 'ready') void sitting.resume()
+    if (sitting && !next.lost && next.state === 'ready') void sitting.resume(next)
     timer = setTimeout(refresh, poll)
     if (!next.lost && next.state === 'ready') void peek()
     return true
@@ -873,9 +900,10 @@ async function open(pkg, handle, broadcast, options = {}) {
       finally { reading = false }
     })
   }
-  if (cfg.visuals) handle('journal-visual', (_,ticket) => {
+  if (cfg.visuals || cfg.repo) handle('journal-visual', (_,ticket) => {
     if (closed || (wanted && wanted!==view?.voyage?.slug)) return null
-    return require('./visual-evidence.cjs').load(cfg,view,ticket)
+    if (typeof ticket === 'string' && ticket.startsWith('result-')) return check.media.load(view,ticket)
+    return cfg.visuals ? require('./visual-evidence.cjs').load(cfg,view,ticket) : null
   })
   handle('journal-recheck', async (sender,ticket) => {
     revalidate()
@@ -956,7 +984,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     revalidate()
     if (!view) return view
     let journal = sitting && view.state === 'ready'
-      ? { ...view, sitting: sitting.view(view.voyage.slug) } : view
+      ? { ...view, sitting: sitting.view(view) } : view
     if (journal.state === 'ready') {
       const key=workKey()
       journal = { ...journal, workKey:key, steps: journal.steps.map(row => {
@@ -1003,6 +1031,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     try { sitting.act(request, view) } catch (error) {
       // Said to the owner, who can shorten it. Nothing was written down.
       if (error instanceof Sitting.TooLong) return 'too-long'
+      if (error instanceof Sitting.Unsaved) return 'not-saved'
       throw error
     }
     return true

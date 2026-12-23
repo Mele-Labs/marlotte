@@ -77,13 +77,16 @@ export function talkState(t: Talk | undefined, s: Subject) {
   return { collapsed: at === s.revision, returned: at !== undefined && at !== s.revision }
 }
 
+// Whether the owner has a panel open on it, or words of their own in one.
+export const begun = (t: Talk | undefined, s: Subject) => t?.open?.item === itemOf(s) || panels.some(p => t?.drafts.get(draftOf(s, p))?.edited)
+
 const shownPanel = (s: Subject, t: Talk | undefined) => t?.open?.item === itemOf(s) ? t.open.panel : undefined
 
-// The four actions, after the item's own Open. Each names the item it acts on.
-export function talkActions(s: Subject, t: Talk | undefined, describedBy: string): string {
+// The four actions, after the item's own Open. Each names the item it acts on. Dismiss is only for one that still waits.
+export function talkActions(s: Subject, t: Talk | undefined, describedBy: string, waits = true): string {
   const k = e(s.key)
   const shown = shownPanel(s, t)
-  return `<div data-talk-actions>${panels.map(p => `<button type="button" id="talk-${p}-${k}" data-talk="${p}" data-talk-key="${k}" aria-expanded="${shown === p}"${shown === p ? ` aria-controls="talk-panel-${k}"` : ''} aria-describedby="${e(describedBy)}">${names[p]}</button>`).join('')}<button type="button" id="talk-dismiss-${k}" data-talk="dismiss" data-talk-key="${k}" aria-describedby="${e(describedBy)}">Dismiss</button></div>`
+  return `<div data-talk-actions>${panels.map(p => `<button type="button" id="talk-${p}-${k}" data-talk="${p}" data-talk-key="${k}" aria-expanded="${shown === p}"${shown === p ? ` aria-controls="talk-panel-${k}"` : ''} aria-describedby="${e(describedBy)}">${names[p]}</button>`).join('')}${waits ? `<button type="button" id="talk-dismiss-${k}" data-talk="dismiss" data-talk-key="${k}" aria-describedby="${e(describedBy)}">Dismiss</button>` : ''}</div>`
 }
 
 // A dismissed item keeps its row, its count and its Open. Reopen undoes it.
