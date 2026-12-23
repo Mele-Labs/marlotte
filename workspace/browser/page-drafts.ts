@@ -288,7 +288,7 @@ const STOPPED = 'Marlotte has stopped saving. Copy your text before you quit.'
 
 // The owner's Pages in the main area: the list, and one Page being written. `leaving`
 // puts the page shown away, or refuses.
-export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(): { slug: string; title: string }[]; open(slug: string): boolean }, leaving: () => Promise<boolean>, heard: () => Promise<void>) {
+export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(): { slug: string; title: string }[]; open(slug: string): boolean }, leaving: () => Promise<boolean>, heard: (pages: ListedPage[]) => void) {
   const get = (s: string) => root.querySelector<HTMLElement>(s)!
   const main = get('main'), home = get('.private'), path = get('.current')
   const others = [get('.private'), get('.page'), ...root.querySelectorAll<HTMLElement>('section.journey, section.crew')]
@@ -985,6 +985,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   async function hear(pages: ListedPage[]) {
     const before = known, now = new Map(pages.map((p) => [p.page, p.revision]))
     known = now
+    heard(pages)
     const mine = (p: ListedPage) => p.by === 'person:owner' && [...live.values()].some((w) => w.sending)
     const fresh = before ? pages.filter((p) => p.revision > Math.max(before.get(p.page) ?? 0, own.get(p.page) ?? 0) && !mine(p)) : []
     if (fresh.length || (before && [...before.keys()].some((page) => !now.has(page)))) {
@@ -999,7 +1000,6 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       }
       if (!shown && !pane.hidden) drawRows()
       signRows()
-      void heard().then(signRows)
     }
     await catchUp()
   }

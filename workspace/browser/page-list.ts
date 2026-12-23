@@ -1,4 +1,4 @@
-import type { PageList, PagesPort } from '../application/page-editor'
+import type { ListedPage, PageList, PagesPort } from '../application/page-editor'
 import { pageName, pageRows, RAIL_PAGES, railPageHTML, type HeldDraft, type ListRow } from '../components/pages'
 import { railHeadHTML, rove } from '../components/rail'
 
@@ -33,10 +33,17 @@ export function pageStore(host: PagesPort) {
   const titles = new Map<string, string>()
   const port: PagesPort = { ...host, discard: then(host.discard), useSaved: then(host.useSaved), save: then(host.save),
     keep: then(host.keep, draft => titles.get(draft.id) !== draft.title && !!titles.set(draft.id, draft.title)) }
-  window.addEventListener('focus', () => void refresh())
+  // The editor asks for newer Pages for every list. This one asks only for a list it doesn't have.
+  window.addEventListener('focus', () => { if (list?.state !== 'ok') void refresh() })
+  function hear(pages: ListedPage[]) {
+    if (list?.state !== 'ok') return void refresh()
+    if (JSON.stringify(list.pages) === JSON.stringify(pages)) return
+    list = { ...list, pages }
+    for (const tell of told) tell(list)
+  }
   // What the editor still holds, which knows best how its own Pages stand.
   let held: () => HeldDraft[] = () => []
-  return { port, refresh, rows: (): ListRow[] => pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, held()),
+  return { port, refresh, hear, rows: (): ListRow[] => pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, held()),
     hold(from: () => HeldDraft[]) { held = from },
     listen(tell: (list: PageList) => void) { told.add(tell); if (list) tell(list) } }
 }

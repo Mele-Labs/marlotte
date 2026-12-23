@@ -1324,7 +1324,7 @@ async function start() {
     journey?.leave()
     crew?.leave()
     return true
-  }, () => store?.refresh() ?? Promise.resolve())
+  }, (listed) => store?.hear(listed))
   host?.pages?.changed(() => pages?.changed())
   if (store && pages) {
     const own = pages

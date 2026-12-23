@@ -96,7 +96,7 @@ async function open() {
   child.setMaxListeners(0)
   app = child
   await loaded
-  const evaluate = text => run('evaluate', text)
+  const evaluate = text => run('evaluate', text).catch(error => { throw Error(error.message + ' | ' + text.slice(0, 300)) })
   const until = async (text, what = text) => {
     for (let i = 0; i < 200; i++) { if (await evaluate(`Boolean(${text})`)) return; await wait(50) }
     throw Error(what + ' | ' + await evaluate('(document.querySelector("section.pages:not([hidden])") ?? document.body).innerText.slice(0, 900)'))
@@ -436,7 +436,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     note([await me.status(), await me.rows()])
     await me.shoot('upgraded-again')
     // Its Page is gone, which nothing has told the app yet.
-    await me.page('Storm log'); assert.equal(await me.status(), 'Draft on this Mac')
+    await me.page('Storm log'); assert.equal(await me.status(), 'Draft on this Mac. Press Save to save this Page.')
     const only = await me.shows()
     assert.match(only.blocks[0][2], / Only here\.$/)
     await tap('Discard draft'); await asks('Discard this draft?')
