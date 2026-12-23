@@ -149,7 +149,7 @@ async function write(me, title, texts) {
   await me.until(`document.activeElement?.getAttribute('aria-label') === 'Page title'`)
   await me.type(title)
   await me.focus(0)
-  for (const [i, text] of texts.entries()) { 
+  for (const [i, text] of texts.entries()) {
     if (i) await me.key('Return')
     // Return on an empty item ends the list.
     if (/^(- |\[\] )/.test(texts[i - 1] ?? '')) await me.key('Return')
