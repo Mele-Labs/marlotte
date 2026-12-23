@@ -36,15 +36,20 @@ export function pageStore(host: PagesPort) {
   window.addEventListener('focus', () => void refresh())
   // What the editor still holds, which knows best how its own Pages stand.
   let held: () => HeldDraft[] = () => []
-  return { port, refresh, rows: (): ListRow[] => pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, held()),
+  const all = () => pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, held())
+  return { port, refresh, rows: () => all().filter(r => !r.archived), archived: () => all().filter(r => r.archived),
+    // Whether the Engine can hold where a Page belongs.
+    places: () => !!list?.places,
     hold(from: () => HeldDraft[]) { held = from },
     listen(tell: (list: PageList) => void) { told.add(tell); if (list) tell(list) } }
 }
 
-type Pages = { at(): { id: string; page: string | null } | undefined; openPage(page: string): unknown; openDraft(id: string): unknown }
-export const openRow = (pages: Pages, r: Pick<ListRow, 'draft' | 'page'>) => r.draft ? pages.openDraft(r.draft) : pages.openPage(r.page!)
+type Back = { label: string; run(): void }
+type Pages = { at(): { id: string; page: string | null } | undefined; openPage(page: string, from?: Back): unknown; openDraft(id: string, from?: Back): unknown }
+export const openRow = (pages: Pages, r: Pick<ListRow, 'draft' | 'page'>, from?: Back) => r.draft ? pages.openDraft(r.draft, from) : pages.openPage(r.page!, from)
 
-// The sidebar's Pages: the latest few, each a press away, then the way to them all.
+// The sidebar's Pages: the latest few of the Ship's own, each a press away, then the way to them all.
+// A Mission's or a Voyage's are on its page.
 export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore, pages: Pages) {
   const all = tree.querySelector<HTMLElement>('[data-ship-pages]')!, pane = root.querySelector<HTMLElement>('main > .pages')!
   const head = railHead('rail-pages', 'Pages', 'page', 'New Page')
@@ -52,7 +57,7 @@ export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore
   const rows = new Map<string, HTMLElement>()
   function paint() {
     const here = pane.hidden ? undefined : pages.at()
-    const list = store.rows(), first = list.slice(0, RAIL_PAGES), kept = new Set<string>()
+    const list = store.rows().filter(r => !r.place || r.place.kind === 'ship'), first = list.slice(0, RAIL_PAGES), kept = new Set<string>()
     // The Page being read keeps a row, however old it is.
     const open = here && list.find(r => (r.draft && r.draft === here.id) || (r.page && r.page === here.page))
     if (open && !first.includes(open)) first.push(open)
@@ -74,6 +79,7 @@ export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore
         li.onclick = () => void openRow(pages, r)
         rows.set(id, li)
       }
+      li.draggable = r.number !== undefined
       if (li.innerHTML !== html) li.innerHTML = html
       if (r === open) li.setAttribute('aria-current', 'page')
       else li.removeAttribute('aria-current')
@@ -131,12 +137,12 @@ export function menuUnder(root: HTMLElement, button: HTMLElement, label: string,
 }
 
 // A Page row's menu, from its button or a right click, wherever the row is.
-export function pageMenu(root: HTMLElement, does: { open(r: Pick<ListRow, 'draft' | 'page'>): void; rename(r: Pick<ListRow, 'draft' | 'page'>): void; discard(draft: string): void }) {
+export function pageMenu(root: HTMLElement, does: { open(r: Pick<ListRow, 'draft' | 'page'>): void; rename(r: Pick<ListRow, 'draft' | 'page'>): void; discard(draft: string): void; places?(r: Pick<ListRow, 'draft' | 'page'>, row: HTMLElement): [string, () => void][] }) {
   function show(row: HTMLElement, x: number, y: number) {
     const named = row.matches('[data-rail-page]') ? row : row.querySelector<HTMLElement>('[data-draft],[data-page]')!
     const r = { draft: named.dataset.draft, page: named.dataset.page }
     popMenu(root, 'Actions for ' + (row.querySelector('strong,[data-title]')?.textContent ?? 'this Page'),
-      [['Open', () => does.open(r)], ['Rename', () => does.rename(r)], ...(r.draft ? [['Discard draft', () => does.discard(r.draft!)] as [string, () => void]] : [])], x, y)
+      [['Open', () => does.open(r)], ['Rename', () => does.rename(r)], ...does.places?.(r, row) ?? [], ...(r.draft ? [['Discard draft', () => does.discard(r.draft!)] as [string, () => void]] : [])], x, y)
   }
   const rowOf = (ev: Event) => (ev.target as Element).closest?.<HTMLElement>('li[data-rail-page], [data-page-list] > li')
   // Taken first, so the row's own press and the sidebar's never see it.

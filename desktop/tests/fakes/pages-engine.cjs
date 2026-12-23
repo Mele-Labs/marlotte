@@ -6,12 +6,27 @@ const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 let next = 0
 const ulid = prefix => { let n = ++next, s = ''; while (n) { s = ALPHABET[n % 32] + s; n = Math.floor(n / 32) } return prefix + s.padStart(26, '0') }
 
-function pagesEngine(ship = 'demo', size = 2) {
-  const pages = new Map(), keys = new Map(), calls = []
+// `places` is an Engine that can hold where a Page belongs.
+function pagesEngine(ship = 'demo', size = 2, places = false) {
+  const pages = new Map(), arranged = new Map(), keys = new Map(), calls = []
   // `during` and `reading` are waited for in each save and each read of a Page.
   // `lose` drops the next save's 'request' or its 'reply'. `off` and `old` answer for no Engine and no Pages.
   const engine = { pages, calls, lose: undefined, off: false, old: false, unreadable: new Set(), clock: Date.parse('2026-12-20T09:00:00Z') }
   const latest = page => pages.get(page).at(-1)
+  const where = page => arranged.get(page) ?? { number: 0, place: { kind: 'ship' }, archived: false, by: null, at: null }
+  engine.where = where
+  // As the Engine does: what already holds is no change, and a change from an older number changes nothing.
+  function moved(page, base, change, key, by = 'person:owner') {
+    const known = keys.get(key), asked = { page, base, change }
+    if (known) return isDeepStrictEqual(known.change, asked) ? known.said : { state: 'refused', code: 'idempotency_key_reused' }
+    if (!pages.has(page)) return { state: 'refused', code: 'not_found' }
+    const now = where(page), next = { ...now, ...(change.kind === 'move' ? { place: change.place } : { archived: change.kind === 'archive' }) }
+    if (now.number !== base) return keep({ state: 'conflict', arrangement: now })
+    if (!isDeepStrictEqual(now, next)) arranged.set(page, { ...next, number: base + 1, by, at: new Date(engine.clock).toISOString() })
+    return keep({ state: 'arranged', arrangement: where(page) })
+    function keep(said) { keys.set(key, { change: asked, said }); return said }
+  }
+  engine.move = (page, change) => moved(page, where(page).number, change, ulid('k'), 'agent:first-mate@' + ship)
   const away = () => engine.off ? { state: 'unavailable' } : engine.old ? { state: 'unsupported' } : undefined
   function made(change, key) {
     const known = keys.get(key)
@@ -44,7 +59,7 @@ function pagesEngine(ship = 'demo', size = 2) {
       if (away()) return away()
       const all = [...pages.keys()].reverse(), from = before ? all.indexOf(before) + 1 : 0
       const some = all.slice(from, from + size)
-      return { state: 'ok', list: { pages: some.map(page => ({ page, title: latest(page).version.title,
+      return { state: 'ok', ...(places && { places }), list: { pages: some.map(page => ({ page, ...(places && { arrangement: where(page) }), title: latest(page).version.title,
         revision: latest(page).version.revision, saved_at: latest(page).saved_at })),
       next_before: from + size < all.length ? some.at(-1) : null } }
     },
@@ -55,6 +70,17 @@ function pagesEngine(ship = 'demo', size = 2) {
       if (engine.unreadable.has(page) || !pages.has(page)) return { state: 'refused', code: 'not_found' }
       const found = revision ? pages.get(page)[revision - 1] : latest(page)
       return found ? { state: 'ok', version: structuredClone(found.version) } : { state: 'refused', code: 'not_found' }
+    },
+    async arrangePage(page, base, change, key) {
+      calls.push(['arrange', page, base, change, key])
+      await engine.moving?.()
+      const { lose } = engine
+      engine.lose = undefined
+      if (away()) return away()
+      if (!places) return { state: 'unsupported' }
+      if (lose === 'request') return { state: 'unknown' }
+      const said = structuredClone(moved(page, base, JSON.parse(change), key))
+      return lose === 'reply' ? { state: 'unknown' } : said
     },
     async savePage(change, key) {
       calls.push(['save', change, key])

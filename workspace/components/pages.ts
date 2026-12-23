@@ -1,5 +1,5 @@
 import { escape as e, icon } from '../design/ui'
-import { MARKS, numeral, ordinals, readBlock, stretches, type Stretch, type ListedPage, type PageFound, type PageList, type PageSaid, type PageTrouble, type PageVersion } from '../application/page-editor'
+import { MARKS, numeral, ordinals, readBlock, stretches, type Stretch, type ListedPage, type PageFound, type PageList, type PagePlace, type PageSaid, type PageTrouble, type PageVersion } from '../application/page-editor'
 import { ago, clock, when } from './journal'
 import { emptyPlace } from './life'
 
@@ -39,23 +39,30 @@ export const replaced = (shown: PageVersion, now: PageVersion) =>
 export const unread = (state: PageTrouble) => state === 'refused' ? 'The Engine couldn’t show the saved version.' : trouble[state]
 
 // A draft still being written or saved, which the list on disk may not have yet.
-export type HeldDraft = { id: string; page: string | null; title: string; note?: string; pending: boolean; trouble?: boolean }
+export type HeldDraft = { id: string; page: string | null; title: string; note?: string; pending: boolean; trouble?: boolean; place?: PagePlace }
 export type ListRow = { title: string; page?: string; draft?: string; at: number
+  // Where it belongs, the number a move is made from, and whether it is put away.
+  place?: PagePlace; number?: number; archived?: boolean
   // Text only this Mac has, and what the owner should know about it when that isn't all.
   unsaved?: boolean; note?: string }
 export function pageRows(list: PageList, held: HeldDraft[]): ListRow[] {
   const here = new Set(held.map(h => h.id))
+  const listed = new Map((list.pages ?? []).map(p => [p.page, p])), drafted = new Map(list.drafts.map(d => [d.id, d.place]))
+  const where = (page?: string | null, id?: string, to?: PagePlace) => {
+    const { place, number, archived } = (page && listed.get(page)) || {}
+    return !list.places ? {} : { place: place ?? to ?? (id ? drafted.get(id) : undefined) ?? { kind: 'ship' as const }, number, archived: !!archived }
+  }
   // A new Page that may have been saved can be in the list twice, so its row says why.
   const unsure = (page: string | null) => 'Not confirmed as saved' + (page || !list.pages?.length ? ''
     : '. It may also be listed as a saved Page. Trying again won’t make a second copy.')
   const drafts: ListRow[] = [
-    ...held.map(h => ({ title: h.title, note: h.pending ? unsure(h.page) : h.note, unsaved: !!h.trouble || h.pending || !h.title.trim(), draft: h.id, page: h.page ?? undefined, at: clock.now().getTime() })),
+    ...held.map(h => ({ title: h.title, note: h.pending ? unsure(h.page) : h.note, unsaved: !!h.trouble || h.pending || !h.title.trim(), draft: h.id, page: h.page ?? undefined, at: clock.now().getTime(), ...where(h.page, h.id, h.place) })),
     ...list.drafts.filter(d => !here.has(d.id)).map(d => ({ title: d.title, draft: d.id, page: d.page ?? undefined, at: d.at, unsaved: true,
-      note: d.pending ? unsure(d.page) : d.conflict ? 'Two versions to choose from' : undefined })),
+      note: d.pending ? unsure(d.page) : d.conflict ? 'Two versions to choose from' : undefined, ...where(d.page, d.id) })),
   ]
   const covered = new Set(drafts.map(d => d.page))
   const saved = (list.pages ?? []).filter(p => !covered.has(p.page)).map((p: ListedPage): ListRow =>
-    ({ title: p.title, page: p.page, at: Date.parse(p.saved_at) }))
+    ({ title: p.title, page: p.page, at: Date.parse(p.saved_at), ...where(p.page) }))
   return [...drafts, ...saved].sort((a, b) => b.at - a.at)
 }
 
@@ -64,12 +71,21 @@ export function pageRows(list: PageList, held: HeldDraft[]): ListRow[] {
 export const pageName = (r: Pick<ListRow, 'draft' | 'page'>) => r.draft ? `data-draft="${e(r.draft)}"` : `data-page="${e(r.page!)}"`
 export const pageLine = (r: ListRow, title = e(named(r.title))) =>
   `${icon('page')}<strong>${title}</strong>${r.unsaved ? '<small data-unsaved>Draft</small>' : ''}`
-export const pageWhen = (r: ListRow) => r.note ? `<small data-note>${e(r.note)}</small>` : `<small data-edited>Edited ${e(ago(r.at))}</small>`
+export const pageWhen = (r: ListRow, where = '') => r.note ? `<small data-note>${e(r.note)}</small>` : `<small data-edited>${where && e(where) + ' · '}Edited ${e(ago(r.at))}</small>`
 export const pageActions = (r: ListRow, stop = true) =>
   `<button type="button" data-page-actions${stop ? '' : ' tabindex="-1"'} aria-haspopup="menu" aria-label="Actions for ${e(named(r.title))}" title="Actions">${icon('more')}</button>`
-export function pageRowsHTML(rows: ListRow[]): string {
-  return rows.map(r => `<li><button type="button" ${pageName(r)}>${pageLine(r)}${pageWhen(r)}</button>${pageActions(r)}</li>`).join('')
+// `where` names the Mission or Voyage a Page belongs to, in a list that mixes them.
+export function pageRowsHTML(rows: ListRow[], where?: (place: PagePlace) => string): string {
+  return rows.map(r => `<li${r.number === undefined || r.archived ? '' : ' draggable="true"'}><button type="button" ${pageName(r)}>${pageLine(r)}${pageWhen(r, where && r.place && r.place.kind !== 'ship' ? where(r.place) : '')}</button>${
+    r.archived ? `<button type="button" data-restore="${e(r.page!)}" aria-label="Restore ${e(named(r.title))}">Restore</button>` : pageActions(r)}</li>`).join('')
 }
+// A Voyage's or a Mission's own Pages.
+export const placePagesHTML = (rows: ListRow[]) => `<div data-home-head><h2>Pages</h2><button type="button" data-new-page>${newPageHTML}</button></div>`
+  + (rows.length ? `<ul data-page-list>${pageRowsHTML(rows)}</ul>` : '')
+// The Pages put away, under the list, each a press from coming back.
+export const archivedHTML = (rows: ListRow[], where?: (place: PagePlace) => string) => `<summary>Archived <small>${rows.length}</small></summary><ul data-page-list>${pageRowsHTML(rows, where)}</ul>`
+// On an archived Page that is open.
+export const awayHTML = (page: string) => page && `Archived<button type="button" data-restore="${e(page)}">Restore</button>`
 // The sidebar's Pages: the latest few, then the way to the rest.
 export const RAIL_PAGES = 8
 export const railPageHTML = (r: ListRow) => `${icon('page')}<span data-title>${e(named(r.title))}</span>${r.unsaved ? '<small data-unsaved>Draft</small>' : ''}${pageActions(r, false)}`
@@ -85,11 +101,11 @@ export function listTold(list: PageList | undefined, rows: number): string[] {
 }
 
 // Home's Pages: the latest few, after the work.
-export function homePagesHTML(list: PageList | undefined, all: ListRow[]): string {
+export function homePagesHTML(list: PageList | undefined, all: ListRow[], where?: (place: PagePlace) => string): string {
   const rows = all.slice(0, 4)
   const told = listTold(list, rows.length).join(' ')
   return `<div data-home-head><h2 id="home-pages">Pages</h2><button type="button" id="home-new-page" data-new-page>${newPageHTML}</button></div>`
-    + (told ? `<p role="status">${told}</p>` : '') + (rows.length ? `<ul data-page-list>${pageRowsHTML(rows)}</ul>` : '')
+    + (told ? `<p role="status">${told}</p>` : '') + (rows.length ? `<ul data-page-list>${pageRowsHTML(rows, where)}</ul>` : '')
 }
 
 // The place each block differs at, counted down both versions together, or 0 where they agree.

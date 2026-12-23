@@ -45,20 +45,20 @@ export function groups(items: Item[], texts: Item[], query: string, recent: (id:
 }
 const shown = (all: Group[]) => all.filter(g => g.items.length)
 
-function itemHTML(item: Item, query: string, at: number): string {
+function itemHTML(item: Item, query: string, at: string): string {
   const terms = words(query), title = marked(item.title.trim() || 'Untitled', terms)
   const text = item.record && passage(item.record, terms)
   const where = item.record && !item.page ? [typeName(item.record.type), item.record.voyage, ago(Date.parse(item.record.recorded))].filter(Boolean).join(' · ') : ''
   const line = item.page ? pageLine(item.page, title) : `${item.mark ?? icon(item.icon)}<strong>${title}</strong>`
   // A Voyage opens only from a real press of its own button (preload.cjs).
-  return `<button type="button" role="option" tabindex="-1" id="palette-${at}" data-item="${e(item.id)}"${item.voyage ? ` data-voyage-row data-slug="${e(item.voyage)}"` : ''} aria-selected="false">${line}
+  return `<button type="button" role="option" tabindex="-1" id="${at}" data-item="${e(item.id)}"${item.voyage ? ` data-voyage-row data-slug="${e(item.voyage)}"` : ''} aria-selected="false">${line}
     ${item.keys ? `<kbd>${e(item.keys)}</kbd>` : item.page && !text ? pageWhen(item.page) : where || item.note ? `<small>${e(where || item.note!)}</small>` : ''}
     ${text ? `<span data-passage>${marked(text, terms)}</span>` : ''}</button>`
 }
-export const paletteHTML = `<label>${icon('search')}<input id="palette-field" type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list"
-  aria-label="Search and commands" placeholder="Search, go to, or run a command" autocomplete="off" spellcheck="false" maxlength="160"></label>
-  <div id="palette-list" role="listbox" aria-label="Results"></div><p role="status" data-told></p>`
-export function groupsHTML(all: Group[], query: string): string {
+export const paletteHTML = ({ id, label, placeholder }: { id: string; label: string; placeholder: string }) => `<label>${icon('search')}<input id="${id}-field" type="text" role="combobox" aria-expanded="true" aria-controls="${id}-list" aria-autocomplete="list"
+  aria-label="${label}" placeholder="${placeholder}" autocomplete="off" spellcheck="false" maxlength="160"></label>
+  <div id="${id}-list" role="listbox" aria-label="Results"></div><p role="status" data-told></p>`
+export function groupsHTML(all: Group[], query: string, id = 'palette'): string {
   let at = 0
-  return all.map((g, i) => `<div role="group" aria-labelledby="palette-group-${i}"><h3 id="palette-group-${i}">${g.name}</h3>${g.items.map(item => itemHTML(item, query, at++)).join('')}</div>`).join('')
+  return all.map((g, i) => `<div role="group" aria-labelledby="${id}-group-${i}"><h3 id="${id}-group-${i}">${g.name}</h3>${g.items.map(item => itemHTML(item, query, id + '-' + at++)).join('')}</div>`).join('')
 }

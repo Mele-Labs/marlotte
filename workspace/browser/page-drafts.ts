@@ -10,6 +10,7 @@ import {
   type PageDraft,
   type PageFound,
   type PageList,
+  type PagePlace,
   type PageSaid,
   type PagesPort,
   type PageVersion,
@@ -17,7 +18,7 @@ import {
 import { emptyPlace } from '../components/life'
 import { rove } from '../components/rail'
 import { element, tooLong, writer, type Editing, type Place, type Step } from './page-writer'
-import { backHTML, conflictHTML, discardAsk, isGone, listTold, LOOKING, newPageHTML, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
+import { archivedHTML, awayHTML, backHTML, conflictHTML, discardAsk, isGone, listTold, LOOKING, newPageHTML, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
 const button = (name: string, run: () => void) => {
   const b = element('button', name)
   b.type = 'button'
@@ -146,6 +147,8 @@ type Writing = Editing & {
   id: string
   page: string | null
   base: number
+  // Where a new one was begun.
+  place?: PagePlace
   saved?: string
   kept?: string
   // This Mac may hold a draft of it.
@@ -267,7 +270,7 @@ const STOPPED = 'Marlotte has stopped saving. Copy your text before you quit.'
 
 // The owner's Pages in the main area: the list, and one Page being written. `leaving`
 // puts the page shown away, or refuses.
-export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => Promise<boolean>) {
+export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => Promise<boolean>, where?: (place: PagePlace) => string) {
   const get = (s: string) => root.querySelector<HTMLElement>(s)!
   const main = get('main'), path = get('.current')
   const others = [get('.private'), get('.page'), ...root.querySelectorAll<HTMLElement>('section.journey, section.crew')]
@@ -687,6 +690,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       status.toggleAttribute('data-trouble', needs && trouble(w))
       box.dataset.pageEditor = press.dataset.pageSave = w.id
       box.dataset.page = w.page + ':' + w.base
+      const put = awayHTML(w.page && list?.pages?.find((p) => p.page === w.page && p.archived) ? w.page : '')
+      if (away.innerHTML !== put) away.innerHTML = put
       steps?.name()
       press.textContent = w.pending ? 'Try again' : w.conflict ? 'Compare versions' : w.gone ? 'Save as a new Page' : 'Save'
       press.toggleAttribute('data-new', !!w.gone || !!w.conflict)
@@ -708,13 +713,16 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         if (held) write()
       }
     }
+    // One he put away says so while it is open, with the way back.
+    const away = element('span')
+    away.dataset.pageAway = ''
     const does = element('div')
     does.dataset.draftDoes = ''
     does.append(...(compared ? [resume] : [drop, press]))
     const state = element('div')
     state.dataset.pageState = ''
     state.append(status, does)
-    bar.append(leave)
+    bar.append(leave, away)
     if (compared) bar.append(state)
     // More presses where the button was leave focus on the answer.
     for (const el of [bar, state]) el.addEventListener('mousedown', (e) => { if (ask.isConnected && !(e.target as Element).closest('button')) e.preventDefault() })
@@ -897,12 +905,19 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
 
   // Pages save themselves, so a row says Draft only of one that couldn't be, or waits for his Save.
   const unsaved = () => [...live.values()].filter((w) => dirty(w) || w.sending).map((w) => ({ id: w.id, page: w.page, title: w.doc.title,
-    pending: w.pending && !w.sending, trouble: stopped || trouble(w) || !!asks(w), note: w.failed ? 'Not saved' : undefined }))
+    pending: w.pending && !w.sending, place: w.place, trouble: stopped || trouble(w) || !!asks(w), note: w.failed ? 'Not saved' : undefined }))
   function drawRows() {
     const box = pane.querySelector<HTMLElement>('[data-page-list]')
     if (!box) return
-    const rows = pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, unsaved())
-    const html = pageRowsHTML(rows)
+    const all = pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, unsaved()), rows = all.filter((r) => !r.archived), put = all.filter((r) => r.archived)
+    const html = pageRowsHTML(rows, where)
+    const away = pane.querySelector<HTMLDetailsElement>('[data-archived]')!, kept = put.length ? archivedHTML(put, where) : ''
+    if (away.innerHTML !== kept) {
+      const held = away.contains(document.activeElement)
+      away.innerHTML = kept
+      if (held) (away.querySelector('summary') ?? pane.querySelector<HTMLElement>('h1'))!.focus({ preventScroll: true })
+    }
+    away.hidden = !put.length
     if (box.innerHTML !== html) {
       const at = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-page-list] button')?.dataset
       box.innerHTML = html
@@ -910,7 +925,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     }
     box.hidden = !rows.length
     pane.querySelector<HTMLElement>('.life')!.hidden = !!rows.length || list?.state !== 'ok'
-    const told = stopped ? STOPPED : listTold(list, rows.length).join(' '), said = pane.querySelector<HTMLElement>('[role=status]')!
+    const told = stopped ? STOPPED : listTold(list, all.length).join(' '), said = pane.querySelector<HTMLElement>('[role=status]')!
     if (said.textContent !== told) said.textContent = told
     said.toggleAttribute('data-stopped', stopped)
     pane.querySelector<HTMLElement>('[data-again]')!.hidden = !list || list.state === 'unsupported' || (list.state === 'ok' && list.unreadable === 0)
@@ -932,12 +947,14 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     again.dataset.again = ''
     const box = element('ul')
     box.dataset.pageList = ''
-    box.onclick = (e) => {
+    const away = element('details')
+    away.dataset.archived = ''
+    box.onclick = away.onclick = (e) => {
       const at = (e.target as Element).closest<HTMLElement>('button')?.dataset
       if (at?.draft) void openDraft(at.draft)
       else if (at?.page) void openPage(at.page)
     }
-    pane.replaceChildren(head, said, again, box)
+    pane.replaceChildren(head, said, again, box, away)
     said.insertAdjacentHTML('beforebegin', emptyPlace('pages'))
     drawRows()
     if (focus) h1.focus({ preventScroll: true })
@@ -951,6 +968,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     if (mine !== asked) return
     list = next
     if (!shown && !pane.hidden) drawRows()
+    else if (shown) refreshStatus()
   }
   // The list, with focus on the row just left when there is one.
   async function visit() {
@@ -1016,10 +1034,15 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     await refresh()
     lost('Couldn’t open that Page. Try again.')
   }
-  async function create(title = '', source = '') {
+  // In a Mission or a Voyage it belongs there from the start, and leads back to it.
+  async function create(title = '', source = '', at?: PagePlace, from?: Back) {
     if (!(await enter())) return
-    back = undefined
+    back = from
     const w = writing()
+    if (at && at.kind !== 'ship') {
+      // Unless this Mac kept that, it begins in the Ship and says so by where it is listed.
+      if ((await port.place?.(w.id, at).catch(() => undefined))?.state === 'kept') w.place = at
+    }
     if (title) w.doc = renamePage(source ? insertBlock(w.doc, 0, 'quote', source) : w.doc, title)
     show(w)
     if (title) {
@@ -1070,7 +1093,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   window.addEventListener('blur', () => { if (shown && timer) void now(shown) })
   window.addEventListener('focus', () => { if (!pane.hidden && !shown) void refresh() })
   return {
-    create, openPage, openDraft, undo,
+    create, openPage, openDraft, undo, refresh,
     // The Page on screen, and every one whose words aren't all saved.
     at: () => shown && { id: shown.id, page: shown.page }, held: unsaved,
     turns: () => (steps && !covered() ? steps.turns() : []),

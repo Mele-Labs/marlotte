@@ -301,7 +301,13 @@ if (process.argv.includes('--operator-view')) {
       if (tokens < 1) return { state: 'unsent', wait: Math.ceil((1 - tokens) * EVERY) }
       tokens--
     }
+    // A Page moves only on a real press, or where a real drag let it go.
+    let dropped = -Infinity
+    window.addEventListener('drop', event => { if (event.isTrusted) dropped = performance.now() }, true)
     actions.pages = {
+      arrange: (page, base, change) => navigator.userActivation.isActive || performance.now() - dropped < 1000
+        ? ipc.invoke('pages-arrange', page, base, change) : Promise.resolve({ state: 'unavailable' }),
+      place: (id, place) => ipc.invoke('pages-place', id, place),
       list: () => ipc.invoke('pages-list'),
       read: (page, revision) => ipc.invoke('pages-read', page, revision),
       draft: id => ipc.invoke('pages-draft', id),

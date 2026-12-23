@@ -57,7 +57,7 @@ export function pageReader({ list, read, draft }: Pick<PagesPort, 'list' | 'read
         const said = await draft(d.id)
         return said.state === 'ok' ? pageRow({ page: d.page ?? d.id, title: d.title, revision: 0, saved_at: new Date(d.at).toISOString(), draft: d.id }, said.draft.parts.map(q => q.text)) : undefined
       } })),
-      ...(listed.pages ?? []).filter(p => !covered.has(p.page)).map(p => ({ name: p.page + ':' + p.revision, get: async () => {
+      ...(listed.pages ?? []).filter(p => !covered.has(p.page) && !p.archived).map(p => ({ name: p.page + ':' + p.revision, get: async () => {
         const said = await read(p.page, p.revision)
         return said.state === 'ok' ? pageRow(p, said.version.paragraphs.map(q => q.text)) : undefined
       } }))]

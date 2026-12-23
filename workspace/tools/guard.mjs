@@ -156,7 +156,7 @@ export function bundle(dir, snapshot, desktop = false) {
   }
   add(desktop ? 'browser/development.ts' : 'browser/main.ts')
   if (desktop && [...modules.keys()].some((id) =>
-    id.startsWith('fixtures/') || (id.startsWith('browser/') && !['browser/development.ts','browser/life.ts','browser/module-actions.ts','browser/page-drafts.ts','browser/own-session.ts','browser/page-list.ts','browser/page-writer.ts','browser/palette.ts'].includes(id))
+    id.startsWith('fixtures/') || (id.startsWith('browser/') && !['browser/development.ts','browser/life.ts','browser/module-actions.ts','browser/page-drafts.ts','browser/own-session.ts','browser/page-list.ts','browser/page-places.ts','browser/page-writer.ts','browser/palette.ts'].includes(id))
   )) throw Error('Desktop includes a simulation or browser bridge')
   return [...modules.values()].join(',')
 }

@@ -168,7 +168,9 @@ He also showed a hovered row in the Pages list whose text touches the edges of i
 - The plan has a Voyage's main column. Overview, Sitting and Review are on the Voyage, not in the sidebar, so the tree is a Mission and its Voyages.
 - One column holds the box, Needs you, the Missions and Pages, on Home, in the conversation and on a Voyage. A Mission's page shows its Voyages as the same cards.
 - An idle crew member is only a name in the sidebar, and a role nobody holds isn't listed, except First mate.
-- A Voyage marks the step in progress where it stands in the plan, and its side column has the conversation with First mate. Pages join it once the Engine can record which Voyage a Page belongs to.
+- A Voyage marks the step in progress where it stands in the plan, and its side column has the conversation with First mate. Its own Pages are under that.
+- A Page belongs to its Ship, a Mission or a Voyage. It is moved by dragging it onto one in the sidebar, or by Move to in its menu. The sidebar lists the Ship's own Pages; a Mission's and a Voyage's are on their pages, where New Page makes one that belongs there. All Pages lists every one and says where it is.
+- A Page is archived, never deleted. Archive and Move to can be undone at once, and archived Pages stay in a list under All Pages, each with Restore. Search leaves them out. An Engine that can't record a Page's place shows none of this.
 - Needs you offers Discuss, which opens First mate with the question, and Dismiss in a menu. Words already drafted in Explain or Clarify stay readable.
 - A Mission's page is built like a Voyage's: its place in the Ship, a scene, what it is for, its Voyages on the cards Home uses, New Voyage and a way to ask First mate about it. The counts line and "Start here" are gone. The sidebar marks the Mission alone.
 - A Voyage's goal no longer has a line under it for who reported it. A record that came another way still says so.

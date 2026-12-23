@@ -1,11 +1,12 @@
 import { moduleActions } from './module-actions'
 import { attachPages, pageDrafts } from './page-drafts'
-import type { PagesPort } from '../application/page-editor'
+import type { PagePlace, PagesPort } from '../application/page-editor'
 import { palette } from './palette'
 import { menuUnder, openRow, pageMenu, railHead, railPages, pageStore, type PageStore } from './page-list'
 import type { Item } from '../components/palette'
 import { findHTML, foundHTML, gaps, key, listed, pageGaps, pageReader, rows, search, words, type Found, type FoundPages, type ShipRecords } from '../components/ship-search'
 import { homeCrew } from '../components/home-crew'
+import { pagePlaces } from './page-places'
 import { homePagesHTML, pageName } from '../components/pages'
 import { harborScene } from '../components/life'
 import { life } from './life'
@@ -62,6 +63,9 @@ declare global {
 let journey: ReturnType<typeof attachJourney>
 let crew: ReturnType<typeof attachCrew>
 let pages: ReturnType<typeof attachPages> | undefined
+let placing: ReturnType<typeof pagePlaces> | undefined
+// The Mission or Voyage a Page belongs to, by name.
+const whereName = (place: PagePlace) => placing?.name(place) ?? ''
 // The selected open Voyage and the work its chat would address, as the Voyage
 // page draws it. Home's messaging-only chat opens only when the role's own
 // message scope names exactly this Voyage and work key.
@@ -1174,6 +1178,16 @@ function openVoyage(slug: string) {
   void journey?.openVoyage(slug)
 }
 
+// Everywhere a Page can belong: the Ship, each Mission followed by its Voyages, then the rest.
+function shipPlaces(ship: string): Item[] {
+  const all = grouped(journey?.voyages() ?? [])
+  const voyage = (v: ReturnType<NonNullable<typeof journey>['voyages']>[number], note = 'Voyage'): Item => ({ id: 'voyage ' + v.slug, title: v.displayTitle?.trim() || v.title, icon: 'voyage', mark: voyageMark(v), also: v.missionTitle, note, run() {} })
+  return [{ id: 'ship', title: ship, icon: 'home', note: 'Ship', run() {} },
+    ...[...all.missions].flatMap(([id, list]) => {
+      const title = list.find(v => v.missionTitle)?.missionTitle || missionName(id)
+      return [{ id: 'mission ' + id, title, icon: 'folder' as const, note: 'Mission', run() {} }, ...list.map(v => voyage(v, title))]
+    }), ...all.ship.map(v => voyage(v)), ...all.other.map(v => voyage(v))]
+}
 // ⌘K: what can be named in this Ship, the words inside it, and what can be done from anywhere.
 function attachFinder(root: HTMLElement, host: Port, store: PageStore | undefined, sidebar: () => void, closeRail: () => void) {
   const readPages = store && pageReader(store.port)
@@ -1321,15 +1335,20 @@ async function start() {
     journey?.leave()
     crew?.leave()
     return true
-  })
+  }, whereName)
   if (store && pages) {
     const own = pages
     store.hold(own.held)
+    const ship = () => root.querySelector('header .ship')?.textContent?.trim() || 'the Ship'
+    placing = pagePlaces(root, store, own, { ship, shown: () => journey?.shownVoyage() ?? '',
+      open: place => place.kind === 'mission' ? journey?.openMission(place.id) : place.kind === 'voyage' ? journey?.openVoyage(place.id) : undefined,
+      all: () => shipPlaces(ship()) })
     railPages(root, root.querySelector<HTMLElement>('nav [role=tree]')!, store, own)
     pageMenu(root, {
       open: r => void openRow(own, r),
       rename: r => void Promise.resolve(openRow(own, r)).then(() => root.querySelector<HTMLTextAreaElement>('.pages [aria-label="Page title"]')?.select()),
       // The draft opens, and its own Discard draft asks first.
+      places: placing.menu,
       discard: id => void own.openDraft(id).then(() => root.querySelector<HTMLButtonElement>('.pages [data-discard-draft]')?.click()),
     })
   }
@@ -1868,7 +1887,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (button.dataset.newPage !== undefined) void pages.create()
       else if (button.dataset.page || button.dataset.draft) void openRow(pages, button.dataset)
     }
-    store.listen(list => redraw(ownPages, homePagesHTML(list, store.rows())))
+    store.listen(list => redraw(ownPages, homePagesHTML(list, store.rows(), whereName)))
     void store.refresh()
   }
   let paintBrief = () => {}
@@ -2899,6 +2918,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         : place.view === 'review' ? reviewHTML(view)
         : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk)
       placeTabs()
+      placing?.fill(pane.querySelector('[data-place-pages]'), place.view === 'mission' ? { kind: 'mission', id: place.mission } : { kind: 'voyage', id: shownSlug() })
       if (place.view === 'mission') crew?.askAbout(pane, { kind: 'Mission', id: place.mission, name: viewTitle.slice(0, 200) })
       else if (view?.state === 'ready') crew?.askAbout(pane, { kind: 'Voyage', id: view.voyage.slug, name: view.voyage.title.slice(0, 200) })
       explore(pane, view)
@@ -3060,7 +3080,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     return { select, leave, menu, needsYou: port.journal ? needsYou : undefined, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false, unkept, close,
       // For the palette and the crew: what is listed, and the ways in.
       finds: !!port.journal,
-      voyages: () => lastView?.voyages ?? [], openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
+      voyages: () => lastView?.voyages ?? [], shownVoyage: shownSlug, openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
       openRecord(record: Found, back?: () => void) { foundBack = back; openFound?.(record) },
       // What the crew can take decides whether a new Voyage can start from here.
       crewChanged() {
@@ -3318,7 +3338,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     focus: () => pane.focus(),
     inspecting: () => layer.open,
     unkept, close,
-    needsYou: undefined, finds: false, voyages: () => [], openVoyage() {}, openMission() {}, openRecord() {}, crewChanged() {},
+    needsYou: undefined, finds: false, voyages: () => [], shownVoyage: () => '', openVoyage() {}, openMission() {}, openRecord() {}, crewChanged() {},
   }
 }
 

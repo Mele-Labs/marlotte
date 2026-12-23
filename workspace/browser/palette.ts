@@ -1,16 +1,17 @@
-import { groups, groupsHTML, paletteHTML, type Item } from '../components/palette'
+import { groups, groupsHTML, paletteHTML, type Group, type Item } from '../components/palette'
 
 const LIMIT = 40
 // ⌘K: one field that goes anywhere in the Ship, runs a command, or finds words in what was written.
 // `items` is what can be named, `texts` where words are found, and `read` refreshes both.
 // `gaps` says what could not be read, in words.
-export function palette(root: HTMLElement, from: { items(): Item[]; texts(query: string): Item[]; read(): Promise<void>; gaps(): string[]; blank(query: string): Item[] }) {
+export function palette(root: HTMLElement, from: { items(): Item[]; texts(query: string): Item[]; read(): Promise<void>; gaps(): string[]; blank(query: string): Item[]; groups?(items: Item[], query: string): Group[] },
+  as = { id: 'palette', label: 'Search and commands', placeholder: 'Search, go to, or run a command' }) {
   const box = document.createElement('dialog')
   box.dataset.palette = ''
-  box.setAttribute('aria-label', 'Search and commands')
-  box.innerHTML = paletteHTML
+  box.setAttribute('aria-label', as.label)
+  box.innerHTML = paletteHTML(as)
   root.append(box)
-  const field = box.querySelector('input')!, list = box.querySelector<HTMLElement>('#palette-list')!, told = box.querySelector<HTMLElement>('[data-told]')!
+  const field = box.querySelector('input')!, list = box.querySelector<HTMLElement>('[role=listbox]')!, told = box.querySelector<HTMLElement>('[data-told]')!
   let shown: Item[] = [], active = '', drawn = '', reading = 0, waiting = false
   const visited = new Map<string, number>()
   const options = () => [...list.querySelectorAll<HTMLElement>('[role=option]')]
@@ -27,11 +28,12 @@ export function palette(root: HTMLElement, from: { items(): Item[]; texts(query:
   }
   function draw(keep = '') {
     const query = field.value, found = query.trim() ? from.texts(query) : []
-    let all = groups(from.items(), found.slice(0, LIMIT), query, id => visited.get(id) ?? 0)
+    let all = from.groups ? from.groups(from.items(), query) : groups(from.items(), found.slice(0, LIMIT), query, id => visited.get(id) ?? 0)
     const none = !all.length
-    if (none && !waiting) all = [{ name: 'Commands', items: from.blank(query.trim()) }]
+    const blank = none && !waiting ? from.blank(query.trim()) : []
+    if (blank.length) all = [{ name: 'Commands', items: blank }]
     shown = all.flatMap(g => g.items)
-    const html = groupsHTML(all, query)
+    const html = groupsHTML(all, query, as.id)
     if (html !== drawn) drawn = list.innerHTML = html
     mark(keep)
     const said = [none ? waiting ? 'Looking…' : `Nothing matches “${query.trim()}”.` : found.length > LIMIT ? `${LIMIT} of ${found.length.toLocaleString()} places in the text. Add a word to narrow it.` : '', ...from.gaps()].filter(Boolean).join(' ')
@@ -48,8 +50,12 @@ export function palette(root: HTMLElement, from: { items(): Item[]; texts(query:
 
   // Where the owner was: closing gives the caret and the selection back as well as the focus.
   let was: Range | undefined
-  function open(query = '', at = '') {
+  // `back` is where it goes when nothing was chosen, for one opened from a menu that is gone.
+  let last: HTMLElement | undefined, chose = false
+  function open(query = '', at = '', back?: HTMLElement) {
     if (box.open) return field.select()
+    last = back
+    chose = false
     const chosen = getSelection()
     was = chosen?.rangeCount && document.activeElement?.matches('[contenteditable]') ? chosen.getRangeAt(0).cloneRange() : undefined
     field.value = query
@@ -60,6 +66,7 @@ export function palette(root: HTMLElement, from: { items(): Item[]; texts(query:
     mark(active, true)
   }
   box.addEventListener('close', () => {
+    if (!chose && last?.isConnected) last.focus({ preventScroll: true })
     if (!was?.startContainer.isConnected || !document.activeElement?.matches('[contenteditable]')) return
     const chosen = getSelection()
     chosen?.removeAllRanges()
@@ -91,6 +98,7 @@ export function palette(root: HTMLElement, from: { items(): Item[]; texts(query:
     if (ev.target === box) return box.close()
     const row = (ev.target as Element).closest<HTMLElement>('[role=option]'), item = row && shown.find(i => i.id === row.dataset.item)
     if (!item) return
+    chose = true
     box.close()
     // Run inside the press: a Voyage opens only from one.
     item.run()

@@ -453,6 +453,8 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
     handle('pages-discard', pages.discard)
     handle('pages-use-saved', pages.useSaved)
     handle('pages-save', pages.save)
+    handle('pages-arrange', pages.arrange)
+    handle('pages-place', pages.place)
   }
   return { ...host, hasStructure: !!runtime.structure, hasPages: !!runtime.pages, armExchange, menu: (focused, selected) => runtime.menu(focused, runtime.review(host, armExchange, selected), host.refresh), threads: runtime.threads, opening: runtime.opening,
     close() { return Promise.all([runtime.stop(), host.close()]) },
