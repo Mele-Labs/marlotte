@@ -6,7 +6,9 @@ function registration(bridge, ship, show = (win, options) => require('electron')
   if (typeof ship !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(ship) || ship.endsWith('-')) throw Error('Unexpected Ship')
   let current, stopped = false
   function stop() { stopped = true; current?.invalidate() }
-  async function select(win, role) {
+  // `asked`: the owner is already being asked about this role by the sheet that lets a session hold it.
+  // Adding a role starts nothing and grants nothing, so it doesn't ask twice.
+  async function select(win, role, asked = false) {
     if (stopped) return 'dismissed'
     if (current) return 'busy'
     if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return 'dismissed'
@@ -37,8 +39,8 @@ function registration(bridge, ship, show = (win, options) => require('electron')
       if (card?.ship !== ship || card?.role !== role) return 'unavailable'
       if (card.existing === true && !ticket) return 'existing'
       if (card.existing !== false || !ticket) return 'unavailable'
-      showing = true
-      const answer = await show(win, {
+      showing = !asked
+      const answer = asked ? { response: 1 } : await show(win, {
         type: 'question', message: `Add ${titles[role]} to ${ship}?`,
         detail: 'This role stays with the Ship. Adding it starts no session and grants no permissions. You’ll review who can hold the role separately.',
         buttons: ['Cancel', 'Add role'], defaultId: 0, cancelId: 0,
@@ -64,6 +66,7 @@ function registration(bridge, ship, show = (win, options) => require('electron')
       } finally { current = undefined }
     }
   }
-  return { firstMate: win => select(win, 'first-mate'), engineer: win => select(win, 'engineer'), stop }
+  return { firstMate: win => select(win, 'first-mate'), engineer: win => select(win, 'engineer'),
+    add: async (win, role) => Object.hasOwn(titles, role) ? select(win, role, true) : 'unavailable', stop }
 }
 module.exports = { registration }

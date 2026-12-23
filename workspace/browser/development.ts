@@ -3605,8 +3605,6 @@ function voyageComposer(port: CrewPort) {
   return paint
 }
 
-// Opens the conversation with First mate, or another role, ready to type.
-function startConversation(role: string = firstMate): void { void crew?.talk(role) }
 function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const port = (window as Window & { offlineVoyage?: { crew?: CrewPort } }).offlineVoyage?.crew
   if (!port) return
@@ -3785,6 +3783,10 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     }
     updateCrewDraft(ask.querySelector('textarea')!,said.get(firstMate) ?? '')
   }
+  // The conversation follows its newest line until the owner scrolls away from it.
+  let pinned = true
+  const follow = () => { if (!pane.hidden) pinned = main.scrollTop + main.clientHeight >= main.scrollHeight - 24 }
+  main.addEventListener('scroll', follow, { passive: true })
   function render() {
     if (pane.hidden) return
     const r = role()
@@ -3807,7 +3809,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       next.prepend(back)
     }
     const prev = pane.firstElementChild
-    const at = main.scrollTop, bottom = at + main.clientHeight >= main.scrollHeight - 4
+    const bottom = pinned
     const focusKey = document.activeElement === document.body ? paused : keyOf(document.activeElement)
     paused = undefined
     if (!prev || prev.getAttribute('data-crew-page') !== next.getAttribute('data-crew-page')) pane.replaceChildren(next)
@@ -3946,8 +3948,14 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     }
     const label = prev.querySelector('label')!, nn = next.querySelector('label')!
     if (label.textContent !== nn.textContent) label.textContent = nn.textContent
-    const send = prev.querySelector('button')!, ns = next.querySelector('button')!
-    if (send.outerHTML !== ns.outerHTML) send.replaceWith(ns)
+    const buttons = [...prev.querySelectorAll('button')]
+    let last: Element = field
+    for (const [i, now] of [...next.querySelectorAll('button')].entries()) {
+      if (!buttons[i]) last.after(now)
+      else if (buttons[i].outerHTML !== now.outerHTML) buttons[i].replaceWith(now)
+      last = buttons[i]?.isConnected ? buttons[i] : now
+    }
+    for (const gone of buttons.slice(next.querySelectorAll('button').length)) gone.remove()
     const line = prev.querySelector('[data-crew-said]')!, nl = next.querySelector('[data-crew-said]')!
     if (line.textContent !== nl.textContent) line.textContent = nl.textContent
   }
@@ -4005,6 +4013,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     mark()
     rove(tree)
     main.scrollTop = scrolled.get(name) ?? (name === '@chart' ? 0 : main.scrollHeight)
+    follow()
     reveal(true)
     pane.querySelector<HTMLElement>('h1[tabindex="-1"]')?.focus({ preventScroll: true })
   }
@@ -4071,6 +4080,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const target = pane.contains(field) ? origin : undefined
     const task = port!.act({ action: 'send', role: name, text, ...(local ? { local, generation: r!.generation! } : {}), ...(target ? { conversation: target.conversation } : {}) })
     said.delete(key)
+    if (pane.contains(field)) pinned = true
     void task.then(out => {
       if (key === draftKey(name)) sent(name, key, out, (edits.get(key) ?? 0) !== edit)
       // Only the words that went: any typed meanwhile, here or after a switch
@@ -4159,6 +4169,8 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (!field.value.trim()) writtenFor.delete(key)
     else if (r && !writtenFor.has(key)) writtenFor.set(key, crewTarget(r))
     updateCrewDraft(field,said.get(key) ?? '')
+    // The box grows as they write, and the newest line stays above it.
+    if (pinned && pane.contains(field)) main.scrollTop = main.scrollHeight
     drafts.set(key, field.value)
     edits.set(key, (edits.get(key) ?? 0) + 1)
   }
@@ -4237,12 +4249,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const off = port.changed(() => void refresh())
   window.addEventListener('pagehide', () => off(), { once: true })
   void refresh()
-  // Opens the conversation with a role, ready to type. Writing the first message is what starts it.
-  async function talk(name: string) {
-    await visit(name)
-    pageField(name)?.focus()
-  }
-  return { talk, visible: () => !pane.hidden, focus: () => pane.focus(), quit, leave, contact, setup, voyage, home: paintHome, snapshot: () => view }
+  return { visible: () => !pane.hidden, focus: () => pane.focus(), quit, leave, contact, setup, voyage, home: paintHome, snapshot: () => view }
 }
 
 // Crew structure editor.

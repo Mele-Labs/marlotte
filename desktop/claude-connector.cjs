@@ -105,7 +105,7 @@ function checkSettings(dir) {
 //   on the role's own token; its CLI reads it from Bash.
 // - The direct CLI permits the Engine socket. Offline workers communicate
 //   exclusively through main and receive neither exception, even on Resume.
-function hostSettings({ fleetHome, hostDir, worktree, token, locks, protectedRoots = [], offline = false, hosted = false }) {
+function hostSettings({ fleetHome, hostDir, worktree, token, locks, protectedRoots = [], offline = false, hosted = false, talk = false }) {
   need(typeof offline === 'boolean', 'settings')
   const local = [`${worktree}/.claude/settings.json`, `${worktree}/.claude/settings.local.json`]
   // Engine upgrade snapshots and backups contain private store material.
@@ -120,6 +120,9 @@ function hostSettings({ fleetHome, hostDir, worktree, token, locks, protectedRoo
     ...(hosted ? { disableAllHooks: true } : {}),
     permissions: {
       deny: [
+        // The program reads a file named @like/this in a message by itself, tool or no tool. Only a bare
+        // rule stops it everywhere.
+        ...(talk ? ['Read'] : []),
         ...['Read', 'Edit'].flatMap(tool => shut.map(p => `${tool}(/${p})`)),
         ...local.map(p => `Edit(/${p})`),
         'Bash(marlotte-fleetd upgrade:*)', 'Bash(marlotte-fleetd rollback:*)',
@@ -169,7 +172,7 @@ function checkProfile(o) {
 }
 
 function plan(o, ctx) {
-  const settings = hostSettings({ hosted: o.hostedClaim !== undefined, offline: o.offline !== undefined || o.talk !== undefined, protectedRoots: ctx.protectedRoots, fleetHome: ctx.fleetHome, hostDir: ctx.hostDir, worktree: ctx.worktree, token: ctx.token, locks: ctx.locks })
+  const settings = hostSettings({ hosted: o.hostedClaim !== undefined, offline: o.offline !== undefined || o.talk !== undefined, talk: o.talk !== undefined, protectedRoots: ctx.protectedRoots, fleetHome: ctx.fleetHome, hostDir: ctx.hostDir, worktree: ctx.worktree, token: ctx.token, locks: ctx.locks })
   return {
     writeProtected: ['settings.json', 'settings.local.json'].map(name => join(ctx.worktree, '.claude', name)),
     argv: [...(o.talk === undefined ? ARGV : [...TALK, '--append-system-prompt', o.talk]), '--settings', ctx.file(SETTINGS), ...(o.resume ? ['--resume', o.resume] : [])],

@@ -84,10 +84,13 @@ function connect(journal, native, show = (win, options) => require('electron').d
   // Pinned by the packager with the rest of this journal: the owner can talk with a role on their own
   // agent login. Everything else that starts a session stays as closed as it is without it.
   const talk = !!integrity && cfg.talk !== undefined
+  let added = ''
   const offline = integrity?.offlineReview === true && !talk
     ? require('./review-broker.cjs').offlineReviews({ ship, hostDir, mode: 'turns', access(name) { check(); return hosting.threads(name) } })
     : undefined
-  const hosting = require('./native-hosting.cjs').nativeHosting({ ship, native, show: display, onInvalidate, beforeResume,
+  const hosting = require('./native-hosting.cjs').nativeHosting({ ship, native, onInvalidate,
+    show: !talk ? display : (win, options) => display(win, { ...options, detail: added + 'It will answer you ' +
+      (cfg.talk === 'sample' ? 'as a stand-in, with no live agent' : 'on your own Claude login') + '. It can only talk: it has no tools and can’t see your project.\n\n' + options.detail }), beforeResume,
     // Reconcile a confirmed exit on explicit Resume before gating a new claim.
     beforeClaim() {
       check()
@@ -357,19 +360,21 @@ function connect(journal, native, show = (win, options) => require('electron').d
         item('Limit test Engineer…',limit('engineer','Engineer')),
       ] : []),
       item('Check role decisions…'),
-      ...(review ? [item('Review request…', review)] : []),
+      // A crew that can only talk has no work to review.
+      ...(review && !talk ? [item('Review request…', review)] : []),
     ] }
   }
   // Starts or resumes a role for the owner's message, and shows the sheet that approves the session
   // when it needs one. True once the session holds the role and can take the message.
-  async function open(host, win, role) {
+  async function open(host, win, role, fresh) {
     let ready = false
     await run(win, async (win, valid) => {
-      const added = await ({ 'first-mate': roles.firstMate, engineer: roles.engineer }[role])?.(win)
-      if (added === 'registered') await host.refresh()
-      else if (added !== 'existing') return added ?? 'unavailable'
+      const out = await roles.add(win, role)
+      if (out === 'registered') await host.refresh()
+      else if (out !== 'existing') return out
+      added = out === 'registered' ? 'Marlotte added this role to your Ship. It stays there if you cancel.\n\n' : ''
       const seat = () => host.view().roles.find(r => r.name === role)
-      if (!seat()?.running && !(await host.act({ action: seat()?.resumable ? 'resume' : 'start', role }))?.ok) return 'dismissed'
+      if (!seat()?.running && !(await host.act({ action: fresh ? 'new' : seat()?.resumable ? 'resume' : 'start', role }))?.ok) return 'dismissed'
       for (let i = 0, asked; i < 150 && valid(); i++) {
         const now = seat()
         if (!now?.running) return 'dismissed'
@@ -461,7 +466,7 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
     await integrity.checkEngine()
     runtime = connect(journal, integrity.native, undefined, integrity)
   }
-  if (runtime?.hosting.talk) runtime.hosting.open = (sender, role) => runtime.open(host, require('electron').BrowserWindow.fromWebContents(sender), role)
+  if (runtime?.hosting.talk) runtime.hosting.open = (sender, role, fresh) => runtime.open(host, require('electron').BrowserWindow.fromWebContents(sender), role, fresh)
   const host = require('./crew-host.cjs').serve(journal, handle, broadcast, quit, runtime?.hosting, pinMessage)
   if (!runtime) return host
   if (runtime.structure) {

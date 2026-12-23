@@ -13,7 +13,7 @@
 // WHERE THE WRITING LIVES. The live Engine is in `~/.marlotte-trial/d21-crew-<name>`, the one folder
 // outside /private/tmp that a disposable build accepts, because macOS clears /private/tmp at every
 // restart. `~/Marlotte Trial/<name>/copies` holds checked copies of it: the Engine's store, the
-// unsaved drafts and the app's own settings. One is made when it opens, each minute that anything was
+// unsaved drafts, the conversations with the crew and the app's own settings. One is made when it opens, each minute that anything was
 // written, and when it closes. The live folder is only ever built from the newest good copy, and
 // `ready` is written into it last, so one that was half built is built again.
 //
@@ -54,6 +54,8 @@ const STOCK = '6ccded869a1211225ae94258a0988429fe02aedbdafd979e09fb91c9445a01b3/
 // What is copied beside the store: a folder of the live base, and which of its files.
 const WRITING = [
   [`fixture.crew-hosts/${SHIP}/page-drafts-v1`, /^[0-9a-f-]{36}\.json$/],
+  // What the owner and the crew said. A new base gives it to a new session (crew-host.cjs recall).
+  [`fixture.crew-hosts/${SHIP}`, /^[a-z-]+\.conversation(-unread-\d+|-earlier)?\.jsonl?$/],
   ['test/records', /^conversation-id$/], ['test/records/draft', /^[a-z]+$/], ['test/records/preferences', /^[a-z]+$/],
 ]
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -323,19 +325,6 @@ async function clear() {
 const answers = () => new Promise(go => http.request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST', timeout: 1000 }, res => { res.resume(); go(true) })
   .on('error', () => go(false)).end('{}'))
 
-// First mate and Engineer are there from the start, so nobody fills in a form to talk to them. Adding a
-// role starts nothing and lets nothing hold it: the window still asks before a session does. It uses
-// the owner's credential that this Engine made for itself.
-async function crew() {
-  for (const [role, title] of [['first-mate', 'First mate'], ['engineer', 'Engineer']]) {
-    const body = JSON.stringify({ op: 'crew.register', v: 1, input: { scope: { ship: SHIP }, role, title }, idempotency_key: 'try-marlotte-' + role })
-    const reply = await new Promise((go, stop) => http.request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST', timeout: 5000,
-      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'marlotte-owner': fs.readFileSync(path.join(home, 'private/owner.token'), 'utf8').trim() } }, async res => {
-      try { const parts = []; for await (const part of res) parts.push(part); go(JSON.parse(Buffer.concat(parts))) } catch (error) { stop(error) }
-    }).on('error', stop).end(body))
-    if (!reply.ok && !/exists|registered/.test(reply.error?.code ?? '')) throw Error(reply.error?.message ?? 'no answer')
-  }
-}
 // Owns the Engine and the window from start to finish. `open` hands it the lock.
 async function keep() {
   const say = message => console.error(new Date().toISOString() + ' ' + message)
@@ -354,7 +343,6 @@ async function keep() {
   begin()
   for (let i = 0; i < 200 && !(await answers()); i++) await wait(50)
   if (!(await answers())) { ending = true; engine.kill(); throw Error('The Engine did not start') }
-  try { await crew() } catch (error) { say('First mate and Engineer were not added: ' + error.message) }
   // Without the store it opened, the Engine would go on answering that it saved.
   const same = () => [store, path.join(base, `fixture.crew-hosts/${SHIP}`)].map(file => fs.statSync(file, { throwIfNoEntry: false })?.ino).join()
   const opened = same()

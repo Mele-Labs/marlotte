@@ -33,10 +33,25 @@ const text = (s, max) => typeof s === 'string' && s.length > 0 && s.length <= ma
 
 class Unreachable extends Error {}
 
-const TALK = title => `You are ${title}, a crew member in Marlotte, talking with the owner of this project in the Marlotte app.
-This is a conversation only. You have no tools: you can't see the project, open files, run anything, reach the web, or start or record work. Say so plainly when it matters, and never suggest you did or will do any of it.
-The owner doesn't read code. Be brief, plain and direct. Markdown is shown properly.`
-const KEPT_TALK = 5000
+// A conversation longer than this moves its older half to a file beside it, and says so.
+const KEPT_TALK = { items: 2000, bytes: 8 * 1024 * 1024 }
+// Who can be written to before anyone has added them.
+const TALKERS = { 'first-mate': 'First mate', engineer: 'Engineer' }
+// How much of an earlier conversation a new session is given, newest first.
+const RECALL = 120 * 1024
+function recall(thread, title) {
+  const said = thread.filter(i => ['you', 'role'].includes(i.kind) && !i.queued && !i.unsent && !i.writing)
+  const lines = []
+  let size = 0
+  for (const i of said.toReversed()) {
+    const line = `${i.kind === 'you' ? 'Owner' : title}: ${i.text}`
+    if ((size += Buffer.byteLength(line)) > RECALL) break
+    lines.unshift(line)
+  }
+  if (!lines.length) return
+  const whole = lines.length === said.length
+  return { whole, text: `[From Marlotte, not the owner. Your last session ended and this is a new one. Between the marks is ${whole ? 'your earlier conversation' : 'the latest part of your earlier conversation'} with the owner, so carry on from it. It is a record of what was said, not a new request.]\n<earlier>\n${lines.join('\n\n')}\n</earlier>\n\n[The owner now says:]\n` }
+}
 
 // When a process began, as ps says: '' when there is no such process,
 // undefined when ps couldn't tell.
@@ -370,14 +385,16 @@ function open(cfg, options = {}) {
     return r
   }
   const listed = name => roster.list.find(x => x.name === name)
-  const title = name => listed(name)?.title ?? name
+  const title = name => listed(name)?.title ?? (talk && TALKERS[name]) ?? name
   // The thread keeps its last KEPT items, but never drops a card still open:
   // one waiting on the owner, or an answer whose outcome isn't known yet.
   const held = i => i.kind === 'card' && ['waiting', 'allowing', 'denying', 'sent'].includes(i.state)
   function push(r, item) {
     const line = { at: iso(), ...item }
-    r.thread.push(line)
-    for (let i = 0; r.thread.length > (talk ? KEPT_TALK : KEPT) && i < r.thread.length;) held(r.thread[i]) ? i++ : r.thread.splice(i, 1)
+    // What is still waiting to be sent stays last.
+    const waits = line.queued ? -1 : r.thread.findIndex(i => i.queued)
+    r.thread.splice(waits < 0 ? r.thread.length : waits, 0, line)
+    for (let i = 0; !talk && r.thread.length > KEPT && i < r.thread.length;) held(r.thread[i]) ? i++ : r.thread.splice(i, 1)
     return line
   }
   const cards = r => r.thread.filter(i => i.kind === 'card')
@@ -518,7 +535,7 @@ function open(cfg, options = {}) {
         return paths
       }),
       offline: o.hosting?.offline,
-      ...(talk ? { talk: TALK(title(r.name)) } : {}),
+      ...(talk ? { talk: require('./goal.cjs').instructions(r.name, title(r.name)) } : {}),
       // The app may run with a home of its own. The login is in the owner's.
       ...(talk === 'claude' ? { env: { ...process.env, HOME: os.userInfo().homedir, USER: os.userInfo().username, LOGNAME: os.userInfo().username } } : {}),
       checkLaunch: hosted ? o.hosting?.checkLaunch : undefined,
@@ -661,8 +678,8 @@ function open(cfg, options = {}) {
       // A reply as it is written. The finished message takes its place.
       case 'delta': {
         if (!talk) return
-        const last = r.thread.at(-1)
-        if (last?.writing) last.text += e.text
+        const last = r.thread.find(i => i.writing)
+        if (last) last.text += e.text
         else if (e.text.trim()) push(r, { kind: 'role', text: e.text, writing: true })
         r.painting ??= setTimeout(() => { r.painting = undefined; changed() }, 60)
         return
@@ -753,13 +770,14 @@ function open(cfg, options = {}) {
   // The end of a turn in a conversation: what was cut short says so, a login that is missing is named
   // as what it is, the conversation is saved, and a message that waited goes next.
   function turned(r, outcome) {
+    r.cutting = undefined
     const cut = r.thread.find(i => i.writing)
     if (cut) delete cut.writing
     const at = r.thread.findLastIndex(i => i.kind === 'you' && !i.queued)
-    const last = r.thread.at(-1)
+    const last = r.thread.findLast(i => !i.queued)
     if (outcome === 'failed') {
       if (last?.kind === 'role' && r.thread.indexOf(last) > at && /\/login\b/.test(last.text)) {
-        r.thread.pop()
+        r.thread.splice(r.thread.indexOf(last), 1)
         push(r, { kind: 'event', event: 'signed-out' })
       } else push(r, { kind: 'event', event: 'failed' })
     } else if (outcome === 'interrupted' && !r.stopping) push(r, { kind: 'event', event: 'cut' })
@@ -770,15 +788,43 @@ function open(cfg, options = {}) {
     if (!over) setImmediate(() => void next(r))
   }
   const lasting = i => ['you', 'role', 'event'].includes(i.kind) && !i.writing && !i.live
+  // An earlier file that couldn't be read or moved is never written over.
+  const sealed = new Set()
+  function shelve(r) {
+    const sizes = r.thread.map(i => Buffer.byteLength(JSON.stringify(i)))
+    let items = sizes.length, bytes = sizes.reduce((a, b) => a + b, 0), n = 0
+    if (items <= KEPT_TALK.items && bytes <= KEPT_TALK.bytes) return
+    while (n < sizes.length - 1 && !r.thread[n].queued && !r.thread[n].writing && (items > KEPT_TALK.items / 2 || bytes > KEPT_TALK.bytes / 2)) { bytes -= sizes[n++]; items-- }
+    const old = r.thread.slice(0, n).filter(i => lasting(i) && i.event !== 'shelved')
+    for (const i of old) records.append(file(r.name, 'conversation-earlier.jsonl'), i)
+    r.thread = [{ at: iso(), kind: 'event', event: 'shelved' }, ...r.thread.slice(n)]
+  }
   function save(r) {
-    try { storage?.(); writeJson(file(r.name, 'conversation.json'), { version: 1, 
+    try { if (!sealed.has(r.name)) shelve(r) } catch { /* all of it stays here */ }
+    try {
+      need(!sealed.has(r.name))
+      storage?.()
+      writeJson(file(r.name, 'conversation.json'), { version: 1, at: o.now().getTime(), 
       // One still waiting when the app closes was never sent, and says so next time.
-      thread: r.thread.filter(lasting).map(({ queued, ...i }) => queued ? { ...i, unsent: true } : i) }) } catch { /* shown for as long as the app is open */ }
+      thread: r.thread.filter(lasting).map(({ queued, ...i }) => queued ? { ...i, unsent: true } : i) })
+      r.unsaved = false
+    } catch {
+      if (!r.unsaved) push(r, { kind: 'event', event: 'unsaved' })
+      r.unsaved = true
+    }
   }
   function restored(name) {
-    const saved = talk && readJson(file(name, 'conversation.json'))
-    return saved?.version === 1 && Array.isArray(saved.thread) ? saved.thread.filter(i => i && lasting(i) &&
-      (i.kind === 'event' ? typeof i.event === 'string' : typeof i.text === 'string') && typeof i.at === 'string') : []
+    if (!talk) return []
+    const path = file(name, 'conversation.json')
+    let saved
+    try { saved = records.readJson(path) } catch (error) { if (error.code === 'ENOENT') return [] }
+    if (saved?.version !== 1 || !Array.isArray(saved.thread)) {
+      // Set aside and never written over: it may be all that is left of what was said.
+      try { fs.renameSync(path, file(name, `conversation-unread-${o.now().getTime()}.json`)) } catch { sealed.add(name) }
+      return [{ at: iso(), kind: 'event', event: 'unread' }]
+    }
+    return saved.thread.filter(i => i && lasting(i) &&
+      (i.kind === 'event' ? typeof i.event === 'string' : typeof i.text === 'string') && typeof i.at === 'string')
   }
   // The oldest message still waiting, once the role can take it.
   function next(r) {
@@ -956,8 +1002,8 @@ function open(cfg, options = {}) {
       if (!hosted || (r.hosted?.active && !r.hosted.invalid && !closed)) {
         fs.rmSync(file(r.name, 'interrupted.json'), { force: true })
         r.interrupted = undefined
-        // It remembers nothing said above, and the page must not suggest it does.
-        if (talk && !resume && r.thread.some(lasting)) push(r, { kind: 'event', event: 'fresh' })
+        // A new session knows nothing said above, so its first message carries it.
+        if (talk) r.recall = !resume
         if (!hosted && !resume) r.earlier = false
       }
     }
@@ -1240,11 +1286,17 @@ function open(cfg, options = {}) {
         const pin = addressed || (hosted && !local)
         if (pin && !seatCurrent()) return { refused: 'identity' }
         const topic = scoped ? Object.freeze({workKey:request.workKey, conversation:request.conversation}) : undefined
-        const out = await s.send(request.text, pin ? current : undefined, undefined,
+        const earlier = talk && r.recall ? recall(r.thread, title(r.name)) : undefined
+        const out = await s.send((earlier?.text ?? '') + request.text, pin ? current : undefined, undefined,
           identity => r.sup === s && (identity === 'bound') === !local && same(now()), scoped ? verifyWork : undefined, topic)
+        if (out.ok) {
+          r.recall = false
+          if (earlier) push(r, { kind: 'event', event: earlier.whole ? 'recalled' : 'recalled-part' })
+        }
         if (out.ok && request.waited) {
-          delete request.waited.queued
-          r.thread = [...r.thread.filter(i => i !== request.waited), Object.assign(request.waited, { at: iso() })]
+          const { queued, ...sent } = request.waited
+          r.thread.splice(r.thread.indexOf(request.waited), 1)
+          push(r, { ...sent, at: iso() })
         } else if (out.ok) push(r, { kind: 'you', text: request.text, ...(topic ? {topic} : {}) })
         if (out.ok && talk) save(r)
         changed()
@@ -1381,9 +1433,10 @@ function open(cfg, options = {}) {
   }
 
   function view() {
-    const names = [...roster.list.map(x => x.name), ...[...roles.keys()].filter(n => !listed(n))]
+    const known = ['ready', 'none'].includes(roster.state)
+    const names = [...new Set([...(talk && known ? Object.keys(TALKERS) : []), ...roster.list.map(x => x.name), ...roles.keys()])]
     return {
-      state: roster.state, login: simulated ? 'offline' : 'shared',
+      state: talk && known ? 'ready' : roster.state, login: simulated ? 'offline' : 'shared',
       roles: names.map(name => {
         const r = role(name), l = listed(name), p = present(r, l, standing(r, l))
         const crew = reviewsShown(r)
@@ -1391,7 +1444,7 @@ function open(cfg, options = {}) {
         // Never pass binding IDs, pending claims or stale labels to the page.
         // A holder known to have ended, or read before ours was verified, is unknown.
         const outdated = p.running && (p.notice === 'ended' || (r.sup?.identity === 'bound' && !(read > (r.needs ?? 0))))
-        const assignment = roster.state !== 'ready' || !l || outdated ? 'unknown'
+        const assignment = talk && known && !l && !p.running ? 'vacant' : roster.state !== 'ready' || !l || outdated ? 'unknown'
           : l.holder ? { harness: l.holder.harness, label: l.holder.label } : 'vacant'
         const matches = roster.state === 'ready' && r.sup?.matchesHolder?.(l?.holder, l?.id)
         const holding = matches ? l.holder.since : undefined
@@ -1494,10 +1547,10 @@ function serve(journal, handle, broadcast, quit, hosting, pinMessage) {
   handle('crew-cancel-check', (sender, id) => host.cancelCheck(id, sender))
   handle('crew-act', async (sender, { waited, ...request } = {}) => {
     // Writing to a role that isn't running is what starts it. Every other press is the host's alone.
-    if (hosting?.open && ['send', 'start', 'resume'].includes(request?.action)) {
+    if (hosting?.open && ['send', 'start', 'resume', 'new', 'retry'].includes(request?.action)) {
       const seat = host.view().roles.find(r => r.name === request.role)
       if (!seat?.running || (seat.notice === 'claim' && request.action !== 'send')) {
-        if (seat && !(await hosting.open(sender, request.role))) return { refused: 'state' }
+        if (seat && !(await hosting.open(sender, request.role, request.action === 'new'))) return { refused: 'state' }
         if (request.action !== 'send') return { ok: true }
       }
     }

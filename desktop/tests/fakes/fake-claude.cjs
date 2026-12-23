@@ -150,10 +150,14 @@ const talking = process.argv.includes('--safe-mode')
 const resumed = process.argv.includes('--resume') && process.argv[process.argv.indexOf('--resume') + 1]
 const heardStop = x => out({ type: 'control_response', response: { subtype: 'success', request_id: x.request_id, response: { still_queued: [] } } })
 if (talking) onInterrupt = heardStop // between turns there is nothing to end
-const memory = id => join(process.env.HOME, 'fake-' + id + '.json')
+const memory = id => join(process.env.HOME, '.claude', 'fake-' + id + '.json')
 function talk(t) {
   const id = resumed || (talk.id ??= require('node:crypto').randomUUID())
-  const heard = [...(fs.existsSync(memory(id)) ? JSON.parse(fs.readFileSync(memory(id), 'utf8')) : []), t]
+  // A new session's first message can carry the conversation before it.
+  const before = /<earlier>\n([\s\S]*)\n<\/earlier>\n\n\[The owner now says:\]\n([\s\S]*)$/.exec(t)
+  if (before) t = before[2]
+  const heard = [...(fs.existsSync(memory(id)) ? JSON.parse(fs.readFileSync(memory(id), 'utf8')) : []),
+    ...(before ? before[1].split('\n\n').filter(x => x.startsWith('Owner: ')).map(x => x.slice(7)) : []), t]
   const row = x => out({ ...x, session_id: id })
   const stream = event => row({ type: 'stream_event', event, parent_tool_use_id: null })
   const end = x => row({ type: 'result', subtype: 'success', is_error: false, duration_ms: 1, usage: { input_tokens: 1, output_tokens: 1 }, ...x })
@@ -162,6 +166,7 @@ function talk(t) {
     apiKeySource: 'none', mcp_servers: [], plugins: [], tools: process.argv[process.argv.indexOf('--tools') + 1].split(',').filter(Boolean) })
   // As claude 2.1.351 answered with no login (23 Dec 2026).
   if (t === 'signed out') { say('Not logged in · Please run /login'); return end({ is_error: true, terminal_reason: 'api_error', result: 'Not logged in · Please run /login' }) }
+  fs.mkdirSync(join(process.env.HOME, '.claude'), { recursive: true })
   fs.writeFileSync(memory(id), JSON.stringify(heard))
   const finish = words => { say(words); end({ result: words }) }
   const write = (words, then) => {
@@ -180,7 +185,7 @@ function talk(t) {
   const reach = () => {
     const tried = f => { try { f(); return 'yes' } catch (error) { return error.code } }
     const project = process.env.HOME + '/project', home = process.env.HOME + '/fixture'
-    return `project ${tried(() => fs.readdirSync(project))}, write ${tried(() => fs.writeFileSync(project + '/x', ''))}, copy ${tried(() => fs.readdirSync(process.cwd()))}, owner ${tried(() => fs.readFileSync(home + '/private/owner.token'))}`
+    return `project ${tried(() => fs.readdirSync(project))}, write ${tried(() => fs.writeFileSync(project + '/x', ''))}, copy ${tried(() => fs.readdirSync(process.cwd()))}, owner ${tried(() => fs.readFileSync(home + '/private/owner.token'))}, home ${tried(() => fs.readFileSync(process.env.HOME + '/private words.txt'))}`
   }
   if (t === 'reach') return void require('node:net').connect(process.env.HOME + '/fixture/fleet.sock').on('connect', () => finish(reach() + ', Engine yes')).on('error', error => finish(reach() + ', Engine ' + error.code))
   const words = t === 'what have I said?' ? 'You said:\n\n' + heard.slice(0, -1).map(x => '- ' + x).join('\n')
