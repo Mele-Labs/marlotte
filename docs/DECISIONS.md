@@ -142,6 +142,7 @@ These are product direction. They do not change a contract, or approve installin
 - First mate asks a quiz before a plan only when the answers would change it. A clear goal goes straight to a plan that lists its assumptions.
 - A plan is short steps to approve, linked to an editable Page that holds the reasoning, sketches and answers.
 - Finished quiz answers become Ship decisions that people and crew can find. Later Voyages follow them and do not ask again.
+- Past decisions can go stale, and the quiz is where that is caught. The owner: "This is where quizzes shine, when building something new, aligning it with past decisions to detect what might possibly be stale". So a settled decision is asked about again only when something suggests it may no longer fit the new work. What counts as a sign, and how the quiz asks, is still to be designed.
 - When crew find something that changes an approved plan, pause the affected steps and ask. Unrelated steps continue.
 
 **Programs catch drift.** "I'm sick of constantly reminding agents that what they're building is not part of the agreed plan or deviates from the plan. There has to be a deterministic way to enforce and check these things." The owner named a Lookout, static analysis, linting and tests, and named build metrics, code modularity, settings and earlier decisions as likely misses. This covers the development of any Ship.
