@@ -20,6 +20,18 @@ fn refusal(op: &str, code: &str) -> Value {
     said.as_object_mut().unwrap().remove("result");
     said
 }
+/// An Engine from before places: it refuses version 3 of the list, then answers version 1.
+fn without_places(then: Value) -> impl Fn() -> Value + Send + 'static {
+    let first = std::sync::atomic::AtomicBool::new(true);
+    move || {
+        if !first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            return then.clone();
+        }
+        let mut said = refusal("pages.list", "unknown_op");
+        said["receipt"]["v"] = json!(3);
+        said
+    }
+}
 fn edit() -> PageChange {
     serde_json::from_value(json!({
         "kind": "edit", "page": "pg_a", "base": 1, "title": "Plan",
@@ -116,7 +128,11 @@ async fn a_refusal_is_a_code_and_an_engine_without_pages_is_named() {
 
     let base = Base::new();
     let host = owner(&base);
-    stand_in(&base.home(), || refusal("pages.list", "unknown_op"));
+    // The refusal of version 1 is the one that says there are no Pages at all.
+    stand_in(
+        &base.home(),
+        without_places(refusal("pages.list", "unknown_op")),
+    );
     assert_eq!(host.list_pages(None).await, Err(PageError::Unsupported));
 }
 
@@ -175,4 +191,139 @@ async fn nothing_is_sent_without_an_engine_an_enrollment_or_a_plain_edit() {
         Err(PageError::Unavailable)
     );
     assert!(asked.lock().unwrap().is_empty());
+}
+
+fn arrangement(number: u64, kind: &str, archived: bool) -> Value {
+    let mut place = json!({ "kind": kind });
+    if kind != "ship" {
+        place["id"] = json!("tides");
+    }
+    json!({ "number": number, "place": place, "archived": archived, "by": "person:owner", "at": "2026-12-23T00:00:00Z" })
+}
+fn to_tides() -> ArrangeChange {
+    serde_json::from_value(json!({ "kind": "move", "place": { "kind": "voyage", "id": "tides" } }))
+        .unwrap()
+}
+
+/// What a change made from number 1 becomes when the Engine says `said`.
+async fn arrange(change: ArrangeChange, said: Value) -> Result<PageArranged, PageError> {
+    let base = Base::new();
+    let host = owner(&base);
+    stand_in(&base.home(), move || said.clone());
+    host.arrange_page("pg_a".into(), 1, change, "k-1".into())
+        .await
+}
+fn arranged(now: Value) -> Value {
+    reply(
+        "pages.arrange",
+        json!({ "id": "rc_9", "page": "pg_a", "arrangement": now }),
+    )
+}
+
+#[tokio::test]
+async fn a_page_is_moved_or_archived_only_when_the_engine_says_so() {
+    let moved = arrange(to_tides(), arranged(arrangement(2, "voyage", false))).await;
+    assert_eq!(moved.unwrap().arrangement.number, 2);
+    // It was there already.
+    assert!(
+        arrange(to_tides(), arranged(arrangement(1, "voyage", false)))
+            .await
+            .is_ok()
+    );
+    let archive = ArrangeChange::Archive {};
+    assert!(
+        arrange(archive.clone(), arranged(arrangement(2, "ship", true)))
+            .await
+            .is_ok()
+    );
+    let mut other_page = arranged(arrangement(2, "voyage", false));
+    other_page["result"]["page"] = json!("pg_b");
+    for (change, said) in [
+        (to_tides(), other_page),
+        (to_tides(), arranged(arrangement(2, "mission", false))),
+        (to_tides(), arranged(arrangement(3, "voyage", false))),
+        (archive, arranged(arrangement(2, "ship", false))),
+        (
+            ArrangeChange::Unarchive {},
+            arranged(arrangement(2, "ship", true)),
+        ),
+        (to_tides(), json!("no reply")),
+    ] {
+        assert_eq!(
+            arrange(change, said.clone()).await,
+            Err(PageError::Unknown),
+            "{said}"
+        );
+    }
+    assert_eq!(
+        arrange(to_tides(), refusal("pages.arrange", "unknown_op")).await,
+        Err(PageError::Unsupported)
+    );
+    assert_eq!(
+        arrange(to_tides(), refusal("pages.arrange", "not_found")).await,
+        Err(PageError::Refused {
+            code: ErrorCode::NotFound
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_move_from_an_older_number_is_told_what_holds() {
+    let mut said = arranged(arrangement(4, "mission", false));
+    said["result"]["conflict"] =
+        json!({ "base": arrangement(1, "ship", false), "proposed": to_tides() });
+    let kept = arrange(to_tides(), said.clone()).await.unwrap();
+    assert_eq!(
+        (kept.arrangement.number, kept.conflict.is_some()),
+        (4, true)
+    );
+    said["result"]["conflict"]["proposed"] = json!({ "kind": "archive" });
+    assert_eq!(arrange(to_tides(), said).await, Err(PageError::Unknown));
+}
+
+#[tokio::test]
+async fn the_list_has_places_where_the_engine_holds_them_and_is_whole_where_it_does_not() {
+    let base = Base::new();
+    let host = owner(&base);
+    let row = json!({ "page": "pg_a", "title": "Plan", "revision": 1, "saved_by": "person:owner",
+        "saved_at": "2026-12-23T00:00:00Z", "arrangement": arrangement(2, "voyage", true) });
+    let listing = json!({ "pages": [row], "next_before": null });
+    let asked = stand_in(&base.home(), move || {
+        let mut said = reply("pages.list", listing.clone());
+        said["receipt"]["v"] = json!(3);
+        said
+    });
+    match host.list_pages(None).await.unwrap() {
+        ListedPages::Placed(list) => assert_eq!(list.pages[0].arrangement.number, 2),
+        plain => panic!("{plain:?}"),
+    }
+    let call = asked.lock().unwrap()[0].clone();
+    assert_eq!(
+        (&call["v"], &call["input"]["archived"]),
+        (&json!(3), &json!("include"))
+    );
+}
+
+#[tokio::test]
+async fn an_engine_without_places_still_lists_its_pages() {
+    let base = Base::new();
+    let host = owner(&base);
+    let asked = stand_in(
+        &base.home(),
+        without_places(reply(
+            "pages.list",
+            json!({ "pages": [], "next_before": null }),
+        )),
+    );
+    assert!(matches!(
+        host.list_pages(None).await,
+        Ok(ListedPages::Plain(_))
+    ));
+    let versions: Vec<Value> = asked
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|c| c["v"].clone())
+        .collect();
+    assert_eq!(versions, [3, 1]);
 }

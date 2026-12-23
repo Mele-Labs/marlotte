@@ -3,8 +3,10 @@
 //! a Ship or a credential, and nothing here shares a Page or restores one.
 use super::DesktopHost;
 use marlotte_engine_api::{
-    Call, CallerKind, ErrorCode, Operation, PageChange, PageList, PageListing, PageRead,
-    PageReceipt, PageSave, PageVersion, PagesList, PagesRead, PagesSave, Reply, Via,
+    ArchivedPages, ArrangeChange, Call, CallerKind, ErrorCode, Operation, PageArrange,
+    PageArranged, PageChange, PageList, PageListV3, PageListing, PageListingV3, PageRead,
+    PageReceipt, PageSave, PageVersion, PagesArrange, PagesList, PagesListV3, PagesRead, PagesSave,
+    Reply, Via,
 };
 use marlotte_engine_client::ClientError;
 use serde::Serialize;
@@ -27,15 +29,62 @@ pub enum PageError {
     Unknown,
 }
 
+/// One page of the list, as this Engine can give it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum ListedPages {
+    /// With where each Page belongs, archived ones included.
+    Placed(PageListingV3),
+    /// From an Engine whose Pages have no places.
+    Plain(PageListing),
+}
+
 impl DesktopHost {
     /// One page of the list, newest first. `before` is the last reply's `next_before`.
-    pub async fn list_pages(&self, before: Option<String>) -> Result<PageListing, PageError> {
+    pub async fn list_pages(&self, before: Option<String>) -> Result<ListedPages, PageError> {
+        let placed = self
+            .read_page_op::<PagesListV3>(PageListV3 {
+                ship: self.app.ship.clone(),
+                limit: Some(PageList::MAX_LIMIT),
+                before: before.clone(),
+                place: None,
+                archived: ArchivedPages::Include,
+            })
+            .await;
+        if !matches!(placed, Err(PageError::Unsupported)) {
+            return placed.map(ListedPages::Placed);
+        }
         self.read_page_op::<PagesList>(PageList {
             ship: self.app.ship.clone(),
             limit: Some(PageList::MAX_LIMIT),
             before,
         })
         .await
+        .map(ListedPages::Plain)
+    }
+
+    /// Moves, archives or unarchives a Page from the arrangement numbered `base`. An answer with a
+    /// conflict changed nothing.
+    pub async fn arrange_page(
+        &self,
+        page: String,
+        base: u64,
+        change: ArrangeChange,
+        key: String,
+    ) -> Result<PageArranged, PageError> {
+        let input = PageArrange {
+            ship: self.app.ship.clone(),
+            page,
+            base,
+            change,
+        };
+        self.verify().map_err(|_| PageError::Unavailable)?;
+        let arranged = self.send_page::<PagesArrange>(&input, Some(key)).await?;
+        if holds(&arranged, &input) {
+            Ok(arranged)
+        } else {
+            Err(PageError::Unknown)
+        }
     }
 
     pub async fn read_page(
@@ -174,6 +223,24 @@ fn answers(receipt: &PageReceipt, input: &PageSave) -> bool {
                 && conflict.current.revision != base
         }
     }
+}
+
+/// Whether the answer is for this change: the Page now as asked, or a conflict that names it.
+fn holds(arranged: &PageArranged, input: &PageArrange) -> bool {
+    let now = &arranged.arrangement;
+    arranged.page == input.page
+        && match &arranged.conflict {
+            Some(conflict) => conflict.proposed == input.change && now.number != input.base,
+            // Asking for what already held records nothing and keeps its number.
+            None => {
+                (now.number == input.base || input.base.checked_add(1) == Some(now.number))
+                    && match &input.change {
+                        ArrangeChange::Move { place } => now.place == *place,
+                        ArrangeChange::Archive {} => now.archived,
+                        ArrangeChange::Unarchive {} => !now.archived,
+                    }
+            }
+        }
 }
 
 #[cfg(test)]

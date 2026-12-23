@@ -6,7 +6,7 @@ mod release;
 mod roots;
 mod structure;
 use super::{threads::outbox::Store, Approvals, Outcome, Session, Start};
-pub use pages::PageError;
+pub use pages::{ListedPages, PageError};
 pub use release::HolderError;
 use std::{path::Path, sync::Arc};
 

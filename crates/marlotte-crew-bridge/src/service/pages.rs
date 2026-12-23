@@ -1,8 +1,8 @@
-//! `listPages`, `readPage` and `savePage`, in the Engine's field names. Every result has a
+//! `listPages`, `readPage`, `savePage` and `arrangePage`, in the Engine's field names. Every result has a
 //! `state`. JS names a Page, text and an idempotency key. The Ship and the owner stay here.
 use super::{fault, NativeCrew};
-use marlotte_approvals::hosted::session::desktop::PageError;
-use marlotte_engine_api::PageChange;
+use marlotte_approvals::hosted::session::desktop::{ListedPages, PageError};
+use marlotte_engine_api::{ArrangeChange, PageChange};
 use napi_derive::napi;
 use serde_json::{json, Value};
 
@@ -11,10 +11,15 @@ fn invalid<T>(_: T) -> napi::Error {
 }
 
 /// The Engine's own key rule, checked here so that a bad key is never an unknown outcome.
-fn checked(change: &str, key: &str) -> napi::Result<PageChange> {
+fn plain(key: &str) -> napi::Result<()> {
     if key.is_empty() || key.len() > 128 || !key.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(invalid(()));
     }
+    Ok(())
+}
+
+fn checked(change: &str, key: &str) -> napi::Result<PageChange> {
+    plain(key)?;
     match serde_json::from_str(change).map_err(invalid)? {
         change @ (PageChange::Create { .. } | PageChange::Edit { .. }) => Ok(change),
         _ => Err(invalid(())),
@@ -30,12 +35,12 @@ fn told<T>(read: Result<T, PageError>, ok: impl FnOnce(T) -> Value) -> napi::Res
 
 #[napi]
 impl NativeCrew {
-    /// `{state: "ok", list}`, or `{state: "unavailable" | "unsupported" | "refused"}`.
+    /// `{state: "ok", list, places}`, where `places` says whether each row has its arrangement, or `{state: "unavailable" | "unsupported" | "refused"}`.
     #[napi]
     pub async fn list_pages(&self, before: Option<String>) -> napi::Result<Value> {
         told(
             self.host.list_pages(before).await,
-            |list| json!({ "state": "ok", "list": list }),
+            |list| json!({ "state": "ok", "places": matches!(list, ListedPages::Placed(_)), "list": list }),
         )
     }
 
@@ -70,6 +75,34 @@ impl NativeCrew {
             };
             json!({ "state": state, "receipt": receipt })
         })
+    }
+
+    /// `change` is a `move`, an `archive` or an `unarchive` as JSON text, and `base` the number it
+    /// was made from. Resolves to `{state: "arranged" | "conflict", arrangement}`, or as `savePage`.
+    #[napi]
+    pub async fn arrange_page(
+        &self,
+        page: String,
+        base: f64,
+        change: String,
+        key: String,
+    ) -> napi::Result<Value> {
+        plain(&key)?;
+        let change: ArrangeChange = serde_json::from_str(&change).map_err(invalid)?;
+        if base.fract() != 0.0 || !(0.0..=9007199254740991.0).contains(&base) {
+            return Err(invalid(()));
+        }
+        told(
+            self.host.arrange_page(page, base as u64, change, key).await,
+            |now| {
+                let state = if now.conflict.is_some() {
+                    "conflict"
+                } else {
+                    "arranged"
+                };
+                json!({ "state": state, "arrangement": now.arrangement })
+            },
+        )
     }
 }
 
