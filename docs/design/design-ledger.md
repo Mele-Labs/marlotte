@@ -84,6 +84,15 @@ Every entry has these fields:
 | 27 | `sitting-build-now` | amendment | approved | Nothing (V-04's consultation view is a step-5 source; `desktop-target` does not cover it) | Owner ruling to First mate, 17 Dec 2026, recorded in the Engine on Voyage `desktop-sitting`, seq 362 |
 | 27 | `sitting-shortcut` | amendment | approved | `needs-you-shortcut` (v25), outside the Voyage overview only | Owner ruling to First mate, 17 Dec 2026, recorded in the Engine on Voyage `desktop-sitting`, seq 365 |
 | 27 | `needs-you-oldest-first` | amendment | approved | `needs-you-top-band` (v25)'s "the decision blocking the most work", until the Engine records what each decision blocks | Owner ruling to First mate, 17 Dec 2026, recorded in the Engine on Voyage `desktop-sitting`, seq 366 |
+| 28 | `home-briefing` | amendment | approved | `desktop-target` (v26)'s Ship study as the source for Home's content | Owner, UX Principal session, 17 Dec 2026 |
+| 28 | `voyage-overview-briefing` | amendment | approved | `needs-you-top-band` (v25)'s placement and inline answer on the overview; `desktop-overview-panels` (v26)'s left column | Owner, UX Principal session, 17 Dec 2026 |
+| 28 | `step-acceptance-page` | amendment | approved | Nothing | Owner, UX Principal session, 17 Dec 2026 |
+| 28 | `status-glyphs` | amendment | approved | Nothing approved; the rail builder's uncited "Open" glyph ruling is withdrawn | Owner, UX Principal session, 17 Dec 2026, on the UX Principal's table |
+| 28 | `desk-layout-details` | amendment | approved | Nothing approved | Owner, UX Principal session, 17 Dec 2026 |
+| 29 | `crew-in-rail` | amendment | open | Nothing (settles the open item "Crew in the rail" for hosted roles) | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, not yet approved by the owner |
+| 29 | `crew-conversation` | amendment | open | Nothing | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, not yet approved by the owner |
+| 29 | `crew-permission-in-conversation` | amendment | open | Nothing | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, not yet approved by the owner |
+| 29 | `quit-with-crew-working` | amendment | open | Nothing | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, not yet approved by the owner |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -712,6 +721,7 @@ The UX Principal's additions:
 - Opening the Sitting with ⌘⇧D chooses its first open decision and moves focus to that decision's first option, or to its words field when it has no options.
 - When nothing waits there is no Sitting, so ⌘⇧D opens the open Voyage's overview with focus on the "Nothing needs you" line.
 - With no Voyage open, ⌘⇧D opens the Voyage last opened: its Sitting if something waits there, otherwise its overview with focus on "Nothing needs you". Choosing the Voyage whose decision has waited longest waits on the Engine listing what waits in each Voyage, since `voyage.list` carries no waiting count; First mate is briefing Architecture.
+- On Home, when only acceptances wait anywhere in the Ship, ⌘⇧D opens the oldest one's Review page, as [`home-briefing`](#home-briefing) says (version 28). Finding the oldest across Voyages waits on the same Engine listing of what waits in each Voyage.
 - When no Voyage has ever been opened, ⌘⇧D shows a short "Nothing needs you" line where the owner is, announced politely to screen readers. It moves no focus and goes nowhere.
 - Before pull request B builds the Sitting, ⌘⇧D outside the overview opens the open Voyage's overview and moves focus to the band, as on the overview. With no Voyage open, the two rules above apply, with the overview in place of the Sitting.
 
@@ -724,6 +734,221 @@ When several decisions wait, the Needs you band answers inline the one that has 
 The UX Principal's addition: the Sitting's list follows the same order, so the band's top decision is the Sitting's first.
 
 Not built yet: the four amendments.
+
+## The briefing (version 28)
+
+The owner agreed the Inspector's direction on 17 Dec 2026 in the UX Principal session: "This is feedback from Codex acting as Inspector, and I agree with the direction." Home is First mate's briefing. A Voyage shows its objective, plan, activity and outcomes. Below Deck holds the detail. First mate owns the narrative and the Engine owns the facts. First mate accepts routine work, and consequential work asks the owner.
+
+On the first round of mocks the owner wrote: "I should know in 10 seconds of looking at home where I'm needing and what's being worked on". They also asked that content start at the same point on every page. Before recording, they asked for one more round on "the finer details around a User Experience". On that round's renders the UX Principal asked: "Can I record this Home, Voyage page and acceptance page layout, with the glyph table, as the approved direction (ledger v28)?" The owner answered "Yes, record v28".
+
+Everything below is the UX Principal's translation of that direction into the established design language, which the owner approved as a whole. The references are the `v28-*` renders in [references/desktop/](references/desktop/). They are simulated captures of the mock and carry no approval of their sample data. How to build to these entries is in [desktop-composition.md](desktop-composition.md#home-and-voyage-briefing-version-28).
+
+### `home-briefing`
+
+Home is First mate's briefing. From the top:
+
+1. The eyebrow "What we're building", the mission as the title, and one line of what it is for.
+2. First mate's byline. It holds the one sentence First mate wrote at its last milestone. Under it, a quieter line gives "First mate", the time and a link to the Voyage it is about.
+3. **Needs you.** Every decision and acceptance waiting on the owner across the Ship, oldest first, with its count. It has no keycap: on Home ⌘⇧D opens the Sitting, as [`sitting-shortcut`](#sitting-shortcut) says. If only acceptances wait anywhere in the Ship, ⌘⇧D on Home opens the oldest one's Review page, since acceptances are answered there, not in the Sitting. Its count chip is neutral, as every count chip is. Each row has the diamond, the question, and a line with the Voyage, since when and First mate's recommendation, or "No recommendation from First mate". Each row ends with Open, which is primary on the first row. When nothing waits, one line reads "Nothing needs you. The crew will ask here when something does."
+4. **Underway.** The steps the crew is on now. Each row has the holder, the status glyph with the step, the Voyage and since when. Below 768 pt the step goes on line 1, and the holder and Voyage on line 2.
+5. A foot with "Up next" and "Since you looked", their labels in one column.
+6. "Ask First mate anything…" at the foot of the page.
+
+The byline is First mate's recorded words. Everything else is live from the Engine.
+
+- When the Engine records a change to the plan or to Needs you after First mate's sentence, a line with the clock glyph reads "First mate wrote this before the latest change. Everything below is live." The Voyage overview uses the same trigger and line.
+- Copy names a Voyage as the rail does, and the byline links the Voyage's name alone.
+- A routine step that First mate accepts leaves Home. It is counted under Since you looked. Until A-011 is accepted this waits: see [`step-acceptance-page`](#step-acceptance-page).
+- A Mission stays a group of Voyages.
+- Each part shows only once the Engine records what it needs. The app never writes the narrative.
+
+It supersedes `desktop-target`'s Ship study as the source for Home's content. The Ship study still governs Home's rail and top row, through [`desktop-navigation`](#desktop-navigation) and [`ship-switcher`](#ship-switcher).
+
+### `voyage-overview-briefing`
+
+The Voyage overview opens the same way as Home: the eyebrow "Voyage", the title, the objective in one line, and First mate's byline. The byline is one short sentence, such as "On track.", followed by "First mate" and the time. Then come two columns within `--desk-overview`, 1120 pt: a wider left column and a right column of at least 360 pt, 40 pt apart. In a window narrower than 1200 pt they stack as one column in this order: Needs you, the plan, Outcomes so far, Decided, so the live plan comes before the history.
+
+| Left | Right |
+|---|---|
+| Needs you for this Voyage: Home's rows, without the Voyage's name | The plan: every step, its number, title and holder, and a status glyph with its words |
+| "Outcomes so far": what each accepted step delivered, with the step | The words name how long a running step has run ("In progress · since 10:20") and who accepted a done one ("Accepted by First mate", "Accepted by you", "Done · First mate will accept"; the First mate words wait for A-011) |
+| "Decided": the owner's recorded rulings, with the date, and no status glyph | "Full history in Below Deck" closes it |
+
+- There is no separate Underway list on the Voyage page. The plan carries it, so a blocked step says what it waits on once.
+- Plan rows have no box. Only the waiting decision's words, "Needs you", use `--attention`.
+- When nothing waits, the left column's first line reads "Nothing needs you in this Voyage."
+- Open on a Needs you row opens the place where that item is answered. A finished step's acceptance opens its Review page ([`step-acceptance-page`](#step-acceptance-page)). Any other decision opens the Sitting on it ([`sitting-in-rail`](#sitting-in-rail)).
+- ⌘⇧D on the overview moves focus to the first Open.
+
+This supersedes two parts of [`needs-you-top-band`](#needs-you-top-band) on the overview: its place as a full-width band under the meta line, and its inline answer. It also supersedes [`desktop-overview-panels`](#desktop-overview-panels)' left column, which was First mate's handoff as the briefing. The full plan stands. So do [`needs-you-oldest-first`](#needs-you-oldest-first), the Sitting and [`sitting-shortcut`](#sitting-shortcut).
+
+### `step-acceptance-page`
+
+A finished step that asks the owner to accept it has its own page. It is consequential work, so it asks; routine work First mate accepts. The delegation modes are A-011's, proposed in pull request 45. Until A-011 is accepted, no step is accepted by First mate: every finished step asks the owner, and "Accepted by First mate", "Done · First mate will accept", the dashed ring for it and Since you looked stay out. The dashed ring for Reported done stays. The v28 references show the state after A-011 is accepted.
+
+The page sits in the same frame as every page, with no card. Its path is Ship / Voyage / Review. From the top:
+
+1. The eyebrow "Needs you · waiting since" and the time, with the diamond.
+2. The question as the title: Accept "step"?
+3. One line on what the step does.
+4. The byline "First mate · finished" and the time.
+5. A plain list: Why you're asked, What it allows, Main risk, Undo, If you wait, and Checked, which also says what the checks do not cover.
+6. A disclosure, "Evidence and checks".
+7. "Your answer". Accept carries "Recommended" when First mate recommends it. Send back is the other option. Each says what follows.
+8. "Or in your words".
+9. Record answer with ⌘↵. It stays visible at the foot while the page scrolls.
+
+Record answer works once Accept is chosen or words are typed. Send back needs words: until they are typed, a hint beside the button reads "Say what should change."
+
+Accept's line reads "The step counts as done and what it allows goes live." Send back's line reads "Tell First mate what should change. The step stays open." Neither names a merge: not every step is one.
+
+Once the Engine confirms the answer, the inputs lock and a line takes focus (it has `tabindex="-1"`):
+
+- after Accept: "Accepted at" the time;
+- after Send back: "Sent back at" the time, then "First mate has your words.";
+- after words alone: "Recorded at" the time, then "First mate will reply here."
+
+A follow-up such as a merge is added to the line only when the Engine records it. Each line carries a Receipt link. The line shows the Engine's outcome, never one the app assumes. It supersedes nothing.
+
+### `status-glyphs`
+
+One set of 12 pt status glyphs everywhere a status shows: the rail, Home, the plan and the Sitting. Each has an accessible name. Colour never carries a status alone. Glyphs top-align with the first line of text beside them.
+
+| State | Glyph | Colour |
+|---|---|---|
+| Not started | Empty ring | Muted |
+| Running | Filled dot in a faint ring | Ink |
+| Waiting on a decision | Diamond with a mark. The only glyph in this colour, including the Sitting's waiting rows | `--attention` |
+| Done and accepted | Ring with a check | Success |
+| Done, First mate will accept (once A-011 is accepted) | Dashed ring with a check | Success |
+| Reported done: the plan says done, and no acceptance or passing independent check is recorded | Dashed ring with a check | Success |
+| Blocked | Ring with a slash | Muted |
+| On hold | Ring with two bars | Muted |
+| Failed | Ring with a cross | `--failure` |
+| Stale: the Engine recorded a change after First mate's sentence | Ring with clock hands | Muted |
+
+- A finished step waiting on the owner's acceptance takes the diamond, not the dashed ring.
+- A glyph shows only a state the Engine records. An `open` Voyage in the rail shows no glyph, as today, until `voyage.list` records whether it has started; then it shows Running or Not started. The rail's words are Running, Needs you, On hold, Not started, Done and Archived.
+- In the rail the glyph sits in the same slot on every Voyage row.
+- The calm "Nothing needs you" line, Decided rows and the acceptance page's Checked line are not step statuses and take no status glyph. Outcomes so far keeps the accepted glyph, since each line is an accepted step.
+
+It supersedes nothing approved. Mocks 1 to 3.1, V-04 and the rail builder's composition note drew glyphs, but no ruling fixed them. First mate asked for this table to be recorded here. It rests on the UX Principal's table, which the owner approved with v28, and on no owner ruling about any one glyph. The rail builder's citation of an owner ruling on an "Open" glyph has no source and is withdrawn.
+
+### `desk-layout-details`
+
+| Where | What holds |
+|---|---|
+| Every page | Content starts at the same point: `--desk-top` below the top row and `--desk-pad` from the rail, left-aligned at `--desk-width`, or `--desk-overview` on the overview. Sections step down by `--desk-top`, and every section heading has the same size and the same space above it. One type scale, nothing below 12 pt |
+| Overlay rail, below 1024 pt | Opening it moves focus to the current item and makes the page behind inert. Escape, the scrim or picking an item closes it and returns focus to the toggle |
+| Rail | The resize grip takes the shared focus ring and the arrow keys. A cut-off title shows in full on hover and focus |
+| Open | Focus lands on the new page's title |
+| Below 768 pt | Every button, input, rail row and toggle is at least 44 pt. The path shortens the Voyage crumb with an ellipsis. Label and value pairs stack |
+
+It supersedes nothing approved.
+
+Not built yet: the five amendments. What each needs from the Engine is in [desktop-composition.md](desktop-composition.md#what-the-briefing-needs-from-the-engine).
+
+## Crew conversations (version 29)
+
+On 17 Dec 2026 First mate relayed the owner's direction to the UX Principal: "I should be able to interact and talk with any of the crew in the dogfood". The host behind it is in First mate's D3 plan: each role runs as Claude Code, started by Marlotte on this Mac. First mate relayed the hosting ruling the same day: one hosted session per role, each with its own session, worktree and identity, all sharing one provider login. Slice 1 is the live hosted session only, so these entries show nothing beyond what the session itself shows; threads recorded in the Engine come later. Paid sessions have no cap and no usage display for now.
+
+The entries below are the UX Principal's design for that direction. The owner approved them on 17 December 2026, with Always allow as their change, so their status is `accepted`. Always allow waits for Architecture to settle where rules are kept ([UXR-20261217-crew-always-2](reviews/findings.md)); Deny and Allow once can be built now. The references are the `v29-*` renders in [references/desktop/](references/desktop/). They are simulated captures of the mock, and their sample data carries no approval. How to build to these entries is in [desktop-composition.md](desktop-composition.md#crew-conversations-version-29). The independent review that shaped them is [reviews/2026-12-17-crew-conversation-v29.md](reviews/2026-12-17-crew-conversation-v29.md).
+
+Every entry here holds to five rules:
+
+- The page shows the true state. A lost session or an unknown outcome never reads as success.
+- One state drives the header, the rail row and any card. They never disagree.
+- Every permission is answered Deny, Allow once or Always allow. Always allow is never one click: the owner picks how far it reaches, the narrowest choice comes first, and they can see and remove every rule they made.
+- No approval of authority appears in a conversation. Role claims are approved in Needs you (enrollment record §8.10); the conversation only points there.
+- No line of copy claims more than the host enforces.
+
+### `crew-in-rail`
+
+The rail gains a Crew group under Voyages. It has one row per role in the Ship's roster, in roster order. Each row shows the role's portrait, or its initials until the portrait exists ([`crew-and-voyage-art-generation`](#crew-and-voyage-art-generation)), then the name, then a status glyph ([`status-glyphs`](#status-glyphs)) at the right edge, in the same place on every Crew row. The portrait takes the place where a Voyage row has its glyph, so the names line up. The glyph has an accessible name that is the state's words.
+
+| Role state | Glyph | Words |
+|---|---|---|
+| Nobody holds the role, or the session stopped | Empty ring, Muted | Nobody holds this, Stopped |
+| Starting, working or stopping | Running | Starting, Working, Stopping |
+| Live and idle | Idle (v29 addition), Ink 2 | Waiting for your message |
+| A permission or a role claim waits for the owner | Diamond, `--attention` | Waiting on you |
+| Didn't start | Failed, `--failure` | Didn't start |
+| Lost mid-turn, or a stop Marlotte couldn't confirm | Unknown (v29 addition), Ink | Lost, May still be running |
+| Can talk but not act as the role, or interrupted by quit | Blocked, Muted | Doesn't hold the role, Held by another session, Given to another session, Engine not reached, Interrupted |
+
+- With no roster, the group reads "No crew yet". When the crew's sign-in is missing, it reads "Not signed in".
+- The selected row keeps its glyph's own colour. Only the diamond uses `--attention`.
+- After the app reopens, every role the quit sheet listed reads Interrupted until it is resumed or restarted.
+
+**Two glyphs are added to [`status-glyphs`](#status-glyphs)**, open with this entry. Idle is a ring crossed by a short bar, in Ink 2: live, and doing nothing until you write. It has no centre dot, so it can't be read as Running at 1x. Unknown is a ring with a question mark, in Ink: the outcome is unknown. Lost uses Unknown, not Failed, because Marlotte doesn't know the turn failed; Failed stays for what is known to have failed, such as a session that didn't start.
+
+It settles the open item "Crew in the rail" in [desktop-composition.md](desktop-composition.md#open-dont-settle-these-in-code) for roles that the desktop hosts. It needs a roster read from the Engine.
+
+### `crew-conversation`
+
+One page per role. Its path is Ship / Crew / role. It opens the way every page does, with content at the shared start ([`desk-layout-details`](#desk-layout-details)). From the top:
+
+1. A header: the 40 pt portrait, with Stop at the right while the role works; the role's name as the title below it; one line on what the role does.
+2. The state line: glyph, the state in bold, and a muted time ("since 11:20", "at 11:32").
+3. The source line, "Hosted on this Mac" and, when it holds the role, "Architecture since 09:12". When a role notice shows, the line reads "Hosted on this Mac" alone; the notice carries the role's standing. It discloses four rows. Runs: Claude Code on this Mac, started by Marlotte, using your Claude login. Kept: Claude Code keeps this conversation on this Mac; the Engine keeps only what the role records there. Asks you: when it wants a tool its own settings don't already allow; rules it already has may allow some tools without asking. Role: checked when the session starts, when it resumes, and before each message you send.
+4. A role notice when there is one. It is a single box above the thread. Nothing else on the page is boxed but a permission card.
+5. The thread: messages from You and the role, each with its name and time, and quieter tool lines with their times. A running tool line has a spinner and "since".
+6. The composer, "Message" and the role's name, docked at the foot.
+
+The page has two edges. The header, source line, notice and composer start at 0; the role's 20 pt avatar sits there too. Names, message bodies, tool lines and permission cards start at 28. They keep both edges at every width.
+
+The state words are those in the rail table. "Supervised", "online" and "bound" are never used.
+
+| Notice | Says | Action |
+|---|---|---|
+| Claim waiting for you | The session asked to hold the role; until the owner approves, the Engine won't take its work as the role | Go to Needs you |
+| Doesn't hold the role | You can still talk to it; the Engine won't take its work as the role | Ask to hold Architecture |
+| Held by another session | The holder; you can still talk to this one | Move Architecture here |
+| Given to another session | Marlotte stopped this session's turn when the role moved | Move Architecture here |
+| Engine not reached | It can talk but can't record anything, and nothing is saved to send later | Try again |
+| Didn't start | Claude Code stopped before it was ready. Nothing was sent | Try again |
+| May still be running | Marlotte couldn't confirm Claude Code stopped. It sends it nothing more | Try stopping again |
+| Lost | What that turn did is unknown. Nothing was resent. Anything it already wrote stays | Start a new session |
+| Interrupted, after the app reopens | What the role was doing is unknown. Anything it already wrote stays | Resume (primary), Start a new session |
+
+- Messages still send in every state where the session runs. Only the role's work in the Engine is refused.
+- "Ask to hold" and "Move here" each say under the button that the owner confirms in Needs you, and Move here says that the other session stops working as the role. The host claims the role by itself when it starts or resumes unbound; it never claims again after the role moved, until the owner presses Move here.
+- Nobody holds this shows "Nobody holds Architecture." and a primary "Start Architecture". Nothing is queued.
+- Stop reads Stopping, with a live "Stopping Architecture" line, until the process is gone. Then the state is Stopped, the thread ends with the event line "Stopped by you", and Resume (primary) and Start a new session sit under it. A stop that can't confirm the process is gone reads "May still be running", never Stopped, and its event line reads "You pressed Stop". Event lines sit where tool lines do but carry no glyph.
+- The composer is disabled, with the reason as its placeholder, while nobody holds the role, while starting or stopping, after it stopped or may still be running, after didn't start, after lost and after reopen.
+- With no roster the page reads "No crew yet" and offers "Start First mate". With no sign-in it reads "Sign in to talk to the crew" and offers "Sign in to Claude". Neither has an eyebrow.
+
+It supersedes nothing.
+
+### `crew-permission-in-conversation`
+
+When the session wants a tool its settings don't already allow (DP-6), the request appears in the thread as the authority variant of the [action card](components.md#action-card). The card has the role's question ("Architecture asks to run a command"), the time, the exact command or path in mono, and the role's own reason, quoted.
+
+- Its answers are Deny, Allow once and "Always allow…", of equal weight. None is pre-selected and there is no ⌘↵ default.
+- "Always allow…" opens the scope inside the card; it grants nothing yet. The choices are whole words taken from the requested command, narrowest first and selected: "This command only", then "Commands that start with" each longer word prefix of at least two words (`cargo test -p`, `cargo test`). There is no free-text prefix. When the command starts with a shell, interpreter or launcher (`bash`, `sh -c`, `python`, `node`, `env`, `sudo`, `xargs`, `npx`), only "This command only" is offered. Other tools follow the same rule in their own terms: a file edit offers "This file only" or "Files in" its folder, never the worktree root; a fetch offers "This address only" or "Pages on" its site. No choice covers every command or every tool. The rule is for this role only; a muted line, tied to the button, says "For Architecture, from now on, without asking. Remove it under Hosted on this Mac." Back returns to the three answers with nothing granted; Escape does the same.
+- Pressing Always allow disables the choices and shows "Saving rule…". Marlotte's host writes the rule to the role's permission rules in a file the host owns, outside the worktree, so the role can't add rules to itself. If the write fails the card reads "The rule wasn't saved. Nothing was granted." and the three answers return. Once saved, the request runs as for Allow once: "Always allowed at 11:35: commands that start with `cargo test` · sent, waiting for Architecture", then "Always allowed at 11:35: commands that start with `cargo test`" (or ": this command only"), with "Remove this rule" beneath.
+- The source line adds "· 1 rule" (the count) when the role has rules the owner made, and the disclosure lists each under **Allowed**: what, since when (with the date once it isn't today), and Remove. Remove takes the rule out, and the next matching request asks again. The card keeps its history: "Always allowed at 11:35: commands that start with `cargo test`. Rule removed at 11:52." The list reads the rules back from where the host keeps them; it never shows a rule the session isn't using.
+- Where the host keeps rules, whether a new rule or a Remove reaches a running session, and whether the Engine should record a standing rule with a receipt are Architecture's to settle; the host plan (D3) said no always-allow until now and must be amended. The A0 qualification run checks that a rule added and a rule removed each take effect.
+- While it is waiting, the card takes the `--attention` border and the diamond before its question, and the role is Waiting on you in the rail and the header. Once answered, or closed without an answer, the question takes the tool glyph; the outcome line carries its own glyph.
+- Pressing Deny or Allow once disables the answers and shows "Allowing…" or "Denying…". Marlotte's host sends the answer and keeps it; the Engine records nothing for it, so there is no Receipt.
+- Then it reads "Allowed once at 11:35 · sent, waiting for Architecture" until the session takes it, then "Allowed once at" or "Denied at" the time. Focus moves to that line.
+- If the session stops asking first: "Architecture stopped asking. Nothing was granted." If the request changed after it reached the owner: "This request changed after it reached you. Nothing was granted." If the session ended after an Allow, the card reads "Allowed once at 11:35. Outcome unknown." and the Lost notice above says that nothing was resent.
+- Copy never says the owner approved every tool use. The source line says rules the session already has may allow tools without asking.
+- On a phone the waiting card scrolls into view above the composer.
+
+It supersedes nothing.
+
+### `quit-with-crew-working`
+
+Quitting Marlotte asks first, in a sheet, whenever a role is starting, working, waiting on you or has an answer in flight (as the enrollment plan's quit sheet does; enrollment item 20 for what Quit now does). Its title is "Quit Marlotte?". One line says how many of the crew are busy, that quitting stops them now, and that each can be resumed on reopen. It lists each such role with its portrait, name and state words: "Working · since 11:28", or "Waiting on you · since 11:34. Its request closes unanswered." For an answer still in flight: "Allowed once at 11:35, not yet confirmed. Quitting may leave its outcome unknown." Cancel is the default and Escape cancels; both return focus to whatever had it before the sheet. Focus stays in the sheet while it is open. The other button is "Stop crew and quit". When no role is busy, Marlotte quits without asking.
+
+It supersedes nothing.
+
+Settled on 17 Dec 2026, relayed by First mate: the crew uses the owner's own Claude login, a deliberate host option labelled "Using your Claude login", never a silent fallback. The Runs row and the sign-in page say so.
+
+Settled on 17 Dec 2026 by the owner: the source line reads "Hosted on this Mac", not the D3 plan's "Hosted in this desktop". The same day First mate accepted the five places this entry departs from the D3 plan: that label; claims approved in Needs you behind "Go to Needs you"; Interrupted drawn with the Blocked slash; Resume offered after Stop; Lost drawn with the new Unknown glyph. The owner asked for the review's refinements before approving; they are folded in, and the four entries stay open until the owner approves them.
+
+Still open, and not for code to settle: where Always allow rules are kept (Architecture); whether the role-less Conversations route stays in the rail; portraits for roles that have none.
 
 ## Focus validation (version 1)
 

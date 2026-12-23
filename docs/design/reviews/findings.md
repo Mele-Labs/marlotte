@@ -247,3 +247,52 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-pages-21 | Major | Page editor, to-dos: a paste after ticking a to-do puts the old tick back | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
 | UXR-20261223-pages-22 | Minor | Page editor, to-dos: Enter at the start of a done to-do moves its tick | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
 | UXR-20261223-pages-23 | Suggestion | Page editor, to-dos: Enter over a whole done to-do leaves an empty ticked item | open | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261217-briefing-v28-1 | Blocking | A-011 gate and the Reported done ring | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-2 | Blocking | Acceptance page Checked glyph in references | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-3 | Blocking | Voyage overview stacking order | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-4 | Major | Stale line and reference sample times | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-5 | Major | ⌘⇧D on Home with only acceptances waiting | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-6 | Major | Mock rail names "In motion" | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-7 | Major | Accept line copy | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-8 | Major | A-011 gate across entries and references | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-9 | Minor | pt units and diamond name | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-10 | Minor | Neutral chips and outcome glyph in ledger md and JSON | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-11 | Minor | "Inspector" in the Checked sample | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-12 | Minor | Acceptance sticky footer over the textarea | declined | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-13 | Minor | Mock nothing-waiting overview, step 4 | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-14 | Minor | Narrow-window cross-reference and v28 index entries | open | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-15 | Minor | Mock nothing-waiting overview after the step 4 fix | open | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-16 | Minor | sitting-shortcut acceptance-only rule | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-crew-v29-1 | Blocking | Crew source disclosure and state copy overclaim the host | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-2 | Blocking | Role claim approval on the crew conversation page | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-3 | Blocking | Crew permission card outcome credited to the Engine; no unknown state | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-4 | Major | Crew header, rail and card state disagree | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md), fixed in a834666 |
+| UXR-20261217-crew-v29-5 | Major | "Briefing only" restriction and briefing term collision | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-6 | Major | Message to a role not running looks sent | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-7 | Major | Empty crew roster invents behaviour, no action | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-8 | Major | Quit sheet with crew: missing states, focus, Escape | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-9 | Major | Hold it here instead and Take back consequences | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-10 | Major | Permission card description voice and focus after answer | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-11 | Major | Crew portraits clipped to a circle | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-12 | Minor | Crew conversation left edges and 390 hang | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-13 | Minor | Crew glyph meanings drift from v28 | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-14 | Minor | Crew state copy repetition and jargon | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-15 | Minor | 390 permission answers under the composer | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-16 | Minor | Quit and reopen references disagree | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-17 | Major | Crew thread says "Stopped by you" when the stop is unconfirmed | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md), fixed in a834666 |
+| UXR-20261217-crew-v29-18 | Minor | Crew ask-then-lost repeats unknown and nothing resent | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md), fixed in a834666 |
+| UXR-20261217-crew-v29-19 | Minor | Crew role standing stated three times with a notice | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md), fixed in a834666 |
+| UXR-20261217-crew-v29-20 | Minor | "Start from the brief" names an undefined thing | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md), fixed in a834666 |
+| UXR-20261217-crew-v29-21 | Minor | Quit sheet: answer-in-flight row and focus after Cancel | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md), fixed in a834666 |
+| UXR-20261217-crew-v29-22 | Suggestion | Crew Idle and Working glyphs alike at 12 pt | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md), fixed in a834666 |
+| UXR-20261217-crew-always-1 | Blocking | Crew Always allow: free-text prefix can grant every command | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-2 | Blocking | Crew Always allow: rule store unsettled against the host plan | open | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-3 | Major | Crew Always allow: prefix field doesn't select its choice | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-4 | Major | Crew Always allow: "All the crew" overclaims | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-5 | Major | Crew Always allow: no saving, failure or exact-command states | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-6 | Minor | Crew Always allow: disabled without reason; note not described | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-7 | Minor | Crew Always allow: outcome line breaks around code | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-8 | Minor | Crew Always allow: Remove rewrites the card's history | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-9 | Minor | Crew Always allow: rules hard to find; time without date | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-10 | Minor | Crew permission answers overrun the card at 360 | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-11 | Suggestion | Crew Always allow: note wording | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
