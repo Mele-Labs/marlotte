@@ -18,11 +18,37 @@ const ended=once(engine,'close')
 let current,seat,done,lookups=0
 const interrupted=Promise.withResolvers()
 const sent=[]
+let sample,requested,started=false,completed=false
+// Both halves are necessary. A request alone grants no source access.
+async function propose(){
+  if(!sample || !requested)return
+  assert.ok(!started && reopened && current && sent.length===4)
+  started=true
+  const [id,sources]=sample
+  assert.equal(id,requested)
+  const cwd=fs.mkdtempSync(join(base,'empty-'))
+  const {proposeSample}=require('../fixture-dispatch.cjs')
+  const output=await proposeSample(cwd,id,sources)
+  assert.equal(output.length,3)
+  const names=['policy.cjs','review-key.cjs','status.cjs']
+  const answer='Check the Voyage, plan revision and assignment before showing a change. Use the same identity for the review key.\n\n'+
+    output.map((text,i)=>names[i]+'\n'+text).join('\n')
+  assert.ok(Buffer.byteLength(answer)<=4096)
+  engine.stdin.write('sample-result '+JSON.stringify([id,answer])+'\n')
+  completed=true
+  console.log('PASS one isolated worker, selected public files, matching request ID, no tools and clean exit')
+}
 let reopened=false
 function deliver(line){
   if(current?.stdin.writable)current.stdin.write(line+'\n')
 }
 createInterface({input:engine.stdout}).on('line',line=>{
+  if(line.startsWith('ENGINEER PROPOSE ')){
+    assert.equal(requested,undefined)
+    requested=line.slice('ENGINEER PROPOSE '.length)
+    void propose()
+    return
+  }
   if(line.startsWith('SEAT '))seat=JSON.parse(line.slice(5))
   if(line==='INTERRUPTED')interrupted.resolve()
   if(line.startsWith('REOPENED ')){
@@ -50,6 +76,12 @@ async function launch(phase){
   desktop.stdin.on('error',e=>{if(e.code!=='EPIPE')throw e})
   current=desktop
   createInterface({input:desktop.stdout}).on('line',line=>{
+    if(line.startsWith('PUBLIC-SAMPLE ')){
+      assert.ok(phase==='reopen' && current===desktop && !sample)
+      sample=JSON.parse(line.slice('PUBLIC-SAMPLE '.length))
+      void propose()
+      return
+    }
     if(!line.startsWith('ENGINE ')){if(line.startsWith('PASS '))console.log(line);return}
     assert.equal(current,desktop)
     const command=line.slice(7)
@@ -92,6 +124,7 @@ async function run(){
   assert.ok(reopened)
   assert.equal((await ended)[0],0)
   assert.deepEqual(done,{owner:4,engineer:4,replaced:false})
+  assert.ok(completed)
   assert.equal(sent.length,4)
   assert.equal(lookups,1)
   assert.deepEqual(slots(),[])

@@ -1,4 +1,5 @@
-//! The same socket with an Engineer who works alone: nobody tells it that a request waits or what to answer.
+//! The same socket with an Engineer that discovers its own requests. For the public visibility example
+//! only, the desktop test supervisor runs an isolated transformer and returns text over the fixture pipe.
 //!
 //! The Engineer is a thread with its own `EngineClient` and its own token. It opens its event stream, asks for what
 //! is unread in Voyage `review`, answers it and waits. For each message from the owner, oldest first, it:
@@ -119,7 +120,7 @@ impl Case {
 // project. It returns text for one exact request and never interprets any source.
 const VISIBILITY_REQUEST: &str =
     "Propose changes to the three sample files so only the current assignment can see a private change.";
-const VISIBILITY_REPLY: &str = r#"Check the Voyage, plan revision and assignment before showing a change. Use the same identity for the review key.
+const EXPECTED_VISIBILITY_REPLY: &str = r#"Check the Voyage, plan revision and assignment before showing a change. Use the same identity for the review key.
 
 policy.cjs
 module.exports = function visible(change, step) {
@@ -143,9 +144,6 @@ module.exports = (change, step) =>
 
 /// The Engineer's reply to `body`. The same body always gets the same reply, within the Engine's message limit.
 fn review(body: &str) -> String {
-    if body == VISIBILITY_REQUEST {
-        return VISIBILITY_REPLY.to_owned();
-    }
     const SHOWN: usize = 12;
     let Some(case) = Case::read(body) else { return NOT_A_CASE.to_owned() };
     let (files, problems) = (case.files.len(), case.problems());
@@ -172,7 +170,31 @@ enum Hold {
     Reached,
 }
 
+// Test harness only. No new Engine operation. Only one outstanding request,
+// and only the public example output is accepted, once and under its own ID.
+#[derive(Default)]
+struct Proposal(std::sync::Mutex<Option<(String, oneshot::Sender<String>)>>);
+
+impl Proposal {
+    fn begin(&self, id: &str) -> oneshot::Receiver<String> {
+        let (send, result) = oneshot::channel();
+        let mut waiting = self.0.lock().unwrap();
+        assert!(waiting.is_none());
+        *waiting = Some((id.to_owned(), send));
+        result
+    }
+
+    fn accept(&self, id: &str, text: String) -> bool {
+        let mut waiting = self.0.lock().unwrap();
+        if !waiting.as_ref().is_some_and(|(expected, _)| expected == id) || text != EXPECTED_VISIBILITY_REPLY {
+            return false;
+        }
+        waiting.take().unwrap().1.send(text).is_ok()
+    }
+}
+
 struct Gate {
+    proposal: Proposal,
     hold: std::sync::Mutex<Hold>,
     opened: Notify,
 }
@@ -334,9 +356,21 @@ impl Desk {
     async fn answer(&self, thread: &Value, message: &Value) -> Result<(), Left> {
         let id = message["message"].as_str().unwrap();
         let key = format!("answer-{id}");
-        let body = review(message["body"].as_str().unwrap());
+        let request = message["body"].as_str().unwrap();
+        let existing = self.reply(thread, &key).await?;
+        let body = if request == VISIBILITY_REQUEST && existing.is_some() {
+            // Recover a committed answer without asking the worker to run twice.
+            // Compare with the independent oracle before acknowledging it.
+            EXPECTED_VISIBILITY_REPLY.to_owned()
+        } else if request == VISIBILITY_REQUEST {
+            let result = self.gate.proposal.begin(id);
+            self.tell(&format!("PROPOSE {id}"));
+            timeout(Duration::from_secs(8), result).await.expect("offline worker timed out").unwrap()
+        } else {
+            review(request)
+        };
         let reply = json!({"thread":thread,"kind":"message","body":body,"reply_to":id});
-        if self.reply(thread, &key).await?.is_none() {
+        if existing.is_none() {
             self.pause("before-post", id).await;
             self.ask(Call::new("threads.post", reply.clone()).with_idempotency_key(&key)).await?;
             self.pause("before-confirm", id).await;
@@ -387,7 +421,11 @@ struct Engineer {
 impl Engineer {
     fn with(client: EngineClient, say: Say) -> Self {
         let (tell, lost) = channel();
-        let gate = Arc::new(Gate { hold: std::sync::Mutex::new(Hold::None), opened: Notify::new() });
+        let gate = Arc::new(Gate {
+            proposal: Proposal::default(),
+            hold: std::sync::Mutex::new(Hold::None),
+            opened: Notify::new(),
+        });
         let door = Arc::new(Mutex::new(()));
         let desk = Desk { client, say, lost: tell, gate: gate.clone(), door: door.clone() };
         let worker = Worker::run(move |stopped| {
@@ -531,6 +569,11 @@ fn serve(lines: &Receiver<String>, say: Say) {
     let mut companion = Companion::new(say.clone());
     for _ in 0..LINES {
         let line = next(lines, &companion);
+        if let Some(payload) = line.strip_prefix("sample-result ") {
+            let (id, text): (String, String) = serde_json::from_str(payload).expect("fixture result");
+            assert!(companion.engineer.as_ref().unwrap().gate.proposal.accept(&id, text));
+            continue;
+        }
         if line == "finish" && companion.may_finish() {
             return say(companion.finish());
         }
@@ -936,7 +979,17 @@ fn a_connection_nobody_answers_is_given_up_and_opened_again() {
 
 #[test]
 fn only_the_exact_sample_request_gets_the_three_source_texts() {
-    let answer = review(VISIBILITY_REQUEST);
+    // The ordinary review function must not substitute a hardcoded proposal.
+    assert_eq!(review(VISIBILITY_REQUEST), NOT_A_CASE);
+    let gate = Proposal::default();
+    let mut received = gate.begin("current");
+    let text = EXPECTED_VISIBILITY_REPLY.to_owned();
+    assert!(!gate.accept("old", text.clone()));
+    assert!(!gate.accept("current", format!("{text} ")));
+    assert!(received.try_recv().is_err());
+    assert!(gate.accept("current", text.clone()));
+    assert!(!gate.accept("current", text));
+    let answer = received.try_recv().unwrap();
     assert_eq!(answer.matches("module.exports").count(), 3);
     assert!(answer.len() <= 4096);
     assert_eq!(review(&format!("{VISIBILITY_REQUEST} Extra instructions")), NOT_A_CASE);

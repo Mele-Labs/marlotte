@@ -106,7 +106,7 @@ Run `scripts/check-voyage-dialogue --main /absolute/path/to/Electron` with the s
 
 ### Inspect the private change after reopening
 
-In that window, the test pins the running Engineer assignment and three public sample files. It sends a fourth request through the composer. The scripted Engineer responds with fixed replacement text for those files. The desktop obtains the proposed bytes from that reply. Only the exact public example is eligible for this offline behavior check. The test scripts each native decision. No project checkout or real consent is involved.
+In that window, the test pins the running Engineer assignment and three public sample files. It sends a fourth request through the composer. After the Engineer receives the request, the test joins its message ID to the desktop selection. A sandboxed scripted worker transforms only those three exact sources. The harness requires a clean exit, matching ID and expected output. A committed answer must match the same expected output before acknowledgement, without another worker run. The desktop obtains the proposed bytes from that reply. Only the exact public example is eligible for this offline behavior check. The test scripts each native decision. No project checkout or real consent is involved.
 
 - In `answer.png`, find the request and the proposed text. Main checks the exact sent request ID and body, the reply link, and the current Engineer binding and epoch. A correction, duplicate reply, different holder, changed selection or interrupted connection invalidates the review. Each consequential approval requires another read.
 

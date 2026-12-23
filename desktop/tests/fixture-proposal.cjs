@@ -28,7 +28,7 @@ async function worker(mode) {
   const group = mode==='group'
   if (group) assert.deepEqual(source,[original,'module.exports = change => change.step\n',"module.exports = 'Ready'\n"])
   else assert.equal(source,original)
-  const next=original.replace('  return change.step === step.id',[
+  const next=(group?source[0]:source).replace('  return change.step === step.id',[
     '  if (!change || !step || !step.assignment) return false',
     "  if (step.status !== 'running') return false",
     '  return change.step === step.id &&',
@@ -37,8 +37,8 @@ async function worker(mode) {
     '    change.entry === step.assignment.entry',
   ].join('\n'))
   const replacement = group ? [next,
-    "module.exports = ({voyage, revision, step, entry}) =>\n  JSON.stringify([voyage, revision, step, entry])\n",
-    "const visible = require('./policy.cjs')\nmodule.exports = (change, step) =>\n  visible(change, step) ? 'Review change' : 'Assignment changed'\n"] : next
+    source[1].replace("module.exports = change => change.step", "module.exports = ({voyage, revision, step, entry}) =>\n  JSON.stringify([voyage, revision, step, entry])"),
+    source[2].replace("module.exports = 'Ready'", "const visible = require('./policy.cjs')\nmodule.exports = (change, step) =>\n  visible(change, step) ? 'Review change' : 'Assignment changed'")] : next
   const text=JSON.stringify([mode==='foreign'?'other':id,replacement])
   const session_id='offline-review'
   const rows=[

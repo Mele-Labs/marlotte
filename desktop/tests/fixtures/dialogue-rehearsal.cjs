@@ -3,7 +3,7 @@
 // executable with a temporary store. No provider or account configuration.
 const {EventEmitter}=require('node:events')
 const assert=require('node:assert/strict')
-let readProposal
+let readProposal,selectedSample
 exports.attach=read=>{assert.equal(readProposal,undefined);readProposal=read}
 const events=new EventEmitter()
 exports.focus=new EventEmitter()
@@ -63,6 +63,11 @@ exports.target=async(storage,journal)=>{
       assert.notEqual(call.op,'threads.post')
       if(call.op==='threads.post_to_holder')posts++
       const reply=await ask(JSON.stringify(call),'RESULT ')
+      if(exports.reopened && call.op==='threads.post_to_holder' && posts===2){
+        const {message}=require('./thread-delivery.cjs').ownerResult(null,reply,call.op)
+        selectedSample(message,call.input.message)
+        selectedSample=undefined
+      }
       if(!exports.reopened && call.op==='threads.post_to_holder' && posts===2){
         assert.equal(reply.ok,true)
         posted.resolve()
@@ -117,6 +122,22 @@ function exerciseReview(win,journal,storage,workKey){
     assert.ok(st.isFile() && st.nlink===1n && st.dev===stamps[i].dev && st.ino===stamps[i].ino && st.ctimeNs===stamps[i].ctimeNs)
     assert.equal(fs.readFileSync(file,'utf8'),originals[i])
   })
+  selectedSample=(id,request)=>{
+    assert.ok(current() && request.kind==='request' && request.body===question)
+    unchanged()
+    const sources=files.map((file,i)=>{
+      const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW)
+      try {
+        const st=fs.fstatSync(fd,{bigint:true})
+        assert.ok(st.dev===stamps[i].dev && st.ino===stamps[i].ino && st.size===BigInt(Buffer.byteLength(originals[i])))
+        const text=fs.readFileSync(fd,'utf8')
+        assert.ok(text===originals[i])
+        return text
+      }finally{fs.closeSync(fd)}
+    })
+    unchanged()
+    process.stdout.write('PUBLIC-SAMPLE '+JSON.stringify([id,sources])+'\n')
+  }
   let receipt
   async function verify(){
     assert.ok(current() && posts===2)
