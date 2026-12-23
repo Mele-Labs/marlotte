@@ -54,6 +54,8 @@ export type CrewReviews = {
   items: Array<ReviewSource & { voyage: string; failed?: boolean; checkId?: string; check?: string; request?: { text: string; at?: string }; reply?: { text: string; at?: string } }>
 }
 export type CrewRole = {
+  // The owner's own session (own-session.ts draws it), which holds no role in the Engine.
+  own?: boolean
   offline?: boolean
   messagingOnly?: boolean
   enrolledInbox?: boolean
@@ -465,6 +467,7 @@ const placeholders: Record<string, (t: string) => string> = {
   stopped: () => 'Resume to send a message',
 }
 export function localTarget(role: CrewRole): boolean {
+  if (role.own) return false
   return !!role.local || roleLost.has(role.notice ?? '') || roleLost.has(role.status) || role.assignment === 'vacant' && !!role.running
 }
 

@@ -147,7 +147,7 @@ if (journaling) {
   buildPlan = {version:1, journal:{cli:copy, cliHash:sha(read(copy)), home, repo, voyage}}
   // Crew roles, when CREW_CLAUDE names the claude binary and CREW_SHIP the Ship. Each role's
   // worktree and private state survive replacement of this stage.
-  const { CREW_CLAUDE, CREW_SHIP, CREW_PATH, CREW_BRIDGE, CREW_BRIDGE_SHA256 } = process.env
+  const { CREW_CLAUDE, CREW_SHIP, CREW_PATH, CREW_OWN, CREW_BRIDGE, CREW_BRIDGE_SHA256 } = process.env
   // The reviewed native bridge and its digest come together, for an enrolled Ship only,
   // and only into a sealed app. A source stage never carries pins.
   assert(!CREW_BRIDGE === !CREW_BRIDGE_SHA256)
@@ -194,7 +194,7 @@ if (journaling) {
     createRequire(import.meta.url)('./native-package-check.cjs').protectedRoot(path.dirname(CREW_CLAUDE))
     const storage = createRequire(import.meta.url)('./crew-state.cjs').stage({ home, repo, ship: CREW_SHIP })
     buildPlan.journal.state = storage.state
-    buildPlan.journal.crew = {claude: CREW_CLAUDE, ship: CREW_SHIP, ...storage,
+    buildPlan.journal.crew = {claude: CREW_CLAUDE, ship: CREW_SHIP, ...storage, ...(CREW_OWN ? {own: CREW_OWN} : {}),
       path: CREW_PATH ?? `${path.dirname(CREW_CLAUDE)}:/usr/bin:/bin`}
     createRequire(import.meta.url)('./crew-host.cjs').validate({...buildPlan.journal, ...buildPlan.journal.crew})
     if (CREW_BRIDGE) {
@@ -203,7 +203,7 @@ if (journaling) {
       assert(checkBridge({ root: path.dirname(CREW_BRIDGE), digest: CREW_BRIDGE_SHA256 }).ok)
       bridge = { file: CREW_BRIDGE, digest: CREW_BRIDGE_SHA256, name: BRIDGE, checkBridge }
     }
-    for (const name of ['crew-host', 'crew-state', 'crew-runtime', 'crew-startup', 'native-package-check', 'opening-store', 'thread-opening', 'thread-delivery', 'thread-route', 'thread-viewer', 'thread-conversation', 'thread-subscription', 'thread-wake', 'native-thread-session', 'crew-exchange', 'crew-request', 'crew-review', 'crew-history', 'review-broker', 'review-recovery', 'review-turns', 'native-hosting', 'role-registration', 'structure-main', 'pages-main', 'release-main', 'hosted-prompt', 'hosted-files', 'first-mate-supervisor', 'crew-supervisor', 'claude-connector', 'first-mate-protocol']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
+    for (const name of ['crew-host', 'own-session', 'goal', 'crew-state', 'crew-runtime', 'crew-startup', 'native-package-check', 'opening-store', 'thread-opening', 'thread-delivery', 'thread-route', 'thread-viewer', 'thread-conversation', 'thread-subscription', 'thread-wake', 'native-thread-session', 'crew-exchange', 'crew-request', 'crew-review', 'crew-history', 'review-broker', 'review-recovery', 'review-turns', 'native-hosting', 'role-registration', 'structure-main', 'pages-main', 'release-main', 'hosted-prompt', 'hosted-files', 'first-mate-supervisor', 'crew-supervisor', 'claude-connector', 'first-mate-protocol']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
   } else {
     buildPlan.journal.state = path.join(out, 'sitting')
     fs.mkdirSync(buildPlan.journal.state, {mode: 0o700})

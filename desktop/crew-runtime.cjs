@@ -332,8 +332,9 @@ function connect(journal, native, show = (win, options) => require('electron').d
     const item = (label, action) => ({ label, click: () => run(focused(), action) })
     return { label: 'Crew', submenu: [
       item('Add First mate…', roles.firstMate), item('Add Engineer…', roles.engineer),
-      item('Review First mate…', win => hosting.review('first-mate', win)),
-      item('Review Engineer…', win => hosting.review('engineer', win)),
+      // A session of the owner's own holds no role, so there is no request to review.
+      ...(cfg.own ? [] : [item('Review First mate…', win => hosting.review('first-mate', win)),
+        item('Review Engineer…', win => hosting.review('engineer', win))]),
       ...require('./release-main.cjs').releaseItems({
         native, ship, check, display, item,
         // Refresh even after a lost reply or a closed sheet. Never retry the
@@ -354,7 +355,7 @@ function connect(journal, native, show = (win, options) => require('electron').d
         item('Limit test Engineer…',limit('engineer','Engineer')),
       ] : []),
       item('Check role decisions…'),
-      ...(review ? [item('Review request…', review)] : []),
+      ...(review && !cfg.own ? [item('Review request…', review)] : []),
     ] }
   }
   return {
@@ -432,7 +433,11 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
     await integrity.checkEngine()
     runtime = connect(journal, integrity.native, undefined, integrity)
   }
-  const host = require('./crew-host.cjs').serve(journal, handle, broadcast, quit, runtime?.hosting, pinMessage)
+  // The owner's own sessions, when the packager turned them on.
+  const own = journal.crew.own === undefined ? undefined : require('./own-session.cjs').serve(journal, handle, broadcast)
+  const crew = require('./crew-host.cjs').serve(journal, own?.handle ?? handle, broadcast, quit, runtime?.hosting, pinMessage)
+  const host = !own ? crew : { ...crew, hasOwn: true, busy: () => [...crew.busy(), ...own.busy()],
+    close: () => Promise.all([crew.close(), own.close()]), quit: () => Promise.all([crew.quit(), own.close()]) }
   if (!runtime) return host
   if (runtime.structure) {
     handle('structure-read', runtime.structure.read)

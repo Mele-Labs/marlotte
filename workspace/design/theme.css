@@ -827,6 +827,7 @@ main button {
   --talk-space-7: 7px;
   --talk-label: 13px;
   --talk-collapsed: -90deg;
+  --own-open: 90deg;
   --talk-pending-inset: 58px;
   --talk-space-10: 10px;
   --talk-space-2: 2px;
@@ -3719,3 +3720,106 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 @media (max-width: 47.99em) {
   :root { --harbor: 216px; --harbor-lead: 172px; --voyage-art: 170px; --place: 156px; }
 }
+/* The owner's conversation with a crew member (components/own-session.ts). */
+.development section.crew:has(> [data-own]) { display: flex; flex-direction: column; min-height: 100%; }
+.development [data-own] { display: flex; flex-direction: column; flex: 1; border: 0; padding: 0; width: 100%; max-width: var(--talk-column); margin-inline: auto; min-width: 0; }
+.development [data-own-head] { display: flex; align-items: center; gap: var(--talk-space-12); padding-bottom: var(--talk-space-16); }
+.development [data-own-head] :is(.crew-face, img[data-face]) { width: var(--crew-face-sheet); height: var(--crew-face-sheet); }
+.development [data-own-head] h1 { margin: 0; font-size: 1.22em; }
+.development [data-own-head] h1:focus { outline: 0; }
+.development [data-own-head] p { margin: 0; color: var(--ink-2); }
+.development [data-own-head] p[data-state=waiting] { color: var(--ink); font-weight: 600; }
+.development [data-own-head] button { margin-inline-start: auto; }
+.development [data-own] button { font: inherit; color: var(--ink); min-height: var(--desk-target); padding: 0 var(--talk-space-12); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; cursor: pointer; }
+.development [data-own] button:enabled:hover { background: var(--selection); }
+.development [data-own] button.primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+.development [data-own] button:disabled { color: var(--muted); cursor: default; }
+.development [data-own] button.primary:disabled { background: var(--divider); border-color: var(--divider); color: var(--muted); }
+.development [data-own] :is(button, summary, pre, select, input):focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
+.development [data-own] pre { font-family: var(--mono); font-size: max(.86em, var(--desk-min-type)); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24em; overflow: auto; margin: 0; padding: var(--talk-space-8) var(--talk-space-12); border-radius: var(--r-sm); background: var(--sidebar); }
+.development [data-own] small { color: var(--ink-2); font-size: max(.86em, var(--desk-min-type)); }
+.development [data-own-thread] { list-style: none; flex: 1; margin: 0; padding: 0 0 var(--talk-space-24); display: flex; flex-direction: column; gap: var(--talk-space-16); }
+.development [data-own-thread] > [data-own-item=tool] + [data-own-item=tool] { margin-top: calc(-1 * var(--talk-space-14)); }
+.development [data-own-thread] > li { min-width: 0; }
+.development [data-own-item=you] { align-self: flex-end; max-width: 85%; display: flex; flex-direction: column; align-items: flex-end; gap: var(--talk-space-4); }
+.development [data-own-item=you] > div { padding: var(--talk-space-10) var(--talk-space-14); border-radius: var(--r-lg); background: var(--selection); white-space: pre-wrap; overflow-wrap: anywhere; }
+.development [data-own-item=you] img { display: block; max-width: 100%; max-height: 16em; border-radius: var(--r-sm); margin-bottom: var(--talk-space-6); }
+.development [data-own] .rich-body > * { margin: 0; }
+.development [data-own] .rich-body > * + * { margin-top: var(--talk-space-12); }
+.development [data-own] .rich-body > :is(h2,h3,h4,h5,h6) { margin-top: var(--talk-space-16); }
+.development [data-own-item=event] { color: var(--ink-2); font-size: max(.91em, var(--desk-min-type)); }
+.development [data-own-said] { display: block; margin-top: var(--talk-space-4); overflow-wrap: anywhere; }
+.development [data-own] :is(summary, [data-own-line]) { display: flex; align-items: center; gap: var(--talk-space-8); min-width: 0; color: var(--ink-2); }
+.development [data-own] summary { width: fit-content; max-width: 100%; min-height: var(--desk-target); list-style: none; cursor: pointer; border-radius: var(--r-sm); }
+.development [data-own] summary::-webkit-details-marker { display: none; }
+.development [data-own] summary:hover { color: var(--ink); }
+.development [data-own] :is(summary, [data-own-line]) svg { flex: none; }
+.development [data-own] :is(summary, [data-own-line]) > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development [data-own] :is(summary, [data-own-line]) small { flex: none; }
+.development [data-own] details[open] > summary > svg:last-child { transform: rotate(var(--own-open)); }
+.development [data-own-item] code { font-family: var(--mono); font-size: .92em; }
+.development [data-own] details > div { display: grid; gap: var(--talk-space-6); padding: var(--talk-space-4) 0 var(--talk-space-8) var(--talk-space-24); }
+.development [data-own] details > div > * { min-width: 0; }
+.development [data-own] details > div p { margin: 0; color: var(--ink-2); }
+.development [data-own] pre[data-own-diff] { padding-inline: 0; }
+.development [data-own-diff] span { display: block; padding-inline: var(--talk-space-12); }
+.development [data-own-diff] [data-add] { background: color-mix(in srgb, var(--success) 18%, transparent); }
+.development [data-own-diff] [data-del] { background: color-mix(in srgb, var(--failure) 18%, transparent); }
+.development [data-own-diff] [data-at] { color: var(--muted); }
+.development [data-own-inner] { list-style: none; margin: 0; padding: 0; }
+.development [data-own-thread] section[data-waiting], .development [data-own-notice] { display: grid; gap: var(--talk-space-12); padding: var(--talk-space-16); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); background: var(--elevated); }
+.development [data-own-thread] section[data-waiting] > * { min-width: 0; margin: 0; }
+.development [data-own-thread] section[data-waiting] > p { color: var(--ink-2); }
+.development [data-own-thread] section[data-waiting] > [data-own-line] { color: var(--ink); font-weight: 600; }
+.development [data-own-answers] { display: flex; flex-wrap: wrap; gap: var(--talk-space-8); }
+.development [data-own-answers] button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development [data-own] input[type=text] { font: inherit; color: var(--ink); background: var(--canvas); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); min-height: var(--desk-target); padding: 0 var(--talk-space-10); min-width: 0; }
+.development [data-own-answers] input[type=text] { flex: 1 1 12em; }
+.development [data-own-question] { display: grid; gap: var(--talk-space-16); }
+.development [data-own-question] fieldset { display: grid; gap: var(--talk-space-6); border: 0; margin: 0; padding: 0; min-width: 0; }
+.development [data-own-question] legend { font-weight: 600; padding: 0 0 var(--talk-space-8); }
+.development [data-own-question] label { display: flex; align-items: baseline; gap: var(--talk-space-10); padding: var(--talk-space-8) var(--talk-space-12); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-md); cursor: pointer; }
+.development [data-own-question] label:is(:hover, :has(:checked)) { background: var(--selection); }
+.development [data-own-question] label strong { font-weight: 500; }
+.development [data-own-question] label small { display: block; }
+.development [data-own-item] dl { margin: 0; display: grid; gap: var(--talk-space-4); }
+.development [data-own-item] dt { color: var(--ink-2); }
+.development [data-own-item] dd { margin: 0; overflow-wrap: anywhere; }
+.development [data-own-todos] > p { margin: 0 0 var(--talk-space-6); color: var(--ink-2); }
+.development [data-own-todos] ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--talk-space-4); }
+.development [data-own-todos] li { display: flex; gap: var(--talk-space-8); align-items: center; }
+.development [data-own-todos] li[data-state=completed] { color: var(--muted); }
+.development [data-own-notice] { margin-bottom: var(--talk-space-16); }
+.development [data-own-notice] > * { margin: 0; }
+.development [data-own-notice] h2 { font: inherit; font-weight: 600; }
+.development [data-own-notice] > div { display: flex; gap: var(--talk-space-8); }
+.development [data-own-notice][hidden] { display: none; }
+.development [data-own-box] { position: sticky; bottom: 0; background: var(--canvas); padding-bottom: var(--talk-space-12); }
+.development [data-own-box] textarea { display: block; box-sizing: border-box; width: 100%; font: inherit; color: var(--ink); background: var(--elevated); border: var(--talk-rule) solid var(--control-border); border-bottom: 0; border-radius: var(--r-lg) var(--r-lg) 0 0; padding: var(--talk-space-12) var(--talk-space-14) var(--talk-space-4); resize: none; outline: 0; field-sizing: content; max-height: 24em; }
+.development [data-own-bar] { display: flex; align-items: center; gap: var(--talk-space-4); padding: var(--talk-space-4) var(--talk-space-6) var(--talk-space-6); background: var(--elevated); border: var(--talk-rule) solid var(--control-border); border-top: 0; border-radius: 0 0 var(--r-lg) var(--r-lg); }
+.development [data-own-box] textarea:focus, .development [data-own-box] textarea:focus ~ [data-own-bar] { border-color: var(--focus); }
+.development [data-own-picks] { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--talk-space-4); }
+.development [data-own-picks] :is(button, select) { font: inherit; font-size: max(.91em, var(--desk-min-type)); color: var(--ink-2); background: none; border: 0; border-radius: var(--r-sm); min-height: var(--desk-target); min-width: 0; max-width: 16em; padding: 0 var(--talk-space-8); text-overflow: ellipsis; }
+.development [data-own-picks] button { display: flex; align-items: center; gap: var(--talk-space-6); }
+.development [data-own-picks] button svg { flex: none; }
+.development [data-own-picks] button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development [data-own-picks] :is(button, select):enabled:hover { color: var(--ink); background: var(--selection); }
+.development [data-own-bar] > button { flex: none; display: grid; place-items: center; width: var(--desk-target); padding: 0; }
+.development [data-own-bar] > button[hidden] { display: none; }
+.development [data-own-feedback] { margin: var(--talk-space-6) var(--talk-space-14) 0; color: var(--ink-2); }
+.development [data-own-feedback]:empty { display: none; }
+.development [data-own-pictures] { display: flex; flex-wrap: wrap; gap: var(--talk-space-8); }
+.development [data-own-pictures]:not(:empty) { padding-bottom: var(--talk-space-8); }
+.development [data-own-pictures] button { padding: 0; overflow: hidden; height: auto; }
+.development [data-own-pictures] img { display: block; height: 4em; }
+.development [data-own-offers] { position: absolute; z-index: 2; bottom: calc(100% + var(--talk-space-4)); inset-inline: 0; list-style: none; margin: 0; padding: var(--talk-space-4); max-height: 20em; overflow: auto; background: var(--elevated); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); }
+.development [data-own-offers][hidden] { display: none; }
+.development [data-own-offers] li { display: flex; gap: var(--talk-space-12); align-items: baseline; padding: var(--talk-space-6) var(--talk-space-10); border-radius: var(--r-sm); cursor: pointer; white-space: nowrap; }
+.development [data-own-offers] li small { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.development [data-own-offers] li:is(:hover, [aria-selected=true]) { background: var(--selection); }
+.development [data-own-list] { list-style: none; margin: 0; padding: 0; }
+.development [data-own-list] button { width: 100%; display: flex; align-items: center; gap: var(--talk-space-12); padding: var(--talk-space-10); font: inherit; color: var(--ink); text-align: start; background: none; border: 0; border-radius: var(--r-md); cursor: pointer; }
+.development [data-own-list] button:hover { background: var(--selection); }
+.development [data-own-list] button:focus-visible { outline: var(--pref-ring) solid var(--focus); }
+.development [data-own-list] button > span:not(.crew-face) { flex: 1; min-width: 0; display: grid; gap: var(--talk-space-2); }
+.development [data-own-list] button > span > span { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

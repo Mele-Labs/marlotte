@@ -21,6 +21,8 @@ import { accountHTML, buildHTML, buildRoute, type BuildJourney, holdText, journe
 import type { WorkView } from '../application/assignment'
 import { assignmentHTML, disposableScope, headline, running } from '../components/assignment'
 import { frame } from '../components/desktop'
+import { ownListHTML, type OwnPort } from '../components/own-session'
+import { ownConversation } from './own-session'
 import { conversation, type Conversation } from '../application/turn'
 import type { Question, Snapshot, ComposerDraft } from '../application/turn'
 import { thread, renderThread, inspect, pendingTurn } from '../components/turn'
@@ -776,7 +778,7 @@ async function connect() {
 }
 // With no crew there is nobody to message, so Conversations says so and offers no message box.
 // Words left in the box are shown, and a draft that couldn't be read or saved keeps the box and its notice.
-function paintNoCrew(none: boolean) {
+function paintNoCrew(none: boolean, html = noCrewHTML(data.conversations.text)) {
   none &&= !work && !blocked
   const moved = page.hasAttribute('data-no-crew') !== none && page.contains(document.activeElement)
   page.toggleAttribute('data-no-crew', none)
@@ -787,8 +789,7 @@ function paintNoCrew(none: boolean) {
       said.dataset.crewNone = ''
       page.prepend(said)
     }
-    const html = noCrewHTML(data.conversations.text)
-    if (said.innerHTML !== html) said.innerHTML = html
+    if (said.dataset.drawn !== html) { said.dataset.drawn = html; said.innerHTML = html }
   } else said?.remove()
   if (moved) focusEditor()
 }
@@ -3223,6 +3224,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
 // made, inside the press itself, so the preload can tie the request to that press.
 type CrewOutcome = { ok?: boolean; refused?: string } | false
 type CrewPort = {
+  own?: OwnPort
   cancelCheck(id: string): Promise<unknown>
   structure?: StructurePort
   read(): Promise<CrewView>
@@ -3827,7 +3829,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     }
     const mate = role(firstMate)
     let prev = ask.firstElementChild
-    if (home.hidden || !pane.hidden || !mate || mate.status === 'nobody') return ask.replaceChildren()
+    if (home.hidden || !pane.hidden || !mate || (mate.status === 'nobody' && !mate.own)) return ask.replaceChildren()
     // A messaging-only First mate takes no unscoped message: the host refuses a send
     // without a work key and conversation. Home offers its Voyage chat instead, only
     // while the role's scope names exactly the selected open Voyage and its work.
@@ -3872,9 +3874,24 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     }
     updateCrewDraft(ask.querySelector('textarea')!,said.get(firstMate) ?? '')
   }
+  // The owner's own sessions draw themselves. Each keeps its place and unsent words while the app is open.
+  const talks = new Map<string, ReturnType<typeof ownConversation>>()
+  const talk = (name: string) => {
+    if (!talks.has(name)) talks.set(name, ownConversation(port!.own!, name, main))
+    return talks.get(name)!
+  }
+  page.addEventListener('click', ev => {
+    const b = (ev.target as Element).closest<HTMLElement>('[data-own-open]')
+    if (b) void visit(b.dataset.ownOpen!)
+  })
   function render() {
     if (pane.hidden) return
     const r = role()
+    if (r?.own && port!.own) {
+      const { el, show } = talk(r.name)
+      if (pane.firstElementChild !== el) { pane.replaceChildren(el); void show() }
+      return
+    }
     if (chosen === '@chart' && chart) {
       if (!pane.contains(chart.page)) { pane.append(chart.page); chart.load() }
       chart.refresh()
@@ -4159,6 +4176,12 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const task = port!.act({ action: 'send', role: name, text, ...(local ? { local, generation: r!.generation! } : {}), ...(target ? { conversation: target.conversation } : {}) })
     said.delete(key)
     void task.then(out => {
+      if (r?.own && !pane.contains(field)) {
+        // Said from Home: the conversation is where the answer comes, and where words that didn't go wait.
+        const went = out && out.ok
+        if (went) { drafts.set(key, ''); field.value = '' }
+        return void visit(name).then(() => { if (!went) { talk(name).write(text); drafts.set(key, '') } })
+      }
       if (key === draftKey(name)) sent(name, key, out, (edits.get(key) ?? 0) !== edit)
       // Only the words that went: any typed meanwhile, here or after a switch
       // of role, stay in the field and the draft, even if they read the same.
@@ -4309,7 +4332,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     // session controls available, but never present a cached assignment.
     view = next.state === 'ready' ? next : { ...next, roles: next.roles.map(r => ({
       ...r, assignment: 'unknown' as const, holding: undefined,
-      ...(['held', 'nobody', 'given', 'released', 'ended', 'checking', 'not-held'].includes(r.status)
+      ...(!r.own && ['held', 'nobody', 'given', 'released', 'ended', 'checking', 'not-held'].includes(r.status)
         ? { status: 'engine', notice: 'engine', unavailable: true } : {}),
       // A messaging-only inbox proves nothing after a failed read, idle or not: its page says so.
       ...(r.messagingOnly ? { unavailable: true } : {}),
@@ -4318,7 +4341,9 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     paintRail()
     render()
     paintHome()
-    paintNoCrew(noCrew(view))
+    const talking = view.roles.filter(r => r.own)
+    if (talking.length) paintNoCrew(true, ownListHTML(talking))
+    else paintNoCrew(noCrew(view))
     panel.crew(!noCrew(view))
   }
   const off = port.changed(() => void refresh())
