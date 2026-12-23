@@ -175,6 +175,21 @@ test('two windows: the second is told of the conflict and either choice keeps th
   }
 })
 
+test('a conflict settles a save that was in doubt', async t => {
+  const f = setup(t), host = f.host(), page = f.engine.write('Plan', 'One')
+  const draft = from((await host.page(null, page)).version, 'Mine')
+  f.engine.lose = 'request'
+  assert.deepEqual((({ state, pending }) => [state, pending])(await host.save(null, draft)), ['unknown', true])
+  f.engine.edit(page, 'Plan', 'Theirs')
+  for (const again of [1, 2]) {
+    const met = await host.save(null, draft)
+    assert.deepEqual([met.state, met.pending], ['conflict', false], 'reply ' + again)
+  }
+  const after = f.host(), { drafts: [row] } = await after.list(), kept = after.draft(null, draft.id)
+  assert.deepEqual([row.pending, row.conflict, kept.pending], [false, true, false])
+  assert.equal(kept.conflict.paragraphs[0].text, 'Theirs')
+})
+
 test('nothing is sent when this Mac cannot keep the draft first', async t => {
   const f = setup(t), host = f.host()
   fs.writeFileSync(join(f.hostDir, 'page-drafts-v1'), '')

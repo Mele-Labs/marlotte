@@ -211,7 +211,7 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
     if (stopped()) return { state: 'unavailable', pending: again }
     if (!again) {
       if (row.conflict) {
-        if (mine !== true) return { state: 'conflict', current: row.conflict }
+        if (mine !== true) return { state: 'conflict', pending: false, current: row.conflict }
         const { title, paragraphs, revision: base } = row.conflict
         const here = new Set(paragraphs.map(p => p.id))
         other(title, paragraphs.map(p => p.text))
@@ -248,7 +248,8 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
     if (said?.state === 'conflict' && version(said.receipt.conflict?.current, ship)) {
       const { current } = said.receipt.conflict
       store({ ...load(id), pending: null, conflict: current })
-      return { state: 'conflict', current }
+      // The Engine has answered, so an earlier save of this draft is no longer in doubt.
+      return { state: 'conflict', pending: false, current }
     }
     const state = ['unavailable', 'unsupported', 'refused'].includes(said?.state) ? said.state : 'unknown'
     // A save asked about again stays open unless this answer proves that it was never made.

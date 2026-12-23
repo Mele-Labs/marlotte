@@ -348,6 +348,34 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.close()
     })
 
+    await part('unknown, then conflict', async () => {
+      const s = await visit(), page = s.engine.write('Rota', 'Ana, then Ben')
+      await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      await s.block.first().fill('Dee, then Ben')
+      s.engine.lose = 'request'
+      await s.page.keyboard.press('Meta+s')
+      check('a lost request is in doubt', await s.told('Not confirmed as saved'))
+      s.engine.edit(page, 'Rota', 'Ana, then Cal')
+      await s.page.keyboard.press('Meta+s')
+      await s.page.waitForSelector('[data-page-versions]')
+      const settled = async (s, when) => {
+        const said = await s.pane.locator('[role=status]').innerText()
+        check(when + ' the answered save is no longer in doubt', said === 'Draft on this Mac', said)
+        check(when + ' both texts are there to choose from', await s.pane.locator('[data-mine]').isVisible() && await s.pane.locator('[data-use-saved]').isVisible() && (await s.pane.locator('article').allInnerTexts()).map(x => /Dee/.test(x) + '/' + /Cal/.test(x)).join() === 'true/false,false/true')
+      }
+      await settled(s, 'on screen,')
+      await s.pane.locator('[data-back]').click(); await s.page.waitForSelector('[data-draft]')
+      check('nor in the list', !/confirm|second copy/i.test((await s.rows()).join()), await s.rows())
+      const next = await visit({ engine: s.engine, hostDir: s.hostDir })
+      await next.list(); await next.page.waitForSelector('[data-draft]')
+      check('nor in the list after a restart', !/confirm|second copy/i.test((await next.rows()).join()), await next.rows())
+      await next.pane.locator('[data-draft]').click(); await next.page.waitForSelector('[data-page-versions]')
+      await settled(next, 'after a restart,')
+      await next.pane.locator('[data-mine]').click()
+      check('and the choice still saves', await next.told('Saved. The other version is a draft') && s.engine.pages.get(page).at(-1).version.paragraphs[0].text === 'Dee, then Ben')
+      await sound('a conflict after a lost request', next); await s.close(); await next.close()
+    })
+
     for (const choice of ['mine', 'saved']) await part('conflict ' + choice, async () => {
       const engine = pagesEngine(), page = engine.write('Rota', 'Ana, then Ben', 'Low water at six')
       const one = await visit({ engine }), two = await visit({ engine })
