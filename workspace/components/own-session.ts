@@ -9,8 +9,8 @@ export type OwnQuestion = { question: string; header?: string; multiSelect?: boo
 type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; why?: string; path?: string; always?: string; said?: string }
 type Input = Record<string, unknown>
 export type OwnItem = { id: string; at: string; rev: number } & (
-  | { kind: 'you'; text: string; about?: OwnAbout; queued?: boolean; unsent?: boolean; images?: string[]; pictures?: number }
-  | { kind: 'role'; text: string; writing?: boolean }
+  | { kind: 'you'; text: string; about?: OwnAbout; queued?: boolean; unsent?: boolean; images?: string[]; pictures?: string[] }
+  | { kind: 'role'; text: string; writing?: boolean; unrecorded?: boolean }
   | { kind: 'note'; text: string }
   | { kind: 'event'; event: string; text?: string }
   | OwnTool)
@@ -18,7 +18,7 @@ export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: 
   output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string> }
 export type OwnPage = {
   rev: number; name: string; title: string; state: 'off' | 'starting' | 'idle' | 'working' | 'waiting'; since: string; stopping: boolean; sample: boolean
-  project?: string; name_of_project?: string; folder?: string; copy: boolean; session: boolean; trouble?: { why: string; said?: string }
+  project?: string; name_of_project?: string; folder?: string; git?: boolean; direct: boolean; copy: boolean; session: boolean; reading: boolean; unheard: boolean; trouble?: { why: string; said?: string }
   mode?: string; modes: string[]; model: string; models: Array<{ value: string; name: string; about?: string }>; commands: Array<{ name: string; about?: string; hint?: string }>
   order: string[]; items: OwnItem[]
 }
@@ -113,9 +113,7 @@ function eventWords(i: { event: string; text?: string }, title: string): string 
     cut: 'You stopped this turn', new: 'New session', compacted: 'Claude Code summarised the conversation so far to make room',
     recalled: `New session. ${t} was given the conversation above.`,
     'recalled-part': `New session. ${t} was given the latest part of the conversation above. The oldest part was too long.`,
-    unsaved: 'Marlotte couldn’t save this conversation. It stays here until you close the app, and Marlotte tries again after each turn.',
-    shelved: 'Older messages were moved to a file on this Mac to keep this page quick.',
-    unread: 'Marlotte couldn’t read the earlier conversation. Its file is kept on this Mac.',
+    unsaved: `Marlotte couldn’t save where ${t} works. The conversation is recorded, but after you reopen Marlotte ${t} starts a new session.`,
   }
   return (words[i.event] ?? '') + (i.text ? `<span data-own-said>${e(i.text)}</span>` : '')
 }
@@ -125,9 +123,9 @@ function eventWords(i: { event: string; text?: string }, title: string): string 
 export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: OwnItem[] = [], isOpen: (id: string) => boolean = () => false): string {
   const li = (kind: string, html: string, extra = '') => `<li data-own-item="${kind}" data-id="${e(i.id)}"${extra}>${html}</li>`
   switch (i.kind) {
-    case 'you': return li('you', `${i.about ? ownAboutHTML(i.about) : ''}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${i.pictures ? `<small>${i.pictures === 1 ? 'A picture' : i.pictures + ' pictures'}</small>` : ''}${e(i.text)}</div>`
-      + (i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : 'Sending'}</small>` : i.unsent ? '<small>Not sent</small>' : ''))
-    case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${messageBody(i.text)}</div>`)
+    case 'you': return li('you', `${i.about ? ownAboutHTML(i.about) : ''}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${e(i.text)}</div>`
+      + (i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : 'Sending'}</small>` : i.unsent ? `<small>${e(page.title)} hasn’t read this. It goes with your next message.</small>` : ''))
+    case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${messageBody(i.text)}</div>${i.unrecorded ? '<small>Not recorded yet. Marlotte keeps trying.</small>' : ''}`)
     case 'note': return li('note', `<pre tabindex="0">${e(i.text)}</pre>`)
     case 'event': return li('event', eventWords(i, page.title))
     case 'tool': {
@@ -149,7 +147,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
 export const modeWords: Record<string, string> = { default: 'Ask first', acceptEdits: 'Accept edits', plan: 'Plan', auto: 'Auto', bypassPermissions: 'Skip permissions', dontAsk: 'Don’t ask' }
 export function ownStateWords(p: OwnPage): string {
   if (p.stopping) return 'Stopping'
-  return p.state === 'waiting' ? 'Needs your answer' : p.state === 'working' ? 'Working' : p.state === 'starting' ? 'Starting' : p.trouble ? 'Not running' : p.sample ? 'Stand-in, no live agent' : 'Ready'
+  return p.state === 'waiting' ? 'Needs your answer' : p.state === 'working' ? 'Working' : p.state === 'starting' ? 'Starting' : p.trouble ? 'Not running' : p.reading ? 'Loading' : p.sample ? 'Stand-in, no live agent' : 'Ready'
 }
 export function ownHeadHTML(p: OwnPage): string {
   return `${face({ name: p.name, title: p.title, status: p.state, thread: [] }, 'page')}<div><h1 tabindex="-1">${e(p.title)}</h1><p data-state="${p.state}" role="status">${ownStateWords(p)}</p></div>`
@@ -158,9 +156,14 @@ export function ownHeadHTML(p: OwnPage): string {
 // Why nothing is running, and the way on.
 export function ownNoticeHTML(p: OwnPage): string {
   const t = e(p.title)
-  if (!p.project) return `<h2>Which project should ${t} work in?</h2><p>${t} is Claude Code on this Mac, with your settings and tools. In a git project it works in its own copy, so your files stay as they are.</p><div>${act('project', 'Choose a project', true)}</div>`
-  if (!p.trouble) return ''
+  if (!p.project) return `<h2>Which project should ${t} work in?</h2><p>${t} is Claude Code on this Mac, with your settings and tools. In a git project it works in its own copy, so your files stay as they are. You can choose the project itself under the message box.</p><div>${act('project', 'Choose a project', true)}</div>`
+  if (!p.trouble) return p.unheard ? `<h2>Marlotte’s Engine isn’t answering</h2><p>Your messages and ${t}’s are recorded there, so they can’t be shown or added to until it does.</p><div>${act('open', 'Try again', true)}</div>` : ''
   const { why, said } = p.trouble
+  if (why === 'declined') return `<h2>${t} hasn’t started</h2><p>Nothing was changed. When you start ${t}, you’re asked once to give it its role in this Ship.</p><div>${act('retry', `Start ${t}`, true)}</div>`
+  if (why === 'engine') return `<h2>Marlotte’s Engine isn’t answering</h2><p>${t} gets its role and records your messages there, so it can’t start until the Engine does.</p><div>${act('retry', 'Try again', true)}</div>`
+  if (why === 'role') return `<h2>${t} couldn’t be given its role</h2><p>The Engine didn’t confirm it, so ${t} hasn’t started. Your project wasn’t touched.</p><div>${act('retry', 'Try again', true)}</div>`
+  if (why === 'still-running') return `<h2>${t}’s last session is still closing</h2><p>Only one can hold the role at a time.</p><div>${act('retry', 'Try again', true)}</div>`
+  if (why === 'lost') return `<h2>This session is no longer ${t}</h2><p>The role was released or given to another session. Your next message asks whether to give it back to this one.</p>`
   const more = said ? `<pre tabindex="0">${e(said)}</pre>` : ''
   if (why === 'no-project') return `<h2>The project folder isn’t there</h2><p>${e(p.project)} was moved or deleted. Put it back and try again, or choose another project.</p><div>${act('retry', 'Try again', true)}${act('project', 'Choose a project')}</div>`
   if (why === 'no-claude') return `<h2>Claude Code isn’t installed on this Mac</h2><p>Install it from claude.com/claude-code, run claude once in Terminal to sign in, then try again.</p><div>${act('retry', 'Try again', true)}</div>`
@@ -171,7 +174,8 @@ export function ownBarHTML(p: OwnPage): string {
   const models = p.models.length ? p.models : [{ value: p.model, name: p.model === 'default' ? 'Default model' : p.model }]
   const pick = (what: string, label: string, all: Array<{ value: string; name: string; about?: string }>, now: string) =>
     `<select data-own-pick="${what}" aria-label="${label}">${all.map(o => `<option value="${e(o.value)}"${o.value === now ? ' selected' : ''}${o.about ? ` title="${e(o.about)}"` : ''}>${e(o.name)}</option>`).join('')}</select>`
-  return act('project', `${icon('folder')}<span>${e(p.name_of_project ?? 'Choose a project')}${p.copy ? ' · own copy' : ''}</span>`, false, ` title="${e(p.folder ?? p.project ?? '')}"${p.state === 'working' || p.state === 'waiting' ? ' disabled' : ''}`)
+  return act('project', `${icon('folder')}<span>${e(p.name_of_project ?? 'Choose a project')}</span>`, false, ` title="${e(p.folder ?? p.project ?? '')}"${p.state === 'working' || p.state === 'waiting' ? ' disabled' : ''}`)
+    + (p.project && p.git !== false ? pick('place', 'Where it works', [{ value: 'copy', name: 'Own copy', about: 'Your files stay as they are' }, { value: 'project', name: 'Project itself', about: 'Changes your files directly' }], p.direct ? 'project' : 'copy') : '')
     + pick('mode', 'Permission mode', p.modes.map(value => ({ value, name: modeWords[value] ?? value })), p.mode ?? 'default')
     + pick('model', 'Model', models.some(m => m.value === p.model) ? models : [...models, { value: p.model, name: p.model }], p.model)
 }

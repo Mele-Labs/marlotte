@@ -16,7 +16,7 @@ export function ownConversation(port: OwnPort, name: string) {
   const items = new Map<string, OwnItem>(), rows = new Map<string, HTMLElement>(), opened = new Set<string>()
   let started: (() => void) | undefined
   const scroller = get('[data-own-scroll]'), tag = get('[data-own-about]')
-  let page: OwnPage | undefined, about: OwnAbout | undefined, last = 0, images: string[] = [], pinned = true, reading = false, again = false
+  let page: OwnPage | undefined, about: OwnAbout | undefined, last = 0, images: Array<{ src: string; name: string }> = [], pinned = true, reading = false, again = false
   const shown = () => el.isConnected && !el.closest('[hidden]')
 
   // The page follows its newest line until the owner scrolls away from it.
@@ -97,7 +97,7 @@ export function ownConversation(port: OwnPort, name: string) {
     stopButton.hidden = !busy() || words
   }
 
-  const refusals: Record<string, string> = { project: 'Choose a project first.', start: 'Not sent. Claude Code isn’t running.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '' }
+  const refusals: Record<string, string> = { project: 'Choose a project first.', start: 'Not sent. Your words are still here.', record: 'Not sent: Marlotte’s Engine didn’t record it. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '' }
   async function act(request: { action: string; [more: string]: unknown }) {
     let out: Awaited<ReturnType<OwnPort['act']>>
     try { out = await port.act({ role: name, ...request }) } catch { out = false }
@@ -122,7 +122,7 @@ export function ownConversation(port: OwnPort, name: string) {
     offer()
     controls()
     // Words that didn't go come back, before anything typed since.
-    if (await act({ action: 'send', text, images: sent, ...(open ? { about: open } : {}) })) return
+    if (await act({ action: 'send', text, images: sent.map(i => i.src), names: sent.map(i => i.name), ...(open ? { about: open } : {}) })) return
     field.value = [text, field.value].filter(Boolean).join('\n')
     images = [...sent, ...images]
     paintPictures()
@@ -172,10 +172,10 @@ export function ownConversation(port: OwnPort, name: string) {
 
   // ---- Pictures ----
   function paintPictures() {
-    pictures.replaceChildren(...images.map((src, n) => {
+    pictures.replaceChildren(...images.map(({ src, name }, n) => {
       const b = document.createElement('button'), img = document.createElement('img')
       b.type = 'button'
-      b.setAttribute('aria-label', 'Remove picture ' + (n + 1))
+      b.setAttribute('aria-label', 'Remove ' + name)
       img.src = src
       img.alt = ''
       b.append(img)
@@ -186,7 +186,7 @@ export function ownConversation(port: OwnPort, name: string) {
   function add(files: Iterable<File>) {
     for (const f of files) if (/^image\/(png|jpeg|gif|webp)$/.test(f.type)) {
       const r = new FileReader()
-      r.onload = () => { images = [...images, String(r.result)]; paintPictures(); controls(); follow() }
+      r.onload = () => { images = [...images, { src: String(r.result), name: f.name.slice(0, 200) || `Picture ${images.length + 1}` }]; paintPictures(); controls(); follow() }
       r.readAsDataURL(f)
     }
   }

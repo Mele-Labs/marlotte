@@ -12,6 +12,16 @@ const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 let engine, app
+const start = async () => { engine = spawn(fleetd, { env, stdio: 'ignore' }); await wait(1500) }
+async function owner(op, input) {
+  const data = JSON.stringify({ op, v: 1, input, idempotency_key: require('node:crypto').randomUUID() })
+  const reply = await new Promise((resolve, reject) => require('node:http').request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST',
+    headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), 'marlotte-owner': fs.readFileSync(path.join(home, 'private/owner.token'), 'utf8').trim() } }, async res => {
+    const parts = []; for await (const part of res) parts.push(part); resolve(JSON.parse(Buffer.concat(parts)))
+  }).on('error', reject).end(data))
+  assert.equal(reply.ok, true, JSON.stringify(reply))
+  return reply.result
+}
 async function open(stage) {
   const child = spawn(electron, [path.join(base, stage, 'src')], { env: { HOME: base, PATH: '/usr/bin:/bin' }, stdio: ['pipe', 'pipe', 'pipe'] })
   const asked = new Map()
@@ -35,7 +45,7 @@ async function open(stage) {
   })
   const evaluate = text => run('evaluate', text)
   const until = async (text, what = text) => {
-    for (let i = 0; i < 300; i++) { if (await evaluate(`Boolean(${text})`)) return; await wait(50) }
+    for (let i = 0; i < 300; i++) { if (await evaluate(`Promise.resolve(${text}).then(Boolean)`)) return; await wait(50) }
     if (shots) await run('shot', path.join(shots, 'failed.png'))
     throw Error('waited for ' + what + ' | ' + await evaluate('document.querySelector("main").innerText.slice(0, 1500)') + ' | ' + JSON.stringify(await run('questions')))
   }
@@ -56,8 +66,7 @@ async function open(stage) {
 }
 test('conversation', { timeout: 240_000 }, async t => {
   t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
-  engine = spawn(fleetd, { env, stdio: 'ignore' })
-  await wait(1500)
+  await start()
   let me = await open('own')
   const page = () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate')`)
   const box = '[data-own=first-mate] textarea'
@@ -74,10 +83,31 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.shot('1-first')
   await me.run('folder', path.join(base, 'work'))
   await me.click('[data-own-notice] [data-own-act=project]')
+  // One question, the first time in a Ship. Cancel leaves nothing behind.
+  await me.says('First mate hasn’t started')
+  await me.shot('1b-not-started')
+  assert.equal((await owner('crew.roles', { scope: { ship: 'marlotte' } })).roles.length, 0)
+  await me.run('answer', 1)
+  await me.click('[data-own-act=retry]')
   await me.until(`document.querySelector('[data-own=first-mate]').dataset.state === 'idle'`, 'ready')
   await say('Hello')
   await me.says('You said Hello')
-  assert.deepEqual(await me.run('questions'), [])
+  assert.deepEqual(await me.run('questions'), Array(2).fill('Start First mate in marlotte?'))
+  await me.run('answer', 0)
+  const [role] = (await owner('crew.roles', { scope: { ship: 'marlotte' } })).roles
+  assert.deepEqual([role.name, role.holder.harness], ['first-mate', 'Claude Code'])
+  // Both sides are Engine messages, each under its own name.
+  const said = async () => {
+    const list = await owner('threads.list', { scope: { ship: 'marlotte' } })
+    assert.equal(list.threads.length, 1)
+    return (await owner('threads.read', { thread: list.threads[0].thread })).messages.map(m => [m.from === 'owner', m.body])
+  }
+  await wait(300)
+  assert.deepEqual(await said(), [[true, 'Hello'], [false, 'You said **Hello**']])
+  // Marlotte's own tools come with the role.
+  await say('look at the Voyages')
+  await me.says('Those are the Voyages.')
+  assert.equal((await idle()).items.find(i => i.name === 'mcp__marlotte__voyages').error, undefined)
 
   // A change waits, shows itself, and goes ahead when allowed.
   await say('change notes')
@@ -152,10 +182,27 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.evaluate(`document.querySelector('[data-own-pick=mode]').value`).then(v => assert.equal(v, 'default'))
 
   // The app opened again has all of it, and First mate remembers.
-  const before = (await page()).items.map(i => [i.kind, i.text])
+  // Unless the Engine has the words, they aren't sent, and they stay in the box.
+  engine.kill('SIGKILL')
+  await gone(engine)
+  await say('Are you there?')
+  await me.says('Not sent')
+  assert.equal(await me.evaluate(`document.querySelector('${box}').value`), 'Are you there?')
+  await me.shot('5b-engine')
+  await start()
+  await me.run('key', ['Return'])
+  await me.says('You said Are you there?')
+  await idle()
+  await wait(300)
+  assert.equal((await said()).filter(([, body]) => body === 'Are you there?').length, 1)
+
+  await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.items.some(i => i.unrecorded))`, 'all of it kept')
+  const lines = p => p.order.map(id => p.items.find(i => i.id === id)).map(i => [i.kind, i.text ?? i.name, i.output, i.unrecorded])
+  const before = lines(await page())
   await me.quit()
   me = await open('own')
-  assert.deepEqual((await page()).items.map(i => [i.kind, i.text]), before)
+  await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.reading)`, 'what was said')
+  assert.deepEqual(lines(await page()), before)
   // Written on Home, it opens the conversation.
   await me.evaluate(`document.querySelector('[data-place=home]').click()`)
   await me.until(`document.querySelector('[data-home-ask] textarea')?.getClientRects().length`, 'the box on Home')
@@ -167,6 +214,7 @@ test('conversation', { timeout: 240_000 }, async t => {
   const told = (await idle()).items.at(-1).text
   for (const words of ['Hello', 'change notes', 'ask me']) assert.match(told, new RegExp('^- ' + words + '$', 'm'))
   await me.shot('7-again')
+  assert.deepEqual(await me.run('questions'), []) // the role is still its own
 
   // Its program gone: the cause, and the way on.
   await say('crash')
