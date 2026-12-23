@@ -174,6 +174,12 @@ He also showed a hovered row in the Pages list whose text touches the edges of i
 - Marlotte's own features are tools First mate can use on top: Pages, Missions, Voyages, plans, quizzes, decisions, annotations, reports and other crew.
 - It replaces the earlier rule of no live crew tools for sessions he starts in the app. Crew proposing new limits bring them to him before building them.
 
+**Notes in the app are how the owner reviews it.** "As long as I can quickly annotate and send feedback to you then let's keep moving and I'll leave notes when I try it out." First mate's reading of it, for the next copy:
+
+- Leaving a note is quick, from any screen, and saving it is sending it. The crew can read it at once, with the screen, the thing it is on and a picture.
+- First mate picks notes up without the owner carrying them, and answers on the note.
+- Work continues between copies without waiting for approval of each screen.
+
 **Programs catch drift.** "I'm sick of constantly reminding agents that what they're building is not part of the agreed plan or deviates from the plan. There has to be a deterministic way to enforce and check these things." The owner named a Lookout, static analysis, linting and tests, and named build metrics, code modularity, settings and earlier decisions as likely misses. This covers the development of any Ship.
 
 **No forgetting, no repeated work, no bloated start.** The owner asked how agents can avoid forgetting and repeating checks without a large initial context. First mate's working rule from this: record each owner decision here, where every agent can find it, and never only in an agent's private notes.
