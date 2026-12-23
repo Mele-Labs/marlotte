@@ -1,15 +1,18 @@
-//! Local Pages pilot. Only an explicitly prepared disposable store has these
-//! tables. No startup migration, new grant, profile import or event projection.
-//! Handlers run inside dispatch's writer transaction with resolved callers.
+//! The Ship's Pages, crew build only: `pages.read`, `pages.save` and
+//! `pages.list` over schema 9's tables (`store.rs`). Not approved for real
+//! data. No new grant, profile import or event projection. Handlers run
+//! inside dispatch's writer transaction with resolved callers.
 
 use std::collections::HashSet;
 
 use marlotte_engine_api::{
-    Caller, CallerKind, EngineError, PageChange, PageConflict, PageParagraph, PageRead, PageReader,
-    PageReceipt, PageSave, PageVersion,
+    Caller, CallerKind, EngineError, Operation, PageChange, PageConflict, PageList, PageListing,
+    PageParagraph, PageRead, PageReader, PageReceipt, PageRow, PageSave, PageVersion, PagesList,
+    PagesRead, PagesSave,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 
+use crate::clock::rfc3339;
 use crate::engine::Ctx;
 use crate::ids::ulid;
 use crate::registry;
@@ -50,31 +53,6 @@ fn validate(change: &PageChange) -> Result<()> {
     Ok(())
 }
 type Result<T> = std::result::Result<T, EngineError>;
-
-/// Explicit setup on a fresh disposable database only. Never repair a partial
-/// installation by silently creating missing tables.
-#[allow(dead_code)]
-pub(crate) fn install(db: &mut Connection) -> Result<()> {
-    let tx = db.transaction().internal()?;
-    tx.execute_batch(
-        "CREATE TABLE page_version (
-            ship TEXT NOT NULL, page TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision > 0),
-            content TEXT NOT NULL, PRIMARY KEY(ship,page,revision)
-         ) STRICT;
-         CREATE TABLE page_access (
-            seq INTEGER PRIMARY KEY, ship TEXT NOT NULL, page TEXT NOT NULL, revision INTEGER NOT NULL,
-            binding TEXT NOT NULL, epoch INTEGER NOT NULL, allowed INTEGER NOT NULL CHECK(allowed IN (0,1)),
-            FOREIGN KEY(ship,page,revision) REFERENCES page_version(ship,page,revision),
-            FOREIGN KEY(binding) REFERENCES crew_binding(id)
-         ) STRICT;
-         CREATE INDEX page_audience ON page_access(ship,page,revision,binding,epoch,seq);
-         CREATE TABLE page_receipt (
-            key TEXT PRIMARY KEY, receipt TEXT UNIQUE NOT NULL, recorded_at INTEGER NOT NULL,
-            writer TEXT NOT NULL, call TEXT NOT NULL, result TEXT NOT NULL
-         ) STRICT;"
-    ).internal()?;
-    tx.commit().internal()
-}
 
 fn owner(caller: &Caller) -> bool {
     registry::is_owner(caller)
@@ -147,6 +125,49 @@ pub(crate) fn read(ctx: &mut Ctx<'_>, input: PageRead) -> Result<PageVersion> {
         }
     }
     version(ctx.db, &ship, &page, revision)
+}
+
+/// The Ship's Pages at their newest revision, newest Page first. The order is
+/// the id's, which an edit never moves, so paging skips and repeats nothing.
+pub(crate) fn list(ctx: &mut Ctx<'_>, input: PageList) -> Result<PageListing> {
+    if !owner(ctx.caller) {
+        return Err(EngineError::forbidden(PagesList::NAME, "authenticated owner"));
+    }
+    registry::slug("ship", &input.ship)?;
+    let limit = match input.limit.unwrap_or(PageList::DEFAULT_LIMIT) {
+        limit @ 1..=PageList::MAX_LIMIT => limit,
+        _ => {
+            return Err(EngineError::bad_input(
+                "limit",
+                format!("limit must be from 1 to {}.", PageList::MAX_LIMIT),
+            ))
+        }
+    };
+    let mut stmt = ctx
+        .db
+        .prepare_cached(
+            "SELECT page, json_extract(content,'$.title'), revision, saved_at FROM page_version v
+             WHERE ship=?1 AND (?2 IS NULL OR page<?2)
+               AND revision=(SELECT max(revision) FROM page_version WHERE ship=v.ship AND page=v.page)
+             ORDER BY page DESC LIMIT ?3",
+        )
+        .internal()?;
+    // One more than asked for, to know whether another Page follows.
+    let mut pages: Vec<PageRow> = stmt
+        .query_map(params![input.ship, input.before, limit + 1], |r| {
+            Ok(PageRow {
+                page: r.get(0)?,
+                title: r.get(1)?,
+                revision: r.get(2)?,
+                saved_at: rfc3339(r.get(3)?),
+            })
+        })
+        .and_then(Iterator::collect)
+        .internal()?;
+    let more = pages.len() > limit as usize;
+    pages.truncate(limit as usize);
+    let next_before = more.then(|| pages.last().map(|p| p.page.clone())).flatten();
+    Ok(PageListing { pages, next_before })
 }
 
 pub(crate) fn save(ctx: &mut Ctx<'_>, input: PageSave) -> Result<PageReceipt> {
@@ -311,42 +332,15 @@ fn apply(ctx: &Ctx<'_>, ship: &str, change: PageChange) -> Result<PageReceipt> {
     }
     ctx.db
         .execute(
-            "INSERT INTO page_version(ship,page,revision,content) VALUES(?1,?2,?3,?4)",
-            params![ship, next.page, next.revision, content],
+            "INSERT INTO page_version(ship,page,revision,content,saved_by,saved_at) VALUES(?1,?2,?3,?4,?5,?6)",
+            params![ship, next.page, next.revision, content, registry::caller_name(ctx.caller), ctx.now_unix()],
         )
         .internal()?;
     Ok(receipt(&next))
 }
 
-use super::{op, Engine};
-use marlotte_engine_api::{OpInfo, Operation, PagesRead, PagesSave};
-
-impl Engine {
-    /// The disposable runner explicitly opts in after preparing the extension.
-    /// Normal opening, including a restart, never activates these operations.
-    #[allow(dead_code)]
-    pub(crate) fn with_local_pages(mut self) -> Result<Self> {
-        self.lock_db()
-            .prepare(
-                "SELECT content,result,allowed FROM page_version,page_receipt,page_access LIMIT 0",
-            )
-            .internal()?;
-        let mut catalogue = self.catalogue().clone();
-        if self.ops.iter().any(|op| op.name.starts_with("pages.")) {
-            return Err(EngineError::internal("Pages already enrolled."));
-        }
-        self.ops
-            .extend([op::<PagesRead>(read), op::<PagesSave>(save)]);
-        catalogue
-            .operations
-            .extend([OpInfo::of::<PagesRead>(), OpInfo::of::<PagesSave>()]);
-        self.catalogue = std::sync::OnceLock::from(catalogue);
-        Ok(self)
-    }
-}
-
 pub(super) fn authorize(caller: &Caller, proved: bool, op: &str) -> Result<()> {
-    if matches!(op, PagesSave::NAME | PagesRead::NAME)
+    if matches!(op, PagesSave::NAME | PagesRead::NAME | PagesList::NAME)
         && (!proved
             || !(owner(caller)
                 || op == PagesRead::NAME

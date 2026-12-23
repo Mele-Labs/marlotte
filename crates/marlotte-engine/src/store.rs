@@ -31,13 +31,21 @@ impl<T, E: Display> Internal<T> for Result<T, E> {
 const MIGRATIONS: &[(u32, &str)] = SHIPPED;
 
 /// The shipped migrations, then the crew-messaging pilot's schema 5, its narratives and ledger at 6, the authority
-/// store at 7 (A-011) and the crew structure at 8 (experimental, its number provisional). Only a `crew_messaging`
-/// build, for the dogfood Engine and disposable homes, takes a store past 4; a default build stays at 4 and refuses
-/// a store at 5 or above. One lineage: each number means the same tables in every build, and when the pilot is
+/// store at 7 (A-011), the crew structure at 8 and the Ship's Pages at 9 (both experimental, their numbers
+/// provisional). Only a `crew_messaging` build, for the dogfood Engine and disposable homes, takes a store past 4; a
+/// default build stays at 4 and refuses a store at 5 or above. One lineage: each number means the same tables in every build, and when the pilot is
 /// promoted the default build takes these same migrations in this order.
 #[cfg(crew_messaging)]
-const MIGRATIONS: &[(u32, &str)] =
-    &[SHIPPED[0], SHIPPED[1], SHIPPED[2], (5, CREW_MESSAGING), (LEDGER, NARRATIVES), (7, AUTHORITY), (8, STRUCTURE)];
+const MIGRATIONS: &[(u32, &str)] = &[
+    SHIPPED[0],
+    SHIPPED[1],
+    SHIPPED[2],
+    (5, CREW_MESSAGING),
+    (LEDGER, NARRATIVES),
+    (7, AUTHORITY),
+    (8, STRUCTURE),
+    (9, PAGES),
+];
 
 /// The migrations every build has.
 const SHIPPED: &[(u32, &str)] = &[(1, r#"
@@ -639,14 +647,75 @@ CREATE TRIGGER crew_structure_role_never_goes BEFORE DELETE ON crew_structure_ro
 BEGIN SELECT RAISE(ABORT, 'Crew structure is append-only.'); END;
 "#;
 
+/// Schema 9, the Ship's Pages: every saved revision whole, who may read which one, and each save's result, kept so
+/// a retry finds it. A revision is never edited or removed; restoring an earlier one adds the next.
+#[cfg(crew_messaging)]
+const PAGES: &str = r#"
+-- One row per save, numbered from 1 in each Page with no gaps. `content` is the whole Page as JSON. `saved_by` is
+-- the caller, such as `person:owner`.
+CREATE TABLE page_version (
+    ship TEXT NOT NULL,
+    page TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    content TEXT NOT NULL,
+    saved_by TEXT NOT NULL,
+    saved_at INTEGER NOT NULL,
+    PRIMARY KEY (ship, page, revision)
+) STRICT;
+CREATE TRIGGER page_version_in_order BEFORE INSERT ON page_version
+WHEN NEW.revision <> 1 + (SELECT coalesce(max(revision), 0) FROM page_version WHERE ship = NEW.ship AND page = NEW.page)
+BEGIN SELECT RAISE(ABORT, 'A Page revision follows the last one.'); END;
+CREATE TRIGGER page_version_never_changes BEFORE UPDATE ON page_version
+BEGIN SELECT RAISE(ABORT, 'Page revisions are append-only.'); END;
+CREATE TRIGGER page_version_never_goes BEFORE DELETE ON page_version
+BEGIN SELECT RAISE(ABORT, 'Page revisions are append-only.'); END;
+
+-- Each time the owner let one binding read one revision, or withdrew it. The latest row decides.
+CREATE TABLE page_access (
+    seq INTEGER PRIMARY KEY,
+    ship TEXT NOT NULL,
+    page TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    binding TEXT NOT NULL REFERENCES crew_binding(id),
+    epoch INTEGER NOT NULL,
+    allowed INTEGER NOT NULL CHECK (allowed IN (0, 1)),
+    FOREIGN KEY (ship, page, revision) REFERENCES page_version(ship, page, revision)
+) STRICT;
+CREATE INDEX page_audience ON page_access (ship, page, revision, binding, epoch, seq);
+CREATE TRIGGER page_access_never_replaced BEFORE INSERT ON page_access
+WHEN EXISTS (SELECT 1 FROM page_access WHERE seq = NEW.seq)
+BEGIN SELECT RAISE(ABORT, 'Page access is append-only.'); END;
+CREATE TRIGGER page_access_never_changes BEFORE UPDATE ON page_access
+BEGIN SELECT RAISE(ABORT, 'Page access is append-only.'); END;
+CREATE TRIGGER page_access_never_goes BEFORE DELETE ON page_access
+BEGIN SELECT RAISE(ABORT, 'Page access is append-only.'); END;
+
+-- A save's own result under its idempotency key, conflicts and both their texts included.
+CREATE TABLE page_receipt (
+    key TEXT PRIMARY KEY,
+    receipt TEXT UNIQUE NOT NULL,
+    recorded_at INTEGER NOT NULL,
+    writer TEXT NOT NULL,
+    call TEXT NOT NULL,
+    result TEXT NOT NULL
+) STRICT;
+CREATE TRIGGER page_receipt_never_replaced BEFORE INSERT ON page_receipt
+WHEN EXISTS (SELECT 1 FROM page_receipt WHERE key = NEW.key OR receipt = NEW.receipt)
+BEGIN SELECT RAISE(ABORT, 'Page receipts are append-only.'); END;
+CREATE TRIGGER page_receipt_never_changes BEFORE UPDATE ON page_receipt
+BEGIN SELECT RAISE(ABORT, 'Page receipts are append-only.'); END;
+CREATE TRIGGER page_receipt_never_goes BEFORE DELETE ON page_receipt
+BEGIN SELECT RAISE(ABORT, 'Page receipts are append-only.'); END;
+"#;
+
 /// The schema this Engine writes.
 pub(crate) const LATEST: u32 = MIGRATIONS[MIGRATIONS.len() - 1].0;
 
 /// `user_version` 3 belongs to the isolated qualified-read (Q2) store (A-005). A v1 store never takes it, so a
 /// number alone never mixes the two up. Until the crew-messaging pilot is promoted, a default build never migrates
-/// past 4, so a store at 5 to 8 was made by the crew build, and a default build refuses it by name.
+/// past 4, so a store at 5 to 9 was made by the crew build, and a default build refuses it by name.
 #[cfg(not(crew_messaging))]
-const RESERVED: &[u32] = &[3, 5, 6, 7, 8];
+const RESERVED: &[u32] = &[3, 5, 6, 7, 8, 9];
 #[cfg(crew_messaging)]
 const RESERVED: &[u32] = &[3];
 
@@ -657,6 +726,7 @@ fn reserved_for(version: u32) -> &'static str {
         6 => "the narratives table",
         7 => "the authority store",
         8 => "the crew structure",
+        9 => "the Pages tables",
         _ => "the crew-messaging pilot",
     }
 }
@@ -678,7 +748,7 @@ pub(crate) fn open_reporting(path: &Path) -> Result<(Connection, Option<&'static
 }
 
 /// The migration step of `marlotte-fleetd upgrade`, once its backup has verified: the one way a store that holds
-/// anything moves past 4, or from 5, 6 or 7, to [`LATEST`] (plan §3.13.7, A-011).
+/// anything moves past 4 to [`LATEST`] (plan §3.13.7, A-011).
 #[cfg(all(test, crew_messaging))]
 pub(crate) fn open_upgrading(path: &Path) -> Result<Connection, EngineError> {
     open_with(path, true).map(|(conn, _)| conn)
@@ -689,10 +759,10 @@ fn open_with(path: &Path, _upgrading: bool) -> Result<(Connection, Option<&'stat
     // Before anything else, so a store this Engine refuses is left exactly as it was, even its journal mode.
     let version = known(&conn)?;
     // A crew Engine never moves a store that holds anything past 4 by itself: 5 makes the owner, 7 makes every
-    // authorization (A-011) and 8 follows them, so each takes `upgrade`, which proves its backup restores first. A new,
-    // empty store is made at its latest directly; there is nothing to back up.
+    // authorization (A-011) and the later ones follow them, so each takes `upgrade`, which proves its backup restores
+    // first. A new, empty store is made at its latest directly; there is nothing to back up.
     #[cfg(crew_messaging)]
-    if !_upgrading && version < 8 && holds_anything(&conn)? {
+    if !_upgrading && version < LATEST && holds_anything(&conn)? {
         let home = path.parent().unwrap_or(Path::new("."));
         return Err(EngineError::refused("upgrade_required", format!(
             "fleet.sqlite has schema {version}; run `marlotte-fleetd upgrade --home {}` first.",
@@ -751,6 +821,7 @@ fn migration_name(id: u32) -> &'static str {
         6 => "narratives",
         7 => "authority",
         8 => "crew_structure",
+        9 => "pages",
         _ => "unnamed",
     }
 }
@@ -1406,17 +1477,17 @@ mod tests {
 
     #[test]
     fn no_shipped_migration_takes_a_reserved_number() {
-        assert!(SHIPPED.iter().all(|(to, _)| ![3, 5, 6, 7, 8].contains(to)), "3 is A-005's; 5 to 8 the crew build's");
+        assert!(SHIPPED.iter().all(|(to, _)| ![3, 5, 6, 7, 8, 9].contains(to)), "3 is A-005's; 5 to 9 the crew build's");
         assert!(MIGRATIONS.starts_with(SHIPPED), "every build runs the shipped migrations first, unchanged");
     }
 
     /// R12: until the pilot is promoted, a default build stays at 4 and refuses a store the crew build moved to 5,
-    /// 6, 7 or 8 as newer, before it changes anything in it.
+    /// 6, 7, 8 or 9 as newer, before it changes anything in it.
     #[cfg(not(crew_messaging))]
     #[test]
-    fn a_default_build_refuses_a_crew_store_at_5_to_8_as_newer() {
+    fn a_default_build_refuses_a_crew_store_at_5_to_9_as_newer() {
         assert_eq!(LATEST, 4);
-        for version in [5, 6, 7, 8] {
+        for version in [5, 6, 7, 8, 9] {
             let dir = tempfile::tempdir().unwrap();
             let path = store_at(dir.path(), 4);
             Connection::open(&path).unwrap().pragma_update(None, "user_version", version).unwrap();

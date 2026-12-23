@@ -1,4 +1,5 @@
 use super::*;
+use crate::engine::Engine;
 use marlotte_engine_api::{Call, Credential, ErrorCode, Reply};
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -38,25 +39,45 @@ impl Fixture {
                 .error
                 .unwrap()
                 .code,
-            ErrorCode::UnknownOp
+            ErrorCode::Forbidden
         );
-        {
-            let mut db = engine.lock_db();
-            install(&mut db).unwrap();
-            assert_eq!(
-                db.execute(
+        assert_eq!(
+            engine
+                .lock_db()
+                .execute(
                     "UPDATE crew_owner SET token_sha256=?1 WHERE singleton=1",
                     [registry::sha256_hex(b"synthetic")]
                 )
                 .unwrap(),
-                1
-            );
-        }
-        Self {
-            dir,
-            engine: engine.with_local_pages().unwrap(),
-            owner,
-        }
+            1
+        );
+        Self { dir, engine, owner }
+    }
+    /// The Engine stops and another opens the same disposable store. Its
+    /// synthetic owner file is retired unread, and the known fixture identity
+    /// is bound to the replacement.
+    fn restart(self) -> Self {
+        let Self { dir, engine, owner } = self;
+        drop(engine);
+        std::fs::remove_file(dir.path().join("private/owner.token")).unwrap();
+        let engine = Engine::open(dir.path()).unwrap();
+        engine
+            .lock_db()
+            .execute(
+                "UPDATE crew_owner SET token_sha256=?1 WHERE singleton=1",
+                [registry::sha256_hex(b"synthetic")],
+            )
+            .unwrap();
+        Self { dir, engine, owner }
+    }
+    fn list(&self, input: Value) -> Reply {
+        run(&self.engine, &self.owner, "pages.list", input, "")
+    }
+    fn count(&self, table: &str) -> u32 {
+        self.engine
+            .lock_db()
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap()
     }
     fn save(&self, key: &str, change: Value) -> Reply {
         run(
@@ -111,7 +132,7 @@ fn explicit_extension_and_private_replay() {
             .iter()
             .filter(|i| i["name"].as_str().unwrap().starts_with("pages."))
             .count(),
-        2
+        3
     );
     assert!(!f.save("", create()).ok);
     let first = ok(f.save("a", create()));
@@ -159,7 +180,7 @@ fn explicit_extension_and_private_replay() {
         )
         .unwrap();
     let f = Fixture {
-        engine: reopened.with_local_pages().unwrap(),
+        engine: reopened,
         ..f
     };
     assert_eq!(ok(f.save("a", create())), first);
@@ -280,10 +301,7 @@ fn receipt_failure_rolls_back_content() {
 fn concurrent_retry_returns_the_committed_receipt_and_an_owner_change_stops_the_next_write() {
     let f = Fixture::new();
     std::fs::remove_file(f.dir.path().join("private/owner.token")).unwrap();
-    let peer = Engine::open(f.dir.path())
-        .unwrap()
-        .with_local_pages()
-        .unwrap();
+    let peer = Engine::open(f.dir.path()).unwrap();
     peer.lock_db()
         .execute(
             "UPDATE crew_owner SET token_sha256=?1 WHERE singleton=1",
@@ -394,10 +412,7 @@ fn ship_boundary_and_withdrawal_before_read_transaction() {
     let page = ok(f.save("p", create()))["page"].clone();
     ok(f.save("share", change(&page, true)));
     std::fs::remove_file(f.dir.path().join("private/owner.token")).unwrap();
-    let peer = Engine::open(f.dir.path())
-        .unwrap()
-        .with_local_pages()
-        .unwrap();
+    let peer = Engine::open(f.dir.path()).unwrap();
     peer.lock_db()
         .execute(
             "UPDATE crew_owner SET token_sha256=?1 WHERE singleton=1",
@@ -413,6 +428,265 @@ fn ship_boundary_and_withdrawal_before_read_transaction() {
         f.read(&who, &page, Some(1)).error.unwrap().code,
         ErrorCode::NotFound
     );
+}
+
+#[test]
+fn saved_pages_survive_a_restart_and_are_listed_and_read() {
+    let f = Fixture::new();
+    let page = ok(f.save("p", create()))["page"].clone();
+    ok(f.save(
+        "edit",
+        json!({"kind":"edit","page":page,"base":1,"title":"Renamed","paragraphs":[{"text":"kept"}]}),
+    ));
+    let (listed, read) = (
+        ok(f.list(json!({"ship":"ship"}))),
+        ok(f.read(&f.owner, &page, None)),
+    );
+    let f = f.restart();
+    assert_eq!(ok(f.list(json!({"ship":"ship"}))), listed);
+    assert_eq!(ok(f.read(&f.owner, &page, None)), read);
+    assert_eq!(read["paragraphs"][0]["text"], "kept");
+    assert_eq!(listed["pages"][0]["title"], "Renamed");
+    assert_eq!(ok(f.read(&f.owner, &page, Some(1)))["title"], "Notes");
+}
+
+#[test]
+fn a_list_pages_through_one_ship_at_its_newest_revisions_without_text() {
+    let f = Fixture::new();
+    assert_eq!(
+        ok(f.list(json!({"ship":"ship"}))),
+        json!({"pages":[],"next_before":null})
+    );
+    let mut pages: Vec<String> = (0..5)
+        .map(|n| {
+            let change = json!({"kind":"create","title":format!("Page {n}"),"paragraphs":["body"]});
+            ok(f.save(&format!("k{n}"), change))["page"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    let other = ok(run(
+        &f.engine,
+        &f.owner,
+        "pages.save",
+        json!({"ship":"different","change":create()}),
+        "other",
+    ));
+    pages.sort();
+    pages.reverse();
+    let walk = |edit: bool| {
+        let (mut seen, mut before) = (Vec::<String>::new(), Value::Null);
+        loop {
+            let mut input = json!({"ship":"ship","limit":2});
+            if !before.is_null() {
+                input["before"] = before;
+            }
+            let reply = ok(f.list(input));
+            seen.extend(
+                reply["pages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|p| p["page"].as_str().unwrap().to_owned()),
+            );
+            // Editing the oldest Page while the list is read moves nothing.
+            if edit && seen.len() == 2 {
+                ok(f.save(
+                    "edit",
+                    json!({"kind":"edit","page":pages[4],"base":1,"title":"Edited","paragraphs":[]}),
+                ));
+            }
+            before = reply["next_before"].clone();
+            if before.is_null() {
+                return seen;
+            }
+        }
+    };
+    assert_eq!(walk(true), pages);
+    assert_eq!(walk(false), pages);
+    let exact = ok(f.list(json!({"ship":"ship","limit":5})));
+    assert_eq!(exact["next_before"], Value::Null, "nothing follows a full page");
+
+    let row = &exact["pages"][4];
+    assert_eq!(row["title"], "Edited");
+    assert_eq!(row["revision"], 2);
+    let saved_at: i64 = f
+        .engine
+        .lock_db()
+        .query_row(
+            "SELECT saved_at FROM page_version WHERE page=?1 AND revision=2",
+            [&pages[4]],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(row["saved_at"], rfc3339(saved_at));
+    let mut fields: Vec<_> = row.as_object().unwrap().keys().collect();
+    fields.sort();
+    assert_eq!(fields, ["page", "revision", "saved_at", "title"]);
+
+    let different = ok(f.list(json!({"ship":"different"})));
+    assert_eq!(different["pages"].as_array().unwrap().len(), 1);
+    assert_eq!(different["pages"][0]["page"], other["page"]);
+    for limit in [0, 1001] {
+        let error = f.list(json!({"ship":"ship","limit":limit})).error.unwrap();
+        assert_eq!(error.code, ErrorCode::BadInput, "{limit}");
+    }
+    assert!(f.list(json!({"ship":"ship","limit":1000})).ok);
+    assert!(!f.list(json!({"ship":"Not a slug"})).ok);
+    assert!(!f.list(json!({})).ok, "a list names its Ship");
+}
+
+#[test]
+fn conflicting_saves_keep_both_texts_across_a_restart() {
+    let f = Fixture::new();
+    let page = ok(f.save("p", create()))["page"].clone();
+    let edit = |text: &str| json!({"kind":"edit","page":page,"base":1,"title":"Notes","paragraphs":[{"text":text}]});
+    ok(f.save("mine", edit("saved first")));
+    let conflict = ok(f.save("theirs", edit("saved second")));
+    let f = f.restart();
+    // Forget the general replay record: the Page receipt alone holds both.
+    f.engine
+        .lock_db()
+        .execute("DELETE FROM idempotency", [])
+        .unwrap();
+    let again = ok(f.save("theirs", edit("saved second")));
+    assert_eq!(again, conflict);
+    let both = &again["conflict"];
+    assert_eq!(both["current"]["paragraphs"][0]["text"], "saved first");
+    assert_eq!(both["proposed"]["paragraphs"][0]["text"], "saved second");
+    assert_eq!(ok(f.read(&f.owner, &page, None)), both["current"]);
+    assert_eq!(f.count("page_version"), 2, "a conflict is not a revision");
+}
+
+#[test]
+fn a_lost_reply_retried_after_a_restart_saves_once() {
+    let f = Fixture::new();
+    // The caller never sees this reply. The commit stands.
+    let lost = f.save("lost", create());
+    let f = f.restart();
+    let first = ok(f.save("lost", create()));
+    assert_eq!(first, ok(lost));
+    let edit = json!({"kind":"edit","page":first["page"],"base":1,"title":"Two","paragraphs":[]});
+    let _ = f.save("lost-edit", edit.clone());
+    let f = f.restart();
+    let retried = ok(f.save("lost-edit", edit));
+    assert_eq!(retried["revision"], 2);
+    assert!(retried.get("conflict").is_none(), "a retry is not a conflict");
+    assert_eq!((f.count("page_version"), f.count("page_receipt")), (2, 2));
+}
+
+#[test]
+fn every_operation_denies_agents_unverified_callers_and_other_ships() {
+    let f = Fixture::new();
+    for ship in ["ship", "different"] {
+        ok(run(
+            &f.engine,
+            &f.owner,
+            "crew.register",
+            json!({"scope":{"ship":ship},"role":"reader","title":"Reader"}),
+            &format!("register-{ship}"),
+        ));
+    }
+    let (shared, target) = f.bind("shared");
+    // A crew member of another Ship.
+    let hash = registry::sha256_hex(b"elsewhere");
+    let outside = Caller::socket(CallerKind::Agent, "outside", Some(501));
+    let claim = ok(run(
+        &f.engine,
+        &outside,
+        "crew.claim",
+        json!({"scope":{"ship":"different"},"role":"reader","provider":"Fixture","harness":"Test","label":"elsewhere","token_sha256":hash}),
+        "elsewhere",
+    ));
+    ok(run(
+        &f.engine,
+        &f.owner,
+        "crew.bind",
+        json!({"claim":claim["claim"],"code":claim["code"]}),
+        "bind-elsewhere",
+    ));
+    let elsewhere = Caller::presenting(Credential::Binding { token_sha256: hash }, Some(501));
+
+    let page = ok(f.save("p", create()))["page"].clone();
+    ok(f.save(
+        "share",
+        json!({"kind":"share","page":page,"base":1,"reader":target,"allow":true}),
+    ));
+    assert!(f.read(&shared, &page, Some(1)).ok, "sharing works as before");
+
+    let mut claimed = Caller::socket(CallerKind::Person, "owner", Some(501));
+    claimed.authenticated = true;
+    let unknown = Caller::presenting(
+        Credential::Owner {
+            token_sha256: registry::sha256_hex(b"wrong"),
+        },
+        Some(501),
+    );
+    let edit = json!({"kind":"edit","page":page,"base":1,"title":"Theirs","paragraphs":[]});
+    let before = (f.count("page_version"), f.count("page_receipt"));
+    for (name, caller) in [
+        ("the reader it is shared with", &shared),
+        ("another Ship's crew", &elsewhere),
+        ("an unbound agent", &outside),
+        ("an asserted owner", &Caller::socket(CallerKind::Person, "owner", Some(501))),
+        ("a claimed authentication", &claimed),
+        ("an unknown credential", &unknown),
+    ] {
+        for ship in ["ship", "different"] {
+            let list = run(&f.engine, caller, "pages.list", json!({"ship":ship}), "");
+            assert!(!list.ok && list.result.is_none(), "{name} listed {ship}");
+            for (n, change) in [create(), edit.clone()].into_iter().enumerate() {
+                let input = json!({"ship":ship,"change":change});
+                let save = run(&f.engine, caller, "pages.save", input, &format!("{name}-{n}").replace(' ', "-"));
+                assert!(!save.ok && save.result.is_none(), "{name} saved in {ship}");
+            }
+        }
+        // The owner's key replays nothing to anyone else.
+        assert!(!run(&f.engine, caller, "pages.save", json!({"ship":"ship","change":create()}), "p").ok);
+        if name != "the reader it is shared with" {
+            assert!(!f.read(caller, &page, Some(1)).ok, "{name} read it");
+        }
+        assert!(!f.read(caller, &page, None).ok, "{name} read the head");
+        assert!(
+            !run(&f.engine, caller, "pages.read", json!({"ship":"different","page":page,"revision":1}), "").ok,
+            "{name} read it through another Ship"
+        );
+    }
+    assert_eq!((f.count("page_version"), f.count("page_receipt")), before);
+    // The owner's own calls stay inside the Ship they name.
+    for op in [
+        json!({"kind":"edit","page":page,"base":1,"title":"Moved","paragraphs":[]}),
+        json!({"kind":"restore","page":page,"base":1,"revision":1}),
+    ] {
+        let input = json!({"ship":"different","change":op});
+        let error = run(&f.engine, &f.owner, "pages.save", input, "cross").error.unwrap();
+        assert_eq!(error.code, ErrorCode::NotFound);
+    }
+}
+
+#[test]
+fn each_revision_records_who_saved_it_and_when() {
+    let f = Fixture::new();
+    let page = ok(f.save("p", create()))["page"].clone();
+    ok(f.save(
+        "restore",
+        json!({"kind":"restore","page":page,"base":1,"revision":1}),
+    ));
+    let db = f.engine.lock_db();
+    let mut rows = db
+        .prepare("SELECT revision, saved_by, saved_at FROM page_version ORDER BY revision")
+        .unwrap();
+    let rows: Vec<(u32, String, i64)> = rows
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    assert_eq!(rows.len(), 2);
+    for (_, by, at) in rows {
+        assert_eq!(by, "person:owner");
+        assert!(at > 0);
+    }
 }
 
 #[path = "editor.rs"]

@@ -1,21 +1,18 @@
-//! Local Ship Pages pilot. These types are intentionally not advertised in
-//! the default catalogue. Only the enrolled disposable Engine registers them.
-//! Identity is resolved by the host. A reader is the target of a sharing
-//! decision, never the identity of the caller.
+//! The Ship's Pages. Only a crew-messaging build registers these operations,
+//! and they are not approved for real data. Identity is resolved by the host.
+//! A reader is the target of a sharing decision, never the identity of the
+//! caller.
 //!
-//! Integration order (local pilot, docs/contracts/app.md, Document journey):
-//! 1. Bind pages.read v1 (PageRead -> PageVersion) and pages.save v1
-//!    (PageSave -> PageReceipt) to explicit checks like crew.set_structure. No asserted
-//!    socket grants. Require the authenticated Ship owner for mutations.
-//!    Resolve the caller at dispatch, then check membership and the exact
-//!    revision grant in the transaction. Recheck before any receipt replay.
-//! 2. Require the envelope idempotency key on every save. Enforce limits
+//! What the Engine holds to (docs/contracts/app.md, Document journey):
+//! 1. No asserted socket grants. Saving and listing need the authenticated
+//!    Ship owner. The caller is resolved at dispatch, and a reader's exact
+//!    revision grant is checked in the transaction, again before any replay.
+//! 2. Every save needs the envelope's idempotency key. Limits are enforced
 //!    before committing, including space for both versions on a conflict.
 //!    Restore appends a new revision. A conflict is never a successful edit.
-//! 3. Expose operations in the catalogue only with authenticated integration
-//!    tests for denial, cross-Ship isolation, replay and restart. Use the
-//!    same client for the desktop and operator. Never migrate private drafts
-//!    silently. A Voyage links to a Ship Page without owning its contents.
+//! 3. Tests cover denial, cross-Ship isolation, replay and restart. Never
+//!    migrate private drafts silently. A Voyage links to a Ship Page without
+//!    owning its contents.
 use super::{Operation, Permission};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -112,6 +109,42 @@ pub struct PageReceipt {
     pub conflict: Option<PageConflict>,
 }
 
+/// `pages.list` input.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PageList {
+    pub ship: String,
+    /// At most this many rows; default 50, at most 1000.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    /// Only Pages after this one in the list: the last reply's `next_before`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+}
+
+impl PageList {
+    pub const DEFAULT_LIMIT: u32 = 50;
+    pub const MAX_LIMIT: u32 = 1000;
+}
+
+/// A Page at its newest revision, without its text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PageRow {
+    pub page: String,
+    pub title: String,
+    pub revision: u64,
+    /// When that revision was saved.
+    pub saved_at: String,
+}
+
+/// `pages.list` result, newest Page first by creation. An edit never moves a Page.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PageListing {
+    pub pages: Vec<PageRow>,
+    /// Send this as `before` for the next page; null when no Page follows.
+    pub next_before: Option<String>,
+}
+
 // No static permission is sufficient here. Registration requires the
 // Engine checks above, including the binding epoch for a shared read.
 operation!(
@@ -121,6 +154,10 @@ operation!(
 operation!(
     /// Owner-only mutation, keyed by the call envelope's idempotency key.
     PagesSave, "pages.save", 1, None, true, PageSave, PageReceipt
+);
+operation!(
+    /// Owner-only list of one Ship's Pages: titles and revisions, no text.
+    PagesList, "pages.list", 1, None, false, PageList, PageListing
 );
 
 #[cfg(test)]
@@ -196,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn disposable_operations_are_versioned_and_absent_from_the_default_catalogue() {
+    fn operations_are_versioned_and_in_the_crew_builds_catalogue() {
         let read = crate::OpInfo::of::<PagesRead>();
         let save = crate::OpInfo::of::<PagesSave>();
         assert_eq!(
@@ -207,13 +244,21 @@ mod tests {
             (save.name.as_str(), save.v, save.mutating),
             ("pages.save", 1, true)
         );
-        assert!(!crate::catalogue()
+        let list = crate::OpInfo::of::<PagesList>();
+        assert_eq!(
+            (list.name.as_str(), list.v, list.mutating),
+            ("pages.list", 1, false)
+        );
+        let served: Vec<_> = crate::catalogue()
             .operations
-            .iter()
-            .any(|op| op.name.starts_with("pages.")));
+            .into_iter()
+            .filter(|op| op.name.starts_with("pages."))
+            .collect();
+        assert_eq!(served, [read, save, list]);
         for schema in [
             schemars::schema_for!(PageSave),
             schemars::schema_for!(PageRead),
+            schemars::schema_for!(PageList),
         ] {
             let schema = to_value(schema).unwrap();
             assert_eq!(schema["additionalProperties"], false);

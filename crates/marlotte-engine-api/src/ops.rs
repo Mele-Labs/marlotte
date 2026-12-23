@@ -293,6 +293,13 @@ pub fn catalogue() -> Catalogue {
             OpInfo::of::<AuthorityOutcome>(),
             #[cfg(crew_messaging)]
             OpInfo::of::<AuthorityUsage>(),
+            // The Ship's Pages: crew build only, not approved for real data (schema 9).
+            #[cfg(crew_messaging)]
+            OpInfo::of::<PagesRead>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<PagesSave>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<PagesList>(),
         ],
     }
 }

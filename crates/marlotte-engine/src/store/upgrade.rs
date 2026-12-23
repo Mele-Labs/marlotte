@@ -66,6 +66,8 @@ struct Faults {
     backup_write: bool,
     /// SQL run on the backup after it is written, so it differs from the store (U4).
     tamper: Option<&'static str>,
+    /// Fail the manifest's write, after the backup verified.
+    manifest_write: bool,
     /// Overwrite the scratch copy, so it cannot open (U5).
     scratch_unreadable: bool,
     /// Change an export file after it is written, so the re-read check fails (U9).
@@ -149,7 +151,12 @@ fn upgrade_with(home: &Path, faults: &Faults) -> Result<(Upgrade, Option<&'stati
         "backup_sha256": sha256,
         "tables": tables,
     });
-    write_file(&manifest, serde_json::to_string_pretty(&body).expect("JSON").as_bytes())
+    let written = if faults.manifest_write {
+        Err("the disk refused the write".to_owned())
+    } else {
+        write_file(&manifest, serde_json::to_string_pretty(&body).expect("JSON").as_bytes()).map_err(|e| e.to_string())
+    };
+    written
         .map_err(|e| format!("Upgrade stopped: the manifest could not be written ({e}). The store was not changed."))?;
 
     // 7. The migration, under the Engine's own rules: one transaction, refused on any failure.

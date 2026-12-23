@@ -109,6 +109,9 @@ An operation is a name, a version, a permission, a JSON Schema for its input and
 | `voyage.entries` | 1, 2 | `voyage.read` | A Voyage's entries in order, a page at a time. Version 2 adds `return` entries |
 | `narratives.record` | 1 | `narrative.write` | Appends the owner-facing line for the Ship or one Voyage. Crew-messaging build only |
 | `narratives.latest` | 1 | `voyage.read` | The newest narrative for a subject, and whether the journal has moved past it. Crew-messaging build only |
+| `pages.read` | 1 | none; see [Pages](#pages) | One Ship Page at a revision, newest by default. Crew-messaging build only |
+| `pages.save` | 1 | none; see [Pages](#pages) | Creates, edits, restores or shares a Page. Crew-messaging build only |
+| `pages.list` | 1 | none; see [Pages](#pages) | A Ship's Pages at their newest revision, a page at a time. Crew-messaging build only |
 
 Names are a plural noun and a verb. A change that would break a client adds a version (`reports.show` v2) and keeps the old one answering.
 
@@ -384,6 +387,38 @@ A wrong shape is `bad_input` naming the field. The same key and input return the
 - `stale` is the first milestone in the journal after `basis_seq`, as `{ kind, entry, step?, voyage, recorded_at }`, or null while there is none. For the Ship every Voyage counts. Milestones are live entries only: a plan with a higher revision than the narrative's (for the Ship, any plan), an `acceptance`, a `return`, a `decision` resolved, and a `decision` requested with `waiting_on` `owner`. `step` is set for an acceptance and a return.
 - `next` is the narrative's pointer while that step is still `waiting` or `queued` in the current plan and no live assignment names it; otherwise null.
 
+## Pages
+
+A Page is a document the owner writes in a Ship. Pages are built on a branch, in the crew-messaging build only, and are not approved for real data: no amendment yet covers their operations or schema 9. A default build serves none of the three operations and answers each with `unknown_op`.
+
+Who may call: `pages.save` and `pages.list` need the owner's credential. `pages.read` needs it too, or the binding of a crew member the owner shared that exact revision with; the member must name the revision, and gets `not_found` for anything not shared with it. An asserted caller is `forbidden` on all three. No permission or authorization opens them.
+
+### `pages.save`
+
+`pages.save { ship, change }` needs an idempotency key and returns `{ id, page, revision, conflict? }`. `change` is one of:
+
+| `kind` | Fields | Outcome |
+|---|---|---|
+| `create` | `title`, `paragraphs` (texts) | A new Page at revision 1 |
+| `edit` | `page`, `base`, `title`, `paragraphs` as `{ id?, text }` | The next revision. A paragraph kept from the base sends its `id` |
+| `restore` | `page`, `base`, `revision` | The next revision, holding what `revision` held |
+| `share` | `page`, `base`, `reader` as `{ binding, epoch }`, `allow` | Shares revision `base` with one binding, or withdraws it. Later revisions are not shared |
+
+- `base` is the revision the writer started from. When the Page has moved past it, an `edit` or `restore` saves no revision. The reply is `ok` with `conflict` `{ base, current, proposed }`, both texts whole, and `revision` the current one. Check for `conflict` before treating a save as saved. The store keeps the reply, so neither text is lost.
+- The same key and input return the first reply, also after a restart. The same key with another input is `refused` with `reason` `idempotency_key_reused`. After a lost reply, send the same call with the same key.
+- A Page holds at most 256 paragraphs, 256 title characters and 64 KiB, else `too_large`.
+- Saving emits no event.
+
+### `pages.read`
+
+`pages.read { ship, page, revision? }` returns `{ ship, page, revision, title, paragraphs }`, each paragraph `{ id, text }`.
+
+### `pages.list`
+
+`pages.list { ship, limit?, before? }` returns `{ pages, next_before }`. Each row is `{ page, title, revision, saved_at }` at the Page's newest revision, without its text. `limit` is 1 to 1000, 50 by default.
+
+Rows are in the order of their ids, newest first, which an edit never changes. To read on, send `next_before` as `before`; it is null when no Page follows.
+
 ## Events
 
 Every change the Engine makes is an event in one ordered log.
@@ -517,7 +552,7 @@ The login item sets `KeepAlive` to `{ SuccessfulExit = false }`, so launchd rest
 
 **A store the Engine refuses keeps it down.** Before it moves `fleet.sqlite` to a newer schema, the Engine runs `PRAGMA integrity_check`, empties the store's log into the file, and copies the store with `VACUUM INTO` to `backups/fleet-schema<n>-<print>.sqlite`, named for the file's content. It flushes the copy and its folder, and checks the copy's integrity and schema. Then it applies every pending migration in one transaction. If any step fails it changes nothing, removes a copy that failed its check, and keeps a good one. When a copy of the same content is already there, from an earlier start that was refused, the Engine checks that copy and uses it instead of making another; if it no longer checks out, the migration is `refused` and the copy is left as it is. A refused migration names SQLite's message, never the migration's SQL. It refuses a store with a newer schema, and schema 3, which is kept for the qualified-read store ([A-005](../amendments/A-005-qualified-reads.md)), before it changes anything in it, its journal mode included. Each of these is `refused` with `reason` `migration_refused`, `schema_newer` or `schema_reserved`.
 
-A schema number means one set of tables in every build. The default build stays at 4 and refuses a store at 5 or higher as `schema_newer`; `schema_reserved` is for a reserved number below a build's newest, which today is 3. Only the pilot, a build with `--cfg crew_messaging` under the [local pilot contract](#crew-authority), uses 1, 2, 4, 5, 6, 7. The local experimental build also includes provisional schema 8 for crew structure. A-013 adds no schema and authorizes no migration. Schema 7 adds the [authority store](#crew-authority). Schema 6 adds the `narratives` table and a migration ledger, `schema_migrations { id, name, digest, applied_at }`, one row per migration applied: its number, its name and the SHA-256 of its SQL. It records no build. Migration 6 writes rows for the migrations already applied, then its own; each later migration writes its row in its own transaction. The pilot refuses a store above its newest schema as `schema_newer` before it reads the ledger. From schema 6 up to its newest, the ledger must record exactly the pilot's migrations up to the store's schema: a migration it does not have is `refused` with `reason` `schema_unknown_migration` and `migrations` listing their numbers; one missing, one it has with other SQL, or a store at 6 without a ledger, is `refused` with `reason` `schema_mismatch` and `migration` naming it. Each refusal leaves the file as it was. When the pilot is promoted, the default build applies the same migrations in the same order. At startup the pilot refuses any populated store below its current schema as `upgrade_required`, naming `marlotte-fleetd upgrade --home <home>`, the only way to that schema ([recovery.md](recovery.md)). It creates an empty store at its current schema directly. The Engine writes the reason to `fleet.refused` and exits 0, so the login item does not restart it into the same refusal and another backup. A client start reports that reason. Each client start tries the store again and is refused again, at the cost of an integrity check and, for a failed migration, a check of the copy it already has; it makes no new copy unless the store changed. The store opens again only once the cause is fixed, for example a new Engine or a repaired store. Any other failure to start exits 1, and launchd restarts it. See [A-009](../amendments/A-009-voyage-journal.md). To put a home back on its backup by hand, with no Engine running, follow [recovery.md](recovery.md).
+A schema number means one set of tables in every build. The default build stays at 4 and refuses a store at 5 or higher as `schema_newer`; `schema_reserved` is for a reserved number below a build's newest, which today is 3. Only the pilot, a build with `--cfg crew_messaging` under the [local pilot contract](#crew-authority), uses 1, 2, 4, 5, 6, 7. The local experimental build also includes provisional schema 8 for crew structure and provisional schema 9 for [Pages](#pages), which is built on a branch and not approved for real data. Schema 9 adds `page_version`, one row per revision with who saved it and when; `page_access`, each sharing decision; and `page_receipt`, each save's call and reply. All three are append-only and it changes no existing table. A-013 adds no schema and authorizes no migration. Schema 7 adds the [authority store](#crew-authority). Schema 6 adds the `narratives` table and a migration ledger, `schema_migrations { id, name, digest, applied_at }`, one row per migration applied: its number, its name and the SHA-256 of its SQL. It records no build. Migration 6 writes rows for the migrations already applied, then its own; each later migration writes its row in its own transaction. The pilot refuses a store above its newest schema as `schema_newer` before it reads the ledger. From schema 6 up to its newest, the ledger must record exactly the pilot's migrations up to the store's schema: a migration it does not have is `refused` with `reason` `schema_unknown_migration` and `migrations` listing their numbers; one missing, one it has with other SQL, or a store at 6 without a ledger, is `refused` with `reason` `schema_mismatch` and `migration` naming it. Each refusal leaves the file as it was. When the pilot is promoted, the default build applies the same migrations in the same order. At startup the pilot refuses any populated store below its current schema as `upgrade_required`, naming `marlotte-fleetd upgrade --home <home>`, the only way to that schema ([recovery.md](recovery.md)). It creates an empty store at its current schema directly. The Engine writes the reason to `fleet.refused` and exits 0, so the login item does not restart it into the same refusal and another backup. A client start reports that reason. Each client start tries the store again and is refused again, at the cost of an integrity check and, for a failed migration, a check of the copy it already has; it makes no new copy unless the store changed. The store opens again only once the cause is fixed, for example a new Engine or a repaired store. Any other failure to start exits 1, and launchd restarts it. See [A-009](../amendments/A-009-voyage-journal.md). To put a home back on its backup by hand, with no Engine running, follow [recovery.md](recovery.md).
 
 **After an update, the new app restarts the Engine when its binary changed.** While both bundles exist, the updater compares the sha256 of each one's `Contents/MacOS/marlotte-fleetd`, since a Nightly does not bump `version`. If they differ, the new app on its first healthy launch restarts the Engine as `marlotte engine restart` does:
 

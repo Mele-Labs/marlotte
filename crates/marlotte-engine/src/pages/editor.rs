@@ -61,7 +61,7 @@ fn roundtrip() {
             );
             f = Fixture {
                 dir,
-                engine: engine.with_local_pages().unwrap(),
+                engine,
                 owner: f.owner,
             };
             writeln!(input, "true").unwrap();

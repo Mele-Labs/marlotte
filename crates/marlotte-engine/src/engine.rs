@@ -238,6 +238,13 @@ fn operations() -> Vec<Op> {
         op::<marlotte_engine_api::AuthorityOutcome>(crate::registry::outcome),
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::AuthorityUsage>(crate::registry::usage),
+        // The Ship's Pages: crew build only, not approved for real data (schema 9).
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::PagesRead>(pages::read),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::PagesSave>(pages::save),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::PagesList>(pages::list),
     ]
 }
 
@@ -584,7 +591,7 @@ impl Engine {
         #[cfg(crew_messaging)]
         crate::registry::not_a_registered_role(&tx, caller, op.name)?;
         #[cfg(crew_messaging)]
-        if matches!(op.name, "pages.save" | "pages.read") {
+        if matches!(op.name, "pages.save" | "pages.read" | "pages.list") {
             if let Some(existing) = pages::replay(&tx, presented, caller, op.name, key)? {
                 return Ok((existing, Vec::new()));
             }
@@ -893,6 +900,13 @@ mod tests {
             served,
             listed.iter().map(|(name, v)| (name.as_str(), *v)).collect::<Vec<_>>()
         );
+    }
+
+    /// The Pages operations are the crew build's alone.
+    #[cfg(not(crew_messaging))]
+    #[test]
+    fn a_default_build_has_no_pages_operations() {
+        assert!(!catalogue().operations.iter().any(|op| op.name.starts_with("pages.")));
     }
 
     #[cfg(crew_messaging)]
