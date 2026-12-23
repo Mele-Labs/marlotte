@@ -1,0 +1,269 @@
+'use strict'
+// Marlotte's own tools for the Claude Code session that holds a crew role: an MCP server over stdio
+// that the session starts from the entry tools-main.cjs writes.
+//
+// Voyages go straight to the Engine through its CLI under the role's own binding, so the Engine
+// records each act as that role's. There is no other identity here: with no binding a call fails.
+// What only the open app holds, the quiz, is asked of it through a private folder (tools-main.cjs).
+const fs = require('node:fs')
+const { join } = require('node:path')
+const { execFile } = require('node:child_process')
+const { randomUUID } = require('node:crypto')
+const sleep = require('node:timers/promises').setTimeout
+
+const { MARLOTTE_TOOLS_CLI: CLI, MARLOTTE_FLEET_HOME: HOME, MARLOTTE_BINDING_FILE: BINDING, MARLOTTE_TOOLS_FOLDER: FOLDER } = process.env
+const VERSION = { 'voyage.list': 1, 'voyage.entries': 2, 'voyage.record': 2 }
+const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
+const STATES = ['waiting', 'queued', 'running', 'done', 'failed', 'held']
+const LONGEST = 300 // seconds a call may wait for the owner's answers
+
+// Said to First mate as the tool's failure.
+class Said extends Error { constructor(message, reason) { super(message); this.reason = reason } }
+
+function run(op, input, key) {
+  const args = ['--json', 'call', op, '--op-version', String(VERSION[op]), '--binding', BINDING, ...(key ? ['--idempotency-key', key] : []), '--input', JSON.stringify(input)]
+  return new Promise((resolve, reject) => execFile(CLI, args, { env: { MARLOTTE_FLEET_HOME: HOME, PATH: '/usr/bin:/bin' }, timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+    if (error?.code === 2) return reject(new Said('Marlotte’s Engine isn’t running, so nothing was read or changed.'))
+    if (error?.code === 64) return reject(new Said('This session no longer holds its crew role, so nothing was read or changed. ' + stderr.trim().slice(0, 300)))
+    let reply
+    try { reply = JSON.parse(stdout) } catch { return reject(Error('unknown')) }
+    if (reply.ok === true && reply.receipt?.op === op && reply.receipt.caller?.binding) return resolve(reply)
+    if (reply.ok === false && reply.error) return reject(new Said(String(reply.error.message), reply.error.details?.reason ?? reply.error.reason ?? reply.error.code))
+    reject(Error('unknown'))
+  }))
+}
+// An outcome that was never seen is asked again under its own key, which records it at most once.
+async function record(entry) {
+  const key = 'tool-' + randomUUID()
+  for (let tries = 0; ; tries++) {
+    try { return (await run('voyage.record', { level: 'recorded', ...entry }, key)).result.id }
+    catch (error) {
+      if (error instanceof Said) throw error
+      if (tries) throw new Said('The Engine didn’t say whether this was recorded. Read the Voyage before you try again.')
+    }
+  }
+}
+
+async function list() { return (await run('voyage.list', {})).result.voyages }
+// A Voyage as its journal stands: what nothing has replaced.
+async function read(voyage) {
+  const all = []
+  let after, me
+  do {
+    const reply = await run('voyage.entries', { voyage, limit: 500, ...(after === undefined ? {} : { after }) })
+    me = reply.receipt.caller.id.split('@')[0]
+    all.push(...reply.result.entries)
+    after = reply.result.next_after
+  } while (after != null)
+  const replaced = new Set(all.map(x => x.supersedes))
+  const live = all.filter(x => !replaced.has(x.id)), of = kind => live.filter(x => x.kind === kind)
+  const about = of('voyage').at(-1)
+  if (!about) throw new Said(`There is no Voyage ${voyage}. Use voyages to see them.`)
+  return { voyage, me, of, about, plan: of('plan').reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined),
+    scope: all.find(x => x.kind === 'voyage').body.scope ?? 'ship' }
+}
+const mission = scope => scope.startsWith('mission:') ? scope.slice(8) : undefined
+const slug = (words, max) => String(words).normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, max).replace(/^-|-$/g, '')
+
+// The next revision takes the place of the one that was read. If another came first, the Engine refuses it.
+async function plan(v, steps) {
+  const old = v.plan
+  try {
+    await record({ voyage: v.voyage, kind: 'plan', ...(old ? { supersedes: old.id } : {}), body: { revision: (old?.body.revision ?? 0) + 1, steps } })
+  } catch (error) { throw changed(error) }
+  const asked = old && v.of('decision').filter(d => d.body.status === 'requested' && d.refs?.some(r => r.id === old.id)).map(d => d.body.question)
+  return { voyage: v.voyage, revision: (old?.body.revision ?? 0) + 1, steps,
+    ...(asked?.length ? { ask_again: asked, note: 'These open questions were about the plan this replaced, so their answers no longer apply. Ask again if they still matter.' } : {}) }
+}
+const changed = error => error.reason === 'already_superseded' ? new Said('Someone changed this Voyage since it was read, and nothing was recorded. Read it again, then make your change.') : error
+
+function outline(steps, was = []) {
+  const kept = new Map(was.map(s => [s.id, s])), ids = new Set(steps.map(s => s.id).filter(Boolean))
+  let n = 0
+  const next = () => { let id; do id = 's' + ++n; while (ids.has(id) || kept.has(id)); return id }
+  const made = steps.map(({ id = next(), title, outcome, role, needs, state }) => ({ id, title, ...(outcome ? { outcome } : {}), ...(role ? { role } : {}),
+    ...(needs?.length ? { needs } : {}), status: state ?? kept.get(id)?.status ?? 'waiting' }))
+  const all = new Set(made.map(s => s.id))
+  if (all.size !== made.length) throw new Said('Two steps have the same id. Nothing was recorded.')
+  const lost = made.flatMap(s => s.needs ?? []).find(id => !all.has(id))
+  if (lost) throw new Said(`No step has the id ${lost}, which another step needs. Nothing was recorded.`)
+  return made
+}
+
+// The open app answers through the folder. It is told of a change so that it shows at once; closed,
+// it reads the same record when it opens.
+async function app(request, wait = 10_000) {
+  const id = randomUUID(), file = join(FOLDER, id), forget = () => { for (const end of ['.ask', '.said', '.tmp']) fs.rmSync(file + end, { force: true }) }
+  try {
+    fs.writeFileSync(file + '.tmp', JSON.stringify(request), { mode: 0o600, flag: 'wx' })
+    fs.renameSync(file + '.tmp', file + '.ask')
+    for (const until = Date.now() + wait; Date.now() < until; await sleep(40)) {
+      let said
+      try { said = fs.readFileSync(file + '.said', 'utf8') } catch { continue }
+      const { ok, result, message } = JSON.parse(said)
+      if (!ok) throw new Said(message)
+      return result
+    }
+  } catch (error) {
+    if (error instanceof Said) throw error
+  } finally { forget() }
+  throw new Said('The Marlotte app didn’t answer. It has to be open for this.')
+}
+const show = result => app({ op: 'changed' }, 3000).then(() => result, () => result)
+
+const S = (description, more) => ({ type: 'string', description, ...more })
+const L = (items, description) => ({ type: 'array', items, description })
+const O = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false })
+const VOYAGE = S('The Voyage’s id, from voyages.')
+const STEP = O({ id: S('Keep the id of a step that is already in the plan. Leave it out for a new one.'), title: S('Short and plain.'), outcome: S('What will be true when it is done.'),
+  role: S('Who does it, such as first-mate or engineer.'), needs: L(S('A step’s id.'), 'Steps that must finish first.'), state: S('A new step waits.', { enum: STATES }) }, ['title'])
+
+const tools = [
+  { name: 'voyages', reads: true, input: O({}), description: 'List this Ship’s Missions and Voyages, with what each is for and whether it waits on the owner. Look here before you start new work, in case it already has a Voyage.',
+    async call() {
+      const all = await list(), missions = {}, ship = []
+      for (const v of all) {
+        const row = { voyage: v.voyage, title: v.title, goal: v.goal, status: v.status, waiting_on_owner: v.waiting || undefined, last_recorded: v.last_recorded_at }
+        const m = mission(v.scope)
+        if (m) (missions[m] ??= []).push(row)
+        else ship.push(row)
+      }
+      return { missions, voyages_without_a_mission: ship }
+    } },
+  { name: 'voyage_read', reads: true, input: O({ voyage: VOYAGE }, ['voyage']), description: 'Read one Voyage: its brief, plan, results, open questions, decisions and handoff. Read it before you work on it or change it.',
+    async call({ voyage }) {
+      const v = await read(voyage), { title, goal, status } = v.about.body
+      const accepted = new Set(v.of('acceptance').map(x => x.body.assignment))
+      return { voyage, title, brief: goal, status, mission: mission(v.scope), plan: v.plan && { revision: v.plan.body.revision, steps: v.plan.body.steps },
+        work: v.of('assignment').map(a => {
+          const back = v.of('handback').findLast(h => h.body.assignment === a.id), returned = back && v.of('return').findLast(r => r.body.handback === back.id)
+          return { step: a.body.step, with: a.body.holder.role, result: back?.body.outcome, accepted: accepted.has(a.id), sent_back: returned?.body.reason }
+        }),
+        open_questions: v.of('decision').filter(d => d.body.status === 'requested').map(d => ({ question: d.body.question, waiting_on: d.body.waiting_on })),
+        decided: v.of('decision').filter(d => d.body.status === 'resolved').map(d => ({ question: d.body.question, answer: d.body.resolution, by: d.caller, on: d.recorded_at })),
+        handoff: v.of('handoff').at(-1)?.body }
+    } },
+  { name: 'voyage_create', input: O({ title: S('A few plain words.'), brief: S('What the owner wants and why, in plain language.'), mission: S('The Mission it belongs to, as voyages names it, or a short name for a new one. Leave out for none.'),
+    steps: L(STEP, 'The plan, if you have one: a few short steps.') }, ['title', 'brief']),
+    description: 'Start a Voyage when the owner gives you a goal that takes more than a quick reply. The brief and plan then live there, where the owner can see and change them, and not in the chat.',
+    async call({ title, brief, mission: m, steps }) {
+      const made = steps?.length ? outline(steps) : undefined, taken = new Set((await list()).map(v => v.voyage)), name = slug(title, 48) || 'voyage'
+      const scope = m && slug(m, 48)
+      if (m && !scope) throw new Said('Give the Mission a name with letters or digits. Nothing was recorded.')
+      const voyage = taken.has(name) ? name + '-' + randomUUID().slice(0, 6) : name
+      await record({ voyage, kind: 'voyage', body: { title, goal: brief, status: 'open', scope: scope ? 'mission:' + scope : 'ship' } })
+      if (!made) return { voyage, title }
+      try { return { title, ...await plan({ voyage, of: () => [] }, made) } }
+      catch (error) { return { voyage, title, plan_not_saved: error.message + ' The Voyage was created. Use voyage_plan for its plan.' } }
+    } },
+  { name: 'voyage_brief', input: O({ voyage: VOYAGE, title: S('Only to rename it.'), brief: S('The whole new brief.'), status: S('done only once the owner has what they asked for.', { enum: ['open', 'held', 'done', 'archived'] }) }, ['voyage']),
+    description: 'Rewrite a Voyage’s brief, rename it, or change whether it is open, held, done or archived. What you leave out stays.',
+    async call({ voyage, title, brief, status }) {
+      const v = await read(voyage), { scope, ...was } = v.about.body
+      const body = { ...was, ...(title ? { title } : {}), ...(brief ? { goal: brief } : {}), ...(status ? { status } : {}) }
+      try { await record({ voyage, kind: 'voyage', supersedes: v.about.id, body }) } catch (error) { throw changed(error) }
+      return { voyage, title: body.title, brief: body.goal, status: body.status }
+    } },
+  { name: 'voyage_plan', input: O({ voyage: VOYAGE, steps: { ...L(STEP, 'The whole plan in order, a few short steps. A step you leave out is dropped.'), minItems: 1 } }, ['voyage', 'steps']),
+    description: 'Write or change a Voyage’s plan. Put the plan here, then tell the owner in a sentence. Don’t write it out in the chat.',
+    async call({ voyage, steps }) { const v = await read(voyage); return plan(v, outline(steps, v.plan?.body.steps)) } },
+  { name: 'voyage_step', input: O({ voyage: VOYAGE, step: S('The step’s id.'), state: S('Where it really stands.', { enum: STATES }) }, ['voyage', 'step', 'state']),
+    description: 'Mark where one step stands. Set running when you start it and done, failed or held when that is true, so the owner sees progress without asking.',
+    async call({ voyage, step, state }) {
+      const v = await read(voyage), steps = v.plan?.body.steps ?? []
+      const now = steps.find(s => s.id === step)
+      if (!now) throw new Said(`The plan has no step ${step}. Its steps: ${steps.map(s => s.id + ' ' + s.title).join('; ') || 'none'}.`)
+      if (now.status === state) return { voyage, step, state }
+      const { steps: _, ...said } = await plan(v, steps.map(s => s === now ? { ...s, status: state } : s))
+      return { ...said, step, state }
+    } },
+  { name: 'voyage_report', input: O({ voyage: VOYAGE, step: S('The step’s id.'), result: S('What happened, in plain language the owner can judge.'), checked: L(S('One thing you checked, and what you saw.'), 'Only what you really checked.'), commits: L(S('A commit.'), 'Commits that hold the work.') }, ['voyage', 'step', 'result']),
+    description: 'Record the result of a step you worked on. It goes to the owner to accept or send back. Report failures too.',
+    async call({ voyage, step, result, checked, commits }) {
+      const v = await read(voyage)
+      if (!v.plan?.body.steps.some(s => s.id === step)) throw new Said(`The plan has no step ${step}. Nothing was recorded.`)
+      const accepted = new Set(v.of('acceptance').map(x => x.body.assignment))
+      const open = v.of('assignment').findLast(a => a.body.step === step && !accepted.has(a.id))
+      if (open && open.body.holder.role !== v.me) throw new Said(`This step is with ${open.body.holder.role}, who reports it. Nothing was recorded.`)
+      const assignment = open?.id ?? await record({ voyage, kind: 'assignment', body: { step, holder: { role: v.me } } })
+      await record({ voyage, kind: 'handback', body: { assignment, outcome: result, ...(checked?.length ? { claims: checked } : {}), ...(commits?.length ? { commits } : {}) } })
+      return { voyage, step, recorded: true, waiting_on: 'owner' }
+    } },
+  { name: 'voyage_handoff', input: O({ voyage: VOYAGE, next: S('What should happen next.'), underway: L(S('One thing.'), 'What is unfinished.'), questions: L(S('One question.'), 'What is still unanswered.') }, ['voyage', 'next']),
+    description: 'Leave a short note on where a Voyage stands for whoever continues it, which may be you with no memory of this. Do it before you stop with work unfinished. 1 KB at most.',
+    async call({ voyage, next, underway, questions }) {
+      const v = await read(voyage), was = v.of('handoff').at(-1)
+      try { await record({ voyage, kind: 'handoff', ...(was ? { supersedes: was.id } : {}), body: { from: v.me, next, ...(underway?.length ? { in_flight: underway } : {}), ...(questions?.length ? { questions } : {}) } }) }
+      catch (error) { throw changed(error) }
+      return { voyage, recorded: true }
+    } },
+  { name: 'quiz_ask', input: O({ voyage: VOYAGE, questions: { ...L(O({ question: S('One short question.'), why: S('What the answer changes.'),
+    choices: { ...L(O({ choice: S('A few words.'), about: S('What it means for them.'), recommended: { type: 'boolean' } }, ['choice'])), minItems: 2, maxItems: 6 },
+    reason: S('Why you recommend it.'), several: { type: 'boolean', description: 'More than one can be picked.' } }, ['question', 'choices'])), minItems: 1, maxItems: 5 } }, ['voyage', 'questions']),
+    description: 'Put a short quiz to the owner on a Voyage, before you plan. Ask only what would change the plan and isn’t already decided there. If nothing would, don’t ask. They can also answer in their own words or skip. Then use quiz_answers.',
+    async call({ voyage, questions }) {
+      if ((await read(voyage)).about.body.status !== 'open') throw new Said('This Voyage isn’t open, so the owner wouldn’t see a quiz on it.')
+      return { ...await app({ op: 'quiz.ask', voyage, questions }), asked: true, where: 'On the Voyage’s page in Marlotte.' }
+    } },
+  { name: 'quiz_answers', reads: true, input: O({ voyage: VOYAGE, wait_seconds: { type: 'integer', minimum: 0, maximum: LONGEST, description: 'Wait this long for the owner to finish. 0 by default. While you wait they can’t reach you here.' } }, ['voyage']),
+    description: 'Read the owner’s answers to the newest quiz on a Voyage. Plan only once done is true. Each answer is already recorded as their decision, so don’t record it again.',
+    async call({ voyage, wait_seconds: wait = 0 }) {
+      for (const until = Date.now() + Math.min(LONGEST, Math.max(0, Number(wait) || 0)) * 1000; ; await sleep(1000)) {
+        const said = await app({ op: 'quiz.answers', voyage })
+        if (said.done || Date.now() >= until) return said
+      }
+    } },
+]
+
+const INSTRUCTIONS = 'You work in Marlotte with the owner. A Ship holds Missions, which hold Voyages. A Voyage is one goal with its brief, plan, decisions and results. ' +
+  'The owner sees Voyages in the app beside this chat, so keep plans, progress and results there and keep the chat short. ' +
+  'For a new goal: look at voyages, create or read the Voyage, ask a quiz only if the answers would change the plan, write the plan, then keep each step’s state true as you work.'
+
+// The Engine checks what is recorded. This catches a call that isn't in the tool's shape before anything is read.
+function shaped(value, schema, at = '') {
+  const is = { string: v => typeof v === 'string' && v.isWellFormed(), boolean: v => typeof v === 'boolean', integer: Number.isInteger, array: Array.isArray, object: v => v !== null && typeof v === 'object' && !Array.isArray(v) }
+  const bad = why => { throw new Said(`${at || 'The input'} ${why}. Nothing was read or changed.`) }
+  if (!is[schema.type](value)) bad('must be ' + schema.type)
+  if (schema.enum && !schema.enum.includes(value)) bad('must be one of ' + schema.enum.join(', '))
+  if (schema.type === 'array') {
+    if (value.length < (schema.minItems ?? 0) || value.length > (schema.maxItems ?? 256)) bad(`must hold ${schema.minItems ?? 0} to ${schema.maxItems ?? 256}`)
+    value.forEach((v, i) => shaped(v, schema.items, `${at}[${i}]`))
+  }
+  if (schema.type !== 'object') return
+  for (const k of schema.required) if (value[k] === undefined || (typeof value[k] === 'string' && !value[k].trim())) bad('needs ' + k)
+  for (const k of Object.keys(value)) Object.hasOwn(schema.properties, k) ? shaped(value[k], schema.properties[k], at ? at + '.' + k : k) : bad('has no ' + k)
+}
+
+let writing = Promise.resolve()
+async function call({ name, arguments: input = {} }) {
+  const tool = tools.find(t => t.name === name)
+  if (!tool) throw Object.assign(Error('Unknown tool: ' + name), { rpc: -32602 })
+  try {
+    shaped(input, tool.input)
+    // One change at a time, so a second never builds on a plan the first replaced.
+    const result = tool.reads ? await tool.call(input) : await (writing = writing.catch(() => {}).then(() => tool.call(input)).then(show))
+    return { content: [{ type: 'text', text: JSON.stringify(result) }] }
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text', text: error instanceof Said ? error.message : 'Marlotte couldn’t read the Engine’s answer. Try again.' }] }
+  }
+}
+const methods = {
+  initialize: p => ({ protocolVersion: PROTOCOLS.includes(p?.protocolVersion) ? p.protocolVersion : PROTOCOLS[0], capabilities: { tools: {} },
+    serverInfo: { name: 'marlotte', version: '1' }, instructions: INSTRUCTIONS }),
+  ping: () => ({}),
+  'tools/list': () => ({ tools: tools.map(({ name, description, input, reads }) => ({ name, description, inputSchema: input, annotations: { readOnlyHint: !!reads, destructiveHint: false, openWorldHint: false } })) }),
+  'tools/call': p => call(p ?? {}),
+}
+function start() {
+  if (![CLI, HOME, BINDING, FOLDER].every(Boolean)) { process.stderr.write('Marlotte’s tools start only from the Marlotte app.\n'); process.exit(64) }
+  const say = x => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...x }) + '\n')
+  require('node:readline').createInterface({ input: process.stdin }).on('line', async line => {
+    let m
+    try { m = JSON.parse(line) } catch { return say({ id: null, error: { code: -32700, message: 'Not JSON' } }) }
+    // A notification wants no answer.
+    if (m?.id === undefined || typeof m.method !== 'string') return
+    if (!Object.hasOwn(methods, m.method)) return say({ id: m.id, error: { code: -32601, message: 'Unknown method: ' + m.method } })
+    try { say({ id: m.id, result: await methods[m.method](m.params) }) } catch (error) { say({ id: m.id, error: { code: error.rpc ?? -32603, message: error.message } }) }
+  }).on('close', () => void writing.catch(() => {}).then(() => process.exit(0)))
+}
+if (require.main === module) start()
