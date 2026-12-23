@@ -6,6 +6,7 @@ const test = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
 const { spawn, execFileSync } = require('node:child_process')
 const { quiz } = require('./fixtures/quiz-journal.cjs')
+const { write } = require('../decision-text.cjs')
 if (!process.argv[2]) return test('conversation', { skip: 'not run: needs the desktop and Engine that scripts/check-conversation builds' })
 const [electron, fleetd, base, enrollment, shots] = process.argv.slice(2)
 const home = path.join(base, 'fixture')
@@ -201,7 +202,7 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.says('Three things would change the plan.')
   await me.says('3 questions for you')
   await me.shot('10-quiz-asked')
-  assert.deepEqual(asked().map(x => [x.caller, x.trust, x.body.question, x.body.waiting_on]), quiz.map(q => ['agent:first-mate@marlotte', 'authenticated', q.question, 'owner']))
+  assert.deepEqual(asked().map(x => [x.caller, x.body.question, x.body.options, x.body.waiting_on]), quiz.map(q => ['agent:first-mate@marlotte', write(q).question, write(q).options, 'owner']))
   assert.equal(waiting(), 3)
   await me.click('[data-own=first-mate] [data-quiz-open]')
   const heading = words => me.until(`document.querySelector('#quiz-title')?.textContent === ${JSON.stringify(words)}`, words)
@@ -229,7 +230,7 @@ test('conversation', { timeout: 240_000 }, async t => {
   // Read back by anyone else: both answers replace their questions, and the skipped one still waits.
   const [first, second, ...more] = given(), questions = asked()
   assert.deepEqual([more.length, first.caller, first.supersedes, first.body.resolution, second.supersedes, second.body.resolution],
-    [0, 'person:owner', questions[0].id, quiz[0].choices[0] + '\nNot in August', questions[1].id, 'By post'])
+    [0, 'person:owner', questions[0].id, quiz[0].choices[0].choice + '\nNot in August', questions[1].id, '\nBy post'])
   assert.equal(waiting(), 1)
   if (shots) fs.writeFileSync(path.join(shots, 'journal.json'), JSON.stringify({ waiting: waiting(), entries: journal() }, null, 1))
   // First mate is told, in the owner's own message.

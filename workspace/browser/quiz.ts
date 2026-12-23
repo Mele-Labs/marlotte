@@ -96,14 +96,14 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       show({ at: place.from }, 'back')
     } else if (d.quizGo !== undefined) show({ at: Number(d.quizGo), from: pane.querySelector('[data-question]') ? current() : -1 })
   })
-  // The card where First mate asked, in its conversation.
+  // The card where First mate asked. Its conversation keeps its clicks to itself, so this hears them first.
   document.addEventListener('click', event => {
     const b = (event.target as Element).closest?.<HTMLButtonElement>('button[data-quiz-open]')
     if (!b) return
     const slug = b.dataset.quizOpen!
     place = {}
     void host.openIn(slug)
-  })
+  }, true)
   // The ring on a choice is for the keyboard. A pointer's press already shows what it chose.
   pane.addEventListener('keydown', () => pane.toggleAttribute('data-keys', true), true)
   pane.addEventListener('pointerdown', () => pane.removeAttribute('data-keys'), true)

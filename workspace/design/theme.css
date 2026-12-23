@@ -3794,7 +3794,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-head] button { margin-inline-start: auto; }
 .development [data-own] button { font: inherit; color: var(--ink); min-height: var(--desk-target); padding: 0 var(--talk-space-12); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; cursor: pointer; }
 .development [data-own] button:enabled:hover { background: var(--selection); }
-.development [data-own] button.primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+.development [data-own] button.primary, .development [data-own] button.primary:enabled:hover { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
 .development [data-own] button:disabled { color: var(--muted); cursor: default; }
 .development [data-own] button.primary:disabled { background: var(--divider); border-color: var(--divider); color: var(--muted); }
 .development [data-own] :is(button, summary, pre, select, input):focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
