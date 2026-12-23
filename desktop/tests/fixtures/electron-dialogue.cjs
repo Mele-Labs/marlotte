@@ -253,6 +253,9 @@ async function run() {
         assert.deepEqual(await lastAction,{ok:true})
       }
       const capture = async name => {
+        // DOM assertions can finish before Chromium paints the new recipient.
+        // Let the restored conversation reach the compositor before capturing it.
+        await evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))')
         const bounds = await evaluate('(()=>{const r='+box+'.getBoundingClientRect();return {x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)}})()')
         fs.writeFileSync(join(base,name+'.png'),(await wc.capturePage(bounds)).toPNG())
       }
