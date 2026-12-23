@@ -6,10 +6,10 @@ const { createHash } = require('node:crypto')
 const fs = require('node:fs')
 const { checkBridge, protectedRoot } = require('./native-package-check.cjs')
 const { verify } = require('./crew-state.cjs')
-const need = ok => { if (!ok) throw Error('Crew package unavailable') }
+const need = (ok, cause) => { if (!ok) throw Error('Crew package unavailable', { cause }) }
 const pin = x => typeof x === 'string' && /^[0-9a-f]{64}$/.test(x)
 class EngineUnavailable extends Error {
-  constructor() { super('Crew Engine unavailable') }
+  constructor(cause) { super('Crew Engine unavailable', { cause }) }
 }
 
 // Never surface paths, native errors or catalogue contents in the sheet.
@@ -45,7 +45,7 @@ function executable(file, expected) {
     }
     const end = fs.lstatSync(file)
     need(total === st.size && hash.digest('hex') === expected && end.nlink === 1 &&
-      ['dev','ino','size','mtimeMs','ctimeMs','mode','uid'].every(k => st[k] === end[k]))
+      ['dev','ino','size','mtimeMs','ctimeMs','mode','uid'].every(k => st[k] === end[k]), { file, total, st, end })
   } finally { fs.closeSync(fd) }
 }
 
@@ -69,10 +69,10 @@ function handoff({ bridgeDigest, journalDigest, launcherDigest, acquire, offline
     }
     checkLaunch()
     const before = checkBridge({ root, digest:bridgeDigest })
-    need(before.ok)
+    need(before.ok, before)
     const native = acquire()
     const after = checkBridge({ root, digest:bridgeDigest })
-    need(after.ok && ['path','dev','ino','size','mtimeMs','ctimeMs'].every(k => before[k] === after[k]))
+    need(after.ok && ['path','dev','ino','size','mtimeMs','ctimeMs'].every(k => before[k] === after[k]), { before, after })
     checkLaunch()
     need(requiredMethods.NativeCrew.every(k => typeof native?.[k] === 'function'))
     async function checkEngine() {
@@ -81,11 +81,11 @@ function handoff({ bridgeDigest, journalDigest, launcherDigest, acquire, offline
       function scope() {
         checkPlan()
         const { ship, hostDir, worktrees } = journal.crew
-        need(native.matches(ship, journal.home, hostDir, journal.repo, worktrees) === true)
+        need(native.matches(ship, journal.home, hostDir, journal.repo, worktrees) === true, 'the crew service no longer matches its Ship')
       }
       scope()
       let ready
-      try { ready = await native.checkDesktop() } catch { throw new EngineUnavailable() }
+      try { ready = await native.checkDesktop() } catch (error) { throw new EngineUnavailable(error) }
       scope()
       if (ready !== true) throw new EngineUnavailable()
       checkLaunch()
@@ -155,10 +155,10 @@ function take(digest,dialogue) {
   need(process.type === 'browser')
   const root = process.resourcesPath
   const before = checkBridge({ root, digest: digest })
-  need(before.ok && require.resolve(before.path) === before.path && !require.cache[before.path])
+  need(before.ok && require.resolve(before.path) === before.path && !require.cache[before.path], before)
   const addon = require(before.path)
   const after = checkBridge({ root, digest: digest })
-  need(after.ok && ['path','dev','ino','size','mtimeMs','ctimeMs'].every(k => before[k] === after[k]))
+  need(after.ok && ['path','dev','ino','size','mtimeMs','ctimeMs'].every(k => before[k] === after[k]), { before, after })
   checkAddon(addon,dialogue)
   return addon.takeDesktop()
 }
