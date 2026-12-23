@@ -1352,7 +1352,7 @@ if (require.main === module) (async () => {
       await change(page, { ...long, holdNote }); await page.locator('[data-holds]').waitFor()
       check(at_ + 'the curated hold note is unchanged', (await one('[data-holds] h2')) === 'Waiting for review' && (await one('[data-holds] p')) === holdNote &&
         await page.locator('[data-holds] [data-open-step]').count() === 4 && await page.locator('[data-held-list], [data-hold]').count() === 0)
-      if (shots) { await change(page, long); await goHome(page); await page.locator('[data-home-waits]').scrollIntoViewIfNeeded(); await shoot(page, `holds-home-${width}`) }
+      if (shots) { await change(page, long); if (width < 1024) await page.locator('[data-rail-toggle]').click(); await goHome(page); await page.locator('[data-home-waits]').scrollIntoViewIfNeeded(); await shoot(page, `holds-home-${width}`) }
       check(at_ + 'no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })
