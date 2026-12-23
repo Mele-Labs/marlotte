@@ -1456,6 +1456,82 @@ if (require.main === module) (async () => {
       check(`no page errors in the Sitting ${at}`, !(await pressed(page)).errors.length && !(await pressed(page)).acts.length, await pressed(page))
       await context.close()
     })
+    // A real long crew exchange read through Voyage refreshes: what the owner opened, focused and
+    // was reading stays with exactly that snapshot, and with nothing else.
+    for (const width of [390, 1440]) part('Crew review reading ' + width, async () => {
+      const at = `at ${width}`, hash = 'f'.repeat(40)
+      const request = 'Check the restart replay for quartz-ledger. ' + 'Keep both sessions, their receipts and the earlier answers exactly as recorded. '.repeat(5)
+      const reply = Array.from({ length: 60 }, (_, i) => `${i + 1}. npm --prefix workspace run press -- --only "Message corrections" /srv/example/marlotte/workspace/tools/mission-press.cjs@${hash}`).join('\n')
+      const earlier = n => ({ title: `Earlier request ${n}`, question: `Earlier question ${n} about quartz-ledger.`, replies: [{ text: `Earlier answer ${n}.`, original: true }] })
+      const review = { voyage: 'alpha-one', connected: true, subject: 'First mate and Engineer', title: 'Restart replay', question: request, replies: [{ text: reply, original: true }], history: [earlier(1), earlier(2)] }
+      const changed = { ...review, replies: [...review.replies, { text: 'Replay checked after the restart.', original: false }] }
+      const base = showing(mixed, 'alpha-one', { workKey: 'review-a', crewReview: review })
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, journal: base, theme: width < 500 ? 'midnight' : 'fieldnotes' })
+      const thread = page.locator('[data-review-thread]')
+      const summary = n => thread.locator('summary').nth(n)
+      const opened = () => thread.locator('details').evaluateAll(a => a.map(d => d.open).join())
+      const focusedSummary = () => page.evaluate(() => [...document.querySelectorAll('[data-review-thread] summary')].indexOf(document.activeElement))
+      const line = thread.locator('[data-review-line] p').filter({ hasText: '60. npm' })
+      const place = () => line.evaluate(p => Math.round(p.getBoundingClientRect().top - document.querySelector('main').getBoundingClientRect().top))
+      const refresh = async (journal, wait) => { await change(page, journal); await page.waitForFunction(wait) }
+      // Opens the assignment and the first earlier request, and focuses that request's summary.
+      const readSome = async () => { await summary(0).click(); await summary(1).click(); await summary(1).evaluate(s => s.focus({ preventScroll: true })) }
+      const fresh = name => opened().then(async o => check(`${name}: starts as drawn, nothing carried and no focus moved into it ${at}`, o === 'false,false,false' && (await focusedSummary()) === -1, [o, await focusedSummary()]))
+      const leaks = () => page.evaluate(words => [...document.querySelectorAll('*')].flatMap(el => [...el.attributes]
+        .filter(a => words.some(w => a.value.includes(w))).map(a => el.tagName + '[' + a.name + ']')), ['quartz-ledger', hash.slice(0, 12), 'Keep both sessions', 'Earlier answer', 'Replay checked'])
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await page.locator(mission('example-alpha')).click(); await until(page, 'mission-title')
+      await page.locator('#group-voyage-alpha-one').click(); await until(page, 'journal-title')
+      await thread.waitFor()
+      check(`the snapshot opens with its assignment folded and earlier requests closed ${at}`, (await opened()) === 'false,false,false', await opened())
+
+      // Everything open: the long technical reply wraps in its column and every disclosure is a full target.
+      await summary(0).click(); await summary(2).click()
+      check(`the assignment and an earlier request open ${at}`, (await opened()) === 'true,false,true', await opened())
+      const layout = await page.evaluate(() => { const t = document.querySelector('[data-review-thread]'), r = t.getBoundingClientRect()
+        return { over: document.documentElement.scrollWidth - innerWidth,
+          wide: [...t.querySelectorAll('*')].filter(x => x.getClientRects().length && x.getBoundingClientRect().right > r.right + 1).map(x => x.tagName),
+          small: [...t.querySelectorAll('summary')].filter(x => x.getBoundingClientRect().height < 44).map(x => x.textContent.trim()),
+          clipped: [...t.querySelectorAll('[data-review-line] p')].filter(p => p.getClientRects().length && p.scrollWidth > p.clientWidth + 1).length } })
+      check(`a long technical message wraps, nothing overflows, disclosures are 44 tall ${at}`, layout.over <= 0 && !layout.wide.length && !layout.small.length && !layout.clipped, layout)
+      check(`no message text is kept in any attribute ${at}`, !(await leaks()).length, await leaks())
+
+      // Reading a third of the way into the long reply, with focus on the second earlier request.
+      await line.evaluate(p => { const m = document.querySelector('main'), r = p.getBoundingClientRect(); m.scrollTop += r.top - m.getBoundingClientRect().top + r.height / 3 })
+      await summary(2).evaluate(s => s.focus({ preventScroll: true }))
+      const before = await place()
+      check(`reading inside the long reply ${at}`, before < 0, before)
+
+      // Unrelated refreshes: a new decision above it, and the receipt moving on.
+      await refresh({ ...base, revision: 2, read: '2026-12-16T21:32:00Z', crewReview: { ...review, receipt: 'read' },
+        decisions: [ask, { ...ask, entry: 've_9', seq: 9, question: 'Also keep the second example?' }] }, () => document.querySelector('li[data-need=ve_9]'))
+      check(`an unrelated refresh keeps the open assignment and earlier request ${at}`, (await opened()) === 'true,false,true', await opened())
+      check(`it keeps keyboard focus on the same earlier request ${at}`, (await focusedSummary()) === 2, await focusedSummary())
+      const after = await place()
+      check(`it keeps the reading place in the long reply ${at}`, Math.abs(after - before) <= 2, [before, after])
+      await page.keyboard.press('Enter')
+      check(`the kept focus still works the disclosure from the keyboard ${at}`, (await opened()) === 'true,false,false', await opened())
+      await page.keyboard.press('Enter')
+      await shoot(page, `crew-review-reading-${width}`)
+
+      // A changed exchange, other work, lost access and another Voyage each start as drawn.
+      await refresh({ ...base, revision: 3, crewReview: changed }, () => document.querySelector('[data-review-thread]')?.textContent.includes('Replay checked after the restart.'))
+      await fresh('a new reply')
+      await readSome()
+      await refresh({ ...base, revision: 4, workKey: 'review-b', crewReview: changed }, () => document.querySelector('[data-voyage-contact]')?.dataset.workKey === 'review-b')
+      await fresh('another work key')
+      await readSome()
+      await refresh({ ...base, revision: 5, workKey: 'review-b', crewReview: changed, lost: 'unreachable' }, () => !document.querySelector('[data-review-thread]'))
+      await refresh({ ...base, revision: 6, workKey: 'review-b', crewReview: changed }, () => document.querySelector('[data-review-thread]'))
+      await fresh('access lost and back')
+      await readSome()
+      await refresh(showing(mixed, 'alpha-two', { revision: 7, workKey: 'review-b', crewReview: { ...changed, voyage: 'alpha-two' } }),
+        () => document.querySelector('#journal-title')?.textContent === 'Second example Voyage' && document.querySelector('[data-review-thread]'))
+      await fresh('another Voyage')
+      check(`still no message text in attributes, no sends and no errors ${at}`, !(await leaks()).length && !(await pressed(page)).sent.length
+        && !(await pressed(page)).acts.length && !(await pressed(page)).errors.length, [await leaks(), await pressed(page)])
+      await context.close()
+    })
     async function worker() {
       while (scenarios.length) await scenarios.shift()()
     }

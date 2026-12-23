@@ -2,7 +2,7 @@ import { confirmed, descendants, editRole, validateChart, type Chart, type Chang
 import { messageBody } from '../components/presentation'
 import { corrections, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
 import { draftOf, drafted, itemOf, panels, templates, type Talk } from '../components/discussion'
-import { discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
+import { crewReviewKey, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
 import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
@@ -2213,6 +2213,20 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       if (!pane.hidden) main.scrollTop = top
     }
     let sittingItem = ''
+    // Which crew snapshot the pane was last drawn with, exactly (crewReviewKey); kept here, never in the page.
+    let reviewShown = ''
+    // In a snapshot: its disclosures by position, which summary had focus, and the first line
+    // still in view with how far it sat from the top. Taken only while the snapshot is in view.
+    const readingMarks = ':is(h2, h3, summary, [data-review-line] p)'
+    const reading = (thread: HTMLElement) => {
+      const box = main.getBoundingClientRect(), at = thread.getBoundingClientRect()
+      const marks = [...thread.querySelectorAll<HTMLElement>(readingMarks)]
+      const inView = !pane.hidden && at.bottom > box.top && at.top < box.top + box.height / 2
+      const mark = inView ? marks.findIndex(m => m.getClientRects().length > 0 && m.getBoundingClientRect().bottom > box.top) : -1
+      return { open: [...thread.querySelectorAll('details')].map(d => d.open),
+        focused: [...thread.querySelectorAll('summary')].indexOf(document.activeElement as HTMLElement),
+        mark, offset: mark < 0 ? 0 : marks[mark].getBoundingClientRect().top - box.top }
+    }
     // Draws the journal for where the pane is, keeping disclosures, drafts, focus and scroll.
     const render = (view: JournalView | null) => {
       if (!port.journal) return
@@ -2247,6 +2261,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       // A pressed answer keeps focus on its card, now named by what became of it.
       const focusedCard = wasInside ? active?.closest<HTMLElement>('[data-decision],[data-accept]') : null
       const card = focusedCard && (focusedCard.dataset.decision ? `[data-decision="${CSS.escape(focusedCard.dataset.decision)}"]` : `[data-accept="${CSS.escape(focusedCard.dataset.accept!)}"]`)
+      const threadWas = pane.querySelector<HTMLElement>('[data-review-thread]')
+      const readWas = threadWas && reviewShown ? reading(threadWas) : undefined
+      const reviewWas = reviewShown
+      reviewShown = crewReviewKey(view)
       closePlayer()
       pane.innerHTML = place.view === 'mission' ? missionHTML(view, place.mission)
         : place.view === 'sitting' ? sittingHTML(view, place.chosen, unfolded, talk)
@@ -2263,6 +2281,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         else if (typeof kept === 'string') field.value = kept
       }
       for (const text of pane.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft]')) if (invalid.has(text.id)) explain(text)
+      // The same snapshot, word for word, takes back what was open and focused in it. A
+      // different one, other work, another Voyage or lost access starts as drawn.
+      const thread = pane.querySelector<HTMLElement>('[data-review-thread]')
+      const same = readWas && thread && reviewShown && reviewShown === reviewWas ? { read: readWas, thread } : undefined
+      if (same) same.thread.querySelectorAll('details').forEach((d, i) => { d.open = same.read.open[i] ?? false })
+      const reviewFocus = same && same.read.focused >= 0 ? same.thread.querySelectorAll<HTMLElement>('summary')[same.read.focused] : undefined
       let focusedPatch: HTMLElement | undefined
       for (const el of pane.querySelectorAll<HTMLElement>('[data-change-file][open] > pre')) {
         const saved = patches.get(el.parentElement!.dataset.evidence!)
@@ -2272,6 +2296,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       }
       const again = focusedPatch || (focusedField && document.getElementById(focusedField) && pane.querySelector<HTMLElement>('#' + CSS.escape(focusedField)))
         || (card && pane.querySelector<HTMLElement>(card + ' [data-sitting-state]'))
+        || reviewFocus
         || (focusedKey && pane.querySelector<HTMLElement>(`details[data-evidence="${CSS.escape(focusedKey)}"] > summary`))
       if (again) again.focus({ preventScroll: true })
       else if (wasInside) pane.focus({ preventScroll: true })
@@ -2280,6 +2305,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         again.scrollTop = typing.top
       }
       if (!pane.hidden) main.scrollTop = top
+      // Being read, the snapshot holds its place on screen even when what's above it grows or shrinks.
+      const mark = same && same.read.mark >= 0 && !pane.hidden ? same.thread.querySelectorAll<HTMLElement>(readingMarks)[same.read.mark] : undefined
+      if (mark?.getClientRects().length) main.scrollTop += mark.getBoundingClientRect().top - main.getBoundingClientRect().top - same!.read.offset
     }
     const unsubscribe = port.changed(() => void observe())
     window.addEventListener('pagehide', unsubscribe, { once: true })
