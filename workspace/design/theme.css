@@ -3747,12 +3747,25 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development :is([data-life=harbor], [data-life=voyage])::after { content: ''; position: absolute; inset: 0; background: linear-gradient(transparent 52%, color-mix(in srgb, var(--canvas) 72%, transparent) 74%, var(--canvas) 88%); }
 .development [data-life=voyage]::after { background: linear-gradient(transparent 70%, color-mix(in srgb, var(--canvas) 70%, transparent) 90%, var(--canvas) 99%); }
 .development [data-life=harbor] .life-picture { top: 0; transform: translate(-50%, -3%); --picture: max(100cqw, 100cqh * 720 / 206); aspect-ratio: 720 / 220; }
+/* Home in another world is one of its scenes, wide like a Voyage's. In a narrow pane it moves over to keep the ship in view. */
+.development [data-life=harbor][data-world] .life-picture { left: calc(50% + min((var(--picture) - 100cqw) / 2, var(--picture) * .13)); transform: translate(-50%, -14%); --picture: max(100cqw, 100cqh * 3.6); aspect-ratio: 3; }
+/* A short scene keeps its whole ship, so it goes into the page lower down. It is as tall as its host, wherever that is. */
+.development .life[data-height=short] .life-picture { left: calc(50% + var(--picture) * var(--strip-over, 0)); top: 0; transform: translateX(-50%); --picture: max(100cqw, 100cqh * 2100 / 248); aspect-ratio: 2100 / 248; }
+.development .life[data-height=short]:is([data-world], [data-life=mission]) .life-picture { --picture: max(100cqw, 100cqh * 3400 / 470); aspect-ratio: 3400 / 470; }
+/* A Mission's place heads its page, as a Voyage's scene does. */
+.development { --mission-art: 232px; }
+.development main:has(> .journey:not([hidden]) > [data-journal=mission] > [data-life=mission]) { position: relative; }
+:root:not([data-art=initials]) .development .journey[data-journal=mission]:has(> [data-life=mission]) { padding-top: calc(var(--mission-art) * .88 - var(--desk-top)); }
+.development .journey[data-journal=mission] { isolation: isolate; }
+.development .journey[data-journal=mission] > [data-life=mission] { position: absolute; inset: 0 0 auto; z-index: -1; height: var(--mission-art); }
+.development .life[data-height=short]::after { content: ''; position: absolute; inset: 0; background: linear-gradient(transparent 70%, color-mix(in srgb, var(--canvas) 72%, transparent) 86%, var(--canvas) 98%); }
+@media (max-width: 47.99em) { .development .life[data-height=short]:is([data-world], [data-life=mission]) { --strip-over: .076; } }
 :root:not([data-art=initials]) .development main:has(> .home-brief:not([hidden])) { background-image: none; padding-top: var(--harbor-lead); }
 .development main > .home-brief { position: relative; }
 /* A Voyage opens on its own scene the same way. On Home it heads the Voyage's plan. */
-.development main:has(> .journey:not([hidden]) > :is([data-journal=ready], [data-journal=mission]) > [data-life=voyage]) { position: relative; }
-:root:not([data-art=initials]) .development .journey:is([data-journal=ready], [data-journal=mission]):has(> [data-life=voyage]):not(:has(> [data-found])) { padding-top: calc(var(--voyage-art) - var(--desk-top)); }
-.development .journey:is([data-journal=ready], [data-journal=mission]) > [data-life=voyage] { position: absolute; inset: 0 0 auto; }
+.development main:has(> .journey:not([hidden]) > [data-journal=ready] > [data-life=voyage]) { position: relative; }
+:root:not([data-art=initials]) .development .journey[data-journal=ready]:has(> [data-life=voyage]):not(:has(> [data-found])) { padding-top: calc(var(--voyage-art) - var(--desk-top)); }
+.development .journey[data-journal=ready] > [data-life=voyage] { position: absolute; inset: 0 0 auto; }
 /* A record opened from Search leads the page, and the scene gives way. */
 .development .journey[data-journal=ready]:has(> [data-found]) > [data-life=voyage] { display: none; }
 .development [data-life=voyage] { height: var(--voyage-art); }

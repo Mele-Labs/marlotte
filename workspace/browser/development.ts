@@ -1650,7 +1650,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   pane.className = 'journey'
   pane.hidden = true
   pane.tabIndex = -1
-  main.insertAdjacentHTML('afterbegin', harborScene())
+  main.insertAdjacentHTML('afterbegin', harborScene(undefined, 'short'))
   main.append(pane)
   const heading = document.createElement('h2')
   heading.textContent = 'Voyages'

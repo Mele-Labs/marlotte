@@ -61,7 +61,8 @@ export function pageRows(list: PageList, held: HeldDraft[]): ListRow[] {
 
 // One Page, drawn the same in the sidebar, on Home, in Pages and in the palette: its icon, its
 // title, a quiet mark while it is a draft, and when it was edited.
-export const pageName = (r: Pick<ListRow, 'draft' | 'page'>) => r.draft ? `data-draft="${e(r.draft)}"` : `data-page="${e(r.page!)}"`
+// A draft of a saved Page is named as both, so what is said of the Page finds its row.
+export const pageName = (r: Pick<ListRow, 'draft' | 'page'>) => [r.draft && `data-draft="${e(r.draft)}"`, r.page && `data-page="${e(r.page)}"`].filter(Boolean).join(' ')
 export const pageLine = (r: ListRow, title = e(named(r.title))) =>
   `${icon('page')}<strong>${title}</strong>${r.unsaved ? '<small data-unsaved>Draft</small>' : ''}`
 export const pageWhen = (r: ListRow) => r.note ? `<small data-note>${e(r.note)}</small>` : `<small data-edited>Edited ${e(ago(r.at))}</small>`
