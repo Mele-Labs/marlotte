@@ -135,6 +135,8 @@ it('1. one command at a time, and a refused one says what is running and what to
   assert.match(first.err, /already opening|is open/)
   const other = both.find(child => child !== first)
   await until('the other opened', () => other.out.includes('"ready":true'))
+  // Asked to quit before its page is up, the app does not.
+  await wait(2000)
   other.stdin.write(JSON.stringify({ id: 1, step: 'quit' }) + '\n')
   assert.equal(await other.ended, 0, other.err)
 
