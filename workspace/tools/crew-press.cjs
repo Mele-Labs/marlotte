@@ -152,6 +152,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'midnight', c
           .forEach((then, i) => setTimeout(() => { window.__crew.view = then; fire('crew') }, 300 + 500 * i))
         // A host slow to say it took the press.
         if (delay) await new Promise(done => setTimeout(done, delay))
+        if (reply?.failTransport) throw Error('Connection closed')
         return reply
       },
       quit: async () => { window.__crew.quits++; return new Promise(() => {}) },
@@ -489,6 +490,18 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
           JSON.stringify([{ action: 'send', role: 'architecture', text: 'For the first one', local: true, generation: 2 }]), await acts())
         await context.close()
       }
+    })
+
+    await part('Rejected delivery after editing', async () => {
+      const { page, context } = await open(browser, { crew: crewOf(states.ready), reply: { failTransport: true }, delay: 600 })
+      await visit(page)
+      const field = page.locator('textarea[data-crew-composer=architecture]')
+      await field.fill('Review the dependency order')
+      await field.press('Enter')
+      await field.fill('Why is review required?')
+      await page.waitForFunction(() => document.querySelector('[data-crew-said]').textContent.includes('Previous message'))
+      check('a transport error identifies the earlier message and leaves the new draft', await field.inputValue() === 'Why is review required?')
+      await context.close()
     })
 
     // The host refuses late, after the words were changed: who they are for stands.

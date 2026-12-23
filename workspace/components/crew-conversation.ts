@@ -511,9 +511,8 @@ function reviews(role: CrewRole, now: Date): string {
     + (press ? `<div data-crew-actions>${press}</div>` : '') + '</section>'
 }
 
-// The one composer a role has. The desktop reads the words from the first field in the
-// page for that role, so Home and the role's page never hold one at the same time. It
-// also reads who the field says the words go to, and refuses a send to anyone else.
+// Send reads the single textarea in its own form. Keep the role, recipient
+// and work context on that field so another draft cannot authorize a send.
 export function crewComposer(role: CrewRole, said = ''): string {
   const t = localTarget(role) ? 'local session' : e(role.title), n = role.name, off = !!role.providerBlocked || role.composer !== undefined
   return `<form data-crew-compose><label class="visually-hidden" for="crew-say-${e(n)}">Message ${t}</label>`

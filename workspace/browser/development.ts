@@ -3383,7 +3383,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     }
     const moved = origin?.setup ? !vacantMate(view) : origin && (!r || !r.holding || view.state !== 'ready' || r.conversation !== origin.conversation ||
       r.unavailable || r.notice || !r.running || view.roles.filter(x => x.name === chosen).length !== 1)
-    const html = moved ? '<article data-crew-page="@changed"><h1 tabindex="-1">Conversation unavailable</h1><p>Return to the Voyage to check who holds this role. No draft was transferred.</p></article>' : r ? crewPageHTML(r, opened.has(r.name), new Date(), said.get(r.name)) : crewEmptyHTML(view)
+    const html = moved ? '<article data-crew-page="@changed"><h1 tabindex="-1">Conversation unavailable</h1><p>Return to the Voyage to check who holds this role. No draft was transferred.</p></article>' : r ? crewPageHTML(r, opened.has(r.name), new Date(), said.get(draftKey(r.name))) : crewEmptyHTML(view)
     const t = document.createElement('template')
     t.innerHTML = html
     const next = t.content.firstElementChild!
@@ -3407,13 +3407,13 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       }
       morph(prev, next)
     }
-    const field = pane.querySelector<HTMLTextAreaElement>('textarea[data-crew-composer]')
+    const field = r ? pageField(r.name) : undefined
     if (field && r && !origin?.setup) {
       if (origin) field.dataset.conversation = String(origin.conversation)
       const draft = drafts.get(draftKey(r.name)) ?? (origin && r.name === firstMate ?
         'For Voyage ' + origin.slug + ', what is in progress, what is blocked, and what needs my attention?' : '')
       if (field.value !== draft && document.activeElement !== field) field.value = draft
-      updateCrewDraft(field,said.get(r.name) ?? '')
+      updateCrewDraft(field,said.get(draftKey(r.name)) ?? '')
     }
     if (bottom) main.scrollTop = main.scrollHeight
     if (answered) {
@@ -3535,7 +3535,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (!valid() || !recipient || !Number.isSafeInteger(recipient.conversation)) return
     await visit(name, { title, slug, conversation: recipient.conversation!, back })
     if (!valid() || pane.hidden || chosen !== name || origin?.back !== back) return
-    const field = pane.querySelector<HTMLTextAreaElement>('textarea[data-crew-composer]')
+    const field = pageField(name)
     if (!field || field.disabled) return
     field.focus()
   }
@@ -3582,14 +3582,28 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   })
   for (const el of others) away.observe(el, { attributes: true, attributeFilter: ['hidden'] })
 
-  function sent(name: string, out: CrewOutcome) {
+  function sent(name: string, key: string, out: CrewOutcome, newer: boolean) {
     const title = role(name)?.title ?? 'The role'
-    if (out && out.ok) return said.delete(name)
+    if (out && out.ok) { if (!newer) said.delete(key); return }
     const why = out ? out.refused : undefined
-    said.set(name, why === 'state' ? `Not sent. ${title} isn't ready for a message.`
+    const feedback = why === 'state' ? `Not sent. ${title} isn't ready for a message.`
       : why === 'identity' ? `Not sent. The Engine didn't confirm this session holds ${title}.`
       : why === 'recipient' ? `Not sent. Who this goes to has changed. Check the name, then send again.`
-      : why === 'closed' ? `Not sent. ${title}'s session closed.` : 'Not sent. Try again.')
+      : why === 'closed' ? `Not sent. ${title}'s session closed.` : 'Not sent. Try again.'
+    said.set(key, newer ? 'Previous message: ' + feedback : feedback)
+  }
+  // The field a Send press speaks for: the one composer in the button's own form, written for the
+  // button's role, outside any Voyage chat. None, several or another role's, and nothing is sent.
+  function ownField(b: HTMLButtonElement): HTMLTextAreaElement | undefined {
+    const form = b.closest('form[data-crew-compose]'), name = b.dataset.crewRole
+    if (!form || !name || form.closest('[data-voyage-contact]')) return undefined
+    const fields = form.querySelectorAll<HTMLTextAreaElement>('textarea')
+    return fields.length === 1 && fields[0].dataset.crewComposer === name ? fields[0] : undefined
+  }
+  // The role page's one composer for this role, for drafts and focus. None or several: none.
+  function pageField(name: string): HTMLTextAreaElement | undefined {
+    const all = [...pane.querySelectorAll<HTMLTextAreaElement>(`textarea[data-crew-composer="${CSS.escape(name)}"]`)].filter(x => !x.closest('[data-voyage-contact]'))
+    return all.length === 1 ? all[0] : undefined
   }
   // Each press goes out inside the press, so the preload sees the press that made it.
   function send(field: HTMLTextAreaElement) {
@@ -3604,7 +3618,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (meant !== undefined && meant !== to) {
       writtenFor.set(key, to)
       const title = r?.title ?? name
-      said.set(name, local && meant !== 'role' ? 'Not sent. You wrote this for an earlier local session. Send again to send it to this one.'
+      said.set(key, local && meant !== 'role' ? 'Not sent. You wrote this for an earlier local session. Send again to send it to this one.'
         : local ? `Not sent. You wrote this for ${title}, and it would now go to the local session. Send again to send it there.`
         : `Not sent. You wrote this for the local session, and it would now go to ${title}. Send again to send it there.`)
       render()
@@ -3612,21 +3626,28 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     }
     const target = pane.contains(field) ? origin : undefined
     const task = port!.act({ action: 'send', role: name, text, ...(local ? { local, generation: r!.generation! } : {}), ...(target ? { conversation: target.conversation } : {}) })
-    said.delete(name)
+    said.delete(key)
     void task.then(out => {
-      if (key === draftKey(name)) sent(name, out)
+      if (key === draftKey(name)) sent(name, key, out, (edits.get(key) ?? 0) !== edit)
       // Only the words that went: any typed meanwhile, here or after a switch
       // of role, stay in the field and the draft, even if they read the same.
       if (out && out.ok && (edits.get(key) ?? 0) === edit) {
         drafts.set(key, '')
         writtenFor.delete(key)
         if (key !== draftKey(name)) return
-        const now = main.querySelector<HTMLTextAreaElement>(`textarea[data-crew-composer="${CSS.escape(name)}"]`)
-        if (now && !now.closest('[data-voyage-contact]')) now.value = ''
+        // The field that sent, or else the only one left for the role. Never another place's draft.
+        const left = [...main.querySelectorAll<HTMLTextAreaElement>(`textarea[data-crew-composer="${CSS.escape(name)}"]`)].filter(x => !x.closest('[data-voyage-contact]'))
+        const now = left.includes(field) ? field : left.length === 1 ? left[0] : undefined
+        if (now) now.value = ''
       }
       render()
       paintHome()
-    }, () => { sent(name, false); render(); paintHome() })
+    }, () => {
+      if (key !== draftKey(name)) return
+      sent(name, key, false, (edits.get(key) ?? 0) !== edit)
+      render()
+      paintHome()
+    })
   }
   pane.addEventListener('click', ev => {
     const target = ev.target as Element
@@ -3652,8 +3673,8 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       origin = undefined
     }
     if (action === 'send') {
-      const field = pane.querySelector<HTMLTextAreaElement>(`textarea[data-crew-composer="${CSS.escape(name)}"]`)
-      return field && send(field)
+      const field = ownField(b)
+      return field && pane.contains(field) ? send(field) : undefined
     }
     const request: Record<string, string> = { action, role: name }
     if (id) request.id = id
@@ -3674,8 +3695,8 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (b?.dataset.homeRole) return void visit(b.dataset.homeRole)
     // A scoped chat sends through its own press, with its work key. Never twice, never unscoped.
     if (b?.closest('[data-voyage-contact]')) return
-    const field = b?.dataset.crewAction === 'send' && ask!.querySelector<HTMLTextAreaElement>('form[data-crew-compose] > textarea')
-    if (field) send(field)
+    const field = b?.dataset.crewAction === 'send' ? ownField(b) : undefined
+    if (field && ask!.contains(field)) send(field)
   })
   const typed = (ev: KeyboardEvent) => {
     // A held Return on Hide would go on to press the Show drawn in its place.
@@ -3693,7 +3714,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const r = role(name)
     if (!field.value.trim()) writtenFor.delete(key)
     else if (r && !writtenFor.has(key)) writtenFor.set(key, crewTarget(r))
-    updateCrewDraft(field,said.get(name) ?? '')
+    updateCrewDraft(field,said.get(key) ?? '')
     drafts.set(key, field.value)
     edits.set(key, (edits.get(key) ?? 0) + 1)
   }

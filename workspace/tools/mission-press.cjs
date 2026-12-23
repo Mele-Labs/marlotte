@@ -308,6 +308,76 @@ if (require.main === module) (async () => {
       check('nothing failed', (await pressed(page)).errors.length === 0, (await pressed(page)).errors)
       await context.close()
     })
+    // A Send press speaks only for the field in its own form. A same-role decoy elsewhere on the page
+    // never lends its words or loses them; a form with no field, or two, sends nothing.
+    for (const width of [390, 1440]) part('Send binds to its own form ' + width, async () => {
+      const at_ = `at ${width}: `
+      const { page, context } = await open(browser, { journal: rich, width, height: width < 500 ? 844 : 900 })
+      const acts = async () => (await pressed(page)).acts
+      const settle = () => page.waitForTimeout(150)
+      // A form for First mate, with or without its own field, placed where the page says.
+      const decoy = (where, field, text = '') => page.evaluate(([where, field, text]) => {
+        const form = document.createElement('form')
+        form.dataset.crewCompose = ''
+        form.dataset.decoy = ''
+        if (field) { const t = document.createElement('textarea'); t.id = 'decoy-say'; t.dataset.crewComposer = 'first-mate'; t.dataset.crewTarget = 'role'; t.value = text; form.append(t) }
+        const b = document.createElement('button'); b.type = 'button'; b.dataset.crewAction = 'send'; b.dataset.crewRole = 'first-mate'; b.textContent = 'Send'
+        form.append(b)
+        const at = where === 'home' ? document.querySelector('[data-home-ask]') : document.querySelector('[data-crew-page=first-mate]').parentElement
+        if (where === 'home') at.after(form); else if (where === 'page-first') at.prepend(form); else at.append(form)
+      }, [where, field, text])
+      const clear = () => page.evaluate(() => { for (const x of document.querySelectorAll('[data-decoy], [data-extra]')) x.remove() })
+      const field = page.locator('[data-home-ask] textarea:not([data-extra])')
+
+      // Home: a Send with no field of its own sends nothing, and Home's draft stays.
+      await field.fill('Home draft')
+      await decoy('home', false)
+      await page.locator('[data-decoy] [data-crew-action=send]').click(); await settle()
+      check(at_ + 'Home: a Send with no field of its own is refused', !(await acts()).length && (await field.inputValue()) === 'Home draft', await acts())
+      await clear()
+      // Home: two fields in one form is ambiguous.
+      await page.evaluate(() => { const t = document.createElement('textarea'); t.dataset.crewComposer = 'first-mate'; t.dataset.extra = ''; t.value = 'Second field'
+        document.querySelector('[data-home-ask] form[data-crew-compose]').append(t) })
+      await page.locator('[data-home-ask] [data-crew-action=send]').click(); await settle()
+      check(at_ + 'Home: a form with two fields is refused, both kept', !(await acts()).length && (await field.inputValue()) === 'Home draft' &&
+        (await page.locator('[data-extra]').inputValue()) === 'Second field', await acts())
+      await clear()
+      // Home: a full same-role decoy beside it keeps its words while Home's own go.
+      await decoy('home', true, 'Decoy words')
+      await page.locator('[data-home-ask] [data-crew-action=send]').click()
+      await page.waitForFunction(() => window.__press.acts.length === 1)
+      check(at_ + 'Home: Send carries its own field\'s words, to First mate', JSON.stringify((await acts())[0]) === JSON.stringify({ action: 'send', role: 'first-mate', text: 'Home draft' }), await acts())
+      await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea:not([data-extra])').value === '')
+      check(at_ + 'Home: the decoy\'s unrelated draft is kept', (await page.locator('#decoy-say').inputValue()) === 'Decoy words')
+      await page.locator('[data-decoy] [data-crew-action=send]').click(); await settle()
+      check(at_ + 'Home: the decoy\'s own Send, outside Home\'s composer, sends nothing', (await acts()).length === 1 && (await page.locator('#decoy-say').inputValue()) === 'Decoy words', await acts())
+      await clear()
+
+      // The role page: the same checks against its composer.
+      await page.locator('#home-crew-first-mate').click()
+      const real = page.locator('[data-crew-page=first-mate] textarea[data-crew-composer=first-mate]:not([data-extra])')
+      await real.waitFor()
+      await real.fill('Page draft')
+      await decoy('page', false)
+      await page.locator('[data-decoy] [data-crew-action=send]').click(); await settle()
+      check(at_ + 'role page: a Send with no field of its own is refused', (await acts()).length === 1 && (await real.inputValue()) === 'Page draft', await acts())
+      await clear()
+      await page.evaluate(() => { const t = document.createElement('textarea'); t.dataset.crewComposer = 'first-mate'; t.dataset.extra = ''; t.value = 'Second field'
+        document.querySelector('[data-crew-page=first-mate] form[data-crew-compose]').append(t) })
+      await page.locator('[data-crew-page=first-mate] form[data-crew-compose]:not([data-decoy]) [data-crew-action=send]').click(); await settle()
+      check(at_ + 'role page: a form with two fields is refused, both kept', (await acts()).length === 1 && (await real.inputValue()) === 'Page draft' &&
+        (await page.locator('[data-extra]').inputValue()) === 'Second field', await acts())
+      await clear()
+      // A same-role decoy ahead of the page's composer: its words never go out under the page's press.
+      await decoy('page-first', true, 'Decoy words')
+      await page.locator('[data-crew-page=first-mate] [data-crew-action=send]').click(); await settle()
+      const after = await acts()
+      check(at_ + 'role page: a decoy ahead never lends its words', after.length === 2 && after.every(a => a.text !== 'Decoy words') && after.slice(1).every(a => a.text === 'Page draft'), after)
+      check(at_ + 'role page: the draft stays unless its own words went', after.length > 1 || (await real.inputValue()) === 'Page draft', await real.inputValue())
+      await clear()
+      check(at_ + 'no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
     part('Portraits or initials', async () => {
       const talk = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' || r.name === 'architecture' ? { ...r, thread: [{ kind: 'role', text: 'An example reply.', at }] } : r) }
       const led = { ...going, assignment: { ...going.assignment, holder: { role: 'first-mate', provider: 'anthropic' } } }
