@@ -1,4 +1,4 @@
-import { drawing, type Drawn } from '../components/life'
+import { drawing, type Drawn, type World } from '../components/life'
 
 // Draws the scenery its hosts ask for, and moves it. Each small loop is one endless animation of a
 // piece's transform or opacity on a layer of its own, so the compositor runs it and no script does.
@@ -51,8 +51,8 @@ export function life(root: HTMLElement) {
   type Kept = { key: string; theme: string; el: HTMLElement; berth: Drawn['berth']; ships: HTMLElement[]; at: number }
   let kept: Kept[] = []
   const KEEP = 24
-  function draw(key: string, kind: string, of: string): Kept | undefined {
-    const d = drawing(kind, of, theme())
+  function draw(key: string, kind: string, of: string, world?: World): Kept | undefined {
+    const d = drawing(kind, of, theme(), world)
     if (!d) return
     const el = document.createElement('div'), ships: HTMLElement[] = []
     el.className = 'life-picture'
@@ -78,6 +78,9 @@ export function life(root: HTMLElement) {
     stand(k, at)
     if (at < was || Number.isNaN(was) || still()) return
     for (const s of k.ships) s.animate([{ transform: `translateX(${was}em)` }, { transform: `translateX(${at}em)` }], { duration: 2600, easing: 'cubic-bezier(.4, 0, .2, 1)' })
+    // A wagon's wheels turn as far as it goes. One em is 24 of the scene's units, and a wagon is drawn at 0.6.
+    for (const s of k.ships) for (const w of s.querySelectorAll<SVGElement>('.wheel'))
+      w.animate([{ transform: 'none' }, { transform: `rotate(${(at - was) * 24 / .6 / Number(w.dataset.r)}rad)` }], { duration: 2600, easing: 'cubic-bezier(.4, 0, .2, 1)' })
     ;[...host.parentElement!.querySelectorAll<HTMLElement>('[data-segment=verified]')].at(-1)?.animate(
       [{ transform: 'scaleX(0)', transformOrigin: 'left' }, { transform: 'none', transformOrigin: 'left' }], { duration: 480, easing: 'ease-out' })
   }
@@ -91,12 +94,12 @@ export function life(root: HTMLElement) {
   const watched = new WeakMap<Element, string>()
   function fill() {
     for (const host of hosts as HTMLCollectionOf<HTMLElement>) {
-      const { life: kind = '', of = '', way } = host.dataset, key = kind + ' ' + of, now = `${key} ${way} ${theme()}`
+      const { life: kind = '', of = '', way, world } = host.dataset, key = [kind, world, of].join(' '), now = `${key} ${way} ${theme()}`
       if (watched.get(host) === now && host.firstChild) continue
       const same = kept.filter(k => k.key === key)
       let k = same.find(k => k.el.parentElement === host) ?? same.find(k => !k.el.isConnected)
       if (k?.theme !== theme()) {
-        const next = draw(key, kind, of), last = k ?? same.at(-1)
+        const next = draw(key, kind, of, world as World | undefined), last = k ?? same.at(-1)
         if (!next) continue
         if (last) stand(next, last.at)
         if (k) { k.el.remove(); kept.splice(kept.indexOf(k), 1) }
@@ -143,7 +146,7 @@ export function life(root: HTMLElement) {
   root.addEventListener('animationstart', ({ target, animationName }) => {
     if (animationName.startsWith('crew-')) { signals.unobserve(target as Element); signals.observe(target as Element) }
   })
-  new MutationObserver(fill).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-way', 'data-reduce', 'data-no-identity', 'data-loop'] })
+  new MutationObserver(fill).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-way', 'data-reduce', 'data-no-identity', 'data-loop', 'data-world'] })
   new MutationObserver(fill).observe(page, { attributes: true, attributeFilter: ['data-theme'] })
   document.addEventListener('visibilitychange', wind)
   asked.addEventListener('change', wind)

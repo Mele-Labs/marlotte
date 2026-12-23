@@ -17,7 +17,8 @@ export const line = (d: string, w: number, c = INK, more = '') => `<path d="${d}
 export const oval = (x: number, y: number, rx: number, ry: number, f: string, more = '') => `<ellipse cx="${n1(x)}" cy="${n1(y)}" rx="${n1(rx)}" ry="${n1(ry)}" fill="${f}" ${more}/>`
 export const box = (x: number, y: number, w: number, h: number, f: string, more = '') => `<rect x="${n1(x)}" y="${n1(y)}" width="${n1(w)}" height="${n1(h)}" fill="${f}" ${more}/>`
 
-const EMBLEM: Record<string, string> = {
+/** Every world's emblems. Space and Forest add theirs in crew.ts. */
+export const EMBLEM: Record<string, string> = {
   star: 'M0 -22 L6 -7 L21 -7 L9 3 L14 18 L0 9 L-14 18 L-9 3 L-21 -7 L-6 -7 Z',
   crescent: 'M8 -20 A21 21 0 1 0 8 20 A17 17 0 1 1 8 -20 Z',
   wave: 'M-22 8 C-16 -14 2 -20 12 -8 C6 -10 0 -6 2 2 C6 10 16 10 22 4 C18 18 -8 20 -22 8 Z',
