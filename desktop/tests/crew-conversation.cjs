@@ -430,7 +430,10 @@ test('a role carries its own portrait beside its monogram, and no other role bor
   global.art = { 'art/first-mate.neutral.png': 'data:image/png;base64,AA' }
   try {
     assert.match(c.crewRailRow(mate), /<img class="face" data-face data-size="rail" alt="" src="data:image\/png;base64,AA"><span class="crew-face" data-monogram data-size="rail" aria-hidden="true">FM</)
-    for (const other of [role(), posing]) assert.doesNotMatch(c.crewRailRow(other), /<img/)
+    const drawn = [role(), posing].map(other => c.crewRailRow(other).match(/^<img class="face" data-face data-size="rail" alt="" src="(data:image\/svg\+xml,[^"<>]+)"><span class="crew-face" data-monogram/)?.[1])
+    assert(drawn[0] && drawn[1] && drawn[0] !== drawn[1])
+    // A role's name is only ever a seed for the drawing.
+    assert.doesNotMatch(c.crewRailRow(role({ name: '"><img src=x onerror=1>' })), /onerror/)
   } finally { delete global.art }
 })
 

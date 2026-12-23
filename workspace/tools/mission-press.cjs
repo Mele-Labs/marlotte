@@ -246,7 +246,7 @@ if (require.main === module) (async () => {
       const { page, context } = await open(browser, { journal: rich })
       const field = page.locator('[data-home-ask] textarea'), fields = () => page.locator('textarea[data-crew-composer=first-mate]').count()
       const states = await texts(page, '.home-brief [data-home-role]')
-      check('each role shows the state the host reports', JSON.stringify(states) === JSON.stringify(['First mate Available', 'AR Architecture Turn in progress', 'IN Inspector Unstaffed', 'EB Engine builder Stopped']), states)
+      check('each role shows the state the host reports', JSON.stringify(states) === JSON.stringify(['First mate Available', 'Architecture Turn in progress', 'Inspector Unstaffed', 'Engine builder Stopped']), states)
       const over='🛳'.repeat(16384)+'x'
       await field.fill(over)
       await field.press('Enter')
@@ -398,9 +398,9 @@ if (require.main === module) (async () => {
         const set = async on => { await page.evaluate(v => window.__press.setArt(v), on); await page.waitForFunction(v => document.documentElement.dataset.art === v, on ? 'portraits' : 'initials') }
         const is = async (name, sel, want) => { const seen = await marks(sel); check(`${name}, ${width} ${theme}`, seen === want, seen) }
         const field = page.locator('[data-home-ask] textarea')
-        await is('portraits by default: Home shows First mate once', '[data-home-hero]', 'art AR IN EB')
+        await is('portraits by default: Home shows First mate once', '[data-home-hero]', 'art art art art')
         await is('portraits: a step First mate holds', '[data-home-holder]', 'art')
-        if (width > 390) await is('portraits: the rail', 'nav [data-crew-rail]', 'art AR IN EB')
+        if (width > 390) await is('portraits: the rail', 'nav [data-crew-rail]', 'art art art art')
         await field.fill('Half a message')
         await set(false)
         check(`changing it keeps the words and focus, ${width} ${theme}`, (await field.inputValue()) === 'Half a message' && (await focus(page)) === 'crew-say-first-mate', await focus(page))
@@ -422,7 +422,7 @@ if (require.main === module) (async () => {
         check(`the theme holds, ${width} ${theme}`, await page.evaluate(t => document.documentElement.dataset.theme === t, theme))
         await shoot(page, `art-portraits-home-${width}-${theme}`)
         await page.locator('#home-crew-architecture').click(); await page.waitForSelector('[data-crew-page=architecture] >> visible=true')
-        await is('portraits: a role without its own keeps its monogram', '[data-crew-page=architecture]', 'AR AR')
+        await is('portraits: a role the pack has none for is drawn', '[data-crew-page=architecture]', 'art art')
         check(`nothing failed, ${width} ${theme}`, (await pressed(page)).errors.length === 0, (await pressed(page)).errors)
         await context.close()
       }
