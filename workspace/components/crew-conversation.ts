@@ -7,6 +7,7 @@ import { escape as e, icon, roleFace, type Icon } from '../design/ui'
 import { when } from './journal'
 import { messageBody } from './presentation'
 import { quizCard, type QuizCard } from './quiz'
+import { emptyPlace } from './life'
 
 // A field of the tool's input as the host shows it: exact, with hidden and
 // control characters already spelled out (first-mate-protocol.cjs shown()).
@@ -175,7 +176,7 @@ export function initials(title: string): string {
 type Size = 'page' | 'thread' | 'sheet' | 'rail'
 const monogram = (title: string, size: Size) =>
   `<span class="crew-face" data-monogram data-size="${size}" aria-hidden="true">${e(initials(title))}</span>`
-export const face = (role: CrewRole, size: Size) => roleFace(role.name, monogram(role.title, size), ` data-size="${size}"`)
+export const face = (role: CrewRole, size: Size) => roleFace(role.name, monogram(role.title, size), ` data-size="${size}"`, size !== 'thread' && working(role))
 
 // The rail row: portrait, the role's title, then its state's glyph; the state is said
 // once, for screen readers.
@@ -185,7 +186,7 @@ export function crewRailRow(role: CrewRole): string {
 }
 // The roster is empty. The host can't say whether this build has no crew or none has started.
 export const noCrew = (view: CrewView) => !view.roles.length && (view.state === 'none' || view.state === 'ready')
-export const noCrewHTML = (draft: string) => '<h1 tabindex="-1">Conversations</h1><p>There’s no crew to talk to yet.</p>'
+export const noCrewHTML = (draft: string) => '<h1 tabindex="-1">Conversations</h1>' + emptyPlace('conversations') + '<p>There’s no crew to talk to yet.</p>'
   + (draft.trim() ? `<h2>Unsent draft</h2><p data-kept-draft>${e(draft)}</p>` : '')
 // What the crew group says in place of rows, when it has none to show.
 export function crewRailEmpty(view: CrewView): string | undefined {
@@ -439,7 +440,7 @@ function item(i: CrewItem, role: CrewRole, now: Date, at: number, links: Correct
   const time = `<time>${e(when(i.at, now))}</time>`
   switch (i.kind) {
     case 'you': return `<li data-crew-message="you"><p data-crew-who><strong>You</strong>${time}</p>${body(i)}</li>`
-    case 'review': return `<li data-crew-message="role"><p data-crew-who>${monogram('Engineer', 'thread')}<strong>Engineer review</strong>${time}</p><div data-crew-body>${e(i.text)}</div>${reviewContact(i)}</li>`
+    case 'review': return `<li data-crew-message="role"><p data-crew-who>${roleFace('engineer', monogram('Engineer', 'thread'), ' data-size="thread"')}<strong>Engineer review</strong>${time}</p><div data-crew-body>${e(i.text)}</div>${reviewContact(i)}</li>`
     case 'role': return `<li data-crew-message="role"><p data-crew-who>${face(role, 'thread')}<strong>${e(messageAuthor(role,i.previousSession))}</strong>${time}</p>${body(i)}</li>`
     case 'tool': return `<li data-crew-tool${i.running ? '="running"' : ''}>${icon(i.running ? 'running' : 'terminal')}`
       + `<span>${e(i.name)}${i.subject ? ` <code>${e(i.subject)}</code>` : ''}</span>`
@@ -686,7 +687,7 @@ export function crewEmptyHTML(view: CrewView): string {
   if (view.state === 'loading') return '<article data-crew-page><p data-crew-empty>Reading the crew…</p></article>'
   if (view.state === 'unreachable' || view.state === 'unavailable')
     return '<article data-crew-page><h1 tabindex="-1">Crew</h1><p data-crew-empty>The Engine wasn\'t reached, so the crew can\'t be listed.</p></article>'
-  return '<article data-crew-page><h1 tabindex="-1">No crew yet</h1><p data-crew-empty>When the Engine lists a crew for this Ship, each role appears here.</p></article>'
+  return '<article data-crew-page>' + emptyPlace('conversations') + '<h1 tabindex="-1">No crew yet</h1><p data-crew-empty>When the Engine lists a crew for this Ship, each role appears here.</p></article>'
 }
 
 // The quit sheet's rows: each role a quit would stop now, with what quitting does to it.

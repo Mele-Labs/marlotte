@@ -1,7 +1,7 @@
 // First mate's quiz on a Voyage: one question at a time, the answers so far above it, and a
 // summary at the end. Drawn from what the host holds (desktop/quiz.cjs); every word is escaped.
 import { escape as e, icon, roleFace } from '../design/ui'
-import { voyageScene } from './voyage-scene'
+import { voyageArt } from './life'
 
 export type QuizQuestion = { question: string; why?: string; reason?: string; several: boolean; choices: { choice: string; about?: string; recommended: boolean }[] }
 export type QuizAnswer = { said: string; picks: number[]; words: string; state: 'waiting' | 'recorded' | 'refused'; reason?: string } | { skipped: true } | null
@@ -18,7 +18,7 @@ export const quizOpen = (q?: Quiz) => { const z = askedQuiz(q); return !!z && fi
 const answered = (a: QuizAnswer): a is Exclude<QuizAnswer, null | { skipped: true }> => !!a && 'said' in a
 const track = (z: Asked, at: number) => z.questions.length > 1 ? `<span data-quiz-track aria-hidden="true">${z.questions.map((_, k) => `<span${k === at ? ' data-now' : z.answers[k] ? ' data-given' : ''}></span>`).join('')}</span>` : ''
 // First mate, in the Voyage's own scene, with what is asked or settled beside it.
-const stage = (notice: string, step: string, rest = '') => `<div data-quiz-scene>${voyageScene}</div>
+const stage = (notice: string, step: string, rest = '') => `<div data-quiz-scene>${voyageArt({ slug: '' })}</div>
   <div data-quiz-stage><div data-quiz-portrait aria-hidden="true">${roleFace('first-mate', '<span data-monogram>F</span>')}</div><div data-quiz-step>${notice}${step}</div>${rest}</div>`
 const keycap = ' <kbd data-keycap aria-hidden="true">⌘↵</kbd>'
 
