@@ -138,7 +138,7 @@ async function start(root) {
             journal.dialogueFixture !== true || journal.crew || journal.pilot || journal.state ||
             journal.statusShip !== undefined || journal.visuals || journal.voyage !== 'review' ||
             !/^\/private\/tmp\/d21-crew-[\w-]+$/.test(pkg.base) ||
-            __dirname !== join(pkg.base,'stage','src') || journal.home !== join(pkg.base,'home') ||
+            __dirname !== join(pkg.base,'stage','src') || journal.home !== join(pkg.base,journal.nativeFixture===true?'fixture':'home') ||
             journal.repo !== join(pkg.base,'repo') || journal.cli !== join(pkg.base,'stage','marlotte'))
           throw Error('Disposable dialogue stage required')
         dialogue = require('./dialogue-rehearsal.cjs')

@@ -574,7 +574,20 @@ impl Companion {
 
 fn serve(lines: &Receiver<String>, say: Say) {
     let say = guarded(say);
-    let mut companion = Companion::new(say.clone());
+    let mut companion = if std::env::var("MARLOTTE_ENGINEER_REHEARSAL").as_deref()==Ok("native") {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir();
+        assert_eq!(base.parent(), Some(std::path::Path::new("/private/tmp")));
+        assert!(base.file_name().unwrap().to_str().unwrap().starts_with("d21-crew-"));
+        assert_eq!(base.canonicalize().unwrap(),base);
+        assert_eq!(base.metadata().unwrap().permissions().mode() & 0o777,0o700);
+        let dir=tempfile::Builder::new().prefix("fixture").rand_bytes(0).tempdir_in(&base).unwrap();
+        std::fs::set_permissions(dir.path(),std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut rehearsal=Rehearsal::from_fixture(say.clone(),Fixture::in_directory(dir));
+        rehearsal.native=true;
+        say("NATIVE READY".into());
+        Companion{engineer:None,replaced:false,rehearsal}
+    } else { Companion::new(say.clone()) };
     for _ in 0..LINES {
         let line = next(lines, &companion);
         if let Some(payload) = line.strip_prefix("sample-result ") {
@@ -683,7 +696,7 @@ fn attended(owner: impl FnOnce(&Owner<'_>, View) + Send + 'static) {
 /// The test a desktop adapter runs with `MARLOTTE_ENGINEER_REHEARSAL=1`.
 #[test]
 fn an_engineer_finds_and_answers_requests_by_itself() {
-    if std::env::var("MARLOTTE_ENGINEER_REHEARSAL").as_deref() == Ok("1") {
+    if matches!(std::env::var("MARLOTTE_ENGINEER_REHEARSAL").as_deref(), Ok("1" | "native")) {
         return stdio(serve);
     }
     attended(|owner, view| {

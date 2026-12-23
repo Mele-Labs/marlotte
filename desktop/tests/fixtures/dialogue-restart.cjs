@@ -7,13 +7,15 @@ const {join}=require('node:path')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const {createInterface}=require('node:readline')
+const native=process.argv[4]==='yes'
+const ready=Promise.withResolvers()
 const [base,electron]=process.argv.slice(2)
 assert.match(base,/^\/private\/tmp\/d21-crew-[\w-]+$/)
 assert.equal(fs.realpathSync(base),base)
 assert.equal(fs.statSync(base).mode & 0o077,0)
 const engine=spawn(join(base,'engine-test'),
   ['an_engineer_finds_and_answers_requests_by_itself','--nocapture','--test-threads=1'],
-  {env:{MARLOTTE_ENGINEER_REHEARSAL:'1',TMPDIR:base},stdio:['pipe','pipe','inherit'],timeout:45000})
+  {env:{MARLOTTE_ENGINEER_REHEARSAL:native?'native':'1',TMPDIR:base},stdio:['pipe','pipe','inherit'],timeout:45000})
 const ended=once(engine,'close')
 let current,seat,done,lookups=0
 const interrupted=Promise.withResolvers()
@@ -43,6 +45,7 @@ function deliver(line){
   if(current?.stdin.writable)current.stdin.write(line+'\n')
 }
 createInterface({input:engine.stdout}).on('line',line=>{
+  if(line==='NATIVE READY'){ready.resolve();return}
   if(line.startsWith('ENGINEER PROPOSE ')){
     assert.equal(requested,undefined)
     requested=line.slice('ENGINEER PROPOSE '.length)
@@ -63,13 +66,13 @@ createInterface({input:engine.stdout}).on('line',line=>{
 })
 engine.on('close',()=>current?.stdin.end())
 function slots(){
-  const host=join(base,'home.crew-hosts/marlotte')
+  const host=join(base,native?'fixture.crew-hosts/marlotte':'home.crew-hosts/marlotte')
   return fs.readdirSync(host).filter(x=>/^owner-message-v1-[a-f0-9]{64}$/.test(x))
     .flatMap(x=>fs.readdirSync(join(host,x)))
 }
 async function launch(phase){
   const desktop=spawn(electron,['--user-data-dir='+join(base,'user'),join(base,'stage/src')],
-    {env:{HOME:base,TMPDIR:base,LANG:'en_US.UTF-8',PATH:'/usr/bin:/bin',DIALOGUE_PHASE:phase},
+    {env:{HOME:base,TMPDIR:base,LANG:'en_US.UTF-8',PATH:'/usr/bin:/bin',DIALOGUE_PHASE:phase,...(native?{STRUCTURE_SMOKE_BASE:base,STRUCTURE_SMOKE_OPEN:phase==='initial'?'dialogue':'resume-dialogue'}:{})},
       stdio:['pipe','pipe','inherit'],timeout:26000})
   // A wake may arrive just as the desktop finishes shutting down.
   // Require clean exit and the on-disk verification marker for each run.
@@ -88,7 +91,7 @@ async function launch(phase){
     if(command==='start'){
       if(phase==='reopen'){assert.ok(seat);engine.stdin.write('reopen\n');return}
       assert.equal(seat,undefined)
-      engine.stdin.write('desktop-start\n')
+      engine.stdin.write(native?'start\n':'desktop-start\n')
       return
     }else if(command==='finish'){
       assert.equal(phase,'reopen')
@@ -109,6 +112,7 @@ async function launch(phase){
         sent.push(request.idempotency_key)
       }
     }
+    if(native && command.startsWith('{'))return
     engine.stdin.write(command+'\n')
   })
   const [code,signal]=await once(desktop,'close')
@@ -116,6 +120,7 @@ async function launch(phase){
   assert.equal(code,0,'Electron '+phase+' exited '+(signal??code))
 }
 async function run(){
+  if(native)await Promise.race([ready.promise,ended.then(()=>{throw Error('native engine failed')})])
   await launch('initial')
   assert.equal(sent.length,2)
   assert.deepEqual(slots(),[sent[1]])
@@ -130,6 +135,6 @@ async function run(){
   assert.equal(sent.length,4)
   assert.equal(lookups,1)
   assert.deepEqual(slots(),[])
-  console.log('PASS two desktop launches, one exact recovery lookup, four distinct posts and replies, empty outbox')
+  console.log('PASS two desktop launches, one desktop recovery lookup by key, four distinct posts and replies, empty outbox')
 }
 run().catch(error=>{console.error(error);engine.stdin.end();process.exitCode=1})

@@ -72,7 +72,64 @@ fn desktop_catalogue(ops: &[marlotte_engine_api::OpInfo]) -> bool {
         })
 }
 
+// Exactly the owner conversation's operations, each once at version 1. No
+// hosted launch, claim or decision operation is required or implied.
+fn owner_catalogue(ops: &[marlotte_engine_api::OpInfo]) -> bool {
+    use marlotte_engine_api::{
+        AuthorityLimitToMessaging, AuthorityPreviewMessagingLimit, CrewRoles, OpInfo, ThreadsList,
+        ThreadsOpen, ThreadsPostToHolder, ThreadsRead,
+    };
+    [
+        OpInfo::of::<CrewRoles>(),
+        OpInfo::of::<ThreadsOpen>(),
+        OpInfo::of::<ThreadsList>(),
+        OpInfo::of::<ThreadsRead>(),
+        OpInfo::of::<ThreadsPostToHolder>(),
+        OpInfo::of::<AuthorityPreviewMessagingLimit>(),
+        OpInfo::of::<AuthorityLimitToMessaging>(),
+    ]
+    .iter()
+    .all(|required| {
+        let mut found = ops
+            .iter()
+            .filter(|op| op.name == required.name && op.v == required.v);
+        required.v == 1 && found.next() == Some(required) && found.next().is_none()
+    })
+}
+
 impl DesktopHost {
+    /// Trusted native main only. One conversation with the role's current
+    /// holder in this host's own Ship, over the existing authenticated
+    /// client. The renderer never receives the client or chooses the Ship.
+    pub async fn owner_dialogue(
+        &self,
+        voyage: &str,
+        role: &str,
+        binding: &str,
+        epoch: u32,
+    ) -> Result<marlotte_engine_client::owner_dialogue::OwnerDialogue, Outcome> {
+        use marlotte_engine_api::{CatalogueList, NoInput};
+        use marlotte_engine_client::owner_dialogue::OwnerDialogue;
+        if self.enrolled_repo.is_none() {
+            return Err(Outcome::Storage);
+        }
+        self.verify()?;
+        let (catalogue, _) = self.app.call::<CatalogueList>(&NoInput {}, None).await?;
+        self.verify()?;
+        if !owner_catalogue(&catalogue.operations) {
+            return Err(Outcome::ReviewRequired);
+        }
+        OwnerDialogue::new(
+            self.app.client.clone(),
+            &self.app.ship,
+            voyage,
+            role,
+            binding,
+            epoch,
+        )
+        .ok_or(Outcome::Refused)
+    }
+
     /// Authenticated, read-only preflight. No credentials, catalogue or
     /// diagnostic strings cross the native boundary. Recheck per launch.
     pub async fn check_desktop(&self) -> Result<(), Outcome> {
@@ -243,7 +300,37 @@ mod tests {
 
 #[cfg(test)]
 mod desktop_tests {
-    use super::desktop_catalogue;
+    use super::{desktop_catalogue, owner_catalogue};
+
+    #[test]
+    fn external_messages_require_all_guarded_operations_once() {
+        let mut all = marlotte_engine_api::catalogue().operations;
+        all.retain(|op| op.name != "threads.post" && op.name != "crew.claim_hosted");
+        assert!(owner_catalogue(&all));
+        for name in [
+            "crew.roles",
+            "threads.open",
+            "threads.list",
+            "threads.read",
+            "threads.post_to_holder",
+            "authority.preview_messaging_limit",
+            "authority.limit_to_messaging",
+        ] {
+            let mut ops = all.clone();
+            let index = ops
+                .iter()
+                .position(|op| op.name == name && op.v == 1)
+                .unwrap();
+            let original = ops.remove(index);
+            assert!(!owner_catalogue(&ops));
+            ops.push(original.clone());
+            ops.push(original);
+            assert!(!owner_catalogue(&ops));
+            ops.pop();
+            ops.last_mut().unwrap().result_schema = serde_json::Value::Null;
+            assert!(!owner_catalogue(&ops));
+        }
+    }
 
     #[test]
     fn desktop_requires_unambiguous_hosting_enrollment_and_delivery() {

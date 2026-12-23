@@ -15,11 +15,18 @@ const j=pkg.buildPlan.journal
 assert.equal(j.cli,join(base,'stage/marlotte'))
 assert.equal(j.home,join(base,'home'))
 assert(!j.crew && !j.pilot && !j.statusShip)
-for(const dir of ['repo','test','home.crew-hosts/marlotte','home.crew-worktrees/marlotte'])
-  fs.mkdirSync(join(base,dir),{mode:0o700,recursive:true})
-require('../fixture-enroll.cjs').enroll({ship:'marlotte',home:j.home,repo:join(base,'repo')})
-// Pin the same directory identities for both launches.
-j.dialogueStorage=require('../../crew-state.cjs').stage({ship:'marlotte',home:j.home,repo:join(base,'repo')})
+if(process.argv[3]==='yes'){
+  j.nativeFixture=true
+  j.home=join(base,'fixture')
+  for(const dir of ['repo','test'])fs.mkdirSync(join(base,dir),{mode:0o700})
+  fs.copyFileSync(join(__dirname,'../../native-owner-dialogue.cjs'),join(src,'native-owner-dialogue.cjs'),fs.constants.COPYFILE_EXCL)
+}else{
+  for(const dir of ['repo','test','home.crew-hosts/marlotte','home.crew-worktrees/marlotte'])
+    fs.mkdirSync(join(base,dir),{mode:0o700,recursive:true})
+  require('../fixture-enroll.cjs').enroll({ship:'marlotte',home:j.home,repo:join(base,'repo')})
+  // Pin the same directory identities for both launches.
+  j.dialogueStorage=require('../../crew-state.cjs').stage({ship:'marlotte',home:j.home,repo:join(base,'repo')})
+}
 const {cli}=require('./dialogue-records.cjs')(base,'review')
 fs.copyFileSync(cli,j.cli)
 Object.assign(j,{repo:join(base,'repo'),voyage:'review',dialogueFixture:true,

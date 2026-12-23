@@ -1,6 +1,7 @@
 'use strict'
 // Only copied into the silent source stage. The supervisor owns a Rust test
 // executable with a temporary store. No provider or account configuration.
+const {join}=require('node:path')
 const {EventEmitter}=require('node:events')
 const assert=require('node:assert/strict')
 let readProposal,selectedSample
@@ -12,9 +13,15 @@ exports.reopened=process.env.DIALOGUE_PHASE==='reopen'
 let ask,closed=false,posts=0,offline=false,online=true,generation=0
 const ended=Promise.withResolvers(),posted=Promise.withResolvers(),release=Promise.withResolvers()
 exports.posted=posted.promise
-exports.enroll=({home,repo,dialogueStorage})=>{
+let native
+exports.enroll=({home,repo,dialogueStorage,nativeFixture})=>{
   const settings={home,repo,ship:'marlotte'}
   const state=require('./crew-state.cjs')
+  if(nativeFixture===true){
+    assert.equal(dialogueStorage,undefined)
+    native=require(join(home,'..','dialogue.node')).takeDesktop()
+    dialogueStorage=state.stage(settings)
+  }
   const storage={...dialogueStorage,...settings}
   state.verify(storage)
   return storage
@@ -57,12 +64,41 @@ exports.target=async(storage,journal)=>{
   process.stdin.once('error',rejectPending)
   process.stdout.on('error',rejectPending)
   const seat=await ask('start','SEAT ')
+  if(native && !exports.reopened){
+    const fs=require('node:fs')
+    const open=()=>require('./native-owner-dialogue.cjs').connect(native,'review','engineer',seat.holder)
+    const probe=await open()
+    const roster={op:'crew.roles',v:1,input:{scope:{ship:storage.ship}}}
+    assert.equal((await probe(roster)).ok,true)
+    await assert.rejects(probe({...roster,op:'threads.post'}))
+    const raw=await native.ownerDialogue('review','engineer',seat.holder.binding,seat.holder.epoch)
+    await assert.rejects(raw.postToHolder(JSON.stringify({op:'threads.post',v:1,input:{}})))
+    const wrong=await open()
+    await assert.rejects(wrong({...roster,input:{scope:{ship:'another'}}}))
+    const moved=storage.repo+'-moved'
+    fs.renameSync(storage.repo,moved)
+    try{
+      fs.mkdirSync(storage.repo,{mode:0o700})
+      await assert.rejects(probe(roster))
+      await assert.rejects(open())
+    }finally{
+      fs.rmdirSync(storage.repo)
+      fs.renameSync(moved,storage.repo)
+    }
+    await assert.rejects(probe(roster))
+    console.log('PASS native refusal of unguarded post, foreign Ship and replaced project; retired handle stayed closed')
+  }
+  const direct=native && await require('./native-owner-dialogue.cjs').connect(native,'review','engineer',seat.holder)
+  if(direct)console.log('PASS native host opened restricted conversation after enrollment and catalogue checks')
   return {ship:storage.ship,voyage:'review',name:'engineer',title:'Engineer',since:seat.holder.since,
     peer:seat.role.id,binding:seat.holder.binding,epoch:seat.holder.epoch,conversation:exports.reopened?8:7,roleHistory:true,
     workKey,storage,current:()=>!closed && !offline,transport:async call=>{
       assert.notEqual(call.op,'threads.post')
       if(call.op==='threads.post_to_holder')posts++
-      const reply=await ask(JSON.stringify(call),'RESULT ')
+      // Only count the post and recovery keys in the parent. No message
+      // content goes through the supervisor for a native call.
+      if(direct)console.log('ENGINE '+JSON.stringify({op:call.op,idempotency_key:call.idempotency_key,input:{key:call.input.key}}))
+      const reply=direct?await direct(call):await ask(JSON.stringify(call),'RESULT ')
       if(exports.reopened && call.op==='threads.post_to_holder' && posts===2){
         const {message}=require('./thread-delivery.cjs').ownerResult(null,reply,call.op)
         selectedSample(message,call.input.message)

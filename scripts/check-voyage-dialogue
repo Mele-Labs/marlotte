@@ -3,9 +3,15 @@
 set -eu
 cd "$(dirname "$0")/.."
 case "$#:${1:-}" in
-  0:|2:--electron|2:--main|2:--pickup|2:--socket|2:--record) ;;
-  *) echo "usage: scripts/check-voyage-dialogue [--electron PATH | --socket PATH | --main PATH | --pickup PATH | --record PATH]" >&2; exit 2 ;;
+  0:|2:--electron|2:--native|2:--main|2:--pickup|2:--socket|2:--record) ;;
+  *) echo "usage: scripts/check-voyage-dialogue [--electron PATH | --socket PATH | --native PATH | --main PATH | --pickup PATH | --record PATH]" >&2; exit 2 ;;
 esac
+native=no
+if [ "${1:-}" = --native ]; then
+  native=yes
+  set -- --main "$2"
+  RUSTFLAGS='--cfg crew_messaging' scripts/heavy cargo build --locked --offline -j 2 --target-dir target/structure-smoke --manifest-path crates/marlotte-crew-bridge/smoke/Cargo.toml
+fi
 base=$(mktemp -d /private/tmp/d21-crew-XXXXXX)
 echo "Disposable stage and composer screenshots in $base"
 printf '#!/bin/sh\nexit 2\n' > "$base/cli"
@@ -35,10 +41,13 @@ if [ "${1:-}" = --main ] || [ "${1:-}" = --socket ] || [ "${1:-}" = --pickup ]; 
   env -i HOME="$base" TMPDIR="$base" PATH=/usr/bin:/bin \
     "$engine" registry::threads::guarded_post::composer::socket:: --test-threads=1
   if [ "$1" = --main ]; then
-    node desktop/tests/fixtures/dialogue-stage.cjs "$base"
+    if [ "$native" = yes ]; then
+      cp target/structure-smoke/debug/libmarlotte_structure_smoke.dylib "$base/dialogue.node"
+    fi
+    node desktop/tests/fixtures/dialogue-stage.cjs "$base" "$native"
     cp "$engine" "$base/engine-test"
     env -i HOME="$base" TMPDIR="$base" LANG=en_US.UTF-8 PATH=/usr/bin:/bin \
-      "$(command -v node)" desktop/tests/fixtures/dialogue-restart.cjs "$base" "$2"
+      "$(command -v node)" desktop/tests/fixtures/dialogue-restart.cjs "$base" "$2" "$native"
     test -s "$base/main.png"
     test -s "$base/verified"
     test -s "$base/resumed.png"

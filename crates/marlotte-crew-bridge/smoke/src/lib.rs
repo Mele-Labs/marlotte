@@ -35,6 +35,22 @@ fn base(replay: bool) -> napi::Result<PathBuf> {
 
 fn open() -> napi::Result<NativeCrew> {
     let mode = env::var("STRUCTURE_SMOKE_OPEN");
+    // Debug only. The disposable Engine has a fixed synthetic owner.
+    // Never read the credential file for this exercise.
+    if matches!(mode.as_deref(), Ok("dialogue" | "resume-dialogue")) {
+        let base = base(true)?;
+        let client =
+            EngineClient::at(base.join("fixture")).with_owner_token("temporary-fixture-owner");
+        let host = base.join("fixture.crew-hosts/marlotte");
+        let repo = base.join("repo");
+        let trees = base.join("fixture.crew-worktrees/marlotte");
+        let app = if mode.as_deref() == Ok("dialogue") {
+            Approvals::install_desktop(client, "marlotte".into(), &repo)
+        } else {
+            Approvals::open(client, "marlotte".into(), &host).map(Arc::new)
+        };
+        return NativeCrew::open(app.map_err(fault)?, &host, &repo, &trees);
+    }
     let replay = matches!(mode.as_deref(), Ok("replay" | "recover-replay"));
     let base = base(replay)?;
     let client = EngineClient::at(base.join("fixture"));

@@ -226,6 +226,7 @@ struct Rehearsal {
     unopened: Option<Engine>,
     runtime: Runtime,
     owner: EngineClient,
+    native: bool,
     dialogue: Option<marlotte_engine_client::owner_dialogue::OwnerDialogue>,
     holder: EngineClient,
     say: Say,
@@ -239,9 +240,14 @@ struct Rehearsal {
 
 impl Rehearsal {
     fn new(say: Say) -> Self {
-        let Fixture { dir, engine, .. } = Fixture::new();
+        Self::from_fixture(say, Fixture::new())
+    }
+
+    fn from_fixture(say: Say, fixture: Fixture) -> Self {
+        let Fixture { dir, engine, .. } = fixture;
         let at = EngineClient::at(dir.path());
         Self {
+            native: false,
             dialogue: None,
             watch: None,
             engine: None,
@@ -362,6 +368,7 @@ impl Rehearsal {
     }
 
     fn pass(&mut self, line: &str) -> String {
+        assert!(!self.native, "native conversation must use the socket directly");
         let call: Call = serde_json::from_str(line).unwrap();
         assert_eq!(call.v, Some(1));
         let op = call.op.clone();
@@ -420,7 +427,19 @@ impl Rehearsal {
     fn finish(mut self) -> String {
         self.restricted();
         let (owner, engineer) = self.stored();
-        assert_eq!((owner, engineer), (self.posted.len(), self.answers));
+        if self.native {
+            // The native addon posts directly to the Engine socket. No post
+            // request is routed through this test process's command pipe.
+            assert!(self.posted.is_empty());
+            assert_eq!((owner, engineer), (4, 4));
+            assert_eq!(self.answers, 4);
+            let confirmed:i64=self.db().query_row(
+                "SELECT count(*) FROM receipts WHERE op='threads.post_to_holder' AND outcome='ok' AND owner_channel='file'",
+                [], |r|r.get(0)).unwrap();
+            assert_eq!(confirmed,4,"each committed request has an authenticated guarded receipt");
+        } else {
+            assert_eq!((owner, engineer), (self.posted.len(), self.answers));
+        }
         self.watch.take().unwrap().worker.end();
         self.engine.take().unwrap().end().unwrap();
         assert!(!self.home().join("fleet.sock").exists());

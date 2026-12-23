@@ -2,6 +2,8 @@
 //! client, credential, generic operation or filesystem authority crosses it.
 #[cfg(any(feature = "messaging-review", feature = "messaging-rehearsal"))]
 mod comparison;
+#[cfg(feature = "messaging-rehearsal")]
+mod dialogue;
 mod release;
 mod structure;
 use crate::SessionThreads;
@@ -31,7 +33,7 @@ static NEXT: AtomicU32 = AtomicU32::new(1);
 
 #[napi]
 pub struct NativeCrew {
-    host: DesktopHost,
+    host: Arc<DesktopHost>,
     app: Arc<Approvals>,
     host_dir: PathBuf,
     repo: PathBuf,
@@ -54,7 +56,7 @@ impl NativeCrew {
         let host =
             DesktopHost::open_enrolled(app.clone(), host_dir, repo, worktrees).map_err(fault)?;
         Ok(Self {
-            host,
+            host: Arc::new(host),
             app,
             host_dir: host_dir.into(),
             repo: repo.into(),

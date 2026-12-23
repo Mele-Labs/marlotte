@@ -33,6 +33,10 @@ struct Shown {
 impl Fixture {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
+        Self::in_directory(dir)
+    }
+
+    fn in_directory(dir: tempfile::TempDir) -> Self {
         let engine = Engine::open(dir.path()).unwrap();
         let owner = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(OWNER) }, Some(501));
         let f = Self { dir, engine, owner };
