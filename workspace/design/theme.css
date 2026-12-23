@@ -2489,6 +2489,10 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-journal] [data-answer] input[type=radio]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-space-2); }
 /* Why an answer wasn't sent, under its field. */
 .development [data-journal] [data-invalid] { margin: 0; color: var(--attention); font-size: .91em; }
+/* An option and the owner's words are one answer, so taking one sets the other aside, said here. */
+.development [data-journal] [data-replaced] { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--talk-space-8); margin: 0; color: var(--ink-2); font-size: .91em; }
+.development [data-journal] [data-replaced]:empty { margin-top: calc(-1 * var(--talk-space-8)); }
+.development [data-journal] [data-earlier-words] { margin: 0; }
 /* In Midnight the band's one attention colour is its diamond; the state is carried in bold ink. */
 [data-theme=midnight] .development [data-journal] [data-waiting] :is([data-sitting-state] strong, [data-invalid]) { color: var(--ink); }
 [data-theme=midnight] .development [data-journal] [data-waiting] [data-sitting-state][data-final] strong { color: var(--failure); }

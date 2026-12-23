@@ -1,0 +1,236 @@
+// Development only. Answering and judging in a Voyage, pressed in headless Chromium against a staged
+// renderer. The preload and the module that keeps unsent words on this Mac are the real ones; the
+// journal and its host are fakes. Not the packaged Electron build.
+//
+//   node workspace/tools/decide-press.cjs <staged src> [render folder]
+//
+// Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
+const home = os.homedir()
+const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
+const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
+const ORIGIN = 'https://development.test/'
+const [src, shots] = process.argv.slice(2)
+if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: decide-press.cjs <staged src> [render folder]'); process.exit(64) }
+if (shots) fs.mkdirSync(shots, { recursive: true })
+const preload = fs.readFileSync(path.join(src, 'preload.cjs'), 'utf8')
+
+const at = '2026-12-16T21:30:00Z', by = { level: 'recorded', by: 'first-mate', agent: true, at }
+const handback = (entry, outcome) => ({ entry, outcome, claims: [], commits: [], refs: [], ...by })
+const step = (id, assignment, back) => ({ id, title: 'Step ' + id, status: 'running', ...by,
+  assignment: { entry: assignment, step: id, holder: { role: 'engineer', provider: 'claude' }, ...by, handback: back, checks: [] } })
+const ask = (entry, question) => ({ ...by, entry, seq: Number(entry.slice(3)), question, options: ['Keep it', 'Split it'], waiting: 'owner' })
+const view = (steps, decisions = [], sitting = {}) => ({ state: 'ready', read: at, voyage: { slug: 'harbor', title: 'Harbor', status: 'open', recorded: at },
+  revision: 1, steps, decisions, decided: [], omitted: 0, partial: false, sitting, voyages: [{ slug: 'harbor', title: 'Harbor', status: 'open', recorded: at }] })
+
+const results = []
+const check = (name, ok, seen) => { results.push(ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
+const part = async (name, fn) => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n')[0]) } }
+const folders = []
+const folder = () => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'decide-press-')); fs.chmodSync(dir, 0o700); folders.push(dir); return dir }
+
+// One run of the app. Opened again on the same folder, it is the app started again.
+async function open(browser, journal, { dir = folder(), width = 1180, theme = 'midnight', refuse } = {}) {
+  const context = await browser.newContext({ viewport: { width, height: 820 }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
+  await context.route('**/*', r => {
+    const name = r.request().url().slice(ORIGIN.length) || 'index.html'
+    const type = { 'index.html': 'text/html', 'page.js': 'text/javascript', 'theme.css': 'text/css' }[name]
+    if (!r.request().url().startsWith(ORIGIN) || !type) return r.abort()
+    r.fulfill({ status: 200, contentType: type + '; charset=utf-8', body: fs.readFileSync(path.join(src, name)) })
+  })
+  const s = { context, dir, journal, sent: [], errors: [], failing: false }
+  const file = path.join(src, 'voyage-drafts.cjs')
+  const drafts = fs.existsSync(file) ? require(file).open(dir) : undefined
+  const channels = {
+    'operator-read': () => ({ journal: s.journal }),
+    'sitting-act': r => { s.sent.push(r); return refuse ?? true },
+    'voyage-drafts-read': () => drafts?.read(),
+    'voyage-drafts-keep': kept => s.failing ? false : drafts?.keep(kept),
+  }
+  await context.exposeFunction('ipcHost', (channel, ...args) => channels[channel] ? channels[channel](...args) : null)
+  await context.addInitScript(({ preload }) => {
+    const on = {}, sub = k => fn => { (on[k] ??= []).push(fn); return () => {} }
+    const blank = { text: '', start: 0, end: 0 }, profile = { schema: 1, revision: 0, application: {}, device: {} }
+    const draft = { schema: 1, revision: 0, place: 'home', home: blank, conversations: blank }
+    let api
+    new Function('require', 'process', preload)(() => ({
+      contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'offlineVoyage') api = value } },
+      ipcRenderer: { invoke: (...args) => window.ipcHost(...args), send() {}, on: (name, fn) => { (on[name] ??= []).push(fn) }, removeListener() {} },
+    }), { argv: ['--operator-view', '--journal-view', '--journal-only'] })
+    window.offlineVoyage = api
+    window.__changed = () => on['voyage-changed']?.forEach(f => f())
+    window.development = {
+      read: async () => ({ profile }), commit: async () => ({ profile }), subscribe: sub('changed'),
+      draft: async () => ({ profile: draft }), displayed: async () => {}, save: async () => ({ profile: draft }),
+      follow: sub('saved'), menu: sub('menu'),
+      history: async () => ({ history: '', ship: { id: 'ship', name: 'Harbor', destinations: ['home', 'conversations'], history: '' } }),
+      readTurn: async () => undefined, submit: async () => false, interrupt: async () => {}, observe: sub('turn-changed'), ready: () => {},
+    }
+  }, { preload })
+  const page = s.page = await context.newPage()
+  page.setDefaultTimeout(4000)
+  page.on('pageerror', error => s.errors.push(error.message))
+  await page.goto(ORIGIN + 'index.html')
+  await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
+  await page.locator('#home-continue').click()
+  await page.waitForSelector('[data-journal=ready] >> visible=true')
+  s.push = async next => { s.journal = next; await page.evaluate(() => window.__changed()); await page.waitForTimeout(120) }
+  s.step = async id => { await page.locator(`button[data-open-step=${id}] >> visible=true`).click(); await page.waitForSelector('[data-view=step] [data-accept]') }
+  s.back = async () => { await page.locator('nav [data-view=overview] >> visible=true').first().click(); await page.waitForSelector('[data-view=overview] >> visible=true') }
+  s.sitting = async () => { await page.locator('nav li[data-view=sitting]').click(); await page.waitForSelector('[data-sitting-card]') }
+  s.words = sel => page.locator(sel).inputValue()
+  s.close = async () => { check('no error on the page', !s.errors.length, s.errors); await context.close() }
+  return s
+}
+const reason = '[data-accept] textarea', answer = '[data-answer] textarea', record = '[data-sitting-action=answer]'
+const complaint = 'Ask a second pilot.'
+
+;(async () => {
+  const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
+  try {
+    // A draft belongs to one result. Sent back, then handed back again.
+    await part('after a send back', async () => {
+      const first = handback('ve_4', 'First try.'), s = await open(browser, view([step('d1', 've_3', first)]))
+      await s.step('d1')
+      await s.page.locator(reason).fill(complaint)
+      await s.page.locator('[data-sitting-action=return]').click()
+      const said = { ve_3: { state: 'recorded', kind: 'return', said: complaint, handback: 've_4' } }
+      await s.push(view([step('d1', 've_3', { ...first, returned: { ...by, by: 'owner', agent: false, reason: complaint } })], [], said))
+      await s.push(view([step('d1', 've_3', handback('ve_5', 'Second try.'))], [], said))
+      check('the next result has an empty reason box', await s.words(reason) === '', await s.words(reason))
+      await s.page.locator('[data-sitting-action=accept]').click()
+      await s.page.waitForTimeout(80)
+      check('Accept asks why, and records nothing by itself', s.sent.length === 1 && await s.page.locator('[data-accept] [data-invalid]').isVisible(), s.sent)
+      await s.page.locator(reason).fill('Both pilots agree.')
+      await s.page.locator('[data-sitting-action=accept]').click()
+      await s.page.waitForTimeout(80)
+      check('and the approval is what was written for it', JSON.stringify(s.sent[1]) === JSON.stringify({ action: 'accept', target: 've_3', judgment: 'Both pilots agree.' }), s.sent[1])
+      await s.close()
+    })
+    // A newer result arrives while a reason is being written.
+    await part('a newer result while writing', async () => {
+      const s = await open(browser, view([step('d1', 've_3', handback('ve_4', 'First try.'))]))
+      await s.step('d1')
+      await s.page.locator(reason).fill(complaint)
+      await s.push(view([step('d1', 've_3', handback('ve_5', 'Second try.'))]))
+      const card = await s.page.locator('[data-accept]').innerText()
+      check('its box is empty', await s.words(reason) === '', await s.words(reason))
+      check('and the words written about the earlier one are still there to read', card.includes(complaint) && card.includes('earlier result'), card)
+      if (shots) await s.page.screenshot({ path: path.join(shots, 'newer-result.png') })
+      await s.close()
+    })
+    for (const own of [true, false]) await part('⌘↵ in the Sitting', async () => {
+      const name = '⌘↵ from ' + (own ? 'the words' : 'an option')
+      const s = await open(browser, view([], [ask('ve_7', 'One chart or two?')]))
+      await s.sitting()
+      if (own) await s.page.locator(answer).fill('Two, by tide'); else await s.page.locator('#answer-ve_7-0').check()
+      await s.page.keyboard.press('Meta+Enter')
+      await s.page.waitForTimeout(120)
+      check(name + ' records the answer once', JSON.stringify(s.sent) === JSON.stringify([{ action: 'answer', target: 've_7', answer: own ? 'Two, by tide' : 'Keep it' }]), s.sent)
+      check(name + ' reports no failure', !(await s.page.locator('[data-sitting-card]').innerText()).includes('Not recorded'))
+      await s.close()
+    })
+    await part('⌘↵ without him', async () => {
+      const s = await open(browser, view([], [ask('ve_7', 'One chart or two?')]))
+      await s.sitting()
+      await s.page.locator(answer).fill('Two')
+      await s.page.evaluate(() => document.querySelector('[data-answer] textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true })))
+      await s.page.waitForTimeout(120)
+      check('⌘↵ from a script records nothing', !s.sent.length, s.sent)
+      await s.close()
+    })
+    // One box and two opposite outcomes: only a press of one of them says which.
+    await part('⌘↵ on a result', async () => {
+      const s = await open(browser, view([step('d1', 've_3', handback('ve_4', 'First try.'))]))
+      await s.step('d1')
+      await s.page.locator(reason).fill(complaint)
+      await s.page.keyboard.press('Meta+Enter')
+      await s.page.waitForTimeout(120)
+      check('⌘↵ in the reason accepts nothing and says no failure', !s.sent.length && !(await s.page.locator('[data-accept]').innerText()).includes('Not recorded'), s.sent)
+      await s.page.locator('[data-sitting-action=accept]').focus()
+      await s.page.keyboard.press('Enter')
+      await s.page.waitForTimeout(120)
+      check('Return on Accept accepts', s.sent.length === 1 && s.sent[0].action === 'accept', s.sent)
+      await s.close()
+    })
+    for (const [width, theme] of [[1180, 'midnight'], [390, 'fieldnotes']]) await part('an option and words ' + width, async () => {
+      const s = await open(browser, view([], [ask('ve_7', 'One chart or two?')]), { width, theme })
+      if (width < 1024) await s.page.locator('[data-rail-toggle]').click()
+      await s.sitting()
+      const option = s.page.locator('#answer-ve_7-0'), said = () => s.page.locator('[data-replaced]').innerText()
+      const shot = async name => { if (shots) await s.page.screenshot({ path: path.join(shots, name + '-' + width + '.png') }) }
+      await option.check()
+      await s.page.locator(answer).pressSequentially('but by tide')
+      check(width + ' writing says the words replace the choice', !await option.isChecked() && await said() === 'Your words replace the choice.', await said())
+      await shot('words-replace')
+      await s.push({ ...s.journal, read: '2026-12-16T21:31:00Z' })
+      check(width + ' and still says so after a refresh', await said() === 'Your words replace the choice.', await said())
+      await option.check()
+      check(width + ' choosing says the choice replaces the words', await s.words(answer) === '' && (await said()).startsWith('Your choice replaces your words.'), await said())
+      await shot('choice-replaces')
+      const fits = await s.page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, high: document.querySelector('[data-replaced] button').getBoundingClientRect().height }))
+      check(width + ' it fits, with a full-size target', fits.over <= 0 && fits.high >= (width < 768 ? 44 : 24), fits)
+      await s.push({ ...s.journal, read: '2026-12-16T21:32:00Z' })
+      await s.page.locator('[data-use-words]').click()
+      check(width + ' and gives them back', await s.words(answer) === 'but by tide' && !await option.isChecked() && await said() === 'Your words replace the choice.' &&
+        await s.page.evaluate(() => document.activeElement.matches('[data-answer] textarea')), [await s.words(answer), await said()])
+      await s.page.locator(record).click()
+      await s.page.waitForTimeout(80)
+      check(width + ' what is recorded is what is shown', s.sent[0]?.answer === 'but by tide', s.sent)
+      await s.close()
+    })
+    // Quit and opened again.
+    await part('opened again', async () => {
+      const journal = view([step('d1', 've_3', handback('ve_4', 'First try.')), step('d2', 've_13', handback('ve_14', 'Other.'))], [ask('ve_7', 'One chart or two?'), ask('ve_8', 'Keep the light?')])
+      let s = await open(browser, journal)
+      await s.step('d1'); await s.page.locator(reason).pressSequentially(complaint)
+      await s.sitting()
+      await s.page.locator('[data-choose=ve_7]').click(); await s.page.locator(answer).pressSequentially('Two, by tide')
+      await s.page.locator('[data-choose=ve_8]').click(); await s.page.locator('#answer-ve_8-1').check()
+      await s.page.locator('[data-talk=discuss]').click()
+      await s.page.locator('[data-talk-field]').pressSequentially('Which light?')
+      const dir = s.dir
+      // As a quit does, right after the last key.
+      check('a quit waits for the last word', await s.page.evaluate(() => window.prepareClose()))
+      await s.close()
+      s = await open(browser, journal, { dir })
+      await s.step('d1')
+      check('the reason is still there', await s.words(reason) === complaint, await s.words(reason))
+      await s.sitting()
+      await s.page.locator('[data-choose=ve_7]').click()
+      check('the answer is still there', await s.words(answer) === 'Two, by tide', await s.words(answer))
+      await s.page.locator('[data-choose=ve_8]').click()
+      check('the choice is still there', await s.page.locator('#answer-ve_8-1').isChecked())
+      await s.page.locator('[data-talk=discuss]').click()
+      check('the Discuss words are still there', await s.words('[data-talk-field]') === 'Which light?', await s.words('[data-talk-field]'))
+      // Recorded, its draft goes, also from this Mac.
+      await s.page.locator('[data-choose=ve_7]').click(); await s.page.locator(record).click()
+      await s.push(view(journal.steps, [ask('ve_8', 'Keep the light?')], { ve_7: { state: 'recorded', kind: 'decision', said: 'Two, by tide', question: 'One chart or two?', decision: ask('ve_7', 'One chart or two?') } }))
+      await s.page.waitForTimeout(80)
+      const kept = fs.readdirSync(dir, { recursive: true }).filter(f => f.endsWith('.json')).map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join()
+      check('a recorded answer is no longer kept as a draft, and the rest are', !kept.includes('Two, by tide') && kept.includes(complaint) && kept.includes('Which light?'), kept)
+      await s.close()
+    })
+    await part('words that can’t be kept', async () => {
+      const s = await open(browser, view([], [ask('ve_7', 'One chart or two?')]))
+      await s.sitting()
+      s.failing = true
+      await s.page.locator(answer).pressSequentially('Two')
+      await s.page.waitForTimeout(120)
+      const told = await s.page.locator('[data-shortcut-said]').innerText()
+      check('it says they will be lost', /couldn’t save/i.test(told), told)
+      check('and a quit asks first', await s.page.evaluate(async () => await window.prepareClose() === false && window.unkept()))
+      s.failing = false
+      await s.page.locator(answer).pressSequentially('!')
+      await s.page.waitForTimeout(120)
+      check('until they can be', await s.page.evaluate(() => window.prepareClose()))
+      await s.close()
+    })
+  } finally {
+    await browser.close()
+    for (const dir of folders) fs.rmSync(dir, { recursive: true, force: true })
+  }
+  const failed = results.filter(ok => !ok).length
+  console.log(`${results.length - failed}/${results.length} passed`)
+  process.exitCode = failed ? 1 : 0
+})()
