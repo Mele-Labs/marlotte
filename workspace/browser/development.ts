@@ -3741,7 +3741,7 @@ function voyageComposer(port: CrewPort) {
     field.disabled = false
     field.readOnly = !!draft?.pending || !!draft?.recovered
     host.querySelector<HTMLButtonElement>('[data-keep-draft]')!.hidden = !draft?.unknown
-    field.placeholder = ready.length > 1 ? 'Message '+r.title+' · @ to switch' : 'Message '+r.title+'…'
+    field.placeholder = ready.length > 1 ? 'Message '+r.title+' · @ to switch' : 'Message '+r.title
     const busy = r.composer !== undefined || r.status !== 'idle'
     const restored = !!draft?.recovered
     host.querySelector('[data-crew-said]')!.toggleAttribute('data-restored',restored)
