@@ -157,11 +157,11 @@ if (process.argv.includes('--operator-view')) {
     // This does not show that he wrote those words. A script in the page can change what an
     // editor shows, or which Page it names, and have that go out with his next edit, as it can
     // put a Save button under his next press. The Engine keeps every version.
-    // A block: its kind and tick, its level and number, and its words with their marks.
+    // A block: its kind and tick, its level and number, what its code is in, and its words with their marks.
     const stretched = all => all.map(({ text, kinds, href }) => [text, kinds.join(), href ?? ''])
     function stored(text) {
       const b = pageText.readText(text)
-      return [b.kind + (b.kind === 'to-do' ? b.done : ''), b.level + (b.kind === 'number' ? ':' + b.number : ''), stretched(pageText.stretches(b))]
+      return [b.kind + (b.kind === 'to-do' ? b.done : ''), b.level + (b.kind === 'number' ? ':' + b.number : ''), b.info ?? '', stretched(pageText.stretches(b))]
     }
     const MARKS = { A: 'link', STRONG: 'bold', EM: 'italic', S: 'strike', CODE: 'code' }
     // The words as they are drawn, each stretch with the marks around it.
@@ -180,9 +180,9 @@ if (process.argv.includes('--operator-view')) {
     function showing(editor) {
       const blocks = [...editor.querySelectorAll('[data-page-block]')].map(b => [b.dataset.pageBlock, b.dataset.paragraph ?? '',
         b.dataset.blockKind.toLowerCase() + (b.querySelector('input')?.checked ?? ''),
-        (b.dataset.level ?? 0) + (b.dataset.number ? ':' + b.dataset.number : ''), drawn(b.querySelector('[data-words]'))])
+        (b.dataset.level ?? 0) + (b.dataset.number ? ':' + b.dataset.number : ''), b.dataset.info ?? '', drawn(b.querySelector('[data-words]'))])
       // Words outside the blocks are in no draft.
-      if (editor.querySelector('[data-page-text]')?.textContent === blocks.flatMap(b => b[4].map(x => x[0])).join(''))
+      if (editor.querySelector('[data-page-text]')?.textContent === blocks.flatMap(b => b[5].map(x => x[0])).join(''))
         return { at: editor.dataset.page, title: editor.querySelector('[aria-label="Page title"]').value, blocks }
     }
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)

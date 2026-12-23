@@ -1,11 +1,12 @@
 // How one stored paragraph reads: the kind of block it is, and its words with what is bold,
 // italic, struck through, code or a link in them. It is stored as Markdown and shown as words.
 // This file stands alone, because the desktop's preload reads a paragraph with it too.
-export type BlockKind = 'paragraph' | 'heading' | 'bullet' | 'number' | 'to-do' | 'quote'
+export type BlockKind = 'paragraph' | 'heading-1' | 'heading' | 'heading-3' | 'bullet' | 'number' | 'to-do' | 'quote' | 'code' | 'divider'
 export type MarkKind = 'link' | 'bold' | 'italic' | 'strike' | 'code'
 export type Mark = Readonly<{ kind: MarkKind; from: number; to: number; href?: string }>
 export type Rich = Readonly<{ text: string; marks: readonly Mark[] }>
-export type BlockText = Rich & Readonly<{ kind: BlockKind; done: boolean; level: number; number: number }>
+// `info` is what a block of code says it is written in.
+export type BlockText = Rich & Readonly<{ kind: BlockKind; done: boolean; level: number; number: number; info?: string }>
 
 // Outermost first.
 export const MARKS: readonly MarkKind[] = ['link', 'bold', 'italic', 'strike', 'code']
@@ -284,28 +285,48 @@ export function rich(text: string, marks: readonly Mark[]): Rich {
   }, tidy(text, []))
 }
 
+// The three sizes of heading, largest first.
+export const HEADINGS: readonly BlockKind[] = ['heading-1', 'heading', 'heading-3']
 // A block's own mark, at the start of its paragraph.
-const prefix = /^(?:## |> |([\t ]*)(?:- (?:\[([ xX])\] )?|(\d{1,3})\. ))/
+const prefix = /^(?:(#{1,3}) |> |([\t ]*)(?:- (?:\[([ xX])\] )?|(\d{1,3})\. ))/
+// A line across, and code between two fences with nothing after them.
+const DIVIDER = '---'
+function codeIn(source: string): { text: string; info: string } | undefined {
+  const [, fence, info, text = ''] = /^(`{3,})([^`\n]*)\n(?:([^]*)\n)?\1`*$/.exec(source) ?? []
+  if (fence && !new RegExp('^`{' + fence.length + ',} *$', 'm').test(text)) return { text, info }
+}
+type Opens = { test(text: string): boolean }
+const begins: Opens = { test: (text) => prefix.test(text) || text === DIVIDER || !!codeIn(text) }
 // A list item whose own words start like a to-do's box is escaped after its dash.
 const box = /^\[[ xX]\] /
-const escaped = (text: string, mark: RegExp) => text.startsWith('\\') && (text[1] === '\\' || mark.test(text.slice(1)))
-const escape = (text: string, mark: RegExp) => (mark.test(text) || escaped(text, mark) ? '\\' : '') + text
+const escaped = (text: string, mark: Opens) => text.startsWith('\\') && (text[1] === '\\' || mark.test(text.slice(1)))
+const escape = (text: string, mark: Opens) => (mark.test(text) || escaped(text, mark) ? '\\' : '') + text
 // How far in a list goes. A tab is one level, which other Markdown writes as two spaces or more.
 export const DEEPEST = 8
 const levelOf = (space: string) => Math.min(DEEPEST, space.replace(/[^\t]/g, '').length + Math.floor(space.replace(/[^ ]/g, '').length / 2))
 export function readText(source: string): BlockText {
-  const mark = prefix.exec(source), [whole = '', space, tick, number] = mark ?? []
-  const kind = !mark ? 'paragraph' : tick ? 'to-do' : number ? 'number' : space !== undefined ? 'bullet' : whole === '> ' ? 'quote' : 'heading'
+  const code = codeIn(source), plain = { marks: [], done: false, level: 0, number: 1 }
+  if (code) return { ...plain, kind: 'code', text: code.text, ...(code.info ? { info: code.info } : {}) }
+  if (source === DIVIDER) return { ...plain, kind: 'divider', text: '' }
+  const mark = prefix.exec(source), [whole = '', signs, space, tick, number] = mark ?? []
+  const kind = !mark ? 'paragraph' : tick ? 'to-do' : number ? 'number' : space !== undefined ? 'bullet' : whole === '> ' ? 'quote' : HEADINGS[signs!.length - 1]
   const own = source.slice(whole.length)
-  const literal = (kind === 'paragraph' && escaped(own, prefix)) || (kind === 'bullet' && escaped(own, box))
+  const literal = (kind === 'paragraph' && escaped(own, begins)) || (kind === 'bullet' && escaped(own, box))
   return { ...readRich(literal ? own.slice(1) : own), kind, done: tick?.toLowerCase() === 'x', level: levelOf(space ?? ''), number: Number(number ?? 1) }
 }
 export function writeText(block: BlockText): string {
-  const { kind, done, level, number } = block, space = '\t'.repeat(level), text = writeRich(block)
-  if (kind === 'heading') return '## ' + text
+  const { kind, done, level, number } = block
+  if (kind === 'divider') return DIVIDER
+  if (kind === 'code') {
+    // A fence longer than any in the code.
+    const fence = '`'.repeat(Math.max(3, ...[...block.text.matchAll(/^`+/gm)].map(([x]) => x.length + 1)))
+    return fence + (block.info ?? '') + '\n' + (block.text ? block.text + '\n' : '') + fence
+  }
+  const space = '\t'.repeat(level), text = writeRich(block), size = HEADINGS.indexOf(kind) + 1
+  if (size) return '#'.repeat(size) + ' ' + text
   if (kind === 'to-do') return space + (done ? '- [x] ' : '- [ ] ') + text
   if (kind === 'quote') return '> ' + text
   if (kind === 'bullet') return space + '- ' + escape(text, box)
   if (kind === 'number') return space + number + '. ' + text
-  return escape(text, prefix)
+  return escape(text, begins)
 }

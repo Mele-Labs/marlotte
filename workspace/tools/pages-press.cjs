@@ -242,7 +242,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const s = await visit(), keys = s.page.keyboard
       const is = async (name, text) => { const seen = await s.kinds(); check(name, seen === text, seen) }
       await s.list(); await s.pane.locator('[data-new-page]').click(); await s.title.fill('Stores'); await s.block.first().click()
-      for (const [typed, kind] of [['# ', 'Heading'], ['- ', 'Bullet'], ['[] ', 'To-do'], ['> ', 'Quote']]) {
+      for (const [typed, kind] of [['# ', 'Heading-1'], ['- ', 'Bullet'], ['[] ', 'To-do'], ['> ', 'Quote']]) {
         await keys.type(typed)
         await is(`“${typed}” starts a ${kind}`, kind + ':')
         await keys.press('Meta+z')
@@ -383,7 +383,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await paste(1, 0, 3, 'Tar\nPitch')
       await is('a to-do continues, not done', 'Bullet:Rope|To-do:Tar|To-do:Pitch|Paragraph:Low water|Heading:Tides'); await undone('a paste over a whole to-do')
       await paste(2, 4, 9, 'tar\n- One\n  - Two\nThree\n[] Four\n- [x] Five\n# Six\nSeven\n## Eight\n> Nine\n-ten')
-      await is('marks at the start of a line convert, and a paste replaces the selection', 'Bullet:Rope|To-do✓:Oil|Paragraph:Low tar|Bullet:One|›Bullet:Two|Paragraph:Three|To-do:Four|To-do✓:Five|Heading:Six|Paragraph:Seven|Heading:Eight|Quote:Nine|Paragraph:-ten|Heading:Tides')
+      await is('marks at the start of a line convert, and a paste replaces the selection', 'Bullet:Rope|To-do✓:Oil|Paragraph:Low tar|Bullet:One|›Bullet:Two|Paragraph:Three|To-do:Four|To-do✓:Five|Heading-1:Six|Paragraph:Seven|Heading:Eight|Quote:Nine|Paragraph:-ten|Heading:Tides')
       await undone('a marked paste')
       await paste(2, 3, 4, '- One\nTwo')
       await is('a marked first line after other text is its own block, and the rest of the text follows the last', 'Bullet:Rope|To-do✓:Oil|Paragraph:Low|Bullet:One|Paragraph:Twowater|Heading:Tides')
@@ -480,9 +480,10 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     })
 
     // A stored paragraph as the owner sees it, in the words of kinds().
-    const reads = text => { const [mark = '', space = '', tick, number] = /^(?:## |> |([\t ]*)(?:- (?:\[([ xX])\] )?|(\d{1,3})\. ))/.exec(text) ?? [], words = text.slice(mark.length)
-      const kind = tick ? 'To-do' : number ? 'Number' : { '': 'Paragraph', '## ': 'Heading', '> ': 'Quote' }[mark] ?? 'Bullet', deep = '›'.repeat(space.replace(/[^\t]/g, '').length + (space.replace(/[^ ]/g, '').length >> 1))
-      return deep + kind + (/x/i.test(tick) ? '✓' : '') + ':' + pageText.readRich(words.startsWith('\\') && (kind === 'Paragraph' ? /^\\(\\|## |> |[\t ]*(- |\d{1,3}\. ))/ : kind === 'Bullet' ? /^\\(\\|\[[ xX]\] )/ : /^$/).test(words) ? words.slice(1) : words).text }
+    const reads = text => { const code = /^(`{3,})[^`\n]*\n(?:([^]*)\n)?\1$/.exec(text); if (code) return 'Code:' + (code[2] ?? ''); if (text === '---') return 'Divider:'
+      const [mark = '', space = '', tick, number] = /^(?:#{1,3} |> |([\t ]*)(?:- (?:\[([ xX])\] )?|(\d{1,3})\. ))/.exec(text) ?? [], words = text.slice(mark.length)
+      const kind = tick ? 'To-do' : number ? 'Number' : { '': 'Paragraph', '# ': 'Heading-1', '## ': 'Heading', '### ': 'Heading-3', '> ': 'Quote' }[mark] ?? 'Bullet', deep = '›'.repeat(space.replace(/[^\t]/g, '').length + (space.replace(/[^ ]/g, '').length >> 1))
+      return deep + kind + (/x/i.test(tick) ? '✓' : '') + ':' + pageText.readRich(words.startsWith('\\') && (kind === 'Paragraph' ? /^\\(\\|---$|```|#{1,3} |> |[\t ]*(- |\d{1,3}\. ))/ : kind === 'Bullet' ? /^\\(\\|\[[ xX]\] )/ : /^$/).test(words) ? words.slice(1) : words).text }
     // What is styled in it, and in what is on screen, stretch by stretch.
     const SIGN = { A: 'link', STRONG: 'bold', EM: 'italic', S: 'strike', CODE: 'code' }, styledAs = text => pageText.stretches(pageText.readText(text)).filter(x => x.kinds.length).map(x => x.kinds.join('+') + (x.href ? '>' + x.href : '') + ':' + x.text).join(' ')
     const styles = s => s.pane.locator('[data-words]').evaluateAll((all, SIGN) => all.map(words => { const out = [], walk = (node, on, href) => node.childNodes.forEach(x => { if (x.nodeType !== 3) return walk(x, SIGN[x.nodeName] ? [...on, SIGN[x.nodeName]] : on, x.dataset?.href ?? href); const key = on.join('+') + (href ? '>' + href : ''); if (out.at(-1)?.[0] === key) out.at(-1)[1] += x.data; else out.push([key, x.data]) }); walk(words, [], ''); return out.filter(x => x[0]).map(x => x.join(':')).join(' ') }).join('|'), SIGN)
@@ -668,8 +669,8 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     await part('one text, marks', async () => {
       const s = await visit(), { page } = s, keys = page.keyboard, is = async (name, want) => check(name, await s.kinds() === want, await s.kinds())
       s.engine.write('Marks', ''); await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved'); await s.block.first().click()
-      for (const [mark, kind] of [['# ', 'Heading'], ['## ', 'Heading'], ['- ', 'Bullet'], ['* ', 'Bullet'], ['> ', 'Quote'], ['[] ', 'To-do'], ['[ ] ', 'To-do'], ['[x] ', 'To-do✓'], ['- [ ] ', 'To-do'], ['* [ ] ', 'To-do'], ['- [x] ', 'To-do✓'], ['### ', '']]) {
-        await keys.type(mark + 'Oil'); await is(kind ? `“${mark}” typed makes a ${kind.toLowerCase()}` : 'three marks have no block of their own, and stay text', kind ? `${kind}:Oil` : `Paragraph:${mark}Oil`)
+      for (const [mark, kind] of [['# ', 'Heading-1'], ['## ', 'Heading'], ['### ', 'Heading-3'], ['- ', 'Bullet'], ['* ', 'Bullet'], ['> ', 'Quote'], ['[] ', 'To-do'], ['[ ] ', 'To-do'], ['[x] ', 'To-do✓'], ['- [ ] ', 'To-do'], ['* [ ] ', 'To-do'], ['- [x] ', 'To-do✓'], ['#### ', '']]) {
+        await keys.type(mark + 'Oil'); await is(kind ? `“${mark}” typed makes a ${kind.toLowerCase()}` : 'four marks have no block of their own, and stay text', kind ? `${kind}:Oil` : `Paragraph:${mark}Oil`)
         await keys.press('Meta+a'); await keys.press('Backspace'); await keys.press('Backspace'); await is('two Backspaces leave plain text', 'Paragraph:')
         await s.paste(mark + 'Oil'); await is(`and “${mark}” pasted does the same`, kind ? `${kind}:Oil` : `Paragraph:${mark}Oil`)
         await keys.press('Meta+a'); await keys.press('Backspace'); await keys.press('Backspace')
@@ -1639,7 +1640,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     })
 
     await part('marks, in any block', async () => {
-      const s = await visit(), { page } = s, keys = page.keyboard, KINDS = { '# ': 'Heading', '- ': 'Bullet', '• ': 'Bullet', '[] ': 'To-do', '[x] ': 'To-do✓', '> ': 'Quote' }, STORED = { '# ': '## ', '- ': '- ', '[] ': '- [ ] ', '> ': '> ' }
+      const s = await visit(), { page } = s, keys = page.keyboard, KINDS = { '# ': 'Heading-1', '- ': 'Bullet', '• ': 'Bullet', '[] ': 'To-do', '[x] ': 'To-do✓', '> ': 'Quote' }, STORED = { '# ': '# ', '- ': '- ', '[] ': '- [ ] ', '> ': '> ' }
       for (const [had, text] of Object.entries(STORED)) s.engine.write(KINDS[had], text + 'Oil', 'Rope')
       for (const had of Object.keys(STORED)) {
         await s.list(); if (await s.pane.locator('[data-back]').isVisible()) await s.pane.locator('[data-back]').click(); await s.pane.locator('[data-page]', { hasText: KINDS[had] }).click(); await s.block.first().waitFor()
@@ -1648,7 +1649,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
           await keys.press('Meta+z'); await keys.press('Meta+z'); check('and two undos put it back', await s.kinds() === KINDS[had] + ':Oil|Paragraph:Rope', await s.kinds())
         }
         await s.pick(1, 0); await keys.press('Backspace')
-        for (const key of ['Backspace', 'Delete', 'Meta+x']) { await keys.press('Meta+a'); await keys.press(key); check(`${key} over a whole ${KINDS[had]} leaves plain text`, await s.kinds() === 'Paragraph:', await s.kinds()); await keys.type('# Fog'); check('where a mark works', await s.kinds() === 'Heading:Fog', await s.kinds()); await keys.press('Meta+a'); await keys.press('Backspace'); await keys.type(STORED[had].replace('## ', '# ') + 'Oil') }
+        for (const key of ['Backspace', 'Delete', 'Meta+x']) { await keys.press('Meta+a'); await keys.press(key); check(`${key} over a whole ${KINDS[had]} leaves plain text`, await s.kinds() === 'Paragraph:', await s.kinds()); await keys.type('# Fog'); check('where a mark works', await s.kinds() === 'Heading-1:Fog', await s.kinds()); await keys.press('Meta+a'); await keys.press('Backspace'); await keys.type(STORED[had].replace('## ', '# ') + 'Oil') }
       }
       await s.close()
     })
@@ -1684,13 +1685,14 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     for (let seed = from; seed < from + runs; seed++) await part('any order ' + seed, async () => {
       let r = seed * 7919; const random = () => (r = (r * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff, below = n => Math.floor(random() * n), pick = a => a[below(a.length)]
       const s = await visit({ width: pick([1440, 390]) }), { page, engine } = s, keys = page.keyboard, cdp = await page.context().newCDPSession(page), log = [], menu = s.pane.locator('[data-block-menu]')
-      const id = engine.write('Log', ...Array.from({ length: 1 + below(8) }, () => pick(['Ana first watch', '## Head line', '- [x] Ticked item', '- [ ] open one', '- [ ] ', '- bullet 👩‍👩‍👧 family', '> quote é', 'line one\nline two\n', '', '日本語 text', 'some **bold** and *it **both*** `code`', '- [a **link**](https://a.example/x_(y)) ~~gone~~', '2 * 3 * 4 \\ `odd', '- ', '1. count', '4. from four', '\t- in one', '\t\t1. in two', '    - spaced']))) 
+      const id = engine.write('Log', ...Array.from({ length: 1 + below(8) }, () => pick(['Ana first watch', '## Head line', '- [x] Ticked item', '- [ ] open one', '- [ ] ', '- bullet 👩‍👩‍👧 family', '> quote é', 'line one\nline two\n', '', '日本語 text', 'some **bold** and *it **both*** `code`', '- [a **link**](https://a.example/x_(y)) ~~gone~~', '2 * 3 * 4 \\ `odd', '- ', '1. count', '4. from four', '\t- in one', '\t\t1. in two', '    - spaced', '# Top', '### Small', '---', '```js\nlet a\n\n\tb`\n```', '```\n```']))) 
       await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved'); await s.block.first().click()
       const look = () => page.evaluate(() => {
         const all = [...document.querySelectorAll('[data-words]')], g = getSelection(), body = document.querySelector('[data-page-text]')
         const spot = (node, offset) => { const words = (node?.nodeType === 1 ? node : node?.parentElement)?.closest('[data-words]'); if (!words) return -1; const range = document.createRange(); range.setStart(words, 0); range.setEnd(node, offset); return all.slice(0, all.indexOf(words)).reduce((n, x) => n + x.textContent.length + 1, 0) + range.toString().length }
         const at = [spot(g.anchorNode, g.anchorOffset), spot(g.focusNode, g.focusOffset)].sort((a, b) => a - b)
         return { flat: all.map(x => x.textContent).join('\u2029'), at, writes: document.activeElement === body, stray: body.textContent !== all.map(x => x.textContent).join(''),
+          code: [g.anchorNode, g.focusNode].some(x => (x?.nodeType === 1 ? x : x?.parentElement)?.closest('[data-page-block]')?.dataset.blockKind === 'Code'),
           item: /Bullet|Number|To-do/.test((g.focusNode?.nodeType === 1 ? g.focusNode : g.focusNode?.parentElement)?.closest('[data-page-block]')?.dataset.blockKind) }
       })
       const first = await s.kinds()
@@ -1705,26 +1707,28 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         if (!was.writes) { await s.block.first().click(); continue }
         const op = pick(['type', 'type', 'type', 'compose', 'compose', 'Backspace', 'Delete', 'Enter', 'Shift+Enter', 'Tab', 'Tab', 'Shift+Tab', 'paste', 'Meta+x', 'Meta+z', 'Shift+Meta+z', 'Alt+Backspace', 'Meta+Enter', 'mark', 'Meta+b', 'Meta+i', 'Meta+e', 'Shift+Meta+s', 'signs', 'link',
           'choose', 'choose', 'leave', 'path', 'Shift+Meta+ArrowUp', 'Shift+Meta+ArrowDown', 'handle', 'handle', 'menu', 'plus'])
-        log.push([go, op, a, b].join(' ')); let want, whole
+        log.push([go, op, a, b].join(' ')); let want, whole, loose
         const hover = async () => { const box = await s.block.nth(below(await s.block.count())).boundingBox(), y = Math.min(Math.max(box.y + 6, 60), 780); await page.mouse.move(box.x + 30, y); await page.mouse.move(box.x + 32, y); const g = await s.pane.locator('[data-block-grip]').boundingBox(); return g && [g.x + g.width / 2, g.y + g.height / 2] }
         if (op === 'type') { await keys.type('Q'); want = rep('Q') }
         else if (op === 'compose') { for (const text of pick([['か', 'かん'], ['´']])) await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length }); await cdp.send('Input.insertText', { text: '缶' }); want = rep('缶') }
         else if (op === 'paste') { await s.paste('two words'); want = rep('two words') }
-        else if (op === 'choose') { await keys.type(' /' + pick(['', 'h', 'bul', 'num', 'todo', 'quote', 'text'])); await keys.press('Enter'); want = rep(' ') }
+        else if (op === 'choose') { const word = ' /' + pick(['', 'h', 'h3', 'bul', 'num', 'todo', 'quote', 'text', 'code', 'div']); await keys.type(word); await keys.press('Enter'); loose = word === ' /div'
+          // Typed over a selection that ends in code, the block that is left decides whether it is a menu.
+          if (!was.code || !was.flat.slice(a, b).includes('\u2029')) want = rep(was.code ? word : ' ') }
         else if (op === 'leave') { await keys.type(' /he'); await keys.press('Escape'); want = rep(' /he') }
         else if (op === 'path') { await keys.type('/usr'); want = rep('/usr') }
         else if (/Shift.Meta.Arrow/.test(op)) { await keys.press(op); whole = 'same' }
         else if (op === 'handle') { const from = await hover(); if (from) { await page.mouse.move(...from); await page.mouse.down(); await page.mouse.move(from[0] + pick([-30, 0, 30, 60]), 80 + random() * 600, { steps: 4 }); await page.waitForTimeout(40); await page.mouse.up() } whole = 'same' }
-        else if (op === 'menu') { const from = await hover(); if (from) { await page.mouse.click(...from); const item = pick(['Heading', 'Numbered list', 'To-do', 'Quote', 'Text', 'Duplicate', 'Move up', 'Move down', 'Delete']); log.push(item); whole = item === 'Delete' ? undefined : item === 'Duplicate' ? 'more' : 'same'
+        else if (op === 'menu') { const from = await hover(); if (from) { await page.mouse.click(...from); const item = pick(['Heading 1', 'Heading 2', 'Code', 'Numbered list', 'To-do', 'Quote', 'Text', 'Duplicate', 'Move up', 'Move down', 'Delete']); log.push(item); whole = item === 'Delete' ? undefined : item === 'Duplicate' ? 'more' : 'same'
           const at = menu.getByText(item, { exact: false }).first(); await at.isEnabled() ? await at.click() : await keys.press('Escape') } }
         else if (op === 'plus') { const from = await hover(), add = s.pane.locator('[data-block-add]'); if (from && await add.isVisible()) { await add.click(); await keys.press(pick(['Escape', 'Enter'])) } want = was.flat }
         else if (op === 'signs') await keys.type(pick(['**bo ld** ', '*it*', '`co de`x', '~~st~~', '2 * 3', 'a_b_c', '[li nk](https://a.example/b) ', '\\*']))
         else if (op === 'link') { if (a !== b && a >= 0 && was.flat.slice(a, b).replaceAll('\u2029', '').trim()) { await keys.press('Meta+k'); await keys.type('a.example/' + below(3)); await keys.press('Enter') } want = was.flat }
-        else if (op === 'mark') await keys.type(pick(['# ', '- ', '[] ', '> ', '1. ']))
+        else if (op === 'mark') await keys.type(pick(['# ', '### ', '- ', '[] ', '> ', '1. ', '```', '---']))
         else { await keys.press(op); if (op === 'Shift+Enter') want = rep('\n'); if (/Tab$/.test(op) || /^(Meta.(Enter|b|i|e)|Shift.Meta.s)$/.test(op)) want = was.flat
           if (op === 'Enter' && !(was.item && a === b)) want = rep('\u2029'); if (a !== b && /^(Backspace|Delete|Meta\+x)$/.test(op)) want = rep('') }
         // Blocks emptied by a selection over them go; the rest of the text must be there, in order.
-        const now = await look(), plain = x => x.replaceAll('\u2029', '')
+        const now = await look(), plain = x => x.replaceAll(was.code || loose ? /\s/g : '\u2029', '') // In code, Return and Tab write spaces of their own. A divider takes the place of a blank line.
         if (want !== undefined && a >= 0 && plain(now.flat) !== plain(want)) return check(`${seed}: ${op} does only what it says`, false, { log: log.slice(-4), was: was.flat, want, now: now.flat })
         // A move or a change of type keeps every block's words, in whatever order.
         const parts = x => x.split('\u2029').sort(), had = parts(was.flat), has = parts(now.flat)
@@ -1749,12 +1753,12 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
 
     // "/" and the handles, with real keys and a real pointer.
     const blocks = s => { const { page } = s, menu = s.pane.locator('[data-block-menu]'), grip = s.pane.locator('[data-block-grip]')
-      const items = () => menu.count().then(n => n ? menu.locator('button').evaluateAll(a => a.map(x => x.firstChild.textContent).join()) : 'none')
+      const items = () => menu.count().then(n => n ? menu.locator('button').evaluateAll(a => a.map(x => (x.querySelector('span') ?? x).firstChild.textContent).join()) : 'none')
       const over = async i => { const b = await s.block.nth(i).boundingBox(); await page.mouse.move(b.x + 40, b.y + 8); await page.mouse.move(b.x + 42, b.y + 9); const g = await grip.boundingBox(); return [g.x + g.width / 2, g.y + g.height / 2] }
       const top = i => s.pane.locator('[data-page-block]').nth(i).evaluate(x => x.getBoundingClientRect().top)
       const drag = async (i, before, letGo = true) => { await page.mouse.move(...await over(i)); await page.mouse.down(); await page.mouse.move(700, 300); await page.mouse.move(s.wide ? 500 : 200, before < await s.block.count() ? await top(before) + 3 : 830, { steps: 5 }); await page.waitForTimeout(60); if (letGo) await page.mouse.up() }
       return { menu, grip, items, over, drag, top } }
-    const ALL = 'Text,Heading,Bulleted list,Numbered list,To-do,Quote'
+    const TURNS = 'Text,Heading 1,Heading 2,Heading 3,Quote,Bulleted list,Numbered list,To-do,Code', ALL = TURNS + ',Divider'
     for (const width of [1440, 390]) await part('slash ' + width, async () => {
       const s = await noted({ width }), { page, is } = s, keys = page.keyboard, { items, menu } = blocks(s), n = x => width + ' “/”: ' + x, last = (...rows) => [...SHOWN, ...rows]
       await s.click(7, 17); await keys.press('Enter'); const top = await s.title.evaluate(x => x.getBoundingClientRect().top)
@@ -1770,7 +1774,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       for (const [name, text] of Object.entries({ 'a path': '/usr/local/bin', 'a date': '24/12/2026', 'a choice': 'and/or', 'a space after': 'one / two', 'a path after a word': 'see /tmp/text' })) { await keys.type(text); check(n(name + ' is only text'), await items() === 'none' && (await s.kinds()).endsWith('To-do:' + text), [await items(), await s.kinds()]); for (const _ of text) await keys.press('Backspace') }
       await keys.type('/he'); await keys.press('Escape'); check(n('Escape closes it and leaves what he typed'), await items() === 'none' && (await s.kinds()).endsWith('To-do:/he') && await s.at() === 'To-do 9,3,3', await s.at())
       await keys.press('Enter'); check(n('and Return is Return again'), (await s.kinds()).endsWith('To-do:/he|To-do:'), await s.kinds())
-      await keys.type('/'); await menu.getByText('Heading').click(); await keys.type('Fog'); await is(n('a press chooses too'), last('To-do:/he', 'Heading:Fog'), 'Heading 10,3,3')
+      await keys.type('/'); await menu.getByText('Heading 2').click(); await keys.type('Fog'); await is(n('a press chooses too'), last('To-do:/he', 'Heading:Fog'), 'Heading 10,3,3')
       await keys.press('Enter'); await keys.type('/'); await s.click(7, 14); check(n('a press elsewhere closes it'), await items() === 'none'); await s.close()
     })
     for (const width of [1440, 390]) await part('handles ' + width, async () => {
@@ -1785,13 +1789,13 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await drag(1, 5, false); await keys.press('Escape'); await page.mouse.up(); await is(n('Escape lets go of a drag'), SHOWN, 'Paragraph 2,5,5'); check(n('and opens no menu'), await items() === 'none')
       await s.drag(2, 1, 4, 4); await drag(3, 7); await is(n('all that is selected goes together'), order(0, 1, 5, 6, 2, 3, 4, 7), 'Bullet 5,1>To-do 7,4'); await s.undo(); await is(n('and back'), SHOWN, 'Bullet 3,1>To-do 5,4')
       await s.click(5, 4); await keys.press('Shift+Meta+ArrowUp'); await is(n('⌘⇧↑'), order(0, 1, 2, 3, 5, 4, 6, 7), 'To-do 5,4,4'); await keys.press('Shift+Meta+ArrowDown'); await keys.press('Shift+Meta+ArrowDown'); await is(n('⌘⇧↓'), order(0, 1, 2, 3, 4, 6, 5, 7), 'To-do 7,4,4'); for (let i = 0; i < 3; i++) await s.undo(); await is(n('each is one undo'), SHOWN)
-      const press = async (i, item) => { await page.mouse.click(...await over(i)); if (item) await menu.getByRole(/^(Text|Heading|Bulleted list|Numbered list|To-do|Quote)$/.test(item) ? 'menuitemradio' : 'menuitem', { name: item }).click() }
-      await press(6); check(n('a press opens its menu'), await items() === ALL + (s.wide ? '' : ',Add below') + ',Duplicate,Move up,Move down,Delete', await items()); await sound(n('menu'), s); await s.shoot('block-menu-' + width)
+      const press = async (i, item) => { await page.mouse.click(...await over(i)); if (item) await menu.getByRole(/^(Text|Heading \d|Bulleted list|Numbered list|To-do|Quote|Code)$/.test(item) ? 'menuitemradio' : 'menuitem', { name: item }).click() }
+      await press(6); check(n('a press opens its menu'), await items() === TURNS + (s.wide ? '' : ',Add below') + ',Duplicate,Move up,Move down,Delete', await items()); await sound(n('menu'), s); await s.shoot('block-menu-' + width)
       await keys.press('Escape'); check(n('Escape closes it, back in the text'), await items() === 'none' && await s.at() === 'To-do 6,4,4', await s.at())
-      for (const [i, item, want] of [[6, 'Heading', SHOWN.with(6, 'Heading:Fog lifts by nine.')], [5, 'Duplicate', SHOWN.toSpliced(6, 0, SHOWN[5])], [2, 'Delete', SHOWN.toSpliced(2, 1)], [3, 'Move up', order(0, 1, 3, 2, 4, 5, 6, 7)], [3, 'Move down', order(0, 1, 2, 4, 3, 5, 6, 7)]]) { await press(i, item); await is(n(item), want); await s.undo(); await is(n(item + ': one undo'), SHOWN) }
-      await press(1); await keys.press('ArrowDown'); await keys.press('Enter'); await is(n('and by keys'), SHOWN.with(1, 'Heading:Buoys are out along the north wall.')); await s.undo()
+      for (const [i, item, want] of [[6, 'Heading 2', SHOWN.with(6, 'Heading:Fog lifts by nine.')], [5, 'Duplicate', SHOWN.toSpliced(6, 0, SHOWN[5])], [2, 'Delete', SHOWN.toSpliced(2, 1)], [3, 'Move up', order(0, 1, 3, 2, 4, 5, 6, 7)], [3, 'Move down', order(0, 1, 2, 4, 3, 5, 6, 7)]]) { await press(i, item); await is(n(item), want); await s.undo(); await is(n(item + ': one undo'), SHOWN) }
+      await press(1); await keys.press('ArrowDown'); await keys.press('Enter'); await is(n('and by keys'), SHOWN.with(1, 'Heading-1:Buoys are out along the north wall.')); await s.undo()
       if (s.wide) { await over(3); await s.pane.locator('[data-block-add]').click() } else await press(3, 'Add below')
-      await is(n('“+” adds a block below'), SHOWN.toSpliced(4, 0, 'Paragraph:'), 'Paragraph 5,0,0'); check(n('and asks what it is'), await items() === ALL); await keys.press('ArrowDown'); await keys.press('Enter'); await is(n('which it becomes'), SHOWN.toSpliced(4, 0, 'Heading:'), 'Heading 5,0,0')
+      await is(n('“+” adds a block below'), SHOWN.toSpliced(4, 0, 'Paragraph:'), 'Paragraph 5,0,0'); check(n('and asks what it is'), await items() === ALL); await keys.press('ArrowDown'); await keys.press('Enter'); await is(n('which it becomes'), SHOWN.toSpliced(4, 0, 'Heading-1:'), 'Heading-1 5,0,0')
       await s.undo(); await is(n('in one undo'), SHOWN); await s.close()
     })
     await part('handles, down a long Page', async () => {
@@ -1847,14 +1851,35 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       id = await open(''); await s.block.first().click(); await keys.type('**hi**'); await s.undo(); await is(n('one undo gives back the signs'), 'Paragraph:**hi**', ''); check(n('which are saved as his own'), await saved(id) === '\\*\\*hi\\*\\*', texts(id))
       id = await open(''); await s.block.first().click(); await keys.type('so '); await keys.press('Meta+b'); await keys.type('very cold'); await keys.press('Meta+b'); await keys.type(' out'); await is(n('⌘B is for what is typed next'), 'Paragraph:so very cold out', 'bold:very cold'); await s.click(0, 5); await keys.type('X'); await is(n('and typing within goes on in it'), 'Paragraph:so veXry cold out', 'bold:veXry cold')
       await s.drag(0, 5, 0, 9); await keys.press('Enter'); await is(n('Return splits it'), 'Paragraph:so ve|Paragraph:cold out', 'bold:ve|bold:cold'); await keys.press('Backspace'); await is(n('and Backspace joins it'), 'Paragraph:so vecold out', 'bold:vecold')
-      const md = '# Plan\n\nRead **this** and _that_, `x*y`, [here](https://a.example/b_c_d).\n\n1. One ~~two~~\n    - [ ] **Three**', shows = 'Heading:Plan|Paragraph:Read this and that, x*y, here.|Number:One two|›To-do:Three', looks = '|bold:this italic:that code:x*y link>https://a.example/b_c_d:here|strike:two|bold:Three'
-      await open(''); await s.block.first().click(); await s.paste(md); await is(n('Markdown pasted'), shows, looks); await keys.press('Meta+a'); await keys.press('Meta+c'); const out = await page.evaluate(() => navigator.clipboard.readText()); check(n('and copied out'), out === '## Plan\nRead **this** and *that*, `x*y`, [here](https://a.example/b_c_d).\n1. One ~~two~~\n    - [ ] **Three**', out); await keys.press('Meta+v'); await is(n('and pasted here again'), shows, looks)
-      const web = '<meta charset="utf-8"><style>b{}</style><h2 style="font-weight:700">Plan</h2><p>Read <b>this</b> and <span style="font-style:italic">that</span>, <code>x*y</code>, <a href="https://a.example/b_c_d" onclick="x()">here</a>.</p><ol><li><p>One <del>two</del></p><ul><li><input type="checkbox"> <strong>Three</strong></li></ul></li></ol><script>alert(1)</scr' + 'ipt><a href="javascript:alert(1)">plain</a>'
+      const md = '# Plan\n\nRead **this** and _that_, `x*y`, [here](https://a.example/b_c_d).\n\n1. One ~~two~~\n    - [ ] **Three**', shows = 'Heading-1:Plan|Paragraph:Read this and that, x*y, here.|Number:One two|›To-do:Three', looks = '|bold:this italic:that code:x*y link>https://a.example/b_c_d:here|strike:two|bold:Three'
+      await open(''); await s.block.first().click(); await s.paste(md); await is(n('Markdown pasted'), shows, looks); await keys.press('Meta+a'); await keys.press('Meta+c'); const out = await page.evaluate(() => navigator.clipboard.readText()); check(n('and copied out'), out === '# Plan\nRead **this** and *that*, `x*y`, [here](https://a.example/b_c_d).\n1. One ~~two~~\n    - [ ] **Three**', out); await keys.press('Meta+v'); await is(n('and pasted here again'), shows, looks)
+      const web = '<meta charset="utf-8"><style>b{}</style><h1 style="font-weight:700">Plan</h1><p>Read <b>this</b> and <span style="font-style:italic">that</span>, <code>x*y</code>, <a href="https://a.example/b_c_d" onclick="x()">here</a>.</p><ol><li><p>One <del>two</del></p><ul><li><input type="checkbox"> <strong>Three</strong></li></ul></li></ol><script>alert(1)</scr' + 'ipt><a href="javascript:alert(1)">plain</a>'
       const rich = async (html, plain) => { await page.evaluate(([html, plain]) => navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([plain], { type: 'text/plain' }) })]), [html, plain]); await keys.press('Meta+v') }
       await open(''); await s.block.first().click(); await rich(web, 'Plan'); await is(n('a web page pasted'), shows + '|Paragraph:plain', looks + '|'); await s.undo(); await is(n('in one undo'), 'Paragraph:', '')
       await rich('<b style="font-weight:normal"><span style="font-weight:400">just words</span></b>', 'just words'); await is(n('words that only say they are not bold'), 'Paragraph:just words', '')
       await s.drag(0, 0, 0, 4); await s.paste('https://a.example/x'); await is(n('an address pasted over words is a link on them'), 'Paragraph:just words', 'link>https://a.example/x:just')
       await open('Run `lamp --check` now'); await s.drag(0, 4, 0, 16); await keys.press('Meta+c'); check(n('code alone is copied as it is'), await page.evaluate(() => navigator.clipboard.readText()) === 'lamp --check'); await s.close()
+    })
+
+    for (const width of [1440, 390]) await part('kinds ' + width, async () => {
+      const s = await noted({ width }), { page, is } = s, keys = page.keyboard, n = x => width + ' kind: ' + x, texts = id => s.engine.pages.get(id).at(-1).version.paragraphs.map(p => p.text), saved = async id => { await keys.press('Meta+s'); await page.waitForTimeout(80); return texts(id).join('|') }
+      const open = async (...texts) => { const id = s.engine.write('Rota', ...texts); await s.list(); await s.pane.locator('[data-page="' + id + '"]').click(); await s.told('Saved'); return id }
+      let id = await open('# One', '## Two', '### Three', 'Four'); const sizes = await s.block.evaluateAll(a => a.map(x => parseFloat(getComputedStyle(x).fontSize))); check(n('three sizes of heading, each larger than the text'), sizes.every((x, i) => !i || x < sizes[i - 1]) && (await s.pane.locator('[role=heading]').evaluateAll(a => a.map(x => x.ariaLevel).join())) === '1,2,3', sizes)
+      id = await open(''); await s.block.first().click(); await keys.type('```'); await is(n('three backticks start code'), 'Code:', 'Code 1,0,0'); await s.undo(); await is(n('and one undo gives them back'), 'Paragraph:```', 'Paragraph 1,3,3'); await s.redo()
+      await keys.type('- if **a**'); await keys.press('Enter'); await keys.press('Tab'); await keys.type('/b `c` 1. '); await keys.press('Enter'); await keys.type('d'); const code = '- if **a**\n\t/b `c` 1. \n\td'; await is(n('nothing typed in it is a sign, Return is a line as far in, and Tab a tab'), 'Code:' + code)
+      check(n('saved between fences'), await saved(id) === '```\n' + code + '\n```', texts(id)); await keys.press('Meta+a'); await keys.press('Meta+b'); check(n('⌘B leaves code alone'), (await styles(s)) === '' && await s.pane.locator('[data-format-bar]').isHidden())
+      await keys.press('Tab'); await is(n('Tab takes the lines selected in'), 'Code:' + code.replace(/^/gm, '\t')); await keys.press('Shift+Tab'); await is(n('and Shift Tab out'), 'Code:' + code); await keys.press('Meta+c'); check(n('copied, it is the code alone'), await page.evaluate(() => navigator.clipboard.readText()) === code)
+      await keys.press('ArrowRight'); await s.paste('\n# x\n\n- y'); await is(n('and what is pasted in stays as it is'), 'Code:' + code + '\n# x\n\n- y'); for (let i = 0; i < 3; i++) await keys.press('Enter'); await is(n('Return after two empty lines at its end leaves it'), 'Code:' + code + '\n# x\n\n- y|Paragraph:', 'Paragraph 2,0,0'); await sound(n('code'), s)
+      await keys.type('---'); await is(n('three dashes make a divider, and he goes on under it'), 'Code:' + code + '\n# x\n\n- y|Divider:|Paragraph:', 'Paragraph 3,0,0'); await s.undo(); check(n('one undo gives them back too'), (await s.kinds()).endsWith('|Paragraph:---')); await s.redo()
+      await keys.type('on'); await keys.press('Meta+ArrowLeft'); await keys.press('ArrowLeft'); await keys.type('Q'); check(n('words typed on a divider go under it'), (await s.kinds()).endsWith('|Divider:|Paragraph:Q|Paragraph:on'), await s.kinds()); await s.undo(); check(n('in one undo'), (await s.kinds()).endsWith('|Divider:|Paragraph:on')); check(n('saved as Markdown'), (await saved(id)).endsWith('```|---|on'), texts(id))
+      await keys.press('Backspace'); check(n('Backspace on one takes it away'), (await s.kinds()).endsWith('- y|Paragraph:|Paragraph:on'), await s.kinds())
+      id = await open('Low', 'water'); await s.click(0, 3); await keys.type(' /div'); await keys.press('Enter'); await is(n('“/” puts one under words'), 'Paragraph:Low |Divider:|Paragraph:|Paragraph:water', 'Paragraph 3,0,0'); await s.undo(); await is(n('in one undo'), 'Paragraph:Low /div|Paragraph:water')
+      id = await open('Low', '---', 'water'); await s.drag(0, 1, 2, 2); await keys.press('Backspace'); await is(n('a cut takes a divider within it'), 'Paragraph:Lter'); await s.undo(); await is(n('and undo brings it back'), 'Paragraph:Low|Divider:|Paragraph:water')
+      const cdp = await page.context().newCDPSession(page); await s.block.nth(1).click(); await cdp.send('Input.imeSetComposition', { text: 'か', selectionStart: 1, selectionEnd: 1 }); await cdp.send('Input.insertText', { text: '缶' }); await is(n('words composed on a divider go under it'), 'Paragraph:Low|Divider:|Paragraph:缶|Paragraph:water'); await s.undo(); await is(n('in one undo'), 'Paragraph:Low|Divider:|Paragraph:water')
+      const md = '# One\n\n### Three\n\n```js\nlet a = `b`\n\n  c()\n```\n\n---\n\nlast', shows = 'Heading-1:One|Heading-3:Three|Code:let a = `b`\n\n  c()|Divider:|Paragraph:last'
+      id = await open(''); await s.block.first().click(); await s.paste(md); await is(n('Markdown pasted keeps them'), shows); check(n('with what the code is in'), (await saved(id)).includes('```js\nlet'), texts(id)); await keys.press('Meta+a'); await keys.press('Meta+c'); const out = await page.evaluate(() => navigator.clipboard.readText()); check(n('and copied out is Markdown again'), out === '# One\n### Three\n```js\nlet a = `b`\n\n  c()\n```\n---\nlast', out); await keys.press('Meta+v'); await is(n('and here again'), shows); check(n('with that too'), (await saved(id)).includes('```js\nlet'), texts(id))
+      const web = '<h1>One</h1><h4>Three</h4><pre><code class="language-js">let a = `b`\n\n  c()\n</code></pre><hr><p>last</p>'; await keys.press('Meta+a'); await page.evaluate(html => navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob(['One'], { type: 'text/plain' }) })]), web); await keys.press('Meta+v'); await is(n('and so does a web page'), shows)
+      await sound(n('all'), s); await s.close()
     })
 
     for (const width of [1440, 390]) await part('links ' + width, async () => {
@@ -1914,10 +1939,10 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const open = async () => { const engine = pagesEngine(), id = engine.write('Rota', 'Ana', 'Ben', 'Cal'), s = await visit({ engine }); await s.page.clock.install(); await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved'); await s.block.nth(1).click()
         return Object.assign(s, blocks(s), { wide: true, texts: () => engine.pages.get(id).at(-1).version.paragraphs.map(p => p.text).join('|') }) }
       const menued = item => async s => { await s.page.mouse.click(...await s.over(1)); if (item) await s.menu.getByText(item).click() }
-      for (const [name, act, want] of [['a drag', s => s.drag(0, 2), 'Ben|Ana|Cal'], ['⌘⇧↓', s => s.page.keyboard.press('Shift+Meta+ArrowDown'), 'Ana|Cal|Ben'], ['Heading', menued('Heading'), 'Ana|## Ben|Cal'], ['Tab', async s => { await s.page.mouse.click(...await s.over(0)); await s.menu.getByText('Bulleted').click(); await s.page.mouse.click(...await s.over(1)); await s.menu.getByText('Numbered').click(); await later(s, 11); await s.page.waitForTimeout(60); s.engine.calls.length = 0; await s.page.keyboard.press('Tab') }, '- Ana|\t1. Ben|Cal'], ['Duplicate', menued('Duplicate'), 'Ana|Ben|Ben|Cal'], ['Delete', menued('Delete'), 'Ana|Cal'], ['Return in the menu', async s => { await menued()(s); await s.page.keyboard.press('ArrowDown'); await s.page.keyboard.press('Enter') }, 'Ana|## Ben|Cal'], ['⌘B', async s => { await s.block.nth(1).dblclick({ position: { x: 10, y: 10 } }); await s.page.keyboard.press('Meta+b') }, 'Ana|**Ben**|Cal'], ['a link', async s => { await s.block.nth(1).dblclick({ position: { x: 10, y: 10 } }); await s.page.keyboard.press('Meta+k'); await s.page.keyboard.type('a.example'); await s.page.keyboard.press('Enter') }, 'Ana|[Ben](https://a.example)|Cal'], ['the bar', async s => { await s.block.nth(1).dblclick({ position: { x: 10, y: 10 } }); await s.pane.locator('[data-format-bar]').getByLabel('Italic').click() }, 'Ana|*Ben*|Cal'], ['“+”', async s => { await s.over(1); await s.pane.locator('[data-block-add]').click(); await s.page.keyboard.press('Escape') }, 'Ana|Ben||Cal']]) {
+      for (const [name, act, want] of [['a drag', s => s.drag(0, 2), 'Ben|Ana|Cal'], ['⌘⇧↓', s => s.page.keyboard.press('Shift+Meta+ArrowDown'), 'Ana|Cal|Ben'], ['Heading 2', menued('Heading 2'), 'Ana|## Ben|Cal'], ['Code', menued('Code'), 'Ana|```\nBen\n```|Cal'], ['Tab', async s => { await s.page.mouse.click(...await s.over(0)); await s.menu.getByText('Bulleted').click(); await s.page.mouse.click(...await s.over(1)); await s.menu.getByText('Numbered').click(); await later(s, 11); await s.page.waitForTimeout(60); s.engine.calls.length = 0; await s.page.keyboard.press('Tab') }, '- Ana|\t1. Ben|Cal'], ['Duplicate', menued('Duplicate'), 'Ana|Ben|Ben|Cal'], ['Delete', menued('Delete'), 'Ana|Cal'], ['Return in the menu', async s => { await menued()(s); await s.page.keyboard.press('ArrowDown'); await s.page.keyboard.press('Enter') }, 'Ana|# Ben|Cal'], ['⌘B', async s => { await s.block.nth(1).dblclick({ position: { x: 10, y: 10 } }); await s.page.keyboard.press('Meta+b') }, 'Ana|**Ben**|Cal'], ['a link', async s => { await s.block.nth(1).dblclick({ position: { x: 10, y: 10 } }); await s.page.keyboard.press('Meta+k'); await s.page.keyboard.type('a.example'); await s.page.keyboard.press('Enter') }, 'Ana|[Ben](https://a.example)|Cal'], ['the bar', async s => { await s.block.nth(1).dblclick({ position: { x: 10, y: 10 } }); await s.pane.locator('[data-format-bar]').getByLabel('Italic').click() }, 'Ana|*Ben*|Cal'], ['“+”', async s => { await s.over(1); await s.pane.locator('[data-block-add]').click(); await s.page.keyboard.press('Escape') }, 'Ana|Ben||Cal']]) {
         const s = await open(); await act(s); await later(s, 11); await s.page.waitForTimeout(60); check(name + ' saves by itself', calls(s).length === 1 && s.texts() === want && await said(s, 'Saved'), [s.texts(), calls(s).length]); await s.close() }
       // The Mac's own menu asks what the block can become, and its choice comes back as a menu command.
-      { const s = await open(), { page } = s, turns = () => page.evaluate(() => window.turnsInto()), on = await turns(); check('a right click can turn the block', on.length === 6 && on.filter(x => x[2]).map(x => x[1]).join() === 'Text', on)
+      { const s = await open(), { page } = s, turns = () => page.evaluate(() => window.turnsInto()), on = await turns(); check('a right click can turn the block', on.length === 9 && !on.some(x => x[0] === 'divider') && on.filter(x => x[2]).map(x => x[1]).join() === 'Text', on)
         await page.evaluate(() => window.__press.menu('turn:quote')); check('Turn Into turns it', (await s.kinds()).includes('Quote:Ben'), await s.kinds()); await later(s, 11); await page.waitForTimeout(60); check('and saves by itself', calls(s).length === 1 && s.texts() === 'Ana|> Ben|Cal', s.texts())
         await s.title.click(); check('but not in the title', !(await turns()).length); await s.close() }
       // The "/" is saved first, so the choice needs a permit of its own.

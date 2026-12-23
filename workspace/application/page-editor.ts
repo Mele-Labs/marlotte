@@ -43,6 +43,7 @@ export {
   DEEPEST,
   hasStyle,
   joinRich,
+  HEADINGS,
   linksTo,
   linkTo,
   MARKS,

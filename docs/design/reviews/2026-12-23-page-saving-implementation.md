@@ -45,6 +45,8 @@ Added on `desktop/page-blocks`, and not reviewed yet. These count as an edit too
 
 A link opens outside Marlotte only from a real press on it, or on its address in the bar over it. The preload passes on that one address, once, and only if it is the one under the press. The main process then opens it with the Mac's default app if it is an `http`, `https` or `mailto` address, and refuses every other kind (`desktop/page-link.cjs`). A script in the page could still change where a link goes just before a press, so a press can open an address the owner did not see. A link to a Page or a Voyage is stored as `marlotte:page/…` or `marlotte:voyage/…`, opens in the app, and never reaches the main process.
 
+A paragraph can also be a heading of three sizes (`# `, `## `, `### `), a divider (`---`) or code between fences, all stored as Markdown. The preload compares the language written on a fence too. A Page saved earlier with one of these written out as text now shows it as that block. Its stored text does not change until it is edited.
+
 ## Not tested
 
 Real macOS dictation and Writing Tools, VoiceOver, and the packaged app. The corrections have had no second review.
