@@ -14,7 +14,6 @@
 // and the per-turn record (H7): outcome, usage and state changes as compact
 // lines. No transcript is copied; the thread shown is held in memory only.
 const fs = require('node:fs')
-const os = require('node:os')
 const { join, isAbsolute, dirname } = require('node:path')
 const { createHash } = require('node:crypto')
 const { execFile, execFileSync } = require('node:child_process')
@@ -33,11 +32,6 @@ const text = (s, max) => typeof s === 'string' && s.length > 0 && s.length <= ma
 
 class Unreachable extends Error {}
 
-const TALK = title => `You are ${title}, a crew member in Marlotte, talking with the owner of this project in the Marlotte app.
-This is a conversation only. You have no tools: you can't see the project, open files, run anything, reach the web, or start or record work. Say so plainly when it matters, and never suggest you did or will do any of it.
-The owner doesn't read code. Be brief, plain and direct. Markdown is shown properly.` + (title === 'First mate' ? '\nTo ask the owner a quiz: ' + require('./quiz.cjs').FORMAT : '')
-const KEPT_TALK = 5000
-
 // When a process began, as ps says: '' when there is no such process,
 // undefined when ps couldn't tell.
 function leader(pid) {
@@ -50,9 +44,6 @@ function validate(cfg) {
   need(cfg && isAbsolute(cfg.cli) && /^[0-9a-f]{64}$/.test(cfg.cliHash) && isAbsolute(cfg.home) &&
     isAbsolute(cfg.claude) && isAbsolute(cfg.hostDir) && isAbsolute(cfg.worktrees) && isAbsolute(cfg.repo) &&
     typeof cfg.ship === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(cfg.ship))
-  // Conversations are off unless the packager pinned them on: 'claude' is the owner's own program and
-  // login, 'sample' a stand-in that every label says is one. Both take the same path.
-  need([undefined, 'claude', 'sample'].includes(cfg.talk))
   // Never this Mac's own Engine home, here and again in the supervisor.
   need(!require('./journal.cjs').daily(cfg.home))
   return cfg
@@ -171,8 +162,7 @@ function open(cfg, options = {}) {
   const reviewTurns = o.hosting?.offline?.mode === 'turns' ? o.hosting.offline : undefined
   // Protocol compatibility does not make the local test actor a provider.
   // Keep synthetic claims distinct in the roster, receipts and checkpoints.
-  const talk = o.hosting?.talk
-  const simulated = !!o.hosting?.offline || talk === 'sample'
+  const simulated = !!o.hosting?.offline
   const providerBlocked = o.hosting?.providerBlocked === true
   const origin = simulated ? { provider: 'Synthetic', harness: 'Offline test', label: LABEL }
     : { provider: PROVIDER, harness: HARNESS, label: LABEL }
@@ -356,13 +346,13 @@ function open(cfg, options = {}) {
       let session, invalid = false
       try { session = savedSession(name) } catch { invalid = true }
       const interrupted = readJson(file(name, 'interrupted.json'))
-      r = { name, thread: restored(name), uses: new Map(), since: iso(), claim: claim && typeof claim.claim === 'string' ? claim.claim : undefined,
+      r = { name, thread: [], uses: new Map(), since: iso(), claim: claim && typeof claim.claim === 'string' ? claim.claim : undefined,
         session: session && typeof session.session === 'string' ? session.session : undefined,
         interrupted: interrupted && typeof interrupted.at === 'string' ? interrupted : undefined }
       if (hosted) { r.saved = session; r.unavailable = invalid || typeof o.hosting?.prepare !== 'function' }
       // A conversation from before this opening: its text was never kept here,
       // and when it was last active isn't known, so neither is made up.
-      r.earlier = !!r.session && !r.thread.length
+      r.earlier = !!r.session
       if (r.interrupted) r.since = r.interrupted.at
       else if (r.earlier) r.since = undefined
       roles.set(name, r)
@@ -377,7 +367,7 @@ function open(cfg, options = {}) {
   function push(r, item) {
     const line = { at: iso(), ...item }
     r.thread.push(line)
-    for (let i = 0; r.thread.length > (talk ? KEPT_TALK : KEPT) && i < r.thread.length;) held(r.thread[i]) ? i++ : r.thread.splice(i, 1)
+    for (let i = 0; r.thread.length > KEPT && i < r.thread.length;) held(r.thread[i]) ? i++ : r.thread.splice(i, 1)
     return line
   }
   const cards = r => r.thread.filter(i => i.kind === 'card')
@@ -518,9 +508,6 @@ function open(cfg, options = {}) {
         return paths
       }),
       offline: o.hosting?.offline,
-      ...(talk ? { talk: TALK(title(r.name)) } : {}),
-      // The app may run with a home of its own. The login is in the owner's.
-      ...(talk === 'claude' ? { env: { ...process.env, HOME: os.userInfo().homedir, USER: os.userInfo().username, LOGNAME: os.userInfo().username } } : {}),
       checkLaunch: hosted ? o.hosting?.checkLaunch : undefined,
       hostedClaim: hosted ? r.claim : undefined,
       expectedBinding: r.hosted?.expected,
@@ -650,7 +637,6 @@ function open(cfg, options = {}) {
         }
         break
       case 'assistant':
-        if (e.blocks.some(b => b.kind === 'text')) r.thread = r.thread.filter(i => !i.writing)
         for (const b of e.blocks) {
           if (b.kind === 'text' && b.text.trim()) push(r, { kind: 'role', text: b.text, ...(topic ? {topic} : {}) })
           if (b.kind !== 'tool') continue
@@ -658,15 +644,6 @@ function open(cfg, options = {}) {
           push(r, { kind: 'tool', name: b.name, subject: b.preview, running: true, ...(b.use ? { use: b.use, run: r.run } : {}) })
         }
         break
-      // A reply as it is written. The finished message takes its place.
-      case 'delta': {
-        if (!talk) return
-        const last = r.thread.at(-1)
-        if (last?.writing) last.text += e.text
-        else if (e.text.trim()) push(r, { kind: 'role', text: e.text, writing: true })
-        r.painting ??= setTimeout(() => { r.painting = undefined; changed() }, 60)
-        return
-      }
       case 'user':
         // An allow is confirmed only by the result of its own tool use, and
         // only when that result says plainly it is no error; anything else,
@@ -721,7 +698,6 @@ function open(cfg, options = {}) {
         if (e.outcome === 'done' && !e.beforeInit) r.usage = counts(e.usage)
         record({ role: r.name, kind: 'turn', outcome: e.outcome, ...(e.duration !== undefined ? { duration_ms: e.duration } : {}),
           ...(e.usage ? { usage: e.usage } : {}) })
-        if (talk) turned(r, e.outcome)
         break
       case 'unsupported':
         // A result that couldn't be read may have completed a turn, so the
@@ -741,59 +717,12 @@ function open(cfg, options = {}) {
           if (c.state === 'sent') c.state = 'unknown'
         }
         for (const i of r.thread) if (i.kind === 'tool') i.running = false
-        if (talk) turned(r, r.stopping ? 'interrupted' : 'ended')
-        // A conversation nobody began has nothing to stop.
-        if (r.stopping && (!talk || r.thread.some(lasting))) push(r, { kind: 'event', event: e.may_still_be_running ? 'pressed-stop' : 'stopped-by-you' })
+        if (r.stopping) push(r, { kind: 'event', event: e.may_still_be_running ? 'pressed-stop' : 'stopped-by-you' })
         r.stopping = false
         record({ role: r.name, kind: 'ended', how: e.how, ...(e.outcome ? { outcome: e.outcome } : {}), may_still_be_running: e.may_still_be_running })
         break
     }
     changed()
-  }
-  // The end of a turn in a conversation: what was cut short says so, a login that is missing is named
-  // as what it is, the conversation is saved, and a message that waited goes next.
-  function turned(r, outcome) {
-    const cut = r.thread.find(i => i.writing)
-    if (cut) delete cut.writing
-    const at = r.thread.findLastIndex(i => i.kind === 'you' && !i.queued)
-    const last = r.thread.at(-1)
-    if (outcome === 'failed') {
-      if (last?.kind === 'role' && r.thread.indexOf(last) > at && /\/login\b/.test(last.text)) {
-        r.thread.pop()
-        push(r, { kind: 'event', event: 'signed-out' })
-      } else push(r, { kind: 'event', event: 'failed' })
-    } else if (outcome === 'interrupted' && !r.stopping) push(r, { kind: 'event', event: 'cut' })
-    // The session is over, so nothing that waited for it goes by itself.
-    const over = outcome === 'ended' || r.stopping
-    if (over) for (const i of r.thread) if (i.queued) { delete i.queued; i.unsent = true }
-    if (outcome === 'done') try { quiz?.replied(r.name, r.thread) } catch { /* the reply still shows, and can be opened from there */ }
-    save(r)
-    if (!over) setImmediate(() => void next(r))
-  }
-  const lasting = i => ['you', 'role', 'event'].includes(i.kind) && !i.writing && !i.live
-  function save(r) {
-    try { storage?.(); writeJson(file(r.name, 'conversation.json'), { version: 1, 
-      // One still waiting when the app closes was never sent, and says so next time.
-      thread: r.thread.filter(lasting).map(({ queued, ...i }) => queued ? { ...i, unsent: true } : i) }) } catch { /* shown for as long as the app is open */ }
-  }
-  function restored(name) {
-    const saved = talk && readJson(file(name, 'conversation.json'))
-    return saved?.version === 1 && Array.isArray(saved.thread) ? saved.thread.filter(i => i && lasting(i) &&
-      (i.kind === 'event' ? typeof i.event === 'string' : typeof i.text === 'string') && typeof i.at === 'string') : []
-  }
-  // The oldest message still waiting, once the role can take it.
-  function next(r) {
-    const waits = r.thread.find(i => i.queued)
-    if (!waits || closed || r.sup?.state !== 'idle') return
-    const sent = (r.queue ?? Promise.resolve()).then(async () => {
-      if (!r.thread.includes(waits) || r.sup?.state !== 'idle') return
-      const out = await perform(r, { action: 'send', role: r.name, text: waits.text, waited: waits })
-      if (out.ok) return
-      // It never went, so it doesn't stay as if it might.
-      delete waits.queued
-      waits.unsent = true
-    }).catch(() => { delete waits.queued; waits.unsent = true }).then(changed)
-    r.queue = sent
   }
   const live = s => !!s && ['starting', 'idle', 'working', 'waiting-on-owner', 'stopping'].includes(s.state)
   const unsettled = r => r.sup?.state === 'failed' && r.sup.reason === 'may_still_be_running' && !r.settled
@@ -957,8 +886,6 @@ function open(cfg, options = {}) {
       if (!hosted || (r.hosted?.active && !r.hosted.invalid && !closed)) {
         fs.rmSync(file(r.name, 'interrupted.json'), { force: true })
         r.interrupted = undefined
-        // It remembers nothing said above, and the page must not suggest it does.
-        if (talk && !resume && r.thread.some(lasting)) push(r, { kind: 'event', event: 'fresh' })
         if (!hosted && !resume) r.earlier = false
       }
     }
@@ -966,12 +893,6 @@ function open(cfg, options = {}) {
   }
 
   async function stop(r) {
-    // In a conversation the first press ends the reply and keeps the session. A second ends that too.
-    if (talk && !r.cutting && r.sup?.state === 'working' && r.sup.interrupt().ok) {
-      const run = r.cutting = {}
-      setTimeout(() => { if (r.cutting === run) r.cutting = undefined }, 5000).unref?.()
-      return { ok: true }
-    }
     if (hosted) {
       r.epoch = (r.epoch ?? 0) + 1
       invalidate(r)
@@ -1203,13 +1124,6 @@ function open(cfg, options = {}) {
       case 'stop-again': { const out = stopAgain(r); await r.hosted?.ending; changed(); return out }
       case 'send': {
         need(text(request.text, 32 * 1024) && request.text.trim() && request.text.isWellFormed() && !request.text.includes('\0'))
-        // In a conversation, words written while the role is busy wait their turn, in plain sight.
-        if (talk && s?.state === 'working' && !request.waited && !request.local && request.workKey === undefined) {
-          push(r, { kind: 'you', text: request.text, ...(request.about ? { about: request.about } : {}), queued: true })
-          save(r)
-          changed()
-          return { ok: true }
-        }
         if (!s) return { refused: 'state' }
         const addressed = request.conversation !== undefined
         const scoped = request.workKey !== undefined
@@ -1243,12 +1157,7 @@ function open(cfg, options = {}) {
         const topic = scoped ? Object.freeze({workKey:request.workKey, conversation:request.conversation}) : undefined
         const out = await s.send(request.text, pin ? current : undefined, undefined,
           identity => r.sup === s && (identity === 'bound') === !local && same(now()), scoped ? verifyWork : undefined, topic)
-        if (out.ok && request.waited) {
-          delete request.waited.queued
-          r.thread = [...r.thread.filter(i => i !== request.waited), Object.assign(request.waited, { at: iso() })]
-        } else if (out.ok) push(r, { kind: 'you', text: request.text, ...(request.about ? { about: request.about } : {}), ...(topic ? {topic} : {}) })
-        if (out.ok && talk) save(r)
-        if (request.about ?? request.waited?.about) quiz?.moved()
+        if (out.ok) push(r, { kind: 'you', text: request.text, ...(topic ? {topic} : {}) })
         changed()
         return out
       }
@@ -1382,10 +1291,6 @@ function open(cfg, options = {}) {
     if (!closed) { timer = setTimeout(refresh, o.poll); timer.unref?.() }
   }
 
-  // The Voyage's quizzes (quiz.cjs), once the journal that holds them is open.
-  let quiz
-  const quizzes = q => { quiz = q }
-  const threadOf = name => role(name).thread
   function view() {
     const names = [...roster.list.map(x => x.name), ...[...roles.keys()].filter(n => !listed(n))]
     return {
@@ -1401,7 +1306,7 @@ function open(cfg, options = {}) {
           : l.holder ? { harness: l.holder.harness, label: l.holder.label } : 'vacant'
         const matches = roster.state === 'ready' && r.sup?.matchesHolder?.(l?.holder, l?.id)
         const holding = matches ? l.holder.since : undefined
-        return { name, title: title(name), ...(simulated ? { offline: true } : {}), ...(talk ? { talk: true } : {}), assignment, since: p.status === 'starting' && r.preparing ? r.preparing : r.since, ...p, ...(hosted ? { hosted: true, unavailable: !!r.unavailable } : {}), ...(holding ? { holding, conversation: r.conversation } : {}),
+        return { name, title: title(name), ...(simulated ? { offline: true } : {}), assignment, since: p.status === 'starting' && r.preparing ? r.preparing : r.since, ...p, ...(hosted ? { hosted: true, unavailable: !!r.unavailable } : {}), ...(holding ? { holding, conversation: r.conversation } : {}),
           ...(r.recoveryChecked ? { recoveryChecked: true } : {}),
           ...(providerBlocked ? { providerBlocked: true } : {}),
           ...(r.resumeBlocked ? { resumeBlocked: true } : {}), ...(r.interrupted ? { interruptedAt: r.interrupted.at } : {}), resumable: !!r.session,
@@ -1409,7 +1314,7 @@ function open(cfg, options = {}) {
           ...(r.earlier ? { earlier: true } : {}), ...(crew ? { reviews: crew } : {}),
           ...(r.usage ? { usage: { ...r.usage } } : {}),
           ...(r.measures ? { measures: { ...r.measures } } : {}),
-          thread: r.thread.map(i => quiz ? quiz.shown(name, shown(i)) : shown(i)) }
+          thread: r.thread.map(shown) }
       }),
     }
   }
@@ -1480,7 +1385,7 @@ function open(cfg, options = {}) {
   }
 
   void refresh()
-  return { view, act, busy, quit, close, refresh, signalInbox, reviewRole, cancelCheck, quizzes, threadOf }
+  return { view, act, busy, quit, close, refresh, signalInbox, reviewRole, cancelCheck }
 }
 
 // The window's side: the renderer reads the view and names a role, an action
@@ -1498,28 +1403,7 @@ function serve(journal, handle, broadcast, quit, hosting, pinMessage) {
     { hosting, pinMessage, changed: () => broadcast('crew-changed') })
   handle('crew-read', () => host.view())
   handle('crew-cancel-check', (sender, id) => host.cancelCheck(id, sender))
-  const act = async (sender, { waited, ...request } = {}) => {
-    // Writing to a role that isn't running is what starts it. Every other press is the host's alone.
-    if (hosting?.open && ['send', 'start', 'resume'].includes(request?.action)) {
-      const seat = host.view().roles.find(r => r.name === request.role)
-      if (!seat?.running || (seat.notice === 'claim' && request.action !== 'send')) {
-        if (seat && !(await hosting.open(sender, request.role))) return { refused: 'state' }
-        if (request.action !== 'send') return { ok: true }
-      }
-    }
-    return host.act(request, sender)
-  }
-  // What a message is about is main's to say, never the page's.
-  handle('crew-act', (sender, { about, ...request } = {}) => act(sender, request))
-  // Joins the Voyage's quizzes to First mate's conversation (quiz.cjs).
-  host.join = quiz => {
-    if (!hosting?.talk || !quiz) return
-    host.quizzes(quiz)
-    const role = 'first-mate'
-    quiz.connect({ thread: () => host.threadOf(role), changed: () => broadcast('crew-changed'),
-      running: () => !!host.view().roles.find(r => r.name === role)?.running,
-      write: async (sender, text, about) => (await act(sender, { action: 'send', role, text, about }))?.ok === true })
-  }
+  handle('crew-act', (sender, request) => host.act(request, sender))
   // The app quits only once every window is ready; it then calls host.quit.
   handle('crew-quit', () => quit())
   return host

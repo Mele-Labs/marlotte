@@ -214,7 +214,10 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(html, /<code data-short title="b1407f4c0ffee">b1407f4c0ffee<\/code>/)
   assert.match(html, /data-step="r1"(?:(?!<article).)*<span class="phase"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Done<\/span>/s)
   const r1html = stepHTML(v, 'r1'), d1html = stepHTML(v, 'd1')
-  assert.match(r1html, /<code title="[^"]*\/repo\/same.rs">same.rs<\/code>&nbsp;· <span data-hash="matches">Matches the record.*Changed since recorded.*Missing.*outside.log<\/code>&nbsp;· <span data-hash="unchecked">Not checked/s)
+  assert.match(r1html, /<code title="[^"]*\/repo\/same.rs">same.rs<\/code><\/button>&nbsp;· <span data-hash="matches">Matches the record.*Changed since recorded.*Missing.*outside.log<\/code>&nbsp;· <span data-hash="unchecked">Not checked/s)
+  // What this Mac has opens. What it can't open is only words.
+  const opens = [...r1html.matchAll(/data-open-evidence="([^"]*)"/g)].map(m => m[1].split('/').at(-1))
+  assert.deepEqual([...new Set(opens)].sort(), ['edited.rs', 'same.rs'])
   const revised = { ...v, sitting: {}, steps: [{ ...r, assignment: { ...r.assignment, accepted: undefined,
     handback: { ...r.assignment.handback, commits: ['revision-b'] },
     checks: [{ ...r.assignment.checks[0], candidate: 'revision-b', independent: false, exit: 1 }, ...r.assignment.checks] } }] }
@@ -256,7 +259,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.equal(sitting.match(cardControl)?.length, 4)
   const clearFilters = '<button type="button" data-plan-clear hidden>Clear filters</button>'
   assert.ok(html.includes(clearFilters))
-  for (const page of [html.replace(clearFilters,''), sitting, r1html, d1html]) assert.doesNotMatch(page.replace(page===sitting ? cardControl : localControl, ''), /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-recheck="files-[a-f0-9]{64}"|data-open-(?:step|sitting)=|id="open-[^"]+" data-open-(?:sitting|handback)=|data-choose=|id="sitting-fold"))|<a |No handback recorded|<form/)
+  for (const page of [html.replace(clearFilters,''), sitting, r1html, d1html]) assert.doesNotMatch(page.replace(page===sitting ? cardControl : localControl, ''), /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-recheck="files-[a-f0-9]{64}"|data-open-evidence="|data-open-(?:step|sitting)=|id="open-[^"]+" data-open-(?:sitting|handback)=|data-choose=|id="sitting-fold"))|<a |No handback recorded|<form/)
   // Every Voyage row carries the same fields; this older list has no waiting count.
   assert.match(journalStatus(v), /^Last recorded /)
   assert.match(journalRow(v), /<strong>Build Marlotte<\/strong><small id="journal-row-status">Last recorded [^<]+<\/small>/)

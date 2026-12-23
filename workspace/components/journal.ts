@@ -1,8 +1,6 @@
-import { voyageScene } from './voyage-scene'
-import { harbor } from './harbor'
+import { emptyPlace, voyageArt, voyageThumb } from './life'
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { begun, talkActions, talkCollapsed, talkPanel, talkState, type Subject, type Talk } from './discussion'
-import { chart } from './plan-chart'
 import { quizLine, quizOpen, type Asking, type Quiz } from './quiz'
 import { escape as e, icon, roleFace, type Icon } from '../design/ui'
 
@@ -22,6 +20,8 @@ type Replay = { outcomes?:string[][]; inputs?:ReplayInputs; labels?:string[][]; 
 type Assignment = Source & {
   files?: { ticket: string; run?: number; suites?: Replay }
   entry: string
+  // What it names that this Mac can open, by kind and id, as the ticket that opens it.
+  opens?: Record<string, string>
   step: string
   holder: Holder
   branch?: string
@@ -198,10 +198,13 @@ function holder(h: Holder): string {
     (h.provider && !named ? ' · ' + e(providers.get(h.provider) ?? h.provider) : '')
 }
 
-function face(role: string): string {
+function face(role: string, atWork = false): string {
   const initials = person(role).split(' ').filter(w => /^\p{L}/u.test(w)).slice(0, 2).map(w => w[0].toUpperCase()).join('')
-  return roleFace(role, `<span class="face" data-face data-monogram aria-hidden="true">${e(initials)}</span>`)
+  return roleFace(role, `<span class="face" data-face data-monogram aria-hidden="true">${e(initials)}</span>`, '', atWork)
 }
+// A Voyage's own scene. Its ship moves on steps that are done, not on ones reported done.
+const sceneOf = (v: Ready) => voyageArt({ slug: v.voyage.slug,
+  ...(freshRead(v) && !v.partial ? { steps: v.steps.length, done: v.steps.filter(s => status(s).text === 'Done').length } : {}) })
 
 // A meta line breaks only between segments and never starts with the separator.
 // Free text, passed as { free }, may still wrap inside itself.
@@ -225,11 +228,38 @@ const commit = (id: string) => id.length > 7
   ? `<code data-short title="${e(id)}">${e(id)}</code>`
   : `<code>${e(id)}</code>`
 
-function ref(r: Ref): string {
+// A name that opens is a button. One that this Mac can't open is only its words.
+const opener = (a: Assignment | undefined, kind: string, id: string, name: string) => {
+  const ticket = a?.opens?.[kind + ' ' + id]
+  return ticket ? `<button type="button" data-open-evidence="${e(ticket)}">${name}</button>` : name
+}
+
+function ref(r: Ref, a?: Assignment): string {
   const label = r.kind === 'file' || r.kind === 'url' ? '' : kindText(r.kind) + ' '
   const hash = r.hash ? `&nbsp;· <span data-hash="${r.hash}">${hashText.get(r.hash)}</span>` : ''
-  if (r.kind === 'commit' && !r.label) return `<li>${label}${commit(r.id)}${hash}</li>`
-  return `<li>${label}<code${r.label ? ` title="${e(r.id)}"` : ''}>${e(r.label ?? r.id)}</code>${hash}</li>`
+  const name = r.kind === 'commit' && !r.label ? commit(r.id) : `<code${r.label ? ` title="${e(r.id)}"` : ''}>${e(r.label ?? r.id)}</code>`
+  return `<li>${label}${opener(a, r.kind, r.id, name)}${hash}</li>`
+}
+
+// A file, commit or branch from a record, as main read it.
+export type Evidence = { opened: true } | { title: string; text: string; cut?: boolean } |
+  { title: string; note?: string; sha?: string; at?: string; message?: string; files: ChangedLines[]; cut?: boolean }
+type ChangedLines = { path: string; added: number; deleted: number; lines: string[] }
+const lineTotals = (rows: ChangedLines[]) => '<span data-lines>+' + rows.reduce((n,f)=>n+f.added,0) +
+  ' −' + rows.reduce((n,f)=>n+f.deleted,0) + '</span>'
+const changedFile = (key: string, f: ChangedLines, open = false) => '<details data-change-file data-evidence="' + e(key+'-'+f.path) + '"' + (open ? ' open' : '') + '><summary><code>' +
+  e(f.path) + '</code>' + lineTotals([f]) + '</summary><pre tabindex="0" aria-label="' + e('Changes to '+f.path) + '">' +
+  f.lines.map(l=>'<span data-line="' + (l.startsWith('+') ? 'add' : l.startsWith('-') ? 'remove' : l.startsWith('@@') ? 'range' : 'context') +
+    '">' + e(l) + '</span>').join('') + '</pre></details>'
+export function evidenceView(r: Exclude<Evidence, { opened: true }>): string {
+  const cut = r.cut ? '<p class="journey-note">Only the first part is shown.</p>' : ''
+  if ('text' in r) return cut + `<pre tabindex="0" aria-label="${e(r.title)}">${e(r.text)}</pre>`
+  const body = r.message?.split('\n').slice(1).join('\n').trim()
+  return (r.sha ? `<p class="journey-note"><code>${e(r.sha.slice(0, 7))}</code>${r.at ? ' · ' + when(r.at) : ''}</p>` : '') +
+    (body ? `<p data-message>${e(body)}</p>` : '') +
+    (r.note ? `<p>${e(r.note)}</p>` : '') +
+    (r.files.length ? `<p class="journey-note">${r.files.length === 1 ? '1 changed file' : r.files.length + ' changed files'} ${lineTotals(r.files)}</p>` : '') +
+    cut + r.files.map(f => changedFile('opened', f, r.files.length < 4)).join('')
 }
 
 // Accepted is not verified. A check counts as independent only when it says so, and
@@ -273,19 +303,6 @@ function verification(a: Assignment): string {
   return meta([...state, ...accepted, ...returned])
 }
 
-// The same verification state as plain words, unescaped, for saying what changed under a
-// draft. The shown line above stays the source for the page; this only names its state.
-function verificationWords(a: Assignment): string {
-  const check = verified(a), f = a.failed
-  const reported = (c: { by?: string; ranBy: string }) => c.by && c.by !== c.ranBy ? ', reported by ' + person(c.by) : ''
-  if (a.changed) return 'Assigned before this step changed'
-  if (a.unknown) return 'Evidence may be out of date'
-  if (f) return (f.other ? 'Another assignment failed verification' : 'Verification failed') + ', run by ' + person(f.ranBy) + reported(f)
-  if (check && check.exit !== 0) return 'Verification failed, run by ' + person(check.ranBy) + reported(check)
-  if (check) return 'Verified by ' + person(check.ranBy) + ' at ' + check.candidate.slice(0, 7) + reported(check)
-  return a.files?.suites ? 'Independent review pending' : 'Awaiting verification'
-}
-
 // The plan's own word is a report. Done in the accent needs a passing independent check.
 function status(s: Step): { text: string; tone: string } {
   const check = s.assignment && verified(s.assignment)
@@ -316,15 +333,10 @@ function changeList(s: Replay): string {
   if (!s.changes) return ''
   const {from,to,files} = s.changes
   const key = 'patch-' + from + '-' + to
-  const totals = (rows: ChangeFile[]) => '<span data-lines>+' + rows.reduce((n,f)=>n+f.added,0) +
-    ' −' + rows.reduce((n,f)=>n+f.deleted,0) + '</span>'
-  const file = (f: ChangeFile) => '<details data-change-file data-evidence="' + e(key+'-'+f.path) + '"><summary><code>' +
-    e(f.path) + '</code>' + totals([f]) + '</summary><pre tabindex="0" aria-label="' + e('Changes to '+f.path) + '">' +
-    f.lines.map(l=>'<span data-line="' + (l.startsWith('+') ? 'add' : l.startsWith('-') ? 'remove' : l.startsWith('@@') ? 'range' : 'context') +
-      '">' + e(l) + '</span>').join('') + '</pre></details>'
+  const file = (f: ChangeFile) => changedFile(key, f)
   const rest = files.filter(f=>f.suite<0)
   return '<details data-change-list data-evidence="' + e(key) + '"><summary>Review ' + files.length + ' changed files ' +
-    totals(files) + '</summary><small>' + e(from) + ' → ' + e(to) + '</small>' +
+    lineTotals(files) + '</summary><small>' + e(from) + ' → ' + e(to) + '</small>' +
     s.original.map((r,i)=>'<section><h3>' + e(r.name) + '</h3>' + files.filter(f=>f.suite===i).map(file).join('') + '</section>').join('') +
     (rest.length ? '<section data-uncited><h3>Outside this replay</h3>' + rest.map(file).join('') + '</section>' : '') + '</details>'
 }
@@ -464,7 +476,7 @@ function fileEvidence(a: Assignment, compact = false): string {
       return '<span data-file-suite>' + e(name) + ' · ' + outcome + '</span>'
     }).join('')
     return '<div data-file-group>' + (label || '<span>No linked check</span>') + '<ul>' +
-      rows.map(r => '<li><code>' + e(r.label ?? r.id) + '</code>' +
+      rows.map(r => '<li>' + opener(a, 'file', r.id, '<code>' + e(r.label ?? r.id) + '</code>') +
         (r.hash === 'matches' ? '' : '<span data-hash="' + (r.hash ?? 'unchecked') + '">' +
           (r.hash ? hashText.get(r.hash) : 'No recorded hash') + '</span>') + '</li>').join('') + '</ul></div>'
   })
@@ -515,11 +527,11 @@ function evidence(a: Assignment, then = '', earlier = false, recorded = false): 
 function receipts(a: Assignment, recorded = false, showFiles = false): string {
   const h = a.handback
   const checks = a.checks.map(c => `<li><span data-check data-meta>${meta([applies(a, c) ? '' : 'Other or unconfirmed revision', e(person(c.ranBy)) + (independent(a, c) ? '' : ' (not&nbsp;independent)'), 'Exit ' + e(String(c.exit)), 'at ' + commit(c.candidate), c.by && c.by !== c.ranBy ? 'reported by ' + e(person(c.by)) : ''])}</span>
-    <code data-command>${e(c.command)}</code>${c.refs.length ? '<ul>' + c.refs.map(ref).join('') + '</ul>' : ''}</li>`).join('')
+    <code data-command>${e(c.command)}</code>${c.refs.length ? '<ul>' + c.refs.map(r => ref(r, a)).join('') + '</ul>' : ''}</li>`).join('')
   const listed = h ? [
-    ...(a.branch && !h.refs.some(r => r.kind === 'branch' && r.id === a.branch) ? ['<li>Branch <code>' + e(a.branch) + '</code></li>'] : []),
-    ...h.commits.filter(c => !h.refs.some(r => r.kind === 'commit' && r.id === c)).map(c => '<li>Commit ' + commit(c) + '</li>'),
-    ...h.refs.map(ref)] : []
+    ...(a.branch && !h.refs.some(r => r.kind === 'branch' && r.id === a.branch) ? ['<li>Branch ' + opener(a, 'branch', a.branch, '<code>' + e(a.branch) + '</code>') + '</li>'] : []),
+    ...h.commits.filter(c => !h.refs.some(r => r.kind === 'commit' && r.id === c)).map(c => '<li>Commit ' + opener(a, 'commit', c, commit(c)) + '</li>'),
+    ...h.refs.map(r => ref(r, a))] : []
   // Summarize observations only. Neither a clean exit nor a matching file verifies the outcome.
   const current = a.changed || a.unknown ? [] : a.checks.filter(c => applies(a, c))
   const failed = current.filter(c => c.exit !== 0).length
@@ -575,14 +587,15 @@ function accept(a: Assignment, title: string, sitting?: Record<string, Sitting>,
   if (!sitting || (!mine && !waiting)) return ''
   // Once the journal shows the owner's words, the card doesn't repeat them.
   const shown = mine?.state === 'recorded' && (mine.kind === 'return' ? a.handback?.returned?.reason : a.accepted?.judgment) === mine.said
-  const id = e(a.entry)
+  // The reason is about the result shown, so its field is that result's own.
+  const id = e(a.entry), field = `accept-${id}-${e(a.handback?.entry ?? '')}-text`
   return `<div data-accept="${id}">
     ${mine ? outcome(mine, a.entry, !shown, newer, unkept && waiting) : ''}
     ${open ? `<form aria-label="Accept or send back the ${earlier ? 'earlier ' : ''}work for ${e(title)}">
       <p class="journey-note">Accept records your approval of this result. ${verified(a)?.exit === 0 ? 'It does not authorize a release.' : 'Independent verification is still open.'}</p>
       <p class="journey-note">To send it back, say what should change. The step stays open.</p>
-      <label for="accept-${id}-text">Your reason</label>
-      <textarea id="accept-${id}-text" rows="2" data-draft></textarea>
+      <label for="${field}">Your reason</label>
+      <textarea id="${field}" rows="2" data-draft></textarea>
       <div data-sitting-actions>
         <button type="button" data-sitting="${id}" data-sitting-action="accept">Accept</button>
         <button type="button" data-sitting="${id}" data-sitting-action="return">Send back</button>
@@ -636,7 +649,7 @@ function row(s: Step, index: number, shared: string, hold = '', actionable = tru
     <span class="step-number" aria-hidden="true">${index + 1}</span>
     <div><button type="button" data-open-step="${e(s.id)}"><span class="visually-hidden">Step ${index + 1}, </span>${stepTitle(s)}</button>
       ${hold ? `<div data-hold>${hold}</div>` : ''}
-      ${a ? `<div data-holder>${face(a.holder.role)}<p data-assignment>${holder(a.holder)}</p></div>` : ''}
+      ${a ? `<div data-holder>${face(a.holder.role, actionable && !!inHand(s))}<p data-assignment>${holder(a.holder)}</p></div>` : ''}
       ${shared ? '' : `<p data-source>${a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from}</p>`}
       ${state ? `<p data-verification${issue ? ` data-problem="${issue}"` : ''}>${state}</p>` : ''}
     </div>
@@ -795,19 +808,28 @@ const mark = (d: Decision, i: number) => i === recommended(d) ? ' <span data-rec
 // options stay where they were, the chosen one checked, and only the words and the
 // button give way to what became of it. Refused, the outcome sits just above Record
 // answer, beside the press it answers. Form and options are named by the question.
+// An answer in the record's one text: the option on the first line, then anything he added to it.
+export const answerText = (option: string, words: string) => option && words ? option + '\n' + words : option || words
+// The option an answer began with, if it was one of these, and the words beside it.
+export function answerParts(options: string[], said: string): { at: number; words: string } {
+  const at = options.findIndex(o => said === o || said.startsWith(o + '\n'))
+  return { at, words: at < 0 ? said : said.slice(options[at].length + 1) }
+}
+
 function answer(d: Decision, mine: Sitting | undefined, open: boolean, over?: Over): string {
   const id = e(d.entry)
   // Refused, or its plan back in force, the form opens again with the option that was sent still chosen.
-  const chosen = mine ? d.options.indexOf(mine.said) : -1
+  const { at: chosen, words } = answerParts(d.options, mine?.said ?? '')
   const options = d.options.map((o, i) => open
     ? `<label><input type="radio" name="answer-${id}" id="answer-${id}-${i}" value="${e(o)}" data-draft${i === chosen ? ' checked' : ''}> ${e(o)}${mark(d, i)}</label>`
     : `<label><input type="radio" name="answered-${id}" value="${e(o)}"${i === chosen ? ' checked' : ''}> ${e(o)}${mark(d, i)}</label>`).join('')
   const group = options ? `<fieldset aria-labelledby="q-${id}"${open ? '' : ' disabled'}>${options}</fieldset>` : ''
-  if (!open) return `<div data-answer="${id}">${group}${mine ? outcome(mine, d.entry, chosen < 0, false, false, over) : ''}</div>`
+  if (!open) return `<div data-answer="${id}">${group}${mine ? outcome({ ...mine, said: words }, d.entry, !!words, false, false, over) : ''}</div>`
   return `<form data-answer="${id}" aria-labelledby="q-${id}">
     ${group}
-    <label for="answer-${id}-text">${options ? 'Or in your words' : 'Your answer'}</label>
-    <textarea id="answer-${id}-text" rows="2" data-draft>${mine && chosen < 0 ? e(mine.said) : ''}</textarea>
+    <label for="answer-${id}-text">${options ? 'Add a note, or answer in your words' : 'Your answer'}</label>
+    <textarea id="answer-${id}-text" rows="2" data-draft>${e(words)}</textarea>
+    ${options ? '<p data-both role="status"></p>' : ''}
     ${mine ? outcome(mine, d.entry, false, false, true) : ''}
     <button type="button" data-sitting="${id}" data-sitting-action="answer" aria-keyshortcuts="Meta+Enter">${recordLabel}</button>
   </form>`
@@ -861,7 +883,7 @@ function pastRecord(v: Ready): string {
   const { judgments, rows } = v.past
   return `<section data-past-record>
     ${judgments.map(j => `<h2>${e(j.title)}</h2><p>${e(j.text)}</p>${j.remaining.map(x => `<p><strong>Left open</strong> · ${e(x)}</p>`).join('')}`).join('')}
-    <details data-evidence="past-history"><summary>History and evidence · ${rows.length} entries</summary>
+    <details data-evidence="past-history"><summary>History and evidence · ${rows.length === 1 ? '1 entry' : rows.length + ' entries'}</summary>
       <ol>${rows.map(r => `<li id="past-entry-${r.seq}" tabindex="-1"><strong>${e(r.title)}</strong>${r.replaced ? ' · Replaced' : ''}
         <small>${typeName(r.type)} · ${e(when(r.recorded))}</small>
         ${r.lines.map(x => '<p>' + e(x) + '</p>').join('')}
@@ -937,11 +959,13 @@ function needsYou(open: Card[], settled: Card[], talk?: Talk, empty = 'Nothing n
   </section>`
 }
 
+const brief = (words: string) => words.length > 200 ? words.slice(0, 199) + '…' : words
+
 // What each open ask is, for discussing it where it appears. The identity stays the same across
 // revisions; the revision is everything the owner is asked to judge, so any change to it is new.
 function subject(x: Need, shared: string, voyage: string): Subject {
   if ('decision' in x) {
-    const d = x.decision, by = d.by ? person(d.by) : undefined
+    const d = x.decision
     const explains = [
       ...(d.recommendation ? [{ label: 'Recommended', html: e(d.recommendation) }] : []),
       ...(d.options.length ? [{ label: 'Options', html: '<ul>' + d.options.map(o => '<li>' + e(o) + '</li>').join('') + '</ul>' }] : []),
@@ -950,19 +974,13 @@ function subject(x: Need, shared: string, voyage: string): Subject {
     return {
       voyage, key: 'decision-' + d.entry,
       revision: JSON.stringify([d.entry, d.seq ?? null, d.question, d.options, d.recommendation ?? null]),
-      where: d.seq === undefined ? 'Open decision' : 'Journal entry ' + d.seq,
-      passage: d.question, author: by, explains,
-      facts: [{ label: 'Options', text: d.options.join(', ') || 'None' }, { label: 'Recommendation', text: d.recommendation ?? 'None recorded' }],
+      about: { kind: 'Decision', id: `${d.entry} in Voyage ${voyage}`, name: brief(d.question) }, explains,
       // The journal records no reasoning with a decision, so Explain always offers to ask for it.
       missing: d.recommendation ? `Why do you recommend “${d.recommendation}”? What happens with the other options?` : 'What should I weigh in deciding this?',
-      about: [{ label: 'The question', draft: 'Please reword this question so the choice is clear.' },
-        ...d.options.map(o => ({ label: o, draft: `What happens if I choose “${o}”?` }))],
+      clarify: 'Please reword this question so the choice is clear.',
     }
   }
   const a = x.a, h = a.handback!
-  // Only the handback's own recorder is its author. The holder may not have written it, so a
-  // missing recorder stays unknown rather than borrowed.
-  const by = h.by
   const explains = [
     { label: 'Reported result', html: e(h.outcome) },
     ...(h.claims.length ? [{ label: 'Crew notes', html: '<ul>' + h.claims.map(c => '<li>' + e(c) + '</li>').join('') + '</ul>' }] : []),
@@ -972,26 +990,14 @@ function subject(x: Need, shared: string, voyage: string): Subject {
   return {
     voyage, key: 'handback-' + a.entry,
     // What the owner judges includes how it is verified and whose assignment it now is, so a
-    // newly failed check or a reassignment returns a dismissed handback and flags older drafts.
+    // newly failed check or a reassignment returns a dismissed handback.
     revision: JSON.stringify([a.entry, h.entry, h.seq ?? null, h.outcome, h.claims, h.commits, h.by ?? null,
       verification(a), a.checks.map(c => [c.candidate, c.exit, c.ranBy, c.by ?? null, c.independent, c.at ?? null]),
       a.failed ? [a.failed.ranBy, a.failed.other, a.failed.by ?? null] : null, !!a.changed, !!a.unknown,
       x.earlier, x.step.id, x.step.assignment?.entry ?? null, x.step.assignment?.holder.role ?? null]),
-    where: h.seq === undefined ? 'Handback for step ' + (x.n + 1) : 'Journal entry ' + h.seq,
-    passage: h.outcome, author: by ? person(by) : undefined, explains,
-    // Its state in plain words, kept with a draft so a later change can be named. Anything else
-    // in the revision changes without a named fact, and is said to be unknown, not guessed.
-    facts: [
-      { label: 'Verification', text: verificationWords(a) },
-      { label: 'Assignment', text: !x.earlier ? 'Held by ' + person(a.holder.alias ?? a.holder.role)
-        : x.step.assignment ? 'Earlier work; the step is now assigned to ' + person(x.step.assignment.holder.alias ?? x.step.assignment.holder.role)
-        : 'Earlier work; the step has no current assignment' },
-      { label: 'Recorded by', text: by ? person(by) : 'Unknown' },
-      { label: 'Crew notes', text: h.claims.join(' · ') || 'None' },
-      { label: 'Commits', text: h.commits.map(c => c.slice(0, 7)).join(', ') || 'None' },
-    ],
+    about: { kind: 'Result', id: `${h.entry} in Voyage ${voyage}`, name: brief(h.outcome) }, explains,
     missing: h.claims.length ? undefined : 'What did you check, and what is still open?',
-    about: [{ label: 'The result', draft: 'Please explain what this result covers and what it leaves out.' }],
+    clarify: 'Please explain what this result covers and what it leaves out.',
   }
 }
 
@@ -1050,6 +1056,9 @@ const answeredGone = (v: Ready) => Object.entries(v.sitting ?? {}).filter(([k, p
 // Nothing waits on the owner, and nothing answered here is still listed.
 const quiet = (v: Ready) => { const { open, settled } = needs(v); return !open.length && !settled.length && !answeredGone(v).length }
 
+// On the overview the quiz's own line stands for its questions. The Sitting still lists each one.
+const inQuiz = (v: Ready, entry: string) => v.voyage.status === 'open' && !!v.quiz?.covers?.includes(entry)
+
 // Where ⌘⇧D moves focus on the overview: the first Open under Needs you, or the calm line
 // when nothing waits. When the app can't tell whether anything waits, the overview's status
 // line, which says why.
@@ -1058,6 +1067,7 @@ export function needsYouFocus(v: JournalView | null): string {
   const first = needs(v).open[0]
   // The calm line isn't drawn on an old or partial read, which can't say that nothing waits.
   if (!first) return briefing(v) || (!freshRead(v) && quiet(v)) ? 'journal-title' : pendingProposal(v) ? 'review-changes' : 'journal-waiting'
+  if ('decision' in first && inQuiz(v, first.decision.entry)) return 'open-quiz'
   return 'open-' + ('decision' in first ? first.decision.entry : first.a.entry)
 }
 
@@ -1169,7 +1179,7 @@ function cardTalk(s: Subject, talk: Talk | undefined, said: string, answered = f
   const { collapsed, returned } = answered ? { collapsed: false, returned: false } : talkState(talk, s)
   const note = collapsed ? 'Dismissed for now. Still waiting on you.' : returned ? 'Changed since you dismissed it.' : ''
   return `<div data-talk-card${collapsed ? ' data-dismissed' : ''}>${note ? `<p class="journey-note">${note}</p>` : ''}${collapsed ? talkCollapsed(s, said)
-    : talkActions(s, talk, said, !answered) + talkPanel(s, talk, { passage: true, explains: ['Options', 'Recommended'] })}</div>`
+    : talkActions(s, talk, said, !answered) + talkPanel(s, talk, ['Options', 'Recommended'])}</div>`
 }
 
 // The decision card: the question as its heading, the answer form, and the note.
@@ -1221,7 +1231,7 @@ function lostLine(v: Ready): string {
 // still waiting is said, with the way to its step, as the overview's band names it.
 function nothing(v: Ready): string {
   const waiting = needs(v).open.filter(x => !('decision' in x))
-  return `<p id="sitting-nothing" data-nothing tabindex="-1"><span>${waiting.length ? 'No open decisions' : 'Nothing needs you'}</span></p>`
+  return `${waiting.length ? '' : emptyPlace('calm')}<p id="sitting-nothing" data-nothing tabindex="-1"><span>${waiting.length ? 'No open decisions' : 'Nothing needs you'}</span></p>`
     + waiting.map(x => 'decision' in x ? '' : handbackLine(x, v.sitting)).join('')
 }
 
@@ -1599,7 +1609,7 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
     ${lostLine(v)}
     <p data-meta class="journey-note">${meta(['Step ' + (n + 1), review && s.status === 'running' ? '' : `<span class="phase"${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${shown.text}</span>`, review ? '<span class="phase" data-tone="attention">In review</span>' : '', shared ? '' : (a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from)])}</p>
     ${hold ? `<div data-hold data-step-hold>${hold}</div>` : ''}
-    ${a ? `<div data-holder>${face(a.holder.role)}<p data-assignment>Assigned to ${holder(a.holder)}</p></div>` : ''}
+    ${a ? `<div data-holder>${face(a.holder.role, freshRead(v) && !!inHand(s))}<p data-assignment>Assigned to ${holder(a.holder)}</p></div>` : ''}
     ${state || review ? `<p data-verification>${meta([state, review ? '<span data-acceptance>' + review + '</span>' : ''])}</p>` : ''}
     ${contact(v,s)}
     ${local?.copy === 'proposed' ? '<p data-project-unchanged>Your project is unchanged.</p><p data-local-change>Choose Crew → Review proposed change… to decide.</p>' : ''}
@@ -1611,6 +1621,9 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
     ${prior(v, s.id).map(x => evidence(x.assignment, accept(x.assignment, s.title, v.sitting, true), true)).join('')}
   </section>`
 }
+
+// The way on from a Voyage with no plan, where First mate can be asked for one.
+const askPlan = (v: Ready) => v.steps.length || v.partial || v.voyage.status !== 'open' ? '' : '<button type="button" class="primary" data-ask-plan data-ask-mate>Ask First mate for a plan</button>'
 
 // The Review: every step's evidence and receipts, as the journal records them, each step
 // one card that opens it. Accept and Send back stay in the step.
@@ -1640,7 +1653,7 @@ export function reviewHTML(v: JournalView | null): string {
   return `<section class="journey" data-journal="ready" data-view="review" tabindex="-1" aria-labelledby="review-title">
     <h1 id="review-title" class="visually-hidden" tabindex="-1">Review</h1>
     ${lostLine(v)}
-    ${cards.length ? '<div data-reviews>' + cards.join('') + '</div>' : '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>'}
+    ${cards.length ? '<div data-reviews>' + cards.join('') + '</div>' : '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>' + askPlan(v)}
   </section>`
 }
 
@@ -1687,9 +1700,10 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking)
       <h1 id="journal-title" tabindex="-1">Voyage</h1><p id="journal-status" tabindex="-1" role="status">${body}</p></section>`
   }
   const others = v.decisions.filter(d => !yours(d))
-  const { open, settled } = needs(v)
+  const listed = (x: Need) => !('decision' in x && inQuiz(v, x.decision.entry))
+  const all = needs(v), open = all.open.filter(listed), settled = all.settled.filter(listed)
   const sitting = v.sitting
-  const gone = answeredGone(v)
+  const gone = answeredGone(v).filter(([entry]) => !inQuiz(v, entry))
   // When every record came the same way, say it once under the title instead of on each row.
   const shared = sharedSource(records(v))
   const stood = (entry: string, p?: Sitting) => {
@@ -1721,8 +1735,6 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking)
       const n = progress.filter(x => x === key).length
       return n ? n + [' reported done', ' in review', ' active', ' failed'][i] : ''
     })].filter(Boolean).join(' · ') : ''
-  const route = complete ? chart(v.steps.map(s => s.assignment && standing(s.assignment).waiting ? 'ask' :
-    status(s).text === 'Reported done' ? 'reported' : s.status), 'voyage') : ''
   const review = complete && steps === 1 ? v.steps[0].assignment : undefined
   const replay = review?.files?.suites
   const hasReplay = complete && v.steps.some(s => s.assignment?.files?.suites)
@@ -1734,7 +1746,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking)
   const checks = pending ? undefined : savedChecks(v)
   const current = (s: Step) => `<div data-current-work data-running-role="${e(s.assignment?.holder.role ?? '')}">
     <button type="button" data-open-step="${e(s.id)}">${stepTitle(s, steps > 1 ? 'Step ' + (v.steps.indexOf(s) + 1) + ' · ' : '')}${icon('chev')}</button>
-    ${s.assignment ? '<span>' + holder(s.assignment.holder) + '</span>' : ''}${s === pending ? proposalLink(v,s) : changeStatus(v,s) + (s === checks ? checksLink(v,s) : '')}</div>`
+    ${s.assignment ? '<span>' + face(s.assignment.holder.role, !!inHand(s)) + holder(s.assignment.holder) + '</span>' : ''}${s === pending ? proposalLink(v,s) : changeStatus(v,s) + (s === checks ? checksLink(v,s) : '')}</div>`
   const paused = steps > 6 && !active.length && v.holdNote && !v.lost && !v.partial && !v.omitted
     ? v.steps.find(s => s.status === 'held') : undefined
   const linked = pending ?? checks
@@ -1754,7 +1766,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking)
     <dialog data-thread-reader aria-label="Crew exchanges"><button type="button" data-close-thread>Back to Voyage</button>${crewReview(v)}</dialog>` : crewReview(v)
   const early = reader && !work
   return `<section class="journey" data-journal="ready"${note ? ' data-briefing' : ''} tabindex="-1" aria-labelledby="journal-title">
-    ${!report && !(work && route) && !v.lost && !v.partial && v.voyage.status === 'open' ? voyageScene : ''}
+    ${sceneOf(v)}
     <p data-eyebrow>${report ? 'Voyage · Change review' : 'Voyage'}</p>
     <h1 id="journal-title" tabindex="-1">${e(v.voyage.title)}</h1>
     ${note ? '<p data-plan-note>' + e(note) + '</p>' : v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
@@ -1766,7 +1778,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking)
       ${report ? `<section data-progress-view data-inline-review><h2>What changed</h2>
         <p>${e(report.handback!.outcome)}</p>
         <p class="journey-note">Assigned to ${holder(report.holder)} · ${verification(report)}</p>
-        ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}${pending ? proposalLink(v,pending) : checks ? checksLink(v,checks) : ''}</section>` : work ? `<section data-progress-view><h2>${allActive ? steps + ' steps in progress' : 'In progress'}</h2>${route}${work}</section>` : ''}
+        ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}${pending ? proposalLink(v,pending) : checks ? checksLink(v,checks) : ''}</section>` : work ? `<section data-progress-view><h2>${allActive ? steps + ' steps in progress' : 'In progress'}</h2>${work}</section>` : ''}
       ${early ? thread : ''}
       ${!work && v.steps.length > 6 ? planSummary(v) : ''}
       ${pastRecord(v)}
@@ -1789,7 +1801,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking)
           </div>` : ''}
           ${steps ? v.steps.map((s, i) =>
             (s === paused ? '<p data-plan-pause>' + e(v.holdNote!) + '</p>' : '') +
-            row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '', !!sitting && freshRead(v) && (!s.assignment || standing(s.assignment, sitting).open))).join('') : '<p>No plan recorded.</p>'}
+            row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '', !!sitting && freshRead(v) && (!s.assignment || standing(s.assignment, sitting).open))).join('') : '<p>No plan recorded.</p>' + askPlan(v)}
         </section>
         ${allActive ? '</details>' : ''}
         ${others.length ? '<section data-decisions aria-labelledby="journal-decisions"><h2 id="journal-decisions">Other open decisions</h2>' + others.map(d => decision(d, shared)).join('') + '</section>' : ''}
@@ -1904,7 +1916,7 @@ function inHand(s: Step): Assignment | undefined {
 // here suggests motion the record doesn't show.
 function underwayHTML(v: Ready, overview = false): string {
   if (!v.steps.length) return ''
-  const item = (s: Step, before: string, after: string, a?: Assignment) => `<li><button type="button" ${overview ? "data-open-step" : "data-route-step"}="${e(s.id)}">${a ? face(a.holder.role) : ''}<span>${before}<strong>${e(s.title)}</strong>${after}${a && when(a.at) ? `<small>Assigned ${e(when(a.at))}</small>` : ''}</span>${icon('chev')}</button></li>`
+  const item = (s: Step, before: string, after: string, a?: Assignment) => `<li><button type="button" ${overview ? "data-open-step" : "data-route-step"}="${e(s.id)}">${a ? face(a.holder.role, freshRead(v)) : ''}<span>${before}<strong>${e(s.title)}</strong>${after}${a && when(a.at) ? `<small>Assigned ${e(when(a.at))}</small>` : ''}</span>${icon('chev')}</button></li>`
   const running = v.steps.filter(s => s.status === 'running' && !(s.assignment && standing(s.assignment).waiting))
   if (!freshRead(v)) {
     const last = running.filter(s => inHand(s)).slice(0, 3)
@@ -1992,13 +2004,12 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
     : calm ? `<p data-home-note>${alone ? 'Nothing needs you. The crew will ask here when something does.' : 'Nothing needs you in this Voyage.'}</p>` : ''
   if (shipHome && v.voyage.status === 'open' && !actionable) {
     const assigned = freshRead(v) && v.steps.some(s => !!inHand(s))
-    const scene = assigned ? harbor : harbor.replace('class="ml-harbor"', 'class="ml-harbor ml-harbor--still"')
     const selection = v.voyages?.find(r => r.slug === v.voyage.slug)
     const parent = selection?.missionTitle
     const where = mission && parent ? `<button type="button" data-mission="${e(mission)}">${e(parent)}</button>` : ''
     const state = !freshRead(v) ? 'Activity unavailable' : assigned ? 'In progress' : v.steps.some(s => s.status === 'running' && !s.assignment) ? 'Unassigned work in progress' : 'No active step'
     return `<section data-ship-focus aria-labelledby="home-voyage">
-      <div data-inlet>${scene}</div>
+      <div data-inlet>${sceneOf(v)}</div>
       <div data-focus-copy>
         ${where}
         <p>Voyage <span>·</span> ${state}</p>
@@ -2013,18 +2024,16 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
   const asked = new Set(actionable ? open.map(x => 'step' in x && !x.earlier ? x.step.id : '') : [])
   const marks = v.steps.map(s => asked.has(s.id) ? 'ask' : status(s).text === 'Reported done' ? 'reported' : s.status)
   const long = v.steps.length > 6
-  const route = long || !freshRead(v) ? '' : chart(marks)
+  const route = long || !freshRead(v) ? '' : sceneOf(v)
   const listed = v.voyages?.find(row => row.slug === v.voyage.slug)
   const sample = !v.lost && !v.partial && v.crewSample
-  const recent = sample && clock.now().getTime() >= Date.parse(sample.at) && clock.now().getTime() - Date.parse(sample.at) < 120000
   const activity = sample ? `<section data-watch aria-label="Crew activity">
-    ${harbor.replace('class="ml-harbor"', recent && sample.busy && sample.tasks.length ? 'class="ml-harbor"' : 'class="ml-harbor ml-harbor--still"')}
     <h2>Crew update <small>Checked ${when(sample.at)}</small></h2>
     ${sample.tasks.map(task => '<p>'+e(task)+'</p>').join('') || '<p>No crew activity confirmed</p>'}
   </section>` : ''
   // A short plan keeps its strip of stops; a long one is told by the lines above it instead.
   const stops = long ? '' : v.steps.map((s,i) => `<button type="button" data-route-step="${e(s.id)}" id="waypoint-${e(s.id)}" data-mark="${e(marks[i])}">
-      <small>${homePhase(s, actionable)}${freshRead(v) && inHand(s) ? `<span data-home-holder>${face(inHand(s)!.holder.role)}<span>${holder(inHand(s)!.holder)}</span></span>` : ''}</small><strong>${e(s.title)}</strong></button>`).join('')
+      <small>${homePhase(s, actionable)}${freshRead(v) && inHand(s) ? `<span data-home-holder>${face(inHand(s)!.holder.role, true)}<span>${holder(inHand(s)!.holder)}</span></span>` : ''}</small><strong>${e(s.title)}</strong></button>`).join('')
   const plan = stops ? `<div data-plan-strip>${route}<div data-plan-track${route ? ' data-charted' : ''}>${stops}</div></div>` : ''
   return `
     ${activity}
@@ -2088,7 +2097,7 @@ function missionHome(v: Ready, mission: string, asks: number, needsYou: string, 
   const row = (r: Listed) => {
     const shown = r.slug === v.voyage.slug
     const hook = shown ? 'id="home-continue" data-home-continue aria-current="true"' : `data-voyage-row data-slug="${e(r.slug)}"`
-    return `<li><button type="button" ${hook}>${icon('voyage')}<span><strong>${e(named(r))}</strong><small data-home-report>${e(reportLine(r, !actionable ? 0 : shown ? asks : r.waiting ?? 0))}</small></span>${icon('chev')}</button></li>`
+    return `<li><button type="button" ${hook}>${voyageThumb(r.slug)}<span><strong>${e(named(r))}</strong><small data-home-report>${e(reportLine(r, !actionable ? 0 : shown ? asks : r.waiting ?? 0))}</small></span>${icon('chev')}</button></li>`
   }
   const others = [...groups].filter(([id]) => id !== mission)
   const titled = others.flatMap(([id, g]) => { const t = agree(g, 'missionTitle'); return t ? [{ id, t, g }] : [] })
@@ -2097,11 +2106,7 @@ function missionHome(v: Ready, mission: string, asks: number, needsYou: string, 
     const n = g.filter(r => r.status === 'open').length, waits = actionable && g.some(r => (r.waiting ?? 0) > 0)
     return `<li><button type="button" id="home-mission-${e(id)}" data-mission="${e(id)}">${icon('folder')}<span><strong>${e(t)}</strong> <small>${n} open ${n === 1 ? 'Voyage' : 'Voyages'}${waits ? ' · Needs you' : ''}</small></span>${icon('chev')}</button></li>`
   }).join('')
-  const sample = !v.lost && !v.partial && v.crewSample
-  const recent = sample && clock.now().getTime() >= Date.parse(sample.at) && clock.now().getTime() - Date.parse(sample.at) < 120000
-  const scene = sample ? `<div data-watch data-home-harbor>${harbor.replace('class="ml-harbor"', recent && sample.busy && sample.tasks.length ? 'class="ml-harbor"' : 'class="ml-harbor ml-harbor--still"')}</div>` : ''
   return `
-    ${scene}
     <section data-home-mission aria-labelledby="home-focus">
       <p data-home-eyebrow>Mission</p>
       <h2 id="home-focus"><button type="button" id="home-mission-${e(mission)}" data-mission="${e(mission)}"><span>${e(title)}</span>${icon('chev')}</button></h2>

@@ -19,8 +19,18 @@ if (process.argv.includes('--operator-view')) {
     // its own button, once. The host checks the rest.
     let pressed
     window.addEventListener('click', event => {
-      const button = event.isTrusted && event.target.closest?.('button[data-voyage-row]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled, button[data-visual]:enabled')
-      pressed = button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting : 'choose:' + button.dataset.slug) : undefined
+      if (!event.isTrusted) return
+      const button = event.target.closest?.('button[data-voyage-row]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled, button[data-visual]:enabled, button[data-open-evidence]:enabled')
+      pressed = button?.dataset?.openEvidence ? 'evidence:' + button.dataset.openEvidence : button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting : 'choose:' + button.dataset.slug) : undefined
+      setTimeout(() => { pressed = undefined }, 0)
+    }, true)
+    // ⌘↵ in an answer is a press of that form's own Record answer. The page then clicks the button
+    // itself, and that click, which isn't his, leaves this press as it is.
+    window.addEventListener('keydown', event => {
+      if (!event.isTrusted || event.repeat || event.isComposing || event.key !== 'Enter' || !event.metaKey || event.shiftKey || event.altKey || event.ctrlKey) return
+      const button = event.target.closest?.('form[data-answer]')?.querySelector('button[data-sitting-action=answer]:enabled')
+      if (!button) return
+      pressed = 'act:' + button.dataset.sitting
       setTimeout(() => { pressed = undefined }, 0)
     }, true)
     const consume = permit => {
@@ -42,6 +52,10 @@ if (process.argv.includes('--operator-view')) {
     }
     actions.visual = ticket => typeof ticket==='string' && consume('visual:' + ticket)
       ? ipc.invoke('journal-visual',ticket) : Promise.resolve(null)
+    actions.evidence = ticket => typeof ticket === 'string' && consume('evidence:' + ticket)
+      ? ipc.invoke('journal-evidence', ticket) : Promise.resolve(null)
+    // Unsent words, kept on this Mac. Neither sends anything, so neither needs a press.
+    actions.drafts = { read: () => ipc.invoke('voyage-drafts-read'), keep: kept => ipc.invoke('voyage-drafts-keep', kept) }
     actions.recheck = ticket => typeof ticket === 'string' && consume('recheck:' + ticket)
       ? ipc.invoke('journal-recheck', ticket) : Promise.resolve(false)
     // Reads only, and names nothing, so it needs no press.
@@ -109,6 +123,14 @@ if (process.argv.includes('--operator-view')) {
         ? ipc.invoke('crew-act', request) : Promise.resolve(false),
       quit: () => crewConsume(JSON.stringify(['quit', '', '', '', null])) ? ipc.invoke('crew-quit') : Promise.resolve(false),
       changed: fn => subscribe('crew-changed', fn),
+    }
+    // The owner's own Claude Code sessions. A page can read them. Anything that acts needs a real press
+    // or keystroke in this window a moment before.
+    if (process.argv.includes('--own-sessions')) actions.crew.own = {
+      page: (role, since) => ipc.invoke('own-page', role, since),
+      files: (role, query) => ipc.invoke('own-files', role, query),
+      act: request => request?.action === 'open' || navigator.userActivation.isActive ? ipc.invoke('own-act', request) : Promise.resolve(false),
+      changed: fn => subscribe('own-changed', fn),
     }
     if (process.argv.includes('--crew-structure')) {
       // Only one role, captured at the trusted press. Never forward a

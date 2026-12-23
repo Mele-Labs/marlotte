@@ -1,349 +1,164 @@
 'use strict'
-// First mate's quiz on a Voyage: the questions it asks before it plans, and the owner's answers.
+// First mate's quiz on a Voyage, drawn from the Voyage's journal and answered into it.
 //
-// The questions are First mate's words, so they are untrusted text: bounded, cleaned and never
-// markup. They, a skip and any unfinished answer are kept in quiz-v1 in this app's private folder, beside
-// the Page drafts, so a new build finds them (scripts/try-marlotte copies that folder). Each answer is one
-// resolved decision in the Voyage journal, written as the owner through the Sitting's pinned CLI
-// call. Changing an answer supersedes that record. A skip answers nothing, so it records nothing.
-//
-// Commit before acknowledging. An answer gets its idempotency key and is on disk before it counts
-// as given. One whose outcome was never seen is looked up by its key, then sent again under the
-// same key, so it is recorded once however often that takes. A changed answer waits for that,
-// because it supersedes whatever the first one became.
-const { join } = require('node:path')
-const { createHash, randomUUID } = require('node:crypto')
-const { call, Offline, Refusal, TooLong, Unsaved } = require('./sitting.cjs')
+// All of it is the Engine's. First mate asks with its own tool (quiz_ask), and each question is a
+// `requested` decision that waits on the owner. An answer is the `resolved` decision that supersedes it,
+// sent by the Sitting (sitting.cjs) as every other answer is. A question the owner skips stays requested,
+// so it is still open wherever Marlotte shows what needs them. Nothing here is written to this Mac: what
+// was skipped just now is held only until the app closes.
+const { TooLong } = require('./sitting.cjs')
 
-const SOURCE = 'owner, in First mate’s quiz'
-const RECORD = 4096, WORDS = 2000
-const QUESTIONS = 5, CHOICES = 6
+const TOOL = 'mcp__marlotte__quiz_ask'
+const WORDS = 2000
 const need = condition => { if (!condition) throw Error('Refused') }
-const size = s => Buffer.byteLength(s)
+const lines = (...parts) => parts.filter(Boolean).join('\n')
 
-// What First mate is told to write, kept beside the check that reads it.
-const FORMAT = 'Ask only what would change the plan, at most ' + QUESTIONS + ' questions. If nothing would, say so and ask nothing. ' +
-  'End your reply with one fenced block marked quiz, holding only this JSON: ' +
-  '{"questions":[{"question":"Who should get a reminder?","why":"What the answer changes.","choices":[' +
-  '{"choice":"Everyone with a class","about":"What it means.","recommended":true},{"choice":"Only people who ask"}],' +
-  '"reason":"Why you recommend it.","several":false}]}. ' +
-  'Give each question 2 to ' + CHOICES + ' short choices. Set several to true when more than one can be picked. The owner can also answer in their own words or skip.'
-
-// One line of plain text. Control and direction characters go, so words can't hide or reorder others.
-const clean = s => typeof s === 'string' ? s.toWellFormed().replace(/\s+/gu, ' ').replace(/[\p{Cc}\p{Cf}\p{Co}\p{Cn}]/gu, c => '\u200c\u200d'.includes(c) ? c : '').trim() : ''
-// A question or a choice too long to show whole is refused: a cut one could mean something else.
-const whole = (s, max) => { const t = clean(s); return t && size(t) <= max ? t : undefined }
-// An explanation can be cut.
-function cut(s, max) {
-  const t = clean(s)
-  if (size(t) <= max) return t || undefined
-  const chars = [...t]
-  while (size(chars.join('')) > max - 3) chars.pop()
-  return chars.join('').trimEnd() + '…'
+// ---- How a decision's fields make a quiz, and only here ----
+// The page can also show why a question matters, what each choice means and why one is recommended.
+// The Engine has no fields for those yet, nor for picking several, so none is sent to it.
+const asks = x => x.kind === 'decision' && /^agent:first-mate(@|$)/.test(x.caller) && x.body.status === 'requested' &&
+  x.body.waiting_on === 'owner' && x.body.options?.length > 1 && !x.refs?.length
+const questionOf = (entry, body) => ({ entry, question: body.question, choices: body.options.map(o => ({ choice: o, recommended: o === body.recommendation })) })
+// The option on the first line, then anything the owner added to it. The Sitting's cards write the same.
+const resolutionOf = (body, pick, words) => lines(pick === undefined ? '' : body.options[pick], words)
+function answerOf(body, said) {
+  const pick = body.options.findIndex(o => said === o || said.startsWith(o + '\n'))
+  return pick < 0 ? { words: said } : { pick, words: said.slice(body.options[pick].length + 1) }
 }
 
-// First mate's block as questions this app can ask, or undefined. All of it or none.
-function check(raw) {
-  const list = raw?.questions
-  if (!Array.isArray(list) || !list.length || list.length > QUESTIONS) return
-  const questions = []
-  for (const q of list) {
-    const question = whole(q?.question, 300)
-    if (!question || !Array.isArray(q.choices) || q.choices.length < 2 || q.choices.length > CHOICES) return
-    const several = q.several === true
-    const choices = q.choices.map(c => ({ choice: whole(c?.choice, 160), about: cut(c?.about, 300), recommended: c?.recommended === true }))
-    if (choices.some(c => !c.choice) || new Set(choices.map(c => c.choice.toLowerCase())).size !== choices.length) return
-    // Two recommendations on a choose-one question recommend nothing.
-    if (!several && choices.filter(c => c.recommended).length > 1) for (const c of choices) c.recommended = false
-    questions.push({ question, why: cut(q.why, 400), reason: choices.some(c => c.recommended) ? cut(q.reason, 400) : undefined, several, choices })
+// The questions First mate asked together last, with any earlier one that is still open. Questions were
+// asked together when nothing else of First mate's, and no answer to them, was recorded in between.
+function quizOf(all) {
+  const next = new Map(all.filter(x => x.supersedes).map(x => [x.supersedes, x])), rows = []
+  let group = 0
+  for (const x of all) {
+    if (!asks(x) || x.supersedes) { if (/^agent:first-mate(@|$)/.test(x.caller) || rows.some(r => r.chain.includes(x.id))) group++; continue }
+    const chain = [x.id]
+    let now = x
+    while (next.has(now.id)) chain.push((now = next.get(now.id)).id)
+    // Withdrawn or asked another way by First mate: no longer this question.
+    if (now === x || now.body.status === 'resolved') rows.push({ asked: x, now, chain, group })
   }
-  return questions
+  const last = rows.at(-1)?.group, shown = rows.filter(r => r.group === last || r.now.body.status === 'requested')
+  return shown.length ? { id: rows.find(r => r.group === last).asked.id, rows: shown } : undefined
 }
 
-// The owner's answer in one text: what they picked, then what they wrote.
-function answerText(q, picks, words) {
-  const picked = picks.map(i => q.choices[i].choice).join('; ')
-  return !picked || !words ? picked || words : picked + (/[.!?…]$/.test(picked) ? ' ' : '. ') + words
-}
-
-// The one record this may write.
-function entryOf(quiz, q, resolution, supersedes) {
-  const recommended = q.choices.filter(c => c.recommended).map(c => c.choice).join('; ')
-  const input = body => ({ voyage: quiz.voyage, kind: 'decision', level: 'recorded', ...(supersedes ? { supersedes } : {}),
-    body: { question: q.question, ...body, status: 'resolved', resolution, source: SOURCE } })
-  const fits = x => size(JSON.stringify(x)) <= RECORD
-  // The choices offered go with the answer when there is room for them. The owner's words always do, or it isn't taken.
-  const [full, bare] = [input({ options: q.choices.map(c => c.choice), ...(recommended ? { recommendation: recommended } : {}) }), input({})]
-  if (fits(full)) return full
-  if (!fits(bare)) throw new TooLong()
-  return bare
-}
-
-// A First mate message without its quiz block, or the start of one still being written.
-const block = text => require('./goal.cjs').block(text, 'quiz')
-const visible = text => require('./goal.cjs').words(text, 'quiz').replace(/(^|\n)```q(u(i(z[^\n]*(\n[\s\S]*)?)?)?)?$/, '').trimEnd()
-
-// `read` gives a Voyage's whole journal. `here` is the open Voyage on show: its slug, title and goal.
-// `changed` is told when what is shown changed.
-function open(binding, { read, changed: tell, here = () => undefined }) {
-  const files = require('./private-files.cjs'), folder = join(binding.crew?.hostDir ?? binding.state, 'quiz-v1'), file = join(folder, 'quiz.json')
-  const verify = () => { if (binding.crew) require('./crew-state.cjs').verify({ ...binding.crew, home: binding.home, repo: binding.repo, state: binding.state }) }
-  verify()
-  // Each question keeps its tries in order: the last is the answer shown, and the ones before it are
-  // what it changes. `skipped` is only ever set on a question never answered.
-  let quizzes = []
-  try {
-    const stored = files.readJson(file)
-    need(stored.version === 1 && Array.isArray(stored.quizzes))
-    quizzes = stored.quizzes
-  } catch (e) { if (e.code !== 'ENOENT') throw e }
-  try { require('node:fs').mkdirSync(folder, { mode: 0o700 }); files.syncFolder(join(folder, '..')) } catch (e) { if (e.code !== 'EEXIST') throw e }
-  // Sent, and the outcome never seen.
-  for (const t of quizzes.flatMap(z => z.answers.flatMap(a => a.tries))) if (t.state === 'sending') t.state = 'unknown'
-  // First mate's conversation, once there is one: write(sender, text, about), thread() and changed().
-  let unsaved = false, talk
+// `now` gives the open Voyage: its `view` as the page has it, and `all`, its journal. `changed` is told
+// when what is shown changed.
+function open({ sitting, now, changed: tell }) {
+  // First mate's conversation, once there is one: write(text, about), thread(), asks() and changed().
+  let talk
   const changed = () => { tell(); talk?.changed() }
-  // `at` says which of two copies is the later one.
-  const save = () => { verify(); files.writeJson(file, { version: 1, at: Date.now(), quizzes }); unsaved = false }
-  // For what already happened. If it can't be written down now, a later poll does; the key settles it after a stop.
-  const note = () => { try { save() } catch { unsaved = true } changed() }
-  // For what the owner just did: on disk, or not done at all.
-  const keep = (undo) => {
-    try { save() } catch {
-      undo()
-      try { save() } catch { unsaved = true }
-      throw new Unsaved()
-    }
-    changed()
+  // Skipped since the app opened, by the question's entry. Finished, and the answers not yet sent.
+  const skipped = new Set(), owed = new Set(), sending = new Set()
+
+  // The open Voyage's quiz with how each answer stands, the Sitting's press before the journal has it.
+  function current(voyage) {
+    const at = now(), z = at?.view.voyage.slug === voyage && quizOf(at.all ?? [])
+    if (!z) return
+    const presses = sitting.view(at.view)
+    return { ...z, voyage, title: at.view.voyage.title, rows: z.rows.map(r => {
+      const p = presses[r.now.id], { body } = r.asked, given = (said, state, more) => ({ ...answerOf(body, said), state, ...more })
+      const answer = p && !['refused', 'stale'].includes(p.state) ? given(p.said, p.state === 'recorded' ? 'recorded' : 'waiting')
+        : p ? given(p.said, 'refused')
+        : r.now.body.status === 'resolved' ? given(r.now.body.resolution, 'recorded')
+        : skipped.has(r.now.id) ? { skipped: true } : null
+      // Named by the entry an answer now would supersede.
+      return { ...r, shown: questionOf(r.now.id, body), answer }
+    }) }
   }
-  const newest = voyage => quizzes.findLast(z => z.voyage === voyage)
-  const settled = t => t.state === 'recorded' || t.state === 'refused'
-  const pending = z => z.fresh || z.answers.some(a => a.tries.some(t => !settled(t)))
+  const done = z => z.rows.every(r => r.answer)
+  const recorded = z => z.rows.every(r => r.answer?.skipped || r.answer?.state === 'recorded')
 
-  // Voyages whose recorded answers were found in the journal since the app opened.
-  const checked = new Set()
-  let busy = Promise.resolve(), resuming = false
-  const serial = fn => (busy = busy.then(fn, fn))
-  const prefix = (z, i) => `quiz-${z.id}-${i}-`
-
-  // Answers to this same quiz recorded before this copy of the app kept anything, found by their keys.
-  async function adopt(z) {
-    const { all, partial } = await read(z.voyage)
-    if (partial) throw Error('Unreadable')
-    z.answers.forEach((a, i) => {
-      const x = all.findLast(x => x.caller === 'person:owner' && x.kind === 'decision' && x.key?.startsWith(prefix(z, i)) && !all.some(y => y.supersedes === x.id))
-      if (!x || a.tries.some(t => t.entry === x.id)) return
-      const said = String(x.body.resolution), pick = z.questions[i].choices.findIndex(c => c.choice === said)
-      a.skipped = false
-      a.tries.unshift({ key: x.key, picks: pick < 0 ? [] : [pick], words: pick < 0 ? said : '', said, state: 'recorded', entry: x.id })
-    })
-    z.fresh = false
-    note()
+  // ---- What First mate was told ----
+  // Read from the conversation itself, so nothing else has to remember it.
+  function words({ shown, answer: a }) {
+    if (a?.state) return lines(a.pick === undefined ? '' : shown.choices[a.pick].choice, a.words)
+    const best = shown.choices.find(c => c.recommended)
+    return 'Skipped.' + (best ? ' You recommended: ' + best.choice : '')
   }
-
-  // A store put back from an earlier copy may not hold an answer that was recorded. Its key settles it.
-  async function recheck(z) {
-    const { all, partial } = await read(z.voyage)
-    if (partial) return
-    checked.add(z.id)
-    const lost = z.answers.flatMap(a => a.tries).filter(t => t.state === 'recorded' && t.input && !all.some(x => x.id === t.entry))
-    // Whatever one changed is looked for first, because its id may be another now.
-    for (const t of lost) { t.state = 'unknown'; delete t.entry }
-    if (lost.length) note()
+  function told(z, r) {
+    const q = '\n\n' + r.shown.question + '\n'
+    const said = talk.thread().findLast(i => i.kind === 'you' && !i.unsent && i.about?.id === z.voyage && i.text.includes(q))
+    return said && { same: (said.text + '\n\n').includes(q + words(r) + '\n\n'), waits: !!said.queued }
   }
-
-  // Every question answered or skipped, and every answer in the journal.
-  const done = z => z.answers.every(a => a.skipped || a.tries.length)
-  const recorded = z => done(z) && z.answers.every(a => !a.tries.length || a.tries.at(-1).state === 'recorded')
-  const given = z => z.answers.map(a => a.tries.at(-1)?.said ?? null)
-  // What First mate was last sent of these answers, from the conversation itself.
-  const last = z => talk.thread().findLast(i => i.kind === 'you' && !i.unsent && i.about?.quiz === z.id)
-  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
-  const sending = new Set()
   function standing(z) {
     if (!talk || !done(z)) return
-    if (sending.has(z.id)) return 'sending'
-    const sent = last(z)
-    return !sent ? 'no' : !same(sent.about.said, given(z)) ? 'changed' : sent.queued ? 'waiting' : 'sent'
+    if (sending.has(z.voyage)) return 'sending'
+    const all = z.rows.map(r => told(z, r))
+    return all.some(t => !t) ? 'no' : all.some(t => !t.same) ? 'changed' : all.some(t => t.waits) ? 'waiting' : 'sent'
   }
-  // The owner's answers as their next message, in full the first time and then only what changed.
-  function message(z) {
-    const before = last(z)?.about.said, said = given(z)
-    const rows = z.questions.map((q, i) => {
-      const advice = q.choices.filter(c => c.recommended).map(c => c.choice).join('; ')
-      return q.question + '\n' + (said[i] ?? 'Skipped.' + (advice ? ' You recommended: ' + advice : ''))
-    }).filter((_, i) => !before || before[i] !== said[i])
-    return `${before ? rows.length === 1 ? 'I changed an answer' : 'I changed some answers' : 'My answers'}${z.title ? ` for “${z.title}”` : ''}:\n\n${rows.join('\n\n')}`
-  }
-  async function send(z, sender) {
-    if (!['no', 'changed'].includes(standing(z)) || !recorded(z)) return false
-    sending.add(z.id)
+  // The owner's answers as their next message: in full the first time, and then only what changed.
+  async function send(z) {
+    const how = standing(z)
+    if (!['no', 'changed'].includes(how) || !recorded(z)) return false
+    const rows = z.rows.filter(r => !told(z, r)?.same)
+    const text = `${how === 'no' ? 'My answers' : rows.length === 1 ? 'I changed an answer' : 'I changed some answers'} for “${z.title}”:\n\n` +
+      rows.map(r => r.shown.question + '\n' + words(r)).join('\n\n')
+    sending.add(z.voyage)
     changed()
-    try { return await talk.write(sender, message(z), { quiz: z.id, said: given(z) }) } catch { return false } finally { sending.delete(z.id); changed() }
+    try { return await talk.write(text, { kind: 'Voyage', id: z.voyage, name: z.title }) === true } catch { return false } finally { sending.delete(z.voyage); changed() }
   }
-  // Finished while the answers couldn't be recorded: they go once they are, if First mate is still there.
-  const owed = new Set()
-
-  async function deliver(z, i) {
-    const a = z.answers[i], q = z.questions[i]
-    try { if (z.fresh) await adopt(z) } catch { for (const t of a.tries) if (!settled(t)) t.state = 'held'; return note() }
-    let replaces
-    for (const t of [...a.tries]) {
-      if (t.state === 'recorded') { replaces = t.entry; continue }
-      if (t.state === 'refused') continue
-      // Changed before it was ever sent, so it never is.
-      if (!t.input && t !== a.tries.at(-1)) { a.tries.splice(a.tries.indexOf(t), 1); continue }
-      try {
-        let entry
-        if (t.input) {
-          const { entries } = await call(binding, 'voyage.entries', { voyage: z.voyage, key: t.key })
-          need(Array.isArray(entries) && entries.length <= 1 && (!entries[0] || entries[0].key === t.key))
-          entry = entries[0]
-        } else t.input = entryOf(z, q, t.said, replaces)
-        if (!entry) {
-          // What it replaces was itself recorded again, under another id.
-          if (t.input.supersedes !== replaces) t.input = entryOf(z, q, t.said, replaces)
-          t.state = 'sending'
-          // Never sent before it is written down.
-          try { save() } catch { t.state = 'held'; unsaved = true; return changed() }
-          entry = await call(binding, 'voyage.record', t.input, t.key)
-        }
-        need(typeof entry.id === 'string' && entry.id)
-        Object.assign(t, { state: 'recorded', entry: entry.id })
-        replaces = entry.id
-      } catch (e) {
-        if (e instanceof Refusal || e instanceof TooLong) Object.assign(t, { state: 'refused', reason: e.code ?? 'too_long' })
-        // Nothing after it goes until this one is known.
-        else { t.state = e instanceof Offline ? 'held' : 'unknown'; return note() }
-      }
-      note()
-    }
+  // Sends finished answers once they are all recorded. Called after each read of the open Voyage.
+  function follow() {
+    const at = now(), z = at && owed.has(at.view.voyage.slug) && current(at.view.voyage.slug)
+    if (!z || !recorded(z)) return
+    owed.delete(z.voyage)
+    void send(z)
   }
 
   return {
-    // The one way in: First mate's block, already parsed from JSON but not trusted. `source` names the
-    // reply it ended, so the same reply read again is the same quiz. Returns its id, or undefined when
-    // it can't be asked. The newest quiz of a Voyage is the one shown.
-    offer(voyage, raw, source = '') {
-      need(typeof voyage === 'string' && /^[a-z0-9-]{1,64}$/.test(voyage))
-      const questions = check(raw)
-      if (!questions) return
-      const id = createHash('sha256').update(JSON.stringify([voyage, String(source), questions])).digest('hex').slice(0, 24)
-      if (quizzes.some(z => z.id === id)) return id
-      const at = here()
-      const z = { id, voyage, ...(at?.slug === voyage ? { title: at.title } : {}), questions, fresh: true, answers: questions.map(() => ({ tries: [] })) }
-      quizzes.push(z)
-      keep(() => { quizzes = quizzes.filter(x => x !== z) })
-      return id
-    },
-    // The owner's press. The renderer names the question, the picks by number and the words.
+    follow,
+    // The owner's press. The page names the question by its entry, the choice by number, and the words.
     act(r, voyage) {
-      const z = newest(voyage)
-      need(z && r && z.id === r.quiz && Number.isInteger(r.question) && z.questions[r.question])
-      const q = z.questions[r.question], a = z.answers[r.question]
+      const z = current(voyage), row = z?.rows.find(x => x.now.id === r.question)
+      need(row)
       if (r.action === 'skip') {
-        if (a.skipped || a.tries.length) return
-        a.skipped = true
-        return keep(() => { a.skipped = false })
+        need(!row.answer?.state)
+        skipped.add(row.now.id)
+      } else {
+        const { body } = row.asked
+        need(r.action === 'answer' && typeof r.words === 'string' && r.words.isWellFormed() && (r.pick === undefined || (Number.isInteger(r.pick) && r.pick in body.options)))
+        const said = resolutionOf(body, r.pick, r.words.trim())
+        need(said && row.answer?.state !== 'waiting')
+        if (Buffer.byteLength(said) > WORDS) throw new TooLong()
+        // The same answer again changes nothing.
+        if (row.answer?.state === 'recorded' && row.now.body.resolution === said) return
+        const { view } = now()
+        // The brief can leave an open question out, so the Sitting is given the one on show.
+        sitting.act({ action: 'answer', target: row.now.id, answer: said }, { ...view, decisions: [
+          view.decisions.find(d => d.entry === row.now.id) ?? { entry: row.now.id, question: body.question, options: body.options, waiting: 'owner' }] })
+        skipped.delete(row.now.id)
       }
-      need(r.action === 'answer' && Array.isArray(r.picks) && typeof r.words === 'string' && r.words.isWellFormed())
-      const picks = [...r.picks].sort((x, y) => x - y), words = r.words.trim()
-      need(new Set(picks).size === picks.length && picks.every(p => Number.isInteger(p) && q.choices[p]))
-      need(picks.length || words)
-      need(q.several || picks.length + (words ? 1 : 0) === 1)
-      if (size(words) > WORDS) throw new TooLong()
-      const said = answerText(q, picks, words), shown = a.tries.at(-1)
-      // The same answer again changes nothing, unless it was refused.
-      if (shown && shown.state !== 'refused' && shown.said === said) return
-      entryOf(z, q, said, 've_' + '0'.repeat(26)) // Too long is said now, not after it was taken.
-      const t = { key: prefix(z, r.question) + randomUUID(), picks, words, said, state: 'held' }, skipped = a.skipped
-      a.tries.push(t)
-      a.skipped = false
-      keep(() => { a.tries.pop(); a.skipped = skipped })
-      void serial(() => deliver(z, r.question))
+      // The last one: First mate gets the answers. A later change goes when the owner sends it.
+      if (standing(current(voyage)) === 'no') owed.add(voyage)
+      changed()
+      follow()
     },
-    // Called after each read that reached the Engine: whatever isn't settled goes again.
-    resume() {
-      if (unsaved) note()
-      const due = quizzes.filter(z => pending(z) || !checked.has(z.id) || owed.has(z.id))
-      if (!due.length || resuming) return
-      resuming = true
-      return serial(async () => {
-        for (const z of due) {
-          if (z.fresh) try { await adopt(z) } catch { continue }
-          if (!checked.has(z.id)) try { await recheck(z) } catch { continue }
-          for (const i of z.answers.keys()) if (z.answers[i].tries.some(t => !settled(t))) await deliver(z, i)
-          if (owed.has(z.id) && talk?.running() && recorded(z)) { owed.delete(z.id); void send(z) }
-        }
-      }).finally(() => { resuming = false })
-    },
-    // Joins First mate's conversation. Until then nothing offers to ask for a quiz.
+    send: async voyage => { const z = current(voyage); return !!z && send(z) },
+    // Joins First mate's conversation.
     connect(conversation) { talk = conversation; changed() },
     // Asks First mate for a quiz, as the owner's own message. True once it went or waits its turn.
-    async startQuiz(voyage, sender) {
-      const at = here()
-      if (!talk || at?.slug !== voyage) return false
-      return talk.write(sender, `Quiz me on what you need to know before you plan “${at.title}”.${at.goal ? ` The goal: ${at.goal}` : ''}`, { voyage })
+    async startQuiz(voyage) {
+      const v = now()?.view.voyage
+      if (!talk?.asks() || v?.slug !== voyage) return false
+      return await talk.write(`Quiz me on what you need to know before you plan “${v.title}”.${v.goal ? ` The goal: ${v.goal}` : ''}`, { kind: 'Voyage', id: voyage, name: v.title }) === true
     },
-    // After each press: once the last question is answered or skipped, First mate gets the answers. A later
-    // change goes when the owner sends it. `again` is that press.
-    async finish(voyage, sender, again = false) {
-      const z = newest(voyage)
-      if (!z || !(standing(z) === 'no' || again)) return false
-      await busy
-      if (recorded(z)) return send(z, sender)
-      owed.add(z.id)
-      return false
+    // What First mate's own call to its tool shows in the conversation, once the Engine took it.
+    card(i) {
+      if (i.kind !== 'tool' || i.name !== TOOL || i.running || i.error || typeof i.input?.voyage !== 'string' || !Array.isArray(i.input.questions)) return
+      const { voyage, questions } = i.input, z = current(voyage), mine = z?.rows.filter(r => questions.some(q => q?.question === r.shown.question)) ?? []
+      return { voyage, questions: questions.length, ...(z ? { title: z.title, given: questions.length - mine.filter(r => !r.answer?.state).length } : {}) }
     },
-    // First mate finished a reply. One that ends in a quiz belongs to the Voyage it was asked for, and
-    // to none until the owner opens it when First mate brought it up itself.
-    replied(role, thread) {
-      const at = thread.findLastIndex(i => i.kind === 'role'), reply = thread[at]
-      const voyage = role === 'first-mate' && thread.slice(0, at).findLast(i => i.kind === 'you' && !i.queued && !i.unsent)?.about?.voyage
-      if (voyage && reply) this.place(voyage, reply)
-    },
-    // Gives the quiz that ends this reply to a Voyage.
-    place(voyage, reply) {
-      const id = this.offer(voyage, block(reply.text), reply.at)
-      if (id) reply.quiz = id
-      return !!id
-    },
-    // The owner's press on a quiz that had no Voyage.
-    claim(voyage, at) {
-      const reply = talk?.thread().find(i => i.kind === 'role' && !i.writing && !i.quiz && i.at === at)
-      return !!reply && here()?.slug === voyage && this.place(voyage, reply)
-    },
-    // A line of First mate's conversation as the page shows it: the words, and what the quiz block became.
-    shown(role, { quiz: id, about, ...i }) {
-      if (role !== 'first-mate' || i.kind !== 'role' || !i.text.includes('```q')) return i
-      const text = visible(i.text), z = quizzes.find(z => z.id === id)
-      if (i.writing || text === i.text) return { ...i, text }
-      if (z) return { ...i, text, quiz: { voyage: z.voyage, title: z.title, questions: z.questions.length, given: z.answers.filter(a => a.skipped || a.tries.length).length, newest: newest(z.voyage) === z } }
-      const asked = check(block(i.text)), at = here()
-      return { ...i, text, quiz: asked ? { questions: asked.length, ...(at ? { voyage: at.slug, title: at.title } : {}), claim: i.at } : { unread: true } }
-    },
-    moved: () => tell(),
-    // What First mate can plan from, once `done`: every question answered or skipped.
-    answers(voyage) {
-      const z = newest(voyage)
-      return z && { quiz: z.id, done: done(z), answers: z.questions.map((q, i) => {
-        const t = z.answers[i].tries.at(-1)
-        return { question: q.question, ...(t ? { answer: t.said, recorded: t.state === 'recorded' } : { skipped: !!z.answers[i].skipped }) }
-      }) }
-    },
-    // What the renderer shows on this Voyage. No keys and no journal ids.
+    moved: () => talk?.changed(),
+    // What the page shows on this Voyage. A new quiz is offered only when First mate has the tool to ask one.
     view(voyage) {
-      const z = newest(voyage)
-      if (!z) return talk ? { ask: true } : undefined
-      const told = standing(z)
-      return { ...(talk ? { ask: true } : {}), ...(told ? { told } : {}), id: z.id, questions: z.questions, answers: z.answers.map(({ skipped, tries }) => {
-        const t = tries.at(-1)
-        return t ? { said: t.said, picks: t.picks, words: t.words, state: t.state === 'recorded' || t.state === 'refused' ? t.state : 'waiting', ...(t.reason ? { reason: t.reason } : {}) }
-          : skipped ? { skipped: true } : null
-      }) }
+      const z = current(voyage), ask = talk?.asks() ? { ask: true } : undefined
+      if (!z) return ask
+      const how = standing(z)
+      return { ...ask, ...(how ? { told: how } : {}), id: z.id, questions: z.rows.map(r => r.shown), answers: z.rows.map(r => r.answer), covers: z.rows.flatMap(r => r.chain) }
     },
-    idle: () => busy,
   }
 }
 
-module.exports = { open, check, FORMAT, SOURCE }
+module.exports = { open, quizOf, TOOL }

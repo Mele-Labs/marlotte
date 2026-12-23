@@ -14,11 +14,7 @@ function hostedFiles(plan) { return profileFor(plan, false) }
 // This is separate from the CLI path and is never a fallback for it.
 function offlineWorkerFiles(plan) { return profileFor(plan, true) }
 
-// A conversation with no tools (talk). The program keeps its login and its provider. It can't read or
-// write the project, its copy, or anything of Marlotte's, and can't connect to the Engine.
-function talkFiles(plan) { return profileFor(plan, false, [plan.project, plan.worktree]) }
-
-function profileFor(plan, offline, talk) {
+function profileFor(plan, offline) {
   if (process.platform !== 'darwin') throw Error('Hosted filesystem unavailable')
   const { fleetHome, hostDir, locks, token, files, writeProtected } = plan
   const hidden = [fleetHome, hostDir, locks, ...(
@@ -36,18 +32,16 @@ function profileFor(plan, offline, talk) {
   const readable = files.map(f => f.file)
   if (offline) {
     if (readable.some(path => dirname(path) !== hostDir || path === token)) throw Error('Unsafe worker file')
-  } else if (!talk) readable.unshift(token)
-  if (talk) hidden.push(...talk)
+  } else readable.unshift(token)
   const profile = [
     '(version 1)',
     '(allow default)',
     '(deny ' + (offline ? 'file-read* ' : 'file-read-data ') + rules(hidden, 'subpath') + ')',
     ...(readable.length ? ['(allow file-read-data ' + rules(readable, 'literal') + ')'] : []),
     ...(offline ? ['(deny network-outbound)'] : []),
-    ...(talk ? ['(deny network-outbound ' + rules([fleetHome], 'subpath') + ')'] : []),
     '(deny file-write* ' + rules([...hidden, ...writeProtected], 'subpath') + ')',
   ].join('\n')
   return { binary: '/usr/bin/sandbox-exec', argv: [...args, '-p', profile, plan.binary, ...plan.argv] }
 }
 
-module.exports = { hostedFiles, offlineWorkerFiles, talkFiles }
+module.exports = { hostedFiles, offlineWorkerFiles }

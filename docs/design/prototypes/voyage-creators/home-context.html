@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Ship Home design specimen</title>
+<link rel="stylesheet" href="harbor.css">
+<style>
+/* ---- Ship Home. Everything under .ship-home is meant to move into the app. ----
+   Colours are the Midnight values from workspace/design/theme.css. The app already defines them,
+   so drop the first block when moving this over. */
+.ship-home {
+  --canvas: #101923; --window: #0d141c; --elevated: #1b2936; --selection: #263a46;
+  --divider: #293847; --control-border: #617382; --primary: #86cbbb; --on-primary: #0d141c;
+  --ink: #e3e9ee; --ink-2: #a4b6c4; --attention: #e3b47d; --focus: #8fa2f7;
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Helvetica Neue', sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Helvetica Neue', sans-serif;
+  --scale: 1;
+}
+.ship-home {
+  container: ship-home / inline-size;
+  background: var(--canvas);
+  color: var(--ink);
+  font: 400 calc(16px * var(--scale))/1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: anywhere;
+}
+.ship-home *, .ship-home *::before { box-sizing: border-box; }
+:where(.ship-home) :where(h1, h2, p, ul) { margin: 0; padding: 0; }
+:where(.ship-home) :where(ul) { list-style: none; }
+:where(.ship-home) :where(button) { font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.ship-home button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Ship bar */
+.ship-home__bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  min-height: 52px; padding: 4px 8px 4px 20px;
+  background: var(--window);
+}
+.ship-home__ship { font: 600 calc(17px * var(--scale))/1.3 var(--font-display); }
+.ship-home__quiet {
+  min-height: 44px; padding: 8px 12px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--primary); font-weight: 500;
+}
+
+/* Harbor: scenery only. It never carries a status. */
+.ship-home__harbor { position: relative; height: 150px; overflow: hidden; background: #1c4254; }
+.ship-home__harbor > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ship-home__harbor > .ml-harbor { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ship-home__harbor::after {
+  content: ''; position: absolute; inset: auto 0 0; height: 28px;
+  background: linear-gradient(transparent, var(--canvas));
+}
+
+.ship-home__body { display: grid; gap: 28px; padding: 16px 20px 36px; }
+
+/* The Mission leads the page */
+.ship-home__label { color: var(--ink-2); font-size: calc(14px * var(--scale)); line-height: 1.4; }
+.ship-home h1 {
+  margin-top: 2px;
+  font: 650 calc(28px * var(--scale))/1.2 var(--font-display);
+  letter-spacing: -.4px; text-wrap: balance;
+}
+.ship-home__outcome {
+  margin-top: 10px; max-width: 38ch;
+  font-size: calc(17px * var(--scale)); line-height: 1.5;
+}
+.ship-home__mission .ship-home__quiet { margin: 6px 0 -8px -12px; }
+.ship-home h2 {
+  margin-bottom: 10px;
+  font: 600 calc(17px * var(--scale))/1.4 var(--font-display);
+}
+
+/* Voyages: one large target each, a plain name and one sentence */
+.ship-home__voyages { display: grid; gap: 10px; }
+.ship-home__voyage {
+  display: grid; grid-template-columns: minmax(0, 1fr) 20px; align-items: center; gap: 14px;
+  width: 100%; min-height: 84px; padding: 14px 16px;
+  background: var(--elevated); border: 1px solid var(--divider); border-radius: 10px;
+}
+.ship-home__voyage strong { display: block; font-weight: 600; font-size: calc(17px * var(--scale)); line-height: 1.35; }
+.ship-home__voyage span span { display: block; margin-top: 3px; color: var(--ink-2); font-size: calc(15px * var(--scale)); line-height: 1.45; }
+.ship-home__go { width: 20px; height: 20px; flex: none; color: var(--primary); }
+
+/* Other Missions: lighter than Voyages, still full touch rows */
+.ship-home__missions { border-top: 1px solid var(--divider); }
+.ship-home__missions button {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  width: 100%; min-height: 50px; padding: 10px 16px 10px 0;
+  background: transparent; border: 0; border-bottom: 1px solid var(--divider);
+}
+
+/* Only drawn when there is something to say */
+.ship-home__need { padding: 16px; background: var(--elevated); border: 1px solid var(--attention); border-radius: 10px; }
+.ship-home__need h2 { margin-bottom: 4px; color: var(--attention); }
+.ship-home__need .ship-home__label, .ship-home__news .ship-home__label { margin-top: 6px; }
+.ship-home__primary {
+  min-height: 44px; margin-top: 14px; padding: 10px 18px; border: 0; border-radius: 6px;
+  background: var(--primary); color: var(--on-primary); font-weight: 600;
+}
+
+@media (hover: hover) {
+  .ship-home__voyage:hover { background: var(--selection); }
+  .ship-home__missions button:hover, .ship-home__quiet:hover { background: var(--elevated); }
+}
+.ship-home__voyage:active { background: var(--selection); }
+
+/* Wider windows keep one reading column and put the two Voyages side by side */
+@container ship-home (min-width: 700px) {
+  .ship-home__harbor { height: 220px; }
+  .ship-home__body { max-width: 824px; margin-inline: auto; padding-top: 24px; }
+  .ship-home__voyages { grid-template-columns: 1fr 1fr; }
+  .ship-home__voyage { height: 100%; }
+}
+
+/* ---- Specimen page only. Leave this behind. ---- */
+body { margin: 0; background: #070c11; color: #a4b6c4; font: 15px/1.5 -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif; }
+.spec { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 40px; padding: 32px 0; }
+.spec figure { margin: 0; width: min(390px, 100%); }
+.spec figcaption { padding: 0 20px 12px; }
+.spec figcaption b { display: block; color: #e3e9ee; }
+@media (min-width: 440px) { .spec .ship-home { border-radius: 20px; overflow: hidden; } }
+</style>
+</head>
+<body>
+<main class="spec">
+
+  <!-- 1. The usual Home -->
+  <figure>
+    <figcaption><b>Usual Home</b>Nothing is asked of you, so nothing extra is shown.</figcaption>
+    <div class="ship-home">
+      <header class="ship-home__bar">
+        <span class="ship-home__ship">Marlotte</span>
+        <button type="button" class="ship-home__quiet">Menu</button>
+      </header>
+
+      <!-- In the app, inline harbor.svg here and drop the img. The second drawing only adds moving water. -->
+      <div class="ship-home__harbor" aria-hidden="true">
+        <img src="harbor.svg" alt="">
+        <svg class="ml-harbor" viewBox="0 0 720 220" preserveAspectRatio="xMidYMid slice" fill="none" focusable="false">
+          <g class="ml-harbor__swell ml-harbor__swell--far" stroke="#ffe0ac" stroke-width="1.8" stroke-linecap="round" opacity=".6"><path d="M548 158h26m18 5h34m-70 6h30M300 160h24m30 5h30"/></g>
+          <g class="ml-harbor__swell ml-harbor__swell--mid" stroke="#8fbcc0" stroke-width="2.2" stroke-linecap="round" opacity=".55"><path d="M120 196c14-3 26-2 40 0m130 0c16-3 30-3 46 0m74-3c16-3 30-2 44 0m88 4c14-3 28-2 42 0"/></g>
+          <g class="ml-harbor__swell ml-harbor__swell--near" stroke="#6d9da6" stroke-width="3" stroke-linecap="round" opacity=".5"><path d="M160 206c22-5 44-4 64 0m116 0c24-5 46-4 70 0m90-1c22-5 42-4 62 0"/></g>
+        </svg>
+      </div>
+
+      <div class="ship-home__body">
+        <section class="ship-home__mission" aria-labelledby="home-mission">
+          <p class="ship-home__label">Mission</p>
+          <h1 id="home-mission">Work inside Marlotte</h1>
+          <p class="ship-home__outcome">Follow the crew’s work and make decisions about it without leaving the app.</p>
+          <button type="button" class="ship-home__quiet" data-mission="work-inside-marlotte">Open Mission</button>
+        </section>
+
+        <section aria-labelledby="home-voyages">
+          <h2 id="home-voyages">Voyages in this Mission</h2>
+          <ul class="ship-home__voyages">
+            <li><button type="button" class="ship-home__voyage" data-voyage-row data-slug="decide-in-the-desktop">
+              <span><strong>Review and decide in the app</strong><span>Answer the crew’s questions and accept their finished work.</span></span>
+              <svg class="ship-home__go" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 10h13M11.500 5l5 5-5 5"/></svg>
+            </button></li>
+            <li><button type="button" class="ship-home__voyage" data-voyage-row data-slug="crew-messaging">
+              <span><strong>Help the crew stay in touch</strong><span>Crew members message each other and pick up work when a message arrives.</span></span>
+              <svg class="ship-home__go" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 10h13M11.500 5l5 5-5 5"/></svg>
+            </button></li>
+          </ul>
+        </section>
+
+        <section aria-labelledby="home-missions">
+          <h2 id="home-missions">Other Missions</h2>
+          <ul class="ship-home__missions">
+            <li><button type="button" data-mission="interface"><span>Interface</span>
+              <svg class="ship-home__go" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 10h13M11.500 5l5 5-5 5"/></svg></button></li>
+            <li><button type="button" data-mission="material"><span>Material</span>
+              <svg class="ship-home__go" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 10h13M11.500 5l5 5-5 5"/></svg></button></li>
+            <li><button type="button" data-mission="planning"><span>Planning</span>
+              <svg class="ship-home__go" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 10h13M11.500 5l5 5-5 5"/></svg></button></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </figure>
+
+  <!-- 2. The two sections that appear only when the records call for them -->
+  <figure>
+    <figcaption><b>With a question and crew news</b>Example wording. Each section appears only when a record supports it, and says which Voyage or Mission it belongs to.</figcaption>
+    <div class="ship-home">
+      <header class="ship-home__bar">
+        <span class="ship-home__ship">Marlotte</span>
+        <button type="button" class="ship-home__quiet">Menu</button>
+      </header>
+      <div class="ship-home__harbor" aria-hidden="true">
+        <img src="harbor.svg" alt="">
+        <svg class="ml-harbor" viewBox="0 0 720 220" preserveAspectRatio="xMidYMid slice" fill="none" focusable="false">
+          <g class="ml-harbor__swell ml-harbor__swell--far" stroke="#ffe0ac" stroke-width="1.8" stroke-linecap="round" opacity=".6"><path d="M548 158h26m18 5h34m-70 6h30M300 160h24m30 5h30"/></g>
+          <g class="ml-harbor__swell ml-harbor__swell--mid" stroke="#8fbcc0" stroke-width="2.2" stroke-linecap="round" opacity=".55"><path d="M120 196c14-3 26-2 40 0m130 0c16-3 30-3 46 0m74-3c16-3 30-2 44 0m88 4c14-3 28-2 42 0"/></g>
+          <g class="ml-harbor__swell ml-harbor__swell--near" stroke="#6d9da6" stroke-width="3" stroke-linecap="round" opacity=".5"><path d="M160 206c22-5 44-4 64 0m116 0c24-5 46-4 70 0m90-1c22-5 42-4 62 0"/></g>
+        </svg>
+      </div>
+
+      <div class="ship-home__body">
+        <section class="ship-home__mission" aria-labelledby="asked-mission">
+          <p class="ship-home__label">Mission</p>
+          <h1 id="asked-mission">Work inside Marlotte</h1>
+          <p class="ship-home__outcome">Follow the crew’s work and make decisions about it without leaving the app.</p>
+          <button type="button" class="ship-home__quiet" data-mission="work-inside-marlotte">Open Mission</button>
+        </section>
+
+        <section class="ship-home__need" aria-labelledby="asked-need">
+          <h2 id="asked-need">The crew has a question for you</h2>
+          <p id="asked-question">Should you be able to send work back with a note?</p>
+          <p class="ship-home__label">For “Review and decide in the app”</p>
+          <button type="button" class="ship-home__primary" aria-describedby="asked-question">Answer</button>
+        </section>
+
+        <section aria-labelledby="asked-voyages">
+          <h2 id="asked-voyages">Voyages in this Mission</h2>
+          <ul class="ship-home__voyages">
+            <li><button type="button" class="ship-home__voyage" data-voyage-row data-slug="decide-in-the-desktop">
+              <span><strong>Review and decide in the app</strong><span>Answer the crew’s questions and accept their finished work.</span></span>
+              <svg class="ship-home__go" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 10h13M11.500 5l5 5-5 5"/></svg>
+            </button></li>
+            <li><button type="button" class="ship-home__voyage" data-voyage-row data-slug="crew-messaging">
+              <span><strong>Help the crew stay in touch</strong><span>Crew members message each other and pick up work when a message arrives.</span></span>
+              <svg class="ship-home__go" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 10h13M11.500 5l5 5-5 5"/></svg>
+            </button></li>
+          </ul>
+        </section>
+
+        <section class="ship-home__news" aria-labelledby="asked-news">
+          <h2 id="asked-news">From the crew</h2>
+          <p>The Engineer finished a draft of the new Mission page and asked for a review.</p>
+          <p class="ship-home__label">Part of the Mission “Work inside Marlotte”</p>
+        </section>
+
+        <section aria-labelledby="asked-missions">
+          <h2 id="asked-missions">Other Missions</h2>
+          <ul class="ship-home__missions">
+            <li><button type="button" data-mission="interface"><span>Interface</span>
+              <svg class="ship-home__go" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 10h13M11.500 5l5 5-5 5"/></svg></button></li>
+            <li><button type="button" data-mission="material"><span>Material</span>
+              <svg class="ship-home__go" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 10h13M11.500 5l5 5-5 5"/></svg></button></li>
+            <li><button type="button" data-mission="planning"><span>Planning</span>
+              <svg class="ship-home__go" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 10h13M11.500 5l5 5-5 5"/></svg></button></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </figure>
+
+</main>
+</body>
+</html>

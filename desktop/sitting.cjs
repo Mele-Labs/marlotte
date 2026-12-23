@@ -217,7 +217,9 @@ function open(binding, { read, changed }) {
     const x = all.find(y => y.id === t)
     if (!x || all.some(y => y.supersedes === t)) return { waits: false }
     if (action.input.kind === 'decision') {
-      if (x.kind !== 'decision' || x.body?.status !== 'requested' || !owner(x.body.waiting_on)) return { waits: false }
+      // A quiz answer can be changed, so the owner's own answer from this app can be answered again.
+      const theirs = x.body?.status === 'resolved' && x.caller === CALLER && x.body.source === SOURCE
+      if (x.kind !== 'decision' || !(theirs || (x.body?.status === 'requested' && owner(x.body.waiting_on)))) return { waits: false }
       const plan = planOf(x, all)
       return plan?.current === false ? { waits: false, reason: plan.missing ? 'plan_missing' : 'plan_replaced' } : { waits: true }
     }

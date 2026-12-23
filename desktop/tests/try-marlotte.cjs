@@ -129,6 +129,21 @@ test.beforeEach(async () => {
 test.afterEach(async () => { sweep(); await wait(500); eject() })
 const it = (what, body) => test(what, { timeout: 300_000 }, body)
 
+it('0. what was recorded in a Voyage, and a question still open in it, are there after a new build', async () => {
+  const record = (caller, key, input) => execFileSync(path.join(base, 'marlotte'), ['--json', '--caller', caller, 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', key, '--input', JSON.stringify({ voyage: 'reminders', level: 'recorded', ...input })],
+    { env: { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: path.join(base, 'fixture') } })
+  let app = await open()
+  record('person:owner', 'quiz-voyage', { kind: 'voyage', body: { title: 'Reminders', scope: 'ship', status: 'open' } })
+  record('agent:first-mate', 'quiz-question', { kind: 'decision', body: { question: 'Who should get a reminder?', options: ['Everyone', 'Only people who ask'], status: 'requested', waiting_on: 'owner' } })
+  await app.until(`document.querySelector('#home-continue')`)
+  await app.quit()
+  await does('stop'); await does('prepare')
+  app = await open()
+  await app.click('#home-continue')
+  await app.click('#open-quiz')
+  await app.until(`document.querySelector('#quiz-title')?.textContent === 'Who should get a reminder?'`)
+  await app.quit()
+})
 it('1. one command at a time, and a refused one says what is running and what to do', async () => {
   const preparing = start('prepare')
   await wait(400)
@@ -335,6 +350,30 @@ it('damaged copies do not stop a good store from opening', async () => {
   for (const copy of good()) fs.appendFileSync(path.join(copies, copy, 'fleet.sqlite'), 'x')
   me = await open(); assert.match(await me.rows(), /\bA\b/); assert.equal(await me.quit(), 0)
   assert.match(await does('copies'), /1 saved versions, 0 drafts/)
+})
+
+it('a conversation outlives a prepare, a lost folder and a restore', async () => {
+  // Written here as the app keeps it. Nothing is sent: these windows hold the owner's real program.
+  const file = path.join(base, 'fixture.crew-hosts/marlotte/first-mate.conversation.json')
+  const keep = (at, ...words) => fs.writeFileSync(file, JSON.stringify({ version: 1, at, thread: words.map(text => ({ at: new Date(at).toISOString(), kind: 'you', text })) }), { mode: 0o600 })
+  const shows = async () => {
+    const me = await open(), read = `window.offlineVoyage.crew.read().then(v => v.roles.find(r => r.name === 'first-mate')?.thread.map(i => i.text).join())`
+    await until('First mate is there', async () => await me.evaluate(read) !== undefined)
+    const out = await me.evaluate(read)
+    assert.equal(await me.quit(), 0)
+    return out
+  }
+  assert.equal(await shows(), '') // and nobody added First mate
+  keep(1000, 'One')
+  assert.equal(await shows(), 'One')
+  const early = good().at(-1)
+  keep(2000, 'One', 'Two')
+  await does('prepare')
+  assert.equal(await shows(), 'One,Two')
+  fs.rmSync(base, { recursive: true })
+  assert.equal(await shows(), 'One,Two')
+  await does('restore', early)
+  assert.equal(await shows(), 'One')
 })
 
 it('restore puts an earlier copy back, and what was there stays in copies', async () => {

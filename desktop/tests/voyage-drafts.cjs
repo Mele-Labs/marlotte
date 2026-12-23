@@ -1,0 +1,53 @@
+'use strict'
+// node --test desktop/tests/voyage-drafts.cjs. The owner's unsent words on a Voyage, kept on this Mac.
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs'), os = require('node:os'), { join } = require('node:path')
+const { open } = require('../voyage-drafts.cjs')
+
+const words = { fields: { 'answer-ve_7-text': 'Two', 'answer-ve_8-1': true } }
+const place = t => {
+  const dir = fs.mkdtempSync(join(os.tmpdir(), 'voyage-drafts-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  return { dir, folder: join(dir, 'voyage-drafts-v1'), file: join(dir, 'voyage-drafts-v1/drafts.json') }
+}
+
+test('what was kept is there when the app opens again, readable only by its owner', t => {
+  const { dir, folder, file } = place(t)
+  assert.deepEqual(open(dir).read(), { fields: {} })
+  assert.equal(open(dir).keep(words), true)
+  assert.deepEqual(open(dir).read(), words)
+  assert.equal(fs.statSync(folder).mode & 0o777, 0o700)
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+  assert.deepEqual(fs.readdirSync(folder), ['drafts.json'])
+})
+test('anything but drafts is refused, and leaves what was kept', t => {
+  const { dir } = place(t), d = open(dir)
+  d.keep(words)
+  for (const bad of [null, [], {}, { ...words, more: 1 }, { ...words, fields: { a: 1 } },
+    { ...words, fields: { a: 'x'.repeat(4 * 1024 * 1024) } }]) assert.equal(d.keep(bad), false)
+  assert.deepEqual(d.read(), words)
+})
+test('a file that can\'t be read is an error, never an empty start', t => {
+  const { dir, file } = place(t)
+  open(dir).keep(words)
+  fs.writeFileSync(file, '{"at":1,"fields"')
+  assert.throws(() => open(dir).read())
+})
+test('a folder that can\'t be written says so', t => {
+  const { dir, folder } = place(t)
+  open(dir).keep(words)
+  fs.chmodSync(folder, 0o500)
+  try { assert.equal(open(dir).keep({ fields: {} }), false) } finally { fs.chmodSync(folder, 0o700) }
+  assert.deepEqual(open(dir).read(), words)
+})
+test('scripts/try-marlotte carries them to the next build', t => {
+  const { dir } = place(t), host = join(dir, 'fixture.crew-hosts/marlotte')
+  fs.mkdirSync(host, { recursive: true, mode: 0o700 })
+  open(host).keep(words)
+  // Its own list of what to copy, and its own reading of it.
+  const script = fs.readFileSync(join(__dirname, '../../scripts/try-marlotte'), 'utf8')
+  const names = script.match(/^const names = .*$/m)[0], writing = script.match(/^const WRITING = \[[\s\S]*?^\]$/m)[0], beside = script.match(/^const beside = [\s\S]*?\]\)\)\)$/m)[0]
+  const found = new Function('fs', 'path', 'SHIP', 'from', `${names}\n${writing}\n${beside}\nreturn beside(from)`)(fs, require('node:path'), 'marlotte', dir)
+  assert.deepEqual(Object.keys(found), ['fixture.crew-hosts/marlotte/voyage-drafts-v1/drafts.json'])
+})

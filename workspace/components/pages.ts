@@ -1,6 +1,7 @@
 import { escape as e, icon } from '../design/ui'
 import { readBlock, type ListedPage, type PageFound, type PageList, type PageSaid, type PageTrouble, type PageVersion } from '../application/page-editor'
 import { when } from './journal'
+import { emptyPlace } from './life'
 
 // The Pages list, the words for where a Page stands, and two versions side by side.
 // Markup and copy only. A title or text is always escaped, never read as markup.
@@ -74,7 +75,7 @@ export function homePagesHTML(list: PageList | undefined, lead: boolean): string
   const rows = pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, []).slice(0, 5)
   if (!lead && !rows.length) return ''
   const told = lead ? listTold(list, rows.length).join(' ') : ''
-  return '<h2 id="home-pages">Pages</h2>' + (told ? `<p role="status">${told}</p>` : '')
+  return '<h2 id="home-pages">Pages</h2>' + (lead && list?.state === 'ok' && !rows.length ? emptyPlace('pages') : '') + (told ? `<p role="status">${told}</p>` : '')
     + (rows.length ? `<ul data-page-list>${pageRowsHTML(rows)}</ul>` : '')
     + (lead ? '<button type="button" class="primary" id="home-new-page" data-new-page>New Page</button>' : '')
 }
