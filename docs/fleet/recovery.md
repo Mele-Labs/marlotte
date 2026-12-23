@@ -306,6 +306,8 @@ The command tests are `store::upgrade` in `marlotte-engine` and `tests/upgrade.r
 4. It writes `H/upgrade/<at>/manifest.json`: the schemas it goes from and to, the backup's SHA-256, and each table's rows, largest rowid and hash.
 5. It migrates under the Engine's own rules: one transaction, the usual copy in `backups/`, and a refusal that leaves the old schema. Run it again once the cause is fixed; it proves a new backup.
 
+When it finishes it prints the backup, and the exact command that goes back, with this build's own path. If that build's files move, run the same command from their new place.
+
 On a store already at the build's schema it says so and backs nothing up. The crew build still reconciles the private owner credential. A failure in that step can happen after the schema transaction has committed. Correct the reported problem and run the same upgrade again.
 
 If the upgrade is stopped partway, run it again. It makes a new `H/upgrade/<at>`. A folder there with no complete `manifest.json` belongs to a run that never reached the migration, and `rollback` refuses it. The new run ignores it.
@@ -314,7 +316,7 @@ If the upgrade is stopped partway, run it again. It makes a new `H/upgrade/<at>`
 
 Before a rollback, turn off any login item that runs a build at the newer schema on `H`, such as a crew-messaging pilot build, and keep it off until the older build runs there. Stopping the Engine is not enough: launchd starts it again. A pilot Engine that starts on `H` after the rollback refuses the store and stays down, so nothing runs on the home until the older build does. The commands for the everyday home's item are in [2. Stop the Engine](#2-stop-the-engine), under the authorization in [Whose home is it](#whose-home-is-it).
 
-Run it with the newer build's `marlotte-fleetd`, the one that did the upgrade. The older build has no `rollback` that knows the newer schema.
+**Run it with the newer build's `marlotte-fleetd`, the one that did the upgrade. Never use the older build's.** `upgrade` prints the whole command, with that build's path, when it finishes: keep it. An older crew build such as `882a95a` has a `rollback` too, and it accepts a store at 9: it takes it back to 8 and reports success, but it leaves the files of later reports in `H/reports`, where the older Engine deletes them as it gives their numbers out again. Stopped partway, it can also leave the home with no store. This build cannot make the older one refuse. If the older one was already used, see [After an older build's rollback](#after-an-older-builds-rollback) before any Engine runs on `H`.
 
 1. It refuses a backup with no `manifest.json` beside it in `H/upgrade/`, or whose SHA-256 is not the one recorded. It also refuses, before it opens the backup, when `store.backup-journal` or `store.backup-wal` is beside it: SQLite would apply that file to the backup and could empty it. Move the file the message names to a folder where you will keep it, leave `store.backup` where it is, and run the rollback again.
 2. It writes to `DIR`, which must be new or empty, one `<table>.jsonl` per table with every row the backup does not hold, new or changed, as JSON objects. A table the backup lacks, and `settings`, go whole. For each table both hold, `<table>.removed.jsonl` lists every backup row the store no longer holds, such as a row retention deleted: those rows come back with the backup, and it prints how many. `DIR/manifest.json` records each file's rows and SHA-256. It reads the export back and checks every file. Any failure removes the export and leaves the store as it was.
@@ -325,17 +327,31 @@ Run it with the newer build's `marlotte-fleetd`, the one that did the upgrade. T
 
 Before it changes anything it refuses, and says which path is in the way, when it could not move the report files safely:
 
+- `DIR` is inside `H/reports` or `H/upgrade/<at>/reports`, so the export could move with the report files.
 - `H/upgrade/<at>/reports` already exists and no rollback made it, or it already holds a folder with the same number.
 - `H/reports`, one of the folders to move, or the place they go is a symbolic link.
 - They are on different disks, so a folder could not be moved in one step.
 
 **If it is stopped at any point, run the same command again**, with the same `DIR`. It finishes, or says that the rollback already finished and changes nothing. Until the export is whole it is in `DIR.partial-<at>`, which the next run replaces. If the store changed between the two runs, because an Engine ran, the next run writes a new export to `DIR` and keeps the first as `DIR.earlier-<time>`. There is one exception: when the message says the backup could not be staged, use the `--export` it names.
 
+A refusal also leaves the log a killed Engine left (`H/fleet.sqlite-wal`) as it was. The rollback folds it into the store only when it is about to replace the store, so the export and the kept store hold what was in it.
+
 If you decide not to finish a stopped rollback, look for `H/upgrade/<at>/reports`. When `H/fleet.sqlite` is still at the newer schema, move the folders in it back to `H/reports` before you start the newer Engine, or those reports show without their files.
 
-An older `rollback` could stop with no store in the home. This build finishes that too. If an Engine started on the home in that window and made a store, of either schema, it exports what that store holds to `DIR/made-during-rollback-<at>`, keeps it at `H/upgrade/<at>/store.made-during-rollback-<at>`, and then finishes. An older `rollback` also left the files of later reports in `H/reports`. If the older Engine has not run since, running the command again with this build moves them.
-
 If the rollback already finished, it checks that the store is still the backup and the export still checks out; if the store changed since, it refuses and names the first difference.
+
+### After an older build's rollback
+
+Start no Engine on `H`. Run the same rollback again with the newer build, with the same `DIR`. What it does depends on how far the older one got:
+
+| What it finds | What it does | Which report files may be wrong |
+|---|---|---|
+| The older rollback finished, and no Engine wrote since | Moves the files of later reports out of `H/reports` | None |
+| It finished, and the older Engine has written since | Refuses, because the store is no longer the backup, and changes nothing | It names the later reports whose numbers were used again, and the folders still in `H/reports` that the next reports will delete. Move those folders to a folder where you will keep them |
+| It stopped with no store in the home | Finishes | It warns about every report. No Engine is known to have run, so they are probably right |
+| It stopped so, and an Engine then started and made a store, of either schema | Exports what that store holds to `DIR/made-during-rollback-<at>`, keeps it at `H/upgrade/<at>/store.made-during-rollback-<at>`, and finishes | It warns about reports 1 to the last one that store made. That Engine numbered its reports from 1 and cleared each number's folder first, including those of reports from before the upgrade |
+
+The reports' text is right in every case: only attached files are affected. Open each report it names and check its files. A deleted file is not in the export or the backup. Finishing loses nothing more, so the rollback finishes and exits 0 with the warning. Read what it prints, not only its exit code.
 
 ### What leaves the live store
 
@@ -360,8 +376,22 @@ Moving report files takes no space. Nothing prunes `upgrade/` or `backups/`.
 
 ### From 9 back to 8
 
-1. Turn off any login item that runs the newer build on `H`, quit the app, and stop the Engine ([step 2](#2-stop-the-engine)).
-2. With the newer build: `marlotte-fleetd rollback --home H --to H/upgrade/<at>/store.backup --export DIR`. Keep what it prints.
+Set `MARLOTTE_FLEET_HOME` in every shell you use here, as each block does. Unset, `marlotte` and `marlotte-fleetd` use the everyday home. `rollback` and `upgrade` use only the `--home` they are given.
+
+1. Turn off any login item that runs the newer build on `H`, quit the app, and quit every `marlotte events follow`: one that finds no Engine can start one, and its cursor is wrong after a rollback. Then stop the Engine with the newer build's `marlotte`, or as in [step 2](#2-stop-the-engine):
+
+   ```sh
+   export MARLOTTE_FLEET_HOME=/path/to/home
+   /path/to/newer/marlotte engine stop
+   ```
+
+2. Run the rollback command that `upgrade` printed. It has this form, with the newer build's `marlotte-fleetd`. Keep what it prints, and read any `WARNING`.
+
+   ```sh
+   export MARLOTTE_FLEET_HOME=/path/to/home
+   /path/to/newer/marlotte-fleetd rollback --home "$MARLOTTE_FLEET_HOME" --to "$MARLOTTE_FLEET_HOME/upgrade/<at>/store.backup" --export /path/to/new/folder
+   ```
+
 3. Start only the older crew build on `H`, one that knows schema 8, such as `882a95a`. Use its own `marlotte`, which starts the `marlotte-fleetd` beside it. The steps for `c1877de` and `build-22` above are for schema 2: those builds refuse a store at 8. From source, build it in a worktree of its own with the crew setting:
 
    ```sh
@@ -370,7 +400,23 @@ Moving report files takes no space. Nothing prunes `upgrade/` or `backups/`.
    RUSTFLAGS="--cfg crew_messaging" scripts/heavy cargo build --release -p marlotte-engined -p marlotte-cli
    ```
 
-4. Check it: `marlotte engine status` shows the Engine running on `H`, with schema 8 on its Build line (a source build has no Build line), and a report from before the upgrade opens with its files.
+4. Check it, from that worktree. The Home line must name `H`, and the Build line must end in `schema 8`. A build from source has a Build line too: it reads `dev dev, commit dev, schema 8`, so it does not say which commit runs. Then open a report from before the upgrade and check that its files are there.
+
+   ```sh
+   export MARLOTTE_FLEET_HOME=/path/to/home
+   target/release/marlotte engine status
+   ```
+
+**Upgrading again.** Quit the app and every `marlotte events follow`, stop the older Engine with its own `marlotte`, and run `upgrade` with the newer build:
+
+```sh
+export MARLOTTE_FLEET_HOME=/path/to/home
+/path/to/older/marlotte engine stop
+/path/to/newer/marlotte-fleetd upgrade --home "$MARLOTTE_FLEET_HOME"
+/path/to/newer/marlotte engine status
+```
+
+It makes a new `H/upgrade/<at>` with a new backup and prints a new rollback command. Use that one from then on: an earlier `<at>` is refused while the store is at 9. The Build line then ends in `schema 9`. What was recorded at 9 before the rollback does not come back: it stays in that export and that `store.post-upgrade`. Follow events again from a fresh read.
 
 The crew build keeps the owner's credential in `H/private/owner.token` (0600), in a directory accessible only to the owner (0700). Use the real home directory. A linked home is refused before acquiring a lock. Only the app's main process presents the owner credential. Crew commands require role bindings except for the initial claim.
 
