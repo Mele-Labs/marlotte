@@ -57,8 +57,6 @@ export type Sitting = {
   reason?: string
   // Unchecked for good: the journal is too long to check, so it won't be tried again.
   final?: boolean
-  // How it ended isn't on this Mac's disk yet. The host tries again on each poll.
-  unsaved?: boolean
   // When an answer was found stale.
   at?: string
   // The decision as it was shown when answered, so its card keeps its shape once it leaves the open list.
@@ -759,16 +757,13 @@ function outcome(p: Sitting, key: string, quote = true, newer = false, again = f
       : '<strong>Not recorded yet.</strong> ' + (p.reason === 'unsaved' ? 'This Mac couldn’t save your answer. Marlotte will try again.' : 'Couldn’t check that it’s still open. It will be tried again.'),
     recorded: '<strong>Recorded.</strong>' + (back ? ' This doesn’t start the work again.' : ''),
     // Cut off by a stop and not in the journal. The Engine may have refused it, so only the owner sends it again.
-    refused: p.reason === 'interrupted' ? '<strong>Not recorded.</strong> Marlotte stopped before it could save what became of this. Try again if you still mean it.'
-      : '<strong>Not recorded.</strong> The Engine refused it' + (refusal.get(p.reason ?? '') ?? '.'),
+    refused: p.reason === 'interrupted' ? '<strong>Not recorded.</strong> Marlotte closed before this finished. Try again if you still mean it.'
+      : '<strong>Not recorded.</strong> The Engine refused it' + (refusal.get(p.reason ?? '') ?? '. Try again if you still mean it.'),
     stale: '<strong>Not recorded.</strong> ' + (newer ? 'A newer result arrived first.'
       : again ? accept ? 'Accept it again if you still mean it.' : p.reason === 'plan_missing' ? 'Its plan is back in this journal. You can answer again.' : 'The plan changed, then changed back. You can answer again.'
       : (accept || back ? 'This was already accepted or sent back, or is no longer open.' : 'This was already answered elsewhere.')),
   }[p.state]
-  // How it ended is known but not yet saved. What is saved again is that, never the answer sent again.
-  const kept = !p.unsaved ? '' : p.state === 'refused' ? ' This Mac hasn’t saved that yet. Marlotte won’t send it again unless you do.'
-    : p.state === 'stale' || p.final ? ' This Mac hasn’t saved that yet.' : ''
-  return `<p data-sitting-state="${p.state}"${p.final ? ' data-final' : ''} role="status" tabindex="-1">${(over?.text ?? text) + kept}</p>
+  return `<p data-sitting-state="${p.state}"${p.final ? ' data-final' : ''} role="status" tabindex="-1">${over?.text ?? text}</p>
     ${quote && over?.more ? over.more : ''}${quote && p.kind === 'decision' && p.state === 'stale' ? unsent : ''}${quote ? quoted((p.state !== 'recorded' ? '' : accept ? 'Accepted: ' : back ? 'Sent back: ' : '') + said, p.said, key) : ''}`
 }
 

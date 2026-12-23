@@ -153,35 +153,36 @@ function open(binding, { read, changed }) {
     if (binding.crew) require('./crew-state.cjs').verify({ ...binding.crew, home: binding.home, repo: binding.repo, state: binding.state })
   }
   check()
-  // How a try ended, when that couldn't be written down. Any later write takes it along.
-  const unsaved = new Set()
+  // Whether the file may differ from what is kept here, because a write failed. Any later write puts it right.
+  let unsaved = false
   const save = actions => {
     check()
     records.writeJson(file, { version: 1, actions })
-    unsaved.clear()
+    unsaved = false
   }
   // Sent, and may still reach the journal though it no longer counts: found stale, or cut off by a stop.
   const late = a => a.tried && (a.state === 'stale' || a.reason === 'interrupted')
-  // An action that was being sent when the app stopped has an unknown outcome. The Engine may even have
-  // refused it, and that not have been written down, so it is only looked up, never sent again by itself.
+  // Nothing found `sending` at the start is sent by itself: the press may never have been taken, or the send
+  // may have landed or been refused, and that not been written down. It is looked up, then shown as not recorded.
   // It stays `sending` on disk until it has been looked up, however often the app stops before that.
   const cut = new WeakSet(), stopped = a => a.state === 'sending' && cut.has(a)
-  // One already recorded, refused or stale was shown; it is not kept, unless it was sent
-  // and a newer answer to the same question, still to go, must look it up first.
+  // What isn't settled is kept over a restart, with the owner's words. A stale one that may still land is kept
+  // only for an action on the same target that must look it up first.
   let actions = []
   try {
     const stored = records.readJson(file)
     need(stored.version === 1 && Array.isArray(stored.actions))
-    const kept = a => ['sending', 'unknown', 'held', 'unchecked'].includes(a.state)
+    const kept = a => !['recorded', 'stale'].includes(a.state)
     actions = stored.actions.filter(a => kept(a) || (late(a) && stored.actions.some(b => b.target === a.target && kept(b))))
-      .map(a => ({ ...a, input: permitted(a.input), state: a.state === 'sending' && !a.tried ? 'unknown' : a.state,
+      .map(a => ({ ...a, input: permitted(a.input), ...(a.state === 'sending' ? { tried: true } : {}),
         // A send-back names its handback. An accept written down before the shown handback was kept has none, so it can only be stale.
         ...(a.input?.kind === 'return' ? { handback: a.input.body.handback } : {}) }))
   } catch (e) { if (e.code !== 'ENOENT') throw e }
   for (const a of actions) if (a.state === 'sending') cut.add(a)
   save(actions)
   let busy = Promise.resolve(), looking
-  const looked = new WeakMap()
+  // How often each was looked up, and the journal, by its newest entry, that each was last checked against.
+  const looked = new WeakMap(), checked = new WeakMap()
 
   // Written down first, in one write, so a write that fails changes nothing here.
   const write = changes => {
@@ -195,7 +196,8 @@ function open(binding, { read, changed }) {
   // kept and shown from memory, and written on a later poll or with the next change.
   const end = (...changes) => {
     try { write(changes) } catch {
-      for (const [a, change] of changes) unsaved.add(Object.assign(a, change, { at: new Date().toISOString() }))
+      unsaved = true
+      for (const [a, change] of changes) Object.assign(a, change, { at: new Date().toISOString() })
       for (const [a] of changes) changed(a.state)
     }
   }
@@ -235,21 +237,40 @@ function open(binding, { read, changed }) {
     return found
   }
 
-  // The changes when a late answer reached the journal after all. Any other to the same question, `newer` too, then comes second.
+  // The changes when an answer is in the journal. Any other to the same question, `newer` too, then comes second.
   function landed(action, entry, newer) {
     return [...actions.filter(x => x !== action && x.target === action.target && (x === newer || x.state === 'stale' || late(x)))
       .map(a => [a, { state: 'stale', reason: 'earlier_recorded' }]),
     [action, { state: 'recorded', reason: undefined, entry: entry.id, seq: entry.seq }]]
   }
 
-  // An answer that may still reach the journal late is only looked up, never
-  // sent again, and only so often. It waits outside the queue, so it never holds up a press.
-  async function look() {
-    for (const a of actions.filter(x => late(x) && (looked.get(x) ?? 0) < LOOKUPS)) {
-      const entry = await reconcile(a).catch(() => undefined)
-      if (!entry) looked.set(a, (looked.get(a) ?? 0) + 1)
-      // Found but not written down, it stays as it was and is found again.
-      else if (actions.includes(a)) try { write(landed(a, entry)) } catch {}
+  // Shown as not recorded, while the journal shown no longer has its target open: its own send may have landed.
+  const settling = (a, view) => {
+    if (!(a.state === 'refused' || (late(a) && a.reason?.startsWith('plan_'))) || a.input.voyage !== view?.voyage?.slug) return false
+    if (a.input.kind === 'decision') return !view.decisions.some(d => d.entry === a.target && owner(d.waiting))
+    const x = answerable(view, a.target)
+    return !x?.handback || !!x.accepted || !!x.handback.returned || x.handback.entry !== a.handback
+  }
+
+  // An answer that may still reach the journal late is only looked up, never sent again, and only so often,
+  // then once more when its target is settled. One the journal doesn't have then was settled by someone else.
+  // It waits outside the queue, so it never holds up a press.
+  async function look(view) {
+    for (const a of actions.filter(x => late(x) || x.state === 'refused')) {
+      const due = settling(a, view) && checked.get(a) !== view.voyage.through
+      const n = looked.get(a) ?? 0
+      if (!due && !(late(a) && n < LOOKUPS)) continue
+      looked.set(a, n + 1)
+      try {
+        // The brief may leave out a question that is still open, so the whole journal says. One too long to read can't.
+        const gone = due && await current(a).then(c => !c.waits && !c.reason, e => { if (!(e instanceof Unreadable)) throw e })
+        const entry = a.tried && await reconcile(a)
+        if (!actions.includes(a)) continue
+        // Found but not written down, it stays as it was and is found again.
+        if (entry) { write(landed(a, entry)); continue }
+        if (due) checked.set(a, view.voyage.through)
+        if (gone && a.state === 'refused') end([a, { state: 'stale', reason: undefined }])
+      } catch {}
     }
   }
 
@@ -264,7 +285,7 @@ function open(binding, { read, changed }) {
         const found = await reconcile(action)
         if (found) {
           sent = true
-          return update(action, { state: 'recorded', reason: undefined, entry: found.id, seq: found.seq })
+          return write(landed(action, found))
         }
         if (stopped(action)) return update(action, { state: 'refused', reason: 'interrupted' })
       }
@@ -281,7 +302,7 @@ function open(binding, { read, changed }) {
       sent = true
       const result = await call(binding, 'voyage.record', action.input, action.key)
       need(id(result.id) && Number.isSafeInteger(result.seq))
-      update(action, { state: 'recorded', entry: result.id, seq: result.seq })
+      write(landed(action, result))
     } catch (e) {
       if (stopped(action)) return
       // Not sent this time. An unknown outcome stays unknown until its key is
@@ -293,9 +314,8 @@ function open(binding, { read, changed }) {
       // Answered elsewhere between the check and the send: the Engine's own check says so.
       // A return also meets an acceptance, or a corrected handback, recorded in between.
       // Refused, it can't reach the journal late, so it no longer counts as sent.
-      else if (e instanceof Refusal && (e.code === 'already_superseded' || (action.input.kind === 'return' &&
-        (e.code === 'already_accepted' || (e.code === 'bad_input' && e.field === 'body.handback'))))) end([action, { state: 'stale', tried: undefined }])
-      else if (e instanceof Refusal) end([action, { state: 'refused', reason: e.code }])
+      else if (e instanceof Refusal) end([action, { tried: undefined, ...(e.code === 'already_superseded' || (action.input.kind === 'return' &&
+        (e.code === 'already_accepted' || (e.code === 'bad_input' && e.field === 'body.handback'))) ? { state: 'stale' } : { state: 'refused', reason: e.code }) }])
       else end([action, { state: 'unknown' }])
     }
   }
@@ -342,37 +362,37 @@ function open(binding, { read, changed }) {
       // Written down, with its key, before anything is sent.
       // An earlier answer that was sent stays, to be looked up before this one goes.
       const kept = actions.filter(a => a.target !== r.target || (late(a) && (r.action === 'answer' || a.state === 'refused')))
-      const action = { key: 'desktop-' + randomUUID(), target: r.target, input, state: 'sending', at: new Date().toISOString(),
+      // The same words again go under the same key, so the Engine records them once even if the first send lands in between.
+      const same = kept.find(a => a.target === r.target && JSON.stringify(a.input) === JSON.stringify(input))
+      const next = kept.filter(a => a !== same)
+      const action = { key: same?.key ?? 'desktop-' + randomUUID(), target: r.target, input, state: 'sending', at: new Date().toISOString(), ...(same ? { tried: true } : {}),
         ...(shown ? { shown } : {}), ...(handback ? { handback } : {}) }
       // A write can fail once it is on disk. It is taken back, so an answer said to be unsaved isn't found there later.
-      try { save([...kept, action]) } catch { try { save(actions) } catch {} throw new Unsaved() }
-      actions = [...kept, action]
+      try { save([...next, action]) } catch { try { save(actions) } catch { unsaved = true } throw new Unsaved() }
+      actions = [...next, action]
       changed()
       void serial(() => deliver(action))
       return action.key
     },
-    // An outcome that couldn't be written down, tried again once a poll, whether or not the Engine answers.
-    keep() {
-      if (!unsaved.size) return
-      try { save(actions) } catch { return }
-      changed()
-    },
+    // A write that failed, tried again once a poll, whether or not the Engine answers.
+    keep() { if (unsaved) try { save(actions) } catch {} },
     // Held, unknown and unchecked actions go again once the Engine answers, each looked up first.
     // One whose journal is too long to check never can be, so it isn't.
-    resume() {
+    resume(view) {
       const sent = serial(async () => {
         for (const a of actions.filter(x => (['held', 'unknown', 'unchecked'].includes(x.state) && !x.final) || stopped(x))) await deliver(a)
       })
-      return looking ??= sent.then(look).finally(() => { looking = undefined })
+      return looking ??= sent.then(() => look(view)).finally(() => { looking = undefined })
     },
     idle: () => Promise.all([busy, looking]),
-    // What the renderer shows, for one Voyage.
-    view(voyage) {
-      return Object.fromEntries(actions.filter(a => a.input.voyage === voyage).map(a => [a.target, {
-        state: stopped(a) ? 'unknown' : a.state, kind: a.input.kind,
+    // What the renderer shows beside `view`, the journal read of one Voyage. Not recorded is never said
+    // of a send that journal may hold, until it has been looked up.
+    view(view) {
+      return Object.fromEntries(actions.filter(a => a.input.voyage === view.voyage.slug).map(a => [a.target, {
+        state: stopped(a) || (a.tried && settling(a, view) && !checked.has(a)) ? 'unknown' : a.state, kind: a.input.kind,
         said: { decision: a.input.body.resolution, acceptance: a.input.body.judgment, return: a.input.body.reason }[a.input.kind],
         ...(a.handback ? { handback: a.handback } : {}),
-        question: a.input.body.question, ...(a.reason ? { reason: a.reason } : {}), ...(a.final ? { final: true } : {}), ...(unsaved.has(a) ? { unsaved: true } : {}), ...(a.state === 'stale' ? { at: a.at } : {}), ...(a.shown ? { decision: a.shown } : {}),
+        question: a.input.body.question, ...(a.reason ? { reason: a.reason } : {}), ...(a.final ? { final: true } : {}), ...(a.state === 'stale' ? { at: a.at } : {}), ...(a.shown ? { decision: a.shown } : {}),
       }]))
     },
   }
