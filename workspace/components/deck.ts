@@ -14,7 +14,8 @@ const status = (s: string) => statusText.get(s) ?? `Unknown (${s})`
 
 // Who wrote something, by name. The raw entry has it as it was written.
 export function called(caller: string): string {
-  const id = caller.slice(caller.indexOf(':') + 1)
+  // A role bound to its Ship is `agent:first-mate@ship`.
+  const id = caller.slice(caller.indexOf(':') + 1).replace(/@.*$/, '')
   return caller === 'owner' || caller.startsWith('person:') ? 'You' : person(id)
 }
 
@@ -142,7 +143,7 @@ export function concerning(all: Entry[], kind: string, id: string): Entry[] {
   for (const e of all) {
     const b = e.body
     if (kind === 'step' ? b.step === id || planned(e).some(s => s.id === id)
-      : kind === 'role' ? e.caller.endsWith(':' + id) || (b.holder as { role?: string } | undefined)?.role === id || planned(e).some(s => (s as Planned & { role?: string }).role === id) || b.run_by === id || b.accepted_by === id || b.from === id
+      : kind === 'role' ? e.caller.replace(/@.*$/, '').endsWith(':' + id) || (b.holder as { role?: string } | undefined)?.role === id || planned(e).some(s => (s as Planned & { role?: string }).role === id) || b.run_by === id || b.accepted_by === id || b.from === id
         : e.id === id) found.add(e)
   }
   // A plan names every step, so what names a plan isn't about this one.
