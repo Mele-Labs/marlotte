@@ -15,6 +15,7 @@ import {
   type PageVersion,
 } from '../application/page-editor'
 import { rove } from '../components/rail'
+import { icon } from '../design/ui'
 import { element, tooLong, writer, type Editing, type Step } from './page-writer'
 import { backHTML, conflictHTML, discardAsk, isGone, listTold, LOOKING, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
 const button = (name: string, run: () => void) => {
@@ -491,6 +492,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         refreshStatus()
       })
     })
+    drop.dataset.discardDraft = ''
     let looking = 0, agreed: number | true = true
     const question = element('span')
     question.id = 'discard-question'
@@ -740,7 +742,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     const box = pane.querySelector<HTMLElement>('[data-page-list]')
     if (!box) return
     const held = [...live.values()].filter((w) => dirty(w) || w.sending).map((w) => ({ id: w.id, page: w.page, title: w.doc.title, pending: w.pending && !w.sending,
-      note: w.sending ? 'Saving…' : w.failed ? 'Not saved' : onMac(w) ? 'Draft on this Mac' : KEEPING }))
+      note: w.failed ? 'Not saved' : undefined }))
     const rows = pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, held)
     const html = pageRowsHTML(rows)
     if (box.innerHTML !== html) {
@@ -761,8 +763,9 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     h1.tabIndex = -1
     const head = element('div')
     head.dataset.pagesBar = ''
-    const make = button('New Page', () => void create())
+    const make = button('', () => void create())
     make.dataset.newPage = ''
+    make.innerHTML = icon('plus') + '<span>New Page</span>'
     head.append(h1, make)
     const said = element('p')
     said.setAttribute('role', 'status')
@@ -901,7 +904,9 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   window.addEventListener('blur', () => { if (shown && timer) void now(shown) })
   window.addEventListener('focus', () => { if (!pane.hidden && !shown) void refresh() })
   return {
-    create, openPage, undo,
+    create, openPage, openDraft, undo,
+    // The Page on screen.
+    at: () => shown && { id: shown.id, page: shown.page },
     // Nothing typed after the last keep can be lost to a quit.
     async close() {
       pane.inert = true

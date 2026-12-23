@@ -1842,14 +1842,14 @@ export function voyageState(v: { status: string; started?: boolean }): string {
 // no words beyond its title, and the empty slot keeps the titles aligned.
 // The rail shows a cut-off title whole on hover and focus (attachRailTitles).
 const glyph = new Map<string, Icon>([['held', 'held'], ['done', 'done'], ['archived', 'archive']])
+export const voyageMark = (v: { status: string; started?: boolean }, waits = false) => waits ? diamond
+  : v.status !== 'open' ? icon(glyph.get(v.status) ?? 'voyage')
+  : typeof v.started === 'boolean' ? icon(v.started ? 'running' : 'ring') : '<span data-glyph-slot aria-hidden="true"></span>'
 export function railVoyage(v: { title: string; status: string; started?: boolean; waiting?: number }, waits: boolean | 'previous' | 'listed' = false): string {
-  const open = v.status === 'open', said = open && typeof v.started === 'boolean'
   const status = voyageState(v)
   const words = [status, waits === true ? 'Needs you' : ''].filter(Boolean).join(', ')
-  const mark = waits ? diamond : said ? icon(v.started ? 'running' : 'ring')
-    : open ? '<span data-glyph-slot aria-hidden="true"></span>' : icon(glyph.get(v.status) ?? 'voyage')
   const prior = waits === 'listed' ? `<small data-rail-work>${decisionCount(v.waiting!)}</small>` : waits === 'previous' ? '<small data-rail-work>Needed you when last viewed</small>' : ''
-  return mark + `<span>${e(v.title)}</span>` + prior + (words ? `<span class="visually-hidden">, ${words}</span>` : '')
+  return voyageMark(v, !!waits) + `<span>${e(v.title)}</span>` + prior + (words ? `<span class="visually-hidden">, ${words}</span>` : '')
 }
 
 export const decisionCount = (n: number) => n + (n === 1 ? ' decision' : ' decisions')
@@ -1956,7 +1956,10 @@ function homePhase(s: Step, actionable: boolean): string {
   return `<span class="phase" data-tone="quiet"><span>${issue}Submitted for review</span></span>`
 }
 
-export function homeHTML(v: JournalView | null, mission?: string, ownerActions = true, shipHome = false): string {
+// `start` is the way to a new Voyage, or what is missing before one can start.
+export function homeHTML(v: JournalView | null, mission?: string, ownerActions = true, shipHome = false, start = ''): string {
+  if (v?.state === 'empty' && start) return `<section data-home-work aria-labelledby="home-work"><div data-home-head><h2 id="home-work">Voyages</h2>${start}</div>
+    <p data-home-note>No Voyages yet. Tell First mate what you want to make, and it plans the first one with you.</p></section>`
   if (v?.state !== 'ready') return `<p data-home-none role="status">${journalStatus(v)}</p>`
   const { open } = needs(v)
   // Needs you lists only what the owner can act on here: the host offers owner actions, this
@@ -2004,38 +2007,7 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
     </section>${needsYou}${waitsHTML(v, open, others, true, true)}`
   }
   const waits = waitsHTML(v, actionable ? [] : open, actionable ? [] : others)
-  const first = mission ? missionHome(v, mission, actionable ? open.length : 0, needsYou + waits, actionable) : ''
-  if (first) return first
-  const asked = new Set(actionable ? open.map(x => 'step' in x && !x.earlier ? x.step.id : '') : [])
-  const marks = v.steps.map(s => asked.has(s.id) ? 'ask' : status(s).text === 'Reported done' ? 'reported' : s.status)
-  const long = v.steps.length > 6
-  const route = long || !freshRead(v) ? '' : chart(marks)
-  const listed = v.voyages?.find(row => row.slug === v.voyage.slug)
-  const sample = !v.lost && !v.partial && v.crewSample
-  const recent = sample && clock.now().getTime() >= Date.parse(sample.at) && clock.now().getTime() - Date.parse(sample.at) < 120000
-  const activity = sample ? `<section data-watch aria-label="Crew activity">
-    ${harbor.replace('class="ml-harbor"', recent && sample.busy && sample.tasks.length ? 'class="ml-harbor"' : 'class="ml-harbor ml-harbor--still"')}
-    <h2>Crew update <small>Checked ${when(sample.at)}</small></h2>
-    ${sample.tasks.map(task => '<p>'+e(task)+'</p>').join('') || '<p>No crew activity confirmed</p>'}
-  </section>` : ''
-  // A short plan keeps its strip of stops; a long one is told by the lines above it instead.
-  const stops = long ? '' : v.steps.map((s,i) => `<button type="button" data-route-step="${e(s.id)}" id="waypoint-${e(s.id)}" data-mark="${e(marks[i])}">
-      <small>${homePhase(s, actionable)}${freshRead(v) && inHand(s) ? `<span data-home-holder>${face(inHand(s)!.holder.role)}<span>${holder(inHand(s)!.holder)}</span></span>` : ''}</small><strong>${e(s.title)}</strong></button>`).join('')
-  const plan = stops ? `<div data-plan-strip>${route}<div data-plan-track${route ? ' data-charted' : ''}>${stops}</div></div>` : ''
-  return `
-    ${activity}
-    <section data-home-voyage aria-labelledby="home-voyage">
-      ${mission ? `<p data-home-label><button type="button" id="home-mission-${e(mission)}" data-mission="${e(mission)}">${icon('folder')}<span>Mission · ${e(listed?.missionTitle || mission)}</span></button></p>` : '<p data-home-eyebrow>Voyage</p>'}
-      <h2 id="home-voyage" data-voyage-heading>${e(v.voyage.title)}</h2>
-      <button type="button" id="home-continue" data-home-continue>Open Voyage</button>
-      ${v.lost ? `<p data-home-note role="status">${journalStatus(v)}</p>` : ''}
-      ${v.handoff ? `<figure><figcaption>${e(person(v.handoff.from))} · ${when(v.handoff.at)}</figcaption><blockquote>${e(v.handoff.next)}</blockquote></figure>` :
-        v.voyage.goal ? `<p data-home-goal>${e(v.voyage.goal)}</p>` : ''}
-      ${long || !freshRead(v) ? underwayHTML(v) : ''}
-      ${plan}
-    </section>
-    ${needsYou}
-    ${waits}`
+  return `${v.lost ? `<p data-home-note role="status">${journalStatus(v)}</p>` : ''}${needsYou}${waits}${workHTML(v, actionable, start)}`
 }
 
 // Home names a Voyage as the owner would when the browser bridge supplies such a name.
@@ -2067,48 +2039,32 @@ function reportLine(r: Listed, asks: number, now = clock.now()): string {
     a ? `${a.done} of ${a.total} steps reported done` : r.status === 'open' ? 'No step reports' : ''].filter(Boolean).join(' · ')
 }
 
-// Mission-first Home: the selected Mission, its outcome, then its open Voyages as plain rows
-// that go straight to each, and the way to the other Missions. Only Voyages the list proves
-// are members count, and only when they agree on the Mission's title and outcome; otherwise
-// Home keeps the Voyage briefing. No plan breakdown, crew update or raw ID here.
-function missionHome(v: Ready, mission: string, asks: number, needsYou: string, actionable = true): string {
-  const list = v.voyages ?? []
+// Home's work: every Mission with its Voyages and where each stands, then the Voyages in no
+// Mission. A finished Voyage steps aside, unless its Mission has nothing else.
+// The Voyage shown was read whole, so it also names what is being done now, and by whom.
+function workHTML(v: Ready, actionable: boolean, start: string): string {
+  const shown = v.voyages?.find(r => r.slug === v.voyage.slug)
+  const list = shown ? v.voyages! : [v.voyage, ...v.voyages ?? []]
   const groups = new Map<string, Listed[]>()
-  for (const r of list) { const id = memberOf(r); if (id) { const g = groups.get(id); if (g) g.push(r); else groups.set(id, [r]) } }
-  const all = groups.get(mission)
-  if (!all?.some(r => r.slug === v.voyage.slug)) return ''
-  const title = agree(all, 'missionTitle'), goal = agree(all, 'missionGoal')
-  if (!title || !goal) return ''
-  const rows = all.filter(r => r.slug === v.voyage.slug || r.status === 'open').sort((a,b) => Number(b.slug === v.voyage.slug) - Number(a.slug === v.voyage.slug))
-  const said = rows.some(r => !r.planNote && reported(r))
+  for (const r of list) { const id = memberOf(r) ?? ''; groups.set(id, [...groups.get(id) ?? [], r]) }
+  const asks = needs(v).open.length
   const row = (r: Listed) => {
-    const shown = r.slug === v.voyage.slug
-    const hook = shown ? 'id="home-continue" data-home-continue aria-current="true"' : `data-voyage-row data-slug="${e(r.slug)}"`
-    return `<li><button type="button" ${hook}>${icon('voyage')}<span><strong>${e(named(r))}</strong><small data-home-report>${e(reportLine(r, !actionable ? 0 : shown ? asks : r.waiting ?? 0))}</small></span>${icon('chev')}</button></li>`
+    const here = r.slug === v.voyage.slug, waits = actionable ? here ? asks : r.waiting ?? 0 : 0
+    const s = here && r.status === 'open' && freshRead(v) ? v.steps.find(inHand) : undefined
+    const now = s ? `${face(inHand(s)!.holder.role)}<span>${holder(inHand(s)!.holder)} · ${e(s.title)}</span>` : e(reportLine(r, 0).replace(/^(Running|Not started)( · |$)/, ''))
+    const state = waits ? 'Needs you' : voyageState(r)
+    return `<li><button type="button" ${here ? 'id="home-continue" data-home-continue aria-current="true"' : `data-voyage-row data-slug="${e(r.slug)}"`}>${voyageMark(r, !!waits)}
+      <strong>${e(named(r))}</strong>${state ? `<small data-voyage-state>${state}</small>` : ''}${now ? `<small data-home-report>${now}</small>` : ''}</button></li>`
   }
-  const others = [...groups].filter(([id]) => id !== mission)
-  const titled = others.flatMap(([id, g]) => { const t = agree(g, 'missionTitle'); return t ? [{ id, t, g }] : [] })
-  const untitled = others.length - titled.length
-  const elsewhere = titled.map(({ id, t, g }) => {
-    const n = g.filter(r => r.status === 'open').length, waits = actionable && g.some(r => (r.waiting ?? 0) > 0)
-    return `<li><button type="button" id="home-mission-${e(id)}" data-mission="${e(id)}">${icon('folder')}<span><strong>${e(t)}</strong> <small>${n} open ${n === 1 ? 'Voyage' : 'Voyages'}${waits ? ' · Needs you' : ''}</small></span>${icon('chev')}</button></li>`
-  }).join('')
-  const sample = !v.lost && !v.partial && v.crewSample
-  const recent = sample && clock.now().getTime() >= Date.parse(sample.at) && clock.now().getTime() - Date.parse(sample.at) < 120000
-  const scene = sample ? `<div data-watch data-home-harbor>${harbor.replace('class="ml-harbor"', recent && sample.busy && sample.tasks.length ? 'class="ml-harbor"' : 'class="ml-harbor ml-harbor--still"')}</div>` : ''
-  return `
-    ${scene}
-    <section data-home-mission aria-labelledby="home-focus">
-      <p data-home-eyebrow>Mission</p>
-      <h2 id="home-focus"><button type="button" id="home-mission-${e(mission)}" data-mission="${e(mission)}"><span>${e(title)}</span>${icon('chev')}</button></h2>
-      <p data-home-lead>${e(goal)}</p>
-      ${v.lost ? `<p data-home-note role="status">${journalStatus(v)}</p>` : ''}
-      <h3 id="home-rows">Voyages in this Mission</h3>
-      <ul data-home-rows aria-labelledby="home-rows">${rows.map(row).join('')}</ul>
-      ${said ? '<p data-home-note data-home-reported>Step counts are crew reports, not verified checks.</p>' : ''}
-    </section>
-    ${needsYou}
-    ${titled.length || untitled ? `<section data-home-missions aria-labelledby="home-elsewhere"><h2 id="home-elsewhere">Other Missions</h2>
-      ${elsewhere ? `<ul>${elsewhere}</ul>` : ''}
-      ${untitled ? `<p data-home-note>${untitled} more ${untitled === 1 ? 'Mission' : 'Missions'} in the Voyages list</p>` : ''}</section>` : ''}`
+  const group = (id: string, all: Listed[]) => {
+    const live = all.filter(r => r.status === 'open' || r.status === 'held'), done = all.length - live.length
+    const rows = `<ul>${(live.length ? live : all).map(row).join('')}</ul>`
+    if (!id) return (groups.size > 1 ? '<h3>In no Mission</h3>' : '') + rows
+    const goal = agree(all, 'missionGoal')
+    return `<h3><button type="button" id="home-mission-${e(id)}" data-mission="${e(id)}">${icon('folder')}<span>${e(agree(all, 'missionTitle') || id)}</span>${live.length && done ? `<small>${done} finished</small>` : ''}</button></h3>
+      ${goal ? `<p data-home-goal>${e(goal)}</p>` : ''}${rows}`
+  }
+  const missions = [...groups].filter(([id]) => id), loose = groups.get('')
+  return `<section data-home-work aria-labelledby="home-work"><div data-home-head><h2 id="home-work">${missions.length ? 'Missions' : 'Voyages'}</h2>${start}</div>
+    ${missions.map(([id, all]) => group(id, all)).join('')}${loose ? group('', loose) : ''}</section>`
 }

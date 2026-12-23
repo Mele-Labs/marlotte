@@ -570,9 +570,19 @@ export function crewHomeMate(view: CrewView): string {
   const why = view.state === 'loading' || noCrew(view) ? '' : crewRailEmpty(view) ?? (view.state === 'ready' ? 'No First mate yet' : '')
   return why ? `<p role="status">${e(why)}</p>` : ''
 }
-export function crewHomeStrip(view: CrewView): string {
-  const rest = view.roles.filter(r => r.name !== firstMate)
-  return rest.length ? `<h2 class="visually-hidden">Crew</h2><ul>${rest.map(r => `<li>${present(r, face(r, 'thread'))}</li>`).join('')}</ul>` : ''
+
+// New work starts by telling First mate. When it can't take a message, this says what is missing.
+export const canStart = (view: CrewView) => {
+  const mate = view.roles.find(r => r.name === firstMate)
+  return !!mate && !mate.messagingOnly && !mate.providerBlocked && !mate.composer
+}
+export function voyageStart(view: CrewView): string {
+  if (canStart(view)) return `<button type="button" id="home-new-voyage" data-new-voyage>${icon('plus')}<span>New Voyage</span></button>`
+  const mate = view.roles.find(r => r.name === firstMate)
+  if (mate?.messagingOnly || view.state === 'loading') return ''
+  if (!mate) return `<small>New Voyages start with First mate. ${view.state === 'ready' || view.state === 'none' ? 'This Ship has none yet.' : 'The Engine isn’t answering.'}</small>`
+  return mate.providerBlocked || mate.composer === 'busy' || mate.composer === 'starting' ? `<small>${e(crewPlaceholder(mate))}</small>`
+    : `<button type="button" id="home-start-mate" data-start-mate>Start First mate to begin a Voyage</button>`
 }
 
 // The whole page for one role. `open` keeps the source disclosure as the owner left it.

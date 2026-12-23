@@ -1,0 +1,142 @@
+import type { PageList, PagesPort } from '../application/page-editor'
+import { pageName, pageRows, RAIL_PAGES, railPageHTML, type ListRow } from '../components/pages'
+import { railHead, rove } from '../components/rail'
+
+// The Ship's Pages as listed now, read once for the sidebar, Home and the palette. `port` is the
+// host's own, and tells this list when a draft or a Page changed.
+export type PageStore = ReturnType<typeof pageStore>
+export function pageStore(host: PagesPort) {
+  let list: PageList | undefined, asking = 0
+  const told = new Set<(list: PageList) => void>()
+  async function refresh() {
+    const mine = ++asking
+    const next = await host.list().catch((): PageList => ({ state: 'unavailable', drafts: [], unreadable: null }))
+    if (mine !== asking) return
+    list = next
+    for (const tell of told) tell(next)
+  }
+  const then = <A extends unknown[], R>(run: (...a: A) => Promise<R>, changes: (...a: A) => boolean = () => true) => (...a: A) => {
+    const said = run(...a)
+    if (changes(...a)) void said.finally(() => void refresh()).catch(() => {})
+    return said
+  }
+  // A draft is kept every second while he writes. Only a new title changes a row.
+  const titles = new Map<string, string>()
+  const port: PagesPort = { ...host, discard: then(host.discard), useSaved: then(host.useSaved), save: then(host.save),
+    keep: then(host.keep, draft => titles.get(draft.id) !== draft.title && !!titles.set(draft.id, draft.title)) }
+  window.addEventListener('focus', () => void refresh())
+  return { port, refresh, now: () => list, rows: (): ListRow[] => pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, []),
+    listen(tell: (list: PageList) => void) { told.add(tell); if (list) tell(list) } }
+}
+
+type Pages = { at(): { id: string; page: string | null } | undefined; openPage(page: string): unknown; openDraft(id: string): unknown }
+export const openRow = (pages: Pages, r: Pick<ListRow, 'draft' | 'page'>) => r.draft ? pages.openDraft(r.draft) : pages.openPage(r.page!)
+
+// The sidebar's Pages: the latest few, each a press away, then the way to them all.
+export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore, pages: Pages) {
+  const all = tree.querySelector<HTMLElement>('[data-ship-pages]')!, pane = root.querySelector<HTMLElement>('main > .pages')!
+  const head = railHead('rail-pages', 'Pages', 'page', 'New Page')
+  tree.append(head, all)
+  const rows = new Map<string, HTMLElement>()
+  function paint() {
+    const here = pane.hidden ? undefined : pages.at()
+    const list = store.rows(), first = list.slice(0, RAIL_PAGES), kept = new Set<string>()
+    // The Page being read keeps a row, however old it is.
+    const open = here && list.find(r => (r.draft && r.draft === here.id) || (r.page && r.page === here.page))
+    if (open && !first.includes(open)) first.push(open)
+    let after: Element = head
+    for (const r of first) {
+      // A draft and the Page it becomes keep one row.
+      const id = pageName(r), html = railPageHTML(r)
+      kept.add(id)
+      let li = rows.get(id)
+      if (!li) {
+        li = document.createElement('li')
+        li.className = 'nav'
+        li.tabIndex = -1
+        li.setAttribute('role', 'treeitem')
+        li.setAttribute('aria-describedby', 'rail-pages')
+        li.dataset.railPage = ''
+        if (r.draft) li.dataset.draft = r.draft
+        else li.dataset.page = r.page
+        li.onclick = () => void openRow(pages, r)
+        rows.set(id, li)
+      }
+      if (li.innerHTML !== html) li.innerHTML = html
+      if (r === open) li.setAttribute('aria-current', 'page')
+      else li.removeAttribute('aria-current')
+      if (after.nextElementSibling !== li) after.after(li)
+      after = li
+    }
+    for (const [id, li] of rows) if (!kept.has(id)) { li.remove(); rows.delete(id) }
+    if (after.nextElementSibling !== all) after.after(all)
+    if (open || pane.hidden) all.removeAttribute('aria-current')
+    else all.setAttribute('aria-current', 'page')
+    rove(tree)
+  }
+  store.listen(paint)
+  new MutationObserver(paint).observe(pane, { childList: true, attributes: true, attributeFilter: ['hidden'] })
+  paint()
+}
+
+// A Page row's menu, from its button or a right click, wherever the row is.
+export function pageMenu(root: HTMLElement, does: { open(r: Pick<ListRow, 'draft' | 'page'>): void; rename(r: Pick<ListRow, 'draft' | 'page'>): void; discard(draft: string): void }) {
+  const ROW = 'li[data-page], li[data-draft]'
+  function show(row: HTMLElement, x: number, y: number) {
+    const r = { draft: row.dataset.draft, page: row.dataset.page }, from = document.activeElement as HTMLElement | null
+    const box = document.createElement('dialog')
+    box.dataset.moduleMenu = ''
+    box.setAttribute('aria-label', 'Actions for ' + (row.querySelector('strong,[data-title]')?.textContent ?? 'this Page'))
+    const add = (name: string, run: () => void) => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.textContent = name
+      b.onclick = () => { close(false); run() }
+      box.append(b)
+    }
+    const close = (back = true) => {
+      box.remove()
+      if (back && from?.isConnected) from.focus({ preventScroll: true })
+    }
+    add('Open', () => does.open(r))
+    add('Rename', () => does.rename(r))
+    if (r.draft) add('Discard draft', () => does.discard(r.draft!))
+    box.oncancel = ev => { ev.preventDefault(); close() }
+    box.onclick = ev => { if (ev.target === box) close() }
+    box.onkeydown = ev => {
+      const all = [...box.querySelectorAll('button')], at = all.indexOf(document.activeElement as HTMLButtonElement)
+      const to = ev.key === 'ArrowDown' ? at + 1 : ev.key === 'ArrowUp' ? at - 1 : ev.key === 'Home' ? 0 : ev.key === 'End' ? -1 : undefined
+      if (to === undefined) return
+      ev.preventDefault()
+      all.at(to % all.length)!.focus()
+    }
+    root.append(box)
+    box.showModal()
+    const size = box.getBoundingClientRect()
+    box.style.left = Math.max(8, Math.min(x, innerWidth - size.width - 8)) + 'px'
+    box.style.top = Math.max(8, Math.min(y, innerHeight - size.height - 8)) + 'px'
+  }
+  const rowOf = (ev: Event) => (ev.target as Element).closest?.<HTMLElement>(ROW)
+  // Taken first, so the row's own press and the sidebar's never see it.
+  root.addEventListener('click', ev => {
+    const more = (ev.target as Element).closest<HTMLElement>('[data-page-actions]'), row = more && rowOf(ev)
+    if (!row) return
+    ev.stopPropagation()
+    const at = more.getBoundingClientRect()
+    show(row, at.left, at.bottom)
+  }, true)
+  root.addEventListener('contextmenu', ev => {
+    const row = rowOf(ev)
+    if (!row) return
+    ev.preventDefault()
+    show(row, ev.clientX, ev.clientY)
+  }, true)
+  root.addEventListener('keydown', ev => {
+    const row = (ev.key === 'ContextMenu' || (ev.key === 'F10' && ev.shiftKey)) && rowOf(ev)
+    if (!row) return
+    ev.preventDefault()
+    ev.stopImmediatePropagation()
+    const at = row.getBoundingClientRect()
+    show(row, at.left, at.bottom)
+  }, true)
+}

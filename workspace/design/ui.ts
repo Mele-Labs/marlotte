@@ -14,6 +14,7 @@ const P = {
   terminal:
     '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="m4.6 6.4 2 1.6-2 1.6M8.2 10h3"/>',
   search: '<circle cx="7" cy="7" r="4"/><path d="m10 10 3.5 3.5"/>',
+  more: '<g fill="currentColor" stroke="none"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></g>',
   plus: '<path d="M8 3v10M3 8h10"/>',
   at: '<circle cx="8" cy="8" r="2.4"/><path d="M10.4 8v.9a1.8 1.8 0 0 0 3.6 0V8a6 6 0 1 0-2.4 4.8"/>',
   send: '<path d="M8 13V3.5M4 7.2 8 3.2l4 4"/>',

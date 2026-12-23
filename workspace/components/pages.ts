@@ -1,10 +1,10 @@
 import { escape as e, icon } from '../design/ui'
 import { readBlock, type ListedPage, type PageFound, type PageList, type PageSaid, type PageTrouble, type PageVersion } from '../application/page-editor'
-import { when } from './journal'
+import { clock, when } from './journal'
 
 // The Pages list, the words for where a Page stands, and two versions side by side.
 // Markup and copy only. A title or text is always escaped, never read as markup.
-export const pagesRailHTML = icon('page') + '<span>Pages</span>'
+export const pagesRailHTML = icon('chev') + '<span>All Pages</span>'
 export const backHTML = (label: string) => icon('back') + '<span>' + e(label) + '</span>'
 const named = (title: string) => title.trim() || 'Untitled'
 
@@ -38,26 +38,52 @@ export const unread = (state: PageTrouble) => state === 'refused' ? 'The Engine 
 
 // A draft still being written or saved, which the list on disk may not have yet.
 export type HeldDraft = { id: string; page: string | null; title: string; note: string; pending: boolean }
-type ListRow = { title: string; note: string; page?: string; draft?: string; at: number }
+export type ListRow = { title: string; page?: string; draft?: string; at: number
+  // Text only this Mac has, and what the owner should know about it when that isn't all.
+  unsaved?: boolean; note?: string }
 export function pageRows(list: PageList, held: HeldDraft[]): ListRow[] {
   const here = new Set(held.map(h => h.id))
   // A new Page that may have been saved can be in the list twice, so its row says why.
   const unsure = (page: string | null) => 'Not confirmed as saved' + (page || !list.pages?.length ? ''
     : '. It may also be listed as a saved Page. Trying again won’t make a second copy.')
   const drafts: ListRow[] = [
-    ...held.map(h => ({ title: h.title, note: h.pending ? unsure(h.page) : h.note, draft: h.id, page: h.page ?? undefined, at: Infinity })),
-    ...list.drafts.filter(d => !here.has(d.id)).map(d => ({ title: d.title, draft: d.id, page: d.page ?? undefined, at: d.at,
-      note: d.pending ? unsure(d.page) : d.conflict ? 'Two versions to choose from' : 'Draft on this Mac' })),
+    ...held.map(h => ({ title: h.title, note: h.pending ? unsure(h.page) : h.note, unsaved: true, draft: h.id, page: h.page ?? undefined, at: clock.now().getTime() })),
+    ...list.drafts.filter(d => !here.has(d.id)).map(d => ({ title: d.title, draft: d.id, page: d.page ?? undefined, at: d.at, unsaved: true,
+      note: d.pending ? unsure(d.page) : d.conflict ? 'Two versions to choose from' : undefined })),
   ]
   const covered = new Set(drafts.map(d => d.page))
   const saved = (list.pages ?? []).filter(p => !covered.has(p.page)).map((p: ListedPage): ListRow =>
-    ({ title: p.title, note: 'Saved ' + when(p.saved_at), page: p.page, at: Date.parse(p.saved_at) }))
+    ({ title: p.title, page: p.page, at: Date.parse(p.saved_at) }))
   return [...drafts, ...saved].sort((a, b) => b.at - a.at)
 }
-export function pageRowsHTML(rows: ListRow[]): string {
-  return rows.map(r => `<li><button type="button" ${r.draft ? `data-draft="${e(r.draft)}"` : `data-page="${e(r.page!)}"`}>
-    <strong>${e(named(r.title))}</strong><small${r.draft ? ' data-unsaved' : ''}>${e(r.note)}</small></button></li>`).join('')
+
+// How long ago, as a person says it.
+export function ago(at: number, now = clock.now()): string {
+  if (!Number.isFinite(at)) return ''
+  const minutes = Math.floor((now.getTime() - at) / 60_000), many = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'} ago`
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return many(minutes, 'minute')
+  const day = new Date(at), days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000)
+  if (days < 1) return many(Math.floor(minutes / 60), 'hour')
+  if (days === 1) return 'yesterday'
+  if (days < 7) return many(days, 'day')
+  return day.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(day.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
 }
+
+// One Page, drawn the same in the sidebar, on Home, in Pages and in the palette: its icon, its
+// title, a quiet mark while it is a draft, and when it was edited.
+export const pageName = (r: Pick<ListRow, 'draft' | 'page'>) => r.draft ? `data-draft="${e(r.draft)}"` : `data-page="${e(r.page!)}"`
+export const pageLine = (r: ListRow, title = e(named(r.title))) =>
+  `${icon('page')}<strong>${title}</strong>${r.unsaved ? '<small data-unsaved>Draft</small>' : ''}`
+export const pageWhen = (r: ListRow) => r.note ? `<small data-note>${e(r.note)}</small>` : `<small data-edited>Edited ${e(ago(r.at))}</small>`
+export const pageActions = (r: ListRow, stop = true) =>
+  `<button type="button" data-page-actions${stop ? '' : ' tabindex="-1"'} aria-haspopup="menu" aria-label="Actions for ${e(named(r.title))}" title="Actions">${icon('more')}</button>`
+export function pageRowsHTML(rows: ListRow[]): string {
+  return rows.map(r => `<li ${pageName(r)}><button type="button" ${pageName(r)}>${pageLine(r)}${pageWhen(r)}</button>${pageActions(r)}</li>`).join('')
+}
+// The sidebar's Pages: the latest few, then the way to the rest.
+export const RAIL_PAGES = 8
+export const railPageHTML = (r: ListRow) => `${icon('page')}<span data-title>${e(named(r.title))}</span>${r.unsaved ? '<small data-unsaved>Draft</small>' : ''}${pageActions(r, false)}`
 // What the list can't show, or that there is nothing yet. Empty when the list is whole.
 export function listTold(list: PageList | undefined, rows: number): string[] {
   if (!list) return ['Reading your Pages…']
@@ -69,14 +95,12 @@ export function listTold(list: PageList | undefined, rows: number): string[] {
   ].filter(Boolean)
 }
 
-// Home's Pages: the latest few. `lead` is a Ship with nothing else in it, where starting one is the main action.
-export function homePagesHTML(list: PageList | undefined, lead: boolean): string {
+// Home's Pages: the latest few, after the work.
+export function homePagesHTML(list: PageList | undefined): string {
   const rows = pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, []).slice(0, 5)
-  if (!lead && !rows.length) return ''
-  const told = lead ? listTold(list, rows.length).join(' ') : ''
-  return '<h2 id="home-pages">Pages</h2>' + (told ? `<p role="status">${told}</p>` : '')
-    + (rows.length ? `<ul data-page-list>${pageRowsHTML(rows)}</ul>` : '')
-    + (lead ? '<button type="button" class="primary" id="home-new-page" data-new-page>New Page</button>' : '')
+  const told = listTold(list, rows.length).join(' ')
+  return `<div data-home-head><h2 id="home-pages">Pages</h2><button type="button" id="home-new-page" data-new-page>${icon('plus')}<span>New Page</span></button></div>`
+    + (told ? `<p role="status">${told}</p>` : '') + (rows.length ? `<ul data-page-list>${pageRowsHTML(rows)}</ul>` : '')
 }
 
 // The place each block differs at, counted down both versions together, or 0 where they agree.
