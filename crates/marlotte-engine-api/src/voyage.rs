@@ -320,6 +320,11 @@ pub struct RecordEntry {
     pub supersedes: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refs: Vec<EvidenceRef>,
+    /// For an assignment, the Ship whose rules the work follows. The Engine fills it in for a bound role and for a
+    /// replacement. It is kept beside the entry and is not part of it.
+    #[cfg(crew_messaging)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ship: Option<String>,
 }
 
 /// [`RecordEntry`] as read, so a field it does not know is refused: serde cannot refuse one through `flatten`.
@@ -336,6 +341,9 @@ struct RecordWire {
     supersedes: Option<String>,
     #[serde(default)]
     refs: Vec<EvidenceRef>,
+    #[cfg(crew_messaging)]
+    #[serde(default)]
+    ship: Option<String>,
 }
 
 impl<'de> Deserialize<'de> for RecordEntry {
@@ -350,6 +358,8 @@ impl<'de> Deserialize<'de> for RecordEntry {
             occurred_at: wire.occurred_at,
             supersedes: wire.supersedes,
             refs: wire.refs,
+            #[cfg(crew_messaging)]
+            ship: wire.ship,
         })
     }
 }

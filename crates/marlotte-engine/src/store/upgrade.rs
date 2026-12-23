@@ -9,6 +9,11 @@
 //! beside the upgrade, keeps the post-upgrade store there for good, and only then puts the staged copy in its place.
 //! Nothing is imported back.
 //!
+//! From [`KEEPS_FROM`] on, each schema only adds tables. A rollback to one of those puts back the upgraded store itself
+//! without the added tables, so every record the older schema can hold stays, those made after the upgrade too, and only
+//! the added tables' rows are in the export alone. Later reports then keep their numbers and folders. The backup says
+//! what schema the result must have. The steps, and what a stopped run leaves, are the same.
+//!
 //! The restored store hands out the numbers of later reports again, and an Engine clears the folder of a number it is
 //! about to use. So the folders move first, and the home has one whole store at every moment: a run stopped anywhere
 //! leaves either the upgraded store, or the backup with no later report's folder beside it.
@@ -25,6 +30,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 
+use marlotte_engine_api::REPORT_MAX_AGE_DAYS;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
@@ -50,10 +56,15 @@ const OLD_SHA256: &str = "backup_sha256";
 const KEPT: &str = "store.post-upgrade";
 /// The staged copy of the backup, beside its own upgrade.
 const STAGED: &str = "store.restoring";
+/// The largest report age limit the Engine takes, in days.
+const LONGEST_AGE: u64 = 36_500;
 /// The home's folder of report attachments, one folder per report number, and its counterpart beside an upgrade.
 const REPORTS: &str = "reports";
 /// Written beside the upgrade before [`REPORTS`] is made there, so a rerun knows that folder for a rollback's own.
 const MOVING: &str = "rollback.json";
+/// The first schema a rollback keeps every record for: each later migration only adds tables. One that changes an older
+/// table must raise this.
+pub(super) const KEEPS_FROM: u64 = 9;
 const STOPPED: &str = "Upgrade stopped: the backup did not verify. Nothing was changed.";
 
 /// What `upgrade` did.
@@ -78,6 +89,7 @@ pub enum Rollback {
         returned: u64,
         earlier: Option<PathBuf>,
         reports: Option<LaterReports>,
+        records: Records,
     },
     /// An earlier run already put the backup back: the store is still the backup, and the export still checks out.
     /// Nothing was done, unless `moved`: an older build rolled back and left later reports' folders in the
@@ -88,7 +100,18 @@ pub enum Rollback {
         kept: PathBuf,
         reports: Option<LaterReports>,
         moved: bool,
+        records: Records,
     },
+}
+
+/// Which records the store a rollback put in place holds.
+#[derive(Debug, PartialEq)]
+pub enum Records {
+    /// Those of the backup. Later ones are in the export and the kept store.
+    Backup,
+    /// Every one the older schema can hold. `age_was` is the report age limit, in days, when the rollback raised it so
+    /// that the older Engine, which has no open reports, removes none of them.
+    Kept { age_was: Option<u64> },
 }
 
 /// The folders of reports made after the backup, which a rollback moved out of the home.
@@ -111,7 +134,7 @@ struct Faults {
     scratch_unreadable: bool,
     /// Change an export file after it is written, so the re-read check fails (U9).
     export_changed: bool,
-    /// Stop at the named step of a rollback, as a kill would.
+    /// Stop at the named step of an upgrade or a rollback, as a kill would.
     stop_at: Option<&'static str>,
     /// Take the reports for ones on another disk than the upgrade's folder.
     other_disk: bool,
@@ -122,6 +145,11 @@ struct Faults {
 }
 
 impl Faults {
+    /// Unwinds at the named step of an upgrade, past every cleanup, as a kill would.
+    fn kill(&self, at: &str) {
+        assert!(self.stop_at != Some(at), "killed at {at}");
+    }
+
     fn stop(&self, at: &str) -> Result<(), String> {
         if self.stop_at == Some(at) { Err(format!("stopped at {at}")) } else { Ok(()) }
     }
@@ -177,8 +205,10 @@ fn upgrade_with(home: &Path, faults: &Faults) -> Result<(Upgrade, Option<&'stati
         DirBuilder::new().mode(0o700).create(&dir).map_err(|e| format!("could not make {} ({e})", dir.display()))?;
         let backup = dir.join(BACKUP);
         write_backup(&store, &backup, faults)?;
+        faults.kill("backed up");
         let sha256 = sha256_file(&backup).map_err(|e| format!("could not read the backup ({e})"))?;
         let tables = verify_in_scratch(&store, &backup, faults)?;
+        faults.kill("verified");
         Ok::<_, String>((backup, sha256, tables))
     })();
     let (backup, sha256, tables) = match verified {
@@ -208,18 +238,21 @@ fn upgrade_with(home: &Path, faults: &Faults) -> Result<(Upgrade, Option<&'stati
     };
     written
         .map_err(|e| format!("Upgrade stopped: the manifest could not be written ({e}). The store was not changed."))?;
+    faults.kill("manifest");
 
     // The store may not move until the names of the backup and its manifest are as durable as their content.
     [dir.as_path(), &upgrades, home].into_iter().try_for_each(sync_dir).map_err(|e| {
         format!("Upgrade stopped: the backup in {} could not be made durable ({e}). The store was not changed.", dir.display())
     })?;
 
+    faults.kill("durable");
     // 7. The migration, under the Engine's own rules: one transaction, refused on any failure.
     let (_, reason) = super::open_with(&store, true).map_err(|e| {
         // The Engine's own backup folds a log into the store first: the same records, but not the same files.
         let said = e.message.replace("Nothing was changed.", "Nothing was changed in its records.");
         format!("{said} The verified backup and its manifest are in {}; run upgrade again once the cause is fixed.", dir.display())
     })?;
+    faults.kill("migrated");
     Ok((Upgrade::Upgraded { from, to: LATEST, backup, manifest }, reason))
 }
 
@@ -309,6 +342,23 @@ fn verify_in_scratch(store: &Path, backup: &Path, faults: &Faults) -> Result<BTr
 /// view, as `sqlite_master` records it) and the same rows in every table. Returns `want`'s summary, or the first
 /// difference, in words.
 fn compare(want: &Connection, want_is: &str, got: &Connection, got_is: &str) -> Result<BTreeMap<String, Value>, String> {
+    same_schema(want, want_is, got, got_is)?;
+    let (w, g) = (summarize(want)?, summarize(got)?);
+    for (table, summary) in &w {
+        same_rows(table, summary, want_is, g.get(table), got_is)?;
+    }
+    Ok(w)
+}
+
+fn same_rows(table: &str, want: &Value, want_is: &str, got: Option<&Value>, got_is: &str) -> Result<(), String> {
+    if got == Some(want) {
+        return Ok(());
+    }
+    Err(format!("table {table} differs: {want_is} has {want}, {got_is} {}", got.unwrap_or(&Value::Null)))
+}
+
+/// Proves `got` has the schema number and every table, index, trigger and view of `want`, and no other.
+fn same_schema(want: &Connection, want_is: &str, got: &Connection, got_is: &str) -> Result<(), String> {
     let (w, g) = (schema(want).map_err(|e| e.message)?, schema(got).map_err(|e| e.message)?);
     if w != g {
         return Err(format!("{got_is} has schema {g}, {want_is} {w}"));
@@ -320,13 +370,35 @@ fn compare(want: &Connection, want_is: &str, got: &Connection, got_is: &str) -> 
     if let Some(extra) = g.iter().find(|entry| !w.contains(entry)) {
         return Err(format!("{got_is} differs from {want_is} in its schema: it has {} {}, which {want_is} lacks", extra.0, extra.1));
     }
-    let (w, g) = (summarize(want)?, summarize(got)?);
-    for (table, summary) in &w {
-        if g.get(table) != Some(summary) {
-            return Err(format!("table {table} differs: {want_is} has {summary}, {got_is} {}", g.get(table).unwrap_or(&Value::Null)));
+    Ok(())
+}
+
+/// Proves `got` is the upgraded store at the backup's schema: the backup's tables, indexes and triggers, each holding
+/// what the upgraded store holds. Its ledger is the backup's. The report age limit alone may differ, raised to its
+/// largest. Returns what it was, if so.
+fn compare_kept(upgraded: &Connection, backup: &Connection, got: &Connection, got_is: &str) -> Result<Option<u64>, String> {
+    same_schema(backup, "the backup", got, got_is)?;
+    let (ledger, w, g) = (summarize(backup)?, summarize(upgraded)?, summarize(got)?);
+    for (table, summary) in &g {
+        match table.as_str() {
+            "settings" => {}
+            "schema_migrations" => same_rows(table, &ledger[table], "the backup", Some(summary), got_is)?,
+            _ => same_rows(table, w.get(table).unwrap_or(&Value::Null), "the upgraded store", Some(summary), got_is)?,
         }
     }
-    Ok(w)
+    let limit = |conn| crate::settings::read(conn, REPORT_MAX_AGE_DAYS).map_err(|e| e.message);
+    let (was, is) = (limit(upgraded)?, limit(got)?);
+    if other_settings(upgraded)? != other_settings(got)? || (was != is && is != LONGEST_AGE) {
+        return Err(format!("table settings differs between the upgraded store and {got_is}"));
+    }
+    Ok((was != is).then_some(was))
+}
+
+/// Every setting but the report age limit.
+fn other_settings(conn: &Connection) -> Result<Vec<(String, String)>, String> {
+    conn.prepare("SELECT key, value FROM settings WHERE key <> ?1 ORDER BY key")
+        .and_then(|mut s| s.query_map([REPORT_MAX_AGE_DAYS], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .map_err(|e| e.to_string())
 }
 
 /// Every entry of `sqlite_master`: type, name, table and SQL, in order.
@@ -480,8 +552,14 @@ fn rollback_with(home: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
         _ => false,
     };
     // Checked before anything is written, and again when they move.
-    let movable = || later_reports(home, dir, backup, faults).map_err(|e| format!("Rollback stopped: {e}. {unchanged}"));
-    let stage = || stage_backup(dir, backup, want, &staged, faults);
+    let keeps = from >= KEEPS_FROM;
+    let movable = || {
+        if keeps {
+            return Ok(Vec::new());
+        }
+        later_reports(home, dir, backup, faults).map_err(|e| format!("Rollback stopped: {e}. {unchanged}"))
+    };
+    let stage = || if keeps { stage_kept(dir, &store, backup, &staged, faults) } else { stage_backup(dir, backup, want, &staged, faults) };
     let (returned, earlier) = match store_schema {
         // The normal case: the store is the upgraded one. 2-4. Export, check the export, and stage the backup.
         Some(version) if u64::from(version) == to && (!kept.exists() || linked) => {
@@ -498,7 +576,7 @@ fn rollback_with(home: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
                 fs::remove_file(&kept).map_err(|e| e.to_string()).and_then(|()| sync_dir(dir)).map_err(still)?;
             }
             clear_partial(&partial).map_err(still)?;
-            let returned = write_export(&store, backup, &partial, faults).map_err(still)?;
+            let returned = write_export(&store, backup, &partial, keeps, faults).map_err(still)?;
             faults.stop("exported")?;
             let is_staged = stage();
             faults.stop("staged")?;
@@ -520,11 +598,11 @@ fn rollback_with(home: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
             })?;
             let conn = read_unfolded(&store)?;
             let same = match integrity(&conn) {
-                Ok(None) => compare(&read_only(backup)?, "the backup", &conn, "the store").map(drop),
+                Ok(None) => check_restored(keeps, &kept, backup, &conn, "the store"),
                 Ok(Some(problem)) => Err(format!("the store failed its integrity check ({problem})")),
                 Err(e) => Err(format!("the store's integrity check could not run ({e})")),
             };
-            same.map_err(|why| {
+            let records = same.map_err(|why| {
                 format!("The store is at schema {version} and the post-upgrade store is kept at {}, but the store is not the backup: {why}. It changed after the rollback, or another store took its place. {unchanged}", kept.display())
             })?;
             drop(conn);
@@ -532,7 +610,7 @@ fn rollback_with(home: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
             if moved {
                 move_later_reports(home, dir, backup, faults)?;
             }
-            return Ok(Rollback::Already { schema: version, export: export.to_owned(), kept, reports: moved_reports(dir), moved });
+            return Ok(Rollback::Already { schema: version, export: export.to_owned(), kept, reports: moved_reports(dir), moved, records });
         }
         Some(version) => {
             return Err(format!(
@@ -552,7 +630,9 @@ fn rollback_with(home: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
     };
 
     // 5. Move the folders of reports made after the backup, while the store that names them is still in place.
-    move_later_reports(home, dir, backup, faults)?;
+    if !keeps {
+        move_later_reports(home, dir, backup, faults)?;
+    }
 
     // 6. Give the store its kept name beside the upgrade, for good, then put the staged backup in its place. The
     // rename replaces the store's name in the home in one step, so there is never none for an Engine to make anew.
@@ -573,13 +653,97 @@ fn rollback_with(home: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
     if let Some(problem) = integrity(&conn).map_err(|e| e.to_string())? {
         return Err(format!("The restored store failed its integrity check ({problem}). The post-upgrade store is kept at {}.", kept.display()));
     }
-    compare(&read_only(backup)?, "the backup", &conn, "the restored store")
+    let records = check_restored(keeps, &kept, backup, &conn, "the restored store")
         .map_err(|why| format!("The restored store is not the backup: {why}. The post-upgrade store is kept at {}.", kept.display()))?;
     let version = schema(&conn).map_err(|e| e.message)?;
     if u64::from(version) != from {
         return Err(format!("The restored store has schema {version}, not {from}. The post-upgrade store is kept at {}.", kept.display()));
     }
-    Ok(Rollback::RolledBack { schema: version, export: export.to_owned(), kept, returned, earlier, reports: moved_reports(dir) })
+    Ok(Rollback::RolledBack { schema: version, export: export.to_owned(), kept, returned, earlier, reports: moved_reports(dir), records })
+}
+
+/// Proves the store a rollback put in place: the backup, or the upgraded store at the backup's schema.
+fn check_restored(keeps: bool, kept: &Path, backup: &Path, got: &Connection, got_is: &str) -> Result<Records, String> {
+    let backup = read_only(backup)?;
+    if !keeps {
+        return compare(&backup, "the backup", got, got_is).map(|_| Records::Backup);
+    }
+    compare_kept(&read_only(kept)?, &backup, got, got_is).map(|age_was| Records::Kept { age_was })
+}
+
+/// Copies the upgraded store beside its upgrade, takes out what the backup's schema does not have, and checks that
+/// everything else is as it was. It takes the name `staged` whole, over an earlier run's.
+fn stage_kept(dir: &Path, store: &Path, backup: &Path, staged: &Path, faults: &Faults) -> Result<(), String> {
+    if faults.staging_fails {
+        return Err("injected".to_owned());
+    }
+    let partial = PathBuf::from(format!("{}.partial", staged.display()));
+    let clear = || {
+        for suffix in ["", "-journal"] {
+            let _ = fs::remove_file(format!("{}{suffix}", partial.display()));
+        }
+    };
+    clear();
+    let made = (|| {
+        write_backup(store, &partial, &Faults::default())?;
+        let (upgraded, backup) = (read_unfolded(store)?, read_only(backup)?);
+        let mut conn = Connection::open(&partial).map_err(|e| e.to_string())?;
+        match integrity(&conn) {
+            Ok(None) => {}
+            Ok(Some(problem)) => return Err(format!("the copy failed its integrity check ({problem})")),
+            Err(e) => return Err(format!("the copy's integrity check could not run ({e})")),
+        }
+        let (from, had) = (schema(&backup).map_err(|e| e.message)?, tables(&backup)?);
+        step_down(&mut conn, from, &had).map_err(|e| e.to_string())?;
+        compare_kept(&upgraded, &backup, &conn, "the staged copy")?;
+        if ages_out(&upgraded)? {
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                [REPORT_MAX_AGE_DAYS, &LONGEST_AGE.to_string()],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        conn.close().map_err(|(_, e)| e.to_string())?;
+        File::open(&partial).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
+        fs::rename(&partial, staged).map_err(|e| e.to_string())?;
+        sync_dir(dir)
+    })();
+    made.inspect_err(|_| clear())
+}
+
+/// Takes every table but `had`, and the ledger rows after `from`, out of a copy.
+fn step_down(conn: &mut Connection, from: u32, had: &[String]) -> rusqlite::Result<()> {
+    // A dropped table's own references would otherwise be checked row by row.
+    conn.pragma_update(None, "foreign_keys", false)?;
+    let tx = conn.transaction()?;
+    let now: Vec<String> =
+        tx.prepare("SELECT name FROM sqlite_master WHERE type = 'table'")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    for table in now.iter().filter(|t| !had.contains(t)) {
+        tx.execute_batch(&format!("DROP TABLE \"{table}\""))?;
+    }
+    tx.execute("DELETE FROM schema_migrations WHERE id > ?1", [from])?;
+    tx.pragma_update(None, "user_version", from)?;
+    tx.commit()
+}
+
+/// Whether an Engine that removes every report at the age limit would remove one this store keeps: an open one, at any
+/// age, or a resolved one already past the limit.
+fn ages_out(upgraded: &Connection) -> Result<bool, String> {
+    let days = crate::settings::read(upgraded, REPORT_MAX_AGE_DAYS).map_err(|e| e.message)?;
+    let cutoff = OffsetDateTime::now_utc().unix_timestamp().saturating_sub(days as i64 * 86_400);
+    // A store at 10 has no states, and every report in it ages as the older Engine has it.
+    let open = if tables(upgraded)?.iter().any(|t| t == "report_state") {
+        "NOT coalesce((SELECT resolved FROM report_state s WHERE s.report = r.number ORDER BY s.number DESC LIMIT 1), 0)"
+    } else {
+        "0"
+    };
+    upgraded
+        .query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM reports r WHERE expired_at IS NULL AND (created_at < ?1 OR {open}))"),
+            [cutoff],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())
 }
 
 /// Copies the backup beside its upgrade and checks the copy. It takes the name `staged` whole, over an earlier run's.
@@ -811,8 +975,9 @@ fn keep_store(home: &Path, dir: &Path, aside: &Path) -> Result<(), String> {
 /// other than `sqlite_sequence`, SQLite's own counters rather than a record: those rows come back with the backup,
 /// and the export names them. `manifest.json` records each file's rows and
 /// SHA-256. Then the export is read back and checked; a failure removes what this run wrote. Returns how many rows
-/// come back.
-fn write_export(store: &Path, backup: &Path, export: &Path, faults: &Faults) -> Result<u64, String> {
+/// come back. When the rollback `keeps` the store's records, only the added tables go, with `settings`, and no row
+/// comes back.
+fn write_export(store: &Path, backup: &Path, export: &Path, keeps: bool, faults: &Faults) -> Result<u64, String> {
     if export.exists() && fs::read_dir(export).map_err(|e| e.to_string())?.next().is_some() {
         return Err(format!("the export folder {} is not empty, and nothing is written over", export.display()));
     }
@@ -830,13 +995,16 @@ fn write_export(store: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
         let (mut files, mut removed, mut returned) = (BTreeMap::new(), BTreeMap::new(), 0);
         for table in tables(&conn)? {
             let same_columns = before.contains(&table) && columns(&conn, "main", &table)? == columns(&conn, "backup", &table)?;
+            if keeps && same_columns && table != "settings" {
+                continue;
+            }
             let sql = if table == "settings" || !same_columns {
                 format!("SELECT * FROM main.\"{table}\"")
             } else {
                 format!("SELECT * FROM main.\"{table}\" EXCEPT SELECT * FROM backup.\"{table}\"")
             };
             files.insert(table.clone(), export_rows(&conn, &sql, export, &format!("{table}.jsonl"))?);
-            if same_columns && table != "sqlite_sequence" {
+            if same_columns && !keeps && table != "sqlite_sequence" {
                 let sql = format!("SELECT * FROM backup.\"{table}\" EXCEPT SELECT * FROM main.\"{table}\"");
                 let entry = export_rows(&conn, &sql, export, &format!("{table}.removed.jsonl"))?;
                 returned += entry["rows"].as_u64().unwrap_or_default();
