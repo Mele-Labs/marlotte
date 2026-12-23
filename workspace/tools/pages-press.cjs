@@ -30,6 +30,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     names.keep = (from, sent) => { const said = h.keep(from, sent); if (said.state === 'kept') keeps.after?.(sent); return said }
     const { page, context } = await open(browser, { width, height: width < 700 ? 844 : 800, theme, journal: showing(voyages, 'harbor'),
       records: { state: 'ready', read: '2026-12-20T09:00:00Z', voyages: [harbor] }, pages: (name, ...args) => names[name](sender, ...args.map(x => x ?? undefined)) })
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     const pane = page.locator('section.pages')
     const rail = async sel => { if (width < 1024) await page.locator('[data-rail-toggle]').click(); await page.locator(sel).click() }
     const s = { page, pane, engine, hostDir, host: h, keeps, rail, close: () => context.close(),
@@ -37,7 +38,40 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       idle: () => page.waitForFunction(() => { const p = document.querySelector('section.pages:not([hidden]) [role=status]'); return p && !/Reading|Saving/.test(p.textContent) }),
       told: text => page.waitForFunction(t => document.querySelector('section.pages [role=status]')?.textContent.includes(t), text).then(() => true, async () => { console.log('  said: ' + await pane.locator('[role=status]').innerText().catch(() => '')); return false }),
       rows: () => pane.locator('[data-page-list] li').allInnerTexts().then(a => a.map(x => x.replace(/\s+/g, ' ').trim())),
-      title: pane.locator('[aria-label="Page title"]'), block: pane.locator('[data-page-block] textarea'), press: pane.locator('[data-page-save]'),
+      title: pane.locator('[aria-label="Page title"]'), block: pane.locator('[data-words]'), press: pane.locator('[data-page-save]'),
+      // Each block's kind, tick and text, as the owner sees them.
+      kinds: () => pane.locator('[data-page-block]').evaluateAll(a => a.map(x => x.dataset.blockKind + (x.querySelector('input')?.checked ? '✓' : '') + ':' + x.querySelector('[data-words]').textContent).join('|')),
+      // Where the selection starts and ends: 'Bullet 2,4,4', 'Bullet 2,4>Quote 5,1' over several blocks, or in the title.
+      at: () => page.evaluate(() => {
+        const field = document.activeElement
+        if (field.ariaLabel === 'Page title') return [field.ariaLabel, field.selectionStart, field.selectionEnd].join()
+        const chosen = getSelection(), all = [...document.querySelectorAll('[data-words]')]
+        if (!field.matches('[data-page-text]')) return field.tagName
+        const spot = (node, offset) => {
+          const words = (node.nodeType === 1 ? node : node.parentElement).closest('[data-words]')
+          if (!words) return [node.nodeName, offset]
+          const range = document.createRange(); range.setStart(words, 0); range.setEnd(node, offset)
+          return [words.parentElement.dataset.blockKind + ' ' + (all.indexOf(words) + 1), range.toString().length]
+        }
+        const from = spot(chosen.anchorNode, chosen.anchorOffset), to = spot(chosen.focusNode, chosen.focusOffset)
+        return from[0] === to[0] ? [...from, to[1]].join() : from.join() + '>' + to.join()
+      }),
+      // Real input only. Three clicks take a block; short text is typed over it and long text pasted.
+      write: async (i, text) => {
+        const block = s.block.nth(i)
+        await block.click({ clickCount: 3 })
+        if (!text) return page.keyboard.press('Backspace')
+        if (text.length > 500) return s.paste(text)
+        await page.keyboard.type(text)
+      },
+      // Selects from one place to another in a block that is one line long.
+      pick: async (i, from, to = from) => {
+        await s.block.nth(i).click(); await page.keyboard.press('Meta+ArrowLeft')
+        for (let n = 0; n < from; n++) await page.keyboard.press('ArrowRight')
+        for (let n = from; n < to; n++) await page.keyboard.press('Shift+ArrowRight')
+      },
+      // The headless browser's own clipboard, never this Mac's.
+      paste: async text => { await page.evaluate(x => navigator.clipboard.writeText(x), text); await page.keyboard.press('Meta+v') },
       shoot: name => shots && page.screenshot({ path: path.join(shots, name + '.png') }),
       errors: () => page.evaluate(() => [window.__press.errors, window.__hit ?? null]),
       fits: () => page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth,
@@ -81,9 +115,9 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       s.keeps.after = sent => kept.push({ at: Date.now(), text: sent.parts[0].text })
       await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
       await s.page.evaluate(() => {
-        const said = document.querySelector('section.pages [role=status]'), field = document.querySelector('section.pages textarea')
+        const said = document.querySelector('section.pages [role=status]'), field = document.querySelector('section.pages [data-words]')
         window.__said = []
-        new MutationObserver(() => window.__said.push({ at: Date.now(), said: said.textContent, text: field.value })).observe(said, { childList: true })
+        new MutationObserver(() => window.__said.push({ at: Date.now(), said: said.textContent, text: field.textContent })).observe(said, { childList: true })
       })
       await s.block.first().click()
       const times = []
@@ -105,7 +139,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const next = await visit({ engine: s.engine })
       await next.list(); await next.pane.locator('[data-page]').click(); await next.told('Saved')
       next.keeps.after = () => next.keeps.count++
-      await next.block.first().fill('left at once'); await next.pane.locator('[data-page-block] select').first().focus()
+      await next.write(0, 'left at once'); await next.page.keyboard.press('Escape'); await next.page.keyboard.press('Tab')
       await next.page.waitForTimeout(200)
       check('leaving the text keeps it at once', next.keeps.count === 1, next.keeps.count)
       await next.close()
@@ -118,8 +152,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
       const last = s.block.last(), under = await last.boundingBox()
       await s.page.mouse.click(under.x + 40, under.y + under.height + 220)
-      const at = await last.evaluate(el => [document.activeElement === el, el.selectionStart, el.value.length])
-      check('a click under the text puts the caret at its end', at[0] && at[1] === at[2] && at[2] > 0, at)
+      check('a click under the text puts the caret at its end', await s.at() === 'Paragraph 2,7,7', await s.at())
       await s.page.keyboard.type(' slowly')
       const beside = await s.pane.locator('[data-page-editor]').boundingBox()
       await s.page.mouse.click(beside.x + beside.width + 20, under.y)
@@ -129,13 +162,13 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.page.locator('[data-ship-pages]').focus()
       await s.page.keyboard.press('Meta+s')
       check('one ⌘S saves from the rail', await s.told('Saved') && saves() === 3, saves())
-      await s.block.first().fill('Fog bank')
+      await s.write(0, 'Fog bank')
       // Caps Lock: a capital with no Shift.
       const caps = await s.page.context().newCDPSession(s.page), S = { key: 'S', code: 'KeyS', windowsVirtualKeyCode: 83, modifiers: 4 }
       await caps.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...S }); await caps.send('Input.dispatchKeyEvent', { type: 'keyUp', ...S })
       await s.told('Saved')
       check('and once from the text, with Caps Lock on', saves() === 4, saves())
-      await s.block.first().fill('Fog bank north')
+      await s.write(0, 'Fog bank north')
       await s.page.evaluate(() => { const d = document.createElement('dialog'); d.id = 'over'; document.querySelector('main').append(d); d.showModal() })
       await s.page.keyboard.press('Meta+s'); await s.page.waitForTimeout(300)
       check('never behind a dialog', saves() === 4, saves())
@@ -145,8 +178,8 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
 
     await part('undo', async () => {
       const s = await visit(), { page, engine } = s, keys = page.keyboard
-      const doc = () => s.pane.evaluate(p => [p.querySelector('[aria-label="Page title"]').value, ...[...p.querySelectorAll('[data-page-block]')].map(x => x.dataset.blockKind + ':' + x.querySelector('textarea').value)].join('|'))
-      const caret = () => page.evaluate(() => { const x = document.activeElement; return x.ariaLabel + ' ' + x.selectionStart })
+      const doc = () => s.pane.evaluate(p => [p.querySelector('[aria-label="Page title"]').value, ...[...p.querySelectorAll('[data-page-block]')].map(x => x.dataset.blockKind + ':' + x.querySelector('[data-words]').textContent)].join('|'))
+      const caret = async () => { const [where, from, to] = (await s.at()).split(','); return where + ' ' + from + (from === to ? '' : ' to ' + to) }
       const is = async (name, text, at) => { const seen = [await doc(), await caret()]; check(name, seen[0] === text && (!at || seen[1] === at), seen) }
       const rota = engine.write('Rota', 'Ana first', 'Ben second')
       await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
@@ -167,9 +200,9 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await is('a join puts the caret where they met', 'Rota|Paragraph:Ana first watch|Paragraph:Ben second', 'Paragraph 1 10')
       await keys.press('Meta+z')
       await is('undo parts them again', 'Rota|Paragraph:Ana first |Paragraph:watch|Paragraph:Ben second', 'Paragraph 2 0')
-      await s.pane.locator('select').nth(2).selectOption('Quote')
+      await s.pick(2, 0); await keys.type('> ')
       await page.evaluate(() => window.__press.menu('undo'))
-      await is('Edit › Undo takes back a type', 'Rota|Paragraph:Ana first |Paragraph:watch|Paragraph:Ben second', 'Paragraph 3 10')
+      await is('Edit › Undo takes back a type', 'Rota|Paragraph:Ana first |Paragraph:watch|Paragraph:> Ben second', 'Paragraph 3 2')
       await page.evaluate(() => window.__press.menu('redo'))
       await is('and Edit › Redo makes it again', 'Rota|Paragraph:Ana first |Paragraph:watch|Quote:Ben second')
       const cdp = await page.context().newCDPSession(page), native = name => cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', commands: [name] })
@@ -186,14 +219,15 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await keys.press('Meta+s'); await s.told('Saved'); await s.pane.locator('[data-page-save]').waitFor({ state: 'hidden' })
       await keys.press('Meta+z')
       check('undo past a save makes a draft', await s.told('Draft on this Mac') && engine.pages.get(rota).length === 2)
-      await keys.press('Meta+z'); await keys.press('Meta+z')
+      // The mark, its two letters and the split: a step each.
+      for (let i = 0; i < 3; i++) await keys.press('Meta+z')
       await is('back to the text before that save', 'Rota|Paragraph:Ana first watch|Paragraph:Ben second')
       await keys.press('Meta+s'); await s.told('Saved'); await s.pane.locator('[data-page-save]').waitFor({ state: 'hidden' })
       check('which saves as the next revision', engine.pages.get(rota).at(-1).version.paragraphs.map(p => p.text).join('|') === 'Ana first watch|Ben second' && engine.pages.get(rota).length === 3)
-      for (let i = 0; i < 3; i++) await keys.press('Shift+Meta+z')
+      for (let i = 0; i < 4; i++) await keys.press('Shift+Meta+z')
       await keys.press('Meta+s'); await s.told('Saved'); await s.pane.locator('[data-page-save]').waitFor({ state: 'hidden' })
       check('and redo past it saves too', engine.pages.get(rota).at(-1).version.paragraphs.map(p => p.text).join('|') === 'Ana first |watch|> Ben second', engine.pages.get(rota).at(-1).version)
-      await s.block.nth(1).fill('Rota only')
+      await s.write(1, 'Rota only')
       await s.pane.locator('[data-back]').click(); await s.idle(); await s.pane.locator('[data-new-page]').click()
       await keys.press('Meta+z')
       await is('undo never crosses into another Page', '|Paragraph:')
@@ -203,8 +237,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
 
     await part('lists', async () => {
       const s = await visit(), keys = s.page.keyboard
-      const kinds = () => s.pane.locator('[data-page-block]').evaluateAll(a => a.map(x => x.dataset.blockKind + ':' + x.querySelector('textarea').value).join('|'))
-      const is = async (name, text) => { const seen = await kinds(); check(name, seen === text, seen) }
+      const is = async (name, text) => { const seen = await s.kinds(); check(name, seen === text, seen) }
       await s.list(); await s.pane.locator('[data-new-page]').click(); await s.title.fill('Stores'); await s.block.first().click()
       for (const [typed, kind] of [['# ', 'Heading'], ['- ', 'Bullet'], ['[] ', 'To-do'], ['> ', 'Quote']]) {
         await keys.type(typed)
@@ -232,13 +265,12 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     })
 
     await part('marks', async () => {
-      const s = await visit(), { page } = s, blocks = () => page.evaluate(() => [...document.querySelectorAll('[data-page-block]')].map(x => x.dataset.blockKind + ':' + x.querySelector('textarea').value).join('|'))
+      const s = await visit(), { page } = s, blocks = async () => (await s.kinds()).replaceAll('✓', '')
       const is = async (name, want) => check(name, await blocks() === want, await blocks())
-      const start = i => s.block.nth(i).evaluate(x => { x.focus(); x.setSelectionRange(0, 0) })
       s.engine.write('Marks', '## Rope', 'Plain', '- Oil', '- [x] Count', '> Said', '- ')
       await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
       const whole = await blocks()
-      await start(0); await page.keyboard.press('Backspace')
+      await s.pick(0, 0); await page.keyboard.press('Backspace')
       await is('Backspace takes the first block’s mark off', whole.replace('Heading:Rope', 'Paragraph:Rope'))
       await page.keyboard.press('Backspace')
       await is('and then has nothing to join', whole.replace('Heading:Rope', 'Paragraph:Rope'))
@@ -246,7 +278,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await is('one undo puts it back', whole)
       for (const i of [5, 4, 3, 2]) {
         const kinds = (await blocks()).split('|'), text = kinds[i].split(':')[1]
-        await start(i); await page.keyboard.press('Backspace')
+        await s.pick(i, 0); await page.keyboard.press('Backspace')
         await is(kinds[i] + ' turns into a paragraph', [...kinds.slice(0, i), 'Paragraph:' + text, ...kinds.slice(i + 1)].join('|'))
         await page.keyboard.press('Backspace')
         await is(kinds[i] + ' then joins the block above', [...kinds.slice(0, i - 1), kinds[i - 1] + text, ...kinds.slice(i + 1)].join('|'))
@@ -258,7 +290,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
 
     await part('undo after leaving', async () => {
       const s = await visit(), keys = s.page.keyboard, { engine } = s
-      const page = engine.write('Rota', 'Ana'), texts = () => s.block.evaluateAll(a => a.map(x => x.value).join('|'))
+      const page = engine.write('Rota', 'Ana'), texts = async () => (await s.block.allTextContents()).join('|')
       const is = async (name, want) => { const seen = await texts(); check(name, seen === want, seen) }
       const leave = async () => { await s.pane.locator('[data-back]').click(); await s.idle(); await s.page.waitForSelector('[data-page-list] li') }
       const open = async sel => { await s.pane.locator(sel).first().click(); await s.block.first().waitFor() }
@@ -282,32 +314,34 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.list(); await s.page.waitForSelector('[data-page-list] li'); engine.edit(page, 'Rota', 'Ana', 'Cal'); await open('[data-page]')
       await is('a Page saved elsewhere opens with that text', 'Ana|Cal')
       await keys.press('Meta+z'); await is('and its old undo is gone', 'Ana|Cal')
-      await s.block.first().fill('Dee'); await s.told('Draft on this Mac')
+      await s.write(0, 'Dee'); await s.told('Draft on this Mac')
       await s.pane.getByRole('button', { name: 'Discard draft' }).click(); await s.pane.getByRole('button', { name: 'Discard', exact: true }).click(); await s.told('Saved')
       await keys.press('Meta+z'); await is('a discarded draft doesn’t come back', 'Ana|Cal')
-      await leave(); await s.pane.locator('[data-new-page]').click(); await s.title.fill('Fresh'); await s.block.first().fill('One'); await s.told('Draft on this Mac')
+      await leave(); await s.pane.locator('[data-new-page]').click(); await s.title.fill('Fresh'); await s.write(0, 'One'); await s.told('Draft on this Mac')
       await leave(); await open('[data-draft]'); await keys.press('Meta+z'); await is('a draft never saved keeps its undo too', '')
       await leave(); await s.pane.locator('[data-new-page]').click(); await s.block.first().waitFor(); await keys.press('Meta+z'); await is('and a new Page has none', '')
-      // Forty changes of 0.5 MB each are 20 MB, so only the last of two such Pages is held.
+      // 160 changes of 0.12 MB each are 20 MB, so only the last of two such Pages is held.
       const big = engine.write('Big', 'b'), huge = engine.write('Huge', 'h')
       await s.list()
       for (const name of ['Big', 'Huge']) {
         await s.pane.locator('[data-page]', { hasText: name }).click(); await s.block.first().waitFor()
-        await s.block.first().evaluate((x, name) => { for (let i = 0; i < 40; i++) { x.value = name + i + 'x'.repeat(250000); x.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste', bubbles: true })) }
-          x.value = name; x.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste', bubbles: true })) }, name)
+        await s.block.first().click()
+        for (let i = 0; i < 160; i++) { await keys.press('Meta+a'); await s.paste(name + i + 'harbor log '.repeat(5681)) }
+        await keys.press('Meta+a'); await s.paste(name)
         await saved(); await leave()
       }
-      const start = async name => { await s.pane.locator('[data-page]', { hasText: name }).click(); await s.block.first().waitFor(); await keys.press('Meta+z'); return (await s.block.first().inputValue()).length }
+      const start = async name => { await s.pane.locator('[data-page]', { hasText: name }).click(); await s.block.first().waitFor(); await keys.press('Meta+z'); return (await s.block.first().textContent()).length }
       check('the Page left last keeps its undo', await start('Huge') > 1000)
       await keys.press('Shift+Meta+z'); await s.told('Saved'); await leave()
       check('and the oldest gives way to the cap', await start('Big') === 3 && engine.pages.has(big) && engine.pages.has(huge))
       // One history over the cap on its own: 500 changes to a block of 40 KB.
+      const many = async () => { await s.block.first().click(); for (let i = 1; i <= 500; i++) { await keys.press('Meta+a'); await s.paste(i + ' ' + 'harbor log '.repeat(3636)) } }
       await keys.press('Shift+Meta+z'); await s.told('Saved'); await leave(); engine.write('Alone', 'first'); await s.list()
       const alone = async () => { await s.pane.locator('[data-page]', { hasText: 'Alone' }).click(); await s.block.first().waitFor() }
       await alone()
-      await s.block.first().evaluate(x => { for (let i = 1; i <= 500; i++) { x.value = i + ' ' + 'x'.repeat(40000); x.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste', bubbles: true })) } })
+      await many()
       await saved(); await leave(); await alone()
-      const nth = async () => (await s.block.first().inputValue()).split(' ')[0]
+      const nth = async () => (await s.block.first().textContent()).split(' ')[0]
       await keys.press('Meta+z'); check('a history over the cap keeps its newest steps', await nth() === '499', await nth())
       for (let i = 0; i < 500; i++) await keys.press('Meta+z')
       const edge = Number(await nth()); check('and only its oldest are gone', edge > 1 && edge < 150, edge)
@@ -318,7 +352,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       engine.write('Both', 'first'); await s.told('Saved'); await leave(); await s.list()
       const both = async () => { await s.pane.locator('[data-page]', { hasText: 'Both' }).click(); await s.block.first().waitFor() }
       await both()
-      await s.block.first().evaluate(x => { for (let i = 1; i <= 500; i++) { x.value = i + ' ' + 'x'.repeat(40000); x.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste', bubbles: true })) } })
+      await many()
       for (let i = 0; i < 250; i++) await keys.press('Meta+z')
       await saved(); await leave(); await both(); check('a history left halfway comes back there', await nth() === '250', await nth())
       await keys.press('Shift+Meta+z'); check('and redoes the next step', await nth() === '251', await nth())
@@ -330,15 +364,9 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
 
     await part('paste', async () => {
       const s = await visit(), keys = s.page.keyboard
-      const kinds = () => s.pane.locator('[data-page-block]').evaluateAll(a => a.map(x => x.dataset.blockKind + (x.querySelector('input')?.checked ? '✓' : '') + ':' + x.querySelector('textarea').value).join('|'))
+      const { kinds, at } = s
       const is = async (name, want) => { const seen = await kinds(); check(name, seen === want, seen.slice(0, 400)) }
-      // Chromium's own paste follows only when the page leaves the event alone.
-      const paste = (i, from, to, text) => s.block.nth(i).evaluate((x, [from, to, text]) => {
-        x.focus(); x.setSelectionRange(from, to)
-        const clipboardData = new DataTransfer(); clipboardData.setData('text/plain', text)
-        if (x.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))) document.execCommand('insertText', false, text)
-      }, [from, to, text])
-      const at = () => s.page.evaluate(() => { const x = document.activeElement; return [x.ariaLabel, x.selectionStart, x.selectionEnd].join() })
+      const paste = async (i, from, to, text) => { await s.pick(i, from, to); await s.paste(text) }
       const page = s.engine.write('Stores', '- Rope', '- [x] Oil', 'Low water', '## Tides')
       await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
       const whole = await kinds(), undone = async name => { await keys.press('Meta+z'); await is(name + ' is undone in one step', whole) }
@@ -398,7 +426,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       for (const [did, n, word] of [['ticked', 0, 'Oil'], ['unticked', 1, 'Tar']]) {
         const own = did === 'ticked' ? '✓' : '', page = rows => 'Oil' === word ? rows + '|To-do✓:Tar|Heading:Tides' : 'To-do:Oil|' + rows + '|Heading:Tides'
         const [a, b, c] = word, line = (text, tick = '') => 'To-do' + tick + ':' + text
-        const enter = async (from, to) => { await s.block.nth(n).evaluate((x, [from, to]) => { x.focus(); x.setSelectionRange(from, to) }, [from, to]); await keys.press('Enter') }
+        const enter = async (from, to) => { await s.pick(n, from, to); await keys.press('Enter') }
         for (const [where, act, want, caret] of [
           ['a paste at the start', () => paste(n, 0, 0, 'x\ny'), [line('x'), line('y' + word, own)], [1, 1]],
           ['a paste in the middle', () => paste(n, 1, 1, 'x\ny'), [line(a + 'x', own), line('y' + b + c, own)], [1, 1]],
@@ -419,9 +447,9 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         }
       }
       const key = i => s.pane.locator('[data-page-block]').nth(i).getAttribute('data-page-block'), was2 = await key(1), was3 = await key(2)
-      await s.block.nth(1).evaluate(x => { x.focus(); x.setSelectionRange(0, 0) }); await keys.press('Enter')
+      await s.pick(1, 0, 0); await keys.press('Enter')
       check('Enter at the start of a to-do keeps its identity with its text', await key(2) === was2); await keys.press('Meta+z')
-      await s.block.nth(2).evaluate(x => { x.focus(); x.setSelectionRange(0, 0) }); await keys.press('Enter')
+      await s.pick(2, 0, 0); await keys.press('Enter')
       await is('Enter at the start of a heading puts an empty paragraph above it', 'To-do:Oil|To-do✓:Tar|Paragraph:|Heading:Tides'); check('and it keeps its identity', await key(3) === was3)
       await keys.press('Meta+z'); await is('in one step', start)
 
@@ -429,7 +457,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         await is(name, want); await keys.press('Meta+z'); await is(name + ': one undo', was)
         await keys.press('Shift+Meta+z'); await is(name + ': one redo', want); await keys.press('Meta+z')
       }
-      await s.block.nth(1).evaluate(x => { x.focus(); x.setSelectionRange(0, 3) }); await keys.press('Enter')
+      await s.pick(1, 0, 3); await keys.press('Enter')
       await again('Enter over a whole done to-do leaves no tick', start, 'To-do:Oil|To-do:|To-do:|Heading:Tides')
       s.engine.write('Types', '## Tides', '> Said', '- [x] Oil', 'Low'); await s.list(); await s.pane.locator('[data-page]', { hasText: 'Types' }).click(); await s.block.first().waitFor()
       const types = ['Heading:Tides', 'Quote:Said', 'To-do✓:Oil', 'Paragraph:Low'], had = types.join('|')
@@ -448,6 +476,277 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.close()
     })
 
+    // A stored paragraph as the owner sees it, in the words of kinds().
+    const reads = text => { const [, mark = '', tick, words] = /^(## |> |- \[([ xX])\] |- )?([^]*)$/.exec(text), kind = { '': 'Paragraph', '## ': 'Heading', '> ': 'Quote', '- ': 'Bullet' }[mark] ?? 'To-do'
+      return kind + (/x/i.test(tick) ? '✓' : '') + ':' + (/^(Paragraph|Bullet)$/.test(kind) && words.startsWith('\\') ? words.slice(1) : words) }
+    // One text over many blocks: selecting, and what acts on it.
+    const NOTES = ['## Before opening', 'Buoys are out along the north wall.', '- Rope', '- Lamp oil', '- [ ] Count the lamps', '- [x] Book the pilot', '> Fog lifts by nine.', 'Tide tables next.']
+    const SHOWN = ['Heading:Before opening', 'Paragraph:Buoys are out along the north wall.', 'Bullet:Rope', 'Bullet:Lamp oil', 'To-do:Count the lamps', 'To-do✓:Book the pilot', 'Quote:Fog lifts by nine.', 'Paragraph:Tide tables next.']
+    const noted = async (at = {}) => {
+      const s = await visit(at), { page } = s, { mouse, keyboard } = page
+      s.at0 = s.engine.write('Harbor notes', ...NOTES); s.stored = () => s.engine.pages.get(s.at0).at(-1).version.paragraphs
+      s.is = async (name, want, at) => { const seen = [await s.kinds(), await s.at()]; check(name, seen[0] === [want].flat().join('|') && (!at || seen[1] === at), seen) }
+      // Drags from one letter to another, as a hand would.
+      const spot = (i, at) => s.block.nth(i).evaluate((x, at) => { const r = document.createRange(); r.setStart(x.firstChild, at); const b = r.getBoundingClientRect(); return [b.left + .5, b.top + b.height / 2] }, at)
+      s.drag = async (i, from, j, to) => { await s.block.nth(i).scrollIntoViewIfNeeded(); await mouse.move(...await spot(i, from)); await mouse.down(); await mouse.move(...await spot(j, to), { steps: 6 }); await mouse.up() }
+      s.click = async (i, at, options) => mouse.click(...await spot(i, at), options)
+      s.undo = async () => keyboard.press('Meta+z'); s.redo = async () => keyboard.press('Shift+Meta+z')
+      await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      return s
+    }
+    for (const width of [1440, 390]) await part('one text ' + width, async () => {
+      const s = await noted({ width }), { page, is } = s, keys = page.keyboard, n = name => `${width}: ${name}`
+      check(n('no type to choose and no block to add'), await s.pane.locator('select').count() === 0 && !/Add block/i.test(await s.pane.innerText()) && await s.pane.locator('[data-page-text] button').count() === 0)
+      const over = async () => { await s.drag(1, 5, 4, 5); check(n('a drag selects across blocks'), await s.at() === 'Paragraph 2,5>To-do 5,5', await s.at()) }
+      const joined = (...rows) => [SHOWN[0], ...rows, ...SHOWN.slice(5)]
+      const back = async name => { await s.undo(); await is(n(name + ': one undo gives back the text and the selection'), SHOWN, 'Paragraph 2,5>To-do 5,5') }
+      await over()
+      if (width === 1440) await s.shoot('selected-across')
+      for (const [name, act, want, at] of [
+        ['a letter takes its place', () => keys.type('x'), ['Paragraph:Buoysx the lamps'], 'Paragraph 2,6,6'],
+        ['Backspace removes it', () => keys.press('Backspace'), ['Paragraph:Buoys the lamps'], 'Paragraph 2,5,5'],
+        ['Delete removes it', () => keys.press('Delete'), ['Paragraph:Buoys the lamps'], 'Paragraph 2,5,5'],
+        ['Enter leaves both ends their own block', () => keys.press('Enter'), ['Paragraph:Buoys', 'To-do: the lamps'], 'To-do 3,0,0'],
+        ['Shift+Enter leaves a line', () => keys.press('Shift+Enter'), ['Paragraph:Buoys\n the lamps'], 'Paragraph 2,6,6'],
+        ['a paste takes its place', () => s.paste('one\ntwo'), ['Paragraph:Buoysone', 'Paragraph:two the lamps'], 'Paragraph 3,3,3'],
+      ]) { await act(); await is(n(name), joined(...want), at); await back(name); await s.redo(); await is(n(name + ': one redo'), joined(...want), at); await s.undo() }
+      await keys.press('Meta+x'); await is(n('Cut takes it'), joined('Paragraph:Buoys the lamps'), 'Paragraph 2,5,5')
+      await keys.press('Meta+v'); await is(n('Paste puts back the same blocks, types and ticks'), SHOWN, 'To-do 5,5,5')
+      await s.undo(); await s.undo(); await is(n('and both are undone'), SHOWN, 'Paragraph 2,5>To-do 5,5')
+      await s.drag(5, 4, 2, 2); check(n('a drag upward too'), await s.at() === 'To-do 6,4>Bullet 3,2', await s.at())
+      await keys.press('Meta+c'); await is(n('Copy changes nothing'), SHOWN, 'To-do 6,4>Bullet 3,2')
+      check(n('and another app gets plain text'), await page.evaluate(() => navigator.clipboard.readText()) === 'pe\n- Lamp oil\n- [ ] Count the lamps\n- [x] Book', await page.evaluate(() => navigator.clipboard.readText()))
+      await s.click(7, 17); await keys.press('Enter'); await keys.press('Meta+v')
+      await is(n('and here the blocks come back'), [...SHOWN, 'Paragraph:pe', 'Bullet:Lamp oil', 'To-do:Count the lamps', 'To-do✓:Book'], 'To-do 12,4,4')
+      await s.undo(); await s.undo()
+      await keys.press('Meta+a'); check(n('⌘A takes the whole text'), await s.at() === 'Heading 1,0>Paragraph 8,17', await s.at())
+      await keys.press('Backspace'); await is(n('and Backspace all of it'), 'Paragraph:', 'Paragraph 1,0,0'); await s.undo(); await is(n('which one undo brings back'), SHOWN, 'Heading 1,0>Paragraph 8,17')
+      await keys.press('Meta+c'); await keys.press('Backspace'); await keys.press('Meta+v'); await is(n('and so does a paste of it'), SHOWN); await s.undo(); await s.undo()
+      await sound(n('one text'), s); await s.close()
+    })
+
+    await part('one text, by keys', async () => {
+      const s = await noted(), { page, is } = s, keys = page.keyboard, press = async (key, times = 1) => { for (let i = 0; i < times; i++) await keys.press(key) }
+      const at = async (name, want) => check(name, await s.at() === want, await s.at())
+      await s.click(2, 2); await keys.down('Shift'); await s.click(6, 3); await keys.up('Shift')
+      await at('Shift+click selects to there', 'Bullet 3,2>Quote 7,3')
+      await s.click(2, 2); await press('Shift+ArrowRight', 3); await at('Shift+Right goes into the next block', 'Bullet 3,2>Bullet 4,0')
+      await press('Shift+ArrowLeft', 4); await at('and Shift+Left back', 'Bullet 3,2,1')
+      await s.click(1, 3); await press('Shift+ArrowDown', 3); check('Shift+Down goes on over blocks', /^Paragraph 2,3>To-do 5,/.test(await s.at()), await s.at())
+      await press('Shift+ArrowUp', 4); check('and Shift+Up back past the start', /^Paragraph 2,3>Heading 1,/.test(await s.at()), await s.at())
+      const x = () => page.evaluate(() => getSelection().getRangeAt(0).getBoundingClientRect().left)
+      await s.click(7, 12); const from = await x()
+      await press('ArrowUp', 6); check('Up keeps the column', (await s.at()).startsWith('Paragraph 2,') && Math.abs(await x() - from) < 8, [await s.at(), from, await x()])
+      await press('ArrowDown', 6); await at('and Down comes back to it, over shorter lines', 'Paragraph 8,12,12')
+      await s.click(3, 4); await press('Shift+Enter'); await is('Shift+Enter makes a line inside the block', SHOWN.with(3, 'Bullet:Lamp\n oil'), 'Bullet 4,5,5')
+      await press('Backspace'); await is('and Backspace takes it away', SHOWN, 'Bullet 4,4,4')
+      await s.click(7, 17); await press('Shift+Enter'); await keys.type('More.'); await is('one at the end can be written on', SHOWN.with(7, 'Paragraph:Tide tables next.\nMore.'), 'Paragraph 8,23,23')
+      await press('Meta+s'); await s.told('Saved'); check('and is saved as a line', s.stored().at(-1).text === 'Tide tables next.\nMore.', s.stored().at(-1))
+      await s.click(4, 0); await press('Delete'); await is('Delete takes the next letter', SHOWN.with(4, 'To-do:ount the lamps').with(7, 'Paragraph:Tide tables next.\nMore.')); await s.undo()
+      await s.click(2, 4); await press('Delete'); check('and at the end joins the next block', (await s.kinds()).includes('Bullet:RopeLamp oil|To-do:Count'), await s.kinds()); await s.undo()
+      await s.click(7, 11); await press('Alt+Backspace'); check('a word goes in one press', (await s.kinds()).endsWith('Paragraph:Tide  next.\nMore.'), await s.kinds()); await s.undo()
+      await press('Meta+Backspace'); check('and so does a line to its start', (await s.kinds()).endsWith('Paragraph: next.\nMore.'), await s.kinds()); await s.undo()
+      // The Edit menu: Undo and Redo are the app's; the rest are the browser's own commands.
+      const cdp = await page.context().newCDPSession(page), menu = async name => { await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', commands: [name] }); await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp' }) }
+      const whole = await s.kinds(); await s.drag(2, 2, 6, 3)
+      await menu('copy'); await menu('cut'); check('Edit › Cut takes a selection over blocks', (await s.kinds()).includes('Bullet:Ro lifts by nine.'), await s.kinds())
+      await menu('paste'); await is('Edit › Paste puts it back', whole, 'Quote 7,3,3')
+      await page.evaluate(() => { window.__press.menu('undo'); window.__press.menu('undo') }); await is('Edit › Undo takes back both, with the selection', whole, 'Bullet 3,2>Quote 7,3')
+      await page.evaluate(() => window.__press.menu('redo')); check('Edit › Redo makes one again', (await s.kinds()).includes('Bullet:Ro lifts'), await s.kinds()); await s.undo()
+      await menu('selectAll'); await at('Edit › Select All takes the text', 'Heading 1,0>Paragraph 8,23')
+      await s.close()
+    })
+
+    await part('one text, ticks', async () => {
+      const s = await noted(), { page, is } = s, keys = page.keyboard, box = i => s.pane.locator('[data-page-block] input').nth(i)
+      const both = [...SHOWN.slice(0, 4), 'To-do✓:Count the lamps', ...SHOWN.slice(5)], none = [...SHOWN.slice(0, 5), 'To-do:Book the pilot', ...SHOWN.slice(6)]
+      await s.click(1, 3); await box(0).click(); await is('a click ticks, and the caret stays where it was', both, 'Paragraph 2,3,3'); await s.undo(); await is('one undo unticks', SHOWN, 'Paragraph 2,3,3')
+      await s.click(4, 4); await keys.press('Meta+Enter'); await is('⌘Return ticks the to-do with the caret', both, 'To-do 5,4,4'); await keys.press('Meta+Enter'); await is('and unticks it', SHOWN, 'To-do 5,4,4')
+      await s.drag(3, 1, 6, 2); await keys.press('Meta+Enter'); await is('over several, all are done', both, 'Bullet 4,1>Quote 7,2'); await keys.press('Meta+Enter'); check('and then none', (await s.kinds()) === none.join('|'), await s.kinds())
+      await s.click(1, 3); await keys.press('Meta+Enter'); check('elsewhere it does nothing', (await s.kinds()) === none.join('|'), await s.kinds())
+      await s.close()
+    })
+
+    await part('one text, kept', async () => {
+      // Stored in ways the app itself never writes. What the owner doesn't touch stays as it is.
+      const odd = ['Watch', '[] Oil', '-  Two spaces', '\\- kept', '- [X] Big mark', '  led by spaces', 'one\ntwo', '']
+      const s = await visit(), { engine, page } = s, keys = page.keyboard, at = engine.write('Odd', ...odd), now = () => engine.pages.get(at).at(-1).version.paragraphs, save = async () => { await keys.press('Meta+s'); await s.told('Saved'); await s.press.waitFor({ state: 'hidden' }) }
+      const was = now()
+      await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      await s.block.first().click(); await keys.press('End'); await keys.type(' bill'); await save()
+      check('blocks nobody touched keep their stored text exactly', JSON.stringify(now()) === JSON.stringify(was.with(0, { ...was[0], text: 'Watch bill' })), now())
+      await keys.press('Enter'); await keys.type('Second'); await save()
+      check('a split keeps the id with its text', now()[0].id === was[0].id && now()[2].id === was[1].id && !was.some(p => p.id === now()[1].id), now())
+      const split = now(); await keys.press('Home'); await keys.press('Backspace'); await save()
+      check('a join keeps the first', now()[0].id === was[0].id && now()[1].id === was[1].id && now()[0].text === 'Watch billSecond', now())
+      await s.pane.locator('[role=status]').innerText(); await keys.press('Meta+z'); await save()
+      check('undo past that save has the text again, and every other id', now().length === split.length && now().every((p, i) => p.text === split[i].text && (i === 1 || p.id === split[i].id)), [split, now()])
+      // A save that settles while the owner goes on.
+      const during = async act => { let go; engine.during = () => new Promise(x => { go = x }); await keys.press('Meta+s'); await page.waitForTimeout(60); await act(() => { engine.during = undefined; go() }) }
+      await s.block.nth(1).click(); await keys.press('End'); await keys.type('A')
+      await during(async settle => { await keys.press('Enter'); await keys.type('new wo'); settle(); await keys.type('rds', { delay: 40 }); await page.waitForTimeout(200); await keys.type(' here') })
+      check('a save that settles mid-word moves neither text nor caret', await s.at() === 'Paragraph 3,14,14' && await s.block.nth(2).textContent() === 'new words here', [await s.at(), await s.kinds()])
+      const first = now().map(p => p.id); await save()
+      check('and what it saved keeps its ids', first.every(id => now().some(p => p.id === id)) && now().length === first.length + 1 && now()[2].text === 'new words here', [first, now()])
+      await s.block.nth(1).click(); await keys.press('End'); await keys.type('!')
+      await during(async settle => {
+        const cdp = await page.context().newCDPSession(page), compose = text => cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+        await compose('し'); await compose('しお'); settle(); await page.waitForTimeout(250); await compose('しおり'); await cdp.send('Input.insertText', { text: '潮' })
+      })
+      check('nor one that settles while an input method composes', (await s.block.nth(1).textContent()).endsWith('!潮') && (await s.at()).startsWith('Paragraph 2,'), [await s.at(), await s.kinds()])
+      await save(); check('which is saved too', now()[1].text.endsWith('!潮'), now()[1])
+      const e = await s.errors(); check('one text, kept: no error', !e[0].length && !e[1], e); await s.close()
+    })
+
+    await part('one text, past its edges', async () => {
+      // Every kind of block, last reached with more below it, and let go beside the column.
+      const s = await visit(), { page } = s, { mouse, keyboard: keys } = page, rows = ['- milk', '- bread', '- eggs', 'Done', '- [ ] tick', 'Then', '> said', 'para', '- next', 'After']
+      s.engine.write('Edges', ...rows); await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      const whole = await s.kinds(), first = await s.block.first().boundingBox(), box = i => s.block.nth(i).boundingBox(), middle = b => b.y + b.height / 2
+      for (const [i, kind] of [[2, 'Bullet'], [4, 'To-do'], [6, 'Quote'], [7, 'Paragraph']]) for (const by of [2, 12, 60, 200]) {
+        const b = await box(i), y = middle(b), text = await s.block.nth(i).textContent()
+        await mouse.move(first.x + 1, middle(first)); await mouse.down(); await mouse.move(b.x + 20, y, { steps: 4 }); await mouse.move(b.x + b.width + by, y, { steps: 4 }); await mouse.up()
+        const seen = await s.at(); await keys.press('Backspace'); const left = await s.kinds()
+        check(`a drag to a ${kind.toLowerCase()} and ${by} px past the edge takes all of it`, seen === `Bullet 1,0>${kind} ${i + 1},${text.length}` && left === ['Bullet:', ...whole.split('|').slice(i + 1)].join('|'), [seen, left])
+        await keys.press('Meta+z'); await s.block.nth(9).waitFor()
+      }
+      const third = await box(2), eighth = await box(7), last = await box(9), text = await s.pane.locator('[data-page-text]').boundingBox(), right = third.x + third.width
+      const from = async (name, x, y, want) => { await mouse.move(x, y); await mouse.down(); await mouse.move(eighth.x + 60, middle(eighth), { steps: 6 }); await mouse.up(); check(`a drag that starts ${name} selects`, want.test(await s.at()), await s.at()) }
+      const reach = async (name, x, y, want) => { await s.block.nth(4).click(); await keys.press('Home'); await keys.down('Shift'); await mouse.click(x, y); await keys.up('Shift'); check(`and Shift+click ${name} goes on to there`, await s.at() === want, await s.at()) }
+      await from('in the left margin', third.x - 40, middle(third), /^Bullet 3,0>Paragraph 8,4$/); await reach('in the left margin', third.x - 40, middle(third), 'To-do 5,0>Bullet 3,0')
+      await from('in the right margin', right + 100, middle(third), /^Bullet 3,4>Paragraph 8,4$/); await reach('in the right margin', right + 100, middle(eighth), 'To-do 5,0>Paragraph 8,4')
+      await from('below the last line', last.x + 60, last.y + 150, /^Paragraph 10,5>Paragraph 8,4$/); await reach('below the last line', last.x + 60, last.y + 150, 'To-do 5,0>Paragraph 10,5')
+      for (const [name, x, y, want] of [['left margin', third.x - 40, middle(third), 'Bullet 3,0,0'], ['right margin', right + 100, middle(third), 'Bullet 3,4,4'], ['space below', last.x + 1, last.y + 150, 'Paragraph 10,5,5']]) {
+        await s.block.nth(5).click(); await mouse.click(x, y); check(`a click in the ${name} puts the caret on that line`, await s.at() === want, await s.at())
+        await mouse.click(x, y, { clickCount: 3 }); check('and three clicks take only its block', new RegExp('^' + want.split(',')[0] + ',0,[45]$').test(await s.at()), await s.at())
+      }
+      check('and nothing scrolls sideways', await page.evaluate(() => { const m = document.querySelector('main'); return m.scrollWidth <= m.clientWidth }))
+      await s.close()
+    })
+
+    await part('one text, and its title', async () => {
+      const s = await noted(), { page, is } = s, keys = page.keyboard, title = s.pane.getByLabel('Page title')
+      const inTitle = () => title.evaluate(x => document.activeElement === x && [x.selectionStart, x.selectionEnd].join()), end = 'Harbor notes'.length
+      for (const key of ['ArrowDown', 'ArrowRight']) {
+        await title.click(); await keys.press('End'); await keys.press(key); check(`${key} at the end of the title goes to the text`, await s.at() === 'Heading 1,0,0', await s.at())
+      }
+      await keys.press('ArrowLeft'); check('ArrowLeft at its start goes to the end of the title', await inTitle() === `${end},${end}`, await inTitle())
+      await keys.press('ArrowLeft'); await keys.press('ArrowRight'); check('ArrowRight inside the title stays in it', await inTitle() === `${end},${end}`, await inTitle())
+      await keys.press('ArrowRight'); await keys.press('ArrowUp'); check('ArrowUp goes to the title', /^\d+,\d+$/.test(await inTitle()), await inTitle())
+      await keys.press('ArrowDown'); await keys.press('ArrowRight'); await keys.press('ArrowLeft'); check('ArrowLeft after a letter stays in the text', await s.at() === 'Heading 1,0,0', await s.at())
+      await keys.press('Shift+ArrowLeft'); check('and so does a selection', await s.at() === 'Heading 1,0,0', await s.at())
+      await title.click(); await keys.press('End'); await keys.press('Shift+ArrowRight'); check('in the title too', await inTitle() === `${end},${end}`, await inTitle())
+      await is('and nothing is changed', SHOWN); await s.close()
+    })
+
+    await part('one text, marks', async () => {
+      const s = await visit(), { page } = s, keys = page.keyboard, is = async (name, want) => check(name, await s.kinds() === want, await s.kinds())
+      s.engine.write('Marks', ''); await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved'); await s.block.first().click()
+      for (const [mark, kind] of [['# ', 'Heading'], ['## ', 'Heading'], ['- ', 'Bullet'], ['* ', 'Bullet'], ['> ', 'Quote'], ['[] ', 'To-do'], ['[ ] ', 'To-do'], ['[x] ', 'To-do✓'], ['- [ ] ', 'To-do'], ['* [ ] ', 'To-do'], ['- [x] ', 'To-do✓'], ['### ', '']]) {
+        await keys.type(mark + 'Oil'); await is(kind ? `“${mark}” typed makes a ${kind.toLowerCase()}` : 'three marks have no block of their own, and stay text', kind ? `${kind}:Oil` : `Paragraph:${mark}Oil`)
+        await keys.press('Meta+a'); await keys.press('Backspace'); await keys.press('Backspace'); await is('two Backspaces leave plain text', 'Paragraph:')
+        await s.paste(mark + 'Oil'); await is(`and “${mark}” pasted does the same`, kind ? `${kind}:Oil` : `Paragraph:${mark}Oil`)
+        await keys.press('Meta+a'); await keys.press('Backspace'); await keys.press('Backspace')
+      }
+      await keys.type('- '); await keys.type('[ ] '); await is('a bullet becomes a to-do', 'To-do:'); await keys.press('Meta+z'); await is('one undo gives back what was typed', 'Bullet:[ ] ')
+      await keys.press('Meta+a'); await keys.press('Backspace'); await keys.press('Backspace'); await keys.type('Oil [ ] lamp * rope ## end'); await is('and a mark inside a line is only text', 'Paragraph:Oil [ ] lamp * rope ## end')
+      await s.close()
+    })
+
+    await part('one text, undo by words', async () => {
+      const s = await noted(), { page } = s, keys = page.keyboard, title = s.pane.getByLabel('Page title'), last = () => s.block.last().textContent()
+      await s.click(7, 17); await keys.press('Enter'); const words = 'One sentence typed without a pause. Then another.'
+      await keys.type(words); const seen = []; while (await last()) { await s.undo(); seen.push(await last()); if (seen.length > 20) break }
+      check('each undo takes back a word typed', seen.join('|') === 'One sentence typed without a pause. Then |One sentence typed without a pause. |One sentence typed without a |One sentence typed without |One sentence typed |One sentence |One |', seen)
+      for (let i = 0; i < seen.length; i++) await s.redo(); check('and redo puts them back', await last() === words, await last())
+      await title.click(); await keys.press('End'); await keys.type(' for May'); await s.undo(); check('in the title too', await title.inputValue() === 'Harbor notes for ', await title.inputValue())
+      await s.close()
+    })
+
+    for (const [width, height] of [[1440, 900], [390, 844]]) await part('one text, in view ' + width, async () => {
+      const s = await visit({ width }), { page, engine } = s, keys = page.keyboard, n = name => `${width}: ${name}`
+      engine.write('Long log', ...Array.from({ length: 200 }, (_, i) => `Line ${i} of the harbor log.`))
+      await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      // The notice is in view, whole, over no words the owner is writing, and the caret and focus are where they were.
+      const view = () => page.evaluate(() => { const m = document.querySelector('main').getBoundingClientRect(), r = document.querySelector('.pages [role=status]').getBoundingClientRect(), bar = document.querySelector('[data-pages-bar]').getBoundingClientRect(), g = getSelection().getRangeAt(0), c = [...g.getClientRects()].at(-1) ?? g.startContainer.getBoundingClientRect()
+        return { shown: r.height > 0 && r.top >= m.top && r.bottom <= m.bottom, clear: c.top >= bar.bottom && c.bottom <= m.bottom, text: document.activeElement.matches('[data-page-text]'), top: c.top, bar: bar.bottom - m.top, seen: document.elementFromPoint(r.left + 4, r.top + r.height / 2)?.closest('[role=status]') !== null } })
+      const good = async (name, text, at) => { check(n(name), await s.told(text), await s.pane.locator('[role=status]').innerText()); await page.waitForTimeout(80); const v = await view(); check(n(name + ', in view, with the writing beside it'), v.shown && v.seen && v.clear && v.text && await s.at() === at, [v, await s.at()]) }
+      const REFUSED = 'Nothing was pasted. This Page would be too long to save.'
+      await s.block.nth(150).scrollIntoViewIfNeeded(); await s.block.nth(150).click(); await keys.press('Meta+ArrowRight')
+      const end = await s.at(); await s.paste(Array.from({ length: 100 }, (_, i) => 'More ' + i).join('\n')); await good('a refused paste says so', REFUSED, end); await s.shoot(`notice-${width}`)
+      await keys.type('!'); check(n('and goes with the next edit'), await s.told('Draft on this Mac')); await keys.press('Backspace')
+      // With the line at the very top of the view, it comes down just far enough.
+      await page.evaluate(() => { const m = document.querySelector('main'), l = document.querySelectorAll('[data-words]')[150]; m.scrollTop += l.getBoundingClientRect().top - m.getBoundingClientRect().top - 2 }); await page.waitForTimeout(50)
+      await s.paste(Array.from({ length: 100 }, (_, i) => 'More ' + i).join('\n')); await good('a refused paste at the top of the view', REFUSED, end)
+      for (let i = 0; i < 25; i++) await keys.press('ArrowUp'); const v = await view(); check(n('and the caret never goes under it'), v.clear, v)
+      await s.block.nth(199).scrollIntoViewIfNeeded(); await s.block.nth(199).click(); await keys.press('Meta+ArrowRight'); await s.paste('\n' + Array.from({ length: 56 }, (_, i) => 'More ' + i).join('\n'))
+      check(n('256 blocks are fine'), await s.block.count() === 256 && !(await s.pane.locator('[data-long]').count()), await s.block.count())
+      const LONG = 'This Page is too long to save. Shorten it or split it in two.'
+      await keys.press('Enter'); await keys.type('one more'); await good('one block more says so at once', LONG, 'Paragraph 257,8,8'); await s.shoot(`too-long-${width}`)
+      check(n('and the draft is kept'), await s.told('This Page is too long to save. Shorten it or split it in two. Your draft is safe on this Mac.'), await s.pane.locator('[role=status]').innerText())
+      await keys.press('Meta+s'); await good('a refused save says so', 'Not saved. This Page is too long. Shorten it or split it in two.', 'Paragraph 257,8,8'); await s.shoot(`refused-${width}`)
+      for (let i = 0; i < 9; i++) await keys.press('Backspace'); check(n('and short enough again, it goes'), await s.block.count() === 256 && await s.told('Draft on this Mac'), await s.pane.locator('[role=status]').innerText())
+      await keys.press('Meta+s'); check(n('and it saves'), await s.told('Saved'))
+      // One long line counts as much as many.
+      await s.paste('harbor log '.repeat(5000)); await good('a long line pasted is refused too', REFUSED, 'Paragraph 256,7,7')
+      await s.close()
+    })
+
+    await part('one text, input methods', async () => {
+      const s = await noted(), { page, is } = s, keys = page.keyboard, cdp = await page.context().newCDPSession(page)
+      const compose = (text, replacementStart, replacementEnd) => cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length, replacementStart, replacementEnd }), commit = text => cdp.send('Input.insertText', { text })
+      const long = async (...texts) => { for (const text of texts) await compose(text) }
+      await s.click(2, 4); await commit(' and the long line'); await is('text put in whole, as dictation does', SHOWN.with(2, 'Bullet:Rope and the long line'), 'Bullet 3,22,22'); await s.undo()
+      await s.click(1, 5); await long('k', 'か', 'かん'); await commit('缶'); await is('Japanese in the middle of a line', SHOWN.with(1, 'Paragraph:Buoys缶 are out along the north wall.'), 'Paragraph 2,6,6')
+      await s.undo(); await is('is one undo', SHOWN, 'Paragraph 2,5,5')
+      await long('´'); await commit('é'); await is('a dead key gives one letter', SHOWN.with(1, 'Paragraph:Buoysé are out along the north wall.')); await s.undo()
+      await long('か'); await long(''); await is('one given up leaves nothing', SHOWN, 'Paragraph 2,5,5')
+      await s.drag(1, 5, 4, 5); await long('か', 'かん'); await commit('缶'); await is('over a selection of several blocks', [SHOWN[0], 'Paragraph:Buoys缶 the lamps', ...SHOWN.slice(5)], 'Paragraph 2,6,6')
+      await s.undo(); await is('is one undo too', SHOWN, 'Paragraph 2,5>To-do 5,5')
+      await s.click(7, 17); await keys.press('Enter'); await long('に', 'にほん'); await commit('日本'); await is('in an empty block', [...SHOWN, 'Paragraph:日本'], 'Paragraph 9,2,2')
+      // No key or mouse here makes these two, so the events are made up: a correction from the spelling menu, and text dropped from another app.
+      const made = (inputType, i, from, to, text) => page.evaluate(([inputType, i, from, to, text]) => {
+        const node = document.querySelectorAll('[data-words]')[i].firstChild, dataTransfer = new DataTransfer(); dataTransfer.setData('text/plain', text)
+        return document.querySelector('[data-page-text]').dispatchEvent(new InputEvent('beforeinput', { inputType, dataTransfer, bubbles: true, cancelable: true, targetRanges: [new StaticRange({ startContainer: node, startOffset: from, endContainer: node, endOffset: to })] }))
+      }, [inputType, i, from, to, text])
+      const whole = (await s.kinds()).split('|'); await made('insertReplacementText', 6, 0, 3, 'Mist'); await is('a correction replaces the words it names', whole.with(6, 'Quote:Mist lifts by nine.'), 'Quote 7,4,4'); await s.undo(); check('in one undo', await s.kinds() === whole.join('|'), await s.kinds())
+      await made('insertFromDrop', 2, 4, 4, ' and chain\n- Tar'); check('dropped lines become blocks where they land', (await s.kinds()).includes('|Bullet:Rope and chain|Bullet:Tar|Bullet:Lamp oil|'), await s.kinds()); await s.undo()
+      // Last, as a press made here does not end the composing as a real one does.
+      await s.click(8, 2); await long('ご'); await s.click(2, 1); check('and leaving part way keeps what was written', (await s.kinds()).endsWith('|Paragraph:日本ご') && await s.at() === 'Bullet 3,1,1', [await s.kinds(), await s.at()])
+      await sound('input methods', s); await s.close()
+    })
+
+    await part('one text, only what changed', async () => {
+      const s = await visit(), { engine, page } = s, keys = page.keyboard
+      engine.write('Long log', ...Array.from({ length: 255 }, (_, i) => i % 5 ? `Line ${i} of the harbor log.` : '- Item ' + i))
+      await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved'); await s.block.nth(127).click(); await keys.press('End')
+      await page.evaluate(() => { const seen = window.__drawn = new Set(); new MutationObserver(all => { for (const m of all) { const el = m.target.nodeType === 1 ? m.target : m.target.parentElement; if (el) seen.add(el.closest('[data-page-block]')?.dataset.pageBlock ?? 'text') } }).observe(document.querySelector('[data-page-text]'), { subtree: true, childList: true, characterData: true, attributes: true })
+        const waits = window.__waits = []; addEventListener('keydown', () => { const from = performance.now(), { port1, port2 } = new MessageChannel(); port1.onmessage = () => waits.push(performance.now() - from); requestAnimationFrame(() => port2.postMessage(0)) }, true) })
+      const drawn = () => page.evaluate(() => { const all = [...window.__drawn]; window.__drawn.clear(); return all }), key = await s.pane.locator('[data-page-block]').nth(127).getAttribute('data-page-block')
+      for (let i = 0; i < 40; i++) { await keys.press('abcd e'[i % 6] === ' ' ? 'Space' : 'abcd e'[i % 6]); await page.waitForTimeout(15) }
+      const touched = await drawn(); check('typing in 255 blocks draws one of them', touched.join() === key, touched)
+      const waits = (await page.evaluate(() => window.__waits)).sort((a, b) => a - b); console.log(`  key to next frame, 255 blocks: median ${waits[20].toFixed(1)} ms, p95 ${waits[37].toFixed(1)} ms, most ${waits[39].toFixed(1)} ms`)
+      await keys.press('Enter'); const split = await drawn(); check('a split at the end adds one and draws no other', split.every(x => x === 'text' || x === key) || split.length <= 2, split)
+      await keys.press('Meta+z'); const undone = await drawn(); check('and its undo too', undone.length <= 2, undone)
+      await s.close()
+    })
+
+    await part('one text, as text', async () => {
+      const s = await noted(), { page, is } = s
+      await s.click(7, 17); await page.evaluate(async html => { await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([' ' + html], { type: 'text/plain' }), 'text/html': new Blob([html + '<b>bold</b>'], { type: 'text/html' }) })]) }, markup)
+      await page.keyboard.press('Meta+v'); await is('pasted markup is only its plain text', SHOWN.with(7, 'Paragraph:Tide tables next. ' + markup))
+      check('and makes no element', await s.pane.locator('[data-page-text] :is(img,b)').count() === 0)
+      // What a screen reader is given.
+      const { nodes } = await (await page.context().newCDPSession(page)).send('Accessibility.getFullAXTree'), by = new Map(nodes.map(n => [n.nodeId, n])), said = n => n.role?.value, prop = (n, name) => n.properties?.find(p => p.name === name)?.value.value
+      const fields = nodes.filter(n => said(n) === 'textbox' && n.name?.value === 'Page text'), inside = [], walk = n => { inside.push(n); for (const id of n.childIds ?? []) if (by.has(id)) walk(by.get(id)) }
+      if (fields[0]) walk(fields[0])
+      const has = (role, name) => inside.filter(n => said(n) === role && (name === undefined || n.name?.value === name))
+      check('a screen reader has one named field of many lines', fields.length === 1 && prop(fields[0], 'multiline') === true && prop(fields[0], 'editable') === 'richtext' && nodes.filter(n => said(n) === 'textbox' && prop(n, 'multiline')).length === 1, fields.map(n => [n.name, n.properties]))
+      check('with its heading, list, items and quote', has('heading', 'Before opening').length === 1 && prop(has('heading')[0], 'level') === 2 && has('list').length === 1 && has('listitem').length === 4 && has('blockquote').length === 1, inside.map(n => [said(n), n.name?.value]))
+      check('and each to-do by its words and whether it is done', prop(has('checkbox', 'Count the lamps')[0] ?? {}, 'checked') === 'false' && prop(has('checkbox', 'Book the pilot')[0] ?? {}, 'checked') === 'true', has('checkbox').map(n => [n.name?.value, n.properties]))
+      await sound('as text', s); await s.close()
+    })
+
     await part('navigation', async () => {
       const s = await visit(), page = s.engine.write('Watch bill', 'First watch')
       await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
@@ -458,13 +757,13 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.page.waitForSelector('[data-draft]')
       check('one row for a Page with a draft', (await s.rows()).join() === 'Watch bill Draft on this Mac', await s.rows())
       await s.pane.locator('[data-draft]').click()
-      check('the text is still there', await s.block.first().inputValue() === 'First watch is Ana')
+      check('the text is still there', await s.block.first().textContent() === 'First watch is Ana')
       check('and was never sent', s.engine.pages.get(page).length === 1)
       await s.pane.getByRole('button', { name: 'Discard draft' }).click()
       check('discarding asks first', await s.pane.locator('[data-ask]').isVisible() && await s.page.evaluate(() => document.activeElement.textContent) === 'Keep draft')
       await s.pane.getByRole('button', { name: 'Discard', exact: true }).click()
       await s.told('Saved')
-      check('discarding goes back to the saved text', await s.block.first().inputValue() === 'First watch')
+      check('discarding goes back to the saved text', await s.block.first().textContent() === 'First watch')
       await s.close()
     })
 
@@ -504,17 +803,17 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     await part('quit', async () => {
       const s = await visit()
       await s.list(); await s.pane.locator('[data-new-page]').click()
-      await s.title.fill('Night orders'); await s.block.first().fill('Written just before quitting')
+      await s.title.fill('Night orders'); await s.write(0, 'Written just before quitting')
       check('a quit waits for the draft', await s.page.evaluate(() => window.prepareClose()) === true)
       await s.close()
       const again = await visit({ engine: s.engine, hostDir: s.hostDir })
       await again.list(); await again.page.waitForSelector('[data-draft]')
       await again.pane.locator('[data-draft]').click()
-      check('the next start opens it', await again.block.first().inputValue() === 'Written just before quitting' && !s.engine.pages.size)
+      check('the next start opens it', await again.block.first().textContent() === 'Written just before quitting' && !s.engine.pages.size)
       await again.press.click()
       check('and saves it once', await again.told('Saved') && s.engine.pages.size === 1)
       fs.rmSync(path.join(s.hostDir, 'page-drafts-v1'), { recursive: true }); fs.writeFileSync(path.join(s.hostDir, 'page-drafts-v1'), '')
-      await again.block.first().fill('Nowhere to keep this')
+      await again.write(0, 'Nowhere to keep this')
       check('a draft that can’t be kept says so', await again.told('couldn’t keep a draft on this Mac'))
       check('and stops the quit', await again.page.evaluate(() => window.prepareClose()) === false)
       await again.close()
@@ -523,14 +822,14 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     await part('unknown', async () => {
       const s = await visit()
       await s.list(); await s.pane.locator('[data-new-page]').click()
-      await s.title.fill('Lost reply'); await s.block.first().fill('Sent once')
+      await s.title.fill('Lost reply'); await s.write(0, 'Sent once')
       s.engine.lose = 'reply'
       await s.press.click()
       check('a lost reply is never Saved', await s.told('Not confirmed as saved'))
       check('it offers another try', await s.press.innerText() === 'Try again')
       check('and says the text is safe and won’t be saved twice', await s.told('Your text is safe on this Mac. Trying again won’t make a second copy.'))
       await s.shoot('unconfirmed-1440')
-      await s.block.first().fill('Written after the lost reply')
+      await s.write(0, 'Written after the lost reply')
       check('typing doesn’t hide that', await s.told('Not confirmed as saved'))
       await s.told('Your text is safe')
       await s.pane.locator('[data-back]').click(); await s.page.waitForSelector('[data-page]'); await s.page.waitForSelector('[data-draft]')
@@ -550,12 +849,12 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     await part('unknown, then conflict', async () => {
       const s = await visit(), page = s.engine.write('Rota', 'Ana, then Ben')
       await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
-      await s.block.first().fill('Dee, then Ben')
+      await s.write(0, 'Dee, then Ben')
       s.engine.lose = 'request'
       await s.page.keyboard.press('Meta+s')
       check('a lost request is in doubt', await s.told('Not confirmed as saved'))
       s.engine.edit(page, 'Rota', 'Ana, then Cal')
-      await s.page.keyboard.press('Meta+s')
+      await s.page.keyboard.press('Meta+s'); await s.told('saved somewhere else'); await s.press.click()
       await s.page.waitForSelector('[data-page-versions]')
       const settled = async (s, when) => {
         const said = await s.pane.locator('[role=status]').innerText()
@@ -579,8 +878,8 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const engine = pagesEngine(), page = engine.write('Rota', 'Ana, then Ben', 'Low water at six')
       const one = await visit({ engine }), two = await visit({ engine })
       for (const s of [one, two]) { await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved') }
-      await one.block.first().fill('Ana, then Cal'); await one.press.click(); await one.told('Saved')
-      await two.block.first().fill('Dee, then Ben ' + markup)
+      await one.write(0, 'Ana, then Cal'); await one.press.click(); await one.told('Saved')
+      await two.write(0, 'Dee, then Ben ' + markup)
       await two.page.keyboard.press('End'); await two.page.keyboard.press('Enter'); await two.page.keyboard.type('- Post it'); await two.press.click()
       await two.page.waitForSelector('[data-page-versions]')
       const text = await two.pane.innerText()
@@ -610,12 +909,12 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       check(choice + ': the rest of a double click chooses neither version', JSON.stringify([...engine.pages]) === before && await two.pane.locator('[data-page-versions]').isVisible())
       await two.pane.locator(choice === 'mine' ? '[data-mine]' : '[data-use-saved]').click()
       check(choice + ': the other becomes a draft', await two.told(choice === 'mine' ? 'The other version is a draft' : 'Your version is a draft'))
-      check(choice + ': the chosen text is shown', (await two.block.first().inputValue()).startsWith(choice === 'mine' ? 'Dee' : 'Ana, then Cal'))
+      check(choice + ': the chosen text is shown', (await two.block.first().textContent()).startsWith(choice === 'mine' ? 'Dee' : 'Ana, then Cal'))
       check(choice + ': the Engine has the chosen text last', engine.pages.get(page).at(-1).version.paragraphs[0].text.startsWith(choice === 'mine' ? 'Dee' : 'Ana, then Cal'))
       await two.pane.locator('[data-back]').click(); await two.page.waitForSelector('[data-draft]')
       check(choice + ': both are in the list', (await two.rows()).length === 2, await two.rows())
       await two.pane.locator('[data-draft]').click()
-      check(choice + ': the version not chosen is whole', (await two.block.first().inputValue()).startsWith(choice === 'mine' ? 'Ana, then Cal' : 'Dee, then Ben ' + markup))
+      check(choice + ': the version not chosen is whole', (await two.block.first().textContent()).startsWith(choice === 'mine' ? 'Ana, then Cal' : 'Dee, then Ben ' + markup))
       await one.close(); await two.close()
     })
 
@@ -623,10 +922,10 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const engine = pagesEngine(), all = Array.from({ length: 60 }, (_, i) => `Entry ${i + 1}: the tide table was checked against the harbor log and signed.`)
       const page = engine.write('Log', ...all), s = await visit({ engine, width, theme }), keys = s.page.keyboard
       await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
-      await s.title.fill('Log, winter'); await s.block.nth(19).fill('Mine at twenty'); await s.block.nth(49).fill('Mine at fifty')
+      await s.title.fill('Log, winter'); await s.write(19, 'Mine at twenty'); await s.write(49, 'Mine at fifty')
       const theirs = [...all]; theirs[19] = 'Theirs at twenty'; theirs.splice(35, 0, 'Only theirs')
       engine.edit(page, 'Log', ...theirs)
-      await keys.press('Meta+s'); await s.page.waitForSelector('[data-page-versions]')
+      await keys.press('Meta+s'); await s.told('saved somewhere else'); await s.press.click(); await s.page.waitForSelector('[data-page-versions]')
       const bar = s.pane.locator('[data-places]'), next = bar.getByRole('button', { name: 'Next difference' })
       const seen = await bar.boundingBox(), first = await s.pane.locator('h1').boundingBox()
       check(width + ': it opens at the choices, however far down the text was', first.y > 0 && first.y < 300 && seen.y > first.y, [first, seen])
@@ -656,11 +955,9 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     for (const width of [1440, 390]) await part('pasted notes ' + width, async () => {
       const s = await visit({ width, theme: 'fieldnotes' })
       await s.list(); await s.pane.getByRole('button', { name: 'New Page' }).click(); await s.title.fill('Harbor notes')
-      await s.block.first().evaluate(x => {
-        const clipboardData = new DataTransfer(); clipboardData.setData('text/plain', '## Before we sail\nLow water is at six.\n\n- Check the tide gauge\n- Fill the lamp\n\nWe agreed to sail on Friday.\n\n- [ ] Call Ana\n- [x] Pack the charts\nAna has the key.')
-        x.focus(); x.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
-      })
-      const kinds = await s.pane.locator('[data-page-block]').evaluateAll(a => a.map(x => x.querySelector('textarea').ariaLabel).join())
+      await s.block.first().click()
+      await s.paste('## Before we sail\nLow water is at six.\n\n- Check the tide gauge\n- Fill the lamp\n\nWe agreed to sail on Friday.\n\n- [ ] Call Ana\n- [x] Pack the charts\nAna has the key.')
+      const kinds = await s.pane.locator('[data-page-block]').evaluateAll(a => a.map((x, i) => x.dataset.blockKind + ' ' + (i + 1)).join())
       check(width + ' pasted notes keep their shape', kinds === 'Heading 1,Paragraph 2,Bullet 3,Bullet 4,Paragraph 5,To-do 6,To-do 7,Paragraph 8', kinds)
       await s.shoot('pasted-notes-' + width); await sound(width + ' pasted notes', s); await s.close()
     })
@@ -669,8 +966,8 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const engine = pagesEngine(), page = engine.write('Rota', 'Ana, then Ben', 'Low water at six'), s = await visit({ engine, width, theme }), size = height => s.page.setViewportSize({ width, height })
       const steps = s.pane.locator('[data-step]'), shown = async () => (await steps.evaluateAll(a => a.filter(x => x.getClientRects().length).length)), name = `${width} ${theme} short conflict: `
       await size(1000); await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
-      await s.block.first().fill('Dee, then Ben'); engine.edit(page, 'Rota', 'Ana, then Cal', 'Low water at six')
-      await s.page.keyboard.press('Meta+s'); await s.page.waitForSelector('[data-page-versions]'); await s.page.waitForTimeout(100)
+      await s.write(0, 'Dee, then Ben'); engine.edit(page, 'Rota', 'Ana, then Cal', 'Low water at six')
+      await s.page.keyboard.press('Meta+s'); await s.told('saved somewhere else'); await s.press.click(); await s.page.waitForSelector('[data-page-versions]'); await s.page.waitForTimeout(100)
       const bar = s.pane.locator('[data-places]')
       check(name + 'one difference in view has its count and no steps', (await bar.innerText()).trim() === '1 place differs' && await shown() === 0, await bar.innerText())
       check(name + 'only the two choices look like buttons', await s.pane.locator('[data-page-versions] button:visible').count() === 2)
@@ -693,7 +990,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         engine.write(title, 'One'); await s.list()
         if (await s.pane.locator('[data-back]').isVisible()) { await s.pane.locator('[data-back]').click(); await s.idle() }
         await s.pane.locator('[data-page]', { hasText: title }).click(); await s.told('Saved')
-        engine.pages.clear(); await s.block.first().fill(words)
+        engine.pages.clear(); await s.write(0, words)
       }
       await lose('Night orders', 'Two')
       engine.off = true; await s.press.click(); await s.told('isn’t answering')
@@ -707,14 +1004,14 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await sound('a Page that is gone', s)
       const sent = saves()
       await keys.press('Meta+s'); await page.waitForTimeout(200)
-      check('⌘S doesn’t choose it, and goes to it', saves() === sent && await label() === NEW && await s.press.evaluate(b => b === document.activeElement))
-      await s.block.first().fill('Two, and more'); await page.waitForTimeout(1300)
+      check('⌘S doesn’t choose it, and leaves the focus where it was', saves() === sent && await label() === NEW && await s.press.evaluate(b => b === document.activeElement))
+      await s.write(0, 'Two, and more'); await page.waitForTimeout(1300)
       check('typing on keeps the offer', await label() === NEW && await s.told(GONE))
-      await s.block.first().fill('One'); await page.waitForTimeout(1300)
+      await s.write(0, 'One'); await page.waitForTimeout(1300)
       check('the text last saved is still a draft', await label() === NEW && fs.readdirSync(path.join(s.hostDir, 'page-drafts-v1')).length === 1)
       await s.title.fill(''); await s.press.click()
       check('it needs a title too', await s.told('Add a title to save.') && await label() === NEW)
-      await s.title.fill('Night orders'); await s.block.first().fill('Two, and more')
+      await s.title.fill('Night orders'); await s.write(0, 'Two, and more')
       engine.lose = 'reply'
       await s.press.focus(); await keys.press('Enter')
       check('a lost answer is asked again, not made again', await s.told('Not confirmed as saved.') && await label() === 'Try again')
@@ -723,8 +1020,8 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const { version } = [...engine.pages.values()][0].at(-1)
       check('with the same title and text', version.revision === 1 && [version.title, ...version.paragraphs.map(p => p.text)].join('|') === 'Night orders|Two, and more', version)
       check('and no draft is left', fs.readdirSync(path.join(s.hostDir, 'page-drafts-v1')).length === 0)
-      check('the caret is back in the text', await page.evaluate(() => document.activeElement.matches('textarea,[aria-label="Page title"]')))
-      await s.block.first().fill('Three'); await s.press.click()
+      check('the caret is back in the text', await page.evaluate(() => document.activeElement.matches('[data-page-text],[aria-label="Page title"]')))
+      await s.write(0, 'Three'); await s.press.click()
       check('and it saves as any Page does', await s.told('Saved') && engine.pages.size === 1 && [...engine.pages.values()][0].length === 2)
       await lose('Day orders', 'Mine'); await s.press.click(); await s.told(GONE)
       await s.press.dblclick()
@@ -742,7 +1039,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     const reopened = async (at = {}, words = 'My words') => {
       const engine = pagesEngine(), first = await visit({ engine, ...at }), page = engine.write('Night orders', 'Zero')
       engine.edit(page, 'Night orders', 'One'); await first.list(); await first.pane.locator('[data-page]').click(); await first.told('Saved')
-      await first.block.first().fill(words); await first.told('Draft on this Mac'); await first.close()
+      await first.write(0, words); await first.told('Draft on this Mac'); await first.close()
       const s = await visit({ engine, hostDir: first.hostDir, ...at }), { pane } = s
       await s.list(); await pane.locator('[data-draft]').click(); await s.told('Draft on this Mac')
       const drop = pane.getByRole('button', { name: 'Discard draft' }), out = pane.getByRole('button', { name: 'Discard', exact: true }), stay = pane.getByRole('button', { name: 'Keep draft' })
@@ -775,11 +1072,11 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         check(name + 'focus is on Keep draft, and asking drops nothing', await s.focus() === 'Keep draft' && s.drafts().length === 1)
         await s.shoot(`ask-${kind}-${width}-${theme}`); await sound(name + 'the question', s)
         await s.stay.click()
-        check(name + 'Keep draft keeps it', s.drafts()[0]?.parts[0].text === 'My words' && await s.block.first().inputValue() === 'My words')
+        check(name + 'Keep draft keeps it', s.drafts()[0]?.parts[0].text === 'My words' && await s.block.first().textContent() === 'My words')
         await s.ask(); await s.out.click()
         await s.page.waitForFunction(() => !document.querySelector('#discard-question')); await s.idle()
         check(name + 'Discard then drops it', !s.drafts().length)
-        if (kind === 'saved' || kind === 'earlier') check(name + 'and shows the text it offered', await s.block.first().inputValue() === (kind === 'saved' ? 'One' : 'Zero') && await s.told('Saved'))
+        if (kind === 'saved' || kind === 'earlier') check(name + 'and shows the text it offered', await s.block.first().textContent() === (kind === 'saved' ? 'One' : 'Zero') && await s.told('Saved'))
         else check(name + 'and goes to the list', await s.pane.locator('[data-page-list]').count() === 1)
         await s.shoot(`discarded-${kind}-${width}-${theme}`)
         const e = await s.errors(); check(name + 'no error', !e[0].length && !e[1], e)
@@ -788,7 +1085,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     for (const [kind, said, next] of [['gone', GONE, cases.gone[1]], ['away', 'The Engine isn’t answering. Your draft is safe on this Mac.', cases.away[1]], ['old', 'This Engine needs an update before it can save or show Pages. Your draft is safe on this Mac.', cases.old[1]], ['earlier', 'The Engine now has an older version of this Page. Your draft is safe on this Mac.', cases.earlier[1]]]) await part('discard, then ' + kind, async () => {
       const s = await reopened()
       const asked = await s.ask(); cases[kind][0](s.engine); await s.out.click()
-      check(`${kind} between the question and the press: the draft stays and the owner is told`, asked === cases.saved[1] && await s.told(said) && s.drafts()[0]?.parts[0].text === 'My words' && await s.block.first().inputValue() === 'My words')
+      check(`${kind} between the question and the press: the draft stays and the owner is told`, asked === cases.saved[1] && await s.told(said) && s.drafts()[0]?.parts[0].text === 'My words' && await s.block.first().textContent() === 'My words')
       check(`${kind}: the question is closed, with focus where it can be asked again`, await s.pane.locator('[data-ask]').count() === 0 && await s.focus() === 'Discard draft', await s.focus())
       await s.shoot('discard-then-' + kind)
       const again = await s.ask(); check(`${kind}: asked again, it promises nothing`, again === next, again)
@@ -807,20 +1104,20 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.out.click({ force: true }).catch(() => {}); await s.block.first().click(); await s.page.keyboard.press('End'); await s.page.keyboard.type(' and more')
       check('one press discards once', reads === before, reads)
       answer(); s.engine.reading = undefined; await s.page.waitForTimeout(1500)
-      check('words typed meanwhile are kept', await s.block.first().inputValue() === 'My words and more' && s.drafts().at(-1)?.parts[0].text === 'My words and more', s.drafts())
+      check('words typed meanwhile are kept', await s.block.first().textContent() === 'My words and more' && s.drafts().at(-1)?.parts[0].text === 'My words and more', s.drafts())
       await s.close()
     })
     await part('typed back', async () => {
-      const s = await visit(), { engine } = s, page = engine.write('Night orders', 'One'), block = s.block.first()
+      const s = await visit(), { engine } = s, page = engine.write('Night orders', 'One')
       const files = () => fs.readdirSync(path.join(s.hostDir, 'page-drafts-v1'))
       const text = () => files().map(f => JSON.parse(fs.readFileSync(path.join(s.hostDir, 'page-drafts-v1', f), 'utf8')).draft.parts[0].text).join()
       await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
-      const back = async () => { await block.fill('Two'); await s.told('Draft on this Mac'); await block.fill('One'); await s.page.waitForTimeout(1500) }
+      const back = async () => { await s.write(0, 'Two'); await s.told('Draft on this Mac'); await s.write(0, 'One'); await s.page.waitForTimeout(1500) }
       await back(); check('typed back to a saved text the Engine has, no draft is left', !files().length)
       engine.off = true; await back(); check('with the Engine away the draft stays', text() === 'One', text())
       engine.off = false
       let answer; engine.reading = () => new Promise(go => { answer = go }); await back()
-      await block.fill('One, then three'); await s.page.waitForTimeout(1300)
+      await s.write(0, 'One, then three'); await s.page.waitForTimeout(1300)
       check('a slow answer holds up no typing', text() === 'One, then three', text())
       engine.reading = undefined; answer(); await s.page.waitForTimeout(200)
       check('nor drops it', text() === 'One, then three' && await s.told('Draft on this Mac'), text())
@@ -833,7 +1130,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       engine.edit(s.at, 'Night orders', 'Theirs'); await s.press.click(); await s.page.waitForSelector('[data-page-versions]')
       cases[kind][0](engine); await s.pane.locator('[data-use-saved]').click()
       if (kind === 'gone') {
-        check('a saved version that is gone: the owner’s text is shown, and both are drafts', await s.told('no longer has this Page') && await s.block.first().inputValue() === 'My words' && s.drafts().map(d => d.parts[0].text).sort().join() === 'My words,Theirs', s.drafts())
+        check('a saved version that is gone: the owner’s text is shown, and both are drafts', await s.told('no longer has this Page') && await s.block.first().textContent() === 'My words' && s.drafts().map(d => d.parts[0].text).sort().join() === 'My words,Theirs', s.drafts())
         check('and the notice says where the other is', await s.told('Both versions are drafts on this Mac.'))
         check('and it can be saved as a new Page', await s.press.innerText() === 'Save as a new Page')
       } else check(`a saved version that is ${kind}: nothing changes, and it says why`, await s.told(kind === 'away' ? 'The Engine isn’t answering. Nothing changed. Try again.' : 'This Engine needs an update before it can save or show Pages. Nothing changed.') && await s.pane.locator('[data-page-versions]').isVisible() && s.drafts().length === 1)
@@ -870,7 +1167,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         await sound(at + 'asked again', s)
         await s.pane.locator(`[data-${choice}]`).click()
         if (choice === 'mine') check(at + 'pressed again it saves', await s.told('Saved') && s.engine.pages.get(s.at).at(-1).version.paragraphs[0].text === 'My words' && s.texts() === [now, 'Theirs'].sort().join(), s.texts())
-        else check(at + 'pressed again it is taken', await s.told('Your version is a draft') && await s.block.first().inputValue() === now && s.texts() === 'My words,Theirs', s.texts())
+        else check(at + 'pressed again it is taken', await s.told('Your version is a draft') && await s.block.first().textContent() === now && s.texts() === 'My words,Theirs', s.texts())
         await s.close()
       })
     }
@@ -924,7 +1221,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       engine.pages.clear(); await s.press.click(); await s.told(GONE)
       await s.pane.locator('[data-back]').click(); await s.idle(); engine.pages.set(s.at, was)
       await s.pane.locator('[data-draft]').click(); await s.told('Draft on this Mac')
-      check('opened again once its Page is back, it offers an ordinary save', await s.press.innerText() === 'Save' && await s.block.first().inputValue() === 'My words')
+      check('opened again once its Page is back, it offers an ordinary save', await s.press.innerText() === 'Save' && await s.block.first().textContent() === 'My words')
       await s.press.click()
       check('which saves to that Page', await s.told('Saved') && engine.pages.size === 1 && engine.pages.get(s.at).length === 3 && engine.pages.get(s.at).at(-1).version.paragraphs[0].text === 'My words')
       await s.close()
@@ -932,29 +1229,39 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     await part('gone, then back unseen', async () => {
       const s = await reopened(), { engine } = s, was = engine.pages.get(s.at)
       engine.pages.clear(); await s.press.click(); await s.told(GONE)
-      await s.block.first().fill('My words, and more')
+      await s.write(0, 'My words, and more')
       engine.pages.set(s.at, was); await s.host.page(null, s.at)
       await s.press.click()
       check('a new Page is refused, and an ordinary save offered', await s.told('Not saved. The Engine has this Page again, so you can save to it. Your draft is safe on this Mac.') && await s.press.innerText() === 'Save' && engine.pages.size === 1)
-      check('with every word there', await s.block.first().inputValue() === 'My words, and more' && s.drafts()[0].parts[0].text === 'My words, and more', s.drafts())
+      check('with every word there', await s.block.first().textContent() === 'My words, and more' && s.drafts()[0].parts[0].text === 'My words, and more', s.drafts())
       await s.shoot('gone-then-back'); await sound('gone, then back', s)
       await s.press.click()
       check('and it saves to that Page', await s.told('Saved') && engine.pages.size === 1 && engine.pages.get(s.at).at(-1).version.paragraphs[0].text === 'My words, and more' && !s.drafts().length)
       await s.close()
     })
     await part('typed back, then on another Page', async () => {
-      const s = await visit(), { engine } = s, page = engine.write('Night orders', 'One'), block = s.block.first()
+      const s = await visit(), { engine } = s, page = engine.write('Night orders', 'One')
       await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
-      await block.fill('Two'); await s.told('Draft on this Mac')
-      let answer; engine.reading = () => new Promise(go => { answer = go }); await block.fill('One'); await s.page.waitForTimeout(1300); engine.reading = undefined
+      await s.write(0, 'Two'); await s.told('Draft on this Mac')
+      let answer; engine.reading = () => new Promise(go => { answer = go }); await s.write(0, 'One'); await s.page.waitForTimeout(1300); engine.reading = undefined
       const late = answer
-      engine.pages.delete(page); await block.fill('Three'); await s.press.click(); await s.told(GONE)
+      engine.pages.delete(page); await s.write(0, 'Three'); await s.press.click(); await s.told(GONE)
       await s.press.click(); await s.told('Saved as a new Page'); late(); await s.page.waitForTimeout(400)
       const said = await s.pane.locator('[role=status]').innerText()
       check('an answer about the Page it left says nothing of the new one', engine.pages.size === 1 && !said.includes('no longer has') && await s.press.isHidden(), said)
       await s.close()
     })
     // What this changed, at each width and text size, in both themes.
+    for (const theme of ['midnight', 'fieldnotes']) for (const [width, scale] of [[1440, 1], [390, 1], [390, 1.5], [320, 1.5]]) await part('one text, looks', async () => {
+      const s = await noted({ width, theme }), { page } = s, keys = page.keyboard, name = `${width} ${theme}${scale > 1 ? ' with 150% text' : ''}: `
+      if (scale > 1) await enlarge(s, scale)
+      await s.click(3, 8); await keys.press('Enter'); await keys.type('Flags for the outer pier, two of each and a spare set in the locker'); await keys.press('Enter'); await keys.press('Enter'); await keys.press('Enter')
+      const drawn = await page.evaluate(() => { const text = document.querySelector('[data-page-text]'), c = getComputedStyle(text), row = [...document.querySelectorAll('[data-page-block]')].map(x => { const w = x.querySelector('[data-words]').getBoundingClientRect(), b = x.querySelector('input')?.getBoundingClientRect(); return [w.right, b ? b.right - w.left : 0, w.height] })
+        return { caret: c.caretColor, behind: getComputedStyle(document.body).backgroundColor, out: row.some(r => r[0] > innerWidth), under: row.some(r => r[1] > 0), flat: row.some(r => r[2] < 16), hint: getComputedStyle(document.activeElement.querySelector('[data-empty]'), '::before').content } })
+      check(name + 'the text wraps, no box covers words, and an empty line has height', !drawn.out && !drawn.under && !drawn.flat && drawn.caret !== drawn.behind, drawn)
+      await sound(name + 'writing', s); await s.shoot(`writing-${width}-${scale}-${theme}`); await s.close()
+    })
+
     if (shots) for (const theme of ['midnight', 'fieldnotes']) for (const [width, scale] of [[320, 1], [390, 1], [390, 1.5], [1440, 1]]) await part('render, asked', async () => {
       const name = kind => `close-${kind}-${width}${scale > 1 ? '-150' : ''}-${theme}`, at = { width, theme }
       const big = async s => { if (scale > 1) await enlarge(s, scale); return s }
@@ -990,7 +1297,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         check(at + 'my draft is saved over it, on the same Page', engine.pages.size === 1 && engine.pages.get(s.at).at(-1).version.paragraphs[0].text === 'My words' && s.drafts().map(d => d.parts[0].text).join() === 'Zero')
       } else {
         await pane.getByRole('button', { name: 'Use the older version' }).click(); await s.told('Your version is a draft on this Mac.')
-        check(at + 'or it stays, with my draft kept', engine.pages.size === 1 && engine.pages.get(s.at).length === 1 && await s.block.first().inputValue() === 'Zero' && s.drafts().map(d => d.parts[0].text).join() === 'My words')
+        check(at + 'or it stays, with my draft kept', engine.pages.size === 1 && engine.pages.get(s.at).length === 1 && await s.block.first().textContent() === 'Zero' && s.drafts().map(d => d.parts[0].text).join() === 'My words')
       }
       await s.close()
     })
@@ -1004,10 +1311,10 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const s = await visit({ width }), { engine, page } = s, keys = page.keyboard, last = s.block.last()
       engine.write('Log', ...Array.from({ length: 60 }, (_, i) => 'Entry ' + i))
       await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
-      const seen = () => page.evaluate(() => { const r = document.querySelector('section.pages [role=status]').getBoundingClientRect(); return [document.activeElement.textContent, r.top >= 0 && r.bottom <= innerHeight] })
+      const seen = () => page.evaluate(() => { const r = document.querySelector('section.pages [role=status]').getBoundingClientRect(); return [document.activeElement.matches('[data-page-text]'), r.top >= 0 && r.bottom <= innerHeight] })
       const saves = () => engine.calls.filter(c => c[0] === 'save').length
       await last.click(); await keys.press('End'); await keys.type(' more'); engine.pages.clear()
-      const shows = async name => { await page.waitForTimeout(300); const now = await seen(); check(`${width} ${name}: the notice is in view, with focus on the new Page's button`, now.join() === 'Save as a new Page,true', now) }
+      const shows = async name => { await page.waitForTimeout(300); const now = await seen(); check(`${width} ${name}: the notice is in view, and the caret stays in the text`, now.join() === 'true,true', now) }
       await keys.press('Meta+s'); await s.told('no longer has this Page'); await shows('⌘S refused the first time'); await s.shoot('reveal-' + width)
       const sent = saves()
       await last.click(); await keys.press('End'); await keys.type('!'); await keys.press('Meta+s'); await shows('⌘S again')
@@ -1020,14 +1327,14 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       let answer; s.engine.during = () => new Promise(go => { answer = go }); s.engine.pages.clear()
       await s.block.first().click(); await keys.press('End'); await keys.press('Meta+s'); await keys.type(' more'); answer(); s.engine.during = undefined
       await s.told('no longer has this Page'); await keys.type(' words')
-      check('words typed as the refusal lands stay in the text', await s.block.first().inputValue() === 'My words more words' && !s.engine.pages.size, await s.block.first().inputValue())
+      check('words typed as the refusal lands stay in the text', await s.block.first().textContent() === 'My words more words' && !s.engine.pages.size, await s.block.first().textContent())
       await s.close()
     })
     await part('gone, steady', async () => {
       const s = await reopened({ width: 390 }); s.engine.pages.clear()
       await s.press.click(); await s.told(GONE)
       await s.page.evaluate(() => { const t = document.querySelector('section.pages [aria-label="Page title"]'), ys = window.__ys = new Set(), on = () => { ys.add(Math.round(t.getBoundingClientRect().top + t.closest('main').scrollTop)); requestAnimationFrame(on) }; on() })
-      await s.block.first().focus(); await s.page.keyboard.type('Slowly, a word at a time', { delay: 60 }); await s.page.waitForTimeout(1300); await s.told(GONE)
+      await s.block.first().click(); await s.page.keyboard.type('Slowly, a word at a time', { delay: 60 }); await s.page.waitForTimeout(1300); await s.told(GONE)
       await s.page.keyboard.type(' and on', { delay: 60 }); await s.page.waitForTimeout(1300)
       const ys = await s.page.evaluate(() => [...window.__ys]); check('the text holds still while typing under the notice at 390', ys.length === 1, ys)
       await s.close()
@@ -1047,7 +1354,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     await part('too old, focus', async () => {
       const s = await reopened(); s.engine.old = true
       await s.press.focus(); await s.page.keyboard.press('Enter'); await s.told('needs an update')
-      check('when Save goes, the focus goes back to the text', await s.press.isHidden() && await s.page.evaluate(() => document.activeElement.matches('section.pages textarea')), await s.page.evaluate(() => document.activeElement.tagName))
+      check('when Save goes, the focus goes back to the text', await s.press.isHidden() && await s.page.evaluate(() => document.activeElement.matches('section.pages [data-page-text]')), await s.page.evaluate(() => document.activeElement.tagName))
       await s.close()
     })
 
@@ -1075,7 +1382,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.shoot('old-engine-page-1440')
       await s.pane.locator('[data-back]').click(); await s.idle()
       s.engine.old = false
-      await s.pane.locator('[data-new-page]').click(); await s.title.fill('Long'); await s.block.first().fill('x'.repeat(70000)); await s.press.click()
+      await s.pane.locator('[data-new-page]').click(); await s.title.fill('Long'); await s.block.first().click(); await s.page.keyboard.insertText('x'.repeat(70000)); await s.press.click()
       check('a refusal gives its reason', await s.told('Not saved. This Page is too long. Shorten it or split it in two. Your draft is safe on this Mac.'))
       await s.shoot('not-saved-1440'); await sound('a failed save', s)
       await s.title.fill(''); await s.press.click()
@@ -1107,7 +1414,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await el.locator('input').fill('img onerror')
       check('markup in a Page is only text there', await el.locator('li').count() === 1 && await el.locator('img').count() === 0 && (await s.errors())[1] === null)
       await el.locator('li button').click(); await s.told('Saved')
-      check('a result opens its Page', await s.title.inputValue() === 'Tide tables' && await s.block.nth(1).inputValue() === markup)
+      check('a result opens its Page', await s.title.inputValue() === 'Tide tables' && await s.block.nth(1).textContent() === markup)
       await s.pane.locator('[data-back]').click()
       check('Back returns to that result', await el.isVisible() && await s.page.evaluate(() => !!document.activeElement.dataset.foundKey))
       engine.unreadable.add(engine.write('Out of reach', 'x'))
@@ -1134,22 +1441,217 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await none.close()
     })
 
+    // The caret is never beside a to-do's box, where the browser would put words the Page does not have.
+    await part('beside a box', async () => {
+      for (const composed of [false, true]) for (const [name, block, key, want, put] of [['Right from the line above', 0, 'End ArrowRight', 'Paragraph:Shopping list|To-do:and Milk|To-do:Eggs|To-do:', 'and '], ['Left from its start', 1, 'Home ArrowLeft', 'Paragraph:Shopping list and|To-do:Milk|To-do:Eggs|To-do:', ' and'],
+        ['Left into one from another', 2, 'Home ArrowLeft', 'Paragraph:Shopping list|To-do:Milk and|To-do:Eggs|To-do:', ' and'], ['two clicks on an empty one', 3, '', 'Paragraph:Shopping list|To-do:Milk|To-do:Eggs|To-do:and', 'and']]) {
+        const s = await visit(), { page } = s, keys = page.keyboard, cdp = await page.context().newCDPSession(page), n = `${name}, ${composed ? 'composed' : 'typed'}: `
+        s.engine.write('Log', 'Shopping list', '- [ ] Milk', '- [ ] Eggs', '- [ ] '); await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+        if (key) { await s.block.nth(block).click(); for (const k of key.split(' ')) await keys.press(k) } else await s.block.nth(block).dblclick({ position: { x: 30, y: 8 } })
+        if (composed) { await cdp.send('Input.imeSetComposition', { text: 'か', selectionStart: 1, selectionEnd: 1 }); await cdp.send('Input.insertText', { text: put }) } else await keys.type(put)
+        check(n + 'the words are in the Page', await s.kinds() === want, await s.kinds())
+        check(n + 'it does not say Saved', await s.told('Draft on this Mac'))
+        await keys.press('Meta+s'); await s.told('Saved')
+        const stored = s.engine.pages.values().next().value.at(-1).version.paragraphs.map(p => reads(p.text)).join('|'); check(n + 'and they are saved', stored === want, stored)
+        await s.close()
+      }
+    })
+    await part('never apart from the screen', async () => {
+      const s = await noted(), { page } = s
+      await s.click(1, 5)
+      // Made by hand, as nothing the owner does should come to this.
+      await page.evaluate(() => { const lines = document.querySelectorAll('[data-page-block]'); lines[4].append('and trim them'); lines[2].remove(); document.querySelector('[data-page-text]').append('Loose words') })
+      const want = [...SHOWN.with(4, 'To-do:Count the lampsand trim them').toSpliced(2, 1), 'Paragraph:Loose words'].join('|')
+      check('text the Page was not given is kept as it shows', await s.kinds() === want, await s.kinds())
+      check('and is never called Saved', await s.told('Draft on this Mac'))
+      await page.keyboard.press('Meta+s'); await s.told('Saved'); check('and saves', s.stored().map(p => reads(p.text)).join('|') === want, s.stored())
+      await page.keyboard.press('Meta+z'); check('one undo takes it back', await s.kinds() === SHOWN.join('|'), await s.kinds()); await s.close()
+    })
+    await part('composing, then a command', async () => {
+      for (const key of ['Meta+x', 'Backspace', 'Enter', 'q']) {
+        const s = await noted(), { page } = s, cdp = await page.context().newCDPSession(page)
+        await s.click(4, 5); for (const text of ['か', 'かん']) await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+        await page.evaluate(() => getSelection().selectAllChildren(document.querySelector('[data-page-text]'))); await page.keyboard.press(key); await page.waitForTimeout(100)
+        await s.title.click(); const seen = await s.kinds(); await page.keyboard.press('Meta+s'); await s.idle(); await page.waitForTimeout(100)
+        check(`Select All and ${key} part way through composing: what shows is what is saved`, s.stored().map(p => reads(p.text)).join('|') === seen, [seen, s.stored()])
+        await s.close()
+      }
+    })
+    await part('Select All ends on a to-do', async () => {
+      const s = await visit(); s.engine.write('Log', 'Stores', '- [ ] Milk'); await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      await s.block.last().click(); await s.page.keyboard.press('Meta+a'); await s.page.waitForTimeout(50); check('Select All takes a last to-do too', await s.at() === 'Paragraph 1,0>To-do 2,4', await s.at()); await s.close()
+    })
+    await part('half a character', async () => {
+      const s = await noted(); await s.click(7, 17)
+      await s.page.evaluate(() => { const clipboardData = new DataTransfer(); clipboardData.setData('text/plain', ' x'); clipboardData.setData('application/x-marlotte-blocks', '[{"text":"\\ud800"}]'); document.querySelector('[data-page-text]').dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })) })
+      check('blocks with half a character are refused for their plain text', (await s.kinds()).endsWith('Tide tables next. x'), await s.kinds()); check('and the draft is kept', await s.told('Draft on this Mac')); await s.close()
+    })
+    await part('an empty block above', async () => {
+      for (const [key, block] of [['Backspace', 1], ['Delete', 0]]) {
+        const s = await visit(); s.engine.write('Log', '', 'Words here'); const ids = () => s.engine.pages.values().next().value.at(-1).version.paragraphs.map(p => p.id), was = ids()
+        await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved'); await s.block.nth(block).click(); await s.page.keyboard.press('Home'); await s.page.keyboard.press(key); await s.page.keyboard.press('Meta+s'); await s.told('Saved')
+        check(`${key} over an empty block keeps the words’ own paragraph`, ids().join() === was[1], [was, ids()]); await s.close()
+      }
+    })
+
+    await part('Tab', async () => {
+      const s = await noted(), { page } = s, keys = page.keyboard, open = await s.kinds()
+      for (const [i, name] of ['a heading', 'a paragraph', 'a bullet', 'another', 'a to-do', 'a done one', 'a quote', 'the last block'].entries()) {
+        await s.click(i, 3); const at = await s.at()
+        for (const key of ['Tab', 'Shift+Tab']) { await keys.press(key); check(`${key} in ${name} keeps the caret`, await s.at() === at && await s.kinds() === open, await s.at()) }
+      }
+      await keys.type('x'); check('and typing goes on there', (await s.kinds()).endsWith('Paragraph:Tidxe tables next.'), await s.kinds())
+      await keys.press('Escape'); await keys.press('Shift+Tab'); check('Escape, then Shift+Tab goes back to the title', (await s.at()).startsWith('Page title,'), await s.at())
+      await keys.press('Tab'); check('Tab from the title goes to the text', await page.evaluate(() => document.activeElement.matches('[data-page-text]')))
+      await keys.press('Escape'); await keys.type('y'); await keys.press('Tab'); check('typing after Escape holds Tab again', await page.evaluate(() => document.activeElement.matches('[data-page-text]')))
+      await keys.press('Escape'); await keys.press('Tab'); check('Escape, then Tab leaves the text', await page.evaluate(() => !document.activeElement.matches('[data-page-text]')))
+      check('a screen reader is told how', await s.pane.locator('[data-page-text]').getAttribute('aria-description') === 'To leave the text, press Escape, then Tab.'); await s.close()
+    })
+
+    for (const [width, scale] of [[1440, 1], [1440, 1.5], [390, 1], [390, 1.5], [320, 1.5]]) await part(`long title ${width} ${scale}`, async () => {
+      const s = await visit({ width }), { page, title } = s, keys = page.keyboard, n = `${width} at ${scale}x: `, long = 'What the harbor office asked us for last winter, what we told them, and what is still open with the pilots this spring'
+      s.engine.write(long, 'One', 'Two'); await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved'); if (scale > 1) await enlarge(s, scale)
+      const size = () => title.evaluate(x => [x.scrollWidth <= x.clientWidth, x.scrollHeight <= x.clientHeight, x.clientHeight, parseFloat(getComputedStyle(x).lineHeight)]), seen = await size()
+      check(n + 'a long title wraps, all of it in view', seen[0] && seen[1] && seen[2] > seen[3] * 1.5, seen)
+      await title.click(); await keys.press('Meta+ArrowUp'); const start = await s.at(); await keys.press('ArrowDown'); const down = await s.at()
+      check(n + 'Down goes to its next line first', start === 'Page title,0,0' && /^Page title,[1-9]/.test(down), [start, down])
+      for (let i = 0; i < 12 && (await s.at()).startsWith('Page title'); i++) await keys.press('ArrowDown'); check(n + 'and from its last to the text', await s.at() === 'Paragraph 1,0,0', await s.at())
+      await keys.press('ArrowUp'); check(n + 'Up goes back to its last line', +(await s.at()).split(',')[1] > 20, await s.at()); await keys.press('ArrowDown'); check(n + 'one Down from there', await s.at() === 'Paragraph 1,0,0', await s.at())
+      await sound(n + 'a long title', s); await s.close()
+    })
+    await part('one line of title', async () => {
+      const s = await noted(), { page, title } = s, keys = page.keyboard
+      await title.click(); await keys.press('Home'); await keys.press('ArrowDown'); check('one Down from the start of the title goes to the text', await s.at() === 'Heading 1,0,0', await s.at())
+      await title.click(); await keys.press('End'); await s.paste(' of\nthe\r\n\nnorth wall'); check('pasted line breaks are spaces', await title.inputValue() === 'Harbor notes of the north wall' && await s.at() === 'Page title,30,30', [await title.inputValue(), await s.at()])
+      await keys.press('Meta+z'); check('in one undo', await title.inputValue() === 'Harbor notes', await title.inputValue())
+      for (const key of ['Enter', 'Shift+Enter']) { await title.click(); await keys.press(key); check(`${key} goes to the text and adds no line`, await title.inputValue() === 'Harbor notes' && await page.evaluate(() => document.activeElement.matches('[data-page-text]'))) }
+      await s.close()
+    })
+
+    // No notice takes the focus from the words being written, or presses anything.
+    await part('notices, while writing', async () => {
+      const cases = {
+        'the Page is gone': [s => s.engine.pages.clear(), 'no longer has this Page', 'Save as a new Page'],
+        'the Engine is away': [s => { s.engine.off = true }, 'isn’t answering', 'Save'],
+        'the Engine is too old': [s => { s.engine.old = true }, 'needs an update', ''],
+        'the answer is lost': [s => { s.engine.lose = 'reply' }, 'Not confirmed as saved', 'Try again'],
+        'the Page was saved elsewhere': [s => s.engine.edit(s.at0, 'Harbor notes', 'Theirs'), 'saved somewhere else after you began', 'Compare versions'],
+        'it has no title': [async s => { await s.title.fill(''); await s.click(1, 5) }, 'Add a title to save.', 'Save'],
+      }
+      for (const [name, [make, said, button]] of Object.entries(cases)) {
+        const s = await noted(), { page } = s, keys = page.keyboard
+        await s.click(1, 5); await make(s); await keys.type(' now'); const calls = () => s.engine.calls.filter(c => c[0] === 'save').length
+        await keys.press('Meta+s'); check(name + ': it says so', await s.told(said)); await page.waitForTimeout(200); const sent = calls()
+        const at = await s.at(); await keys.type(' and then on'); await page.waitForTimeout(100)
+        check(name + ': the caret stays, and typing goes on', at === 'Paragraph 2,9,9' && (await s.kinds()).includes('Paragraph:Buoys now and then on are out'), [at, await s.kinds()])
+        check(name + ': nothing was pressed', calls() === sent && !(await s.pane.locator('[data-ask]').count()))
+        check(name + ': what to do is there', button ? await s.press.innerText() === button : await s.press.isHidden())
+        if (button === 'Compare versions') {
+          await keys.press('Meta+s'); await page.waitForTimeout(100); check('⌘S chooses neither version', calls() === sent && await s.at() === 'Paragraph 2,21,21', await s.at())
+          await s.shoot('elsewhere'); await sound('saved elsewhere', s); await s.press.click(); await page.waitForSelector('[data-page-versions]'); check('and both are shown when asked for, with what was written since', (await s.pane.innerText()).includes('Buoys now and then on are out'))
+          await s.pane.locator('[data-mine]').click(); await s.told('The other version is a draft'); check('and the choice saves it', s.stored()[1].text.startsWith('Buoys now and then on'), s.stored())
+        }
+        const e = await s.errors(); check(name + ': no error', !e[0].length && !e[1], e); await s.close()
+      }
+    })
+
+    await part('marks, in any block', async () => {
+      const s = await visit(), { page } = s, keys = page.keyboard, KINDS = { '# ': 'Heading', '- ': 'Bullet', '• ': 'Bullet', '[] ': 'To-do', '[x] ': 'To-do✓', '> ': 'Quote' }, STORED = { '# ': '## ', '- ': '- ', '[] ': '- [ ] ', '> ': '> ' }
+      for (const [had, text] of Object.entries(STORED)) s.engine.write(KINDS[had], text + 'Oil', 'Rope')
+      for (const had of Object.keys(STORED)) {
+        await s.list(); if (await s.pane.locator('[data-back]').isVisible()) await s.pane.locator('[data-back]').click(); await s.pane.locator('[data-page]', { hasText: KINDS[had] }).click(); await s.block.first().waitFor()
+        for (const [mark, kind] of Object.entries(KINDS)) {
+          await s.pick(0, 0); await keys.type(mark); check(`“${mark}” in a ${KINDS[had]} makes a ${kind}`, await s.kinds() === kind + ':Oil|Paragraph:Rope', await s.kinds())
+          await keys.press('Meta+z'); await keys.press('Meta+z'); check('and two undos put it back', await s.kinds() === KINDS[had] + ':Oil|Paragraph:Rope', await s.kinds())
+        }
+        await s.pick(1, 0); await keys.press('Backspace')
+        for (const key of ['Backspace', 'Delete', 'Meta+x']) { await keys.press('Meta+a'); await keys.press(key); check(`${key} over a whole ${KINDS[had]} leaves plain text`, await s.kinds() === 'Paragraph:', await s.kinds()); await keys.type('# Fog'); check('where a mark works', await s.kinds() === 'Heading:Fog', await s.kinds()); await keys.press('Meta+a'); await keys.press('Backspace'); await keys.type(STORED[had].replace('## ', '# ') + 'Oil') }
+      }
+      await s.close()
+    })
+    await part('bullets from another app', async () => {
+      const s = await visit(); await s.list(); await s.pane.locator('[data-new-page]').click(); await s.title.fill('Stores'); await s.block.first().click()
+      await s.paste('Stores\n• Rope\n\t•\tLamp oil\n•Wicks\n•\u00a0Tar\na • b'); check('lines that start with “•” are bullets', await s.kinds() === 'Paragraph:Stores|Bullet:Rope|Bullet:Lamp oil|Bullet:Wicks|Bullet:Tar|Paragraph:a • b', await s.kinds())
+      await s.close()
+    })
+    for (const theme of ['midnight', 'fieldnotes']) await part('boxes and quotes ' + theme, async () => {
+      const s = await visit({ theme }); s.engine.write('Rota', '- [ ] Open', '- [x] Done', '> Said'); await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      const seen = await s.page.evaluate(() => {
+        const ink = value => { const x = document.createElement('i'); x.style.color = value; document.querySelector('.pages').append(x); const c = getComputedStyle(x).color; x.remove(); return c }
+        const light = c => { const [r, g, b] = c.match(/[\d.]+/g).map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b }
+        const ratio = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + .05) / (y + .05) }
+        const box = getComputedStyle(document.querySelector('[data-box] input')), bar = getComputedStyle(document.querySelector('[data-block-kind=Quote] [data-words]')), token = ink('var(--control-border)')
+        return [box.borderTopColor === token && parseFloat(box.borderTopWidth) >= 1, bar.borderLeftColor === token && parseFloat(bar.borderLeftWidth) >= 2, ratio(token, ink('var(--canvas)'))]
+      })
+      check(theme + ' an unchecked box and a quote’s bar are clear, in the theme’s own colour', seen[0] && seen[1] && seen[2] >= 3, seen)
+      const [open, done] = await s.pane.locator('[data-box] input').evaluateAll(a => a.map(x => { const r = x.getBoundingClientRect(); return [r.left, r.width, r.height].join() })); check(theme + ' a box is one size, done or not', open === done, [open, done]); await s.close()
+    })
+
+    // Real keys, presses and composing in no order, with the caret put anywhere on screen. After each,
+    // what shows is what is saved. PAGES_SEED repeats one run and PAGES_RUNS makes more.
+    const from = +(process.env.PAGES_SEED ?? 1), runs = +(process.env.PAGES_RUNS ?? 8)
+    for (let seed = from; seed < from + runs; seed++) await part('any order ' + seed, async () => {
+      let r = seed * 7919; const random = () => (r = (r * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff, below = n => Math.floor(random() * n), pick = a => a[below(a.length)]
+      const s = await visit({ width: pick([1440, 390]) }), { page, engine } = s, keys = page.keyboard, cdp = await page.context().newCDPSession(page), log = []
+      const id = engine.write('Log', ...Array.from({ length: 1 + below(8) }, () => pick(['Ana first watch', '## Head line', '- [x] Ticked item', '- [ ] open one', '- [ ] ', '- bullet 👩‍👩‍👧 family', '> quote é', 'line one\nline two\n', '', '日本語 text', '- ']))) 
+      await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved'); await s.block.first().click()
+      const look = () => page.evaluate(() => {
+        const all = [...document.querySelectorAll('[data-words]')], g = getSelection(), body = document.querySelector('[data-page-text]')
+        const spot = (node, offset) => { const words = (node?.nodeType === 1 ? node : node?.parentElement)?.closest('[data-words]'); if (!words) return -1; const range = document.createRange(); range.setStart(words, 0); range.setEnd(node, offset); return all.slice(0, all.indexOf(words)).reduce((n, x) => n + x.textContent.length + 1, 0) + range.toString().length }
+        const at = [spot(g.anchorNode, g.anchorOffset), spot(g.focusNode, g.focusOffset)].sort((a, b) => a - b)
+        return { flat: all.map(x => x.textContent).join('\u2029'), at, writes: document.activeElement === body, stray: body.textContent !== all.map(x => x.textContent).join(''),
+          item: /Bullet|To-do/.test((g.focusNode?.nodeType === 1 ? g.focusNode : g.focusNode?.parentElement)?.closest('[data-page-block]')?.dataset.blockKind) }
+      })
+      const first = await s.kinds()
+      for (let n = 0; n < 40; n++) {
+        const area = await s.pane.locator('[data-page-text]').boundingBox(), spot = () => [area.x + (random() < .4 ? random() * 70 : random() * (area.width - 2)), Math.max(area.y, 60) + random() * Math.min(area.height, 420)]
+        const go = pick(['stay', 'stay', 'click', 'click', 'double', 'drag', 'arrow', 'arrow'])
+        if (go === 'click') await page.mouse.click(...spot()); if (go === 'double') await page.mouse.dblclick(...spot())
+        if (go === 'drag') { await page.mouse.move(...spot()); await page.mouse.down(); await page.mouse.move(...spot(), { steps: 3 }); await page.mouse.up() }
+        if (go === 'arrow') await keys.press(pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Home', 'Shift+ArrowLeft', 'Shift+ArrowDown']))
+        await page.waitForTimeout(20); const was = await look(), [a, b] = was.at, rep = text => was.flat.slice(0, a) + text + was.flat.slice(b)
+        if (!was.writes) { await s.block.first().click(); continue }
+        const op = pick(['type', 'type', 'type', 'compose', 'compose', 'Backspace', 'Delete', 'Enter', 'Shift+Enter', 'Tab', 'paste', 'Meta+x', 'Meta+z', 'Shift+Meta+z', 'Alt+Backspace', 'Meta+Enter', 'mark'])
+        log.push([go, op, a, b].join(' ')); let want
+        if (op === 'type') { await keys.type('Q'); want = rep('Q') }
+        else if (op === 'compose') { for (const text of pick([['か', 'かん'], ['´']])) await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length }); await cdp.send('Input.insertText', { text: '缶' }); want = rep('缶') }
+        else if (op === 'paste') { await s.paste('two words'); want = rep('two words') }
+        else if (op === 'mark') await keys.type(pick(['# ', '- ', '[] ', '> ']))
+        else { await keys.press(op); if (op === 'Shift+Enter') want = rep('\n'); if (op === 'Tab' || op === 'Meta+Enter') want = was.flat
+          if (op === 'Enter' && !(was.item && a === b)) want = rep('\u2029'); if (a !== b && /^(Backspace|Delete|Meta\+x)$/.test(op)) want = rep('') }
+        // Blocks emptied by a selection over them go; the rest of the text must be there, in order.
+        const now = await look(), plain = x => x.replaceAll('\u2029', '')
+        if (want !== undefined && a >= 0 && plain(now.flat) !== plain(want)) return check(`${seed}: ${op} does only what it says`, false, { log: log.slice(-4), was: was.flat, want, now: now.flat })
+        await keys.press('Meta+s'); const kinds = await s.kinds()
+        const saved = await page.waitForFunction(() => /^Saved/.test(document.querySelector('.pages [role=status]').textContent), undefined, { timeout: 5000 }).then(() => true, () => false)
+        const stored = engine.pages.get(id).at(-1).version.paragraphs.map(p => reads(p.text)).join('|')
+        if (!saved || now.stray || stored !== kinds) return check(`${seed}: what shows is what is saved`, false, { log: log.slice(-4), kinds, stored, stray: now.stray })
+      }
+      const last = await s.kinds(); if (!(await look()).writes) await s.block.first().click()
+      const all = async (key, want) => { for (let i = 0; i < 160 && await s.kinds() !== want; i++) await keys.press(key); return await s.kinds() === want }
+      check(`${seed}: 40 edits in any order, and every one can be undone and made again`, await all('Meta+z', first) && await all('Shift+Meta+z', last), [first, last, await s.kinds()])
+      const e = await s.errors(); check(seed + ': no error', !e[0].length && !e[1], e); await s.close()
+    })
+
     if (shots) for (const theme of ['midnight', 'fieldnotes']) for (const width of [1440, 1024, 390]) await part('render', async () => {
       const engine = pagesEngine(), name = kind => `${kind}-${width}-${theme}`
-      engine.write('Tide tables', 'High water at nine'); engine.write('What the harbor office asked for, and what we told them', 'x')
+      engine.write('Tide tables', 'High water at nine'); const asked = engine.write('What the harbor office asked us for last winter, what we told them, and what is still open', '## Still open', '- [ ] Ask Dee about the north wall', '- [x] Post the rota', '- [ ] ', '> Two people on deck after dark.', 'The pilots meet on Thursday.')
       const rota = engine.write('Watch rota', '## This week', 'Ana has the first watch and Ben has the second. Cal is ashore until Thursday, so the third is still open.', '- [x] Post the rota', '- [ ] Ask Dee about Friday', '- Rope', '- Lamp oil', '> Two people on deck after dark.')
       const s = await visit({ engine, width, theme })
       await s.list(); await s.page.waitForSelector('[data-page]')
       await s.pane.locator('[data-new-page]').click(); await s.title.fill('Night orders'); await s.told('Draft on this Mac')
       await s.pane.locator('[data-back]').click(); await s.page.waitForSelector('[data-draft]'); await s.shoot(name('list')); await sound(name('list'), s)
+      await s.pane.locator(`[data-page="${asked}"]`).click(); await s.told('Saved'); await s.shoot(name('long-title'))
+      await s.block.last().click(); await s.page.keyboard.press('End'); await s.page.keyboard.type(' Bring lamps.'); engine.edit(asked, 'Asked', 'Theirs'); await s.page.keyboard.press('Meta+s'); await s.told('saved somewhere else'); await s.shoot(name('elsewhere')); await sound(name('elsewhere'), s)
+      await s.pane.locator('[data-back]').click(); await s.idle()
       await s.pane.locator(`[data-page="${rota}"]`).click(); await s.told('Saved'); await s.shoot(name('page')); await sound(name('page'), s)
-      await s.block.nth(1).fill('Ana has the first watch and Dee has the second.')
+      await s.write(1, 'Ana has the first watch and Dee has the second.')
       engine.edit(rota, 'Watch rota', 'This week', 'Ana has the first watch and Cal has the second.')
       await s.told('Draft on this Mac'); await s.shoot(name('draft'))
       await s.press.click(); await s.page.waitForSelector('[data-page-versions]')
       await s.shoot(name('conflict')); await sound(name('conflict'), s)
       const last = engine.write('Lamp room', 'Wicks trimmed.'); await s.pane.locator('[data-back]').click(); await s.idle(); await s.pane.locator(`[data-page="${last}"]`).click(); await s.told('Saved')
-      await s.block.first().fill('Wicks trimmed. Oil is low.'); engine.pages.delete(last); await s.press.click(); await s.told('no longer has this Page. Your draft is safe'); await s.shoot(name('gone')); await sound(name('gone'), s)
+      await s.write(0, 'Wicks trimmed. Oil is low.'); engine.pages.delete(last); await s.press.click(); await s.told('no longer has this Page. Your draft is safe'); await s.shoot(name('gone')); await sound(name('gone'), s)
       await s.pane.locator('[data-back]').click(); await s.idle(); await s.pane.locator('[data-new-page]').click(); await s.shoot(name('new'))
       await s.title.fill('Lost reply'); engine.lose = 'reply'; await s.press.click(); await s.told('Not confirmed as saved'); await s.told('Your text is safe'); await s.shoot(name('unconfirmed'))
       await s.pane.locator('[data-back]').click(); await s.page.waitForSelector('[data-draft]'); await s.idle(); await s.shoot(name('unconfirmed-list')); await sound(name('unconfirmed-list'), s)

@@ -247,6 +247,11 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-pages-21 | Major | Page editor, to-dos: a paste after ticking a to-do puts the old tick back | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
 | UXR-20261223-pages-22 | Minor | Page editor, to-dos: Enter at the start of a done to-do moves its tick | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
 | UXR-20261223-pages-23 | Suggestion | Page editor, to-dos: Enter over a whole done to-do leaves an empty ticked item | open | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-page-writing-1 | Major | Page editor: choosing a version in Compare loses his place | open | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
+| UXR-20261223-page-writing-2 | Minor | Page editor: Compare has no way back to writing | open | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
+| UXR-20261223-page-writing-3 | Minor | Page editor: "Not saved" has the same dot as a safe draft | open | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
+| UXR-20261223-page-writing-4 | Minor | Page editor: Up from the first line needs two presses to reach the title | open | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
+| UXR-20261223-page-writing-5 | Minor | Page editor: the rescue compares blocks by position | open | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
 | UXR-20261217-restyle-a-1 | Blocking | Voyage overview layout width | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
 | UXR-20261217-restyle-a-2 | Major | Needs you band after answering | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
 | UXR-20261217-restyle-a-3 | Major | Plan row portraits | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
