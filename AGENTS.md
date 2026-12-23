@@ -113,7 +113,7 @@ For engineering and design agents alike. The standard is the owner's [editorial 
 | Both harnesses read the same charter | `scripts/check-guidance`, in CI on every push and pull request |
 | Every path in the source map exists, and every contract is listed in it | `scripts/check-guidance` |
 | An accepted amendment names its authorization, the files it changes point to it, and the conflicts it closes are no longer open | `scripts/check-guidance` |
-| Engine crates link no UI toolkit; the app never links `marlotte-engine` or `marlotte-engined` | `scripts/check-engine-deps`, in CI. It reads declared dependencies only; its header lists what it cannot see |
+| Engine crates link no UI toolkit; the app never links `marlotte-engine` or `marlotte-engined`; the app adds no store of its own beside the Engine | `scripts/check-engine-deps`, in CI. It reads declared dependencies only; its header lists what it cannot see |
 | One heavy command at a time on this Mac | `scripts/heavy`, a lock shared by every worktree. Advisory |
 | Guidance changes build and publish nothing | The path filter in `ci.yml` and `nightly.yml` |
 | No unsafe code | `unsafe_code = "forbid"` in `Cargo.toml` |

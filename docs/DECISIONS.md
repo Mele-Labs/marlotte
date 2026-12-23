@@ -181,6 +181,8 @@ He also showed a hovered row in the Pages list whose text touches the edges of i
 - Notes and reported issues are Engine records, read and answered through the Engine. "You're reading the notes and annotations through the engine right? It shouldn't be some external script or tool you built." The first build kept them in files beside the Engine; that store is removed in favour of `reports.create`, `reports.list` and `reports.show`.
 - Work continues between copies without waiting for approval of each screen.
 
+**Shared records go in the Engine, and a check holds it.** The owner had to point out that notes were kept in files beside the Engine: "Once again missing something and I needed to remind you." The rule was already in AGENTS.md. The same mistake was then found in the quiz's questions and in First mate's conversation. All three move to the Engine. `scripts/check-engine-deps` now fails when the app gains a store that is not listed with its reason. Unsent words may stay on the Mac as drafts.
+
 **Programs catch drift.** "I'm sick of constantly reminding agents that what they're building is not part of the agreed plan or deviates from the plan. There has to be a deterministic way to enforce and check these things." The owner named a Lookout, static analysis, linting and tests, and named build metrics, code modularity, settings and earlier decisions as likely misses. This covers the development of any Ship.
 
 **No forgetting, no repeated work, no bloated start.** The owner asked how agents can avoid forgetting and repeating checks without a large initial context. First mate's working rule from this: record each owner decision here, where every agent can find it, and never only in an agent's private notes.
