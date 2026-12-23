@@ -1818,10 +1818,17 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         void port.recheck(rerun.dataset.recheck!).then(ok => { if (!ok) unavailable() }, unavailable)
         return
       }
+      const jump = (event.target as Element).closest<HTMLButtonElement>('button[data-plan-jump]')
+      if (jump) {
+        const target = openers('openStep', jump.dataset.planJump!).find(el => el.closest('article[data-step]'))
+        target?.scrollIntoView({block:'center'})
+        target?.focus({preventScroll:true})
+        return
+      }
       // A plan row, or a step in the Review, opens that step.
       const step = (event.target as Element).closest<HTMLButtonElement>('button[data-open-step]')
       if (step && port.journal) {
-        void go({ view: 'step', step: step.dataset.openStep! })
+        void go({ view: 'step', step: step.dataset.openStep! }, undefined, false, step)
         return
       }
       // A decision's Open in Needs you opens the Sitting on it.
@@ -2107,7 +2114,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     type Opener = { attr: 'openStep' | 'openHandback'; value: string; n: number }
     type Return = { key: string; top: number; read: ReturnType<typeof reading>; opener?: Opener }
     let returning: Return | undefined
-    forgetReading = () => { returning = undefined }
+    // A read-only plan has no verified conversation selection. Remember only
+    // the tapped row and its viewport position, never disclosures or messages.
+    type PlanSpot = { slug: string; revision: number; id: string; y: number }
+    let planSpot: PlanSpot | undefined
+    const samePlan = (v: JournalView | null, spot: PlanSpot) =>
+      v?.state === 'ready' && !v.workKey && !v.lost && !v.partial && !v.omitted &&
+      v.voyage.slug === spot.slug && v.revision === spot.revision
+    forgetReading = () => { returning = undefined; planSpot = undefined }
     const openers = (attr: Opener['attr'], value: string) =>
       [...pane.querySelectorAll<HTMLElement>(attr === 'openStep' ? '[data-open-step]' : '[data-open-handback]')].filter(x => x.dataset[attr] === value)
     const remember = (): Return | undefined => {
@@ -2143,8 +2157,15 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     }
     // Opens a place in the Voyage, then focuses `focus` there, or the view. `back` is the step's
     // way back to its Overview, which returns to the remembered reading place.
-    const go = async (next: Place, focus?: string, back = false) => {
+    const go = async (next: Place, focus?: string, back = false, row?: HTMLElement) => {
       const from = place
+      const spot = back && from.view === 'step' && next.view === 'overview' ? planSpot : undefined
+      planSpot = undefined
+      if (from.view === 'overview' && next.view === 'step' && next.step && row?.closest('[data-plan] article[data-step]') &&
+          lastView?.state === 'ready' && typeof lastView.revision === 'number') {
+        const tapped = { slug: lastView.voyage.slug, revision: lastView.revision, id: next.step, y: row.getBoundingClientRect().top }
+        if (samePlan(lastView, tapped)) planSpot = tapped
+      }
       const kept = back && from.view === 'step' && next.view === 'overview' ? returning : undefined
       returning = from.view === 'overview' && next.view === 'step' ? remember()
         : from.view === 'step' && next.view === 'step' ? returning : undefined
@@ -2157,6 +2178,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       try { await visit() } finally { holding = undefined }
       if (pane.hidden) return
       if (kept && restore(kept, field)) return
+      if (spot && place.view === 'overview' && samePlan(lastView, spot) && !editing()) {
+        const button = openers('openStep', spot.id).find(el => el.closest('[data-plan] article[data-step]'))
+        if (button?.getClientRects().length) {
+          main.scrollTop += button.getBoundingClientRect().top - spot.y
+          button.focus({ preventScroll: true })
+          return
+        }
+      }
       const target = focus ? document.getElementById(focus) : null
       if (target && pane.contains(target)) {
         const fold = target.closest('details')
@@ -2344,6 +2373,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       if (place.view === 'step' && !(view?.state === 'ready' && view.steps.some(s => s.id === place.step))) place = { view: 'overview' }
       // What Back would return to goes as soon as it stops matching: another selection, work,
       // Voyage or lost access, the step no longer shown, or the pane left.
+      if (planSpot && (pane.hidden || place.view !== 'step' || place.step !== planSpot.id || !samePlan(view, planSpot))) planSpot = undefined
       if (returning && (pane.hidden || place.view !== 'step' || crewReviewReturn(view) !== returning.key)) returning = undefined
       if (place.view === 'sitting') place.chosen = sittingChosen(view, place.chosen)
       const step = place.view === 'step' && view?.state === 'ready' ? view.steps.find(s => s.id === place.step) : undefined

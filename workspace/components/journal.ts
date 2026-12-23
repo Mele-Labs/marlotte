@@ -296,7 +296,7 @@ function phase(s: Step): string {
     return `<span class="phase" data-tone="attention">${diamond}<span>${issue}Needs you</span></span>`
   }
   const shown = status(s), mark = shown.text === 'Reported done' ? 'reported' : stepGlyph.get(s.status)
-  return `<span class="phase"${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${mark ? icon(mark) : ''}<span>${shown.text}</span></span>`
+  return `<span class="phase"${shown.text === 'Reported done' ? ' data-reported' : ''}${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${mark ? icon(mark) : ''}<span>${shown.text}</span></span>`
 }
 
 // A step's evidence, shown as the page's own content whatever the step's state. `then`
@@ -620,16 +620,64 @@ function row(s: Step, index: number, shared: string, hold = ''): string {
   const a = s.assignment
   const from = source(a ?? s)
   const state = a ? verification(a) : ''
+  const issue = a ? problem(a) : ''
   return `<article data-step="${e(s.id)}" data-status="${e(s.status)}">
     <span class="step-number" aria-hidden="true">${index + 1}</span>
     <div><button type="button" data-open-step="${e(s.id)}"><span class="visually-hidden">Step ${index + 1}, </span>${stepTitle(s)}</button>
       ${hold ? `<div data-hold>${hold}</div>` : ''}
       ${a ? `<div data-holder>${face(a.holder.role)}<p data-assignment>${holder(a.holder)}</p></div>` : ''}
       ${shared ? '' : `<p data-source>${a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from}</p>`}
-      ${state ? `<p data-verification>${state}</p>` : ''}
+      ${state ? `<p data-verification${issue ? ` data-problem="${issue}"` : ''}>${state}</p>` : ''}
     </div>
     ${phase(s)}
   </article>`
+}
+
+// What a row's verification line says that a phone keeps on the row: a failed check, evidence
+// that may be out of date, or a send-back. The routine lines stay on the step's page. It reads
+// the assignment in the order verification() does, so it names only what that line says.
+function problem(a: Assignment): '' | 'failed' | 'other' | 'stale' | 'returned' {
+  const returned = !a.accepted && a.handback?.returned ? 'returned' : ''
+  if (a.changed) return 'stale'
+  if (a.unknown) return a.handback || a.checks.length || a.accepted ? 'stale' : returned
+  if (a.failed) return a.failed.other ? 'other' : 'failed'
+  const check = verified(a)
+  return check && check.exit !== 0 ? 'failed' : returned
+}
+
+// A long plan's standing at a glance, directly under its heading, where a phone shows it: how
+// many steps stand each way, in the rows' own words and glyphs, then the problems the rows keep.
+// Each step is counted once by its state, as its row shows it. A read that is not complete
+// says its counts are the last known. Held steps take the heading the review note gives them.
+function planStatus(v: Ready, reviewNote: boolean): string {
+  const marks = v.steps.map(s => s.assignment && standing(s.assignment).waiting ? 'review'
+    : status(s).text === 'Done' ? 'verified' : status(s).text === 'Reported done' ? 'reported'
+    : statusText.has(s.status) ? s.status : 'unknown')
+  const count = (key: string) => marks.filter(m => m === key).length
+  const issues = (kind: string) => v.steps.filter(s => s.assignment && problem(s.assignment) === kind && !(kind === 'failed' && s.status === 'failed')).length
+  const need = count('review')
+  const items: [number, string, string, string, string?][] = [
+    [need, diamond, 'attention', need === 1 ? 'needs you' : 'need you', 'review'],
+    [count('failed'), icon('refused'), 'failure', 'failed', 'failed'],
+    [issues('failed'), icon('refused'), 'failure', 'failed verification'],
+    [issues('stale'), icon('unknown'), 'problem', 'may be out of date'],
+    [count('running'), icon('running'), '', 'in progress', 'running'],
+    [count('queued'), icon('ring'), 'quiet', 'queued'],
+    [count('held'), icon('held'), 'quiet', reviewNote ? 'waiting for review' : 'on hold', 'held'],
+    [count('reported'), icon('reported'), 'quiet', 'reported done'],
+    [count('waiting'), icon('ring'), 'quiet', 'not started'],
+    [count('unknown'), icon('unknown'), 'quiet', 'unknown'],
+  ]
+  const last = v.lost || v.partial || v.omitted ? 'Last known · ' : ''
+  return `<ul data-plan-status aria-label="Plan status">
+    <li data-tone="verified">${count('verified') ? icon('done') : ''}<span>${last}${count('verified')} of ${v.steps.length} verified</span></li>
+    ${items.filter(([n]) => n > 0).map(([n, glyph, tone, words, target]) => {
+      const label = glyph + '<span>' + n + ' ' + words + '</span>'
+      const jump = target && !last ? v.steps[marks.indexOf(target)] : undefined
+      return `<li${tone ? ` data-tone="${tone}"` : ''}>${jump
+        ? `<button type="button" data-plan-jump="${e(jump.id)}">${label}${icon('chev')}</button>` : label}</li>`
+    }).join('')}
+  </ul>`
 }
 
 // Decisions name who they wait on in free text. Owner and person callers are the owner.
@@ -1564,6 +1612,8 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
   const current = (s: Step) => `<div data-current-work data-running-role="${e(s.assignment?.holder.role ?? '')}">
     <button type="button" data-open-step="${e(s.id)}">${stepTitle(s, steps > 1 ? 'Step ' + (v.steps.indexOf(s) + 1) + ' · ' : '')}${icon('chev')}</button>
     ${s.assignment ? '<span>' + holder(s.assignment.holder) + '</span>' : ''}${s === pending ? proposalLink(v,s) : changeStatus(v,s) + (s === checks ? checksLink(v,s) : '')}</div>`
+  const paused = steps > 6 && !active.length && v.holdNote && !v.lost && !v.partial && !v.omitted
+    ? v.steps.find(s => s.status === 'held') : undefined
   const linked = pending ?? checks
   const work = complete && active.length > 3 ? '<p>' + active.length + ' steps in progress</p>' + (linked ? current(linked) : '') : complete && active.length ? active.map(current).join('') : ''
   const quietNeeds = !open.length && !settled.length && !gone.length
@@ -1603,11 +1653,14 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
       ${note || pending && quietNeeds || open.length && !inline || (v.past !== undefined && !open.length && !settled.length && !gone.length) ? '' : requests}
       <div data-plan-column>
         ${allActive ? '<details data-full-plan><summary>Full plan · '+e(progressLabel)+'</summary>' : ''}
-        <section data-plan${work && steps === 1 && !v.steps[0].assignment?.checks.length ? ' data-single-active' : ''} aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>
+        <section data-plan${work && steps === 1 && !v.steps[0].assignment?.checks.length ? ' data-single-active' : ''}${steps > 6 ? ' data-long' : ''} aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>
+          ${steps > 6 ? planStatus(v, !!paused) : ''}
           ${note && v.voyage.goal ? '<p data-plan-goal>' + e(v.voyage.goal) + '</p>' : ''}
           ${progress.length && (work || steps <= 6) ? `<p data-progress-label>${e(progressLabel)}</p><div data-progress-track aria-hidden="true">${(progress.length > 32 ? [] : progress).map(x => '<span data-segment="' + e(x) + '"></span>').join('')}</div>` : ''}
           ${steps && !progress.length ? `<p class="journey-note" data-plan-count>${steps} step${steps === 1 ? '' : 's'}${v.revision === undefined ? '' : ' · Revision ' + e(String(v.revision))}</p>` : ''}
-          ${steps ? v.steps.map((s, i) => row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '')).join('') : '<p>No plan recorded.</p>'}
+          ${steps ? v.steps.map((s, i) =>
+            (s === paused ? '<p data-plan-pause>' + e(v.holdNote!) + '</p>' : '') +
+            row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '')).join('') : '<p>No plan recorded.</p>'}
         </section>
         ${allActive ? '</details>' : ''}
         ${others.length ? '<section data-decisions aria-labelledby="journal-decisions"><h2 id="journal-decisions">Other open decisions</h2>' + others.map(d => decision(d, shared)).join('') + '</section>' : ''}

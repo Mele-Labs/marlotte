@@ -2365,6 +2365,57 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development [data-journal] article[data-step] .step-number { grid-row: 1; order: 0; }
   .development [data-journal] article .phase { grid-column: 2; order: 1; max-width: none; justify-self: start; margin-top: var(--talk-space-4); }
 }
+.development [data-journal] [data-plan-pause] { display: none; }
+@media (max-width: 40em) {
+  .development [data-journal] [data-plan] [data-plan-pause] {
+    display: block; margin: var(--talk-space-12) 0; color: var(--ink);
+    padding-inline-start: var(--talk-space-12); border-inline-start: var(--talk-rule) solid var(--primary);
+  }
+  .development [data-journal] [data-plan][data-long] article[data-status=held] {
+    background: color-mix(in srgb, var(--primary) 6%, transparent);
+  }
+}
+/* A long plan's standing, under its heading on a phone only. Beside it the desktop keeps its summary. */
+.development [data-journal] [data-plan-status] { display: none; }
+@media (max-width: 40em) {
+  .development [data-journal] [data-plan] [data-plan-status] {
+    display: flex; flex-wrap: wrap; gap: var(--talk-space-4) var(--talk-space-12);
+    margin: var(--talk-space-4) 0 var(--talk-space-12); padding: 0; list-style: none; color: var(--ink-2);
+  }
+  .development [data-journal] [data-plan-status] > li { display: inline-flex; align-items: flex-start; gap: var(--talk-space-6); margin: 0; }
+  .development [data-journal] [data-plan-status] > li > :is(svg, [data-diamond]) { flex: none; margin-top: calc((1lh - var(--desk-glyph)) / 2); }
+  .development [data-journal] [data-plan-status] [data-plan-jump] {
+    display: inline-flex; gap: var(--talk-space-6); align-items: center; min-height: var(--desk-target);
+    color: var(--primary); font: inherit; padding: 0; border: 0; background: transparent;
+  }
+  .development [data-journal] [data-plan-status] > li { align-self: center; }
+  .development [data-journal] [data-plan][data-long] article[data-status=done] .phase[data-reported] > svg { color: var(--muted); }
+  .development [data-journal] [data-plan][data-long] article[data-status=held] .phase { color: var(--ink); }
+  .development [data-journal] [data-plan-status] > li:first-child { flex-basis: 100%; color: var(--ink); font-weight: 600; }
+  .development [data-journal] [data-plan-status] > [data-tone=verified] > svg { color: var(--success); }
+  .development [data-journal] [data-plan-status] > [data-tone=quiet] > svg { color: var(--muted); }
+  .development [data-journal] [data-plan-status] > [data-tone=attention] { color: var(--attention); }
+  .development [data-journal] [data-plan-status] > [data-tone=failure] { color: var(--failure); }
+  .development [data-journal] [data-plan-status] > [data-tone=problem] { color: var(--ink); }
+  /* The breakdown says what the counts above and the bar said, so a phone shows it once. */
+  .development [data-journal] [data-plan][data-long] :is([data-progress-label], [data-progress-track]) { display: none; }
+  .development .journey:has([data-plan-status]) [data-plan-summary] > :is(span, [data-progress-track]) { display: none; }
+  .development .journey:has([data-plan-status]) [data-plan-summary]:not(:has([data-held-list], details)) { display: none; }
+  /* Each row: its number, its whole title, and its state in one column, so the glyphs line up down
+     the plan. The row opens its step from anywhere on it. Source and routine verification are on the step. */
+  .development [data-journal] [data-plan][data-long] article[data-step] {
+    position: relative; grid-template-columns: auto minmax(0, 1fr) 8.8em; column-gap: var(--talk-space-8); padding-block: var(--talk-space-12);
+  }
+  .development [data-journal] [data-plan][data-long] article[data-step] > div > * { grid-column: 2 / -1; }
+  .development [data-journal] [data-plan][data-long] article[data-step] > div > [data-open-step] { grid-column: 2; grid-row: 1; }
+  .development [data-journal] [data-plan][data-long] article[data-step] .phase { grid-column: 3; grid-row: 1; order: 0; margin-top: 0; }
+  .development [data-journal] [data-plan][data-long] article[data-step] :is([data-source], [data-verification]:not([data-problem])) { display: none; }
+  .development [data-journal] [data-plan][data-long] article[data-step] [data-verification][data-problem] { color: var(--ink); }
+  .development [data-journal] [data-plan][data-long] article[data-step] [data-verification]:is([data-problem=failed], [data-problem=other]) { color: var(--failure); }
+  .development [data-journal] [data-plan][data-long] article[data-step] [data-holder] { margin-top: var(--talk-space-4); }
+  .development [data-journal] [data-plan][data-long] article[data-step] button[data-open-step] { position: static; overflow-wrap: anywhere; }
+  .development [data-journal] [data-plan][data-long] article[data-step] button[data-open-step]::after { content: ''; position: absolute; inset: 0; z-index: 1; }
+}
 
 /* The Sitting: an answer or an acceptance, under the question or inside the handback it belongs to. */
 .development [data-journal] [data-accept] { min-width: 0; }

@@ -985,7 +985,10 @@ if (require.main === module) (async () => {
       const one = async sel => (await texts(page, sel)).join(' | ')
       const reasonless = async name => {
         const said = (await texts(page, 'section.journey[data-journal]')).join(' ')
-        check(at_ + name + ' claims no cause, activity or need to act', !/\b(blocked|because|caused|unblock|held by|paused by|waiting on|must)\b/i.test(said) && !/\d+ on hold/i.test(said), said)
+        // A phone's plan tally under Plan counts held steps with the others; no other place may.
+        const tally = await texts(page, '[data-plan] > [data-plan-status] > li')
+        const rest = tally.reduce((left, item) => left.replace(item, ''), said)
+        check(at_ + name + ' claims no cause, activity or need to act', !/\b(blocked|because|caused|unblock|held by|paused by|waiting on|must)\b/i.test(said) && !/\d+ on hold/i.test(rest), said)
       }
       const fits = name => page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth,
         wide: [...document.querySelectorAll('[data-hold] *, [data-held-list] *')].filter(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1).map(x => x.tagName),
@@ -1045,6 +1048,131 @@ if (require.main === module) (async () => {
       await change(page, { ...long, holdNote }); await page.locator('[data-holds]').waitFor()
       check(at_ + 'the curated hold note is unchanged', (await one('[data-holds] h2')) === 'Waiting for review' && (await one('[data-holds] p')) === holdNote &&
         await page.locator('[data-holds] [data-open-step]').count() === 4 && await page.locator('[data-held-list], [data-hold]').count() === 0)
+      check(at_ + 'no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
+
+    // A long plan on a phone: its standing in the rows' own words directly under Plan, then compact rows
+    // in plan order, each with its number, its whole title and one glyph with short words, lined up down
+    // the plan. Routine source and verification lines stay on the step's page; problems stay on the row.
+    for (const width of [360, 390, 430, 1440]) part('Mobile plan status ' + width, async () => {
+      const at_ = `at ${width}: `, phone = width < 768
+      const sha = 'a'.repeat(40)
+      const st = (id, title, status, more = {}) => ({ id, title, status, ...by, ...more })
+      const as = (id, more = {}) => ({ entry: 've_' + id, step: id, holder: { role: 'example-role', provider: 'claude' }, ...by, checks: [], ...more })
+      const pass = { ...by, by: 'inspector', ranBy: 'inspector', candidate: sha, command: 'npm test', exit: 0, independent: true, refs: [] }
+      const kept = { ...by, acceptedBy: 'owner', judgment: 'Looks right.' }
+      const wraps = 'Chart the channel with a title long enough to wrap across several lines on a phone'
+      const steps = [
+        st('m1', 'Survey the harbor', 'done', { assignment: as('m1', { handback, checks: [pass], accepted: kept }) }),
+        st('m2', 'Sound the bay', 'done'),
+        st('m3', wraps, 'running', { assignment: as('m3', { handback }) }),
+        st('m4', 'Mark the shoals', 'running', { assignment: as('m4') }),
+        st('m5', 'Lay the buoys', 'failed', { assignment: as('m5', { failed: { ...by, ranBy: 'inspector', other: false } }) }),
+        st('m6', 'Light the beacon', 'done', { assignment: as('m6', { handback, checks: [{ ...pass, exit: 1 }], accepted: kept }) }),
+        st('m7', 'Draft the notice', 'done', { assignment: as('m7', { handback, checks: [pass], accepted: kept, unknown: true }) }),
+        st('m8', 'Publish the chart', 'held'),
+        st('m9', 'Ring the bell', 'queued'),
+        st('m10', hostile, 'waiting'),
+        st('m11', 'Log the soundings', 'waiting'),
+      ]
+      const plan = showing(mixed, 'alpha-one', { decisions: [], steps })
+      const { page, context } = await open(browser, { width, height: phone ? 844 : 900, theme: phone ? 'midnight' : 'fieldnotes', journal: plan })
+      const toOverview = async () => {
+        if (width < 1024) await page.locator('[data-rail-toggle]').click()
+        await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+      }
+      const tally = () => texts(page, '[data-plan] > [data-plan-status] > li')
+      const shows = sel => page.locator(sel + ' >> visible=true').count()
+      // Every row measured where it sits: its number, its state's words and glyph, the title's lines,
+      // what a tap on its state or its middle opens, and anything wider than the screen.
+      const rows = () => page.evaluate(() => [...document.querySelectorAll('[data-plan] article[data-step]')].map(row => {
+        row.scrollIntoView({ block: 'center' })
+        const button = row.querySelector('button[data-open-step]'), phase = row.querySelector('.phase')
+        const glyphs = [...phase.querySelectorAll('svg')].filter(x => x.getClientRects().length)
+        const box = row.getBoundingClientRect(), state = phase.getBoundingClientRect(), title = button.getBoundingClientRect()
+        const hit = (x, y) => document.elementFromPoint(x, y)?.closest('button[data-open-step]') === button
+        return { id: row.dataset.step, number: row.querySelector('.step-number').textContent.trim(), words: phase.innerText.replace(/\s+/g, ' ').trim(),
+          glyphs: glyphs.length, glyphX: glyphs[0] ? Math.round(glyphs[0].getBoundingClientRect().left) : -1, top: Math.abs(state.top - title.top),
+          lines: Math.round(title.height / parseFloat(getComputedStyle(button).lineHeight)), title: button.textContent.replace(/^Step \d+, /, '').replace(/\s+/g, ' ').trim(),
+          clipped: button.scrollWidth > button.clientWidth + 1 || getComputedStyle(button).textOverflow === 'ellipsis',
+          height: box.height, taps: hit(state.left + state.width / 2, state.top + state.height / 2) && hit(box.left + box.width / 2, box.top + box.height / 2) && hit(title.left + 2, title.top + title.height / 2),
+          wide: box.right > innerWidth + 1 || state.right > innerWidth + 1 }
+      }))
+      const fits = () => page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth,
+        wide: [...document.querySelectorAll('[data-plan] *')].filter(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1).map(x => x.tagName) }))
+      const order = steps.map(s => s.id).join()
+      const words = ['Done', 'Reported done', 'Needs you', 'In progress', 'Failed', 'Reported done', 'Reported done', 'On hold', 'Queued', 'Not started', 'Not started']
+
+      await toOverview()
+      const seen = await rows()
+      check(at_ + 'the plan keeps its order and step numbers', seen.map(r => r.id).join() === order && seen.map(r => r.number).join() === steps.map((s, i) => i + 1).join(), seen.map(r => r.id + ':' + r.number))
+      check(at_ + 'each row shows one glyph and its short words, with Needs you only for the waiting handback', seen.every(r => r.glyphs === 1) && seen.map(r => r.words).join() === words.join(), seen.map(r => r.words + '/' + r.glyphs))
+      check(at_ + 'titles are whole, wrapping where they need to', seen.every(r => !r.clipped) && seen.map(r => r.title).join() === steps.map(s => s.title).join() &&
+        (!phone || seen.find(r => r.id === 'm3').lines >= 2), seen.map(r => r.title + '/' + r.lines + (r.clipped ? '/clipped' : '')))
+      check(at_ + 'a hostile title stays text', await page.locator('main img[src=x]').count() === 0 && !(await page.evaluate(() => window.__hit)))
+      check(at_ + 'the steps stay named for assistive technology', await page.getByRole('button', { name: 'Step 3, ' + wraps }).count() === 1 &&
+        await page.locator('[data-plan] > [data-plan-status]').getAttribute('aria-label') === 'Plan status')
+      const fit = await fits()
+      check(at_ + 'the plan fits the screen', fit.over <= 0 && !fit.wide.length && seen.every(r => !r.wide), fit)
+      if (phone) {
+        const expected = ['1 of 11 verified', '1 needs you', '1 failed', '1 failed verification', '1 may be out of date', '1 in progress', '1 queued', '1 on hold', '3 reported done', '2 not started']
+        check(at_ + 'a status breakdown sits directly under Plan, in the rows\' own words', await shows('#journal-plan + [data-plan-status]') === 1 && (await tally()).join() === expected.join(), await tally())
+        check(at_ + 'the breakdown is said once: no second count line, bar, toggle, chip or percentage',
+          await shows('[data-plan] [data-progress-label], [data-plan] [data-progress-track], [data-plan-summary] > span, [data-plan-summary] > [data-progress-track]') === 0 &&
+          await page.locator('[data-plan] :is(details, summary, [role=switch], input)').count() === 0 && !(await texts(page, '[data-plan]')).join(' ').includes('%') &&
+          await page.evaluate(() => [...document.querySelectorAll('[data-plan-status] > li')].every(li => { const s = getComputedStyle(li)
+            return s.borderTopStyle === 'none' && s.backgroundColor === 'rgba(0, 0, 0, 0)' })))
+        for (const i of [2,3,4,7]) {
+          const jump = page.locator('[data-plan-jump="' + steps[i].id + '"]')
+          await jump.click()
+          check(at_ + 'jump to ' + words[i] + ' stays in the plan and focuses its row',
+            await page.evaluate(id => document.activeElement?.dataset.openStep === id &&
+              !!document.activeElement.closest('article[data-step]'),steps[i].id))
+        }
+        check(at_ + 'the state glyphs line up down the plan, beside each title', new Set(seen.map(r => r.glyphX)).size === 1 && seen.every(r => r.top <= 4), seen.map(r => r.glyphX + '/' + r.top))
+        check(at_ + 'every row opens its step from its state, its middle or its title, at full size', seen.every(r => r.taps && r.height >= 44), seen.filter(r => !r.taps || r.height < 44).map(r => r.id + '/' + r.height))
+        const lines = await texts(page, '[data-plan] [data-verification]')
+        check(at_ + 'routine source and verification lines leave the rows; problems stay', await shows('[data-plan] [data-source]') === 0 &&
+          await page.locator('[data-plan] [data-verification]:not([data-problem])').count() === 2 && await shows('[data-plan] [data-verification]:not([data-problem])') === 0 &&
+          lines.length === 3 && lines[0].startsWith('Verification failed') && lines[1].startsWith('Verification failed') && lines[2].startsWith('Evidence may be out of date') &&
+          await shows('[data-plan] [data-holder]') === 6, lines)
+        check(at_ + 'a failed check reads as a failure on its row', await page.evaluate(() => getComputedStyle(document.querySelector('[data-step=m6] [data-verification]')).color ===
+          getComputedStyle(document.querySelector('[data-step=m5] .phase')).color))
+      } else {
+        check(at_ + 'the desktop keeps its rows and summary, with no phone breakdown', await page.locator('[data-plan] > [data-plan-status]').count() === 1 && await shows('[data-plan-status]') === 0 &&
+          await shows('[data-plan] [data-progress-label]') === 1 && (await texts(page, '[data-plan] [data-verification]')).length === 5 &&
+          await page.evaluate(() => { const r = document.querySelector('[data-step=m1]'), p = r.querySelector('.phase').getBoundingClientRect(), b = r.querySelector('[data-open-step]').getBoundingClientRect()
+            return p.left > b.right && Math.abs(p.top - b.top) <= 4 }))
+      }
+      await shoot(page, `mobile-plan-${width}`)
+
+      // The step keeps what the row leaves out.
+      await page.locator('[data-plan] [data-open-step=m1]').evaluate(b => b.click()); await until(page, 'step-title')
+      check(at_ + 'the step page keeps the routine verification line', (await texts(page, '[data-view=step] [data-verification]')).join().startsWith('Verified by'), await texts(page, '[data-view=step] [data-verification]'))
+      await toOverview()
+
+      // With First mate's review note in place of the summary, the breakdown stays under Plan and names held work as the note does.
+      const holdNote = 'An example note about these steps.'
+      await change(page, { ...plan, holdNote, steps: steps.map(s => s.id === 'm4' ? st('m4', 'Mark the shoals', 'waiting') : s), read: '2026-12-16T21:31:00Z' })
+      await page.locator('[data-holds]').waitFor()
+      if (phone) {
+        await page.waitForFunction(() => [...document.querySelectorAll('[data-plan-status] > li')].some(li => li.innerText.includes('waiting for review')))
+        const expected = ['1 of 11 verified', '1 needs you', '1 failed', '1 failed verification', '1 may be out of date', '1 queued', '1 waiting for review', '3 reported done', '3 not started']
+        check(at_ + 'under a review note the breakdown stays directly under Plan', await shows('[data-holds]') === 1 && await shows('#journal-plan + [data-plan-status]') === 1 &&
+          (await tally()).join() === expected.join(), await tally())
+        check(at_ + 'held work under review never reads Needs you', (await texts(page, '[data-step=m8] .phase')).join() === 'On hold' && (await texts(page, '[data-holds] h2')).join() === 'Waiting for review')
+        const again = await fits()
+        check(at_ + 'the plan under a review note fits the screen', again.over <= 0 && !again.wide.length, again)
+        await shoot(page, `mobile-plan-holds-${width}`)
+      } else check(at_ + 'the desktop keeps the review note with no phone breakdown', await shows('[data-holds]') === 1 && await shows('[data-plan-status]') === 0)
+
+      // A read that is not complete says its counts are the last known.
+      await change(page, { ...plan, partial: true, read: '2026-12-16T21:32:00Z' })
+      await page.waitForFunction(() => [...document.querySelectorAll('section.journey[data-journal] [data-meta]')].some(x => x.textContent.includes('Latest entries not read')))
+      if (phone) check(at_ + 'a partial read says Last known before its counts', (await tally())[0] === 'Last known · 1 of 11 verified' && (await tally()).includes('1 on hold') &&
+        await shows('[data-plan-summary] > span') === 0, await tally())
+      else check(at_ + 'a partial read leaves the desktop summary in place', await shows('[data-plan-summary] > span') === 2 && await shows('[data-plan-status]') === 0)
       check(at_ + 'no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })
@@ -2398,6 +2526,39 @@ if (require.main === module) (async () => {
         && !(await pressed(page)).acts.length && !(await pressed(page)).errors.length, [await leaks(), await pressed(page)])
       await context.close()
     })
+    part('Read-only plan return', async () => {
+      const steps = Array.from({length:28}, (_, i) => ({...by,id:'p'+i,title:'Verify delivery '+(i+1),status:'waiting'}))
+      const journal = showing(mixed,'alpha-one',{steps,decisions:[]})
+      const {page,context} = await open(browser,{width:390,height:844,theme:'midnight',journal})
+      await page.locator('[data-rail-toggle]').click()
+      await page.locator(mission('example-alpha')).click(); await until(page,'mission-title')
+      await page.locator('#group-voyage-alpha-one').click(); await until(page,'journal-title')
+      const row = page.locator('[data-plan] [data-open-step=p16]')
+      const inspect = async () => {
+        await row.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+        const y = (await row.boundingBox()).y
+        await row.click(); await until(page,'step-title')
+        return y
+      }
+      const back = async () => {
+        await page.locator('header [data-crumb]').click(); await row.waitFor()
+      }
+      const y = await inspect()
+      await back()
+      check('Plan Back restores the same row and focus', Math.abs((await row.boundingBox()).y-y)<2 &&
+        await row.evaluate(el=>el===document.activeElement))
+      for (const over of [{ revision:2 },{ voyage:{ ...journal.voyage,slug:'alpha-two' }, revision:2 }]) {
+        await inspect()
+        const title = over.voyage ? 'Other Voyage' : 'Revised step'
+        await change(page,{...journal,...over,steps:steps.map((s,i)=>i===16?{...s,title}:s)})
+        await page.waitForFunction(t=>document.querySelector('#step-title')?.textContent===t,title)
+        await back()
+        check(title+' starts at the Overview heading',await focus(page)==='journal-title' &&
+          await page.evaluate(()=>document.querySelector('main').scrollTop===0))
+      }
+      await context.close()
+    })
+
     // Overview → step → Back: a verified selection comes back as it was read and opened. In
     // memory only; another selection, work, Voyage or lost access while in the step forgets it,
     // and nothing here takes focus from a field being typed in.
