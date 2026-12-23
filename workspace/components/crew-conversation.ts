@@ -24,8 +24,20 @@ function reviewContact({ voyage, author, reviewerState }: ReviewSource) {
     '" data-review-voyage="' + e(voyage) + '">Open original Engineer chat' + (author.label ? ' · ' + e(author.label) : '') + '</button>' : unavailable
   return '<p data-review-source><span>Voyage · ' + e(voyage) + '</span> ' + action + '</p>'
 }
+// Receipts main gives for the owner's message across crew succession. previousDelivery:
+// an earlier holder fetched it. roleRead: the role marked it read, with no session named.
+// previousReply stays apart from replied. No receipt ever names a session.
+export type Delivery = 'sent' | 'delivered' | 'previousDelivery' | 'read' | 'roleRead' | 'replied' | 'previousReply'
+const deliveryWords: Record<Delivery, string> = {
+  sent: 'Sent', delivered: 'Delivered', previousDelivery: 'Delivered to earlier session',
+  read: 'Marked read', roleRead: 'Marked read by the role', replied: 'Replied', previousReply: 'Earlier reply',
+}
+// '' for anything main didn't name here, so an unknown value shows no receipt.
+export function deliveryLabel(d: unknown): string {
+  return typeof d === 'string' && Object.hasOwn(deliveryWords, d) ? deliveryWords[d as Delivery] : ''
+}
 export type CrewItem =
-  | { kind: 'role' | 'you'; text: string; at?: string; previousSession?: boolean; delivery?: 'sent' | 'delivered' | 'read' | 'replied' | 'previousReply'; topic?: {workKey:string;conversation:number}
+  | { kind: 'role' | 'you'; text: string; at?: string; previousSession?: boolean; delivery?: Delivery; topic?: {workKey:string;conversation:number}
       corrected?: boolean; correctionOf?: number }
   | ({ kind: 'review'; text: string; at?: string } & ReviewSource)
   | { kind: 'tool'; name: string; subject?: string; running?: boolean; at?: string }

@@ -188,10 +188,13 @@ async function run() {
       }
       return reply
     }
+    // Exercise role history on the native receipt path. The socket
+    // interruption test still covers the assignment-only conversation.
+    const roleHistory = pickup || !socket
     const focusListeners = win.listenerCount("focus")
     const serve = (recipient,conversation) => require('../../voyage-dialogue-host.cjs').serveDialogue({
       target:{ship,voyage,name:'engineer',title:'Engineer',since:recipient.holder.since,peer:recipient.role.id,
-        binding:recipient.holder.binding,epoch:recipient.holder.epoch,conversation,roleHistory:pickup,workKey,storage,transport,current:()=>!wc.isDestroyed()},
+        binding:recipient.holder.binding,epoch:recipient.holder.epoch,conversation,roleHistory,workKey,storage,transport,current:()=>!wc.isDestroyed()},
       window:win,handle,accepts:sender=>!invalidated && sender===wc && wc.getURL()===url,pinMessage:async key=>()=>key===workKey,
       changed:()=>wc.send('crew-changed'),subscribe:(fn,online)=>{
         events.on('posted',fn)
@@ -397,7 +400,7 @@ async function run() {
     const delivery = box+'.querySelector("[data-delivery]")?.innerText'
     assert.equal(await evaluate(delivery),'Sent')
     await hold(17)
-    for (const [step,status] of [['fetch','Delivered'],['mark','Marked read']]) {
+    for (const [step,status] of [['fetch','Delivered'],['mark','Marked read by the role']]) {
       assert.equal(await ask(step,'OBSERVED '),step)
       win.emit('focus')
       await until(delivery+'==='+JSON.stringify(status),'receipt '+step)

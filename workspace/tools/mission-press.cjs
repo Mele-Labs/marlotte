@@ -648,6 +648,72 @@ if (require.main === module) (async () => {
       await shoot(page,'corrections-replaced-'+width)
       await context.close()
     })
+    for (const width of [390, 1440]) part('Receipts across succession ' + width, async () => {
+      const journal=showing([v('crew-conversations','Crew conversations','mission:development',{started:true})],
+        'crew-conversations',{workKey:'overview',steps:[{...going,title:'Retry dropped crew messages',
+          assignment:{...going.assignment,holder:{role:'engineer',provider:'claude'}}}],decisions:[]})
+      const topic={workKey:'overview',conversation:1}
+      // Stray session fields on a row must never reach the page.
+      const secret='bd_01FIXTUREEARLIERHOLDER', session='session-earlier-fixture'
+      const said=[
+        {kind:'you',text:'Can you check the retry fix?',delivery:'previousReply',topic},
+        {kind:'role',text:'The retry fix looks right.',previousSession:true,topic},
+        {kind:'you',text:'Please also check the export.',delivery:'previousDelivery',deliveredBinding:secret,deliveredSession:session,topic},
+        {kind:'you',text:'Is the export done?',delivery:'roleRead',readBy:secret,topic},
+        {kind:'role',text:'I’ve taken over First mate. Checking the export now.',topic},
+        {kind:'you',text:'Thanks, what did you find?',delivery:'replied',topic},
+        {kind:'role',text:'Two export files were skipped.',topic},
+        {kind:'you',text:'Which ones?',delivery:'read',topic},
+        {kind:'you',text:'Send me the list.',delivery:'delivered',topic},
+        {kind:'you',text:'And the retry log.',delivery:'sent',topic},
+        {kind:'you',text:'Ping.',delivery:'toString',topic},
+      ]
+      const mate=crewRole('first-mate','First mate','idle',{running:false,conversation:1,offline:true,messagingOnly:true,
+        assignment:{harness:'Fixture',label:'Test'},thread:structuredClone(said)})
+      const {page,context}=await open(browser,{journal,width,height:width<1024?844:900,theme:'midnight',crew:{state:'ready',roles:[mate]}})
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await page.locator(mission('development')).click()
+      await page.locator('#group-voyage-crew-conversations').click()
+      await until(page,'journal-title')
+      const chat=page.locator('[data-voyage-contact]'), log=chat.locator('[data-exchange]'), lines=log.locator('p')
+      const line=text=>lines.filter({hasText:text})
+      const receipts=()=>log.locator('[data-delivery]').evaluateAll(all=>all.map(r=>r.dataset.delivery+':'+r.textContent))
+      await chat.locator('textarea').waitFor()
+      await chat.getByRole('button',{name:'Show 5 earlier messages'}).click()
+      await line('Can you check the retry fix?').waitFor()
+      check('receipts '+width+': each value has its own words, in order',JSON.stringify(await receipts())===JSON.stringify([
+        'previousReply:Earlier reply','previousDelivery:Delivered to earlier session','roleRead:Marked read by the role',
+        'replied:Replied','read:Marked read','delivered:Delivered','sent:Sent']))
+      check('receipts '+width+': the earlier reply stays apart from the current one',
+        (await line('The retry fix looks right.').locator('b').textContent())==='First mate · Earlier session' &&
+        await line('Two export files').locator('b').getAttribute('class')==='visually-hidden')
+      check('receipts '+width+': an unknown value shows no receipt',
+        await log.locator('[data-outgoing]').filter({hasText:'Ping.'}).count()===0 && await line('Ping.').count()===1)
+      check('receipts '+width+': no session identifier on the page',await page.evaluate(([a,b])=>{
+        const html=document.documentElement.outerHTML
+        return !html.includes(a) && !html.includes(b) && !html.includes('FIXTURE')
+      },[secret,session]))
+      check('receipts '+width+': fit the thread',await log.evaluate(el=>el.scrollWidth<=el.clientWidth &&
+        [...el.querySelectorAll('[data-delivery]')].every(r=>{
+          const box=r.getBoundingClientRect(), edge=el.getBoundingClientRect()
+          return box.left>=edge.left-1 && box.right<=edge.right+1
+        })))
+      await shoot(page,'receipts-succession-'+width)
+      // A later read moves only the receipts main changed.
+      const next=structuredClone(said)
+      next[2].delivery='previousReply'
+      next.splice(3,0,{kind:'role',text:'The export is still running.',previousSession:true,topic})
+      next[10].delivery='roleRead'
+      await page.evaluate(role=>window.__press.setCrew({state:'ready',roles:[role]}),{...mate,thread:next})
+      await line('The export is still running.').waitFor()
+      check('receipts '+width+': an update keeps the other statuses',JSON.stringify(await receipts())===JSON.stringify([
+        'previousReply:Earlier reply','previousReply:Earlier reply','roleRead:Marked read by the role',
+        'replied:Replied','read:Marked read','delivered:Delivered','roleRead:Marked read by the role']))
+      check('receipts '+width+': the composer is left as it was',await chat.locator('textarea').isEnabled() &&
+        await chat.locator('textarea').inputValue()==='')
+      check('receipts '+width+': nothing sent',!(await pressed(page)).acts.length && !(await pressed(page)).sent?.length)
+      await context.close()
+    })
     part('Live session hold', async () => {
       const journal=showing([v('crew-conversations','Crew conversations','mission:development',{started:true})],
         'crew-conversations',{workKey:'private',steps:[{...going,title:'Review the proposed changes',assignment:{...going.assignment,holder:{role:'engineer'}}}],decisions:[]})

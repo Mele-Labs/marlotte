@@ -1,6 +1,6 @@
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
-import { corrections, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
+import { corrections, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
 import { draftOf, drafted, itemOf, panels, templates, type Talk } from '../components/discussion'
 import { crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
@@ -3078,12 +3078,14 @@ function voyageComposer(port: CrewPort) {
         p.append(small('correction-note',!by ? 'Marked corrected · Marlotte can’t show its correction' :
           by.length > 1 ? 'Corrected below · '+by.length+' corrections' : 'Corrected below'))
       }
-      if (r.messagingOnly && line.kind === 'you' && line.delivery) {
+      // Only the words for a value main named; never a binding or session from the row.
+      const delivered = r.messagingOnly && line.kind === 'you' ? deliveryLabel(line.delivery) : ''
+      if (delivered) {
         const row = document.createElement('div')
         row.dataset.outgoing = ''
         const receipt = document.createElement('small')
         receipt.dataset.delivery = line.delivery
-        receipt.textContent = {sent:'Sent', delivered:'Delivered', read:'Marked read', replied:'Replied', previousReply:'Earlier reply'}[line.delivery]
+        receipt.textContent = delivered
         row.append(p,receipt)
         content.append(row)
       } else content.append(p)

@@ -134,7 +134,12 @@ function dialogueRows(messages,{binding,epoch,roleHistory,topic}) {
       const request = requests.get(m.replyTo)
       if (request && m.seq > request.seq) request.row.delivery = row.previousSession ? 'previousReply' : 'replied'
     } else if (m.kind === 'request') {
-      row.delivery = m.read ? 'read' : m.delivered && m.deliveredBinding === binding ? 'delivered' : 'sent'
+      // Delivery is stamped with the first fetching binding. Read is
+      // recorded for the role, with no claim about which session marked it.
+      if (m.read) row.delivery = roleHistory ? 'roleRead' : 'read'
+      else if (m.delivered && m.deliveredBinding === binding) row.delivery = 'delivered'
+      else if (roleHistory && m.delivered && m.deliveredBinding) row.delivery = 'previousDelivery'
+      else row.delivery = 'sent'
       requests.set(m.message,{row,seq:m.seq})
     }
     if (m.corrects != null) {

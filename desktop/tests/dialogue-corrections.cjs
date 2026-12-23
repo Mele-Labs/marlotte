@@ -30,3 +30,19 @@ test('a correction to an owner request does not inherit a reply',()=>{
   assert.equal(rows[2].delivery,'sent')
   assert.equal(rows[2].correctionOf,1)
 })
+
+test('role history distinguishes the first fetch from a role-wide read after replacement',()=>{
+  const question={message:'q',seq:1,kind:'request',from:'me',body:'Review the checks.'}
+  const fetched={...question,delivered:true,deliveredBinding:'earlier'}
+  const read={...fetched,read:true}
+  const status=m=>project([m])[0].delivery
+  assert.equal(status(question),'sent')
+  assert.equal(status(fetched),'previousDelivery')
+  assert.equal(status({...fetched,deliveredBinding:'current'}),'delivered')
+  assert.equal(status(read),'roleRead')
+  assert.equal(status({...read,deliveredBinding:'current'}),'roleRead')
+  assert.equal(project([read,{...original,seq:2,replyTo:'q'}])[0].delivery,'previousReply')
+  assert.equal(project([read,{...original,seq:2,replyTo:'q',fromEpoch:2,fromBinding:'current'}])[0].delivery,'replied')
+  assert.deepEqual(Object.keys(project([read])[0]).sort(),['at','delivery','kind','text','topic'])
+  assert.equal(dialogueRows([read],{binding:'earlier',epoch:1,roleHistory:false})[0].delivery,'read')
+})
