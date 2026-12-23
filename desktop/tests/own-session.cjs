@@ -41,7 +41,7 @@ async function session(name, picks = project, tools) {
   const me = {
     s, dir, crew, saved, page: () => s.page('first-mate'), say: (text, more) => me.act('send', { text, ...more }), stuck: () => me.order().filter(i => i.stuck).map(i => [i.text, i.stuck]),
     // Send answers once the press is written down. This waits until it has gone, or says it hasn't.
-    async act(action, more) { const out = await s.act({ role: 'first-mate', action, ...more }); if (['send', 'again'].includes(action)) await me.until('it to go', p => !p.items.some(i => i.sending)); return out },
+    async act(action, more) { const out = await s.act({ role: 'first-mate', action, ...more }); if (['send', 'again', 'repeat'].includes(action)) await me.until('it to go', p => !p.items.some(i => i.sending)); return out },
     async until(what, test) { for (let i = 0; i < 400; i++) { const p = me.page(); const out = test(p); if (out) return out; await wait(25) } assert.fail('waited for ' + what + ': ' + JSON.stringify(me.page()).slice(-1500)) },
     idle: () => me.until('its turn to end', p => p.state === 'idle' && !p.items.some(i => i.queued || i.sending) && p),
     read: () => me.until('what was said', p => !p.reading && p),
@@ -468,6 +468,156 @@ test('a press is out of the box and written down before Send answers, and nothin
   const back = await session('press')
   assert.deepEqual(back.s.typed.read('first-mate'), { text: '', pictures: [], unread: true })
   assert.ok(fs.readdirSync(folder).some(f => /^drafts-unread-\d+\.json$/.test(f)))
+})
+
+test('a picture lost from the box is named, and pasting it again replaces a damaged file', async () => {
+  let me = await session('lost-picture')
+  await me.act('project')
+  const file = me.s.typed.picture(png), at = path.join(me.dir, 'own-pictures-v1', file + '.json')
+  me.s.typed.keep('first-mate', { text: 'Look', pictures: [{ name: 'a.png', file }] })
+  await me.s.close()
+  fs.writeFileSync(at, '{')
+  me = await session('lost-picture')
+  assert.deepEqual(me.s.typed.read('first-mate'), { text: 'Look', pictures: [], missing: ['a.png'] })
+  assert.equal(me.s.typed.picture(png), file)
+  assert.deepEqual(me.s.typed.read('first-mate'), { text: 'Look', pictures: [{ name: 'a.png', file, src: png }] })
+  await me.s.close()
+  fs.rmSync(at)
+  me = await session('lost-picture')
+  assert.deepEqual(me.s.typed.read('first-mate').missing, ['a.png'])
+})
+
+test('with the disk full after Return, what says Not sent was not sent, before and after a restart', { timeout: 60_000 }, async () => {
+  let me = await session('full')
+  await me.act('project')
+  await me.say('Hello')
+  await me.idle()
+  const folder = path.dirname(boxFile(me)), posted = () => me.crew.messages.filter(m => m.body === 'Hello again').length
+  // The press is on disk, and nothing after it can be.
+  const sending = me.s.act({ role: 'first-mate', action: 'send', text: 'Hello again' })
+  fs.chmodSync(folder, 0o500)
+  try {
+    assert.deepEqual(await sending, { ok: true })
+    await me.until('it to stop', () => me.stuck().length)
+    assert.deepEqual([me.stuck(), posted()], [[['Hello again', 'not-sent']], 0])
+    await me.s.close()
+  } finally { fs.chmodSync(folder, 0o700) }
+  me = await session('full')
+  await me.act('open')
+  await me.read()
+  assert.deepEqual([me.stuck(), posted()], [[['Hello again', 'not-sent']], 0])
+  await me.act('again', { id: me.order().find(i => i.stuck).id })
+  await me.idle()
+  assert.deepEqual([me.stuck(), posted()], [[], 1])
+  // Full once the Engine has been asked: it is asked again under the same key, and shown as sent.
+  const { tell } = me.crew.engine
+  me.crew.engine.tell = async (...x) => { const out = await tell(...x); fs.chmodSync(folder, 0o500); return out }
+  await me.say('Hello once more')
+  await me.idle()
+  await me.s.close()
+  me.crew.engine.tell = tell
+  fs.chmodSync(folder, 0o700)
+  assert.equal(box(me).sent[0].asked, true)
+  me = await session('full')
+  await me.act('open')
+  await me.read()
+  assert.deepEqual([me.stuck(), me.order().filter(i => i.text === 'Hello once more').length, me.crew.messages.filter(m => m.body === 'Hello once more').length], [[], 1, 1])
+})
+
+test('a turn that ended without an answer says so, and is asked again as a new message', { timeout: 60_000 }, async () => {
+  let me = await session('unanswered')
+  const file = path.join(me.dir, 'first-mate.own.json'), picture = { name: 'a.png', file: me.s.typed.picture(png) }
+  const last = text => me.order().findLast(i => i.kind === 'you' && i.text === text), marks = () => me.order().filter(i => i.unanswered).map(i => [i.text, i.unanswered, i.ran])
+  await me.act('project')
+  await me.say('Hello')
+  await me.idle()
+  assert.deepEqual([marks(), JSON.parse(fs.readFileSync(file)).open], [[], []])
+  // Stopped while it waits to be allowed a change, having read the file.
+  await me.say('change notes', { pictures: [picture] })
+  await me.asks()
+  const { id } = last('change notes')
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)).open, [id])
+  // Killed, and not asked to stop, or Claude Code may still finish the turn and answer.
+  process.kill(Number(execFileSync('/usr/bin/pgrep', ['-n', '-P', String(process.pid), '-f', 'stream-json'], { encoding: 'utf8' })), 'SIGKILL')
+  await me.until('it to end', p => p.state === 'off')
+  assert.deepEqual(marks().map(x => x.slice(0, 2)), [['change notes', 'no']])
+  await me.s.close()
+  // As the app being killed too leaves it: nothing noted but what was given.
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), open: [id], unanswered: {} }))
+  me = await session('unanswered')
+  await me.act('open')
+  await me.idle()
+  const [[text, how, ran]] = marks()
+  assert.deepEqual([text, how], ['change notes', 'no'])
+  assert.ok(ran >= 1)
+  // Killed, the real program has lost these from its own record.
+  assert.deepEqual(me.order().filter(i => i.kind === 'tool').map(i => i.name), ['Read', 'Edit'])
+  assert.equal(me.crew.messages.filter(m => m.body.startsWith('change notes')).length, 1) // nothing goes by itself
+  // Asked again: another message, with its picture, and Claude Code is told what may have run.
+  assert.deepEqual(await me.act('repeat', { id }), { ok: true })
+  assert.deepEqual(await me.act('repeat', { id }), { refused: 'state' })
+  const ask = await me.asks()
+  assert.deepEqual([last('change notes').id === id, last('change notes').images], [false, [png]])
+  await me.act('answer', { id: ask.id, behavior: 'allow' })
+  await me.idle()
+  assert.deepEqual(marks(), [['change notes', 'asked', ran]])
+  assert.equal(me.crew.messages.filter(m => m.body.startsWith('change notes')).length, 2)
+  if (real) assert.ok(provider.seen.some(x => /earlier message again[^\]]*may already have run[^\]]*- Read /.test(x)))
+  else {
+    await me.say('what have I said')
+    await me.idle()
+    assert.match(me.last(), /earlier message again[^\]]*may already have run[^\]]*- Read /)
+  }
+  assert.deepEqual([box(me).sent, fs.readdirSync(path.join(me.dir, 'own-pictures-v1'))], [[], []])
+  // One the owner stopped was their own doing.
+  await me.say('take your time')
+  await me.until('it to begin', p => p.items.some(i => i.writing))
+  await me.act('stop')
+  await me.idle()
+  assert.equal(marks().length, 1)
+  // Finished as the app died: the answer is in Claude Code's record.
+  await me.say('Hello again')
+  await me.idle()
+  const answered = last('Hello again').id
+  await me.s.close()
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), open: [answered] }))
+  me = await session('unanswered')
+  await me.act('open')
+  assert.deepEqual(marks(), [['change notes', 'asked', ran]])
+  if (real) return
+  for (const words of ['reach the limit', 'crash']) {
+    await me.say(words)
+    await me.until('it to end', () => marks().at(-1)[0] === words)
+    assert.deepEqual(marks().at(-1), [words, 'no', 0])
+  }
+})
+
+test('killed within a second of the message before, each message keeps its place and what ran for it', { timeout: 60_000 }, async () => {
+  let me = await session('same-second')
+  const file = path.join(me.dir, 'first-mate.own.json'), order = () => me.order().filter(i => ['you', 'role', 'tool'].includes(i.kind)).map(i => i.text ?? i.name)
+  await me.act('project')
+  await me.say('Hello')
+  await me.idle()
+  const expected = ['Hello', me.last()]
+  // The second time, the message before has no answer either, only what ran for it.
+  for (const words of ['change notes', 'change notes again']) {
+    await me.say(words)
+    await me.asks()
+    process.kill(Number(execFileSync('/usr/bin/pgrep', ['-n', '-P', String(process.pid), '-f', 'stream-json'], { encoding: 'utf8' })), 'SIGKILL')
+    await me.until('it to end', p => p.state === 'off')
+    await me.s.close()
+    // The kill took everything from this message on out of Claude Code's record, and the Engine has whole seconds.
+    const { session: id } = JSON.parse(fs.readFileSync(file)), at = execFileSync('/usr/bin/find', [base, '-name', id + '.jsonl'], { encoding: 'utf8' }).trim()
+    const rows = fs.readFileSync(at, 'utf8').split('\n'), lost = rows.findIndex(l => l.includes('"type":"user"') && l.includes(words))
+    if (lost >= 0) fs.writeFileSync(at, rows.slice(0, lost).join('\n') + '\n')
+    for (const m of me.crew.messages) m.posted_at = me.crew.messages[0].posted_at
+    me = await session('same-second')
+    await me.act('open')
+    await me.idle()
+    expected.push(words, 'Read', 'Edit')
+    assert.deepEqual(order(), expected)
+    assert.deepEqual(me.order().filter(i => i.unanswered).map(i => i.ran), expected.length > 5 ? [2, 2] : [2])
+  }
 })
 
 test('Send just after the app opens can ask, whatever began by itself', { timeout: 60_000 }, async () => {

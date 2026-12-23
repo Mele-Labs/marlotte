@@ -312,6 +312,38 @@ test('a Send press binds only the unique enabled composer in its own form', asyn
   assert.deepEqual(p.sent, [['crew-act',request]])
 })
 
+test('Send beside the one Page on screen saves it, once, and no other Send does', async () => {
+  const { pages, fire, tick, sent, page } = load(false, false, true)
+  const draft = { id: 'one', page: null, base: 0, title: 'New Page', parts: [] }
+  const editor = { dataset: { pageEditor: 'one', page: ':0' }, isConnected: true, closest: () => null, checkVisibility: () => true, querySelector: () => null, querySelectorAll: () => [] }
+  const at = (...wanted) => ({ closest: s => wanted.some(x => s.startsWith(x)) ? { dataset: {} } : null })
+  const click = (target, isTrusted = true) => fire('click', { isTrusted, target }), enter = extra => fire('keydown', { isTrusted: true, key: 'Enter', target: at('[data-beside] textarea'), ...extra })
+  const unsent = async () => assert.equal((await pages.save(draft)).state, 'unsent')
+  const send = at('[data-beside] button[data-own-act=send]')
+  click(send)
+  await unsent() // no Page on screen
+  page.editors = [editor]
+  click(send, false)
+  await unsent()
+  click(at('button[data-own-act=send]'))
+  await unsent()
+  for (const extra of [{ isTrusted: false }, { shiftKey: true }, { isComposing: true }, { repeat: true }, { target: at('textarea') }]) { enter(extra); await unsent() }
+  click(send)
+  tick()
+  await unsent()
+  page.dialog = true
+  click(send)
+  await unsent()
+  page.dialog = false
+  assert.deepEqual(sent, [])
+  click(send)
+  await pages.save(draft)
+  await unsent()
+  enter()
+  await pages.save(draft)
+  assert.deepEqual(sent, [['pages-save', draft, false], ['pages-save', draft, false]])
+})
+
 test('a Page is saved only from a trusted press of its own Save, or its own ⌘S, once', async () => {
   assert.equal(load().pages, undefined)
   assert.equal(load(false, true, true).pages, undefined, 'a view of the journal alone has no Pages')
