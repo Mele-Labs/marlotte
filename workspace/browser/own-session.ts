@@ -1,5 +1,6 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import { menuUnder } from './page-list'
+import { onlyVoyageWords } from '../components/crew-conversation'
 import { ownAboutHTML, ownBarHTML, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
 
 // The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
@@ -91,8 +92,8 @@ export function ownConversation(port: OwnPort, name: string) {
   }
   const busy = () => !!page && ['starting', 'working', 'waiting'].includes(page.state)
   function controls() {
-    const words = !!field.value.trim() || images.length > 0
-    sendButton.disabled = !words || !page?.project
+    const words = !!field.value.trim() || images.length > 0, unsaid = onlyVoyageWords(field.value) && !images.length
+    sendButton.disabled = !words || unsaid || !page?.project
     // One button: Stop while it works, until there are words to send.
     sendButton.hidden = busy() && !words
     stopButton.hidden = !busy() || words
@@ -113,7 +114,7 @@ export function ownConversation(port: OwnPort, name: string) {
   }
   async function send() {
     const text = field.value, sent = images, open = about
-    if ((!text.trim() && !sent.length) || !page?.project) return
+    if ((!text.trim() && !sent.length) || (onlyVoyageWords(text) && !sent.length) || !page?.project) return
     pinned = true
     last = 0
     if (el.dataset.view === 'box') { el.dataset.view = 'whole'; started?.() }

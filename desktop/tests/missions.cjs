@@ -13,7 +13,7 @@ after(() => fs.rmSync(base, { recursive: true, force: true }))
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', base,
   'workspace/components/missions.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
 const { missionOf, grouped, missionHTML, missionBack, missionRail, shownMission } = require(join(base, 'components/missions.js'))
-const { homeHTML, when } = require(join(base, 'components/journal.js'))
+const { homeHTML, voyageStands, when } = require(join(base, 'components/journal.js'))
 
 const early = '2026-12-10T09:00:00Z', late = '2026-12-16T21:30:00Z'
 const v = (slug, scope, more = {}) => ({ slug, title: 'Voyage ' + slug, status: 'open', recorded: early, ...(scope === undefined ? {} : { scope }), ...more })
@@ -119,6 +119,20 @@ test('Home lists each question once with one primary action, and the Voyage says
   assert.equal(html.match(/data-home-report/g).length, 1)
   assert.match(words(html), /Voyage a Needs you .*engineer · Claude · Step s1/)
   assert(!html.includes('Nothing needs you'))
+})
+
+test('a Voyage stands the same on its card and in Search', () => {
+  const view = ready([v('a', 'ship', { started: true }), v('b', 'ship', { started: true, waiting: 2 }), v('c', 'ship', { started: true })], 'a')
+  assert.deepEqual(view.voyages.map(r => voyageStands(view, r).word), ['Running', 'Needs you', 'Running'])
+  const cards = [...homeHTML(view).matchAll(/data-voyage-state[^>]*>.*?<span>([^<]+)<\/span><\/small>/gs)].map(m => m[1])
+  assert.deepEqual(cards, ['Running', 'Needs you', 'Running'])
+  assert.equal(voyageStands({ ...view, lost: true }, view.voyages[1]).word, 'Running')
+})
+
+test('more than three waiting: Home offers the rest by their full count', () => {
+  const waiting = n => homeHTML(ready([v('a', 'ship'), ...Array.from({ length: n }, (_, i) => v('b' + i, 'ship', { waiting: 2 }))], 'a'))
+  assert(!waiting(3).includes('data-needs-all'))
+  assert.match(waiting(4), /<button type="button" data-needs-all>Show all 8<\/button>/)
 })
 
 test('Home gives another Voyage its oldest question when read, and its count when not', () => {

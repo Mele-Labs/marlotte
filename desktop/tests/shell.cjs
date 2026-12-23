@@ -257,7 +257,7 @@ test('a plan row’s holder: a monogram when the role has no portrait, never ano
   const step = { level: 'recorded', by: 'first-mate', at, id: 's1', title: 'Build it', status: 'running',
     assignment: { level: 'recorded', by: 'first-mate', at, entry: 'a1', step: 's1', holder: { role: 'desktop-implementer', provider: 'openai' }, checks: [] } }
   const html = journalHTML(view({ steps: [step] }))
-  assert.match(html, /<div data-holder><span class="face" data-face data-monogram aria-hidden="true">DI<\/span><p data-assignment>/)
+  assert.match(html, /<div data-holder><span class="face" data-face data-monogram aria-hidden="true"><svg [^>]*>.*?<\/svg><span>DI<\/span><\/span><p data-assignment>/)
   assert.doesNotMatch(html, /<img/)
   global.art = { 'art/surveyor.neutral.png': 'data:image/png;base64,AA' }
   try {
@@ -486,7 +486,7 @@ test('Sitting list: oldest first, one tab stop, the chosen row current, each sta
   const html = sittingHTML(v, 'd3')
   const l = list(html)
   assert.match(html, /<section class="journey" data-journal="ready" data-view="sitting"[^>]*aria-labelledby="sitting-title">/)
-  assert.match(html, /<h1 id="sitting-title" class="visually-hidden" tabindex="-1">Sitting<\/h1>/)
+  assert.match(html, /<h1 id="sitting-title" tabindex="-1">[^<]+<span class="visually-hidden">, Sitting<\/span><\/h1>/)
   assert.match(l, /aria-label="Open decisions"/)
   assert.deepEqual([...l.matchAll(/data-choose="(\w+)" data-row-state="(\w+)"/g)].map(m => m[1] + ':' + m[2]),
     ['d1:waiting', 'd2:recording', 'd3:held', 'd4:refused'])
