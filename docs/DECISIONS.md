@@ -158,4 +158,10 @@ First mate's working rules from this, which the owner has not ruled on separatel
 - A consequential change still gets its independent review before it lands. The owner removed the pull request and the wait on CI, and did not mention reviews.
 - Pushing to GitHub is a separate step that still needs the owner's go-ahead, because the repository is public and a push of code publishes a Nightly. The `ci` check stays required there.
 
+**Better and faster, with less.** "We have to be better at consuming less tokens, not forgetting things, deterministically enforcing our coding patterns and business requirements, consuming less resources. All while moving quicker." "This app must be better, the way we develop the app must be better. We must think outside of the box." The owner asked to be shown the difference, so First mate reports it in measured numbers, before and after.
+
+**A usable app and enforced rules, together.** "It is insane we have this many problems and I haven't even been able to use the app yet." First mate first took this to mean the app comes before tooling, and the owner corrected it: "We're putting more into tooling and process because you can't follow rules and requirements." "Im asking for the car to keep driving while fixing the engine." So both run at the same time, and neither waits for the other: a build of `main` the owner can open and use, and programs that hold agents to the rules. Opening or installing one still needs the owner's go-ahead.
+
+**Rule enforcement is part of Marlotte.** "So how are we building this rule enforcement so that its part of Marlottes Engine? We shouldn't be building some external tooling that only aids in the development of marlotte and cannot be used within Marlotte Development or Marlotte." Rules, checks, saved results and landing belong to the Engine and work for any Ship. Building Marlotte uses the same feature.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
