@@ -2466,8 +2466,9 @@ if (require.main === module) (async () => {
       const toVoyage = async () => { await goHome(page); await page.locator('#home-continue').click(); await until(page, 'journal-title') }
       const edges = sel => page.locator(sel + ' >> visible=true').first().evaluate(x => { const r = x.getBoundingClientRect(); return [r.left, r.right].map(Math.round).join() })
       const lines = [await edges('.home-brief'), await edges('[data-own-box]')]
+      await page.locator('#home-mission-example-alpha').click(); await until(page, 'mission-title'); lines.push(await edges('[data-journal=mission]'))
       await toVoyage(); lines.push(await edges('.journey[data-journal=ready]'))
-      check(`Home, the message box and a Voyage share their edges ${at}`, new Set(lines).size === 1, lines)
+      check(`Home, the message box, a Mission and a Voyage share their edges ${at}`, new Set(lines).size === 1, lines)
       await page.locator('#talk-discuss-decision-ve_7').click()
       await page.waitForSelector('[data-own=first-mate] [data-about] >> visible=true')
       check(`Discuss opens First mate with the question beside the message ${at}`, (await about()).startsWith('Decision ' + ask.question), await about())

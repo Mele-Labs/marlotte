@@ -3706,6 +3706,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-voyage-ask] > button:hover { border-color: var(--control-border); background: var(--selection); }
 .development [data-talk-actions] > [data-talk=more] { display: inline-grid; place-items: center; }
 /* A Mission's Voyages use the same surface as its cards on Home. */
+.development .journey[data-journal=mission] { width: 100%; }
 .development [data-journal=mission] [data-voyage-list] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17em), 1fr)); gap: var(--talk-space-12); }
 .development [data-journal=mission] [data-voyage-list] > [data-voyage-row] { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; width: 100%; height: auto; margin: 0; padding: 0; overflow: hidden; border: var(--talk-rule) solid var(--divider); border-radius: var(--home-radius); background: var(--elevated); }
 .development [data-journal=mission] [data-voyage-row] > [data-life=mark] { width: auto; height: var(--home-art); border-radius: 0; }
