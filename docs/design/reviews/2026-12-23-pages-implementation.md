@@ -5,140 +5,50 @@
 | Date | 2026-12-23 |
 | Stage | `implementation` |
 | Owning Job | The desktop/pages implementer |
-| Build | `desktop/pages`. Pass 1: `3f08726..6f3464d`. Pass 2, the recheck: `6f3464d..ac54e49` |
-| Reviewer | `ux-reviewer` subagent of the dispatching session, both passes |
-| Input | The two dispatch prompts, kept as private crew evidence outside the repository |
+| Build | `desktop/pages`. Pass 1: `3f08726..6f3464d`. Pass 2, the recheck: `6f3464d..ac54e49`. Pass 3, the second recheck: `ac54e49..cade1a0` |
+| Reviewer | `ux-reviewer` subagent of the dispatching session, all three passes |
+| Input | The three dispatch prompts, kept as private crew evidence outside the repository |
 
 ## Summary
 
-Pages now reads as a calm place to write and no longer as a form, and its direction fits Marlotte. All nine findings from pass 1 are fixed at `ac54e49`. The recheck found one more way to lose a draft, and two Major gaps in choosing a version and pasting notes.
+Findings 1 to 17 are fixed at `cade1a0`. No press tried in pass 3 loses a draft, and the Page at rest is as quiet as it was at `ac54e49`. One new Major gap remains: when pasted notes hold a list, the paragraphs after it become list items too.
 
 ## Verdict
 
-Changes required. Finding 10 is Blocking. Findings 11 and 12 are Major and need a fix or an explicit disposition. The rest do not block.
+Changes required. Finding 19 is Major and needs a fix or an explicit disposition. Findings 18 and 20 do not block. Nothing Blocking is open.
 
 ## Findings
 
-Findings 1 to 9 come from pass 1 and 10 to 18 from the recheck. The contracts and `AGENTS.md` are engineering authority, outside the numbered steps of `authority.md`. The amendment and `principles.md` are step 1. Each of the first nine carries its recheck result. Open findings come first.
+Findings 1 to 9 come from pass 1, 10 to 18 from pass 2 and 19 to 20 from pass 3. The contracts and `AGENTS.md` are engineering authority, outside the numbered steps of `authority.md`. The amendment and `principles.md` are step 1. Findings 1 to 17 carry their recheck result. Open findings come first.
 
-### UXR-20261223-pages-10: A double press on Discard draft erases the draft
-
-| | |
-|---|---|
-| Kind | Compliance |
-| Severity | Blocking |
-| Surface | Page bar, Discard draft |
-| Issue | The question replaces the button in place, and its own Discard lands under the pointer. A second press at the same point discards the draft at once. |
-| Evidence | Pressed twice at the centre of "Discard draft". At 1440 and 390 the draft was gone and the list said "No Pages yet." At 1024 the centre landed on Keep, but the left half of the button was still Discard. Present in pass 1 and missed there. |
-| Authority | `AGENTS.md`, Architecture to keep: nothing is lost silently; `docs/design/editorial-restraint-amendment.md`, §16 |
-| User impact | A never-saved Page is lost for good. Discard has no undo. |
-| Correction | Keep Discard out from under the pointer, for example by putting Keep first, and ignore a second press that belongs to the same double press. |
-| Acceptance criteria | A double press anywhere on "Discard draft" leaves the draft in place at 1440, 1024 and 390. |
-| Design system gap | No |
-
-### UXR-20261223-pages-11: The version choices are the quietest text on the page
-
-| | |
-|---|---|
-| Kind | Quality |
-| Severity | Major |
-| Surface | Page, Choose a version |
-| Issue | "Save my draft" and "Use the saved version" are 13 px text with no edge until hovered. Their explanations are 14 px. The second explanation then runs straight into the "Your draft" heading. |
-| Evidence | `most-1440` and `most-390` renders in both themes; computed sizes. |
-| Authority | `docs/design/principles.md`, Native craftsmanship: clear information hierarchy; the bordered buttons already used in `[data-journal] [data-needs]` and `[data-home-needs]` in `workspace/design/theme.css` |
-| User impact | The one decision that replaces saved text does not look like something to press. |
-| Correction | Use the established bordered button for both, with equal weight because neither is the safe default. Leave more space above the two versions. |
-| Acceptance criteria | Both choices read as buttons without hovering, in both themes and at 390. |
-| Design system gap | No |
-
-### UXR-20261223-pages-12: Several pasted lines become one block
+### UXR-20261223-pages-19: Paragraphs pasted after a list become list items
 
 | | |
 |---|---|
 | Kind | Quality |
 | Severity | Major |
 | Surface | Page editor |
-| Issue | Pasting several lines keeps them all in one block. Three lines pasted into a list make one bullet, and pasted `# ` and `- ` lines stay as characters. |
-| Evidence | Inserted text in a paragraph and in a bullet, then saved and reopened; `paste-list` render. Text was inserted by script, not through the system clipboard. |
+| Issue | After a pasted `- ` or `- [ ] ` line, every unmarked line becomes another bullet or to-do until the next mark. A blank line between them does not end the list. |
+| Evidence | Pasted ordinary notes: "- Tide gauge", a blank line, then "We agreed to sail on Friday." The sentence became a bullet, and so did the one after it. A paragraph after a to-do became a to-do. `paste-notes` render at `cade1a0`. |
 | Authority | WE-F05 (`docs/architecture/working-environment.md`); the owner's direction that Marlotte is a workspace for writing |
-| User impact | Bringing in existing notes means rebuilding every list by hand. |
-| Correction | Split pasted lines into blocks, continue the current list and read the same marks as typing. Make the paste one undo step. |
-| Acceptance criteria | Three lines pasted in a list make three items, and one ⌘Z removes them. |
+| User impact | Notes that hold a list come in wrong, and each paragraph after it has to be corrected by hand. |
+| Correction | Continue a list only for lines pasted into a list that was already there. Once the pasted text has its own marks, an unmarked line is a paragraph, or at least one after a blank line is. |
+| Acceptance criteria | Pasting a list, a blank line and a sentence gives a list and a paragraph. Three plain lines pasted into a list still make three items. |
 | Design system gap | No |
 
-### UXR-20261223-pages-13: Backspace does not leave a list or heading
-
-| | |
-|---|---|
-| Kind | Quality |
-| Severity | Minor |
-| Surface | Page editor |
-| Issue | At the start of the first block, Backspace does nothing, even in an empty heading or bullet. In a later bullet it joins the item to the line above. |
-| Evidence | Keyboard runs on a first bullet, an empty first heading and a second bullet. |
-| Authority | `docs/contracts/app.md`, shared keyboard behaviour |
-| User impact | The usual way out of a list or heading does not work, or merges two lines. |
-| Correction | Let the first Backspace at the start of a bullet, to-do, heading or quote make it a paragraph. The next one joins. |
-| Acceptance criteria | Backspace at the start of any marked block removes the mark first. |
-| Design system gap | No |
-
-### UXR-20261223-pages-14: Undo is lost on leaving a Page
-
-| | |
-|---|---|
-| Kind | Quality |
-| Severity | Minor |
-| Surface | Page editor |
-| Issue | Going to the list and back clears the undo history, for a saved Page and for a draft. |
-| Evidence | Emptied a Page, went back to the list, reopened it and pressed ⌘Z: the text stayed empty. |
-| Authority | `docs/contracts/app.md`, shared keyboard behaviour |
-| User impact | A mistake noticed after leaving cannot be undone. For a never-saved Page that text is gone. |
-| Correction | Keep each Page's history until the window closes. |
-| Acceptance criteria | ⌘Z works after leaving and reopening a Page in the same session. |
-| Design system gap | No |
-
-### UXR-20261223-pages-15: A plain failed save does not say the text is safe
-
-| | |
-|---|---|
-| Kind | Quality |
-| Severity | Minor |
-| Surface | Page status |
-| Issue | "Not saved. The Engine isn’t answering." omits that the draft is on this Mac. The unconfirmed and older-Engine messages both say it. |
-| Evidence | `notsaved-off` renders and status text; the list called the same Page "Draft on this Mac". |
-| Authority | `docs/design/editorial-restraint-amendment.md`, §17: errors give problem, impact and recovery |
-| User impact | The most ordinary failure is the least reassuring. |
-| Correction | Add "Your draft is safe on this Mac." when it is. |
-| Acceptance criteria | All three failed-save messages say where the text is. |
-| Design system gap | No |
-
-### UXR-20261223-pages-16: Search describes an older Engine in the old words
-
-| | |
-|---|---|
-| Kind | Quality |
-| Severity | Minor |
-| Surface | Ship Search |
-| Issue | Search says "This Engine is older than Pages needs, so they aren’t in these results." and offers Try again. The list says the Engine needs an update and offers no retry. |
-| Evidence | `old-search` renders at 1440 and 390. |
-| Authority | `docs/design/editorial-restraint-amendment.md`, §17: errors give problem, impact and recovery |
-| User impact | The same problem reads as two, and Try again cannot help. |
-| Correction | Use the list's wording and drop Try again for this cause. |
-| Acceptance criteria | Search and the list agree, and neither offers a retry that cannot work. |
-| Design system gap | No |
-
-### UXR-20261223-pages-17: On a long Page nothing points to the differences
+### UXR-20261223-pages-20: Previous and Next show when there is nothing to step to
 
 | | |
 |---|---|
 | Kind | Quality |
 | Severity | Minor |
 | Surface | Page, Choose a version |
-| Issue | With twelve paragraphs and changes in the ninth and eleventh, the first screen shows two identical texts and no sign that anything differs. |
-| Evidence | `conflict-long` renders at 1440 and 390. |
-| Authority | WE-F05, explicit conflict handling |
-| User impact | The person has to hunt before choosing, or chooses blind. |
-| Correction | Say how many places differ above the texts, or fold long runs that match. |
-| Acceptance criteria | The first screen says that the texts differ and how to reach the first place. |
+| Issue | With one difference and both versions in view, "1 place differs" still brings Previous and Next. Pressing them only moves a tint between the two texts. They have the same border as the two version choices, so four boxed buttons stand together. At 390 the first press also adds a line to the bar and moves the text down. |
+| Evidence | `c-short` and `c-one` renders at 1440 and 390 in both themes; measured positions of the bar. |
+| Authority | `docs/design/editorial-restraint-amendment.md`, §14 |
+| User impact | The decision competes with controls that do nothing useful on a short Page. |
+| Correction | Show the two buttons only when a difference is out of view, or give them less weight than the choices. Keep the count. Reserve the line for the place at 390. |
+| Acceptance criteria | A short conflict with one difference shows the count and two boxed buttons. The first press of Next at 390 does not move the text by itself. |
 | Design system gap | No |
 
 ### UXR-20261223-pages-18: Common marks are missed and undo steps can be large
@@ -154,6 +64,135 @@ Findings 1 to 9 come from pass 1 and 10 to 18 from the recheck. The contracts an
 | User impact | People used to other editors miss some marks, and one ⌘Z can remove a paragraph. Redo brings it back. |
 | Correction | Accept the three extra marks and end an undo step at a sentence or a length limit. |
 | Acceptance criteria | The extra marks work, and a long steady paragraph undoes in parts. |
+| Recheck at `cade1a0` | Open by the dispatcher's decision. Pasted `## ` lines are now read as headings. Typed marks were not rechecked, and pasted `* ` and `[ ] ` lines stay literal. |
+| Design system gap | No |
+
+### UXR-20261223-pages-10: A double press on Discard draft erases the draft
+
+| | |
+|---|---|
+| Kind | Compliance |
+| Severity | Blocking |
+| Surface | Page bar, Discard draft |
+| Issue | The question replaces the button in place, and its own Discard lands under the pointer. A second press at the same point discards the draft at once. |
+| Evidence | Pressed twice at the centre of "Discard draft". At 1440 and 390 the draft was gone and the list said "No Pages yet." At 1024 the centre landed on Keep, but the left half of the button was still Discard. Present in pass 1 and missed there. |
+| Authority | `AGENTS.md`, Architecture to keep: nothing is lost silently; `docs/design/editorial-restraint-amendment.md`, §16 |
+| User impact | A never-saved Page is lost for good. Discard has no undo. |
+| Correction | Keep Discard out from under the pointer, for example by putting Keep first, and ignore a second press that belongs to the same double press. |
+| Acceptance criteria | A double press anywhere on "Discard draft" leaves the draft in place at 1440, 1024 and 390. |
+| Recheck at `cade1a0` | Fixed by `25964bc`. "Keep draft" takes the whole place of "Discard draft", and Discard sits on the line below. At 1440, 1024 and 390, double, triple and slow double clicks and held Enter and Space all kept the draft. A slow second click presses "Keep draft". The same presses on Save never chose a version, and on either version choice they made that one choice only. |
+| Design system gap | No |
+
+### UXR-20261223-pages-11: The version choices are the quietest text on the page
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Major |
+| Surface | Page, Choose a version |
+| Issue | "Save my draft" and "Use the saved version" are 13 px text with no edge until hovered. Their explanations are 14 px. The second explanation then runs straight into the "Your draft" heading. |
+| Evidence | `most-1440` and `most-390` renders in both themes; computed sizes. |
+| Authority | `docs/design/principles.md`, Native craftsmanship: clear information hierarchy; the bordered buttons already used in `[data-journal] [data-needs]` and `[data-home-needs]` in `workspace/design/theme.css` |
+| User impact | The one decision that replaces saved text does not look like something to press. |
+| Correction | Use the established bordered button for both, with equal weight because neither is the safe default. Leave more space above the two versions. |
+| Acceptance criteria | Both choices read as buttons without hovering, in both themes and at 390. |
+| Recheck at `cade1a0` | Fixed by `02648c2`. Both choices have the bordered button and equal weight in both themes at 1440, 1024 and 390, with space above the versions. Finding 20 covers the new buttons beneath them. |
+| Design system gap | No |
+
+### UXR-20261223-pages-12: Several pasted lines become one block
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Major |
+| Surface | Page editor |
+| Issue | Pasting several lines keeps them all in one block. Three lines pasted into a list make one bullet, and pasted `# ` and `- ` lines stay as characters. |
+| Evidence | Inserted text in a paragraph and in a bullet, then saved and reopened; `paste-list` render. Text was inserted by script, not through the system clipboard. |
+| Authority | WE-F05 (`docs/architecture/working-environment.md`); the owner's direction that Marlotte is a workspace for writing |
+| User impact | Bringing in existing notes means rebuilding every list by hand. |
+| Correction | Split pasted lines into blocks, continue the current list and read the same marks as typing. Make the paste one undo step. |
+| Acceptance criteria | Three lines pasted in a list make three items, and one ⌘Z removes them. |
+| Recheck at `cade1a0` | Fixed by `1066a9c`. Lines pasted into plain text, a list, a to-do, a selection and the middle of a sentence became blocks, blank lines were dropped, and one ⌘Z removed each paste. A paste that is too large changes nothing and says so. Pasted by a scripted paste event. Finding 19 covers paragraphs after a list. |
+| Design system gap | No |
+
+### UXR-20261223-pages-13: Backspace does not leave a list or heading
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Minor |
+| Surface | Page editor |
+| Issue | At the start of the first block, Backspace does nothing, even in an empty heading or bullet. In a later bullet it joins the item to the line above. |
+| Evidence | Keyboard runs on a first bullet, an empty first heading and a second bullet. |
+| Authority | `docs/contracts/app.md`, shared keyboard behaviour |
+| User impact | The usual way out of a list or heading does not work, or merges two lines. |
+| Correction | Let the first Backspace at the start of a bullet, to-do, heading or quote make it a paragraph. The next one joins. |
+| Acceptance criteria | Backspace at the start of any marked block removes the mark first. |
+| Recheck at `cade1a0` | Fixed by `47635e6`, for all four marked types when first and empty, and for a second bullet with text. |
+| Design system gap | No |
+
+### UXR-20261223-pages-14: Undo is lost on leaving a Page
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Minor |
+| Surface | Page editor |
+| Issue | Going to the list and back clears the undo history, for a saved Page and for a draft. |
+| Evidence | Emptied a Page, went back to the list, reopened it and pressed ⌘Z: the text stayed empty. |
+| Authority | `docs/contracts/app.md`, shared keyboard behaviour |
+| User impact | A mistake noticed after leaving cannot be undone. For a never-saved Page that text is gone. |
+| Correction | Keep each Page's history until the window closes. |
+| Acceptance criteria | ⌘Z works after leaving and reopening a Page in the same session. |
+| Recheck at `cade1a0` | Fixed by `c1fcf01`. ⌘Z worked after leaving and returning, after a save, after both, and on a draft never saved. Discarding a draft still cannot be undone. |
+| Design system gap | No |
+
+### UXR-20261223-pages-15: A plain failed save does not say the text is safe
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Minor |
+| Surface | Page status |
+| Issue | "Not saved. The Engine isn’t answering." omits that the draft is on this Mac. The unconfirmed and older-Engine messages both say it. |
+| Evidence | `notsaved-off` renders and status text; the list called the same Page "Draft on this Mac". |
+| Authority | `docs/design/editorial-restraint-amendment.md`, §17: errors give problem, impact and recovery |
+| User impact | The most ordinary failure is the least reassuring. |
+| Correction | Add "Your draft is safe on this Mac." when it is. |
+| Acceptance criteria | All three failed-save messages say where the text is. |
+| Recheck at `cade1a0` | Fixed by `23d1c99`: "Not saved. The Engine isn’t answering. Your draft is safe on this Mac." |
+| Design system gap | No |
+
+### UXR-20261223-pages-16: Search describes an older Engine in the old words
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Minor |
+| Surface | Ship Search |
+| Issue | Search says "This Engine is older than Pages needs, so they aren’t in these results." and offers Try again. The list says the Engine needs an update and offers no retry. |
+| Evidence | `old-search` renders at 1440 and 390. |
+| Authority | `docs/design/editorial-restraint-amendment.md`, §17: errors give problem, impact and recovery |
+| User impact | The same problem reads as two, and Try again cannot help. |
+| Correction | Use the list's wording and drop Try again for this cause. |
+| Acceptance criteria | Search and the list agree, and neither offers a retry that cannot work. |
+| Recheck at `cade1a0` | Fixed by `30e7887`. Try again is gone for this cause and still offered when the Engine is not answering. |
+| Design system gap | No |
+
+### UXR-20261223-pages-17: On a long Page nothing points to the differences
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Minor |
+| Surface | Page, Choose a version |
+| Issue | With twelve paragraphs and changes in the ninth and eleventh, the first screen shows two identical texts and no sign that anything differs. |
+| Evidence | `conflict-long` renders at 1440 and 390. |
+| Authority | WE-F05, explicit conflict handling |
+| User impact | The person has to hunt before choosing, or chooses blind. |
+| Correction | Say how many places differ above the texts, or fold long runs that match. |
+| Acceptance criteria | The first screen says that the texts differ and how to reach the first place. |
+| Recheck at `cade1a0` | Fixed by `9400883`. The first screen counts the places, and Previous and Next reach each one. The bar stays in view and covered no passage it moved to at any width. Finding 20 covers short Pages. |
 | Design system gap | No |
 
 ### UXR-20261223-pages-1: Undo changes the wrong text
@@ -201,7 +240,7 @@ Findings 1 to 9 come from pass 1 and 10 to 18 from the recheck. The contracts an
 | User impact | The person believes the Page is saved. |
 | Correction | A press on blank space keeps or places the caret in the text. |
 | Acceptance criteria | ⌘S saves after a press on blank space. |
-| Recheck at `ac54e49` | Fixed by `ac54e49`. The caret stays in the Page and one ⌘S saves. At `ac54e49`, ⌘S from outside the Page still asks for a second press. The dispatcher has ruled that one press must save; `b8a5f1f` follows and was not reviewed here. |
+| Recheck at `ac54e49` | Fixed by `ac54e49`. The caret stays in the Page and one ⌘S saves. At `ac54e49`, ⌘S from outside the Page still asks for a second press. The dispatcher has ruled that one press must save; `b8a5f1f` follows. Rechecked at `cade1a0`: one ⌘S saves with the focus in the sidebar. |
 | Design system gap | No |
 
 ### UXR-20261223-pages-4: The version choice does not say what it will do
@@ -325,26 +364,26 @@ Screenshots are the reviewer's own renders, kept as private crew evidence outsid
 | DC-A02 | Pass for the selected Pages row; the count cases do not apply, as the row has no count | `list`, `page` | 1440 | Both | Rail | None | None |
 | DC-A03 | Not tested: this work does not change crew rows | | | | | | |
 | DC-A04 | Not tested: Pages asks no Sitting questions | | | | | | |
-| DC-A05 | Pass: long titles, warnings and both versions wrap | `many`, `search`, `conflict-long`, `old-page` | 1440, 1024, 390 | Long titles in Fieldnotes in pass 2 and both in pass 1; conflicts and warnings in both | List, Search, Choose a version | None | None |
+| DC-A05 | Pass: long titles, warnings and both versions wrap. The bar that counts differences covers no passage it moves to | `many`, `search`, `conflict-long`, `old-page`, `c-long` | 1440, 1024, 390 | Long titles in Fieldnotes in pass 2 and both in pass 1; conflicts and warnings in both | List, Search, Choose a version | None | None |
 | DC-A06 | Not tested: no Voyage overview or thread here | | | | | | |
 | DC-A07 | Pass for contextual controls: the type menu and "+ Add block" appear on hover or focus. Panes were not resized | `no-hover`, `select-focus`, `add-focus` | 1440 | Midnight | Page editor | None | None |
-| DC-A08 | Fail | `conflict-long`, `most` | 1440, 1024, 390 | Both | Choose a version | 11, 17 | Open |
+| DC-A08 | Pass at `cade1a0` for the choices and long Pages. Short Pages carry controls they do not need | `c-long`, `c-short`, `c-one` | 1440, 1024, 390 | Both | Choose a version | 11 and 17 resolved, 20 | 20 open |
 | DC-A09 | Not tested: no review or revision counts here | | | | | | |
-| DC-A10 | Fail for undo after leaving. Keyboard-only create, save, return and reopen pass. Reduced motion passed in pass 1 and was not repeated. The theme was not switched while a Page was open | `kb` renders | 1440 | Midnight | Page editor | 13, 14 | Open |
-| DC-A11 | Done: this record, on the running interface in headless Chromium | All | 1440, 1024, 390 | Both | All | 10 to 18 | Open |
+| DC-A10 | Pass at `cade1a0` for undo after leaving and for leaving a list. Keyboard-only create, save, return and reopen passed in pass 2. Reduced motion passed in pass 1 and was not repeated. The theme was not switched while a Page was open | `kb`, `c-kb` | 1440 | Midnight | Page editor | 13 and 14 resolved | None |
+| DC-A11 | Done: this record, on the running interface in headless Chromium | All | 1440, 1024, 390 | Both | All | 10 to 20 | 18, 19 and 20 open |
 
 ## Shared component assessment
 
 - Reused: the rail row, page heading, Ship Search and its filters, the focus ring and the theme inks.
 - Missing shared components: none.
-- Bespoke where a shared one exists: the version choices use plain text buttons where bordered buttons are established (finding 11).
+- Bespoke where a shared one exists: none at `cade1a0`. The version choices now use the established bordered button (finding 11).
 
 ## Words and composition
 
 - Product terminology: passes. Page, Pages, Engine, Voyages and "this Mac" are used correctly, and neither Job nor Fleet appears.
-- Editorial quality: the main surface says little and says it plainly. Findings 15 and 16 are the two messages that lag behind the rest. The unconfirmed row in the list is long, but it explains a duplicate title, so it earns its length.
-- Visual composition: the text leads and the controls recede. "Different" still helps when most blocks differ, because neighbouring changes share one mark. It shows where to look, not which words changed. The choices lack weight (finding 11).
-- Interaction quality: undo and lists now work as expected within an open Page. Findings 10, 12, 13, 14 and 18 follow from here.
+- Editorial quality: the main surface says little and says it plainly. The failed-save and Search messages now match the rest. The unconfirmed row in the list is long, but it explains a duplicate title, so it earns its length.
+- Visual composition: the text leads and the controls recede. The Page at rest shows nothing it did not show at `ac54e49`. The question about discarding appears only when asked for, on one extra line. "Different" still helps when most blocks differ, because neighbouring changes share one mark. It shows where to look, not which words changed. Only the short version choice has become busier (finding 20).
+- Interaction quality: undo, lists, Backspace and double presses work as expected, and one ⌘S saves with the focus in the sidebar. Findings 18 and 19 remain.
 - Saving status: calm. During steady typing "Keeping a draft…" stays still, then becomes "Draft on this Mac" about a second after the last key. Nothing beside it moves. Changes made while typing are marked not to be announced.
 - "+ Add block" and the type menu: both can be reached with Tab, show the focus ring and become visible on focus. Both have names in the accessibility tree while hidden from sight.
 - Editorial pass: the inputs name none. The commits show one in effect, since `ac54e49` rewrites the status, conflict and Engine messages.
@@ -363,25 +402,24 @@ Screenshots are the reviewer's own renders, kept as private crew evidence outsid
 |---|---|---|---|
 | Themes | Midnight and Fieldnotes | Renders of the list, Page, conflict, failure and Search | Switching theme with a Page open |
 | Widths | 1440, 1024 and 390 | Renders and measured filter positions | Other widths |
-| Interaction states | New, draft, saved, saving failure, unconfirmed, older Engine, conflict, discard | Pressed in headless Chromium over the repository's fake Engine | The packaged app and a real Engine. The Edit menu's Undo and Redo were read in `desktop/main.cjs`, not pressed. An unreadable draft was read in the source only |
+| Interaction states | New, draft, saved, saving failure, unconfirmed, older Engine, conflict, discard. Pass 3 repeated all but unconfirmed, and added a paste that is too large | Pressed in headless Chromium over the repository's fake Engine | The packaged app and a real Engine. The Edit menu's Undo and Redo were read in `desktop/main.cjs`, not pressed. An unreadable draft was read in the source only |
 | Assembled composition and long content | Yes | Ten Pages, a long title, a twelve-paragraph conflict | Very long Pages |
 | Visible copy | Every string on the renders above | Read on the renders and in the page text | None known |
 | Contrast | Placeholders in both themes | Computed colours, ratios calculated | Other pairs, judged by eye only |
-| Keyboard and focus | Create, save, return, reopen, undo, lists, type menu, "+ Add block", version choices | Keyboard only, with focus read after each press | Search was opened with the pointer. Input methods were not tried |
+| Keyboard and focus | Create, save, return, reopen, undo, lists, type menu, "+ Add block", version choices. Pass 3: held Enter and Space, ⌘S from the sidebar, Tab to Previous and Next | Keyboard only, with focus read after each press. The app's own ⌘S gate runs outside the renders: its repository test passed here | Search was opened with the pointer. Input methods were not tried. The system clipboard was not used: pastes were scripted |
 | Names and roles | Page and Choose a version | Accessibility tree snapshot | List and Search |
-| Screen reader | No | | Unverified unless the owner checked it with VoiceOver |
+| Screen reader | No. The tree names "Previous difference" and "Next difference" in a "Differences" group, and each press puts the place and its text in a polite live region | Accessibility tree and page text | What is spoken is unverified unless the owner checked it with VoiceOver |
 | Text scaling | Stand-in only | 720 and 512 px wide windows for 200%: no sideways overflow | Real text scaling is not honoured yet |
-| Reduce Motion | Pass 1 only | No transitions in Pages with reduced motion on | Not repeated at `ac54e49` |
+| Reduce Motion | Pass 1 only | No transitions in Pages with reduced motion on | Not repeated since |
 
-The builder's `workspace/tools/pages-press.cjs` also passed on the reviewer's own stage at both commits. It covers none of findings 10 to 18.
+The builder's `workspace/tools/pages-press.cjs` also passed on the reviewer's own stage at all three commits. It does not cover findings 19 and 20.
 
 ## Engineering handoff
 
-1. Finding 10: stop a double press on "Discard draft" from discarding.
-2. Finding 11: give both version choices the established bordered button.
-3. Finding 12: split pasted lines into blocks, or record why it waits.
-4. Findings 13 to 17, in any order. Finding 18 is optional.
-5. Ask for a recheck of findings 10 and 11, and of ⌘S from outside the Page at `b8a5f1f`.
+1. Finding 19: let a pasted paragraph after a pasted list stay a paragraph.
+2. Finding 20: drop or quiet Previous and Next on a short conflict.
+3. Finding 18 stays open by the dispatcher's decision.
+4. Ask for a recheck of finding 19 only.
 
 ## Independence
 
@@ -389,7 +427,7 @@ Subagent. The reviewer worked from the diffs, the contracts and its own stage in
 
 ## Resolution
 
-Filled in by the owning Job for findings 10 to 18. The reviewer confirmed findings 1 to 9 as resolved at `ac54e49`:
+The reviewer confirmed findings 1 to 9 as resolved at `ac54e49` and 10 to 17 at `cade1a0`. The owning Job fills in 18 to 20:
 
 | Finding | Status | Commit |
 |---|---|---|
@@ -398,4 +436,13 @@ Filled in by the owning Job for findings 10 to 18. The reviewer confirmed findin
 | 3 | resolved | `ac54e49` |
 | 4, 5, 6, 9 | resolved | `ac54e49` |
 | 7, 8 | resolved | `9698a88` |
-| 10 to 18 | open | |
+| 10 | resolved | `25964bc` |
+| 11 | resolved | `02648c2` |
+| 12 | resolved | `1066a9c` |
+| 13 | resolved | `47635e6` |
+| 14 | resolved | `c1fcf01` |
+| 15 | resolved | `23d1c99` |
+| 16 | resolved | `30e7887` |
+| 17 | resolved | `9400883` |
+| 18 | open | Left open by the dispatcher's decision |
+| 19, 20 | open | |

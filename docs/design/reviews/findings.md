@@ -224,3 +224,23 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261217-return-10 | Minor | Sitting focus after a press | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
 | UXR-20261217-return-11 | Suggestion | Sitting reason label | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
 | UXR-20261217-return-12 | Minor | Voyage Waiting on you with a pending press | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
+| UXR-20261223-pages-1 | Blocking | Page editor: undo changes the wrong text | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-2 | Blocking | Page editor: no lists, and typed marks stay literal | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-3 | Blocking | Page editor: ⌘S does nothing after a press on blank space | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-4 | Blocking | Page, Choose a version: the version choice does not say what it will do | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-5 | Major | Page status, Pages list: Draft and Saved look alike | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-6 | Major | Page status, Pages list: recovery wording leaves the person guessing | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-7 | Major | Ship Search: search ignores drafts without saying so | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-8 | Minor | Ship Search: filters take three rows at 390 | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-9 | Minor | Page title and text: placeholder colour is not from the theme | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-10 | Blocking | Page bar, Discard draft: a double press on Discard draft erases the draft | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-11 | Major | Page, Choose a version: the version choices are the quietest text on the page | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-12 | Major | Page editor: several pasted lines become one block | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-13 | Minor | Page editor: backspace does not leave a list or heading | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-14 | Minor | Page editor: undo is lost on leaving a Page | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-15 | Minor | Page status: a plain failed save does not say the text is safe | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-16 | Minor | Ship Search: search describes an older Engine in the old words | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-17 | Minor | Page, Choose a version: on a long Page nothing points to the differences | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-18 | Suggestion | Page editor: common marks are missed and undo steps can be large | open | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-19 | Major | Page editor: paragraphs pasted after a list become list items | open | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
+| UXR-20261223-pages-20 | Minor | Page, Choose a version: Previous and Next show when there is nothing to step to | open | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
