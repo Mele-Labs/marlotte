@@ -70,28 +70,32 @@ const S = { ship: 'studio', crew: 'planned', theme: 'midnight', scale: '1', bar:
 // What the owner chose and wrote, kept under the exact plan or result it was about. Nothing else reads it.
 let A = {}
 
-const params = ['on', 'plan', 'choice', 'step', 'from', 'ship', 'crew', 'theme', 'scale', 'bar']
+const params = ['on', 'plan', 'choice', 'step', 'from', 'ship', 'later', 'crew', 'theme', 'scale', 'bar']
 function read() {
   const [path, query = ''] = location.hash.slice(1).split('?')
   const [screen, status] = path.split('/')
   S.screen = statuses[screen] ? screen : 'home'
   S.status = statuses[S.screen][status] ? status : Object.keys(statuses[S.screen])[0]
   const q = new URLSearchParams(query)
-  S.ship = q.get('ship') === 'garden' ? 'garden' : 'studio'; board(S.ship)
+  S.ship = q.get('ship') === 'garden' ? 'garden' : 'studio'; S.later = Object.keys(laterGoals).includes(q.get('later')) && (q.get('crew') || S.crew) === 'planned' ? q.get('later') : ''; board(S.ship, S.later)
   for (const k of ['crew', 'theme', 'scale', 'bar']) if (q.get(k)) S[k] = q.get(k)
-  if (inGarden() && !gardenStates[S.screen].includes(S.status)) S.status = ['home', 'overview'].includes(S.screen) ? 'work' : gardenStates[S.screen][0]
+  if (S.later && !laterStates[S.screen]) S.screen = 'overview'
+  if (straight() && !drawnStates()[S.screen].includes(S.status)) S.status = ['home', 'overview'].includes(S.screen) ? 'work' : drawnStates()[S.screen][0]
   if (!rules() && ['home', 'overview'].includes(S.screen) && ['fixing', 'rule'].includes(S.status)) S.status = 'work'
   planning.sync(q)
   if (planning.statuses[S.screen]) return planning.read(q)
   const asked = q.get('on') || '', result = { step: 'send', two: 'send2', stepnext: 'send', sentback: 'send', accepted: 'test', ready: 'whole', many: 'send', offline: 'send', paused: 'change', rule: 'rule', fixing: 'send', clear: 'clear', cited: 'cited' }[S.status]
   S.on = subjects[S.screen] ? (subjects[S.screen][asked] ? asked : S.screen === 'review' ? 'send' : 'plan1') : result && !subjects.review[asked] ? result : asked
   if (S.status === 'two' && !twin[S.on]) S.on = 'send2'
-  if (inGarden()) S.on = S.screen === 'sitting' ? (['rule', 'who', 'renew'].includes(S.on) ? S.on : 'plan2') : S.status === 'rule' ? 'rule' : subjects.review[S.on] && !gardenResults[S.on] ? 'send' : S.on
+  // A plan that work has started on was approved.
+  if (S.later && ['approved', 'work', 'replan', 'newplan'].includes(S.status) && ['home', 'overview'].includes(S.screen) && !planNow()) A.plan2 = { choice: 'accept', words: '', sent: true }
+  if (S.later) S.on = S.screen === 'sitting' ? (asked === 'renew' || (asked === 'others' && othersOpen()) ? asked : 'plan2') : S.status === 'work' ? (steps2().includes(asked) ? asked : 'setting') : S.status === 'approved' ? 'setting' : S.status === 'asked' ? 'plan2' : ''
+  else if (inGarden()) S.on = S.screen === 'sitting' ? (['rule', 'who', 'renew'].includes(S.on) ? S.on : 'plan2') : S.status === 'rule' ? 'rule' : subjects.review[S.on] && !gardenResults[S.on] ? 'send' : S.on
   S.from = S.on === 'returned' ? (['setting', 'send', 'skip', 'test', 'failing', 'send2', 'skip2', 'unchecked', 'redo'].includes(q.get('from')) ? q.get('from') : 'send') : ''
   if (twin[S.from] && !A[twin[S.from]]?.sent) S.from = stepOf(S.from)
   S.plan = S.status === 'paused' ? 2 : { plan1: 1, plan2: 2, long: 3, clear: 5, cited: 6, change: q.get('plan') === '7' ? 7 : 4 }[S.on] || +q.get('plan') || 2
   if (S.change && (S.on === 'renew' || +q.get('plan') === S.change.next)) S.plan = S.change.next
-  else if (inGarden()) S.plan = 2
+  else if (straight()) S.plan = 2
   else if (!plans[S.plan] || (S.plan === 3 && (S.screen === 'sitting' || ['plan', 'asked', 'question', 'none', 'decision'].includes(S.status))) || ([5, 6].includes(S.plan) && !['clear', 'cited'].includes(S.on)) || ([1, 7].includes(S.plan) && subjects.review[S.on] && !steps().some(p => p.id === stepOf(S.on)))) S.plan = 2
   if (['replan', 'newplan'].includes(S.status)) { const b = S.change.base; S.on = b.on; S.plan = b.plan; S.from = b.from }
   if (S.on === 'redo' && !S.change?.src) S.on = 'send'
@@ -107,10 +111,11 @@ function read() {
   }
 }
 const steps = () => plans[S.plan]
+const steps2 = () => plans[2].map(p => p.id)
 // A step's work can be asked about in more than one drawn case. These say which step a case is about.
 const twin = { send2: 'skip2', skip2: 'send2' }
 const base = on => on === 'returned' ? S.from : on
-const keyOf = on => ({ setting: 'setting', skip: 'skip', skip2: 'skip', test: 'test', failing: 'failing', whole: 'whole', redo: S.change?.src })[base(on)] || 'send'
+const keyOf = on => S.later && on !== 'redo' && step[on] ? on : ({ setting: 'setting', skip: 'skip', skip2: 'skip', test: 'test', failing: 'failing', whole: 'whole', redo: S.change?.src })[base(on)] || 'send'
 const stepOf = on => base(on) === 'redo' ? 'redo' : ({ failing: 'skip', whole: A.whole?.step || '' })[keyOf(on)] ?? keyOf(on)
 const mate = () => twin[base(S.on)]
 const yes = on => !!A[on]?.sent && (A[on].choice === 'accept' || A[on].fixed)
@@ -147,7 +152,7 @@ const sampleWords = on => on === 'plan1' ? 'Send it at 6 PM, and don’t remind 
 function url(to) {
   const [path, query = ''] = to.split('?')
   const own = Object.fromEntries(new URLSearchParams(query))
-  const all = { ...(path.startsWith('home') ? {} : { plan: S.plan }), ...own, ...(inGarden() ? { ship: 'garden' } : {}), crew: S.crew, theme: S.theme, ...(S.scale === '1' ? {} : { scale: S.scale }), ...(S.bar === '1' ? {} : { bar: S.bar }) }
+  const all = { ...(path.startsWith('home') ? {} : { plan: S.plan }), ...own, ...(inGarden() ? { ship: 'garden' } : {}), ...(S.later ? { later: S.later } : {}), crew: S.crew, theme: S.theme, ...(S.scale === '1' ? {} : { scale: S.scale }), ...(S.bar === '1' ? {} : { bar: S.bar }) }
   return '#' + path + '?' + new URLSearchParams(params.filter(k => all[k]).map(k => [k, all[k]]))
 }
 const here = (status = S.status) => `${S.screen}/${status}?${new URLSearchParams(Object.entries({ on: S.on, plan: S.plan, choice: A[S.on]?.choice, step: A[S.on]?.step, from: S.from }).filter(x => x[1]))}`
@@ -191,10 +196,10 @@ function waiting() {
     return place === 'newplan' && !A.renew?.sent ? [...rest, { title: spec('renew').title, from: voyage, since: spec('renew').since, rec: 'approving', go: 'sitting/open?on=renew' }] : rest
   }
   const mine = ['question', 'resumed'].includes(S.status) ? [who] : S.status === 'clear' || S.status === 'cited' ? (A[S.on]?.sent ? [] : [plan(S.plan, S.on)]) : S.status === 'rule' ? (A.rule?.sent ? [] : [{ title: story.ask, from: voyage, since: '2:22 PM', rec: `allowing it for this ${story.only} only`, go: 'sitting/open?on=rule&plan=2' }]) : S.status === 'paused' ? (today() || A.change?.sent ? [] : [plan(4, 'change')]) : S.status === 'plan' ? [plan(S.plan)] : S.status === 'decision' ? asks
-    : S.status === 'two' ? ['send2', 'skip2'].filter(on => !A[on]?.sent).map(one) : ['step', 'ready', 'many', 'offline'].includes(S.status) ? [one(S.on)] : []
+    : S.status === 'two' ? ['send2', 'skip2'].filter(on => !A[on]?.sent).map(one) : ['step', 'ready', 'many', 'offline'].includes(S.status) && !S.later ? [one(S.on)] : []
   if (S.screen !== 'home') return mine
   const elsewhere = (title, from, since, rec) => ({ title, from, since, asked: true, rec, go: 'out:Sitting' })
-  const old = inGarden() || ['quiet', 'empty', 'loading', 'failed'].includes(S.status) || A.columns?.sent ? [] : [{ title: spec('columns').title, from: other, since: 'yesterday, 4:10 PM', asked: true, rec: 'name and email', go: 'sitting/open?on=columns' }]
+  const old = S.later ? othersWaiting() : straight() || ['quiet', 'empty', 'loading', 'failed'].includes(S.status) || A.columns?.sent ? [] : [{ title: spec('columns').title, from: other, since: 'yesterday, 4:10 PM', asked: true, rec: 'name and email', go: 'sitting/open?on=columns' }]
   const more = S.status === 'many' ? [elsewhere('Which day does the week start?', 'Weekly calendar', '9:50 AM', 'Monday'), elsewhere('Who can cancel a class?', 'Cancel from a phone', '10:15 AM', ''), elsewhere('Keep last year’s classes?', 'Weekly calendar', '11:02 AM', 'keeping them'), elsewhere('Refund in full or in credit?', 'Cancel from a phone', '1:40 PM', '')] : []
   return [...old, ...more, ...mine]
 }
@@ -239,7 +244,7 @@ function planRows(raw) {
     return row('ring', 'Not started', { held: false, next: true })
   })
   if (raw || !['replan', 'newplan'].includes(S.status)) return rows
-  return rows.map(p => !S.change.hold.includes(p.id) ? p : { ...p, glyph: 'held', words: `On hold · ${minute(S.change.base)}`, tone: '', kind: '', when: '', next: false, note: '<p>You changed a choice this step uses.</p>', under: ['running', 'diamond', 'pending'].includes(p.glyph) ? 'The work so far is kept.' : '' })
+  return rows.map(p => !S.change.hold.includes(p.id) ? p : { ...p, glyph: 'held', words: `On hold · ${minute(S.change.base)}`, tone: '', kind: '', when: '', next: false, note: `<p>You changed a ${S.later ? 'decision' : 'choice'} this step uses.</p>`, under: ['running', 'diamond', 'pending'].includes(p.glyph) ? 'The work so far is kept.' : '' })
 }
 // First mate's line about the step being answered, shared by Home and the Voyage.
 function stepNote() {
@@ -267,7 +272,7 @@ function home() {
   const [text, at] = said || [say.start || 'The class list is waiting on one answer from you.', 'yesterday, 4:12 PM']
   const link = away[s] ? go('out:Overview', away[s], 'link') : said ? go(`overview/${{ many: 'step', stale: 'work', resumed: 'question' }[s] || s}?on=${S.on}&plan=${S.plan}${S.from ? '&from=' + S.from : ''}`, voyage, 'link') : go('out:Overview', other, 'link')
   const top = today() ? `<h1 tabindex="-1">${ship}</h1>` : `<p class="eyebrow">What we’re building</p><h1 tabindex="-1">${mission.title}</h1><p class="line">${mission.line}</p>${byline(text, at, link)}`
-  const list = [['navigator', 'running', 'In progress', say.read || 'Read the school’s file', other, 'since yesterday, 3:20 PM']]
+  const list = othersHeld() ? [] : [['navigator', 'running', 'In progress', say.read || 'Read the school’s file', other, 'since yesterday, 3:20 PM']]
   const rows = said && !['question', 'resumed', 'clear', 'cited', 'plan'].includes(s) ? planRows() : [], upNext = rows.find(r => r.next)
   for (const r of rows.filter(r => r.when)) list.push([r.who, r.glyph, r.kind, r.title, voyage, r.when])
   const underway = `<section aria-labelledby="underway"><h2 id="underway">Underway ${chip(list.length)}</h2><ul class="underway">${list.map(([who, glyph, word, title, from, when]) => `<li><span class="who">${face(who)}${names[who]}</span><span class="what"><span data-glyph="${glyph}">${icon(glyph)}<span class="visually-hidden">${word}: </span></span>${title}</span><small class="from">${from}</small><small class="since">${when}</small></li>`).join('')}</ul></section>`
@@ -312,8 +317,8 @@ function overview() {
   const good = ['none', 'question'].includes(s) ? [] : yours.filter(r => !r.note && !r.loose)
   const outcomes = good.length ? `<section aria-labelledby="outcomes"><h2 id="outcomes">Outcomes so far</h2><ul class="rows">${good.map(r => `<li data-tone="success">${icon('done')}<span>${e(promise(r) || r.title)}</span></li>`).join('')}</ul></section>` : ''
   const early = ['none', 'question'].includes(s), answers = pair.filter(on => A[on]?.sent)
-  const ruled = [...(early ? [] : today() ? [[e(now('who')), '9:08 AM']] : path.some(on => Q[on]?.sent && !Q[on].skipped) || !Object.keys(Q).length ? [[`Your quiz answers are now ${rules() ? go('ship/open', 'decisions', 'link') : 'decisions'}.`, '9:08 AM']] : []), ...(early || S.plan !== 2 || inGarden() ? [] : [['You asked for changes to the 3-step plan.', '9:20 AM · The plan has changed since']]),
-    ...(early || ['plan', 'asked'].includes(s) ? [] : [[`The ${rows.length}-step plan is approved.`, at]]), ...(waitingOn() || S.change?.approved ? [[e(changedWords()), minute(S.change.base)]] : []), ...(A.rule?.sent ? [[`${story.ask} ${e(ruleAsk().options.find(o => o.id === A.rule.choice)?.title || A.rule.words)}.`, '2:31 PM']] : []), ...answers.map(on => [`${spec(on).title} ${e(spec(on).options.find(o => o.id === A[on].choice)?.title || A[on].words)}`, pressedAt(on)])]
+  const ruled = [...(early ? [] : today() ? [[e(now('who')), '9:08 AM']] : path.some(on => Q[on]?.sent && !Q[on].skipped) || !Object.keys(Q).length ? [[`Your quiz answers are now ${rules() ? go('ship/open', 'decisions', 'link') : 'decisions'}.`, '9:08 AM']] : []), ...(early || !S.later ? [] : decidedAgain(false)), ...(early || S.plan !== 2 || straight() ? [] : [['You asked for changes to the 3-step plan.', '9:20 AM · The plan has changed since']]),
+    ...(early || ['plan', 'asked'].includes(s) ? [] : [[`The ${rows.length}-step plan is approved.`, at]]), ...(early || !S.later ? [] : decidedAgain(true)), ...((waitingOn() || S.change?.approved) && freshWords() ? [[e(freshWords()), minute(S.change.base)]] : []), ...(A.rule?.sent ? [[`${story.ask} ${e(ruleAsk().options.find(o => o.id === A.rule.choice)?.title || A.rule.words)}.`, '2:31 PM']] : []), ...answers.map(on => [`${spec(on).title} ${e(spec(on).options.find(o => o.id === A[on].choice)?.title || A[on].words)}`, pressedAt(on)])]
   const decided = ruled.length ? `<section aria-labelledby="decided"><h2 id="decided">Decided</h2><ul class="rows">${ruled.map(([t, w]) => `<li><span>${t}</span><small>${w}</small></li>`).join('')}</ul></section>` : ''
   return `${s === 'offline' ? lost() : ''}${head(byline(said[0], said[1]))}<div class="columns"><div class="left">${needsYou(waiting())}${after ? `<div class="after">${after}</div>` : ''}${evidence()}</div><div class="right">${plan}</div><div class="left rest">${outcomes}${decided}</div></div>`
 }
@@ -341,6 +346,7 @@ function spec(on) {
     done: a => a.choice === 'accept' ? `Approved at ${pressedAt()}. Nobody is assigned yet.${tell()}` : a.choice === 'back' ? `Changes asked for at ${pressedAt()}.${tell() || ' First mate has your words.'}` : `Recorded at ${pressedAt()}.${tell() || ' First mate has your words.'}`,
   })
   const ask = (title, since, at, options, extra = {}) => ({ title, since, voyage, options, done: () => `Recorded at ${at}.${tell() || ' First mate has your answer.'}`, ...extra })
+  if (on === 'others') return othersSpec()
   if (on === 'plan1') return approve(1)
   if (on === 'plan2') return approve(2)
   if (away[on] && on !== 'columns') return approve(on === 'clear' ? 5 : 6)
@@ -360,7 +366,7 @@ function spec(on) {
     done: a => a.choice === 'accept' ? `Accepted at ${answered()}${withFail(bad)}${left()}${tell()}` : back(),
   }
 }
-const pressedAt = (on = S.on) => ({ plan1: '9:20 AM', plan2: '9:40 AM', who: '9:08 AM', teacher: '2:14 PM', late: '2:15 PM', columns: '9:03 AM', clear: '9:18 AM', cited: '10:10 AM', change: '2:31 PM', rule: '2:31 PM', renew: S.change && later(minute(S.change.base), 9) })[on] || answered(on)
+const pressedAt = (on = S.on) => ({ plan1: '9:20 AM', plan2: '9:40 AM', who: '9:08 AM', teacher: '2:14 PM', late: '2:15 PM', columns: '9:03 AM', clear: '9:18 AM', cited: '10:10 AM', change: '2:31 PM', rule: '2:31 PM', others: S.later && later(othersSince(), 4), renew: S.change && later(minute(S.change.base), 9) })[on] || answered(on)
 // v28 records an acceptance once Accept is chosen. Today's record needs a written judgment, and Marlotte never writes one for the owner.
 const needsWhy = (q, a) => today() && q.result && a.choice === 'accept'
 const wordsLabel = (q, a) => a.choice === 'back' ? 'What should change?' : a.choice === 'accept' ? (needsWhy(q, a) ? 'Why do you accept it?' : 'Anything to add?') : q.result || q.plan ? 'In your words' : 'Or in your words'
@@ -390,7 +396,7 @@ function form(q) {
 }
 function foot(q) {
   const a = A[S.on] ||= {}, s = S.status, o = q.options.find(x => x.id === a.choice), need = missing(q, a)
-  const apart = q.voyage !== voyage, back = go(!apart ? after() : S.on === 'cited' ? 'home/accepted' : 'home/start', apart ? 'Home' : 'Open Voyage', 'link')
+  const apart = q.voyage !== voyage, back = go(!apart ? after() : S.on === 'others' ? laterPlace('home') : S.on === 'cited' ? 'home/accepted' : 'home/start', apart ? 'Home' : 'Open Voyage', 'link')
   const receipt = today() ? '' : go('out:Receipt', 'Receipt', 'link') + ' ', chose = `You chose ${o ? o.title : 'your own words'} at ${pressedAt()}.`
   const also = q.result && mate() && !A[mate()]?.sent ? go(`review/open?on=${mate()}&plan=${S.plan}`, `Open “${step[stepOf(mate())].title}”`, 'primary') : ''
   const said = {
@@ -411,6 +417,7 @@ function after() {
   const a = A[S.on] || {}, plan = `plan=${S.plan}`
   if (S.on === 'who') return 'overview/none'
   if (S.on === 'rule') return 'overview/work?on=send&plan=2'
+  if (S.on === 'others') return laterPlace('home')
   if (S.on === 'renew') return renewed()
   if (pair.includes(S.on)) return `overview/${stillOpen().some(on => on !== S.on) ? 'decision' : 'work'}?${plan}`
   if (S.on === 'change') return a.choice === 'back' ? 'overview/paused' : `overview/work?on=send&plan=${a.choice === 'drop' ? 7 : 4}`
@@ -450,7 +457,7 @@ function sitting() {
   if (S.on === 'rule' && !rules()) return `<div class="top"><h1 tabindex="-1">Sitting</h1></div><p class="unavailable">${today() ? `${ship} can’t keep rules yet.` : 'This Engine is too old to keep rules.'}</p><p class="then">${go('overview/work', 'Open Voyage', 'outline')}</p>`
   const asked = S.on === 'plan2' && A.plan1?.sent && A.plan1.words ? `<p class="asked">You asked: “${e(A.plan1.words)}”</p>` : ''
   const body = q.plan ? `${asked}<ol class="plan full" ${[4, S.change?.next].includes(q.plan) ? 'data-brief' : ''}>${plans[q.plan].map((p, i) => planText({ ...p, n: i + 1, same: p.same || (q.plan === 4 && !p.mark && p.id !== 'skip') })).join('')}</ol>${cites(q.plan)}${guesses(q.plan)}${pageLink(q.plan)}${settled.includes(s) || s === 'newer' ? '' : `<dl class="facts"><dt>If you wait</dt><dd>${S.on === 'change' || (S.on === 'renew' && S.change.hold.length) ? 'The other steps carry on.' : S.on === 'renew' ? 'The approved plan carries on.' : 'Nothing starts.'}</dd></dl>`}` : q.rule ? `<p class="yours"><small>Your rule, ${decided.length.at}</small><q>${e(decided.length.said)}</q></p>` : ''
-  const lead = q.rule ? ruleLead() : S.on === 'renew' ? e(changedWords()) : q.plan && say.plan ? say.plan : q.plan > 3 ? { 4: 'Carpenter found that the calendar doesn’t record cancelled classes. “Skip cancelled classes” can’t work without it.', 5: 'Students see how to cancel, and by when, on every class.', 6: 'Teachers hear when the last place is booked.' }[q.plan] : q.plan ? `Students get a reminder at ${hours[q.plan]} PM the evening before class.` : ''
+  const lead = S.on === 'others' ? e(othersLead()) : q.rule ? ruleLead() : S.on === 'renew' ? e(changedWords()) : q.plan && say.plan ? say.plan : q.plan > 3 ? { 4: 'Carpenter found that the calendar doesn’t record cancelled classes. “Skip cancelled classes” can’t work without it.', 5: 'Students see how to cancel, and by when, on every class.', 6: 'Teachers hear when the last place is booked.' }[q.plan] : q.plan ? `Students get a reminder at ${hours[q.plan]} PM the evening before class.` : ''
   const page = `<div class="top">${s === 'newer' ? replaced(q) : `${needsEyebrow(q)}<h1 tabindex="-1">${q.title}</h1>${lead ? `<p class="line">${lead}</p>` : ''}${q.plan && ruleCount(q.plan) ? `<p class="hint">${ruleCount(q.plan)}</p>` : ''}`}</div>${body}${s === 'newer' ? '' : form(q)}`
   const mine = pair.includes(S.on), rows = mine ? pair.filter(on => on === S.on ? !settled.includes(s) : !A[on]?.sent || S.landed === on) : []
   const past = mine && pair.find(on => on !== S.on && A[on]?.sent && S.landed !== on)
@@ -513,18 +520,18 @@ function rail() {
   const mateWaits = scr === 'review' && settled.includes(s) && mate() && !A[mate()]?.sent
   const mark = waits || mateWaits ? wait : s === 'stepfailed' ? sign('refused', 'Failed', 'data-bad') : ['work', 'fixing', 'quiet', 'stale', 'stepnext', 'reassigned', 'replan'].includes(s) || (scr === 'review' && settled.includes(s) && /stepnext/.test(after())) ? sign('running', 'Running') : s === 'accepted' || (scr === 'review' && settled.includes(s) && /accepted/.test(after())) ? sign('done', 'Done', 'data-ok') : icon('voyage')
   const before = ['open', 'offline'].includes(s)
-  const onNow = scr === 'ship' ? { fixing: 'overview/fixing', needs: 'overview/rule', unchecked: 'overview/stepnext?on=unchecked' }[A.rule?.sent ? '' : s] || S.onNow || 'overview/work' : scr === 'quiz' && S.editing ? S.editing.now : scr === 'quiz' ? `overview/${s === 'done' || s === 'none' ? 'none' : 'question'}` : scr === 'page' ? `overview/${before ? 'plan' : 'work'}?plan=${S.plan}` : scr === 'overview' ? here() : scr === 'sitting' ? (settled.includes(s) ? after() : `overview/${S.on === 'who' ? 'question' : S.on === 'change' ? 'paused' : S.on === 'rule' ? 'rule' : S.on === 'renew' ? 'newplan' : pair.includes(S.on) ? 'decision' : 'plan'}?plan=${S.plan}`) : standing()
+  const onNow = apart && S.on === 'others' ? laterPlace('overview') : scr === 'ship' ? { fixing: 'overview/fixing', needs: 'overview/rule', unchecked: 'overview/stepnext?on=unchecked' }[A.rule?.sent ? '' : s] || S.onNow || 'overview/work' : scr === 'quiz' && S.editing ? S.editing.now : scr === 'quiz' ? `overview/${s === 'done' || s === 'none' ? 'none' : 'question'}` : scr === 'page' ? `overview/${before ? 'plan' : 'work'}?plan=${S.plan}` : scr === 'overview' ? here() : scr === 'sitting' ? (settled.includes(s) ? after() : `overview/${S.on === 'who' ? 'question' : S.on === 'change' ? 'paused' : S.on === 'rule' ? 'rule' : S.on === 'renew' ? 'newplan' : pair.includes(S.on) ? 'decision' : 'plan'}?plan=${S.plan}`) : standing()
   const near = scr === 'overview' ? { none: 'sent', asked: 'sent', approved: 'work', stepfailed: 'work', reassigned: 'work', fixing: 'work' }[s] || (statuses.home[s] ? s : 'start') : scr === 'quiz' ? (s === 'done' || s === 'none' ? 'sent' : left().length < path.length ? 'resumed' : 'question') : scr === 'page' ? (before ? 'plan' : 'work') : S.on === 'cited' ? (s === 'recorded' ? 'accepted' : 'cited') : S.on === 'clear' && s !== 'recorded' ? 'clear' : S.on === 'change' ? 'paused' : S.on === 'rule' ? 'rule' : pair.includes(S.on) ? (stillOpen().some(on => on !== S.on || s !== 'recorded') ? 'decision' : 'work') : s === 'recorded' ? 'start' : S.on === 'who' ? 'question' : S.on.startsWith('plan') ? 'plan' : 'start'
-  const homeTo = scr === 'quiz' && S.editing ? S.editing.home : scr === 'ship' ? S.homeTo || 'home/quiet' : S.on === 'renew' && scr === 'sitting' && !settled.includes(s) ? 'home/newplan' : ['change', 'rule', 'renew'].includes(S.on) && settled.includes(s) ? after().replace('overview', 'home') : scr === 'review' ? standing().replace('overview', 'home') : `home/${scr === 'home' ? s : near}?on=${s === 'approved' ? 'setting' : S.on}&plan=${S.plan}${S.from ? '&from=' + S.from : ''}`
+  const homeTo = apart && S.on === 'others' ? laterPlace('home') : scr === 'quiz' && S.editing ? S.editing.home : scr === 'ship' ? S.homeTo || 'home/quiet' : S.on === 'renew' && scr === 'sitting' && !settled.includes(s) ? 'home/newplan' : ['change', 'rule', 'renew'].includes(S.on) && settled.includes(s) ? after().replace('overview', 'home') : scr === 'review' ? standing().replace('overview', 'home') : `home/${scr === 'home' ? s : near}?on=${s === 'approved' ? 'setting' : S.on}&plan=${S.plan}${S.from ? '&from=' + S.from : ''}`
   const pending = ['replan', 'newplan'].includes(s), item2 = kind => waiting().find(n => n.from === voyage && n.go.startsWith(kind))
   const reviewable = scr === 'review' || (scr === 'overview' && pending && !!item2('review')) || ['ready', 'step', 'sentback', 'accepted'].includes(s) || (s === 'two' && !!waiting().length)
   const quizzing = scr === 'quiz' || (scr === 'overview' && s === 'question' && !today()), asks = quizzing ? 'Quiz' : 'Sitting'
   const inSitting = ['sitting', 'quiz'].includes(scr) || (scr === 'overview' && ['question', 'plan', 'decision', 'paused', 'rule'].includes(s) && waiting().length) || (scr === 'overview' && pending && !!item2('sitting'))
   const kids = `<ul role="group">${item(onNow, icon('overview'), 'Overview', scr === 'overview')}${inSitting ? item(['sitting', 'quiz'].includes(scr) ? here() : pending ? item2('sitting').go : waiting()[0].go, icon('sitting'), asks, ['sitting', 'quiz'].includes(scr), open ? (quizzing ? wait : `<span data-count aria-hidden="true">${open}</span>`) : '', open ? (quizzing ? 'Quiz, needs you' : `Sitting, ${count(open, 'open decision')}`) : `${asks}, nothing needs you`) : ''}${reviewable ? item(scr === 'review' ? here() : pending ? item2('review').go : ['ready', 'step', 'two'].includes(s) ? waiting()[0].go : `review/recorded?on=${S.on}&plan=${S.plan}&choice=${s === 'accepted' ? 'accept' : 'back'}${A[S.on]?.step ? '&step=' + A[S.on].step : ''}${S.from ? '&from=' + S.from : ''}`, icon('review'), 'Review', scr === 'review') : ''}${scr === 'page' ? item(here(), icon('page'), 'Page', true) : ''}</ul>`
-  const mine = !exists || fresh ? '' : inVoyage ? `<li class="nav" role="treeitem" tabindex="-1" data-go="${onNow}" aria-expanded="true" aria-label="${voyage}"><span data-row>${mark}<span>${voyage}</span></span>${kids}</li>` : item(scr === 'ship' ? onNow : apart || s === 'cited' ? 'overview/accepted' : `overview/${s === 'many' ? 'step' : statuses.overview[s] ? s : 'work'}?on=${S.on}&plan=${S.plan}${S.from ? '&from=' + S.from : ''}`, mark, voyage)
+  const mine = !exists || fresh ? '' : inVoyage ? `<li class="nav" role="treeitem" tabindex="-1" data-go="${onNow}" aria-expanded="true" aria-label="${voyage}"><span data-row>${mark}<span>${voyage}</span></span>${kids}</li>` : item(scr === 'ship' || S.on === 'others' ? onNow : apart || s === 'cited' ? 'overview/accepted' : `overview/${s === 'many' ? 'step' : statuses.overview[s] ? s : 'work'}?on=${S.on}&plan=${S.plan}${S.from ? '&from=' + S.from : ''}`, mark, voyage)
   S.homeTo = homeTo; S.onNow = onNow
   return `<nav id="rail" aria-label="${ship}"><ul role="tree" aria-label="${ship}">${item(scr === 'home' ? here() : homeTo, icon('home'), 'Home', scr === 'home')}${item('out:Conversations', icon('conversation'), 'Conversations')}${today() ? '' : item(scr === 'ship' ? here() : 'ship/open', icon('decided'), 'Decisions', scr === 'ship')}
-  <li role="none" data-rail-label aria-hidden="true">Voyages</li>${mine}${fresh ? '' : item(scr === 'sitting' && S.on === 'columns' ? here() : 'out:Overview', inGarden() || A.columns?.sent || s === 'quiet' ? sign('running', 'Running') : wait, other, scr === 'sitting' && S.on === 'columns')}${['clear', 'cited'].includes(apart ? S.on : s) ? item(apart ? here() : `sitting/open?on=${s}`, A[apart ? S.on : s]?.sent ? icon('voyage') : wait, away[apart ? S.on : s], !!apart) : ''}${item('out:New Voyage', icon('plus'), 'New Voyage')}
+  <li role="none" data-rail-label aria-hidden="true">Voyages</li>${mine}${fresh ? '' : item(scr === 'sitting' && ['columns', 'others'].includes(S.on) ? here() : 'out:Overview', S.later ? othersWaiting().length ? wait : othersHeld() ? icon('voyage') : sign('running', 'Running') : inGarden() || A.columns?.sent || s === 'quiet' ? sign('running', 'Running') : wait, other, scr === 'sitting' && ['columns', 'others'].includes(S.on))}${['clear', 'cited'].includes(apart ? S.on : s) ? item(apart ? here() : `sitting/open?on=${s}`, A[apart ? S.on : s]?.sent ? icon('voyage') : wait, away[apart ? S.on : s], !!apart) : ''}${item('out:New Voyage', icon('plus'), 'New Voyage')}
   ${today() ? '' : `<li role="none" data-rail-label aria-hidden="true">Crew</li>${['first-mate', 'navigator', 'carpenter', 'surveyor', 'bosun', ...(rules() ? ['lookout'] : [])].map(c => item('out:Conversation', face(c), names[c])).join('')}`}
   </ul><div data-ship-tools><button type="button" data-go="out:Below Deck">${icon('deck')}Below Deck</button></div></nav>`
 }
@@ -539,6 +546,7 @@ function frame() {
 
 // What the crew's side does next, which the owner can't press.
 function next() {
+  if (S.later) return { 'home/start': 'home/sent', 'home/sent': 'home/question', 'home/question': waiting().at(-1)?.go, 'quiz/done': 'home/plan', 'overview/none': 'home/plan', 'overview/asked': 'home/plan', 'sitting/recorded': after(), 'overview/approved': 'overview/work', 'home/replan': 'overview/newplan', 'overview/replan': 'overview/newplan', 'home/newplan': waiting().at(-1)?.go, 'overview/newplan': waiting().at(-1)?.go }[S.screen + '/' + S.status]
   const at = S.screen + '/' + S.status, plan = `plan=${S.plan}`, cur = stepOf(S.on), last = ['whole', 'returned'].includes(S.on) || S.plan === 3
   if (S.screen !== 'ship' && ['held', 'unknown', 'resend'].includes(S.status)) return here('recorded')
   if (['change', 'rule', 'renew'].includes(S.on) && at === 'sitting/recorded') return after()
@@ -564,17 +572,20 @@ function next() {
   const ask = `home/step?on=${cur || 'send'}&${plan}`
   return { 'home/start': 'home/sent', 'home/sent': 'home/question', 'home/question': waiting().at(-1)?.go, 'quiz/done': 'home/plan?plan=1', 'ship/changed': 'home/cited', 'home/work': ask, 'overview/none': 'home/plan?plan=1', 'overview/asked': 'home/plan?plan=2', 'overview/approved': `overview/work?on=setting&${plan}`, 'overview/work': ask, 'overview/stepfailed': `overview/reassigned?${plan}`, 'overview/reassigned': `home/step?on=send&${plan}` }[at]
 }
+const stepNames = () => Object.fromEntries(plans[2].map(p => [p.id, p.title]))
 function bar() {
   if (S.bar === '0') return ''
   const each = (options, value) => Object.entries(options).map(([v, w]) => typeof w === 'object' ? `<optgroup label="${v}">${each(w, value)}</optgroup>` : `<option value="${v}" ${v === value ? 'selected' : ''}>${w}</option>`).join('')
   const pick = (id, label, options, value) => `<label>${label}<select id="${id}">${each(options, value)}</select></label>`, group = groupOf(S.on)
-  const to = next(), second = inGarden(), only = (from, list) => second ? Object.fromEntries(list.map(k => [k, from[k]])) : from
-  const about = second && S.screen !== 'ship' ? { sitting: { plan2: 'Plan', renew: 'Choice changed', rule: 'Rule must change' }, review: gardenResults, quiz: Object.fromEntries(path.map(on => [on, subjects.quiz[on]])) }[S.screen] : S.screen === 'review' ? groups : subjects[S.screen]
-  return `<strong>Design · Sample data</strong>${rules() ? '<span class="group">Decisions aren’t built</span>' : ''}${pick('bar-ship', 'Ship', { studio: 'Studio Bookings', garden: 'Garden Club' }, S.ship)}${pick('bar-screen', 'Screen', only(titles, Object.keys(gardenStates)), S.screen)}${pick('bar-status', 'State', only(statuses[S.screen], gardenStates[S.screen]), S.status)}${subjects[S.screen] ? pick('bar-on', { review: 'Result', quiz: 'Question', ship: 'Decision' }[S.screen] || 'Decision', about, S.on) : second ? '' : pick('bar-plan', 'Plan', { 1: '3 steps', 2: '4 steps', 3: '9 steps', ...(S.plan > 3 ? { [S.plan]: 'Changed on the way' } : {}) }, String(S.plan))}${group ? `<span class="group">${rules() && group.startsWith('Approved') ? 'Ask approved, rules proposed' : group}</span>` : ''}${pick('bar-crew', 'Shows', { planned: 'Planned, not available', older: 'Engine without rules', today: 'Today' }, S.crew)}${pick('bar-theme', 'Theme', { midnight: 'Midnight', fieldnotes: 'Fieldnotes' }, S.theme)}${pick('bar-scale', 'Size', { 1: '1', 1.5: '1.5', 2: '2' }, S.scale)}${to ? `<button type="button" id="bar-next" data-go="${e(to)}">Time passes</button>` : ''}<output>${S.note || ''}</output>`
+  const to = next(), second = straight(), only = (from, list) => second ? Object.fromEntries(list.map(k => [k, from[k]])) : from
+  const about = S.later ? { sitting: { plan2: 'Plan', renew: 'Answer changed', ...(othersOpen() && { others: 'Another Voyage' }) }, ...(S.status === 'work' && { home: stepNames(), overview: stepNames() }), quiz: Object.fromEntries(Object.keys(quiz).map(on => [on, quiz[on].title])), ship: Object.fromEntries(Object.keys(decided).map(on => [on, decided[on].text])) }[S.screen] : second && S.screen !== 'ship' ? { sitting: { plan2: 'Plan', renew: 'Choice changed', rule: 'Rule must change' }, review: gardenResults, quiz: Object.fromEntries(path.map(on => [on, subjects.quiz[on]])) }[S.screen] : S.screen === 'review' ? groups : subjects[S.screen]
+  return `<strong>Design · Sample data</strong>${rules() ? '<span class="group">Decisions aren’t built</span>' : ''}${pick('bar-ship', 'Ship', { studio: 'Studio Bookings', garden: 'Garden Club' }, S.ship)}${S.crew === 'planned' ? pick('bar-later', 'Goal', laterGoals, S.later) : ''}${pick('bar-screen', 'Screen', only(titles, Object.keys(drawnStates())), S.screen)}${pick('bar-status', 'State', only(statuses[S.screen], drawnStates()[S.screen]), S.status)}${S.later && about ? pick('bar-on', { quiz: 'Question', ship: 'Decision', sitting: 'Decision' }[S.screen] || 'Step under way', about, S.on) : subjects[S.screen] && !S.later ? pick('bar-on', { review: 'Result', quiz: 'Question', ship: 'Decision' }[S.screen] || 'Decision', about, S.on) : second ? '' : pick('bar-plan', 'Plan', { 1: '3 steps', 2: '4 steps', 3: '9 steps', ...(S.plan > 3 ? { [S.plan]: 'Changed on the way' } : {}) }, String(S.plan))}${group ? `<span class="group">${rules() && group.startsWith('Approved') ? 'Ask approved, rules proposed' : group}</span>` : ''}${pick('bar-crew', 'Shows', { planned: 'Planned, not available', older: 'Engine without rules', today: 'Today' }, S.crew)}${pick('bar-theme', 'Theme', { midnight: 'Midnight', fieldnotes: 'Fieldnotes' }, S.theme)}${pick('bar-scale', 'Size', { 1: '1', 1.5: '1.5', 2: '2' }, S.scale)}${to ? `<button type="button" id="bar-next" data-go="${e(to)}">Time passes</button>` : ''}<output>${S.note || ''}</output>`
 }
 const $ = q => document.querySelector(q)
 // What the Engine has recorded. An accepted second result settles the step that was sent back.
 function keep(on, sent) {
+  // Asked again after a newer answer, the question starts with nothing chosen.
+  if (on === 'others' && !sent && A.others.sent && othersAsk()) A.others = {}
   A[on].sent = sent; A[on].at = sent && subjects.review[on] ? answered(on) : ''
   if (on === 'rule' && sent && A.rule.choice === 'always' && !D.length?.text) D.length = { text: decided.length.text.replace(decided.length.value, story.to), value: story.to, was: decided.length.text }
   if (on === 'renew' && S.change) {
@@ -582,12 +593,14 @@ function keep(on, sent) {
     // A step that had finished is done again for the new plan, so its old answer isn't counted.
     if (S.change.approved) for (const on of ['send', 'send2', 'setting', 'unchecked']) if (A[on] && !yes(on) && S.change.hold.includes(stepOf(on)) && !A[on].again) A[on] = { again: true, kept: A[on].sent ? '' : A[on].words }
     // The words on this screen were written before the choice went back.
-    if (sent && A.renew.choice === 'drop' && !S.change.dropped) { const now = renewSpec(), to = renewed(); S.change.dropped = true; S.change.said = { now, to, lead: changedWords() }; Q = S.change.was }
+    if (sent && A.renew.choice === 'drop' && !S.change.dropped) { const now = renewSpec(), to = renewed(); S.change.dropped = true; S.change.said = { now, to, lead: changedWords() }; trackBack(); Q = S.change.was; oldReasons() }
   }
+  if (on === 'others' && sent && S.later) othersKeep(A.others.choice)
   if (on === 'returned') A[S.from].fixed = sent && A[on].choice === 'accept'
 }
 function draw() {
   if (['sitting', 'review'].includes(S.screen) && A[S.on] && ['recorded', 'open'].includes(S.status)) keep(S.on, S.status === 'recorded')
+  track()
   const place = S.screen + S.on, top = S.place === place && $('main')?.scrollTop || 0
   if (S.place !== place) { S.detail = false; S.pics = 'now'; S.checked = false }
   S.place = place
@@ -670,7 +683,7 @@ function land(on) {
   draw()
   if (caret) $('#words').setSelectionRange(...caret)
 }
-const reset = () => { A = {}; Q = {}; D = {}; S.doc = S.ruling = S.find = S.goal = S.change = S.editing = undefined; S.homeTo = S.onNow = '' }
+const reset = () => { A = {}; Q = {}; D = {}; W = {}; L = {}; S.reasoning = ''; S.doc = S.ruling = S.find = S.goal = S.change = S.editing = undefined; S.homeTo = S.onNow = '' }
 function press(name) {
   if (name === 'rail') {
     if (innerWidth >= 1024) { S.railOff = !S.railOff; S.focus = '[data-rail-toggle]'; return draw() }
@@ -727,11 +740,12 @@ document.addEventListener('change', event => {
   if (!id.startsWith('bar-')) return
   if (id === 'bar-screen') { reset(); return move(value + '/' + Object.keys(statuses[value])[0], '') }
   if (id === 'bar-status') return move(here(value), '')
+  if (id === 'bar-on' && S.later && ['home', 'overview'].includes(S.screen)) return move(`${S.screen}/work?on=${value}&plan=${S.plan}`, '')
   if (id === 'bar-on') { reset(); return move(`${S.screen}/${S.status}?on=${value}&plan=${S.plan}`, '') }
   if (id === 'bar-plan') return move(`${S.screen}/${S.status}?on=${S.on}&plan=${value}`, '')
   const to = here()
   S[id.slice(4)] = value
-  if (['bar-crew', 'bar-ship'].includes(id)) reset()
+  if (['bar-crew', 'bar-ship', 'bar-later'].includes(id)) reset()
   move(to, '#' + id)
 })
 document.addEventListener('scroll', event => event.target.matches?.('main') && seen(), true)
