@@ -3,6 +3,7 @@ import { harbor } from './harbor'
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { begun, talkActions, talkCollapsed, talkPanel, talkState, type Subject, type Talk } from './discussion'
 import { chart } from './plan-chart'
+import { quizLine, quizOpen, type Quiz } from './quiz'
 import { escape as e, icon, roleFace, type Icon } from '../design/ui'
 
 // The desktop's projection of one Voyage's Engine journal, and the Sitting's two
@@ -107,6 +108,8 @@ export type JournalView =
       voyages?: Listed[]
       // Present only when this app may record the owner's answers.
       sitting?: Record<string, Sitting>
+      // First mate's quiz, or that one can be asked for.
+      quiz?: Quiz
     }
 
 const statusText = new Map([
@@ -1673,7 +1676,7 @@ function handbackLine(x: Handback, sitting: Ready['sitting'], settled = false): 
 }
 
 // `talk` is the owner's local state for Explain, Discuss, Clarify and Dismiss under Needs you.
-export function journalHTML(v: JournalView | null, talk?: Talk): string {
+export function journalHTML(v: JournalView | null, talk?: Talk, asking = false): string {
   if (!v || v.state !== 'ready') {
     const body = !v ? 'Reading the journal…'
       : v.state === 'empty' ? 'No Voyage recorded for this Ship.'
@@ -1739,7 +1742,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
   const quietNeeds = quiet(v)
   const requests = !freshRead(v) && quietNeeds ? '' : needsYou(open.map(asked), [...settled.map(x => ({ ...card(x), open: '' })), ...gone.map(([k, p]) =>
         ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: 'data-open-sitting', note: stood(k, p) }))], talk,
-        pending ? 'No other requests. The proposed change above waits for your review.' : undefined, viewOnly)
+        pending ? 'No other requests. The proposed change above waits for your review.' : quizOpen(v.quiz) ? 'No other requests.' : undefined, viewOnly)
   // A long plan's briefing leads with First mate's note; the goal moves to the full Plan.
   const note = briefing(v)
   // The selected crew discussion opens in its reader. Before held work whenever held work is listed above the plan.
@@ -1757,6 +1760,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
     ${note ? '<p data-plan-note>' + e(note) + '</p>' : v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
     <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', shared, v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
+    ${v.voyage.status === 'open' ? quizLine(v.quiz, asking) : ''}
     <div data-columns>
       ${open.length && !inline ? requests : ''}
       ${report ? `<section data-progress-view data-inline-review><h2>What changed</h2>

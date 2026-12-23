@@ -3595,3 +3595,59 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 @media(max-width: 42em) {
   /* The place has its line before the first press, which then moves nothing. */
   .development [data-places]:has([data-step]:not([hidden])) [data-place-said] { flex-basis:100%; min-height:1lh; } }
+
+/* First mate's quiz on a Voyage (goal-to-result, the quiz step), and its line on the overview. */
+.development .journey[data-view=quiz] { width: min(100%, var(--desk-width)); }
+.development [data-quiz-who] { display: flex; align-items: center; }
+.development [data-quiz-who] [data-quiz-face] { display: inline-grid; margin-inline-end: var(--talk-space-6); }
+.development [data-quiz-who] .face { width: var(--talk-space-16); height: var(--talk-space-16); border-radius: 0; object-fit: contain; }
+.development [data-quiz-count] { white-space: pre; font-weight: 400; }
+.development [data-quiz].journey h1 { margin: 0 0 var(--talk-space-4); overflow-wrap: anywhere; }
+.development [data-quiz] h1:focus { outline: 0; }
+.development [data-quiz] [data-quiz-why] { margin: 0; color: var(--ink-2); }
+.development [data-quiz-form] { display: grid; gap: var(--talk-space-12); margin-top: var(--talk-space-16); }
+.development [data-quiz-form] fieldset { display: grid; gap: var(--talk-space-8); min-width: 0; margin: 0; padding: 0; border: 0; }
+.development [data-quiz-form] legend:not(.visually-hidden) { margin-bottom: var(--talk-space-8); padding: 0; color: var(--ink-2); font-size: .91em; }
+.development [data-quiz-choice] { display: grid; grid-template-columns: 1.15em minmax(0, 1fr); gap: var(--talk-space-10); align-items: start; margin: 0; padding: var(--talk-space-12) var(--talk-space-16); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); color: var(--ink); font: inherit; overflow-wrap: anywhere; cursor: pointer; }
+.development [data-quiz-choice]:hover { background: var(--elevated); }
+.development [data-quiz-choice]:has(:checked) { border-color: var(--primary); box-shadow: inset 0 0 0 var(--talk-rule) var(--primary); }
+.development [data-quiz-choice]:has(:focus-visible) { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-space-2); }
+.development [data-quiz-choice] input { font: inherit; width: 1.15em; height: 1.15em; min-height: 0; margin: calc((1lh - 1.15em) / 2) 0 0; accent-color: var(--primary); }
+.development [data-quiz-choice] input:focus-visible { outline: 0; }
+.development [data-quiz-name] { font-weight: 600; }
+.development [data-journal] [data-quiz-name] [data-recommended] { color: var(--primary); }
+.development [data-quiz-about] { display: block; color: var(--ink-2); }
+.development [data-quiz] [data-quiz-reason] { margin: 0; color: var(--ink-2); }
+.development [data-quiz-reason] strong { font-weight: 600; }
+.development [data-quiz-label] { margin: var(--talk-space-4) 0 calc(-1 * var(--talk-space-6)); color: var(--ink); font-weight: 600; }
+.development [data-quiz-form] textarea { width: 100%; min-height: var(--desk-target); max-height: 14em; padding: var(--talk-space-10) var(--talk-space-12); color: var(--ink); background: var(--elevated); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); font: inherit; resize: none; field-sizing: content; }
+.development [data-quiz-form] textarea:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-space-2); }
+.development [data-quiz-foot] { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--talk-space-8) var(--talk-space-12); margin-top: var(--talk-space-24); padding-block: var(--talk-space-12); background: var(--canvas); border-top: var(--talk-rule) solid var(--divider); }
+.development [data-quiz] #quiz-said { flex-basis: 100%; margin: 0; color: var(--ink-2); }
+.development [data-quiz] #quiz-said:empty { display: none; }
+.development [data-quiz] #quiz-said[data-problem] { color: var(--attention); }
+.development [data-quiz] :is(#quiz-said, [data-quiz-heard]) button { min-height: 0; padding: 0; background: none; border: 0; color: var(--ink); text-decoration: underline; text-underline-offset: .2em; }
+.development [data-quiz-foot] button { min-height: calc(2 * var(--talk-space-16)); }
+.development [data-quiz-group] + [data-quiz-foot] { border: 0; }
+.development [data-journal] [data-quiz-heard] { display: grid; margin: 0; padding: 0; list-style: none; }
+.development [data-journal] [data-quiz-heard] li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 0 var(--talk-space-16); align-items: baseline; margin: 0; padding-block: var(--talk-space-8); border-bottom: var(--talk-rule) solid var(--divider); overflow-wrap: anywhere; }
+.development [data-quiz-asked] { color: var(--ink-2); }
+.development [data-quiz-said] { white-space: pre-line; }
+.development [data-quiz-state] { display: block; color: var(--ink-2); }
+.development [data-quiz-state=refused] { color: var(--attention); }
+.development [data-quiz-heard] + [data-quiz-who] { margin-top: var(--talk-space-24); }
+.development [data-quiz-group] + [data-quiz-group] { margin-top: var(--talk-space-24); }
+.development [data-quiz-group] :is(h2, p) { margin: 0 0 var(--talk-space-4); }
+.development [data-quiz-note] { color: var(--ink-2); }
+.development [data-quiz-line] { display: flex; align-items: center; justify-content: space-between; gap: var(--talk-space-16); max-width: var(--desk-width); margin-block: var(--talk-space-16); padding: var(--talk-space-12) var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
+.development [data-quiz-line] p { margin: 0; overflow-wrap: anywhere; }
+.development [data-quiz-line] #quiz-line { font-weight: 600; }
+.development [data-quiz-line] button { flex: none; }
+@media (max-width: 47.99em) {
+  .development [data-journal] [data-quiz-heard] li { grid-template-columns: minmax(0, 1fr) auto; }
+  .development [data-quiz-heard] li > :is([data-quiz-asked], [data-quiz-said]) { grid-column: 1; }
+  .development [data-quiz-heard] li > button { grid-area: 1 / 2 / 3; align-self: center; }
+  .development [data-quiz] [data-quiz-heard] button { min-height: var(--desk-target); }
+  .development :is([data-quiz-foot], [data-quiz-line]) button { min-height: var(--desk-target); }
+  .development [data-quiz-foot] .primary { flex: 1 1 auto; justify-content: center; }
+}
