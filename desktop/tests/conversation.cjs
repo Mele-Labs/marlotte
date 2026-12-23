@@ -207,7 +207,7 @@ test('conversation', { timeout: 240_000 }, async t => {
   const { claim, code } = marlotte('crew', 'claim', '--ship', 'marlotte', '--role', 'first-mate', '--provider', 'claude', '--harness', 'claude-code', '--label', 'Stand-in')
   await owner('crew.bind', { claim, code })
   fs.writeFileSync(path.join(base, 'quiz-tool.json'), JSON.stringify({ questions: quiz, command: [process.execPath, path.join(__dirname, 'fakes/quiz-ask.cjs'), cli, home, path.join(home, 'bindings', claim + '.token')] }))
-  const voyage = async () => { await me.evaluate(`document.querySelector('[data-place=home]').click()`); await me.click('[data-journey-row]'); await me.says('Nobody forgets a class.') }
+  const voyage = async () => { await me.evaluate(`document.querySelector('[data-place=home]').click()`); await me.click('[data-journey-row]'); await me.click('li.nav[data-view=overview]'); await me.says('Nobody forgets a class.') }
   // Offered only once First mate's session says it has the tool.
   await voyage()
   assert.equal(await me.evaluate(`document.querySelectorAll('[data-quiz-ask]').length`), 0)
