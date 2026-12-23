@@ -2,7 +2,7 @@
 
 <a id="nicks-earlier-decisions-for-the-new-app"></a>
 
-Nick made these between 6 and 9 Dec 2026, before Round 3 settled the direction, except the [rulings of 16 Dec](#owner-rulings-16-dec-2026), [17 Dec](#owner-rulings-17-dec-2026) and [23 Dec 2026](#owner-rulings-23-dec-2026). On 10 Dec 2026 he went through each one again and chose what carries into Marlotte, and in what form. These are requirements and directions. The [status table](../README.md#status) describes the implementation.
+Nick made these between 6 and 9 Dec 2026, before Round 3 settled the direction, except the rulings of [10 Dec](#owner-rulings-10-dec-2026), [16 Dec](#owner-rulings-16-dec-2026), [17 Dec](#owner-rulings-17-dec-2026) and [23 Dec 2026](#owner-rulings-23-dec-2026). On 10 Dec 2026 he went through each one again and chose what carries into Marlotte, and in what form. These are requirements and directions. The [status table](../README.md#status) describes the implementation.
 
 Where one of these and `DIRECTION.md` or a contract in `contracts/` disagree, Round 3's docs win.
 
@@ -93,6 +93,12 @@ The earlier development-loop direction uses HTML references, reloadable data for
 - A preview link carries the Ship, any associated Voyage, prototype, take and revision, and replays its fixture and knob values. Switching a preview never touches the real config.
 - Notes pin to named parts and keep their original target when a later revision moves the part.
 - Pick one take, keeping parts from the others. Each take has a history, and any two revisions compare. Build this turns the picked revision and its notes into a new Voyage.
+
+## Owner rulings, 10 Dec 2026
+
+**Scripted app windows stay hidden.** A batch of test renders kept opening and closing windows in front of the owner's work. A scripted run never shows a window or takes focus. A window the owner asks to see is the exception.
+
+**No Armada preview for Marlotte.** "Dont use armadas preview feature for this". Open the app itself when the owner asks to see it, or send pictures.
 
 ## Owner rulings, 16 Dec 2026
 
