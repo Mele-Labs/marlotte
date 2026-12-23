@@ -71,14 +71,14 @@ Four speeds, each with its own checks. Don't pay a slower speed's cost at a fast
 |---|---|---|
 | Iterate | While you work, in your own worktree | The tests of the crate you touch (`cargo test -p <crate>`) and the two check scripts. No pull request, no review |
 | Land | A coherent change is ready: merge it into local `main` the same day, with no pull request | The local checks for what it touches, and an independent review if the change is consequential |
-| Publish | The owner asks for GitHub: one batched pull request | `ci`, which GitHub requires |
+| Publish | Often, from local `main` ([owner ruling](docs/DECISIONS.md#owner-rulings-23-dec-2026)): one batched pull request | `ci`, which GitHub requires |
 | Release | Nightly after code reaches `main` on GitHub; Beta and Stable by promotion | Signed build, migration checks and full validation. Promotion needs the owner |
 
 - A change to guidance alone (this file, `docs/`, the check scripts, `scripts/heavy`) runs the checks only. It builds nothing and publishes no Nightly. A change to `nightly.yml` or `.gitignore` publishes no Nightly either. A change to `ci.yml` builds once in CI, so the build step it gates is tested.
 - Finished work lands in local `main` without waiting for the owner, GitHub or other branches ([how to land](docs/development.md#landing-in-main), [owner ruling](docs/DECISIONS.md#owner-rulings-23-dec-2026)). Merge local `main` into your branch when you start, when told it moved, and before you hand back.
 - Work in your own worktree with disposable data. Never run against the daily instance or its data.
 - Run heavy commands (a workspace build, a full test run, a release build) through `scripts/heavy`, such as `scripts/heavy cargo test --workspace`. It sets `CARGO_BUILD_JOBS=2` and `RUST_TEST_THREADS=2` and waits until no other worktree on this Mac is running one. A command run without it is not stopped, so use it every time.
-- Paid provider calls, live credentials, installing services, pushing to GitHub, merging there and deploying each need an authorization that names them.
+- Paid provider calls, live credentials, installing services and deploying each need an authorization that names them. So does any push to GitHub other than publishing `main`, which First mate does often.
 - Never promise background work that nothing actually runs.
 - Never delete preserved evidence.
 - Never bypass a required check.
@@ -113,7 +113,7 @@ For engineering and design agents alike. The standard is the owner's [editorial 
 | Both harnesses read the same charter | `scripts/check-guidance`, in CI on every push and pull request |
 | Every path in the source map exists, and every contract is listed in it | `scripts/check-guidance` |
 | An accepted amendment names its authorization, the files it changes point to it, and the conflicts it closes are no longer open | `scripts/check-guidance` |
-| Engine crates link no UI toolkit; the app never links `marlotte-engine` or `marlotte-engined` | `scripts/check-engine-deps`, in CI. It reads declared dependencies only; its header lists what it cannot see |
+| Engine crates link no UI toolkit; the app never links `marlotte-engine` or `marlotte-engined`; the app adds no store of its own beside the Engine | `scripts/check-engine-deps`, in CI. It reads declared dependencies only; its header lists what it cannot see |
 | One heavy command at a time on this Mac | `scripts/heavy`, a lock shared by every worktree. Advisory |
 | Guidance changes build and publish nothing | The path filter in `ci.yml` and `nightly.yml` |
 | No unsafe code | `unsafe_code = "forbid"` in `Cargo.toml` |

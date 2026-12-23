@@ -311,7 +311,7 @@ These checks run on Linux and macOS without Electron or packaging. Set `TMPDIR` 
 |---|---|---|
 | Iterate | While you work, in your own worktree | `cargo test -p <crate>` for the crates you touch, and both check scripts |
 | Land | A coherent change is ready: merge it into local `main`, with no pull request | The local checks for what it touches. A consequential change also gets an independent review |
-| Publish | The owner asks for GitHub: one batched pull request | The `ci` check, which GitHub requires on `main` |
+| Publish | Often, from local `main` ([owner ruling](DECISIONS.md#owner-rulings-23-dec-2026)): one batched pull request | The `ci` check, which GitHub requires on `main` |
 | Release | Nightly after a code change reaches `main` on GitHub. Beta and Stable by the owner's promotion | Signed build, migration checks and full validation |
 
 A change to guidance only (Markdown, `docs/`, the check scripts, `scripts/heavy`) skips the build and test steps in CI and publishes no Nightly.
