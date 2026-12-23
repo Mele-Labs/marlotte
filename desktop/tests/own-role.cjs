@@ -28,7 +28,8 @@ function setup({ press = [1], rules = usual(), holder = null, existing = false, 
             preview: { version: 1, ship: 'test', role: 'cr_1', name: 'first-mate', rules } }),
           async answer(button) { log.push(button); if (button === 'bind') bound = true; return { bind: 'Allowed', decline: 'Declined', cancel: 'cancelled' }[button] } }
         },
-        finish: async () => { log.push('finish'); return { ...ids, state: 'withdrawn', receipt: 'rc_1' } } }
+        // What it had is gone once asked, whether or not the Engine answers.
+        finish: async () => { log.push('finish'); if (options.away?.()) throw Error('offline'); return { ...ids, state: 'withdrawn', receipt: 'rc_1' } } }
     },
   }
   const engine = { holder: async claim => now[claim] ?? (bound && claim === 'cl_new' ? { state: 'ok', holder: { binding: 'bd_1', epoch: 1, ...labels, since: '2026-12-01T00:00:00Z' } } : { state: 'ended' }) }
@@ -118,6 +119,31 @@ test('a start the app stopped partway frees the role before the next', async () 
   await seat.end()
   const stuck = setup({ stuck: true })
   assert.deepEqual([await stuck.take({ readying: true }), stuck.marks, stuck.sheets], [{ refused: 'role' }, [], []])
+})
+
+test('a role whose end the Engine didn’t record is free again at the next start', async () => {
+  let away = true
+  const held = { claim: 'cl_old', request: 'rq_old' }, holder = { binding: 'bd_9', epoch: 1, provider: 'Anthropic', harness: 'Claude Code', label: 'Marlotte on this Mac', since: '2026-12-01T00:00:00Z' }
+  const p = child(), t = setup({ now: { cl_old: { state: 'ok', holder } }, left: p.pid, away: () => away })
+  // The group it had before is this one, so nothing is left until it ends.
+  process.kill(-p.pid, 'SIGKILL')
+  await new Promise(go => p.once('exit', go))
+  const seat = await t.take({ held }), q = child()
+  assert.equal(await seat.started(q.pid), 'held')
+  await assert.rejects(seat.end())
+  t.log.length = 0
+  away = false
+  const next = await t.take({ held }), r = child()
+  assert.deepEqual(t.log, ['confirmed', 'prepare'])
+  assert.equal(await next.started(r.pid), 'held')
+  assert.equal(t.sheets.length, 0)
+  await next.end()
+  // One that never had a program is freed as a start cut short is.
+  away = true
+  const none = setup({ away: () => away }), never = await none.take()
+  assert.equal(await never.started(null), 'gone')
+  await assert.rejects(never.end())
+  assert.deepEqual(none.marks, [true])
 })
 
 test('a program that never started holds nothing', async () => {

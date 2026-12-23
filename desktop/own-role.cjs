@@ -49,8 +49,9 @@ async function ended(group) {
 // `engine` is own-engine.cjs. `show` is the runtime's sheet and `submit` its drained write.
 function roles({ ship, native, engine, show, check, submit }) {
   const stopping = new AbortController()
-  const hosting = nativeHosting({ ship, native, show, agreed, beforeClaim: check,
-    // A group recorded before the app stopped without settling it. True once it can start again.
+  const hosting = nativeHosting({ ship, native, show, agreed, beforeClaim: check, recovers: true,
+    // A group recorded and never settled: the app stopped, or the Engine was away when the program ended.
+    // True once it can start again.
     beforeResume: saved => settled(native.interrupted(saved), probe => probe.confirmExit()) })
   async function settled(probe, settle) {
     if (probe == null) return true
@@ -80,9 +81,9 @@ function roles({ ship, native, engine, show, check, submit }) {
 
   // Readies the role for one process. `held` is what `keep` was last given, and `readying` what `mark`
   // was. Resolves to {refused}, or to the claim and what to do with the process once there is one.
-  async function take(name, { win, held, keep, readying, mark }) {
+  async function take(name, { win, held, keep, readying, mark = () => {} }) {
     check()
-    // The app stopped partway through this. Its program waits to be told its role is held, so it never ran.
+    // The app stopped partway through this, or the Engine did. Its program waits to be told its role is held, so it never ran.
     if (readying) {
       try { await submit(() => native.neverRan(name)) } catch { return { refused: 'role' } }
       mark(false)
@@ -115,8 +116,8 @@ function roles({ ship, native, engine, show, check, submit }) {
       // The process it was readied for, which leads its own group, or null when it never started.
       async started(pid) {
         await handle.recordProcess(pid)
-        mark(false)
         if (pid === null) return 'gone'
+        mark(false)
         group = pid
         handle.activate()
         if (!saved) {
@@ -137,7 +138,9 @@ function roles({ ship, native, engine, show, check, submit }) {
           if (n > 200) throw Error('Still running')
           await wait(25)
         }
-        return handle.finish()
+        const out = await handle.finish()
+        if (!group) mark(false)
+        return out
       })(),
     }
   }

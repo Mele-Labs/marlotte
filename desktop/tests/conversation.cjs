@@ -4,7 +4,7 @@
 // what it asks, writes while it works, stops it, and finds it all again after a restart.
 const test = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
-const { spawn } = require('node:child_process')
+const { spawn, execFileSync } = require('node:child_process')
 if (!process.argv[2]) return test('conversation', { skip: 'not run: needs the desktop and Engine that scripts/check-conversation builds' })
 const [electron, fleetd, base, enrollment, shots] = process.argv.slice(2)
 const home = path.join(base, 'fixture')
@@ -233,6 +233,16 @@ test('conversation', { timeout: 240_000 }, async t => {
   for (const words of ['Hello', 'change notes', 'ask me']) assert.match(told, new RegExp('^- ' + words + '$', 'm'))
   await me.shot('7-again')
   assert.deepEqual(await me.run('questions'), []) // the role is still its own
+
+  // Its program ends while the Engine is away, so nobody records it. With the Engine back, the next words go.
+  engine.kill('SIGKILL')
+  await gone(engine)
+  for (const pid of execFileSync('/usr/bin/pgrep', ['-f', path.join(base, 'own-claude')], { encoding: 'utf8' }).trim().split('\n')) try { process.kill(+pid, 'SIGTERM') } catch { /* gone */ }
+  await me.until(`document.querySelector('[data-own=first-mate]').dataset.state === 'off'`, 'its program ended')
+  await start()
+  await say('Are you back?')
+  await me.says('You said Are you back?')
+  await idle()
 
   // Its program gone: the cause, and the way on.
   await say('crash')
