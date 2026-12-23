@@ -634,10 +634,10 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const third = await box(2), eighth = await box(7), last = await box(9), text = await s.pane.locator('[data-page-text]').boundingBox(), right = third.x + third.width
       const from = async (name, x, y, want) => { await mouse.move(x, y); await mouse.down(); await mouse.move(eighth.x + 60, middle(eighth), { steps: 6 }); await mouse.up(); check(`a drag that starts ${name} selects`, want.test(await s.at()), await s.at()) }
       const reach = async (name, x, y, want) => { await s.block.nth(4).click(); await keys.press('Home'); await keys.down('Shift'); await mouse.click(x, y); await keys.up('Shift'); check(`and Shift+click ${name} goes on to there`, await s.at() === want, await s.at()) }
-      await from('in the left margin', third.x - 40, middle(third), /^Bullet 3,0>Paragraph 8,4$/); await reach('in the left margin', third.x - 40, middle(third), 'To-do 5,0>Bullet 3,0')
+      await from('in the left margin', third.x - 100, middle(third), /^Bullet 3,0>Paragraph 8,4$/); await reach('in the left margin', third.x - 100, middle(third), 'To-do 5,0>Bullet 3,0')
       await from('in the right margin', right + 100, middle(third), /^Bullet 3,4>Paragraph 8,4$/); await reach('in the right margin', right + 100, middle(eighth), 'To-do 5,0>Paragraph 8,4')
       await from('below the last line', last.x + 60, last.y + 150, /^Paragraph 10,5>Paragraph 8,4$/); await reach('below the last line', last.x + 60, last.y + 150, 'To-do 5,0>Paragraph 10,5')
-      for (const [name, x, y, want] of [['left margin', third.x - 40, middle(third), 'Bullet 3,0,0'], ['right margin', right + 100, middle(third), 'Bullet 3,4,4'], ['space below', last.x + 1, last.y + 150, 'Paragraph 10,5,5']]) {
+      for (const [name, x, y, want] of [['left margin', third.x - 100, middle(third), 'Bullet 3,0,0'], ['right margin', right + 100, middle(third), 'Bullet 3,4,4'], ['space below', last.x + 1, last.y + 150, 'Paragraph 10,5,5']]) {
         await s.block.nth(5).click(); await mouse.click(x, y); check(`a click in the ${name} puts the caret on that line`, await s.at() === want, await s.at())
         await mouse.click(x, y, { clickCount: 3 }); check('and three clicks take only its block', new RegExp('^' + want.split(',')[0] + ',0,[45]$').test(await s.at()), await s.at())
       }
@@ -747,7 +747,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       for (let i = 0; i < 40; i++) { await keys.press('abcd e'[i % 6] === ' ' ? 'Space' : 'abcd e'[i % 6]); await page.waitForTimeout(15) }
       const touched = await drawn(); check('typing in 255 blocks draws one of them', touched.join() === key, touched)
       const waits = (await page.evaluate(() => window.__waits)).sort((a, b) => a - b); console.log(`  key to next frame, 255 blocks: median ${waits[20].toFixed(1)} ms, p95 ${waits[37].toFixed(1)} ms, most ${waits[39].toFixed(1)} ms`)
-      await keys.press('Enter'); const split = await drawn(); check('a split at the end adds one and draws no other', split.every(x => x === 'text' || x === key) || split.length <= 2, split)
+      await keys.press('Enter'); const split = await drawn(); check('a split at the end adds one and draws no other', split.filter(x => x !== 'text' && x !== key).length <= 1, split)
       await keys.press('Meta+z'); const undone = await drawn(); check('and its undo too', undone.length <= 2, undone)
       await s.close()
     })
@@ -1048,8 +1048,8 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         const s = await visit(), { page } = s, keys = page.keyboard; s.engine.write(title, 'Buoys are out along the north wall, all the way to the outer pier. '.repeat(4)); await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
         const x = () => page.evaluate(() => getSelection().getRangeAt(0).getBoundingClientRect().left), line = await s.title.evaluate(x => parseFloat(getComputedStyle(x).fontSize))
         await s.block.first().click({ position: { x: 5, y: 8 } }); await keys.press('Home'); for (let i = 0; i < 12; i++) await keys.press('ArrowRight'); const from = await x(); await keys.press('ArrowUp'); const [where, at] = (await s.at()).split(',')
-        const to = await s.title.evaluate((t, at) => { const m = document.createElement('div'), c = getComputedStyle(t); m.style.cssText = `position:absolute;white-space:pre-wrap;overflow-wrap:anywhere;width:${t.clientWidth}px;font:${c.font};letter-spacing:${c.letterSpacing}`; m.textContent = t.value; document.querySelector('.pages').append(m); const r = document.createRange(); r.setStart(m.firstChild, at); const b = r.getBoundingClientRect(), all = document.createRange(); all.selectNodeContents(m); const last = [...all.getClientRects()].at(-1); m.remove(); return [t.getBoundingClientRect().left + b.left - m.getBoundingClientRect().left, b.top === last.top, b.left] }, +at)
-        check(`one Up from the middle of the first line goes to the title’s last line, same column (${name})`, where === 'Page title' && +at > 0 && to[1] && Math.abs(to[2] - from) < line, [where, at, from, to])
+        const to = await s.title.evaluate((t, at) => { const m = document.createElement('div'), c = getComputedStyle(t); m.style.cssText = `position:absolute;white-space:pre-wrap;overflow-wrap:anywhere;width:${t.clientWidth}px;font:${c.font};letter-spacing:${c.letterSpacing}`; m.textContent = t.value; document.querySelector('.pages').append(m); m.style.left = '0'; const home = m.getBoundingClientRect().left, r = document.createRange(); r.setStart(m.firstChild, at); const b = r.getBoundingClientRect(), all = document.createRange(); all.selectNodeContents(m); const last = [...all.getClientRects()].at(-1); m.remove(); return [t.getBoundingClientRect().left + b.left - home, b.top === last.top] }, +at)
+        check(`one Up from the middle of the first line goes to the title’s last line, same column (${name})`, where === 'Page title' && +at > 0 && to[1] && Math.abs(to[0] - from) < line, [where, at, from, to])
         await keys.press('ArrowDown'); await keys.press('ArrowDown'); await keys.press('ArrowUp'); check('Up from a lower line stays in the text', (await s.at()).startsWith('Paragraph 1,'), await s.at()); await s.close()
       }
     })
@@ -1760,7 +1760,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await keys.type('/he'); await keys.press('Escape'); check(n('Escape closes it and leaves what he typed'), await items() === 'none' && (await s.kinds()).endsWith('To-do:/he') && await s.at() === 'To-do 9,3,3', await s.at())
       await keys.press('Enter'); check(n('and Return is Return again'), (await s.kinds()).endsWith('To-do:/he|To-do:'), await s.kinds())
       await keys.type('/'); await menu.getByText('Heading').click(); await keys.type('Fog'); await is(n('a press chooses too'), last('To-do:/he', 'Heading:Fog'), 'Heading 10,3,3')
-      await keys.press('Enter'); await keys.type('/'); await s.click(0, 2); check(n('a press elsewhere closes it'), await items() === 'none'); await s.close()
+      await keys.press('Enter'); await keys.type('/'); await s.click(7, 14); check(n('a press elsewhere closes it'), await items() === 'none'); await s.close()
     })
     for (const width of [1440, 390]) await part('handles ' + width, async () => {
       const s = await noted({ width }), { page, is } = s, keys = page.keyboard, n = x => width + ' handle: ' + x; s.wide = width > 700

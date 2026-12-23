@@ -18,7 +18,7 @@ const labels: Record<BlockKind, string> = {
 // What he chooses from, the typed mark that gives the same, and what finds it after a "/".
 const KINDS: { kind: BlockKind; name: string; mark: string; finds: string[] }[] = [
   { kind: 'paragraph', name: 'Text', mark: '', finds: ['text', 'plain text', 'paragraph'] },
-  { kind: 'heading', name: 'Heading', mark: '#', finds: ['heading', 'title', 'h1', 'h2'] },
+  { kind: 'heading', name: 'Heading', mark: '#', finds: ['heading', 'h1', 'h2'] },
   { kind: 'bullet', name: 'Bulleted list', mark: '-', finds: ['bulleted list', 'list', 'ul'] },
   { kind: 'to-do', name: 'To-do', mark: '[]', finds: ['to-do', 'todo', 'to do', 'checkbox', 'task'] },
   { kind: 'quote', name: 'Quote', mark: '>', finds: ['quote', 'blockquote'] },
@@ -146,6 +146,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     run = undefined
     draw()
     select(last[side])
+    beside()
     changed()
   }
   const undo = () => step(on.past, on.ahead, 'before')
@@ -156,6 +157,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     run = undefined
     draw()
     select(after, still)
+    beside()
   }
 
   function make(key: string) {
@@ -213,7 +215,6 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     put(body, top)
     for (const { el, items } of lists) put(el, items)
     name()
-    beside()
   }
   // Which saved paragraph each block is, for the host to compare before a save by itself.
   function name() {
@@ -249,6 +250,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     change(doc, at, at)
     run = undefined
     draw()
+    beside()
   }
 
   // Where a point on the screen is in the text. One between blocks belongs to the next, or as an end to the one before.
@@ -465,22 +467,23 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
   tools.addEventListener('mousedown', (e) => e.preventDefault())
 
   // They stand by the block under the pointer, or else the one with the caret.
-  let over: string | undefined, held: string | undefined, stood: HTMLElement | undefined, rested: string | undefined
+  let over: string | undefined, held: string | undefined, stood: HTMLElement | undefined, pointer = [0, 0], resting = false
   function beside() {
     const key = [held, over, (place() ?? left)?.focus.key].find((k) => k !== undefined && shown.has(k)), words = key === undefined ? undefined : shown.get(key)!.words
     gutter.hidden = !words
     if (words) gutter.dataset.beside = key
     if (words && shown.get(key!)!.kind) gutter.dataset.besideKind = labels[shown.get(key!)!.kind!]
     if (stood === words) return
-    stood?.style.removeProperty('anchor-name')
+    if (stood?.isConnected) stood.style.removeProperty('anchor-name')
     words?.style.setProperty('anchor-name', '--block')
     stood = words
   }
-  const spotOf = (e: MouseEvent) => e.clientX + ',' + e.clientY
   body.addEventListener('pointermove', (e) => {
-    // The browser repeats the last move when the text under a resting pointer changes.
-    if (e.buttons || held !== undefined || spotOf(e) === rested) return
-    rested = undefined
+    // The browser repeats the last move, rounded, when the text under a resting pointer changes.
+    if (resting && Math.hypot(e.clientX - pointer[0], e.clientY - pointer[1]) < 2) return
+    resting = false
+    pointer = [e.clientX, e.clientY]
+    if (e.buttons || held !== undefined) return
     const own = (e.target as Element).closest<HTMLElement>('[data-page-block]')
     const line = own ?? [...shown.values()].map((x) => x.line).find((x) => { const r = x.getBoundingClientRect(); return e.clientY >= r.top && e.clientY < r.bottom })
     if (line && over !== line.dataset.pageBlock) {
@@ -495,11 +498,9 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
   }
   body.addEventListener('pointerleave', leaves)
   gutter.addEventListener('pointerleave', leaves)
-  let pointer = ''
-  body.addEventListener('pointermove', (e) => { pointer = spotOf(e) })
   // Writing brings them back to the caret, wherever the pointer rests.
   body.addEventListener('keydown', () => {
-    rested = pointer
+    resting = true
     if (over === undefined) return
     over = undefined
     beside()
@@ -742,7 +743,8 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     beam.hidden = drag!.to === undefined
     beam.style.top = (to < lines.length ? lines[to].top : lines.at(-1)!.bottom) - home.top + 'px'
     ghost.style.left = x - home.left + 'px'
-    ghost.style.top = y - home.top + 'px'
+    // Never past the end, where it would make more to scroll to.
+    ghost.style.top = Math.min(y - home.top, home.height - 2 * ghost.offsetHeight) + 'px'
   }
   function creep() {
     if (!drag?.on) return
@@ -858,6 +860,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     body.replaceChildren()
     draw()
     if (document.activeElement === body) select(at, true)
+    beside()
   }
   new MutationObserver(rescue).observe(body, { subtree: true, childList: true, characterData: true })
   const history = (e: InputEvent) => {

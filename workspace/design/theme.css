@@ -3566,7 +3566,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 }
 @media (max-width: 42em) { .development main { --note-room:9em; } }
 .development .pages [data-back] { display:inline-flex; align-items:center; gap:var(--talk-space-4); }
-.development .pages :is([data-new-page],[data-draft-does] > [data-page-save]) { margin-right:calc(-1 * var(--talk-space-8)); }
+.development .pages :is([data-new-page],[data-draft-does] > [data-page-save],[data-draft-does] > button:has(+ [data-page-save][hidden])) { margin-right:calc(-1 * var(--talk-space-8)); }
 .development .pages :is([data-back],[data-again],article > button) { margin-left:calc(-1 * var(--talk-space-8)); }
 /* A new Page's button stays where Save was. When both don't fit, Discard draft goes below it. */
 .development .pages :is([data-back],[data-draft-does],[data-draft-does] > button) { align-self:flex-start; }
@@ -3625,7 +3625,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 /* Room beside the text for one handle. */
 @media (max-width: 47.99em) {
   .development main:has(> .pages:not([hidden]) [data-page-text]) { --desk-pad:28px; --home-title:32px; --home-gap:var(--talk-space-24); }
-  .development .pages [data-block-add] { display:none; }
+  .development .pages [data-block-gutter] [data-block-add] { display:none; }
   .development .pages [data-block-gutter] { right:calc(100% - var(--page-in)); }
   .development .pages [data-block-gutter] button { width:var(--desk-pad); }
   .development .pages :is([data-block-gutter],[data-block-menu]) button { min-height:var(--desk-target); }
