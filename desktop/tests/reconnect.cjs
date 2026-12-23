@@ -1,4 +1,5 @@
 // Run against the private, supervised offline build only, under scripts/heavy.
+if (!process.env.CARGO_TARGET_DIR) return require('node:test')('reconnect', { skip: 'not run: needs the workspace_interaction example built in CARGO_TARGET_DIR' })
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const { join } = require('node:path')

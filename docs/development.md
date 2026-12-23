@@ -298,10 +298,10 @@ These checks run on Linux and macOS without Electron or packaging. Set `TMPDIR` 
 |---|---|---|
 | `node desktop/tests/location.cjs` | Node | Verified on Linux with Node 24.21.0 |
 | `node desktop/tests/startup.cjs` | Node | Verified on Linux with Node 24.21.0 |
-| `node desktop/tests/profile.cjs` | Node and the compiled workspace | Verified on Linux with Node 24.21.0 and TypeScript 7.0.2 |
-| `node desktop/tests/markdown.cjs` | Node and the compiled workspace | Verified on Linux, same versions |
+| `node desktop/tests/profile.cjs` | Node and `tsc`, which it runs itself | Verified on Linux with Node 24.21.0 and TypeScript 7.0.2 |
+| `node desktop/tests/markdown.cjs` | Node and `tsc`, which it runs itself | Verified on Linux, same versions |
 
-Compile the workspace with `tsc --outDir out` in `workspace/`. Git does not ignore that `out` folder, so delete it afterwards and never commit it. The other tests in `desktop/tests/` run inside a packaged build, which `desktop/package.mjs` makes on macOS only.
+`node --test 'desktop/tests/*.cjs'` runs the rest, with `tsc` on `PATH` and macOS for the sandbox tests. Files that need more than the source say so and are reported as skipped, which means not run, never passed: six run only inside a packaged test build, which `desktop/package.mjs` makes on macOS only, and five need a built Engine or example, or `scripts/check-pages-desktop`.
 
 ## Speeds
 
