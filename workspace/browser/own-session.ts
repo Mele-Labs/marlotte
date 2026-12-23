@@ -1,5 +1,5 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
-import { ownAboutHTML, ownBarHTML, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
+import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
 
 // The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
 // `place` moves it there. The host gives it a height and nothing else: what was said scrolls inside,
@@ -16,7 +16,7 @@ export function ownConversation(port: OwnPort, name: string) {
   const items = new Map<string, OwnItem>(), rows = new Map<string, HTMLElement>(), opened = new Set<string>()
   let started: (() => void) | undefined
   const scroller = get('[data-own-scroll]'), tag = get('[data-own-about]')
-  let page: OwnPage | undefined, about: OwnAbout | undefined, last = 0, images: string[] = [], pinned = true, reading = false, again = false
+  let page: OwnPage | undefined, about: OwnAbout | undefined, last = 0, images: Array<{ src: string; name: string }> = [], pinned = true, reading = false, again = false
   const shown = () => el.isConnected && !el.closest('[hidden]')
 
   // The page follows its newest line until the owner scrolls away from it.
@@ -79,8 +79,12 @@ export function ownConversation(port: OwnPort, name: string) {
         const words = ownNoticeHTML(next)
         put(notice, words)
         notice.hidden = !words
-        if (!picks.contains(document.activeElement) || before !== next.state) put(picks, ownBarHTML(next))
-        field.placeholder = next.project ? `Message ${next.title}` : 'Choose a project first'
+        // The one the keyboard is on is drawn again under it.
+        const on = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-own-pick]')?.dataset.ownPick
+        put(picks, ownBarHTML(next))
+        if (menu) picker(menu.what)?.setAttribute('aria-expanded', 'true')
+        if (on && el.contains(picks) && !picks.contains(document.activeElement)) picker(on)?.focus({ preventScroll: true })
+        field.placeholder = `Message ${next.title}`
         field.setAttribute('aria-label', `Message ${next.title}`)
         el.dataset.state = next.state
         controls()
@@ -91,13 +95,13 @@ export function ownConversation(port: OwnPort, name: string) {
   const busy = () => !!page && ['starting', 'working', 'waiting'].includes(page.state)
   function controls() {
     const words = !!field.value.trim() || images.length > 0
-    sendButton.disabled = !words || !page?.project
+    sendButton.disabled = !words || !page
     // One button: Stop while it works, until there are words to send.
     sendButton.hidden = busy() && !words
     stopButton.hidden = !busy() || words
   }
 
-  const refusals: Record<string, string> = { project: 'Choose a project first.', start: 'Not sent. Claude Code isn’t running.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '' }
+  const refusals: Record<string, string> = { project: 'Choose a project first.', start: 'Not sent. Your words are still here.', record: 'Not sent: Marlotte’s Engine didn’t record it. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '' }
   async function act(request: { action: string; [more: string]: unknown }) {
     let out: Awaited<ReturnType<OwnPort['act']>>
     try { out = await port.act({ role: name, ...request }) } catch { out = false }
@@ -111,8 +115,10 @@ export function ownConversation(port: OwnPort, name: string) {
     if (!await act(request)) for (const x of parts) x.disabled = false
   }
   async function send() {
+    if ((!field.value.trim() && !images.length) || !page) return
+    // Sending is reason enough to ask where. The words wait in the box.
+    if (!page.project && !await act({ action: 'project' })) return
     const text = field.value, sent = images, open = about
-    if ((!text.trim() && !sent.length) || !page?.project) return
     pinned = true
     last = 0
     if (el.dataset.view === 'box') { el.dataset.view = 'whole'; started?.() }
@@ -122,11 +128,63 @@ export function ownConversation(port: OwnPort, name: string) {
     offer()
     controls()
     // Words that didn't go come back, before anything typed since.
-    if (await act({ action: 'send', text, images: sent, ...(open ? { about: open } : {}) })) return
+    if (await act({ action: 'send', text, images: sent.map(i => i.src), names: sent.map(i => i.name), ...(open ? { about: open } : {}) })) return
     field.value = [text, field.value].filter(Boolean).join('\n')
     images = [...sent, ...images]
     paintPictures()
     controls()
+  }
+
+  // ---- The menus under the box ----
+  let menu: { el: HTMLElement; what: string } | undefined
+  const picker = (what: string) => picks.querySelector<HTMLElement>(`[data-own-pick="${what}"]`)
+  function shut(back = false) {
+    if (!menu) return
+    const { el: list, what } = menu
+    menu = undefined
+    list.remove()
+    picker(what)?.setAttribute('aria-expanded', 'false')
+    if (back) picker(what)?.focus()
+  }
+  function choose(what: 'project' | 'mode' | 'model') {
+    const same = menu?.what === what
+    shut()
+    if (same || !page) return
+    const list = document.createElement('div'), button = picker(what)!, { items: choices, label } = ownMenus(page)[what]
+    list.dataset.blockMenu = ''
+    list.setAttribute('role', 'menu')
+    list.setAttribute('aria-label', label)
+    list.innerHTML = ownMenuHTML(choices)
+    get('[data-own-box]').append(list)
+    const box = list.offsetParent!.getBoundingClientRect(), at = button.getBoundingClientRect()
+    list.style.left = Math.max(0, Math.min(at.left - box.left, box.width - list.offsetWidth)) + 'px'
+    list.style.top = 'auto'
+    list.style.bottom = box.bottom - at.top + 4 + 'px'
+    list.style.maxHeight = at.top - 48 + 'px'
+    button.setAttribute('aria-expanded', 'true')
+    menu = { el: list, what }
+    const rows = [...list.children] as HTMLButtonElement[]
+    rows.forEach((row, n) => {
+      row.onpointermove = () => row.focus()
+      row.onclick = ev => {
+        ev.stopPropagation()
+        const { act: action = what, value, on } = choices[n]
+        shut(true)
+        if (!on) void act({ action, value })
+      }
+    })
+    list.addEventListener('keydown', ev => {
+      const by = ({ ArrowDown: 1, ArrowUp: -1 } as Record<string, number>)[ev.key], now = rows.indexOf(document.activeElement as HTMLButtonElement)
+      if (by) rows[(now + by + rows.length) % rows.length].focus()
+      else if (ev.key === 'Home' || ev.key === 'End') rows.at(ev.key === 'Home' ? 0 : -1)!.focus()
+      else if (ev.key === 'Escape') shut(true)
+      else if (ev.key === 'Tab') return shut(true)
+      else return
+      ev.preventDefault()
+      ev.stopPropagation()
+    })
+    list.addEventListener('focusout', ev => { if (menu?.el === list && !list.contains(ev.relatedTarget as Node) && ev.relatedTarget !== picker(what)) shut() })
+    ;(rows.find(row => row.ariaChecked === 'true') ?? rows[0]).focus()
   }
 
   // ---- / for commands and @ for files ----
@@ -172,10 +230,10 @@ export function ownConversation(port: OwnPort, name: string) {
 
   // ---- Pictures ----
   function paintPictures() {
-    pictures.replaceChildren(...images.map((src, n) => {
+    pictures.replaceChildren(...images.map(({ src, name }, n) => {
       const b = document.createElement('button'), img = document.createElement('img')
       b.type = 'button'
-      b.setAttribute('aria-label', 'Remove picture ' + (n + 1))
+      b.setAttribute('aria-label', 'Remove ' + name)
       img.src = src
       img.alt = ''
       b.append(img)
@@ -186,7 +244,7 @@ export function ownConversation(port: OwnPort, name: string) {
   function add(files: Iterable<File>) {
     for (const f of files) if (/^image\/(png|jpeg|gif|webp)$/.test(f.type)) {
       const r = new FileReader()
-      r.onload = () => { images = [...images, String(r.result)]; paintPictures(); controls(); follow() }
+      r.onload = () => { images = [...images, { src: String(r.result), name: f.name.slice(0, 200) || `Picture ${images.length + 1}` }]; paintPictures(); controls(); follow() }
       r.readAsDataURL(f)
     }
   }
@@ -222,11 +280,7 @@ export function ownConversation(port: OwnPort, name: string) {
   el.addEventListener('dragover', ev => { if (ev.dataTransfer?.types.includes('Files')) ev.preventDefault() })
   el.addEventListener('drop', ev => { if (ev.dataTransfer?.files.length) { ev.preventDefault(); add(ev.dataTransfer.files) } })
   el.addEventListener('submit', ev => ev.preventDefault())
-  el.addEventListener('change', ev => {
-    ev.stopPropagation()
-    const pick = ev.target
-    if (pick instanceof HTMLSelectElement && pick.dataset.ownPick) void act({ action: pick.dataset.ownPick, value: pick.value }).then(ok => { if (!ok) { delete picks.dataset.drawn; if (page) put(picks, ownBarHTML(page)) } })
-  })
+  el.addEventListener('change', ev => ev.stopPropagation())
   // Nothing is drawn inside a line until it is opened: some hold a lot.
   el.addEventListener('click', ev => {
     ev.stopPropagation()
@@ -239,6 +293,8 @@ export function ownConversation(port: OwnPort, name: string) {
       draw(above(i)?.id ?? id)
       return el.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"] summary`)?.focus({ preventScroll: true })
     }
+    const what = target.closest<HTMLElement>('button[data-own-pick]:enabled')?.dataset.ownPick
+    if (what) return choose(what as 'project' | 'mode' | 'model')
     const b = target.closest<HTMLButtonElement>('button[data-own-act]:enabled')
     if (!b) return
     const action = b.dataset.ownAct!, id = row?.dataset.id

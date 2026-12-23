@@ -25,19 +25,25 @@ const ready = (async () => {
 process.env.HOME = home
 process.env.SHELL = '/bin/sh'
 const { open, always } = require('../own-session.cjs')
+const crewOf = require('./fakes/own-crew.cjs')
 const wait = ms => new Promise(go => setTimeout(go, ms))
-const all = []
+const all = [], crews = new Map()
 after(async () => { for (const s of all) await s.close(); provider?.close(); fs.rmSync(base, { recursive: true, force: true }) })
-async function session(name, picks = project) {
+async function session(name, picks = project, tools) {
   await ready
   const dir = path.join(base, 'host-' + name)
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const s = open({ dir, program, key }, { changed() {}, pick: async () => typeof picks === 'function' ? picks() : picks })
+  // One Engine for each name, there again after the app is closed.
+  const crew = crews.get(name) ?? crewOf()
+  crews.set(name, crew)
+  const s = open({ dir, program, key }, { changed() {}, engine: crew.engine, roles: crew.roles, again: 50, tools, pick: async () => typeof picks === 'function' ? picks() : picks })
   all.push(s)
   const me = {
-    s, dir, page: () => s.page('first-mate'), act: (action, more) => s.act({ role: 'first-mate', action, ...more }), say: (text, more) => s.act({ role: 'first-mate', action: 'send', text, ...more }),
+    s, dir, crew, page: () => s.page('first-mate'), act: (action, more) => s.act({ role: 'first-mate', action, ...more }), say: (text, more) => s.act({ role: 'first-mate', action: 'send', text, ...more }),
     async until(what, test) { for (let i = 0; i < 400; i++) { const p = me.page(); const out = test(p); if (out) return out; await wait(25) } assert.fail('waited for ' + what + ': ' + JSON.stringify(me.page()).slice(-1500)) },
     idle: () => me.until('its turn to end', p => p.state === 'idle' && !p.items.some(i => i.queued) && p),
+    read: () => me.until('what was said', p => !p.reading && p),
+    order: () => { const p = me.page(); return p.order.map(id => p.items.find(i => i.id === id)) },
     asks: () => me.until('a question', p => p.items.find(i => i.ask?.state === 'waiting')),
     last: () => me.page().items.findLast(i => i.kind === 'role')?.text,
   }
@@ -146,6 +152,12 @@ test('messages wait their turn, and Stop ends one turn at a time', { timeout: 60
   await me.say('Hello')
   await me.idle()
   assert.equal(me.last(), 'You said **Hello**')
+  // What was said before each stop is still there when the app is opened again, in its place.
+  const before = me.order().map(i => [i.kind, i.text, i.event])
+  await me.s.close()
+  const back = await session('stop')
+  await back.read()
+  assert.deepEqual(back.order().map(i => [i.kind, i.text, i.event]), before)
 })
 
 test('the conversation and its memory outlive the app, and a session Claude Code no longer has', { timeout: 60_000 }, async () => {
@@ -156,7 +168,7 @@ test('the conversation and its memory outlive the app, and a session Claude Code
   const { folder } = me.page()
   await me.s.close()
   const back = await session('restart')
-  assert.deepEqual(back.page().items.map(i => i.text), ['Hello', 'You said **Hello**'])
+  assert.deepEqual((await back.read()).items.map(i => i.text), ['Hello', 'You said **Hello**'])
   await back.say('what have I said')
   await back.idle()
   assert.match(back.last(), /- Hello/)
@@ -212,22 +224,164 @@ test('another project, or a new session, starts afresh', { timeout: 60_000 }, as
   assert.ok(back.page().items.some(i => i.text === 'Hello')) // still there to read
 })
 
-test('a history that can’t be read is set aside, and a long one is moved, never dropped', async () => {
-  const dir = path.join(base, 'host-old'), file = path.join(dir, 'first-mate.conversation.json')
-  fs.mkdirSync(dir, { mode: 0o700 })
-  fs.writeFileSync(file, 'not json', { mode: 0o600 })
-  let me = await session('old')
-  assert.equal(me.page().items[0].event, 'unread')
+test('what was said comes back from the Engine, with what was done from Claude Code’s record', { timeout: 60_000 }, async () => {
+  const me = await session('record')
   await me.act('project')
-  assert.equal(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find(n => n.includes('unread'))), 'utf8'), 'not json')
+  await me.say('change notes')
+  await me.act('answer', { id: (await me.asks()).id, behavior: 'allow' })
+  await me.idle()
+  await me.say('send a helper')
+  await me.until('the helper', p => p.items.some(i => i.parent && i.name === 'Edit'))
+  const ask = me.page().items.find(i => i.ask?.state === 'waiting')
+  if (ask) await me.act('answer', { id: ask.id, behavior: 'allow' })
+  await me.until('the helper to end', p => p.state === 'idle' && p.items.some(i => i.text === 'The helper is done.'))
+  await wait(500)
+  await me.say('/context')
+  await me.idle()
+  await wait(100)
+  // The real program sends a helper's patch only to its record.
+  const shown = p => p.map(i => [i.kind, i.text ?? i.name, !!i.parent, !i.parent && !!i.patch, i.unsent, i.unrecorded])
+  const before = shown(me.order()), said = me.crew.messages.length
+  assert.ok(before.some(([, name, , patch]) => name === 'Edit' && patch) && before.some(([, name, helper]) => name === 'Edit' && helper))
   await me.s.close()
-  const thread = Array.from({ length: 2100 }, (_, n) => ({ id: 'i' + n, at: '2026-12-23T00:00:00Z', kind: 'you', text: 'line ' + n }))
-  fs.writeFileSync(file, JSON.stringify({ version: 1, at: 1, project, thread }), { mode: 0o600 })
-  me = await session('old')
+  assert.equal(said, before.filter(([kind]) => kind !== 'tool').length)
+  assert.deepEqual(fs.readdirSync(me.dir).sort(), ['first-mate.own.json', 'own-project.json'])
+  assert.doesNotMatch(fs.readFileSync(path.join(me.dir, 'first-mate.own.json'), 'utf8'), /helper/)
+  const back = await session('record')
+  await back.read()
+  assert.deepEqual(shown(back.order()), before)
+  assert.equal(back.crew.messages.length, said) // nothing kept twice
+})
+
+test('the owner’s words are in the Engine before Claude Code has them, once', { timeout: 60_000 }, async () => {
+  const me = await session('first')
   await me.act('project')
-  const moved = fs.readFileSync(path.join(dir, 'first-mate.conversation-earlier.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l).text)
-  assert.equal(me.page().items[0].event, 'shelved')
-  assert.deepEqual([...moved, ...me.page().items.slice(1).map(i => i.text)], thread.map(i => i.text))
+  await me.act('open')
+  me.crew.offline = true
+  assert.deepEqual(await me.say('Hello'), { refused: 'record' })
+  assert.deepEqual(me.page().items, [])
+  me.crew.offline = false
+  me.crew.deaf = true
+  assert.deepEqual(await me.say('Hello'), { refused: 'record' }) // kept, but nobody saw the answer
+  me.crew.deaf = false
+  assert.deepEqual(await me.say('Hello'), { ok: true })
+  await me.idle()
+  assert.equal(me.last(), 'You said **Hello**')
+  assert.deepEqual(me.crew.messages.map(m => m.body), ['Hello', 'You said **Hello**'])
+  assert.ok(me.crew.messages[0].states[0].read_at)
+})
+
+test('a reply the Engine didn’t keep is shown, says so, and is kept once later', { timeout: 60_000 }, async () => {
+  const me = await session('reply')
+  await me.act('project')
+  await me.act('open')
+  me.crew.mute = true
+  await me.say('Hello')
+  await me.idle()
+  await me.until('it to say so', p => p.items.find(i => i.kind === 'role')?.unrecorded)
+  me.crew.mute = false
+  await me.until('it to be kept', p => !p.items.some(i => i.unrecorded))
+  assert.equal(me.crew.messages.length, 2)
+  // And when the app closed first.
+  me.crew.mute = true
+  await me.say('Hello again')
+  await me.idle()
+  await me.until('it to say so', p => p.items.some(i => i.unrecorded))
+  await me.s.close()
+  me.crew.mute = false
+  const back = await session('reply')
+  await back.read()
+  await back.until('it to be kept', p => !p.items.some(i => i.unrecorded))
+  assert.deepEqual(back.crew.messages.map(m => m.body), ['Hello', 'You said **Hello**', 'Hello again', 'You said **Hello again**'])
+  assert.deepEqual(back.order().map(i => i.text), back.crew.messages.map(m => m.body))
+})
+
+test('words longer than one Engine message are one message here', { timeout: 60_000 }, async () => {
+  const me = await session('long'), text = 'A line of words.\n\n'.repeat(600).trim()
+  await me.act('project')
+  await me.say(text)
+  await me.idle()
+  await wait(100)
+  const items = me.order().map(i => i.text)
+  assert.equal(items[0], text)
+  assert.ok(me.crew.messages.length > items.length)
+  await me.s.close()
+  const back = await session('long')
+  await back.read()
+  assert.deepEqual(back.order().map(i => i.text), items)
+})
+
+test('words Claude Code never had say so, and go with the next message', { timeout: 60_000 }, async () => {
+  const me = await session('unread')
+  await me.act('project')
+  await me.act('open')
+  await me.crew.engine.tell('first-mate', 'elsewhere', 'Use the blue one')
+  await me.act('open')
+  assert.equal(me.page().items.find(i => i.text === 'Use the blue one').unsent, true)
+  await me.say('Hello')
+  await me.idle()
+  assert.ok(!me.page().items.some(i => i.unsent))
+  if (!real) assert.match(me.last(), /haven’t seen it.\]\nUse the blue one\n\n\[The owner now says:\]\nHello/)
+  assert.ok(me.crew.messages.filter(m => m.from === 'owner').every(m => m.states[0].read_at))
+})
+
+test('the role is asked for at a press, once, and nothing of Claude Code runs without it', { timeout: 60_000 }, async () => {
+  const ran = path.join(base, 'ran'), good = fs.readFileSync(program)
+  fs.writeFileSync(program, good.toString().replace('#!/bin/sh\n', `#!/bin/sh\ntouch "${ran}"\n`))
+  try {
+    const me = await session('role')
+    me.crew.says = 'no'
+    await me.act('project')
+    await me.until('the answer', p => p.trouble)
+    assert.equal(me.page().trouble.why, 'declined')
+    await me.act('open') // looking asks nothing
+    assert.equal(me.crew.asked, 1)
+    me.crew.says = 'role' // agreed to, then not given by the Engine
+    assert.deepEqual(await me.say('Hello'), { refused: 'start' })
+    assert.equal(me.page().trouble.why, 'role')
+    assert.deepEqual(me.crew.messages, [])
+    assert.ok(!fs.existsSync(ran))
+    me.crew.says = 'held'
+    assert.deepEqual(await me.act('retry'), { ok: true })
+    assert.ok(fs.existsSync(ran))
+    const { asked } = me.crew
+    await me.s.close()
+    const back = await session('role')
+    assert.deepEqual(await back.act('open'), { ok: true })
+    assert.equal(back.crew.asked, asked)
+  } finally { fs.writeFileSync(program, good) }
+})
+
+test('a role given to someone else stops the session answering as First mate', { timeout: 60_000 }, async () => {
+  const me = await session('lost')
+  await me.act('project')
+  await me.say('Hello')
+  await me.idle()
+  const { asked } = me.crew
+  me.crew.lost = true
+  await me.say('Hello again')
+  await me.idle()
+  await me.until('it to say so', p => p.trouble?.why === 'lost')
+  await me.say('And again')
+  await me.idle()
+  assert.equal(me.crew.asked, asked + 1)
+  assert.equal(me.page().trouble, undefined)
+  await me.until('all of it to be kept', p => !p.items.some(i => i.unrecorded))
+})
+
+test('it works in the project itself when the owner chooses that', { timeout: 60_000 }, async () => {
+  const copies = () => git('worktree', 'list').trim().split('\n').length
+  const me = await session('direct')
+  await me.act('project')
+  await me.say('Hello')
+  await me.idle()
+  const { folder } = me.page(), before = copies()
+  assert.deepEqual(await me.act('place', { value: 'project' }), { ok: true })
+  await me.say('Hello')
+  await me.idle()
+  assert.deepEqual([me.page().folder, me.page().copy, copies()], [project, false, before])
+  assert.ok(fs.existsSync(path.join(folder, 'notes.txt'))) // what was made there stays
+  await assert.rejects(me.act('place', { value: 'elsewhere' }))
 })
 
 test('a start or a session that fails says why, and the next message carries on', { timeout: 60_000 }, async () => {
@@ -269,7 +423,28 @@ test('First mate is told what the owner has open', { timeout: 60_000 }, async ()
   assert.deepEqual([me.page().items[0].text, me.page().items[0].about], ['Hello', { kind: 'Page', id: 'p-1', name: 'Reminders\n"now"' }])
   if (real) assert.ok(provider.seen.some(x => x.includes(JSON.stringify('the owner has the Page "Reminders\\n\\"now\\"" open, id "p-1"').slice(1, -1))))
   else assert.match(me.last(), /the owner has the Page "Reminders\\n\\"now\\"" open, id "p-1"/)
+  assert.deepEqual(await me.say('Hello', { about: { kind: 'Result', id: 'r-1', name: 'Reminders sent' } }), { ok: true })
+  await me.idle()
   await assert.rejects(me.say('Hello', { about: { kind: 'Thing', id: 'p-1', name: 'x' } }))
+})
+
+test('Marlotte’s tools load beside the owner’s own servers, and without them the conversation goes on', { timeout: 60_000 }, async () => {
+  const entry = require('../tools-main.cjs').config({ cli: '/usr/bin/false', home: base, crew: { hostDir: base } }, path.join(base, 'binding'))
+  const mine = path.join(home, '.claude.json'), was = real && fs.existsSync(mine) ? fs.readFileSync(mine) : undefined
+  if (real) fs.writeFileSync(mine, JSON.stringify({ ...(was ? JSON.parse(was) : {}), mcpServers: { his: entry.mcpServers.marlotte } }))
+  const claims = [], me = await session('tools-load', project, claim => { claims.push(claim); return entry })
+  await me.act('project')
+  await me.say('Hello')
+  await me.idle()
+  assert.deepEqual(claims, ['cl_1'])
+  assert.ok(!me.page().items.some(i => i.event === 'no-tools'))
+  if (real) for (const words of ['mcp__marlotte__quiz_ask', 'mcp__his__quiz_ask']) assert.ok(provider.seen.some(x => x.includes(words)), words)
+  if (was) fs.writeFileSync(mine, was); else if (real) fs.rmSync(mine)
+  const bad = await session('tools-fail', project, () => ({ mcpServers: { marlotte: { type: 'stdio', command: '/usr/bin/false', args: [] } } }))
+  await bad.act('project')
+  for (let n = 0; n < 2; n++) { await bad.say('Hello'); await bad.idle() }
+  assert.equal(bad.last(), 'You said **Hello**')
+  assert.equal(bad.page().items.filter(i => i.event === 'no-tools').length, 1) // said once
 })
 
 test('@ offers the project’s files', { timeout: 60_000 }, async () => {

@@ -21,9 +21,21 @@ try { settings = JSON.parse(fs.readFileSync(join(process.env.HOME, '.claude/sett
 let mode = arg('--permission-mode') ?? settings.permissions?.defaultMode ?? 'default', model = arg('--model') ?? 'default'
 const heard = arg('--resume') ? JSON.parse(fs.readFileSync(memory(session), 'utf8')) : []
 const rules = new Set(), asked = new Map()
-let stopped = false, n = 0, helper = null
+let stopped = false, helper = null
 const row = x => ({ ...x, session_id: session, uuid: randomUUID() })
-const assistant = content => say(row({ type: 'assistant', parent_tool_use_id: helper, message: { role: 'assistant', content: [content] } }))
+// Its record of the session, in the rows the real one keeps (tests/own-session.cjs, OWN_REAL=1).
+const kept = join(process.env.HOME, '.claude/projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'))
+function keep(x, helper) {
+  const file = helper ? join(kept, session, 'subagents/agent-h1.jsonl') : join(kept, session + '.jsonl')
+  fs.mkdirSync(dirname(file), { recursive: true })
+  fs.appendFileSync(file, JSON.stringify({ uuid: randomUUID(), timestamp: new Date().toISOString(), isSidechain: !!helper, ...x }) + '\n')
+}
+const assistant = (content, unkept) => {
+  const x = row({ type: 'assistant', parent_tool_use_id: helper, message: { role: 'assistant', content: [content] } })
+  if (!unkept) keep({ type: x.type, uuid: x.uuid, message: x.message }, helper)
+  say(x)
+  return x
+}
 async function words(text, slow) {
   const parts = text.match(/[\s\S]{1,9}/g) ?? []
   for (const part of parts) {
@@ -34,9 +46,13 @@ async function words(text, slow) {
   assistant({ type: 'text', text })
 }
 async function tool(name, input, { suggestions, run, free }) {
-  const id = `toolu_${process.pid}_${++n}`
+  const id = `toolu_${randomUUID()}`
   assistant({ type: 'tool_use', id, name, input })
-  const result = (content, more, error) => say(row({ type: 'user', parent_tool_use_id: helper, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(error ? { is_error: true } : {}) }] }, tool_use_result: more ?? content }))
+  const result = (content, more, error) => {
+    const message = { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(error ? { is_error: true } : {}) }] }
+    keep({ type: 'user', message, toolUseResult: more ?? content }, helper)
+    say(row({ type: 'user', parent_tool_use_id: helper, message, tool_use_result: more ?? content }))
+  }
   if (!free?.()) {
     const request_id = randomUUID()
     const answer = new Promise(go => asked.set(request_id, go))
@@ -49,11 +65,23 @@ async function tool(name, input, { suggestions, run, free }) {
       if (u.type === 'addRules') for (const r of u.rules) rules.add(r.ruleContent)
     }
   }
-  try { const [content, more] = await run(input); result(content, more); return content } catch (error) { result(error.message, undefined, true) }
+  try { const [content, more] = await run(input, id); result(content, more); return content } catch (error) { result(error.message, undefined, true) }
 }
-// The command that asks a quiz, once the test has given this session one.
-const quizTool = () => { try { return JSON.parse(fs.readFileSync(join(process.env.HOME, 'quiz-tool.json'), 'utf8')) } catch { /* none */ } }
+// One call to the server its --mcp-config names, started as the real one starts it.
+const servers = arg('--mcp-config') ? JSON.parse(arg('--mcp-config')).mcpServers : {}
+async function marlotte(name, args) {
+  const { command, args: argv, env } = servers.marlotte
+  const server = require('node:child_process').spawn(command, argv, { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'ignore'] })
+  const lines = require('node:readline').createInterface({ input: server.stdout })[Symbol.asyncIterator]()
+  const call = async (id, method, params) => { server.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); return JSON.parse((await lines.next()).value).result }
+  await call(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'own-claude', version: '1' } })
+  const out = await call(2, 'tools/call', { name, arguments: args })
+  server.stdin.end()
+  if (out.isError) throw Error(out.content[0].text)
+  return out.content[0].text
+}
 const EDITS = [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }]
+const voyageIn = t => /Voyage "[^"]*" open, id "([^"]+)"/.exec(t)[1]
 async function edit() {
   const file = resolve('notes.txt')
   await tool('Read', { file_path: file }, { free: () => true, run: () => [fs.readFileSync(file, 'utf8')] })
@@ -71,13 +99,13 @@ async function turn(content) {
   heard.push(t)
   fs.mkdirSync(dirname(memory(session)), { recursive: true })
   fs.writeFileSync(memory(session), JSON.stringify(heard))
-  say(row({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Edit', 'Read', ...(quizTool() ? ['mcp__marlotte__quiz_ask'] : [])], mcp_servers: [], model, permissionMode: mode }))
+  say(row({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Edit', 'Read', ...(servers.marlotte && servers.marlotte.command !== '/usr/bin/false' ? ['mcp__marlotte__quiz_ask', 'mcp__marlotte__quiz_answers'] : [])], mcp_servers: Object.entries(servers).map(([name, s]) => ({ name, status: s.command === '/usr/bin/false' ? 'failed' : 'connected' })), model, permissionMode: mode }))
   if (/^send a helper/.test(t)) {
-    await tool('Agent', { description: 'Change the notes', prompt: 'change notes', subagent_type: 'general-purpose' }, { free: () => true, run: async () => {
-      helper = `toolu_${process.pid}_${n}`
+    await tool('Agent', { description: 'Change the notes', prompt: 'change notes', subagent_type: 'general-purpose' }, { free: () => true, run: async (_, id) => {
+      helper = id
       await edit()
       helper = null
-      return ['Changed']
+      return ['Changed', { agentId: 'h1' }]
     } })
     await words('The helper is done.')
   } else if (/^change notes/.test(t)) {
@@ -92,10 +120,17 @@ async function turn(content) {
     const out = await tool('AskUserQuestion', { questions: [{ question: 'Who gets a reminder?', header: 'Who', multiSelect: false, options: [{ label: 'Everyone', description: 'Anyone with a class' }, { label: 'Only people who ask', description: 'They turn it on' }] }] },
       { run: input => [Object.entries(input.answers).map(([q, a]) => `"${q}"="${a}"`).join()] })
     if (!stopped) await words('You answered ' + (out ?? 'nothing'))
+  } else if (/^look at the Voyages/.test(t)) {
+    await tool('mcp__marlotte__voyages', {}, { free: () => true, run: async () => [await marlotte('voyages', {})] })
+    await words('Those are the Voyages.')
   } else if (/Quiz me on/.test(t)) {
-    const { command, questions } = quizTool(), voyage = /Voyage "[^"]*" open, id "([^"]+)"/.exec(t)[1]
-    await tool('mcp__marlotte__quiz_ask', { voyage, questions }, { free: () => true, run: input => [execFileSync(command[0], [...command.slice(1), JSON.stringify(input)], { encoding: 'utf8' })] })
+    // The questions are the test's own.
+    const input = { voyage: voyageIn(t), questions: JSON.parse(fs.readFileSync(join(process.env.HOME, 'quiz.json'), 'utf8')) }
+    await tool('mcp__marlotte__quiz_ask', input, { free: () => true, run: async () => [await marlotte('quiz_ask', input)] })
     await words('Three things would change the plan.')
+  } else if (/My answers for/.test(t)) {
+    const input = { voyage: voyageIn(t) }, out = await tool('mcp__marlotte__quiz_answers', input, { free: () => true, run: async () => [await marlotte('quiz_answers', input)] })
+    await words(JSON.parse(out).answers.map(a => a.waiting ? 'Still open: ' + a.question : a.choice ? a.choice + (a.words ? ', and you added: ' + a.words : '') : 'In your words: ' + a.words).join('\n\n'))
   } else if (/^list the work/.test(t)) {
     await tool('TodoWrite', { todos: [{ content: 'Read the notes', status: 'completed' }, { content: 'Change them', status: 'in_progress' }, { content: 'Check the result', status: 'pending' }] }, { free: () => true, run: () => ['ok'] })
     await words('That is the list.')
@@ -103,6 +138,7 @@ async function turn(content) {
   else if (/^crash/.test(t)) { process.stderr.write('Something broke inside.\n'); process.exit(3) }
   else if (/^what have I said/.test(t)) await words(heard.map(x => '- ' + x).join('\n'))
   else await words(`You said **${t}**${pictures ? ` with ${pictures} picture` : ''}`)
+  if (stopped) keep({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } })
   say(row(stopped ? { type: 'result', subtype: 'error_during_execution', is_error: true, usage: {} } : { type: 'result', subtype: 'success', is_error: false, result: '', usage: {} }))
 }
 const queue = []
@@ -113,7 +149,11 @@ async function next() {
   for (let m; (m = queue.shift());) {
     stopped = false
     say(row({ type: 'command_lifecycle', command_uuid: m.uuid, state: 'started' }))
-    if (m.message.content === '/context') assistant({ type: 'text', text: '## Context Usage' })
+    if (m.message.content === '/context') {
+      keep({ type: 'user', uuid: m.uuid, message: { role: 'user', content: '<command-name>/context</command-name>\n<command-message>context</command-message>\n<command-args></command-args>' } })
+      const { uuid } = assistant({ type: 'text', text: '## Context Usage' }, true)
+      keep({ type: 'system', subtype: 'local_command', uuid, content: '<local-command-stdout>## Context Usage</local-command-stdout>' })
+    } else keep({ type: 'user', uuid: m.uuid, message: m.message })
     say({ ...row({ type: 'user', message: m.message, parent_tool_use_id: null, isReplay: true }), uuid: m.uuid })
     if (m.message.content === '/context') say(row({ type: 'result', subtype: 'success', is_error: false, result: '', usage: {} }))
     else await turn(m.message.content)

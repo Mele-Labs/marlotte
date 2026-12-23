@@ -6,7 +6,9 @@ const { presenter } = require('./hosted-prompt.cjs')
 const need = ok => { if (!ok) throw Error('Hosting unavailable') }
 const id = (value, prefix) => typeof value === 'string' && value.startsWith(prefix) && /^[A-Za-z0-9_-]{1,64}$/.test(value.slice(prefix.length))
 
-function nativeHosting({ ship, native, show, onInvalidate, beforeResume, beforeClaim }) {
+// `agreed(role, facts)` says whether the owner has already agreed to exactly these facts, for a session
+// of their own (own-role.cjs). Without it every binding is shown and answered here.
+function nativeHosting({ ship, native, show, onInvalidate, beforeResume, beforeClaim, agreed }) {
   need(typeof ship === 'string' && ship && typeof native?.prepare === 'function')
   const sessions = new Map()
   const used = new WeakSet()
@@ -141,10 +143,12 @@ function nativeHosting({ ship, native, show, onInvalidate, beforeResume, beforeC
       const facts = JSON.parse(ticket.display())
       need(facts.ship === ship && facts.preview?.name === state.role &&
         ['provider','harness','label'].every(k => facts.labels?.[k] === state[k]))
-      const result = await dialog.ask(win, { facts, finish(answer) {
+      const finish = answer => {
         submitted = true
         return ticket.answer(expired() ? 'cancel' : answer)
-      } })
+      }
+      const result = agreed?.(state.role, facts) === true ? { answer: 'bind', outcome: await finish('bind') }
+        : await dialog.ask(win, { facts, finish })
       if (result.answer === 'cancel') return 'cancelled'
       if (result.error) return 'refresh'
       if (result.answer === 'bind' && result.outcome === 'Allowed') return 'allowed'
