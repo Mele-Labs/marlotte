@@ -36,6 +36,9 @@ struct Head {
     supersedes: Option<String>,
     #[serde(default)]
     refs: Vec<EvidenceRef>,
+    #[cfg(crew_messaging)]
+    #[serde(default)]
+    ship: Option<String>,
 }
 
 fn body(kind: EntryKind, value: Value) -> Result<Body, EngineError> {
@@ -254,6 +257,8 @@ fn record_at(ctx: &mut Ctx<'_>, mut input: Value, v: u32) -> Result<Recorded, En
             ));
         }
     }
+    #[cfg(crew_messaging)]
+    let ship = ship_of(db, caller, &head)?;
     if let Body::Return(r) = &body {
         if let Some(earlier) = &head.supersedes {
             same_return(db, earlier, r)?;
@@ -286,6 +291,10 @@ fn record_at(ctx: &mut Ctx<'_>, mut input: Value, v: u32) -> Result<Recorded, En
     )
     .internal()?;
     let seq = db.last_insert_rowid() as u64;
+    #[cfg(crew_messaging)]
+    if let Some(ship) = &ship {
+        db.execute("INSERT INTO assignment_ship (assignment, ship) VALUES (?1, ?2)", params![id, ship]).internal()?;
+    }
     let data = VoyageRecordedData {
         entry: id.clone(),
         seq,
@@ -303,6 +312,33 @@ fn record_at(ctx: &mut Ctx<'_>, mut input: Value, v: u32) -> Result<Recorded, En
     let v = if head.kind == EntryKind::Return { 2 } else { 1 };
     ctx.emit_about(VOYAGE_RECORDED, v, Some(&about), &data)?;
     Ok(Recorded { id, seq })
+}
+
+/// The Ship an assignment belongs to, if anything says. A bound role assigns only in its own, and a replacement stays
+/// in the first one's, so no assignment leaves its Ship's rules by naming another.
+#[cfg(crew_messaging)]
+fn ship_of(db: &Connection, caller: &marlotte_engine_api::Caller, head: &Head) -> Result<Option<String>, EngineError> {
+    let mut ship = head.ship.clone();
+    if head.kind != EntryKind::Assignment {
+        return match ship {
+            Some(_) => Err(EngineError::bad_input("ship", "Only an assignment names a Ship.")),
+            None => Ok(None),
+        };
+    }
+    let before: Option<String> = db
+        .query_row("SELECT ship FROM assignment_ship WHERE assignment = ?1", [&head.supersedes], |r| r.get(0))
+        .optional()
+        .internal()?;
+    let own = caller.binding.as_ref().and_then(|_| caller.id.split_once('@')).map(|(_, ship)| ship.to_owned());
+    for known in [before, own].into_iter().flatten() {
+        if *ship.get_or_insert_with(|| known.clone()) != known {
+            return Err(EngineError::refused("other_ship", format!("This assignment belongs to the Ship {known}.")).with("ship", known));
+        }
+    }
+    if let Some(ship) = &ship {
+        crate::registry::slug("ship", ship)?;
+    }
+    Ok(ship)
 }
 
 /// A return that supersedes another changes only its reason: one that names another handback is another return.

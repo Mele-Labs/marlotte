@@ -343,6 +343,19 @@ async fn the_stream_replays_from_a_cursor_in_order_with_stable_ids_then_goes_liv
     running.stop().await;
 }
 
+/// Resolves a report in the crew build, whose sweep leaves open ones alone. The default build has no states.
+#[allow(unexpected_cfgs)]
+fn settle(#[allow(unused_variables)] engine: &Engine, #[allow(unused_variables)] report: u64) {
+    #[cfg(crew_messaging)]
+    {
+        let token = std::fs::read(engine.home().join("private/owner.token")).unwrap();
+        let token_sha256 = marlotte_engine::registry::sha256_hex(&token);
+        let owner = Caller::presenting(marlotte_engine::api::Credential::Owner { token_sha256 }, Some(501));
+        let call = Call::new("reports.resolve", json!({ "report": report, "resolved": true }));
+        assert!(engine.dispatch(call.with_idempotency_key(format!("resolve-{report}")), &owner).ok);
+    }
+}
+
 #[tokio::test]
 async fn a_gap_comes_first_when_retention_cut_the_events_after_the_cursor() {
     let running = Running::start();
@@ -351,6 +364,9 @@ async fn a_gap_comes_first_when_retention_cut_the_events_after_the_cursor() {
     let after_first = running.engine.read_events(None, None).unwrap().next_cursor;
     create(&client).await;
     let after_second = running.engine.read_events(None, None).unwrap().next_cursor;
+
+    settle(&running.engine, 1);
+    settle(&running.engine, 2);
 
     running.clock.advance(time::Duration::days(91));
     // Its sweep expires reports 1 and 2 and removes their report.created events.
