@@ -212,6 +212,8 @@ async function start(root) {
     : pkg.buildPlan?.operator ? await require('./operator.cjs').open(pkg, handle, broadcast)
     : build ? await require('./build.cjs').open(pkg, handle, broadcast)
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
+  // What a session's Marlotte tools ask of the open app (tools-server.cjs).
+  const stopTools = journal?.crew && voyage ? require('./tools-main.cjs').serve(journal, voyage) : undefined
   if (dialogue) {
     try {
       crewHost = await require('./voyage-dialogue-host.cjs').serveDialogue({
@@ -292,6 +294,12 @@ async function start(root) {
   handle('sections-save', (sender, text) => {
     const ok = port.sections.save(text)
     if (ok) for (const v of views) if (v !== sender) v.send('sections-changed', text)
+    return ok
+  })
+  handle('beside', () => port.beside.read())
+  handle('beside-save', (sender, width) => {
+    const ok = port.beside.save(width)
+    if (ok) for (const v of views) if (v !== sender) v.send('beside-changed', width)
     return ok
   })
   handle('draft', () => port.draft.snapshot())
@@ -475,6 +483,7 @@ async function start(root) {
       ]),
     )
   }
+  if (stopTools) app.on('quit', stopTools)
   app.on('before-quit', (e) => {
     e.preventDefault()
     void close([...views], true)

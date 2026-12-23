@@ -225,7 +225,7 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
     picture: async n => (await show(n))?.state === 'ok' ? native.reportPicture(n) : null,
     // What he has not finished writing, of what `ok` accepts.
     drafts(ok) {
-      const file = unsent.open(hostDir, { name: DRAFTS, ok, none: { drafts: {} } })
+      const file = unsent.open(hostDir, { folder: DRAFTS, valid: ok, none: { drafts: {} } })
       let first = true
       return unsaid = {
         read() {

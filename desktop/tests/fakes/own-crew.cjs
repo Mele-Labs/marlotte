@@ -1,0 +1,46 @@
+'use strict'
+// The Engine and the crew role as own-session.cjs is given them, held in memory, so its own tests need
+// no Engine. The real ones run in tests/own-engine.cjs, tests/own-role.cjs and tests/conversation.cjs.
+const { randomUUID } = require('node:crypto')
+const { parts } = require('../../own-engine.cjs')
+
+module.exports = function crew() {
+  const messages = [], keys = new Map(), log = []
+  const me = { messages, log, offline: false, deaf: false, lost: false, says: 'held', asked: 0, seats: 0 }
+  const post = (from, text, id) => {
+    const ids = []
+    for (const [n, body] of parts(text).entries()) {
+      const key = `${id}-${n + 1}`
+      if (!keys.has(key)) {
+        // Whole seconds, as the Engine has them.
+        const m = { message: 'ms_' + randomUUID(), from, body, seq: messages.length + 1, posted_at: new Date().toISOString().replace(/\.\d+/, ''), ...(ids.length ? { reply_to: ids[0] } : {}), states: [{ party: from === 'owner' ? 'role' : 'owner', read_at: null }] }
+        messages.push(m)
+        keys.set(key, m)
+      }
+      ids.push(keys.get(key).message)
+    }
+    return { state: 'posted', thread: 'th_1', messages: ids, seq: keys.get(`${id}-${ids.length}`).seq }
+  }
+  const down = () => me.offline ? { state: 'offline' } : undefined
+  me.engine = {
+    read: async (_, after = 0) => down() ?? { state: 'ok', thread: messages.length ? 'th_1' : null, messages: structuredClone(messages.filter(m => m.seq > after)) },
+    // `deaf`: kept, and the answer never came.
+    tell: async (_, id, text) => { const out = down() ?? post('owner', text, id); return me.deaf ? { state: 'unknown' } : out },
+    answer: async (claim, _, id, text) => down() ?? (me.mute ? { state: 'unknown' } : me.lost ? { state: 'ended' } : me.refuses ? { state: 'refused', code: 'refused' } : post('role', text, id)),
+    seen: async (claim, _, through) => { if (me.unseen) return { state: 'unknown' }; const m = messages.find(m => m.message === through); for (const x of messages) if (x.from === 'owner' && x.seq <= m.seq) x.states[0].read_at = 'now'; return { state: 'ok' } },
+  }
+  me.roles = {
+    stop() {},
+    async take(name, { win, held, keep }) {
+      if (me.offline) return { refused: 'engine' }
+      if (!held || me.lost) {
+        me.asked++
+        if (me.says === 'no') return { refused: 'declined' }
+        keep({ claim: 'cl_' + ++me.seats, request: 'rq_' + me.seats })
+        me.lost = false
+      }
+      return { claim: 'cl_' + me.seats, started: async pid => { log.push('role ' + pid); return pid === null ? 'gone' : me.says }, end: async () => { log.push('end') } }
+    },
+  }
+  return me
+}

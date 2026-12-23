@@ -90,4 +90,10 @@ contextBridge.exposeInMainWorld('development', {
     session: (role, span) => ipc.invoke('deck-session', role, span),
     entry: (role, at) => ipc.invoke('deck-entry', role, at),
   },
+  // How wide the conversation beside a Page is, kept on this Mac.
+  beside: {
+    read: () => ipc.invoke('beside'),
+    save: width => ipc.invoke('beside-save', width),
+    changed: fn => subscribe('beside-changed', fn),
+  },
 })

@@ -222,7 +222,7 @@ function desktop(root, model) {
   }
   const port = open(dir, model, undefined, legacy ? '' : history || 'invalid', first)
   if (!history || port.draft.snapshot().problem) ship = undefined
-  return { ...port, first, history, ship, sections: sections(dir, model) }
+  return { ...port, first, history, ship, sections: apart(dir, 'sections', '', model.arranged), beside: apart(dir, 'beside', undefined, model.besideWidth) }
 }
 // Profile identity. A write-once record named `profile` at the root states
 // the profile's kind and data schema. It is assessed before anything in the
@@ -446,29 +446,29 @@ function attemptIdentity(root, expected, inject, revalidate) {
   return { verdict: a.verdict, identity: a.identity }
 }
 
-// How each Ship's sections are shown (Customize), as one JSON text. It is a file of its own beside the
-// stores, which a build that doesn't know it leaves alone. One that can't be read is set aside, never written over.
-function sections(dir, model) {
-  const file = path.join(dir, 'sections')
-  const mine = (v) => v && Object.keys(v).join() === 'schema,sections' && v.schema === 1 && model.arranged(v.sections)
-  let value = '', aside = false
+// A choice an older build doesn't know would send that build into preferences recovery. So it is a file of
+// its own beside the stores, which such a build leaves alone. One that can't be read is set aside, never
+// written over.
+function apart(dir, name, none, fits) {
+  const file = path.join(dir, name)
+  let value = none, aside = false
   try {
     const kept = read(file)
-    valid(mine(kept))
-    value = kept.sections
+    valid(kept && Object.keys(kept).join() === `schema,${name}` && kept.schema === 1 && fits(kept[name]))
+    value = kept[name]
   } catch (e) {
     aside = e.code !== 'ENOENT'
   }
   return {
     read: () => value,
     save(next) {
-      if (!model.arranged(next)) return false
+      if (!fits(next)) return false
       try {
         directory(dir)
         if (aside) fs.renameSync(file, `${file}-unread-${Date.now()}`)
         aside = false
         fs.rmSync(path.join(dir, 'pending'), { force: true })
-        write(dir, 'sections', { schema: 1, sections: next })
+        write(dir, name, { schema: 1, [name]: next })
         value = next
         return true
       } catch {

@@ -4,38 +4,49 @@
 // hooks and permission rules, in a project they picked. Marlotte takes nothing away and adds no question
 // of its own (docs/DECISIONS.md, "First mate can do everything a Claude Code session can").
 //
-// It holds no crew role in the Engine, so it needs no claim, and it has no Engine authority. The one
-// rule passed to Claude Code keeps its file tools off the Engine's owner key, which is how the Engine
-// tells the owner from crew (A-011).
+// It holds its crew role in the Engine under a binding of its own (own-role.cjs), so what it says and
+// does there is recorded as that role's. That adds an identity and takes nothing away. The one rule
+// passed to Claude Code keeps its file tools off the Engine's owner key, which is how the Engine tells
+// the owner from crew (A-011).
 //
 // A hosted crew child is a different thing with a different launch: crew-supervisor.cjs.
 //
-// Kept in the host folder: <role>.conversation.json, with what was said and done, and which session,
-// project and folder it belongs to. Claude Code keeps its own record too, and that is what a session
-// resumes from. When it can't, the new session is told the earlier conversation.
+// What is said is the Engine's (own-engine.cjs): the owner's words are kept there before Claude Code is
+// given them, and each reply as soon as it is whole. What was done is in Claude Code's own record
+// (own-transcript.cjs). <role>.own.json, in the host folder, holds only what to go back to: the session,
+// its project, folder and mode, which claim holds the role, and until the Engine is known to have them, a
+// reply or the owner's words.
 const fs = require('node:fs')
 const os = require('node:os')
 const { join, isAbsolute, basename } = require('node:path')
-const { randomUUID } = require('node:crypto')
+const { randomUUID, createHash } = require('node:crypto')
 const { spawn, execFile } = require('node:child_process')
 const records = require('./private-files.cjs')
+const drafts = require('./voyage-drafts.cjs')
 const { instructions } = require('./goal.cjs')
+const { said, heard } = require('./own-engine.cjs')
+const { transcript } = require('./own-transcript.cjs')
 
 const NAME = /^[a-z][a-z0-9-]{0,63}$/
 // Who can be written to before anyone has added them to the Ship.
 const TITLES = { 'first-mate': 'First mate', engineer: 'Engineer' }
 const MODES = ['default', 'acceptEdits', 'plan', 'auto']
-// A conversation longer than this moves its older half to a file beside it, and says so.
-const KEPT = { items: 2000, bytes: 16 * 1024 * 1024 }
 const SHOWN = 20_000 // characters of one command's output, or of one change
 const RECALL = 120 * 1024
+const AGAIN = 15_000 // before a reply the Engine didn't keep is offered to it again
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+const wait = ms => new Promise(go => setTimeout(go, ms).unref())
+// What Claude Code is told a message is, from what the Engine calls it, so that its record says which
+// message it had.
+const digest = words => createHash('sha256').update(words).digest('hex')
+const uuidOf = message => digest(message).replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/, '$1-$2-4$3-a$4-$5')
 const need = (ok, why = 'Unavailable') => { if (!ok) throw Error(why) }
 const cut = s => s.length > SHOWN ? s.slice(0, SHOWN) + `\n… ${s.length - SHOWN} more characters` : s
 
 // The conversation before this session, newest kept when it is too long for one message.
 function recall(thread, title) {
   // Never what came before the owner asked for a new session.
-  const said = thread.slice(thread.findLastIndex(i => i.event === 'new') + 1).filter(i => ['you', 'role'].includes(i.kind) && !i.queued && !i.unsent && !i.writing)
+  const said = thread.slice(thread.findLastIndex(i => i.event === 'new') + 1).filter(i => ['you', 'role'].includes(i.kind) && i.text && !i.sending && !i.queued && !i.unsent && !i.stuck && !i.writing)
   const lines = []
   let size = 0
   for (const i of said.toReversed()) {
@@ -81,7 +92,8 @@ function always(suggestions) {
 }
 
 // cfg: dir, ship, program ('claude', or the path of a stand-in), key (the folder with the owner key).
-// o.pick(win) resolves to a folder or undefined.
+// o.pick(win) resolves to a folder or undefined. o.engine is own-engine.cjs and o.roles own-role.cjs.
+// o.tools(claim) is the entry for Marlotte's own tools under that claim's binding.
 function open(cfg, o) {
   need(isAbsolute(cfg.dir) && isAbsolute(cfg.key) && (cfg.program === 'claude' || isAbsolute(cfg.program)))
   const sample = cfg.program !== 'claude'
@@ -90,7 +102,7 @@ function open(cfg, o) {
   const git = (dir, ...args) => new Promise(resolve => execFile('/usr/bin/git', ['-C', dir, ...args],
     { timeout: 10_000, maxBuffer: 64 * 1024 * 1024, encoding: 'utf8' }, (error, out) => resolve(error ? undefined : out)))
   const roles = new Map()
-  const file = (name, ext) => join(cfg.dir, `${name}.${ext}`)
+  const file = name => join(cfg.dir, name + '.own.json')
   const shared = join(cfg.dir, 'own-project.json')
   let env, closed = false, revision = 0, painting
 
@@ -99,29 +111,17 @@ function open(cfg, o) {
 
   // ---- What was said and done ----
   function push(r, item) {
-    const line = { id: randomUUID(), at: now().toISOString(), ...item }
+    const line = Object.assign(item, { id: item.id ?? randomUUID(), at: item.at ?? now().toISOString() })
     // What is still waiting to be read stays last.
-    const waits = line.queued ? -1 : r.thread.findIndex(i => i.queued)
+    const waits = r.thread.findIndex(i => i.sending || (i.queued && !line.queued))
     r.thread.splice(waits < 0 ? r.thread.length : waits, 0, line)
     return touch(r, line)
   }
-  const event = (r, event, more) => push(r, { kind: 'event', event, ...more })
-  function shelve(r) {
-    const sizes = r.thread.map(i => Buffer.byteLength(JSON.stringify(i)))
-    let items = sizes.length, bytes = sizes.reduce((a, b) => a + b, 0), n = 0
-    if (items <= KEPT.items && bytes <= KEPT.bytes) return
-    while (n < sizes.length - 1 && !r.thread[n].queued && (items > KEPT.items / 2 || bytes > KEPT.bytes / 2)) { bytes -= sizes[n++]; items-- }
-    for (const { rev, ...i } of r.thread.slice(0, n)) if (i.event !== 'shelved') records.append(file(r.name, 'conversation-earlier.jsonl'), i)
-    r.thread.splice(0, n)
-    r.thread.unshift(touch(r, { id: randomUUID(), at: now().toISOString(), kind: 'event', event: 'shelved' }))
-  }
+  const event = (r, event, more) => push(r, { ...more, kind: 'event', event })
   function save(r) {
     try {
-      // An earlier file that couldn't be read or moved is never written over.
-      need(!r.sealed)
-      shelve(r)
-      records.writeJson(file(r.name, 'conversation.json'), { version: 1, at: now().getTime(), project: r.project, folder: r.folder, tree: r.tree, session: r.session, mode: r.asked.mode, model: r.asked.model,
-        thread: r.thread.filter(i => !i.writing).map(({ rev, queued, images, ...i }) => ({ ...i, ...(images ? { pictures: images.length } : {}), ...(queued ? { unsent: true } : {}) })) })
+      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late } = r
+      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, held, readying, renewed, owed, late })
       r.unsaved = false
     } catch {
       if (!r.unsaved) { r.unsaved = true; event(r, 'unsaved') }
@@ -130,31 +130,200 @@ function open(cfg, o) {
   function role(name) {
     let r = roles.get(name)
     if (r) return r
-    r = { name, title: TITLES[name] ?? name, thread: [], rev: 0, state: 'off', since: now().toISOString(), asked: {}, waiting: new Map(), calls: new Map(), tasks: new Map() }
+    r = { name, title: TITLES[name] ?? name, thread: [], rev: 0, state: 'off', since: now().toISOString(), asked: {}, waiting: new Map(), calls: new Map(), tasks: new Map(), known: new Set(), heads: new Map(), owed: [], going: new Set(), late: {}, line: Promise.resolve() }
     roles.set(name, r)
-    const path = file(name, 'conversation.json')
     let kept
-    try { kept = records.readJson(path) } catch (error) { if (error.code === 'ENOENT') kept = null }
-    if (kept?.version === 1 && Array.isArray(kept.thread)) {
-      const str = v => typeof v === 'string' ? v : undefined
-      Object.assign(r, { project: str(kept.project), folder: str(kept.folder), tree: /^[a-z0-9-]+$/.test(kept.tree) ? kept.tree : undefined, session: str(kept.session), asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model) } })
-      for (const i of kept.thread) if (i && typeof i.kind === 'string') {
-        // Nothing runs or waits from before this opening.
-        if (i.ask?.state === 'waiting') i.ask.state = 'withdrawn'
-        delete i.running
-        touch(r, i)
-        i.id ??= randomUUID()
-        r.thread.push(i)
-      }
-      if (r.thread.length && !r.session) r.recall = true
-    } else if (kept !== null) {
-      // Set aside and never written over: it may be all that is left of what was said.
-      try { fs.renameSync(path, file(name, `conversation-unread-${now().getTime()}.json`)) } catch { r.sealed = true }
-      event(r, 'unread')
+    try { kept = records.readJson(file(name)) } catch { /* nothing to go back to */ }
+    if (kept?.version === 1) {
+      const str = v => typeof v === 'string' ? v : undefined, { held, renewed } = kept
+      Object.assign(r, { project: str(kept.project), folder: str(kept.folder), tree: /^[a-z0-9-]+$/.test(kept.tree) ? kept.tree : undefined, direct: kept.direct === true, session: str(kept.session), asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model) },
+        held: /^cl_\w+$/.test(held?.claim) && /^rq_\w+$/.test(held.request) ? { claim: held.claim, request: held.request } : undefined,
+        readying: kept.readying === true,
+        owed: (Array.isArray(kept.owed) ? kept.owed : []).filter(o => o?.who === 'role' && UUID.test(o.id) && typeof o.text === 'string' && !Number.isNaN(Date.parse(o.at))),
+        late: Object.fromEntries(Object.entries(kept.late ?? {}).filter(([id, at]) => /^ms_[\w-]+$/.test(id) && !Number.isNaN(Date.parse(at)))),
+        renewed: Number.isSafeInteger(renewed?.after) && str(renewed.at) ? { at: renewed.at, after: renewed.after } : undefined })
     }
+    r.recall = !r.session
     if (!r.project) try { r.project = records.readJson(shared).project } catch { /* none picked yet */ }
+    void gather(r)
     return r
   }
+
+  // ---- The message box ----
+  // One record for each crew member (voyage-drafts.cjs), and the only place that knows whether words were sent:
+  // in the box they weren't, and in `sent` the owner has pressed. So nothing is in both, wherever the app stops.
+  const store = drafts.open(cfg.dir, drafts.conversations), shots = drafts.pictures(cfg.dir)
+  let boxes = {}, unread = false, shut = false
+  try { boxes = store.read() } catch { unread = true; shut = !store.aside() }
+  const named = all => new Set(Object.values(all).flatMap(b => [b, ...(b.sent ?? [])]).flatMap(x => x.pictures ?? []).map(p => p.file))
+  if (!store.spoiled) shots.sweep(named(boxes))
+  const box = r => boxes[r.name] ?? { text: '' }
+  const sent = r => box(r).sent ?? []
+  // Presses the Engine isn't known to have.
+  const owing = r => sent(r).filter(p => !p.kept)
+  // True once it is on disk. What has happened since a press is true whether or not it could be written: the
+  // key is on disk already, so asking about it again finds it.
+  function put(r, next, happened) {
+    const all = { ...boxes, [r.name]: next }, ok = !shut && store.keep(all)
+    if (!ok && !happened) return false
+    const left = named(all)
+    if (ok) for (const file of named(boxes)) if (file && !left.has(file)) shots.drop(file)
+    boxes = all
+    return ok
+  }
+  const change = (r, id, fn) => put(r, { ...box(r), sent: sent(r).flatMap(p => p.id === id ? fn(p) ?? [] : [p]) }, true)
+  // Its pictures as they are shown, and the names of any that weren't kept.
+  function shotsOf(press) {
+    const all = (press?.pictures ?? []).map(p => ({ name: p.name, src: p.file && shots.read(p.file) })), missing = all.filter(p => !p.src).map(p => p.name)
+    return { ...(all.length > missing.length ? { images: all.filter(p => p.src).map(p => p.src) } : {}), ...(missing.length ? { missing } : {}) }
+  }
+  // Those Claude Code has had since need no picture kept.
+  function prune(r) {
+    const waits = new Set(r.thread.filter(i => i.unsent || i.queued).map(i => i.id))
+    for (const p of sent(r)) if (p.kept && !waits.has(p.kept)) change(r, p.id, () => undefined)
+  }
+
+  // ---- What the Engine keeps ----
+  // `owed` is what a crew member said and the Engine isn't known to have: it is written down before the Engine
+  // is asked, and goes again under the same key until the Engine answers. A press of Send is the same, in the
+  // box's record. So the Engine decides, once, what was said, and each press is a message of its own, with a
+  // key of its own, whatever its words.
+  // `late` is when a message was really said, for one the Engine was given afterwards.
+  function owe(r, more) { r.owed.push(more); save(r) }
+  function paid(r, o) { r.owed = r.owed.filter(x => x !== o); save(r) }
+  // A press as a line of the conversation: on its way, or not gone and there to send again or remove.
+  const line = ({ id, at, text, pictures, about }) => ({ id, at, kind: 'you', text: text.trim(), ...(pictures ? { pictures: pictures.map(p => p.name) } : {}), ...(about ? { about } : {}) })
+  const stuck = press => ({ ...line(press), stuck: press.asked ? 'unsure' : 'not-sent' })
+  function unstick(r, press) { r.thread = r.thread.filter(i => i.id !== press.id); r.rev = ++revision; changed() }
+  // Asks the Engine to keep one press, or whether it did. Only in the line.
+  async function tell(r, press) {
+    const before = press.asked
+    if (!before) change(r, press.id, p => ({ ...p, asked: true }))
+    const out = await o.engine.tell(r.name, press.id, said(press.text, { about: press.about, pictures: press.pictures?.map(p => p.name) }))
+    if (out.state === 'posted') {
+      unstick(r, press)
+      change(r, press.id, ({ asked, ...p }) => p.pictures ? { ...p, kept: uuidOf(out.messages[0]) } : undefined)
+    }
+    else if (out.state !== 'unknown' && !before) change(r, press.id, ({ asked, ...p }) => p)
+    return out
+  }
+  // One thing at a time for each role, so messages are kept in the order they were said.
+  const inLine = (r, fn) => r.line = r.line.then(fn).catch(error => { console.error('Conversation not read or kept:', error.message); return { state: 'unknown' } })
+  // What was said since the last look, by anyone. The first look also finds what was done.
+  const gather = r => inLine(r, async () => {
+    // A press whose answer nobody saw is there, or goes there now, under its own key.
+    for (const press of owing(r).filter(p => p.asked)) await tell(r, press)
+    const out = await o.engine.read(r.name, r.through)
+    const none = out.state === 'refused' && out.code === 'not_found' // the Ship has no such role yet
+    r.unheard = out.state !== 'ok' && !none
+    r.rev = ++revision
+    changed()
+    if (r.unheard) return false
+    r.words ??= out.thread ?? undefined
+    const items = none ? [] : hear(r, out.messages)
+    r.through = out.messages?.at(-1)?.seq ?? r.through
+    if (r.whole) { for (const i of items) push(r, i) } else {
+      if (r.session) env ??= await terminalEnv({ ...process.env, HOME: home })
+      r.whole = true
+      r.thread.unshift(...weave(r, items).map(i => touch(r, i)))
+      prune(r)
+      // Before anything new is said.
+      for (const i of r.thread) if (i.unrecorded) void record(r, i)
+    }
+    return true
+  })
+  // Messages as lines of the conversation. A later part of long words joins the first.
+  function hear(r, messages) {
+    const items = [], met = new Set()
+    for (const m of messages) {
+      if (r.known.has(m.message)) continue
+      r.known.add(m.message)
+      const yours = m.from === 'owner', unread = yours && m.states.some(s => s.party !== 'owner' && !s.read_at)
+      let head = r.heads.get(m.reply_to)
+      if (head?.from === m.from) { head.body += m.body; head.item.last = m.message; if (unread) head.item.unsent = true } else {
+        head = { from: m.from, body: m.body, item: { id: yours ? uuidOf(m.message) : m.message, last: m.message, seq: m.seq, at: r.late[m.message] ?? m.posted_at, kind: yours ? 'you' : 'role', ...(unread ? { unsent: true } : {}) } }
+        r.heads.set(m.message, head)
+        items.push(head.item)
+      }
+      met.add(head)
+    }
+    for (const { from, body, item } of met) { Object.assign(item, from === 'owner' ? heard(body) : { text: body }); if (item.unsent && item.pictures && !item.images) Object.assign(item, shotsOf(sent(r).find(p => p.kept === item.id) ?? { pictures: item.pictures.map(name => ({ name })) })); if (r.thread.includes(item)) touch(r, item) }
+    return items
+  }
+  // What was said, with what this session did between, in the order Claude Code has it.
+  function weave(r, items) {
+    const { rows, helper } = r.session ? transcript(env?.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), r.session) : { rows: [] }
+    const yours = items.filter(i => i.kind === 'you'), theirs = items.filter(i => i.kind === 'role'), owed = new Map(r.owed.map(({ id, text, at }) => [id, { id, at, kind: 'role', text, unrecorded: true }])), out = [...items, ...owed.values(), ...owing(r).filter(p => !r.going.has(p.id)).map(p => ({ ...stuck(p), ...shotsOf(p) }))], tools = new Map()
+    // Rows can share a time. Their order in the record decides then.
+    const turn = new Map(), stand = (row, i) => { i.at = row.timestamp; turn.set(i, turn.size + 1) }
+    const add = (row, item) => { const i = { id: randomUUID(), ...item }; stand(row, i); out.push(i); return i }
+    const next = (list, test) => { const n = list.findIndex(test); return n < 0 ? undefined : list.splice(0, n + 1).at(-1) }
+    const whole = new Set(rows.flatMap(x => x.type === 'assistant' ? x.message.content.map(b => b.text?.trim()) : []))
+    let mine = false
+    function each(row, parent) {
+      if (row.type === 'system' && row.subtype === 'compact_boundary') return add(row, { kind: 'event', event: 'compacted' })
+      const { content } = row.message ?? row, blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : []
+      const words = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
+      if (row.type === 'system' && row.subtype === 'local_command') {
+        const text = printed(words), i = text && next(theirs, i => i.text === text)
+        if (i) stand(row, i)
+        else if (text) add(row, { kind: 'note', text: cut(text) })
+      } else if (row.type === 'assistant') for (const b of blocks) {
+        if (b.type === 'tool_use') tools.set(b.id, add(row, { kind: 'tool', use: b.id, name: b.name, input: bounded(b.input), ...(parent ? { parent } : {}) }))
+        else if (b.type === 'text' && b.text.trim() && !parent) {
+          const i = owed.get(row.uuid) ?? next(theirs, i => i.text === b.text.trim())
+          if (i) stand(row, i)
+          else if (mine) add(row, { id: row.uuid, kind: 'role', text: b.text.trim(), unrecorded: true })
+        }
+      } else if (row.type === 'user' && blocks.some(b => b.type === 'tool_result')) {
+        for (const b of blocks) if (tools.has(b.tool_use_id)) outcome(r, tools.get(b.tool_use_id), b, row.toolUseResult)
+        const by = row.toolUseResult?.agentId
+        if (by) for (const x of helper(by)) each(x, blocks[0].tool_use_id)
+      } else if (row.type === 'user' && !parent && !row.isMeta && !row.origin) {
+        if (/^\[Request interrupted/.test(words)) {
+          // The reply it cut short is only in the Engine.
+          if (theirs.length && !whole.has(theirs[0].text)) stand(row, theirs.shift())
+          return add(row, { kind: 'event', event: 'cut' })
+        }
+        const n = yours.findIndex(i => i.id === row.uuid), had = yours.splice(0, n + 1)
+        mine = n >= 0
+        if (mine) stand(row, had.at(-1))
+        // One it hadn't had went with the next, except with a command, which nothing goes with.
+        for (const i of /^<command-name>/.test(words) ? had.slice(-1) : had) delete i.unsent
+      }
+    }
+    for (const row of rows) each(row)
+    if (r.renewed) {
+      // The Engine's times are whole seconds.
+      for (const i of items) if (i.seq > r.renewed.after && !r.late[i.id] && Date.parse(i.at) < Date.parse(r.renewed.at)) i.at = r.renewed.at
+      out.unshift({ id: randomUUID(), at: r.renewed.at, kind: 'event', event: 'new' })
+    }
+    return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || (turn.get(a) ?? 0) - (turn.get(b) ?? 0))
+  }
+  function keep(r, { thread, messages, seq }) { r.words = thread; r.last = seq; for (const id of messages) r.known.add(id) }
+  // Someone else was given the role, or the owner released it.
+  function lose(r, claim, { state }) { if (state === 'ended' && !r.lost && r.held?.claim === claim) { r.lost = true; r.trouble = { why: 'lost' }; r.rev = ++revision; changed() } }
+  // A reply is kept under First mate's own name, once: its key is the id Claude Code gave it.
+  const record = (r, i) => (r.owed.some(o => o.id === i.id) || owe(r, { who: 'role', id: i.id, text: i.text, at: i.at }), inLine(r, async () => {
+    const owed = r.owed.find(o => o.id === i.id)
+    if (!owed) return
+    const claim = r.held?.claim
+    const out = claim && r.words ? await o.engine.answer(claim, r.words, i.id, i.text).catch(() => ({ state: 'unknown' })) : { state: 'offline' }
+    if (out.state === 'posted') {
+      const read = r.thread.findIndex(x => x !== i && x.kind === 'role' && out.messages.includes(x.last))
+      if (read >= 0) { r.thread.splice(read, 1); r.rev = ++revision } // it was there after all
+      keep(r, out)
+      if (i.unrecorded) { r.late[out.messages[0]] = i.at; delete i.unrecorded; touch(r, i) }
+      paid(r, owed)
+      return
+    }
+    // Never left looking recorded. One the Engine won't take is offered again with the owner's next message.
+    const why = out.state === 'refused' ? 'refused' : true
+    if (i.unrecorded !== why) { i.unrecorded = why; touch(r, i) }
+    lose(r, claim, out)
+    if (out.state === 'refused' || closed) return
+    r.again ??= setTimeout(() => { r.again = undefined; for (const x of r.thread) if (x.unrecorded) void record(r, x) }, o.again ?? AGAIN).unref()
+  }))
 
   // ---- The program ----
   const working = r => ['working', 'waiting'].includes(r.state)
@@ -168,8 +337,14 @@ function open(cfg, o) {
       write(r, { type: 'control_request', request_id: id, request })
     })
   }
-  const start = r => r.starting ??= begin(r).finally(() => { r.starting = undefined })
-  async function begin(r) {
+  async function start(r, win) {
+    // One that began by itself can ask nothing, so a press waits for it and then asks.
+    if (win && r.starting && !r.asks) await r.starting.catch(() => {})
+    if (!r.starting) { r.asks = !!win; r.starting = begin(r, win).finally(() => { r.starting = undefined }) }
+    return r.starting
+  }
+  // `win` is where the owner pressed, and the only place they can be asked anything.
+  async function begin(r, win) {
     if (r.child) return true
     need(!closed && r.project)
     state(r, 'starting')
@@ -180,18 +355,29 @@ function open(cfg, o) {
     env ??= await terminalEnv({ ...process.env, HOME: home })
     const program = sample ? cfg.program : onPath(env, home)
     if (!program) { env = undefined; return failed('no-claude') }
-    // A new session works in its own copy of a git project, as Claude Code's desktop app does.
-    const tree = !r.session && await git(r.project, 'rev-parse', '--verify', 'HEAD') !== undefined
+    // A new session works in its own copy of a git project, as Claude Code's desktop app does, unless the
+    // owner chose the project itself. Marlotte never removes a copy: what is in it is work.
+    r.git = await git(r.project, 'rev-parse', '--verify', 'HEAD') !== undefined
+    const tree = !r.session && r.git && !r.direct
     // One copy until a session of its own is asked for: opened and never used, or lost by Claude Code, it
     // is the same copy next time.
     if (tree && !r.tree) { r.tree = `${r.name}-${randomUUID().slice(0, 8)}`; save(r) }
+    const seat = await o.roles.take(r.name, { win, held: r.held, keep: held => { r.held = held; save(r) }, readying: r.readying, mark: on => { r.readying = on || undefined; save(r) } })
+    if (seat.refused) return failed(seat.refused)
+    // A reply offered under the claim before this one may have said so meanwhile.
+    r.lost = r.toolless = false
+    r.trouble = undefined
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages',
       '--permission-prompt-tool', 'stdio', '--append-system-prompt', instructions(r.name, r.title),
       '--settings', JSON.stringify({ permissions: { deny: ['Read', 'Edit'].map(tool => `${tool}(/${cfg.key}/**)`) } }),
       ...(r.session ? ['--resume', r.session] : tree ? ['--worktree', r.tree] : []),
+      // Beside the owner's own servers, never instead of them.
+      ...(o.tools ? ['--mcp-config', JSON.stringify(o.tools(seat.claim))] : []),
       ...(r.asked.mode ? ['--permission-mode', r.asked.mode] : []), ...(r.asked.model ? ['--model', r.asked.model] : [])]
-    if (closed) return false
-    const child = r.child = spawn(program, args, { cwd: r.session ? r.folder : r.project, env, stdio: ['pipe', 'pipe', 'pipe'] })
+    // It waits for a word on its fourth pipe, so nothing of Claude Code runs before the session holds its
+    // role. If the app is gone by then the pipe closes, and it ends instead.
+    const child = r.child = spawn('/bin/sh', ['-c', 'read -r _ <&3 || exit 0; exec 3<&-; exec "$@"', 'sh', program, ...args], { cwd: r.session ? r.folder : r.project, env, detached: true, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] })
+    child.stdio[3].on('error', () => {})
     const resumed = !!r.session
     let said = ''
     child.stdin.on('error', () => {})
@@ -199,14 +385,28 @@ function open(cfg, o) {
     // Its last lines are read before its end is.
     const end = Promise.withResolvers()
     r.ended = end.promise
-    child.once('error', error => { said += error.message; end.resolve(ended(r, child, said)) })
-    child.once('close', () => end.resolve(ended(r, child, said)))
+    const over = async () => {
+      await seat.end().catch(error => console.error('Crew role not settled:', error.message))
+      end.resolve(ended(r, child, said))
+    }
+    child.once('error', error => { said += error.message; if (!child.pid) void over() })
+    child.once('close', () => void over())
+    // What it left running would hold its output open.
+    child.once('exit', () => void seat.end().catch(() => {}))
     require('node:readline').createInterface({ input: child.stdout }).on('line', line => {
       if (r.child !== child) return
       let row
       try { row = JSON.parse(line) } catch { return }
       try { read(r, row) } catch (error) { console.error('Claude Code line not read:', row?.type, error.message) }
     })
+    const role = await seat.started(child.pid ?? null).catch(() => 'role')
+    if (role !== 'held' || closed) {
+      r.leaving = role !== 'gone'
+      child.stdio[3].destroy()
+      await r.ended
+      return role === 'gone' || closed ? false : failed(role)
+    }
+    child.stdio[3].end('go\n')
     try {
       const about = await control(r, { subtype: 'initialize' })
       r.modes = [...new Set([...MODES, about.current_permission_mode].filter(Boolean))]
@@ -222,7 +422,7 @@ function open(cfg, o) {
       if (resumed && /No conversation found/i.test(said) && !closed) {
         r.session = r.folder = undefined
         r.recall = true
-        return begin(r)
+        return begin(r, win)
       }
       return false
     }
@@ -234,7 +434,7 @@ function open(cfg, o) {
     r.calls.clear()
     const was = r.state, meant = r.leaving || closed
     settle(r)
-    for (const i of r.thread) if (i.queued) { delete i.queued; i.unsent = true; touch(r, i) }
+    for (const i of r.thread) if (i.queued) { delete i.queued; delete i.missed; i.unsent = true; touch(r, i) }
     if (!meant) {
       r.trouble = { why: was === 'starting' ? 'didnt-start' : 'ended', said: said.trim().split('\n').slice(-6).join('\n').slice(-600) }
     } else if (working({ state: was })) event(r, 'cut')
@@ -251,7 +451,8 @@ function open(cfg, o) {
     for (const i of r.thread) {
       if (!i.running && !i.writing && i.ask?.state !== 'waiting') continue
       delete i.running
-      delete i.writing
+      // Cut short, it is still what was said. Claude Code keeps no record of it.
+      if (i.writing) { delete i.writing; i.text = i.text.trim(); void record(r, i) }
       if (i.ask?.state === 'waiting') i.ask.state = 'withdrawn'
       touch(r, i)
     }
@@ -307,6 +508,8 @@ function open(cfg, o) {
       }
       if (row.permissionMode) r.mode = row.permissionMode
       r.using = row.model
+      const tools = o.tools && row.mcp_servers?.find(s => s.name === 'marlotte')
+      if (o.tools && !r.toolless && !['connected', 'pending'].includes(tools?.status)) { r.toolless = true; event(r, 'no-tools') }
       state(r, 'working')
     } else if (row.subtype === 'status' && row.permissionMode) {
       r.mode = row.permissionMode
@@ -329,7 +532,7 @@ function open(cfg, o) {
     const parent = row.parent_tool_use_id
     if (!parent) { const i = r.thread.findIndex(i => i.writing); if (i >= 0 && row.message?.content?.some(b => b.type === 'text')) { r.thread.splice(i, 1); r.rev = ++revision } }
     for (const b of row.message?.content ?? []) {
-      if (b.type === 'text' && b.text.trim() && !parent) push(r, { kind: 'role', text: b.text })
+      if (b.type === 'text' && b.text.trim() && !parent) void record(r, push(r, { id: row.uuid, kind: 'role', text: b.text.trim() }))
       if (b.type === 'tool_use') tool(r, b, parent)
     }
   }
@@ -339,17 +542,21 @@ function open(cfg, o) {
     if (!i) return false
     r.thread.splice(r.thread.indexOf(i), 1)
     delete i.queued
-    const waits = r.thread.findIndex(x => x.queued)
+    for (const x of i.missed ?? []) { delete x.unsent; touch(r, x) }
+    prune(r)
+    delete i.missed
+    const waits = r.thread.findIndex(x => x.queued || x.sending)
     r.thread.splice(waits < 0 ? r.thread.length : waits, 0, i)
     touch(r, i)
-    save(r)
+    void inLine(r, async () => { const { claim } = r.held; lose(r, claim, await o.engine.seen(claim, r.words, i.last)) })
     return true
   }
+  const printed = text => /<local-command-std(?:out|err)>([\s\S]*?)<\/local-command-std/.exec(text)?.[1].trim()
   function returned(r, row) {
     const { content } = row.message ?? {}
     if (row.isReplay) {
       if (taken(r, row.uuid)) return
-      const out = typeof content === 'string' && /<local-command-std(?:out|err)>([\s\S]*?)<\/local-command-std/.exec(content)?.[1].trim()
+      const out = typeof content === 'string' && printed(content)
       if (out && row.local_command_run?.command !== 'model') push(r, { kind: 'note', text: cut(out) })
       return
     }
@@ -357,15 +564,20 @@ function open(cfg, o) {
     for (const b of content) {
       const i = b.type === 'tool_result' && toolItem(r, b.tool_use_id)
       if (!i) continue
-      delete i.running
-      if (b.is_error) i.error = true
-      i.output = cut(typeof b.content === 'string' ? b.content : (b.content ?? []).map(x => x.type === 'text' ? x.text : `[${x.type}]`).join('\n'))
-      const more = row.tool_use_result
-      if (Array.isArray(more?.structuredPatch) && more.structuredPatch.length) i.patch = cut(more.structuredPatch.map(h => `@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@\n${h.lines.join('\n')}`).join('\n'))
-      if (i.name === 'TaskCreate' && more?.task?.id) r.tasks.set(String(more.task.id), i.input.subject)
-      if (i.name === 'TaskUpdate') i.about = r.tasks.get(String(i.input.taskId))
+      outcome(r, i, b, row.tool_use_result)
       touch(r, i)
+      // It saved a Page, so one that is open shows it now.
+      if (!i.error && /^mcp__marlotte__page_(save|make)$/.test(i.name)) o.pagesChanged?.(/"page":"([^"]+)"/.exec(i.output)?.[1])
     }
+  }
+  function outcome(r, i, b, more) {
+    delete i.running
+    if (b.is_error) i.error = true
+    i.output = cut(typeof b.content === 'string' ? b.content : (b.content ?? []).map(x => x.type === 'text' ? x.text : `[${x.type}]`).join('\n'))
+    if (Array.isArray(more?.structuredPatch) && more.structuredPatch.length) i.patch = cut(more.structuredPatch.map(h => `@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@\n${h.lines.join('\n')}`).join('\n'))
+    if (i.name === 'AskUserQuestion' && more?.answers) i.answers = more.answers
+    if (i.name === 'TaskCreate' && more?.task?.id) r.tasks.set(String(more.task.id), i.input.subject)
+    if (i.name === 'TaskUpdate') i.about = r.tasks.get(String(i.input.taskId))
   }
   function finished(r, row) {
     const cutting = r.cutting
@@ -376,7 +588,7 @@ function open(cfg, o) {
       event(r, /\/login\b|authentication|OAuth/i.test(words) ? 'signed-out' : 'failed', words ? { text: words.slice(0, 600) } : {})
     }
     state(r, 'idle')
-    save(r)
+    void gather(r)
   }
 
   // ---- What it asks ----
@@ -421,29 +633,104 @@ function open(cfg, o) {
   }
 
   // ---- What the owner does ----
-  const KINDS = ['Mission', 'Voyage', 'Page', 'Decision']
-  async function send(r, { text = '', images = [], about }) {
-    need(typeof text === 'string' && text.length <= 1_000_000 && text.isWellFormed() && Array.isArray(images) && images.length <= 20 && (text.trim() || images.length))
-    need(about === undefined || (KINDS.includes(about?.kind) && [about.id, about.name].every(s => typeof s === 'string' && s && s.length <= 500)))
-    const pictures = images.map(url => {
-      const m = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/.exec(url)
-      need(m && m[2].length < 14_000_000)
-      return { type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } }
-    })
+  const KINDS = ['Mission', 'Voyage', 'Page', 'Decision', 'Result']
+  const fits = about => KINDS.includes(about?.kind) && [about.id, about.name].every(s => typeof s === 'string' && s && s.length <= 500)
+  const block = url => {
+    need(drafts.picture(url))
+    const [, type, data] = /^data:([^;]+);base64,(.+)$/.exec(url)
+    return { type: 'image', source: { type: 'base64', media_type: type, data } }
+  }
+  const same = about => about ? { about: { kind: about.kind, id: about.id, name: about.name } } : {}
+  // What is in the box as the record has it. A picture is {name, file}, or {name, src} when it couldn't be kept.
+  function written(text, pictures, about) {
+    need(typeof text === 'string' && text.length <= 1_000_000 && text.isWellFormed() && Array.isArray(pictures) && pictures.length <= 20)
+    need(pictures.every(p => p && typeof p.name === 'string' && p.name.length < 300) && (about === undefined || fits(about)))
+    return { text, ...(pictures.length ? { pictures: pictures.map(({ name, file }) => ({ name, ...(file ? { file } : {}) })) } : {}), ...same(about) }
+  }
+  // The press. One write takes it out of the box, and from there it goes, or says that it didn't. `apart` is
+  // words that were never in the box.
+  function send(r, { text = '', pictures = [], about, apart }, win) {
+    pictures = pictures.map(p => p?.src ? (block(p.src), { ...p, file: shots.keep(p.src) || undefined }) : p)
+    const words = written(text, pictures, about)
+    need(text.trim() || pictures.length)
     if (!r.project) return { refused: 'project' }
-    if (!r.child || r.starting) { if (!(await start(r))) return { refused: 'start' } }
-    if (!r.child || r.leaving) return { refused: 'state' }
+    const press = { id: randomUUID(), at: now().toISOString(), ...words }
+    if (!put(r, { ...(apart ? box(r) : { text: '' }), sent: [...sent(r), press] })) return { refused: 'unsaved' }
+    // One that couldn't be kept is still here to send until the app closes.
+    const images = pictures.map(p => p.src ?? shots.read(p.file)), here = images.filter(Boolean)
+    push(r, { ...line(press), sending: true, ...(here.length ? { images: here } : {}), ...(here.length < images.length ? { missing: pictures.filter((_, n) => !images[n]).map(p => p.name) } : {}) })
+    void deliver(r, press, win)
+    return { ok: true }
+  }
+  // The same press, sent again.
+  function again(r, { id }, win) {
+    const press = owing(r).find(p => p.id === id), i = r.thread.find(i => i.id === id)
+    if (!press || !i || r.going.has(id)) return { refused: 'state' }
+    delete i.stuck
+    i.sending = true
+    touch(r, i)
+    void deliver(r, press, win)
+    return { ok: true }
+  }
+  function drop(r, { id }) {
+    const press = owing(r).find(p => p.id === id)
+    // One the Engine may have can't be taken back.
+    if (!press || press.asked || r.going.has(id)) return { refused: 'state' }
+    unstick(r, press)
+    change(r, id, () => undefined)
+    return { ok: true }
+  }
+  async function deliver(r, press, win) {
+    r.going.add(press.id)
+    let why
+    try { why = await give(r, press, win) } catch (error) { console.error('Message not sent:', error.message); why = 'start' }
+    r.going.delete(press.id)
+    // When the app is closing, the record says it when it opens again.
+    const i = r.thread.find(i => i.id === press.id), left = owing(r).find(p => p.id === press.id)
+    if (!why || closed || !i || !left) return
+    delete i.sending
+    touch(r, Object.assign(i, stuck(left)))
+  }
+  // Undefined once it has gone, or why it hasn't.
+  async function give(r, press, win) {
+    const { text, about } = press, { images = [], missing } = r.thread.find(i => i.id === press.id) ?? shotsOf(press)
+    // Without the role it would answer as nobody.
+    if (r.lost && !working(r)) await leave(r)
+    if (!r.child || r.starting) { if (!(await start(r, win))) return 'start' }
+    if (!r.child || r.leaving) return 'state'
+    // Something said before may be there though nobody saw the answer.
+    if ((!r.whole || owing(r).some(p => p.asked)) && !(await gather(r))) return 'record'
+    // In the order they were said.
+    for (const i of r.thread) if (i.unrecorded) void record(r, i)
+    // The Engine has the owner's words before Claude Code does.
+    const kept = await inLine(r, async () => {
+      const out = await tell(r, owing(r).find(p => p.id === press.id) ?? press)
+      if (out.state === 'posted') keep(r, out)
+      return out
+    })
+    if (kept.state !== 'posted') return 'record'
+    // Read from the Engine already. If Claude Code has had it too, there is nothing left to send.
+    const read = r.thread.find(i => i.kind === 'you' && kept.messages.includes(i.last))
+    if (read && !read.unsent) return
+    if (read) r.thread.splice(r.thread.indexOf(read), 1)
+    const { at, ...words } = line(press), one = { ...words, id: uuidOf(kept.messages[0]), last: kept.messages.at(-1), ...(images.length ? { images } : {}), ...(missing ? { missing } : {}) }
+    if (!r.child || r.leaving) { push(r, { ...one, unsent: true }); return }
     // A slash command is Claude Code's own, so nothing goes in front of it.
     const earlier = r.recall && !text.startsWith('/') ? recall(r.thread, r.title) : undefined
-    if (earlier) { r.recall = false; event(r, earlier.whole ? 'recalled' : 'recalled-part') }
-    const item = push(r, { kind: 'you', text, ...(images.length ? { images } : {}), ...(about ? { about: { kind: about.kind, id: about.id, name: about.name } } : {}), queued: true })
+    if (!text.startsWith('/')) r.recall = false
+    if (earlier) { event(r, earlier.whole ? 'recalled' : 'recalled-part') }
+    // Kept, but never given to Claude Code: its program ended first, or another app posted them.
+    const missed = text.startsWith('/') ? [] : r.thread.filter(i => i.kind === 'you' && i.unsent)
+    const item = push(r, { ...one, queued: true, ...(missed.length ? { missed } : {}) })
+    const before = missed.length ? `[From Marlotte: the owner also wrote this earlier, and you haven’t seen it.]\n${missed.map(i => i.text).join('\n\n')}\n\n[The owner now says:]\n` : ''
     // Names are the owner's own data, so they go as quoted text on one line.
     const beside = about && !text.startsWith('/') ? `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.]\n\n` : ''
-    const words = (earlier?.text ?? '') + beside + text
-    write(r, { type: 'user', uuid: item.id, parent_tool_use_id: null, message: { role: 'user', content: pictures.length ? [...pictures, ...(words ? [{ type: 'text', text: words }] : [])] : words } })
+    const shots = [...missed.flatMap(i => i.images ?? []), ...images]
+    const lost = [...missed, one].flatMap(i => i.images ? i.missing ?? [] : i.pictures ?? []).length
+    const without = lost && !text.startsWith('/') ? `[From Marlotte: ${lost === 1 ? 'a picture' : lost + ' pictures'} the owner attached couldn’t be kept, so you don’t have ${lost === 1 ? 'it' : 'them'}.]\n\n` : ''
+    const given = (earlier?.text ?? '') + without + before + beside + text
+    write(r, { type: 'user', uuid: item.id, parent_tool_use_id: null, message: { role: 'user', content: shots.length ? [...shots.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given } })
     if (r.state === 'idle') state(r, 'working')
-    save(r)
-    return { ok: true }
   }
   // The first press ends the turn and keeps the session. Another, while that is still going on, ends
   // the program. The next message carries on from there.
@@ -469,17 +756,29 @@ function open(cfg, o) {
     save(r)
     r.trouble = undefined
     // There to talk to at once. Nothing is sent to anyone until the owner writes.
-    void start(r).catch(() => {})
+    void start(r, win).catch(() => {})
+    return { ok: true }
+  }
+  // In a copy of its own, or in the project itself. A session can't move, so another one starts.
+  async function place(r, value) {
+    need(['copy', 'project'].includes(value))
+    if (r.direct === (value === 'project')) return { ok: true }
+    if (r.session || r.child) { const out = await renew(r); if (!out.ok) return out }
+    r.direct = value === 'project'
+    save(r)
     return { ok: true }
   }
   async function renew(r) {
     if (working(r)) return { refused: 'busy' }
     await leave(r)
+    // What was said belongs before the new one.
+    for (const i of r.thread) if (i.unrecorded) void record(r, i)
+    await Promise.race([r.line, wait(3000)])
     if (r.session) r.tree = undefined
     r.session = r.folder = r.trouble = undefined
     r.recall = false
     r.tasks.clear()
-    if (r.thread.length) event(r, 'new')
+    if (r.thread.length) r.renewed = { at: event(r, 'new').at, after: Math.max(r.through ?? 0, r.last ?? 0) }
     save(r)
     r.rev = ++revision
     changed()
@@ -531,28 +830,37 @@ function open(cfg, o) {
     const r = role(name)
     if (given.title) r.title = given.title
     // Writing to it starts it, so nothing running is only idle.
-    const status = { off: r.trouble && r.trouble.why !== 'ended' ? 'didnt-start' : 'idle', starting: 'starting', idle: 'idle', working: 'working', waiting: 'waiting' }[r.state]
+    const status = { off: r.trouble && !['ended', 'declined'].includes(r.trouble.why) ? 'didnt-start' : 'idle', starting: 'starting', idle: 'idle', working: 'working', waiting: 'waiting' }[r.state]
     return { name, title: r.title, assignment: given.assignment ?? 'vacant', since: r.since, status, running: r.state !== 'off', busy: working(r), own: true, ...(sample ? { offline: true } : {}),
       thread: r.thread.filter(i => i.kind === 'role' && !i.writing || i.kind === 'you').slice(-3).map(({ kind, text, at }) => ({ kind, text: text.slice(0, 600), at })) }
   }
   function page(name, since = 0) {
     need(NAME.test(name) && Number.isSafeInteger(since))
     const r = role(name)
+    const lines = i => { const { missed, last, seq, ...shown } = i; return shown }
     return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting, sample, project: r.project, name_of_project: r.project && basename(r.project), folder: r.folder,
-      copy: !!r.folder && r.folder !== r.project, session: !!r.session, trouble: r.trouble, mode: r.mode ?? r.asked.mode, modes: r.modes ?? MODES, model: r.model ?? r.asked.model ?? 'default', models: r.models ?? [], commands: r.commands ?? [],
-      order: r.thread.map(i => i.id), items: r.thread.filter(i => i.rev > since) }
+      git: r.git, direct: !!r.direct, reading: !r.whole && !r.unheard, unheard: !!r.unheard, copy: !!r.folder && r.folder !== r.project, session: !!r.session, trouble: r.trouble, mode: r.mode ?? r.asked.mode, modes: r.modes ?? MODES, model: r.model ?? r.asked.model ?? 'default', models: r.models ?? [], commands: r.commands ?? [],
+      order: r.thread.map(i => i.id), items: r.thread.filter(i => i.rev > since).map(lines) }
   }
   async function act(request, win) {
     need(request && typeof request === 'object' && typeof request.role === 'string' && NAME.test(request.role) && !closed)
     const r = role(request.role)
     switch (request.action) {
-      case 'open': return r.project && !r.child && !r.trouble ? { ok: await start(r) } : { ok: !!r.child }
-      case 'retry': r.trouble = undefined; env = undefined; return await start(r) ? { ok: true } : { refused: 'start' }
-      case 'send': return send(r, request)
+      // Looking at a conversation never asks for anything: only a press can put a question up.
+      case 'open': {
+        const read = await gather(r)
+        if (r.starting) return { ok: await r.starting }
+        return r.project && r.held && !r.child && !r.trouble && read === true ? { ok: await start(r) } : { ok: !!r.child }
+      }
+      case 'retry': r.trouble = undefined; env = undefined; return await start(r, win) ? { ok: true } : { refused: 'start' }
+      case 'send': return send(r, request, win)
+      case 'again': return again(r, request, win)
+      case 'drop': return drop(r, request)
       case 'stop': return stop(r)
       case 'answer': return answer(r, request)
       case 'project': return pick(r, win)
-      case 'new': { const out = await renew(r); if (out.ok) void start(r).catch(() => {}); return out }
+      case 'new': { const out = await renew(r); if (out.ok) void start(r, win).catch(() => {}); return out }
+      case 'place': return place(r, request.value)
       case 'mode': case 'model': return choose(r, request.action, request.value)
     }
     throw Error('Unavailable')
@@ -560,23 +868,50 @@ function open(cfg, o) {
   async function close() {
     closed = true
     clearTimeout(painting)
-    await Promise.all([...roles.values()].map(r => { if (r.thread.length || r.project) save(r); return leave(r) }))
+    o.roles.stop()
+    await Promise.all([...roles.values()].map(async r => {
+      clearTimeout(r.again)
+      if (r.project) save(r)
+      await leave(r)
+      // One still starting ends itself, and writes nothing after this.
+      await Promise.race([r.starting?.catch(() => {}), wait(3000)])
+      // A reply still on its way is found in Claude Code's record next time.
+      await Promise.race([r.line, wait(3000)])
+    }))
   }
-  return { seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
+  // The message box as it was left, and as it is now. True once it is on disk.
+  const typed = {
+    read(name) {
+      need(NAME.test(name))
+      const { text, about, pictures = [] } = box(role(name))
+      return { text, ...(about ? { about } : {}), pictures: pictures.map(p => ({ ...p, src: p.file && shots.read(p.file) })).filter(p => p.src), ...(unread ? { unread } : {}) }
+    },
+    keep(name, { text, about, pictures = [] }) {
+      need(NAME.test(name))
+      const r = role(name), was = box(r).sent
+      return put(r, { ...written(text, pictures, about), ...(was ? { sent: was } : {}) })
+    },
+    picture: src => shots.keep(src),
+  }
+  return { typed, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
     busy: () => [...roles.values()].filter(working).map(r => ({ name: r.name })), names: () => [...new Set([...Object.keys(TITLES), ...roles.keys()])] }
 }
 
 // Puts the owner's sessions in front of the crew host's page calls. A role they can talk to is this
 // session; the Engine's record of who holds the role is unchanged and still shown.
-function serve(journal, handle, broadcast) {
+function serve(journal, handle, broadcast, { engine, roles, pagesChanged }) {
   const { BrowserWindow, dialog } = require('electron')
   const own = open({ dir: journal.crew.hostDir, program: journal.crew.own, key: join(journal.home, 'private') }, {
+    engine, roles, pagesChanged, tools: claim => require('./tools-main.cjs').config(journal, engine.token(claim)),
     changed: () => { broadcast('crew-changed'); broadcast('own-changed') },
     pick: async win => {
       const out = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], message: 'Choose the project your crew works in', buttonLabel: 'Choose' })
       return out.canceled ? undefined : out.filePaths[0]
     },
   })
+  handle('own-draft-read', (_, name) => own.typed.read(name))
+  handle('own-draft-keep', (_, name, draft) => own.typed.keep(name, draft))
+  handle('own-draft-picture', (_, src) => own.typed.picture(src))
   handle('own-page', (_, name, since) => own.page(name, since))
   handle('own-files', (_, name, query) => own.files(name, query))
   handle('own-act', (sender, request) => own.act(request, BrowserWindow.fromWebContents(sender)))
@@ -588,7 +923,7 @@ function serve(journal, handle, broadcast) {
         return { ...view, state: view.state === 'none' ? 'ready' : view.state, roles: [...new Set([...own.names(), ...rows.keys()])].map(name => own.seat(name, rows.get(name))) }
       })
       if (key === 'crew-act') return handle(key, (sender, request) => ['send', 'stop'].includes(request?.action)
-        ? own.act({ action: request.action, role: request.role, text: request.text }, BrowserWindow.fromWebContents(sender)) : fn(sender, request))
+        ? own.act({ action: request.action, role: request.role, text: request.text, apart: true }, BrowserWindow.fromWebContents(sender)) : fn(sender, request))
       return handle(key, fn)
     } }
 }

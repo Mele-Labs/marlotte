@@ -1323,6 +1323,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     create, openPage, openDraft, undo, changed, refresh,
     // The Page on screen, and every one whose words aren't all saved.
     at: () => shown && { id: shown.id, page: shown.page }, held: unsaved,
+    // The Page shown, once the Engine has it.
+    open: () => !pane.hidden && shown?.page ? { kind: 'Page' as const, id: shown.page, name: shown.doc.title.trim() || 'Untitled' } : undefined,
     turns: () => (steps && !covered() ? steps.turns() : []),
     turn: (kind: string) => { if (steps && !covered()) steps.turn(kind) },
     // Nothing typed after the last keep can be lost to a quit.

@@ -55,7 +55,7 @@ export type CrewReviews = {
   items: Array<ReviewSource & { voyage: string; failed?: boolean; checkId?: string; check?: string; request?: { text: string; at?: string }; reply?: { text: string; at?: string } }>
 }
 export type CrewRole = {
-  // The owner's own session (own-session.ts draws it), which holds no role in the Engine.
+  // The owner's own session (own-session.ts draws it).
   own?: boolean
   offline?: boolean
   messagingOnly?: boolean
