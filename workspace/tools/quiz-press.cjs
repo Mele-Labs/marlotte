@@ -112,7 +112,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await page.locator('[data-quiz-skip]').click()
         await page.waitForFunction(() => document.querySelector('#quiz-title')?.textContent === 'Your answers')
         await s.app.idle(); await page.waitForTimeout(400)
-        check(`${name}: two answers are recorded once and the skip isn’t`, given().length === 2 && given()[1].body.resolution === 'By email, free and easy to miss\nOnce a day at most', s.j.entries())
+        check(`${name}: two answers are recorded once and the skip isn’t`, given().length === 2 && given()[1].body.resolution === 'By email\nOnce a day at most', s.j.entries())
         check(`${name}: the summary says where they are`, /Your 2 decisions are recorded in Remind.*First mate has them/.test(await page.locator('[data-quiz-note]').textContent()) && await fits(page))
         await s.shot(file + '-4-summary')
         check(`${name}: First mate is sent the answers once, the skip among them`, s.thread.length === 1 && /Everyone with a class[\s\S]*By email[^\n]*\nOnce a day at most[\s\S]*Skipped\. You recommended: Weekly classes/.test(s.thread[0].text), s.thread)
@@ -149,7 +149,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
     check('with one, a press asks First mate once', none.thread.length === 1 && none.thread[0].about.id === V && /^Quiz me on/.test(none.thread[0].text), none.thread)
     await none.close()
     const hostile = '<img src=x onerror="window.__owned=1">'
-    const bad = await start(browser, { width: 390, offered: [{ question: hostile, choices: [hostile + 'a'.repeat(100), '"><script>window.__owned=1</script>'], recommended: '"><script>window.__owned=1</script>' }] })
+    const bad = await start(browser, { width: 390, offered: [{ question: hostile, why: hostile, reason: hostile, choices: [{ choice: hostile + 'a'.repeat(100), about: hostile }, { choice: '"><script>window.__owned=1</script>' }], recommended: '"><script>window.__owned=1</script>' }] })
     await bad.page.locator('#open-quiz').click()
     check('markup in First mate’s words is only words', await heading(bad.page) === hostile && await bad.page.locator('[data-quiz] :is(img[src=x], script)').count() === 0 && !await bad.page.evaluate(() => window.__owned) && await fits(bad.page))
     await bad.close()

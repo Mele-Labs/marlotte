@@ -5,11 +5,14 @@
 // 'silent' says nothing and records nothing.
 const fs = require('node:fs'), { join } = require('node:path'), { createHash } = require('node:crypto')
 
-// As First mate's own quiz_ask takes them.
+const { write } = require('../../decision-text.cjs')
+// As decision-text.cjs takes them.
 const quiz = [
-  { question: 'Who should get a reminder?', recommended: 'Everyone with a class. They can turn it off', choices: ['Everyone with a class. They can turn it off', 'Only people who ask for one'] },
-  { question: 'How should it arrive?', recommended: 'On the lock screen, free with the app', choices: ['On the lock screen, free with the app', 'As a text message, about 4¢ each', 'By email, free and easy to miss'] },
-  { question: 'Which classes should send one first?', recommended: 'Weekly classes', choices: ['Weekly classes', 'Workshops', 'Private lessons'] },
+  { question: 'Who should get a reminder?', why: 'This decides whether students need a setting.', recommended: 'Everyone with a class', reason: 'Most people who miss a class forgot it.',
+    choices: [{ choice: 'Everyone with a class', about: 'They can turn it off.' }, { choice: 'Only people who ask for one', about: 'They find it in Settings.' }] },
+  { question: 'How should it arrive?', recommended: 'On the lock screen',
+    choices: [{ choice: 'On the lock screen', about: 'Free with the app.' }, { choice: 'As a text message', about: 'About 4¢ each.' }, { choice: 'By email', about: 'Free, and easy to miss.' }] },
+  { question: 'Which classes should send one first?', recommended: 'Weekly classes', choices: [{ choice: 'Weekly classes' }, { choice: 'Workshops' }, { choice: 'Private lessons' }] },
 ]
 
 function journal(dir) {
@@ -38,10 +41,10 @@ say(true, { result: { id: entry.id, seq: entry.seq } })
 `, { mode: 0o700 })
   const entries = () => JSON.parse(fs.readFileSync(store, 'utf8')), put = all => fs.writeFileSync(store, JSON.stringify(all))
   // What quiz_ask records, under First mate's binding.
-  const ask = (voyage, questions = quiz) => put([...entries(), ...questions.map(({ question, choices, recommended }, i) => {
+  const ask = (voyage, questions = quiz) => put([...entries(), ...questions.map((q, i) => {
     const n = entries().length + i + 1
     return { id: 've_' + n, seq: n, key: 'tool-' + n, voyage, kind: 'decision', level: 'recorded', caller: 'agent:first-mate@marlotte',
-      body: { question, options: choices, ...(recommended ? { recommendation: recommended } : {}), status: 'requested', waiting_on: 'owner' } }
+      body: { ...write(q), status: 'requested', waiting_on: 'owner' } }
   })])
   // The Sitting and the quiz over it, joined the way journal.cjs joins them. A record is read back by refresh().
   function start(voyage, changed = () => {}) {

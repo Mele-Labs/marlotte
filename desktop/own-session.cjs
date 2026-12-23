@@ -310,8 +310,9 @@ function open(cfg, o) {
       }
       if (row.permissionMode) r.mode = row.permissionMode
       r.using = row.model
+      const had = r.tools?.includes(TOOL)
       r.tools = row.tools
-      quiz?.moved()
+      if (r.tools?.includes(TOOL) !== had) quiz?.equipped()
       state(r, 'working')
     } else if (row.subtype === 'status' && row.permissionMode) {
       r.mode = row.permissionMode
@@ -567,7 +568,7 @@ function open(cfg, o) {
     clearTimeout(painting)
     await Promise.all([...roles.values()].map(r => { if (r.thread.length || r.project) save(r); return leave(r) }))
   }
-  function join(given) {
+  function joinQuiz(given) {
     quiz = given
     const mate = role('first-mate')
     quiz?.connect({
@@ -577,7 +578,7 @@ function open(cfg, o) {
       changed: () => { for (const i of mate.thread) if (quiz.card(i)) touch(mate, i) },
     })
   }
-  return { join, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
+  return { join: joinQuiz, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
     busy: () => [...roles.values()].filter(working).map(r => ({ name: r.name })), names: () => [...new Set([...Object.keys(TITLES), ...roles.keys()])] }
 }
 

@@ -756,8 +756,8 @@ function overtaken(v: Ready, entry: string, p?: Sitting): Over | undefined {
   if (p?.state !== 'stale') return undefined
   if (planStale.has(p.reason ?? '')) return { text: '<strong>Not recorded.</strong> ' + (p.reason === 'plan_missing' ? 'Its plan can’t be found, so you can’t answer this here.' : outranAt(askedPlan(v, entry))) }
   if (p.reason !== 'earlier_recorded') return undefined
-  const first = v.decided.find(d => d.asked === entry)?.resolution
-  if (first && !folds(first)) return { text: `<strong>Your earlier answer was recorded:</strong> “${e(first)}”. This one wasn’t.` }
+  const first = v.decided.find(d => d.asked === entry)?.resolution.trim()
+  if (first && !folds(first) && !first.includes('\n')) return { text: `<strong>Your earlier answer was recorded:</strong> “${e(first)}”. This one wasn’t.` }
   if (first) return { text: '<strong>Your earlier answer was recorded.</strong> This one wasn’t.',
     more: '<p data-said-label>Your earlier answer</p>' + quoted('“' + e(first) + '”', first, entry + '-first') }
   return { text: v.decisions.some(d => d.entry === entry) ? '<strong>Your earlier answer was recorded.</strong> This one wasn’t.'
@@ -771,7 +771,7 @@ function overtaken(v: Ready, entry: string, p?: Sitting): Over | undefined {
 // Only a recorded accept or send-back is labelled as one; until then the words are just quoted.
 // `over` is what overtook the answer, in place of the usual text.
 function outcome(p: Sitting, key: string, quote = true, newer = false, again = false, over?: Over): string {
-  const said = '“' + e(p.said) + '”'
+  const said = '“' + e(p.said.trim()) + '”'
   const accept = p.kind === 'acceptance', back = p.kind === 'return'
   const text = {
     sending: '<strong>Recording…</strong>',
@@ -800,20 +800,33 @@ function quoted(html: string, said: string, key: string): string {
   return `<details data-said data-evidence="said-${e(key)}"><summary><span>${html}</span><span data-more>Show all</span><span data-less>Show less</span></summary></details>`
 }
 
+// A decision's texts name something on their first line and say more about it on the rest, as
+// desktop/decision-text.cjs writes them. Most have the one line.
+const firstLine = (s: string) => s.split('\n', 1)[0].trim()
+const otherLines = (s: string) => s.includes('\n') ? s.slice(s.indexOf('\n') + 1).trim() : ''
+const aside = (s: string) => otherLines(s) ? `<p data-about>${e(otherLines(s))}</p>` : ''
+// An option, with what it means under it.
+const option = (d: Decision, i: number) => `${e(firstLine(d.options[i]))}${mark(d, i)}${otherLines(d.options[i]) ? `<small data-about>${e(otherLines(d.options[i]))}</small>` : ''}`
+// What First mate would do when it isn't one of the options, and why.
+const recommendation = (d: Decision) => !d.recommendation ? '' : recommended(d) < 0
+  ? '<p data-recommendation>Recommended: ' + e(firstLine(d.recommendation)) + '</p>' + aside(d.recommendation)
+  : otherLines(d.recommendation) ? '<p data-recommendation><strong>Why it’s recommended:</strong> ' + e(otherLines(d.recommendation)) + '</p>' : ''
+
 // The option the recommendation names, when it names one exactly.
-const recommended = (d: Decision) => d.recommendation ? d.options.findIndex(o => o.trim() === d.recommendation!.trim()) : -1
+const recommended = (d: Decision) => d.recommendation ? d.options.findIndex(o => firstLine(o) === firstLine(d.recommendation!)) : -1
 const mark = (d: Decision, i: number) => i === recommended(d) ? ' <span data-recommended>Recommended</span>' : ''
 
 // The owner's answer: one of the options, or their own words. Once pressed, the
 // options stay where they were, the chosen one checked, and only the words and the
 // button give way to what became of it. Refused, the outcome sits just above Record
 // answer, beside the press it answers. Form and options are named by the question.
-// An answer in the record's one text: the option on the first line, then anything he added to it.
-export const answerText = (option: string, words: string) => option && words ? option + '\n' + words : option || words
+// An answer in the record's one text: the option on the first line, then anything the owner added to it.
+// With options and none chosen, the first line is empty, so the words are never taken for a choice.
+export const answerText = (option: string, words: string, options = true) => option && words ? option + '\n' + words : option || (options && words ? '\n' + words : words)
 // The option an answer began with, if it was one of these, and the words beside it.
 export function answerParts(options: string[], said: string): { at: number; words: string } {
-  const at = options.findIndex(o => said === o || said.startsWith(o + '\n'))
-  return { at, words: at < 0 ? said : said.slice(options[at].length + 1) }
+  const at = firstLine(said) ? options.findIndex(o => firstLine(o) === firstLine(said)) : -1
+  return { at, words: at < 0 ? said.trim() : otherLines(said) }
 }
 
 function answer(d: Decision, mine: Sitting | undefined, open: boolean, over?: Over): string {
@@ -821,8 +834,8 @@ function answer(d: Decision, mine: Sitting | undefined, open: boolean, over?: Ov
   // Refused, or its plan back in force, the form opens again with the option that was sent still chosen.
   const { at: chosen, words } = answerParts(d.options, mine?.said ?? '')
   const options = d.options.map((o, i) => open
-    ? `<label><input type="radio" name="answer-${id}" id="answer-${id}-${i}" value="${e(o)}" data-draft${i === chosen ? ' checked' : ''}> ${e(o)}${mark(d, i)}</label>`
-    : `<label><input type="radio" name="answered-${id}" value="${e(o)}"${i === chosen ? ' checked' : ''}> ${e(o)}${mark(d, i)}</label>`).join('')
+    ? `<label><input type="radio" name="answer-${id}" id="answer-${id}-${i}" value="${e(firstLine(o))}" data-draft${i === chosen ? ' checked' : ''}> <span>${option(d, i)}</span></label>`
+    : `<label><input type="radio" name="answered-${id}" value="${e(firstLine(o))}"${i === chosen ? ' checked' : ''}> <span>${option(d, i)}</span></label>`).join('')
   const group = options ? `<fieldset aria-labelledby="q-${id}"${open ? '' : ' disabled'}>${options}</fieldset>` : ''
   if (!open) return `<div data-answer="${id}">${group}${mine ? outcome({ ...mine, said: words }, d.entry, !!words, false, false, over) : ''}</div>`
   return `<form data-answer="${id}" aria-labelledby="q-${id}">
@@ -843,9 +856,9 @@ export const recordLabel = 'Record answer <kbd data-keycap aria-hidden="true">�
 function decision(d: Decision, shared: string): string {
   const from = [!d.waiting ? '' : 'Waiting on ' + e(person(d.waiting)), shared ? '' : source(d), d.at && when(d.at) ? 'Asked ' + when(d.at) : '']
   return `<article data-decision="${e(d.entry)}">
-    <div><strong>${e(d.question)}</strong>
-      ${d.recommendation && recommended(d) < 0 ? '<p data-recommendation>Recommended: ' + e(d.recommendation) + '</p>' : ''}
-      ${d.options.length ? '<ul>' + d.options.map((o, i) => '<li>' + e(o) + mark(d, i) + '</li>').join('') + '</ul>' : ''}
+    <div><strong>${e(firstLine(d.question))}</strong>${aside(d.question)}
+      ${recommendation(d)}
+      ${d.options.length ? '<ul>' + d.options.map((_, i) => '<li>' + option(d, i) + '</li>').join('') + '</ul>' : ''}
       <p data-source>${meta(from)}</p>
     </div>
   </article>`
@@ -855,8 +868,8 @@ function ruling(d: Ruling, shared: string): string {
   // The record's own account of how it was decided is quoted, so it doesn't read as Marlotte's.
   const said = d.said ? { free: '“' + e(d.said) + '”' } : ''
   return `<article data-ruling>
-    <div><strong>${e(d.question)}</strong>
-      <p data-resolution>${e(d.resolution)}</p>
+    <div><strong>${e(firstLine(d.question))}</strong>${aside(d.question)}
+      <p data-resolution>${e(d.resolution.trim())}</p>
       <p data-source>${meta([said, planNote(d.plan), shared ? '' : source(d), d.at && when(d.at) ? 'Recorded ' + when(d.at) : ''])}</p>
     </div>
   </article>`
@@ -934,7 +947,7 @@ type Card = { entry: string; question: string; note: string; open: string; subje
 function needsYou(open: Card[], settled: Card[], talk?: Talk, empty = 'Nothing needs you in this Voyage.', viewOnly = ''): string {
   const quiet = settled.length ? '<ul data-settled>' + settled.map(c =>
 {
-    const name = c.open ? `<button type="button" id="open-${e(c.entry)}" ${c.open}="${e(c.entry)}">${e(c.question)}</button>` : e(c.question)
+    const name = c.open ? `<button type="button" id="open-${e(c.entry)}" ${c.open}="${e(c.entry)}">${e(firstLine(c.question))}</button>` : e(firstLine(c.question))
     return `<li>${name}${c.note ? ` <span>· ${c.note}</span>` : ''}</li>`
   }).join('') + '</ul>' : ''
   if (!open.length) return `<section data-waiting data-needs-you="none" aria-labelledby="journal-waiting">
@@ -950,7 +963,7 @@ function needsYou(open: Card[], settled: Card[], talk?: Talk, empty = 'Nothing n
       const { collapsed, returned } = states[i], said = 'need-' + c.entry
       const note = collapsed ? (viewOnly ? 'Dismissed for now.' : 'Dismissed for now. Still waiting on you.') : (returned ? 'Changed since you dismissed it.' + (c.note ? ' · ' : '') : '') + c.note
       return `<li data-need="${e(c.entry)}"${collapsed ? ' data-dismissed' : ''}>${diamond}
-      <div><p id="${e(said)}">${e(c.question)}</p>${note ? `<p class="journey-note">${note}</p>` : ''}</div>
+      <div><p id="${e(said)}">${e(firstLine(c.question))}</p>${aside(c.question)}${note ? `<p class="journey-note">${note}</p>` : ''}</div>
       <button type="button" id="open-${e(c.entry)}" ${c.open}="${e(c.entry)}"${!viewOnly && i === lead && !collapsed ? ' class="primary"' : ''}${i || viewOnly ? '' : ' aria-keyshortcuts="Meta+Shift+D"'} aria-describedby="${e(said)}">Open</button>
       ${!c.subject ? '' : collapsed ? talkCollapsed(c.subject, said) : talkActions(c.subject, talk, said) + talkPanel(c.subject, talk)}
     </li>`
@@ -967,16 +980,16 @@ function subject(x: Need, shared: string, voyage: string): Subject {
   if ('decision' in x) {
     const d = x.decision
     const explains = [
-      ...(d.recommendation ? [{ label: 'Recommended', html: e(d.recommendation) }] : []),
-      ...(d.options.length ? [{ label: 'Options', html: '<ul>' + d.options.map(o => '<li>' + e(o) + '</li>').join('') + '</ul>' }] : []),
+      ...(d.recommendation ? [{ label: 'Recommended', html: e(firstLine(d.recommendation)) + aside(d.recommendation) }] : []),
+      ...(d.options.length ? [{ label: 'Options', html: '<ul>' + d.options.map((_, i) => '<li>' + option(d, i) + '</li>').join('') + '</ul>' }] : []),
       { label: 'Source', html: meta([shared || source(d), d.at && when(d.at) ? 'Asked ' + when(d.at) : '']) },
     ]
     return {
       voyage, key: 'decision-' + d.entry,
       revision: JSON.stringify([d.entry, d.seq ?? null, d.question, d.options, d.recommendation ?? null]),
-      about: { kind: 'Decision', id: `${d.entry} in Voyage ${voyage}`, name: brief(d.question) }, explains,
+      about: { kind: 'Decision', id: `${d.entry} in Voyage ${voyage}`, name: brief(firstLine(d.question)) }, explains,
       // The journal records no reasoning with a decision, so Explain always offers to ask for it.
-      missing: d.recommendation ? `Why do you recommend “${d.recommendation}”? What happens with the other options?` : 'What should I weigh in deciding this?',
+      missing: d.recommendation ? `Why do you recommend “${firstLine(d.recommendation)}”? What happens with the other options?` : 'What should I weigh in deciding this?',
       clarify: 'Please reword this question so the choice is clear.',
     }
   }
@@ -1191,7 +1204,7 @@ function sittingCard(v: Ready, entry: string, talk?: Talk): string {
   const over = overtaken(v, entry, p)
   const left = !!p && leftList(v, entry, p)
   const voyage = `<button type="button" data-slug="${e(v.voyage.slug)}">Open Voyage</button>`
-  if (!d) return p ? `<article data-decision="${e(entry)}" data-sitting-card><h2>${e(p.question ?? '')}</h2>${outcome(p, entry, true, false, false, over)}${left ? voyage : ''}</article>` : ''
+  if (!d) return p ? `<article data-decision="${e(entry)}" data-sitting-card><h2>${e(firstLine(p.question ?? ''))}</h2>${aside(p.question ?? '')}${outcome(p, entry, true, false, false, over)}${left ? voyage : ''}</article>` : ''
   const id = e(d.entry)
   const asks = !!v.sitting && yours(d)
   const plan = askedPlan(v, entry), past = outrun(v, d) && (!p || p.state === 'refused')
@@ -1206,14 +1219,14 @@ function sittingCard(v: Ready, entry: string, talk?: Talk): string {
   const about = subject({ seq: d.seq, at: d.at, decision: d }, shared, v.voyage.slug)
   const talked = pending || (p && begun(talk, about)) ? cardTalk(about, talk, 'q-' + d.entry, !pending) : ''
   return `<article data-decision="${id}" data-sitting-card aria-labelledby="q-${id}">
-    <h2 id="q-${id}" tabindex="-1">${e(d.question)}</h2>
+    <h2 id="q-${id}" tabindex="-1">${e(firstLine(d.question))}</h2>${aside(d.question)}
     <p data-source>${meta([shared ? '' : source(d), d.at && when(d.at) ? 'Asked ' + when(d.at) : ''])}</p>
-    ${!closed && d.recommendation && recommended(d) < 0 ? '<p data-recommendation>Recommended: ' + e(d.recommendation) + '</p>' : ''}
+    ${closed ? '' : recommendation(d)}
     ${past ? '<p data-sitting-state="outrun" role="status" tabindex="-1">' + (missing ? '<strong>Its plan can’t be found, so you can’t answer this here.</strong>'
       : `<strong>The plan changed, so this question no longer applies.</strong>${changedAt(plan)}`) + '</p>' : ''}
-    ${closed ? past ? '' : outcome(p!, entry, true, false, false, over) : asks ? answer(d, p, open, left ? over : undefined) : d.options.length ? '<ul>' + d.options.map((o, i) => '<li>' + e(o) + mark(d, i) + '</li>').join('') + '</ul>' : ''}
+    ${closed ? past ? '' : outcome(p!, entry, true, false, false, over) : asks ? answer(d, p, open, left ? over : undefined) : d.options.length ? '<ul>' + d.options.map((_, i) => '<li>' + option(d, i) + '</li>').join('') + '</ul>' : ''}
     ${p?.state === 'recorded' && planNote(plan) ? '<p class="journey-note">' + planNote(plan) + '</p>' : ''}
-    ${past && p ? unsent + quoted('“' + e(p.said) + '”', p.said, entry) : ''}
+    ${past && p ? unsent + quoted('“' + e(p.said.trim()) + '”', p.said, entry) : ''}
     ${past ? `<div data-answer="${id}" data-kept><label for="answer-${id}-text">Your words, not recorded</label><textarea id="answer-${id}-text" rows="2" placeholder=" " readonly data-draft></textarea></div>` : ''}
     ${next ? `<button type="button" data-open-sitting="${e(next)}">Open the new plan’s question</button>`
       : outran && !missing ? `<button type="button" data-slug="${e(v.voyage.slug)}">See the current plan</button>` : outran || left ? voyage : ''}
@@ -1251,7 +1264,7 @@ export function sittingHTML(v: JournalView | null, chosen?: string, unfolded = f
     <ol id="sitting-list" data-sitting-list aria-label="Open decisions"${unfolded ? ' data-unfolded' : ''}>${rows.map(r => {
       const [glyph, state] = rowGlyph[r.state], word = v.sitting?.[r.d.entry]?.offline ? notConfirmed : state
       const here = r === shown
-      return `<li><button type="button" data-choose="${e(r.d.entry)}" data-row-state="${r.state}" tabindex="${here ? 0 : -1}"${r.d.entry === pick ? ' aria-current="true"' : ''}>${glyph}<span>${e(r.d.question)}</span>${word ? `<span class="visually-hidden">, ${word}</span>` : ''}</button></li>`
+      return `<li><button type="button" data-choose="${e(r.d.entry)}" data-row-state="${r.state}" tabindex="${here ? 0 : -1}"${r.d.entry === pick ? ' aria-current="true"' : ''}>${glyph}<span>${e(firstLine(r.d.question))}</span>${word ? `<span class="visually-hidden">, ${word}</span>` : ''}</button></li>`
     }).join('')}</ol>`
     : nothing(v)
   const card = pick ? sittingCard(v, pick, talk) : ''
@@ -1719,7 +1732,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking)
   const card = (x: Need): Card => 'decision' in x
     ? { entry: x.decision.entry, question: x.decision.question, open: 'data-open-sitting',
         note: settled.includes(x) ? stood(x.decision.entry, sitting![x.decision.entry])
-          : [viewOnly ? 'Decision requested' : '', x.decision.recommendation ? 'Recommended: ' + e(x.decision.recommendation) : ''].filter(Boolean).join(' · ') }
+          : [viewOnly ? 'Decision requested' : '', x.decision.recommendation ? 'Recommended: ' + e(firstLine(x.decision.recommendation)) : ''].filter(Boolean).join(' · ') }
     : { entry: x.a.entry, question: handbackName(x), open: 'data-open-handback', note: x.mine && settled.includes(x) ? pressed(x.mine)
         : v.steps.length > 1 ? reportPreview(x,shared) : '' }
   const asked = (x: Need): Card => ({ ...card(x), subject: subject(x, shared, v.voyage.slug) })
@@ -1949,11 +1962,11 @@ const waitsTitle = (v: Ready) => freshRead(v) ? 'Pending work' : 'Previous updat
 function waitsHTML(v: Ready, owed: Need[], others: Listed[], home = true, compact = false): string {
   const go = (hook: string, title: string, why: string) => `<button type="button" ${hook}><span><strong>${title}</strong><small>${why}</small></span>${icon('chev')}</button>`
   const items = owed.map(x => 'decision' in x
-    ? `<li data-wait="owner">${go(`data-open-sitting="${e(x.decision.entry)}"`, e(x.decision.question), 'Decision requested · View only')}</li>`
+    ? `<li data-wait="owner">${go(`data-open-sitting="${e(x.decision.entry)}"`, e(firstLine(x.decision.question)), 'Decision requested · View only')}</li>`
     : `<li data-wait="owner">${go(`${home ? "data-route-step" : "data-open-step"}="${e(x.step.id)}"`, compact ? `${e(person(x.a.holder.role))} submitted work for review` : e(x.step.title), compact ? `Step ${x.n + 1} · View submission` : `${holder(x.a.holder)} submitted ${x.earlier ? 'earlier ' : ''}work for review · View only`)}</li>`)
-  for (const r of others) items.push(`<li data-wait="owner">${go(`data-voyage-row data-slug="${e(r.slug)}"`, e(r.oldest?.question || named(r)),
+  for (const r of others) items.push(`<li data-wait="owner">${go(`data-voyage-row data-slug="${e(r.slug)}"`, e(firstLine(r.oldest?.question ?? '') || named(r)),
     `Waiting on your ${r.waiting === 1 ? 'decision' : decisionCount(r.waiting!)} in ${e(named(r))}`)}</li>`)
-  if (home) for (const d of v.decisions) if (d.waiting && !owner(d.waiting)) items.push(`<li data-wait="crew"><p><strong>${e(d.question)}</strong><small>Waiting on ${e(person(d.waiting))}</small></p></li>`)
+  if (home) for (const d of v.decisions) if (d.waiting && !owner(d.waiting)) items.push(`<li data-wait="crew"><p><strong>${e(firstLine(d.question))}</strong><small>Waiting on ${e(person(d.waiting))}</small></p></li>`)
   const held = home && !compact ? v.steps.filter(s => s.status === 'held' && !(s.assignment && standing(s.assignment).waiting)) : []
   for (const s of held.slice(0, 3)) items.push(`<li data-wait="held">${go(`data-route-step="${e(s.id)}"`, e(s.title), [heldBy(s), 'On hold'].filter(Boolean).join(' · '))}${holdHTML(v, s)}</li>`)
   if (!items.length) return ''
@@ -1983,13 +1996,13 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
   // decision or step the owner opens. Preserve the source for a different Voyage.
   const asks = !actionable ? '' : open.map((x, i) => {
     const [id, name, act] = 'decision' in x
-      ? [x.decision.entry, e(x.decision.question), 'data-open-sitting']
+      ? [x.decision.entry, e(firstLine(x.decision.question)), 'data-open-sitting']
       : [x.a.entry, e(handbackName(x)), 'data-open-handback']
     return `<li>${diamond}<p id="home-need-${e(id)}">${name}</p>
       <button type="button" id="home-open-${e(id)}" ${act}="${e(id)}"${i ? '' : ' class="primary"'} aria-describedby="home-need-${e(id)}">Open</button></li>`
   }).join('')
   const elsewhere = !actionable ? '' : others.map((r,i) => {
-    const q = r.oldest?.question
+    const q = firstLine(r.oldest?.question ?? '')
     const count = r.waiting!
     const source = [q ? named(r) : '', count > 1 || !q ? decisionCount(count) : ''].filter(Boolean).join(' · ')
     return `<li>${diamond}<div><p id="need-ask-${e(r.slug)}">${q && count > 1 ? 'Oldest: ' : ''}${e(q || named(r))}</p><p data-home-note>${e(source)}</p></div>
