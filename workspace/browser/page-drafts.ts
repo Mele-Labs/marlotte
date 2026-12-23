@@ -46,9 +46,21 @@ type Editing = { doc: PageDocument; past: Step[]; ahead: Step[] }
 const STEPS = 500, PAUSE = 1000
 // Typed at the start of a paragraph, these change its type.
 const typed: Record<string, BlockKind> = { '# ': 'heading', '- ': 'bullet', '[] ': 'to-do', '> ': 'quote' }
+// The same at the start of a pasted line, or as a Page is saved.
+function readLine(line: string): { kind?: BlockKind; text: string; done?: boolean } {
+  const [mark, , box] = /^\s*(- \[([ xX])\] |\[\] |## |[#>-] )/.exec(line) ?? []
+  if (!mark) return { text: line }
+  const sign = mark.trimStart()
+  return { kind: box ? 'to-do' : typed[sign] ?? 'heading', text: line.slice(mark.length), done: /x/i.test(box ?? '') }
+}
+// The Engine's own limits, with room for what it stores beside the text.
+const BLOCKS = 256, BYTES = 65536 - 512
+const tooLong = (doc: PageDocument) => new TextEncoder().encode(JSON.stringify([doc.title,
+  ...pageParts(doc).map((p) => ({ id: 'para_' + 'x'.repeat(26), text: p.text }))])).length > BYTES
 
 // A title and its blocks. Every edit is one step of undo, or joins the typing before it.
-function writer(on: Editing, changed: () => void) {
+// With `refused`, a paste the Engine could never save is left out whole, and that is called.
+function writer(on: Editing, changed: () => void, refused?: () => void) {
   const title = element('input')
   title.placeholder = 'Untitled'
   title.setAttribute('aria-label', 'Page title')
@@ -130,6 +142,28 @@ function writer(on: Editing, changed: () => void) {
         if (b.kind === 'paragraph' && e.inputType === 'insertText' && e.data === ' ' && kind)
           shape(changeBlock(on.doc, b.key, kind, field.value.slice(mark.length)), place(mark.length), place(0))
       })
+      // Pasted lines become blocks, in one step of undo. Blank ones hold no text.
+      field.onpaste = (e) => {
+        const raw = (e.clipboardData?.getData('text/plain') ?? '').replace(/\r\n?/g, '\n')
+        const { selectionStart: from, selectionEnd: to, value } = field, head = value.slice(0, from), tail = value.slice(to)
+        const several = raw.includes('\n'), lines = raw.split('\n').filter((x) => x.trim()).map(readLine)
+        if (composing || !(several || (!head && lines[0]?.kind))) return
+        e.preventDefault()
+        const rows = lines.length ? lines : [{ text: '' }]
+        // After other text, a line with a mark, or one after a break, is a block of its own.
+        if (head && (rows[0].kind || !raw.split('\n')[0].trim())) rows.unshift({ text: '' })
+        if (refused && on.doc.blocks.length + rows.length - 1 > BLOCKS) return refused()
+        const [first, ...others] = rows, end = rows.at(-1)!.text.length
+        const ended = (row: typeof first) => row.text + (row === rows.at(-1) ? tail : '')
+        let doc = changeBlock(on.doc, b.key, first.kind ?? b.kind, head + ended(first), first.done), kind: BlockKind = first.kind ?? b.kind
+        others.forEach((row, n) => {
+          kind = row.kind ?? (kind === 'to-do' || kind === 'bullet' ? kind : 'paragraph')
+          doc = insertBlock(doc, i + 1 + n, kind, ended(row), row.done)
+        })
+        if (refused && tooLong(doc)) return refused()
+        const at = end + (others.length ? 0 : head.length)
+        shape(doc, { key: b.key, from, to }, { key: doc.blocks[i + others.length].key, from: at, to: at })
+      }
       field.onkeydown = (e) => {
         if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
         const { selectionStart: start, selectionEnd: end, value } = field
@@ -317,6 +351,8 @@ type Writing = Editing & {
   filed: boolean
   // Said about the last action, until the next edit.
   note: string
+  // Why nothing was pasted, until the next edit.
+  told?: string
   // The last failed save's note.
   missed?: string
   failed: boolean
@@ -459,6 +495,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     }
     hush()
     w.note = ''
+    w.told = undefined
     w.filed = true
     w.sending = port.save(sent(w), mine).catch((): PageSaid => ({ state: 'unknown', pending: true })).then((said) => {
       w.sending = undefined
@@ -492,6 +529,11 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     else drawList(focus)
   }
   function statusOf(w: Writing) {
+    // Trouble with the text itself is never hidden.
+    const trouble = w.failed || w.old || w.pending || missed(w)
+    return w.told && !w.sending ? w.told + (trouble ? ' ' + standing(w) : '') : standing(w)
+  }
+  function standing(w: Writing) {
     if (w.sending) return 'Saving…'
     if (w.failed) return 'Not saved, and Marlotte couldn’t keep a draft on this Mac. Copy your text before you quit.'
     if (w.old) return (w.pending ? 'Not confirmed as saved. ' : '') + 'This Engine needs an update before it can save Pages.' +
@@ -541,13 +583,13 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       const said = statusOf(w)
       if (status.textContent !== said) {
         // Nothing is read out while typing, nor the same news again after every pause.
-        const quiet = said === KEEPING || (!!rest && !w.note)
+        const quiet = said === KEEPING || (!!rest && !w.note && !w.told)
         status.setAttribute('aria-live', quiet || said === heard ? 'off' : 'polite')
         if (!quiet) heard = said
         status.textContent = said
       }
-      status.toggleAttribute('data-note', !w.sending && (w.failed || w.pending || !!w.old || !!w.note))
-      status.toggleAttribute('data-long', !w.sending && (w.failed || w.pending || !!w.old || missed(w)))
+      status.toggleAttribute('data-note', !w.sending && (w.failed || w.pending || !!w.old || !!w.note || !!w.told))
+      status.toggleAttribute('data-long', !w.sending && (w.failed || w.pending || !!w.old || !!w.told || missed(w)))
       status.toggleAttribute('data-unsaved', dirty(w) && !w.sending)
       box.dataset.pageEditor = press.dataset.pageSave = w.id
       press.textContent = w.pending ? 'Try again' : 'Save'
@@ -578,7 +620,11 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     } else {
       const { title, body, add, ...own } = writer(w, () => {
         w.note = ''
+        w.told = undefined
         soon(w)
+        refreshStatus()
+      }, () => {
+        w.told = 'Nothing was pasted. This Page would be too long to save. Paste less, or split it into two Pages.'
         refreshStatus()
       })
       steps = own
@@ -632,6 +678,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   }
   function show(w: Writing) {
     w.old = false
+    w.told = undefined
     live.set(w.id, w)
     shown = w
     draw(true)

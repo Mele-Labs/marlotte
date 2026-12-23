@@ -256,6 +256,53 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await sound('marks', s); await s.close()
     })
 
+    await part('paste', async () => {
+      const s = await visit(), keys = s.page.keyboard
+      const kinds = () => s.pane.locator('[data-page-block]').evaluateAll(a => a.map(x => x.dataset.blockKind + (x.querySelector('input')?.checked ? '✓' : '') + ':' + x.querySelector('textarea').value).join('|'))
+      const is = async (name, want) => { const seen = await kinds(); check(name, seen === want, seen.slice(0, 400)) }
+      // Chromium's own paste follows only when the page leaves the event alone.
+      const paste = (i, from, to, text) => s.block.nth(i).evaluate((x, [from, to, text]) => {
+        x.focus(); x.setSelectionRange(from, to)
+        const clipboardData = new DataTransfer(); clipboardData.setData('text/plain', text)
+        if (x.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))) document.execCommand('insertText', false, text)
+      }, [from, to, text])
+      const at = () => s.page.evaluate(() => { const x = document.activeElement; return [x.ariaLabel, x.selectionStart, x.selectionEnd].join() })
+      const page = s.engine.write('Stores', '- Rope', '- [x] Oil', 'Low water', '## Tides')
+      await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      const whole = await kinds(), undone = async name => { await keys.press('Meta+z'); await is(name + ' is undone in one step', whole) }
+      await paste(0, 4, 4, '\nLamp\r\n\r\nFlag\rBell\n')
+      await is('lines pasted in a list are items, whatever ends them, without the blank ones', 'Bullet:Rope|Bullet:Lamp|Bullet:Flag|Bullet:Bell' + whole.slice('Bullet:Rope'.length))
+      check('with the caret after them', await at() === 'Bullet 4,4,4', await at())
+      if (shots) await s.shoot('pasted-list-1440')
+      await undone('a paste in a list')
+      check('with the caret back', await at() === 'Bullet 1,4,4', await at())
+      await keys.press('Shift+Meta+z'); await is('and redone', 'Bullet:Rope|Bullet:Lamp|Bullet:Flag|Bullet:Bell' + whole.slice('Bullet:Rope'.length)); await keys.press('Meta+z')
+      await paste(1, 0, 3, 'Tar\nPitch')
+      await is('a to-do continues, not done', 'Bullet:Rope|To-do✓:Tar|To-do:Pitch|Paragraph:Low water|Heading:Tides'); await undone('a paste over a whole to-do')
+      await paste(2, 4, 9, 'tar\n- One\n  - Two\nThree\n[] Four\n- [x] Five\n# Six\nSeven\n## Eight\n> Nine\n-ten')
+      await is('marks at the start of a line convert, and a paste replaces the selection', 'Bullet:Rope|To-do✓:Oil|Paragraph:Low tar|Bullet:One|Bullet:Two|Bullet:Three|To-do:Four|To-do✓:Five|Heading:Six|Paragraph:Seven|Heading:Eight|Quote:Nine|Paragraph:-ten|Heading:Tides')
+      await undone('a marked paste')
+      await paste(2, 3, 4, '- One\nTwo')
+      await is('a marked first line after other text is its own block, and the rest of the text follows the last', 'Bullet:Rope|To-do✓:Oil|Paragraph:Low|Bullet:One|Bullet:Twowater|Heading:Tides')
+      check('with the caret between them', await at() === 'Bullet 5,3,3', await at()); await undone('a paste inside a line')
+      await paste(2, 0, 9, '> Said'); await is('one marked line over a whole block converts it', 'Bullet:Rope|To-do✓:Oil|Quote:Said|Heading:Tides'); await undone('one marked line')
+      await paste(2, 3, 3, '- a'); await is('one line inside another is only text', 'Bullet:Rope|To-do✓:Oil|Paragraph:Low- a water|Heading:Tides'); await undone('one line')
+      await paste(2, 3, 9, '\\- kept\n  indented'); await is('nothing else about a line changes', 'Bullet:Rope|To-do✓:Oil|Paragraph:Low\\- kept|Paragraph:  indented|Heading:Tides'); await undone('it')
+      const few = 'x\n'.repeat(253)
+      await paste(2, 0, 9, few + 'y')
+      check('one block over the limit pastes nothing and says so', await s.told('Nothing was pasted. This Page would be too long to save. Paste less, or split it into two Pages.') && await kinds() === whole)
+      check('and leaves the selection', await at() === 'Paragraph 3,0,9', await at())
+      await s.shoot('paste-refused-1440'); await sound('a refused paste', s)
+      await paste(2, 0, 9, few)
+      check('one fewer fits', await s.block.count() === 256 && !(await s.pane.locator('[role=status]').innerText()).includes('Nothing was pasted'), await s.block.count())
+      await keys.press('Meta+s'); check('and the Engine takes it', await s.told('Saved') && await s.page.waitForFunction(() => document.querySelector('section.pages [role=status]').textContent === 'Saved').then(() => true) && s.engine.pages.get(page).at(-1).version.paragraphs.length === 256)
+      await keys.press('Meta+z'); await is('all of it goes in one undo', whole)
+      await paste(2, 9, 9, ('é'.repeat(400) + '\n').repeat(100))
+      check('too much text is refused by its size, not its letters', await s.told('Nothing was pasted.') && await kinds() === whole)
+      await keys.type('!'); check('the next edit clears that', await s.told('Draft on this Mac') && !(await s.pane.locator('[role=status]').innerText()).includes('pasted'))
+      await s.close()
+    })
+
     await part('navigation', async () => {
       const s = await visit(), page = s.engine.write('Watch bill', 'First watch')
       await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')

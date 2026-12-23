@@ -17,7 +17,7 @@ function pagesEngine(ship = 'demo', size = 2) {
     if (known) return isDeepStrictEqual(known.change, change) ? known.said : { state: 'refused', code: 'refused' }
     const texts = change.paragraphs.map(p => p.text ?? p)
     if (!change.title.trim() || [change.title, ...texts].some(t => t.includes('\0'))) return { state: 'refused', code: 'bad_input' }
-    if (JSON.stringify(change).length > 65536) return { state: 'refused', code: 'too_large' }
+    if (change.paragraphs.length > 256 || Buffer.byteLength(JSON.stringify(change)) > 65536) return { state: 'refused', code: 'too_large' }
     const page = change.page ?? ulid('pg_')
     if (change.page && !pages.has(page)) return { state: 'refused', code: 'not_found' }
     const current = change.page && latest(page).version
