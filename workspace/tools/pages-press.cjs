@@ -490,7 +490,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       }
       for (let i = 0; i < 6; i++) await page.mouse.click(x + w / 2, y + h / 2)
       await page.waitForTimeout(120); await asked('six quick clicks only ask')
-      const [q, stay, out] = await pane.locator('[data-ask] > *').evaluateAll(a => a.map(x => { const r = x.getBoundingClientRect(); return [x.textContent, r.left, r.right, r.top, r.bottom] }))
+      const [q, stay, out] = await pane.locator('[data-ask] > :not(:has(button)), [data-ask] button').evaluateAll(a => a.map(x => { const r = x.getBoundingClientRect(); return [x.textContent, r.left, r.right, r.top, r.bottom] }))
       check(width + ' the question and its answers are on one line, in order', q[0] === 'Discard this draft?' && stay[0] === 'Keep draft' && out[0] === 'Discard' && q[2] <= stay[1] && stay[2] <= out[1] && stay[3] === out[3] && q[3] >= stay[3] && q[4] <= stay[4], [q, stay, out])
       check(width + ' and clear of the press that asked', stay[3] >= y + h && await page.evaluate(() => document.activeElement.textContent) === 'Keep draft', [y + h, stay])
       await s.shoot('discard-' + width); await sound(width + ' the question', s)
