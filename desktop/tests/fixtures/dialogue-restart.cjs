@@ -53,12 +53,13 @@ createInterface({input:engine.stdout}).on('line',line=>{
     return
   }
   if(line.startsWith('SEAT '))seat=JSON.parse(line.slice(5))
+  if(native && line.startsWith('SEAT '))return deliver('SEAT true')
   if(line==='INTERRUPTED')interrupted.resolve()
   if(line.startsWith('REOPENED ')){
     const fresh=JSON.parse(line.slice(9))
     assert.deepEqual(fresh,seat)
     reopened=true
-    deliver('SEAT '+JSON.stringify(fresh))
+    deliver('SEAT '+JSON.stringify(native ? true : fresh))
     console.log('PASS Engine reopened the persisted store and confirmed the same role, binding and epoch')
   }
   if(line.startsWith('DONE '))done=JSON.parse(line.slice(5))

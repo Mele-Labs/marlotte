@@ -98,6 +98,33 @@ fn owner_catalogue(ops: &[marlotte_engine_api::OpInfo]) -> bool {
 }
 
 impl DesktopHost {
+    async fn check_dialogue(&self) -> Result<(), Outcome> {
+        use marlotte_engine_api::{CatalogueList, NoInput};
+        if self.enrolled_repo.is_none() {
+            return Err(Outcome::Storage);
+        }
+        self.verify()?;
+        let (catalogue, _) = self.app.call::<CatalogueList>(&NoInput {}, None).await?;
+        self.verify()?;
+        if !owner_catalogue(&catalogue.operations) {
+            return Err(Outcome::ReviewRequired);
+        }
+        Ok(())
+    }
+
+    /// Resolve the selected Ship role without exporting claims or credentials.
+    /// This snapshot is not a grant. Posts must still check the exact holder.
+    pub async fn dialogue_recipient(
+        &self,
+        role: crate::enrollment::Role,
+    ) -> Result<(String, String, u32, String), Outcome> {
+        self.check_dialogue().await?;
+        let row = self.app.roster_role(role).await?.ok_or(Outcome::Changed)?;
+        self.verify()?;
+        let holder = row.holder.ok_or(Outcome::Changed)?;
+        Ok((row.role.id, holder.binding, holder.epoch, holder.since))
+    }
+
     /// Trusted native main only. One conversation with the role's current
     /// holder in this host's own Ship, over the existing authenticated
     /// client. The renderer never receives the client or chooses the Ship.
@@ -108,17 +135,8 @@ impl DesktopHost {
         binding: &str,
         epoch: u32,
     ) -> Result<marlotte_engine_client::owner_dialogue::OwnerDialogue, Outcome> {
-        use marlotte_engine_api::{CatalogueList, NoInput};
         use marlotte_engine_client::owner_dialogue::OwnerDialogue;
-        if self.enrolled_repo.is_none() {
-            return Err(Outcome::Storage);
-        }
-        self.verify()?;
-        let (catalogue, _) = self.app.call::<CatalogueList>(&NoInput {}, None).await?;
-        self.verify()?;
-        if !owner_catalogue(&catalogue.operations) {
-            return Err(Outcome::ReviewRequired);
-        }
+        self.check_dialogue().await?;
         OwnerDialogue::new(
             self.app.client.clone(),
             &self.app.ship,

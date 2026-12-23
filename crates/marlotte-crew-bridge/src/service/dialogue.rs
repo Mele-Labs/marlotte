@@ -15,6 +15,21 @@ pub struct NativeDialogue {
 #[napi]
 impl NativeCrew {
     #[napi]
+    pub async fn dialogue_recipient(&self, name: String) -> napi::Result<String> {
+        use marlotte_approvals::enrollment::Role;
+        let role = [Role::Engineer, Role::FirstMate]
+            .into_iter()
+            .find(|r| r.name() == name)
+            .ok_or_else(|| fault(()))?;
+        let (peer, binding, epoch, since) =
+            self.host.dialogue_recipient(role).await.map_err(fault)?;
+        Ok(serde_json::json!({
+            "peer": peer, "binding": binding, "epoch": epoch, "since": since
+        })
+        .to_string())
+    }
+
+    #[napi]
     pub async fn owner_dialogue(
         &self,
         voyage: String,

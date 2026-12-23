@@ -4,6 +4,17 @@
 const THREAD=/^th_[0-9A-HJKMNP-TV-Z]{26}$/
 // Reconnect after a recoverable loss only, never while the stream is healthy.
 const FIRST_RETRY=500, LAST_RETRY=30_000
+async function recipient(host,name){
+  if(!['engineer','first-mate'].includes(name))throw Error('Conversation unavailable')
+  const value=JSON.parse(await host.dialogueRecipient(name))
+  if(Object.keys(value).sort().join()!=='binding,epoch,peer,since' ||
+     typeof value.peer!=='string' || !/^cr_[0-9A-HJKMNP-TV-Z]{26}$/.test(value.peer) ||
+     typeof value.binding!=='string' || !/^bd_[0-9A-HJKMNP-TV-Z]{26}$/.test(value.binding) ||
+     !Number.isInteger(value.epoch) || value.epoch<1 || value.epoch>0xffffffff ||
+     typeof value.since!=='string' || !Number.isFinite(Date.parse(value.since)))
+    throw Error('Conversation unavailable')
+  return Object.freeze(value)
+}
 async function connect(host,voyage,role,{binding,epoch}){
   const route=await host.ownerDialogue(voyage,role,binding,epoch)
   // Wakes only once this conversation's thread is open and attached.
@@ -77,4 +88,4 @@ async function connect(host,voyage,role,{binding,epoch}){
   }
   return Object.freeze(transport)
 }
-module.exports={connect}
+module.exports={connect,recipient}

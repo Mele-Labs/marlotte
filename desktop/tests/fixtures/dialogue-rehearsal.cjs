@@ -88,14 +88,21 @@ exports.target=async(storage,journal)=>{
   process.stdin.once('error',rejectPending)
   process.stdout.on('error',rejectPending)
   const seat=await ask('start','SEAT ')
+  if(native)assert.equal(seat,true)
+  const resolve=()=>require('./native-owner-dialogue.cjs').recipient(native,'engineer')
+  const target=native ? await resolve() : {peer:seat.role.id,...seat.holder}
   if(native && !exports.reopened){
+    assert.ok(Object.isFrozen(target))
+    await assert.rejects(native.dialogueRecipient('Engineer'))
+    await assert.rejects(native.dialogueRecipient('first-mate'))
+    console.log('PASS native recipient resolved from enrolled Ship without supervisor identity')
     const fs=require('node:fs')
-    const open=()=>require('./native-owner-dialogue.cjs').connect(native,'review','engineer',seat.holder)
+    const open=()=>require('./native-owner-dialogue.cjs').connect(native,'review','engineer',target)
     const probe=await open()
     const roster={op:'crew.roles',v:1,input:{scope:{ship:storage.ship}}}
     assert.equal((await probe(roster)).ok,true)
     await assert.rejects(probe({...roster,op:'threads.post'}))
-    const raw=await native.ownerDialogue('review','engineer',seat.holder.binding,seat.holder.epoch)
+    const raw=await native.ownerDialogue('review','engineer',target.binding,target.epoch)
     await assert.rejects(raw.postToHolder(JSON.stringify({op:'threads.post',v:1,input:{}})))
     const wrong=await open()
     await assert.rejects(wrong({...roster,input:{scope:{ship:'another'}}}))
@@ -105,6 +112,7 @@ exports.target=async(storage,journal)=>{
       fs.mkdirSync(storage.repo,{mode:0o700})
       await assert.rejects(probe(roster))
       await assert.rejects(open())
+      await assert.rejects(resolve())
     }finally{
       fs.rmdirSync(storage.repo)
       fs.renameSync(moved,storage.repo)
@@ -112,10 +120,10 @@ exports.target=async(storage,journal)=>{
     await assert.rejects(probe(roster))
     console.log('PASS native refusal of unguarded post, foreign Ship and replaced project; retired handle stayed closed')
   }
-  direct=native && await require('./native-owner-dialogue.cjs').connect(native,'review','engineer',seat.holder)
+  direct=native && await require('./native-owner-dialogue.cjs').connect(native,'review','engineer',target)
   if(direct)console.log('PASS native host opened restricted conversation after enrollment and catalogue checks')
-  return {ship:storage.ship,voyage:'review',name:'engineer',title:'Engineer',since:seat.holder.since,
-    peer:seat.role.id,binding:seat.holder.binding,epoch:seat.holder.epoch,conversation:exports.reopened?8:7,roleHistory:true,
+  return {ship:storage.ship,voyage:'review',name:'engineer',title:'Engineer',since:target.since,
+    peer:target.peer,binding:target.binding,epoch:target.epoch,conversation:exports.reopened?8:7,roleHistory:true,
     workKey,storage,current:()=>!closed && !offline,transport:async call=>{
       assert.notEqual(call.op,'threads.post')
       if(call.op==='threads.post_to_holder')posts++
