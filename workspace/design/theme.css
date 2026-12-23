@@ -1314,6 +1314,8 @@ main-host.development {
   --crew-mark: 12px;
   --crew-compose: 36px;
   --crew-sheet: 440px;
+  --crew-subject-height: 20vh;
+  --crew-tab-room: 4ch;
   --crew-gutter: 28px;
   overflow: hidden;
 }
@@ -2707,8 +2709,18 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-card-question] { display: flex; align-items: center; gap: var(--talk-space-8); margin: 0 0 var(--talk-space-12); }
 .development [data-card-question] time { margin-left: auto; white-space: nowrap; }
 .development [data-crew-card=waiting] [data-card-question] > svg { color: var(--attention); }
-.development [data-card-subject] { margin: 0 0 var(--talk-space-12); padding: var(--talk-space-8) var(--talk-space-10); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-sm); background: var(--code); color: var(--on-code); font: max(.93em, var(--desk-min-type))/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.development [data-card-reason] { margin: 0 0 var(--talk-space-12); color: var(--muted); }
+/* Exact text: characters keep the request's order, and spaces at the end of a line take their room. */
+.development [data-card-subject] { margin: 0 0 var(--talk-space-12); padding: var(--talk-space-8) var(--talk-space-10); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-sm); background: var(--code); color: var(--on-code); font: max(.93em, var(--desk-min-type))/1.5 var(--mono); unicode-bidi: isolate-override; white-space: break-spaces; overflow-wrap: anywhere; }
+/* Long content scrolls by itself, with its bar always drawn, in the room the page finds for it
+   (development.ts), so the question, path and answers stay in view. A command or path is never boxed. */
+.development [data-card-prose] { max-height: min(var(--crew-subject-height), var(--crew-prose-room, var(--crew-subject-height))); overflow-y: auto; }
+.development [data-card-prose]::-webkit-scrollbar { width: var(--talk-space-8); }
+.development [data-card-prose]::-webkit-scrollbar-thumb { border-radius: var(--r-sm); background: var(--muted); }
+.development [data-card-subject] mark { padding-inline: .15em; border-bottom: calc(2 * var(--talk-rule)) solid color-mix(in srgb, var(--attention) 60%, var(--on-code)); background: color-mix(in srgb, var(--attention) 45%, transparent); color: inherit; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+/* A line break or tab the host spelled out steps back from the text; a tab still takes its room. */
+.development [data-card-escape] { color: color-mix(in srgb, var(--on-code) 55%, var(--code)); }
+.development [data-card-escape=tab] { display: inline-block; min-width: var(--crew-tab-room); }
+.development :is([data-card-reason], [data-card-marked]) { margin: 0 0 var(--talk-space-12); color: var(--muted); }
 .development [data-card-label] { display: flex; gap: var(--talk-space-8); margin: 0 0 var(--talk-space-4); color: var(--muted); }
 .development [data-card-label] small { font-size: inherit; }
 .development [data-card-label] small::before { content: '·'; margin-right: var(--talk-space-8); }
@@ -2716,6 +2728,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-card-unclear] { display: flex; align-items: flex-start; gap: var(--talk-space-8); margin: 0 0 var(--talk-space-12); }
 .development [data-card-unclear] svg { flex: none; color: var(--failure); }
 .development [data-card-actions] { display: flex; flex-wrap: wrap; gap: var(--talk-space-8); }
+.development [data-card-actions] small { align-self: center; color: var(--muted); font-size: inherit; }
 .development [data-card-actions] button { min-width: 5.5em; justify-content: center; }
 /* Off, as a sitting gives way in flight: muted ink and a quiet rule. */
 .development [data-card-actions] button:disabled { color: var(--muted); border-color: var(--divider); background: transparent; cursor: default; }
@@ -3056,7 +3069,6 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .journey [data-check-summary] :is([data-file-check=failed],[data-mixed]) strong,
 .development .journey [data-check-summary] [data-visibility-check]:has(ul) > strong { color:var(--attention); }
 .development .journey [data-check-summary] li ul { margin-block:var(--talk-space-4); padding-inline-start:1.25em; }
-.development .journey [data-columns]:has([data-current-work]) [data-nothing]:not(:focus):not(:has(+ [data-settled])),
 .development .journey [data-single-active]:not(:focus-within) { position:absolute; clip-path:inset(50%); width:1em; height:1em; overflow:hidden; }
 .development :is([data-inconsistent] strong,[data-failed-requirements] strong,[data-history-unavailable] strong,[data-history-unavailable]:not([role])) { color:var(--attention); }
 .development :is([data-failed-requirements],[data-inconsistent]) ul { margin-block:var(--talk-space-4); padding-inline-start:1.25em; }
