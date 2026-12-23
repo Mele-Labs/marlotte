@@ -82,6 +82,8 @@ export function palette(root: HTMLElement, from: { items(): Item[]; texts(query:
   }
   list.onmousedown = ev => ev.preventDefault()
   list.onmousemove = ev => {
+    // Rows drawn under a resting pointer aren't pointed at.
+    if (!ev.movementX && !ev.movementY) return
     const row = (ev.target as Element).closest<HTMLElement>('[role=option]')
     if (row && row.dataset.item !== active) mark(row.dataset.item!)
   }
