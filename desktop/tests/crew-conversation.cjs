@@ -49,10 +49,10 @@ test('the rail row says the state once, for screen readers, and escapes the titl
   assert.match(row, /data-crew-glyph="attention"/)
   assert.equal((row.match(/Waiting on you/g) ?? []).length, 1)
   assert.equal(c.crewRailEmpty({ state: 'loading', roles: [] }), undefined)
-  assert.equal(c.crewRailEmpty({ state: 'none', roles: [] }), 'No crew yet')
+  assert.equal(c.crewRailEmpty({ state: 'none', roles: [] }), undefined)
   assert.equal(c.crewRailEmpty({ state: 'unreachable', roles: [] }), 'Engine not reached')
   assert.equal(c.crewRailEmpty({ state: 'unreachable', roles: [role()] }), undefined)
-  assert.equal(c.crewRailEmpty({ state: 'ready', roles: [] }), 'No crew yet')
+  assert.equal(c.crewRailEmpty({ state: 'ready', roles: [] }), undefined)
 })
 
 test('a waiting card offers Deny and Allow once, each naming its card, and nothing else', () => {
@@ -337,10 +337,12 @@ test('a role carries its own portrait beside its monogram, and no other role bor
   } finally { delete global.art }
 })
 
-test('Home says why there is no First mate, and says nothing while the crew loads', () => {
+test('Home says why there is no First mate, and says nothing with no crew or while it loads', () => {
   assert.equal(c.crewHomeMate({ state: 'loading', roles: [] }), '')
   assert.equal(text(c.crewHomeMate({ state: 'ready', roles: [role()] })), 'No First mate yet')
-  assert.equal(text(c.crewHomeMate({ state: 'none', roles: [] })), 'No crew yet')
+  assert.equal(c.crewHomeMate({ state: 'none', roles: [] }), '')
+  assert.equal(c.crewHomeMate({ state: 'ready', roles: [] }), '')
+  assert.equal(text(c.crewHomeMate({ state: 'unreachable', roles: [] })), 'Engine not reached')
   assert.equal(c.crewHomeStrip({ state: 'none', roles: [] }), '')
 })
 

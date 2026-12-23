@@ -339,3 +339,8 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-plan-answer-1 | Major | Sitting: a card with no form asks for another try | resolved | Desktop | [Implementation](2026-12-23-plan-answer-implementation.md#resolution) |
 | UXR-20261223-plan-answer-2 | Minor | Sitting announcements: a success hides a failure still showing | resolved | Desktop | [Implementation](2026-12-23-plan-answer-implementation.md#resolution) |
 | UXR-20261223-plan-answer-3 | Minor | Sitting list: focus leaves the row when an answer comes back | resolved | Desktop | [Implementation](2026-12-23-plan-answer-implementation.md#resolution) |
+| UXR-20261223-first-open-1 | Major | Settings, Labels: offers renames that do nothing | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |
+| UXR-20261223-first-open-2 | Minor | Rail, Home and Conversations with no crew: no crew is said more than once | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |
+| UXR-20261223-first-open-3 | Minor | Headings that use `--desk-label`: Pages and Crew headings ignore text size | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |
+| UXR-20261223-first-open-4 | Minor | Settings, Conversation defaults: conversation defaults with nobody to talk to | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |
+| UXR-20261223-first-open-5 | Suggestion | Search: search names Voyages when there are none | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |

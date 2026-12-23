@@ -58,7 +58,6 @@ let pages: ReturnType<typeof attachPages> | undefined
 type Scope = { slug: string; workKey: string; step: string; title: string }
 let homeScope: Scope | undefined
 // The Engine answered, and no Voyage is recorded in this Ship.
-let emptyShip = false
 function scopeOf(view: JournalView | null): Scope | undefined {
   if (view?.state !== 'ready' || !view.workKey || view.lost || view.partial || (view.omitted && !view.reconciled) ||
     view.voyage.status !== 'open') return
@@ -2530,8 +2529,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         } else if (!next || next.entry !== reassigned?.entry) reassigned = undefined
         lastView = view
         homeScope = scopeOf(view)
-        emptyShip = lead = view?.state === 'empty' && !!port.pages
+        lead = view?.state === 'empty' && !!port.pages
         crew?.home()
+        finder?.name(!lead)
         voyageTitle = journalTitle(view)
         redraw(brief, lead ? '' : homeHTML(view, shownMission(view), !!(view?.state === 'ready' && view.sitting), !!port.roster))
         if (port.roster) redraw(duties, homeCrew(view))
@@ -3698,7 +3698,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const role = (name = chosen) => view.roles.find(r => r.name === name)
 
   function paintRail() {
-    label.hidden = view.state === 'loading'
+    label.hidden = view.state === 'loading' || noCrew(view)
     const chartRow = tree.querySelector<HTMLElement>('[data-crew-chart]')
     if (chartRow) chartRow.hidden = !view.roles.length
     const none = crewRailEmpty(view)
@@ -3738,7 +3738,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const painted = new Map<HTMLElement, string>()
   function paintHome() {
     if (!mateHost || !ask || !strip) return
-    for (const [el, html] of [[mateHost, emptyShip && noCrew(view) ? '' : crewHomeMate(view)], [strip, crewHomeStrip(view)]] as const) {
+    for (const [el, html] of [[mateHost, crewHomeMate(view)], [strip, crewHomeStrip(view)]] as const) {
       if (painted.get(el) === html) continue
       const id = el.contains(document.activeElement) ? document.activeElement!.id : ''
       painted.set(el, html)
@@ -4207,6 +4207,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     render()
     paintHome()
     paintNoCrew(noCrew(view))
+    panel.crew(!noCrew(view))
   }
   const off = port.changed(() => void refresh())
   window.addEventListener('pagehide', () => off(), { once: true })
@@ -4442,12 +4443,11 @@ function crewChart(port: StructurePort, roster: () => CrewView, visit: (name: st
 // Search's own field, filters and results. `read` asks the host for every Voyage's
 // records; `open` shows one record in its Voyage, from the press itself.
 function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => void, readPages?: () => Promise<FoundPages>) {
-  const place = readPages ? 'Search Voyages and Pages' : 'Search every Voyage'
   const el = document.createElement('section')
   el.dataset.shipSearch = ''
   el.setAttribute('aria-labelledby', 'search-title')
   el.innerHTML = `<h2 id="search-title">Search</h2>
-    <input type="search" id="ship-search" aria-label="${place}" placeholder="${place}" autocomplete="off" spellcheck="false" maxlength="160">
+    <input type="search" id="ship-search" autocomplete="off" spellcheck="false" maxlength="160">
     <div role="group" aria-label="Show" data-filters>${(readPages ? [FILTERS[0], PAGES, ...FILTERS.slice(1)] : FILTERS).map(([id, name]) =>
       `<button type="button" data-filter="${id}" aria-pressed="${id === 'all'}">${name}<span></span></button>`).join('')}</div>
     <div data-told><p role="status" data-count></p><p data-drafts hidden>Drafts on this Mac aren’t searched.</p></div>
@@ -4548,8 +4548,13 @@ function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => v
     const to = event.key === 'ArrowDown' ? stops[at + 1] : event.key === 'ArrowUp' && at >= 0 ? stops[at - 1] ?? input : undefined
     if (to) { event.preventDefault(); to.focus() }
   }
+  // The field names what this Ship has to search.
+  const name = (voyages: boolean) => {
+    input.ariaLabel = input.placeholder = !readPages ? 'Search every Voyage' : voyages ? 'Search Voyages and Pages' : 'Search Pages'
+  }
+  name(true)
   draw()
-  return { el, refresh, reopen,
+  return { el, refresh, reopen, name,
     reset() { input.value = ''; type = 'all'; fresh() },
     // Back on the result that was opened, where the list was.
     back(record: Found) { box.scrollTop = top; (row(key(record)) ?? input).focus({ preventScroll: true }) } }

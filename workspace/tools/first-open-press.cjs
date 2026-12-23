@@ -14,13 +14,29 @@ let failed = 0
 const check = (name, ok, seen) => { if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const none = { state: 'none', roles: [] }, empty = { state: 'empty' }
 
+// The same browser, opening on a saved profile: every word renamed to @its id@, or a text size.
+const words = [...fs.readFileSync(path.join(__dirname, '../model/words.ts'), 'utf8').split('} as const')[0].matchAll(/^  (\w+):/gm)].map(m => m[1])
+const settled = (browser, renamed, scale) => ({ newContext: async options => {
+  const context = await browser.newContext(options), add = context.addInitScript.bind(context)
+  const profile = { schema: 1, revision: 0, application: renamed ? Object.fromEntries(words.map(x => ['word.' + x, `@${x}@`])) : {},
+    device: { ...renamed ? { reduce: 'on' } : {}, ...scale ? { scale } : {} } }
+  context.addInitScript = async (...args) => {
+    await add(...args)
+    await add(profile => { if (window.development) Object.assign(window.development, {
+      read: async () => ({ profile }),
+      commit: async (_, { scope, id, value }) => ({ profile: profile = { ...profile, revision: profile.revision + 1, [scope]: { ...profile[scope], [id]: value } } }),
+    }) }, profile)
+  }
+  return context
+} })
+
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true }), dirs = []
-  const visit = async ({ engine = pagesEngine('demo', 9), journal = empty, crew: view = none, width = 1440, theme = 'midnight' } = {}) => {
+  const visit = async ({ engine = pagesEngine('demo', 9), journal = empty, crew: view = none, width = 1440, theme = 'midnight', renamed, scale } = {}) => {
     const hostDir = fs.mkdtempSync(path.join(os.tmpdir(), 'first-open-')); fs.chmodSync(hostDir, 0o700); dirs.push(hostDir)
     const h = host({ native: engine.native, ship: 'demo', hostDir, submit: write => write(), check() {}, stopped: () => false })
     const names = { list: h.list, read: h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save }
-    const { page, context } = await open(browser, { width, height: width < 700 ? 844 : 800, theme, journal, crew: view,
+    const { page, context } = await open(renamed || scale ? settled(browser, renamed, scale) : browser, { width, height: width < 700 ? 844 : 800, theme, journal, crew: view,
       records: { state: 'ready', read: '2026-12-20T09:00:00Z', voyages: [] }, pages: (name, ...args) => names[name]({}, ...args.map(x => x ?? undefined)) })
     const home = page.locator('.private'), section = page.locator('[data-home-pages]'), menu = page.locator('#destinations')
     const s = { page, engine, home, section, menu, close: () => context.close(),
@@ -73,7 +89,8 @@ const none = { state: 'none', roles: [] }, empty = { state: 'empty' }
     })
     await part('conversations', async () => {
       const s = await visit()
-      await s.page.waitForSelector('nav [data-crew-rail-empty]:not([hidden])')
+      await s.page.waitForSelector('.page[data-no-crew]', { state: 'attached' })
+      check('no crew: the rail has no Crew heading and no line about one', !(await s.shown('#rail-crew')) && !(await s.shown('nav [data-crew-rail-empty]')))
       await s.rail('[data-place=conversations]')
       check('no crew: no message box', !(await s.shown('.page textarea')) && !(await s.shown('.page [data-do=send-turn]')))
       const said = await s.page.locator('.page').innerText()
@@ -81,6 +98,7 @@ const none = { state: 'none', roles: [] }, empty = { state: 'empty' }
       check('focus lands on the title', await s.focused() === 'Conversations', await s.focused())
       check('Org chart is not offered', !(await s.shown('nav [data-crew-chart]')))
       await s.page.evaluate(c => window.__press.setCrew(c), crew)
+      check('a crew brings its heading back', await s.shown('#rail-crew'))
       check('a crew brings the message box back', await s.page.locator('.page textarea').waitFor().then(() => true, () => false))
       await s.close()
     })
@@ -108,13 +126,72 @@ const none = { state: 'none', roles: [] }, empty = { state: 'empty' }
       await s.page.keyboard.press('Escape')
       await press('Search')
       check('Search opens', await s.shown('dialog[open] input'))
+      const field = s.page.locator('dialog[open] input')
+      check('with no Voyages, Search names only Pages', [await field.getAttribute('placeholder'), await field.getAttribute('aria-label')].join() === 'Search Pages,Search Pages', await field.getAttribute('placeholder'))
       await s.page.keyboard.press('Escape')
       await s.page.locator('header [data-do=settings]').click()
       const said = await s.page.locator('dialog.prefs').innerText()
       check('Settings shows no example', !/example|retention/i.test(said), said)
       await s.page.locator('dialog.prefs [data-filter]').fill('retention')
       check('nor does its filter', !/example/i.test(await s.page.locator('dialog.prefs').innerText()))
+      const sections = () => s.page.locator('dialog.prefs [data-section]').allInnerTexts().then(a => a.join())
+      check('no crew: Settings has no Conversation defaults', await sections() === 'Appearance,Labels,Motion,Shortcuts', await sections())
+      await s.page.locator('dialog.prefs [data-filter]').fill('activity for new')
+      check('nor does its filter find one', await s.page.locator('dialog.prefs [data-row]').count() === 0)
+      await s.page.locator('dialog.prefs [data-filter]').fill('')
+      await s.page.evaluate(c => window.__press.setCrew(c), crew)
+      check('a crew brings them back', await s.page.locator('dialog.prefs [data-section=behavior]').waitFor().then(() => true, () => false))
+      await s.page.locator('dialog.prefs [data-section=behavior]').click()
+      await s.page.evaluate(c => window.__press.setCrew(c), none)
+      check('losing the crew on that page returns to Appearance', await s.page.waitForFunction(() => document.querySelector('dialog.prefs [data-section=appearance]')?.getAttribute('aria-current') === 'true' && document.querySelector('dialog.prefs [data-group=appearance]')).then(() => true, () => false))
+      check('and focus stays in Settings', await s.page.evaluate(() => !!document.activeElement?.closest('dialog.prefs')))
       await s.close()
+    })
+    // Settings > Labels lists a word only if renaming it changes what this build shows.
+    for (const [name, view] of [['no crew', none], ['crew', crew]]) await part('labels, ' + name, async () => {
+      const s = await visit({ crew: view, renamed: true })
+      const seen = new Set(), prefs = s.page.locator('dialog.prefs'), look = async () => { for (const id of await s.page.evaluate(() => {
+        const out = [], has = text => { for (const m of (text || '').matchAll(/@(\w+)@/g)) out.push(m[1]) }
+        for (const el of document.querySelectorAll('*')) {
+          if (!(el.tagName === 'OPTION' ? el.parentElement : el).checkVisibility({ visibilityProperty: true })) continue
+          for (const n of el.childNodes) if (n.nodeType === 3) has(n.data)
+          has(el.title); has(el.getAttribute('placeholder'))
+        }
+        return out
+      })) seen.add(id) }
+      const settled = () => s.page.waitForFunction(none => document.querySelector('.page')?.hasAttribute('data-no-crew') === none, view === none)
+      await s.section.waitFor(); await settled(); await look()
+      await s.page.locator('header .ship').click(); await look(); await s.page.keyboard.press('Escape')
+      await s.rail('[data-place=conversations]'); await look()
+      await s.page.locator('header [data-do=settings]').click()
+      for (const section of await prefs.locator('[data-section]').evaluateAll(a => a.map(x => x.dataset.section))) {
+        await prefs.locator(`[data-section=${section}]`).click()
+        await prefs.locator('details').evaluateAll(a => a.forEach(x => { x.open = true })); await look()
+      }
+      await prefs.locator('[data-section=motion]').click()
+      await prefs.locator('[data-row=reduce] summary').click(); await prefs.locator('[data-layer=reduce]').selectOption({ index: 0 }); await look()
+      await prefs.locator('[data-control=press]').selectOption({ index: 1 }); await s.page.waitForFunction(() => document.querySelector('dialog.prefs [role=status]')?.textContent); await look()
+      await prefs.locator('[data-filter]').fill('barnacle'); await look(); await prefs.locator('[data-filter]').fill('')
+      await prefs.locator('[data-section=labels]').click()
+      const listed = await prefs.locator('[data-row]').evaluateAll(a => a.map(x => x.dataset.row.slice(5)))
+      await prefs.locator('[data-cfg=word]').first().click(); await look(); await prefs.locator('[data-cfg=cancel]').click()
+      await prefs.locator('[data-cfg=pick]').click(); await look()
+      check(name + ': every row in Labels renames something shown', listed.length > 0 && listed.every(x => seen.has(x)), listed.filter(x => !seen.has(x)))
+      check(name + ': every word shown has its row', [...seen].every(x => listed.includes(x)), [...seen].filter(x => !listed.includes(x)))
+      check(name + ': Labels names nothing this build lacks', !listed.some(x => ['pages', 'files', 'artifacts', 'engineRoom', 'crew', 'voyages'].includes(x)), listed)
+      await s.close()
+    })
+    await part('text size', async () => {
+      const sizes = async scale => {
+        const s = await visit({ crew, scale })
+        s.engine.write('Log', 'Fog'); await s.page.evaluate(() => window.dispatchEvent(new Event('focus'))); await s.count(1)
+        const out = await s.page.evaluate(() => ['#rail-crew', '[data-home-pages] h2'].map(x => { const c = getComputedStyle(document.querySelector(x)); return c.fontSize + '/' + c.lineHeight }).join())
+        await s.sound('text at ' + scale + '%'); await s.close(); return out
+      }
+      const [small, plain, large] = [await sizes(90), await sizes(100), await sizes(150)]
+      check('the Crew and Pages headings are 12px at 100%', plain === '12px/16px,12px/16px', plain)
+      check('and grow with the text', large === '18px/24px,18px/24px', large)
+      check('and never go below 12px', small.split(',').every(x => x.startsWith('12px/')), small)
     })
     await part('voyages', async () => {
       const journal = showing([v('harbor', 'Harbor charts', 'ship', { started: true })], 'harbor')
@@ -129,7 +206,15 @@ const none = { state: 'none', roles: [] }, empty = { state: 'empty' }
       }))
       await s.page.locator('header .ship').click()
       check('the Ship menu offers the Voyage', (await s.menuRows()).includes('Voyage'), await s.menuRows())
+      await s.page.keyboard.press('Escape')
+      await s.rail('[data-ship-find]')
+      check('and Search names both', await s.page.locator('dialog[open] input').getAttribute('placeholder') === 'Search Voyages and Pages')
       await s.close()
+      const alone = await visit({ journal })
+      await alone.page.waitForSelector('.page[data-no-crew]', { state: 'attached' })
+      const said = await alone.home.innerText()
+      check('with a Voyage and no crew, Home doesn’t say so again', !/No crew|No First mate/.test(said), said)
+      await alone.close()
     })
   } finally { await browser.close(); for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }) }
   console.log(failed ? failed + ' failed' : 'all passed')
