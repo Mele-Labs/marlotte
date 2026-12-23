@@ -1,3 +1,4 @@
+import { moveTo } from './customize'
 import { moduleActions } from './module-actions'
 import type { DeckPort } from './deck'
 import type { ReportsPort } from './reports'
@@ -223,7 +224,7 @@ const page = root.querySelector<HTMLElement>('.page')!
 const home = root.querySelector<HTMLElement>('.private')!
 const scope = root.querySelector<HTMLDialogElement>('dialog.scope')!
 const draft: ComposerDraft = { text: '', start: 0, end: 0, to: 'Codex', refs: [], participants: [] }
-let shipName = 'Marlotte'
+let shipName = 'Marlotte', shipId = ''
 let turn: Conversation
 let publishing: Promise<Question | false> | undefined
 let rotation: ReturnType<typeof publish>
@@ -554,7 +555,7 @@ async function connect() {
   work=enrolled
   if (ship && (history !== ship.history || ship.destinations.join() !== 'home,conversations'))
     throw Error('Unbound workspace')
-  if (ship) shipName = ship.name
+  if (ship) { shipName = ship.name; shipId = ship.id }
   frame(root, ship?.name ?? 'Marlotte Development')
   turn = conversation({revision: 0, sequence: 0, grant: 0}, {
     route: work ? work.snapshot.agent+' · '+work.snapshot.connection : connection ? connection.failed ? 'Codex · Unavailable' : 'Codex · ' + connection.model : (window as Window & {offlineVoyage?: Port}).offlineVoyage?.operator ? 'Crew · Draft only' : 'Fictional Codex · workspace',
@@ -1026,6 +1027,7 @@ function paint() {
   document.documentElement.dataset.art = p.get('art') ? 'portraits' : 'initials'
   root.style.setProperty('--scale', String(Number(p.get('scale')) / scale.initial))
   railPaint()
+  actions?.redraw()
   panel.apply()
   refresh()
   root.querySelector<HTMLElement>('[data-problem]')!.textContent = p.problem()
@@ -1904,6 +1906,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (drawn.get(el) === html) return
     const id = el.contains(document.activeElement) ? document.activeElement!.id : ''
     drawn.set(el, html)
+    // Pages can stand among the briefing's sections (Customize), and are not drawn with them.
+    if (el === brief) for (const own of [ownPages, duties]) if (el.contains(own)) moveTo(el.parentElement!, own, el.nextSibling)
     el.innerHTML = html
     if (id) document.getElementById(id)?.focus({ preventScroll: true })
   }
@@ -2406,6 +2410,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (port.journal) {
       if (!port.pages) pageDrafts(root,root.querySelector<HTMLElement>('[data-ship-tools]')!)
       actions = moduleActions(root,()=>lastView,()=>place.step,{ reports: window.development.reports, deck: window.development.deck,
+        sections: { ship: () => shipId, read: () => String(p.get('sections')), save: async value => !await p.commit({ id: 'sections', scope: 'device', value }) },
         crew: () => crew?.snapshot(), page: port.pages && ((id, at) => port.pages!.read(id, at)),
         // Every Page and draft by id, or nothing when the Engine can't say.
         pages: port.pages && (async () => {
@@ -2621,6 +2626,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         redraw(brief, lead ? '' : homeHTML(view, shownMission(view), !!(view?.state === 'ready' && view.sitting), !!port.roster))
         if (port.roster) redraw(duties, homeCrew(view))
         paintPages()
+        actions?.redraw()
         void readPages()
         library.update(view)
         archive.hidden = library.el.hidden

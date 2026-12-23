@@ -13,6 +13,7 @@ export type Definition = {
   | { kind: 'choice'; initial: Scalar; options: readonly (readonly [Scalar, Word])[] }
   | { kind: 'scale'; initial: number; min: number; max: number; step: number }
   | { kind: 'binding'; initial: string; chords: readonly string[] }
+  | { kind: 'sections'; initial: '' }
 )
 const personal: Scope[] = ['application']
 const local: Scope[] = ['device']
@@ -58,6 +59,15 @@ export const rail = {
   step: 1,
   initial: 240,
 } as const
+// How each Ship's sections are shown, set where they are, by Customize. One JSON text for all Ships, and
+// empty until something is chosen.
+export const sectionSizes = { min: 90, max: 150, step: 10 } as const
+export const spaces = ['tight', 'roomy'] as const
+export type Look = { hide?: true; size?: number; space?: typeof spaces[number] }
+export type Arrangement = { order?: string[]; parts: Record<string, Look> }
+// By Ship, then by screen.
+export type Arrangements = Record<string, Record<string, Arrangement>>
+const sections = { label: 'navigation', section: 'layout', kind: 'sections', allowed: local, initial: '' } as const
 const fixed = {
   theme: {
     section: 'appearance',
@@ -83,6 +93,7 @@ const fixed = {
   },
   scale,
   rail,
+  sections,
   focus: {
     section: 'appearance',
     label: 'focus',
@@ -161,6 +172,24 @@ export interface PreferenceHost {
   commit(base: number, edit: Edit): Promise<Response>
   subscribe(fn: (profile: Profile) => void): () => void
 }
+export function arrangements(value: unknown): Arrangements {
+  const text = value as string
+  return text ? JSON.parse(text) : {}
+}
+function arranged(value: unknown): boolean {
+  if (value === '') return true
+  if (typeof value !== 'string' || value.length > 16_384) return false
+  let all: unknown
+  try { all = JSON.parse(value) } catch { return false }
+  const named = (v: unknown, name: RegExp): v is Record<string, unknown> => plain(v) && Object.keys(v).length <= 64 && Object.keys(v).every((k) => name.test(k))
+  const id = /^[a-z][a-z-]{0,31}$/
+  return named(all, /^[A-Za-z0-9][\w-]{0,63}$/) && Object.values(all).every((ship) => named(ship, id) && Object.values(ship).every((screen) =>
+    plain(screen) && Object.keys(screen).every((k) => k === 'order' || k === 'parts') && named(screen.parts, id) &&
+    (screen.order === undefined || (Array.isArray(screen.order) && screen.order.length <= 64 && new Set(screen.order).size === screen.order.length && screen.order.every((x) => typeof x === 'string' && id.test(x)))) &&
+    Object.values(screen.parts).every((look) => plain(look) && Object.entries(look).every(([k, v]) =>
+      k === 'hide' ? v === true : k === 'space' ? spaces.some((x) => x === v) : k === 'size' &&
+        typeof v === 'number' && v >= sectionSizes.min && v <= sectionSizes.max && v % sectionSizes.step === 0))))
+}
 export function valid(d: Definition, v: unknown) {
   switch (d.kind) {
     case 'choice':
@@ -169,6 +198,8 @@ export function valid(d: Definition, v: unknown) {
       return typeof v === 'string' && d.chords.includes(v)
     case 'scale':
       return typeof v === 'number' && v >= d.min && v <= d.max && (v - d.min) % d.step === 0
+    case 'sections':
+      return arranged(v)
     case 'text':
       return (
         typeof v === 'string' &&

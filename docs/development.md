@@ -337,6 +337,10 @@ The `Report 12:` at the start puts the answer on that note within a few seconds,
 
 Right-click anything and choose Below Deck, or press ⌥⌘I. It only reads: a Voyage's entries and `fleet.status` from the Engine, a Page's saved versions, the end of `fleet.log`, and the record Claude Code keeps in `~/.claude/projects` of a session that the app's own host folder names. A view asks for a Voyage or a role, never a path. Each question to the Engine leaves a receipt, so the Engine tab and a Page ask every ten seconds, and only while they are open.
 
+### Customize
+
+Right-click a section of Home, a Voyage or the sidebar and choose Customize to hide it, move it, or change its size and spacing. Each choice shows at once. It is kept for that Ship on this Mac, as the `sections` preference (`workspace/browser/customize.ts`). Needs you and what waits on you can be moved and sized but not hidden.
+
 ## Speeds
 
 [AGENTS.md](../AGENTS.md#development-discipline) defines four speeds. Each runs only its own checks.

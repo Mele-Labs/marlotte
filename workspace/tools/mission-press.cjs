@@ -49,7 +49,7 @@ const check = (name, ok, seen) => { results.push(ok); console.log((ok ? 'PASS ' 
 const scenarios = []
 const part = (name, fn) => scenarios.push(async () => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n')[0]) } })
 
-async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, feedback } = {}) {
+async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, feedback, sections } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -61,7 +61,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
   if (pages) await context.exposeFunction('pagesHost', pages)
   if (feedback) await context.exposeFunction('feedbackHost', feedback)
   if (sendDraft) await context.exposeFunction('sendDialogueDraft', sendDraft)
-  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, feedback }) => {
+  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, feedback, sections }) => {
     // The real preload stands between the page and the fake host, so a press here
     // passes the same one-use permit the app's does.
     const permitted = host => {
@@ -77,13 +77,13 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     window.__heard = {}
     const listeners = {}, sub = k => fn => { (listeners[k] ??= []).push(fn); return () => {} }
     const blank = { text: '', start: 0, end: 0 }
-    let profile = { schema: 1, revision: 0, application: {}, device: {} }
+    let profile = { schema: 1, revision: 0, application: { theme }, device: sections ? { sections } : {} }
     let draft = { schema: 1, revision: 0, place: 'home', home: { text: 'An example private note.', start: 0, end: 0 }, conversations: blank }
     const p = window.__press = { journal, chosen: [], sent: [], errors: [], crew: view, acts: [], tell: name => listeners[name]?.forEach(f => f()), menu: id => { window.__heard.menu?.forEach(f => f(null, id)); listeners.menu?.forEach(f => f(id)) }, setArt: on => { profile = { ...profile, revision: profile.revision + 1, application: { theme, art: on } }; listeners.changed?.forEach(f => f(structuredClone(profile))) }, setCrew: next => { p.crew = next; listeners.crew?.forEach(f => f()) }, change: next => { p.journal = next; listeners['voyage-changed']?.forEach(f => f()) } }
     window.addEventListener('error', e => p.errors.push(e.message))
     window.addEventListener('unhandledrejection', e => p.errors.push(String(e.reason)))
     window.development = {
-      read: async () => ({ profile }), commit: async () => ({ profile }), subscribe: sub('changed'),
+      read: async () => ({ profile }), commit: async (base, edit) => { if (edit.id === 'sections') { const device = { ...profile.device }; if (edit.value === undefined) delete device.sections; else device.sections = edit.value; profile = { ...profile, revision: profile.revision + 1, device }; p.kept = edit.value } return { profile: structuredClone(profile) } }, subscribe: sub('changed'),
       draft: async () => ({ profile: draft }), displayed: async () => {}, save: async () => ({ profile: draft }),
       follow: sub('saved'), menu: sub('menu'),
       history: async () => ({ history: '', ship: { id: 'ship', name: 'Example Ship', destinations: ['home', 'conversations'], history: '' } }),
@@ -103,7 +103,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     if (statusOnly) window.offlineVoyage.roster = async () => { p.checks=(p.checks||0)+1; return null }
     if (view) window.offlineVoyage.crew = permitted(window.offlineVoyage.crew)
     else if (pages) permitted({})
-  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, feedback: !!feedback })
+  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, feedback: !!feedback, sections })
   const page = await context.newPage()
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')

@@ -320,7 +320,71 @@ async function run(browser,width,theme){
     assert.deepEqual(await page.evaluate(()=>[window.__press.acts,window.__press.sent,window.__press.errors,window.__press.checks||0]),[[],[],[],0])
   } finally { await context.close(); fs.rmSync(root,{recursive:true,force:true}) }
 }
+// Customize changes the section that was clicked, at once, and through every redraw.
+async function customize(browser,width,theme){
+  const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'customize-press-'))), engine=pagesEngine()
+  await engine.native.savePage(JSON.stringify({title:'Harbor',paragraphs:['Ships wait.']}),'one')
+  const h=pagesHost({native:engine.native,ship:'demo',hostDir:root,submit:write=>write(),check(){},stopped:()=>false}), calls={list:h.list,read:h.page,draft:h.draft,keep:h.keep,discard:h.discard,'use-saved':h.useSaved,save:h.save}
+  const {page,context}=await open(browser,{width,height:900,theme,pages:(name,...args)=>calls[name]({},...args.map(x=>x??undefined))})
+  const box=page.locator('dialog[data-customize]'), press=name=>box.getByRole('button',{name,exact:true})
+  const on=async selector=>{ await page.locator(selector).first().click({button:'right'}); await page.getByRole('menuitem',{name:'Customize'}).click(); await box.waitFor() }
+  const order=()=>page.evaluate(()=>['voyage','needs','pages'].map(n=>[n,document.querySelector(`[data-home-${n}]`).getBoundingClientRect()]).filter(([,r])=>r.height).sort((a,b)=>a[1].y-b[1].y).map(([n])=>n))
+  const kept=()=>page.evaluate(()=>window.__press.kept===undefined ? undefined : window.__press.kept && JSON.parse(window.__press.kept))
+  try {
+    await page.locator('[data-home-pages] h2').waitFor()
+    const was=await order(), tall=async()=>(await page.locator('[data-home-pages]').boundingBox()).height, before=await tall()
+    await on('[data-home-pages] h2')
+    assert.equal(await page.locator('.prefs[open]').count(),0,'it never opens Settings')
+    assert.equal(await box.locator('[aria-expanded=true]').innerText(),'Pages')
+    assert.equal(await press('Hide Needs you').count(),0,'what the crew waits on can’t be hidden')
+    await press('Move up').focus()
+    await page.keyboard.press('Enter')
+    assert.deepEqual([was,await order()],[['voyage','needs','pages'],['voyage','pages','needs']])
+    assert.ok(await press('Move up').evaluate(el=>document.activeElement===el),'the keys stay on it')
+    // The keys go through the sections as they stand.
+    await page.locator('[data-home-pages] button').last().focus()
+    await page.keyboard.press('Tab')
+    assert.ok(await page.evaluate(()=>!!document.activeElement.closest('[data-home-needs]')),'Tab follows the new order')
+    await press('Larger').click()
+    await press('Roomy').click()
+    assert.ok(await tall()>before*1.2)
+    await press('Hide Current Voyage').click()
+    assert.deepEqual(await order(),['pages','needs'])
+    await page.evaluate(()=>{ const j=structuredClone(window.__press.journal); j.voyage.title+=' again'; window.__press.change(j) })
+    await page.waitForTimeout(300)
+    assert.deepEqual(await order(),['pages','needs'],'a redraw keeps it')
+    assert.deepEqual(await kept(),{ship:{home:{order:['focus','pages','needs'],parts:{pages:{size:110,space:'roomy'},focus:{hide:true}}}}})
+    await press('Show Current Voyage').click()
+    await press('Reset Home').click()
+    assert.deepEqual([await order(),await kept(),await tall()],[was,'',before])
+    await page.keyboard.press('Escape')
+    await box.waitFor({state:'detached'})
+    await page.evaluate(()=>document.querySelector('nav [data-view=overview]').click())
+    await page.locator('#journal-plan').waitFor()
+    await on('#journal-plan')
+    await press(width<768 ? 'Move up' : 'Move left').click()
+    const [plan,needs]=await Promise.all(['[data-plan-column]','[data-waiting]'].map(s=>page.locator('main '+s).boundingBox()))
+    assert.ok(width<768 ? plan.y<needs.y : plan.x+plan.width<=needs.x)
+    await page.locator('[data-plan-column] button').last().focus()
+    await page.keyboard.press('Tab')
+    assert.ok(await page.evaluate(()=>!!document.activeElement.closest('[data-waiting]')),'Tab follows the columns')
+    // Leaving the screen closes it.
+    await page.evaluate(()=>document.querySelector('nav [data-place=home]').click())
+    await box.waitFor({state:'detached'})
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
+    assert.deepEqual(await page.evaluate(()=>window.__press.errors),[])
+    // Opened again it is as he left it, and another Ship is as it was.
+    const saved={home:{order:['focus','pages','needs'],parts:{focus:{hide:true}}}}
+    for (const [ship,shows] of [['ship',['pages','needs']],['other',was]]) {
+      const next=await open(browser,{width,height:900,theme,sections:JSON.stringify({[ship]:saved}),pages:(name,...args)=>calls[name]({},...args.map(x=>x??undefined))})
+      await next.page.locator('[data-home-pages] h2').waitFor()
+      assert.deepEqual(await next.page.evaluate(()=>['voyage','needs','pages'].map(n=>[n,document.querySelector(`[data-home-${n}]`).getBoundingClientRect()]).filter(([,r])=>r.height).sort((a,b)=>a[1].y-b[1].y).map(([n])=>n)),shows)
+      await next.context.close()
+    }
+    log(width,'Customize moves, sizes, spaces and hides the section clicked, through a redraw and a restart, for its own Ship, and resets it')
+  } finally { await context.close(); fs.rmSync(root,{recursive:true,force:true}) }
+}
 ;(async()=>{
   const browser=await pw.chromium.launch({executablePath:EXE,args:['--disable-background-networking']})
-  try { for (const [width,theme] of [[1440,'midnight'],[390,'fieldnotes']]) await run(browser,width,theme) } finally { await browser.close() }
+  try { for (const [width,theme] of [[1440,'midnight'],[390,'fieldnotes']]) { await run(browser,width,theme); await customize(browser,width,theme) } } finally { await browser.close() }
 })().catch(e=>{console.error(e);process.exitCode=1})

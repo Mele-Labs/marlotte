@@ -3821,6 +3821,39 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   :root { --harbor: 216px; --harbor-lead: 172px; --voyage-art: 170px; --place: 156px; }
 }
 
+/* Customize (browser/customize.ts). A Voyage's sections are placed by order, and the keys and readers follow it. */
+.development [data-home-brief] > [data-home-pages] { margin-top:var(--talk-space-8); }
+.development[data-arranged~=voyage] [data-columns] { reading-flow:grid-order; }
+.development[data-arranged~=voyage] [data-columns] > * { order:var(--unplaced); }
+.development { --unplaced:99; }
+@media (min-width:75em) {
+  .development[data-arranged~=plan-first] [data-columns] { grid-template-columns:var(--desk-columns-plan-first); }
+  .development[data-arranged~=plan-first] [data-columns] > :not([data-plan-column]) { grid-column:2; }
+  .development[data-arranged~=plan-first] [data-columns] > [data-plan-column] { grid-column:1; }
+}
+@media (min-width:48em) { .development dialog[data-customize] { width:var(--customize-width); } }
+.development dialog[data-customize][data-left] { right:auto; left:var(--panel-inset); }
+.development [data-customize] ul { list-style:none; margin:0; padding:0; }
+.development [data-customize] li { padding:var(--talk-space-2) 0; }
+.development [data-customize] li + li { border-top:var(--talk-rule) solid var(--divider); }
+.development [data-customize] li > div:first-child { display:flex; align-items:center; gap:var(--talk-space-8); }
+.development [data-customize] li > div:first-child button { border:0; }
+.development [data-customize] button[aria-expanded] { flex:1; min-width:0; margin-left:calc(-1 * var(--talk-space-8)); padding-inline:var(--talk-space-8); text-align:left; }
+.development [data-customize] button[aria-expanded=true] { font-weight:600; }
+.development [data-customize] button[data-hidden] { color:var(--ink-2); }
+.development [data-customize] [data-eye] { color:var(--ink-2); }
+.development [data-customize-controls] { display:grid; gap:var(--talk-space-8); padding:var(--talk-space-4) 0 var(--talk-space-12); }
+.development [data-customize-controls] > div { display:grid; grid-template-columns:var(--customize-name) minmax(0,1fr); align-items:center; }
+.development [data-customize-controls] > div > span { color:var(--ink-2); }
+.development [data-customize-controls] [role=group] { display:flex; align-items:center; gap:var(--talk-space-4); }
+.development [data-customize-controls] button { padding-inline:var(--talk-space-8); }
+.development [data-customize-controls] output { min-width:var(--desk-target); text-align:center; font-variant-numeric:tabular-nums; }
+.development [data-customize-controls] button[aria-pressed=true] { background:var(--selection); color:var(--ink); font-weight:600; }
+.development [data-customize] > footer [role=status] { flex:1; color:var(--ink-2); }
+@media (max-width:47.99em) { .development:has(> dialog[data-customize]) main { padding-bottom:75dvh; }
+  .development [data-customize] button { min-height:var(--desk-target); min-width:var(--desk-target); } }
+.development { --customize-width:308px; --customize-name:64px; --desk-columns-plan-first:minmax(360px,1fr) minmax(0,1.25fr); }
+
 /* Below Deck: docked beside the screen, which makes room for it where there is room. */
 .development { --deck-width:440px; --deck-name:104px; }
 .development [data-deck] { position:fixed; inset:0 0 0 auto; z-index:15; width:min(var(--deck-width),100vw); display:flex; flex-direction:column; background:var(--elevated); color:var(--ink); border-left:var(--talk-rule) solid var(--divider); box-shadow:var(--desk-shadow); -webkit-app-region:no-drag; }
