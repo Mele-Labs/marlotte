@@ -2,7 +2,7 @@
 
 <a id="nicks-earlier-decisions-for-the-new-app"></a>
 
-Nick made these between 6 and 9 Dec 2026, before Round 3 settled the direction, except the [rulings of 16 Dec 2026](#owner-rulings-16-dec-2026). On 10 Dec 2026 he went through each one again and chose what carries into Marlotte, and in what form. These are requirements and directions. The [status table](../README.md#status) describes the implementation.
+Nick made these between 6 and 9 Dec 2026, before Round 3 settled the direction, except the [rulings of 16 Dec](#owner-rulings-16-dec-2026), [17 Dec](#owner-rulings-17-dec-2026) and [23 Dec 2026](#owner-rulings-23-dec-2026). On 10 Dec 2026 he went through each one again and chose what carries into Marlotte, and in what form. These are requirements and directions. The [status table](../README.md#status) describes the implementation.
 
 Where one of these and `DIRECTION.md` or a contract in `contracts/` disagree, Round 3's docs win.
 
@@ -114,5 +114,32 @@ The earlier development-loop direction uses HTML references, reloadable data for
 - In the desktop, the harness's permission requests appear as action cards, with no bypass mode. Quitting while First mate works asks first, then stops it, so nothing runs unsupervised. The live output stream is not stored in the Engine or in Marlotte's files.
 
 Still separate: paid provider usage needs its own approval. For this Voyage's work, as he set it when approving it, nothing is pushed or opened as a pull request before he approves the handback; this is not a general rule for pull requests. **The desktop shell is not ruled, and K1 stays open.** The interim desktop does not choose the final app technology.
+
+## Owner rulings, 17 Dec 2026
+
+**Talk to any crew.** In the development app the owner can talk with every crew role, with no spending cap on sessions started there. This replaces the First mate only limit in the 16 Dec rulings. Each role keeps its own identity, and Marlotte never touches the provider credential. The everyday instance and release promotion are outside this ruling.
+
+**Security serves autonomy.** "I don't want us to turn building an agent orchestration application into an endless security infrastructure project." Protect credentials, authenticate identities and require independent approval for a rise in privilege. Avoid permanent blanket bans on actions the owner authorizes. Weigh each new restriction against its cost in use and in building.
+
+**Progress per token.** Give crew short, current context and let them fetch depth when they need it. Scale review to risk, avoid repeated investigation and repeated verification, and use programs for mechanical checks.
+
+## Owner rulings, 23 Dec 2026
+
+These are product direction. They do not change a contract, or approve installing a build, upgrading data, new crew access or a live crew session.
+
+**What Marlotte is.** "Its an agentic workspace. A combination of a notion like app with a crew of agents working on missions and voyages in ships." Pages organize a Ship's work for people and crew, and help the owner find what matters. The owner states a goal, approves or changes a short plan, and sees the result in plain language. Checking code is the crew's work. The owner can look at code and never has to.
+
+**Pages write like Notion.** "Remember pages must be seamlessly editable. Like in writing in a notion page." Judge each change to Pages by writing in one.
+
+**Planning and quizzes.** The owner chose each of these:
+
+- First mate asks a quiz before a plan only when the answers would change it. A clear goal goes straight to a plan that lists its assumptions.
+- A plan is short steps to approve, linked to an editable Page that holds the reasoning, sketches and answers.
+- Finished quiz answers become Ship decisions that people and crew can find. Later Voyages follow them and do not ask again.
+- When crew find something that changes an approved plan, pause the affected steps and ask. Unrelated steps continue.
+
+**Programs catch drift.** "I'm sick of constantly reminding agents that what they're building is not part of the agreed plan or deviates from the plan. There has to be a deterministic way to enforce and check these things." The owner named a Lookout, static analysis, linting and tests, and named build metrics, code modularity, settings and earlier decisions as likely misses. This covers the development of any Ship.
+
+**No forgetting, no repeated work, no bloated start.** The owner asked how agents can avoid forgetting and repeating checks without a large initial context. First mate's working rule from this: record each owner decision here, where every agent can find it, and never only in an agent's private notes.
 
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
