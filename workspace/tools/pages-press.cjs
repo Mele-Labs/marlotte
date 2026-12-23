@@ -1473,9 +1473,9 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     await part('search', async () => {
       const engine = pagesEngine()
       engine.write('Tide tables', 'High water at nine', markup); engine.write('Rope locker', 'Forty fathoms')
-      const s = await visit({ engine }), el = s.page.locator('[data-palette]'), field = el.locator('input'), told = el.locator('[data-told]')
+      const s = await visit({ engine }), el = s.page.locator('dialog:has(#palette-field)'), field = el.locator('input'), told = el.locator('[data-told]')
       const titles = () => el.locator('[role=option] strong').allInnerTexts(), find = async text => { await s.rail('[data-ship-find]'); await field.fill(text); await s.page.waitForTimeout(150) }
-      const says = text => s.page.waitForFunction(t => document.querySelector('[data-palette] [data-told]').textContent.includes(t), text)
+      const says = text => s.page.waitForFunction(t => document.querySelector('dialog:has(#palette-field) [data-told]').textContent.includes(t), text)
       await s.list(); await s.pane.locator('[data-new-page]').click(); await s.title.fill('Draft about tides'); await s.told('Draft on this Mac')
       await find('tide')
       check('a saved Page and a draft are both found', (await titles()).sort().join() === 'Draft about tides,Tide tables', await titles())

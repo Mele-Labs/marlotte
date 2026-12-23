@@ -3654,18 +3654,18 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-palette] label { display: flex; align-items: center; gap: var(--talk-space-10); padding: 0 var(--talk-space-16); border-bottom: var(--talk-rule) solid var(--divider); color: var(--ink-2); }
 .development [data-palette] input { flex: 1; min-width: 0; margin: 0; min-height: var(--palette-field); padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 1.1em; outline: none; box-shadow: none; }
 .development [data-palette] input::placeholder { color: var(--muted); opacity: 1; }
-.development [role=listbox] { flex: 1; min-height: 0; overflow-y: auto; padding: var(--talk-space-6); scroll-padding-block: var(--talk-space-6); }
-.development [role=listbox] h3 { margin: 0; padding: var(--talk-space-8) var(--talk-space-10) var(--talk-space-4); font: var(--desk-label); color: var(--muted); }
-.development [role=listbox] [role=option] { display: grid; grid-template-columns: var(--desk-glyph) minmax(0, auto) minmax(0, 1fr); gap: 0 var(--talk-space-10); align-items: center; width: 100%; min-height: var(--desk-row); padding: var(--talk-space-4) var(--talk-space-10); text-align: start; border-radius: var(--r-md); color: var(--ink); background: none; scroll-margin-block: var(--talk-space-6); outline: none; transition: none; }
-.development [role=listbox] [aria-selected=true] { background: var(--selection); }
-.development [role=listbox] svg { color: var(--ink-2); width: var(--desk-glyph); }
-.development [role=listbox] [data-diamond] { display: contents; }
-.development [role=listbox] [data-diamond] svg { color: var(--attention); }
-.development [role=listbox] strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.development [role=listbox] :is(small:not([data-unsaved]), kbd) { grid-column: 3; justify-self: end; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
-.development [role=listbox] [data-unsaved] + small { display: none; }
-.development [role=listbox] [data-passage] { grid-column: 2 / -1; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.development [role=listbox] mark { background: none; color: var(--primary); font-weight: 600; }
+.development [data-palette] [role=listbox] { flex: 1; min-height: 0; overflow-y: auto; padding: var(--talk-space-6); scroll-padding-block: var(--talk-space-6); }
+.development [data-palette] [role=listbox] h3 { margin: 0; padding: var(--talk-space-8) var(--talk-space-10) var(--talk-space-4); font: var(--desk-label); color: var(--muted); }
+.development [data-palette] [role=listbox] [role=option] { display: grid; grid-template-columns: var(--desk-glyph) minmax(0, auto) minmax(0, 1fr); gap: 0 var(--talk-space-10); align-items: center; width: 100%; min-height: var(--desk-row); padding: var(--talk-space-4) var(--talk-space-10); text-align: start; border-radius: var(--r-md); color: var(--ink); background: none; scroll-margin-block: var(--talk-space-6); outline: none; transition: none; }
+.development [data-palette] [role=listbox] [aria-selected=true] { background: var(--selection); }
+.development [data-palette] [role=listbox] svg { color: var(--ink-2); width: var(--desk-glyph); }
+.development [data-palette] [role=listbox] [data-diamond] { display: contents; }
+.development [data-palette] [role=listbox] [data-diamond] svg { color: var(--attention); }
+.development [data-palette] [role=listbox] strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development [data-palette] [role=listbox] :is(small:not([data-unsaved]), kbd) { grid-column: 3; justify-self: end; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.development [data-palette] [role=listbox] [data-unsaved] + small { display: none; }
+.development [data-palette] [role=listbox] [data-passage] { grid-column: 2 / -1; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development [data-palette] [role=listbox] mark { background: none; color: var(--primary); font-weight: 600; }
 .development [data-palette] [data-told] { margin: 0; padding: var(--talk-space-8) var(--talk-space-16); border-top: var(--talk-rule) solid var(--divider); color: var(--ink-2); font-size: var(--desk-min-type); }
 .development [data-palette] [data-told]:empty { display: none; }
 
@@ -3679,7 +3679,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development [data-page-list] li:hover [data-edited] { visibility: visible; }
   .development [data-page-list] [data-page-actions] { inset-block-start: var(--talk-space-4); background: none; width: var(--desk-target); height: var(--desk-target); }
   .development [data-palette] { width: 96vw; margin-top: 4dvh; max-height: 84dvh; }
-  .development [role=listbox] [role=option] { min-height: var(--desk-target); }
+  .development [data-palette] [role=listbox] [role=option] { min-height: var(--desk-target); }
   .development .home-brief [data-home-ask] [data-crew-compose] [data-crew-action=send], .development :is(.home-brief, .journey) :is([data-home-head], h3) button { min-height: var(--desk-target); }
 }
 /* The crew in the sidebar: a face, a name and what each is doing. */

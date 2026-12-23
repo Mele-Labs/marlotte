@@ -84,8 +84,8 @@ const ownSession = () => {
       await s.field.fill('thirty'); await s.page.waitForTimeout(100)
       check(at + 'record text is only text', await s.list.locator('img').count() === 0 && !(await s.errors())[1])
       await s.field.fill('barnacle'); await s.page.waitForTimeout(100)
-      check(at + 'nothing found says so and offers a Page of that name', (await s.titles()).join() === 'New Page “barnacle”' && (await s.page.locator('[data-told]').innerText()).includes('Nothing matches'), await s.titles())
-      check(at + 'nothing runs off the side', await s.page.evaluate(() => { const d = document.querySelector('[data-palette]'); return d.scrollWidth <= d.clientWidth && document.documentElement.scrollWidth <= innerWidth }))
+      check(at + 'nothing found says so and offers a Page of that name', (await s.titles()).join() === 'New Page “barnacle”' && (await s.page.locator('[data-palette][open] [data-told]').innerText()).includes('Nothing matches'), await s.titles())
+      check(at + 'nothing runs off the side', await s.page.evaluate(() => { const d = document.querySelector('[data-palette][open]'); return d.scrollWidth <= d.clientWidth && document.documentElement.scrollWidth <= innerWidth }))
       await s.page.keyboard.press('Escape'); await s.closed()
       check(at + 'no page errors', !(await s.errors())[0].length, await s.errors())
       await s.close()
@@ -110,7 +110,7 @@ const ownSession = () => {
     await s.close()
 
     s = await visit({ records: { state: 'ready', read: ago(0), voyages: [harbor, night] } }); await s.palette('tile')
-    check('a Voyage that couldn’t be read is named', (await s.page.locator('[data-told]').innerText()).includes('“Night watch”'))
+    check('a Voyage that couldn’t be read is named', (await s.page.locator('[data-palette][open] [data-told]').innerText()).includes('“Night watch”'))
     await s.close()
 
     // Home and the sidebar.
