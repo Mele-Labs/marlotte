@@ -1725,7 +1725,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         else if (/Shift.Meta.Arrow/.test(op)) { await keys.press(op); whole = 'same' }
         else if (op === 'handle') { const from = await hover(); if (from) { await page.mouse.move(...from); await page.mouse.down(); await page.mouse.move(from[0] + pick([-30, 0, 30, 60]), 80 + random() * 600, { steps: 4 }); await page.waitForTimeout(40); await page.mouse.up() } whole = 'same' }
         else if (op === 'menu') { const from = await hover(); if (from) { await page.mouse.click(...from); const item = pick(['Heading 1', 'Heading 2', 'Code', 'Numbered list', 'To-do', 'Quote', 'Text', 'Duplicate', 'Move up', 'Move down', 'Delete']); log.push(item); whole = item === 'Delete' ? undefined : item === 'Duplicate' ? 'more' : 'same'
-          const at = menu.getByText(item, { exact: false }).first(); await at.isEnabled() ? await at.click() : await keys.press('Escape') } }
+          const at = menu.getByText(item, { exact: false }).first(); await at.count() && await at.isEnabled() ? await at.click() : await keys.press('Escape') } }
         else if (op === 'plus') { const from = await hover(), add = s.pane.locator('[data-block-add]'); if (from && await add.isVisible()) { await add.click(); await keys.press(pick(['Escape', 'Enter'])) } want = was.flat }
         else if (op === 'signs') await keys.type(pick(['**bo ld** ', '*it*', '`co de`x', '~~st~~', '2 * 3', 'a_b_c', '[li nk](https://a.example/b) ', '\\*']))
         else if (op === 'link') { if (a !== b && a >= 0 && was.flat.slice(a, b).replaceAll('\u2029', '').trim()) { await keys.press('Meta+k'); await keys.type('a.example/' + below(3)); await keys.press('Enter') } want = was.flat }
@@ -1864,6 +1864,94 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await rich('<b style="font-weight:normal"><span style="font-weight:400">just words</span></b>', 'just words'); await is(n('words that only say they are not bold'), 'Paragraph:just words', '')
       await s.drag(0, 0, 0, 4); await s.paste('https://a.example/x'); await is(n('an address pasted over words is a link on them'), 'Paragraph:just words', 'link>https://a.example/x:just')
       await open('Run `lamp --check` now'); await s.drag(0, 4, 0, 16); await keys.press('Meta+c'); check(n('code alone is copied as it is'), await page.evaluate(() => navigator.clipboard.readText()) === 'lamp --check'); await s.close()
+    })
+
+    // The shapes Notion's own copies have, as other editors keep them from real ones: its Markdown drawn as HTML,
+    // to-dos and callouts still as text, a line break as a line break, and its mark at the end.
+    const NOTION = { html: `<meta charset='utf-8'><h1>Harbor plan</h1>
+<h4>Small head</h4>
+<p>Read <strong>this</strong> and <em>that <s>not this</s> <code>x*y</code></em>, <a href="https://www.notion.so/Rota-d4236da306b84f6199e4091705042d78?pvs=21">Rota</a>
+on a second line with snake_case_name and 2 * 3 * 4</p>
+<ul>
+<li>Lamps
+<ul>
+<li>North <strong>wall</strong>
+<ol>
+<li>First</li>
+<li>Second</li>
+</ol>
+</li>
+<li>South</li>
+</ul>
+</li>
+<li>Ropes</li>
+</ul>
+<ul><li>[ ]  Buy oil<ul><li>[x]  Ask <strong>Dee</strong></li><li>[ ] </li></ul></li></ul>
+<ul><li><p>A toggle</p><p>What it holds</p></li>
+</ul>
+<blockquote><p>A quote</p><p>its second</p></blockquote>
+<hr>
+<pre><code class="language-jsx">fn main() {
+    **println**!(&quot;Hi&quot;);
+}</code></pre>
+<p>&lt;aside&gt;
+    💡 Mind the <strong>tide</strong></p>
+<ul>
+<li>twice a day</li>
+</ul>
+<p>&lt;/aside&gt;</p>
+<p>!<a href="https://files.example/map.png">map.png</a></p>
+<p>$$
+    a_1 &lt; b
+    $$</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Watch</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ana</td>
+<td><strong>First</strong> <a href="https://a.example/x">log</a></td>
+<td>ok</td>
+</tr>
+<tr>
+<td>Ben</td>
+<td></td>
+<td>a | b</td>
+</tr>
+</tbody>
+</table>
+<p>End</p>
+<!-- notionvc: 0b0229d7-b98a-4e36-8a64-f944de21ef0e -->`,
+      plain: '# Harbor plan\n\nEnd', shows: ['Heading-1:Harbor plan', 'Heading-3:Small head', 'Paragraph:Read this and that not this x*y, Rota\non a second line with snake_case_name and 2 * 3 * 4', 'Bullet:Lamps', '›Bullet:North wall', '››Number:First', '››Number:Second', '›Bullet:South', 'Bullet:Ropes', 'To-do:Buy oil', '›To-do✓:Ask Dee', '›To-do:', 'Bullet:A toggle', 'Paragraph:What it holds', 'Quote:A quote', 'Quote:its second', 'Divider:', 'Code:fn main() {\n    **println**!("Hi");\n}', 'Quote:💡 Mind the tide', 'Bullet:twice a day', 'Paragraph:map.png', 'Paragraph:$$\na_1 < b\n$$', 'Paragraph:Name | Watch | \nAna | First log | ok\nBen |  | a | b', 'Paragraph:End'] }
+    // As another app writes the clipboard. The page's own way to write it takes the mark out.
+    const clip = (page, html, plain) => page.evaluate(([html, plain]) => { document.addEventListener('copy', e => { e.clipboardData.setData('text/html', html); e.clipboardData.setData('text/plain', plain); e.preventDefault(); e.stopImmediatePropagation() }, { capture: true, once: true }); document.execCommand('copy') }, [html, plain])
+    for (const [width, theme] of [[1440, 'midnight'], [390, 'fieldnotes'], [1440, 'fieldnotes'], [390, 'midnight']]) await part('from Notion ' + width + ' ' + theme, async () => {
+      const s = await noted({ width, theme }), { page, is } = s, keys = page.keyboard, n = x => width + ' ' + theme + ' from Notion: ' + x, all = NOTION.shows.join('|')
+      const open = async (...texts) => { const id = s.engine.write('Rota', ...texts); await s.list(); await s.pane.locator('[data-page="' + id + '"]').click(); await s.told('Saved'); return id }
+      const paste = async (html, plain = 'plain') => { await clip(page, html, plain); await keys.press('Meta+v') }, mark = '<!-- notionvc: 1 -->'
+      let id = await open(''); await s.block.first().click(); await paste(NOTION.html, NOTION.plain); check(n('every block, word and list'), await s.kinds() === all, (await s.kinds()).split('|').filter((x, i) => x !== all.split('|')[i]).slice(0, 4))
+      const looks = await styles(s); check(n('with its styles and links'), ['bold:this', 'italic:that ', 'italic+strike:not this', 'italic+code:x*y', 'link>https://www.notion.so/Rota-d4236da306b84f6199e4091705042d78?pvs=21:Rota', 'bold:wall', 'bold:Dee', 'link>https://files.example/map.png:map.png', 'bold:Name', 'bold:Watch', 'bold:First', 'link>https://a.example/x:log'].every(x => looks.includes(x)), looks)
+      await sound(n('pasted'), s); await s.title.evaluate(x => x.closest('main').scrollTop = 0); await s.shoot('notion-' + width + '-' + theme); await s.pane.locator('[data-page-block]').last().scrollIntoViewIfNeeded(); await s.shoot('notion-end-' + width + '-' + theme)
+      await keys.press('Meta+s'); await page.waitForTimeout(100); await s.list(); await s.pane.locator('[data-page="' + id + '"]').click(); await s.block.first().waitFor(); check(n('saved and read back'), await s.kinds() === all && await styles(s) === looks, await s.kinds())
+      await s.block.first().click(); await keys.press('Meta+a'); await keys.press('Meta+c'); await keys.press('Backspace'); await keys.press('Meta+v'); check(n('and copied here again'), await s.kinds() === all, await s.kinds())
+      id = await open('One two'); await s.click(0, 4); await paste(NOTION.html, NOTION.plain); await s.undo(); await is(n('one undo takes it all back'), 'Paragraph:One two', 'Paragraph 1,4,4')
+      await paste('<meta charset=\'utf-8\'>a <strong>b</strong> ' + mark, 'a **b** '); await is(n('a few words go in the line'), 'Paragraph:One a btwo'); await s.undo()
+      await paste('<p>&lt;aside&gt; is a tag</p>\n<p>next</p>' + mark); await is(n('the same word in his text is his'), 'Paragraph:One <aside> is a tag|Paragraph:nexttwo'); await s.undo()
+      await paste(mark, ''); await is(n('an empty copy does nothing'), 'Paragraph:One two')
+      await s.close()
+    })
+    await part('tables pasted', async () => {
+      const s = await noted(), { page, is } = s, keys = page.keyboard, fresh = async () => { const id = s.engine.write('Rota', 'One'); await s.list(); await s.pane.locator('[data-page="' + id + '"]').click(); await s.told('Saved'); await s.block.first().click(); await keys.press('End') }
+      const cells = '<table><caption>Watches</caption><tr><td><p>Ana</p><p>Bo</p></td><td>x<br>y</td></tr><tr><td>  </td><td></td></tr><tr><td><i>Cy</i></td><td>z</td></tr></table>'
+      await fresh(); await clip(page, cells, 'Ana'); await keys.press('Meta+v'); await is('a table from a web page', 'Paragraph:OneWatches|Paragraph:Ana Bo | x y\nCy | z'); await s.undo(); await is('in one undo', 'Paragraph:One')
+      await clip(page, '<table><tr><td>a</td><td>b</td></tr></table>', 'a\tb'); await keys.press('Meta+v'); await is('one alone is a block of its own', 'Paragraph:One|Paragraph:a | b')
+      await fresh(); await clip(page, '<table><tr><td><h1>Big</h1><ul><li>item</li></ul></td><td>side</td></tr></table>', 'x'); await keys.press('Meta+v'); await is('one that only lays a page out keeps its blocks', 'Paragraph:One|Heading-1:Big|Bullet:item|Paragraph:side')
+      await fresh(); await keys.press('Enter'); await s.paste('| Name | Watch |\n| :--- | ---: |\n| Ana | `a\\|b` **x** |\n| Ben | |\n\nafter | all\n---'); await is('and from Markdown', 'Paragraph:One|Paragraph:Name | Watch\nAna | a|b x\nBen ||Paragraph:after | all|Divider:', undefined); check('with its styles', /bold:Name/.test(await styles(s)) && /bold:x/.test(await styles(s)) && /code:a\|b/.test(await styles(s)), await styles(s)); await s.close()
     })
 
     for (const width of [1440, 390]) await part('kinds ' + width, async () => {

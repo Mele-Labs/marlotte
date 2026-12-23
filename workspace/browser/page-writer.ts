@@ -97,6 +97,8 @@ export type Editing = { doc: PageDocument; past: Step[]; ahead: Step[] }
 const STEPS = 500, PAUSE = 1000
 const caret = (key: string, at: number): Place => ({ anchor: { key, at }, focus: { key, at } })
 const collapsed = ({ anchor, focus }: Place) => anchor.key === focus.key && anchor.at === focus.at
+// A Page has no table yet, so one comes in as a line of text for each of its rows, in one block.
+const BETWEEN = ' | ', ruled = /^(?=.*\|)(?=.*-)\s*\|?(\s*:?-+:?\s*\|)*\s*(:?-+:?)?\s*$/
 // Typed at the start of a block, these change its type.
 const typed: Record<string, BlockKind> = {
   '# ': 'heading-1', '## ': 'heading', '### ': 'heading-3', '```': 'code', '- ': 'bullet', '* ': 'bullet', '• ': 'bullet', '> ': 'quote', '[] ': 'to-do', '[ ] ': 'to-do', '[x] ': 'to-do',
@@ -117,6 +119,13 @@ function readLines(all: string[]): Row[] {
       rows.push({ kind: 'code', text: inside.map((x) => (x.startsWith(most) ? x.slice(most.length) : x)).join('\n'), info: fence[2] })
       open = []
       i = ends
+    } else if (all[i].includes('|') && ruled.test(all[i + 1] ?? '')) {
+      const lines = [all[i]]
+      for (i += 2; all[i]?.includes('|') && all[i].trim(); i++) lines.push(all[i])
+      i--
+      const cells = lines.map((x) => x.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim().replaceAll('\\|', '|')))
+      rows.push({ kind: 'paragraph', text: cells.map((row, n) => row.map((c) => (n || !c || c.includes('*') ? c : '**' + c + '**')).join(BETWEEN).trim()).join('\n') })
+      open = []
     } else if (all[i].trim()) rows.push(read(all[i]))
   }
   return rows
@@ -144,17 +153,34 @@ const styles = (all: unknown, text: string): all is Rich['marks'] => Array.isArr
 const words = (row: Row): Rich => ({ text: row.text, marks: row.marks ?? [] })
 // Pasted Markdown, where an underscore is also a sign.
 const readWords = (text: string) => readRich(text.split(/(`+[^]*?`+|\]\([^)]*\)|\w+:\/\/\S+)/).map((part, i) => (i % 2 ? part : part.replace(/(?<![\p{L}\p{N}_\\])(__?)(?=[^\s_])([^_]*[^\s_])\1(?![\p{L}\p{N}_])/gu, (_, sign, own) => sign.replaceAll('_', '*') + own + sign.replaceAll('_', '*')))).join(''))
+// Notion writes a callout as the words <aside> and </aside> around it, and a picture as a link after
+// a "!". A callout's text becomes a quote.
+function fromNotion(rows: Row[]) {
+  const cut = (n: number, a: number, b?: number) => { rows[n] = { ...rows[n], ...cutRich(words(rows[n]), a, b) } }
+  rows.forEach((x, n) => { if (x.text[0] === '!' && x.marks?.some((m) => m.kind === 'link' && m.from === 1)) cut(n, 1) })
+  for (;;) {
+    const ends = rows.findIndex((x) => x.kind !== 'code' && /<\/aside>$/.test(x.text))
+    let from = ends
+    while (from >= 0 && (rows[from].kind === 'code' || !/^<aside>/.test(rows[from].text))) from--
+    if (from < 0) return
+    cut(ends, 0, rows[ends].text.replace(/\s*<\/aside>$/, '').length)
+    cut(from, /^<aside>\s*/.exec(rows[from].text)![0].length)
+    const its = rows.slice(from, ends + 1).map((x): Row => (x.kind ? x : { ...x, kind: 'quote' }))
+    rows.splice(from, its.length, ...its.filter((x) => x.text || x.kind !== 'quote'))
+  }
+}
 // Rich text from another app, as blocks and what is styled in them. Nothing of it is kept but
 // words, kinds and links. Undefined when it says no more than its plain text does.
 function readHTML(html: string): Row[] | undefined {
-  // Notion's own plain text is Markdown, and says more.
-  if (!html || html.includes('notionvc')) return
+  if (!html) return
+  // Notion's is its Markdown, drawn. Its to-dos, line breaks and callouts are still written as text.
+  const notion = /<!--\s*notionvc:/.test(html)
   const page = new DOMParser().parseFromString(html, 'text/html')
   // Read from the attribute, as the page's own policy leaves `style` empty.
   const css = (el: Element, name: string) => new RegExp('(?:^|;)\\s*' + name + '\\s*:\\s*([^;]+)', 'i').exec(el.getAttribute('style') ?? '')?.[1].trim().toLowerCase() ?? ''
   const heavy = (el: Element) => /^(bold|bolder|[6-9]00)$/.test(css(el, 'font-weight'))
   const all = [...page.body.querySelectorAll<HTMLElement>('*')]
-  if (!all.some((el) => el.matches('b,strong,i,em,s,del,strike,code,pre,hr,a[href],li,h1,h2,h3,h4,h5,h6,blockquote') || heavy(el) || css(el, 'font-style') === 'italic')) return
+  if (!notion && !all.some((el) => el.matches('table,b,strong,i,em,s,del,strike,code,pre,hr,a[href],li,h1,h2,h3,h4,h5,h6,blockquote') || heavy(el) || css(el, 'font-style') === 'italic')) return
   const rows: Row[] = []
   let row: Row | undefined, text: Rich = { text: '', marks: [] }
   const end = () => {
@@ -163,16 +189,17 @@ function readHTML(html: string): Row[] | undefined {
       rows.push({ ...row, text: text.text.replace(/\n$/, '') })
       row = undefined
     } else if (to > from) {
-      const cut = cutRich(text, from, to), box = /^\[([ xX])\] /.exec(cut.text)
+      const cut = cutRich(text, from, to), box = /^\[([ xX])\](?: |$)/.exec(cut.text)
       rows.push(row?.kind === 'bullet' && box ? { ...row, kind: 'to-do', done: box[1] !== ' ', ...cutRich(cut, box[0].length) } : { ...row, ...cut })
       // More lines of the same item are its own text no longer.
       if (row?.kind && isListed(row.kind)) row = undefined
     }
     text = { text: '', marks: [] }
   }
-  const walk = (node: Node, on: Style[], list?: { level: number; ordered: boolean; next: number }, pre = false) => node.childNodes.forEach((x) => {
+  type List = { level: number; ordered: boolean; next: number }
+  const walk = (node: Node, on: Style[], list?: List, pre = false): void => node.childNodes.forEach((x) => {
     if (x instanceof Text || x.nodeType === 3) {
-      const data = pre ? x.nodeValue! : x.nodeValue!.replace(/\s+/g, ' ')
+      const data = pre ? x.nodeValue! : notion ? x.nodeValue!.replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n') : x.nodeValue!.replace(/\s+/g, ' ')
       text = joinRich(text, styled(/\s$/.test(text.text) && !pre ? data.trimStart() : data, on))
       return
     }
@@ -184,6 +211,12 @@ function readHTML(html: string): Row[] | undefined {
       if ((el as HTMLInputElement).type === 'checkbox' && row?.kind === 'bullet') row = { ...row, kind: 'to-do', done: el.hasAttribute('checked') }
       return
     }
+    if (tag === 'IMG' && notion) {
+      const src = el.getAttribute('src') ?? '', to = linkTo(src)
+      text = joinRich(text, styled(el.getAttribute('alt')?.trim() || src, to ? [...on, { kind: 'link', href: to }] : on))
+      return
+    }
+    if (tag === 'TABLE' && !el.querySelector('table,ul,ol,h1,h2,h3,h4,h5,h6,pre,blockquote,hr') && [...el.querySelectorAll('tr')].some((x) => x.children.length > 1)) return table(el, on, list)
     const adds: Style[] = [
       ...(heavy(el) || (/^(B|STRONG)$/.test(tag) && !/^(normal|[1-5]00)$/.test(css(el, 'font-weight'))) ? [{ kind: 'bold' as const }] : []),
       ...(slant === 'italic' || (/^(I|EM)$/.test(tag) && slant !== 'normal') ? [{ kind: 'italic' as const }] : []),
@@ -217,8 +250,27 @@ function readHTML(html: string): Row[] | undefined {
     end()
     row = was?.kind === 'quote' ? was : undefined
   })
+  // Each cell is read by itself, and holds one line.
+  const table = (el: Element, on: Style[], list?: List) => {
+    end()
+    row = undefined
+    for (const name of el.querySelectorAll('caption')) walk(name, on, list), end()
+    const lines: Rich[] = []
+    for (const line of el.querySelectorAll('tr')) {
+      const cells = [...line.children].map((cell) => {
+        const from = rows.length
+        walk(cell, cell.tagName === 'TH' ? [...on, { kind: 'bold' }] : on)
+        end()
+        const parts = rows.splice(from).map((x): Rich => ({ text: x.text.replaceAll('\n', ' '), marks: x.marks ?? [] }))
+        return parts.length ? parts.reduce((a, b) => joinRich(a, ' ', b)) : { text: '', marks: [] }
+      })
+      if (cells.some((c) => c.text.trim())) lines.push(cells.reduce((a, b) => joinRich(a, BETWEEN, b)))
+    }
+    if (lines.length) rows.push({ kind: 'paragraph', ...lines.reduce((a, b) => joinRich(a, '\n', b)) })
+  }
   walk(page.body, [])
   end()
+  if (notion) fromNotion(rows)
   return rows.some((r) => wellFormed(r.text)) ? rows.filter((r) => wellFormed(r.text)).map((r) => ({ ...r, text: r.text.replaceAll('\0', '') })) : undefined
 }
 function readRows(raw: string): Row[] | undefined {
@@ -680,7 +732,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
   // Pasted lines become blocks, in one step of undo. Blank ones hold no text.
   // In a list, lines go on as items only when none of them has a mark of its own.
   function paste(data: DataTransfer, before: Place) {
-    const raw = data.getData('text/plain').replace(/\r\n?/g, '\n').replaceAll('\0', ''), copied = readRows(data.getData(COPIED)) ?? readHTML(data.getData('text/html'))
+    const raw = data.getData('text/plain').replace(/\r\n?/g, '\n').replaceAll('\0', ''), ours = readRows(data.getData(COPIED)), copied = ours ?? readHTML(data.getData('text/html'))
     // An address pasted over words is a link on them.
     const href = /^\s*(https?:\/\/|mailto:|marlotte:)\S+\s*$/i.test(raw) && !collapsed(before) && before.anchor.key === before.focus.key ? linkTo(raw) : undefined
     if (href && now().blocks[index(now(), before.focus.key)].kind !== 'code') return style(before, { kind: 'link', href }, true)
@@ -689,7 +741,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     if (b.kind === 'code') return raw && put(raw, before, 'paste')
     const head = cutRich(b, 0, at), tail = cutRich(b, at)
     const lines = copied ?? readLines(raw.split('\n')).map((r) => (r.kind === 'code' ? r : { ...r, ...readWords(r.text) }))
-    const several = copied ? copied.length > 1 : raw.includes('\n')
+    const several = copied ? copied.length > 1 || (!ours && copied[0].kind === 'paragraph') : raw.includes('\n')
     if (!several && (head.text || !lines[0]?.kind)) return (copied || raw) && put(copied ? words(copied[0]) : readWords(raw), before, 'paste')
     const rows: Row[] = lines.length ? lines : [{ text: '' }]
     // After other text, a line with a mark, or one after a break, is a block of its own.
