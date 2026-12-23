@@ -2116,7 +2116,7 @@ if (require.main === module) (async () => {
       await page.keyboard.press('Enter')
       await until(page, 'sitting-title')
       const path = await page.locator('header :is([data-crumb-mission], [data-crumb], .current) >> visible=true').allInnerTexts()
-      check('the Sitting keeps the Voyage’s title on the page and its Mission in the path, with no outline on the title', path.length === 3 && path[2] === 'Sitting' && (await page.locator('#sitting-title').innerText()).startsWith(path[1])
+      check('the Sitting keeps the Voyage’s title on the page and in the path, with no outline on the title', path.at(-1) === 'Sitting' && (await page.locator('#sitting-title').innerText()).startsWith(path.at(-2))
         && await page.locator('#sitting-title').evaluate(x => getComputedStyle(x).outlineStyle) === 'none', path)
       check('the other decision opens the correct Sitting without sending', (await pressed(page)).sent.length === 0 && (await pressed(page)).chosen.join() === 'beta-one')
       await context.close()
@@ -2226,6 +2226,9 @@ if (require.main === module) (async () => {
       await row.click()
       await page.waitForSelector('[data-view=step] >> visible=true')
       check('a handback still opens in its step', (await page.locator('#voyage-mission').count()) === 0)
+      const above = page.locator('header [data-crumb-mission]'), named = await above.innerText()
+      await above.click(); await until(page, 'mission-title')
+      check('the Mission stays in a step’s path, and opens from there', named === await page.locator('#mission-title').innerText(), named)
       // A half-written answer outlives a trip to the Mission and to Home.
       await page.locator('[data-place=home] >> visible=true').click(); await atHome(page)
       const sitting = page.locator('[data-voyage-views] [data-view=sitting] >> visible=true').first()

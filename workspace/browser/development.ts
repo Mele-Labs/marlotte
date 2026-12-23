@@ -2887,7 +2887,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       views.sitting.setAttribute('aria-label', sittingName(view))
       const mission = place.view !== 'mission' ? shownMission(view) : undefined
       const label = view?.state === 'ready' ? view.voyages?.find(x=>x.slug===view.voyage.slug)?.missionTitle : undefined
-      parentMission = mission && label ? {id:mission,title:label} : undefined
+      // On the overview, a Mission with no recorded title is named by the way back on the page.
+      const title = label || (mission && place.view !== 'overview' ? missionName(mission) : undefined)
+      parentMission = mission && title ? { id: mission, title } : undefined
       if (!pane.hidden) select()
       else rove(tree)
       // Keep disclosures, focus and scroll across refreshes.
@@ -2925,7 +2927,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       else if (view?.state === 'ready') crew?.askAbout(pane, { kind: 'Voyage', id: view.voyage.slug, name: view.voyage.title.slice(0, 200) })
       explore(pane, view)
       if (place.view === 'overview' || place.view === 'step') sessionActivity(pane, crew?.snapshot())
-      if (mission && !parentMission) pane.querySelector('[data-journal]')!.insertAdjacentHTML('afterbegin', missionBack(mission, view?.voyages?.find(x => x.slug === (view?.state === 'ready' ? view.voyage.slug : ''))?.missionTitle))
+      if (mission && !parentMission && place.view === 'overview') pane.querySelector('[data-journal]')!.insertAdjacentHTML('afterbegin', missionBack(mission, view?.voyages?.find(x => x.slug === (view?.state === 'ready' ? view.voyage.slug : ''))?.missionTitle))
       if (found && place.view === 'overview' && view?.state === 'ready' && view.voyage.slug === found.slug)
         pane.querySelector('[data-journal]')?.insertAdjacentHTML('afterbegin', foundHTML(found, !pane.querySelector('#past-entry-' + found.seq)))
       for (const d of pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'))
