@@ -384,7 +384,115 @@ async function customize(browser,width,theme){
     log(width,'Customize moves, sizes, spaces and hides the section clicked, through a redraw and a restart, for its own Ship, and resets it')
   } finally { await context.close(); fs.rmSync(root,{recursive:true,force:true}) }
 }
+// Words he has not sent: no key, quit or slow save loses them, and only his own press sends them.
+async function unsent(browser,width,theme){
+  const failed=[]
+  async function part(name,fn,slow=0){
+    const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'module-unsent-'))), crew=reportsEngine()
+    const native={...crew.native,async createReport(...args){ if (slow) await new Promise(go=>setTimeout(go,slow)); return crew.native.createReport(...args) }}
+    const steps=[{id:'wake',role:'engineer',status:'held',title:'Resume after restart'},{id:'review',role:'first-mate',status:'waiting',title:'Independent review'}]
+    let page, context
+    const store=reportStore({native,ship:'demo',hostDir:root,check(){},submit:write=>write(),stopped:()=>false})
+    const host=reports({store,build:{version:'1',channel:'test',commit:'abc'},parts,log:history(),engineHome:root,capture:()=>page.screenshot({type:'jpeg'})})
+    const visit=async()=>{ await context?.close(); ({page,context}=await open(browser,{width,height:800,theme,crew:null,statusOnly:true,journal:showing([v('build','Deliver messages','ship')],'build',{steps,decisions:[],sitting:undefined}),feedback:(name,...args)=>host[name]({},...args)})) }
+    const at={
+      visit, crew, host,
+      get page(){ return page },
+      get field(){ return page.locator('[data-note-mode] textarea') },
+      start:()=>page.evaluate(()=>window.__press.menu('do:note')),
+      // Note mode, and its box on the engineer's card or First mate's.
+      async box(role='engineer'){ await at.start(); await at.hit(role) },
+      async hit(role='engineer'){ await page.locator(`[data-duty-role=${role}]`).click({force:true}); await at.field.waitFor() },
+      async report(){ await page.evaluate(()=>window.__press.menu('do:report')); const field=page.locator('dialog[data-panel] textarea'); await field.waitFor(); return field },
+      until:async fn=>{ for (let i=0;i<100;i++) { if (await fn()) return; await new Promise(go=>setTimeout(go,50)) } throw Error('It never came: '+fn) },
+    }
+    try { await visit(); await fn(at); log(width,name) } catch (error) { failed.push(name); console.log('FAIL',width,name,'|',error.message.split('\n').slice(0,6).join(' ')) }
+    finally { await context.close(); fs.rmSync(root,{recursive:true,force:true}) }
+  }
+  await part('The Leave Notes key, or Escape twice, leaves a half-written note where it was',async at=>{
+    await at.box(); await at.page.keyboard.type('Half a note')
+    await at.start()
+    assert.equal(await at.page.locator('[data-note-mode]').count(),0)
+    await at.box(); assert.equal(await at.field.inputValue(),'Half a note')
+    await at.page.keyboard.press('Escape'); await at.start(); await at.page.keyboard.press('Escape')
+    await at.box('first-mate'); assert.equal(await at.field.inputValue(),'','it belongs to the other card')
+    await at.page.keyboard.press('Escape')
+    await at.box(); assert.equal(await at.field.inputValue(),'Half a note')
+    // One he empties is gone.
+    await at.page.keyboard.press('Meta+a'); await at.page.keyboard.press('Backspace'); await at.page.keyboard.press('Escape')
+    await at.box(); assert.equal(await at.field.inputValue(),'')
+    assert.deepEqual([at.crew.reports.length,await at.host.drafts()],[0,{}])
+  })
+  await part('Quitting keeps a half-written note and report, and says so when this Mac can’t',async at=>{
+    const kept=()=>at.page.evaluate(async()=>[await window.prepareClose(),window.unkept()])
+    await at.box(); await at.page.keyboard.type('Half a note')
+    assert.deepEqual(await kept(),[true,false])
+    await at.visit()
+    await at.box(); assert.equal(await at.field.inputValue(),'Half a note'); await at.page.keyboard.press('Escape')
+    await at.report(); await at.page.keyboard.type('Half a report'); await at.page.keyboard.press('Escape')
+    assert.deepEqual(await kept(),[true,false])
+    await at.visit()
+    assert.equal(await (await at.report()).inputValue(),'Half a report'); await at.page.keyboard.press('Escape')
+    // Both are listed as unfinished, and go on from there.
+    await at.page.evaluate(()=>window.__press.menu('do:feedback'))
+    const list=at.page.locator('dialog[data-panel] [data-report-list]')
+    await list.getByText('Half a note').first().waitFor()
+    assert.equal(await list.getByText('Not finished').count(),2)
+    await at.page.waitForTimeout(400)
+    if (shots) await at.page.screenshot({path:path.join(shots,`${width}-${theme}-unfinished.png`)})
+    await list.locator('summary',{hasText:'Half a note'}).click()
+    await at.page.locator('dialog[data-panel]').getByRole('button',{name:'Finish it'}).locator('visible=true').click()
+    await at.field.waitFor(); assert.equal(await at.field.inputValue(),'Half a note')
+    const keep=at.host.keep
+    at.host.keep=()=>false
+    await at.page.keyboard.type(' more')
+    assert.deepEqual(await kept(),[false,true])
+    at.host.keep=keep
+    assert.deepEqual(await kept(),[true,false])
+    assert.equal(at.crew.reports.length,0)
+  })
+  await part('What he types while a note is being saved stays, and is a note of its own',async at=>{
+    await at.box(); await at.page.keyboard.type('First part'); await at.page.keyboard.press('Enter')
+    await at.page.keyboard.type(' and second')
+    await at.until(()=>at.crew.reports.length===1)
+    await at.page.locator('[data-note-mode]').getByText('These words came after it').waitFor()
+    assert.equal(await at.field.inputValue(),' and second')
+    await at.page.keyboard.press('Enter')
+    await at.until(()=>at.crew.reports.length===2)
+    assert.deepEqual(at.crew.reports.map(r=>r.note),['First part','and second'])
+    await at.until(async()=>!Object.keys(await at.host.drafts()).length)
+  },900)
+  await part('What he types while a report is being saved is kept for the next',async at=>{
+    await at.report(); await at.page.keyboard.type('First part'); await at.page.keyboard.press('Meta+Enter')
+    await at.page.keyboard.type(' and second')
+    await at.page.getByText('What you typed after that is kept for your next report').waitFor()
+    await at.page.keyboard.press('Escape')
+    assert.equal(await (await at.report()).inputValue(),' and second')
+    assert.deepEqual(at.crew.reports.map(r=>r.note),['First part'])
+  },900)
+  await part('His words are kept as he typed them',async at=>{
+    await at.box(); await at.page.keyboard.type('Shortcut key: Escape closes it'); await at.page.keyboard.press('Enter')
+    await at.until(()=>at.crew.reports.length===1)
+    assert.equal(at.crew.reports[0].note,'Shortcut key: Escape closes it')
+  })
+  await part('A script in the page saves nothing, and a press sends only the words it saw',async at=>{
+    const place={key:'screen:home',kind:'screen',name:'Home',quote:'',was:'',part:'',path:'',screen:'Home',marks:[],width:9,height:9,theme:'',voyage:null}
+    const forge=words=>at.page.evaluate(([place,words])=>window.development.reports.note(crypto.randomUUID(),words,place),[place,words])
+    assert.deepEqual(await forge('Forged'),{state:'failed'})
+    await at.box(); await at.page.keyboard.type('Mine')
+    await at.page.evaluate(()=>document.querySelector('[data-note-mode] textarea').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})))
+    await at.page.waitForTimeout(300)
+    assert.deepEqual(await forge('Mine'),{state:'failed'})
+    assert.equal(at.crew.reports.length,0)
+    const got=await at.page.evaluate(place=>window.development.reports.start(place),place)
+    assert.deepEqual(await at.page.evaluate(id=>window.development.reports.save({id,words:'Forged',without:[]}),got.id),{state:'failed'})
+    await at.field.focus(); await at.page.keyboard.press('Enter')
+    await at.until(()=>at.crew.reports.length===1)
+    assert.equal(at.crew.reports[0].note,'Mine')
+  })
+  if (failed.length) throw Error(`${failed.length} failed at ${width}`)
+}
 ;(async()=>{
   const browser=await pw.chromium.launch({executablePath:EXE,args:['--disable-background-networking']})
-  try { for (const [width,theme] of [[1440,'midnight'],[390,'fieldnotes']]) { await run(browser,width,theme); await customize(browser,width,theme) } } finally { await browser.close() }
+  try { for (const [width,theme] of [[1440,'midnight'],[390,'fieldnotes']]) { await unsent(browser,width,theme); await run(browser,width,theme); await customize(browser,width,theme) } } finally { await browser.close() }
 })().catch(e=>{console.error(e);process.exitCode=1})

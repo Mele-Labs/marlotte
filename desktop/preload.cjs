@@ -28,6 +28,25 @@ function subscribe(name, fn) {
   ipc.on(name, listener)
   return () => ipc.removeListener(name, listener)
 }
+// A note or a report goes out on his own press, once, with the words its box held then: Return, a press
+// on something else, or the report's button. A script in the page can still change what a box holds
+// before he presses, as it can on a Page.
+let sending
+function sends(event) {
+  if (!event.isTrusted || event.repeat || event.isComposing || (event.type === 'keydown' && event.key !== 'Enter')) return
+  const key = event.type === 'keydown', note = document.querySelector('[data-note-mode] textarea')
+  const report = event.target.closest?.('dialog[data-panel]')?.querySelector('textarea[data-report-words]')
+  const field = note ? (key ? !event.shiftKey : !note.parentElement.contains(event.target)) && note
+    : report && (key ? event.target === report && (event.metaKey || event.ctrlKey) : event.target.closest('button[data-report-save]:enabled')) && report
+  // A Return before the note's box is up sends it as soon as its picture is taken.
+  sending = field && field.value.trim() ? { id: field.dataset.noteWords ?? field.dataset.reportWords, words: field.value, until: performance.now() + 2000 } : undefined
+}
+function sent(id, words) {
+  const permit = sending
+  sending = undefined
+  return !!permit && permit.id === id && permit.words === words && performance.now() <= permit.until
+}
+if (process.argv.includes('--reports')) for (const type of ['keydown', 'click']) window.addEventListener(type, sends, true)
 contextBridge.exposeInMainWorld('development', {
   read: () => ipc.invoke('preferences'),
   commit: (base, edit) => ipc.invoke('commit', base, edit),
@@ -47,9 +66,12 @@ contextBridge.exposeInMainWorld('development', {
   // The owner's notes and reports, which the Engine keeps.
   ...(process.argv.includes('--reports') && { reports: {
     start: place => ipc.invoke('report-start', place),
-    save: report => ipc.invoke('report-save', report),
+    save: report => sent(report?.id, report?.words) ? ipc.invoke('report-save', report) : Promise.resolve({ state: 'failed' }),
     picture: id => ipc.invoke('report-picture', id),
-    note: (id, words, place) => ipc.invoke('report-note', id, words, place),
+    note: (id, words, place) => sent(id, words) ? ipc.invoke('report-note', id, words, place) : Promise.resolve({ state: 'failed' }),
+    // Unsent words, kept on this Mac. Neither sends anything, so neither needs a press.
+    drafts: () => ipc.invoke('report-drafts'),
+    keep: all => ipc.invoke('report-keep', all),
     list: () => ipc.invoke('report-list'),
     show: number => ipc.invoke('report-show', number),
     changed: fn => subscribe('reports-changed', fn),

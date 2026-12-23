@@ -104,8 +104,13 @@ test('notes and reports through trusted main and native to a disposable Engine',
     const mate = await hold('first-mate', 'First mate')
     const as = (...args) => { const { status, stderr, reply } = run(...args, '--binding', mate); assert.equal(status, 0, stderr + JSON.stringify(reply)); assert.match(reply.receipt.caller.binding, /^bd_/); return reply.result }
     const other = randomUUID()
-    await ok('reports.create', { note: 'Another Ship’s', attached: [{ kind: 'note', id: other }, { kind: 'screen', id: 'Home' }, { kind: 'ship', id: 'other' }] }, other, owner)
+    await ok('reports.create', { note: 'Another Ship’s', attached: [{ kind: 'note', id: other }, { kind: 'screen', id: 'Home' }, { kind: 'ship', id: 'other' }], screenshot: { media_type: 'image/jpeg', data: picture.toString('base64') } }, other, owner)
     assert.deepEqual(as('call', 'reports.list', '--input', '{}').reports.map(r => [r.report, r.summary]), [[3, 'Away'], [2, 'Lost'], [1, 'Why is this held?']])
+    // The app's owner can read every Ship's, so the native host itself refuses this one.
+    assert.deepEqual(await crew.showReport(4), { state: 'refused', code: 'not_found' })
+    await assert.rejects(crew.reportPicture(4))
+    assert.ok((await crew.listReports()).list.reports.every(r => r.summary === null))
+    assert.deepEqual((await notes.list()).reports.map(r => r.report), [3, 2, 1])
     const shown = as('call', 'reports.show', '--input', '{"report":1}')
     assert.deepEqual([shown.note, shown.part.line, shown.attached.at(-1)], ['Why is this held?', 9, { kind: 'ship', id: 'fixture' }])
     // It is given where the picture is, and can open it.

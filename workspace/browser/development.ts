@@ -1138,8 +1138,8 @@ function capture() {
   data[data.place] = next
   save()
 }
-// Whether there are words, in the composer or a Page, that this Mac could not keep.
-window.unkept = () => dirty || (pages?.unkept() ?? false) || (journey?.unkept() ?? false)
+// Whether there are words, in the composer, a Page, a note or a report, that this Mac could not keep.
+window.unkept = () => dirty || (pages?.unkept() ?? false) || (journey?.unkept() ?? false) || (actions?.unkept() ?? false)
 // What the right-click menu offers for the block being written in.
 window.turnsInto = () => pages?.turns() ?? []
 window.prepareClose = async () => {
@@ -1149,8 +1149,8 @@ window.prepareClose = async () => {
   editor.readOnly = true
   await Promise.allSettled([saving, committing, publishing])
   if (saving) await saving
-  const kept = await pages?.close() ?? true, words = await journey?.close() ?? true
-  return !dirty && kept && words
+  const kept = await pages?.close() ?? true, words = await journey?.close() ?? true, notes = await actions?.close() ?? true
+  return !dirty && kept && words && notes
 }
 async function start() {
   const stop = port.follow(hydrate)

@@ -145,17 +145,55 @@ test('an issue holds what was shown, and leaves out what the owner left out', as
   assert.deepEqual([got.source, got.engine], [['components/journal.ts:9'], ['line one', 'secret=[removed]']])
   assert.equal((await host.save({}, { id: got.id, words: '  ', without: [] })).state, 'failed')
   assert.equal((await host.save({}, { id: 'other', words: 'x', without: [] })).state, 'failed')
-  assert.deepEqual(await host.save({}, { id: got.id, words: 'It broke. token=abc', without: ['engine', 'picture', 'part'] }), { state: 'saved', number: 1, cleaned: true })
+  assert.deepEqual(await host.save({}, { id: got.id, words: 'It broke. token=abc', without: ['engine', 'picture', 'part'] }), { state: 'saved', number: 1 })
   // One report for one gathering, however often it is pressed.
   assert.equal((await host.save({}, { id: got.id, words: 'again', without: [] })).state, 'failed')
   const [kept] = engine.reports
-  assert.deepEqual([kept.note, kept.part, kept.attached.map(r => r.kind), kept.attachments.map(a => a.kind)], ['It broke. token=[removed]', null, ['issue', 'screen', 'ship', 'window'], []])
+  assert.deepEqual([kept.note, kept.part, kept.attached.map(r => r.kind), kept.attachments.map(a => a.kind)], ['It broke. token=abc', null, ['issue', 'screen', 'ship', 'window'], []])
   got = await host.start({}, place())
   engine.refuse = true
   assert.equal((await host.save({}, { id: got.id, words: 'x', without: [] })).state, 'refused')
   engine.refuse = false
   assert.equal((await host.save({}, { id: got.id, words: 'x', without: [] })).number, 2)
   assert.deepEqual(engine.reports[1].attachments.map(a => a.kind), ['screenshot', 'fleet_log'])
+})
+
+test('his words are never changed, and what the app collects still is', async t => {
+  const { engine, root, host } = make(t), words = 'Shortcut key: Escape closes it\nmail someone@example.test'
+  await host.note({}, randomUUID(), ' ' + words.replace('\n', '\r\n') + '\n', place({ quote: 'password: hunter2' }))
+  assert.equal(engine.reports[0].note, words)
+  assert.doesNotMatch(JSON.stringify(engine.reports[0].attached), /hunter2/)
+  // One that waited for the Engine too.
+  engine.off = true
+  await host.note({}, randomUUID(), words, place())
+  engine.off = false
+  await make(t, engine, root).store.flush(true)
+  assert.equal(engine.reports[1].note, words)
+})
+
+test('unsent words are there when the app opens again, and nothing but them is kept', async t => {
+  const { host, root, engine } = make(t), file = path.join(root, 'report-drafts-v1/drafts.json')
+  const all = { 'step:one:d2': { words: 'Half', at: '2026-12-23T10:00:00Z', place: place() } }
+  assert.deepEqual(host.drafts(), {})
+  assert.equal(host.keep({}, all), true)
+  assert.deepEqual(make(t, engine, root).host.drafts(), all)
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+  for (const bad of [null, [], { a: 'x' }, { a: { ...all['step:one:d2'], more: 1 } }, { a: { ...all['step:one:d2'], words: 'x'.repeat(8001) } }, { a: { ...all['step:one:d2'], place: {} } }])
+    assert.equal(host.keep({}, bad), false)
+  assert.deepEqual(host.drafts(), all)
+  // One that can't be read is an error, so the page never writes over it.
+  fs.writeFileSync(file, '{')
+  assert.throws(() => host.drafts())
+  assert.equal(engine.reports.length, 0)
+})
+
+test('another Ship’s report is neither shown nor pictured', async t => {
+  const { engine, host, store } = make(t)
+  await engine.native.createReport(JSON.stringify({ note: 'Theirs', screenshot: { media_type: 'image/jpeg', data: 'eHg=' }, attached: [{ kind: 'ship', id: 'other' }] }), 'other')
+  assert.deepEqual([await host.show({}, 1), await store.picture(1)], [{ state: 'failed' }, null])
+  // Should the bridge not refuse it, this app still does.
+  engine.ship = null
+  assert.deepEqual([await host.show({}, 1), await store.picture(1), (await host.list()).reports], [{ state: 'failed' }, null, []])
 })
 
 test('a bad note, a folder others can read, and a log that is a link are refused', async t => {

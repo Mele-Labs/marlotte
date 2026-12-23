@@ -2,7 +2,8 @@ import type { JournalView } from '../components/journal'
 import { customizing } from './customize'
 import { deck, type DeckPort } from './deck'
 import { noting } from './notes'
-import { node, reporting, sidePanel, type ReportsPort } from './reports'
+import { unfinished } from './unfinished'
+import { node, press, REPORT, reporting, sidePanel, type ReportsPort } from './reports'
 import { thingAt } from './things'
 import type { PagesPort } from '../application/page-editor'
 import type { CrewView } from '../components/crew-conversation'
@@ -23,8 +24,8 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
   pages?: () => Promise<Map<string, string> | undefined>
   go: (key: string) => Promise<void>
 }) {
-  const all = port.reports, report = all && reporting(root, all, back => void feedback(back))
-  const notes = all && noting(root, all, { view: read, step: currentStep, pages: port.pages, go: port.go })
+  const all = port.reports, drafts = all && unfinished(all), report = all && reporting(root, all, drafts!, back => void feedback(back))
+  const notes = all && noting(root, all, drafts!, { view: read, step: currentStep, pages: port.pages, go: port.go })
   const below = port.deck && deck(root, port.deck, { view: read, step: currentStep, crew: port.crew ?? (() => undefined), page: port.page })
   const custom = customizing(root, port.sections)
   let shown: (() => void) | undefined
@@ -39,7 +40,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
       const got = await notes.load(), into = node('section')
       if (!box.isConnected) return
       const top = body.scrollTop, was = new Set([...body.querySelectorAll<HTMLElement>('li:has(> details[open])')].map(li => li.dataset.id))
-      report.fill(into, got, () => void draw(), (r, row) => { row.dataset.id = r.id; return notes.way(r, box, row) })
+      report.fill(into, got, () => void draw(), (r, row) => { row.dataset.id = r.id; return r.draft && r.type === 'issue' ? press('Finish it', () => { box.close(); void report.open(drafts!.all.get(REPORT)!.place, back) }) : notes.way(r, box, row) })
       into.querySelectorAll<HTMLElement>('li').forEach(li => { if (was.has(li.dataset.id)) li.querySelector('details')!.open = true })
       body.replaceChildren(into)
       body.scrollTop = top
@@ -166,5 +167,5 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
       show(e.target)
     }
   }, true)
-  return { commands, redraw: custom.draw }
+  return { commands, redraw: custom.draw, unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
 }

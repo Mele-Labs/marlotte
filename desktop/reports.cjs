@@ -1,7 +1,7 @@
 'use strict'
-// What goes with a note or a reported issue. Trusted main gathers it, takes out what looks like a
-// secret, and has the Engine save it as one report. A view names what was clicked, the words, and
-// which parts to leave out. `store` (report-store.cjs) is the way to the Engine.
+// What goes with a note or a reported issue. Trusted main gathers it, takes what looks like a secret
+// out of what it gathered, never out of the owner's words, and has the Engine save it as one report.
+// A view names what was clicked, the words, and which parts to leave out. `store` (report-store.cjs) is the way to the Engine.
 const fs = require('node:fs')
 const os = require('node:os')
 const { join } = require('node:path')
@@ -131,7 +131,8 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
       ],
     }
   }
-  const cleaned = words => { const s = words.replace(/\r\n?/g, '\n').trim(), clean = scrub(s).trim(); return [clean, clean !== s] }
+  // His own words go as he typed them. Only what the app collects by itself is scrubbed.
+  const typed = words => words.replace(/\r\n?/g, '\n').trim()
 
   // Gathered once, so what is shown is what is saved.
   async function start(sender, place) {
@@ -145,13 +146,13 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
     const g = gathered
     if (!g || !plain(sent) || sent.id !== g.id || !text(sent.words, WORDS) || !sent.words.trim() ||
       !Array.isArray(sent.without) || !sent.without.every(p => PARTS.includes(p))) return { state: 'failed' }
-    const has = part => !sent.without.includes(part), [words, changed] = cleaned(sent.words)
+    const has = part => !sent.without.includes(part), words = typed(sent.words)
     gathered = undefined
     const said = await store.create(g.id, input('issue', g.id, words, g.place, { voyage: has('voyage'), part: has('part'),
       picture: has('picture') && g.picture, app: has('app') && g.app, engine: has('engine') && g.engine?.join('\n') })).catch(() => ({ state: 'failed' }))
     // Nothing was kept, so the words can be sent again.
     if (said.state !== 'saved' && said.state !== 'waiting') gathered = g
-    return { ...said, cleaned: changed }
+    return said
   }
 
   // The window as it is now, held until its note is saved. A note doesn't need it.
@@ -166,10 +167,16 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
   async function note(_sender, id, words, place) {
     if (!uuid(id) || !text(words, WORDS) || !words.trim() || !placed(place)) return { state: 'failed' }
     const taken = pictures.get(id)
-    const said = await store.create(id, input('note', id, cleaned(words)[0], place, { picture: taken })).catch(() => ({ state: 'failed' }))
+    const said = await store.create(id, input('note', id, typed(words), place, { picture: taken })).catch(() => ({ state: 'failed' }))
     if (said.state === 'saved' || said.state === 'waiting') pictures.delete(id)
     return { ...said, picture: !!taken }
   }
+
+  // Unsent words, kept on this Mac by the thing they are on. Nothing here is sent.
+  const drafted = kept => plain(kept) && Object.keys(kept).join() === 'drafts' && plain(kept.drafts) && Object.entries(kept.drafts).every(([key, d]) =>
+    text(key, 2000) && plain(d) && Object.keys(d).sort().join() === 'at,place,words' && text(d.words, WORDS) && text(d.at, 40) && placed(d.place))
+  const drafts = () => store.drafts(drafted).read().drafts
+  const keep = (_sender, all) => store.drafts(drafted).keep({ drafts: all })
 
   // One report as a view shows it. Any of it may have come from a terminal, so nothing is assumed.
   function row(r, more) {
@@ -197,7 +204,7 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
       return { state: 'ok', record: JSON.stringify(said.report, null, 2), picture: data ? `data:${shot.media_type};base64,` + data.toString('base64') : null }
     } catch { return { state: 'failed' } }
   }
-  return { start, save, picture, note, list, show }
+  return { start, save, picture, note, list, show, drafts, keep }
 }
 
 // Which lines of source draw each mark, for sourceOf. The packager writes this beside the page.

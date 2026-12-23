@@ -3,6 +3,9 @@ import { person, statusText as stepStatus, type JournalView } from '../component
 // What a press landed on: a record the Engine keeps, a Page, or a named part of the screen.
 // `key` finds it again after a redraw or a restart. `name` is what the owner is shown.
 export type Kind = 'step' | 'decision' | 'handback' | 'role' | 'mission' | 'voyage' | 'page' | 'item' | 'part' | 'screen'
+// Where a note or a report was written: the thing, the smaller part of it that was pressed, and the window.
+export type Place = { key: string; kind: Kind; name: string; quote: string; was: string; part: string; path: string; screen: string; marks: string[][]
+  width: number; height: number; theme: string; voyage: { title: string; slug: string } | null }
 // On a Page, `quote` is the paragraph it landed on.
 export type Thing = { key: string; kind: Kind; name: string; quote?: string }
 type Ready = Extract<JournalView, { state: 'ready' }>

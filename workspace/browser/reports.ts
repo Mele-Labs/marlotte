@@ -1,24 +1,24 @@
 import { icon } from '../components/module-menu'
 import { when } from '../components/journal'
-import type { Kind } from './things'
+import type { Kind, Place } from './things'
+import type { Drafts, Unfinished } from './unfinished'
 
-// Where a note or a report was written: the thing, the smaller part of it that was pressed, and the window.
-export type Place = { key: string; kind: Kind; name: string; quote: string; was: string; part: string; path: string; screen: string; marks: string[][]
-  width: number; height: number; theme: string; voyage: { title: string; slug: string } | null }
 type Part = 'picture' | 'part' | 'voyage' | 'app' | 'engine'
 type Gathered = { state: 'ok'; id: string; picture: string | null; source: string[]; app: string[]; engine: string[] | null }
 // `waiting` is kept on this Mac and sent when the Engine is back, or once the `page` it is on is saved.
 export type Sent = { state: 'saved'; number: number } | { state: 'waiting'; page?: boolean } | { state: 'refused' | 'failed' }
 export type Answer = { text: string; at: string; from: string }
 // One that waits has no number yet, and `page` when it waits for its Page.
-export type Report = { type: 'note' | 'issue' | 'report'; id: string; number: number | null; words: string; at: string; refused: boolean; page: boolean; answers: Answer[]
+export type Report = { type: 'note' | 'issue' | 'report'; id: string; number: number | null; words: string; at: string; refused: boolean; page: boolean; answers: Answer[]; draft?: true
   kind: Kind | null; key: string; name: string; quote: string; was: string; part: string; path: string; screen: string }
 export type Reports = { state: 'ok' | 'unavailable' | 'unsupported'; unreadable: number; reports: Report[] }
 export type ReportsPort = {
   start(place: Place): Promise<Gathered | { state: 'failed' }>
-  save(report: { id: string; words: string; without: Part[] }): Promise<Sent & { cleaned?: boolean }>
+  save(report: { id: string; words: string; without: Part[] }): Promise<Sent>
   picture(id: string): Promise<boolean>
   note(id: string, words: string, place: Place): Promise<Sent & { picture?: boolean }>
+  drafts(): Promise<Drafts>
+  keep(all: Drafts): Promise<boolean>
   list(): Promise<Reports | { state: 'failed' }>
   show(number: number): Promise<{ state: 'ok'; record: string; picture: string | null } | { state: 'failed' }>
   changed(fn: () => void): () => void
@@ -70,10 +70,9 @@ export function sidePanel(root: HTMLElement, name: string, back?: HTMLElement) {
 const count = (n: number) => n + (n === 1 ? ' line' : ' lines')
 
 // `seeAll` shows every report and note.
-export function reporting(root: HTMLElement, port: ReportsPort, seeAll: (back?: HTMLElement) => void) {
-  // Words not saved yet, kept if the panel is closed by mistake.
-  let words = ''
-
+// The one report he is writing, whatever it is on.
+export const REPORT = 'report'
+export function reporting(root: HTMLElement, port: ReportsPort, drafts: Unfinished, seeAll: (back?: HTMLElement) => void) {
   async function open(place: Place, back?: HTMLElement) {
     // The menu is gone from the window before its picture is taken.
     await new Promise(go => requestAnimationFrame(() => requestAnimationFrame(go)))
@@ -86,12 +85,14 @@ export function reporting(root: HTMLElement, port: ReportsPort, seeAll: (back?: 
       return
     }
     const field = node('textarea'), without = new Set<Part>()
-    field.value = words
+    field.value = drafts.words(REPORT)
+    field.dataset.reportWords = got.id
     field.rows = 4
     field.maxLength = 8000
     field.placeholder = 'What happened, and what did you expect?'
     field.setAttribute('aria-label', 'What happened')
     const save = press('Save report', () => void keep(), true)
+    save.dataset.reportSave = ''
     const list = node('ul', '', 'reportParts')
     // One thing that goes with it: what it is, a tick to leave it out, and the whole of it to look at.
     const part = (id: Part, name: string, detail: string, more?: HTMLElement) => {
@@ -128,8 +129,8 @@ export function reporting(root: HTMLElement, port: ReportsPort, seeAll: (back?: 
     foot.append(said, save)
     body.append(field, node('h3', 'Goes with it'), list)
     if (!got.engine) body.append(node('p', 'The Engine’s log isn’t with it: there is none this app can read.', 'quiet'))
-    const ready = () => { words = field.value; save.disabled = !field.value.trim() }
-    field.oninput = ready
+    const ready = () => { save.disabled = !field.value.trim() }
+    field.oninput = () => { drafts.set(REPORT, field.value, place); ready() }
     ready()
     field.focus()
     field.onkeydown = e => {
@@ -140,17 +141,17 @@ export function reporting(root: HTMLElement, port: ReportsPort, seeAll: (back?: 
     const keep = async () => {
       if (got.state !== 'ok') return
       save.disabled = true
-      const kept = await port.save({ id: got.id, words: field.value, without: [...without] }).catch(() => ({ state: 'failed' as const }))
+      const words = field.value, kept = await port.save({ id: got.id, words, without: [...without] }).catch(() => ({ state: 'failed' as const }))
       if (kept.state !== 'saved' && kept.state !== 'waiting') {
         said.textContent = kept.state === 'refused' ? 'The Engine wouldn’t take this. Your words are still here.' : 'Not saved. Your words are still here. Try again.'
         said.dataset.failed = ''
         save.disabled = false
         return
       }
-      words = ''
+      const rest = drafts.sent(REPORT, words)
       title.textContent = kept.state === 'saved' ? `Report ${kept.number} saved` : 'Not sent yet'
       body.replaceChildren(node('p', (kept.state === 'saved' ? 'Your crew can read it now.' : kept.page ? 'It’s about a Page that isn’t saved yet, and goes once it is.' : 'Marlotte can’t reach the Engine. Your report is kept on this Mac and goes when the Engine is back.') +
-        (kept.cleaned ? ' Something that looked like a key or an address was taken out of your words.' : '')))
+        (rest ? ' What you typed after that is kept for your next report.' : '')))
       foot.replaceChildren(press('Notes and reports', () => seeAll(back)), press('Done', () => box.close(), true))
       title.focus()
     }
@@ -204,7 +205,7 @@ export function reporting(root: HTMLElement, port: ReportsPort, seeAll: (back?: 
   return { open, fill }
 }
 
-export const unsent = (r: Report) => r.refused ? 'Not accepted' : r.page ? 'Goes once this Page is saved' : 'Not sent yet'
+export const unsent = (r: Report) => r.draft ? 'Not finished' : r.refused ? 'Not accepted' : r.page ? 'Goes once this Page is saved' : 'Not sent yet'
 // What a crew member answered.
 export function said(a: Answer) {
   const el = node('p', '', 'reply')

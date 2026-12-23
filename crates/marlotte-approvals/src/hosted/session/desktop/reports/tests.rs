@@ -73,6 +73,42 @@ async fn a_refusal_is_told_and_another_report_is_never_shown() {
 }
 
 #[tokio::test]
+async fn another_ships_report_is_neither_shown_nor_pictured_nor_told_of() {
+    let ship = |id: &str| json!({ "kind": "ship", "id": id });
+    for (named, shown) in [
+        (vec![ship("elsewhere")], false),
+        (vec![ship("elsewhere"), ship("other")], false),
+        (vec![ship(SHIP)], true),
+        (vec![ship("elsewhere"), ship(SHIP)], true),
+        // One from a terminal names none, and the Engine gives it to every Ship.
+        (vec![json!({ "kind": "note", "id": "elsewhere" })], true),
+    ] {
+        let base = Base::new();
+        let host = base.host(base.client().with_owner_token(TOKEN));
+        let report = json!({
+            "report": 7, "created_at": "a", "note": "Look", "build": null, "part": null, "voyage": null, "attached": named,
+            "sent_by": { "kind": "person", "id": "owner", "via": "socket", "authenticated": true }, "attachments": [], "expired": false,
+        });
+        stand_in(&base.home(), move || reply("reports.show", report.clone()));
+        let refused = PageError::Refused { code: ErrorCode::NotFound };
+        if shown {
+            assert!(host.show_report(7).await.is_ok(), "{named:?}");
+            assert_eq!(host.report_picture(7).await, Ok(None), "{named:?}");
+        } else {
+            assert_eq!(host.show_report(7).await, Err(refused), "{named:?}");
+            assert_eq!(host.report_picture(7).await, Err(refused), "{named:?}");
+        }
+    }
+    let base = Base::new();
+    let host = base.host(base.client().with_owner_token(TOKEN));
+    let row = json!({ "report": 7, "created_at": "a", "channel": null, "version": null, "sent_by": null, "summary": "Private",
+        "has_screenshot": false, "expired": false, "note": null });
+    stand_in(&base.home(), move || reply("reports.list", json!({ "reports": [row], "next_before": null })));
+    let list = host.list_reports(None).await.unwrap();
+    assert_eq!(list.reports[0].summary, None);
+}
+
+#[tokio::test]
 async fn answers_come_from_the_crew_in_this_ship_and_are_read_once() {
     let base = Base::new();
     let host = base.host(base.client().with_owner_token(TOKEN));

@@ -90,7 +90,11 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       readTurn: async () => undefined, submit: async () => false, interrupt: async () => {}, observe: sub('turn-changed'), ready: () => {},
     }
     // Reports, notes and Below Deck, as the preload names them.
-    if (feedback) window.development.reports = new Proxy({}, { get: (_, name) => name === 'changed' ? sub('reports-changed') : (...args) => window.feedbackHost(name, ...args) })
+    // Notes and reports pass the preload's own check of a press.
+    if (feedback) new Function('require', 'process', preload)(() => ({
+      contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'development') window.development.reports = { ...value.reports, changed: sub('reports-changed') } } },
+      ipcRenderer: { invoke: (channel, ...args) => window.feedbackHost(channel.replace('report-', ''), ...args), on() {}, removeListener() {}, send() {} },
+    }), { argv: ['--reports'] })
     if (feedback) window.development.deck = new Proxy({}, { get: (_, name) => (...args) => window.feedbackHost('deck-' + name, ...args) })
     window.offlineVoyage = { buildPlan: true, operator: true, journal: true,
       observe: async () => ({ journal: p.journal }), answer: async r => { p.sent.push(r); return true },

@@ -9,9 +9,10 @@
 // draft in `draft`, was never sent, and is given the Page's id before it is.
 const fs = require('node:fs')
 const { join } = require('node:path')
+const unsent = require('./voyage-drafts.cjs')
 const { readJson, writeJson, syncFolder } = require('./private-files.cjs')
 
-const FOLDER = 'report-outbox-v1', EVERY = 5000
+const FOLDER = 'report-outbox-v1', DRAFTS = 'report-drafts-v1', EVERY = 5000
 const uuid = s => typeof s === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(s)
 const number = n => Number.isSafeInteger(n) && n > 0
 
@@ -44,6 +45,8 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
     }
     return { rows: rows.sort((a, b) => a.at - b.at), unreadable }
   }
+  // An Engine can hold more than one Ship. A report names this one, or none, as the Engine's own rule has it.
+  const ours = r => { const named = (r.attached ?? []).filter(x => x.kind === 'ship'); return !named.length || named.some(x => x.id === ship) }
   function drop(key) { fs.rmSync(file(key), { force: true }); syncFolder(folder) }
   const draftOf = input => { const on = input.attached.find(r => r.kind === 'page')?.id; return on?.startsWith('page:') && uuid(on.slice(5)) ? on.slice(5) : undefined }
   // The report of a Page that has its id now, or that never will.
@@ -113,16 +116,15 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
       for (const { report: n, expired } of said.list.reports) {
         if (expired) continue
         let one = read.get(n)
-        if (!one) {
+        if (one === undefined) {
           const got = await native.showReport(n)
+          // The bridge refuses another Ship's, and that stays so.
+          if (got?.state === 'refused' && got.code === 'not_found') { read.set(n, null); continue }
           if (got?.state !== 'ok') { state = 'unavailable'; break listing }
           if (got.report.expired) continue
           read.set(n, one = got.report)
         }
-        // An Engine can hold more than one Ship.
-        const whose = one.attached.find(r => r.kind === 'ship')?.id
-        if (whose !== undefined && whose !== ship) continue
-        found.push(one)
+        if (one && ours(one)) found.push(one)
       }
       const next = said.list.next_before
       if (next == null) break
@@ -146,10 +148,19 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
     answers = said.answers
     return JSON.stringify(answers) !== was
   }
+  // The bridge refuses another Ship's report. This app asks for none, either.
+  async function show(n) {
+    const said = await native.showReport(n)
+    return said?.state === 'ok' && !ours(said.report) ? { state: 'refused', code: 'not_found' } : said
+  }
   return {
-    ship, create, list,
-    show: n => native.showReport(n),
-    picture: n => native.reportPicture(n),
+    ship, create, list, show,
+    picture: async n => (await show(n))?.state === 'ok' ? native.reportPicture(n) : null,
+    // What he has not finished writing, of what `ok` accepts.
+    drafts(ok) {
+      check()
+      return unsent.open(hostDir, { name: DRAFTS, ok, none: { drafts: {} } })
+    },
     // The Page a draft became, or null. Its reports can go now.
     placed(draft, page) {
       for (const row of waiting().rows) if (row.draft === draft) settle(row, page)

@@ -35,10 +35,15 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
   aim(hit: Element): T
   picture(at: T): Promise<unknown>
   keep(at: T, words: string): Promise<Kept>
+  // What he has written on this thing and not sent. Each change is kept as he makes it.
+  words(at: T): string
+  wrote(at: T, words: string): void
+  // `words` are safe. What he typed after them is returned, and the note it belongs to.
+  sent(at: T, words: string): { rest: string; next: T }
+  id(at: T): string
+  done(): void
 }) {
   let stop: (() => void) | undefined
-  // Words he left without saving, given back the next time.
-  let left = ''
 
   // `only` takes one note on one thing. Otherwise he can leave several, until Escape.
   function start(only?: T, back?: HTMLElement) {
@@ -58,7 +63,7 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
     bar.hidden = !!only
     bar.textContent = 'Click anything to leave a note. Esc when you’re done.'
     layer.append(ring, tag, box, bar)
-    let at: T | undefined, writing = false, waiting = '', done = false, saving = false, over = false
+    let at: T | undefined, writing = false, done = false, saving = false, over = false
 
     // An open dialog makes all else unreachable, so this goes inside it.
     const attach = () => {
@@ -95,6 +100,9 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
       if (!at || writing) return
       writing = true
       const mine = at
+      // He can type before the box is up, and it goes in the box.
+      field.value = port.words(mine)
+      field.dataset.noteWords = port.id(mine)
       bar.hidden = true
       draw()
       // The picture has the outline and none of this. It never holds the words up for long.
@@ -106,8 +114,6 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
       box.hidden = false
       box.setAttribute('aria-label', 'Note on ' + mine.name)
       field.setAttribute('aria-label', 'Note on ' + mine.name)
-      field.value = left + waiting
-      left = waiting = ''
       hint.textContent = 'Return sends. Shift-Return is a new line.'
       delete hint.dataset.failed
       draw()
@@ -122,15 +128,23 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
       const kept = await port.keep(at, words).catch(() => ({ state: 'failed' as const }))
       saving = false
       const safe = kept.state === 'saved' || kept.state === 'waiting'
-      if (over) { if (!safe) left = words; return }
+      const { rest, next } = safe ? port.sent(at, words) : { rest: '', next: at }
+      if (over) return
       if (!safe) {
         hint.textContent = kept.state === 'refused' ? 'The Engine wouldn’t take this note. Your words are still here.' : 'Not saved. Your words are still here. Press Return to try again.'
         hint.dataset.failed = ''
         draw()
         return
       }
-      field.value = ''
+      field.value = rest
       const how = kept.state === 'saved' ? `Note ${kept.number} saved${kept.picture ? '' : ' without a picture'}.` : kept.state === 'waiting' && kept.page ? 'Note kept. It goes once this Page is saved.' : 'Marlotte can’t reach the Engine. Your note is kept, and goes when it’s back.'
+      if (rest && !then) {
+        at = next
+        field.dataset.noteWords = port.id(at)
+        delete hint.dataset.failed
+        hint.textContent = how + ' These words came after it. Return sends them.'
+        return draw()
+      }
       again(kept.state === 'waiting' ? how : '')
       bar.textContent = how + ' Click the next thing, or press Esc.'
       then?.()
@@ -162,20 +176,21 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
     window.addEventListener('focusin', e => { if (!writing && !only && e.target instanceof Element && !layer.contains(e.target)) { at = port.aim(e.target); draw() } }, on)
     window.addEventListener('keydown', e => {
       if (e.isComposing) return
-      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); if (!saving) left = field.value; return stop?.() }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); return stop?.() }
       if (e.key === 'Enter' && !e.shiftKey && !e.repeat && (writing ? typing(e) : at)) { e.preventDefault(); e.stopImmediatePropagation(); return void (writing ? save() : write()) }
       if (typing(e) || (e.key === 'Tab' && !writing)) return
       // What he types before the box is up goes in it.
       if (writing && box.hidden && !done && !e.metaKey && !e.ctrlKey) {
-        if (e.key === 'Enter') { if (e.shiftKey) waiting += '\n'; else done = !!waiting.trim() }
-        else if (e.key === 'Backspace') waiting = waiting.slice(0, -1)
-        else if (e.key.length === 1) waiting += e.key
+        if (e.key === 'Enter') { if (e.shiftKey) field.value += '\n'; else done = !!field.value.trim() }
+        else if (e.key === 'Backspace') field.value = field.value.slice(0, -1)
+        else if (e.key.length === 1) field.value += e.key
+        port.wrote(at!, field.value)
       }
       swallow(e)
     }, on)
     window.addEventListener('scroll', draw, on)
     window.addEventListener('resize', draw, on)
-    field.addEventListener('input', draw)
+    field.addEventListener('input', () => { if (at) port.wrote(at, field.value); draw() })
     const watch = new MutationObserver(all => { if (!layer.isConnected) attach(); else if (all.some(c => !layer.contains(c.target))) draw() })
     watch.observe(root, { subtree: true, childList: true })
     stop = () => {
@@ -186,6 +201,7 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
       layer.remove()
       document.documentElement.removeAttribute('data-noting')
       stop = undefined
+      port.done()
       if (mine && held?.isConnected) held.focus({ preventScroll: true })
     }
     document.documentElement.setAttribute('data-noting', '')

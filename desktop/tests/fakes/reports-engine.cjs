@@ -4,8 +4,9 @@
 const { isDeepStrictEqual } = require('node:util')
 function reportsEngine() {
   const reports = [], keys = new Map(), answers = []
+  // `ship` is the one the bridge is for: it refuses a report that names only others.
   // `lose` drops the next save's 'request' or its 'reply'. `off` answers for no Engine, `refuse` refuses.
-  const engine = { reports, lose: undefined, off: false, refuse: false, asked: 0,
+  const engine = { reports, ship: 'demo', lose: undefined, off: false, refuse: false, asked: 0,
     answer(report, text) { answers.push({ report, text, at: '2026-12-23T10:00:00Z', from: 'First mate' }) } }
   const away = { state: 'unavailable' }
   engine.native = {
@@ -37,8 +38,8 @@ function reportsEngine() {
     async showReport(n) {
       if (engine.off) return away
       engine.asked++
-      const found = reports[n - 1]
-      if (!found) return { state: 'refused', code: 'not_found' }
+      const found = reports[n - 1], named = found?.attached.filter(r => r.kind === 'ship') ?? []
+      if (!found || (engine.ship && named.length && !named.some(r => r.id === engine.ship))) return { state: 'refused', code: 'not_found' }
       const { picture, ...report } = found
       return { state: 'ok', report: structuredClone(report) }
     },

@@ -1,15 +1,16 @@
 import { icon } from '../components/module-menu'
 import { when, type JournalView } from '../components/journal'
-import { node, press, said, unsent, type Place, type Report, type Reports, type ReportsPort } from './reports'
+import type { Unfinished } from './unfinished'
+import { node, press, REPORT, said, unsent, type Report, type Reports, type ReportsPort } from './reports'
 import { noteMode } from './note-mode'
-import { find, marksOf, partAt, ready, saying, screenOf, shown, standing, thingAt, type Kind, type Thing } from './things'
+import { find, marksOf, partAt, ready, saying, screenOf, shown, standing, thingAt, type Kind, type Place, type Thing } from './things'
 
 type Note = Report & { kind: Kind }
 type Where = { view: () => JournalView | null; step: () => string | undefined; pages?: () => Promise<Map<string, string> | undefined>; go?: (key: string) => Promise<void> }
 
 // Notes pinned to things, as the Engine keeps them. A marker sits over each thing, drawn apart from
 // it, so no redraw loses one and nothing the app draws or compares is changed.
-export function noting(root: HTMLElement, port: ReportsPort, at: Where) {
+export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished, at: Where) {
   let got: Reports | { state: 'failed' } = { state: 'ok', unreadable: 0, reports: [] }, notes: Note[] = [], open: { key: string; quote: string; again(): void } | undefined
   let pages: Map<string, string> | undefined
   const layer = node('div', '', 'noteMarks')
@@ -115,13 +116,23 @@ export function noting(root: HTMLElement, port: ReportsPort, at: Where) {
   const mode = noteMode<Aimed>(root, {
     aim,
     picture: to => port.picture(to.id),
-    async keep(to, words) {
-      const kept = await port.note(to.id, words, to.place)
-      if (kept.state === 'saved' || kept.state === 'waiting') await load()
-      return kept
+    keep: (to, words) => port.note(to.id, words, to.place),
+    words: to => drafts.words(spotOf(to.place)),
+    wrote: (to, words) => drafts.set(spotOf(to.place), words, to.place),
+    sent(to, words) {
+      const rest = drafts.sent(spotOf(to.place), words)
+      void load()
+      return { rest, next: { ...to, id: crypto.randomUUID() } }
     },
+    id: to => to.id,
+    done: () => merge(),
   })
   const add = (hit: Element, back?: HTMLElement) => mode.start(aim(hit), back)
+  // Goes on with one he left, on the same thing and with the same place.
+  function finish(n: Note, back?: HTMLElement) {
+    const draft = drafts.all.get(spotOf(n))
+    if (draft) mode.start({ el: exactly(n) ?? root, name: n.part || n.name, id: crypto.randomUUID(), place: draft.place }, back)
+  }
 
   // The notes on one thing, beside it, with what the crew answered.
   function show(thing: { key: string; name: string; quote?: string }, anchor?: Element) {
@@ -138,6 +149,7 @@ export function noting(root: HTMLElement, port: ReportsPort, at: Where) {
       const el = node('article'), is = standing(n, root, at.view(), pages)
       if (is.said) el.append(node('p', is.said, 'noteChanged'))
       el.append(node('p', n.words, 'noteWords'), node('small', [n.number === null ? unsent(n) : 'Note ' + n.number, n.part === n.name ? '' : n.part, when(n.at)].filter(Boolean).join(' · ')), ...n.answers.map(said))
+      if (n.draft) el.append(press('Finish it', () => { box.hidePopover(); finish(n, back ?? undefined) }))
       return el
     }))
     fill()
@@ -167,17 +179,18 @@ export function noting(root: HTMLElement, port: ReportsPort, at: Where) {
   function way(r: Report, box: HTMLDialogElement, row: HTMLElement): HTMLElement | undefined {
     const { kind } = r
     if (!kind) return
-    const n = { ...r, kind }, is = standing(n, root, at.view(), pages), go = press('Go to it', () => void reach(n, box, row)), line = node('div', '', 'does')
+    const n = { ...r, kind }, is = standing(n, root, at.view(), pages), go = press(r.draft ? 'Finish it' : 'Go to it', () => void reach(n, box, row)), line = node('div', '', 'does')
     go.dataset.noteGo = ''
     // The app opens another Voyage only from a real press of a button that names it.
     const slug = ['step', 'decision', 'handback', 'voyage'].includes(kind) ? n.key.split(':')[1] : undefined, v = at.view()
     if (slug && v?.state === 'ready' && v.voyage.slug !== slug) { go.dataset.voyageRow = ''; go.dataset.slug = slug }
-    if (is.state === 'gone') go.disabled = true
+    if (is.state === 'gone' && !r.draft) go.disabled = true
     line.append(go, node('small', is.said, 'noteChanged'))
     return line
   }
   // Goes to the thing and opens its notes there. When it can't, the list stays and says so.
   async function reach(n: Note, box: HTMLDialogElement, from: HTMLElement) {
+    if (n.draft && standing(n, root, at.view(), pages).state === 'gone') { box.close(); return finish(n) }
     if (!locate(n)) await at.go?.(n.key).catch(() => {})
     let el: HTMLElement | undefined
     for (let i = 0; i < 20 && !(el = locate(n)); i++) await new Promise(go => setTimeout(go, 50))
@@ -192,17 +205,27 @@ export function noting(root: HTMLElement, port: ReportsPort, at: Where) {
     // Only the page scrolls. scrollIntoView would also move the window's top bar.
     if (main.contains(el) && (r.top < page.top || r.bottom > page.bottom)) main.scrollTop += r.top - page.top - Math.max(16, (page.height - r.height) / 3)
     place()
-    if (n.type === 'note') show(n, marks.get(spotOf(n)))
+    if (n.draft) finish(n)
+    else if (n.type === 'note') show(n, marks.get(spotOf(n)))
   }
 
   async function load() {
     got = await port.list().catch(() => ({ state: 'failed' as const }))
-    if (got.state !== 'failed') notes = got.reports.filter((r): r is Note => r.type === 'note' && !!r.kind)
+    merge()
     pages = notes.some(n => n.kind === 'page') ? await at.pages?.().catch(() => undefined) : undefined
     draw()
     open?.again()
-    return got
+    return listed()
   }
-  void load()
-  return { on, show, add, aim, mode, way, load, count: () => got.state === 'failed' ? 0 : got.reports.length }
+  // Those he has not finished are listed and marked with the rest.
+  const unsentYet = (): Report[] => [...drafts.all].map(([key, { words, at, place }]) => ({ type: key === REPORT ? 'issue' : 'note', id: 'draft:' + key, number: null, words, at, refused: false, page: false, answers: [], draft: true,
+    kind: place.kind, key: place.key, name: place.name, quote: place.quote, was: place.was, part: place.part, path: place.path, screen: place.screen }))
+  const listed = () => got.state === 'failed' ? got : { ...got, reports: [...unsentYet().sort((a, b) => b.at.localeCompare(a.at)), ...got.reports] }
+  function merge() {
+    const all = listed()
+    notes = (all.state === 'failed' ? unsentYet() : all.reports).filter((r): r is Note => r.type === 'note' && !!r.kind)
+    draw()
+  }
+  void drafts.loaded.then(load)
+  return { on, show, add, aim, mode, way, load, count: () => { const all = listed(); return all.state === 'failed' ? 0 : all.reports.length } }
 }

@@ -2,8 +2,8 @@
 //! their threads with the owner. The caller names no Ship, credential or path.
 use super::{DesktopHost, PageError};
 use marlotte_engine_api::{
-    AttachmentKind, CreateReport, Created, ListReports, ListThreads, ReadThread, ReportList,
-    ReportShown, ReportsCreate, ReportsList, ReportsShow, ShowReport, ThreadShown, ThreadsList,
+    AttachmentKind, CreateReport, Created, ErrorCode, ListReports, ListThreads, ReadThread, ReportList,
+    ReportShown, Report, ReportsCreate, ReportsList, ReportsShow, ShowReport, ThreadShown, ThreadsList,
     ThreadsRead, MAX_ATTACHMENT_BYTES, OWNER_PARTY,
 };
 use serde::Serialize;
@@ -36,6 +36,13 @@ fn answer(body: &str) -> Option<(u64, &str)> {
     (!text.is_empty()).then_some((rest[..end].parse().ok()?, text))
 }
 
+/// Whether a report names this Ship, or none, as the Engine's rule for a First mate has it. The owner's
+/// credential reads every Ship's, and this app is for one.
+fn ours(report: &Report, ship: &str) -> bool {
+    let mut named = report.attached.iter().filter(|r| r.kind == "ship").peekable();
+    named.peek().is_none() || named.any(|r| r.id == ship)
+}
+
 impl DesktopHost {
     /// Saved only when the Engine's receipt says so. After `Unknown`, send the same input under
     /// the same key.
@@ -44,15 +51,22 @@ impl DesktopHost {
         self.send_page::<ReportsCreate>(&input, Some(key)).await
     }
 
-    /// Newest first. `before` is the last reply's `next_before`.
+    /// Newest first. `before` is the last reply's `next_before`. A row says nothing of what its report
+    /// holds, because it doesn't say which Ship the report is for.
     pub async fn list_reports(&self, before: Option<u64>) -> Result<ReportList, PageError> {
         let limit = Some(ListReports::MAX_LIMIT);
-        self.read_page_op::<ReportsList>(ListReports { limit, before, channel: None }).await
+        let mut list = self.read_page_op::<ReportsList>(ListReports { limit, before, channel: None }).await?;
+        list.reports.iter_mut().for_each(|row| row.summary = None);
+        Ok(list)
     }
 
+    /// Another Ship's report is refused as one that isn't there.
     pub async fn show_report(&self, report: u64) -> Result<ReportShown, PageError> {
         let shown = self.read_page_op::<ReportsShow>(ShowReport { report }).await?;
         let number = match &shown {
+            ReportShown::Kept(kept) if !ours(kept, &self.app.ship) => {
+                return Err(PageError::Refused { code: ErrorCode::NotFound })
+            }
             ReportShown::Kept(kept) => kept.report,
             ReportShown::Expired(expired) => expired.report,
         };
