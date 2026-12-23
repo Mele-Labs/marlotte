@@ -37,7 +37,7 @@ export function harbor(theme: Theme): Picture {
     <path fill="url(#ml-harbor-dusk)" d="M300 20h420v132H300z"/>
     ${night ? `<g fill="#fff1cf"><circle cx="38" cy="22" r="1.5"/><circle cx="96" cy="42" r="1.1"/><circle cx="152" cy="16" r="1.7"/><circle cx="276" cy="19" r="1.2"/><circle cx="430" cy="15" r="1.5"/><circle cx="506" cy="28" r="1.1"/><circle cx="664" cy="18" r="1.4"/></g>
     <path fill="#fff0cb" d="M224 21a13 13 0 1 0 12 19 11.500 11.500 0 0 1-12-19Z"/>` : ''}`),
-    { box: all, loop: 'cloud', art: `
+    { box: [0, 36, 720, 44], loop: 'cloud', art: `
     <path fill="${c('#536886', '#fffaf0')}" opacity=".7" d="M12 62c30-9 48-3 66-8 24-7 48 1 72-1 18-2 34 4 50 7-46 7-84 2-116 6-28 3-50 0-72-4Z"/>
     <path fill="${c('#a68b9b', '#fff4dc')}" opacity=".62" d="M478 48c26-3 38-10 62-7 20-8 46-4 62 1 24-3 48 1 74 5-34 7-66 3-96 7-36 3-70 0-102-6Z"/>
     <path fill="${c('#ffc99a', '#fffdf4')}" opacity=".72" d="M500 51c42 3 74 1 104-1 20-2 42-2 58-1-30 6-56 5-80 7-32 2-58-1-82-5Z"/>
@@ -64,7 +64,7 @@ export function harbor(theme: Theme): Picture {
     <path fill="${c('#3b5068', '#7fb3b4')}" opacity=".42" d="M264 148h278c-26 4-40 5-62 6 14 3-24 5-54 6 12 4-46 5-90 3-22-2-48-2-72-2Z"/>
     <path fill="${c('#1b3a49', '#4f8f8c')}" opacity=".7" d="M556 148h164v14c-26 2-38-1-58 1-20-4-42-2-60-6-18-1-32-4-46-9Z"/>`),
     lamp(662, 78, 25),
-    { box: all, loop: 'far', art: `<g fill="none" stroke-linecap="round" stroke-width="1.800">
+    { box: [270, 144, 450, 32], loop: 'far', art: `<g fill="none" stroke-linecap="round" stroke-width="1.800">
     <path stroke="#ffe0ac" opacity=".8" d="M534 154h32m14 0h42m-66 5h24m16 1h34m-76 5h42m10 1h18"/>
     <path stroke="#8fa2b3" opacity=".5" d="M286 157h28m184 4h24m-46 6h26m140-12h26m-14 6h38"/>
     </g>` },
@@ -157,13 +157,13 @@ export function harbor(theme: Theme): Picture {
     <path fill="#bd623c" stroke="#25283a" stroke-width="1" stroke-linejoin="round" d="m-5-17-.5-7 4 2.500h3l4-2.500-.5 7c0 3-2 5-5 5s-5-2-5-5Z"/><path fill="#fff0d8" d="M0-15.500c2-2 4-1.500 5-1 0 3-2 4.500-4.500 4.500Z"/><circle cx="1.800" cy="-18" r=".9" fill="#1d2230"/><path fill="#e6bb63" d="M-5-13.500c3 1.500 7 1.500 10 0v3c-3 1.500-7 1.500-10 0Z"/>
     <path stroke="#5b9a83" stroke-width="2.800" stroke-linecap="round" d="m2-9 5 0"/><path stroke="#54372f" stroke-width="1" d="M8-9v3"/><circle cx="8" cy="-4" r="6" fill="#ffc56d" opacity=".34"/><path fill="#ffe8a6" stroke="#54372f" stroke-width=".9" d="M6-6h4v5H6Z"/>
     </g>` },
-    { box: all, loop: 'wash', art: `<g fill="none" stroke="#f2e0c2" stroke-linecap="round"><path stroke-width="2.200" opacity=".85" d="M330 180c14-3 24 2 38 0s24 2 38 0 24 2 38 0 24 2 38 0 14-1 22 0"/><path stroke-width="1.700" opacity=".55" d="M346 185h30m22 1h38m26-1h28m66 10h18m-22 3h12"/></g>` },
-    { box: all, loop: 'mid', art: `<g fill="none" stroke-linecap="round" stroke-width="2.200">
+    { box: [320, 174, 230, 16], loop: 'wash', art: `<g fill="none" stroke="#f2e0c2" stroke-linecap="round"><path stroke-width="2.200" opacity=".85" d="M330 180c14-3 24 2 38 0s24 2 38 0 24 2 38 0 24 2 38 0 14-1 22 0"/><path stroke-width="1.700" opacity=".55" d="M346 185h30m22 1h38m26-1h28m66 10h18m-22 3h12"/></g>` },
+    { box: [30, 178, 690, 30], loop: 'mid', art: `<g fill="none" stroke-linecap="round" stroke-width="2.200">
     <path stroke="#78a5aa" opacity=".62" d="M282 188c14-3 25-2 38 0m72 5c18-4 34-3 50 0m66-2c14-3 26-2 40 0m46-10c16-3 30-2 46 0m24 5c12-2 20-2 30 0"/>
     <path stroke="${c('#0f2a39', '#2f6f7c')}" opacity=".68" d="M302 193c16 3 34 3 50 0m102 5c18 3 36 3 54 0m94-9c16 3 32 3 46 0M40 201c18 3 34 3 50 0"/>
     <path stroke="#ffcf96" opacity=".62" d="M546 183h12m22 3h30m-20 6h38m-52 7h26"/>
     </g>` },
-    { box: all, loop: 'near', art: `<g fill="none" stroke-linecap="round" stroke-width="3">
+    { box: [40, 200, 580, 24], loop: 'near', art: `<g fill="none" stroke-linecap="round" stroke-width="3">
     <path stroke="${c('#568791', '#8cc4c6')}" opacity=".6" d="M54 210c22-5 44-4 66 0m62-2c24-5 48-4 74 0m56 2c26-5 54-4 80 0m46-4c24-5 48-4 72 0"/>
     <path stroke="${c('#0d2230', '#2c6a78')}" opacity=".65" d="M116 215c26 4 52 4 76 0m70 0c28 4 56 4 82 0m62-1c30 5 60 4 88 0"/>
     </g>` },
