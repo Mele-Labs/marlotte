@@ -302,35 +302,61 @@ function detail(slug, { summary: listed, brief, pages }) {
   }
 }
 
+const TYPES = { voyage: 'voyage', plan: 'plan', assignment: 'assignment', decision: 'decision', handback: 'result',
+  return: 'result', verification: 'evidence', acceptance: 'acceptance', handoff: 'handoff' }
+const SAID = { open: 'opened', held: 'put on hold', done: 'completed', archived: 'archived' }
+
+// A record's own id, a whole hash and a folder path mean nothing to a reader.
+// The file at the end of a path does.
+const plain = s => s.replace(/\bve_[0-9A-Za-z_-]{6,64}\b/g, 'a record').replace(/\b(?:sha256:)?[0-9a-f]{40,64}\b/g, '…')
+  .replace(/(^|[\s"'`(=])(?:~\/(?:[^\s/"'`()]+\/)*|\/(?:[^\s/"'`()]+\/)+)([^\s/"'`()]*)/g, (_, before, file) => before + (file || '…'))
+// A Voyage's title as a page may show it, also when nothing else of it could be read.
+function titled(value) {
+  try { return plain(line(value)) || 'Untitled Voyage' } catch { return 'Untitled Voyage' }
+}
+
 // One readable row for each entry of a detail, and the judgments that still
 // stand. The Voyage's history and Search both show these.
 function history(detail) {
-  const judgments = [], rows = []
-  for (const { seq, kind, body: b, refs, replaced_by, recorded } of detail.entries) {
+  const judgments = [], steps = new Map(), assigned = new Map(), seqs = new Map()
+  // Later plans rename steps, so the last title recorded wins.
+  for (const e of detail.entries) {
+    seqs.set(e.entry, e.seq)
+    if (e.kind === 'plan') for (const s of e.body.steps) steps.set(s.id, s.title)
+    if (e.kind === 'assignment') assigned.set(e.entry, e.body)
+  }
+  const rows = detail.entries.map(({ seq, kind, body: b, refs, replaced_by, recorded }) => {
+    const task = kind === 'assignment' ? b : assigned.get(b?.assignment), step = task && steps.get(task.step)
+    const on = said => step ? said + ' · ' + step : said
     let title = 'Journal entry', lines = []
     switch (kind) {
-      case 'voyage': title = 'Voyage · ' + b.status; lines = [b.title]; break
-      case 'plan': title = 'Plan · Revision ' + b.revision; lines = b.steps.map(s => s.title); break
-      case 'assignment': title = 'Assigned to ' + b.holder.role; lines = [b.step]; break
-      case 'decision': title = 'Decision · ' + b.status; lines = [b.question, b.resolution]; break
-      case 'verification': title = 'Check · exit ' + b.exit_code; lines = [b.command, b.candidate]; break
-      case 'handback': title = 'Work returned'; lines = [b.outcome, ...b.claims]; break
+      case 'voyage': title = 'Voyage ' + SAID[b.status]; lines = [b.title, b.goal]; break
+      case 'plan': title = 'Plan, revision ' + b.revision; lines = b.steps.map(s => s.outcome ? s.title + ': ' + s.outcome : s.title); break
+      case 'assignment': title = step ?? 'Work assigned'; lines = ['Assigned to ' + b.holder.role.replace(/-/g, ' ')]; break
+      case 'decision': title = b.question
+        lines = [b.resolution ? 'Answer: ' + b.resolution : b.status === 'requested' ? 'No answer in this record' : '',
+          b.recommendation && 'Recommended: ' + b.recommendation, b.options.length && 'Options: ' + b.options.join(' · ')]; break
+      case 'verification': title = on(b.exit_code === 0 ? 'Check passed' : 'Check failed'); lines = [b.command]; break
+      case 'handback': title = on('Work returned'); lines = [b.outcome, ...b.claims]; break
       case 'handoff': title = 'Handoff'; lines = [...b.in_flight, b.next, ...b.questions]; break
-      case 'return': title = 'Returned for changes'; lines = [b.reason]; break
+      case 'return': title = on('Changes requested'); lines = [b.reason]; break
       case 'acceptance':
-        title = b.assignment ? 'Assignment accepted' : 'Voyage accepted'
-        lines = [b.judgment, ...b.residual]
-        if (!replaced_by.length) judgments.push({ title, text: b.judgment, remaining: b.residual })
+        title = b.assignment ? on('Work accepted') : 'Voyage accepted'
+        lines = [b.judgment, ...b.residual.map(x => 'Left open: ' + x)]
+        if (!replaced_by.length) judgments.push({ title: b.assignment ? 'Assignment accepted' : title, text: plain(b.judgment), remaining: b.residual.map(plain) })
         break
     }
     const evidence = refs.map(r => {
-      if (r.kind === 'file') return r.id.split('/').at(-1)
-      if (r.kind === 'commit' && /^[0-9a-f]{40}$/.test(r.id)) return 'Commit ' + r.id.slice(0, 8)
+      if (r.kind === 'file') return plain(r.id.split('/').at(-1))
+      if (r.kind === 'pr' && /^#\d+$/.test(r.id)) return 'PR ' + r.id
       const pr = r.kind === 'pr' && r.exact && /^https:\/\/github[.]com\/([a-z0-9_.-]+\/[a-z0-9_.-]+)\/pull\/([0-9]+)$/i.exec(r.id)
       return pr ? pr[1] + ' PR #' + pr[2] : r.kind + ' reference'
     })
-    rows.push({ seq, recorded, title, replaced: !!replaced_by.length, lines: lines.filter(Boolean), evidence })
-  }
+    // Only a later record can stand for this one, so two that name each other both stay.
+    const by = Math.max(...replaced_by.map(x => seqs.get(x)))
+    return { seq, type: TYPES[kind] ?? 'other', title: plain(title), recorded, replaced: !!replaced_by.length, ...(by > seq ? { by } : {}),
+      lines: lines.filter(Boolean).map(plain), evidence }
+  })
   return { rows, judgments }
 }
 
@@ -358,4 +384,4 @@ function display(journal) {
   return { ...(historical(rest.voyage) ? historicalDisplay(rest) : rest),
     ...(voyages ? { voyages: voyages.map(row => historical(row) ? historicalDisplay(row) : row) } : {}) }
 }
-module.exports = { index, detail, history, PAGE, MAX_ENTRIES, display }
+module.exports = { index, detail, history, titled, PAGE, MAX_ENTRIES, display }

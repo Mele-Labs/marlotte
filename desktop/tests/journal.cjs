@@ -155,6 +155,8 @@ test('Search reads every Voyage through the journal, and an absent Engine is sai
   assert.deepEqual((await read()).voyages.map(v => [v.state, v.records.length]), [['unreadable', 0]])
   fixture({ voyages: [{ ...summary, through: summary.through + 2 }], fail: { 'build-marlotte': 'unreachable' } })
   assert.equal((await read()).state, 'unreachable')
+  fixture({ voyages: [{ ...summary, through: summary.through + 3 }], fail: { 'build-marlotte': 'outdated' } })
+  assert.equal((await read()).state, 'outdated')
   fixture()
 })
 

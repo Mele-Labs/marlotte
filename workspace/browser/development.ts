@@ -1,6 +1,6 @@
 import { moduleActions } from './module-actions'
 import { pageDrafts } from './page-drafts'
-import { countText, FILTERS, foundHTML, gaps, isOf, key, PAGE, resultHTML, rows, search, words, type Found, type ShipRecords } from '../components/ship-search'
+import { caution, countText, FILTERS, findHTML, foundHTML, gaps, key, listed, PAGE, resultHTML, rows, search, words, type Found, type ShipRecords } from '../components/ship-search'
 import { homeCrew } from '../components/home-crew'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
@@ -1533,7 +1533,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const library = pastLibrary()
   const duties = document.createElement('div')
   const archive = document.createElement('button')
-  const searchLink = document.createElement('button')
+  let openSearch: (() => void) | undefined
   // The record last opened from Search, until its Voyage is left.
   let found: Found | undefined
   const finder = port.journal && port.records ? shipSearch(port.records, record => openFound?.(record)) : undefined
@@ -1541,7 +1541,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   if (port.journal) {
     const tools = document.createElement('div')
     tools.dataset.shipTools = ''
-    const destination = (link: HTMLButtonElement, title: string, content: HTMLElement) => {
+    const sheetOf = (title: string, content: HTMLElement) => {
       const sheet = document.createElement('dialog')
       sheet.dataset.shipSheet = ''
       sheet.setAttribute('aria-label',title)
@@ -1549,20 +1549,32 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       close.type = 'button'
       close.textContent = 'Close'
       close.onclick = () => sheet.close()
-      link.type = 'button'
-      link.textContent = title
-      link.setAttribute('aria-haspopup','dialog')
-      link.onclick = () => {
+      sheet.append(close, content)
+      root.append(sheet)
+      return () => {
         sheet.showModal()
         content.querySelector<HTMLElement>('input:not([hidden]),button')?.focus()
       }
-      sheet.append(close, content)
-      root.append(sheet)
+    }
+    const destination = (link: HTMLButtonElement, title: string, content: HTMLElement) => {
+      link.type = 'button'
+      link.textContent = title
+      link.setAttribute('aria-haspopup','dialog')
+      link.onclick = sheetOf(title, content)
       tools.append(link)
     }
     if (finder) {
-      destination(searchLink,'Search',finder.el)
-      searchLink.addEventListener('click', () => void finder.refresh())
+      const show = sheetOf('Search', finder.el)
+      openSearch = () => { show(); finder.reopen() }
+      const link = document.createElement('li')
+      link.className = 'nav'
+      link.tabIndex = -1
+      link.setAttribute('role', 'treeitem')
+      link.setAttribute('aria-haspopup', 'dialog')
+      link.dataset.shipFind = ''
+      link.innerHTML = findHTML
+      link.onclick = () => { finder.reset(); openSearch!() }
+      homeNav.after(link)
     }
     archive.hidden = true
     destination(archive,'Past Voyages',library.el)
@@ -1850,13 +1862,17 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         const target = document.getElementById('past-entry-' + record.seq) ?? document.getElementById('found-title')
         const fold = target?.closest('details')
         if (fold) fold.open = true
-        target?.scrollIntoView({ block: 'center' })
+        if (target) {
+          // Only the page scrolls. scrollIntoView would also move the window's top bar.
+          const [at, page] = [target.getBoundingClientRect(), main.getBoundingClientRect()]
+          main.scrollTop += at.top - page.top - Math.max(0, (page.height - at.height) / 2)
+        }
         target?.focus({ preventScroll: true })
       })
     }
     const backToSearch = () => {
       const record = found
-      searchLink.click()
+      openSearch!()
       if (record) finder!.back(record)
     }
     // Back to Home by its own path, which saves first, then to the Mission it left.
@@ -4267,18 +4283,21 @@ function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => v
   const list = get('ul'), more = get('[data-more]'), box = get('[data-found-list]')
   const set = (node: HTMLElement, html: string) => { if (node.innerHTML !== html) node.innerHTML = html }
   let data: Extract<ShipRecords, { state: 'ready' }> | undefined, failed: Exclude<ShipRecords['state'], 'ready'> | undefined
-  let all: ReturnType<typeof rows> = [], hits: typeof all = [], type = 'all', limit = PAGE, drawn = '', top = 0
-  let reading = false, again = false, retrying = false
+  let all: ReturnType<typeof rows> = [], hits: ReturnType<typeof listed> = [], type = 'all', limit = PAGE, drawn = '', top = 0
+  let reading = false, again = false, waiting = false
 
   function draw() {
     const terms = words(input.value), matched = search(all, input.value)
-    hits = matched.filter(r => isOf(r, type))
+    hits = listed(matched, type)
     for (const b of el.querySelectorAll<HTMLElement>('[data-filter]')) {
       b.setAttribute('aria-pressed', String(b.dataset.filter === type))
-      b.querySelector('span')!.textContent = data ? ' ' + matched.filter(r => isOf(r, b.dataset.filter!)).length.toLocaleString() : ''
+      b.querySelector('span')!.textContent = data && !waiting ? ' ' + listed(matched, b.dataset.filter!).length.toLocaleString() : ''
     }
     const missing = gaps(data?.voyages ?? [], failed, data?.read)
-    const said = data && !retrying ? countText(hits.length, all.length, input.value, type, !missing.length) : failed && !retrying ? '' : 'Reading the Ship’s records…'
+    const care = caution(data?.voyages ?? [], failed)
+    // The pressed filter already shows a plain count, so that is only spoken.
+    count.classList.toggle('visually-hidden', !waiting && !!hits.length && !care)
+    const said = data && !waiting ? countText(hits.length, all.length, input.value, type, care) : failed && !waiting ? '' : 'Reading the Ship’s records…'
     if (count.textContent !== said) count.textContent = said
     gap.hidden = !missing.length
     const told = document.createElement('div')
@@ -4287,9 +4306,8 @@ function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => v
     const html = hits.slice(0, limit).map(r => resultHTML(r, terms)).join('')
     if (html !== drawn) {
       // A refresh never takes the result being read out from under its reader.
-      const held = (document.activeElement as HTMLElement | null)?.dataset.foundKey, was = box.scrollTop
+      const held = (document.activeElement as HTMLElement | null)?.dataset.foundKey
       drawn = list.innerHTML = html
-      box.scrollTop = was
       if (held) (row(held) ?? input).focus({ preventScroll: true })
     }
     more.hidden = hits.length <= limit
@@ -4302,16 +4320,19 @@ function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => v
     if (reading) { again = true; return }
     reading = true
     const next = await read().catch((): ShipRecords => ({ state: 'unavailable' }))
-    reading = retrying = false
+    reading = false
+    // An answer asked for before the reader came back isn't the one being waited for.
+    waiting &&= again
     const held = gap.contains(document.activeElement)
     if (next.state === 'ready') { data = next; failed = undefined; all = rows(next.voyages) } else failed = next.state
     draw()
     if (held && gap.hidden) input.focus({ preventScroll: true })
     if (again) { again = false; void refresh() }
   }
+  const reopen = () => { waiting = true; draw(); void refresh() }
   const fresh = () => { limit = PAGE; draw(); box.scrollTop = 0 }
   input.oninput = fresh
-  gap.querySelector('button')!.onclick = () => { retrying = true; draw(); void refresh() }
+  gap.querySelector('button')!.onclick = reopen
   more.onclick = () => {
     const from = limit
     limit += PAGE
@@ -4324,8 +4345,19 @@ function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => v
     const record = button?.dataset.foundKey && hits.find(r => key(r) === button.dataset.foundKey)
     if (record) { top = box.scrollTop; open(record) }
   }
+  // Down goes from the field into the results and Up comes back; Enter opens the first.
+  el.onkeydown = event => {
+    if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+    const stops = [...list.querySelectorAll<HTMLElement>('[data-found-key]'), ...more.hidden ? [] : [more]]
+    const at = stops.indexOf(event.target as HTMLElement)
+    if (at < 0 && event.target !== input) return
+    if (event.key === 'Enter' && at < 0) { event.preventDefault(); stops[0]?.click() }
+    const to = event.key === 'ArrowDown' ? stops[at + 1] : event.key === 'ArrowUp' && at >= 0 ? stops[at - 1] ?? input : undefined
+    if (to) { event.preventDefault(); to.focus() }
+  }
   draw()
-  return { el, refresh,
+  return { el, refresh, reopen,
+    reset() { input.value = ''; type = 'all'; fresh() },
     // Back on the result that was opened, where the list was.
     back(record: Found) { box.scrollTop = top; (row(key(record)) ?? input).focus({ preventScroll: true }) } }
 }

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const { join } = require('node:path')
 const { open, records } = require('../ship-search.cjs')
-const { detail } = require('../past-voyages.cjs')
+const { detail, history } = require('../past-voyages.cjs')
 require('node:module').registerHooks({ resolve: (id, context, next) =>
   next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
 const ui = require('../../workspace/components/ship-search.ts')
@@ -37,6 +37,7 @@ test('every kind of record gets a plain title and type, newest first', () => {
   assert.deepEqual(got.map(r => [r.type, r.title, r.replaced]), [
     ['acceptance', 'Work accepted · Sound the bay', false], ['evidence', 'Check failed · Sound the bay', false], ['result', 'Work returned · Sound the bay', false],
     ['decision', 'Metres?', false], ['decision', 'Metres?', true], ['assignment', 'Sound the bay', false], ['plan', 'Plan, revision 1', false], ['voyage', 'Voyage opened', false]])
+  assert.deepEqual([got[4].seq, got[4].by, got[3].seq], [4, 5, 5])
   assert.deepEqual(got[2].evidence, ['PR #12', 'bay.png'])
 })
 
@@ -44,6 +45,28 @@ test('ids, hashes, folders and secrets never reach the page', () => {
   const text = JSON.stringify(records(detail('bay', answer('bay', 'Chart the bay'))))
   for (const hidden of ['ve_', SHA, HASH, '/Users', 'someone', 'ghp_', '~/']) assert.equal(text.includes(hidden), false, hidden)
   assert.ok(text.includes('notes.md'))
+  // A title is record text too: a question, a step and the Voyage's own.
+  const all = book('bay', 'Chart'), secret = `Move ve_abcdef12 ${SHA} to ~/logs/x.md with token=ghp_${'x'.repeat(36)}`
+  all[1].body.steps[0].title = all[3].body.question = all[4].body.question = secret
+  const titles = records(detail('bay', answer('bay', 'Chart', all))).map(r => r.title).join('\n')
+  for (const hidden of ['ve_', SHA, 'ghp_', '~/']) assert.equal(titles.includes(hidden), false, hidden)
+  assert.ok(titles.includes('Move a record … to x.md'))
+})
+
+test('a Voyage’s title is cleaned, also when nothing else of it could be read', async () => {
+  const raw = `Rotate token=ghp_${'x'.repeat(36)} in /Users/someone/app`
+  const s = ship({ bay: answer('bay', raw), lost: Error('no'), odd: Error('no') })
+  s.rows[1].title = raw; s.rows[2].title = null
+  const got = await s.read()
+  assert.deepEqual(got.map(v => v.title), ['Rotate token=[hidden] in app', 'Rotate token=[hidden] in app', 'Untitled Voyage'])
+  assert.equal(/ghp_|someone/.test(JSON.stringify(got)), false)
+})
+
+test('a past Voyage’s history shows the titles Search does, and no hashes', () => {
+  const found = detail('bay', answer('bay', 'Chart the bay')), shown = history(found)
+  assert.deepEqual(shown.rows.map(r => r.title).reverse(), records(found).map(r => r.title))
+  assert.equal(/[0-9a-f]{40}|ve_/.test(JSON.stringify(shown)), false)
+  assert.deepEqual(shown.judgments.map(j => j.title), ['Assignment accepted'])
 })
 
 test('one failing and one malformed Voyage are named, and the rest still answer', async () => {
@@ -52,12 +75,25 @@ test('one failing and one malformed Voyage are named, and the rest still answer'
   assert.deepEqual(got.map(v => [v.slug, v.state, v.records.length]), [['bay', 'whole', 8], ['lost', 'unreadable', 0], ['odd', 'unreadable', 0]])
 })
 
-test('a record cut short says how much was read, and is asked for again', async () => {
+test('a record cut short by the limit says so, and is read again only when it changes', async () => {
   const cut = answer('bay', 'Chart the bay', undefined, { entries: 20, through: 20 }); cut.pages[0].next_after = 8
   const s = ship({ bay: cut }), [v] = await s.read()
   assert.deepEqual([v.state, v.held, v.expected, v.records.length], ['partial', 8, 20, 8])
+  assert.deepEqual((await s.read())[0], v)
+  assert.deepEqual(s.asked, ['bay'])
+  s.rows[0].through = 21
   await s.read()
   assert.deepEqual(s.asked, ['bay', 'bay'])
+})
+
+test('a reading that raced a write, or disagrees with itself, is never whole and never kept', async () => {
+  const raced = answer('bay', 'Bay', undefined, { entries: 7, through: 7 })
+  const torn = answer('cape', 'Cape'); torn.brief.voyage.status = 'done'
+  const odds = answer('dune', 'Dune'); odds.brief.plan.revision = 2
+  const s = ship({ bay: raced, cape: torn, dune: odds }), got = await s.read()
+  assert.deepEqual(got.map(v => v.state), ['changing', 'changing', 'conflicting'])
+  await s.read()
+  assert.equal(s.asked.length, 6)
 })
 
 test('a whole reading is kept until its Voyage changes, and an absent Engine is its own answer', async () => {
@@ -82,10 +118,33 @@ test('search needs every word, folds case, and ranks titles, then text, then the
   assert.equal(found(list, '  ').length, 4)
 })
 
+test('a replaced record comes last, and gives way when the one that replaced it is found too', () => {
+  const list = [r(1, 'decision', 'Tide?', ['old'], { replaced: true, by: 2 }), r(2, 'decision', 'Tide?', ['new'], { replaced: true, by: 3 }), r(3, 'decision', 'Current?', ['final']), r(4, 'plan', 'Other', ['tide'])]
+  assert.deepEqual(found(list, 'tide'), [4, 2, 1])
+  const all = ui.rows([{ slug: 'a', title: 'x', status: 'open', state: 'whole', records: list }])
+  const show = (query, type) => ui.listed(ui.search(all, query), type).map(x => [x.seq, x.over])
+  assert.deepEqual(show('tide', 'all'), [[4, false], [2, true]])
+  assert.deepEqual(show('old', 'all'), [[1, false]])
+  assert.deepEqual(show('', 'decision'), [[3, true]])
+})
+
+test('an accent matches however it was typed, and the mark takes the whole letter', () => {
+  const one = 'Café plan', two = 'Café plan'.normalize('NFD')
+  for (const text of [one, two]) for (const query of [one, two]) {
+    assert.deepEqual(found([r(1, 'plan', text)], query), [1])
+    assert.equal(ui.marked(text, ui.words(query)), `<mark>${text.slice(0, -5)}</mark> <mark>plan</mark>`)
+  }
+  assert.equal(ui.marked(two, ['cafe']), `<mark>${two.slice(0, -5)}</mark> plan`)
+})
+
 test('filters keep their type, and Evidence takes any record that names some', () => {
   assert.equal(ui.isOf(r(1, 'result', 'x', [], { evidence: ['a.png'] }), 'evidence'), true)
   assert.equal(ui.isOf(r(1, 'result', 'x'), 'evidence'), false)
   assert.equal(ui.isOf(r(1, 'decision', 'x'), 'plan'), false)
+  assert.ok(ui.FILTERS.some(f => f[0] === 'handoff'))
+  const all = book('bay', 'Bay')
+  all.push({ ...all[7], id: 've_9', seq: 9, kind: 'handoff', body: { from: 'mate', in_flight: ['Sounding'], next: 'Go on', questions: [] } })
+  assert.deepEqual(records(detail('bay', answer('bay', 'Bay', all)))[0].type, 'handoff')
 })
 
 test('a match is marked in its passage, and record text stays text', () => {
@@ -95,15 +154,26 @@ test('a match is marked in its passage, and record text stays text', () => {
   assert.ok(ui.passage(r(1, 'x', 'x', [long]), ['lantern']).length < 260)
   for (const [s, term, want] of [['ﬁne', 'f', '<mark>ﬁ</mark>ne'], ['ﬁne', 'i', '<mark>ﬁ</mark>ne'], ['aaa', 'a', '<mark>a</mark><mark>a</mark><mark>a</mark>'], ['İx', 'x', 'İ<mark>x</mark>']])
     assert.equal(ui.marked(s, [term]), want)
+  assert.equal(ui.marked('<b> & <i>', ['<i>']), '&lt;b&gt; &amp; <mark>&lt;i&gt;</mark>')
+  assert.equal(ui.marked('x <b>', ['x']), '<mark>x</mark> &lt;b&gt;')
+  const opened = ui.foundHTML({ ...r(1, 'result', '<b>t', ['<b>l'], { evidence: ['<b>e'] }), slug: 'a', voyage: 'v', status: 'open' }, true)
+  assert.ok(!opened.includes('<b>') && ['t', 'l', 'e'].every(x => opened.includes('&lt;b&gt;' + x)))
+  // Two lines show, so a match far along is brought near the start.
+  assert.ok(ui.passage(r(1, 'x', 'x', ['word '.repeat(30) + 'lantern']), ['lantern']).indexOf('lantern') < 60)
 })
 
 test('what could not be read is said, and a count never claims more', () => {
   const v = (title, state, more) => ({ slug: 'a', title, status: 'open', state, records: [], ...more })
   assert.deepEqual(ui.gaps([v('One', 'whole')]), [])
   assert.match(ui.gaps([v('One', 'unreadable'), v('Two', 'partial', { held: 5000, expected: 6000 })]).join(' '), /“One”.*Only 5,000 of 6,000 records were read from “Two”/)
-  assert.match(ui.countText(0, 5, 'x', 'all', false), /in what could be read/)
-  assert.equal(ui.countText(0, 0, '', 'all', true), 'Nothing is recorded in this Ship yet.')
-  assert.equal(ui.countText(0, 0, '', 'all', false), 'No records to search.')
+  assert.match(ui.gaps([v('One', 'changing'), v('Two', 'conflicting')]).join(' '), /“One” changed while being read.*“Two” disagree/)
+  const care = (state, failed) => ui.caution([v('One', 'whole'), v('Two', state)], failed)
+  assert.deepEqual([care('whole'), care('unreadable'), care('partial')], ['', ' Some couldn’t be read.', ' Some couldn’t be read.'])
+  for (const c of [care('changing'), care('conflicting'), care('whole', 'unreachable')]) assert.equal(c, ' Some may be out of date.')
+  assert.equal(ui.countText(4, 9, 'x', 'all', care('partial')), '4 records found. Some couldn’t be read.')
+  assert.equal(ui.countText(0, 5, 'x', 'all', care('partial')), 'No records match “x”. Some couldn’t be read. Pages aren’t included yet.')
+  assert.equal(ui.countText(0, 0, '', 'all', ''), 'Nothing is recorded in this Ship yet.')
+  assert.equal(ui.countText(0, 0, '', 'all', care('partial')), 'No records to search.')
 })
 
 test('a view the app did not open is refused before any record is read', async () => {
