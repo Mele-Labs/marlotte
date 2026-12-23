@@ -30,6 +30,7 @@ const { parseArgs } = require('node:util')
 const quiet = process.emitWarning
 process.emitWarning = () => {} // node:sqlite says it is experimental
 const { DatabaseSync } = require('node:sqlite')
+const { wrong: damage } = require('../desktop/archive-check.cjs')
 process.emitWarning = quiet
 process.umask(0o077)
 
@@ -250,12 +251,15 @@ function settle() {
   const last = newest(), whole = fs.existsSync(ready), there = whole && fs.existsSync(store)
   if (!last && all().length && !there) throw Error('No copy in ' + copies + ' can be read. Nothing was changed.')
   if (!whole) return { last, usable: false }
-  const usable = works(path.join(parts, 'desktop-enrollment'), '--verify') &&
-    works('/usr/bin/codesign', '--verify', '--deep', '--strict', bundle(hidden ? 'hidden' : 'real'))
+  // The signature can cover an archive that was already short when it was signed, so its files are read too.
+  const app = bundle(hidden ? 'hidden' : 'real')
+  const damaged = damage(path.join(app, 'Contents/Resources/app.asar')) ??
+    (works('/usr/bin/codesign', '--verify', '--deep', '--strict', app) ? undefined : 'its signature does not hold')
+  const usable = !damaged && works(path.join(parts, 'desktop-enrollment'), '--verify')
   // Its Engine has never run.
-  if (!last && !there) return { usable }
+  if (!last && !there) return { usable, damaged }
   const wrong = trouble(store, last)
-  if (!wrong) return { last: copyNow(), usable }
+  if (!wrong) return { last: copyNow(), usable, damaged }
   if (!last) throw Error(`The store in ${base} ${wrong}, and there is no copy that can be read. Nothing was changed.`)
   return { last: put(inCopy(last), both(beside(path.join(copies, last)), beside(base))), usable: false, wrong }
 }
@@ -405,10 +409,10 @@ const commands = {
   async open() {
     built()
     await alone('opening')
-    const { last, usable, wrong } = settle()
+    const { last, usable, wrong, damaged } = settle()
     if (!usable) {
       const what = last ? ': ' + tally(last) : ''
-      console.log(wrong ? `The store in ${base} ${wrong}. Putting it back from the last copy, with any newer drafts${what}.` : `Putting Marlotte back together${what}.`)
+      console.log(wrong ? `The store in ${base} ${wrong}. Putting it back from the last copy, with any newer drafts${what}.` : damaged ? `The Marlotte app in ${base} is damaged: ${damaged}. Making it again${what}.` : `Putting Marlotte back together${what}.`)
       await build(); await lay(last, wrong)
     }
     if (hidden) return keep()

@@ -3,8 +3,9 @@
 //! a Ship or a credential, and nothing here shares a Page or restores one.
 use super::DesktopHost;
 use marlotte_engine_api::{
-    Call, CallerKind, ErrorCode, Operation, PageChange, PageList, PageListing, PageRead,
-    PageReceipt, PageSave, PageVersion, PagesList, PagesRead, PagesSave, Reply, Via,
+    Call, CallerKind, ErrorCode, Operation, PageChange, PageList, PageListing,
+    PageListingV2, PageRead, PageReceipt, PageSave, PageShown, PageVersion, PagesList, PagesListV2,
+    PagesRead, PagesReadV2, PagesSave, Reply, Via,
 };
 use marlotte_engine_client::ClientError;
 use serde::Serialize;
@@ -27,33 +28,75 @@ pub enum PageError {
     Unknown,
 }
 
+/// A list that says who saved each revision, or an older Engine's, which can't.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum PagesListed {
+    Signed(PageListingV2),
+    Plain(PageListing),
+}
+
+/// A revision, and who saved it when the Engine can say.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageFound {
+    pub version: PageVersion,
+    pub saved_by: Option<String>,
+}
+
+impl From<PageShown> for PageFound {
+    fn from(shown: PageShown) -> Self {
+        Self {
+            version: PageVersion {
+                ship: shown.ship,
+                page: shown.page,
+                revision: shown.revision,
+                title: shown.title,
+                paragraphs: shown.paragraphs,
+            },
+            saved_by: Some(shown.saved_by),
+        }
+    }
+}
+
 impl DesktopHost {
     /// One page of the list, newest first. `before` is the last reply's `next_before`.
-    pub async fn list_pages(&self, before: Option<String>) -> Result<PageListing, PageError> {
-        self.read_page_op::<PagesList>(PageList {
+    pub async fn list_pages(&self, before: Option<String>) -> Result<PagesListed, PageError> {
+        let input = PageList {
             ship: self.app.ship.clone(),
             limit: Some(PageList::MAX_LIMIT),
             before,
-        })
-        .await
+        };
+        match self.read_page_op::<PagesListV2>(input.clone()).await {
+            Err(PageError::Unsupported) => self
+                .read_page_op::<PagesList>(input)
+                .await
+                .map(PagesListed::Plain),
+            said => said.map(PagesListed::Signed),
+        }
     }
 
     pub async fn read_page(
         &self,
         page: String,
         revision: Option<u64>,
-    ) -> Result<PageVersion, PageError> {
-        let read = self
-            .read_page_op::<PagesRead>(PageRead {
-                ship: self.app.ship.clone(),
-                page: page.clone(),
-                revision,
-            })
-            .await?;
+    ) -> Result<PageFound, PageError> {
+        let input = PageRead {
+            ship: self.app.ship.clone(),
+            page: page.clone(),
+            revision,
+        };
+        let found = match self.read_page_op::<PagesReadV2>(input.clone()).await {
+            Err(PageError::Unsupported) => PageFound {
+                version: self.read_page_op::<PagesRead>(input).await?,
+                saved_by: None,
+            },
+            said => said?.into(),
+        };
+        let read = &found.version;
         let asked = read.ship == self.app.ship
             && read.page == page
             && revision.is_none_or(|revision| read.revision == revision);
-        asked.then_some(read).ok_or(PageError::Unavailable)
+        asked.then_some(found).ok_or(PageError::Unavailable)
     }
 
     /// A receipt may hold a conflict, in which case nothing was saved. Once sent, the outcome is

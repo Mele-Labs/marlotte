@@ -361,6 +361,20 @@ test('input nobody made opens no automatic save', async () => {
   assert.deepEqual(sent, [])
 })
 
+test('a link in a Page opens only from a trusted press on it, once, and only where it says', async () => {
+  const { pages, fire, tick, sent } = load(false, false, true)
+  const on = (href, isTrusted = true) => fire('click', { isTrusted, target: { closest: sel => (sel.includes('a[data-href]') && href ? { dataset: { href } } : null) } })
+  const out = () => sent.filter(x => x[0] === 'page-link').map(x => x[1])
+  await pages.follow('https://a.example/')
+  on('https://a.example/', false); await pages.follow('https://a.example/')
+  on('https://a.example/'); await pages.follow('https://b.example/'); await pages.follow('https://a.example/')
+  on('https://a.example/'); tick(); await pages.follow('https://a.example/')
+  on(undefined); await pages.follow(undefined)
+  assert.deepEqual(out(), [])
+  on('https://a.example/'); await pages.follow('https://a.example/'); await pages.follow('https://a.example/')
+  assert.deepEqual(out(), ['https://a.example/'])
+})
+
 test('⌘S from outside the Page saves only the one Page on screen, once', async () => {
   const { pages, page, fire, tick, sent } = load(false, false, true)
   const draft = { id: 'one', page: null, base: 0, title: 'Plan', parts: [] }

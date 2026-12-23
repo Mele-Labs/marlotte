@@ -4,6 +4,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
 const test = require('node:test')
 const { randomUUID } = require('node:crypto')
+const { registerHooks } = require('node:module')
 const { reports, history, scrub, sourceOf, partsIndex } = require('../reports.cjs')
 const { reportStore } = require('../report-store.cjs')
 const { reportsEngine } = require('./fakes/reports-engine.cjs')
@@ -229,6 +230,55 @@ test('unsent words on a Page are on the Page it becomes, as it is saved and when
   app = open()
   assert.deepEqual(app.host.drafts(), gone)
   assert.equal((await app.host.note({}, randomUUID(), 'Lost', Object.values(gone)[0].place)).state, 'saved')
+})
+
+test('notes on a Page follow it when he left as it was saved, and when that save was a join', async t => {
+  const { pages } = require('../pages-main.cjs'), { pagesEngine } = require('./fakes/pages-engine.cjs'), hooks = registerHooks({ resolve: (id, context, next) => next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
+  const { joinDraft } = require('../../workspace/model/page-join.ts')
+  hooks.deregister()
+  for (const full of [false, true]) {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'reports-'))), crew = reportsEngine(), engine = pagesEngine()
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const open = () => {
+      const common = { ship: 'demo', hostDir: root, check() {}, submit: write => write(), stopped: () => false }
+      const writer = pages({ ...common, native: engine.native, join: joinDraft, placed: (draft, page) => store.placed(draft, page) }), store = reportStore({ ...common, native: crew.native, standing: writer.standing })
+      return { writer, store, host: reports({ store, build: { version: '1' }, log: history(), capture: async () => null }) }
+    }
+    let app = open()
+    const draft = { id: randomUUID(), page: null, base: 0, title: 'Harbor', parts: [{ key: 'draft:1', id: null, text: 'Ships wait.' }, { key: 'draft:2', id: null, text: 'Lamps lit.' }] }
+    const at = key => place({ kind: 'page', key, name: 'Harbor', quote: 'Ships wait.', part: '', path: '' }), id = randomUUID()
+    const half = key => ({ [key + '\nShips wait.\n']: { key: id, words: 'Half', at: '2026-12-23T10:00:00Z', place: at(key) } })
+    const folder = path.join(root, 'report-drafts-v1'), unsent = () => JSON.parse(fs.readFileSync(path.join(folder, 'drafts.json'))).drafts
+    app.writer.keep({}, draft)
+    assert.equal((await app.host.note({}, randomUUID(), 'Which?', at('page:' + draft.id))).state, 'waiting')
+    app.host.keep({}, half('page:' + draft.id))
+    // He writes on and leaves while it is being saved, so what he wrote is still a draft, now of the Page.
+    engine.during = () => {
+      engine.during = undefined
+      app.writer.keep({}, { ...draft, parts: draft.parts.map((p, i) => i ? { ...p, text: 'Lamps lit at six.' } : p) })
+      // This Mac may be unable to move the unsent words just then.
+      if (full) fs.chmodSync(folder, 0o500)
+    }
+    const { version, state } = await app.writer.save({}, draft), key = 'page:' + version.page
+    fs.chmodSync(folder, 0o700)
+    assert.equal(state, 'saved')
+    assert.deepEqual(unsent(), half(full ? 'page:' + draft.id : key))
+    await app.store.flush()
+    assert.equal(crew.reports[0].attached.find(a => a.kind === 'page').id, key)
+    // First mate changes the other paragraph, so the next save is a join.
+    engine.mate(version.page, p => ({ ...p, paragraphs: p.paragraphs.map((x, i) => i ? x : { ...x, text: 'Ships wait outside.' }) }))
+    const met = await app.writer.save({}, app.writer.draft({}, draft.id).draft)
+    assert.ok(met.joined, 'nothing for him to settle')
+    assert.equal(app.writer.keep({}, met.joined, met.from.revision).state, 'kept')
+    const last = await app.writer.save({}, met.joined)
+    assert.deepEqual([last.state, last.version.paragraphs.map(p => p.text)], ['saved', ['Ships wait outside.', 'Lamps lit at six.']])
+    assert.deepEqual(unsent(), half(key))
+    assert.equal(app.writer.draft({}, draft.id).state, 'gone')
+    app = open()
+    assert.deepEqual(app.host.drafts(), half(key))
+    assert.equal((await app.host.note({}, id, 'Half', at(key))).state, 'saved')
+    assert.equal(crew.reports[1].attached.find(a => a.kind === 'page').id, key)
+  }
 })
 
 test('unsent words are sent in one write, whatever their own file says and whenever the app stops', async t => {

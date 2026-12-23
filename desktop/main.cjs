@@ -1,10 +1,11 @@
-const { app, BrowserWindow, ipcMain, Menu, session, protocol, dialog } = require('electron')
+const { app, BrowserWindow, ipcMain, Menu, session, protocol, dialog, shell } = require('electron')
 const { join } = require('node:path')
 
 process.umask(0o077)
 const { desktop } = require('./profile.cjs')
 const startup = require('./startup.cjs')
 const { editMenu } = require('./edit-menu.cjs')
+const { followLink } = require('./page-link.cjs')
 const model = require('./model/preferences')
 const pkg = require('./package.json')
 const { reports, history } = require('./reports.cjs')
@@ -55,8 +56,20 @@ if (plan.action === 'exit') {
 } else if (plan.action === 'open') {
   plan.cleanup()
   if (!silent) app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus())
-  app.whenReady().then(() => start(plan.root)).catch(() => app.exit(1))
+  app.whenReady().then(() => start(plan.root)).catch(async (error) => {
+    const reason = why('Marlotte did not open', error)
+    if (!silent) await dialog.showMessageBox({ type: 'error', buttons: ['Quit'], message: 'Marlotte couldn’t open', detail: reason }).catch(() => {})
+    app.exit(1)
+  })
 } else refuse(plan.outcome)
+// Before the app closes itself on an error, the whole reason goes to stderr, which
+// scripts/try-marlotte keeps as its log. Written at once: exit waits for nothing.
+function why(what, error) {
+  const all = []
+  for (let e = error; e && all.length < 5; e = e.cause) all.push(e.stack ?? (typeof e === 'string' ? e : JSON.stringify(e)))
+  try { require('node:fs').writeSync(2, what + ': ' + all.join('\nBecause: ') + '\n') } catch { /* nobody reads it */ }
+  return String(error?.message ?? error)
+}
 // Open nothing. Say why, with Quit as the only action. Silent builds
 // report the outcome without a window. Chromium's paths are already in
 // the holding folder, never in the refused profile. app.exit emits no quit
@@ -116,6 +129,8 @@ async function start(root) {
       return key.startsWith('deck-') ? fn(e.sender, ...args) : log.traced(key, () => fn(e.sender, ...args))
     })
   }
+  // The preload asks only for the link under a real press in a Page.
+  handle('page-link', (_, address) => !!crewHost?.hasPages && followLink(address, url => shell.openExternal(url)))
   const broadcast = (name, data) => {
     log.note('window told ' + name)
     for (const view of views) if (!view.isDestroyed()) view.send(name, data)
@@ -170,6 +185,7 @@ async function start(root) {
         crewHost = await require('./crew-runtime.cjs').serve(journal, handle, broadcast, () => closing.confirm(), key => voyage?.pinMessage(key))
       }
     } catch (error) {
+      why('Marlotte did not open', error)
       if (!silent) await dialog.showMessageBox(pkg.statusBundle === 1
         ? {type:'error',buttons:['Quit'],message:'Marlotte couldn’t verify this read-only development build.'}
         : require('./crew-startup.cjs').refusal(error))
@@ -207,6 +223,7 @@ async function start(root) {
       dialogue.attach?.(crewHost.proposal)
     } catch (error) {
       if (silent) throw error
+      why('Marlotte did not open', error)
       await dialog.showMessageBox({type:'error',buttons:['Quit'],
         message:'Marlotte couldn’t open this crew conversation.',
         detail:'Check that the Voyage is open and the selected crew member is connected. No message was sent.'})
@@ -329,7 +346,7 @@ async function start(root) {
     else win.rendered = true
   })
   const closing = require('./closing.cjs').closer({
-    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, voyage, work, chat,
+    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, voyage, work, chat, why,
   })
   // Words that can't be kept stop a quit. Only the owner, asked here, can leave them behind.
   async function close(list, quit) {
@@ -463,7 +480,7 @@ async function start(root) {
     void close([...views], true)
   })
   app.on('window-all-closed', () => {
-    if (!closing.closing) void Promise.all([crewHost?.close(), voyage?.close() ?? work?.close?.() ?? chat?.close()]).then(() => app.exit(0), () => app.exit(1))
+    if (!closing.closing) void Promise.all([crewHost?.close(), voyage?.close() ?? work?.close?.() ?? chat?.close()]).then(() => app.exit(0), (error) => { why('Marlotte did not close cleanly', error); app.exit(1) })
   })
   if (!silent)
     app.on('activate', () => {

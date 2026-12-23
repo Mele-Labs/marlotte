@@ -20,6 +20,34 @@ fn refusal(op: &str, code: &str) -> Value {
     said.as_object_mut().unwrap().remove("result");
     said
 }
+/// An answer to version 2 of a read, signed by whoever saved it.
+fn signed(op: &str, mut result: Value) -> Value {
+    let row = if op == "pages.list" {
+        &mut result["pages"][0]
+    } else {
+        &mut result
+    };
+    row["saved_by"] = json!(format!("agent:first-mate@{SHIP}"));
+    row["saved_at"] = json!("2026-12-23T00:00:00Z");
+    let mut said = reply(op, result);
+    said["receipt"]["v"] = json!(2);
+    said
+}
+/// An Engine from before version 2: it refuses that, then answers version 1.
+fn older(op: &'static str, result: Value) -> impl Fn() -> Value + Send + 'static {
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    move || {
+        if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) % 2 == 1 {
+            return reply(op, result.clone());
+        }
+        let mut said = refusal(op, "unknown_op");
+        said["receipt"]["v"] = json!(2);
+        said
+    }
+}
+fn listing() -> Value {
+    json!({ "pages": [{ "page": "pg_a", "title": "Plan", "revision": 3, "saved_at": "2026-12-23T00:00:00Z" }], "next_before": null })
+}
 fn edit() -> PageChange {
     serde_json::from_value(json!({
         "kind": "edit", "page": "pg_a", "base": 1, "title": "Plan",
@@ -116,26 +144,59 @@ async fn a_refusal_is_a_code_and_an_engine_without_pages_is_named() {
 
     let base = Base::new();
     let host = owner(&base);
-    stand_in(&base.home(), || refusal("pages.list", "unknown_op"));
+    // The refusal of version 1 is the one that says there are no Pages at all.
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let asked = stand_in(&base.home(), move || {
+        let mut said = refusal("pages.list", "unknown_op");
+        said["receipt"]["v"] =
+            json!(2 - calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) % 2);
+        said
+    });
     assert_eq!(host.list_pages(None).await, Err(PageError::Unsupported));
+    assert_eq!(asked.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_list_says_who_saved_each_revision_and_an_older_engine_still_lists_and_reads() {
+    let base = Base::new();
+    let host = owner(&base);
+    stand_in(&base.home(), || signed("pages.list", listing()));
+    let said = serde_json::to_value(host.list_pages(None).await.unwrap()).unwrap();
+    assert_eq!(
+        said["pages"][0]["saved_by"],
+        format!("agent:first-mate@{SHIP}")
+    );
+
+    let base = Base::new();
+    let host = owner(&base);
+    let asked = stand_in(&base.home(), older("pages.list", listing()));
+    let said = serde_json::to_value(host.list_pages(None).await.unwrap()).unwrap();
+    assert_eq!(said, listing());
+    let versions: Vec<_> = asked
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|call| call["v"].clone())
+        .collect();
+    assert_eq!(versions, [2, 1]);
+
+    let base = Base::new();
+    let host = owner(&base);
+    stand_in(&base.home(), older("pages.read", version(3)));
+    let found = host.read_page("pg_a".into(), None).await.unwrap();
+    assert_eq!((found.version.revision, found.saved_by), (3, None));
 }
 
 #[tokio::test]
 async fn a_read_is_of_the_page_and_revision_asked_for() {
     let base = Base::new();
     let host = owner(&base);
-    stand_in(&base.home(), || reply("pages.read", version(3)));
-    assert_eq!(
-        host.read_page("pg_a".into(), Some(3))
-            .await
-            .unwrap()
-            .revision,
-        3
-    );
-    assert_eq!(
-        host.read_page("pg_a".into(), None).await.unwrap().revision,
-        3
-    );
+    stand_in(&base.home(), || signed("pages.read", version(3)));
+    for revision in [Some(3), None] {
+        let found = host.read_page("pg_a".into(), revision).await.unwrap();
+        assert_eq!(found.version.revision, 3);
+        assert_eq!(found.saved_by, Some(format!("agent:first-mate@{SHIP}")));
+    }
     assert_eq!(
         host.read_page("pg_a".into(), Some(2)).await,
         Err(PageError::Unavailable)

@@ -12,6 +12,8 @@ const {pagesEngine}=require('../../desktop/tests/fakes/pages-engine.cjs')
 const {deck}=require('../../desktop/deck.cjs')
 const below=require('../../desktop/tests/fixtures/deck.cjs')
 const {pages:pagesHost}=require('../../desktop/pages-main.cjs')
+require('node:module').registerHooks({resolve:(id,context,next)=>next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id+'.ts' : id,context)})
+const {joinDraft}=require('../model/page-join.ts')
 const shots=process.argv[2]
 if (shots) fs.mkdirSync(shots,{recursive:true})
 const log=(width,name)=>console.log('PASS',width,name)
@@ -28,8 +30,8 @@ async function run(browser,width,theme){
   const host=reports({store,build:{version:'1',channel:'test',commit:'abc'},parts,log:history(),engineHome:root,capture:()=>page.screenshot({type:'jpeg'})})
   const held=below.session(root,'engineer'), under=deck({engine:below.engine,...held,log:history(),app:{build:'abc',profile:'test',pid:7,runtime:'45',engineHome:null,folder:'/example'}})
   const visit=async(journal=plan(steps))=>{
-    h=pagesHost({native:engine.native,ship:'demo',hostDir:drafts,submit:write=>write(),check(){},stopped:()=>false,placed:(draft,page)=>store.placed(draft,page)})
-    const calls={list:h.list,read:h.page,draft:h.draft,keep:h.keep,discard:h.discard,'use-saved':h.useSaved,save:h.save}
+    h=pagesHost({native:engine.native,ship:'demo',hostDir:drafts,submit:write=>write(),check(){},stopped:()=>false,join:joinDraft,placed:(draft,page)=>store.placed(draft,page)})
+    const calls={list:h.list,latest:h.latest,read:h.page,draft:h.draft,keep:h.keep,discard:h.discard,'use-saved':h.useSaved,save:h.save}
     const seen=await open(browser,{width,height:800,journal,theme,crew:null,statusOnly:true,pages:(name,...args)=>calls[name]({},...args.map(x=>x??undefined)),feedback:(name,...args)=>name.startsWith('deck-') ? under[name.slice(5)]({},...args.map(x=>x??undefined)) : host[name]({},...args)})
     page=seen.page
     menu=page.locator('dialog[data-module-menu]')
@@ -326,6 +328,54 @@ async function run(browser,width,theme){
     assert.ok(Math.abs(spot.y-line.y)<40,'the marker stays on its paragraph')
     await page.keyboard.press('Escape')
     log(width,'A note on a paragraph keeps its words, and says when they change')
+
+    // He notes one paragraph, leaves, and the Page is saved behind him. Then First mate's edit is joined with his.
+    const texts=id=>engine.pages.get(id).at(-1).version.paragraphs.map(p=>p.text).join('|')
+    const until=async(name,ok)=>{ for (let n=0;n<100;n++) { if (ok()) return; await page.waitForTimeout(50) } assert.fail(name) }
+    await page.locator('section.pages [data-back]').click()
+    await page.locator('section.pages').getByRole('button',{name:'New Page'}).click()
+    await page.locator('[aria-label="Page title"]').fill('Watch')
+    await page.locator('[data-words]').first().click()
+    await page.keyboard.type('Ana first.')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('Ben second.')
+    const had=new Set(engine.pages.keys())
+    await start()
+    await page.locator('[data-words]').first().click()
+    await write.waitFor()
+    await page.keyboard.type('Why Ana?')
+    await page.keyboard.press('Enter')
+    await page.locator('[data-words]').nth(1).click()
+    await write.waitFor()
+    await page.keyboard.type('Half a')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await mode.waitFor({state:'detached'})
+    await page.locator('section.pages [data-back]').click()
+    const fresh=()=>[...engine.pages.keys()].find(id=>!had.has(id))
+    await until('saved as he left',()=>fresh())
+    const watch=fresh()
+    await store.flush()
+    await until('the note went',()=>kept().at(-1).text==='Why Ana?')
+    assert.equal(kept().at(-1).at.page.id,'page:'+watch)
+    await page.evaluate(()=>window.__press.tell('reports-changed'))
+    await page.locator(`section.pages [data-page="${watch}"]`).click()
+    await page.locator(`[data-page-of="${watch}"]`).waitFor()
+    const why=page.locator('[data-note-marks] button:visible[title="Why Ana?"]')
+    await why.waitFor()
+    engine.mate(watch,p=>({...p,paragraphs:p.paragraphs.map((x,i)=>i ? x : {...x,text:'Ana first, at six.'})}))
+    await page.locator('[data-words]').nth(1).click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' Then Cy.')
+    await page.keyboard.press('Meta+s')
+    await until('joined',()=>texts(watch)==='Ana first, at six.|Ben second. Then Cy.')
+    await why.waitFor()
+    await why.click()
+    assert.match(await pop.innerText(),/The words it was on have changed/)
+    await page.keyboard.press('Escape')
+    await until('the unsent words are on the Page',()=>{ const all=Object.values(host.drafts()); return all.some(d=>d.words==='Half a' && d.place.key==='page:'+watch) })
+    await shoot('page-joined')
+    log(width,'Notes follow a Page saved as he left it, and one joined with First mate’s edit')
     assert.deepEqual(await page.evaluate(()=>[window.__press.acts,window.__press.sent,window.__press.errors,window.__press.checks||0]),[[],[],[],0])
   } finally { await context.close(); fs.rmSync(root,{recursive:true,force:true}) }
 }
@@ -333,7 +383,7 @@ async function run(browser,width,theme){
 async function customize(browser,width,theme){
   const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'customize-press-'))), engine=pagesEngine()
   await engine.native.savePage(JSON.stringify({title:'Harbor',paragraphs:['Ships wait.']}),'one')
-  const h=pagesHost({native:engine.native,ship:'demo',hostDir:root,submit:write=>write(),check(){},stopped:()=>false}), calls={list:h.list,read:h.page,draft:h.draft,keep:h.keep,discard:h.discard,'use-saved':h.useSaved,save:h.save}
+  const h=pagesHost({native:engine.native,ship:'demo',hostDir:root,submit:write=>write(),check(){},stopped:()=>false}), calls={list:h.list,latest:h.latest,read:h.page,draft:h.draft,keep:h.keep,discard:h.discard,'use-saved':h.useSaved,save:h.save}
   const {page,context}=await open(browser,{width,height:900,theme,pages:(name,...args)=>calls[name]({},...args.map(x=>x??undefined))})
   const box=page.locator('dialog[data-customize]'), press=name=>box.getByRole('button',{name,exact:true})
   const on=async selector=>{ await page.locator(selector).first().click({button:'right'}); await page.getByRole('menuitem',{name:'Customize'}).click(); await box.waitFor() }

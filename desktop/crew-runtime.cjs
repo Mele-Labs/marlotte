@@ -358,7 +358,8 @@ function connect(journal, native, show = (win, options) => require('electron').d
     ] }
   }
   const common = { native, ship, hostDir, check, submit, stopped: () => stopped }
-  const pages = require('./pages-main.cjs').pages({ ...common, placed: (draft, page) => reports?.placed(draft, page) })
+  const pages = require('./pages-main.cjs').pages({ ...common, placed: (draft, page) => reports?.placed(draft, page),
+    join: (...args) => require('./model/page-join.js').joinDraft(...args) })
   const reports = require('./report-store.cjs').reportStore({ ...common, standing: pages?.standing })
   return {
     threads(role) { check(); return hosting.threads(role) },
@@ -445,6 +446,7 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
   if (runtime.pages) {
     const { pages } = runtime
     handle('pages-list', pages.list)
+    handle('pages-latest', pages.latest)
     handle('pages-read', pages.page)
     handle('pages-draft', pages.draft)
     handle('pages-keep', pages.keep)
@@ -452,7 +454,9 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
     handle('pages-use-saved', pages.useSaved)
     handle('pages-save', pages.save)
   }
-  return { ...host, hasStructure: !!runtime.structure, hasPages: !!runtime.pages, reports: runtime.reports, armExchange, menu: (focused, selected) => runtime.menu(focused, runtime.review(host, armExchange, selected), host.refresh), threads: runtime.threads, opening: runtime.opening,
+  // For anything that knows a Page was just saved. The window then reads it at once.
+  const pagesChanged = page => { if (runtime.pages) broadcast('pages-changed', page) }
+  return { ...host, hasStructure: !!runtime.structure, hasPages: !!runtime.pages, pagesChanged, reports: runtime.reports, armExchange, menu: (focused, selected) => runtime.menu(focused, runtime.review(host, armExchange, selected), host.refresh), threads: runtime.threads, opening: runtime.opening,
     close() { return Promise.all([runtime.stop(), host.close()]) },
     quit() { return Promise.all([runtime.stop(), host.quit()]) },
   }
