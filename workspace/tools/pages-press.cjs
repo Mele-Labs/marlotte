@@ -244,10 +244,36 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       check('the text is still there', await s.block.first().inputValue() === 'First watch is Ana')
       check('and was never sent', s.engine.pages.get(page).length === 1)
       await s.pane.getByRole('button', { name: 'Discard draft' }).click()
-      check('discarding asks first', await s.pane.locator('[data-ask]').isVisible() && await s.page.evaluate(() => document.activeElement.textContent) === 'Keep')
+      check('discarding asks first', await s.pane.locator('[data-ask]').isVisible() && await s.page.evaluate(() => document.activeElement.textContent) === 'Keep draft')
       await s.pane.getByRole('button', { name: 'Discard', exact: true }).click()
       await s.told('Saved')
       check('discarding goes back to the saved text', await s.block.first().inputValue() === 'First watch')
+      await s.close()
+    })
+
+    for (const width of [1440, 1024, 390]) await part('discard ' + width, async () => {
+      const s = await visit({ width }), { page, pane } = s, drop = pane.getByRole('button', { name: 'Discard draft' })
+      const asked = async name => check(`${width} ${name}`, await pane.locator('[data-ask]').isVisible() && await s.title.inputValue() === 'Only copy' && fs.readdirSync(path.join(s.hostDir, 'page-drafts-v1')).length === 1)
+      await s.list(); await pane.locator('[data-new-page]').click(); await s.title.fill('Only copy'); await s.told('Draft on this Mac')
+      const { x, y, width: w, height: h } = await drop.boundingBox()
+      for (const [across, down] of [[.5, .5], [.02, .5], [.98, .5], [.5, .05], [.5, .95]]) {
+        await page.mouse.dblclick(x + w * across, y + h * down, { delay: 20 }); await page.waitForTimeout(120)
+        await asked(`a double click at ${across}, ${down} of Discard draft only asks`)
+        await page.mouse.click(x + w * across, y + h * down)
+        check(`${width} and a later click there keeps the draft`, await drop.isVisible() && await pane.locator('[data-ask]').count() === 0)
+      }
+      if (width === 1440) for (const key of ['Enter', 'Space']) {
+        await drop.focus()
+        for (let i = 0; i < 6; i++) await page.keyboard.down(key)
+        await page.keyboard.up(key); await page.waitForTimeout(120)
+        await asked(`a held ${key} only asks`)
+        check(`and ${key} pressed again keeps the draft`, await page.keyboard.press(key).then(() => drop.isVisible()) && await s.title.inputValue() === 'Only copy')
+      }
+      await drop.click(); await s.shoot('discard-' + width); await sound(width + ' the question', s)
+      await page.keyboard.press('Meta+s'); await s.told('Saved')
+      check(width + ' a save takes the question away', await pane.locator('[data-ask]').count() === 0 && await drop.isHidden() && await page.evaluate(() => document.activeElement !== document.body))
+      await s.title.fill('Only copy, changed'); await drop.click(); await pane.getByRole('button', { name: 'Discard', exact: true }).click(); await s.told('Saved')
+      check(width + ' Discard still discards', await s.title.inputValue() === 'Only copy')
       await s.close()
     })
 
@@ -324,6 +350,8 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await two.page.waitForTimeout(300)
       check(choice + ': ⌘S chooses neither version', JSON.stringify([...engine.pages]) === before && await two.pane.locator('[data-page-versions]').isVisible())
       await sound(choice + ' conflict', two)
+      await two.pane.locator(choice === 'mine' ? '[data-mine]' : '[data-use-saved]').dispatchEvent('click', { detail: 2 }); await two.page.waitForTimeout(200)
+      check(choice + ': the rest of a double click chooses neither version', JSON.stringify([...engine.pages]) === before && await two.pane.locator('[data-page-versions]').isVisible())
       await two.pane.locator(choice === 'mine' ? '[data-mine]' : '[data-use-saved]').click()
       check(choice + ': the other becomes a draft', await two.told(choice === 'mine' ? 'The other version is a draft' : 'Your version is a draft'))
       check(choice + ': the chosen text is shown', (await two.block.first().inputValue()).startsWith(choice === 'mine' ? 'Dee' : 'Ana, then Cal'))

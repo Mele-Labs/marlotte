@@ -351,6 +351,13 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   pane.hidden = true
   pane.setAttribute('aria-label', 'Pages')
   main.append(pane)
+  // The rest of a double click, or of a held Enter, never answers a question the first press put there.
+  pane.addEventListener('click', (e) => {
+    if (e.detail > 1 && (e.target as Element).closest('[data-stay],[data-ask] button,[data-choices] button')) e.stopPropagation()
+  }, true)
+  pane.addEventListener('keydown', (e) => {
+    if (e.repeat && (e.key === 'Enter' || e.key === ' ') && (e.target as Element).matches('button')) e.preventDefault()
+  })
   const link = element('li')
   link.className = 'nav'
   link.tabIndex = -1
@@ -498,14 +505,23 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     const status = element('p')
     status.setAttribute('role', 'status')
     const press = button('Save', () => save(w))
+    // Asked first. Keeping the draft takes the button's own place, and Discard a line of its own,
+    // so nothing that discards is ever under the press that asked.
     const drop = button('Discard draft', () => {
-      const ask = element('div')
-      ask.dataset.ask = ''
-      const stay = button('Keep', () => { ask.replaceWith(drop); refreshStatus(); drop.focus() })
-      ask.append(element('span', w.page ? 'Go back to the saved version?' : 'Discard this draft?'), button('Discard', () => void discard(w)), stay)
-      drop.replaceWith(ask)
+      const question = element('span', w.page ? 'Go back to the saved version?' : 'Discard this draft?')
+      question.id = 'discard-question'
+      ask.replaceChildren(question, button('Discard', () => void discard(w)))
+      stay.style.minWidth = drop.offsetWidth + 'px'
+      drop.replaceWith(stay)
+      bar.append(ask)
       stay.focus()
     })
+    const ask = element('div')
+    ask.dataset.ask = ''
+    const stay = button('Keep draft', () => { settleAsk(); drop.focus() })
+    stay.dataset.stay = ''
+    stay.setAttribute('aria-describedby', 'discard-question')
+    const settleAsk = () => { stay.replaceWith(drop); ask.remove() }
     let field: HTMLElement | undefined
     box.addEventListener('focusout', (e) => { if ((e.target as Element).matches('textarea,[aria-label="Page title"]')) field = e.target as HTMLElement })
     // Leaving the text keeps it at once.
@@ -534,6 +550,12 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       if (w.sending) press.setAttribute('aria-disabled', 'true')
       else press.removeAttribute('aria-disabled')
       drop.hidden = !dirty(w) || w.pending || !!w.sending || !!w.conflict
+      // A draft just saved, or being saved, is no longer there to ask about.
+      if (drop.hidden && ask.isConnected) {
+        const held = ask.contains(document.activeElement) || stay === document.activeElement
+        settleAsk()
+        if (held) (field ?? box.querySelector('textarea'))?.focus({ preventScroll: true })
+      }
     }
     bar.append(leave, status, drop, press)
     box.append(bar)
