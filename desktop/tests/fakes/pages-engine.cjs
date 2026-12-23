@@ -8,6 +8,7 @@ const ulid = prefix => { let n = ++next, s = ''; while (n) { s = ALPHABET[n % 32
 
 function pagesEngine(ship = 'demo', size = 2) {
   const pages = new Map(), keys = new Map(), calls = []
+  // `during` and `reading` are waited for in each save and each read of a Page.
   // `lose` drops the next save's 'request' or its 'reply'. `off` and `old` answer for no Engine and no Pages.
   const engine = { pages, calls, lose: undefined, off: false, old: false, unreadable: new Set(), clock: Date.parse('2026-12-20T09:00:00Z') }
   const latest = page => pages.get(page).at(-1)
@@ -20,6 +21,8 @@ function pagesEngine(ship = 'demo', size = 2) {
     if (change.paragraphs.length > 256 || Buffer.byteLength(JSON.stringify(change)) > 65536) return { state: 'refused', code: 'too_large' }
     const page = change.page ?? ulid('pg_')
     if (change.page && !pages.has(page)) return { state: 'refused', code: 'not_found' }
+    // As the Engine does, the revision a change began from is looked up before the latest.
+    if (change.page && !pages.get(page)[change.base - 1]) return { state: 'refused', code: 'not_found' }
     const current = change.page && latest(page).version
     let said
     if (current && current.revision !== change.base) {
@@ -47,9 +50,11 @@ function pagesEngine(ship = 'demo', size = 2) {
     },
     async readPage(page, revision) {
       calls.push(['read', page, revision])
+      await engine.reading?.()
       if (away()) return away()
       if (engine.unreadable.has(page) || !pages.has(page)) return { state: 'refused', code: 'not_found' }
-      return { state: 'ok', version: structuredClone((revision ? pages.get(page)[revision - 1] : latest(page)).version) }
+      const found = revision ? pages.get(page)[revision - 1] : latest(page)
+      return found ? { state: 'ok', version: structuredClone(found.version) } : { state: 'refused', code: 'not_found' }
     },
     async savePage(change, key) {
       calls.push(['save', change, key])
@@ -68,6 +73,8 @@ function pagesEngine(ship = 'demo', size = 2) {
     return made({ kind: 'edit', page, base: version.revision, title,
       paragraphs: texts.map((text, i) => ({ id: version.paragraphs[i]?.id ?? null, text })) }, ulid('k'))
   }
+  // A store put back to an older copy, which has a Page only up to `revision`.
+  engine.putBack = (page, revision) => pages.set(page, pages.get(page).slice(0, revision))
   return engine
 }
 module.exports = { pagesEngine }

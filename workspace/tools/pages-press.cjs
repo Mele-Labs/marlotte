@@ -707,7 +707,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await sound('a Page that is gone', s)
       const sent = saves()
       await keys.press('Meta+s'); await page.waitForTimeout(200)
-      check('⌘S doesn’t choose it', saves() === sent && await label() === NEW)
+      check('⌘S doesn’t choose it, and goes to it', saves() === sent && await label() === NEW && await s.press.evaluate(b => b === document.activeElement))
       await s.block.first().fill('Two, and more'); await page.waitForTimeout(1300)
       check('typing on keeps the offer', await label() === NEW && await s.told(GONE))
       await s.block.first().fill('One'); await page.waitForTimeout(1300)
@@ -719,7 +719,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.press.focus(); await keys.press('Enter')
       check('a lost answer is asked again, not made again', await s.told('Not confirmed as saved.') && await label() === 'Try again')
       await s.press.focus(); await keys.press('Space')
-      check('then it is saved, as one new Page', await s.told('Saved') && engine.pages.size === 1 && await s.press.isHidden())
+      check('then it is saved, as one new Page, and says so', await s.told('Saved as a new Page') && engine.pages.size === 1 && await s.press.isHidden())
       const { version } = [...engine.pages.values()][0].at(-1)
       check('with the same title and text', version.revision === 1 && [version.title, ...version.paragraphs.map(p => p.text)].join('|') === 'Night orders|Two, and more', version)
       check('and no draft is left', fs.readdirSync(path.join(s.hostDir, 'page-drafts-v1')).length === 0)
@@ -728,13 +728,194 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       check('and it saves as any Page does', await s.told('Saved') && engine.pages.size === 1 && [...engine.pages.values()][0].length === 2)
       await lose('Day orders', 'Mine'); await s.press.click(); await s.told(GONE)
       await s.press.dblclick()
-      check('a double press makes one', await s.told('Saved') && engine.pages.size === 1, engine.pages.size)
+      check('a double press makes one', await s.told('Saved as a new Page') && engine.pages.size === 1, engine.pages.size)
       await lose('Old orders', 'Mine'); await s.press.click(); await s.told(GONE)
       await s.pane.getByRole('button', { name: 'Discard draft' }).click()
       check('Discard speaks of no saved version', await s.pane.locator('[data-ask]').innerText().then(x => x.startsWith('Discard this draft?')))
       await s.pane.getByRole('button', { name: 'Discard', exact: true }).click()
       check('and goes back to the list', await s.told('No Pages yet.'))
       const e = await s.errors(); check('a Page that is gone raises no error', !e[0].length && !e[1], e)
+      await s.close()
+    })
+
+    // A draft reopened after a restart, whose Page may be gone or out of reach without this window knowing.
+    const reopened = async (at = {}, words = 'My words') => {
+      const engine = pagesEngine(), first = await visit({ engine, ...at }), page = engine.write('Night orders', 'Zero')
+      engine.edit(page, 'Night orders', 'One'); await first.list(); await first.pane.locator('[data-page]').click(); await first.told('Saved')
+      await first.block.first().fill(words); await first.told('Draft on this Mac'); await first.close()
+      const s = await visit({ engine, hostDir: first.hostDir, ...at }), { pane } = s
+      await s.list(); await pane.locator('[data-draft]').click(); await s.told('Draft on this Mac')
+      const drop = pane.getByRole('button', { name: 'Discard draft' }), out = pane.getByRole('button', { name: 'Discard', exact: true }), stay = pane.getByRole('button', { name: 'Keep draft' })
+      const ask = async () => { await drop.click(); await s.page.waitForFunction(() => { const q = document.querySelector('#discard-question'); return !q || !q.textContent.startsWith('Looking') }); return pane.locator('#discard-question').innerText() }
+      const drafts = () => fs.readdirSync(path.join(s.hostDir, 'page-drafts-v1')).map(f => JSON.parse(fs.readFileSync(path.join(s.hostDir, 'page-drafts-v1', f), 'utf8')).draft)
+      const focus = () => s.page.evaluate(() => document.activeElement.textContent)
+      return Object.assign(s, { at: page, drop, out, stay, ask, drafts, focus })
+    }
+    const GONE = 'Not saved. The Engine no longer has this Page. Your draft is safe on this Mac.'
+    const cases = {
+      saved: [() => {}, 'Go back to the saved version?', 'Draft on this Mac'],
+      gone: [e => e.pages.clear(), 'Discard this draft?', GONE],
+      away: [e => { e.off = true }, 'The Engine isn’t answering, so there may be no saved version to go back to. Discard this draft anyway?', 'Draft on this Mac'],
+      old: [e => { e.old = true }, 'This Engine can’t show saved Pages until it’s updated, so there may be none to go back to. Discard this draft anyway?', 'Draft on this Mac'],
+      refused: [e => { e.native.readPage = async () => ({ state: 'refused', code: 'refused' }) }, 'The Engine couldn’t show the saved version, so there may be none to go back to. Discard this draft anyway?', 'Draft on this Mac'],
+      earlier: [e => { for (const page of e.pages.keys()) e.putBack(page, 1) }, 'The Engine has an earlier version of this Page. Discard this draft and go back to it?', 'Draft on this Mac'],
+    }
+    for (const [width, theme] of [[1440, 'midnight'], [1440, 'fieldnotes'], [390, 'midnight'], [390, 'fieldnotes']])
+      for (const [kind, [lose, question, notice]] of Object.entries(cases)) await part(`discard, ${kind} ${width} ${theme}`, async () => {
+        const s = await reopened({ width, theme }), name = `${width} ${theme}, saved version ${kind}: `
+        lose(s.engine)
+        const asked = await s.ask()
+        check(name + 'the question', asked === question, asked)
+        check(name + 'the status beside it', await s.told(notice))
+        check(name + 'focus is on Keep draft, and asking drops nothing', await s.focus() === 'Keep draft' && s.drafts().length === 1)
+        await s.shoot(`ask-${kind}-${width}-${theme}`); await sound(name + 'the question', s)
+        await s.stay.click()
+        check(name + 'Keep draft keeps it', s.drafts()[0]?.parts[0].text === 'My words' && await s.block.first().inputValue() === 'My words')
+        await s.ask(); await s.out.click()
+        await s.page.waitForFunction(() => !document.querySelector('#discard-question')); await s.idle()
+        check(name + 'Discard then drops it', !s.drafts().length)
+        if (kind === 'saved' || kind === 'earlier') check(name + 'and shows the text it offered', await s.block.first().inputValue() === (kind === 'saved' ? 'One' : 'Zero') && await s.told('Saved'))
+        else check(name + 'and goes to the list', await s.pane.locator('[data-page-list]').count() === 1)
+        await s.shoot(`discarded-${kind}-${width}-${theme}`)
+        const e = await s.errors(); check(name + 'no error', !e[0].length && !e[1], e)
+        await s.close()
+      })
+    for (const [kind, said, next] of [['gone', GONE, cases.gone[1]], ['away', 'The Engine isn’t answering. Your draft is safe on this Mac.', cases.away[1]], ['old', 'This Engine needs an update before it can save or show Pages. Your draft is safe on this Mac.', cases.old[1]], ['earlier', 'The Engine now has an earlier version of this Page. Your draft is safe on this Mac.', cases.earlier[1]]]) await part('discard, then ' + kind, async () => {
+      const s = await reopened()
+      const asked = await s.ask(); cases[kind][0](s.engine); await s.out.click()
+      check(`${kind} between the question and the press: the draft stays and the owner is told`, asked === cases.saved[1] && await s.told(said) && s.drafts()[0]?.parts[0].text === 'My words' && await s.block.first().inputValue() === 'My words')
+      check(`${kind}: the question is closed, with focus where it can be asked again`, await s.pane.locator('[data-ask]').count() === 0 && await s.focus() === 'Discard draft', await s.focus())
+      await s.shoot('discard-then-' + kind)
+      const again = await s.ask(); check(`${kind}: asked again, it promises nothing`, again === next, again)
+      await s.close()
+    })
+    await part('discard, slow answer', async () => {
+      const s = await reopened()
+      let answer, reads = 0; s.engine.reading = () => { reads++; return new Promise(go => { answer = go }) }
+      await s.drop.click()
+      check('while it looks it promises nothing and offers only Keep draft', await s.pane.locator('#discard-question').innerText() === 'Looking for the saved version…' && await s.out.isHidden() && await s.focus() === 'Keep draft')
+      await sound('looking for the saved version', s); await s.shoot('ask-looking')
+      await s.stay.click(); answer(); await s.page.waitForTimeout(200)
+      check('a late answer asks nothing', await s.pane.locator('[data-ask]').count() === 0 && await s.told('Draft on this Mac'))
+      await s.drop.click(); answer(); await s.out.waitFor(); await s.out.click(); await s.page.waitForTimeout(100)
+      const before = reads
+      await s.out.click({ force: true }).catch(() => {}); await s.block.first().click(); await s.page.keyboard.press('End'); await s.page.keyboard.type(' and more')
+      check('one press discards once', reads === before, reads)
+      answer(); s.engine.reading = undefined; await s.page.waitForTimeout(1500)
+      check('words typed meanwhile are kept', await s.block.first().inputValue() === 'My words and more' && s.drafts().at(-1)?.parts[0].text === 'My words and more', s.drafts())
+      await s.close()
+    })
+    await part('typed back', async () => {
+      const s = await visit(), { engine } = s, page = engine.write('Night orders', 'One'), block = s.block.first()
+      const files = () => fs.readdirSync(path.join(s.hostDir, 'page-drafts-v1'))
+      const text = () => files().map(f => JSON.parse(fs.readFileSync(path.join(s.hostDir, 'page-drafts-v1', f), 'utf8')).draft.parts[0].text).join()
+      await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      const back = async () => { await block.fill('Two'); await s.told('Draft on this Mac'); await block.fill('One'); await s.page.waitForTimeout(1500) }
+      await back(); check('typed back to a saved text the Engine has, no draft is left', !files().length)
+      engine.off = true; await back(); check('with the Engine away the draft stays', text() === 'One', text())
+      engine.off = false
+      let answer; engine.reading = () => new Promise(go => { answer = go }); await back()
+      await block.fill('One, then three'); await s.page.waitForTimeout(1300)
+      check('a slow answer holds up no typing', text() === 'One, then three', text())
+      engine.reading = undefined; answer(); await s.page.waitForTimeout(200)
+      check('nor drops it', text() === 'One, then three' && await s.told('Draft on this Mac'), text())
+      engine.pages.delete(page); await back()
+      check('typed back to the text of a Page that is gone, it is a draft and says so', text() === 'One' && await s.told(GONE), text())
+      await s.close()
+    })
+    for (const kind of ['gone', 'away', 'old']) await part('conflict, then ' + kind, async () => {
+      const s = await reopened(), { engine } = s
+      engine.edit(s.at, 'Night orders', 'Theirs'); await s.press.click(); await s.page.waitForSelector('[data-page-versions]')
+      cases[kind][0](engine); await s.pane.locator('[data-use-saved]').click()
+      if (kind === 'gone') {
+        check('a saved version that is gone: the owner’s text is shown, and both are drafts', await s.told('no longer has this Page') && await s.block.first().inputValue() === 'My words' && s.drafts().map(d => d.parts[0].text).sort().join() === 'My words,Theirs', s.drafts())
+        check('and the notice says where the other is', await s.told('Both versions are drafts on this Mac.'))
+        check('and it can be saved as a new Page', await s.press.innerText() === 'Save as a new Page')
+      } else check(`a saved version that is ${kind}: nothing changes, and it says why`, await s.told(kind === 'away' ? 'The Engine isn’t answering. Nothing changed. Try again.' : 'This Engine needs an update before it can save or show Pages. Nothing changed.') && await s.pane.locator('[data-page-versions]').isVisible() && s.drafts().length === 1)
+      await s.shoot('conflict-' + kind); await sound('conflict, then ' + kind, s)
+      await s.close()
+    })
+    await part('conflict, then earlier', async () => {
+      const s = await reopened(), { engine } = s
+      engine.edit(s.at, 'Night orders', 'Theirs'); await s.press.click(); await s.page.waitForSelector('[data-page-versions]')
+      cases.earlier[0](engine); await s.pane.locator('[data-use-saved]').click()
+      check('a saved version that went back: it asks again, with the one shown before kept', await s.told('The Engine now has only an earlier version. The one shown before is a draft on this Mac.') && await s.pane.getByRole('button', { name: 'Use the earlier version' }).isVisible() && s.drafts().map(d => d.parts[0].text).sort().join() === 'My words,Theirs')
+      await s.shoot('conflict-earlier'); await s.close()
+    })
+    for (const [width, theme] of [[1440, 'midnight'], [1440, 'fieldnotes'], [390, 'midnight'], [390, 'fieldnotes']]) for (const mine of [true, false]) await part(`earlier ${width} ${theme}`, async () => {
+      const s = await reopened({ width, theme }), { engine, pane } = s, at = `${width} ${theme}: `
+      cases.earlier[0](engine); await s.press.click(); await s.page.waitForSelector('[data-page-versions]')
+      const said = await pane.innerText()
+      check(at + 'an earlier version is not a Page gone: the owner is told and chooses', said.includes('The Engine has only an earlier version of this Page than the one you began from.') && said.includes('Earlier version') && !said.includes('no longer has') && !said.includes('Save as a new Page') && !/saved (text|version)/i.test(said), said)
+      check(at + 'and nothing is overwritten yet', engine.pages.get(s.at).length === 1 && s.drafts()[0]?.parts[0].text === 'My words')
+      await s.shoot(`earlier-${width}-${theme}`); await sound(at + 'an earlier version', s)
+      if (mine) {
+        await pane.getByRole('button', { name: 'Save my draft' }).click(); await s.told('Saved. The other version is a draft on this Mac.')
+        check(at + 'my draft is saved over it, on the same Page', engine.pages.size === 1 && engine.pages.get(s.at).at(-1).version.paragraphs[0].text === 'My words' && s.drafts().map(d => d.parts[0].text).join() === 'Zero')
+      } else {
+        await pane.getByRole('button', { name: 'Use the earlier version' }).click(); await s.told('Your version is a draft on this Mac.')
+        check(at + 'or it stays, with my draft kept', engine.pages.size === 1 && engine.pages.get(s.at).length === 1 && await s.block.first().inputValue() === 'Zero' && s.drafts().map(d => d.parts[0].text).join() === 'My words')
+      }
+      await s.close()
+    })
+    await part('earlier, not sure', async () => {
+      const s = await reopened(); cases.earlier[0](s.engine); s.engine.native.readPage = async () => ({ state: 'unavailable' })
+      await s.press.click()
+      check('with no answer it does not say the Page is gone', await s.told('Not saved. The Engine isn’t answering. Your draft is safe on this Mac.') && await s.press.innerText() === 'Save')
+      await s.close()
+    })
+    for (const width of [1440, 390]) await part('gone, from far down ' + width, async () => {
+      const s = await visit({ width }), { engine, page } = s, keys = page.keyboard, last = s.block.last()
+      engine.write('Log', ...Array.from({ length: 60 }, (_, i) => 'Entry ' + i))
+      await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      const seen = () => page.evaluate(() => { const r = document.querySelector('section.pages [role=status]').getBoundingClientRect(); return [document.activeElement.textContent, r.top >= 0 && r.bottom <= innerHeight] })
+      const saves = () => engine.calls.filter(c => c[0] === 'save').length
+      await last.click(); await keys.press('End'); await keys.type(' more'); engine.pages.clear()
+      const shows = async name => { await page.waitForTimeout(300); const now = await seen(); check(`${width} ${name}: the notice is in view, with focus on the new Page's button`, now.join() === 'Save as a new Page,true', now) }
+      await keys.press('Meta+s'); await s.told('no longer has this Page'); await shows('⌘S refused the first time'); await s.shoot('reveal-' + width)
+      const sent = saves()
+      await last.click(); await keys.press('End'); await keys.type('!'); await keys.press('Meta+s'); await shows('⌘S again')
+      await keys.press('Meta+s'); await shows('and again')
+      check(width + ' and ⌘S never made one', saves() === sent && !engine.pages.size)
+      await s.close()
+    })
+    await part('gone, while typing', async () => {
+      const s = await reopened(), keys = s.page.keyboard
+      let answer; s.engine.during = () => new Promise(go => { answer = go }); s.engine.pages.clear()
+      await s.block.first().click(); await keys.press('End'); await keys.press('Meta+s'); await keys.type(' more'); answer(); s.engine.during = undefined
+      await s.told('no longer has this Page'); await keys.type(' words')
+      check('words typed as the refusal lands stay in the text', await s.block.first().inputValue() === 'My words more words' && !s.engine.pages.size, await s.block.first().inputValue())
+      await s.close()
+    })
+    await part('gone, steady', async () => {
+      const s = await reopened({ width: 390 }); s.engine.pages.clear()
+      await s.press.click(); await s.told(GONE)
+      await s.page.evaluate(() => { const t = document.querySelector('section.pages [aria-label="Page title"]'), ys = window.__ys = new Set(), on = () => { ys.add(Math.round(t.getBoundingClientRect().top + t.closest('main').scrollTop)); requestAnimationFrame(on) }; on() })
+      await s.block.first().focus(); await s.page.keyboard.type('Slowly, a word at a time', { delay: 60 }); await s.page.waitForTimeout(1300); await s.told(GONE)
+      await s.page.keyboard.type(' and on', { delay: 60 }); await s.page.waitForTimeout(1300)
+      const ys = await s.page.evaluate(() => [...window.__ys]); check('the text holds still while typing under the notice at 390', ys.length === 1, ys)
+      await s.close()
+    })
+    for (const [width, scale] of [[320, 1], [390, 1.5], [390, 1], [1440, 1]]) await part(`gone, apart ${width}`, async () => {
+      const s = await reopened({ width }), at = `${width}${scale > 1 ? ' with 150% text' : ''}: `
+      if (scale > 1) await s.page.evaluate(by => {
+        const size = q => parseFloat(getComputedStyle(document.querySelector('section.pages ' + q)).fontSize) * by + 'px !important', sheet = new CSSStyleSheet()
+        sheet.replaceSync(`section.pages.pages { font-size:${size('')} } section.pages.pages [role=status], section.pages.pages [data-ask] { font-size:${size('[role=status]')} } section.pages.pages button { font-size:${size('button')} }`)
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
+      }, scale)
+      s.engine.pages.clear()
+      const was = await s.press.boundingBox(); await s.press.click(); await s.told(GONE)
+      const over = await s.page.evaluate(([x, y, w, h]) => [[.05, .1], [.95, .1], [.5, .5], [.05, .9], [.95, .9]].map(([a, b]) => document.elementFromPoint(x + w * a, y + h * b)?.closest('button')?.textContent ?? ''), [was.x, was.y, was.width, was.height])
+      check(at + 'where Save was there is only the new button', over.every(x => x !== 'Discard draft') && over[2] === 'Save as a new Page', over)
+      await s.shoot(`apart-${width}-${scale}`); await sound(at + 'the notice', s)
+      await s.press.click()
+      check(at + 'two presses apart make one, and say it is new', await s.told('Saved as a new Page') && s.engine.pages.size === 1)
+      await s.close()
+    })
+    await part('too old, focus', async () => {
+      const s = await reopened(); s.engine.old = true
+      await s.press.focus(); await s.page.keyboard.press('Enter'); await s.told('needs an update')
+      check('when Save goes, the focus goes back to the text', await s.press.isHidden() && await s.page.evaluate(() => document.activeElement.matches('section.pages textarea')), await s.page.evaluate(() => document.activeElement.tagName))
       await s.close()
     })
 

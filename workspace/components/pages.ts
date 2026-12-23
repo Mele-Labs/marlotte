@@ -1,5 +1,5 @@
 import { escape as e, icon } from '../design/ui'
-import { readBlock, type ListedPage, type PageList, type PageSaid, type PageTrouble, type PageVersion } from '../application/page-editor'
+import { readBlock, type ListedPage, type PageFound, type PageList, type PageSaid, type PageTrouble, type PageVersion } from '../application/page-editor'
 import { when } from './journal'
 
 // The Pages list, the words for where a Page stands, and two versions side by side.
@@ -19,6 +19,19 @@ export function notSaved(said: Pick<PageSaid, 'state' | 'code' | 'pending'>): st
   if (said.pending) return ('Not confirmed as saved. ' + why).trim()
   return 'Not saved. ' + (why || 'Try again.')
 }
+
+// What discarding a draft goes back to. The saved version is offered only when it was just read.
+export const isGone = (said?: { state: string; code?: string }) => said?.state === 'refused' && said.code === 'not_found'
+export const LOOKING = 'Looking for the saved version…'
+export function discardAsk(said: PageFound | undefined, base: number): string {
+  if (said?.state === 'ok') return said.version.revision < base ? 'The Engine has an earlier version of this Page. Discard this draft and go back to it?' : 'Go back to the saved version?'
+  if (!said || isGone(said)) return 'Discard this draft?'
+  return ({ unavailable: 'The Engine isn’t answering, so there may be no saved version to go back to.',
+    unsupported: 'This Engine can’t show saved Pages until it’s updated, so there may be none to go back to.',
+    refused: 'The Engine couldn’t show the saved version, so there may be none to go back to.' })[said.state] + ' Discard this draft anyway?'
+}
+// Why the saved version could not be shown.
+export const unread = (state: PageTrouble) => state === 'refused' ? 'The Engine couldn’t show the saved version.' : trouble[state]
 
 // A draft still being written or saved, which the list on disk may not have yet.
 export type HeldDraft = { id: string; page: string | null; title: string; note: string; pending: boolean }
@@ -83,17 +96,19 @@ function versionHTML(name: string, title: string, retitled: boolean, texts: read
   const heading = `<h3>${e(named(title))}</h3>`
   return `<article><h2>${name}</h2>${retitled ? differs(heading, 1) : heading}${html}</article>`
 }
-export function conflictHTML(id: string, title: string, texts: readonly string[], saved: PageVersion): string {
+export function conflictHTML(id: string, title: string, texts: readonly string[], base: number, saved: PageVersion): string {
+  // An Engine put back to an older copy can have less than the draft began from.
+  const earlier = saved.revision < base, its = earlier ? 'earlier' : 'saved'
   const theirs = saved.paragraphs.map(p => p.text), retitled = title !== saved.title, [a, b, places] = differing(texts, theirs, retitled)
   return `<div data-page-versions><h1 tabindex="-1">Choose a version</h1>
-    <p>This Page was saved somewhere else after you began.${places ? '' : ' Both versions read the same.'}</p>
+    <p>${earlier ? 'The Engine has only an earlier version of this Page than the one you began from.' : 'This Page was saved somewhere else after you began.'}${places ? '' : ' Both versions read the same.'}</p>
     <ul data-choices><li><button type="button" data-page-save="${e(id)}" data-mine="true" aria-describedby="keep-mine">Save my draft</button>
-      <p id="keep-mine">Replaces the saved text. The saved version becomes a separate draft Page named “(other version)”.</p></li>
-    <li><button type="button" data-use-saved aria-describedby="keep-saved">Use the saved version</button>
-      <p id="keep-saved">Leaves the saved text as it is. Your draft becomes a separate draft Page named “(other version)”.</p></li></ul>
+      <p id="keep-mine">Replaces the ${its} text. The ${its} version becomes a separate draft Page named “(other version)”.</p></li>
+    <li><button type="button" data-use-saved aria-describedby="keep-saved">Use the ${its} version</button>
+      <p id="keep-saved">Leaves the ${its} text as it is. Your draft becomes a separate draft Page named “(other version)”.</p></li></ul>
     ${places ? `<p data-places role="group" aria-label="Differences"><strong>${places === 1 ? '1 place differs' : places + ' places differ'}</strong>
       <button type="button" data-step="-1"${places > 1 ? '' : ' hidden'} aria-label="Previous difference">Previous</button><button type="button" data-step="1"${places > 1 ? '' : ' hidden'} aria-label="Next difference">Next</button>
       <span data-place-said aria-live="polite"></span></p>` : ''}
     <div>${versionHTML('Your draft', title, retitled, texts, a)}
-    ${versionHTML('Saved version', saved.title, retitled, theirs, b)}</div></div>`
+    ${versionHTML(earlier ? 'Earlier version' : 'Saved version', saved.title, retitled, theirs, b)}</div></div>`
 }

@@ -153,7 +153,7 @@ if (process.argv.includes('--operator-view')) {
       read: (page, revision) => ipc.invoke('pages-read', page, revision),
       draft: id => ipc.invoke('pages-draft', id),
       keep: draft => ipc.invoke('pages-keep', draft),
-      discard: id => ipc.invoke('pages-discard', id),
+      discard: (id, agreed) => ipc.invoke('pages-discard', id, agreed),
       useSaved: draft => ipc.invoke('pages-use-saved', draft),
       save: (draft, mine = false) => {
         const permit = saving

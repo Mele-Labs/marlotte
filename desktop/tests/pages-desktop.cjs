@@ -349,9 +349,16 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     assert.deepEqual([copy('Dawn').revision, texts('Dawn')], [1, ['First light.']])
   })
 
+  const tap = async label => {
+    await me.until(`[...document.querySelectorAll('[data-page-editor] button')].some(b => b.textContent === '${label}' && b.checkVisibility({ visibilityProperty: true }))`, label)
+    await me.evaluate(`(() => { for (const b of document.querySelectorAll('[data-page-editor] button')) b.toggleAttribute('data-pressed', b.textContent === '${label}') })()`)
+    await me.click('[data-pressed]')
+  }
+  const asks = question => me.until(`document.querySelector('#discard-question')?.textContent === ${JSON.stringify(question)}`, question)
   const out = at('export')
   await step('5b. rolled back: messages stay, Pages says so, and the Pages are in the export', async () => {
     await me.page('Night watch'); await me.focus(-1); await me.type(' Unsaved.'); await me.told('Draft on this Mac')
+    await me.list(); await me.page('Storm log'); await me.focus(-1); await me.type(' Only here.'); await me.told('Draft on this Mac')
     await me.quit(); await stop()
     const done = fleet('rollback', '--home', home, '--to', backup, '--export', out)
     assert.equal(done.status, 0, done.stderr)
@@ -366,6 +373,10 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     assert.equal(await me.status(), older8)
     note(await me.rows())
     await me.shoot('rolled-back')
+    await me.page('Storm log'); await tap('Discard draft')
+    await asks('This Engine can’t show saved Pages until it’s updated, so there may be none to go back to. Discard this draft anyway?')
+    await me.shoot('rolled-back-discard')
+    await tap('Keep draft')
     await everything(); await me.quit()
   })
 
@@ -377,6 +388,24 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     me = await open(); await me.list(); await wait(500)
     note([await me.status(), await me.rows()])
     await me.shoot('upgraded-again')
+    // Its Page is gone, which nothing has told the app yet.
+    await me.page('Storm log'); assert.equal(await me.status(), 'Draft on this Mac')
+    const only = await me.shows()
+    assert.match(only.blocks[0][2], / Only here\.$/)
+    await tap('Discard draft'); await asks('Discard this draft?')
+    assert.equal(await me.status(), 'Not saved. The Engine no longer has this Page. Your draft is safe on this Mac.')
+    for (const theme of ['midnight', 'fieldnotes']) {
+      await me.evaluate(`void (document.documentElement.dataset.theme = '${theme}')`)
+      await me.shoot('discard-gone-' + theme)
+    }
+    await me.evaluate(`void (document.documentElement.dataset.theme = 'midnight')`)
+    await tap('Keep draft'); await me.quit()
+    me = await open(); await me.list(); await me.page('Storm log')
+    assert.deepEqual(await me.shows(), only, 'Keep draft kept it')
+    await tap('Discard draft'); await asks('Discard this draft?'); await tap('Discard')
+    await me.until(`document.querySelector('[data-page-list] li')`)
+    note(await me.rows())
+    assert.ok(!(await me.rows()).some(row => row.startsWith('Storm log')))
     await me.page('Night watch'); note(await me.status())
     assert.match((await me.shows()).blocks.at(-1)[2], /Scrape the barnacle\. Unsaved\.$/)
     await me.save(); await me.told('Not saved. The Engine no longer has this Page. Your draft is safe on this Mac.')

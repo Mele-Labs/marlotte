@@ -10,7 +10,8 @@
 #
 # It covers an Engine older than Pages, both upgrades and the rollback, a restart of the app and
 # the Engine, Search, two copies in conflict, an Engine stopped while typing, an app stopped by
-# force, a save whose answer never arrives, and a draft whose Page is gone, saved as a new Page.
+# force, a save whose answer never arrives, and drafts whose Page is gone: one saved as a new Page,
+# one kept and then discarded.
 # It needs macOS, Node, tsc and the crates in the Cargo cache. It uses no network.
 #
 # What a pass does not show: a packaged and signed app or the pins that main itself checks there, the

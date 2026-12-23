@@ -7,6 +7,7 @@
 const fs = require('node:fs')
 const { join } = require('node:path')
 const { randomUUID } = require('node:crypto')
+const { isDeepStrictEqual } = require('node:util')
 const { readJson, writeJson, syncFolder } = require('./private-files.cjs')
 
 const FOLDER = 'page-drafts-v1'
@@ -63,7 +64,7 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
   // Text a view sent before it heard so is then not kept as a second draft.
   const settled = new Map()
   const busy = new Set()
-  // Drafts whose Page the Engine has just said it no longer has.
+  // Pages the Engine no longer had when last asked for their latest version.
   const gone = new Set()
   let tidied = false
 
@@ -106,7 +107,7 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
     const row = load(sent.id)
     const at = row ? row.draft : settled.get(sent.id) ?? sent
     // The owner may then save that text as a new Page: the same draft, standing on no Page.
-    const fresh = row && !row.pending && sent.page === null && gone.has(sent.id)
+    const fresh = row && !row.pending && sent.page === null && gone.has(row.draft.page)
     if (!fresh && (at.page !== sent.page || at.base !== sent.base)) return
     return { pending: null, conflict: null, ...row, draft: sent }
   }
@@ -156,7 +157,11 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
       const said = await native.readPage(id, at)
       if (said?.state === 'ok' && version(said.version, ship) && said.version.page === id &&
         (at === undefined || said.version.revision === at)) return { state: 'ok', version: said.version }
-      return { state: ['unsupported', 'refused'].includes(said?.state) ? said.state : 'unavailable' }
+      if (said?.state === 'refused') {
+        if (said.code === 'not_found' && at === undefined) gone.add(id)
+        return { state: 'refused', code: said.code }
+      }
+      return { state: said?.state === 'unsupported' ? 'unsupported' : 'unavailable' }
     } catch { return { state: 'unavailable' } }
   }
 
@@ -180,29 +185,59 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
     } catch { return { state: 'failed' } }
   }
 
-  // Never while a save may still have been made: only the draft can tell.
-  function discard(_sender, id) {
+  // The Page a draft stands on, read now. `same` says the draft did not change meanwhile.
+  async function beneath(row) {
+    const said = await page(undefined, row.draft.page)
+    return { said, same: !busy.has(row.draft.id) && isDeepStrictEqual(load(row.draft.id), row) }
+  }
+
+  // Never while a save may still have been made: only the draft can tell. A draft of a saved
+  // Page goes only once that Page was read, and its text comes back with the answer. An Engine
+  // put back to an older copy may have only an earlier version than the draft began from: the
+  // owner must have `agreed` to that revision. `true` is to discard it whatever the Engine has.
+  async function discard(_sender, id, agreed) {
     if (!uuid(id) || busy.has(id)) return { state: 'held' }
     try {
       open()
-      if (load(id)?.pending) return { state: 'held' }
+      const row = load(id), saved = {}
+      if (row?.pending) return { state: 'held' }
+      if (row?.draft.page && agreed !== true) {
+        const { said, same } = await beneath(row)
+        if (said.state !== 'ok') return said
+        if (!same) return { state: 'held' }
+        if (said.version.revision < row.draft.base && said.version.revision !== agreed) return { state: 'earlier', version: said.version }
+        saved.version = said.version
+      }
       drop(id, { page: null, base: -1 })
-      return { state: 'dropped' }
+      return { state: 'dropped', ...saved }
     } catch { return { state: 'failed' } }
   }
 
   const other = (title, texts) => store({ pending: null, conflict: null, draft: newDraft(otherTitle(title), texts) })
 
-  // The owner takes the saved version. Their own text becomes a draft of a new Page first.
-  function useSaved(_sender, sent) {
+  // The owner takes the saved version, as it is now. Their own text becomes a draft of a new
+  // Page first. If the Page is gone, both versions are left as drafts. If the Engine now has
+  // only an earlier one than was shown, that one becomes a draft too and the choice is asked again.
+  async function useSaved(_sender, sent) {
     if (!draft(sent) || busy.has(sent.id)) return { state: 'failed' }
     try {
       open()
-      const row = merged(sent)
-      if (!row?.conflict || row.pending) return { state: 'failed' }
+      const merge = merged(sent)
+      if (!merge?.conflict || merge.pending) return { state: 'failed' }
+      store(merge)
+      const row = load(sent.id), { said, same } = await beneath(row)
+      if (!same) return { state: 'failed' }
+      const missing = said.state === 'refused' && said.code === 'not_found'
+      const earlier = said.state === 'ok' && said.version.revision < row.conflict.revision
+      if (missing || earlier) {
+        other(row.conflict.title, row.conflict.paragraphs.map(p => p.text))
+        store({ ...row, conflict: earlier ? said.version : null })
+      }
+      if (earlier) return { state: 'earlier', version: said.version }
+      if (said.state !== 'ok') return said
       other(sent.title, sent.parts.map(p => p.text))
       drop(sent.id, { page: null, base: -1 })
-      return { state: 'ok', version: row.conflict }
+      return said
     } catch { return { state: 'failed' } }
   }
 
@@ -243,7 +278,8 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
   }
 
   async function sending({ pending, draft: { id } }, again) {
-    gone.delete(id)
+    const { kind, page: from } = pending.change
+    if (kind === 'edit') gone.delete(from)
     const said = await submit(() => native.savePage(JSON.stringify(pending.change), pending.key))
     if (said?.state === 'saved') {
       const saved = await page(undefined, said.receipt.page, said.receipt.revision)
@@ -260,7 +296,14 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
     // A save asked about again stays open unless this answer proves that it was never made.
     const over = state !== 'unknown' && (!again || (state === 'refused' && final.has(said.code)))
     if (over) store({ ...load(id), pending: null })
-    if (state === 'refused' && said.code === 'not_found' && pending.change.kind === 'edit') gone.add(id)
+    if (state === 'refused' && said.code === 'not_found' && kind === 'edit') {
+      // The Engine says this of the revision the draft began from, too. Only its latest version
+      // can tell whether the Page is gone, or there at an earlier one for the owner to choose.
+      const latest = await page(undefined, from)
+      if (latest.state !== 'ok') return { ...latest, pending: false }
+      store({ ...load(id), conflict: latest.version })
+      return { state: 'conflict', pending: false, current: latest.version }
+    }
     return { state, pending: !over, ...(state === 'refused' ? { code: said.code } : {}) }
   }
 
