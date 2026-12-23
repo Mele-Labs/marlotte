@@ -56,6 +56,7 @@ export type Sitting = {
 }
 // `scope` is the Engine's own: `ship`, or `mission:<id>`. missions.ts reads it.
 export type Listed = {
+  displayTitle?: string
   planNote?: string
   missionTitle?: string
   missionGoal?: string
@@ -1469,7 +1470,8 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
       ${pastRecord(v)}
       ${visuals(v)}
       ${!v.workKey && v.crewReview?.history?.length && v.steps.length > 6 && !hidesReview(v)
-        ? `<details data-thread-fold><summary>${e(v.crewReview.subject || 'Crew')} · ${1+v.crewReview.history.length} exchanges</summary>${crewReview(v)}</details>` : crewReview(v)}
+        ? `<button type="button" data-read-thread aria-haspopup="dialog">Read ${1+v.crewReview.history.length} crew exchanges ${icon('chev')}</button>
+          <dialog data-thread-reader aria-label="Crew exchanges"><button type="button" data-close-thread>Back to Voyage</button>${crewReview(v)}</dialog>` : crewReview(v)}
       ${contact(v)}
       ${work ? '<div data-session-readout></div>' : ''}
       ${open.length && !inline || (v.past !== undefined && !open.length && !settled.length && !gone.length) ? '' : requests}
@@ -1598,11 +1600,14 @@ export function homeHTML(v: JournalView | null, mission?: string): string {
   const elsewhere = others.map((r,i) => {
     const q = r.oldest?.question
     const count = r.waiting!
-    const source = [v.lost ? 'Last seen' : '', q ? r.title : '', count > 1 || !q ? decisionCount(count) : ''].filter(Boolean).join(' · ')
-    return `<li>${diamond}<div><p id="need-ask-${e(r.slug)}">${q && count > 1 ? 'Oldest: ' : ''}${e(q || r.title)}</p><p data-home-note>${e(source)}</p></div>
-      <button type="button" data-slug="${e(r.slug)}" data-voyage-row id="need-voyage-${e(r.slug)}" aria-label="Open ${e(r.title)}" aria-describedby="need-ask-${e(r.slug)}"${!i && !asks ? ' class="primary"' : ''}>Open</button></li>`
+    const source = [v.lost ? 'Last seen' : '', q ? named(r) : '', count > 1 || !q ? decisionCount(count) : ''].filter(Boolean).join(' · ')
+    return `<li>${diamond}<div><p id="need-ask-${e(r.slug)}">${q && count > 1 ? 'Oldest: ' : ''}${e(q || named(r))}</p><p data-home-note>${e(source)}</p></div>
+      <button type="button" data-slug="${e(r.slug)}" data-voyage-row id="need-voyage-${e(r.slug)}" aria-label="Open ${e(named(r))}" aria-describedby="need-ask-${e(r.slug)}"${!i && !asks ? ' class="primary"' : ''}>Open</button></li>`
   }).join('')
   const total = open.length + others.reduce((n,r) => n + r.waiting!,0)
+  const needsYou = total ? `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>${v.lost ? 'Last seen' : 'Needs you'}</span><span data-count>${total}</span></h2><ul>${asks}${elsewhere}</ul></section>` : ''
+  const first = mission ? missionHome(v, mission, open.length, needsYou) : ''
+  if (first) return first
   const asked = new Set(open.map(x => 'step' in x && !x.earlier ? x.step.id : ''))
   const marks = v.steps.map(s => asked.has(s.id) ? 'ask' : status(s).text === 'Reported done' ? 'reported' : s.status)
   const route = v.lost || v.partial || v.omitted ? '' : chart(marks)
@@ -1640,5 +1645,81 @@ export function homeHTML(v: JournalView | null, mission?: string): string {
       ${plan}
       ${calm && !long ? '<p data-home-note>Nothing needs you in this Voyage.</p>' : ''}
     </section>
-    ${total ? `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>${v.lost ? 'Last seen' : 'Needs you'}</span><span data-count>${total}</span></h2><ul>${asks}${elsewhere}</ul></section>` : ''}`
+    ${needsYou}`
+}
+
+// Home names a Voyage as the owner would when the browser bridge supplies such a name.
+const named = (r: { title: string; displayTitle?: string }) => r.displayTitle?.trim() || r.title
+// Mission membership exactly as missions.ts groups it, kept here because missions.ts imports this file.
+const missionId = (scope?: string) => /^mission:([a-z0-9][a-z0-9-]{0,63})$/.exec(scope ?? '')?.[1]
+const memberOf = (r: Listed) => r.scope === 'ship' && r.indexMission ? missionId('mission:' + r.indexMission) : missionId(r.scope)
+// One value only when every Voyage that reports it agrees.
+function agree(all: Listed[], key: 'missionTitle' | 'missionGoal'): string {
+  const said = [...new Set(all.map(x => typeof x[key] === 'string' ? x[key]!.trim() : '').filter(Boolean))]
+  return said.length === 1 ? said[0] : ''
+}
+const whole = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0
+function reported(r: Listed): Listed['activity'] {
+  const a = r.activity
+  return a && [a.running, a.done, a.total, a.held].every(whole) && a.running + a.done + a.held <= a.total ? a : undefined
+}
+
+// One short line per Voyage, only from its listed report. Counts are the crew's reports,
+// never verification, and a running report from an earlier day carries its date.
+function reportLine(r: Listed, asks: number, now = clock.now()): string {
+  if (r.planNote) return (asks ? 'Needs you · ' : '') + r.planNote
+  const a = reported(r), state = voyageState(r)
+  const t = a?.at ? new Date(a.at) : undefined
+  const day = t && !Number.isNaN(t.getTime()) && t.toDateString() !== now.toDateString() ? t.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''
+  return [asks ? 'Needs you' : '',
+    r.status !== 'open' ? state : !a?.running && state === 'Not started' ? state : '',
+    a?.running ? `${a.running} running${day ? ' as of ' + day : ''}` : '',
+    a?.held ? `${a.held} on hold` : '',
+    a ? `${a.done} of ${a.total} steps reported done` : r.status === 'open' ? 'No step reports' : ''].filter(Boolean).join(' · ')
+}
+
+// Mission-first Home: the selected Mission, its outcome, then its open Voyages as plain rows
+// that go straight to each, and the way to the other Missions. Only Voyages the list proves
+// are members count, and only when they agree on the Mission's title and outcome; otherwise
+// Home keeps the Voyage briefing. No plan breakdown, crew update or raw ID here.
+function missionHome(v: Ready, mission: string, asks: number, needsYou: string): string {
+  const list = v.voyages ?? []
+  const groups = new Map<string, Listed[]>()
+  for (const r of list) { const id = memberOf(r); if (id) { const g = groups.get(id); if (g) g.push(r); else groups.set(id, [r]) } }
+  const all = groups.get(mission)
+  if (!all?.some(r => r.slug === v.voyage.slug)) return ''
+  const title = agree(all, 'missionTitle'), goal = agree(all, 'missionGoal')
+  if (!title || !goal) return ''
+  const rows = all.filter(r => r.slug === v.voyage.slug || r.status === 'open').sort((a,b) => Number(b.slug === v.voyage.slug) - Number(a.slug === v.voyage.slug))
+  const said = rows.some(r => !r.planNote && reported(r))
+  const row = (r: Listed) => {
+    const shown = r.slug === v.voyage.slug
+    const hook = shown ? 'id="home-continue" data-home-continue aria-current="true"' : `data-voyage-row data-slug="${e(r.slug)}"`
+    return `<li><button type="button" ${hook}>${icon('voyage')}<span><strong>${e(named(r))}</strong><small data-home-report>${e(reportLine(r, shown ? asks : r.waiting ?? 0))}</small></span>${icon('chev')}</button></li>`
+  }
+  const others = [...groups].filter(([id]) => id !== mission)
+  const titled = others.flatMap(([id, g]) => { const t = agree(g, 'missionTitle'); return t ? [{ id, t, g }] : [] })
+  const untitled = others.length - titled.length
+  const elsewhere = titled.map(({ id, t, g }) => {
+    const n = g.filter(r => r.status === 'open').length, waits = g.some(r => (r.waiting ?? 0) > 0)
+    return `<li><button type="button" id="home-mission-${e(id)}" data-mission="${e(id)}">${icon('folder')}<span><strong>${e(t)}</strong> <small>${n} open ${n === 1 ? 'Voyage' : 'Voyages'}${waits ? ' · Needs you' : ''}</small></span>${icon('chev')}</button></li>`
+  }).join('')
+  const sample = !v.lost && !v.partial && v.crewSample
+  const recent = sample && clock.now().getTime() >= Date.parse(sample.at) && clock.now().getTime() - Date.parse(sample.at) < 120000
+  const scene = sample ? `<div data-watch data-home-harbor>${harbor.replace('class="ml-harbor"', recent && sample.busy && sample.tasks.length ? 'class="ml-harbor"' : 'class="ml-harbor ml-harbor--still"')}</div>` : ''
+  return `
+    ${scene}
+    <section data-home-mission aria-labelledby="home-focus">
+      <p data-home-eyebrow>Mission</p>
+      <h2 id="home-focus"><button type="button" id="home-mission-${e(mission)}" data-mission="${e(mission)}"><span>${e(title)}</span>${icon('chev')}</button></h2>
+      <p data-home-lead>${e(goal)}</p>
+      ${v.lost ? `<p data-home-note role="status">${journalStatus(v)}</p>` : ''}
+      <h3 id="home-rows">Voyages in this Mission</h3>
+      <ul data-home-rows aria-labelledby="home-rows">${rows.map(row).join('')}</ul>
+      ${said ? '<p data-home-note data-home-reported>Step counts are crew reports, not verified checks.</p>' : ''}
+    </section>
+    ${needsYou}
+    ${titled.length || untitled ? `<section data-home-missions aria-labelledby="home-elsewhere"><h2 id="home-elsewhere">Other Missions</h2>
+      ${elsewhere ? `<ul>${elsewhere}</ul>` : ''}
+      ${untitled ? `<p data-home-note>${untitled} more ${untitled === 1 ? 'Mission' : 'Missions'} in the Voyages list</p>` : ''}</section>` : ''}`
 }

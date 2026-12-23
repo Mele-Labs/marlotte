@@ -1556,6 +1556,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     e.preventDefault()
     void port.close()
   }
+  let parentHome: (() => void) | undefined
   let parentMission: { id: string; title: string } | undefined
   function select() {
     if (pane.hidden) return
@@ -1569,7 +1570,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     crumb.toggleAttribute('data-mission-parent', !!parentMission)
     crumb.hidden = gap.hidden = !above
     crumb.textContent = crumb.title = above ?? ''
-    path.textContent = parentMission ? '' : where.current
+    if (parentHome && place.view === 'mission') {
+      const back = path.querySelector<HTMLButtonElement>('#mission-home') ?? document.createElement('button')
+      back.type = 'button'
+      back.id = 'mission-home'
+      back.textContent = 'Back to Home'
+      back.onclick = parentHome
+      if (!path.contains(back)) path.replaceChildren(back)
+    } else path.textContent = parentMission ? '' : where.current
     if (parentMission) gap.hidden = true
     for (const el of root.querySelectorAll('[data-place],[data-link]'))
       el.removeAttribute('aria-current')
@@ -1580,6 +1588,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   }
   let scroll = 0, voyageTitle = 'Voyage', viewTitle = 'Overview'
   function closePlayer(){
+    pane.querySelector<HTMLDialogElement>('dialog[data-thread-reader][open]')?.close()
     const player=pane.querySelector<HTMLDialogElement>('dialog[data-player]')
     player?.querySelector('video')?.pause()
     player?.close()
@@ -1673,7 +1682,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       const button = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
       if (!button) return
       const { mission, openSitting, openHandback } = button.dataset
-      if (button.dataset.slug) return void choose(button.dataset.slug, true)
+      if (button.dataset.slug) return void choose(button.dataset.slug, !!button.closest('[data-home-needs]'))
       if (mission) return void go({ view: 'mission', mission })
       if (button.dataset.routeStep) return void go({ view: 'step', step: button.dataset.routeStep })
       if (openSitting) return void go({ view: 'sitting', chosen: openSitting })
@@ -1737,6 +1746,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     pane.onclick = event => {
       if (port.journal) {
         const button = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
+        if (button?.matches('[data-read-thread],[data-close-thread]')) {
+          const reader = pane.querySelector<HTMLDialogElement>('dialog[data-thread-reader]')
+          if (button.hasAttribute('data-close-thread')) reader?.close()
+          else reader?.showModal()
+          return
+        }
         if (button?.dataset.visual && port.visual && place.view==='overview' && lastView?.state==='ready') {
           const player=pane.querySelector<HTMLDialogElement>('dialog[data-player]')
           const item=lastView.visuals?.find(v=>v.ticket===button.dataset.visual)
@@ -2331,6 +2346,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       views.sitting.setAttribute('aria-label', sittingName(view))
       const mission = place.view === 'overview' ? shownMission(view) : undefined
       const label = view?.state === 'ready' ? view.voyages?.find(x=>x.slug===view.voyage.slug)?.missionTitle : undefined
+      const homeFrom = place.view === 'mission' && grouped(view?.voyages ?? []).missions.get(place.mission)?.[0]?.missionTitle ? place.mission : undefined
+      parentHome = homeFrom ? () => void backHome(homeFrom) : undefined
       parentMission = mission && label ? {id:mission,title:label} : undefined
       if (!pane.hidden) select()
       else rove(tree)
@@ -2362,6 +2379,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         : place.view === 'review' ? reviewHTML(view)
         : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk)
       if (place.view === 'overview' || place.view === 'step') sessionActivity(pane, crew?.snapshot())
+      if (parentHome) pane.querySelector('#mission-home')?.remove()
       if (mission && !parentMission) pane.querySelector('[data-journal]')!.insertAdjacentHTML('afterbegin', missionBack(mission, view?.voyages?.find(x => x.slug === (view?.state === 'ready' ? view.voyage.slug : ''))?.missionTitle))
       for (const d of pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'))
         if (seen.has(d.dataset.evidence!)) d.open = seen.get(d.dataset.evidence!)!

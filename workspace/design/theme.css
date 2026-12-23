@@ -3125,7 +3125,10 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-watch] small { font-size:1em; font-weight:400; color:var(--ink-2); }
 .development [data-watch] p { margin-block:var(--talk-space-6); }
 .development [data-plan-summary] { grid-column:1/-1; display:grid; width:100%; gap:var(--talk-space-6); color:var(--ink-2); font-size:1em; }
-.development [data-thread-fold] summary { cursor:pointer; padding-block:var(--talk-space-12); color:var(--primary); }
+.development [data-thread-reader] { width:min(94vw,var(--desk-width)); max-height:90dvh; color:var(--ink); background:var(--canvas); padding:var(--talk-space-16); border:var(--talk-rule) solid var(--divider); border-radius:var(--r-md); }
+.development [data-thread-reader]::backdrop { background:var(--pref-overlay); }
+.development [data-journal] :is([data-read-thread],[data-close-thread]) { display:flex; align-items:center; justify-content:space-between; min-height:var(--desk-target); background:var(--canvas); border:none; color:var(--primary); padding:0; }
+.development [data-close-thread] { position:sticky; top:0; width:100%; }
 /* Mission detail: the outcome, a one-line summary, and what each Voyage contributes. */
 .development [data-journal=mission] > [data-mission-goal] { max-width:var(--desk-width); margin:var(--talk-space-8) 0 var(--talk-space-16); overflow-wrap:anywhere; }
 .development [data-journal=mission] > [data-mission-goal] > span { display:block; color:var(--ink-2); font:var(--desk-label); margin-bottom:var(--talk-space-4); }
@@ -3190,3 +3193,35 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-holds] button { width:100%; text-align:left; display:grid; grid-template-columns:1fr auto; align-items:center; gap:var(--talk-space-8); border:0; border-top:var(--talk-rule) solid var(--divider); border-radius:0; padding:var(--talk-space-12) 0; }
 .development [data-holds] button small { display:block; color:var(--ink-2); margin-top:var(--talk-space-4); font-size:1em; }
 .development [data-holds] button svg { color:var(--primary); }
+
+/* Mission-first Home: the selected Mission, its outcome and its open Voyages as plain full-width rows.
+   Short lines first; nothing here is a toggle, grid of counts or raw ID. */
+.development .home-brief [data-home-mission], .development .home-brief [data-home-missions] { display: grid; gap: var(--talk-space-8); min-width: 0; }
+.development .home-brief [data-home-eyebrow] { color: var(--ink-2); font: var(--desk-label); }
+.development .home-brief #home-focus { font-family: var(--font-display); font-size: var(--home-voyage); line-height: 1.2; }
+.development .home-brief #home-focus button { display: inline-flex; align-items: center; gap: var(--talk-space-6); padding: 0; min-height: var(--desk-target); color: var(--ink); background: none; border: 0; font: inherit; text-align: start; }
+.development .home-brief #home-focus button:hover > span { text-decoration: underline; }
+.development .home-brief #home-focus svg { flex: none; color: var(--ink-2); }
+.development .home-brief [data-home-lead] { color: var(--ink-2); max-width: var(--home-measure); }
+.development .home-brief [data-home-mission] h3, .development .home-brief [data-home-missions] > h2 { margin: var(--talk-space-8) 0 0; font: var(--desk-label); font-weight: 600; color: var(--ink-2); }
+.development .home-brief :is([data-home-rows], [data-home-missions] ul) { display: grid; border: var(--talk-rule) solid var(--divider); border-radius: var(--r-md); background: var(--elevated); overflow: hidden; }
+.development .home-brief :is([data-home-rows], [data-home-missions] ul) li + li { border-top: var(--talk-rule) solid var(--divider); }
+.development .home-brief :is([data-home-rows], [data-home-missions] ul) button {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--talk-space-10);
+  width: 100%; min-height: var(--desk-target); margin: 0; padding: var(--talk-space-10) var(--talk-space-16);
+  border: 0; border-radius: 0; background: none; color: var(--ink); text-align: start; font: inherit;
+}
+.development .home-brief :is([data-home-rows], [data-home-missions] ul) button:hover { background: var(--canvas); }
+.development .home-brief :is([data-home-rows], [data-home-missions] ul) button:focus-visible { outline: var(--talk-rule) solid var(--focus); outline-offset: calc(-2 * var(--talk-rule)); }
+.development .home-brief :is([data-home-rows], [data-home-missions] ul) button > span { display: grid; gap: var(--talk-space-4); min-width: 0; }
+.development .home-brief :is([data-home-rows], [data-home-missions] ul) strong { overflow-wrap: anywhere; }
+.development .home-brief :is([data-home-rows], [data-home-missions] ul) small { color: var(--ink-2); font-size: max(.91em, var(--desk-min-type)); overflow-wrap: anywhere; }
+.development .home-brief :is([data-home-rows], [data-home-missions] ul) svg { flex: none; color: var(--ink-2); }
+.development .home-brief [data-home-rows] [aria-current=true] strong { color: var(--primary); }
+.development .home-brief [data-home-reported] { max-width: var(--home-measure); }
+.development .home-brief [data-home-harbor] svg { width: 100%; height: auto; display: block; }
+@media (max-width: 47.99em) {
+  .development .home-brief :is([data-home-rows], [data-home-missions] ul) button { padding-inline: var(--talk-space-12); column-gap: var(--talk-space-8); }
+}
+
+.development header .current #mission-home { min-height:var(--desk-target); color:var(--primary); background:none; border:0; padding:0; font:inherit; }

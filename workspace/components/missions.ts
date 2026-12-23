@@ -76,7 +76,7 @@ function summary(all: Reported[]): string {
   const held = count(x => x.status === 'held' || (!activity(x)?.at && (activity(x)?.held ?? 0) > 0 && !all.some(v => activity(v)?.at))), done = count(x => x.status === 'done')
   const silent = count(x => x.status === 'open' && !activity(x))
   const said = [all.length + (all.length === 1 ? ' Voyage' : ' Voyages'), asks ? asks + (asks === 1 ? ' needs you' : ' need you') : '',
-    active ? active + (all.some(v => activity(v)?.at) ? ' marked in progress' : ' active') : '', held ? held + ' on hold' : '', done ? done + ' done' : '',
+    active && !all.every(v=>v.planNote) ? active + (all.some(v => activity(v)?.at) ? ' marked in progress' : ' active') : '', held ? held + ' on hold' : '', done ? done + ' done' : '',
     silent ? (silent === all.length ? 'Steps not reported' : silent + ' without step reports') : '']
   return '<p data-mission-summary>' + said.filter(Boolean).join(' · ') + '</p>'
 }
@@ -88,7 +88,7 @@ const rows = (all: Reported[], shown: string, lead: string) => {
     const extra = v.planNote ? '<small data-contribution>'+e(v.planNote)+'</small>' : (v.slug === lead ? '<small data-lead-tag>Start here</small>' : '') + contribution(v, anyReport)
     // The row's own words stay exactly as before; what it contributes follows them.
     const row = voyageRow(v, [voyageState(v), v.waiting ? decisionCount(v.waiting) : ''].filter(Boolean).join(' · '))
-    return `<button type="button" id="group-voyage-${e(v.slug)}" data-voyage-row data-slug="${e(v.slug)}"${v.slug === shown ? ' aria-current="true"' : ''}${v.slug === lead ? ' data-mission-lead' : ''}>${extra ? row.replace('</small></span>', '</small>' + extra + '</span>') : row}</button>`
+    return `<button type="button" id="group-voyage-${e(v.slug)}" data-voyage-row data-slug="${e(v.slug)}"${v.slug === shown ? ' aria-current="true"' : ''}${v.slug === lead ? ' data-mission-lead' : ''}>${extra ? row.replace('</span>', extra + '</span>') : row}</button>`
   }).join('')
 }
 
@@ -100,7 +100,7 @@ export function missionHTML(v: JournalView | null, id: string): string {
   const title = all ? agreed(all, 'missionTitle') : '', goal = all ? agreed(all, 'missionGoal') : ''
   return `<section class="journey" data-journal="mission" tabindex="-1" aria-labelledby="mission-title">
     <button type="button" id="mission-home" data-back>${icon('back')}<span>Home</span></button>
-    <p data-eyebrow>Mission${all?.some(v => v.indexMission) ? ' · Ship index' : title ? ' · '+e(id) : ''}</p>
+    <p data-eyebrow>Mission${all?.some(v => v.indexMission) ? '' : title ? ' · '+e(id) : ''}</p>
     <h1 id="mission-title" tabindex="-1">${e(title || id)}</h1>
     ${goal ? `<p data-mission-goal><span>Outcome</span> ${e(goal)}</p>` : ''}
     ${known ? '' : `<p role="status">${journalStatus(v)}</p>`}

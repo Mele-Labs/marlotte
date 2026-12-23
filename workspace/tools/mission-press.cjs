@@ -1343,6 +1343,74 @@ if (require.main === module) (async () => {
       check(at + 'the way in opens that Voyage, and nothing is sent', p.chosen.join() === 'sign-berths' && !p.sent.length && !p.errors.length, p)
       await context.close()
     })
+    // Mission-first Home: the selected Mission heads Home with its outcome, its open Voyages are
+    // plain rows straight into each, reports are never called verified, other Missions are a
+    // step away, and Needs you stays. Untitled or disputed Missions keep the Voyage briefing.
+    for (const width of [390, 1440]) part('Mission-first Home ' + width, async () => {
+      const named = { missionTitle: 'Harbour orientation', missionGoal: 'New crew can find any berth without asking.' }
+      const crew = [
+        v('map-routes', 'map-routes-v2', 'mission:orientation', { started: true, displayTitle: 'Map the routes', ...named, activity: { running: 1, done: 2, total: 5, held: 0, at: '2026-11-02T09:00:00Z' } }),
+        v('sign-berths', hostile, 'mission:orientation', { started: true, waiting: 2, ...named, activity: { running: 0, done: 1, total: 4, held: 1 } }),
+        v('brief-crew', 'Brief the crew', 'mission:orientation', { started: false, displayTitle: '  ', missionTitle: named.missionTitle }),
+        v('old-map', 'Retire the old map', 'mission:orientation', { status: 'done', ...named }),
+        v('tidy', 'Tidy the quay', 'mission:upkeep', { started: true, missionTitle: 'Quay upkeep', missionGoal: 'Keep the quay clear.' }),
+        v('loose', 'Untitled work', 'mission:loose-ends', { started: true }),
+        v('elsewhere', 'Elsewhere in the Ship', 'ship', { started: true }),
+      ]
+      const journal = showing(crew, 'map-routes', { crewSample: { at, tasks: ['Unrelated crew task'], busy: true } })
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
+      const at_ = 'mission-first Home ' + width + ': ', brief = page.locator('[data-home-brief]')
+      await brief.locator('[data-home-mission]').waitFor()
+      const words = sel => brief.locator(sel).evaluate(x => x.textContent.replace(/\s+/g, ' ').trim())
+      const rows = () => brief.locator('[data-home-rows] button').evaluateAll(a => a.map(b => [b.id || b.dataset.slug,
+        b.querySelector('strong').textContent, b.querySelector('small').textContent.replace(/\s+/g, ' ').trim()]))
+      const all = (await brief.innerText()).replace(/\s+/g, ' ')
+      check(at_ + 'the selected Mission is the heading and its link back', await words('#home-focus') === 'Harbour orientation' &&
+        await brief.locator('#home-focus #home-mission-orientation[data-mission=orientation]').count() === 1)
+      check(at_ + 'its outcome is the short lead, said once', await words('[data-home-lead]') === named.missionGoal && all.split('New crew can find').length === 2)
+      const seen = await rows()
+      check(at_ + 'only its open Voyages, the shown one first in list order, by owner-friendly name', JSON.stringify(seen.map(r => r.slice(0, 2))) ===
+        JSON.stringify([['home-continue', 'Map the routes'], ['sign-berths', hostile], ['brief-crew', 'Brief the crew']]), seen)
+      check(at_ + 'an older running report carries its date', /^Needs you · 1 running as of .+ · 2 of 5 steps reported done$/.test(seen[0]?.[2]), seen[0])
+      check(at_ + 'each other row says only what its report holds', seen[1]?.[2] === 'Needs you · 1 on hold · 1 of 4 steps reported done' &&
+        seen[2]?.[2] === 'Not started · No step reports', seen)
+      check(at_ + 'reports are never called verified, and Home says so', !seen.some(r => /verified/i.test(r[2])) &&
+        await words('[data-home-reported]') === 'Step counts are crew reports, not verified checks.')
+      check(at_ + 'no toggles, grids, plan breakdown or Open Voyage', !(await brief.locator('details, summary, [role=switch], input[type=checkbox], [data-plan-summary], [data-progress-track], [data-plan-strip], [data-route-step], [data-home-voyage]').count()) &&
+        !/Open Voyage|verified ·/.test(all))
+      check(at_ + 'the harbor stays, without the unrelated crew update or its time', await brief.locator('[data-home-harbor] svg').count() === 1 &&
+        !/Crew update|Unrelated crew task|Checked/.test(all))
+      check(at_ + 'no raw IDs or record titles where a name exists', !/mission:|map-routes|loose-ends/.test(all))
+      check(at_ + 'a clear path to other Missions, by title', JSON.stringify(await brief.locator('[data-home-missions] button').evaluateAll(a => a.map(b => [b.id, b.dataset.mission, b.textContent.replace(/\s+/g, ' ').trim()]))) ===
+        JSON.stringify([['home-mission-upkeep', 'upkeep', 'Quay upkeep 1 open Voyage']]) && (await words('[data-home-missions] [data-home-note]')) === '1 more Mission in the Voyages list')
+      check(at_ + 'Needs you stays', await brief.locator('#home-needs').count() === 1 && await brief.locator('#home-open-ve_7').count() === 1 && await brief.locator('#need-voyage-sign-berths').count() === 1)
+      check(at_ + 'hostile names are only text', !(await page.evaluate(() => window.__hit)) && !(await brief.locator('img').count()))
+      check(at_ + 'fits, with full-width rows and full-size targets', await page.evaluate(() => {
+        const b = document.querySelector('[data-home-brief]'), list = b.querySelector('[data-home-rows]')
+        return document.documentElement.scrollWidth <= innerWidth && ![...b.querySelectorAll('*')].some(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1) &&
+          [...list.querySelectorAll('button')].every(x => x.getBoundingClientRect().width >= list.getBoundingClientRect().width - 2 && (innerWidth >= 768 || x.getBoundingClientRect().height >= 44)) &&
+          b.querySelector('[data-home-lead]').getBoundingClientRect().width <= b.getBoundingClientRect().width
+      }))
+      await shoot(page, 'mission-first-home-' + width)
+      // A row goes straight to its Voyage; that Voyage is then the shown row.
+      await brief.locator('[data-home-rows] [data-slug=sign-berths]').click(); await until(page, 'journal-title')
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await goHome(page); await brief.locator('#home-continue').waitFor()
+      check(at_ + 'a row opens its Voyage, which Home then shows first', (await pressed(page)).chosen.join() === 'sign-berths' && (await rows())[0]?.[0] === 'home-continue' && (await rows())[0]?.[1] === hostile)
+      await brief.locator('#home-continue').click(); await until(page, 'journal-title')
+      check(at_ + 'the shown row opens its Voyage without choosing again', (await pressed(page)).chosen.join() === 'sign-berths')
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await goHome(page); await brief.locator('#home-mission-upkeep').click(); await until(page, 'mission-title')
+      await page.locator('#mission-home').click(); await atHome(page); await until(page, 'home-mission-upkeep')
+      check(at_ + 'another Mission opens, and the way back lands on it', (await focus(page)) === 'home-mission-upkeep')
+      // Disputed or missing Mission words keep the Voyage briefing as it was.
+      await change(page, showing(crew.map(x => x.slug === 'sign-berths' ? { ...x, missionGoal: 'Another outcome.' } : x), 'sign-berths'))
+      await page.waitForFunction(() => document.querySelector('[data-home-brief] [data-home-voyage]'))
+      check(at_ + 'a disputed outcome falls back to the Voyage briefing', !(await brief.locator('[data-home-mission]').count()) && (await brief.innerText()).includes('Open Voyage') && !(await brief.innerText()).includes('Another outcome'))
+      const p = await pressed(page)
+      check(at_ + 'nothing is sent and no page errors', !p.sent.length && !p.acts.length && !p.errors.length, p)
+      await context.close()
+    })
     // Explain, Discuss, Clarify and Dismiss on Needs you (docs/crew/inline-discussion.md): opening
     // sends nothing, drafts outlive closing and a new revision, Dismiss keeps the count and undoes.
     for (const width of [360, 390, 1440]) part('Inline discussion ' + width, async () => {
