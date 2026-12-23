@@ -76,11 +76,11 @@ fn competing_recovered_drafts() {
 
 fn owner_exchange(interrupt: bool, competing: bool) {
     use std::io::{BufRead, BufReader, Write};
-    let pair = Pair::start();
+    let mut pair = Pair::start();
     let roster = pair.as_owner("crew.roles", json!({}), "");
     let seat = roster["roles"].as_array().unwrap().iter().find(|r| r["name"] == "engineer").unwrap();
     let drafts = short_dir();
-    let desktop = |step: &str| {
+    let desktop = |pair: &Pair, step: &str| {
         let mut cmd = Command::new("node");
         cmd
             .arg("../../desktop/tests/fixtures/voyage-dialogue.cjs")
@@ -114,16 +114,35 @@ fn owner_exchange(interrupt: bool, competing: bool) {
         assert!(child.wait().unwrap().success());
         assert_eq!(posts, usize::from(matches!(step, "send" | "competing")));
     };
-    if interrupt { desktop("interrupted"); }
+    if interrupt { desktop(&pair, "interrupted"); }
     let listener = scoped_wait(&pair, &["--voyage", "review"]);
     until_listening(&pair.running, 1);
-    desktop(if competing { "competing" } else { "send" });
+    desktop(&pair, if competing { "competing" } else { "send" });
     let (thread, request) = pair.receive(&pair.engineer, listener);
     assert_eq!(request["from"], "owner");
     assert_eq!(request["body"], "Which checks block the desktop change?");
     pair.reply(&pair.engineer, &thread, &request, "The API review and the restart test.");
-    if !competing { desktop("resume"); }
+    // Lose both the desktop process and the serving Engine after the
+    // owner post committed but before its acknowledgement was recovered.
+    if !interrupt {
+        pair.running.stop();
+        pair.running.engine = Arc::new(Engine::open_with_clock(&pair.running.home, pair.running.clock.clone()).unwrap());
+        pair.owner = Pair::made_up_owner(&pair.running);
+        pair.running.serve();
+    }
+    if !competing { desktop(&pair, "resume"); }
     assert_eq!(pair.history(&pair.engineer, &thread).len(), 2);
+    if !interrupt {
+        let history = pair.history(&pair.engineer, &thread);
+        let previous = history[1]["message"].as_str().unwrap();
+        pair.ok(&pair.engineer, &[
+            "threads", "post", &thread, "--corrects", previous,
+            "--body", "The API review passed. Only the restart test remains.",
+            "--idempotency-key", "correct-review",
+        ]);
+        desktop(&pair, "corrected");
+        assert_eq!(pair.history(&pair.engineer, &thread).len(), 3);
+    }
     let _next = pair.bind("engineer", "second");
-    desktop("changed");
+    desktop(&pair, "changed");
 }

@@ -25,12 +25,19 @@ async function crewRequest({ request, earlier = [], titles = new Map(), engineer
   const client = createThreadClient(pins)
   const { subject } = await client.attach()
   const groups = new Map(), seen = new Set()
+  // A selected excerpt cannot silently omit a later correction or include
+  // a correction without the original. Require full history in those cases.
+  const excerpt = new Set(selected), corrected = new Set()
   let after
   do {
     const page = await client.read({ after })
     for (const m of page.messages) {
       check(!seen.has(m.message) && seen.size < 5000)
       seen.add(m.message)
+      if (m.corrects) {
+        corrected.add(m.corrects)
+        corrected.add(m.message)
+      }
       if (selected.has(m.message)) {
         check(m.kind === 'request' && m.from === 'me' && !m.earlierHolder)
         groups.set(m.message, { question:m, replies:[] })
@@ -40,11 +47,13 @@ async function crewRequest({ request, earlier = [], titles = new Map(), engineer
         check(question && m.seq > question.seq)
         const original = m.fromBinding === engineer.binding
         check(original === (m.fromEpoch === engineer.epoch))
+        excerpt.add(m.message)
         group.replies.push({ text: m.body, original })
       }
     }
     after = page.nextAfter
   } while (after !== null)
+  for (const id of excerpt) check(!corrected.has(id))
   check(groups.size === selected.size && [...groups.keys()].at(-1) === request)
   function project({ question, replies }) {
     const receipt = question.deliveredBinding !== engineer.binding ? 'sent'

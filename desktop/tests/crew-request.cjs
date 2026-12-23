@@ -72,3 +72,17 @@ test('reading freezes the selected seat and title before awaiting transport', as
   assert.equal(result.title,'Original')
   assert.deepEqual(result.replies,[{text:'Here',original:true}])
 })
+
+test('a later correction cannot leave an obsolete selected excerpt visible', async () => {
+  const {pins,other} = await setup()
+  const first = (await other.post(pins.thread,'Passed',{reply_to:pins.request})).result.message
+  for(let i=0;i<100;i++) await other.post(pins.thread,'Unrelated')
+  const last = (await other.post(pins.thread,'Failed')).result.message
+  const transport = async call=>{
+    const reply=await pins.transport(call)
+    const row=reply.result?.messages?.find(m=>m.message===last)
+    if(row) row.corrects=first
+    return reply
+  }
+  await assert.rejects(crewRequest({...pins,transport}),/Cannot verify crew conversation/)
+})

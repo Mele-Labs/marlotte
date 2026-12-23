@@ -524,3 +524,14 @@ test('the full conversation distinguishes the previous Engineer from this one',(
   assert.match(html,/Engineer · Earlier session<\/strong>.*first answer.*Engineer<\/strong>.*next answer/s)
   assert.equal(html.split('Earlier session').length,2)
 })
+
+test('the full role page keeps corrections with their original across sessions', () => {
+  const thread = [
+    {kind:'role',text:'<ready>\nNext',corrected:true,previousSession:true,at:at(11,30)},
+    {kind:'role',text:'<wait>',correctionOf:1,at:at(11,31)},
+    {kind:'you',text:'Check again',correctionOf:1,at:at(11,32)}
+  ]
+  const page=c.crewPageHTML(role({messagingOnly:true,thread}),false,now)
+  assert.match(page,/Earlier session.*&lt;ready&gt;.*Corrected below.*Correction to Architecture · Earlier session · “&lt;ready&gt;\nNext”.*&lt;wait&gt;.*Original unavailable/s)
+  assert.doesNotMatch(page,/<ready>|<wait>/)
+})

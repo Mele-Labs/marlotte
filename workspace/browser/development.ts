@@ -1,6 +1,6 @@
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
-import { face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
+import { corrections, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
 import { draftOf, drafted, itemOf, panels, templates, type Talk } from '../components/discussion'
 import { discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
@@ -2913,14 +2913,51 @@ function voyageComposer(port: CrewPort) {
     }
     rendered.set(exchange,{thread:r.thread,first:exchange.dataset.first})
     const recent = scoped.slice(first)
+    // Positions are in the whole returned thread, as main counts them.
+    const links = corrections(r.thread), position = new Map(r.thread.map((item,n)=>[item,n] as const))
+    const small = (data: string, words: string) => {
+      const note = document.createElement('small')
+      note.setAttribute('data-'+data,'')
+      note.textContent = words
+      return note
+    }
     const content = document.createElement('div')
-    for (const line of recent) {
+    for (const [index,line] of recent.entries()) {
       if (line.kind !== 'role' && line.kind !== 'you') continue
       const p = document.createElement('p'), who = document.createElement('b')
       who.textContent = line.kind === 'you' ? 'You' : messageAuthor(r,line.previousSession)
       p.dataset.speaker = line.kind
       if (line.kind === 'you' || !line.previousSession) who.className = 'visually-hidden'
-      p.append(who,document.createTextNode(line.text))
+      p.append(who)
+      const at = position.get(line)
+      if (at !== undefined && links.replaces.has(at)) {
+        // The replaced words stay exact here, even when the original is above
+        // the loaded messages or came from an earlier session.
+        const original = links.replaces.get(at)
+        const replaces = document.createElement('span')
+        replaces.dataset.replaces = original ? '' : 'unknown'
+        p.dataset.correction = original ? '' : 'unlinked'
+        if (original && original === recent[index-1] && !!original.previousSession === !!line.previousSession) {
+          replaces.append(small('correction-label','Correction'))
+        } else if (original) {
+          const from = original.kind === 'role' && original.previousSession && !line.previousSession ? ' from ' + messageAuthor(r,true) : ''
+          const old = document.createElement('span')
+          old.dataset.original = ''
+          old.textContent = original.text
+          const now = document.createElement('span')
+          now.className = 'visually-hidden'
+          now.textContent = 'Now: '
+          replaces.append(small('correction-label','Correction · Replaces this earlier message'+from+':'),old,now)
+        } else replaces.append(small('correction-label','Marked as a correction · Marlotte can’t show which message it replaces'))
+        p.append(replaces)
+      }
+      p.append(document.createTextNode(line.text))
+      if (line.corrected && at !== undefined) {
+        const by = links.replacedBy.get(at)
+        p.dataset.corrected = by ? '' : 'unlinked'
+        p.append(small('correction-note',!by ? 'Marked corrected · Marlotte can’t show its correction' :
+          by.length > 1 ? 'Corrected below · '+by.length+' corrections' : 'Corrected below'))
+      }
       if (r.messagingOnly && line.kind === 'you' && line.delivery) {
         const row = document.createElement('div')
         row.dataset.outgoing = ''

@@ -72,34 +72,15 @@ async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conver
   }
   async function history() {
     await held()
-    const rows = [], requests = new Map()
-    const bindings = new Map([[epoch,binding]]), epochs = new Map([[binding,epoch]])
+    const messages = []
     let after
     do {
       const page = await client.read({after})
-      for (const m of page.messages) {
-        const row = {kind:m.from === 'me' ? 'you' : 'role',text:m.body,at:m.postedAt,topic}
-        if (m.from === 'peer') {
-          // Check the pair across page boundaries before attributing an answer.
-          need(m.fromEpoch === epoch || (roleHistory && m.fromEpoch < epoch))
-          need((bindings.get(m.fromEpoch) ?? m.fromBinding) === m.fromBinding &&
-            (epochs.get(m.fromBinding) ?? m.fromEpoch) === m.fromEpoch)
-          bindings.set(m.fromEpoch,m.fromBinding)
-          epochs.set(m.fromBinding,m.fromEpoch)
-          if (m.fromEpoch < epoch) row.previousSession = true
-          // Resolve links across pages, using only this verified history.
-          const request = requests.get(m.replyTo)
-          if (request && m.seq > request.seq) request.row.delivery = row.previousSession ? 'previousReply' : 'replied'
-        } else if (m.kind === 'request') {
-          row.delivery = m.read ? 'read' : m.delivered && m.deliveredBinding === binding ? 'delivered' : 'sent'
-          requests.set(m.message,{row,seq:m.seq})
-        }
-        rows.push(row)
-      }
+      messages.push(...page.messages)
       after = page.nextAfter
     } while (after !== null)
     await held()
-    return rows
+    return dialogueRows(messages,{binding,epoch,roleHistory,topic})
   }
   async function recover() {
     await held()
@@ -132,4 +113,40 @@ async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conver
   return Object.freeze({send:exclusive(send),history,recover:exclusive(recover),matches:id=>id===thread})
 }
 
-module.exports = { voyageDialogue }
+// Project only after the complete read. Positions count both participants and
+// span pages, so a correction never silently replaces the original text.
+function dialogueRows(messages,{binding,epoch,roleHistory,topic}) {
+  const seen = new Map()
+  const rows = [], requests = new Map()
+  const bindings = new Map([[epoch,binding]]), epochs = new Map([[binding,epoch]])
+  for (const m of messages) {
+    need(!seen.has(m.message))
+    const row = {kind:m.from === 'me' ? 'you' : 'role',text:m.body,at:m.postedAt,topic}
+    if (m.from === 'peer') {
+      // Check the pair across page boundaries before attributing an answer.
+      need(m.fromEpoch === epoch || (roleHistory && m.fromEpoch < epoch))
+      need((bindings.get(m.fromEpoch) ?? m.fromBinding) === m.fromBinding &&
+        (epochs.get(m.fromBinding) ?? m.fromEpoch) === m.fromEpoch)
+      bindings.set(m.fromEpoch,m.fromBinding)
+      epochs.set(m.fromBinding,m.fromEpoch)
+      if (m.fromEpoch < epoch) row.previousSession = true
+      // Resolve links across pages, using only this verified history.
+      const request = requests.get(m.replyTo)
+      if (request && m.seq > request.seq) request.row.delivery = row.previousSession ? 'previousReply' : 'replied'
+    } else if (m.kind === 'request') {
+      row.delivery = m.read ? 'read' : m.delivered && m.deliveredBinding === binding ? 'delivered' : 'sent'
+      requests.set(m.message,{row,seq:m.seq})
+    }
+    if (m.corrects != null) {
+      const target = seen.get(m.corrects)
+      need(target && target.row.kind === row.kind && target.seq < m.seq)
+      target.row.corrected = true
+      row.correctionOf = target.position
+    }
+    rows.push(row)
+    seen.set(m.message,{row,position:rows.length,seq:m.seq})
+  }
+  return rows
+}
+
+module.exports = { voyageDialogue, dialogueRows }

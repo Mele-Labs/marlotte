@@ -25,7 +25,8 @@ function reviewContact({ voyage, author, reviewerState }: ReviewSource) {
   return '<p data-review-source><span>Voyage · ' + e(voyage) + '</span> ' + action + '</p>'
 }
 export type CrewItem =
-  | { kind: 'role' | 'you'; text: string; at?: string; previousSession?: boolean; delivery?: 'sent' | 'delivered' | 'read' | 'replied' | 'previousReply'; topic?: {workKey:string;conversation:number} }
+  | { kind: 'role' | 'you'; text: string; at?: string; previousSession?: boolean; delivery?: 'sent' | 'delivered' | 'read' | 'replied' | 'previousReply'; topic?: {workKey:string;conversation:number}
+      corrected?: boolean; correctionOf?: number }
   | ({ kind: 'review'; text: string; at?: string } & ReviewSource)
   | { kind: 'tool'; name: string; subject?: string; running?: boolean; at?: string }
   | { kind: 'event'; event: 'review-request' | 'draft-review' | 'draft-too-large' | 'draft-unsent' | 'draft-unknown' | 'inbox' | 'stopping' | 'stopped-by-you' | 'pressed-stop'; live?: boolean; at?: string }
@@ -331,12 +332,52 @@ export function messageAuthor(role: CrewRole, previousSession?: boolean): string
   return role.messagingOnly && previousSession ? role.title + ' · Earlier session' : role.title
 }
 
-function item(i: CrewItem, role: CrewRole, now: Date): string {
+// A-010 corrections as main reports them. `correctionOf` is a 1-based position in
+// the role's whole returned thread. A link is shown only when Marlotte can check it:
+// an earlier message by the same side, in the same work and conversation, that main
+// also marked corrected. Anything else stays unlinked; nothing is guessed, and no
+// send or receipt is inferred. Both messages keep their exact text.
+export type Said = Extract<CrewItem, { kind: 'role' | 'you' }>
+export const said = (i: CrewItem): i is Said => i.kind === 'role' || i.kind === 'you'
+export type Corrections = {
+  // Each correction's position, with the message it replaces, or undefined when unlinked.
+  replaces: Map<number, Said | undefined>
+  // Each corrected message's position, with the positions of its checked corrections.
+  replacedBy: Map<number, number[]>
+}
+export function corrections(thread: readonly CrewItem[]): Corrections {
+  const replaces = new Map<number, Said | undefined>(), replacedBy = new Map<number, number[]>()
+  thread.forEach((item, at) => {
+    if (!said(item) || item.correctionOf === undefined) return
+    const n = item.correctionOf
+    const target = Number.isSafeInteger(n) && n >= 1 && n <= at ? thread[n - 1] : undefined
+    const linked = target && said(target) && target.kind === item.kind && target.corrected === true &&
+      target.topic?.workKey === item.topic?.workKey && target.topic?.conversation === item.topic?.conversation
+      ? target : undefined
+    replaces.set(at, linked)
+    if (linked) replacedBy.set(n - 1, [...(replacedBy.get(n - 1) ?? []), at])
+  })
+  return { replaces, replacedBy }
+}
+
+function item(i: CrewItem, role: CrewRole, now: Date, at: number, links: Corrections): string {
+  const body = (line: Said) => {
+    const original = links.replaces.get(at)
+    const label = !links.replaces.has(at) ? '' : !original ? 'Correction · Original unavailable'
+      : original.kind === 'role' && original.previousSession && !line.previousSession
+        ? 'Correction to ' + messageAuthor(role,true) + ' · “' + original.text + '”'
+      : role.thread[at - 1] === original ? 'Correction' : 'Correction to “' + original.text + '”'
+    const updates = links.replacedBy.get(at)
+    const note = !line.corrected ? '' : updates ? 'Corrected below' : 'Correction unavailable'
+    return (label ? `<small data-correction-label>${e(label)}</small>` : '')
+      + `<div data-crew-body>${e(line.text)}</div>`
+      + (note ? `<small data-correction-note>${note}</small>` : '')
+  }
   const time = `<time>${e(when(i.at, now))}</time>`
   switch (i.kind) {
-    case 'you': return `<li data-crew-message="you"><p data-crew-who><strong>You</strong>${time}</p><div data-crew-body>${e(i.text)}</div></li>`
+    case 'you': return `<li data-crew-message="you"><p data-crew-who><strong>You</strong>${time}</p>${body(i)}</li>`
     case 'review': return `<li data-crew-message="role"><p data-crew-who>${monogram('Engineer', 'thread')}<strong>Engineer review</strong>${time}</p><div data-crew-body>${e(i.text)}</div>${reviewContact(i)}</li>`
-    case 'role': return `<li data-crew-message="role"><p data-crew-who>${face(role, 'thread')}<strong>${e(messageAuthor(role,i.previousSession))}</strong>${time}</p><div data-crew-body>${e(i.text)}</div></li>`
+    case 'role': return `<li data-crew-message="role"><p data-crew-who>${face(role, 'thread')}<strong>${e(messageAuthor(role,i.previousSession))}</strong>${time}</p>${body(i)}</li>`
     case 'tool': return `<li data-crew-tool${i.running ? '="running"' : ''}>${icon(i.running ? 'running' : 'terminal')}`
       + `<span>${e(i.name)}${i.subject ? ` <code>${e(i.subject)}</code>` : ''}</span>`
       + `<time>${i.running && when(i.at, now) ? 'since ' : ''}${e(when(i.at, now))}</time></li>`
@@ -536,7 +577,8 @@ export function crewPageHTML(role: CrewRole, open = false, now = new Date(), sai
   // After a confirmed stop, the way back sits under the thread's last line.
   const after = role.status === 'stopped' && !box
     ? `<div data-crew-actions data-crew-after>${role.resumable ? act('resume', n, 'Resume', true) : ''}${act('new', n, 'Start a new session', !role.resumable)}</div>` : ''
-  const thread = `<ol data-crew-thread role="log" aria-label="Conversation with ${t}">${role.thread.map(i => item(i, role, now)).join('')}</ol>`
+  const links = corrections(role.thread)
+  const thread = `<ol data-crew-thread role="log" aria-label="Conversation with ${t}">${role.thread.map((i, at) => item(i, role, now, at, links)).join('')}</ol>`
   const composer = crewComposer(role, said)
   return `<article data-crew-page="${e(n)}" data-status="${e(role.status)}">${head}${state}${turnUsage(role)}${source}${boxed}${nobody}${reviews(role, now)}${gap(role, !!box)}${thread}${after}${composer}</article>`
 }

@@ -99,6 +99,18 @@ async function run() {
   const chat = await voyageDialogue(config)
   const draft = {action:'send',role:'engineer',conversation:step === 'send' ? 7 : 12,workKey:'review-2',
     text:'Which checks block the desktop change?'}
+  if (step === 'corrected') {
+    assert.deepEqual(await chat.recover(),{pending:false})
+    const items = await chat.history()
+    assert.equal(items.length,3)
+    assert.equal(items[1].text,'The API review and the restart test.')
+    assert.equal(items[1].corrected,true)
+    assert.equal(items[2].correctionOf,2)
+    assert.equal(items[2].text,'The API review passed. Only the restart test remains.')
+    assert.deepEqual(await chat.history(),items)
+    if (process.env.MARLOTTE_DIALOGUE_STAGE) await press(chat,draft,items)
+    return
+  }
   if (step === 'replacement') return press(chat,draft,[])
   if (step === 'interrupted') {
     await chat.send(draft)
@@ -159,7 +171,7 @@ async function press(chat, draft, thread, recovered) {
     const journal = showing([v('review','Review the desktop change','mission:development',{started:true})],
       'review',{workKey:draft.workKey,decisions:[]})
     const engineer = crewRole('engineer','Engineer','idle',{running:true,offline:true,conversation:draft.conversation,
-      assignment:{harness:'Fixture',label:'Test'},thread,
+      assignment:{harness:'Fixture',label:'Test'},thread,messagingOnly:step === 'corrected',
       recoveredDraft:recovered && {voyage:'review',workKey:draft.workKey,conversation:draft.conversation,text:recovered}})
     const sendDraft = async request => {
       assert.deepEqual(request,draft)
@@ -175,6 +187,22 @@ async function press(chat, draft, thread, recovered) {
     await box.locator('select').selectOption({label:'Engineer'})
     if (thread.length) {
       await box.locator('[data-exchange] p').last().waitFor()
+      if (step === 'corrected') {
+        const exchange = box.locator('[data-exchange]')
+        const text = await exchange.innerText()
+        assert.ok(thread.every(row => text.includes(row.text)))
+        const earlier = exchange.locator('p[data-corrected=""]')
+        const update = exchange.locator('p[data-correction=""]')
+        await earlier.getByText('Corrected below',{exact:true}).waitFor()
+        await update.locator('[data-correction-label]').waitFor()
+        assert.equal(await update.locator('[data-correction-label]').innerText(),'Correction')
+        assert.equal(text.split(thread[1].text).length,2)
+        assert.equal(await exchange.locator('[data-delivery=replied]').count(),1)
+        assert.ok((await update.innerText()).includes(thread[2].text))
+        assert.equal(await page.evaluate(()=>window.__press.acts.length),0)
+        await capture(box)
+        return
+      }
       assert.deepEqual(await box.locator('[data-exchange] p').allTextContents(),
         ['You'+draft.text,'EngineerThe API review and the restart test.'])
     } else {

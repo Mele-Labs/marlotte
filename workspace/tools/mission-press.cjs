@@ -538,6 +538,89 @@ if (require.main === module) (async () => {
       await shoot(page,'role-history')
       await context.close()
     })
+    for (const width of [390, 1440]) part('Message corrections ' + width, async () => {
+      const journal=showing([v('crew-conversations','Crew conversations','mission:development',{started:true})],
+        'crew-conversations',{workKey:'overview',steps:[{...going,title:'Retry dropped crew messages',
+          assignment:{...going.assignment,holder:{role:'engineer',provider:'claude'}}}],decisions:[]})
+      const topic={workKey:'overview',conversation:1}
+      // Positions below are 1-based in the whole thread, including the other work's line.
+      const said=[
+        {kind:'role',text:'The export finished.',corrected:true,topic:{workKey:'export',conversation:1}},
+        {kind:'you',text:'Use an 8 second timeout\nfor the retry.',corrected:true,delivery:'replied',topic},
+        {kind:'role',text:'Got it. I’ll pass that to Engineer.',topic},
+        {kind:'you',text:'Use a 30 second timeout for the retry. 8 seconds is too short on hotel Wi-Fi.',correctionOf:2,delivery:'replied',topic},
+        {kind:'role',text:'Inspector approved the retry fix. Engineer can merge it.',corrected:true,previousSession:true,topic},
+        {kind:'you',text:'Thanks. Anything else blocking?',delivery:'replied',topic},
+        {kind:'role',text:'Only the release note.',previousSession:true,topic},
+        {kind:'you',text:'Who’s writing it?',delivery:'read',topic},
+        {kind:'role',text:'Engineer is drafting it now.',topic},
+        {kind:'role',text:'Inspector hasn’t reviewed the retry fix yet. Don’t merge it.',correctionOf:5,topic},
+        {kind:'role',text:'Two export files were skipped.',correctionOf:1,topic},
+      ]
+      const mate=crewRole('first-mate','First mate','idle',{running:false,conversation:1,offline:true,messagingOnly:true,
+        assignment:{harness:'Fixture',label:'Test'},thread:structuredClone(said)})
+      const {page,context}=await open(browser,{journal,width,height:width<1024?844:900,theme:'midnight',crew:{state:'ready',roles:[mate]}})
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await page.locator(mission('development')).click()
+      await page.locator('#group-voyage-crew-conversations').click()
+      await until(page,'journal-title')
+      const chat=page.locator('[data-voyage-contact]'), log=chat.locator('[data-exchange]'), lines=log.locator('p')
+      const line=text=>lines.filter({hasText:text})
+      await chat.locator('textarea').waitFor()
+      check('corrections '+width+': six recent lines',await lines.count()===6)
+      const fix=line('Don’t merge it.')
+      check('corrections '+width+': a replacement quotes the earlier session’s exact words above the loaded messages',
+        await fix.getAttribute('data-correction')==='' &&
+        await fix.locator('[data-original]').textContent()===said[4].text &&
+        await fix.locator('[data-correction-label]').textContent()==='Correction · Replaces this earlier message from First mate · Earlier session:' &&
+        await line('Inspector approved').count()===1)
+      check('corrections '+width+': read in order, old then new',await fix.evaluate(p=>{
+        const t=p.textContent
+        return t.indexOf('Correction ·')<t.indexOf('Inspector approved')&&t.indexOf('Inspector approved')<t.indexOf('Now: ')&&t.endsWith('Now: '+'Inspector hasn’t reviewed the retry fix yet. Don’t merge it.')
+      }))
+      const stray=line('Two export files')
+      check('corrections '+width+': another work’s message is never linked',await stray.getAttribute('data-correction')==='unlinked' &&
+        !(await stray.locator('[data-original]').count()) && (await stray.innerText()).includes('Marlotte can’t show which message it replaces') &&
+        !(await stray.innerText()).includes('The export finished'))
+      check('corrections '+width+': receipts only where main gave them',await log.locator('[data-delivery]').count()===2)
+      check('corrections '+width+': fits the thread',await log.evaluate(el=>el.scrollWidth<=el.clientWidth))
+      await shoot(page,'corrections-recent-'+width)
+      await chat.getByRole('button',{name:'Show 4 earlier messages'}).click()
+      await line('8 second timeout').first().waitFor()
+      // The replacement quotes the same words, so pick the original by its mark.
+      const timeout=log.locator('p[data-corrected]').filter({hasText:'Use an 8 second'})
+      check('corrections '+width+': the original stays exact and says it was corrected',await timeout.count()===1 &&
+        await timeout.getAttribute('data-correction')===null &&
+        await timeout.evaluate((p,text)=>[...p.childNodes].some(n=>n.nodeType===3&&n.data===text),said[1].text) &&
+        await timeout.locator('[data-correction-note]').textContent()==='Corrected below')
+      const thirty=line('30 second timeout')
+      check('corrections '+width+': the owner’s replacement quotes the original exactly',
+        await thirty.getAttribute('data-correction')==='' && await thirty.locator('[data-original]').textContent()===said[1].text &&
+        await thirty.locator('[data-correction-label]').textContent()==='Correction · Replaces this earlier message:')
+      const approved=log.locator('p[data-corrected]').filter({hasText:'Inspector approved'})
+      check('corrections '+width+': the earlier session’s original keeps its author',
+        await approved.getAttribute('data-corrected')==='' && (await approved.locator('b').textContent())==='First mate · Earlier session' &&
+        await approved.locator('[data-correction-note]').textContent()==='Corrected below')
+      check('corrections '+width+': no other line claims a correction',await log.locator('[data-corrected]').count()===2 &&
+        await log.locator('[data-correction]').count()===3 && await log.locator('[data-delivery]').count()===4)
+      await shoot(page,'corrections-all-'+width)
+      // A replacement session: everything the role said so far is now earlier work.
+      const next=structuredClone(said)
+      for (const m of next) if (m.kind==='role') m.previousSession=true
+      next.push({kind:'role',text:'I’ve taken over First mate. The retry fix still needs review.',topic})
+      await page.evaluate(role=>window.__press.setCrew({state:'ready',roles:[role]}),{...mate,thread:next})
+      await line('I’ve taken over').waitFor()
+      const kept=line('Don’t merge it.')
+      check('corrections '+width+': history survives a replacement session',
+        await kept.locator('[data-original]').textContent()===said[4].text &&
+        await kept.locator('[data-correction-label]').textContent()==='Correction · Replaces this earlier message:' &&
+        (await kept.locator('b').textContent())==='First mate · Earlier session' &&
+        await approved.locator('[data-correction-note]').textContent()==='Corrected below' &&
+        await line('30 second timeout').locator('[data-original]').textContent()===said[1].text)
+      check('corrections '+width+': nothing sent',!(await pressed(page)).acts.length)
+      await shoot(page,'corrections-replaced-'+width)
+      await context.close()
+    })
     part('Live session hold', async () => {
       const journal=showing([v('crew-conversations','Crew conversations','mission:development',{started:true})],
         'crew-conversations',{workKey:'private',steps:[{...going,title:'Review the proposed changes',assignment:{...going.assignment,holder:{role:'engineer'}}}],decisions:[]})
