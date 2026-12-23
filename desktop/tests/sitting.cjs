@@ -23,7 +23,7 @@ after(() => fs.rmSync(base, { recursive: true, force: true }))
 const out = join(base, 'out')
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck',
   '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-const { journalHTML, journalStatus, clock, sittingCount, sittingNext, sittingHTML, sittingName, stepHTML, when } = require(join(out, 'components/journal.js'))
+const { journalHTML, journalStatus, clock, sittingCount, sittingNext, sittingHTML, sittingName, sittingOutcome, stepHTML, when } = require(join(out, 'components/journal.js'))
 // What the owner sees across the Voyage's views: the overview, the Sitting with its
 // card for each decision, and each step, where a handback is judged.
 // Every page the owner can reach: the overview, the Sitting on each decision listed or answered
@@ -683,8 +683,12 @@ test('read only, a handback the Engine shows waiting is listed and counted, as q
   const html = pages(v)
   assert.match(html, /<li data-need="[^"]+"><span data-diamond><svg[^>]*>.*?<\/svg><\/span>\s*<div><p id="need-[^"]+">Review step 1, Decide in the desktop<\/p><\/div>\s*<button type="button" id="open-[^"]+" data-open-handback=/s)
   // The only buttons open a view or choose a decision to read; none records.
-  assert.doesNotMatch(html, /<button(?! type="button" (?:data-open-(?:step|sitting)=|data-choose=|id="sitting-fold"|id="open-[^"]+" data-open-(?:sitting|handback)=))|data-sitting=|data-asserted|<form/)
-  assert.equal(journalWaiting(v), '2 questions and 1 review wait on you in Build Marlotte')
+  // Explain, Discuss, Clarify and Dismiss only draft or fold what is shown, and Clear filters the plan.
+  assert.doesNotMatch(html, /<button(?! type="button" (?:data-open-(?:step|sitting)=|data-choose=|data-plan-clear |id="sitting-fold"|id="talk-[^"]+" data-talk="(?:explain|discuss|clarify|dismiss)"|id="open-[^"]+" data-open-(?:sitting|handback)=))|data-sitting=|data-asserted|<form/)
+  // Nothing here can be answered, so nothing claims to wait on the owner; the count is under its own heading.
+  assert.equal(journalWaiting(v), '')
+  assert.match(html, /<h2 id="journal-waiting"><span>Submitted for review<\/span><span data-count>3<\/span><\/h2>/)
+  assert.equal(journalWaiting({ ...v, sitting: {} }), '2 questions and 1 review wait on you in Build Marlotte')
 })
 
 test('the recommended option is marked when the recommendation names it', async () => {
@@ -808,7 +812,7 @@ test('a refused answer shows its choice once, still chosen, with the Engine\'s r
 
 test('a refusal shows a reason only for a code this screen can meet, in plain words', () => {
   const view = reason => ({ state: 'ready', read: '2026-12-17T00:00:00Z', voyage: { slug: 'v', title: 'V', status: 'open', recorded: '2026-12-17T00:00:00Z' },
-    decisions: [], decided: [], steps: [], omitted: 0, partial: false,
+    decisions: [{ entry: 've_x', question: 'Ship it?', options: [], waiting: 'owner', level: 'recorded' }], decided: [], steps: [], omitted: 0, partial: false,
     sitting: { ve_x: { state: 'refused', kind: 'decision', question: 'Ship it?', said: 'Fine', ...(reason ? { reason } : {}) } } })
   const line = reason => pages(view(reason)).match(/<p data-sitting-state="refused"[^>]*>([\s\S]*?)<\/p>/)[1]
   for (const [code, words] of [
@@ -891,7 +895,7 @@ test('a send-back is written down with its key, recorded once as the owner, and 
   assert.match(html, /<h3>Sent back by you<\/h3>\s*<p data-outcome>Tests are missing\.<\/p>/)
   assert.equal(html.split('Tests are missing.').length - 1, 1, 'The reason once, from the journal')
   // Sent back is no longer waiting to be verified, nor on the owner.
-  assert.match(html, /<p data-verification><span>Sent back<\/span><\/p>/)
+  assert.match(html, /<p data-verification data-problem="returned"><span>Sent back<\/span><\/p>/)
   assert.doesNotMatch(html, /data-waiting-handback/)
   assert.doesNotMatch(html, /data-sitting-action="(accept|return)"/, 'Neither is offered again for this handback')
   // In the words shown, never a claim the work was redone, nor an internal code.
@@ -2248,6 +2252,8 @@ const unlisted = (s, target) => edit(s, (data, all) => {
   all.push(e('build-marlotte', 'note', { text: 'Another entry' }, { seq: 940 }))
 })
 
+const notListed = /<strong>Not recorded\.<\/strong> This question isn’t in the current list, so you can’t answer it here\.</
+
 test('a window doesn\'t stay on Checking once the check is done', async () => {
   const checking = /Checking whether it was recorded/
   // A lost reply, a new plan, then someone else's answer.
@@ -2273,9 +2279,32 @@ test('a window doesn\'t stay on Checking once the check is done', async () => {
     const left = await seen()
     assert.equal(left.sitting[r.target].state, 'refused', mode)
     assert.doesNotMatch(pages(left), checking)
-    assert.match(sittingHTML(left, r.target), closedBefore)
+    assert.match(sittingHTML(left, r.target), notListed)
     assert.equal(s.records().length, 1)
   }
+})
+
+test('an answer whose plan is back in force, but whose question is no longer listed, says it can\'t be answered here', async () => {
+  const s = setup(), asked = approval(s), h = await host(s)
+  replan(s)
+  await h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
+  await h.settle()
+  restore(s)
+  unlisted(s, asked.id)
+  await h.settle()
+  await h.settle()
+  const v = h.read(), p = v.sitting[asked.id]
+  assert.deepEqual([p.state, p.reason], ['stale', 'plan_replaced'])
+  assert.equal(v.decisions.some(d => d.entry === asked.id), false)
+  // The host keeps the question without its plan's standing, so the card can only say what beat the answer.
+  assert.equal(p.decision.plan, undefined)
+  assert.doesNotMatch(sittingHTML(v, asked.id), notListed)
+  // Told the plan's standing, the card goes by it: back in force it says why there is no form, still replaced it doesn't.
+  const told = current => sittingHTML({ ...v, sitting: { [asked.id]: { ...p, decision: { ...p.decision, plan: { current } } } } }, asked.id)
+  assert.match(told(true), notListed)
+  assert.doesNotMatch(told(true), /before your answer was recorded|<form/)
+  assert.doesNotMatch(told(false), notListed)
+  nothing(s)
 })
 
 test('an accept that lands after a newer handback and its lookups is shown as recorded', async () => {
@@ -2347,4 +2376,52 @@ test('while the connection is lost, an answer still in doubt says when it will b
   await h.settle()
   assert.equal(h.read().sitting[s.open.id].state, 'recorded')
   assert.equal(s.records().length, 1, 'Looked up, not sent again')
+})
+
+test('a target settled another way is looked up again, though no entry came after', async () => {
+  const s = setup(), r = { action: 'accept', target: s.assigned.id, judgment: 'Good.' }
+  await cutOff(s, r)
+  const h = await reopen(s)
+  edit(s, (data, all) => {
+    all.push({ ...all.filter(x => x.kind === 'handback' && x.body.assignment === r.target).at(-1), id: 've_hb2', seq: 930 })
+    for (const a of data.briefs['build-marlotte'].assignments) if (a.entry === r.target && a.handback) a.handback.entry = 've_hb2'
+  })
+  newer(s)
+  for (let i = 0; i < 14; i++) await h.settle()
+  const seen = redrawn(h)
+  edit(s, (_, all) => all.push(e('build-marlotte', 'acceptance', { assignment: r.target, accepted_by: 'owner', judgment: 'Elsewhere.' }, { seq: 940 })))
+  for (let i = 0; i < 14; i++) await h.settle()
+  const left = await seen()
+  assert.ok(left.steps.find(x => x.assignment?.entry === r.target).assignment.accepted)
+  assert.notEqual(left.sitting[r.target].state, 'unknown')
+  assert.doesNotMatch(pages(left), /Checking whether it was recorded/)
+  assert.equal(s.records().length, 1)
+})
+
+test('an answer not recorded whose question left the list offers the Voyage, not another try', async () => {
+  const s = setup(), h = await host(s)
+  s.mode('refuse')
+  await h.act({ action: 'answer', target: s.asked.id, answer: 'Yes' })
+  await h.port.sitting.idle()
+  s.mode('')
+  const again = /[Tt]ry again|data-asserted|Marlotte records this/
+  // Still listed, it can be tried again.
+  assert.match(card(h, s.asked.id), /<form[\s\S]*Try again|<form[\s\S]*try again/)
+  const v = h.read(), gone = { ...v, decisions: v.decisions.filter(d => d.entry !== s.asked.id) }
+  for (const p of [{}, { reason: 'interrupted' }, { reason: 'too_large' }, { decision: undefined, question: 'Q?' }]) {
+    const was = { ...gone, sitting: { [s.asked.id]: { ...v.sitting[s.asked.id], ...p } } }
+    const html = sittingHTML(was, s.asked.id).match(/<article data-decision[\s\S]*?<\/article>/)[0]
+    assert.match(html, notListed)
+    assert.match(html, /<button type="button" data-slug="build-marlotte">Open Voyage<\/button>/)
+    assert.doesNotMatch(html, again)
+    assert.doesNotMatch(html, /<form/)
+    assert.match(sittingOutcome(was, s.asked.id), notListed)
+  }
+  // These already say why, and ask for no other try.
+  for (const [reason, why] of [['not_found', /no longer in the journal\./], ['forbidden', /isn’t allowed to record answers here\./]]) {
+    const html = sittingHTML({ ...gone, sitting: { [s.asked.id]: { ...v.sitting[s.asked.id], reason } } }, s.asked.id)
+    assert.match(html, why)
+    assert.match(html, />Open Voyage<\/button>/)
+    assert.doesNotMatch(html, again)
+  }
 })

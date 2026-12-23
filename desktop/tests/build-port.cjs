@@ -1,5 +1,6 @@
 // Disposable real writer probes. Never use an existing profile.
 'use strict'
+if (!process.argv[2]) return require('node:test')('build-port', { skip: 'not run: needs an Engine program as its argument' })
 const assert = require('node:assert/strict')
 const { createHash } = require('node:crypto')
 const fs = require('node:fs')

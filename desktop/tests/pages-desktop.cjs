@@ -6,6 +6,7 @@ const test = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), http = require('node:http'), path = require('node:path')
 const { spawn, spawnSync, execFileSync } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
+if (!process.argv[2]) return test('pages-desktop', { skip: 'not run: needs the packaged desktop and Engine that scripts/check-pages-desktop builds' })
 const own = process.argv[2] === 'copy'
 const [electron, bridge, cli, fleetd, older, base, shots] = process.argv.slice(own ? 3 : 2)
 const at = (...names) => path.join(base, ...names)
