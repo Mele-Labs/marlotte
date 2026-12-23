@@ -3864,7 +3864,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (prev && !prev.matches('form[data-crew-compose]')) { ask.replaceChildren(); prev = null }
     const next = document.createElement('div')
     next.innerHTML = crewComposer(mate, said.get(firstMate) ?? '')
-    if (canStart(view)) next.querySelector('textarea')!.placeholder = 'Tell First mate a goal, or ask anything'
+    if (canStart(view) && crewTarget(mate) === 'role') next.querySelector('textarea')!.placeholder = 'Tell First mate a goal, or ask anything'
     if (prev) compose(prev, next.firstElementChild!)
     else {
       next.querySelector('textarea')!.value = drafts.get(firstMate) ?? ''

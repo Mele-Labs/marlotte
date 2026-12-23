@@ -30,7 +30,7 @@ Pull request A restyles the `journal` mode. The `operator`, `buildPlan` and page
 - Keep the menu's keyboard behaviour in `development.ts`: Down or Up opens it on the first or last item, the arrows cycle, Escape closes it and returns focus to the switcher, and a press outside closes it.
 - Keep the menu's items as they are. A list of Ships waits until there is more than one Ship.
 - The Voyage crumb is a button that opens the Voyage's overview. The last crumb is plain text with `aria-current="page"`.
-- Search with ⌘K opens the command palette, which is not built. Leave it out of the top row until the palette exists.
+- ⌘K opens the command palette from anywhere, also while writing. It is the Ship's one search: it goes to a Mission, Voyage, Page or conversation, runs a command, and finds words in Pages, drafts and Voyage records. The sidebar's Search row opens it too.
 
 **Rail.**
 
@@ -351,7 +351,7 @@ The images in [references/desktop/](references/desktop/) are simulated captures.
 | A wordmark crumb before the Ship | The path starts at the Ship |
 | "Above Deck" and "Below Deck" rail groups, and the Workspace and Engine Room views | Not part of this work |
 | "Inspect execution" | Not part of this work |
-| "Search & commands" and ⌘K | Waits for the command palette |
+| "Search & commands" and ⌘K | The command palette |
 | The eyebrow "Voyage V-04" | No eyebrow |
 | "Open conversation" and "Open workspace" buttons | The rail's views |
 | "Material" | Artifacts |
@@ -367,7 +367,6 @@ The images in [references/desktop/](references/desktop/) are simulated captures.
 
 | Thing | Why |
 |---|---|
-| The command palette | Not built, so no ⌘K search in the top row yet |
 | Portraits for roles without one | Monograms until each role's portrait exists |
 | Voyage illustrations | The slot resolves as it does today ([`voyage-illustrations`](design-ledger.md#voyage-illustrations)) |
 | Ship home's content | Until the Engine records what [Home](#home) needs |

@@ -173,11 +173,11 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
   const said = read()
 
   const older8 = 'This Engine needs an update before it can save or show Pages. Drafts on this Mac are safe.'
-  const closeSearch = async () => { await me.evaluate(`[...document.querySelectorAll('dialog[open] button')].find(b => b.textContent === 'Close').setAttribute('data-shut', '')`); await me.click('dialog[open] [data-shut]'); await me.until(`!document.querySelector('dialog[open]')`, 'Search closed') }
+  const closeSearch = async () => { await me.click('header .ship'); await me.until(`!document.querySelector('[data-palette][open]')`, 'Search closed'); await wait(100) }
   const everything = async () => {
     // The rest of the desktop, on whatever Engine is running.
-    await me.click('[data-ship-find]'); await me.click('[data-ship-search] input'); await me.type('Harbor')
-    await me.until(`/Harbor charts/.test(document.querySelector('[data-ship-search] li')?.innerText)`, 'Search finds the Voyage')
+    await me.click('[data-ship-find]'); await me.click('#palette-field'); await me.type('Harbor')
+    await me.until(`/Harbor charts/.test(document.querySelector('#palette-list [role=option]')?.innerText)`, 'Search finds the Voyage')
     await closeSearch()
     assert.deepEqual(read(), said)
   }
@@ -251,10 +251,9 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     await me.list(); await me.until(`document.querySelectorAll('section.pages [data-page-list] li').length === 3`)
     assert.deepEqual(await names(), ['Aft stores', 'Night watch', 'Before the update'])
     const find = async word => {
-      await me.click('[data-ship-find]'); await me.click('[data-ship-search] input')
-      await me.evaluate(`document.querySelector('[data-ship-search] input').select()`); await me.type(word)
+      await me.click('[data-ship-find]'); await me.click('#palette-field'); await me.type(word)
       await wait(1500)
-      const found = await me.evaluate(`[...document.querySelectorAll('[data-ship-search] li')].map(x => x.innerText.replace(/\\s+/g, ' '))`)
+      const found = await me.evaluate(`[...document.querySelectorAll('#palette-list [data-passage]')].map(x => x.closest('[role=option]').innerText.replace(/\\s+/g, ' '))`)
       if (found.length) await me.shoot('search')
       await closeSearch()
       return found
@@ -262,7 +261,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     assert.deepEqual(await find('barnacle'), [])
     await me.list(); await me.page('Night watch'); await me.focus(-1); await me.type(' Scrape the barnacle.')
     await me.told('Draft on this Mac')
-    assert.deepEqual(await find('barnacle'), [], 'a draft is not in Search')
+    assert.equal((await find('barnacle')).length, 1, 'a draft is found by its words')
     await me.list(); await me.page('Night watch'); await me.save(); await me.told('Saved')
     const found = await find('barnacle')
     assert.equal(found.length, 1); assert.match(found[0], /Night watch/)

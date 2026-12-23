@@ -3615,6 +3615,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development [data-page-list] [data-page-actions] { inset-block-start: var(--talk-space-4); background: none; width: var(--desk-target); height: var(--desk-target); }
   .development [data-palette] { width: 96vw; margin-top: 4dvh; max-height: 84dvh; }
   .development #palette-list [role=option] { min-height: var(--desk-target); }
+  .development .home-brief [data-home-ask] [data-crew-compose] [data-crew-action=send], .development .home-brief :is([data-home-head], h3) button { min-height: var(--desk-target); }
 }
 /* The crew in the sidebar: a face, a name and what each is doing. */
 .development nav [data-crew-rail] { position: relative; grid-template-columns: var(--crew-face-sheet) minmax(0, 1fr) auto; row-gap: 0; padding-block: var(--talk-space-6); }
@@ -3629,9 +3630,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 :root[data-theme] .development .home-brief [data-home-work] [data-home-continue]:hover { border-color: var(--control-border); }
 .development .home-brief [data-home-work] li > button > [data-voyage-state] { display: inline-flex; align-items: center; margin: 0; line-height: inherit; }
 .development .home-brief [data-home-work] li > button > [data-home-report] { display: flex; margin: 0; }
-.development .home-brief [data-home-report] [data-monogram] { border-radius: 50%; background: var(--selection); }
+.development .home-brief [data-home-report] > [data-monogram] { align-self: flex-start; height: var(--desk-face); width: var(--desk-face); border-radius: 50%; background: var(--selection); }
 .development .home-brief [data-home-work] [data-voyage-state] :is(svg, [data-diamond]) { color: inherit; }
-.development .home-brief [data-home-needs] > h2 { display: flex; align-items: center; gap: var(--talk-space-8); min-height: var(--desk-row); margin-bottom: var(--talk-space-8); }
+.development .private.home-brief [data-home-needs][data-home-needs] > h2 { font: inherit; font-size: 1.1em; font-weight: 600; display: flex; align-items: center; gap: var(--talk-space-8); min-height: var(--desk-row); margin-bottom: var(--talk-space-8); }
 @media (max-width: 47.99em) { .development [data-page-list] li:is(:hover, :has([data-page-actions]:focus-visible)) [data-edited][data-edited] { visibility: visible; } }
 /* A Mission's Voyages use the same surface as its cards on Home. */
 .development [data-journal=mission] [data-voyage-row] { border: var(--talk-rule) solid var(--divider); border-radius: var(--home-radius); background: var(--elevated); padding: var(--talk-space-14) var(--talk-space-16); margin-bottom: var(--talk-space-8); }
