@@ -56,6 +56,7 @@ const WRITING = [
   [`fixture.crew-hosts/${SHIP}/page-drafts-v1`, /^[0-9a-f-]{36}\.json$/],
   // Which session and project each crew member goes back to. What was said is in the Engine's store.
   [`fixture.crew-hosts/${SHIP}`, /^(own-project|[a-z-]+\.own)\.json$/],
+  [`fixture.crew-hosts/${SHIP}/voyage-drafts-v1`, /^drafts\.json$/],
   ['test/records', /^conversation-id$/], ['test/records/draft', /^[a-z]+$/], ['test/records/preferences', /^[a-z]+$/],
 ]
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')

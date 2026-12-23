@@ -63,10 +63,9 @@ const emit = (file, body) => fs.writeFileSync(stage + '/' + file, body, { flag: 
 fs.mkdirSync(stage + '/model')
 for (const id of ['preferences', 'words'])
   emit('model/' + id + '.js', read(compile + '/out/model/' + id + '.js'))
-for (const id of ['main', 'closing', 'profile', 'location', 'startup', 'conversation'])
+for (const id of ['main', 'closing', 'edit-menu', 'profile', 'location', 'startup', 'conversation'])
   emit(id + '.cjs', read(desktop + '/' + id + '.cjs'))
-const preload = read(desktop + '/preload.cjs')
-emit('preload.cjs', sourceOnly ? Buffer.concat([preload, read(desktop + '/inspection-preload.cjs')]) : preload)
+emit('preload.cjs', sourceOnly ? createRequire(import.meta.url)('./preload-source.cjs').inspectionPreload() : read(desktop + '/preload.cjs'))
 if (codex) emit('attended.cjs', read(desktop + '/attended.cjs'))
 if (fixture) emit('exercise.cjs', read(desktop + '/tests/attended.cjs'))
 // Only a plain development build opens the persistent profile, resolved at
@@ -218,6 +217,7 @@ if (journaling) {
   emit('journal.cjs', read(desktop + '/journal.cjs'))
   emit('private-files.cjs', read(desktop + '/private-files.cjs'))
   emit('sitting.cjs', read(desktop + '/sitting.cjs'))
+  emit('voyage-drafts.cjs', read(desktop + '/voyage-drafts.cjs'))
   emit('result-media.cjs', read(desktop + '/result-media.cjs'))
 }
 if (building) {
@@ -302,7 +302,7 @@ if (trial === 'exercise') {
   emit('example.cjs', read(desktop + '/tests/example.cjs'))
 }
 emit('theme.css', snapshot.get('design/theme.css'))
-const artwork = Object.fromEntries(['emblem-dark.svg', 'emblem-light.svg', 'surveyor.neutral.png', ...(sourceOnly ? ['first-mate.neutral.png','navigator.neutral.png','engineer.neutral.png'] : [])].map(name => [
+const artwork = Object.fromEntries(['emblem-dark.svg', 'emblem-light.svg', ...['bosun', 'carpenter', 'engineer', 'first-mate', 'lookout', 'navigator', 'quartermaster', 'surveyor'].map(role => role + '.neutral.png')].map(name => [
   'art/' + name, 'data:image/' + (name.endsWith('.svg') ? 'svg+xml' : 'png') +
     ';base64,' + snapshot.get('design/art/' + name).toString('base64'),
 ]))

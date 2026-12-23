@@ -47,6 +47,7 @@ APP_WRITES = {
     "desktop/tools-main.cjs": (1, "answers the nudge below; deleted once read"),
     "desktop/tools-server.cjs": (1, "tells the open window to show a change the Engine already holds; deleted once answered"),
     "desktop/own-session.cjs": (2, "what this Mac goes back to: which Claude Code session, project, folder and mode, and which claim holds the role. What was said is in the Engine"),
+    "desktop/voyage-drafts.cjs": (1, "answers and reasons the owner has not sent yet"),
     "desktop/private-files.cjs": (3, "the shared helper itself"),
     "desktop/development-bundle.mjs": (1, "builds the app"),
     "desktop/package.mjs": (2, "builds the app"),
