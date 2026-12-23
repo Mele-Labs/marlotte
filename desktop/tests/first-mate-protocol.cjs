@@ -463,34 +463,47 @@ const ask = (tool, input, use = 'tu-x') => {
   return { s, e }
 }
 
-test('controls, bidi, invisible and trailing spaces are named, and a backslash cannot forge one', () => {
+test('a command names what draws nothing and flags anything outside ASCII, and a backslash cannot forge a name', () => {
   const cases = [
     ['rm -rf a\nb', 'rm -rf a\\n\nb'],
     ['a\tb\rc', 'a\\tb\\rc'],
     ['x\u0000\u001b[2Jy\u007f\u0085', 'x\\x00\\x1B[2Jy\\x7F\\x85'],
     ['echo safe \u202e\u2066gnp.exe', 'echo safe \\u{202E}\\u{2066}gnp.exe'],
-    ['a\u200bb\u00a0c\u3000d\u2028e\ufeff', 'a\\u{200B}b\\u{00A0}c\\u{3000}d\\u{2028}e\\u{FEFF}'],
-    ['ls \u3164\u115f\u2800 ', 'ls \\u{3164}\\u{115F}\\u{2800}\\x20'],
+    ['a\u200bb\u00a0c\u3000d\u2028e\ufeff', 'a\\u{200B}b\u00a0c\u3000d\\u{2028}e\\u{FEFF}'],
+    ['ls \u3164\u115f\u2800 ', 'ls \\u{3164}\\u{115F}\u2800\\x20'],
     ['ls  ', 'ls\\x20\\x20'],
     ['  ls', '  ls'],
     ['a\\nb', 'a\\\\nb'],
     ['caf\u00e9 \u2713', 'caf\u00e9 \u2713'],
-    // Two spellings, or two letters, that look the same are told apart.
-    ['cafe\u0301 \u212b', 'cafe\\u{0301} \\u{212B}'],
-    ['\u0430dmin p\u03bfrt \u{1d68a}', '\\u{0430}dmin p\\u{03BF}rt \\u{1D68A}'],
-    ['a\u0336 \u2212 \u2236 \u2044', 'a\\u{0336} \\u{2212} \\u{2236} \\u{2044}'],
-    ['\u043e\u0441\u0430', '\\u{043E}\\u{0441}\\u{0430}'],
-    // Ordinary writing stays as it is.
+    // Letters, slashes and escapes that pass for ASCII, whatever their script.
+    ...['/\u0501\u0435\u0475/x', '\ua4ee\ua4d3\ua4df\ua4f2\ua4e0', 'ma\u0131n', '\u03b1dmin', '\u03c1ython', '\u13aa\u13a0', 'cafe\u0301', 'a\u0336',
+      'a\u2216n', 'a\u29f5n', 'a\uff3cn', 'a\u2571b', 'a\u29f8b'].map(x => [x, x]),
+    // One Unicode has not assigned yet.
+    ['a\u{378}', 'a\\u{0378}'],
+    // Readable text stays as it is.
     ...['Grüße aus Zürich, 東京 🚢 が', '한국 हिन्दी ไทย עברית العربية', 'Tiếng Việt', 'Ελλάδα α=1 νέος', 'Москва', '“a” – b — c'].map(x => [x, x]),
   ]
   for (const [command, text] of cases) {
     const { e } = ask('Bash', { command })
-    assert.deepEqual(e.fields, [{ name: 'command', text }], JSON.stringify(command))
+    assert.deepEqual(e.fields, [{ name: 'command', text, ...(/[^\0-\x7f]/.test(command) ? { mark: true } : {}) }], JSON.stringify(command))
     assert.equal(e.unclear, undefined, JSON.stringify(command))
   }
   // Distinct inputs never show the same: the literal two characters \n and a line break differ.
   assert.notEqual(fm.shown('a\\nb'), fm.shown('a\nb'))
   assert.notEqual(fm.shown('a '), fm.shown('a\\x20'))
+})
+
+test('file content and a reason name only what reorders or hides, and ordinary writing is left alone', () => {
+  const plain = ['Привет, мир', 'Ελλάδα νέος', '👩‍🚀 ❤️ ❤️‍🔥 👍🏽', 'می‌خواهم', 'שלום עולם', 'a∖b', '東京　駅']
+  const cases = [...plain.map(x => [x, x]), ['a\u202eb', 'a\\u{202E}b'], ['a\u200bb', 'a\\u{200B}b'],
+    // A joiner that joins nothing, or a run of them, is hiding.
+    ['a\u200db', 'a\\u{200D}b'], ['a\ufe0f', 'a\\u{FE0F}'], ['é\u200c ', 'é\\u{200C} '], ['é\u200d\u200dé', 'é\\u{200D}\\u{200D}é']]
+  for (const [content, text] of cases) {
+    const { e } = ask('Write', { file_path: '/w/a', content: content + '.' })
+    assert.deepEqual(e.fields[1], { name: 'content', text: text + '.' })
+    assert.equal(ask('Bash', { command: 'ls', description: content + '.' }).e.reason, text + '.')
+  }
+  assert.equal(ask('Bash', { command: 'ls', description: 'Match \\d' }).e.reason, 'Match \\d')
 })
 
 test('every field of a known tool shows, in schema order, labelled and literal', () => {

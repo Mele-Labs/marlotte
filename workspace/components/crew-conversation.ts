@@ -8,7 +8,8 @@ import { when } from './journal'
 
 // A field of the tool's input as the host shows it: exact, with hidden and
 // control characters already spelled out (first-mate-protocol.cjs shown()).
-export type CrewField = { name: string; text: string; empty?: boolean; cut?: boolean }
+// `mark`: a command or path with characters outside ASCII.
+export type CrewField = { name: string; text: string; mark?: boolean; empty?: boolean; cut?: boolean }
 export type CrewCard = {
   kind: 'card'; id: string; tool: string; fields?: CrewField[]; reason?: string; unclear?: string
   state: 'waiting' | 'allowing' | 'denying' | 'sent' | 'allowed' | 'denied' | 'withdrawn' | 'changed' | 'unknown'
@@ -311,12 +312,15 @@ const labels: Record<string, string> = {
 // The subject is drawn in the request's own order (theme.css), so right-to-left words
 // can't reorder the code between them. Each run of them is set apart to read its own way.
 const rtl = String.raw`[\p{scx=Hebrew}\p{scx=Arabic}\p{scx=Syriac}\p{scx=Thaana}\p{scx=Nko}\p{scx=Adlam}\p{scx=Hanifi_Rohingya}]+`
-const runs = new RegExp(`${rtl}(?: +${rtl})*`, 'gu')
+const runs = new RegExp(rtl + String.raw`(?:[ \p{Join_Control}]+${rtl})*`, 'gu')
 const exact = (text: string) => e(text).replace(runs, '<bdi dir="rtl">$&</bdi>')
+// Every run of characters outside ASCII, with the letter an accent draws on.
+const marked = (text: string) => text.split(/((?:[!-~]\p{M}|[^\0-\x7f])+)/u)
+  .map((part, i) => i % 2 ? `<mark>${exact(part)}</mark>` : e(part)).join('')
 function field(f: CrewField): string {
   const note = f.empty ? '<small>Empty</small>' : f.cut ? '<small>Shown in part</small>' : ''
   return `<div data-card-field><p data-card-label>${e(Object.hasOwn(labels, f.name) ? labels[f.name] : f.name)}${note}</p>`
-    + (f.empty ? '' : `<pre data-card-subject dir="ltr">${exact(f.text)}</pre>`) + '</div>'
+    + (f.empty ? '' : `<pre data-card-subject dir="ltr">${(f.mark ? marked : exact)(f.text)}</pre>`) + '</div>'
 }
 // Why Allow once is off: the request can't be shown exactly, so it can only be denied.
 const unclearWords = (why: string) => why === 'long'
@@ -331,7 +335,8 @@ function card(c: CrewCard, role: CrewRole, now: Date): string {
   const head = `<p data-card-question>${waiting ? icon('diamond') : icon('terminal')}<strong>${question}</strong>`
     + `<time>${e(when(c.at, now))}</time></p>`
   const subject = (c.fields ?? []).map(field).join('')
-  const reason = c.reason ? `<p data-card-reason>${t} says: “${e(c.reason)}”</p>` : ''
+    + (c.fields?.some(f => f.mark) ? '<p data-card-marked>This contains characters that can look like others, marked or spelled out above.</p>' : '')
+  const reason = c.reason ? `<p data-card-reason>${t} says: “<bdi>${e(c.reason)}</bdi>”</p>` : ''
   let foot = ''
   if (waiting || pressed) {
     // In flight, the answer pressed is marked: it keeps its ink while the other gives way.

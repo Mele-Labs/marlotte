@@ -104,9 +104,30 @@ test('a card shows each field of the request under its name, exactly as the host
   // Text is never collapsed or trimmed by the card: the pre keeps it as sent.
   const spaced = c.crewPageHTML(role({ thread: [card({ fields: [{ name: 'command', text: 'a  b\\n\n c' }] })] }), false, now)
   assert.match(spaced, /<pre data-card-subject dir="ltr">a  b\\n\n c<\/pre>/)
-  // Right-to-left words are each set apart, so they can't reorder the code between them.
-  const rtl = c.crewPageHTML(role({ thread: [card({ fields: [{ name: 'command', text: "a != 'א' && 'שלום עולם' < 1" }] })] }), false, now)
+  // Right-to-left words are set apart, so they can't reorder the code between them.
+  const rtl = c.crewPageHTML(role({ thread: [card({ tool: 'Edit', fields: [{ name: 'new_string', text: "a != 'א' && 'שלום עולם' < 1" }] })] }), false, now)
   assert.match(rtl, /a != &#39;<bdi dir="rtl">א<\/bdi>&#39; &amp;&amp; &#39;<bdi dir="rtl">שלום עולם<\/bdi>&#39; &lt; 1/)
+  // A joiner inside a word doesn't split it, and one inside an emoji stays there.
+  const joined = c.crewPageHTML(role({ thread: [card({ tool: 'Edit', fields: [{ name: 'new_string', text: 'می\u200cخواهم 👩\u200d🚀' }] })] }), false, now)
+  assert.match(joined, /<bdi dir="rtl">می\u200cخواهم<\/bdi> 👩\u200d🚀</)
+})
+
+test('a command or path marks every character outside ASCII, a word at a time, and says so once', () => {
+  const drawn = (...texts) => c.crewPageHTML(role({ thread: [card({ fields: texts.map(text => ({ name: 'command', text, mark: true })) })] }), false, now)
+  const subject = t => /<pre data-card-subject dir="ltr">(.*?)<\/pre>/s.exec(drawn(t))[1]
+  for (const [t, html] of [
+    ['/ԁеѵ/x', '/<mark>ԁеѵ</mark>/x'], ['maın', 'ma<mark>ı</mark>n'], ['αdmin', '<mark>α</mark>dmin'], ['ρython', '<mark>ρ</mark>ython'],
+    ['ꓮꓓꓟꓲꓠ', '<mark>ꓮꓓꓟꓲꓠ</mark>'], ['ᎪᎠ', '<mark>ᎪᎠ</mark>'], ...[...'∖⧵＼╱⧸\u00a0\u2800'].map(x => [`a${x}n`, `a<mark>${x}</mark>n`]),
+    // An accent takes the letter it draws on with it.
+    ['a<\u0338b', 'a<mark>&lt;\u0338</mark>b'],
+    ['mv אלף בית', 'mv <mark><bdi dir="rtl">אלף</bdi></mark> <mark><bdi dir="rtl">בית</bdi></mark>'],
+  ]) assert.equal(subject(t), html)
+  assert.equal(text(drawn('é', 'ü')).match(/can look like others/g).length, 1)
+  assert.doesNotMatch(c.crewPageHTML(role({ thread: [card()] }), false, now), /can look like others|<mark>/)
+})
+
+test('a quoted reason is set apart, so it cannot move its own quote marks', () => {
+  assert.match(c.crewPageHTML(role({ thread: [card({ reason: 'שלום' })] }), false, now), /says: “<bdi>שלום<\/bdi>”/)
 })
 
 test('a request the card cannot show exactly can be denied, and Allow once is off, saying why', () => {

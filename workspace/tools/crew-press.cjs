@@ -685,6 +685,42 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       check(`${width}: 300 spaces take more than one line`, drawn[1].box > drawn[1].line * 3, drawn[1].box)
       await context.close()
     })
+    // A long file: the question, the path and the answers are all in view, and the content scrolls.
+    const text = Array.from({ length: 90 }, (_, i) => `export const line${i} = ${i}\\n\n`).join('')
+    const file = { name: 'file_path', text: '/Users/me/marlotte/crates/marlotte-engine-api/src/ԁеѵ/binding.rs', mark: true }
+    const tall = {
+      write: { tool: 'Write', reason: undefined, fields: [file, { name: 'content', text }] },
+      edit: { tool: 'Edit', reason: undefined, fields: [file, { name: 'old_string', text }, { name: 'new_string', text }] },
+      command: { fields: [{ name: 'command', mark: true, text: 'mv אלף בית && cat /ԁеѵ/x a∖n a\u00a0b' }], reason: 'Привет, \\u{202E}שלום' },
+    }
+    for (const [width, height] of [[1440, 900], [390, 844]]) for (const [name, extra] of Object.entries(tall)) await part(`tall ${name} ${width}`, async () => {
+      const { page, context } = await open(browser, { width, height, wait: false,
+        crew: crewOf(arch({ status: 'waiting', busy: true, composer: 'busy', thread: [...long, card('waiting', extra)] })) })
+      await page.waitForSelector('nav li[data-crew-rail=architecture]', { state: 'attached' })
+      await visit(page)
+      await page.waitForTimeout(50)
+      const b = await bounds(page)
+      const got = await page.evaluate(() => {
+        const card = document.querySelector('[data-crew-card=waiting]'), r = el => el.getBoundingClientRect(), pres = [...card.querySelectorAll('pre')]
+        return { question: r(card.querySelector('[data-card-question]')).top, first: r(pres[0]).top, scrolls: pres.at(-1).scrollHeight > pres.at(-1).clientHeight + 1,
+          words: [...card.querySelectorAll('pre bdi')].map(x => r(x).left), marks: [...card.querySelectorAll('mark')].map(x => r(x).width) }
+      })
+      check(`${width} ${name}: the question, the first field and both answers are in view`, above(b) && got.question >= b.view && got.first >= b.view, { b, got })
+      check(`${width} ${name}: every marked character takes room`, got.marks.length > 0 && got.marks.every(w => w >= 4), got.marks)
+      if (name === 'command') check(`${width}: right-to-left names keep their order`, got.words.length === 2 && got.words[0] < got.words[1], got.words)
+      else {
+        check(`${width} ${name}: the content scrolls by itself`, got.scrolls, got)
+        const last = page.locator('[data-crew-card=waiting] pre').last()
+        await page.locator('[data-crew-behavior=deny]').focus()
+        await page.keyboard.press('Shift+Tab')
+        await page.keyboard.press('End')
+        await page.waitForTimeout(300)
+        check(`${width} ${name}: and by keyboard`, await last.evaluate(el => el.scrollTop > 0), await focused(page))
+        await last.evaluate(el => { el.scrollTop = 0 })
+      }
+      await shoot(page, `midnight-${width}-tall-${name}`)
+      await context.close()
+    })
     await part('Resized from 1440', async () => {
       const { page, context } = await open(browser, { crew: asking })
       await visit(page)

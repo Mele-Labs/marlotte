@@ -106,7 +106,7 @@ const write = (content, name = 'new.ts') => () => ({ tool: 'Write', input: { fil
 const exact = {
   'a one-line source correction': [edit("word = 'recieve'", "word = 'receive'"), { Replace: "word = 'recieve'", With: "word = 'receive'" }],
   'non-ASCII text': [edit("'recieve'", "'Grüße aus Zürich, 東京 🚢'"), { With: "'Grüße aus Zürich, 東京 🚢'" }],
-  'a non-ASCII path': [write('Olá\n', 'café-東京.md'), { 'New content': 'Olá\\n\n' }],
+  'a non-ASCII path': [write('Olá\n', 'café-東京.md'), { 'New content': 'Olá\\n\n' }, true],
   'a whole file': [write("export const greet = () => {\n\treturn '世界'\n}\n"), { 'New content': "export const greet = () => {\\n\n\\treturn '世界'\\n\n}\\n\n" }],
   'an empty file': [write(''), { 'New content': undefined }],
   'a deletion': [edit("export const greet = () => word\n", ''), { With: undefined }],
@@ -114,11 +114,11 @@ const exact = {
   'markup, entities and escapes as text': [write('<b>&amp;</b> "\\n" \\u{0430}'), { 'New content': '<b>&amp;</b> "\\\\n" \\\\u{0430}' }],
   'spaces at the end': [edit("'recieve'", "'receive'  "), { With: "'receive'\\x20\\x20" }],
   'right-to-left words in code': [edit("'recieve'", "role != 'א' && 1 < 2 || 'שלום עולם'"), { With: "role != 'א' && 1 < 2 || 'שלום עולם'" }],
-  'a letter that passes for another': [edit("'recieve'", '\u0430dmin'), { With: '\\u{0430}dmin' }],
-  'an accent spelled another way': [edit("'recieve'", "'cafe\u0301'"), { With: "'cafe\\u{0301}'" }],
+  'a path that passes for another': [write('x', '\u0430dmin\u2571b\u200b'), { File: () => at('\u0430dmin\u2571b\\u{200B}') }, true],
+  'Russian and Persian content': [edit("'recieve'", "'Привет می\u200cخواهم'"), { With: "'Привет می\u200cخواهم'" }],
   'marks that reorder or hide': [edit("'recieve'", "'a\u202eb\u200bc'"), { With: "'a\\u{202E}b\\u{200B}c'" }],
 }
-for (const [name, [make, expect]] of Object.entries(exact)) test('exact: ' + name, mac, async () => {
+for (const [name, [make, expect, marked = false]] of Object.entries(exact)) test('exact: ' + name, mac, async () => {
   fs.writeFileSync(at('greeting.ts'), SOURCE)
   const request = make(), { input } = request, target = input.file_path
   const { card, words, fields, buttons } = await ask(request)
@@ -130,8 +130,9 @@ for (const [name, [make, expect]] of Object.entries(exact)) test('exact: ' + nam
   assert.deepEqual(seen, Object.fromEntries(Object.entries(input).map(([k, v]) => [k, String(v)])))
   for (const [label, text] of Object.entries(expect)) {
     const f = fields.find(x => x.label === label || x.label === label + 'Empty')
-    assert.deepEqual([f?.text, f?.label], [text, text === undefined ? label + 'Empty' : label])
+    assert.deepEqual([f?.text, f?.label], [typeof text === 'function' ? text() : text, text === undefined ? label + 'Empty' : label])
   }
+  assert.equal(/can look like others/.test(words), marked)
 
   // Deny and Allow once, both on, for this card alone. Nothing is changed yet.
   assert.deepEqual(buttons, [{ words: 'Deny', behavior: 'deny', id: card.id, off: false }, { words: 'Allow once', behavior: 'allow', id: card.id, off: false }])

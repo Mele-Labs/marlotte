@@ -183,65 +183,44 @@ function control(reason, request) {
 // shows the fields in this order. Input the schema doesn't cover, a missing
 // required field, a value of another kind or a subject past SUBJECT makes the
 // request `unclear`: it shows what it can and can only be denied.
-//   text: shown exactly (see shown()); reason: the role's own words about the
-//   use, previewed and labelled as such; number, boolean: literal.
+//   text: a command, path or the like, shown exactly (see shown()), and marked
+//   if any of it is outside ASCII, since it could pass for something else;
+//   prose: file content or a prompt, shown exactly; reason: the role's own words
+//   about the use, previewed and labelled as such; number, boolean: literal.
 const SUBJECT = 4000
 const TOOLS = {
   Bash: { need: ['command'], has: { command: 'text', description: 'reason', timeout: 'number', run_in_background: 'boolean' } },
   Read: { need: ['file_path'], has: { file_path: 'text', offset: 'number', limit: 'number', pages: 'text' } },
-  Write: { need: ['file_path', 'content'], has: { file_path: 'text', content: 'text' } },
-  Edit: { need: ['file_path', 'old_string', 'new_string'], has: { file_path: 'text', old_string: 'text', new_string: 'text', replace_all: 'boolean' } },
+  Write: { need: ['file_path', 'content'], has: { file_path: 'text', content: 'prose' } },
+  Edit: { need: ['file_path', 'old_string', 'new_string'], has: { file_path: 'text', old_string: 'prose', new_string: 'prose', replace_all: 'boolean' } },
   NotebookEdit: { need: ['notebook_path', 'new_source'],
-    has: { notebook_path: 'text', cell_id: 'text', cell_type: 'text', edit_mode: 'text', new_source: 'text' } },
+    has: { notebook_path: 'text', cell_id: 'text', cell_type: 'text', edit_mode: 'text', new_source: 'prose' } },
   Glob: { need: ['pattern'], has: { pattern: 'text', path: 'text' } },
   Grep: { need: ['pattern'], has: { pattern: 'text', path: 'text', glob: 'text', type: 'text', output_mode: 'text',
     '-i': 'boolean', '-n': 'boolean', multiline: 'boolean', '-A': 'number', '-B': 'number', '-C': 'number',
     context: 'number', head_limit: 'number', offset: 'number' } },
   Skill: { need: ['skill'], has: { skill: 'text', args: 'text' } },
-  Task: { need: ['description', 'prompt'], has: { description: 'text', prompt: 'text', subagent_type: 'text' } },
+  Task: { need: ['description', 'prompt'], has: { description: 'prose', prompt: 'prose', subagent_type: 'text' } },
 }
 
-// A character that draws nothing, or could pass for another, is named by its
-// code point; so are controls. A backslash doubles, so no escape can be forged.
-// A line break shows as \n and still breaks the line; spaces that end the
-// text show as \x20, since nothing after them shows where they stop.
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Zs}\p{Co}\p{Cn}\p{Cs}\p{Default_Ignorable_Code_Point}\u2800]/u
-// Drawn as something else, or over the letter before: marks that go on any
-// letter, loose Hangul parts, letters styled as ASCII, and stand-ins for - / : . | !
-const PASSES = /[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f\u1160-\u11ff\ud7b0-\ud7ff\u{1d400}-\u{1d7ff}\ufb00-\ufb06\u2160-\u217f\u0251\u0261\u01c0\u01c3\u2010-\u2012\u2024\u2043\u2044\u2212\u2215\u2223\u2236\ua789]/u
-// Letters most fonts draw as a Latin one. They are ordinary in their own
-// script, so they are named only in a word that has a Latin letter, or none
-// that is plainly theirs. Common ones, not Unicode's whole confusables table.
-const TWINS = [
-  [/\p{Script=Cyrillic}/u, /[АВЕКМНОРСТУХЅІЈԌԚԜӀҮаеорсухѕіјһԁԛԝӏү]/u],
-  [/\p{Script=Greek}/u, /[ΑΒΕΖΗΙΚΜΝΟΡΤΥΧϹͿονϲϳ]/u],
-  [/\p{Script=Armenian}/u, /[ՕՍօոսց]/u],
-]
+// A character that draws nothing or reorders others is named by its code point; so
+// are controls, and any that this Unicode doesn't know. A backslash doubles, so no
+// name can be forged. A line break shows as \n and still breaks the line; spaces
+// that end the text show as \x20, since nothing after them shows where they stop.
+// Prose keeps one joiner between two characters it joins (Persian, emoji).
+const HIDDEN = '\\p{C}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}'
+const JOINED = `(?<=[^\\0-\\x7f${HIDDEN}])(?:\\ufe0f?[\\u200c\\u200d](?=[^\\0-\\x7f${HIDDEN}])|\\ufe0f)`
+const CODE = new RegExp(`[${HIDDEN}]`, 'gu'), PROSE = new RegExp(`(${JOINED})|[${HIDDEN}]`, 'gu')
+const SPELT = { '\n': '\\n\n', '\t': '\\t', '\r': '\\r' }
 const hex = (c, n) => c.toString(16).toUpperCase().padStart(n, '0')
-const named = ch => '\\u{' + hex(ch.codePointAt(0), 4) + '}'
-function twins(word) {
-  const letters = Array.from(word), latin = /\p{Script=Latin}/u.test(word)
-  const out = TWINS.filter(([script, twin]) => latin || !letters.some(ch => script.test(ch) && !twin.test(ch)))
-  return letters.map(ch => out.some(([, twin]) => twin.test(ch)))
+function named(ch) {
+  const c = ch.codePointAt(0)
+  return SPELT[ch] ?? (c < 0xa0 ? '\\x' + hex(c, 2) : '\\u{' + hex(c, 4) + '}')
 }
-function shown(s) {
-  let out = '', last = ''
-  const twin = s.split(/([\p{L}\p{M}\p{N}_]+)/u).flatMap((part, i) => i % 2 ? twins(part) : Array.from(part, () => false))
-  for (const [i, ch] of Array.from(s).entries()) {
-    const c = ch.codePointAt(0)
-    if (ch === '\\') out += '\\\\'
-    else if (ch === '\n') out += '\\n\n'
-    else if (ch === '\t') out += '\\t'
-    else if (ch === '\r') out += '\\r'
-    else if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) out += '\\x' + hex(c, 2)
-    // The last test: a character Unicode holds equal to another spelling, such
-    // as e and a loose accent for é, names the part that would hide in it.
-    else if (ch !== ' ' && (HIDDEN.test(ch) || PASSES.test(ch) || twin[i] || (last + ch).normalize('NFC') !== last.normalize('NFC') + ch)) out += named(ch)
-    else out += ch
-    last = ch
-  }
-  const tail = out.length - out.replace(/ +$/, '').length
-  return tail ? out.slice(0, -tail) + '\\x20'.repeat(tail) : out
+const prose = s => s.replace(PROSE, (ch, joined) => joined ?? named(ch))
+const shown = (s, kind) => {
+  const t = s.replaceAll('\\', '\\\\')
+  return (kind === 'prose' ? prose(t) : t.replace(CODE, named)).replace(/ +$/, x => '\\x20'.repeat(x.length))
 }
 
 function subject(tool, input) {
@@ -257,16 +236,17 @@ function subject(tool, input) {
     if (v === undefined) continue
     if (kind === 'reason') {
       if (typeof v !== 'string') unclear ??= 'type'
-      else if (v.trim()) reason = preview(v)
+      else if (v.trim()) reason = prose(preview(v))
       continue
     }
     if (kind === 'number' ? !(typeof v === 'number' && Number.isFinite(v)) : kind === 'boolean' ? typeof v !== 'boolean' : typeof v !== 'string') {
       unclear ??= 'type'
       continue
     }
-    if (kind !== 'text') { fields.push({ name: k, text: String(v) }); continue }
+    if (kind === 'number' || kind === 'boolean') { fields.push({ name: k, text: String(v) }); continue }
     const chars = Array.from(v)
-    const f = { name: k, text: shown(chars.slice(0, Math.max(left, 0)).join('')) }
+    const f = { name: k, text: shown(chars.slice(0, Math.max(left, 0)).join(''), kind) }
+    if (kind === 'text' && /[^\0-\x7f]/.test(v)) f.mark = true
     if (!chars.length) f.empty = true
     if (chars.length > left) { f.cut = true; unclear = 'long' }
     left -= chars.length
