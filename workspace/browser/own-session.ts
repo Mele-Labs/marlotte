@@ -1,7 +1,8 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import { ownBarHTML, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
 
-export function ownConversation(port: OwnPort, name: string, scroller: HTMLElement) {
+// On Home only its message box shows. `sent` opens the conversation around that box, and `leave` goes back.
+export function ownConversation(port: OwnPort, name: string, scroller: HTMLElement, sent: () => void, leave: () => void) {
   const el = document.createElement('article')
   el.dataset.own = name
   el.innerHTML = ownBoxHTML(name)
@@ -12,10 +13,11 @@ export function ownConversation(port: OwnPort, name: string, scroller: HTMLEleme
   const items = new Map<string, OwnItem>(), rows = new Map<string, HTMLElement>(), opened = new Set<string>()
   let page: OwnPage | undefined, images: string[] = [], pinned = true, reading = false, again = false
   const shown = () => el.isConnected && !el.closest('[hidden]')
+  const open = () => shown() && !!el.closest('.crew')
 
   // The page follows its newest line until the owner scrolls away from it.
-  scroller.addEventListener('scroll', () => { if (shown()) pinned = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 24 }, { passive: true })
-  const follow = () => { if (pinned && shown()) scroller.scrollTop = scroller.scrollHeight }
+  scroller.addEventListener('scroll', () => { if (open()) pinned = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 24 }, { passive: true })
+  const follow = () => { if (pinned && open()) scroller.scrollTop = scroller.scrollHeight }
 
   new ResizeObserver(follow).observe(scroller)
 
@@ -90,18 +92,20 @@ export function ownConversation(port: OwnPort, name: string, scroller: HTMLEleme
     return !!out && !!out.ok
   }
   async function send() {
-    const text = field.value, sent = images
-    if ((!text.trim() && !sent.length) || !page?.project) return
+    const text = field.value, pictured = images
+    if ((!text.trim() && !pictured.length) || !page?.project) return
     pinned = true
     field.value = ''
     images = []
     paintPictures()
     offer()
     controls()
+    const went = act({ action: 'send', text, images: pictured })
+    sent()
     // Words that didn't go come back, before anything typed since.
-    if (await act({ action: 'send', text, images: sent })) return
+    if (await went) return
     field.value = [text, field.value].filter(Boolean).join('\n')
-    images = [...sent, ...images]
+    images = [...pictured, ...images]
     paintPictures()
     controls()
   }
@@ -183,7 +187,7 @@ export function ownConversation(port: OwnPort, name: string, scroller: HTMLEleme
       if (ev.key === 'Tab' || (ev.key === 'Enter' && !ev.shiftKey && field.value.slice(from, field.selectionStart) !== found[at].value)) { ev.preventDefault(); return take() }
       if (ev.key === 'Escape') { ev.preventDefault(); found = []; return paintOffers() }
     }
-    if (ev.key === 'Escape' && busy()) { ev.preventDefault(); return void act({ action: 'stop' }) }
+    if (ev.key === 'Escape' && open()) { ev.preventDefault(); return busy() ? void act({ action: 'stop' }) : leave() }
     if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return
     ev.preventDefault()
     if (!ev.repeat) void send()
@@ -235,11 +239,14 @@ export function ownConversation(port: OwnPort, name: string, scroller: HTMLEleme
     if (['allow', 'always', 'deny'].includes(action) && id) return void act({ action: 'answer', id, behavior: action, message: row!.querySelector<HTMLInputElement>('[data-own-reason]')?.value })
     void act({ action }).then(() => { if (action === 'project') field.focus() })
   })
+  const wake = () => void port.act({ action: 'open', role: name }).catch(() => {})
+  // Read on Home, the session wakes when the owner goes to write.
+  field.addEventListener('focus', () => { if (!open()) wake() })
   port.changed(() => { if (shown()) void refresh() })
   return {
     el,
     // Shown: what changed while it was away is read, and the session is there to talk to.
-    async show() { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) },
-    write(text: string) { field.value = text; controls(); field.focus() },
+    async show() { await refresh(); follow(); wake() },
+    read: refresh,
   }
 }

@@ -1,8 +1,8 @@
 // The rail: a tree of the Ship's places and Voyages, one tab stop with a roving tabindex.
 import { icon } from '../design/ui'
 
-// The open Voyage's row, until the journal names it, and its one view.
-export const railOpen = () => '<span data-row>' + icon('voyage') + '<span>Voyage</span></span><ul role="group"></ul>'
+// The open Voyage's row, until the journal names it, and its first view.
+export const railOpen = () => '<span data-row>' + icon('voyage') + '<span>Voyage</span></span>'
 export const railOverview = () => icon('overview') + '<span>Overview</span>'
 
 // A group's name, and the button that adds to it.

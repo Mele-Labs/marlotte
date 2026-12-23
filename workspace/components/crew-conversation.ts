@@ -565,12 +565,15 @@ export function crewComposer(role: CrewRole, said = '', read?: Read): string {
 // Home's own lines for the crew: each role and the state the host reports, as a way into its
 // conversation. First mate stands apart from the rest; with no First mate, the line says why.
 export const firstMate = 'first-mate'
-const present = (r: CrewRole, before = '') => `<button type="button" id="home-crew-${e(r.name)}" data-home-role="${e(r.name)}">${before}`
-  + `<strong>${r.name === firstMate && r.status === 'nobody' && !r.providerBlocked && !r.messagingOnly ? 'Open ' : ''}${e(r.title)}</strong><span data-home-state>${working(r) ? activitySignal : roleMark(r)}<span>${e(inboxLabel(r) ?? heldSession(r) ?? activity(r) ?? (r.status === 'idle' ? 'Available' : r.status === 'nobody' ? 'Unstaffed' : crewGlyph(r.status).words))}</span></span></button>`
+const present = (r: CrewRole, before = '', after = '') => `<button type="button" id="home-crew-${e(r.name)}" data-home-role="${e(r.name)}">${before}`
+  + `<strong>${r.name === firstMate && r.status === 'nobody' && !r.providerBlocked && !r.messagingOnly ? 'Open ' : ''}${e(r.title)}</strong>${after && !working(r) ? after : `<span data-home-state>${working(r) ? activitySignal : roleMark(r)}<span>${e(inboxLabel(r) ?? heldSession(r) ?? activity(r) ?? (r.status === 'idle' ? 'Available' : r.status === 'nobody' ? 'Unstaffed' : crewGlyph(r.status).words))}</span></span>`}</button>`
 export function crewHomeMate(view: CrewView): string {
   const mate = view.roles.find(r => r.name === firstMate)
   // The large portrait stands beside this line, so the monogram shows only without it.
-  if (mate) return present(mate, monogram(mate.title, 'thread'))
+  // The last words of the conversation, which this opens again.
+  const last = mate?.thread.filter(i => i.kind === 'role' || i.kind === 'you').at(-1) as { kind: string; text: string } | undefined
+  const said = last?.text.replace(/[*`#]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 200)
+  if (mate) return present(mate, monogram(mate.title, 'thread'), said && `<span data-home-said>${last!.kind === 'you' ? 'You: ' : ''}${e(said)}</span>${icon('chev')}`)
   const why = view.state === 'loading' || noCrew(view) ? '' : crewRailEmpty(view) ?? (view.state === 'ready' ? 'No First mate yet' : '')
   return why ? `<p role="status">${e(why)}</p>` : ''
 }

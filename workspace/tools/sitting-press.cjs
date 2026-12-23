@@ -137,7 +137,7 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
     // colour, as the rail and Needs you do; the pressed states keep their own glyphs.
     for (const theme of ['fieldnotes', 'midnight']) await part(`${theme} Sitting list glyphs`, async () => {
       const { page, context } = await open(browser, { theme, journal: listed })
-      await page.locator('nav li[data-view=sitting]').click()
+      await page.locator('[data-voyage-views] [data-view=sitting]').click()
       await page.waitForSelector('[data-sitting-list]')
       const rows = await page.locator('[data-sitting-list] button').evaluateAll(bs => bs.map(b => {
         const svg = b.querySelector('svg'), probe = document.createElement('span')
@@ -199,7 +199,7 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
     // A press the host couldn't write down, or refused, stays where it is and says so.
     const push = (page, journal) => page.evaluate(j => { if (j) window.__press.journal = j; window.__press.fire() }, journal)
     const sent = page => page.evaluate(() => window.__press.sent.length)
-    const sitting = async page => { await page.locator('nav li[data-view=sitting]').click(); await page.waitForSelector('[data-sitting-card]') }
+    const sitting = async page => { await page.locator('[data-voyage-views] [data-view=sitting]').click(); await page.waitForSelector('[data-sitting-card]') }
     const card = page => page.locator('[data-sitting-card]').getAttribute('data-decision')
     const told = page => page.evaluate(() => { const a = document.activeElement; return a?.matches('[data-sitting-state]') && a.getClientRects().length ? a.textContent : 'focus: ' + (a?.id || a?.tagName) })
     const why = { 'not-saved': 'Not recorded. This Mac couldn’t save your answer. Try again.', false: 'Not recorded. Try again.', throw: 'Not recorded. Try again.' }
@@ -419,7 +419,7 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
       await noted(page)
       await page.waitForTimeout(1000)
       check('a note left behind: focus was on the card, so it moves on', await card(page) === 've_9', await card(page))
-      await page.locator('nav [data-view=overview]').click()
+      await page.locator('[data-voyage-views] [data-view=overview]').click()
       await page.locator('[data-settled] [data-open-sitting=ve_7] >> visible=true').click()
       check('a note left behind: the answered card still has it', await reads(page) === 'Keep', await reads(page))
       await context.close()
@@ -435,7 +435,7 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
     // It moves on only from the answered card. Anywhere else, focus stays and the outcome is said.
     for (const [where, go] of [
       ['its row in the list', page => page.locator('[data-choose=ve_7]').focus()],
-      ['the rail', page => page.locator('nav li[data-view=sitting]').focus()],
+      ['the rail', page => page.locator('[data-voyage-views] [data-view=sitting]').focus()],
       ['nothing', page => page.evaluate(() => document.activeElement.blur())],
     ]) for (const [name, now, words] of [
       ['recorded', answered({ state: 'recorded' }), 'Approve this plan? Recorded.'],

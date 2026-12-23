@@ -163,7 +163,7 @@ if (require.main === module) (async () => {
       check('the rail lists Missions with their Voyages, then the Ship\'s, then the rest', rows.join() === 'mission:example-alpha,alpha-two,mission:example-beta,beta-one,rail-voyages,ship-one,ship-two,rail-other,odd,bare', rows)
       const all = await page.evaluate(() => [...document.querySelectorAll('nav [role=tree] li')].map(x => x.dataset.slug).filter(Boolean))
       check('no Voyage is listed twice', new Set(all).size === all.length && !all.includes('alpha-one'), all)
-      check('the shown Voyage sits open in its own Mission; the other Mission is folded', (await page.locator('#rail-mission-example-alpha [data-view=overview]').isVisible()) && (await folded(page, 'example-beta')) === 'false' && !(await page.locator('#rail-voyage-beta-one').isVisible()))
+      check('the shown Voyage sits open in its own Mission; the other Mission is folded', (await page.locator('#rail-mission-example-alpha [data-journey-row]').isVisible()) && (await folded(page, 'example-beta')) === 'false' && !(await page.locator('#rail-voyage-beta-one').isVisible()))
       await page.locator('#rail-mission-example-beta [data-rail-fold]').click()
       check('the chevron unfolds a Mission in place', (await page.locator('#rail-voyage-beta-one').isVisible()) && await page.locator('[data-home-brief]').isVisible())
       await change(page, { ...rich, read: '2026-12-16T21:31:00Z' }); await page.waitForTimeout(150)
@@ -450,7 +450,7 @@ if (require.main === module) (async () => {
         earlier: [{ title: 'Retired example step', retired: true, assignment: retired }] })
       const now = await page.locator('[data-view=step][data-journal]').innerText()
       check('a check from before the outcome changed cannot close the new one', now.includes('Assigned before this step changed') && now.includes('Reported done') && !now.includes('Verified by'))
-      await page.locator('nav [data-view=review]').click()
+      await page.locator('[data-voyage-views] [data-view=review]').click()
       await page.waitForSelector('[data-review=ve_9]')
       for (const theme of ['midnight', 'fieldnotes']) {
         await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
@@ -461,7 +461,7 @@ if (require.main === module) (async () => {
       // Evidence the record can't tie to the step now, and a pass outweighed by other work's failure.
       for (const [name, extra, line] of [['unknown', { unknown: true }, 'Evidence may be out of date'],
         ['other-failure', { failed: { level: 'recorded', by: 'reviewer', agent: true, at: proof.at, ranBy: 'reviewer', other: true } }, 'Another assignment failed verification']]) {
-        await page.locator('nav [data-view=overview]').click()
+        await page.locator('[data-voyage-views] [data-view=overview]').click()
         await change(page, { ...journal, revision: 5, steps: [{ ...journal.steps[0], assignment: { ...step.assignment, ...extra, checks: [pass] } }] })
         await page.locator('[data-plan] [data-open-step=d2]').click()
         await until(page, 'step-title')
@@ -474,7 +474,7 @@ if (require.main === module) (async () => {
       }
       // The step is assigned again while the first assignment's handback, checked, still waits.
       const again = { ...going.assignment, entry: 've_10', step: 'd2', holder: { role: 'second-role', provider: 'claude' } }
-      await page.locator('nav [data-view=overview]').click()
+      await page.locator('[data-voyage-views] [data-view=overview]').click()
       await change(page, { ...journal, revision: 6, steps: [{ ...journal.steps[0], assignment: again }],
         earlier: [{ title: 'Example step', step: 'd2', retired: false, assignment: { ...step.assignment, checks: [pass] } }] })
       const listed = page.locator('[data-needs] [data-open-handback=ve_3]')
@@ -562,7 +562,7 @@ if (require.main === module) (async () => {
       const plain = showing(mixed, 'alpha-one', { decisions: [], steps: [task] })
       const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal: { ...plain, localChange: marked(single) } })
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
-      await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+      await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       check(at_ + 'the Voyage keeps its short status line', (await texts(page, '[data-current-work] [data-local-change]')).join() === 'Private copy needs review')
       await page.locator('[data-current-work] [data-open-step=r2]').click(); await until(page, 'step-title')
       const line = async () => (await texts(page, '[data-repeat-syntax] > [role=status]')).join()
@@ -1273,7 +1273,7 @@ if (require.main === module) (async () => {
       const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal: short })
       const toOverview = async () => {
         if (width < 1024) await page.locator('[data-rail-toggle]').click()
-        await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+        await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       }
       const one = async sel => (await texts(page, sel)).join(' | ')
       const reasonless = async name => {
@@ -1383,7 +1383,7 @@ if (require.main === module) (async () => {
       const { page, context } = await open(browser, { width, height: phone ? 844 : 900, theme: phone ? 'midnight' : 'fieldnotes', journal: plan })
       const toOverview = async () => {
         if (width < 1024) await page.locator('[data-rail-toggle]').click()
-        await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+        await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       }
       const tally = () => texts(page, '[data-plan] > [data-plan-status] > li')
       const shows = sel => page.locator(sel + ' >> visible=true').count()
@@ -1517,7 +1517,7 @@ if (require.main === module) (async () => {
       const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal: brief })
       const toOverview = async () => {
         if (width < 1024) await page.locator('[data-rail-toggle]').click()
-        await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+        await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       }
       const before = (a, b) => page.evaluate(([a, b]) => { const x = document.querySelector(a), y = document.querySelector(b)
         return !!x && !!y && !!(x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING) }, [a, b])
@@ -1604,7 +1604,7 @@ if (require.main === module) (async () => {
       check(at_ + 'a proposal takes only the calm line off Home', !homeWith.includes(calm) && calm + homeWith === await homeText(), [homeWith, await homeText()])
       await change(page, journal)
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
-      await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+      await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       const link = page.locator('[data-current-work] [data-review-changes][data-open-step=p2]')
       await link.waitFor()
       check(at_ + 'the link names the review and the three files', (await link.innerText()).replace(/\s+/g, ' ').trim() === 'Review changes · 3 proposed files')
@@ -1627,7 +1627,7 @@ if (require.main === module) (async () => {
 
       // Back on the overview, a real request stays first and Needs you keeps its guidance.
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
-      await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+      await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       await change(page, { ...journal, decisions: [ask], read: '2026-12-16T21:32:00Z' }); await page.locator('li[data-need=ve_7]').waitFor()
       check(at_ + 'a real request is still listed with the link', (await texts(page, '#journal-waiting')).join().includes('Needs you') && await link.count() === 1)
       // Stale or untrusted: no link, and the usual overview returns.
@@ -1664,7 +1664,7 @@ if (require.main === module) (async () => {
       await change(page, journal)
       const toOverview = async () => {
         if (width < 1024) await page.locator('[data-rail-toggle]').click()
-        await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+        await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       }
       await toOverview()
       const link = page.locator('[data-current-work] [data-view-checks][data-open-step=c2]')
@@ -1733,7 +1733,7 @@ if (require.main === module) (async () => {
       const journal = showing(mixed, 'alpha-one', { decisions: [], steps: [going], crewReview })
       const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
-      await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+      await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       const thread = page.locator('[data-review-thread]')
       await thread.waitFor()
       const titles = await texts(page, '[data-review-thread] > [data-review-line] > div > strong, [data-review-thread] > [role=group] > [data-review-line] > div > strong')
@@ -1785,7 +1785,7 @@ if (require.main === module) (async () => {
       const journal = showing(mixed, 'alpha-one', { decisions: [], workKey: 'quiz-work', crewReview })
       const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
-      await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+      await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       const thread = page.locator('[data-review-thread]')
       await thread.waitFor()
       const history = n => thread.locator('details[data-review-history] > summary').nth(n)
@@ -1907,7 +1907,7 @@ if (require.main === module) (async () => {
       await field.fill('Ship only')
       await field.press('Enter')
       await page.waitForFunction(() => !!window.finishSend)
-      await page.locator('nav [data-view=overview]').click()
+      await page.locator('[data-voyage-views] [data-view=overview]').click()
       check('draft survives the round trip', await inline.inputValue() === 'Keep this')
       await inline.fill('New draft')
       await page.evaluate(() => { window.finishSend(); window.__press.defer = false; window.__press.acts.length = 0 })
@@ -1933,7 +1933,7 @@ if (require.main === module) (async () => {
       await page.setViewportSize({width:390,height:844})
       await shoot(page,'work-changed')
       await page.setViewportSize({width:1280,height:900})
-      await page.locator('nav [data-view=overview]').click()
+      await page.locator('[data-voyage-views] [data-view=overview]').click()
       await inline.waitFor()
       await inline.fill('New draft')
       await page.evaluate(v => window.__press.setCrew(v), { state: 'ready', roles: [{ ...mate, conversation: 3 }] })
@@ -2210,7 +2210,7 @@ if (require.main === module) (async () => {
       check('a handback still opens in its step', (await page.locator('#voyage-mission').count()) === 0)
       // A half-written answer outlives a trip to the Mission and to Home.
       await page.locator('[data-place=home] >> visible=true').click(); await atHome(page)
-      const sitting = page.locator('nav [data-view=sitting] >> visible=true').first()
+      const sitting = page.locator('[data-voyage-views] [data-view=sitting] >> visible=true').first()
       await sitting.click(); await page.waitForSelector('[data-view=sitting] [data-answer] >> visible=true')
       const field = page.locator('[data-answer] :is(textarea, input[type=text]) >> visible=true').first()
       await field.fill('Half an answer')
@@ -2646,7 +2646,7 @@ if (require.main === module) (async () => {
       const quiet = async () => { const p = await pressed(page); return !p.sent.length && !p.acts.length }
       const toOverview = async () => {
         if (width < 1024) await page.locator('[data-rail-toggle]').click()
-        await page.locator('#rail-mission-example-alpha [data-view=overview]').click()
+        await page.locator('#rail-mission-example-alpha [data-journey-row]').click()
         await page.locator('li[data-need=ve_7]').waitFor()
       }
       const fits = name => page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth,
@@ -2920,7 +2920,7 @@ if (require.main === module) (async () => {
       // Remembered once: the Overview's own link starts as drawn.
       await readThenInspect()
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
-      await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await thread.waitFor()
+      await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await thread.waitFor()
       check(`the Overview link isn't Back, nothing reopened ${at}`, (await opened()) === 'false,false,false', await opened())
 
       // Changed while in the step, even when changed back before Back: forgotten each time.
