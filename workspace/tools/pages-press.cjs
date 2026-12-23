@@ -376,6 +376,40 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await paste(2, 9, 9, ('é'.repeat(400) + '\n').repeat(100))
       check('too much text is refused by its size, not its letters', await s.told('Nothing was pasted.') && await kinds() === whole)
       await keys.type('!'); check('the next edit clears that', await s.told('Draft on this Mac') && !(await s.pane.locator('[role=status]').innerText()).includes('pasted'))
+      
+
+      // The real tick box, then the next act straight away: nothing is drawn again between them.
+      s.engine.write('Ticks', '- [ ] Oil', '- [x] Tar', '## Tides'); await s.list(); await s.pane.locator('[data-page]', { hasText: 'Ticks' }).click(); await s.block.first().waitFor()
+      const boxes = s.pane.locator('[data-page-block] input[type=checkbox]'), start = await kinds()
+      for (const [did, n, word] of [['ticked', 0, 'Oil'], ['unticked', 1, 'Tar']]) {
+        const own = did === 'ticked' ? '✓' : '', page = rows => 'Oil' === word ? rows + '|To-do✓:Tar|Heading:Tides' : 'To-do:Oil|' + rows + '|Heading:Tides'
+        const [a, b, c] = word, line = (text, tick = '') => 'To-do' + tick + ':' + text
+        const enter = async (from, to) => { await s.block.nth(n).evaluate((x, [from, to]) => { x.focus(); x.setSelectionRange(from, to) }, [from, to]); await keys.press('Enter') }
+        for (const [where, act, want, caret] of [
+          ['a paste at the start', () => paste(n, 0, 0, 'x\ny'), [line('x'), line('y' + word, own)], [1, 1]],
+          ['a paste in the middle', () => paste(n, 1, 1, 'x\ny'), [line(a + 'x', own), line('y' + b + c, own)], [1, 1]],
+          ['a paste at the end', () => paste(n, 3, 3, 'x\ny'), [line(word + 'x', own), line('y')], [1, 1]],
+          ['a paste over its middle', () => paste(n, 1, 2, 'x\ny'), [line(a + 'x', own), line('y' + c, own)], [1, 1]],
+          ['a paste over all of it', () => paste(n, 0, 3, 'x\ny'), [line('x'), line('y')], [1, 1]],
+          ['Enter at the start', () => enter(0, 0), [line(''), line(word, own)], [1, 0]],
+          ['Enter over its start', () => enter(0, 1), [line(''), line(b + c, own)], [1, 0]],
+          ['Enter in the middle', () => enter(1, 1), [line(a, own), line(b + c)], [1, 0]],
+          ['Enter at the end', () => enter(3, 3), [line(word, own), line('')], [1, 0]],
+        ]) {
+          const name = `a to-do just ${did}, then ${where}`
+          await boxes.nth(n).click(); await act(); await is(name, page(want.join('|')))
+          const spot = `To-do ${n + 1 + caret[0]},${caret[1]},${caret[1]}`; check(name + ', with the caret', await at() === spot, [spot, await at()])
+          await keys.press('Meta+z'); await is(name + ': one undo leaves the tick', page(line(word, own)))
+          await keys.press('Shift+Meta+z'); await is(name + ': one redo', page(want.join('|')))
+          await keys.press('Meta+z'); await keys.press('Meta+z'); await is(name + ': and the tick is its own step', start)
+        }
+      }
+      const key = i => s.pane.locator('[data-page-block]').nth(i).getAttribute('data-page-block'), was2 = await key(1), was3 = await key(2)
+      await s.block.nth(1).evaluate(x => { x.focus(); x.setSelectionRange(0, 0) }); await keys.press('Enter')
+      check('Enter at the start of a to-do keeps its identity with its text', await key(2) === was2); await keys.press('Meta+z')
+      await s.block.nth(2).evaluate(x => { x.focus(); x.setSelectionRange(0, 0) }); await keys.press('Enter')
+      await is('Enter at the start of a heading puts an empty paragraph above it', 'To-do:Oil|To-do✓:Tar|Paragraph:|Heading:Tides'); check('and it keeps its identity', await key(3) === was3)
+      await keys.press('Meta+z'); await is('in one step', start)
       await s.close()
     })
 
