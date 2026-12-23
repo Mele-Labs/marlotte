@@ -1645,7 +1645,7 @@ export function reviewHTML(v: JournalView | null): string {
   return `<section class="journey" data-journal="ready" data-view="review" tabindex="-1" aria-labelledby="review-title">
     <h1 id="review-title" class="visually-hidden" tabindex="-1">Review</h1>
     ${lostLine(v)}
-    ${cards.length ? '<div data-reviews>' + cards.join('') + '</div>' : '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>' + askPlan(v)}
+    ${cards.length ? '<div data-reviews>' + cards.join('') + '</div>' : '<p class="journey-note" data-no-evidence>' + (v.steps.length ? 'No evidence recorded yet.' : 'No plan recorded.') + '</p>' + askPlan(v)}
   </section>`
 }
 

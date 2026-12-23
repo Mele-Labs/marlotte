@@ -2537,7 +2537,7 @@ if (require.main === module) (async () => {
       await shoot(page, `ask-plan-${width}`)
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
       await page.locator('#rail-mission-example-alpha [data-view=review]').click(); await page.locator('[data-journal][data-view=review]').waitFor()
-      check(`and so does its empty Review ${at}`, await ask.count() === 1, await ask.count())
+      check(`and so does its empty Review, which says there is no plan ${at}`, await ask.count() === 1 && (await page.locator('[data-no-evidence]').innerText()) === 'No plan recorded.', await ask.count())
       await shoot(page, `ask-plan-review-${width}`)
       await ask.click(); await talking(page)
       const said = await conversation(page)
