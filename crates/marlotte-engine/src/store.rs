@@ -994,10 +994,22 @@ fn back_up(conn: &Connection, path: &Path, version: u32) -> Result<PathBuf, Engi
             Ok(()) => Ok(copy),
             Err(e) => Err(refuse(format!(
                 "its backup {} no longer checks out ({e}). It is kept as it is. To back the store up again, move that \
-                 file out of the folder and keep it, then run this again.",
+                 file out of the folder and keep it, with any file whose name is the same plus -journal, -wal or -shm. \
+                 Then run this again.",
                 copy.display()
             ))),
         };
+    }
+    // SQLite would replay a journal left beside a moved backup into the new copy that takes its name.
+    for kind in ["journal", "wal"] {
+        let stray = dir.join(format!("fleet-schema{version}-{name}.sqlite-{kind}"));
+        if stray.symlink_metadata().is_ok() {
+            return Err(refuse(format!(
+                "{} was left by a backup that is gone, and would damage a new one. It is kept as it is. Move it out of \
+                 the folder and keep it, then run this again.",
+                stray.display()
+            )));
+        }
     }
     let made = (|| -> Result<(), String> {
         DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|e| e.to_string())?;
@@ -1462,6 +1474,18 @@ mod tests {
         // What the message says to do.
         let aside = dir.path().join("aside.sqlite");
         std::fs::rename(&copy, &aside).unwrap();
+        for kind in ["wal", "shm"] {
+            let _ = std::fs::remove_file(copy.with_extension(format!("sqlite-{kind}")));
+        }
+        // A journal left behind would be replayed into the new copy.
+        let journal = copy.with_extension("sqlite-journal");
+        std::fs::write(&journal, "the old copy's").unwrap();
+        let error = migrating(&path).unwrap_err();
+        assert!(error.message.contains("sqlite-journal was left by a backup that is gone"), "{}", error.message);
+        assert_eq!(std::fs::read(&journal).unwrap(), b"the old copy's");
+        assert!(!copy.exists());
+        assert_eq!(version_of(&path), 1);
+        std::fs::rename(&journal, dir.path().join("aside.sqlite-journal")).unwrap();
         migrating(&path).unwrap();
         assert_eq!(version_of(&path), LATEST);
         assert_eq!(std::fs::read(&aside).unwrap(), broken);

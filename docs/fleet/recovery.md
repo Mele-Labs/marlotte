@@ -281,7 +281,7 @@ Keep `fleet.sqlite-wal` and `fleet.sqlite-shm` beside the set-aside store, and o
 The Engine, or `marlotte-fleetd upgrade`, can refuse with `its backup <path> no longer checks out`. A file with that backup's name is damaged or incomplete. Your store was not changed, and neither was the file. An older build that was stopped while it copied the store could leave one.
 
 1. Stop the Engine, if it runs ([step 2](#2-stop-the-engine)).
-2. Move the file the message names out of `backups/`, to a folder where you will keep it. Do not delete it, and do not use it to restore: it is not a good copy.
+2. Move the file the message names out of `backups/`, to a folder where you will keep it. Move with it any file whose name is the same plus `-journal`, `-wal` or `-shm`: a journal left behind would damage the new backup, so the Engine refuses while one is there. Do not delete it, and do not use it to restore: it is not a good copy.
 3. Start the Engine, or run `upgrade`, again. It checks the store and makes a new backup before it migrates. If it says the store itself fails its integrity check, stop there and keep both files.
 
 A file in `backups/` whose name ends in `.sqlite.partial` is a copy that was stopped before it was finished and checked. It is never a backup. The next run replaces the one it would have written itself. A `.sqlite.partial-journal` beside it belongs to it. Any other stays, blocks nothing, and can be deleted while no Engine or upgrade is running.
