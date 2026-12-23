@@ -1569,6 +1569,14 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       }
       await s.close()
     })
+    // Keeping the sidebar's width once wrote the search shortcut over the first block.
+    await part('sidebar width', async () => {
+      const engine = pagesEngine(), id = engine.write('Rota', 'Ana'), s = await visit({ engine })
+      await s.list(); await s.pane.locator(`[data-page="${id}"]`).click(); await s.told('Saved')
+      await s.page.locator('[data-rail-edge]').focus(); await s.page.keyboard.press('ArrowRight'); await s.page.waitForTimeout(300)
+      check('a new sidebar width leaves the text alone', (await s.block.allTextContents()).join('|') === 'Ana', await s.block.allTextContents()); await s.close()
+    })
+
     await part('bullets from another app', async () => {
       const s = await visit(); await s.list(); await s.pane.locator('[data-new-page]').click(); await s.title.fill('Stores'); await s.block.first().click()
       await s.paste('Stores\n• Rope\n\t•\tLamp oil\n•Wicks\n•\u00a0Tar\na • b'); check('lines that start with “•” are bullets', await s.kinds() === 'Paragraph:Stores|Bullet:Rope|Bullet:Lamp oil|Bullet:Wicks|Bullet:Tar|Paragraph:a • b', await s.kinds())
