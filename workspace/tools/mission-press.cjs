@@ -67,17 +67,18 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       let api
       new Function('require', 'process', preload)(() => ({
         contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'offlineVoyage') api = value } },
-        ipcRenderer: { invoke: (channel, r, ...more) => channel === 'crew-read' ? window.readDialogueView() : channel === 'journal-recheck' ? Promise.resolve(window.repeatTicket = r) : channel === 'crew-act' ? host.act(r) : pages && channel.startsWith('pages-') ? window.pagesHost(channel.slice(6), r, ...more) : Promise.reject(Error(channel)), on() {}, removeListener() {}, send() {} },
+        ipcRenderer: { invoke: (channel, r, ...more) => channel === 'crew-read' ? window.readDialogueView() : channel === 'journal-recheck' ? Promise.resolve(window.repeatTicket = r) : channel === 'crew-act' ? host.act(r) : pages && channel.startsWith('pages-') ? window.pagesHost(channel.slice(6), r, ...more) : Promise.reject(Error(channel)), on: (name, fn) => { (window.__heard[name] ??= []).push(fn) }, removeListener() {}, send() {} },
       }), { argv: ['--operator-view', '--journal-view', ...(pages ? ['--pages'] : [])] })
       if (pages) window.offlineVoyage.pages = api.pages
       window.offlineVoyage.recheck = api.recheck
       return { ...host, act: api.crew.act, ...(window.readDialogueView ? { read: api.crew.read } : {}) }
     }
+    window.__heard = {}
     const listeners = {}, sub = k => fn => { (listeners[k] ??= []).push(fn); return () => {} }
     const blank = { text: '', start: 0, end: 0 }
     let profile = { schema: 1, revision: 0, application: {}, device: {} }
     let draft = { schema: 1, revision: 0, place: 'home', home: { text: 'An example private note.', start: 0, end: 0 }, conversations: blank }
-    const p = window.__press = { journal, chosen: [], sent: [], errors: [], crew: view, acts: [], menu: id => listeners.menu?.forEach(f => f(id)), setArt: on => { profile = { ...profile, revision: profile.revision + 1, application: { theme, art: on } }; listeners.changed?.forEach(f => f(structuredClone(profile))) }, setCrew: next => { p.crew = next; listeners.crew?.forEach(f => f()) }, change: next => { p.journal = next; listeners['voyage-changed']?.forEach(f => f()) } }
+    const p = window.__press = { journal, chosen: [], sent: [], errors: [], crew: view, acts: [], menu: id => { window.__heard.menu?.forEach(f => f(null, id)); listeners.menu?.forEach(f => f(id)) }, setArt: on => { profile = { ...profile, revision: profile.revision + 1, application: { theme, art: on } }; listeners.changed?.forEach(f => f(structuredClone(profile))) }, setCrew: next => { p.crew = next; listeners.crew?.forEach(f => f()) }, change: next => { p.journal = next; listeners['voyage-changed']?.forEach(f => f()) } }
     window.addEventListener('error', e => p.errors.push(e.message))
     window.addEventListener('unhandledrejection', e => p.errors.push(String(e.reason)))
     window.development = {

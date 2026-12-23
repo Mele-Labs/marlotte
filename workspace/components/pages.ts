@@ -37,7 +37,7 @@ export const replaced = (shown: PageVersion, now: PageVersion) =>
 export const unread = (state: PageTrouble) => state === 'refused' ? 'The Engine couldn’t show the saved version.' : trouble[state]
 
 // A draft still being written or saved, which the list on disk may not have yet.
-export type HeldDraft = { id: string; page: string | null; title: string; note: string; pending: boolean }
+export type HeldDraft = { id: string; page: string | null; title: string; note?: string; pending: boolean; trouble?: boolean }
 export type ListRow = { title: string; page?: string; draft?: string; at: number
   // Text only this Mac has, and what the owner should know about it when that isn't all.
   unsaved?: boolean; note?: string }
@@ -47,7 +47,7 @@ export function pageRows(list: PageList, held: HeldDraft[]): ListRow[] {
   const unsure = (page: string | null) => 'Not confirmed as saved' + (page || !list.pages?.length ? ''
     : '. It may also be listed as a saved Page. Trying again won’t make a second copy.')
   const drafts: ListRow[] = [
-    ...held.map(h => ({ title: h.title, note: h.pending ? unsure(h.page) : h.note, unsaved: true, draft: h.id, page: h.page ?? undefined, at: clock.now().getTime() })),
+    ...held.map(h => ({ title: h.title, note: h.pending ? unsure(h.page) : h.note, unsaved: !!h.trouble || h.pending, draft: h.id, page: h.page ?? undefined, at: clock.now().getTime() })),
     ...list.drafts.filter(d => !here.has(d.id)).map(d => ({ title: d.title, draft: d.id, page: d.page ?? undefined, at: d.at, unsaved: true,
       note: d.pending ? unsure(d.page) : d.conflict ? 'Two versions to choose from' : undefined })),
   ]
@@ -96,8 +96,8 @@ export function listTold(list: PageList | undefined, rows: number): string[] {
 }
 
 // Home's Pages: the latest few, after the work.
-export function homePagesHTML(list: PageList | undefined): string {
-  const rows = pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, []).slice(0, 5)
+export function homePagesHTML(list: PageList | undefined, all: ListRow[]): string {
+  const rows = all.slice(0, 6)
   const told = listTold(list, rows.length).join(' ')
   return `<div data-home-head><h2 id="home-pages">Pages</h2><button type="button" id="home-new-page" data-new-page>${icon('plus')}<span>New Page</span></button></div>`
     + (told ? `<p role="status">${told}</p>` : '') + (rows.length ? `<ul data-page-list>${pageRowsHTML(rows)}</ul>` : '')

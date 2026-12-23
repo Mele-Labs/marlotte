@@ -20,6 +20,7 @@ export {
   changeBlock,
   editPage,
   insertBlock,
+  moveBlock,
   newPage,
   removeBlock,
   renamePage,
@@ -49,6 +50,8 @@ export type PageSaid = {
   version?: PageVersion
   keys?: string[]
   current?: PageVersion
+  // An automatic save asked for too soon: how long until one may go, in milliseconds.
+  wait?: number
 }
 export type PageUnread = { state: PageTrouble; code?: string }
 export type PageFound = { state: 'ok'; version: PageVersion } | PageUnread
@@ -60,6 +63,7 @@ export type PagesPort = {
   // `agreed` is the revision the owner was asked about, or true to discard whatever the Engine has.
   discard(id: string, agreed?: number | true): Promise<{ state: 'dropped'; version?: PageVersion } | { state: 'earlier'; version: PageVersion } | { state: 'held' | 'failed' } | PageUnread>
   useSaved(draft: PageDraft): Promise<{ state: 'ok' | 'earlier'; version: PageVersion } | { state: 'failed' } | PageUnread>
+  // Without a press of Save, only words the owner has just written go out. Others are `unsent`.
   save(draft: PageDraft, mine?: boolean): Promise<PageSaid>
 }
 

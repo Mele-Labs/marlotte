@@ -1,5 +1,5 @@
 import type { PageList, PagesPort } from '../application/page-editor'
-import { pageName, pageRows, RAIL_PAGES, railPageHTML, type ListRow } from '../components/pages'
+import { pageName, pageRows, RAIL_PAGES, railPageHTML, type HeldDraft, type ListRow } from '../components/pages'
 import { railHead, rove } from '../components/rail'
 
 // The Ship's Pages as listed now, read once for the sidebar, Home and the palette. `port` is the
@@ -25,7 +25,10 @@ export function pageStore(host: PagesPort) {
   const port: PagesPort = { ...host, discard: then(host.discard), useSaved: then(host.useSaved), save: then(host.save),
     keep: then(host.keep, draft => titles.get(draft.id) !== draft.title && !!titles.set(draft.id, draft.title)) }
   window.addEventListener('focus', () => void refresh())
-  return { port, refresh, now: () => list, rows: (): ListRow[] => pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, []),
+  // What the editor still holds, which knows best how its own Pages stand.
+  let held: () => HeldDraft[] = () => []
+  return { port, refresh, rows: (): ListRow[] => pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, held()),
+    hold(from: () => HeldDraft[]) { held = from },
     listen(tell: (list: PageList) => void) { told.add(tell); if (list) tell(list) } }
 }
 
