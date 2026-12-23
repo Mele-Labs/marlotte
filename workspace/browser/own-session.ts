@@ -4,7 +4,8 @@ import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTM
 // The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
 // `place` moves it there. The host gives it a height and nothing else: what was said scrolls inside,
 // and the message box stays at the foot. In the `box` view only the message box shows, until something
-// is sent; then what was said takes the space above it and `started` tells the host.
+// is sent; then what was said takes the space above it and `then` tells the host. In the `beside` view it
+// stands next to what the owner has open, and `then` closes it.
 export function ownConversation(port: OwnPort, name: string) {
   const el = document.createElement('article')
   el.dataset.own = name
@@ -14,9 +15,10 @@ export function ownConversation(port: OwnPort, name: string) {
     picks = get('[data-own-picks]'), offers = get('[data-own-offers]'), pictures = get('[data-own-pictures]'), feedback = get('[data-own-feedback]'),
     sendButton = get<HTMLButtonElement>('[data-own-act=send]'), stopButton = get<HTMLButtonElement>('[data-own-act=stop]')
   const items = new Map<string, OwnItem>(), rows = new Map<string, HTMLElement>(), opened = new Set<string>()
-  let started: (() => void) | undefined
+  let then: (() => void) | undefined
   const scroller = get('[data-own-scroll]'), tag = get('[data-own-about]')
-  let page: OwnPage | undefined, about: OwnAbout | undefined, last = 0, images: Array<{ src: string; name: string }> = [], pinned = true, reading = false, again = false
+  // `about` was given with the words. `open` is what stands beside the conversation, until the owner removes it.
+  let page: OwnPage | undefined, about: OwnAbout | undefined, open: OwnAbout | undefined, removed = '', last = 0, images: Array<{ src: string; name: string }> = [], pinned = true, reading = false, again = false
   const shown = () => el.isConnected && !el.closest('[hidden]')
 
   // The page follows its newest line until the owner scrolls away from it.
@@ -75,7 +77,7 @@ export function ownConversation(port: OwnPort, name: string) {
           if (row === at) at = at.nextElementSibling
           else thread.insertBefore(row, at)
         }
-        put(head, ownHeadHTML(next))
+        put(head, ownHeadHTML(next, el.dataset.view === 'beside'))
         const words = ownNoticeHTML(next)
         put(notice, words)
         notice.hidden = !words
@@ -147,10 +149,10 @@ export function ownConversation(port: OwnPort, name: string) {
     // Sending is reason enough to ask where. The words wait in the box.
     if (!page.project && !await act({ action: 'project' })) return
     // What it is about stays with the words until they have gone.
-    const text = going = field.value, sent = images, beside = about
+    const text = going = field.value, sent = images, beside = about = tagged()
     pinned = true
     last = 0
-    if (el.dataset.view === 'box') { el.dataset.view = 'whole'; started?.() }
+    if (el.dataset.view === 'box') { el.dataset.view = 'whole'; then?.() }
     field.value = ''
     images = []
     paintPictures()
@@ -283,7 +285,11 @@ export function ownConversation(port: OwnPort, name: string) {
 
   // Its own keys and presses: the crew page around it has others for the same names.
   el.addEventListener('keydown', ev => {
+    // The window's own: this conversation, and the sidebar.
+    if (ev.metaKey && ['j', '\\'].includes(ev.key.toLowerCase())) return
     ev.stopPropagation()
+    // Beside a Page, Escape puts the conversation away and leaves the work going.
+    if (ev.key === 'Escape' && el.dataset.view === 'beside' && !found.length && !ev.isComposing) { ev.preventDefault(); return then?.() }
     if (ev.target instanceof HTMLInputElement && ev.key === 'Enter' && ev.target.matches('[data-own-reason]')) {
       ev.preventDefault()
       const id = ev.target.closest<HTMLElement>('[data-id]')?.dataset.id, message = ev.target.value
@@ -330,7 +336,8 @@ export function ownConversation(port: OwnPort, name: string) {
     const b = target.closest<HTMLButtonElement>('button[data-own-act]:enabled')
     if (!b) return
     const action = b.dataset.ownAct!, id = row?.dataset.id
-    if (action === 'about') { say(undefined); return field.focus() }
+    if (action === 'about') { removed = open ? key(open) : ''; say(undefined); return field.focus() }
+    if (action === 'leave') return then?.()
     if (action === 'send') return void send()
     if (action === 'answers' && id) {
       const i = items.get(id), answers: Record<string, string> = {}
@@ -348,16 +355,26 @@ export function ownConversation(port: OwnPort, name: string) {
   })
   port.changed(() => { if (shown()) void refresh() })
   const show = async () => { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) }
-  function say(next?: OwnAbout) { about = next; tag.innerHTML = next ? ownAboutHTML(next, true) : ''; void keep() }
+  const key = (a: OwnAbout) => `${a.kind} ${a.id}`
+  const tagged = () => about ?? (el.dataset.view === 'beside' && open && key(open) !== removed ? open : undefined)
+  function tags() { const a = tagged(); put(tag, a ? ownAboutHTML(a, true) : '') }
+  function say(next?: OwnAbout) { about = next; tags(); void keep() }
   return {
     el,
-    place(host: HTMLElement, view: 'whole' | 'box' = 'whole', then?: () => void) {
-      started = then
+    place(host: HTMLElement, view: 'whole' | 'box' | 'beside' = 'whole', next?: () => void) {
+      then = next
       el.dataset.view = view
+      tags()
       if (el.parentElement === host) return
       host.replaceChildren(el)
       last = 0
       void show()
+    },
+    // What the owner has open beside it. Another one brings the tag back.
+    beside(next?: OwnAbout) {
+      if (next && open && key(next) !== key(open)) removed = ''
+      open = next
+      tags()
     },
     // Ready to write in, about something if it is given. Words already there are kept, below the new ones.
     start({ text, about }: { text?: string; about?: OwnAbout } = {}) {

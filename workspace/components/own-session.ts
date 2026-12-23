@@ -184,9 +184,12 @@ export function ownStateWords(p: OwnPage): string {
   if (p.stopping) return 'Stopping'
   return p.state === 'waiting' ? 'Needs your answer' : p.state === 'working' ? 'Working' : p.state === 'starting' ? 'Starting' : p.trouble ? 'Not running' : p.reading ? 'Loading' : p.sample ? 'Stand-in, no live agent' : 'Ready'
 }
-export function ownHeadHTML(p: OwnPage): string {
-  return `${face({ name: p.name, title: p.title, status: p.state, thread: [] }, 'page')}<div><h1 tabindex="-1">${e(p.title)}</h1><p data-state="${p.state}" role="status">${ownStateWords(p)}</p></div>`
-    + (p.session ? act('new', 'New conversation', false, p.state === 'working' || p.state === 'waiting' ? ' disabled' : '') : '')
+// Beside a Page it is a part of that page, and can be closed.
+export function ownHeadHTML(p: OwnPage, beside = false): string {
+  const h = beside ? 'h2' : 'h1', still = p.state === 'working' || p.state === 'waiting' ? ' disabled' : ''
+  return `${face({ name: p.name, title: p.title, status: p.state, thread: [] }, 'page')}<div><${h} tabindex="-1">${e(p.title)}</${h}><p data-state="${p.state}" role="status">${ownStateWords(p)}</p></div>`
+    + (p.session ? beside ? act('new', icon('plus'), false, ` aria-label="New conversation" title="New conversation"${still}`) : act('new', 'New conversation', false, still) : '')
+    + (beside ? `<button type="button" data-own-act="leave" aria-label="Close" title="Close (⌘J)">${icon('close')}</button>` : '')
 }
 // Why nothing is running, and the way on.
 export function ownNoticeHTML(p: OwnPage): string {

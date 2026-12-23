@@ -58,6 +58,17 @@ export const rail = {
   step: 1,
   initial: 240,
 } as const
+// The conversation beside a Page, sized and saved the same way.
+export const beside = {
+  label: 'conversations',
+  section: 'layout',
+  kind: 'scale',
+  allowed: local,
+  min: 320,
+  max: 640,
+  step: 1,
+  initial: 400,
+} as const
 const fixed = {
   theme: {
     section: 'appearance',
@@ -83,6 +94,7 @@ const fixed = {
   },
   scale,
   rail,
+  beside,
   focus: {
     section: 'appearance',
     label: 'focus',
