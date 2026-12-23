@@ -127,7 +127,29 @@ test.beforeEach(async () => {
   await does('prepare')
 })
 test.afterEach(async () => { sweep(); await wait(500); eject() })
-const it = (what, body) => test(what, { timeout: 300_000 }, body)
+// Whether a build of ours is still queued for the lock that scripts/heavy keeps for every worktree on
+// this Mac. Once it has the lock, `lockf` runs scripts/assemble-desktop as a program of its own.
+const queued = () => {
+  const ours = spawnSync('/bin/ps', ['-axo', 'command='], { encoding: 'utf8' }).stdout.split('\n').filter(line => [base, before].some(at => line.includes(`scripts/assemble-desktop build ${at} `)))
+  return ours.some(line => line.startsWith('/usr/bin/lockf ')) && !ours.some(line => /^\S*sh scripts\/assemble-desktop /.test(line))
+}
+// Five minutes for each, not counting that queue: how long it is depends on the other worktrees.
+const LIMIT = 300_000
+const it = (what, body) => test(what, async t => {
+  let used = 0, waited = 0, at = Date.now(), clock
+  const late = new Promise((_, stop) => {
+    clock = setInterval(() => {
+      const now = Date.now()
+      if (queued()) waited += now - at; else used += now - at
+      at = now
+      if (used > LIMIT) stop(Error(`it took over ${LIMIT / 1000} s, besides ${Math.round(waited / 1000)} s queued for scripts/heavy`))
+    }, 1000)
+  })
+  try { await Promise.race([body(), late]) } finally {
+    clearInterval(clock)
+    if (waited) t.diagnostic(`${what}: ${Math.round(waited / 1000)} s queued for scripts/heavy, ${Math.round((used + Date.now() - at) / 1000)} s of its own`)
+  }
+})
 
 it('1. one command at a time, and a refused one says what is running and what to do', async () => {
   const preparing = start('prepare')
@@ -335,6 +357,35 @@ it('damaged copies do not stop a good store from opening', async () => {
   for (const copy of good()) fs.appendFileSync(path.join(copies, copy, 'fleet.sqlite'), 'x')
   me = await open(); assert.match(await me.rows(), /\bA\b/); assert.equal(await me.quit(), 0)
   assert.match(await does('copies'), /1 saved versions, 0 drafts/)
+})
+
+// Zeroes one packed file where it lies, as an archive cut short reads.
+const zero = (archive, file) => {
+  const bytes = fs.readFileSync(archive), { offset, size } = JSON.parse(bytes.toString('utf8', 16, 16 + bytes.readUInt32LE(12))).files[file]
+  const from = 8 + bytes.readUInt32LE(4) + Number(offset)
+  fs.writeFileSync(archive, bytes.fill(0, from, from + size))
+}
+it('a damaged app is never handed over by packaging, nor opened', async () => {
+  let me = await open(); await me.write('A', 'One'); await me.save(); assert.equal(await me.quit(), 0)
+  const app = path.join(base, 'hidden/Marlotte Development.app'), archive = path.join(app, 'Contents/Resources/app.asar')
+  zero(archive, 'journal.cjs')
+  execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', app], { stdio: 'ignore' })
+  assert.equal(spawnSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]).status, 0, 'its signature holds, so only its files can tell')
+  me = await open()
+  assert.match(me.child.out, /The Marlotte app in .* is damaged: journal\.cjs is not what was packed\. Making it again: 1 saved versions, 0 drafts\./)
+  assert.match(await me.rows(), /\bA\b/); assert.equal(await me.quit(), 0)
+  // The packing tool, in this test's own copy, damages what it has just written.
+  const tool = require.resolve('@electron/asar', { paths: [path.join(kept, 'packaging/tools')] }), text = fs.readFileSync(tool, 'utf8')
+  fs.writeFileSync(tool, text + `
+const pack = exports.createPackage
+exports.createPackage = async (from, to) => { const out = await pack(from, to); await require('node:stream/promises').finished(out); (${zero})(to, 'journal.cjs'); return out }
+`.replace('=> {', '=> { const fs = require("node:fs");'))
+  try {
+    zero(archive, 'journal.cjs')
+    const { code, said } = await run('open')
+    assert.notEqual(code, 0); assert.match(said, /The packaged app is damaged: journal\.cjs is not what was packed/)
+  } finally { fs.writeFileSync(tool, text) }
+  me = await open(); assert.match(await me.rows(), /\bA\b/); assert.equal(await me.quit(), 0)
 })
 
 it('restore puts an earlier copy back, and what was there stays in copies', async () => {

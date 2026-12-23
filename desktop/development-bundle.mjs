@@ -2,6 +2,7 @@
 // directory, the verified tool lease and the staged sources. No installation.
 import fs from 'node:fs'
 import path from 'node:path'
+import { finished } from 'node:stream/promises'
 import { createRequire } from 'node:module'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -54,7 +55,13 @@ export async function prepareBundle({ out, stage, name, profile, silent, STOCK_Z
   fs.unlinkSync(c + '/Resources/default_app.asar')
   const a = c + '/Resources/app.asar'
   async function archive() {
-    await asar.createPackage(stage, a)
+    // It returns the stream it wrote to, already ended but with the last files perhaps still in
+    // memory. Sealed or exited from there, the archive would lose them.
+    const out = await asar.createPackage(stage, a)
+    assert(typeof out?.end === 'function', 'the archive tool no longer returns its stream')
+    await finished(out)
+    const damage = createRequire(import.meta.url)('./archive-check.cjs').wrong(a, stage)
+    assert(!damage, 'The packaged app is damaged: ' + damage)
     if (pb('Print').includes('ElectronAsarIntegrity')) pb('Delete :ElectronAsarIntegrity')
     pb('Add :ElectronAsarIntegrity dict')
     pb('Add :ElectronAsarIntegrity:Resources/app.asar dict')
