@@ -1,7 +1,7 @@
 import { voyageScene } from './voyage-scene'
 import { harbor } from './harbor'
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
-import { talkActions, talkCollapsed, talkPanel, talkState, type Subject, type Talk } from './discussion'
+import { begun, talkActions, talkCollapsed, talkPanel, talkState, type Subject, type Talk } from './discussion'
 import { chart } from './plan-chart'
 import { escape as e, icon, roleFace, type Icon } from '../design/ui'
 
@@ -61,6 +61,8 @@ export type Sitting = {
   at?: string
   // The decision as it was shown when answered, so its card keeps its shape once it leaves the open list.
   decision?: Decision
+  // Unknown while the connection is lost: it is checked once that is back.
+  offline?: true
 }
 // `scope` is the Engine's own: `ship`, or `mission:<id>`. missions.ts reads it.
 export type Listed = {
@@ -699,10 +701,11 @@ const refusal = new Map([
   ['too_large', ', because the answer is too long. Shorten it and try again.'],
 ])
 
+const notConfirmed = 'Not confirmed yet'
 // How a press not yet recorded stands, in a few words for the Needs you line.
 const pressed = (p: Sitting) => p.state === 'recorded' ? 'Recorded'
   : p.state === 'sending' ? 'Recording…'
-  : p.state === 'unknown' ? 'Checking whether it was recorded…'
+  : p.state === 'unknown' ? p.offline ? notConfirmed : 'Checking whether it was recorded…'
   : p.reason === 'earlier_recorded' ? 'Earlier answer recorded'
   : p.final || p.state === 'stale' ? 'Not recorded' : 'Not recorded yet'
 
@@ -751,7 +754,7 @@ function outcome(p: Sitting, key: string, quote = true, newer = false, again = f
   const accept = p.kind === 'acceptance', back = p.kind === 'return'
   const text = {
     sending: '<strong>Recording…</strong>',
-    unknown: '<strong>Checking whether it was recorded…</strong>',
+    unknown: p.offline ? `<strong>${notConfirmed}.</strong> Marlotte will check when the connection is back.` : '<strong>Checking whether it was recorded…</strong>',
     held: '<strong>Not recorded yet.</strong> It will be sent when the connection is back.',
     unchecked: p.final ? '<strong>Not recorded.</strong> The journal is too long to check that it’s still open. Copy your answer and give it to the crew another way.'
       : '<strong>Not recorded yet.</strong> ' + (p.reason === 'unsaved' ? 'This Mac couldn’t save your answer. Marlotte will try again.' : 'Couldn’t check that it’s still open. It will be tried again.'),
@@ -983,11 +986,17 @@ function subject(x: Need, shared: string, voyage: string): Subject {
   }
 }
 
-// The asks open under Needs you, for the host to find the revision an action acts on.
+// The asks open under Needs you, and the questions answered here, whose cards keep the owner's
+// notes, for the host to find the revision an action acts on.
 export function discussed(v: JournalView | null): Subject[] {
   if (v?.state !== 'ready') return []
   const shared = sharedSource(records(v))
-  return needs(v).open.map(x => subject(x, shared, v.voyage.slug))
+  const open = needs(v).open
+  const answered = Object.entries(v.sitting ?? {}).flatMap(([entry, p]) => {
+    const d = v.decisions.find(x => x.entry === entry) ?? p.decision
+    return d && !open.some(x => 'decision' in x && x.decision.entry === entry) ? [{ seq: d.seq, at: d.at, decision: d }] : []
+  })
+  return [...open, ...answered].map(x => subject(x, shared, v.voyage.slug))
 }
 
 // The one order for the owner's decisions, wherever they are listed. The owner's ruling:
@@ -1087,6 +1096,7 @@ export function sittingName(v: JournalView | null): string {
   const n = sittingCount(v)
   if (n) return `Sitting, ${n} open decision${n === 1 ? '' : 's'}`
   const rows = v?.state === 'ready' ? sittingRows(v) : []
+  if (rows.some(r => v?.state === 'ready' && v.sitting?.[r.d.entry]?.offline)) return 'Sitting, your answer isn’t confirmed yet'
   if (rows.some(r => r.state === 'recording')) return 'Sitting, recording your answer'
   if (rows.some(r => r.state === 'held' && v?.state === 'ready' && v.sitting?.[r.d.entry]?.state === 'unchecked')) return 'Sitting, your answer isn’t recorded yet'
   if (rows.some(r => r.state === 'held')) return 'Sitting, your answer is sent when the connection is back'
@@ -1140,12 +1150,12 @@ const rowGlyph: Record<RowState, [string, string]> = {
 // form, outside it: no discussion action records an answer, and ⌘↵ in a discussion field does
 // nothing. Dismissed, the card, its form and its row stay; only the actions fold to Reopen. The
 // heading is the question and the form shows the options and recommendation, so the panel
-// doesn't repeat them.
-function cardTalk(s: Subject, talk: Talk | undefined, said: string): string {
-  const { collapsed, returned } = talkState(talk, s)
+// doesn't repeat them. Answered, nothing waits, so there is nothing to dismiss.
+function cardTalk(s: Subject, talk: Talk | undefined, said: string, answered = false): string {
+  const { collapsed, returned } = answered ? { collapsed: false, returned: false } : talkState(talk, s)
   const note = collapsed ? 'Dismissed for now. Still waiting on you.' : returned ? 'Changed since you dismissed it.' : ''
   return `<div data-talk-card${collapsed ? ' data-dismissed' : ''}>${note ? `<p class="journey-note">${note}</p>` : ''}${collapsed ? talkCollapsed(s, said)
-    : talkActions(s, talk, said) + talkPanel(s, talk, { passage: true, explains: ['Options', 'Recommended'] })}</div>`
+    : talkActions(s, talk, said, !answered) + talkPanel(s, talk, { passage: true, explains: ['Options', 'Recommended'] })}</div>`
 }
 
 // The decision card: the question as its heading, the answer form, and the note.
@@ -1166,7 +1176,9 @@ function sittingCard(v: Ready, entry: string, talk?: Talk): string {
   const open = asks && !!listed && !past && free
   // Open under Needs you is open here: still waiting, or not recorded and open again; read only, anything waiting.
   const pending = yours(d) && !!listed && !past && free
-  const talked = pending ? cardTalk(subject({ seq: d.seq, at: d.at, decision: d }, shared, v.voyage.slug), talk, 'q-' + d.entry) : ''
+  // Once answered, the discussion stays only for a note the owner began, or while its panel is open.
+  const about = subject({ seq: d.seq, at: d.at, decision: d }, shared, v.voyage.slug)
+  const talked = pending || (p && begun(talk, about)) ? cardTalk(about, talk, 'q-' + d.entry, !pending) : ''
   return `<article data-decision="${id}" data-sitting-card aria-labelledby="q-${id}">
     <h2 id="q-${id}" tabindex="-1">${e(d.question)}</h2>
     <p data-source>${meta([shared ? '' : source(d), d.at && when(d.at) ? 'Asked ' + when(d.at) : ''])}</p>
@@ -1211,7 +1223,7 @@ export function sittingHTML(v: JournalView | null, chosen?: string, unfolded = f
   const folded = n ? `${n} open decision${n === 1 ? '' : 's'}` : sittingName(v).replace(/^Sitting, (.)/, (_, c: string) => c.toUpperCase())
   const list = shown ? `<button type="button" id="sitting-fold" data-sitting-fold aria-expanded="${unfolded}" aria-controls="sitting-list">${icon('chevd')}<span>${folded}</span></button>
     <ol id="sitting-list" data-sitting-list aria-label="Open decisions"${unfolded ? ' data-unfolded' : ''}>${rows.map(r => {
-      const [glyph, word] = rowGlyph[r.state]
+      const [glyph, state] = rowGlyph[r.state], word = v.sitting?.[r.d.entry]?.offline ? notConfirmed : state
       const here = r === shown
       return `<li><button type="button" data-choose="${e(r.d.entry)}" data-row-state="${r.state}" tabindex="${here ? 0 : -1}"${r.d.entry === pick ? ' aria-current="true"' : ''}>${glyph}<span>${e(r.d.question)}</span>${word ? `<span class="visually-hidden">, ${word}</span>` : ''}</button></li>`
     }).join('')}</ol>`

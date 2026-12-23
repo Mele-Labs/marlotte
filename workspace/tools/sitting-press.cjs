@@ -366,8 +366,97 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
         await page.keyboard.type(' it')
         const k = await kept(page)
         check('recorded, writing to the crew: nothing is ticked and the card stays', k.card === 've_7' && k.ticked === 0, k)
+        check('recorded, writing to the crew: the words go on in the note', k.focus === 'talk-field-clarify-decision-ve_7' && k.words.startsWith('Keep it'), k)
         check('recorded, writing to the crew: said, with its question', await live(page) === 'Approve this plan? Recorded.', await live(page))
       }
+      await context.close()
+    })
+    // A note begun before the press is the owner's, whatever becomes of the answer.
+    const note = '#talk-field-clarify-decision-ve_7'
+    const answered = p => deciding([other, third], mine(p)), flying = p => deciding(all, mine(p))
+    const noted = async page => {
+      await sitting(page)
+      await page.locator('[data-sitting-card] [data-talk=clarify]').click()
+      await page.locator(note).fill('Keep')
+      await page.locator('#answer-ve_7-0').check()
+      await page.locator(record).click()
+    }
+    const reads = page => page.locator(note).inputValue({ timeout: 300 }).catch(() => 'no note')
+    for (const [name, states] of [
+      ['recorded', [flying({ state: 'sending' }), answered({ state: 'recorded' })]],
+      ['unknown, then recorded', [flying({ state: 'unknown' }), answered({ state: 'recorded' })]],
+      ['held', [flying({ state: 'held' })]],
+      ['answered elsewhere', [flying({ state: 'sending' }), answered({ state: 'stale' })]],
+    ]) await part(`a note, ${name}`, async () => {
+      const { page, context } = await open(browser, { journal: deciding(all) })
+      await page.evaluate(() => { window.offlineVoyage.answer = async () => true })
+      await noted(page)
+      let words = 'Keep'
+      for (const [i, state] of states.entries()) {
+        await push(page, state); await page.waitForTimeout(80)
+        check(`a note, ${name}: still there at step ${i + 1}`, await card(page) === 've_7' && await reads(page) === words, [await card(page), await reads(page)])
+        await page.locator(note).evaluate(x => { x.focus(); x.setSelectionRange(x.value.length, x.value.length) })
+        await page.keyboard.type(' it'); words += ' it'
+        check(`a note, ${name}: can be written in at step ${i + 1}`, await reads(page) === words, await reads(page))
+      }
+      const shown = await page.locator('[data-sitting-card] [data-talk-card]').innerText()
+      check(`a note, ${name}: nothing says it changed, waits or can be dismissed`, !/Changed since|Still waiting|Dismiss/.test(shown), shown)
+      await page.locator('[data-sitting-card] [data-talk=close]').click()
+      await page.locator('[data-sitting-card] [data-talk=clarify]').click()
+      check(`a note, ${name}: closed, it opens again with its words`, await reads(page) === words, await reads(page))
+      await context.close()
+    })
+    await part('a note left behind', async () => {
+      const { page, context } = await open(browser, { journal: deciding(all), next: { answer: answered({ state: 'recorded' }) } })
+      await noted(page)
+      await page.waitForTimeout(1000)
+      check('a note left behind: focus was on the card, so it moves on', await card(page) === 've_9', await card(page))
+      await page.locator('nav [data-view=overview]').click()
+      await page.locator('[data-settled] [data-open-sitting=ve_7] >> visible=true').click()
+      check('a note left behind: the answered card still has it', await reads(page) === 'Keep', await reads(page))
+      await context.close()
+    })
+    await part('answered, with no note', async () => {
+      const { page, context } = await open(browser, { journal: deciding([first]), next: { answer: deciding([], mine({ state: 'recorded' })) } })
+      await sitting(page)
+      await answerFirst(page)
+      await page.waitForTimeout(1000)
+      check('answered, with no note: the card has no discussion', await card(page) === 've_7' && await page.locator('[data-sitting-card] [data-talk-card]').count() === 0)
+      await context.close()
+    })
+    // It moves on only from the answered card. Anywhere else, focus stays and the outcome is said.
+    for (const [where, go] of [
+      ['its row in the list', page => page.locator('[data-choose=ve_7]').focus()],
+      ['the rail', page => page.locator('nav li[data-view=sitting]').focus()],
+      ['nothing', page => page.evaluate(() => document.activeElement.blur())],
+    ]) for (const [name, now, words] of [
+      ['recorded', answered({ state: 'recorded' }), 'Approve this plan? Recorded.'],
+      ['refused', flying({ state: 'refused', reason: 'conflict' }), 'Approve this plan? Not recorded. The Engine refused it. Try again if you still mean it.'],
+    ]) await part(`${name}, focus on ${where}`, async () => {
+      const { page, context } = await open(browser, { journal: deciding(all), next: { answer: now } })
+      await sitting(page)
+      await answerFirst(page)
+      await go(page)
+      await page.waitForTimeout(1000)
+      const on = await page.evaluate(() => !document.activeElement.closest('[data-sitting-card]'))
+      check(`${name}, focus on ${where}: the card and focus stay`, await card(page) === 've_7' && on, [await card(page), await focused(page)])
+      check(`${name}, focus on ${where}: said, with its question`, await live(page) === words, await live(page))
+      await context.close()
+    })
+    // What is said fits a narrow window, and a failure stays up long enough to read.
+    for (const width of [1440, 390]) for (const [name, now] of [['recorded', answered({ state: 'recorded' })], ['refused', flying({ state: 'refused', reason: 'conflict' })]]) await part(`${width} ${name}, how long it is said`, async () => {
+      const { page, context } = await open(browser, { width, journal: deciding(all), next: { answer: now } })
+      await page.locator('[data-open-sitting=ve_7] >> visible=true').first().click()
+      await answerFirst(page)
+      await choose(page, 've_9')
+      await page.waitForTimeout(1000)
+      const box = await page.locator('[data-shortcut-said]').evaluate(x => { const b = x.getBoundingClientRect(), c = getComputedStyle(x)
+        return { left: b.left, right: innerWidth - b.right, width: b.width, lines: Math.round((b.height - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom)) / parseFloat(c.lineHeight)) } })
+      if (width === 390) check(`${width} ${name}: said across the window less its margins, in three lines or fewer`,
+        box.left === 16 && box.right === 16 && box.lines <= 3, box)
+      await page.waitForTimeout(4000)
+      check(`${width} ${name}: ${name === 'refused' ? 'still said' : 'gone'} after four seconds`, !!await live(page) === (name === 'refused'), await live(page))
+      if (name === 'refused') { await page.waitForTimeout(6000); check(`${width} ${name}: gone after ten`, await live(page) === '', await live(page)) }
       await context.close()
     })
     for (const action of ['accept', 'return']) await part(`${action}, then writing in the Sitting`, async () => {

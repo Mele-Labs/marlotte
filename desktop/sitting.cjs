@@ -396,6 +396,8 @@ function open(binding, { read, changed }) {
       const stands = a => stopped(a) || checking(a) ? 'unknown' : a.state
       return Object.fromEntries(actions.filter(a => a.input.voyage === view.voyage.slug).map(a => [a.target, {
         state: stands(a), kind: a.input.kind,
+        // Nothing is being checked until the connection is back, and the card says so.
+        ...(stands(a) === 'unknown' && view.lost === 'unreachable' ? { offline: true } : {}),
         said: { decision: a.input.body.resolution, acceptance: a.input.body.judgment, return: a.input.body.reason }[a.input.kind],
         ...(a.handback ? { handback: a.handback } : {}),
         question: a.input.body.question, ...(a.reason ? { reason: a.reason } : {}), ...(a.final ? { final: true } : {}), ...(a.state === 'stale' ? { at: a.at } : {}), ...(a.shown ? { decision: a.shown } : {}),

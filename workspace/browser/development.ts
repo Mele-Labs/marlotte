@@ -1895,7 +1895,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       finder!.el.closest('dialog')!.close()
       if (root.hasAttribute('data-rail-open')) root.querySelector<HTMLButtonElement>('[data-rail-toggle]')?.click()
       void opened.then(() => {
-        if (pane.hidden || found !== record || shownSlug() !== record.slug) return say('Couldn’t open that record. Try again.')
+        if (pane.hidden || found !== record || shownSlug() !== record.slug) return say('Couldn’t open that record. Try again.', { failed: true })
         const target = document.getElementById('past-entry-' + record.seq) ?? document.getElementById('found-title')
         const fold = target?.closest('details')
         if (fold) fold.open = true
@@ -2102,7 +2102,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
           if (now) explain(now)
           const at = document.activeElement, note = document.getElementById(text.id + '-invalid')
           if (now && note && !pane.hidden && (at === document.body || answering(now)?.contains(at))) (why === 'too-long' ? now : note).focus()
-          else say(naming(about, 'Not recorded. ' + (why === 'too-long' ? invalid : failed).get(text.id)))
+          else say(naming(about, 'Not recorded. ' + (why === 'too-long' ? invalid : failed).get(text.id)), { failed: true })
           if (why !== 'too-long') void observe()
         }
         void port.answer(request).then(ok => { if (ok !== true) back(ok) }).catch(back)
@@ -2437,7 +2437,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         if (prior && next && next.entry !== prior.entry) {
           reassigned = { voyage: prior.voyage, step: prior.step, entry: next.entry }
           if (!pane.hidden && place.view === 'step' && place.step === prior.step)
-            say('Assignment changed. The previous private review is hidden.', true)
+            say('Assignment changed. The previous private review is hidden.', { offScreen: true })
         } else if (!next || next.entry !== reassigned?.entry) reassigned = undefined
         lastView = view
         homeScope = scopeOf(view)
@@ -2456,9 +2456,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         views.review.hidden = view?.state !== 'ready'
         // An answer pressed in the Sitting: once it is recorded, focus moves to the next open
         // decision, or to "Nothing needs you", and that is said. Anything else that became of
-        // it stays where it is, and focus goes to what the card says of it. When the owner has
-        // gone on to another question, or is writing to the crew, nothing moves and it is only said.
-        let onward: string | undefined, message = false, news: string[] = [], quietly = false
+        // it stays where it is, and focus goes to what the card says of it. When focus has left
+        // its card, or is in a note to the crew, nothing moves and it is only said.
+        let onward: string | undefined, message = false, news: string[] = [], quietly = false, bad = false
         if (view?.state === 'ready') for (const entry of advancing) {
           const pressed = view.sitting?.[entry]
           if (pressed ? ['sending', 'unknown'].includes(pressed.state) : view.decisions.some(d => d.entry === entry)) continue
@@ -2468,9 +2468,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
           const told = document.createElement('div')
           told.innerHTML = sittingOutcome(view, entry)
           const outcome = told.textContent!.trim()
-          if (place.chosen !== entry || at?.matches('[data-talk-field]')) news.push(naming(pressed.question, outcome))
-          else if (!pane.contains(at)) continue
-          else if (pressed.state !== 'recorded') message = true
+          if (place.chosen !== entry || !at?.closest('[data-sitting-card]') || at.closest('[data-talk-card]')) {
+            news.push(naming(pressed.question, outcome))
+            bad ||= pressed.state !== 'recorded'
+          } else if (pressed.state !== 'recorded') message = true
           else {
             const next = sittingNext(view)
             if (next) place = { view: 'sitting', chosen: next }
@@ -2481,7 +2482,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
             quietly = !next
           }
         }
-        if (news.length) say(news.join(' '), quietly && news.length === 1)
+        if (news.length) say(news.join(' '), { offScreen: quietly && news.length === 1, failed: bad })
         render(view)
         if (onward) document.getElementById(onward)?.focus()
         else if (message) pane.querySelector<HTMLElement>('[data-sitting-card] [data-sitting-state]')?.focus()
@@ -2722,11 +2723,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     said.setAttribute('aria-live', 'polite')
     root.append(said)
     let quiet = 0
-    function say(text: string, offScreen = false) {
+    // What went wrong stays up longer: it needs reading, and often acting on.
+    function say(text: string, { offScreen = false, failed = false } = {}) {
       said.toggleAttribute('data-off-screen', offScreen)
       said.textContent = text
       clearTimeout(quiet)
-      quiet = window.setTimeout(() => { said.textContent = '' }, 4000)
+      quiet = window.setTimeout(() => { said.textContent = '' }, failed ? 10000 : 4000)
     }
     const needsYou = async () => {
       const where = needsYouShortcut(lastView, !pane.hidden && place.view === 'overview')
