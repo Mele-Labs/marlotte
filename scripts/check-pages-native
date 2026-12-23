@@ -1,0 +1,30 @@
+#!/bin/sh
+# Runs trusted main's Pages module through the native host to a disposable Engine.
+#
+#     scripts/heavy scripts/check-pages-native /path/to/older/checkout
+#
+# The older checkout is one from before Pages, such as a worktree at 3f08726. Its Engine starts
+# the disposable home, and this tree's Engine upgrades it.
+#
+# It covers an Engine older than Pages and its upgrade, a restart of both the app process and the
+# Engine, two windows in conflict, and an Engine killed on either side of a commit.
+# It needs macOS, Node, and the crates in the Cargo cache. It uses no network.
+#
+# What a pass does not show: Electron and its window, the final addon, its signing and how it
+# selects the owner credential, or the daily Engine.
+# The test addon is a debug build of its own workspace and works only in /private/tmp/d21-crew-*.
+set -eu
+[ $# -eq 1 ] && [ -f "$1/crates/marlotte-engined/Cargo.toml" ] || { echo "usage: scripts/check-pages-native <older checkout>" >&2; exit 64; }
+root=$(cd "$(dirname "$0")/.." && pwd)
+smoke="$root/crates/marlotte-crew-bridge/smoke"
+out="$root/target/structure-smoke"
+old="$root/target/pages-older"
+# Either would build something other than what is loaded below.
+unset CARGO_BUILD_TARGET CARGO_ENCODED_RUSTFLAGS
+export RUSTFLAGS="--cfg crew_messaging"
+cargo build --quiet --offline --locked --target-dir "$old" --manifest-path "$1/crates/marlotte-engined/Cargo.toml"
+for manifest in "$root/crates/marlotte-engined" "$smoke"; do
+    cargo build --quiet --offline --locked --target-dir "$out" --manifest-path "$manifest/Cargo.toml"
+done
+# Nothing inherited reaches Node: NODE_OPTIONS alone can drop every test and still pass.
+exec env -i PATH="$PATH" node "$smoke/pages.cjs" "$root/desktop/pages-main.cjs" "$out/debug/libmarlotte_structure_smoke.dylib" "$out/debug/marlotte-fleetd" "$old/debug/marlotte-fleetd"
