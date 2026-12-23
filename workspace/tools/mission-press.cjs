@@ -49,7 +49,7 @@ const check = (name, ok, seen) => { results.push(ok); console.log((ok ? 'PASS ' 
 const scenarios = []
 const part = (name, fn) => scenarios.push(async () => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n')[0]) } })
 
-async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, kept } = {}) {
+async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, kept, own = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -60,7 +60,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
   if (readDialogue) await context.exposeFunction('readDialogueView', readDialogue)
   if (pages) await context.exposeFunction('pagesHost', pages)
   if (sendDraft) await context.exposeFunction('sendDialogueDraft', sendDraft)
-  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, kept }) => {
+  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, kept, own }) => {
     // The real preload stands between the page and the fake host, so a press here
     // passes the same one-use permit the app's does.
     const permitted = host => {
@@ -99,7 +99,14 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     if (kept) window.offlineVoyage.drafts = { read: async () => ({ fields: {}, talk: kept }), keep: async () => true }
     if (statusOnly) window.offlineVoyage.roster = async () => { p.checks=(p.checks||0)+1; return null }
     if (view) window.offlineVoyage.crew = permitted(window.offlineVoyage.crew)
-  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, kept })
+    // First mate's own session, idle, with one reply already in it.
+    if (own) {
+      const now = new Date().toISOString(), items = [{ id: 'i1', at: now, rev: 1, kind: 'role', text: 'Ready when you are.' }]
+      window.offlineVoyage.crew.own = { changed: () => () => {}, files: async () => [], act: async r => { p.acts.push(r); return { ok: true } },
+        page: async () => ({ rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
+          copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: ['i1'], items }) }
+    }
+  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, kept, own })
   const page = await context.newPage()
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')
@@ -2446,6 +2453,34 @@ if (require.main === module) (async () => {
       await page.waitForFunction(h => document.querySelector('#need-ve_7')?.textContent === h, hostile)
       check(`recorded words are text ${at}`, !(await page.locator('main img[src=x]').count()) && !(await page.evaluate(() => window.__hit)))
       await shoot(page, `inline-discussion-${width}-${theme}`)
+      check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
+    // With First mate in a session of its own, a question or a Voyage is discussed there, named beside the message.
+    for (const width of [390, 1440]) part('Discuss with First mate ' + width, async () => {
+      const at = `at ${width}`, theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, crew: theirs, own: true })
+      const about = () => page.locator('[data-own=first-mate] [data-about] >> visible=true').innerText().then(x => x.replace(/\s+/g, ' ').trim())
+      const sent = async words => { await page.locator('[data-own=first-mate] textarea').fill(words); await page.keyboard.press('Enter')
+        await page.waitForFunction(w => window.__press.acts.some(r => r.action === 'send' && r.text === w), words); return (await pressed(page)).acts.find(r => r.text === words).about }
+      const toVoyage = async () => { await goHome(page); await page.locator('#home-continue').click(); await until(page, 'journal-title') }
+      const edges = sel => page.locator(sel + ' >> visible=true').first().evaluate(x => { const r = x.getBoundingClientRect(); return [r.left, r.right].map(Math.round).join() })
+      const lines = [await edges('.home-brief'), await edges('[data-own-box]')]
+      await toVoyage(); lines.push(await edges('.journey[data-journal=ready]'))
+      check(`Home, the message box and a Voyage share their edges ${at}`, new Set(lines).size === 1, lines)
+      await page.locator('#talk-discuss-decision-ve_7').click()
+      await page.waitForSelector('[data-own=first-mate] [data-about] >> visible=true')
+      check(`Discuss opens First mate with the question beside the message ${at}`, (await about()).startsWith('Decision ' + ask.question), await about())
+      const a = await sent('Which would you pick?')
+      check(`the message carries the decision ${at}`, a?.kind === 'Decision' && a.id === 've_7', a)
+      await toVoyage()
+      await page.locator('[data-ask-voyage]').click()
+      await page.waitForSelector('[data-own=first-mate] [data-about] >> visible=true')
+      const v = await sent('What is left?')
+      check(`a Voyage's own way to ask carries the Voyage ${at}`, v?.kind === 'Voyage' && v.id === 'alpha-one', v)
+      await page.locator('[data-own-act=more]').click()
+      await page.locator('[data-module-menu]').getByRole('button', { name: 'New conversation' }).click()
+      check(`New conversation is in the menu ${at}`, (await pressed(page)).acts.some(r => r.action === 'new'), (await pressed(page)).acts)
       check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })

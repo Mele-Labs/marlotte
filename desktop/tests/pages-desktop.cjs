@@ -418,7 +418,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     note([await me.status(), await me.rows()])
     await me.shoot('upgraded-again')
     // Its Page is gone, which nothing has told the app yet.
-    await me.page('Storm log'); assert.equal(await me.status(), 'Draft on this Mac. Press Save to save this Page.')
+    await me.page('Storm log'); assert.equal(await me.status(), 'Draft on this Mac')
     const only = await me.shows()
     assert.match(only.blocks[0][2], / Only here\.$/)
     await tap('Discard draft'); await asks('Discard this draft?')

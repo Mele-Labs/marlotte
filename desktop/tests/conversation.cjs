@@ -168,6 +168,12 @@ test('conversation', { timeout: 240_000 }, async t => {
   for (const words of ['Hello', 'change notes', 'ask me']) assert.match(told, new RegExp('^- ' + words + '$', 'm'))
   await me.shot('7-again')
 
+  // A new conversation starts from the menu, and what was said stays above it.
+  await me.click('[data-own-act=more]')
+  await me.click('[data-module-menu] button')
+  await me.until(`document.querySelector('[data-own-thread] > li:last-child')?.innerText.includes('New conversation')`, 'a new conversation')
+  assert.equal(await me.evaluate(`document.querySelector('[data-own-thread]').innerText.includes('Hello')`), true)
+
   // Its program gone: the cause, and the way on.
   await say('crash')
   await me.says('Claude Code stopped')

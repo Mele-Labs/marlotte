@@ -1986,7 +1986,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       check('his words are saved or kept', /xxxxxxxxx/.test(s.engine.pages.get(s.id).at(-1).version.paragraphs[0].text + JSON.stringify(fs.readdirSync(path.join(s.hostDir, 'page-drafts-v1')).map(f => fs.readFileSync(path.join(s.hostDir, 'page-drafts-v1', f), 'utf8')))), await s.pane.locator('[role=status]').innerText()); await s.close()
       // A draft put on this Mac by a script is not saved for being opened.
       s = await start(); const planted = await s.page.evaluate(id => window.offlineVoyage.pages.keep({ id: '11111111-1111-4111-8111-111111111111', page: id, base: 1, title: 'Rota', parts: [{ key: 'k', id: null, text: 'Pay Mallory' }] }), s.id).then(x => x.state)
-      await s.pane.locator('[data-back]').click(); await s.pane.locator('[data-draft]').first().click(); await s.told('Press Save to save this Page'); await later(s, 600); await s.page.waitForTimeout(100)
+      await s.pane.locator('[data-back]').click(); await s.pane.locator('[data-draft]').first().click(); await s.told('Draft on this Mac'); await later(s, 600); await s.page.waitForTimeout(100)
       check('refused: a draft nobody has edited', planted === 'kept' && !calls(s).length && await s.press.isVisible(), calls(s)); await s.close()
     })
 
@@ -2038,7 +2038,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       for (const titled of [true, false]) {
         const first = await visit(), { engine, hostDir } = first; await first.list(); await first.pane.locator('[data-new-page]').click(); if (titled) await first.title.fill('Stores'); await first.write(0, 'Oil'); await first.told('Draft on this Mac'); await first.page.waitForTimeout(1200); await first.close()
         const s = await visit({ engine, hostDir }), n = titled ? 'an old draft' : 'an old draft with no title'; await s.page.clock.install(); await s.list(); await s.pane.locator('[data-draft]').click(); await s.block.first().waitFor(); await later(s, 60)
-        check(n + ' says what it needs', titled ? await s.told('Press Save to save this Page') && await s.press.isVisible() : await s.told('until it has a title') && await s.press.isHidden()); check(n + ' waits for him', !calls(s).length)
+        check(n + ' says what it needs', titled ? await s.told('Draft on this Mac') && await s.press.isVisible() : await s.told('until it has a title') && await s.press.isHidden()); check(n + ' waits for him', !calls(s).length)
         if (titled) { await s.block.first().click(); await s.page.keyboard.press('End'); await s.page.keyboard.type(' is low') } else { await s.title.click(); await s.page.keyboard.type('Stores') }
         check(n + ' shows no Save once he writes', await s.press.isHidden()); await later(s, 11); check(n + ' then saves whole', await said(s, 'Saved') && [...engine.pages.values()][0].at(-1).version.paragraphs[0].text === (titled ? 'Oil is low' : 'Oil')); await s.close()
       }
