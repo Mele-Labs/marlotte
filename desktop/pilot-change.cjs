@@ -220,7 +220,8 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, check
     }
     // A parser or behavior check may have outlived the assignment. Read
     // authority first, then synchronously recheck the exact bytes it covers.
-    if (present && beforePublish) {
+    // A replay presents nothing, but its caller records the result.
+    if (beforePublish) {
       await beforePublish()
       ready()
     }
@@ -262,24 +263,36 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, check
       const pending = group ? fs.mkdtempSync(path.join(stage,'pending-')) : stage
       const at = file=>path.join(pending,path.basename(file))
       const write = (file,text)=>fs.writeFileSync(at(file),text,{flag:'wx',mode:0o600,flush:true})
-      copies.forEach((file,i)=>write(file,texts[i]))
-      const saved = copies.map(file=>read(at(file)))
-      need(saved.every((x,i)=>x.text === texts[i]))
-      write(record,evidence(saved))
-      const {syncFolder} = require('./private-files.cjs')
-      syncFolder(pending)
-      if (group) {
-        unchanged()
-        empty()
-        fs.renameSync(pending,target)
-        syncFolder(stage)
-      }
-      try { return await verify(saved) }
-      catch (error) {
-        // Still a refusal, but the private copies were already written.
-        let status = 'unknown'
-        try { need(evidence(savedCopies()) === evidence(saved)); status = 'staged' } catch {}
-        throw Object.assign(error,{staged:{status,check:checked}})
+      let saved, synced = false
+      try {
+        copies.forEach((file,i)=>write(file,texts[i]))
+        saved = copies.map(file=>read(at(file)))
+        need(saved.every((x,i)=>x.text === texts[i]))
+        write(record,evidence(saved))
+        const {syncFolder} = require('./private-files.cjs')
+        syncFolder(pending)
+        if (group) {
+          unchanged()
+          empty()
+          fs.renameSync(pending,target)
+          syncFolder(stage)
+        }
+        synced = true
+        return await verify(saved)
+      } catch (error) {
+        // Still a refusal, but writing had begun. Say what is on disk now:
+        //   saved       the copies and their record match
+        //   unsynced    they match, but may not survive a power loss
+        //   incomplete  no record, so whatever was written can never reopen
+        //   unknown     none of these could be established
+        let copies = 'unknown'
+        try {
+          if (fs.lstatSync(record,{throwIfNoEntry:false})) {
+            need(evidence(savedCopies()) === evidence(saved))
+            copies = synced ? 'saved' : 'unsynced'
+          } else { guard(); copies = 'incomplete' }
+        } catch {}
+        throw Object.assign(error,{left:{copies,check:checked}})
       }
     }
   })

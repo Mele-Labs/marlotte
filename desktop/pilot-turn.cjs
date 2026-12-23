@@ -307,9 +307,10 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
         Array.from(texts).every(text=>typeof text==='string' && text.isWellFormed() && !text.includes('\0')))
       try { return await change.propose(inputs.length===1?texts[0]:inputs.map(({at})=>texts[at])) }
       catch (error) {
-        // Copies exist, so say so. Nothing here can report a passed check.
-        if (!error.staged) throw error
-        return {...error.staged,refused:true}
+        // Never 'staged', which callers take as success. Say what is on disk
+        // and that no check result was accepted.
+        if (!error.left) throw error
+        return {status:'refused',...error.left}
       }
     })),
     // Local sample only. The proposal function is supplied by trusted main,

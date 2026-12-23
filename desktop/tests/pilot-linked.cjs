@@ -3,6 +3,10 @@ const test=require('node:test')
 const assert=require('node:assert/strict')
 const fs=require('node:fs')
 const {EventEmitter}=require('node:events')
+// Run something after the real parser finishes and before its result is used.
+const pilotCheck=require('../pilot-check.cjs'),parse=pilotCheck.checkJavaScript
+let parsed
+pilotCheck.checkJavaScript=async bytes=>{const result=await parse(bytes);parsed?.();return result}
 const {assignmentReview}=require('../pilot-turn.cjs')
 
 const bodies=n=>Array.from({length:n},(_,i)=>`module.exports = ${i+10}\n`)
@@ -114,7 +118,7 @@ test('correction during the Engine refresh stops the write',async t=>{
 test('correction at the check sheet reports the staged copy and no check',async t=>{
   const {state,run,receipt,stage}=setup(t)
   state.onSheet=action=>{if (action==='Check once') receipt.body=other.body}
-  assert.deepEqual(await run(()=>true),{status:'staged',check:'not-run',refused:true})
+  assert.deepEqual(await run(()=>true),{status:'refused',copies:'saved',check:'not-run'})
   assert.deepEqual(fs.readdirSync(stage).sort(),['.review.json','selected.cjs'])
   assert.equal(state.repeat,undefined)
 })
@@ -125,13 +129,13 @@ test('correction while the check runs leaves its result unknown',darwin,async t=
     const before=state.confirms
     state.onConfirm=()=>{if (state.confirms===before+2) receipt.body=other.body}
   }
-  assert.deepEqual(await run(()=>true),{status:'staged',check:'unknown',refused:true})
+  assert.deepEqual(await run(()=>true),{status:'refused',copies:'saved',check:'unknown'})
   assert.equal(state.repeat,undefined)
 })
 test('a copy changed at the check sheet is not reported as staged',async t=>{
   const {state,run,stage}=setup(t)
   state.onSheet=action=>{if (action==='Check once') fs.writeFileSync(stage+'/selected.cjs','module.exports = 9\n')}
-  assert.deepEqual(await run(()=>true),{status:'unknown',check:'not-run',refused:true})
+  assert.deepEqual(await run(()=>true),{status:'refused',copies:'unknown',check:'not-run'})
 })
 test('replay reads the reply again and refuses a correction',darwin,async t=>{
   const {state,run,replay,receipt}=setup(t)
@@ -143,6 +147,33 @@ test('replay reads the reply again and refuses a correction',darwin,async t=>{
   await assert.rejects(replay())
 })
 for (const names of [['selected.cjs'],['b.cjs','a.cjs']]) {
+  test('correction while a replayed check runs is refused · '+names.length+' file',darwin,async t=>{
+    const {state,run,replay,receipt}=setup(t,names)
+    t.after(()=>{parsed=undefined})
+    assert.equal((await run(()=>true)).check,'passed')
+    let checks=0
+    parsed=()=>{if (++checks===names.length) receipt.body=other.body}
+    await assert.rejects(replay())
+    assert.equal(checks,names.length)
+  })
+  // A failure can land between any two writes. Say what it left behind.
+  const single=names.length===1
+  for (const [step,copies] of [['record','incomplete'],['folder',single?'unsynced':'incomplete'],...(single?[]:[['publish','unsynced']])])
+    test('a failed '+step+' write reports its copies as '+copies+' · '+names.length+' file',async t=>{
+      const {run,stage}=setup(t,names)
+      const files=require('../private-files.cjs'),sync=files.syncFolder,write=fs.writeFileSync
+      t.after(()=>{files.syncFolder=sync;fs.writeFileSync=write})
+      let syncs=0
+      files.syncFolder=dir=>{if (++syncs===(step==='publish'?2:1)) throw Error('injected');return sync(dir)}
+      if (step==='record') fs.writeFileSync=(file,...rest)=>{
+        if (String(file).endsWith('.review.json')) throw Error('injected')
+        return write(file,...rest)
+      }
+      assert.deepEqual(await run(()=>true),{status:'refused',copies,check:'not-run'})
+      const at=single?stage:stage+'/'+fs.readdirSync(stage)[0]
+      assert.equal(fs.existsSync(at+'/.review.json'),step!=='record')
+      assert.equal(fs.existsSync(at+'/'+(single?names[0]:'0.cjs')),true)
+    })
   const label=' · '+names.length+' file'
   test('restart rechecks the recorded reply'+label,darwin,async t=>{
     const {state,run,resume,replay,read,receipt}=setup(t,names)
