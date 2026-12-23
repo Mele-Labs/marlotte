@@ -156,11 +156,10 @@ export function ago(at: number, now = clock.now()): string {
 
 // One line per row says how Marlotte knows. A writer can claim any level, so
 // D1 never shows a stronger level than a report: nothing here was run by Marlotte.
-const unknownSource = 'Source unknown'
 function source(s: Source): string {
   if (s.level === 'external') return 'Outside Marlotte'
   if (s.level && s.by) return 'Reported by ' + e(person(s.by))
-  return unknownSource
+  return 'Source unknown'
 }
 
 // Earlier assignments whose handback still waits on the owner, or whose answer given here is
@@ -1770,7 +1769,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
     <h1 id="journal-title" tabindex="-1">${e(v.voyage.title)}</h1>
     ${note ? '<p data-plan-note>' + e(note) + '</p>' : v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
-    <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', shared === unknownSource ? '' : shared, v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
+    <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
     <div data-columns>
       <div data-lead>${open.length && !inline ? requests : ''}
       ${report ? `<section data-progress-view data-inline-review><h2>What changed</h2>
@@ -1901,7 +1900,7 @@ function planSummary(v: Ready): string {
 
 // Home says who has work in hand only from a complete read: nothing lost or partial, and
 // any omitted entries reconciled. Otherwise it says what was last recorded, in the past tense.
-const freshRead = (v: Ready) => !v.lost && !v.partial && (!v.omitted || v.reconciled === true)
+export const freshRead = (v: Ready) => !v.lost && !v.partial && (!v.omitted || v.reconciled === true)
 // A running step's current assignment, while its holder hasn't handed back or been accepted.
 function inHand(s: Step): Assignment | undefined {
   const a = s.assignment
@@ -2057,21 +2056,23 @@ function reportLine(r: Listed, asks: number, now = clock.now()): string {
 // Home's work: every Mission with its Voyages and where each stands, then the Voyages in no
 // Mission. A finished Voyage steps aside, unless its Mission has nothing else.
 // The Voyage shown was read whole, so it also names what is being done now, and by whom.
+// A Voyage as a card, on Home and on its Mission's page: its ship, its name, how it stands, and who
+// is on what. Only the Voyage read whole can say that last part from its steps.
+export function voyageCard(v: JournalView | null, r: Listed, actionable: boolean, attributes: string): string {
+  const here = v?.state === 'ready' && r.slug === v.voyage.slug ? v : undefined
+  const waits = actionable ? here ? needs(here).open.length : r.waiting ?? 0 : 0, state = voyageState(r)
+  const s = here && r.status === 'open' && freshRead(here) ? here.steps.find(inHand) : undefined
+  const now = s ? `${face(inHand(s)!.holder.role)}<span>${holder(inHand(s)!.holder)} · ${e(s.title)}</span>` : e(reportLine(r, 0).split(' · ').filter(x => x !== state && x !== 'No step reports').join(' · '))
+  return `<li><button type="button" ${attributes}>${voyageThumb(r.slug)}
+      <strong>${e(named(r))}</strong><small data-voyage-state${waits ? ' data-asks' : ''}>${voyageMark(r, !!waits)}<span>${waits ? 'Needs you' : state || 'Open'}</span></small>${now ? `<small data-home-report>${now}</small>` : ''}</button></li>`
+}
 function workHTML(v: Ready, actionable: boolean, start: string): string {
   const shown = v.voyages?.find(r => r.slug === v.voyage.slug)
   const list = shown ? v.voyages! : [v.voyage, ...v.voyages ?? []]
   const groups = new Map<string, Listed[]>()
   for (const r of list) { const id = memberOf(r) ?? ''; groups.set(id, [...groups.get(id) ?? [], r]) }
-  const asks = needs(v).open.length
   const open = (r: Listed) => r.status === 'open' || r.status === 'held'
-  const row = (r: Listed) => {
-    const here = r.slug === v.voyage.slug, waits = actionable ? here ? asks : r.waiting ?? 0 : 0
-    const state = voyageState(r)
-    const s = here && r.status === 'open' && freshRead(v) ? v.steps.find(inHand) : undefined
-    const now = s ? `${face(inHand(s)!.holder.role)}<span>${holder(inHand(s)!.holder)} · ${e(s.title)}</span>` : e(reportLine(r, 0).split(' · ').filter(x => x !== state && x !== 'No step reports').join(' · '))
-    return `<li><button type="button" ${here ? 'id="home-continue" data-home-continue aria-current="true"' : `data-voyage-row data-slug="${e(r.slug)}"`}>${voyageThumb(r.slug)}
-      <strong>${e(named(r))}</strong><small data-voyage-state${waits ? ' data-asks' : ''}>${voyageMark(r, !!waits)}<span>${waits ? 'Needs you' : state || 'Open'}</span></small>${now ? `<small data-home-report>${now}</small>` : ''}</button></li>`
-  }
+  const row = (r: Listed) => voyageCard(v, r, actionable, r.slug === v.voyage.slug ? 'id="home-continue" data-home-continue aria-current="true"' : `data-voyage-row data-slug="${e(r.slug)}"`)
   const group = (id: string, all: Listed[]) => {
     const live = all.filter(open), done = all.length - live.length
     const rows = `<ul>${(live.length ? live : all).map(row).join('')}</ul>`

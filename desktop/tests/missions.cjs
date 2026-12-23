@@ -41,25 +41,25 @@ test('IDs that are property names elsewhere are only IDs', () => {
   assert.deepEqual([...g.missions].map(([id, list]) => [id, list.length]), [['constructor', 2], ['valueof', 1]])
 })
 
-test('a Mission\'s page lists only its Voyages, with only the state recorded', () => {
+test('a Mission\'s page lists only its Voyages, on the cards Home uses, with only the state recorded', () => {
   const all = [v('a', 'mission:loop', { started: true }), v('b', 'mission:loop', { started: false }), v('c', 'mission:loop'), v('d', 'mission:loop', { status: 'held' }),
     v('e', 'mission:loop', { status: 'new-word' }), v('x', 'ship'), v('y', 'mission:loop-2'), v('z')]
-  const html = missionHTML(ready(all, 'x'), 'loop')
-  const rows = html.split('<button').filter(x => x.includes('data-slug')).map(x => words('<button' + x))
-  const at = `Last recorded ${when(early)}`
-  assert.deepEqual(rows.map(r => r.replace(/ <.*$/, '')), [`Voyage a Running · ${at}`, `Voyage b Not started · ${at}`, `Voyage c ${at}`, `Voyage d On hold · ${at}`, `Voyage e Unknown · ${at}`])
+  const html = missionHTML(ready(all, 'x'), 'loop'), cards = s => s.match(/<li><button[\s\S]*?<\/button><\/li>/g)
+  assert.deepEqual(cards(html).map(words), ['Voyage a Running', 'Voyage b Not started', 'Voyage c Open', 'Voyage d On hold', 'Voyage e Unknown'])
+  const bare = s => s.replace(/ id="group-voyage-[^"]*"/, ''), home = cards(homeHTML(ready(all, 'x'))).map(bare)
+  for (const card of cards(html).map(bare).slice(0, 4)) assert(home.includes(card), card)
   assert.doesNotMatch(html, /aria-current/)
   assert.doesNotMatch(words(html), /next|progress|health|%|wait/i)
 })
 
-test('what waits on the owner is said only in the Mission of the Voyage shown', () => {
+test('what needs the owner is said on the Voyage it is in, and only where it can be answered', () => {
   const all = [v('a', 'mission:loop'), v('b', 'mission:solo')]
   const asks = ready(all, 'a', { decisions: [{ entry: 've_1', question: 'Q?', options: [], waiting: 'owner', level: 'recorded' }] })
-  assert.match(missionHTML(asks, 'loop'), /1 question waits on you in Voyage a/)
+  assert.match(words(missionHTML(asks, 'loop')), /Voyage a Needs you/)
   assert.match(missionHTML(asks, 'loop'), /data-slug="a" aria-current="true"/)
-  assert.doesNotMatch(missionHTML(asks, 'solo'), /waits on you/)
+  assert.doesNotMatch(missionHTML(asks, 'solo'), /Needs you/)
   // Read only, nothing can be answered here, so nothing is said to wait.
-  assert.doesNotMatch(missionHTML({ ...asks, sitting: undefined }, 'loop'), /waits on you/)
+  assert.doesNotMatch(missionHTML({ ...asks, sitting: undefined }, 'loop'), /Needs you/)
 })
 
 test('a Mission gone from the list, a list not read and a lost connection each say so', () => {

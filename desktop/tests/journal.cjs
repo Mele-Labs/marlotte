@@ -265,13 +265,12 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(journalRow(v), /<strong>Build Marlotte<\/strong><small id="journal-row-status">Last recorded [^<]+<\/small>/)
   assert.doesNotMatch(journalRow(v), /Open|waiting/)
 
-  // Agents reporting different parts read as the crew, said once.
+  // Who reported it is on the record itself, never under the goal.
   const crew = { ...v, steps: v.steps.map(s => s.id !== 'd1' ? s : { ...s, assignment: { ...s.assignment, handback: { ...s.assignment.handback, level: 'recorded' } } }) }
-  assert.match(text(journalHTML(crew)), /journey-note">Read only · Reported by the crew</)
+  assert.match(text(journalHTML(crew)), /journey-note">Read only</)
   assert.doesNotMatch(journalHTML(crew), /data-source>[^<]*Reported by/)
-  // One reporter for every record is named once.
   const one = { ...v, steps: v.steps.map(s => ({ ...s, assignment: undefined })), handoff: undefined }
-  assert.match(text(journalHTML(one)), /journey-note">Read only · Reported by First mate</)
+  assert.match(text(journalHTML(one)), /journey-note">Read only</)
   // A row that came another way says so on the row.
   const mixed = { ...crew, steps: crew.steps.map(s => s.id === 'nightly' ? { ...s, level: 'external' } : s) }
   assert.match(text(journalHTML(mixed)), /journey-note">Read only</)

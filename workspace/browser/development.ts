@@ -11,7 +11,7 @@ import { harborScene } from '../components/life'
 import { life } from './life'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
-import { corrections, inboxLabel, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
+import { corrections, inboxLabel, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
 import { draftOf, drafted, itemOf, panels, templates, type Draft as TalkDraft, type Talk } from '../components/discussion'
 import { crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageMark, voyageRow, voyageState, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
@@ -1156,13 +1156,13 @@ async function startConversation(role = firstMate, given: { text?: string; about
   root.querySelector<HTMLTextAreaElement>('section.crew:not([hidden]) textarea[data-crew-composer]:enabled')?.focus()
 }
 // A new Voyage starts by telling First mate its goal, in Home's own box.
-async function newVoyage(goal = '') {
+async function newVoyage(goal = '', mission = '') {
   await root.querySelector<HTMLElement>('nav [data-place=home]')!.onclick!(new MouseEvent('click') as PointerEvent)
   if (home.hidden) return
   const field = root.querySelector<HTMLTextAreaElement>('[data-home-ask] textarea[data-crew-composer]:enabled')
   if (!field) return void startConversation()
   if (!field.value.trim()) {
-    field.value = 'New Voyage: ' + goal
+    field.value = 'New Voyage' + (mission && ' in ' + mission) + ': ' + goal
     field.dispatchEvent(new Event('input', { bubbles: true }))
   }
   field.focus()
@@ -1914,7 +1914,6 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     e.preventDefault()
     void port.close()
   }
-  let parentHome: (() => void) | undefined
   let parentMission: { id: string; title: string } | undefined
   function select() {
     if (pane.hidden) return
@@ -1929,20 +1928,13 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     crumb.toggleAttribute('data-mission-parent', !!parentMission)
     crumb.hidden = gap.hidden = !above
     crumb.textContent = crumb.title = above ?? ''
-    if (parentHome && place.view === 'mission') {
-      const back = path.querySelector<HTMLButtonElement>('#mission-home') ?? document.createElement('button')
-      back.type = 'button'
-      back.id = 'mission-home'
-      back.textContent = 'Back to Home'
-      back.onclick = parentHome
-      if (!path.contains(back)) path.replaceChildren(back)
-    } else path.textContent = where.current
+    path.textContent = where.current
     path.title = where.current
     tabs.hidden = !port?.journal || place.view === 'mission'
     for (const el of root.querySelectorAll('[data-place],[data-link]'))
       el.removeAttribute('aria-current')
     for (const el of Object.values(views)) el.removeAttribute('aria-current')
-    for (const el of missionItems.values()) el.removeAttribute('aria-current')
+    for (const el of [rail, menu, ...missionItems.values()]) el.removeAttribute('aria-current')
     const section = directory && place.view !== 'mission' ? rail.closest<HTMLElement>('[data-rail-mission]') : null
     if (section) section.setAttribute('aria-current','location')
     else for (const el of place.view === 'mission' ? [shown()] : [shown(), menu]) el.setAttribute('aria-current', 'page')
@@ -2143,13 +2135,6 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       })
     }
     openPlace = { voyage: openListed, mission: id => go({ view: 'mission', mission: id }) }
-    // Back to Home by its own path, which saves first, then to the Mission it left.
-    const backHome = async (id: string) => {
-      await homeNav.onclick!(new MouseEvent('click') as PointerEvent)
-      if (!pane.hidden) return
-      const link = document.getElementById('home-mission-' + id) ?? home.querySelector<HTMLElement>('[data-home-heading]')
-      link?.focus()
-    }
     // A Voyage row in the rail opens that Voyage on its overview, its one view.
     tree.addEventListener('click', event => {
       const row = (event.target as Element).closest<HTMLElement>('[role=treeitem][data-slug]')
@@ -2228,7 +2213,6 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         if (button?.id === 'found-back') return foundBack?.()
         if (button?.dataset.slug) return void openListed(button.dataset.slug)
         if (button?.dataset.mission) return void go({ view: 'mission', mission: button.dataset.mission }, 'group-voyage-' + shownSlug())
-        if (button?.id === 'mission-home' && place.view === 'mission') return void backHome(place.mission)
       }
       // Explain, Discuss, Clarify, Dismiss and Reopen under Needs you, and on the Sitting's chosen
       // decision, act in place, with one state for both. None of them records an answer.
@@ -2881,8 +2865,6 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       views.sitting.setAttribute('aria-label', sittingName(view))
       const mission = place.view === 'overview' ? shownMission(view) : undefined
       const label = view?.state === 'ready' ? view.voyages?.find(x=>x.slug===view.voyage.slug)?.missionTitle : undefined
-      const homeFrom = place.view === 'mission' && grouped(view?.voyages ?? []).missions.get(place.mission)?.[0]?.missionTitle ? place.mission : undefined
-      parentHome = homeFrom ? () => void backHome(homeFrom) : undefined
       parentMission = mission && label ? {id:mission,title:label} : undefined
       if (!pane.hidden) select()
       else rove(tree)
@@ -2917,10 +2899,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         : place.view === 'review' ? reviewHTML(view)
         : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk)
       placeTabs()
-      if (view?.state === 'ready') crew?.askAbout(pane.querySelector('[data-voyage-ask]'), { kind: 'Voyage', id: view.voyage.slug, name: view.voyage.title.slice(0, 200) })
+      if (place.view === 'mission') crew?.askAbout(pane, { kind: 'Mission', id: place.mission, name: viewTitle.slice(0, 200) })
+      else if (view?.state === 'ready') crew?.askAbout(pane, { kind: 'Voyage', id: view.voyage.slug, name: view.voyage.title.slice(0, 200) })
       explore(pane, view)
       if (place.view === 'overview' || place.view === 'step') sessionActivity(pane, crew?.snapshot())
-      if (parentHome) pane.querySelector('#mission-home')?.remove()
       if (mission && !parentMission) pane.querySelector('[data-journal]')!.insertAdjacentHTML('afterbegin', missionBack(mission, view?.voyages?.find(x => x.slug === (view?.state === 'ready' ? view.voyage.slug : ''))?.missionTitle))
       if (found && place.view === 'overview' && view?.state === 'ready' && view.voyage.slug === found.slug)
         pane.querySelector('[data-journal]')?.insertAdjacentHTML('afterbegin', foundHTML(found, !pane.querySelector('#past-entry-' + found.seq)))
@@ -3941,6 +3923,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const mateHost = home.querySelector<HTMLElement>('[data-home-mate]'), ask = home.querySelector<HTMLElement>('[data-home-ask]')
   const painted = new Map<HTMLElement, string>()
   function paintHome() {
+    offer()
     journey?.crewChanged()
     if (!mateHost || !ask) return
     for (const [el, html] of [[mateHost, crewHomeMate(view)]] as const) {
@@ -4485,13 +4468,23 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // For the owner's own sessions. `place` shows one in any element; `start` opens it on their page, unless
   // it is already on screen, ready to write in.
   const ownRole = (name: string) => !!port?.own && !!role(name)?.own
-  // A Voyage's way to ask First mate about it.
-  const askAbout = (host: HTMLElement | null, about: OwnAbout) => {
-    const mate = role(firstMate)
-    if (!host || !mate || !ownRole(firstMate)) return
-    host.hidden = false
-    host.innerHTML = crewAskHTML(mate)
-    host.querySelector('button')!.onclick = () => void startConversation(firstMate, { about })
+  // A Voyage's or a Mission's way to ask First mate about it, and a Mission's to start a Voyage in it.
+  // Offered again when the crew changes, and only while First mate can do it.
+  let offer = () => {}
+  const askAbout = (page: HTMLElement, about: OwnAbout) => {
+    offer = () => {
+      const mate = role(firstMate), own = ownRole(firstMate)
+      const put = (host: HTMLElement | null, on: boolean, html: () => string, run: () => void) => {
+        if (!host || host.hidden === !on) return
+        host.hidden = !on
+        host.innerHTML = on ? html() : ''
+        if (on) host.querySelector('button')!.onclick = run
+      }
+      put(page.querySelector('[data-voyage-ask]'), !!mate && own, () => crewAskHTML(mate!, about.kind), () => void startConversation(firstMate, { about }))
+      put(page.querySelector('[data-mission-start]'), canStart(view), missionVoyageHTML,
+        () => void (own ? startConversation(firstMate, { text: 'New Voyage: ', about }) : newVoyage('', about.name)))
+    }
+    offer()
   }
   const place = (name: string, host: HTMLElement, sized?: 'whole' | 'box', started?: () => void) => ownRole(name) && (talk(name).place(host, sized, started), true)
   async function start(name = firstMate, given: { text?: string; about?: OwnAbout } = {}) {

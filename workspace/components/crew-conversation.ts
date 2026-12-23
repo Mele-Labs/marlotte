@@ -580,8 +580,10 @@ export function crewHomeMate(view: CrewView): string {
   return why ? `<p role="status">${e(why)}</p>` : ''
 }
 
-// Beside a Voyage's plan: its conversation, a press away.
-export const crewAskHTML = (mate: CrewRole) => `<h2>Conversation</h2><button type="button" data-ask-voyage>${face(mate, 'sheet')}<span>Ask ${e(mate.title)} about this Voyage</span>${icon('chev')}</button>`
+// On a Mission's page, beside the heading over its Voyages.
+export const missionVoyageHTML = () => `<button type="button" id="mission-new-voyage">${icon('plus')}<span>New Voyage</span></button>`
+// Beside a Voyage's plan, and under a Mission's Voyages: its conversation, a press away.
+export const crewAskHTML = (mate: CrewRole, kind: string) => `<h2>Conversation</h2><button type="button" data-ask-voyage>${face(mate, 'sheet')}<span>Ask ${e(mate.title)} about this ${kind}</span>${icon('chev')}</button>`
 
 // New work starts by telling First mate. When it can't take a message, this says what is missing.
 export const canStart = (view: CrewView) => {
