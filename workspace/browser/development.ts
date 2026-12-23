@@ -1,7 +1,8 @@
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
 import { face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
-import { handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
+import { draftOf, drafted, itemOf, panels, templates, type Talk } from '../components/discussion'
+import { discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
 import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
@@ -1748,6 +1749,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         if (button?.dataset.mission) return void go({ view: 'mission', mission: button.dataset.mission }, 'group-voyage-' + shownSlug())
         if (button?.id === 'mission-home' && place.view === 'mission') return void backHome(place.mission)
       }
+      // Explain, Discuss, Clarify, Dismiss and Reopen under Needs you act in place.
+      const talking = (event.target as Element).closest<HTMLButtonElement>('button[data-talk]')
+      if (talking && port.journal && place.view === 'overview') return void discuss(talking)
       // A handback's Open, in Needs you or the Sitting, opens its step, where it is judged.
       const named = (event.target as Element).closest<HTMLButtonElement>('button[data-open-handback]')
       if (named && port.journal) {
@@ -1967,6 +1971,86 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     let unfolded = false
     // A decision answered in the Sitting, until the Engine says what became of it.
     let advancing: string | undefined
+    // Explain, Discuss, Clarify and Dismiss under Needs you: the open panel, what the owner
+    // dismissed at which revision, and each panel's draft, all kept per Voyage and item. Held
+    // in this window only. Nothing here sends, answers or changes what the Engine counts.
+    const talk: Talk = { dismissed: new Map(), drafts: new Map() }
+    // The revision acted on is the one the host last read, not the one the markup was drawn from.
+    const subjectOf = (key: string | undefined) => discussed(lastView).find(s => s.key === key)
+    const discuss = (button: HTMLButtonElement) => {
+      const key = button.dataset.talkKey!, act = button.dataset.talk!
+      const subject = subjectOf(key)
+      const at = (id: string) => document.getElementById(id)
+      if (!subject) return
+      const item = itemOf(subject)
+      if (act === 'reopen') {
+        talk.dismissed.delete(item)
+        render(lastView)
+        return void at('talk-dismiss-' + key)?.focus()
+      }
+      if (act === 'dismiss') {
+        talk.dismissed.set(item, subject.revision)
+        if (talk.open?.item === item) talk.open = undefined
+        render(lastView)
+        return void at('talk-reopen-' + key)?.focus()
+      }
+      const panel = panels.find(p => p === act)
+      if (act === 'close' || (panel && talk.open?.item === item && talk.open.panel === panel)) {
+        const was = talk.open?.item === item ? talk.open.panel : undefined
+        talk.open = undefined
+        render(lastView)
+        return void (was && at('talk-' + was + '-' + key))?.focus()
+      }
+      if (!panel) return
+      talk.open = { item, panel }
+      render(lastView)
+      const shown = at('talk-panel-' + key)
+      ;(panel === 'explain' ? shown?.querySelector<HTMLElement>('h3') : shown?.querySelector<HTMLElement>('textarea'))?.focus()
+    }
+    if (port.journal) {
+      // Escape closes the open panel, back to its action, keeping the draft.
+      pane.addEventListener('keydown', ev => {
+        if (ev.key !== 'Escape' || ev.isComposing) return
+        const close = (ev.target as Element).closest('[data-talk-panel]')?.querySelector<HTMLButtonElement>('button[data-talk=close]')
+        if (!close) return
+        ev.preventDefault()
+        ev.stopPropagation()
+        discuss(close)
+      })
+      // Typing keeps the words for this Voyage, item and panel. A draft keeps the revision and
+      // passage it was begun against while it is edited, so a later change stays shown beside
+      // it, and editing another panel's draft leaves this one's notice alone. Words that are
+      // empty or still the drafted template count as untouched, which a new revision redrafts.
+      pane.addEventListener('input', ev => {
+        const field = (ev.target as Element).closest<HTMLTextAreaElement>('textarea[data-talk-field]')
+        const s = field ? subjectOf(field.dataset.talkField) : undefined
+        const p = panels.find(x => x === field?.dataset.talkFor)
+        if (!field || !s || !p) return
+        const id = draftOf(s, p), now = drafted(s, talk, p), list = templates(s, p)
+        const before = talk.drafts.get(id)
+        const topic = list[now.about]?.label ?? ''
+        if (!field.value.trim() || field.value === list[now.about]?.draft)
+          talk.drafts.set(id, { revision: s.revision, passage: s.passage, text: '', edited: false, about: now.about, topic })
+        else talk.drafts.set(id, before?.edited ? { ...before, text: field.value }
+          : { revision: s.revision, passage: s.passage, text: field.value, edited: true, about: now.about, topic })
+      })
+      // Choosing what to ask about redrafts the request only while it is untouched. Either way the
+      // choice is kept, by place and by name, through a refresh.
+      pane.addEventListener('change', ev => {
+        const pick = (ev.target as Element).closest<HTMLSelectElement>('select[data-talk-about]')
+        const s = pick ? subjectOf(pick.dataset.talkAbout) : undefined
+        const field = s && document.getElementById('talk-field-clarify-' + s.key)
+        if (!pick || !s || !(field instanceof HTMLTextAreaElement)) return
+        const about = Number(pick.value), list = templates(s, 'clarify'), id = draftOf(s, 'clarify')
+        if (!list[about]) return
+        const before = talk.drafts.get(id)
+        if (before?.edited) talk.drafts.set(id, { ...before, about, topic: list[about].label })
+        else {
+          talk.drafts.set(id, { revision: s.revision, passage: s.passage, text: '', edited: false, about, topic: list[about].label })
+          field.value = list[about].draft
+        }
+      })
+    }
     // Opens a place in the Voyage, then focuses `focus` there, or the view.
     const go = async (next: Place, focus?: string) => {
       if (next.view !== place.view || next.step !== place.step || next.view === 'mission') scroll = 0
@@ -2155,6 +2239,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         drafts.set(field.id, field instanceof HTMLInputElement ? field.checked : field.value)
       const active = document.activeElement as HTMLElement | null
       const focusedField = wasInside ? active?.id : ''
+      // A discussion draft being written keeps its selection and scroll through a refresh.
+      const typing = wasInside && active instanceof HTMLTextAreaElement && active.matches('[data-talk-field]')
+        ? { start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection, top: active.scrollTop } : undefined
       // A pressed answer keeps focus on its card, now named by what became of it.
       const focusedCard = wasInside ? active?.closest<HTMLElement>('[data-decision],[data-accept]') : null
       const card = focusedCard && (focusedCard.dataset.decision ? `[data-decision="${CSS.escape(focusedCard.dataset.decision)}"]` : `[data-accept="${CSS.escape(focusedCard.dataset.accept!)}"]`)
@@ -2162,7 +2249,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       pane.innerHTML = place.view === 'mission' ? missionHTML(view, place.mission)
         : place.view === 'sitting' ? sittingHTML(view, place.chosen, unfolded)
         : place.view === 'review' ? reviewHTML(view)
-        : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view)
+        : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk)
       if (place.view === 'overview' || place.view === 'step') sessionActivity(pane, crew?.snapshot())
       const mission = place.view === 'overview' ? shownMission(view) : undefined
       if (mission) pane.querySelector('[data-journal]')!.insertAdjacentHTML('afterbegin', missionBack(mission))
@@ -2186,6 +2273,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         || (focusedKey && pane.querySelector<HTMLElement>(`details[data-evidence="${CSS.escape(focusedKey)}"] > summary`))
       if (again) again.focus({ preventScroll: true })
       else if (wasInside) pane.focus({ preventScroll: true })
+      if (typing && again instanceof HTMLTextAreaElement && again.id === focusedField) {
+        again.setSelectionRange(typing.start, typing.end, typing.direction)
+        again.scrollTop = typing.top
+      }
       if (!pane.hidden) main.scrollTop = top
     }
     const unsubscribe = port.changed(() => void observe())

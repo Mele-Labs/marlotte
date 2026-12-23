@@ -2240,6 +2240,40 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-journal] [data-needs] li .journey-note { margin-top: var(--talk-space-4); }
 .development [data-journal] [data-needs] button { align-self: center; }
 .development [data-journal] [data-needs] button:not(.primary) { border: var(--talk-rule) solid var(--control-border); }
+/* Explain, Discuss, Clarify and Dismiss: quiet text actions under the ask, then one panel at a time,
+   both in the text column so the diamond keeps its slot. They wrap rather than widen the row. */
+.development [data-journal] [data-needs] :is([data-talk-actions], [data-talk-panel]) { grid-column: 2 / -1; min-width: 0; }
+.development [data-journal] [data-talk-actions] { display: flex; flex-wrap: wrap; gap: var(--talk-space-4); margin-inline-start: calc(-1 * var(--talk-space-10)); }
+.development [data-journal] [data-needs] [data-talk-actions] button {
+  align-self: start; min-height: var(--desk-target); padding: var(--talk-space-4) var(--talk-space-10);
+  color: var(--ink-2); background: none; border: 0; border-radius: var(--r-sm); cursor: pointer;
+}
+.development [data-journal] [data-needs] [data-talk-actions] button:hover, .development [data-journal] [data-talk-actions] button[aria-expanded=true] { color: var(--ink); background: var(--selection); }
+.development [data-journal] [data-talk-panel] { display: grid; gap: var(--talk-space-8); padding: var(--talk-space-12); background: var(--elevated); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
+.development [data-journal] [data-talk-panel] > * { margin: 0; }
+.development [data-journal] [data-talk-panel] h3 { font: inherit; font-weight: 600; color: var(--ink); }
+.development [data-journal] [data-talk-panel] h3:focus { outline: 0; }
+.development [data-journal] [data-talk-panel] h3:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-space-2); }
+.development [data-journal] [data-talk-panel] :is(dl, dd, ul) { margin: 0; }
+.development [data-journal] [data-talk-panel] dl { display: grid; gap: var(--talk-space-4); }
+.development [data-journal] [data-talk-panel] dt { color: var(--ink-2); font-size: .91em; }
+.development [data-journal] [data-talk-panel] dd + dt { margin-top: var(--talk-space-4); }
+.development [data-journal] [data-talk-panel] ul { padding-inline-start: 1.2em; }
+.development [data-journal] [data-talk-panel] blockquote { margin: 0; padding-inline-start: var(--talk-space-10); border-inline-start: var(--talk-rule) solid var(--divider); color: var(--ink); overflow-wrap: anywhere; }
+.development [data-journal] [data-talk-panel] :is(label, [data-talk-audience], [data-talk-missing]) { color: var(--ink-2); font-size: .91em; }
+.development [data-journal] [data-talk-panel] :is(textarea, select) {
+  width: 100%; min-width: 0; font: inherit; color: var(--ink); background: var(--window);
+  border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-sm); padding: var(--talk-space-8) var(--talk-space-10);
+}
+.development [data-journal] [data-talk-panel] select { min-height: var(--desk-target); }
+.development [data-journal] [data-talk-panel] textarea { min-height: 4.5em; resize: vertical; }
+.development [data-journal] [data-talk-panel] :is(textarea, select):focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
+.development [data-journal] [data-talk-panel] [data-talk-unsent] { color: var(--ink-2); font-size: .91em; }
+.development [data-journal] [data-talk-panel] [data-talk-changed] { display: grid; gap: var(--talk-space-4); }
+.development [data-journal] [data-talk-panel] [data-talk-changed] p { margin: 0; }
+.development [data-journal] [data-needs] [data-talk-panel] > button[data-talk=close] { justify-self: start; min-height: var(--desk-target); }
+/* Dismissed: still listed and counted, its words quieter, Open and Reopen kept. */
+.development [data-journal] [data-needs] > li[data-dismissed] p:first-child { color: var(--ink-2); }
 /* Pressed and not yet recorded: kept, quiet, with how it stands, until the Engine confirms it. */
 .development [data-journal] [data-settled] { margin-top: var(--talk-space-8); color: var(--ink-2); }
 .development [data-journal] [data-settled] > li { margin: 0; padding-block: var(--talk-space-6); }

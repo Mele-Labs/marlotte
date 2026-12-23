@@ -1,4 +1,5 @@
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
+import { talkActions, talkCollapsed, talkPanel, talkState, type Subject, type Talk } from './discussion'
 import { chart } from './plan-chart'
 import { escape as e, icon, roleFace, type Icon } from '../design/ui'
 
@@ -733,22 +734,85 @@ function handoff(h: NonNullable<Extract<JournalView, { state: 'ready' }>['handof
 // with how it stands, until the Engine confirms it. Waiting since, the "No recommendation"
 // line and acceptances wait on Engine data, so they are left out.
 export const diamond = '<span data-diamond>' + icon('diamond') + '</span>'
-type Card = { entry: string; question: string; note: string; open: string }
-function needsYou(open: Card[], settled: Card[]): string {
+type Card = { entry: string; question: string; note: string; open: string; subject?: Subject }
+// Each open row also offers Explain, Discuss, Clarify and Dismiss. A dismissed row stays listed
+// and counted, with its Open and Reopen; the primary Open moves to the first row not dismissed.
+// ⌘⇧D still lands on the first row's Open, which a dismissed row keeps.
+function needsYou(open: Card[], settled: Card[], talk?: Talk): string {
   const quiet = settled.length ? '<ul data-settled>' + settled.map(c =>
     `<li>${e(c.question)}${c.note ? ` <span>· ${c.note}</span>` : ''}</li>`).join('') + '</ul>' : ''
   if (!open.length) return `<section data-waiting data-needs-you="none" aria-labelledby="journal-waiting">
     <p id="journal-waiting" data-nothing tabindex="-1" aria-keyshortcuts="Meta+Shift+D">Nothing needs you in this Voyage.</p>
     ${quiet}
   </section>`
+  const states = open.map(c => c.subject ? talkState(talk, c.subject) : { collapsed: false, returned: false })
+  const lead = Math.max(0, states.findIndex(s => !s.collapsed))
   return `<section data-waiting data-needs-you="${open.length > 1 ? 'several' : 'one'}" aria-labelledby="journal-waiting">
     <h2 id="journal-waiting"><span>Needs you</span><span data-count>${open.length}</span><kbd data-keycap aria-hidden="true">⌘⇧D</kbd></h2>
-    <ul data-needs>${open.map((c, i) => `<li data-need="${e(c.entry)}">${diamond}
-      <div><p id="need-${e(c.entry)}">${e(c.question)}</p>${c.note ? `<p class="journey-note">${c.note}</p>` : ''}</div>
-      <button type="button" id="open-${e(c.entry)}" ${c.open}="${e(c.entry)}"${i ? '' : ' class="primary" aria-keyshortcuts="Meta+Shift+D"'} aria-describedby="need-${e(c.entry)}">Open</button>
-    </li>`).join('')}</ul>
+    <ul data-needs>${open.map((c, i) => {
+      const { collapsed, returned } = states[i], said = 'need-' + c.entry
+      const note = collapsed ? 'Dismissed for now. Still waiting on you.' : (returned ? 'Changed since you dismissed it.' + (c.note ? ' · ' : '') : '') + c.note
+      return `<li data-need="${e(c.entry)}"${collapsed ? ' data-dismissed' : ''}>${diamond}
+      <div><p id="${e(said)}">${e(c.question)}</p>${note ? `<p class="journey-note">${note}</p>` : ''}</div>
+      <button type="button" id="open-${e(c.entry)}" ${c.open}="${e(c.entry)}"${i === lead && !collapsed ? ' class="primary"' : ''}${i ? '' : ' aria-keyshortcuts="Meta+Shift+D"'} aria-describedby="${e(said)}">Open</button>
+      ${!c.subject ? '' : collapsed ? talkCollapsed(c.subject, said) : talkActions(c.subject, talk, said) + talkPanel(c.subject, talk)}
+    </li>`
+    }).join('')}</ul>
     ${quiet}
   </section>`
+}
+
+// What each open ask is, for discussing it where it appears. The identity stays the same across
+// revisions; the revision is everything the owner is asked to judge, so any change to it is new.
+function subject(x: Need, shared: string, voyage: string): Subject {
+  if ('decision' in x) {
+    const d = x.decision, by = d.by ? person(d.by) : undefined
+    const explains = [
+      ...(d.recommendation ? [{ label: 'Recommended', html: e(d.recommendation) }] : []),
+      ...(d.options.length ? [{ label: 'Options', html: '<ul>' + d.options.map(o => '<li>' + e(o) + '</li>').join('') + '</ul>' }] : []),
+      { label: 'Source', html: meta([shared || source(d), d.at && when(d.at) ? 'Asked ' + when(d.at) : '']) },
+    ]
+    return {
+      voyage, key: 'decision-' + d.entry,
+      revision: JSON.stringify([d.entry, d.seq ?? null, d.question, d.options, d.recommendation ?? null]),
+      where: d.seq === undefined ? 'Open decision' : 'Journal entry ' + d.seq,
+      passage: d.question, author: by, explains,
+      // The journal records no reasoning with a decision, so Explain always offers to ask for it.
+      missing: d.recommendation ? `Why do you recommend “${d.recommendation}”? What happens with the other options?` : 'What should I weigh in deciding this?',
+      about: [{ label: 'The question', draft: 'Please reword this question so the choice is clear.' },
+        ...d.options.map(o => ({ label: o, draft: `What happens if I choose “${o}”?` }))],
+    }
+  }
+  const a = x.a, h = a.handback!
+  // Only the handback's own recorder is its author. The holder may not have written it, so a
+  // missing recorder stays unknown rather than borrowed.
+  const by = h.by
+  const explains = [
+    { label: 'Reported result', html: e(h.outcome) },
+    ...(h.claims.length ? [{ label: 'Crew notes', html: '<ul>' + h.claims.map(c => '<li>' + e(c) + '</li>').join('') + '</ul>' }] : []),
+    { label: 'Verification', html: verification(a) || 'Awaiting verification' },
+    { label: 'Source', html: meta([shared || source(h), h.at && when(h.at) ? 'Reported ' + when(h.at) : '']) },
+  ]
+  return {
+    voyage, key: 'handback-' + a.entry,
+    // What the owner judges includes how it is verified and whose assignment it now is, so a
+    // newly failed check or a reassignment returns a dismissed handback and flags older drafts.
+    revision: JSON.stringify([a.entry, h.entry, h.seq ?? null, h.outcome, h.claims, h.commits, h.by ?? null,
+      verification(a), a.checks.map(c => [c.candidate, c.exit, c.ranBy, c.by ?? null, c.independent, c.at ?? null]),
+      a.failed ? [a.failed.ranBy, a.failed.other, a.failed.by ?? null] : null, !!a.changed, !!a.unknown,
+      x.earlier, x.step.id, x.step.assignment?.entry ?? null, x.step.assignment?.holder.role ?? null]),
+    where: h.seq === undefined ? 'Handback for step ' + (x.n + 1) : 'Journal entry ' + h.seq,
+    passage: h.outcome, author: by ? person(by) : undefined, explains,
+    missing: h.claims.length ? undefined : 'What did you check, and what is still open?',
+    about: [{ label: 'The result', draft: 'Please explain what this result covers and what it leaves out.' }],
+  }
+}
+
+// The asks open under Needs you, for the host to find the revision an action acts on.
+export function discussed(v: JournalView | null): Subject[] {
+  if (v?.state !== 'ready') return []
+  const shared = sharedSource(records(v))
+  return needs(v).open.map(x => subject(x, shared, v.voyage.slug))
 }
 
 // The one order for the owner's decisions, wherever they are listed. The owner's ruling:
@@ -1257,7 +1321,8 @@ function handbackLine(x: Handback, sitting: Ready['sitting'], settled = false): 
   return `<p data-waiting-handback>${icon('chev')}${sitting ? `<button type="button" id="open-${e(x.a.entry)}" data-open-handback="${e(x.a.entry)}">${name}</button>` : name}${x.mine && settled ? `<span>· ${pressed(x.mine)}</span>` : ''}</p>`
 }
 
-export function journalHTML(v: JournalView | null): string {
+// `talk` is the owner's local state for Explain, Discuss, Clarify and Dismiss under Needs you.
+export function journalHTML(v: JournalView | null, talk?: Talk): string {
   if (!v || v.state !== 'ready') {
     const body = !v ? 'Reading the journal…'
       : v.state === 'empty' ? 'No Voyage recorded for this Ship.'
@@ -1279,6 +1344,7 @@ export function journalHTML(v: JournalView | null): string {
         note: settled.includes(x) ? pressed(sitting![x.decision.entry]) : x.decision.recommendation ? 'Recommended: ' + e(x.decision.recommendation) : '' }
     : { entry: x.a.entry, question: handbackName(x), open: 'data-open-handback', note: x.mine && settled.includes(x) ? pressed(x.mine)
         : v.steps.length > 1 ? reportPreview(x,shared) : '' }
+  const asked = (x: Need): Card => ({ ...card(x), subject: subject(x, shared, v.voyage.slug) })
   const lost = lostLine(v)
   const steps = v.steps.length
   const active = v.steps.filter(s => s.status === 'running' && !(s.assignment && standing(s.assignment).waiting))
@@ -1301,8 +1367,8 @@ export function journalHTML(v: JournalView | null): string {
   const work = complete && active.length > 3 ? '<p>' + active.length + ' steps in progress</p>' : complete && active.length ? active.map(s => `<div data-current-work data-running-role="${e(s.assignment?.holder.role ?? '')}">
     <button type="button" data-open-step="${e(s.id)}">${stepTitle(s, steps > 1 ? 'Step ' + (v.steps.indexOf(s) + 1) + ' · ' : '')}${icon('chev')}</button>
     ${s.assignment ? '<span>' + holder(s.assignment.holder) + '</span>' : ''}${changeStatus(v,s)}</div>`).join('') : ''
-  const requests = needsYou(open.map(card), [...settled.map(card), ...gone.map(([k, p]) =>
-        ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: '', note: pressed(p) }))])
+  const requests = needsYou(open.map(asked), [...settled.map(card), ...gone.map(([k, p]) =>
+        ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: '', note: pressed(p) }))], talk)
   return `<section class="journey" data-journal="ready" tabindex="-1" aria-labelledby="journal-title">
     <p data-eyebrow>${report ? 'Voyage · Change review' : 'Voyage'}</p>
     <h1 id="journal-title" tabindex="-1">${e(v.voyage.title)}</h1>
