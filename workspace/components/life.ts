@@ -37,10 +37,11 @@ export function drawing(kind: string, of: string, theme: Theme): Drawn | undefin
     const at = 24 * s.berth.rest
     return { w: 840, h: 600, pieces: [{ box: [0, 0, 840, 600], art: `<g transform="translate(${-780 - at} -130)">${s.sky}${s.clouds}${s.waves.join('')}${s.land}${s.glints.join('')}<g transform="translate(${at} 0)">${s.vessel}${s.wash}</g></g>` }] }
   }
+  const b = s.boxes
   return { w: 2400, h: 800, berth: s.berth, pieces: [
-    { box, art: s.sky }, ...(s.clouds ? [{ box, loop: 'cloud', art: s.clouds }] : []),
-    { box, loop: 'far', art: s.waves[0] }, { box, loop: 'mid', art: s.waves[1] },
-    { box, art: s.land }, ...s.glints.map(art => ({ box, loop: 'shimmer', art })),
-    { box, loop: 'ship', art: s.vessel }, { box, loop: 'ship wash', art: s.wash }, { box, art: s.front },
+    { box, art: s.sky }, ...(s.clouds ? [{ box: b.clouds, loop: 'cloud', art: s.clouds }] : []),
+    { box: b.waves, loop: 'far', art: s.waves[0] }, { box: b.waves, loop: 'mid', art: s.waves[1] },
+    { box, art: s.land }, ...s.glints.map(art => ({ box: b.glints, loop: 'shimmer', art })),
+    { box: b.vessel, loop: 'ship', art: s.vessel }, { box: b.wash, loop: 'ship wash', art: s.wash }, { box: b.front, art: s.front },
   ] }
 }

@@ -1,42 +1,44 @@
 import { drawing, type Drawn } from '../components/life'
 
-// Draws the scenery its hosts ask for, and moves it. Every small loop in the app runs from the one slow
-// clock below, so an idle page costs almost nothing. Water and light drift less than a pixel a step.
-// The clock runs faster only while someone turns or nods. It stops when the window is hidden, when
-// nothing that moves is on screen, and when motion is reduced.
-const DRIFT = 250, GESTURE = 70
-const wave = (t: number, period: number) => Math.sin(t * 2 * Math.PI / period)
-/** A gesture: 0 at rest, then over `slow` seconds to 1, held, and back, once each period. */
-let gesturing = false
-function turn(t: number, period: number, slow = .7, held = period * .3) {
-  const at = t % period, x = at < slow ? at / slow : at < slow + held ? 1 : at < slow * 2 + held ? 1 - (at - slow - held) / slow : 0
-  if (x > 0 && x < 1) gesturing = true
+// Draws the scenery its hosts ask for, and moves it. Each small loop is one endless animation of a
+// piece's transform or opacity on a layer of its own, so the compositor runs it and no script does.
+// They stop when the window is hidden, when the picture is off screen, and when motion is reduced.
+// Each moves 30 times a second, all on the same beat. Nothing here travels a whole pixel in that time,
+// so it looks as smooth as 120 does, for a third of the work.
+const RATE = 30
+const wave = (t: number, turns = 1) => Math.sin(t * turns * 2 * Math.PI)
+/** A gesture: 0 at rest, eased to 1 over the share `slow` of the loop, held, and back. */
+function turn(t: number, slow: number, held: number) {
+  const x = t < slow ? t / slow : t < slow + held ? 1 : t < slow * 2 + held ? 1 - (t - slow - held) / slow : 0
   return x * x * (3 - 2 * x)
 }
-// Each loop at time t: how the piece stands, and how clear it is. Drift is a share of the piece's own width.
-const loops: Record<string, (t: number) => [string, number?]> = {
-  cloud: t => [`translateX(${(wave(t, 140) * 2.6).toFixed(3)}%)`],
-  gull: t => [`translate(${(wave(t, 46) * 60).toFixed(2)}%, ${(wave(t, 9) * 7).toFixed(2)}%)`],
-  far: t => [`translateX(${(wave(t, 24) * .7).toFixed(3)}%)`],
-  mid: t => [`translate(${(wave(t, 18) * .85).toFixed(3)}%, ${(wave(t, 11) * .35).toFixed(3)}%)`],
-  near: t => [`translate(${(wave(t, 14) * -.95).toFixed(3)}%, ${(wave(t, 9) * .4).toFixed(3)}%)`],
-  wash: t => [`translateX(${(wave(t, 10) * .5).toFixed(3)}%)`, .86 + wave(t, 10) * .14],
-  shimmer: t => ['none', .72 + wave(t, 9) * .28],
-  lamp: t => ['none', .84 + wave(t, 11) * .1 + wave(t, 2.7) * .06],
-  panes: t => ['none', .8 + wave(t, 13) * .2],
-  smoke: t => [`skewX(${(1 + wave(t, 14) * 6).toFixed(2)}deg) scaleY(${(1 + wave(t, 11) * .07).toFixed(3)})`],
-  pennant: t => [`skewY(${(1 + wave(t, 5.2) * 5).toFixed(2)}deg)`],
-  watch: t => [`rotate(${(turn(t, 9) * 5).toFixed(2)}deg)`],
-  shore: t => [`rotate(${(turn(t, 11) * -6).toFixed(2)}deg)`],
-  work: t => [`rotate(${(turn(t, 7, .5, .3) * -6).toFixed(2)}deg)`],
-  haul: t => [`rotate(${(-3 + turn(t, 8, .8, .6) * 11).toFixed(2)}deg)`],
-  steam: t => [`translateY(${(wave(t, 6) * 5).toFixed(2)}%) skewX(${(wave(t, 7) * 5).toFixed(2)}deg)`, .72 + wave(t, 6) * .28],
-  needle: t => [`rotate(${(wave(t, 8) * 16 + wave(t, 1.9) * 3).toFixed(2)}deg)`],
-  quill: t => [`rotate(${(wave(t, 3.4) * 5).toFixed(2)}deg) translateX(${(wave(t, 9) * 12).toFixed(2)}%)`],
-  idle: t => [`translateY(${(wave(t, 5.6) * .7).toFixed(2)}%) rotate(${(wave(t, 11) * .9).toFixed(2)}deg)`],
+// Each loop: its length in seconds, and how the piece stands and how clear it is at each share of it.
+// One em is a hundredth of the picture's width.
+const loops: Record<string, [number, (t: number) => Keyframe]> = {
+  cloud: [160, t => ({ transform: `translateX(${wave(t) * 3}em)` })],
+  gull: [46, t => ({ transform: `translate(${wave(t) * 7.5}em, ${wave(t, 5) * .4}em)` })],
+  far: [24, t => ({ transform: `translateX(${wave(t) * .7}em)` })],
+  mid: [18, t => ({ transform: `translate(${wave(t) * .85}em, ${wave(t, 2) * .1}em)` })],
+  near: [14, t => ({ transform: `translate(${wave(t) * -.95}em, ${wave(t, 2) * .12}em)` })],
+  wash: [10, t => ({ transform: `translateX(${wave(t) * .5}em)`, opacity: .86 + wave(t) * .14 })],
+  shimmer: [9, t => ({ opacity: .72 + wave(t) * .28 })],
+  lamp: [11, t => ({ opacity: .84 + wave(t) * .1 + wave(t, 4) * .06 })],
+  panes: [13, t => ({ opacity: .8 + wave(t) * .2 })],
+  smoke: [14, t => ({ transform: `skewX(${1 + wave(t) * 6}deg) scaleY(${1 + wave(t, 2) * .07})` })],
+  pennant: [5.2, t => ({ transform: `skewY(${1 + wave(t) * 5}deg)` })],
+  watch: [9, t => ({ transform: `rotate(${turn(t, .08, .3) * 5}deg)` })],
+  shore: [11, t => ({ transform: `rotate(${turn(t, .07, .3) * -6}deg)` })],
+  work: [7, t => ({ transform: `rotate(${turn(t, .08, .05) * -6}deg)` })],
+  haul: [8, t => ({ transform: `rotate(${-3 + turn(t, .1, .08) * 11}deg)` })],
+  steam: [7, t => ({ transform: `translateY(${wave(t) * .6}em) skewX(${wave(t, 2) * 4}deg)`, opacity: .72 + wave(t) * .28 })],
+  needle: [8, t => ({ transform: `rotate(${wave(t) * 16 + wave(t, 4) * 3}deg)` })],
+  quill: [10, t => ({ transform: `translateX(${wave(t) * 1.3}em) rotate(${wave(t, 3) * 5}deg)` })],
+  idle: [11, t => ({ transform: `translateY(${wave(t, 2) * .35}em) rotate(${wave(t) * .9}deg)` })],
   // A crew member at work, in its portrait: a small nod over the task.
-  nod: t => [`translateY(${(turn(t, 3.2, .35, .1) * 5).toFixed(2)}%) rotate(${(turn(t, 6.4, .5, 2.4) * 5).toFixed(2)}deg)`],
+  nod: [6.4, t => ({ transform: `rotate(${turn(t, .08, .38) * 5}deg) scaleY(${1 - turn(t * 2 % 1, .11, .03) * .05})` })],
 }
+const FRAMES = 60, drawn: Record<string, Keyframe[]> = {}
+const frames = (name: string) => drawn[name] ??= Array.from({ length: FRAMES + 1 }, (_, i) => loops[name][1](i / FRAMES))
 
 export function life(root: HTMLElement) {
   const page = document.documentElement
@@ -56,7 +58,8 @@ export function life(root: HTMLElement) {
     el.className = 'life-picture'
     for (const { box: [x, y, w, h], art, loop } of d.pieces) {
       const piece = document.createElement('div')
-      piece.innerHTML = `<svg viewBox="${x} ${y} ${w} ${h}" focusable="false">${art}</svg>`
+      // The compositor runs an animation of a box, not of an <svg>.
+      piece.innerHTML = `<div><svg viewBox="${x} ${y} ${w} ${h}" focusable="false">${art}</svg></div>`
       const s = piece.style
       s.left = x / d.w * 100 + '%'; s.top = y / d.h * 100 + '%'; s.width = w / d.w * 100 + '%'; s.height = h / d.h * 100 + '%'
       for (const name of loop?.split(' ') ?? []) if (name === 'ship') ships.push(piece); else piece.firstElementChild!.setAttribute('data-loop', name)
@@ -64,7 +67,7 @@ export function life(root: HTMLElement) {
     }
     return { key, theme: theme(), el, berth: d.berth, ships, at: NaN }
   }
-  const stand = (k: Kept, at: number) => { k.at = at; for (const s of k.ships) s.style.transform = `translateX(${at}%)` }
+  const stand = (k: Kept, at: number) => { k.at = at; for (const s of k.ships) s.style.transform = `translateX(${at}em)` }
   /** The ship sails once, when more of the Voyage is done than when it was last seen, and the plan's
    * bar fills by the step that did it. */
   function sail(k: Kept, host: HTMLElement, way: string | undefined) {
@@ -74,7 +77,7 @@ export function life(root: HTMLElement) {
     if (at === was) return
     stand(k, at)
     if (at < was || Number.isNaN(was) || still()) return
-    for (const s of k.ships) s.animate([{ transform: `translateX(${was}%)` }, { transform: `translateX(${at}%)` }], { duration: 2600, easing: 'cubic-bezier(.4, 0, .2, 1)' })
+    for (const s of k.ships) s.animate([{ transform: `translateX(${was}em)` }, { transform: `translateX(${at}em)` }], { duration: 2600, easing: 'cubic-bezier(.4, 0, .2, 1)' })
     ;[...host.parentElement!.querySelectorAll<HTMLElement>('[data-segment=verified]')].at(-1)?.animate(
       [{ transform: 'scaleX(0)', transformOrigin: 'left' }, { transform: 'none', transformOrigin: 'left' }], { duration: 480, easing: 'ease-out' })
   }
@@ -84,6 +87,7 @@ export function life(root: HTMLElement) {
     for (const x of all) if (x.isIntersecting) moving.add(x.target); else moving.delete(x.target)
     wind()
   })
+  const see = (el: Element) => { if (el.checkVisibility()) moving.add(el); seen.observe(el) }
   const watched = new WeakMap<Element, string>()
   function fill() {
     for (const host of hosts as HTMLCollectionOf<HTMLElement>) {
@@ -100,37 +104,45 @@ export function life(root: HTMLElement) {
       }
       if (k!.el.parentElement !== host) host.replaceChildren(k!.el)
       sail(k!, host, way)
-      if (!watched.has(host) && k!.el.querySelector('[data-loop]')) seen.observe(host)
+      if (!watched.has(host) && k!.el.querySelector('[data-loop]')) see(host)
       watched.set(host, now)
     }
     let spare = kept.length - KEEP
     if (spare > 0) kept = kept.filter(k => k.el.isConnected || spare-- <= 0)
-    for (const face of root.querySelectorAll('img[data-loop]')) if (!watched.has(face)) { watched.set(face, ''); seen.observe(face) }
+    for (const face of root.querySelectorAll('img[data-loop]')) if (!watched.has(face)) { watched.set(face, ''); see(face) }
     for (const el of moving) if (!el.isConnected) { moving.delete(el); seen.unobserve(el) }
     wind()
   }
 
-  let clock = 0, time = 0, last = 0
-  function tick() {
-    const now = performance.now()
-    time += Math.min(now - last, DRIFT) / 1000; last = now
-    gesturing = false
-    for (const el of moving) {
-      const pieces = el instanceof HTMLImageElement ? [el] : el.querySelectorAll<SVGElement>('[data-loop]')
+  // Every loop counts from one start, so a piece keeps its place when the page is drawn again. One that
+  // can't be seen has no animation at all: the page would run a frame for it each time the display does.
+  const going = new Map<Element, Animation>()
+  function wind() {
+    const run = !document.hidden && !still()
+    for (const [piece, a] of going)
+      if (!run || !piece.isConnected || !moving.has(piece.closest('.life') ?? piece)) { a.cancel(); going.delete(piece) }
+    if (run) for (const el of moving) {
+      const pieces = el instanceof HTMLImageElement ? [el] : el.querySelectorAll<HTMLElement>('[data-loop]')
       let i = 0
-      for (const { style, dataset } of pieces) {
-        const [transform, opacity] = loops[dataset.loop!](time + i++ * 1.7), clear = opacity?.toFixed(2)
-        if (style.transform !== transform) style.transform = transform
-        if (clear !== undefined && style.opacity !== clear) style.opacity = clear
+      for (const piece of pieces) {
+        const name = piece.dataset.loop!, late = i++ * 1700
+        if (going.has(piece)) continue
+        const a = piece.animate(frames(name), { duration: loops[name][0] * 1000, iterations: Infinity, easing: `steps(${Math.round(loops[name][0] * RATE)})` })
+        a.startTime = -late
+        going.set(piece, a)
       }
     }
-    clock = window.setTimeout(tick, gesturing ? GESTURE : DRIFT)
   }
-  function wind() {
-    const run = !document.hidden && !still() && moving.size > 0
-    if (run && !clock) { last = performance.now(); clock = window.setTimeout(tick, DRIFT) }
-    if (!run && clock) { clearTimeout(clock); clock = 0 }
-  }
+  // A working crew member's signal keeps the same beat, and its place when the page is drawn again. It
+  // rests while it is scrolled out of view, for the same reason.
+  const signals = new IntersectionObserver(all => {
+    for (const { target, isIntersecting } of all) for (const a of target.getAnimations({ subtree: true }))
+      if (a instanceof CSSAnimation && a.animationName.startsWith('crew-')) if (isIntersecting) a.startTime = 0; else a.pause()
+    for (const { target } of all) if (!target.isConnected) signals.unobserve(target)
+  })
+  root.addEventListener('animationstart', ({ target, animationName }) => {
+    if (animationName.startsWith('crew-')) { signals.unobserve(target as Element); signals.observe(target as Element) }
+  })
   new MutationObserver(fill).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-way', 'data-reduce', 'data-no-identity', 'data-loop'] })
   new MutationObserver(fill).observe(page, { attributes: true, attributeFilter: ['data-theme'] })
   document.addEventListener('visibilitychange', wind)
