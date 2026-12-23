@@ -800,8 +800,8 @@ function pastRecord(v: Ready): string {
   const { judgments, rows } = v.past
   return `<section data-past-record>
     ${judgments.map(j => `<h2>${e(j.title)}</h2><p>${e(j.text)}</p>${j.remaining.map(x => `<p><strong>Left open</strong> · ${e(x)}</p>`).join('')}`).join('')}
-    <details><summary>History and evidence · ${rows.length} entries</summary>
-      <ol>${rows.map(r => `<li><strong>${e(r.title)}</strong>${r.replaced ? ' · Replaced' : ''}
+    <details data-evidence="past-history"><summary>History and evidence · ${rows.length} entries</summary>
+      <ol>${rows.map(r => `<li id="past-entry-${r.seq}" tabindex="-1"><strong>${e(r.title)}</strong>${r.replaced ? ' · Replaced' : ''}
         <small>#${r.seq} · ${e(when(r.recorded))}</small>
         ${r.lines.map(x => '<p>' + e(x) + '</p>').join('')}
         ${r.evidence.map(x => '<small>' + e(x) + '</small>').join('')}</li>`).join('')}</ol>

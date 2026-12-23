@@ -1,0 +1,123 @@
+// Development only. Search across Voyages, pressed in headless Chromium against a staged
+// renderer with a fake host and invented records. Not the packaged Electron build.
+//
+//   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/search-press.cjs [render folder]
+//
+// Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
+const path = require('node:path'), fs = require('node:fs')
+const { open, showing, v, pw, EXE } = require('./mission-press.cjs')
+const shots = process.argv[2]
+if (shots) fs.mkdirSync(shots, { recursive: true })
+let failed = 0
+const check = (name, ok, seen) => { if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
+
+const at = n => new Date(Date.UTC(2026, 11, 1 + n, 15)).toISOString()
+const r = (seq, type, title, lines, more = {}) => ({ seq, type, title, recorded: at(seq), replaced: false, lines, evidence: [], ...more })
+const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'done', state: 'whole', records: [
+  r(8, 'acceptance', 'Work accepted · Store chart tiles', ['Tiles open without a connection.', 'Left open: The narrow rail']),
+  r(7, 'result', 'Work returned · Store chart tiles', ['Every tile shows the day it was saved.'], { evidence: ['tiles.png', 'PR #12'] }),
+  r(5, 'decision', 'How long should offline tiles be kept?', ['Answer: Thirty days, then ask.', 'Options: Thirty days · For good']),
+  r(4, 'decision', 'How long should offline tiles be kept?', ['No answer in this record'], { replaced: true })] }
+const flags = { slug: 'flags', title: 'Signal flags', status: 'open', state: 'whole', records: [
+  r(6, 'evidence', 'Check passed · Choose the flag palette', ['npm test'], { evidence: ['palette.log'] }),
+  r(3, 'assignment', 'Choose the flag palette', ['Assigned to engine builder']),
+  r(2, 'plan', 'Plan, revision 1', ['Choose the flag palette: Four colors that stay apart <img src=x onerror="window.__hit=1">'])] }
+const lost = { slug: 'night', title: 'Night watch log', status: 'open', state: 'unreadable', records: [] }
+const ready = (...voyages) => ({ state: 'ready', read: at(9), voyages })
+const list = [v('harbor', 'Harbor charts', 'ship', { status: 'done' }), v('flags', 'Signal flags', 'ship', { started: true }), v('night', 'Night watch log', 'ship', { started: true })]
+const past = { reconciled: true, rows: [{ seq: 5, title: 'Decision', recorded: at(5), replaced: false, lines: ['Thirty days, then ask.'], evidence: [] }], judgments: [] }
+const journal = (more = {}) => showing(list, 'flags', more)
+
+;(async () => {
+  const browser = await pw.chromium.launch({ executablePath: EXE, headless: true })
+  const visit = async (records, { width = 1440, more } = {}) => {
+    const { page, context } = await open(browser, { width, theme: 'midnight', journal: journal(more), records })
+    const el = page.locator('[data-ship-search]')
+    const start = async () => {
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await page.locator('[data-ship-tools] button', { hasText: 'Search' }).click()
+    }
+    return { page, el, start, close: () => context.close(), count: () => el.locator('[data-count]').innerText(), rows: () => el.locator('li').count(),
+      input: el.locator('input'), shoot: name => shots && page.screenshot({ path: path.join(shots, name + '.png') }),
+      set: next => page.evaluate(n => { window.__press.records = n }, next), errors: () => page.evaluate(() => [window.__press.errors, window.__hit]) }
+  }
+  const settled = (page, text) => page.waitForFunction(t => document.querySelector('[data-ship-search] [data-count]').textContent.includes(t), text)
+  try {
+    for (const width of [1440, 390]) {
+      const s = await visit(ready(harbor, flags), { width })
+      await s.start(); await settled(s.page, '7 records')
+      check(width + ' opens on its labelled field', await s.page.evaluate(() => document.activeElement.getAttribute('aria-label')) === 'Search every Voyage')
+      check(width + ' newest first', (await s.el.locator('li strong').first().innerText()).startsWith('Work accepted'))
+      await s.shoot('populated-' + width)
+      await s.input.fill('tiles kept')
+      check(width + ' every word must match', await s.rows() === 2 && await s.count() === '2 records', await s.count())
+      check(width + ' the match is marked', await s.el.locator('li').first().locator('mark').count() === 2)
+      await s.shoot('match-' + width)
+      check(width + ' nothing runs off the side', await s.page.evaluate(() => { const d = document.querySelector('dialog[open]'); return d.scrollWidth <= d.clientWidth && document.documentElement.scrollWidth <= innerWidth }))
+      await s.input.fill('barnacle')
+      check(width + ' no match says so', (await s.count()) === 'No records match “barnacle”.', await s.count())
+      await s.shoot('no-match-' + width)
+      await s.input.fill('')
+      await s.page.keyboard.press('Tab'); await s.page.keyboard.press('Tab'); await s.page.keyboard.press('Space')
+      check(width + ' a filter works from the keyboard', await s.count() === '2 decisions' && await s.el.locator('[data-filter=decision]').getAttribute('aria-pressed') === 'true', await s.count())
+      await s.el.locator('[data-filter=evidence]').click()
+      check(width + ' Evidence takes records that name some', await s.rows() === 2)
+      check(width + ' record text is only text', await s.el.locator('img').count() === 0 && !(await s.errors())[1])
+      check(width + ' no page errors', !(await s.errors())[0].length, await s.errors())
+      await s.close()
+    }
+
+    let s = await visit(ready(harbor, flags), { more: { past } })
+    await s.start(); await settled(s.page, 'records'); await s.input.fill('kept')
+    await s.el.locator('li button').first().focus(); await s.page.keyboard.press('Enter')
+    await s.page.waitForFunction(() => document.activeElement.id === 'past-entry-5')
+    check('a past Voyage opens at the record', await s.page.locator('#past-entry-5').isVisible() && (await s.page.evaluate(() => window.__press.chosen)).join() === 'harbor')
+    await s.shoot('opened-past')
+    await s.page.locator('#found-back').click()
+    await s.page.waitForFunction(() => document.activeElement.dataset.foundKey === 'harbor#5')
+    check('Back returns to the same result and words', await s.input.inputValue() === 'kept')
+    await s.input.fill('palette'); await s.el.locator('li button').first().click()
+    await s.page.waitForFunction(() => document.activeElement.id === 'found-title')
+    check('an open Voyage shows the record itself', (await s.page.locator('[data-found]').innerText()).includes('Choose the flag palette'))
+    await s.shoot('opened-open')
+    await s.page.locator('[data-place=home] >> visible=true').click()
+    await s.page.locator('#rail-voyage-harbor').click(); await s.page.locator('[data-journal]').waitFor()
+    check('leaving the Voyage ends the way back', await s.page.locator('#found-back').count() === 0)
+    await s.close()
+
+    s = await visit(ready(harbor, { ...flags, state: 'partial', held: 5000, expected: 6120 }, lost))
+    await s.start(); await settled(s.page, 'in what could be read')
+    const said = await s.el.locator('[data-gaps]').innerText()
+    check('a failed and a short Voyage are named beside the rest', said.includes('“Night watch log”') && said.includes('5,000 of 6,120') && await s.rows() === 7, said)
+    await s.input.fill('tile'); await s.shoot('partial-failure')
+    await s.set(ready(harbor, flags)); await s.el.locator('[data-gaps] button').click(); await settled(s.page, '4 records')
+    check('trying again clears it and keeps the reader’s place', await s.el.locator('[data-gaps]').isHidden() && await s.page.evaluate(() => document.activeElement.id) === 'ship-search')
+    await s.set({ state: 'unreachable' }); await s.page.evaluate(() => window.__press.change(window.__press.journal))
+    await s.el.locator('[data-gaps]').waitFor()
+    check('a lost Engine keeps the earlier records and says when they were read', await s.rows() === 4 && /isn’t answering\. These records were read/.test(await s.el.locator('[data-gaps]').innerText()))
+    await s.close()
+
+    for (const [state, words] of [['unreachable', 'isn’t answering'], ['outdated', 'older than Search'], ['unavailable', 'couldn’t read']]) {
+      s = await visit({ state }); await s.start(); await s.el.locator('[data-gaps]').waitFor()
+      check(state + ' is said, with no count', (await s.el.locator('[data-gaps]').innerText()).includes(words) && await s.count() === '')
+      if (state === 'unreachable') await s.shoot('unreachable')
+      await s.close()
+    }
+    s = await visit(ready()); await s.start(); await settled(s.page, 'Nothing is recorded')
+    check('an empty Ship says so', true); await s.close()
+
+    // The first answer is held back while the records change behind it.
+    s = await visit(ready(flags))
+    await s.page.evaluate(() => { window.__press.hold = new Promise(done => { window.__release = done }) })
+    await s.start()
+    check('a slow read says it is reading', (await s.count()).startsWith('Reading'))
+    await s.page.evaluate(() => { for (let i = 0; i < 3; i++) window.__press.change(window.__press.journal) })
+    check('only one read runs at a time', await s.page.evaluate(() => window.__press.reads) === 1)
+    await s.set(ready(harbor, flags))
+    await s.page.evaluate(() => { window.__press.hold = undefined; window.__release() })
+    await settled(s.page, '7 records'); await s.page.waitForTimeout(100)
+    check('the newest answer stands, after one more read', await s.page.evaluate(() => window.__press.reads) === 2 && await s.rows() === 7)
+    await s.close()
+  } catch (error) { check('could not go on', false, error.message.split('\n')[0]) } finally { await browser.close() }
+  process.exit(failed ? 1 : 0)
+})()

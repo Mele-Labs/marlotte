@@ -1,5 +1,6 @@
 import { moduleActions } from './module-actions'
 import { pageDrafts } from './page-drafts'
+import { countText, FILTERS, foundHTML, gaps, isOf, key, PAGE, resultHTML, rows, search, words, type Found, type ShipRecords } from '../components/ship-search'
 import { homeCrew } from '../components/home-crew'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
@@ -1338,6 +1339,8 @@ type Port = {
   visual?(ticket:string):Promise<string|null>
   recheck?(ticket: string): Promise<boolean>
   choose?(slug: string): Promise<boolean>
+  // Every Voyage's records, for Search.
+  records?(): Promise<ShipRecords>
   // 'too-long' when the owner's words don't fit one record; nothing was sent.
   answer?(request: Record<string, string>): Promise<boolean | 'too-long'>
   observe(): Promise<{compose:true} | OperatorView | (RecoveryView & { recovery: true }) | { journal: JournalView } | null>
@@ -1530,6 +1533,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const library = pastLibrary()
   const duties = document.createElement('div')
   const archive = document.createElement('button')
+  const searchLink = document.createElement('button')
+  // The record last opened from Search, until its Voyage is left.
+  let found: Found | undefined
+  const finder = port.journal && port.records ? shipSearch(port.records, record => openFound?.(record)) : undefined
+  let openFound: ((record: Found) => void) | undefined
   if (port.journal) {
     const tools = document.createElement('div')
     tools.dataset.shipTools = ''
@@ -1551,6 +1559,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       sheet.append(close, content)
       root.append(sheet)
       tools.append(link)
+    }
+    if (finder) {
+      destination(searchLink,'Search',finder.el)
+      searchLink.addEventListener('click', () => void finder.refresh())
     }
     archive.hidden = true
     destination(archive,'Past Voyages',library.el)
@@ -1719,6 +1731,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     closePlayer()
     if (!pane.hidden) scroll = main.scrollTop
     pane.hidden = true
+    found = undefined
     const saved = pane.querySelector<HTMLElement>('[data-saved-review]')
     if (saved) { saved.replaceChildren(); saved.hidden = true }
     const chat = pane.querySelector('[data-voyage-contact]')
@@ -1814,7 +1827,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       if ('homeContinue' in button.dataset) void go({ view: 'overview' })
     }
     // A row for the Voyage shown opens it; any other is chosen first.
-    const openListed = (slug: string) => lastView?.state === 'ready' && lastView.voyage.slug === slug ? go({ view: 'overview' }) : choose(slug)
+    const openListed = (slug: string, record?: Found) => {
+      found = record
+      return lastView?.state === 'ready' && lastView.voyage.slug === slug ? go({ view: 'overview' }) : choose(slug, false, record)
+    }
     library.el.onclick = event => {
       const row = (event.target as Element).closest<HTMLButtonElement>('button[data-voyage-row]:enabled')
       if (row?.dataset.slug) {
@@ -1822,6 +1838,26 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         if (root.hasAttribute('data-rail-open')) root.querySelector<HTMLButtonElement>('[data-rail-toggle]')?.click()
         void openListed(row.dataset.slug)
       }
+    }
+    // Opens the record's Voyage, then the record: its place in a past Voyage's history,
+    // or the record itself above an open one.
+    openFound = record => {
+      const opened = openListed(record.slug, record)
+      finder!.el.closest('dialog')!.close()
+      if (root.hasAttribute('data-rail-open')) root.querySelector<HTMLButtonElement>('[data-rail-toggle]')?.click()
+      void opened.then(() => {
+        if (pane.hidden || found !== record || shownSlug() !== record.slug) return say('Couldn’t open that record. Try again.')
+        const target = document.getElementById('past-entry-' + record.seq) ?? document.getElementById('found-title')
+        const fold = target?.closest('details')
+        if (fold) fold.open = true
+        target?.scrollIntoView({ block: 'center' })
+        target?.focus({ preventScroll: true })
+      })
+    }
+    const backToSearch = () => {
+      const record = found
+      searchLink.click()
+      if (record) finder!.back(record)
     }
     // Back to Home by its own path, which saves first, then to the Mission it left.
     const backHome = async (id: string) => {
@@ -1845,8 +1881,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         void go({ view: 'mission', mission: mission.dataset.railMission })
       }
     })
-    const choose = async (slug: string, decisions = false) => {
+    const choose = async (slug: string, decisions = false, record?: Found) => {
       if (!port.choose) return
+      found = record
       const from = document.activeElement?.id
       const rows = [home, pane].flatMap(el => [...el.querySelectorAll<HTMLButtonElement>('button[data-slug]')])
       for (const b of rows) b.disabled = true
@@ -1906,6 +1943,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
           const back = () => openListed(slug)
           return void crew?.setup(slug, title, back)
         }
+        if (button?.id === 'found-back') return backToSearch()
         if (button?.dataset.slug) return void openListed(button.dataset.slug)
         if (button?.dataset.mission) return void go({ view: 'mission', mission: button.dataset.mission }, 'group-voyage-' + shownSlug())
         if (button?.id === 'mission-home' && place.view === 'mission') return void backHome(place.mission)
@@ -2345,6 +2383,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         if (port.roster) redraw(duties, homeCrew(view))
         library.update(view)
         archive.hidden = library.el.hidden
+        if (finder?.el.closest('dialog')!.open) void finder.refresh()
         const shown = view?.state === 'ready' ? view.voyage.slug : ''
         if (!pane.hidden) crumb.textContent = crumb.title = voyageTitle
         menu.hidden = false
@@ -2546,6 +2585,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       if (place.view === 'overview' || place.view === 'step') sessionActivity(pane, crew?.snapshot())
       if (parentHome) pane.querySelector('#mission-home')?.remove()
       if (mission && !parentMission) pane.querySelector('[data-journal]')!.insertAdjacentHTML('afterbegin', missionBack(mission, view?.voyages?.find(x => x.slug === (view?.state === 'ready' ? view.voyage.slug : ''))?.missionTitle))
+      if (found && place.view === 'overview' && view?.state === 'ready' && view.voyage.slug === found.slug)
+        pane.querySelector('[data-journal]')?.insertAdjacentHTML('afterbegin', foundHTML(found, !pane.querySelector('#past-entry-' + found.seq)))
       for (const d of pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'))
         if (seen.has(d.dataset.evidence!)) d.open = seen.get(d.dataset.evidence!)!
       for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]')) {
@@ -4206,4 +4247,85 @@ function crewChart(port: StructurePort, roster: () => CrewView, visit: (name: st
     }
   }
   return { page, load, refresh }
+}
+
+// Search's own field, filters and results. `read` asks the host for every Voyage's
+// records; `open` shows one record in its Voyage, from the press itself.
+function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => void) {
+  const el = document.createElement('section')
+  el.dataset.shipSearch = ''
+  el.setAttribute('aria-labelledby', 'search-title')
+  el.innerHTML = `<h2 id="search-title">Search</h2>
+    <input type="search" id="ship-search" aria-label="Search every Voyage" placeholder="Search every Voyage" autocomplete="off" spellcheck="false" maxlength="160">
+    <div role="group" aria-label="Show" data-filters>${FILTERS.map(([id, name]) =>
+      `<button type="button" data-filter="${id}" aria-pressed="${id === 'all'}">${name}<span></span></button>`).join('')}</div>
+    <p role="status" data-count></p>
+    <div data-gaps hidden><div role="status"></div><button type="button">Try again</button></div>
+    <div data-found-list><ul aria-label="Results"></ul><button type="button" data-more>Show more</button></div>`
+  const get = <T extends HTMLElement>(s: string) => el.querySelector<T>(s)!
+  const input = get<HTMLInputElement>('input'), count = get('[data-count]'), gap = get('[data-gaps]')
+  const list = get('ul'), more = get('[data-more]'), box = get('[data-found-list]')
+  const set = (node: HTMLElement, html: string) => { if (node.innerHTML !== html) node.innerHTML = html }
+  let data: Extract<ShipRecords, { state: 'ready' }> | undefined, failed: Exclude<ShipRecords['state'], 'ready'> | undefined
+  let all: ReturnType<typeof rows> = [], hits: typeof all = [], type = 'all', limit = PAGE, drawn = '', top = 0
+  let reading = false, again = false, retrying = false
+
+  function draw() {
+    const terms = words(input.value), matched = search(all, input.value)
+    hits = matched.filter(r => isOf(r, type))
+    for (const b of el.querySelectorAll<HTMLElement>('[data-filter]')) {
+      b.setAttribute('aria-pressed', String(b.dataset.filter === type))
+      b.querySelector('span')!.textContent = data ? ' ' + matched.filter(r => isOf(r, b.dataset.filter!)).length.toLocaleString() : ''
+    }
+    const missing = gaps(data?.voyages ?? [], failed, data?.read)
+    const said = data && !retrying ? countText(hits.length, all.length, input.value, type, !missing.length) : failed && !retrying ? '' : 'Reading the Ship’s records…'
+    if (count.textContent !== said) count.textContent = said
+    gap.hidden = !missing.length
+    const told = document.createElement('div')
+    told.append(...missing.map(text => Object.assign(document.createElement('p'), { textContent: text })))
+    set(gap.querySelector('div')!, told.innerHTML)
+    const html = hits.slice(0, limit).map(r => resultHTML(r, terms)).join('')
+    if (html !== drawn) {
+      // A refresh never takes the result being read out from under its reader.
+      const held = (document.activeElement as HTMLElement | null)?.dataset.foundKey, was = box.scrollTop
+      drawn = list.innerHTML = html
+      box.scrollTop = was
+      if (held) (row(held) ?? input).focus({ preventScroll: true })
+    }
+    more.hidden = hits.length <= limit
+  }
+  const row = (id: string) => list.querySelector<HTMLElement>(`[data-found-key="${CSS.escape(id)}"]`)
+
+  // One read at a time, and one more when something changed meanwhile, so an old answer
+  // never lands on a newer one.
+  async function refresh() {
+    if (reading) { again = true; return }
+    reading = true
+    const next = await read().catch((): ShipRecords => ({ state: 'unavailable' }))
+    reading = retrying = false
+    const held = gap.contains(document.activeElement)
+    if (next.state === 'ready') { data = next; failed = undefined; all = rows(next.voyages) } else failed = next.state
+    draw()
+    if (held && gap.hidden) input.focus({ preventScroll: true })
+    if (again) { again = false; void refresh() }
+  }
+  const fresh = () => { limit = PAGE; draw(); box.scrollTop = 0 }
+  input.oninput = fresh
+  gap.querySelector('button')!.onclick = () => { retrying = true; draw(); void refresh() }
+  more.onclick = () => {
+    const from = limit
+    limit += PAGE
+    draw()
+    list.querySelectorAll<HTMLElement>('[data-found-key]')[from]?.focus()
+  }
+  el.onclick = event => {
+    const button = (event.target as Element).closest<HTMLElement>('button:enabled')
+    if (button?.dataset.filter) { type = button.dataset.filter; fresh() }
+    const record = button?.dataset.foundKey && hits.find(r => key(r) === button.dataset.foundKey)
+    if (record) { top = box.scrollTop; open(record) }
+  }
+  draw()
+  return { el, refresh,
+    // Back on the result that was opened, where the list was.
+    back(record: Found) { box.scrollTop = top; (row(key(record)) ?? input).focus({ preventScroll: true }) } }
 }
