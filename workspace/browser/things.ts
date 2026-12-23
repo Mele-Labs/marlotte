@@ -36,7 +36,7 @@ export function screenOf(root: HTMLElement, view: JournalView | null, step: stri
   if (el.matches('.pages')) return { key: 'screen:pages', kind: 'screen', name: 'Pages' }
   const role = el.querySelector<HTMLElement>('[data-crew-page]')?.dataset.crewPage ?? el.dataset.crewPage
   if (role) return { key: 'role:' + role, kind: 'role', name: person(role) }
-  const v = ready(view), at = el.querySelector<HTMLElement>('[data-view]')?.dataset.view ?? el.dataset.view
+  const v = ready(view), at = el.querySelector<HTMLElement>('[data-view]:not([data-voyage-views] *)')?.dataset.view ?? el.dataset.view
   if (v && el.matches('.journey')) {
     if (at === 'step' && step) return stepOf(v, step)
     if (at && at !== 'overview') return { key: `screen:${at}:${v.voyage.slug}`, kind: 'screen', name: named || v.voyage.title }
@@ -67,7 +67,7 @@ function own(el: HTMLElement, root: HTMLElement, view: JournalView | null, step:
   }
   const role = d.dutyRole || d.crewPage || d.crewRail || d.homeRole
   if (role) return { key: 'role:' + role, kind: 'role', name: person(role) }
-  if (v && ('homeVoyage' in d || 'journeyRow' in d)) return { key: 'voyage:' + v.voyage.slug, kind: 'voyage', name: v.voyage.title }
+  if (v && ('homeContinue' in d || 'journeyRow' in d)) return { key: 'voyage:' + v.voyage.slug, kind: 'voyage', name: v.voyage.title }
   const id = d.routeStep || d.openStep || (el.matches('article') ? d.step : undefined) || (d.view === 'step' && !el.closest('nav') ? step : undefined)
   if (v && id) return stepOf(v, id)
   const mission = d.railMission || d.mission
@@ -138,7 +138,7 @@ export function find(at: { key: string; quote: string }, root: HTMLElement, view
   }
   if (kind === 'role') return pick(['crew-page', 'duty-role', 'home-role', 'crew-rail'].map(a => `[data-${a}="${id(rest[0])}"]`).join())
   if (kind === 'mission') return pick(`[data-mission="${id(rest[0])}"],[data-rail-mission="${id(rest[0])}"]`)
-  if (kind === 'voyage') return pick((v?.voyage.slug === rest[0] ? '[data-home-voyage],[data-view=overview]:not(nav *),[data-journal=ready]:not([data-view]),[data-journey-row],' : '') + `button[data-slug="${id(rest[0])}"]`)
+  if (kind === 'voyage') return pick((v?.voyage.slug === rest[0] ? '[data-home-continue],[data-view=overview]:not(nav *,[data-voyage-views] *),[data-journal=ready]:not([data-view]),[data-journey-row],' : '') + `button[data-slug="${id(rest[0])}"]`)
   if (kind === 'page') {
     const page = pick(`[data-page-of="${id(rest[0])}"],[data-page-editor="${id(rest[0])}"]`)
     if (page && at.quote) {

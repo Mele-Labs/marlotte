@@ -96,6 +96,12 @@ test('taking the other arrangement sends nothing, and the next change starts fro
   assert.deepEqual(k.others(), L(8)); assert.equal(p.sent.length, 1)
   k.save(L(3)); await later(); assert.equal(p.sent[1].base, 9)
 })
+test('closing waits for what is on its way, and says when something isn’t saved', async () => {
+  const p = port([saved(6), saved(7), () => ({ state: 'unavailable' })]), k = keeper(p, 'v', () => {})
+  await k.read('v'); k.save(L(1)); k.save(L(2))
+  assert.equal(await k.close(), true); assert.equal(p.sent.length, 2)
+  k.save(L(3)); assert.equal(await k.close(), false); assert.ok(!k.settled())
+})
 test('an Engine that isn’t answering leaves the change unsaved and says so', async () => {
   const p = port([() => { throw Error('gone') }, saved(6)]), told = [], k = keeper(p, 'v', s => told.push(s))
   await k.read('v'); k.save(L(1)); await later(); assert.deepEqual(told, ['unsaved'])

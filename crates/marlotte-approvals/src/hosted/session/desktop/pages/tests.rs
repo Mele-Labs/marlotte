@@ -2,7 +2,7 @@ use super::super::structure::tests::{replace_project, stand_in, Base, SHIP, TOKE
 use super::*;
 use serde_json::{json, Value};
 
-fn reply(op: &str, result: Value) -> Value {
+pub(in super::super) fn reply(op: &str, result: Value) -> Value {
     json!({
         "ok": true, "result": result,
         "receipt": {
@@ -12,7 +12,7 @@ fn reply(op: &str, result: Value) -> Value {
         },
     })
 }
-fn refusal(op: &str, code: &str) -> Value {
+pub(in super::super) fn refusal(op: &str, code: &str) -> Value {
     let mut said = reply(op, Value::Null);
     said["ok"] = json!(false);
     said["error"] = json!({ "code": code, "message": "private Engine text" });

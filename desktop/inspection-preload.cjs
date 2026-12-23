@@ -341,6 +341,10 @@ if (process.argv.includes('--operator-view')) {
       },
     }
   }
+  if (process.argv.includes('--layouts')) actions.layouts = {
+    list: voyage => ipc.invoke('layouts-list', voyage),
+    set: change => ipc.invoke('layouts-set', change),
+  }
   contextBridge.exposeInMainWorld('offlineVoyage', {
     ...actions, buildPlan: true, operator: true, journal: process.argv.includes('--journal-view'),
     observe: () => ipc.invoke('operator-read'),

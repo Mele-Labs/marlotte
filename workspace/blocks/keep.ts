@@ -15,7 +15,8 @@ export type LayoutsPort = {
 export type Standing = 'kept' | 'unsaved' | 'conflict'
 
 export function keeper(port: LayoutsPort, voyage: string | undefined, tell: (now: Standing) => void) {
-  let base = 0, busy = false, next: { layout: Layout | null } | undefined, held: typeof next, theirs: Saved | undefined
+  let base = 0, busy = false, next: { layout: Layout | null } | undefined, held: typeof next, theirs: Saved | undefined, idle: (() => void)[] = []
+  const rest = () => { for (const go of idle.splice(0)) go() }
   async function run() {
     if (busy || !next) return
     const sent = next
@@ -26,12 +27,14 @@ export function keeper(port: LayoutsPort, voyage: string | undefined, tell: (now
     if (said.state === 'saved') {
       base = said.saved.number
       if (next) return void run()
-      return tell('kept')
+      tell('kept')
+      return rest()
     }
     held = next ?? sent
     next = undefined
     theirs = said.state === 'conflict' ? said.saved : undefined
     tell(theirs ? 'conflict' : 'unsaved')
+    rest()
   }
   return {
     // The number the next change starts from, unless one is still on its way.
@@ -45,6 +48,11 @@ export function keeper(port: LayoutsPort, voyage: string | undefined, tell: (now
       return { own: own?.layout ?? null, ship: ship?.layout ?? null, shipNumber: ship?.number ?? 0 }
     },
     settled: () => !busy && !next && !held,
+    // Waits for what is on its way, and says whether the Engine now has everything.
+    async close() {
+      if (busy) await new Promise<void>(go => idle.push(go))
+      return !held
+    },
     save(layout: Layout | null) {
       // While two versions wait for his answer, a further change is part of his.
       if (theirs) { held = { layout }; return }

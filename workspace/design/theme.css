@@ -4078,16 +4078,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-list] button > span:not(.crew-face) { flex: 1; min-width: 0; display: grid; gap: var(--talk-space-2); }
 .development [data-own-list] button > span > span { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Customize (browser/customize.ts). A Voyage's sections are placed by order, and the keys and readers follow it. */
+/* Customize (browser/customize.ts). */
 .development [data-home-brief] > [data-home-pages] { margin-top:var(--talk-space-8); }
-.development[data-arranged~=voyage] [data-columns] { reading-flow:grid-order; }
-.development[data-arranged~=voyage] [data-columns] > * { order:var(--unplaced); }
-.development { --unplaced:99; }
-@media (min-width:75em) {
-  .development[data-arranged~=plan-first] [data-columns] { grid-template-columns:var(--desk-columns-plan-first); }
-  .development[data-arranged~=plan-first] [data-columns] > :not([data-plan-column]) { grid-column:2; }
-  .development[data-arranged~=plan-first] [data-columns] > [data-plan-column] { grid-column:1; }
-}
 @media (min-width:48em) { .development dialog[data-customize] { width:var(--customize-width); } }
 .development [data-customize] ul { list-style:none; margin:0; padding:0; }
 .development [data-customize] li { padding:var(--talk-space-2) 0; }
@@ -4108,7 +4100,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-customize] > footer [role=status] { flex:1; color:var(--ink-2); }
 @media (max-width:47.99em) { .development:has(> dialog[data-customize]) main { padding-bottom:75dvh; }
   .development [data-customize] button { min-height:var(--desk-target); min-width:var(--desk-target); } }
-.development { --customize-width:308px; --customize-name:64px; --desk-columns-plan-first:minmax(360px,1fr) minmax(0,1.25fr); }
+.development { --customize-width:308px; --customize-name:64px; }
 
 /* Below Deck: docked beside the screen, which makes room for it where there is room. */
 .development { --deck-width:440px; --deck-name:104px; }

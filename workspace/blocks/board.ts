@@ -484,8 +484,12 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   // Home and other places can take the conversation while this is out of sight.
   new MutationObserver(() => { if (grid.isConnected) { if (pane.hidden) leave(); else for (const it of items.values()) it.shows.draw() } }).observe(pane, { attributes: true, attributeFilter: ['hidden'] })
 
+  const keepers = () => [ship, ...[...voyages.values()].map(v => v.keep)].filter(k => !!k)
   return {
     undo,
+    // Whether the Engine doesn't have something he arranged yet.
+    unkept: () => keepers().some(k => !k.settled()),
+    close: async () => (await Promise.all(keepers().map(k => k.close()))).every(Boolean),
     // The crew came, went or changed. A block that shows one of them looks again.
     refresh() { if (grid.getClientRects().length) for (const it of items.values()) it.shows.draw() },
     // Draws the overview around the blocks. Anything else in the pane replaces them.

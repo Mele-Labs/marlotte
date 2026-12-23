@@ -63,7 +63,7 @@ declare global {
       deck?: DeckPort
     }
     prepareClose(): Promise<boolean>
-    unkept(): boolean
+    unkept(): boolean | 'arrangement'
     turnsInto(): [string, string, boolean][]
   }
 }
@@ -72,6 +72,7 @@ let journey: ReturnType<typeof attachJourney>
 let actions: ReturnType<typeof moduleActions> | undefined
 let crew: ReturnType<typeof attachCrew>
 let pages: ReturnType<typeof attachPages> | undefined
+let blocks: ReturnType<typeof board> | undefined
 // The Ship's Voyages a Page can link to, and the way to one, false when it is not there.
 let shipVoyages = (): { slug: string; title: string }[] => []
 let toVoyage = (_slug: string) => false
@@ -1149,8 +1150,9 @@ function capture() {
   data[data.place] = next
   save()
 }
-// Whether there are words, in the composer, a Page, a note or a report, that this Mac could not keep.
-window.unkept = () => dirty || (pages?.unkept() ?? false) || (journey?.unkept() ?? false) || (actions?.unkept() ?? false)
+// Whether there are words, in the composer, a Page, a note or a report, that this Mac could not keep,
+// or only how he arranged a Voyage.
+window.unkept = () => dirty || (pages?.unkept() ?? false) || (journey?.unkept() ?? false) || (actions?.unkept() ?? false) || (!!blocks?.unkept() && 'arrangement')
 // What the right-click menu offers for the block being written in.
 window.turnsInto = () => pages?.turns() ?? []
 window.prepareClose = async () => {
@@ -1160,8 +1162,8 @@ window.prepareClose = async () => {
   editor.readOnly = true
   await Promise.allSettled([saving, committing, publishing])
   if (saving) await saving
-  const kept = await pages?.close() ?? true, words = await journey?.close() ?? true, notes = await actions?.close() ?? true
-  return !dirty && kept && words && notes
+  const kept = await pages?.close() ?? true, words = await journey?.close() ?? true, notes = await actions?.close() ?? true, arranged = await blocks?.close() ?? true
+  return !dirty && kept && words && notes && arranged
 }
 let finder: ReturnType<typeof attachFinder> | undefined
 // Opens a conversation with one of the crew, ready to type in.
@@ -2943,6 +2945,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     }, port.layouts)
     undo = overview.undo
     crewSeen = overview.refresh
+    blocks = overview
     const render = (view: JournalView | null) => {
       if (!port.journal) return
       // A step no longer in the plan falls back to the overview; the Sitting keeps a decision chosen.

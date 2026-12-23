@@ -371,6 +371,7 @@ function connect(journal, native, show = (win, options) => require('electron').d
     },
     opening, menu,
     pages, reports,
+    layouts: require('./layouts-main.cjs').layouts(common),
     structure: require('./structure-main.cjs').structure({
       native, ship, check, run, display, submit, stopped: () => stopped,
       parent: sender => require('electron').BrowserWindow.fromWebContents(sender),
@@ -459,9 +460,13 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
     handle('pages-use-saved', pages.useSaved)
     handle('pages-save', pages.save)
   }
+  if (runtime.layouts) {
+    handle('layouts-list', runtime.layouts.list)
+    handle('layouts-set', runtime.layouts.set)
+  }
   // For anything that knows a Page was just saved. The window then reads it at once.
   const pagesChanged = page => { if (runtime.pages) broadcast('pages-changed', page) }
-  return { ...host, hasStructure: !!runtime.structure, hasPages: !!runtime.pages, pagesChanged, reports: runtime.reports, armExchange, menu: (focused, selected) => runtime.menu(focused, runtime.review(host, armExchange, selected), host.refresh), threads: runtime.threads, opening: runtime.opening,
+  return { ...host, hasStructure: !!runtime.structure, hasPages: !!runtime.pages, hasLayouts: !!runtime.layouts, pagesChanged, reports: runtime.reports, armExchange, menu: (focused, selected) => runtime.menu(focused, runtime.review(host, armExchange, selected), host.refresh), threads: runtime.threads, opening: runtime.opening,
     close() { return Promise.all([runtime.stop(), host.close()]) },
     quit() { return Promise.all([runtime.stop(), host.quit()]) },
   }

@@ -129,7 +129,7 @@ async function run(browser,width,theme){
     // Note mode: outline, click, type, Return, and on to the next, over a dialog too.
     const marks=()=>page.locator('[data-note-marks] button:visible'), kept=()=>crew.reports.filter(x=>x.attached[0]?.kind==='note').map(x=>({text:x.note,at:Object.fromEntries(x.attached.map(a=>[a.kind,a]))}))
     const step=()=>page.locator('main article[data-step=wake]')
-    const overview=async()=>{ await page.evaluate(()=>document.querySelector('nav [data-view=overview]').click()); await step().waitFor() }
+    const overview=async()=>{ await page.evaluate(()=>document.querySelector('nav [data-journey-row]').click()); await step().waitFor() }
     const start=()=>page.evaluate(()=>window.__press.menu('do:note'))
     await overview()
     await start()
@@ -395,7 +395,7 @@ async function placing(browser,width,theme){
     await page.mouse.move(x,y); await page.mouse.click(x,y); await write.waitFor(); await page.keyboard.type(text); await page.keyboard.press('Enter'); await mode.locator('[data-note-bar]').getByText('saved').waitFor()
   }
   try {
-    await page.evaluate(()=>document.querySelector('nav [data-view=overview]').click())
+    await page.evaluate(()=>document.querySelector('nav [data-journey-row]').click())
     await page.locator('#journal-plan').waitFor()
     await page.waitForFunction(()=>document.querySelector('main [data-journal=ready] [data-life=voyage] svg'))
     await page.evaluate(()=>window.__press.menu('do:note'))
@@ -404,7 +404,7 @@ async function placing(browser,width,theme){
     assert.equal(await mode.locator('[data-note-tag]').innerText(),'Deliver messages','the scene is the Voyage’s')
     await note([scene.x+scene.width*.6,scene.y+40],'More rain here')
     await note('main h1:visible','Too far from the goal')
-    await note('#plan-filter','Say what this filters')
+    await note('#journal-plan','Say what this filters')
     if (width<768) await page.locator('main article[data-step=wake]').scrollIntoViewIfNeeded()
     await note('main article[data-step=wake] [data-open-step]','Why is this held?')
     await note('[data-rail-toggle]','Smaller, please')
@@ -423,7 +423,7 @@ async function placing(browser,width,theme){
     assert.deepEqual(covers,[],'a marker covers nothing')
     // Each touches, or is a few points from, the corner of its own thing.
     const by=async(name,selector)=>{ const a=await marks.and(page.locator(`[title="${name}"]`)).boundingBox(), b=await page.locator(selector).first().boundingBox(); return a.x<=b.x+b.width+8 && a.x+a.width>=b.x-8 && a.y<=b.y+b.height+8 && a.y+a.height>=b.y-8 }
-    for (const [name,selector] of [['More rain here','main [data-journal=ready] [data-life=voyage]'],['Too far from the goal','main h1:visible'],['Smaller, please','[data-rail-toggle]'],...(width<768 ? [] : [['Say what this filters','#plan-filter'],['Why is this held?','main article[data-step=wake]']])]) assert.ok(await by(name,selector),name)
+    for (const [name,selector] of [['More rain here','main [data-journal=ready] [data-life=voyage]'],['Too far from the goal','main h1:visible'],['Smaller, please','[data-rail-toggle]'],...(width<768 ? [] : [['Say what this filters','#journal-plan'],['Why is this held?','main article[data-step=wake]']])]) assert.ok(await by(name,selector),name)
     await marks.and(page.locator('[title="Too far from the goal"]')).click()
     assert.match(await pop.innerText(),/Too far from the goal/)
     assert.doesNotMatch(await pop.innerText(),/More rain|Example Ship/)
@@ -447,13 +447,13 @@ async function placing(browser,width,theme){
     await shoot('deck-voyage')
     await page.keyboard.press('Escape')
     // Customize opens beside what was clicked, and never on it.
-    if (width>=768) for (const on of ['#journal-plan','nav [data-place=home]']) {
+    if (width>=768) for (const on of ['nav [data-place=home]']) {
       await page.locator(on).first().click({button:'right'})
       await page.getByRole('menuitem',{name:'Customize'}).click()
-      const box=page.locator('dialog[data-customize]'), a=await box.boundingBox(), b=await page.locator(on.startsWith('nav') ? 'nav [role=tree]' : '[data-plan-column]').boundingBox()
+      const box=page.locator('dialog[data-customize]'), a=await box.boundingBox(), b=await page.locator('nav [role=tree]').boundingBox()
       const gap=Math.max(a.x-(b.x+b.width),b.x-(a.x+a.width))
       await page.waitForTimeout(300)
-      await shoot('customize-'+(on.startsWith('nav') ? 'sidebar' : 'plan'))
+      await shoot('customize-sidebar')
       assert.ok(gap>=0 && gap<=40,on+' '+gap)
       await page.keyboard.press('Escape')
     }
@@ -475,7 +475,7 @@ async function customize(browser,width,theme){
   const {page,context}=await open(browser,{width,height:900,theme,pages:(name,...args)=>calls[name]({},...args.map(x=>x??undefined))})
   const box=page.locator('dialog[data-customize]'), press=name=>box.getByRole('button',{name,exact:true})
   const on=async selector=>{ await page.locator(selector).first().click({button:'right'}); await page.getByRole('menuitem',{name:'Customize'}).click(); await box.waitFor() }
-  const order=()=>page.evaluate(()=>['voyage','needs','pages'].map(n=>[n,document.querySelector(`[data-home-${n}]`).getBoundingClientRect()]).filter(([,r])=>r.height).sort((a,b)=>a[1].y-b[1].y).map(([n])=>n))
+  const order=()=>page.evaluate(()=>['needs','work','pages'].map(n=>[n,document.querySelector(`[data-home-${n}]`).getBoundingClientRect()]).filter(([,r])=>r.height).sort((a,b)=>a[1].y-b[1].y).map(([n])=>n))
   const kept=()=>page.evaluate(()=>window.__press.kept===undefined ? undefined : window.__press.kept && JSON.parse(window.__press.kept))
   try {
     await page.locator('[data-home-pages] h2').waitFor()
@@ -486,46 +486,49 @@ async function customize(browser,width,theme){
     assert.equal(await press('Hide Needs you').count(),0,'what the crew waits on can’t be hidden')
     await press('Move up').focus()
     await page.keyboard.press('Enter')
-    assert.deepEqual([was,await order()],[['voyage','needs','pages'],['voyage','pages','needs']])
+    assert.deepEqual([was,await order()],[['needs','work','pages'],['needs','pages','work']])
     assert.ok(await press('Move up').evaluate(el=>document.activeElement===el),'the keys stay on it')
     // The keys go through the sections as they stand.
     await page.locator('[data-home-pages] button').last().focus()
     await page.keyboard.press('Tab')
-    assert.ok(await page.evaluate(()=>!!document.activeElement.closest('[data-home-needs]')),'Tab follows the new order')
+    assert.ok(await page.evaluate(()=>!!document.activeElement.closest('[data-home-work]')),'Tab follows the new order')
     await press('Larger').click()
+    await page.waitForTimeout(300)
+    const larger=await tall()
     await press('Roomy').click()
-    assert.ok(await tall()>before*1.2)
-    await press('Hide Current Voyage').click()
-    assert.deepEqual(await order(),['pages','needs'])
+    await page.waitForTimeout(300)
+    assert.ok(larger>before && await tall()>larger,String([before,larger,await tall()]))
+    await press('Hide Missions and Voyages').click()
+    assert.deepEqual(await order(),['needs','pages'])
     await page.evaluate(()=>{ const j=structuredClone(window.__press.journal); j.voyage.title+=' again'; window.__press.change(j) })
     await page.waitForTimeout(300)
-    assert.deepEqual(await order(),['pages','needs'],'a redraw keeps it')
-    assert.deepEqual(await kept(),{ship:{home:{order:['focus','pages','needs'],parts:{pages:{size:110,space:'roomy'},focus:{hide:true}}}}})
-    await press('Show Current Voyage').click()
+    assert.deepEqual(await order(),['needs','pages'],'a redraw keeps it')
+    assert.deepEqual(await kept(),{ship:{home:{order:['needs','pages','missions'],parts:{pages:{size:110,space:'roomy'},missions:{hide:true}}}}})
+    await press('Show Missions and Voyages').click()
     await press('Reset Home').click()
     assert.deepEqual([await order(),await kept(),await tall()],[was,'',before])
     await page.keyboard.press('Escape')
     await box.waitFor({state:'detached'})
-    await page.evaluate(()=>document.querySelector('nav [data-view=overview]').click())
+    await page.evaluate(()=>document.querySelector('nav [data-journey-row]').click())
     await page.locator('#journal-plan').waitFor()
-    await on('#journal-plan')
-    await press(width<768 ? 'Move up' : 'Move left').click()
-    const [plan,needs]=await Promise.all(['[data-plan-column]','[data-waiting]'].map(s=>page.locator('main '+s).boundingBox()))
-    assert.ok(width<768 ? plan.y<needs.y : plan.x+plan.width<=needs.x)
-    await page.locator('[data-plan-column] button').last().focus()
-    await page.keyboard.press('Tab')
-    assert.ok(await page.evaluate(()=>!!document.activeElement.closest('[data-waiting]')),'Tab follows the columns')
+    // A Voyage is arranged by its blocks, so there is nothing to customize on it.
+    await page.locator('#journal-plan').click({button:'right'})
+    await page.locator('dialog[data-module-menu]').waitFor()
+    assert.equal(await page.getByRole('menuitem',{name:'Customize'}).count(),0)
+    await page.keyboard.press('Escape')
     // Leaving the screen closes it.
     await page.evaluate(()=>document.querySelector('nav [data-place=home]').click())
+    await on('[data-home-pages] h2')
+    await page.evaluate(()=>document.querySelector('nav [data-journey-row]').click())
     await box.waitFor({state:'detached'})
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
     assert.deepEqual(await page.evaluate(()=>window.__press.errors),[])
     // Opened again it is as he left it, and another Ship is as it was.
-    const saved={home:{order:['focus','pages','needs'],parts:{focus:{hide:true}}}}
+    const saved={home:{order:['pages','needs','missions'],parts:{missions:{hide:true}}}}
     for (const [ship,shows] of [['ship',['pages','needs']],['other',was]]) {
       const next=await open(browser,{width,height:900,theme,sections:JSON.stringify({[ship]:saved}),pages:(name,...args)=>calls[name]({},...args.map(x=>x??undefined))})
       await next.page.locator('[data-home-pages] h2').waitFor()
-      assert.deepEqual(await next.page.evaluate(()=>['voyage','needs','pages'].map(n=>[n,document.querySelector(`[data-home-${n}]`).getBoundingClientRect()]).filter(([,r])=>r.height).sort((a,b)=>a[1].y-b[1].y).map(([n])=>n)),shows)
+      assert.deepEqual(await next.page.evaluate(()=>['needs','work','pages'].map(n=>[n,document.querySelector(`[data-home-${n}]`).getBoundingClientRect()]).filter(([,r])=>r.height).sort((a,b)=>a[1].y-b[1].y).map(([n])=>n)),shows)
       await next.context.close()
     }
     log(width,'Customize moves, sizes, spaces and hides the section clicked, through a redraw and a restart, for its own Ship, and resets it')

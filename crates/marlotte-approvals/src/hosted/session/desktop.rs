@@ -1,5 +1,6 @@
 //! Desktop pilot only. The supervisor and native main must agree on one
 //! stable private directory before either a new claim or a resume.
+mod layouts;
 mod pages;
 mod recipient;
 mod release;

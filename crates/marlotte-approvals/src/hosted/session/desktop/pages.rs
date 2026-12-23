@@ -220,4 +220,4 @@ fn answers(receipt: &PageReceipt, input: &PageSave) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

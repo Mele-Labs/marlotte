@@ -67,7 +67,7 @@ for (const id of ['main', 'closing', 'edit-menu', 'page-link', 'profile', 'locat
   emit(id + '.cjs', read(desktop + '/' + id + '.cjs'))
 emit('private-files.cjs', read(desktop + '/private-files.cjs'))
 emit('parts.json', JSON.stringify(createRequire(import.meta.url)('./reports.cjs').partsIndex(
-  [...snapshot].filter(([file]) => /^(browser|components)\/.*\.ts$/.test(file)).map(([file, data]) => [file, data.toString()]))))
+  [...snapshot].filter(([file]) => /^(browser|components|blocks)\/.*\.ts$/.test(file)).map(([file, data]) => [file, data.toString()]))))
 emit('preload.cjs', sourceOnly ? createRequire(import.meta.url)('./preload-source.cjs').inspectionPreload() : read(desktop + '/preload.cjs'))
 if (codex) emit('attended.cjs', read(desktop + '/attended.cjs'))
 if (fixture) emit('exercise.cjs', read(desktop + '/tests/attended.cjs'))
@@ -206,7 +206,7 @@ if (journaling) {
       bridge = { file: CREW_BRIDGE, digest: CREW_BRIDGE_SHA256, name: BRIDGE, checkBridge }
     }
     for (const id of ['page', 'page-join', 'page-text']) emit('model/' + id + '.js', read(compile + '/out/model/' + id + '.js'))
-    for (const name of ['crew-host', 'own-session', 'goal', 'crew-state', 'crew-runtime', 'crew-startup', 'native-package-check', 'opening-store', 'thread-opening', 'thread-delivery', 'thread-route', 'thread-viewer', 'thread-conversation', 'thread-subscription', 'thread-wake', 'native-thread-session', 'crew-exchange', 'crew-request', 'crew-review', 'crew-history', 'review-broker', 'review-recovery', 'review-turns', 'native-hosting', 'role-registration', 'structure-main', 'pages-main', 'release-main', 'hosted-prompt', 'hosted-files', 'first-mate-supervisor', 'crew-supervisor', 'claude-connector', 'first-mate-protocol', 'report-store']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
+    for (const name of ['crew-host', 'own-session', 'goal', 'crew-state', 'crew-runtime', 'crew-startup', 'native-package-check', 'opening-store', 'thread-opening', 'thread-delivery', 'thread-route', 'thread-viewer', 'thread-conversation', 'thread-subscription', 'thread-wake', 'native-thread-session', 'crew-exchange', 'crew-request', 'crew-review', 'crew-history', 'review-broker', 'review-recovery', 'review-turns', 'native-hosting', 'role-registration', 'structure-main', 'pages-main', 'release-main', 'hosted-prompt', 'hosted-files', 'first-mate-supervisor', 'crew-supervisor', 'claude-connector', 'first-mate-protocol', 'layouts-main', 'report-store']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
   } else {
     buildPlan.journal.state = path.join(out, 'sitting')
     fs.mkdirSync(buildPlan.journal.state, {mode: 0o700})
