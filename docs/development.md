@@ -333,6 +333,10 @@ marlotte threads post th_… --body "Report 12: Fixed in build abc123."
 
 The `Report 12:` at the start puts the answer on that note within a few seconds, while the app is open. `marlotte reports list` and `reports show` ignore the binding. A report has no state, so it can't be edited or resolved, and it expires with the others ([api.md](fleet/api.md)). Never commit a report's contents: this repository is public.
 
+### Below Deck
+
+Right-click anything and choose Below Deck, or press ⌥⌘I. It only reads: a Voyage's entries and `fleet.status` from the Engine, a Page's saved versions, the end of `fleet.log`, and the record Claude Code keeps in `~/.claude/projects` of a session that the app's own host folder names. A view asks for a Voyage or a role, never a path. Each question to the Engine leaves a receipt, so the Engine tab and a Page ask every ten seconds, and only while they are open.
+
 ## Speeds
 
 [AGENTS.md](../AGENTS.md#development-discipline) defines four speeds. Each runs only its own checks.

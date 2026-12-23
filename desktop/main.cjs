@@ -8,6 +8,7 @@ const { editMenu } = require('./edit-menu.cjs')
 const model = require('./model/preferences')
 const pkg = require('./package.json')
 const { reports, history } = require('./reports.cjs')
+const { deck } = require('./deck.cjs')
 const { silent, codex } = pkg
 const build = Object.hasOwn(pkg,'buildPlan')
 const rehearsal = pkg.main === 'journey-test.cjs'
@@ -111,7 +112,8 @@ async function start(root) {
   function handle(key, fn) {
     ipcMain.handle(key, (e, ...args) => {
       if (!trusted(e)) throw Error('unbound view')
-      return log.traced(key, () => fn(e.sender, ...args))
+      // Below Deck reads all the time while it is open, and would crowd out what happened.
+      return key.startsWith('deck-') ? fn(e.sender, ...args) : log.traced(key, () => fn(e.sender, ...args))
     })
   }
   const broadcast = (name, data) => {
@@ -120,6 +122,9 @@ async function start(root) {
   }
   // Enrollment belongs to the host. No renderer-supplied paths or commands.
   const journal = pkg.buildPlan?.journal
+  const below = deck({ engine: journal && require('./journal.cjs').reader(journal), engineHome: journal?.home, hostDir: journal?.crew?.hostDir, log,
+    app: { build: pkg.pin, profile: pkg.profile, pid: process.pid, runtime: process.versions.electron, engineHome: journal?.home ?? null, folder: root } })
+  for (const [name, fn] of Object.entries(below)) handle('deck-' + name, fn)
   let crewHost, dialogue, externalDialogue
   if (journal) {
     try {
@@ -442,8 +447,8 @@ async function start(root) {
             ),
           ),
         },
-        ...(crewHost?.reports ? [{ role: 'help', submenu: [action('Report an Issue', 'Shift+Cmd+R', 'do:report'), action('Leave Notes', 'Alt+Cmd+N', 'do:note'),
-          { type: 'separator' }, action('Notes and Reports', undefined, 'do:feedback')] }] : []),
+        { role: 'help', submenu: [...(crewHost?.reports ? [action('Report an Issue', 'Shift+Cmd+R', 'do:report'), action('Leave Notes', 'Alt+Cmd+N', 'do:note'),
+          { type: 'separator' }, action('Notes and Reports', undefined, 'do:feedback')] : []), action('Below Deck', 'Alt+Cmd+I', 'do:deck')] },
       ]),
     )
   }

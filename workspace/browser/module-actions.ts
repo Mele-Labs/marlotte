@@ -1,28 +1,35 @@
 import type { JournalView } from '../components/journal'
+import { deck, type DeckPort } from './deck'
 import { noting } from './notes'
 import { node, reporting, sidePanel, type ReportsPort } from './reports'
 import { thingAt } from './things'
+import type { PagesPort } from '../application/page-editor'
+import type { CrewView } from '../components/crew-conversation'
 import { icon, type Icon } from '../components/module-menu'
 
 // Text that can be written in has the Mac's own menu.
-const outside = 'input,textarea,select,video,[contenteditable=true],[contenteditable=plaintext-only],[data-module-menu],dialog[data-panel],[data-note-pop]'
+const outside = 'input,textarea,select,video,[contenteditable=true],[contenteditable=plaintext-only],[data-module-menu],dialog[data-panel],[data-deck],[data-note-pop]'
 
 export type Command = { id: string; title: string; icon: Icon; keys?: string; also?: string; run(): void }
 
 // The menu on any part of the window. An item is here only once it does what it says.
 export function moduleActions(root: HTMLElement, read: () => JournalView | null, currentStep: () => string | undefined, port: {
   reports?: ReportsPort
+  deck?: DeckPort
+  crew?: () => CrewView | undefined
+  page?: PagesPort['read']
   pages?: () => Promise<Map<string, string> | undefined>
   go: (key: string) => Promise<void>
 }) {
-  if (!port.reports) return { commands: [] as Command[] }
-  const all = port.reports, report = reporting(root, all, back => void feedback(back))
-  const notes = noting(root, all, { view: read, step: currentStep, pages: port.pages, go: port.go })
+  const all = port.reports, report = all && reporting(root, all, back => void feedback(back))
+  const notes = all && noting(root, all, { view: read, step: currentStep, pages: port.pages, go: port.go })
+  const below = port.deck && deck(root, port.deck, { view: read, step: currentStep, crew: port.crew ?? (() => undefined), page: port.page })
   let shown: (() => void) | undefined
-  all.changed(() => void notes.load().then(() => shown?.()))
+  all?.changed(() => void notes!.load().then(() => shown?.()))
 
   // His notes and his reports in one place, with what the crew answered.
   async function feedback(back?: HTMLElement) {
+    if (!report || !notes) return
     const { box, title, body } = sidePanel(root, 'Notes and reports', back)
     title.focus()
     const draw = async () => {
@@ -45,16 +52,19 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
   document.documentElement.addEventListener('pointerleave', () => { pointer = undefined })
   addEventListener('keydown', e => { if (e.key === 'Tab' || e.key.startsWith('Arrow')) pointer = undefined }, true)
   function pointed(): Element {
-    const under = pointer && document.elementsFromPoint(pointer.x, pointer.y).find(e => root.contains(e) && !e.closest('[data-note-marks],dialog,[popover]'))
+    const under = pointer && document.elementsFromPoint(pointer.x, pointer.y).find(e => root.contains(e) && !e.closest('[data-note-marks],dialog,[popover],[data-deck]'))
     const held = document.activeElement
-    return under ?? (held && root.contains(held) && !held.closest('dialog,[popover]') ? held : root)
+    return under ?? (held && root.contains(held) && !held.closest('dialog,[popover],[data-deck]') ? held : root)
   }
   const back = () => document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : undefined
   // For the Mac's menus, the keyboard and the command palette alike.
   const commands: Command[] = [
-    { id: 'report', title: 'Report an issue', icon: 'flag' as const, keys: '⇧⌘R', also: 'bug problem broken wrong feedback', run: () => void report.open(notes.aim(pointed()).place, back()) },
-    { id: 'note', title: 'Leave notes', icon: 'note' as const, keys: '⌥⌘N', also: 'add a note annotate comment pin feedback', run: () => notes.mode.toggle() },
-    { id: 'feedback', title: 'Notes and reports', icon: 'review' as const, also: 'annotations comments issues bugs feedback list crew replies', run: () => void feedback(back()) },
+    ...(report && notes ? [
+      { id: 'report', title: 'Report an issue', icon: 'flag' as const, keys: '⇧⌘R', also: 'bug problem broken wrong feedback', run: () => void report.open(notes.aim(pointed()).place, back()) },
+      { id: 'note', title: 'Leave notes', icon: 'note' as const, keys: '⌥⌘N', also: 'add a note annotate comment pin feedback', run: () => notes.mode.toggle() },
+      { id: 'feedback', title: 'Notes and reports', icon: 'review' as const, also: 'annotations comments issues bugs feedback list crew replies', run: () => void feedback(back()) },
+    ] : []),
+    ...(below ? [{ id: 'deck', title: 'Below Deck', icon: 'layers' as const, keys: '⌥⌘I', also: 'inspect records raw session tool calls logs engine health debug', run: () => below.toggle(thingAt(pointed(), root, read(), currentStep()), back()) }] : []),
   ]
 
   function show(hit: Element, at?: { x: number; y: number }) {
@@ -94,13 +104,16 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
       box.append(heading)
     }
     const divide = () => list.append(document.createElement('hr'))
-    const mine = notes.on(thing)
-    if (mine.length) item(mine.length > 1 ? `Show ${mine.length} notes` : 'Show note', 'note', () => notes.show(thing))
-    item(mine.length ? 'Add another note' : 'Add a note', 'plus', () => notes.add(hit, from))
-    item('Leave several notes', 'note', () => notes.mode.start(), '⌥⌘N')
-    divide()
-    item('Report an issue', 'flag', () => void report.open(notes.aim(hit).place, from), '⇧⌘R')
-    item('Notes and reports', 'review', () => void feedback(from), notes.count() ? String(notes.count()) : '')
+    if (report && notes) {
+      const mine = notes.on(thing)
+      if (mine.length) item(mine.length > 1 ? `Show ${mine.length} notes` : 'Show note', 'note', () => notes.show(thing))
+      item(mine.length ? 'Add another note' : 'Add a note', 'plus', () => notes.add(hit, from))
+      item('Leave several notes', 'note', () => notes.mode.start(), '⌥⌘N')
+      divide()
+      item('Report an issue', 'flag', () => void report.open(notes.aim(hit).place, from), '⇧⌘R')
+      item('Notes and reports', 'review', () => void feedback(from), notes.count() ? String(notes.count()) : '')
+    }
+    if (below) { if (notes) divide(); item('Below Deck', 'layers', () => below.open(thing, from), '⌥⌘I') }
     box.append(list)
 
     box.oncancel = e => { e.preventDefault(); close() }
@@ -135,13 +148,14 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     box.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + 'px'
     box.style.top = Math.max(8, y + r.height > innerHeight - 8 ? (at ? y : spot.top) - r.height : y) + 'px'
   }
+  if (!report && !below) return { commands }
   root.addEventListener('contextmenu', e => {
     if (!(e.target instanceof Element) || e.defaultPrevented || e.target.closest(outside)) return
     e.preventDefault()
     show(e.target, { x: e.clientX, y: e.clientY })
   })
   root.addEventListener('keydown', e => {
-    if (e.defaultPrevented || e.isComposing || !(e.target instanceof Element) || e.target.closest('[data-module-menu],dialog[data-panel]')) return
+    if (e.defaultPrevented || e.isComposing || !(e.target instanceof Element) || e.target.closest('[data-module-menu],dialog[data-panel],[data-deck]')) return
     if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
       e.preventDefault()
       e.stopPropagation()

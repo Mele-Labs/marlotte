@@ -1,4 +1,5 @@
 import { moduleActions } from './module-actions'
+import type { DeckPort } from './deck'
 import type { ReportsPort } from './reports'
 import { attachPages, pageDrafts } from './page-drafts'
 import type { PageList, PagesPort } from '../application/page-editor'
@@ -49,6 +50,7 @@ declare global {
       observe(fn: () => void): () => void
       ready(): void
       reports?: ReportsPort
+      deck?: DeckPort
     }
     prepareClose(): Promise<boolean>
     unkept(): boolean
@@ -2403,7 +2405,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     // Only a journal has Ship tools, and modules to inspect.
     if (port.journal) {
       if (!port.pages) pageDrafts(root,root.querySelector<HTMLElement>('[data-ship-tools]')!)
-      actions = moduleActions(root,()=>lastView,()=>place.step,{ reports: window.development.reports,
+      actions = moduleActions(root,()=>lastView,()=>place.step,{ reports: window.development.reports, deck: window.development.deck,
+        crew: () => crew?.snapshot(), page: port.pages && ((id, at) => port.pages!.read(id, at)),
         // Every Page and draft by id, or nothing when the Engine can't say.
         pages: port.pages && (async () => {
           const all = await port.pages!.list()

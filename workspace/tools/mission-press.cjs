@@ -89,8 +89,9 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       history: async () => ({ history: '', ship: { id: 'ship', name: 'Example Ship', destinations: ['home', 'conversations'], history: '' } }),
       readTurn: async () => undefined, submit: async () => false, interrupt: async () => {}, observe: sub('turn-changed'), ready: () => {},
     }
-    // Reports and notes, as the preload names them.
+    // Reports, notes and Below Deck, as the preload names them.
     if (feedback) window.development.reports = new Proxy({}, { get: (_, name) => name === 'changed' ? sub('reports-changed') : (...args) => window.feedbackHost(name, ...args) })
+    if (feedback) window.development.deck = new Proxy({}, { get: (_, name) => (...args) => window.feedbackHost('deck-' + name, ...args) })
     window.offlineVoyage = { buildPlan: true, operator: true, journal: true,
       observe: async () => ({ journal: p.journal }), answer: async r => { p.sent.push(r); return true },
       choose: async slug => { p.chosen.push(slug); if (refuse) return false

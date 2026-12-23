@@ -54,4 +54,12 @@ contextBridge.exposeInMainWorld('development', {
     show: number => ipc.invoke('report-show', number),
     changed: fn => subscribe('reports-changed', fn),
   } }),
+  // Reads only: the Engine's records, how it is, and a crew member's session.
+  deck: {
+    records: voyage => ipc.invoke('deck-records', voyage),
+    engine: () => ipc.invoke('deck-engine'),
+    sessions: () => ipc.invoke('deck-sessions'),
+    session: (role, span) => ipc.invoke('deck-session', role, span),
+    entry: (role, at) => ipc.invoke('deck-entry', role, at),
+  },
 })

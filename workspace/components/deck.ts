@@ -91,3 +91,71 @@ export function deckFacts(v: JournalView | null, key: DeckKey): Row[] {
   }
   return rows
 }
+
+// The Engine's own entry, as it keeps it.
+export type Entry = { id: string; seq: number; kind: string; body: Record<string, unknown>; level: string; trust: string; caller: string
+  occurred_at: string; recorded_at: string; supersedes?: string; refs?: { kind: string; id: string; sha256?: string }[]; key?: string }
+export type SessionRow = { at: number; size: number; kind: 'you' | 'says' | 'thinks' | 'tool' | 'result' | 'system' | 'raw'; time?: string; side?: boolean
+  text?: string; name?: string; use?: string; file?: string; command?: boolean; failed?: boolean; added?: number; removed?: number }
+
+const kinds = new Map([['voyage', 'Voyage'], ['plan', 'Plan'], ['assignment', 'Assignment'], ['decision', 'Decision'], ['handback', 'Handback'],
+  ['verification', 'Check'], ['acceptance', 'Acceptance'], ['handoff', 'Handoff'], ['return', 'Sent back']])
+export const kindName = (kind: string) => kinds.get(kind) ?? kind
+// What a kind may leave out, so an absence can be told.
+const optional: Record<string, string[]> = { voyage: ['goal', 'scope'], assignment: ['worktree', 'branch', 'baseline'], decision: ['options', 'recommendation', 'resolution', 'source', 'waiting_on'],
+  handback: ['commits', 'claims'], acceptance: ['assignment', 'residual'], handoff: ['in_flight', 'questions'] }
+export const leftOut = (e: Entry) => (optional[e.kind] ?? []).filter(k => !(k in e.body)).map(k => k.replace('_', ' '))
+
+const words = (v: unknown) => typeof v === 'string' ? v : ''
+type Planned = { id: string; title: string }
+const planned = (e: Entry): Planned[] => e.kind === 'plan' && Array.isArray(e.body.steps) ? e.body.steps as Planned[] : []
+export function summary(e: Entry, all: Entry[]): string {
+  const b = e.body
+  if (e.kind === 'plan') return `Revision ${b.revision}, ${planned(e).length} steps`
+  if (e.kind === 'assignment') {
+    const title = [...all].reverse().flatMap(planned).find(s => s.id === b.step)?.title ?? words(b.step)
+    return title + ' to ' + words((b.holder as { role?: string } | undefined)?.role)
+  }
+  if (e.kind === 'verification') return (b.exit_code === 0 ? 'Passed: ' : `Exit ${b.exit_code}: `) + words(b.command)
+  if (e.kind === 'decision') return words(b.question) + (b.resolution ? ' ' + words(b.resolution) : '')
+  return words(b.title) || words(b.outcome) || words(b.judgment) || words(b.reason) || words(b.next) || e.id
+}
+
+function within(v: unknown, seen: (s: string) => void) {
+  if (typeof v === 'string') seen(v)
+  else if (v && typeof v === 'object') for (const x of Object.values(v)) within(x, seen)
+}
+// The entries this one names, and the entries that name it.
+export function linked(e: Entry, all: Entry[]): { to: Entry[]; from: Entry[] } {
+  const names = (x: Entry) => { const ids = new Set<string>(); within([x.body, x.supersedes, x.refs], s => ids.add(s)); return ids }
+  const mine = names(e)
+  return { to: all.filter(x => x !== e && mine.has(x.id)), from: all.filter(x => x !== e && names(x).has(e.id)) }
+}
+// The entries about one step, decision, handback or role: those that name it, and those that name them.
+export function concerning(all: Entry[], kind: string, id: string): Entry[] {
+  const found = new Set<Entry>()
+  for (const e of all) {
+    const b = e.body
+    if (kind === 'step' ? b.step === id || planned(e).some(s => s.id === id)
+      : kind === 'role' ? e.caller.endsWith(':' + id) || (b.holder as { role?: string } | undefined)?.role === id || planned(e).some(s => (s as Planned & { role?: string }).role === id) || b.run_by === id || b.accepted_by === id || b.from === id
+        : e.id === id) found.add(e)
+  }
+  // A plan names every step, so what names a plan isn't about this one.
+  for (let grew = true; grew;) {
+    grew = false
+    const ids = new Set([...found].filter(e => e.kind !== 'plan').map(e => e.id))
+    for (const e of all) if (!found.has(e)) {
+      let hit = false
+      within([e.body, e.supersedes], s => { hit ||= ids.has(s) })
+      if (hit) { found.add(e); grew = true }
+    }
+  }
+  if (kind === 'decision' || kind === 'handback') for (const e of [...found]) for (const x of linked(e, all).to) found.add(x)
+  return all.filter(e => found.has(e))
+}
+
+export const size = (n: number) => n < 1024 ? n + ' B' : n < 1024 * 1024 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB' : (n / 1024 / 1024).toFixed(1) + ' MB'
+export function lasted(ms: number): string {
+  const s = Math.round(ms / 1000), m = Math.floor(s / 60), h = Math.floor(m / 60), d = Math.floor(h / 24)
+  return ms < 1000 ? Math.round(ms) + ' ms' : s < 60 ? s + ' s' : m < 60 ? `${m} min ${s % 60} s` : h < 24 ? `${h} h ${m % 60} min` : `${d} d ${h % 24} h`
+}
