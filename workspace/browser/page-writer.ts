@@ -171,6 +171,34 @@ function fromNotion(rows: Row[]) {
     rows.splice(from, its.length, ...its.filter((x) => x.text || x.kind !== 'quote'))
   }
 }
+// The least that pasted plain text could be stored in, counted without reading it as Markdown: its
+// letters and digits, the bars between cells, and an end for each line. Signs may be only signs.
+// It stops at `most`.
+function fewest(raw: string, most: number): number {
+  let sum = 0, ruler = true
+  for (let from = 0, to; from < raw.length && sum <= most; from = to + 1) {
+    to = raw.indexOf('\n', from)
+    if (to < 0) to = raw.length
+    const line = raw.slice(from, to).trim()
+    // One under a table's first line goes, and so do a fence and what stands after it.
+    if (!line || /^[`~]{3}/.test(line) || (!ruler && ruled.test(line))) { ruler = true; continue }
+    ruler = false
+    sum += 1 + (line.match(/[\p{L}\p{N}]/gu)?.length ?? 0) + Math.max(0, (line.match(/\|/g)?.length ?? 0) - 2)
+  }
+  return sum
+}
+// The least that the styles of some words add to them, as they are stored.
+function signsOf({ text, marks }: Rich): number {
+  const ends = new Map<string, number>()
+  let sum = 0
+  for (const { kind, from, to, href } of marks) {
+    if (!text.slice(from, to).trim()) continue
+    const was = ends.get(kind), between = was === undefined ? undefined : text.slice(was, from)
+    ends.set(kind, to)
+    if (between === undefined || between.trim()) sum += kind === 'link' ? 4 + href!.length : kind === 'bold' || kind === 'strike' ? 4 : 2
+  }
+  return sum
+}
 // Rich text from another app, as blocks and what is styled in them. Nothing of it is kept but
 // words, kinds and links. Undefined when it says no more than its plain text does, and 'long' as
 // soon as it has more than `most` letters, however much is left to read.
@@ -185,7 +213,7 @@ function readHTML(html: string, most: number): Row[] | 'long' | undefined {
   const all = [...page.body.querySelectorAll<HTMLElement>('*')]
   if (!notion && !all.some((el) => el.matches('table,b,strong,i,em,s,del,strike,code,pre,hr,a[href],li,h1,h2,h3,h4,h5,h6,blockquote') || heavy(el) || css(el, 'font-style') === 'italic')) return
   const rows: Row[] = []
-  let row: Row | undefined, text: Rich = { text: '', marks: [] }, spent = 0
+  let row: Row | undefined, text: Rich = { text: '', marks: [] }, spent = 0, inCell = false
   // Some of what Notion writes is cut out again below.
   const spend = (letters: number) => { if ((spent += letters) > (notion ? 2 * most : most)) throw 'long' }
   const end = () => {
@@ -195,7 +223,9 @@ function readHTML(html: string, most: number): Row[] | 'long' | undefined {
       rows.push({ ...row, text: text.text.replace(/\n$/, '') })
       row = undefined
     } else if (to > from) {
-      const cut = cutRich(text, from, to), box = /^\[([ xX])\](?: |$)/.exec(cut.text)
+      const cut = cutRich(text, from, to)
+      if (!inCell) spend(signsOf(cut))
+      const box = /^\[([ xX])\](?: |$)/.exec(cut.text)
       rows.push(row?.kind === 'bullet' && box ? { ...row, kind: 'to-do', done: box[1] !== ' ', ...cutRich(cut, box[0].length) } : { ...row, ...cut })
       // More lines of the same item are its own text no longer.
       if (row?.kind && isListed(row.kind)) row = undefined
@@ -266,10 +296,14 @@ function readHTML(html: string, most: number): Row[] | 'long' | undefined {
     for (const line of el.querySelectorAll('tr')) {
       const cells = [...line.children].map((cell) => {
         const from = rows.length
+        inCell = true
         walk(cell, cell.tagName === 'TH' ? [...on, { kind: 'bold' }] : on)
         end()
         const parts = rows.splice(from).map((x): Rich => ({ text: x.text.replaceAll('\n', ' '), marks: x.marks ?? [] }))
-        return joinRich(...parts.flatMap((x, n) => (n ? [' ', x] : [x])))
+        inCell = false
+        const own = joinRich(...parts.flatMap((x, n) => (n ? [' ', x] : [x])))
+        spend(signsOf(own))
+        return own
       })
       if (!cells.some((c) => c.text.trim())) continue
       spend(BETWEEN.length * (cells.length - 1))
@@ -753,8 +787,8 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     if (href && now().blocks[index(now(), before.focus.key)].kind !== 'code') return style(before, { kind: 'link', href }, true)
     const gone = cut(now(), ordered(before)), { doc: rest, at: { key, at } } = raw || html ? offLine(gone.doc, gone.at) : gone, i = index(rest, key), b = rest.blocks[i]
     // Code takes what is pasted as it is.
-    if (b.kind === 'code') return raw && put(raw, before, 'paste')
-    if (html === 'long') return refused!()
+    if (b.kind === 'code') return raw && (raw.length > most ? refused!() : put(raw, before, 'paste'))
+    if (html === 'long' || (!copied && fewest(raw, most) > most)) return refused!()
     const head = cutRich(b, 0, at), tail = cutRich(b, at)
     const lines = copied ?? readLines(raw.split('\n')).map((r) => (r.kind === 'code' ? r : { ...r, ...readWords(r.text) }))
     const several = copied ? copied.length > 1 || (!ours && copied[0].kind === 'paragraph') : raw.includes('\n')
