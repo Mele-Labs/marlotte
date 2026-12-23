@@ -247,6 +247,19 @@ function verification(a: Assignment): string {
   return meta([...state, ...accepted, ...returned])
 }
 
+// The same verification state as plain words, unescaped, for saying what changed under a
+// draft. The shown line above stays the source for the page; this only names its state.
+function verificationWords(a: Assignment): string {
+  const check = verified(a), f = a.failed
+  const reported = (c: { by?: string; ranBy: string }) => c.by && c.by !== c.ranBy ? ', reported by ' + person(c.by) : ''
+  if (a.changed) return 'Assigned before this step changed'
+  if (a.unknown) return 'Evidence may be out of date'
+  if (f) return (f.other ? 'Another assignment failed verification' : 'Verification failed') + ', run by ' + person(f.ranBy) + reported(f)
+  if (check && check.exit !== 0) return 'Verification failed, run by ' + person(check.ranBy) + reported(check)
+  if (check) return 'Verified by ' + person(check.ranBy) + ' at ' + check.candidate.slice(0, 7) + reported(check)
+  return a.files?.suites ? 'Independent review pending' : 'Awaiting verification'
+}
+
 // The plan's own word is a report. Done in the accent needs a passing independent check.
 function status(s: Step): { text: string; tone: string } {
   const check = s.assignment && verified(s.assignment)
@@ -778,6 +791,7 @@ function subject(x: Need, shared: string, voyage: string): Subject {
       revision: JSON.stringify([d.entry, d.seq ?? null, d.question, d.options, d.recommendation ?? null]),
       where: d.seq === undefined ? 'Open decision' : 'Journal entry ' + d.seq,
       passage: d.question, author: by, explains,
+      facts: [{ label: 'Options', text: d.options.join(', ') || 'None' }, { label: 'Recommendation', text: d.recommendation ?? 'None recorded' }],
       // The journal records no reasoning with a decision, so Explain always offers to ask for it.
       missing: d.recommendation ? `Why do you recommend “${d.recommendation}”? What happens with the other options?` : 'What should I weigh in deciding this?',
       about: [{ label: 'The question', draft: 'Please reword this question so the choice is clear.' },
@@ -804,6 +818,17 @@ function subject(x: Need, shared: string, voyage: string): Subject {
       x.earlier, x.step.id, x.step.assignment?.entry ?? null, x.step.assignment?.holder.role ?? null]),
     where: h.seq === undefined ? 'Handback for step ' + (x.n + 1) : 'Journal entry ' + h.seq,
     passage: h.outcome, author: by ? person(by) : undefined, explains,
+    // Its state in plain words, kept with a draft so a later change can be named. Anything else
+    // in the revision changes without a named fact, and is said to be unknown, not guessed.
+    facts: [
+      { label: 'Verification', text: verificationWords(a) },
+      { label: 'Assignment', text: !x.earlier ? 'Held by ' + person(a.holder.alias ?? a.holder.role)
+        : x.step.assignment ? 'Earlier work; the step is now assigned to ' + person(x.step.assignment.holder.alias ?? x.step.assignment.holder.role)
+        : 'Earlier work; the step has no current assignment' },
+      { label: 'Recorded by', text: by ? person(by) : 'Unknown' },
+      { label: 'Crew notes', text: h.claims.join(' · ') || 'None' },
+      { label: 'Commits', text: h.commits.map(c => c.slice(0, 7)).join(', ') || 'None' },
+    ],
     missing: h.claims.length ? undefined : 'What did you check, and what is still open?',
     about: [{ label: 'The result', draft: 'Please explain what this result covers and what it leaves out.' }],
   }

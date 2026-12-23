@@ -1113,7 +1113,7 @@ if (require.main === module) (async () => {
       await page.locator(`#talk-discuss-${D}`).click(); await until(page, `talk-field-discuss-${D}`)
       const discussNotice = await notice('discuss').innerText().catch(() => '')
       check(`editing Clarify on B keeps Discuss's change notice from A ${at}`, (await field('discuss').inputValue()) === 'Discuss on A'
-        && ['Changed since you wrote this.', 'Keep the example?', 'Keep the example for now?'].every(x => discussNotice.includes(x)), discussNotice)
+        && ['Changed since you wrote this.', 'Keep the example?', 'Keep the example for now?', 'Options: “Yes, No”, now “Yes, No, Later”.'].every(x => discussNotice.includes(x)), discussNotice)
       check(`the change notice describes the Discuss field ${at}`, ((await field('discuss').getAttribute('aria-describedby')) || '').split(' ').includes(`talk-changed-discuss-${D}`))
       // End doesn't reach the end of a textarea on every platform, so place the caret explicitly.
       await field('discuss').evaluate(f => { f.focus(); f.setSelectionRange(f.value.length, f.value.length) })
@@ -1182,7 +1182,7 @@ if (require.main === module) (async () => {
       const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900 })
       const at = `at ${width}`, H = 'handback-ve_3'
       const row = page.locator('li[data-need=ve_3]'), panel = page.locator(`#talk-panel-${H}`)
-      const fail = { ...by, by: 'inspector', ranBy: 'inspector', candidate: 'a'.repeat(40), command: 'npm test', exit: 1, independent: true, refs: [] }
+      const fail = { ...by, by: 'engineer', ranBy: 'inspector', candidate: 'a'.repeat(40), command: 'npm test', exit: 1, independent: true, refs: [] }
       const failed = { ...step.assignment, checks: [fail] }
       const back = () => page.waitForFunction(() => document.querySelector('li[data-need=ve_3]') && !document.querySelector('li[data-need=ve_3][data-dismissed]'))
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
@@ -1202,6 +1202,8 @@ if (require.main === module) (async () => {
       await page.locator(`#talk-discuss-${H}`).click(); await until(page, `talk-field-discuss-${H}`)
       const flagged = await page.locator(`#talk-changed-discuss-${H}`).innerText().catch(() => '')
       check(`the older handback draft is kept and flagged ${at}`, (await page.locator(`#talk-field-discuss-${H}`).inputValue()) === 'Handback draft' && flagged.includes('Changed since you wrote this.'), flagged)
+      check(`the notice says how verification changed, in plain words, with the same result text ${at}`,
+        flagged.includes('Verification: “Awaiting verification”, now “Verification failed, run by Inspector, reported by Engineer”.') && !flagged.includes('Before') && !flagged.includes('can’t say'), flagged)
       await page.locator(`#talk-explain-${H}`).click(); await until(page, `talk-title-${H}`)
       check(`Explain says verification failed ${at}`, (await panel.innerText()).includes('Verification failed'), await panel.innerText())
 
@@ -1212,6 +1214,12 @@ if (require.main === module) (async () => {
         earlier: [{ title: 'Example step', step: 'd2', retired: false, assignment: failed }] }))
       await back()
       check(`a reassignment returns a dismissed handback ${at}`, (await row.innerText()).includes('Changed since you dismissed it.'), await row.innerText())
+      await page.locator(`#talk-discuss-${H}`).click(); await until(page, `talk-field-discuss-${H}`)
+      const moved = await page.locator(`#talk-changed-discuss-${H}`).innerText().catch(() => '')
+      check(`an edited draft keeps its first verification and assignment, and says both changes ${at}`, (await page.locator(`#talk-field-discuss-${H}`).inputValue()) === 'Handback draft'
+        && moved.includes('Assignment: “Held by Example role”, now “Earlier work; the step is now assigned to Second role”.')
+        && moved.includes('Verification: “Awaiting verification”, now “Verification failed, run by Inspector, reported by Engineer”.'), moved)
+      await page.keyboard.press('Escape'); await until(page, `talk-discuss-${H}`)
 
       // No recorder: the author is unknown, and the holder isn't put in its place.
       const { by: _, ...unsigned } = handback
@@ -1221,8 +1229,19 @@ if (require.main === module) (async () => {
       const unknown = await panel.innerText()
       check(`a handback with no recorder says its author is unknown ${at}`, (await panel.locator('[data-talk-audience]').innerText()).startsWith('Author unknown')
         && (await panel.locator('h3').innerText()) === 'Discuss' && !unknown.includes('Example role') && !unknown.includes('Raised by'), unknown)
+      check(`only what differs from the draft's first state is named ${at}`, unknown.includes('Recorded by: “First mate”, now “Unknown”.')
+        && !unknown.includes('Verification:') && !unknown.includes('Assignment:'), unknown)
       await page.locator(`#talk-explain-${H}`).click(); await until(page, `talk-title-${H}`)
       check(`its Explain asks whoever raised it, not the holder ${at}`, (await panel.innerText()).includes('Question for whoever raised this') && !(await panel.innerText()).includes('Question for Example role'))
+
+      // A change with nothing nameable: the handback is recorded again under a new entry, same words and state.
+      await page.locator(`#talk-clarify-${H}`).click(); await until(page, `talk-field-clarify-${H}`)
+      await page.locator(`#talk-field-clarify-${H}`).fill('Clarify unsigned')
+      await change(page, showing(mixed, 'alpha-one', { revision: 5, steps: [{ ...step, assignment: { ...step.assignment, handback: { ...unsigned, entry: 've_5' } } }] }))
+      await page.waitForSelector(`#talk-changed-clarify-${H}`)
+      const unnamed = await page.locator(`#talk-changed-clarify-${H}`).innerText()
+      check(`a change that can't be named is said to be unknown, not guessed ${at}`, unnamed.includes('Changed since you wrote this.') && unnamed.includes('Marlotte can’t say what changed.')
+        && !unnamed.includes('”, now “') && !unnamed.includes('Before') && (await page.locator(`#talk-field-clarify-${H}`).inputValue()) === 'Clarify unsigned', unnamed)
       check(`handback cases send nothing and raise no errors ${at}`, !(await pressed(page)).sent.length && !(await pressed(page)).acts.length && !(await pressed(page)).errors.length, await pressed(page))
       await context.close()
     })

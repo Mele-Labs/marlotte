@@ -27,14 +27,18 @@ export type Subject = {
   missing?: string
   // What Clarify can ask about: the whole item first, then each option.
   about: { label: string; draft: string }[]
+  // Its state in plain words, unescaped: verification, assignment, options. A draft keeps the
+  // facts it was begun under, so a change that leaves the passage alone can still be named.
+  facts?: Fact[]
 }
+export type Fact = { label: string; text: string }
 
 export type Panel = 'explain' | 'discuss' | 'clarify'
-// One panel's draft. `revision` and `passage` are what the owner first wrote against, and stay
-// so while they edit, so a later change keeps showing beside it. `edited` is false while the
-// text is still a drafted template, which a new revision regenerates. `about` and `topic` are
-// Clarify's choice, by place and by name.
-export type Draft = { revision: string; passage: string; text: string; edited: boolean; about: number; topic: string }
+// One panel's draft. `revision`, `passage` and `facts` are what the owner first wrote against,
+// and stay so while they edit, so a later change keeps showing beside it. `edited` is false
+// while the text is still a drafted template, which a new revision regenerates. `about` and
+// `topic` are Clarify's choice, by place and by name.
+export type Draft = { revision: string; passage: string; facts?: Fact[]; text: string; edited: boolean; about: number; topic: string }
 // The owner's local state for these controls, held in this view only: one panel open at a time,
 // what they dismissed at which revision, and each panel's draft.
 export type Talk = {
@@ -90,12 +94,23 @@ export function talkCollapsed(s: Subject, describedBy: string): string {
 
 const quote = (text: string) => `<blockquote data-talk-passage>${e(text)}</blockquote>`
 
+// What changed under a draft, said only where it can be named: the passage before and now, then
+// each fact the draft and the item both state, with its old and new words. A change to anything
+// else in the revision is said to be unknown, without a guess at what it was.
+function whatChanged(d: Draft, s: Subject): string {
+  const was = new Map((d.facts ?? []).map(f => [f.label, f.text]))
+  const facts = (s.facts ?? []).filter(f => was.has(f.label) && was.get(f.label) !== f.text)
+    .map(f => `<p data-talk-fact>${e(f.label)}: “${e(was.get(f.label)!)}”, now “${e(f.text)}”.</p>`).join('')
+  const passage = d.passage !== s.passage ? `<p>Before</p>${quote(d.passage)}<p>Now</p>${quote(s.passage)}` : ''
+  return passage + facts || '<p data-talk-fact>Marlotte can’t say what changed.</p>'
+}
+
 // The field, after the line that says nothing is sent, which it names along with any change.
 function field(s: Subject, t: Talk | undefined, p: Panel, label: string): string {
   const k = e(s.key), id = `talk-field-${p}-${k}`
   const { text, draft } = drafted(s, t, p)
   const stale = draft && draft.revision !== s.revision ? draft : undefined
-  const changed = stale ? `<div id="talk-changed-${p}-${k}" data-talk-changed role="status"><p><strong>Changed since you wrote this.</strong></p>${stale.passage !== s.passage ? `<p>Before</p>${quote(stale.passage)}<p>Now</p>${quote(s.passage)}` : ''}</div>` : ''
+  const changed = stale ? `<div id="talk-changed-${p}-${k}" data-talk-changed role="status"><p><strong>Changed since you wrote this.</strong></p>${whatChanged(stale, s)}</div>` : ''
   const described = `talk-unsent-${k}` + (stale ? ` talk-changed-${p}-${k}` : '')
   return `${changed}<p id="talk-unsent-${k}" data-talk-unsent>Draft only · Nothing is sent</p>
     <label for="${id}">${label}</label><textarea id="${id}" rows="3" data-talk-field="${k}" data-talk-for="${p}" aria-describedby="${described}">${e(text)}</textarea>`

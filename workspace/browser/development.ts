@@ -2017,8 +2017,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         ev.stopPropagation()
         discuss(close)
       })
-      // Typing keeps the words for this Voyage, item and panel. A draft keeps the revision and
-      // passage it was begun against while it is edited, so a later change stays shown beside
+      // Typing keeps the words for this Voyage, item and panel. A draft keeps the revision,
+      // passage and plain-word state it was begun against while it is edited, so a later change stays shown beside
       // it, and editing another panel's draft leaves this one's notice alone. Words that are
       // empty or still the drafted template count as untouched, which a new revision redrafts.
       pane.addEventListener('input', ev => {
@@ -2032,7 +2032,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         if (!field.value.trim() || field.value === list[now.about]?.draft)
           talk.drafts.set(id, { revision: s.revision, passage: s.passage, text: '', edited: false, about: now.about, topic })
         else talk.drafts.set(id, before?.edited ? { ...before, text: field.value }
-          : { revision: s.revision, passage: s.passage, text: field.value, edited: true, about: now.about, topic })
+          : { revision: s.revision, passage: s.passage, facts: s.facts, text: field.value, edited: true, about: now.about, topic })
       })
       // Choosing what to ask about redrafts the request only while it is untouched. Either way the
       // choice is kept, by place and by name, through a refresh.
