@@ -15,7 +15,7 @@ const STRUCTURE_TABLES: &[&str] = &["crew_structure", "crew_structure_role"];
 
 const PAGE_TABLES: &[&str] = &["page_version", "page_access", "page_receipt"];
 
-const RULE_TABLES: &[&str] = &["ship_rule", "assignment_ship", "rule_plan", "rule_work", "rule_answer"];
+const RULE_TABLES: &[&str] = &["ship_decision", "decision_draft", "ship_rule", "assignment_ship", "rule_plan", "rule_work", "rule_answer"];
 
 const CREW_TABLES: &[&str] = &[
     "crew_owner",
@@ -521,6 +521,40 @@ fn rule_rows_cannot_be_edited_deleted_replaced_or_saved_out_of_order() {
         let by_rowid = row("INSERT OR REPLACE", 1).replace("(ship,", "(rowid, ship,").replace("('marlotte', 'a'", "(1, 'marlotte', 'b'");
         refused(&conn, &by_rowid, "no column named rowid");
     }
+    let decision = |verb: &str, decision: &str, revision: u32, replaces: &str| {
+        format!(
+            "{verb} INTO ship_decision (ship, decision, revision, content, replaces, replaces_revision, saved_by, receipt, saved_at)
+             VALUES ('marlotte', '{decision}', {revision}, '{{}}', {replaces}, 'x', 'rc_1', 1)"
+        )
+    };
+    let none = "NULL, NULL";
+    let follows = "A decision revision follows the last one.";
+    let once = "A decision is replaced once, at its last revision, by another.";
+    refused(&conn, &decision("INSERT", "a", 2, none), follows);
+    conn.execute_batch(&decision("INSERT", "a", 1, none)).unwrap();
+    refused(&conn, &decision("INSERT OR REPLACE", "a", 1, none), follows);
+    refused(&conn, &decision("INSERT", "a", 1, none).replace("(ship,", "(rowid, ship,").replace("('marlotte'", "(1, 'marlotte'"), "no column named rowid");
+    conn.execute_batch(&decision("INSERT", "a", 2, none)).unwrap();
+    for (name, revision, replaces) in [("a", 3, "'a', 2"), ("b", 1, "'a', 1"), ("b", 1, "'a', 3"), ("b", 1, "'nothing', 1")] {
+        refused(&conn, &decision("INSERT", name, revision, replaces), once);
+    }
+    for half in ["'a', NULL", "NULL, 2"] {
+        assert!(conn.execute_batch(&decision("INSERT", "b", 1, half)).is_err(), "{half}");
+    }
+    let elsewhere = decision("INSERT", "b", 1, "'a', 2").replace("'marlotte'", "'other'");
+    refused(&conn, &elsewhere, once);
+    conn.execute_batch(&decision("INSERT", "b", 1, "'a', 2")).unwrap();
+    refused(&conn, &decision("INSERT OR REPLACE", "c", 1, "'a', 2"), once);
+    refused(&conn, &decision("INSERT", "a", 3, none), once);
+    let draft = |verb: &str, seq: i32, id: &str| {
+        format!(
+            "{verb} INTO decision_draft (seq, id, ship, decision, base, content, drafted_by, binding, receipt, drafted_at)
+             VALUES ({seq}, '{id}', 'marlotte', 'a', 0, '{{}}', 'x', 'bd_1', 'rc_1', 1)"
+        )
+    };
+    conn.execute_batch(&draft("INSERT", 1, "dd_1")).unwrap();
+    refused(&conn, &draft("INSERT OR REPLACE", 1, "dd_2"), "Decision drafts are append-only.");
+    refused(&conn, &draft("INSERT OR REPLACE", 2, "dd_1"), "Decision drafts are append-only.");
     let entry: String = conn.query_row("SELECT id FROM voyage_entries LIMIT 1", [], |r| r.get(0)).unwrap();
     let ship = |verb: &str| format!("{verb} INTO assignment_ship (assignment, ship) VALUES ('{entry}', 'marlotte')");
     conn.execute_batch(&ship("INSERT")).unwrap();
@@ -546,12 +580,15 @@ fn rule_rows_cannot_be_edited_deleted_replaced_or_saved_out_of_order() {
     for seq in [-1, 0] {
         refused(&conn, &work("INSERT").replace("(1, 'marlotte'", &format!("({seq}, 'marlotte'")), "CHECK constraint failed");
         refused(&conn, &answer("INSERT", seq, "ra_0"), "CHECK constraint failed");
+        refused(&conn, &draft("INSERT", seq, "dd_0"), "CHECK constraint failed");
     }
     conn.execute_batch(&work("INSERT").replace("(seq, ", "(").replace("(1, 'marlotte'", "('marlotte'")).unwrap();
     conn.execute_batch(&answer("INSERT", 1, "ra_1")).unwrap();
     refused(&conn, &answer("INSERT OR REPLACE", 1, "ra_2"), "Rule answers are append-only.");
     refused(&conn, &answer("INSERT OR REPLACE", 2, "ra_1"), "Rule answers are append-only.");
     for (table, says) in [
+        ("ship_decision", "Decision revisions are append-only."),
+        ("decision_draft", "Decision drafts are append-only."),
         ("ship_rule", "Rule revisions are append-only."),
         ("rule_plan", "Plan revisions are append-only."),
         ("rule_work", "Presented work is append-only."),

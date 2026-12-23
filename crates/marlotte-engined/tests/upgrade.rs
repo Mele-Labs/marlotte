@@ -230,6 +230,7 @@ async fn home_with_later_reports(home: &Path) -> PathBuf {
     reports(1, 2)
         .execute_batch(
             "DROP TABLE rule_answer; DROP TABLE rule_work; DROP TABLE rule_plan; DROP TABLE assignment_ship; DROP TABLE ship_rule;
+             DROP TABLE decision_draft; DROP TABLE ship_decision;
              DROP TABLE page_access; DROP TABLE page_receipt; DROP TABLE page_version;
              DELETE FROM schema_migrations WHERE id >= 9; PRAGMA user_version = 8;",
         )
@@ -316,6 +317,7 @@ async fn the_rollback_command_an_upgrade_prints_runs_as_printed() {
         .unwrap()
         .execute_batch(
             "DROP TABLE rule_answer; DROP TABLE rule_work; DROP TABLE rule_plan; DROP TABLE assignment_ship; DROP TABLE ship_rule;
+             DROP TABLE decision_draft; DROP TABLE ship_decision;
              DROP TABLE page_access; DROP TABLE page_receipt; DROP TABLE page_version;
              DELETE FROM schema_migrations WHERE id >= 9; PRAGMA user_version = 8;",
         )

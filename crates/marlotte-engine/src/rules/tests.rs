@@ -8,29 +8,29 @@ use serde_json::{json, Value};
 use std::cell::Cell;
 use tempfile::TempDir;
 
-struct Fixture {
+pub(crate) struct Fixture {
     _dir: TempDir,
-    engine: Engine,
-    owner: Caller,
+    pub(crate) engine: Engine,
+    pub(crate) owner: Caller,
     keys: Cell<u32>,
 }
 
-fn hash(of: &str) -> String {
+pub(crate) fn hash(of: &str) -> String {
     registry::sha256_hex(of.as_bytes())
 }
 
-fn ok(reply: Reply) -> Value {
+pub(crate) fn ok(reply: Reply) -> Value {
     assert!(reply.ok, "{:?}", reply.error);
     reply.result.unwrap()
 }
 
-fn reason(reply: Reply) -> String {
+pub(crate) fn reason(reply: Reply) -> String {
     let error = reply.error.expect("refused");
     error.details.get("reason").and_then(Value::as_str).unwrap_or(error.code.as_str()).to_owned()
 }
 
 /// An item whose content went from `before` to `after`; an empty string is no content at all.
-fn part(name: &str, before: &str, after: &str) -> Value {
+pub(crate) fn part(name: &str, before: &str, after: &str) -> Value {
     let mut part = json!({ "name": name });
     for (key, text) in [("before", before), ("after", after)] {
         if !text.is_empty() {
@@ -40,7 +40,7 @@ fn part(name: &str, before: &str, after: &str) -> Value {
     part
 }
 
-fn judged(note: &str) -> Value {
+pub(crate) fn judged(note: &str) -> Value {
     json!({ "kind": "judged", "note": note })
 }
 
@@ -49,11 +49,11 @@ fn ran(check: &str, checked: u32, failing: &[&str]) -> Value {
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::with(&["app", "cafe"])
     }
 
-    fn with(ships: &[&str]) -> Self {
+    pub(crate) fn with(ships: &[&str]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::open(dir.path()).unwrap();
         let owner = Caller::presenting(Credential::Owner { token_sha256: hash("synthetic") }, Some(501));
@@ -65,24 +65,27 @@ impl Fixture {
                 f.bind(ship, role);
             }
         }
+        for ship in ships {
+            ok(f.owner("decisions.save", decision_input(ship, "house", 0, "Exactly this.")));
+        }
         ok(f.owner("voyage.record", json!({ "voyage": "work", "kind": "voyage", "level": "recorded", "body": { "title": "Work", "status": "open" } })));
         f
     }
 
-    fn run(&self, caller: &Caller, op: &str, input: Value) -> Reply {
+    pub(crate) fn run(&self, caller: &Caller, op: &str, input: Value) -> Reply {
         self.keys.set(self.keys.get() + 1);
         self.engine.dispatch(Call::new(op, input).with_idempotency_key(format!("k{}", self.keys.get())), caller)
     }
 
-    fn owner(&self, op: &str, input: Value) -> Reply {
+    pub(crate) fn owner(&self, op: &str, input: Value) -> Reply {
         self.run(&self.owner, op, input)
     }
 
-    fn crew(&self, ship: &str, role: &str) -> Caller {
+    pub(crate) fn crew(&self, ship: &str, role: &str) -> Caller {
         Caller::presenting(Credential::Binding { token_sha256: hash(&format!("{role}@{ship}")) }, Some(501))
     }
 
-    fn bind(&self, ship: &str, role: &str) {
+    pub(crate) fn bind(&self, ship: &str, role: &str) {
         let claim = ok(self.run(
             &Caller::socket(CallerKind::Agent, "outside", Some(501)),
             "crew.claim",
@@ -92,17 +95,17 @@ impl Fixture {
         ok(self.owner("crew.bind", json!({ "claim": claim["claim"], "code": claim["code"] })));
     }
 
-    fn assignment(&self, ship: &str, holder: &str) -> String {
+    pub(crate) fn assignment(&self, ship: &str, holder: &str) -> String {
         self.replacing(None, ship, holder)
     }
 
-    fn replacing(&self, earlier: Option<&str>, ship: &str, holder: &str) -> String {
+    pub(crate) fn replacing(&self, earlier: Option<&str>, ship: &str, holder: &str) -> String {
         let entry = ok(self.owner("voyage.record", assignment_input(earlier, Some(ship), holder)));
         entry["id"].as_str().unwrap().to_owned()
     }
 
     /// First mate plans an assignment.
-    fn plans(&self, ship: &str, assignment: &str, areas: &[&str], reviewer: &str) -> Reply {
+    pub(crate) fn plans(&self, ship: &str, assignment: &str, areas: &[&str], reviewer: &str) -> Reply {
         let mut plan = plan_input(ship, assignment, 0, areas);
         plan["reviewer"] = json!(reviewer);
         self.run(&self.crew(ship, "first-mate"), "rules.plan", plan)
@@ -122,21 +125,21 @@ impl Fixture {
         self.run(&self.crew(ship, by), "rules.submit", input)
     }
 
-    fn rule(&self, ship: &str, rule: &str, areas: &[&str], held_by: Value) -> Value {
+    pub(crate) fn rule(&self, ship: &str, rule: &str, areas: &[&str], held_by: Value) -> Value {
         ok(self.owner("rules.save", rule_input(ship, rule, 0, areas, held_by, "enforced")))
     }
 
     /// An assignment for `maker`, planned by First mate.
-    fn planned(&self, ship: &str, areas: &[&str]) -> String {
+    pub(crate) fn planned(&self, ship: &str, areas: &[&str]) -> String {
         self.planned_for(ship, "maker", areas, "checker")
     }
 
-    fn submit(&self, ship: &str, assignment: &str, on: &str, parts: Value) -> String {
+    pub(crate) fn submit(&self, ship: &str, assignment: &str, on: &str, parts: Value) -> String {
         ok(self.submit_as("maker", ship, assignment, on, parts))["work"].as_str().unwrap().to_owned()
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn answer(&self, by: &Caller, ship: &str, assignment: &str, rule: &str, work: &str, outcome: &str, evidence: Value) -> Reply {
+    pub(crate) fn answer(&self, by: &Caller, ship: &str, assignment: &str, rule: &str, work: &str, outcome: &str, evidence: Value) -> Reply {
         let ready = self.ready(ship, assignment);
         let revision = ready["rules"].as_array().unwrap().iter().find(|r| r["rule"] == rule).map_or(json!(1), |r| r["revision"].clone());
         self.run(
@@ -147,31 +150,35 @@ impl Fixture {
     }
 
     /// The reviewer says the work keeps to its plan.
-    fn keeps_to_plan(&self, ship: &str, assignment: &str, work: &str) {
+    pub(crate) fn keeps_to_plan(&self, ship: &str, assignment: &str, work: &str) {
         ok(self.answer(&self.crew(ship, "checker"), ship, assignment, PLAN_RULE, work, "holds", judged("Compared it with the plan.")));
     }
 
-    fn ready(&self, ship: &str, assignment: &str) -> Value {
+    pub(crate) fn ready(&self, ship: &str, assignment: &str) -> Value {
         ok(self.owner("rules.ready", json!({ "ship": ship, "assignment": assignment })))
     }
 
-    fn check(&self, ship: &str, assignment: &str, rule: &str) -> Value {
+    pub(crate) fn check(&self, ship: &str, assignment: &str, rule: &str) -> Value {
         self.ready(ship, assignment)["rules"].as_array().unwrap().iter().find(|r| r["rule"] == rule).unwrap().clone()
     }
 
-    fn state(&self, ship: &str, assignment: &str, rule: &str) -> String {
+    pub(crate) fn state(&self, ship: &str, assignment: &str, rule: &str) -> String {
         let ready = self.ready(ship, assignment);
         let found = ready["rules"].as_array().unwrap().iter().find(|r| r["rule"] == rule);
         found.map_or("does not apply".to_owned(), |r| r["state"].as_str().unwrap().to_owned())
     }
 }
 
-fn rule_input(ship: &str, rule: &str, base: u32, areas: &[&str], held_by: Value, standing: &str) -> Value {
-    json!({ "ship": ship, "rule": rule, "base": base, "statement": format!("About {rule}."), "source": { "kind": "owner", "words": "Exactly this." },
+pub(crate) fn rule_input(ship: &str, rule: &str, base: u32, areas: &[&str], held_by: Value, standing: &str) -> Value {
+    json!({ "ship": ship, "rule": rule, "base": base, "statement": format!("About {rule}."), "source": { "decision": "house", "revision": 1 },
             "areas": areas, "held_by": held_by, "standing": standing })
 }
 
-fn assignment_input(earlier: Option<&str>, ship: Option<&str>, holder: &str) -> Value {
+pub(crate) fn decision_input(ship: &str, decision: &str, base: u32, words: &str) -> Value {
+    json!({ "ship": ship, "decision": decision, "base": base, "from": { "kind": "owner", "question": "How?", "words": words } })
+}
+
+pub(crate) fn assignment_input(earlier: Option<&str>, ship: Option<&str>, holder: &str) -> Value {
     let mut input = json!({ "voyage": "work", "kind": "assignment", "level": "recorded", "body": { "step": "s1", "holder": { "role": holder } } });
     if let Some(ship) = ship {
         input["ship"] = json!(ship);
@@ -182,7 +189,7 @@ fn assignment_input(earlier: Option<&str>, ship: Option<&str>, holder: &str) -> 
     input
 }
 
-fn plan_input(ship: &str, assignment: &str, base: u32, areas: &[&str]) -> Value {
+pub(crate) fn plan_input(ship: &str, assignment: &str, base: u32, areas: &[&str]) -> Value {
     json!({ "ship": ship, "assignment": assignment, "base": base, "does": "Change one thing.", "areas": areas, "reviewer": "checker" })
 }
 
@@ -190,7 +197,7 @@ fn program(check: &str) -> Value {
     json!({ "kind": "program", "role": "runner", "command": "run the tests", "check": hash(check) })
 }
 
-fn reviewer() -> Value {
+pub(crate) fn reviewer() -> Value {
     json!({ "kind": "reviewer", "role": "checker" })
 }
 
@@ -385,27 +392,24 @@ fn the_plan_is_not_the_workers_to_write_or_widen() {
     assert_eq!(f.state("cafe", &a, PLAN_RULE), "stale", "other words are asked about again");
 }
 
-/// Reviewer finding 5, and rules that misquoted their source.
+/// Reviewer finding 5, and rules that misquoted their source. A rule holds the decision's name and revision alone.
 #[test]
-fn a_rules_source_is_a_decision_the_owner_recorded_and_carries_its_words() {
+fn a_rules_source_is_a_ship_decision_and_carries_its_words() {
     let f = Fixture::new();
-    let decision = |caller: &Caller, status: &str| {
-        let body = json!({ "question": "Allergens?", "status": status, "resolution": "Name every allergen, always.", "source": "owner in chat" });
-        ok(f.run(caller, "voyage.record", json!({ "voyage": "work", "kind": "decision", "level": "recorded", "body": body })))["id"].clone()
-    };
-    let from = |entry: &Value, base: u32| {
+    let from = |decision: &str, revision: u32, base: u32| {
         let mut input = rule_input("cafe", "menu-names-allergens", base, &["menu"], reviewer(), "enforced");
-        input["source"] = json!({ "kind": "decision", "entry": entry });
+        input["source"] = json!({ "decision": decision, "revision": revision });
         f.owner("rules.save", input)
     };
-    // The socket's unproved "owner" is how an agent could invent one.
-    let invented = decision(&Caller::socket(CallerKind::Person, "owner", Some(501)), "resolved");
-    for entry in [invented, decision(&f.owner, "requested"), json!("ve_none")] {
-        assert_eq!(reason(from(&entry, 0)), "not_the_owners_decision");
-    }
-    let made = decision(&f.owner, "resolved");
-    assert_eq!(ok(from(&made, 0))["words"], "Name every allergen, always.");
-    assert_eq!(reason(from(&made, 0)), "stale_revision", "a repeat after a lost reply makes no second rule");
+    ok(f.owner("decisions.save", decision_input("app", "allergens", 0, "Another Ship's.")));
+    assert_eq!(reason(from("allergens", 1, 0)), "not_found", "another Ship's decision");
+    ok(f.owner("decisions.save", decision_input("cafe", "allergens", 0, "Name every allergen, always.")));
+    assert_eq!(reason(from("allergens", 2, 0)), "stale_revision", "a revision nobody has saved");
+    assert_eq!(ok(from("allergens", 1, 0))["words"], "Name every allergen, always.");
+    assert_eq!(reason(from("allergens", 1, 0)), "stale_revision", "a repeat after a lost reply makes no second rule");
+    assert_eq!(ok(f.owner("rules.list", json!({ "ship": "cafe" })))["rules"][0]["words"], "Name every allergen, always.");
+    let kept: String = f.engine.lock_db().query_row("SELECT content FROM ship_rule", [], |r| r.get(0)).unwrap();
+    assert!(!kept.contains("words") && !kept.contains("Name every"), "no second copy: {kept}");
     let named = rule_input("cafe", PLAN_RULE, 0, &[], reviewer(), "watching");
     assert_eq!(reason(f.owner("rules.save", named)), "bad_input");
 }
@@ -971,4 +975,27 @@ fn an_assignments_ship_is_not_in_its_journal_entry() {
     let mut voyage = json!({ "voyage": "other", "kind": "voyage", "level": "recorded", "body": { "title": "Other", "status": "open" } });
     voyage["ship"] = json!("cafe");
     assert_eq!(reason(f.owner("voyage.record", voyage)), "bad_input");
+}
+
+/// Third review, T3. Removing two different items is two changes, however their names are spelled.
+#[test]
+fn two_removals_are_one_change_only_under_the_same_name() {
+    let f = Fixture::with(&["cafe"]);
+    let answers = |removed: Value| {
+        let own = f.planned_for("cafe", "checker", &["menu"], "runner");
+        ok(f.submit_as("checker", "cafe", &own, "t", json!([removed])));
+    };
+    let a = f.planned("cafe", &["menu"]);
+    let work = f.submit("cafe", &a, "t", json!([part("menu/caf\u{e9}", "y", "")]));
+    answers(part("menu/th\u{e9}", "x", ""));
+    f.keeps_to_plan("cafe", &a, &work);
+    answers(part("menu/CAF\u{c9}", "y", ""));
+    let checker = f.crew("cafe", "checker");
+    assert_eq!(reason(f.answer(&checker, "cafe", &a, PLAN_RULE, &work, "holds", judged("Mine."))), "own_work");
+
+    // The same content under another spelling is still one change.
+    let b = f.planned("cafe", &["menu"]);
+    let work = f.submit("cafe", &b, "t", json!([part("menu/r\u{e9}sum\u{e9}", "a", "b")]));
+    answers(part("menu/re\u{301}sume\u{301}", "a", "b"));
+    assert_eq!(reason(f.answer(&checker, "cafe", &b, PLAN_RULE, &work, "holds", judged("Mine."))), "own_work");
 }

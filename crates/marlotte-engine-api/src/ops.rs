@@ -140,6 +140,10 @@ mod pages;
 #[cfg(crew_messaging)]
 pub use pages::*;
 #[cfg(crew_messaging)]
+mod decisions;
+#[cfg(crew_messaging)]
+pub use decisions::*;
+#[cfg(crew_messaging)]
 mod rules;
 #[cfg(crew_messaging)]
 pub use rules::*;
@@ -304,7 +308,19 @@ pub fn catalogue() -> Catalogue {
             OpInfo::of::<PagesSave>(),
             #[cfg(crew_messaging)]
             OpInfo::of::<PagesList>(),
-            // A Ship's rules: crew build only, not approved for real data (schema 10).
+            // What a Ship has decided, and its rules: crew build only, not approved for real data (schema 10).
+            #[cfg(crew_messaging)]
+            OpInfo::of::<DecisionsSave>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<DecisionsConfirm>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<DecisionsDraft>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<DecisionsList>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<DecisionsRead>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<DecisionsDrafts>(),
             #[cfg(crew_messaging)]
             OpInfo::of::<RulesSave>(),
             #[cfg(crew_messaging)]

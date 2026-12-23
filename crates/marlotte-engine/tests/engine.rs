@@ -678,6 +678,18 @@ fn catalogue_lists_every_operation_with_schemas() {
             #[cfg(crew_messaging)]
             ("pages.list".into(), 1, Value::Null),
             #[cfg(crew_messaging)]
+            ("decisions.save".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("decisions.confirm".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("decisions.draft".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("decisions.list".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("decisions.read".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("decisions.drafts".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
             ("rules.save".into(), 1, Value::Null),
             #[cfg(crew_messaging)]
             ("rules.list".into(), 1, Value::Null),

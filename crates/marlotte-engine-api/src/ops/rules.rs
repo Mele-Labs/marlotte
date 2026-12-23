@@ -3,6 +3,7 @@
 //!
 //! The Engine runs no check and reads no file. It holds what was reported, by which proved caller, for which exact
 //! work, and works out from that whether the work is ready.
+use super::DecisionRef;
 use super::Operation;
 use super::Permission;
 use schemars::JsonSchema;
@@ -10,17 +11,6 @@ use serde::{Deserialize, Serialize};
 
 /// The question every assignment carries: does the work do only what its plan says? No Ship rule may take the name.
 pub const PLAN_RULE: &str = "only-the-plan";
-
-/// Where a rule comes from.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum RuleSource {
-    /// A resolved decision in a Voyage's journal that the owner recorded with the owner's credential. The Engine
-    /// copies its resolution into the rule's `words`.
-    Decision { entry: String },
-    /// The owner decides it here, in these exact words.
-    Owner { words: String },
-}
 
 /// What can settle a rule.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -55,7 +45,8 @@ pub struct SaveRule {
     pub base: u32,
     /// The rule in one plain sentence.
     pub statement: String,
-    pub source: RuleSource,
+    /// The Ship decision it comes from, at its latest revision, or the one the rule already follows.
+    pub source: DecisionRef,
     /// The parts of the Ship's work it covers, such as `menu` or `crates/marlotte-engine`. Empty covers everything.
     pub areas: Vec<String>,
     pub held_by: HeldBy,
@@ -68,9 +59,10 @@ pub struct ShipRule {
     pub rule: String,
     pub revision: u32,
     pub statement: String,
-    /// The owner's exact words.
+    /// The owner's exact words, read from the decision each time. The rule keeps no copy.
+    #[serde(default)]
     pub words: String,
-    pub source: RuleSource,
+    pub source: DecisionRef,
     pub areas: Vec<String>,
     pub held_by: HeldBy,
     pub standing: Standing,
@@ -98,7 +90,7 @@ pub struct RuleList {
 
 /// `rules.plan` input: what an assignment may do. The first needs `assignments.manage` and never comes from the
 /// role doing the work. Changing it is the owner's. An assignment that replaces a planned one keeps its plan: without
-/// the owner it may name another reviewer or fewer areas, never other work.
+/// the owner it may name another reviewer or fewer areas, never other work or other decisions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SavePlan {
@@ -113,6 +105,9 @@ pub struct SavePlan {
     pub areas: Vec<String>,
     /// The role that answers [`PLAN_RULE`]: registered in this Ship, and never the holder.
     pub reviewer: String,
+    /// The Ship decisions it follows, each at its latest revision, or one the plan already follows. At most 64.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub follows: Vec<DecisionRef>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -124,6 +119,9 @@ pub struct Plan {
     pub does: String,
     pub areas: Vec<String>,
     pub reviewer: String,
+    /// By name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub follows: Vec<DecisionRef>,
 }
 
 /// How an item may be used, where the work changed that, as six octal digits such as `100755`.

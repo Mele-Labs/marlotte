@@ -14,9 +14,9 @@
 //! run, what the work sits on too, since a check can read anything.
 
 use marlotte_engine_api::{
-    AnswerRule, Answered, AskReady, Caller, EngineError, EarlierNo, ErrorCode, Evidence, HeldBy, ListRules, Operation, Outcome, Plan,
-    Readiness, Reported, RuleCheck, RuleList, RuleSource, RuleState, RulesSave, SavePlan, SaveRule, ShipRule, Standing, SubmitWork,
-    Submitted, Work, WorkPart, PLAN_RULE,
+    AnswerRule, Answered, AskReady, Caller, DecisionRef, DecisionsConfirm, DecisionsSave, EngineError, EarlierNo,
+    ErrorCode, Evidence, HeldBy, ListRules, Operation, Outcome, Plan, Readiness, Reported, RuleCheck, RuleList,
+    RuleState, RulesSave, SavePlan, SaveRule, ShipRule, Standing, SubmitWork, Submitted, Work, WorkPart, PLAN_RULE,
 };
 use std::collections::HashMap;
 
@@ -24,6 +24,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
+use super::decisions::{followed, words};
 use crate::clock::rfc3339;
 use crate::engine::Ctx;
 use crate::ids::ulid;
@@ -33,28 +34,29 @@ use crate::store::{canonical, Internal};
 type Result<T> = std::result::Result<T, EngineError>;
 
 const MAX_AREAS: usize = 64;
+const MAX_FOLLOWS: usize = 64;
 const MAX_PARTS: usize = 10_000;
 const MAX_NAME: usize = 512;
 const MAX_TEXT: usize = 4096;
 const MAX_FAILING: usize = 200;
 const MAX_WHY: usize = 500;
 
-/// Before any cached reply: these operations answer only a proved caller, and only the owner saves a rule.
+/// Before any cached reply: these operations answer only a proved caller, and only the owner saves a rule or a decision.
 pub(super) fn authorize(caller: &Caller, proved: bool, op: &str) -> Result<()> {
-    if !op.starts_with("rules.") {
+    if !op.starts_with("rules.") && !op.starts_with("decisions.") {
         return Ok(());
     }
     if !proved || !(is_owner(caller) || caller.binding.is_some()) {
         return Err(EngineError::forbidden(op, "a verified identity in this Ship"));
     }
-    if op == RulesSave::NAME && !is_owner(caller) {
+    if [RulesSave::NAME, DecisionsSave::NAME, DecisionsConfirm::NAME].contains(&op) && !is_owner(caller) {
         return Err(owner_only(op));
     }
     Ok(())
 }
 
 /// The caller's role in `ship`, or `None` for the owner. A role of another Ship sees nothing here.
-fn role<'a>(caller: &'a Caller, ship: &str) -> Result<Option<&'a str>> {
+pub(super) fn role<'a>(caller: &'a Caller, ship: &str) -> Result<Option<&'a str>> {
     slug("ship", ship)?;
     if is_owner(caller) {
         return Ok(None);
@@ -65,7 +67,7 @@ fn role<'a>(caller: &'a Caller, ship: &str) -> Result<Option<&'a str>> {
     }
 }
 
-fn text(field: &str, value: &str) -> Result<()> {
+pub(super) fn text(field: &str, value: &str) -> Result<()> {
     if value.trim().is_empty() || value.len() > MAX_TEXT || value.contains('\0') {
         return Err(EngineError::bad_input(field, format!("{field} must be text of 1 to {MAX_TEXT} bytes.")));
     }
@@ -119,12 +121,12 @@ fn digest(value: &impl Serialize) -> Result<String> {
     Ok(sha256_hex(canonical("rules", 1, &serde_json::to_value(value).internal()?).as_bytes()))
 }
 
-fn stale(what: &str, base: u32, now: u32) -> EngineError {
+pub(super) fn stale(what: &str, base: u32, now: u32) -> EngineError {
     EngineError::refused("stale_revision", format!("{what} is at revision {now}, not {base}. Read it again and make the change there."))
         .with("revision", now)
 }
 
-fn read<T: DeserializeOwned>(content: String) -> Result<T> {
+pub(super) fn read<T: DeserializeOwned>(content: String) -> Result<T> {
     serde_json::from_str(&content).internal()
 }
 
@@ -136,8 +138,15 @@ fn rule_at(db: &Connection, ship: &str, rule: &str) -> Result<Option<ShipRule>> 
     )
     .optional()
     .internal()?
-    .map(read)
+    .map(|content| rule_from(db, ship, content))
     .transpose()
+}
+
+/// A stored rule with the owner's words, which only its decision holds.
+fn rule_from(db: &Connection, ship: &str, content: String) -> Result<ShipRule> {
+    let mut rule: ShipRule = read(content)?;
+    rule.words = words(db, ship, &rule.source)?;
+    Ok(rule)
 }
 
 /// Every rule in force in the Ship, by name.
@@ -150,7 +159,7 @@ fn in_force(db: &Connection, ship: &str) -> Result<Vec<ShipRule>> {
         )
         .and_then(|mut q| q.query_map([ship], |r| r.get(0))?.collect())
         .internal()?;
-    let rules = rows.into_iter().map(read::<ShipRule>).collect::<Result<Vec<_>>>()?;
+    let rules = rows.into_iter().map(|content| rule_from(db, ship, content)).collect::<Result<Vec<_>>>()?;
     Ok(rules.into_iter().filter(|r| r.standing != Standing::Retired).collect())
 }
 
@@ -258,12 +267,20 @@ fn made(db: &Connection, ship: &str, assignment: &str, role: &str, parts: &[Work
     let rows = rows
         .query_map([assignment, ship, &format!("agent:{role}@{ship}")], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)))
         .internal()?;
-    // A name outside ASCII may be respelled, so there the same content is enough.
-    let item = |p: &WorkPart| if p.name.is_ascii() { fold(&p.name) } else { format!("{:?}", p.after) };
-    let by_item: HashMap<String, &WorkPart> = parts.iter().map(|p| (item(p), p)).collect();
+    // A name outside ASCII may be respelled, so there the same content is enough too. A removed item has none left, so
+    // only its name can match. No name holds a line break.
+    let items = |p: &WorkPart| {
+        let content = p.after.as_ref().filter(|_| !p.name.is_ascii()).map(|after| format!("\n{after}"));
+        std::iter::once(fold(&p.name)).chain(content)
+    };
+    let mut by_item: HashMap<String, Vec<&WorkPart>> = HashMap::new();
+    for part in parts {
+        items(part).for_each(|item| by_item.entry(item).or_default().push(part));
+    }
+    let same = |p: &WorkPart| items(p).any(|item| by_item.get(&item).is_some_and(|mine| mine.iter().any(|mine| same_change(mine, p))));
     for row in rows {
         let (content, here) = row.internal()?;
-        if here || read::<Work>(content)?.parts.iter().any(|p| by_item.get(&item(p)).is_some_and(|mine| same_change(mine, p))) {
+        if here || read::<Work>(content)?.parts.iter().any(same) {
             return Ok(true);
         }
     }
@@ -291,42 +308,23 @@ pub(crate) fn save(ctx: &mut Ctx<'_>, input: SaveRule) -> Result<ShipRule> {
         HeldBy::Reviewer { role } => known_role(ctx.db, &ship, "held_by.role", role)?,
         HeldBy::Nothing => {}
     }
-    let words = match &source {
-        RuleSource::Owner { words } => words.clone(),
-        RuleSource::Decision { entry } => decided(ctx.db, entry)?,
-    };
-    text("source.words", &words)?;
-    let now = rule_at(ctx.db, &ship, &rule)?.map_or(0, |r| r.revision);
+    let before = rule_at(ctx.db, &ship, &rule)?;
+    let now = before.as_ref().map_or(0, |r| r.revision);
     if now != base {
         return Err(stale(&format!("The rule {rule}"), base, now));
     }
+    followed(ctx.db, &ship, &source, before.map(|r| r.source).as_slice())?;
+    let words = words(ctx.db, &ship, &source)?;
     let saved = ShipRule { rule, revision: base + 1, statement, words, source, areas: covered, held_by, standing, saved_at: rfc3339(ctx.now_unix()) };
+    let mut content = serde_json::to_value(&saved).internal()?;
+    content.as_object_mut().map(|rule| rule.remove("words"));
     ctx.db
         .execute(
             "INSERT INTO ship_rule (ship, rule, revision, content, saved_by, saved_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![ship, saved.rule, saved.revision, serde_json::to_string(&saved).internal()?, caller_name(ctx.caller), ctx.now_unix()],
+            params![ship, saved.rule, saved.revision, content.to_string(), caller_name(ctx.caller), ctx.now_unix()],
         )
         .internal()?;
     Ok(saved)
-}
-
-/// The resolution of a decision the owner recorded with the owner's credential, word for word. One that a crew
-/// member recorded on the owner's behalf does not count, whatever it says.
-fn decided(db: &Connection, entry: &str) -> Result<String> {
-    db.query_row(
-        "SELECT json_extract(body, '$.resolution') FROM voyage_entries e
-         WHERE id = ?1 AND kind = 'decision' AND caller_kind = 'authenticated_owner'
-           AND json_extract(body, '$.status') = 'resolved'
-           AND NOT EXISTS (SELECT 1 FROM voyage_entries WHERE supersedes = e.id)",
-        [entry],
-        |r| r.get::<_, Option<String>>(0),
-    )
-    .optional()
-    .internal()?
-    .flatten()
-    .ok_or_else(|| {
-        EngineError::refused("not_the_owners_decision", "That is not a current decision the owner recorded and resolved.").with("entry", entry)
-    })
 }
 
 pub(crate) fn list(ctx: &mut Ctx<'_>, input: ListRules) -> Result<RuleList> {
@@ -381,11 +379,18 @@ fn names(part: &WorkPart) -> impl Iterator<Item = &str> {
 
 pub(crate) fn plan(ctx: &mut Ctx<'_>, input: SavePlan) -> Result<Plan> {
     let me = role(ctx.caller, &input.ship)?;
-    let SavePlan { ship, assignment, base, does, areas: planned, reviewer } = input;
+    let SavePlan { ship, assignment, base, does, areas: planned, reviewer, mut follows } = input;
     text("does", &does)?;
     areas(&planned)?;
     if planned.is_empty() {
         return Err(EngineError::bad_input("areas", "Name at least one area the work may touch."));
+    }
+    if follows.len() > MAX_FOLLOWS {
+        return Err(EngineError::too_large(format!("A plan follows at most {MAX_FOLLOWS} decisions.")));
+    }
+    follows.sort_by(|a, b| a.decision.cmp(&b.decision));
+    if follows.windows(2).any(|pair| pair[0].decision == pair[1].decision) {
+        return Err(EngineError::bad_input("follows", "Name each decision once."));
     }
     known_role(ctx.db, &ship, "reviewer", &reviewer)?;
     let holder = holder(ctx.db, &ship, &assignment)?;
@@ -399,7 +404,12 @@ pub(crate) fn plan(ctx: &mut Ctx<'_>, input: SavePlan) -> Result<Plan> {
     if me == Some(holder.as_str()) || reviewer == holder {
         return Err(EngineError::refused("own_work", "Whoever does the work neither plans it nor checks it against the plan."));
     }
-    let now = plan_at(ctx.db, &ship, &assignment)?.map_or(0, |p| p.revision);
+    let before = plan_at(ctx.db, &ship, &assignment)?;
+    let now = before.as_ref().map_or(0, |p| p.revision);
+    let before = match before {
+        Some(plan) => Some(plan),
+        None => inherited(ctx.db, &ship, &assignment)?,
+    };
     if me.is_some() {
         if now > 0 {
             return Err(EngineError::refused(
@@ -407,22 +417,25 @@ pub(crate) fn plan(ctx: &mut Ctx<'_>, input: SavePlan) -> Result<Plan> {
                 "Only the owner changes a plan once it is recorded. To change who does or checks the same work, replace the assignment.",
             ));
         }
-        if let Some(earlier) = inherited(ctx.db, &ship, &assignment)? {
+        if let Some(earlier) = &before {
             let allowed = folded(&earlier.areas);
-            if does != earlier.does || !folded(&planned).iter().all(|area| allowed.iter().any(|a| covers(a, area))) {
+            if does != earlier.does || follows != earlier.follows || !folded(&planned).iter().all(|area| allowed.iter().any(|a| covers(a, area))) {
                 return Err(EngineError::refused(
                     "escalation_requires_owner",
-                    "This assignment replaces one with a plan. Keep what that plan says and stay inside its areas, or the owner records the new one.",
+                    "This assignment replaces one with a plan. Keep what that plan says and follows and stay inside its areas, or the owner records the new one.",
                 )
-                .with("does", earlier.does)
-                .with("areas", earlier.areas));
+                .with("does", earlier.does.as_str())
+                .with("areas", earlier.areas.clone())
+                .with("follows", serde_json::to_value(&earlier.follows).internal()?));
             }
         }
     }
     if now != base {
         return Err(stale("The plan", base, now));
     }
-    let plan = Plan { assignment, revision: base + 1, holder, does, areas: planned, reviewer };
+    let kept: &[DecisionRef] = before.as_ref().map_or(&[], |p| &p.follows);
+    follows.iter().try_for_each(|decision| followed(ctx.db, &ship, decision, kept))?;
+    let plan = Plan { assignment, revision: base + 1, holder, does, areas: planned, reviewer, follows };
     ctx.db
         .execute(
             "INSERT INTO rule_plan (ship, assignment, revision, content, saved_by, saved_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -570,15 +583,21 @@ impl Asking<'_> {
     }
 
     /// The same words are the same question, whichever assignment asks it. The Engine itself checks the areas, so
-    /// listing them again does not ask anew.
+    /// listing them again does not ask anew. Following another decision, or another revision of one, does.
     fn plan_question(&self) -> Result<Question> {
         let held_by = HeldBy::Reviewer { role: self.plan.reviewer.clone() };
         let (first, answerer) = self.to(&held_by)?;
+        let Plan { does, follows, .. } = self.plan;
+        let mut statement = format!("The work does only what its plan says: {does}");
+        if !follows.is_empty() {
+            let names: Vec<String> = follows.iter().map(|d| format!("{} (revision {})", d.decision, d.revision)).collect();
+            statement.push_str(&format!(" It follows {}.", names.join(", ")));
+        }
         Ok(Question {
             rule: PLAN_RULE.to_owned(),
             revision: self.plan.revision,
-            statement: format!("The work does only what its plan says: {}", self.plan.does),
-            asks: digest(&self.plan.does)?,
+            statement,
+            asks: if follows.is_empty() { digest(does)? } else { digest(&(does, follows))? },
             held_by,
             first,
             answerer,
@@ -965,4 +984,4 @@ pub(crate) fn ready(ctx: &mut Ctx<'_>, input: AskReady) -> Result<Readiness> {
 
 #[cfg(test)]
 #[path = "rules/tests.rs"]
-mod tests;
+pub(super) mod tests;

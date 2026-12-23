@@ -37,6 +37,9 @@ mod pages;
 #[cfg(crew_messaging)]
 #[path = "rules.rs"]
 mod rules;
+#[cfg(crew_messaging)]
+#[path = "decisions.rs"]
+mod decisions;
 
 #[cfg(voyage_offline)]
 mod crew;
@@ -248,7 +251,19 @@ fn operations() -> Vec<Op> {
         op::<marlotte_engine_api::PagesSave>(pages::save),
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::PagesList>(pages::list),
-        // A Ship's rules: crew build only, not approved for real data (schema 10).
+        // What a Ship has decided, and its rules: crew build only, not approved for real data (schema 10).
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::DecisionsSave>(decisions::save),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::DecisionsConfirm>(decisions::confirm),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::DecisionsDraft>(decisions::draft),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::DecisionsList>(decisions::list),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::DecisionsRead>(decisions::read),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::DecisionsDrafts>(decisions::drafts),
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::RulesSave>(rules::save),
         #[cfg(crew_messaging)]
@@ -922,11 +937,11 @@ mod tests {
         );
     }
 
-    /// The Pages and rules operations are the crew build's alone.
+    /// The Pages, rules and decisions operations are the crew build's alone.
     #[cfg(not(crew_messaging))]
     #[test]
-    fn a_default_build_has_no_pages_or_rules_operations() {
-        assert!(!catalogue().operations.iter().any(|op| op.name.starts_with("pages.") || op.name.starts_with("rules.")));
+    fn a_default_build_has_no_pages_rules_or_decisions_operations() {
+        assert!(!catalogue().operations.iter().any(|op| ["pages.", "rules.", "decisions."].iter().any(|p| op.name.starts_with(p))));
     }
 
     #[cfg(crew_messaging)]

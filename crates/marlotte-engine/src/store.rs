@@ -709,15 +709,69 @@ CREATE TRIGGER page_receipt_never_goes BEFORE DELETE ON page_receipt
 BEGIN SELECT RAISE(ABORT, 'Page receipts are append-only.'); END;
 "#;
 
-/// Schema 10, a Ship's rules: every revision of each rule and of each assignment's plan, each exact piece of work
-/// presented, and each answer. Nothing here is edited or removed, so what a result answered stays readable.
+/// Schema 10, what a Ship has decided and its rules: every revision of each decision, each draft of one, every revision
+/// of each rule and of each assignment's plan, each exact piece of work presented, and each answer. Nothing here is
+/// edited or removed, so what a result answered stays readable.
 ///
 /// Frozen from the first upgrade of a home anyone uses. The store records this text's digest, comments included, and an
-/// Engine with any other text refuses to open it. A later change, such as the shared Ship decision record, is then
-/// schema 11 (docs/amendments/draft-ship-rules.md).
+/// Engine with any other text refuses to open it. A later change is then schema 11
+/// (docs/amendments/draft-ship-rules.md).
 #[cfg(crew_messaging)]
 const RULES: &str = r#"
 -- WITHOUT ROWID, so nothing replaces a row by a number no trigger sees.
+-- One row per change to a decision, numbered from 1 with no gaps. `content` is the decision as JSON, with the owner's
+-- exact words. `replaces` names another decision of the Ship, at its last revision. That one then changes no more.
+-- Rules and plans name a decision and revision in their own content.
+CREATE TABLE ship_decision (
+    ship TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    content TEXT NOT NULL,
+    replaces TEXT,
+    replaces_revision INTEGER,
+    saved_by TEXT NOT NULL,
+    receipt TEXT NOT NULL,
+    saved_at INTEGER NOT NULL,
+    PRIMARY KEY (ship, decision, revision),
+    CHECK ((replaces IS NULL) = (replaces_revision IS NULL))
+) STRICT, WITHOUT ROWID;
+CREATE INDEX ship_decision_replaces ON ship_decision (ship, replaces);
+CREATE TRIGGER ship_decision_in_order BEFORE INSERT ON ship_decision
+WHEN NEW.revision <> 1 + (SELECT coalesce(max(revision), 0) FROM ship_decision WHERE ship = NEW.ship AND decision = NEW.decision)
+BEGIN SELECT RAISE(ABORT, 'A decision revision follows the last one.'); END;
+CREATE TRIGGER ship_decision_replaced_once BEFORE INSERT ON ship_decision
+WHEN EXISTS (SELECT 1 FROM ship_decision WHERE ship = NEW.ship AND replaces IN (NEW.decision, NEW.replaces))
+  OR NEW.replaces = NEW.decision
+  OR (NEW.replaces IS NOT NULL AND NEW.replaces_revision IS NOT
+      (SELECT max(revision) FROM ship_decision WHERE ship = NEW.ship AND decision = NEW.replaces))
+BEGIN SELECT RAISE(ABORT, 'A decision is replaced once, at its last revision, by another.'); END;
+CREATE TRIGGER ship_decision_never_changes BEFORE UPDATE ON ship_decision
+BEGIN SELECT RAISE(ABORT, 'Decision revisions are append-only.'); END;
+CREATE TRIGGER ship_decision_never_goes BEFORE DELETE ON ship_decision
+BEGIN SELECT RAISE(ABORT, 'Decision revisions are append-only.'); END;
+
+-- What crew members propose. Not a decision: only a row in ship_decision is one. `base` is the revision it would follow.
+CREATE TABLE decision_draft (
+    seq INTEGER PRIMARY KEY CHECK (seq > 0),
+    id TEXT UNIQUE NOT NULL,
+    ship TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    base INTEGER NOT NULL CHECK (base >= 0),
+    content TEXT NOT NULL,
+    drafted_by TEXT NOT NULL,
+    binding TEXT NOT NULL REFERENCES crew_binding(id),
+    receipt TEXT NOT NULL,
+    drafted_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX decision_draft_latest ON decision_draft (ship, decision, seq);
+CREATE TRIGGER decision_draft_never_replaced BEFORE INSERT ON decision_draft
+WHEN EXISTS (SELECT 1 FROM decision_draft WHERE seq = NEW.seq OR id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'Decision drafts are append-only.'); END;
+CREATE TRIGGER decision_draft_never_changes BEFORE UPDATE ON decision_draft
+BEGIN SELECT RAISE(ABORT, 'Decision drafts are append-only.'); END;
+CREATE TRIGGER decision_draft_never_goes BEFORE DELETE ON decision_draft
+BEGIN SELECT RAISE(ABORT, 'Decision drafts are append-only.'); END;
+
 -- One row per change to a rule, numbered from 1 with no gaps. `content` is the rule as JSON.
 CREATE TABLE ship_rule (
     ship TEXT NOT NULL,
