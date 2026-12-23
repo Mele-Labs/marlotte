@@ -44,4 +44,10 @@ contextBridge.exposeInMainWorld('development', {
   interrupt: (attempt) => !consume('stop-turn') ? Promise.reject(Error('gesture')) : ipc.invoke('turn-stop', attempt),
   observe: (fn) => subscribe('turn-changed', fn),
   ready: () => ipc.send('ready'),
+  // How wide the conversation beside a Page is, kept on this Mac.
+  beside: {
+    read: () => ipc.invoke('beside'),
+    save: width => ipc.invoke('beside-save', width),
+    changed: fn => subscribe('beside-changed', fn),
+  },
 })

@@ -51,6 +51,7 @@ declare global {
       interrupt(attempt: string): Promise<string>
       observe(fn: () => void): () => void
       ready(): void
+      beside?: { read(): Promise<number | undefined>; save(width: number): Promise<boolean>; changed(fn: (width: number) => void): () => void }
     }
     prepareClose(): Promise<boolean>
     unkept(): boolean
@@ -869,13 +870,18 @@ function show() {
 }
 // What stands at the side of the page and can be sized: the rail, and the conversation. `grows` is
 // the way its edge is dragged to make it wider.
+let besideKept: number | undefined
 const sides = {
-  rail: { bounds: rail, of: 'nav', grows: 1, label: 'Sidebar width' },
-  beside: { bounds: beside, of: '[data-beside]', grows: -1, label: 'Conversation width' },
+  rail: { bounds: rail, of: 'nav', grows: 1, label: 'Sidebar width', kept: () => p.profile().device.rail, save: async (value: number) => !await p.commit({ id: 'rail', scope: 'device', value }) },
+  beside: { bounds: beside, of: '[data-beside]', grows: -1, label: 'Conversation width', kept: () => besideKept, async save(value: number) {
+    if (!await port.beside!.save(value).catch(() => false)) return false
+    besideKept = value
+    return true
+  } },
 } as const
 type Side = keyof typeof sides
 // Its width: the saved one for this device, else the fluid default.
-function sidePaint(id: Side, width = p.profile().device[id]) {
+function sidePaint(id: Side, width = sides[id].kept()) {
   if (typeof width === 'number') root.style.setProperty('--desk-' + id, width + 'px')
   else root.style.removeProperty('--desk-' + id)
   const edge = root.querySelector<HTMLElement>(`[data-${id}-edge]`)
@@ -888,7 +894,7 @@ function sidePaint(id: Side, width = p.profile().device[id]) {
 // Its edge: an 8 pt separator that drags or steps the width within its bounds.
 // The width shows live and is saved once, when the drag or key ends.
 function attachEdge(id: Side) {
-  const { bounds, of, grows, label } = sides[id], panel = root.querySelector<HTMLElement>(of)!
+  const { bounds, of, grows, label, kept, save: keep } = sides[id], panel = root.querySelector<HTMLElement>(of)!
   const paintEdge = (width?: number) => sidePaint(id, width)
   const edge = document.createElement('div')
   edge.tabIndex = 0
@@ -908,8 +914,8 @@ function attachEdge(id: Side) {
     while (next !== undefined) {
       const value = next
       next = undefined
-      if (value === p.profile().device[id]) continue
-      if (await p.commit({ id, scope: 'device', value })) {
+      if (value === kept()) continue
+      if (!await keep(value)) {
         next = undefined
         paint()
       }
@@ -1337,7 +1343,12 @@ async function start() {
     else if (was && back) toggle.focus()
   }
   attachEdge('rail')
-  if (root.querySelector('[data-beside]')) attachEdge('beside')
+  if (root.querySelector('[data-beside]') && port.beside) {
+    attachEdge('beside')
+    const shows = (width?: number) => { besideKept = width; sidePaint('beside') }
+    port.beside.changed(shows)
+    void port.beside.read().then(shows, () => {})
+  }
   attachRailTitles(tree)
   const toggleSidebar = () => {
     if (narrow.matches) return drawer(!root.hasAttribute('data-rail-open'))

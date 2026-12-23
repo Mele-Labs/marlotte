@@ -251,6 +251,12 @@ async function start(root) {
     await work.request('interrupt',{attempt})
   })
   handle('preferences', () => port.preferences.snapshot())
+  handle('beside', () => port.beside.read())
+  handle('beside-save', (sender, width) => {
+    const ok = port.beside.save(width)
+    if (ok) for (const v of views) if (v !== sender) v.send('beside-changed', width)
+    return ok
+  })
   handle('draft', () => port.draft.snapshot())
   handle('commit', (sender, n, edit) => {
     const r = port.preferences.save(n, edit)

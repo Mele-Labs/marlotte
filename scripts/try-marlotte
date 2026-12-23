@@ -58,7 +58,7 @@ const WRITING = [
   [`fixture.crew-hosts/${SHIP}`, /^(own-project|[a-z-]+\.own)\.json$/],
   [`fixture.crew-hosts/${SHIP}/voyage-drafts-v1`, /^drafts\.json$/],
   [`fixture.crew-hosts/${SHIP}/own-drafts-v1`, /^drafts\.json$/],
-  ['test/records', /^conversation-id$/], ['test/records/draft', /^[a-z]+$/], ['test/records/preferences', /^[a-z]+$/],
+  ['test/records', /^(?:conversation-id|beside)$/], ['test/records/draft', /^[a-z]+$/], ['test/records/preferences', /^[a-z]+$/],
 ]
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const wait = ms => new Promise(go => setTimeout(go, ms))
