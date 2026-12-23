@@ -352,7 +352,7 @@ function open(binding, { read, changed }) {
         const { plan, ...asked } = d
         shown = asked
         input = fit({ voyage: view.voyage.slug, kind: 'decision', level: 'recorded', supersedes: d.entry,
-          body: { question: d.question, status: 'resolved', resolution: r.answer.trim(), source: SOURCE } })
+          body: { question: d.question, status: 'resolved', resolution: (r.answer.startsWith('\n') ? '\n' : '') + r.answer.trim(), source: SOURCE } })
       } else {
         const a = answerable(view, r.target)
         need(a?.handback && !a.accepted && !a.handback.returned)

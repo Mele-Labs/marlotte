@@ -2229,7 +2229,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         const action = sit.dataset.sittingAction === 'accept' || sit.dataset.sittingAction === 'return' ? sit.dataset.sittingAction : 'answer'
         // Its markup, keycap and all, to give it back as it was.
         const label = sit.innerHTML
-        const words = answerText(form.querySelector<HTMLInputElement>('input[type=radio]:checked')?.value ?? '', text.value.trim())
+        const words = answerText(form.querySelector<HTMLInputElement>('input[type=radio]:checked')?.value ?? '', text.value.trim(), !!form.querySelector('input[type=radio]'))
         clear(text)
         if (!words || new TextEncoder().encode(words).length > 2000) {
           invalid.set(text.id, words ? 'Keep it under 2,000 characters.' : action === 'accept' ? 'Say why you accept it.'
@@ -2604,7 +2604,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
           told.innerHTML = sittingOutcome(view, entry)
           const outcome = told.textContent!.trim()
           if (place.chosen !== entry || !at?.closest('[data-sitting-card]') || at.closest('[data-talk-card]')) {
-            news.push(naming(pressed.question, outcome))
+            news.push(naming(pressed.question?.split('\n', 1)[0], outcome))
             bad ||= pressed.state !== 'recorded'
           } else if (pressed.state !== 'recorded') message = true
           else {

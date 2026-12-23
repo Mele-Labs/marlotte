@@ -213,6 +213,7 @@ if (journaling) {
   // bundle exists, so one that stops early has no file here and refuses to open.
   if (!bridge) emit('crew-pins.cjs', 'module.exports = null\n')
   emit('past-voyages.cjs', read(desktop + '/past-voyages.cjs'))
+  emit('decision-text.cjs', read(desktop + '/decision-text.cjs'))
   emit('ship-search.cjs', read(desktop + '/ship-search.cjs'))
   emit('journal.cjs', read(desktop + '/journal.cjs'))
   emit('private-files.cjs', read(desktop + '/private-files.cjs'))

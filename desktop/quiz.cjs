@@ -7,24 +7,16 @@
 // so it is still open wherever Marlotte shows what needs them. Nothing here is written to this Mac: what
 // was skipped just now is held only until the app closes.
 const { TooLong } = require('./sitting.cjs')
+const decision = require('./decision-text.cjs')
 
 const TOOL = 'mcp__marlotte__quiz_ask'
 const WORDS = 2000
 const need = condition => { if (!condition) throw Error('Refused') }
-const lines = (...parts) => parts.filter(Boolean).join('\n')
 
-// ---- How a decision's fields make a quiz, and only here ----
-// The page can also show why a question matters, what each choice means and why one is recommended.
-// The Engine has no fields for those yet, nor for picking several, so none is sent to it.
+// A quiz question is a choice First mate puts to the owner by itself. One about a plan or another
+// record is an ordinary decision. decision-text.cjs says how its fields hold the rest.
 const asks = x => x.kind === 'decision' && /^agent:first-mate(@|$)/.test(x.caller) && x.body.status === 'requested' &&
   x.body.waiting_on === 'owner' && x.body.options?.length > 1 && !x.refs?.length
-const questionOf = (entry, body) => ({ entry, question: body.question, choices: body.options.map(o => ({ choice: o, recommended: o === body.recommendation })) })
-// The option on the first line, then anything the owner added to it. The Sitting's cards write the same.
-const resolutionOf = (body, pick, words) => lines(pick === undefined ? '' : body.options[pick], words)
-function answerOf(body, said) {
-  const pick = body.options.findIndex(o => said === o || said.startsWith(o + '\n'))
-  return pick < 0 ? { words: said } : { pick, words: said.slice(body.options[pick].length + 1) }
-}
 
 // The questions First mate asked together last, with any earlier one that is still open. Questions were
 // asked together when nothing else of First mate's, and no answer to them, was recorded in between.
@@ -58,13 +50,13 @@ function open({ sitting, now, changed: tell }) {
     if (!z) return
     const presses = sitting.view(at.view)
     return { ...z, voyage, title: at.view.voyage.title, rows: z.rows.map(r => {
-      const p = presses[r.now.id], { body } = r.asked, given = (said, state, more) => ({ ...answerOf(body, said), state, ...more })
+      const p = presses[r.now.id], { body } = r.asked, given = (said, state) => ({ ...decision.readAnswer(body.options, said), state })
       const answer = p && !['refused', 'stale'].includes(p.state) ? given(p.said, p.state === 'recorded' ? 'recorded' : 'waiting')
         : p ? given(p.said, 'refused')
         : r.now.body.status === 'resolved' ? given(r.now.body.resolution, 'recorded')
         : skipped.has(r.now.id) ? { skipped: true } : null
       // Named by the entry an answer now would supersede.
-      return { ...r, shown: questionOf(r.now.id, body), answer }
+      return { ...r, shown: { entry: r.now.id, ...decision.read(body) }, answer }
     }) }
   }
   const done = z => z.rows.every(r => r.answer)
@@ -73,9 +65,8 @@ function open({ sitting, now, changed: tell }) {
   // ---- What First mate was told ----
   // Read from the conversation itself, so nothing else has to remember it.
   function words({ shown, answer: a }) {
-    if (a?.state) return lines(a.pick === undefined ? '' : shown.choices[a.pick].choice, a.words)
-    const best = shown.choices.find(c => c.recommended)
-    return 'Skipped.' + (best ? ' You recommended: ' + best.choice : '')
+    if (a?.state) return [a.choice, a.words].filter(Boolean).join('\n')
+    return 'Skipped.' + (shown.recommended ? ' You recommended: ' + shown.recommended : '')
   }
   function told(z, r) {
     const q = '\n\n' + r.shown.question + '\n'
@@ -119,7 +110,7 @@ function open({ sitting, now, changed: tell }) {
       } else {
         const { body } = row.asked
         need(r.action === 'answer' && typeof r.words === 'string' && r.words.isWellFormed() && (r.pick === undefined || (Number.isInteger(r.pick) && r.pick in body.options)))
-        const said = resolutionOf(body, r.pick, r.words.trim())
+        const said = decision.answer(body.options, r.pick === undefined ? '' : decision.split(body.options[r.pick])[0], r.words)
         need(said && row.answer?.state !== 'waiting')
         if (Buffer.byteLength(said) > WORDS) throw new TooLong()
         // The same answer again changes nothing.
@@ -151,6 +142,8 @@ function open({ sitting, now, changed: tell }) {
       return { voyage, questions: questions.length, ...(z ? { title: z.title, given: questions.length - mine.filter(r => !r.answer?.state).length } : {}) }
     },
     moved: () => talk?.changed(),
+    // First mate's session said which tools it has, so the page may have a quiz to offer or not.
+    equipped: changed,
     // What the page shows on this Voyage. A new quiz is offered only when First mate has the tool to ask one.
     view(voyage) {
       const z = current(voyage), ask = talk?.asks() ? { ask: true } : undefined

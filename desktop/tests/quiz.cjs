@@ -34,8 +34,9 @@ async function world({ asked = true } = {}) {
 test('the quiz is First mate’s requested decisions, in the order it asked', async () => {
   const w = await world()
   assert.deepEqual(w.quiz().questions.map(q => q.question), quiz.map(q => q.question))
-  assert.deepEqual(w.quiz().questions[0], { entry: 've_1', question: 'Who should get a reminder?',
-    choices: [{ choice: 'Everyone with a class. They can turn it off', recommended: true }, { choice: 'Only people who ask for one', recommended: false }] })
+  assert.deepEqual(w.quiz().questions[0], { entry: 've_1', question: 'Who should get a reminder?', why: 'This decides whether students need a setting.',
+    choices: [{ choice: 'Everyone with a class', about: 'They can turn it off.', recommended: true }, { choice: 'Only people who ask for one', about: 'They find it in Settings.', recommended: false }],
+    recommended: 'Everyone with a class', reason: 'Most people who miss a class forgot it.' })
   assert.deepEqual(w.states(), [null, null, null])
 })
 test('only a choice First mate put to the owner by itself is a quiz question', async () => {
@@ -52,10 +53,10 @@ test('an answer supersedes its question, the option first and added words after 
   w.skip(2)
   const [a, b, ...rest] = w.given()
   assert.equal(rest.length, 0)
-  assert.deepEqual([a.caller, a.supersedes, a.body.source, a.body.resolution], ['person:owner', 've_1', 'owner in the desktop', 'Everyone with a class. They can turn it off\nNot in August'])
-  assert.equal(b.body.resolution, 'Email. Then the lock screen... later', 'the owner’s words are kept as written')
+  assert.deepEqual([a.caller, a.supersedes, a.body.source, a.body.resolution], ['person:owner', 've_1', 'owner in the desktop', 'Everyone with a class\nNot in August'])
+  assert.equal(b.body.resolution, '\nEmail. Then the lock screen... later', 'with no choice made the first line is empty, and the owner’s words are kept as written')
   assert.deepEqual(w.states(), ['recorded', 'recorded', 'skipped'])
-  assert.deepEqual(w.quiz().answers[0], { pick: 0, words: 'Not in August', state: 'recorded' })
+  assert.deepEqual(w.quiz().answers[0], { pick: 0, choice: 'Everyone with a class', words: 'Not in August', state: 'recorded' })
   assert.deepEqual(w.app.view().decisions.map(d => d.entry), ['ve_3'], 'the skipped one still waits on the owner')
 })
 test('nothing is kept outside the Engine: a restart draws the same quiz, and offers the skipped question again', async () => {
@@ -82,8 +83,8 @@ test('a skipped question can be answered later, and an answered one can’t be s
 })
 test('an answer given in the Sitting, or by anyone else, is the quiz’s answer too', async () => {
   const w = await world()
-  w.app.sitting.act({ action: 'answer', target: 've_2', answer: 'By email, free and easy to miss\nOnce a day' }, w.app.view()); await w.app.idle()
-  assert.deepEqual(w.quiz().answers[1], { pick: 2, words: 'Once a day', state: 'recorded' })
+  w.app.sitting.act({ action: 'answer', target: 've_2', answer: 'By email\nOnce a day' }, w.app.view()); await w.app.idle()
+  assert.deepEqual(w.quiz().answers[1], { pick: 2, choice: 'By email', words: 'Once a day', state: 'recorded' })
   w.put([...w.entries(), { id: 've_other', seq: 9, key: 'other', kind: 'decision', caller: 'agent:engineer', supersedes: 've_1', body: { question: 'Q', status: 'resolved', resolution: 'Settled in the terminal' } }])
   await w.app.idle()
   assert.equal(w.quiz().answers[0].words, 'Settled in the terminal')
@@ -118,7 +119,7 @@ test('a press the quiz doesn’t offer is refused', async () => {
   assert.equal(w.given().length, 0)
 })
 test('a newer quiz takes the place of a finished one, and keeps any question still open', async () => {
-  const w = await world(), one = [{ question: 'When should it go out?', choices: ['The day before', 'An hour before'] }]
+  const w = await world(), one = [{ question: 'When should it go out?', choices: [{ choice: 'The day before' }, { choice: 'An hour before' }] }]
   await w.answer(0, 0); await w.answer(1, 0)
   w.ask(V, one); await w.app.idle()
   assert.deepEqual(w.quiz().questions.map(q => q.question), ['Which classes should send one first?', 'When should it go out?'])
@@ -157,7 +158,7 @@ test('First mate gets the finished answers once, and a change only when the owne
   assert.deepEqual([t.thread.length, told()], [0, undefined], 'not before the end')
   await w.answer(1, undefined, 'By post'); w.skip(2); await w.app.idle()
   assert.equal(t.thread.length, 1)
-  assert.equal(t.thread[0].text, 'My answers for “Reminders”:\n\nWho should get a reminder?\nEveryone with a class. They can turn it off\n\nHow should it arrive?\nBy post\n\nWhich classes should send one first?\nSkipped. You recommended: Weekly classes')
+  assert.equal(t.thread[0].text, 'My answers for “Reminders”:\n\nWho should get a reminder?\nEveryone with a class\n\nHow should it arrive?\nBy post\n\nWhich classes should send one first?\nSkipped. You recommended: Weekly classes')
   assert.equal(told(), 'sent')
   await w.answer(0, 1, 'For now')
   assert.deepEqual([t.thread.length, told()], [1, 'changed'])
