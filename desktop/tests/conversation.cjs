@@ -63,6 +63,7 @@ async function owner(op, input) {
     const parts = []; for await (const part of res) parts.push(part); resolve(JSON.parse(Buffer.concat(parts)))
   }).on('error', reject).end(data))
   assert.ok(reply.ok, JSON.stringify(reply.error))
+  return reply.result
 }
 test('conversation', { timeout: 240_000 }, async t => {
   t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
@@ -144,6 +145,22 @@ test('conversation', { timeout: 240_000 }, async t => {
   await idle()
 
   // One button: Stop, until there are words to send. What waits is last, below the reply being written.
+  // A link to something in Marlotte opens it when pressed, and only then. What was being typed is still there after.
+  const { page: linkedPage } = await owner('pages.save', { ship: 'marlotte', change: { kind: 'create', title: 'Reminder wording', paragraphs: ['Your class is tomorrow.'] } })
+  await say(`Read [the wording](marlotte:page/${linkedPage}) and [the old plan](marlotte:voyage/gone)`)
+  await idle()
+  await me.write(box, 'Half a thought')
+  await me.shot('4b-link')
+  await me.click('[data-own-item=role] [data-in-app^="marlotte:page/"]')
+  await me.until(`document.querySelector('main').innerText.includes('Your class is tomorrow.') || [...document.querySelectorAll('main [data-page-text], main textarea, main [data-words]')].some(x => (x.value ?? x.innerText).includes('Your class is tomorrow.'))`, 'the Page')
+  await me.shot('4c-linked')
+  await me.evaluate(`[...document.querySelectorAll('button')].find(b => b.getClientRects().length && b.textContent.includes('Back to conversation')).click()`)
+  await me.until(`document.querySelector('${box}')?.getClientRects().length`, 'the conversation again')
+  assert.equal(await me.evaluate(`document.querySelector('${box}').value`), 'Half a thought')
+  await me.click('[data-own-item=role] [data-in-app="marlotte:voyage/gone"]')
+  await me.until(`document.body.innerText.includes('That isn’t in Marlotte any more.')`, 'that it is gone')
+  await me.shot('4d-gone')
+  await me.evaluate(`document.querySelector('${box}').value = ''`)
   await say('take your time')
   await me.until(`document.querySelector('[data-own-thread] [aria-busy=true]')`, 'writing')
   assert.equal(await buttons(), 'stop')
@@ -202,6 +219,12 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.says('Three things would change the plan.')
   await me.says('3 questions for you')
   await me.shot('10-quiz-asked')
+  // The same for a Voyage and a decision that waits.
+  const [ask] = asked(), linkTo = to => me.click(`[data-own-item=role] [data-in-app="marlotte:${to}"]`), back = async () => {
+    await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`); await me.click('[data-own-open=first-mate]') }
+  await say(`[Voyage](marlotte:voyage/${V}) [Question](marlotte:decision/${V}/${ask.id})`); await idle()
+  await linkTo('voyage/' + V); await me.says('First mate has 3 questions'); await back()
+  await linkTo(`decision/${V}/${ask.id}`); await me.until(`document.querySelector('#quiz-title')?.getClientRects().length`, 'the question, in its quiz'); await back()
   assert.deepEqual(asked().map(x => [x.caller, x.body.question, x.body.options, x.body.waiting_on]), quiz.map(q => ['agent:first-mate@marlotte', write(q).question, write(q).options, 'owner']))
   assert.equal(waiting(), 3)
   await me.click('[data-own=first-mate] [data-quiz-open]')

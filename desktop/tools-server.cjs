@@ -134,6 +134,7 @@ const STEP = O({ id: S('Keep the id of a step that is already in the plan. Leave
 
 const PAGE = S('The Page’s id, from pages.')
 const BLOCK = 'One paragraph. Start it with ## for a heading, - for a bullet, 1. for a number, - [ ] for a to-do or > for a quote. **bold**, *italic*, ~~struck~~, `code` and [links](https://…) work in it.'
+const link = to => ` To show it to them, put a link in your reply: [its title](marlotte:${to}). It opens in the app when they press it.`
 const REPORT = { type: 'integer', description: 'Its number, from reports.' }
 const by = caller => `${caller.kind}:${caller.id}`
 
@@ -156,7 +157,7 @@ async function replies() {
 }
 
 const tools = [
-  { name: 'voyages', reads: true, input: O({}), description: 'List this Ship’s Missions and Voyages, with what each is for and whether it waits on the owner. Look here before you start new work, in case it already has a Voyage.',
+  { name: 'voyages', reads: true, input: O({}), description: 'List this Ship’s Missions and Voyages, with what each is for and whether it waits on the owner. Look here before you start new work, in case it already has a Voyage.' + link('voyage/ID or marlotte:mission/ID'),
     async call() {
       const all = await list(), missions = {}, ship = []
       for (const v of all) {
@@ -167,7 +168,7 @@ const tools = [
       }
       return { missions, voyages_without_a_mission: ship }
     } },
-  { name: 'voyage_read', reads: true, input: O({ voyage: VOYAGE }, ['voyage']), description: 'Read one Voyage: its brief, plan, results, open questions, decisions and handoff. Read it before you work on it or change it.',
+  { name: 'voyage_read', reads: true, input: O({ voyage: VOYAGE }, ['voyage']), description: 'Read one Voyage: its brief, plan, results, open questions, decisions and handoff. Read it before you work on it or change it.' + link('decision/VOYAGE/ID') ,
     async call({ voyage }) {
       const v = await read(voyage), { title, goal, status } = v.about.body
       const accepted = new Set(v.of('acceptance').map(x => x.body.assignment))
@@ -176,8 +177,8 @@ const tools = [
           const back = v.of('handback').findLast(h => h.body.assignment === a.id), returned = back && v.of('return').findLast(r => r.body.handback === back.id)
           return { step: a.body.step, with: a.body.holder.role, result: back?.body.outcome, accepted: accepted.has(a.id), sent_back: returned?.body.reason }
         }),
-        open_questions: v.of('decision').filter(d => d.body.status === 'requested').map(d => ({ question: questionOf(d.body), waiting_on: d.body.waiting_on })),
-        decided: v.of('decision').filter(d => d.body.status === 'resolved').map(d => ({ question: questionOf(d.body), ...answerOf(v, d), by: d.caller, on: d.recorded_at })),
+        open_questions: v.of('decision').filter(d => d.body.status === 'requested').map(d => ({ id: d.id, question: questionOf(d.body), waiting_on: d.body.waiting_on })),
+        decided: v.of('decision').filter(d => d.body.status === 'resolved').map(d => ({ id: d.id, question: questionOf(d.body), ...answerOf(v, d), by: d.caller, on: d.recorded_at })),
         handoff: v.of('handoff').at(-1)?.body }
     } },
   { name: 'voyage_create', input: O({ title: S('A few plain words.'), brief: S('What the owner wants and why, in plain language.'), mission: S('The Mission it belongs to, as voyages names it, or a short name for a new one. Leave out for none.'),
@@ -276,7 +277,7 @@ const tools = [
       })
       return { voyage, done: rows.every(r => !r.waiting), answers: rows }
     } },
-  { name: 'pages', reads: true, input: O({}), description: 'List this Ship’s Pages, newest first, with who saved each last. A Page is a document the owner reads and edits in the app. Look here before you make one.',
+  { name: 'pages', reads: true, input: O({}), description: 'List this Ship’s Pages, newest first, with who saved each last. A Page is a document the owner reads and edits in the app. Look here before you make one.' + link('page/ID'),
     async call() {
       const all = []
       let before
@@ -291,7 +292,7 @@ const tools = [
     description: 'Read a Page: its title, its paragraphs with their ids, who saved it and when. What the owner is still typing isn’t in it.',
     async call({ page, revision }) { return shownPage(page, revision) } },
   { name: 'page_make', input: O({ title: S('A few plain words.'), paragraphs: L(S(BLOCK), 'The text in order, one block each.') }, ['title', 'paragraphs']),
-    description: 'Make a Page for something the owner will read again or edit, such as a plan in full or a comparison. Then tell them its title in a sentence. Don’t write it out in the chat.',
+    description: 'Make a Page for something the owner will read again or edit, such as a plan in full or a comparison. Then tell them in a sentence. Don’t write it out in the chat.' + link('page/ID'),
     async call({ title, paragraphs }) {
       const { page, revision } = await change('pages.save', { ship: await ship(), change: { kind: 'create', title, paragraphs } }, 'Look at pages')
       return { page, revision, title }
@@ -336,6 +337,7 @@ const tools = [
 const INSTRUCTIONS = 'You work in Marlotte with the owner. A Ship holds Missions, which hold Voyages. A Voyage is one goal with its brief, plan, decisions and results. ' +
   'The owner sees Voyages in the app beside this chat, so keep plans, progress and results there and keep the chat short. ' +
   'For a new goal: look at voyages, create or read the Voyage, ask a quiz only if the answers would change the plan, write the plan, then keep each step’s state true as you work. ' +
+  'To show them something, link to it as the tools say: you can’t open it for them. ' +
   'Pages hold what the owner will read again. Reports are the notes and issues they left in the app: read them when they say they left some, and reply to each one you deal with.'
 
 // The Engine checks what is recorded. This catches a call that isn't in the tool's shape before anything is read.
