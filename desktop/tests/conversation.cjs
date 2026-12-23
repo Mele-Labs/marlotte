@@ -178,8 +178,26 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.click('[data-own-act=stop]')
   await me.says('You said Hello again')
   await idle()
-  // Mode is changed where the message is written.
-  await me.evaluate(`document.querySelector('[data-own-pick=mode]').value`).then(v => assert.equal(v, 'default'))
+  // Where it works, its mode and its model are menus under the box, for the pointer and the keyboard.
+  const picks = what => me.evaluate(`document.querySelector('[data-own-pick=${what}]').innerText.trim()`)
+  assert.deepEqual([await picks('project'), await picks('mode')], ['work', 'Manual'])
+  await me.click('[data-own-pick=project]')
+  await me.until(`document.querySelector('[data-own] [role=menu] [aria-checked=true]')?.innerText.startsWith('Work in a separate copy')`, 'where it works')
+  await me.shot('5a-place')
+  await me.run('key', ['Escape'])
+  assert.equal(await me.evaluate(`document.activeElement.dataset.ownPick`), 'project')
+  await me.click('[data-own-pick=mode]')
+  await me.shot('5a-mode')
+  await me.run('key', ['Down'])
+  await me.run('key', ['Return'])
+  await me.until(`document.querySelector('[data-own-pick=mode]').innerText.trim() === 'Accept edits' && !document.querySelector('[data-own] [role=menu]')`, 'the mode chosen')
+  assert.equal((await page()).mode, 'acceptEdits')
+  await me.run('size', [390, 800])
+  await me.write(box, 'x')
+  await me.shot('5a-narrow')
+  assert.deepEqual(await me.evaluate(`[...document.querySelectorAll('[data-own-picks] button')].filter(b => b.scrollWidth > b.clientWidth || b.querySelector('span').scrollWidth > b.querySelector('span').clientWidth).length`), 0)
+  await me.evaluate(`document.querySelector('${box}').value = ''`)
+  await me.run('size', [1280, 900])
 
   // The app opened again has all of it, and First mate remembers.
   // Unless the Engine has the words, they aren't sent, and they stay in the box.

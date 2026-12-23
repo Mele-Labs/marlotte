@@ -110,10 +110,10 @@ function eventWords(i: { event: string; text?: string }, title: string): string 
   const words: Record<string, string> = {
     'signed-out': 'Claude Code isn’t signed in on this Mac. Open Terminal, run claude, sign in, then send your message again.',
     failed: `${t} couldn’t finish that turn. Send your message again to retry.`,
-    cut: 'You stopped this turn', new: 'New session', compacted: 'Claude Code summarised the conversation so far to make room',
-    recalled: `New session. ${t} was given the conversation above.`,
-    'recalled-part': `New session. ${t} was given the latest part of the conversation above. The oldest part was too long.`,
-    unsaved: `Marlotte couldn’t save where ${t} works. The conversation is recorded, but after you reopen Marlotte ${t} starts a new session.`,
+    cut: 'You stopped this turn', new: 'New conversation', compacted: 'Claude Code summarised the conversation so far to make room',
+    recalled: `New conversation. ${t} was given the one above.`,
+    'recalled-part': `New conversation. ${t} was given the latest part of the one above. The oldest part was too long.`,
+    unsaved: `Marlotte couldn’t save where ${t} works. The conversation is recorded, but after you reopen Marlotte ${t} starts a new conversation.`,
   }
   return (words[i.event] ?? '') + (i.text ? `<span data-own-said>${e(i.text)}</span>` : '')
 }
@@ -144,41 +144,64 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
   }
 }
 
-export const modeWords: Record<string, string> = { default: 'Ask first', acceptEdits: 'Accept edits', plan: 'Plan', auto: 'Auto', bypassPermissions: 'Skip permissions', dontAsk: 'Don’t ask' }
+// Claude Code's own names for its modes, and what each means.
+const MODES: Record<string, { name: string; about?: string }> = {
+  default: { name: 'Manual', about: 'Asks before it changes files or runs commands' },
+  acceptEdits: { name: 'Accept edits', about: 'Changes files without asking' },
+  plan: { name: 'Plan', about: 'Reads and plans, and changes nothing' },
+  auto: { name: 'Auto', about: 'Asks only when something looks risky' },
+  bypassPermissions: { name: 'Bypass permissions', about: 'Never asks' },
+  dontAsk: { name: 'Don’t ask', about: 'Refuses what your settings don’t already allow' },
+}
 export function ownStateWords(p: OwnPage): string {
   if (p.stopping) return 'Stopping'
   return p.state === 'waiting' ? 'Needs your answer' : p.state === 'working' ? 'Working' : p.state === 'starting' ? 'Starting' : p.trouble ? 'Not running' : p.reading ? 'Loading' : p.sample ? 'Stand-in, no live agent' : 'Ready'
 }
 export function ownHeadHTML(p: OwnPage): string {
   return `${face({ name: p.name, title: p.title, status: p.state, thread: [] }, 'page')}<div><h1 tabindex="-1">${e(p.title)}</h1><p data-state="${p.state}" role="status">${ownStateWords(p)}</p></div>`
-    + (p.session ? act('new', 'New session', false, p.state === 'working' || p.state === 'waiting' ? ' disabled' : '') : '')
+    + (p.session ? act('new', 'New conversation', false, p.state === 'working' || p.state === 'waiting' ? ' disabled' : '') : '')
 }
 // Why nothing is running, and the way on.
 export function ownNoticeHTML(p: OwnPage): string {
   const t = e(p.title)
-  if (!p.project) return `<h2>Which project should ${t} work in?</h2><p>${t} is Claude Code on this Mac, with your settings and tools. In a git project it works in its own copy, so your files stay as they are. You can choose the project itself under the message box.</p><div>${act('project', 'Choose a project', true)}</div>`
+  if (!p.project) return `<h2>Which project should ${t} work in?</h2><p>${t} is Claude Code on this Mac, with your settings and tools. In a git project it works in its own copy, so your files stay as they are.</p><div>${act('project', 'Choose a project', true)}</div>`
   if (!p.trouble) return p.unheard ? `<h2>Marlotte’s Engine isn’t answering</h2><p>Your messages and ${t}’s are recorded there, so they can’t be shown or added to until it does.</p><div>${act('open', 'Try again', true)}</div>` : ''
   const { why, said } = p.trouble
   if (why === 'declined') return `<h2>${t} hasn’t started</h2><p>Nothing was changed. When you start ${t}, you’re asked once to give it its role in this Ship.</p><div>${act('retry', `Start ${t}`, true)}</div>`
   if (why === 'engine') return `<h2>Marlotte’s Engine isn’t answering</h2><p>${t} gets its role and records your messages there, so it can’t start until the Engine does.</p><div>${act('retry', 'Try again', true)}</div>`
   if (why === 'role') return `<h2>${t} couldn’t be given its role</h2><p>The Engine didn’t confirm it, so ${t} hasn’t started. Your project wasn’t touched.</p><div>${act('retry', 'Try again', true)}</div>`
   if (why === 'still-running') return `<h2>${t}’s last session is still closing</h2><p>Only one can hold the role at a time.</p><div>${act('retry', 'Try again', true)}</div>`
-  if (why === 'lost') return `<h2>This session is no longer ${t}</h2><p>The role was released or given to another session. Your next message asks whether to give it back to this one.</p>`
+  if (why === 'lost') return `<h2>${t}’s role was given up here</h2><p>It was released, or given to another session. Your next message asks whether to give it back.</p>`
   const more = said ? `<pre tabindex="0">${e(said)}</pre>` : ''
   if (why === 'no-project') return `<h2>The project folder isn’t there</h2><p>${e(p.project)} was moved or deleted. Put it back and try again, or choose another project.</p><div>${act('retry', 'Try again', true)}${act('project', 'Choose a project')}</div>`
   if (why === 'no-claude') return `<h2>Claude Code isn’t installed on this Mac</h2><p>Install it from claude.com/claude-code, run claude once in Terminal to sign in, then try again.</p><div>${act('retry', 'Try again', true)}</div>`
   if (why === 'didnt-start') return `<h2>Claude Code didn’t start</h2>${more || '<p>It gave no reason. Run claude in Terminal in this project to see what it says.</p>'}<div>${act('retry', 'Try again', true)}${act('project', 'Choose another project')}</div>`
   return `<h2>Claude Code stopped</h2>${more}<p>Your next message carries on from here. What it was doing when it stopped may be half done.</p>`
 }
-export function ownBarHTML(p: OwnPage): string {
-  const models = p.models.length ? p.models : [{ value: p.model, name: p.model === 'default' ? 'Default model' : p.model }]
-  const pick = (what: string, label: string, all: Array<{ value: string; name: string; about?: string }>, now: string) =>
-    `<select data-own-pick="${what}" aria-label="${label}">${all.map(o => `<option value="${e(o.value)}"${o.value === now ? ' selected' : ''}${o.about ? ` title="${e(o.about)}"` : ''}>${e(o.name)}</option>`).join('')}</select>`
-  return act('project', `${icon('folder')}<span>${e(p.name_of_project ?? 'Choose a project')}</span>`, false, ` title="${e(p.folder ?? p.project ?? '')}"${p.state === 'working' || p.state === 'waiting' ? ' disabled' : ''}`)
-    + (p.project && p.git !== false ? pick('place', 'Where it works', [{ value: 'copy', name: 'Own copy', about: 'Your files stay as they are' }, { value: 'project', name: 'Project itself', about: 'Changes your files directly' }], p.direct ? 'project' : 'copy') : '')
-    + pick('mode', 'Permission mode', p.modes.map(value => ({ value, name: modeWords[value] ?? value })), p.mode ?? 'default')
-    + pick('model', 'Model', models.some(m => m.value === p.model) ? models : [...models, { value: p.model, name: p.model }], p.model)
+// The menus under the message box. The project's holds where the work happens too.
+export type OwnChoice = { value: string; name: string; about?: string; on?: boolean; act?: string }
+export function ownMenus(p: OwnPage): Record<'project' | 'mode' | 'model', { label: string; now: string; items: OwnChoice[] }> {
+  const models = p.models.some(m => m.value === p.model) ? p.models : [...p.models, { value: p.model, name: p.model }]
+  const named = (m: { value: string; name: string }) => m.value === 'default' ? 'Default model' : m.name
+  const anew = p.session ? '. Starts a new conversation' : ''
+  return {
+    project: { label: 'Project', now: p.name_of_project ?? 'Choose a project', items: [
+      ...(p.git === false ? [] : [{ value: 'copy', name: 'Work in a separate copy', about: 'Your own files stay as they are' + (p.direct ? anew : ''), on: !p.direct, act: 'place' },
+        { value: 'project', name: 'Work in your files', about: 'Changes show up in the project right away' + (p.direct ? '' : anew), on: p.direct, act: 'place' }]),
+      { value: '', name: 'Choose another project', act: 'project' }] },
+    mode: { label: 'Mode', now: MODES[p.mode ?? 'default']?.name ?? p.mode!, items: p.modes.map(value => ({ value, ...(MODES[value] ?? { name: value }), on: value === (p.mode ?? 'default') })) },
+    model: { label: 'Model', now: named(models.find(m => m.value === p.model)!), items: models.map(m => ({ ...m, name: named(m), on: m.value === p.model })) },
+  }
 }
+export function ownBarHTML(p: OwnPage): string {
+  const menus = ownMenus(p), busy = p.state === 'working' || p.state === 'waiting'
+  return (['project', 'mode', 'model'] as const).map(what => {
+    const { label, now } = menus[what], direct = what === 'project' && !p.project
+    return `<button type="button" ${direct ? 'data-own-act="project"' : `data-own-pick="${what}" aria-haspopup="menu" aria-expanded="false"`} aria-label="${label}: ${e(now)}"${what === 'project' && busy ? ' disabled' : ''}>${what === 'project' ? icon('folder') : ''}<span>${e(now)}</span>${direct ? '' : icon('chevd')}</button>`
+  }).join('')
+}
+export const ownMenuHTML = (items: OwnChoice[]) => items.map(o =>
+  `<button type="button" tabindex="-1" role="${o.on === undefined ? 'menuitem' : 'menuitemradio'}"${o.on === undefined ? '' : ` aria-checked="${o.on}"`}><span>${e(o.name)}${o.about ? `<small>${e(o.about)}</small>` : ''}</span></button>`).join('')
 
 // Everyone the owner can write to, newest words first.
 export function ownListHTML(roles: readonly CrewRole[]): string {

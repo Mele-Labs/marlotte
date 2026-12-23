@@ -182,7 +182,9 @@ function open(cfg, o) {
   function weave(r, items) {
     const { rows, helper } = r.session ? transcript(env?.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), r.session) : { rows: [] }
     const yours = items.filter(i => i.kind === 'you'), theirs = items.filter(i => i.kind === 'role'), out = [...items], tools = new Map()
-    const add = (row, item) => { const i = { id: randomUUID(), at: row.timestamp, ...item }; out.push(i); return i }
+    // Rows can share a time. Their order in the record decides then.
+    const turn = new Map(), stand = (row, i) => { i.at = row.timestamp; turn.set(i, turn.size + 1) }
+    const add = (row, item) => { const i = { id: randomUUID(), ...item }; stand(row, i); out.push(i); return i }
     const next = (list, test) => { const n = list.findIndex(test); return n < 0 ? undefined : list.splice(0, n + 1).at(-1) }
     const whole = new Set(rows.flatMap(x => x.type === 'assistant' ? x.message.content.map(b => b.text?.trim()) : []))
     let mine = false
@@ -192,13 +194,13 @@ function open(cfg, o) {
       const words = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
       if (row.type === 'system' && row.subtype === 'local_command') {
         const text = printed(words), i = text && next(theirs, i => i.text === text)
-        if (i) i.at = row.timestamp
+        if (i) stand(row, i)
         else if (text) add(row, { kind: 'note', text: cut(text) })
       } else if (row.type === 'assistant') for (const b of blocks) {
         if (b.type === 'tool_use') tools.set(b.id, add(row, { kind: 'tool', use: b.id, name: b.name, input: bounded(b.input), ...(parent ? { parent } : {}) }))
         else if (b.type === 'text' && b.text.trim() && !parent) {
           const i = next(theirs, i => i.text === b.text.trim())
-          if (i) i.at = row.timestamp
+          if (i) stand(row, i)
           else if (mine) add(row, { id: row.uuid, kind: 'role', text: b.text.trim(), unrecorded: true })
         }
       } else if (row.type === 'user' && blocks.some(b => b.type === 'tool_result')) {
@@ -208,13 +210,13 @@ function open(cfg, o) {
       } else if (row.type === 'user' && !parent && !row.isMeta && !row.origin) {
         if (/^\[Request interrupted/.test(words)) {
           // The reply it cut short is only in the Engine.
-          if (theirs.length && !whole.has(theirs[0].text)) theirs.shift().at = row.timestamp
+          if (theirs.length && !whole.has(theirs[0].text)) stand(row, theirs.shift())
           return add(row, { kind: 'event', event: 'cut' })
         }
         const command = /<command-name>(.*?)<\/command-name>[\s\S]*<command-args>([\s\S]*?)<\/command-args>/.exec(words), typed = command ? `${command[1]} ${command[2]}`.trim() : words
         const i = next(yours, i => i.text ? typed.endsWith(i.text) : blocks.some(b => b.type === 'image'))
         mine = !!i
-        if (i) { i.at = row.timestamp; delete i.unsent }
+        if (i) { stand(row, i); delete i.unsent }
       }
     }
     for (const row of rows) each(row)
@@ -223,7 +225,7 @@ function open(cfg, o) {
       for (const i of items) if (i.seq > r.renewed.after && Date.parse(i.at) < Date.parse(r.renewed.at)) i.at = r.renewed.at
       out.unshift({ id: randomUUID(), at: r.renewed.at, kind: 'event', event: 'new' })
     }
-    return out.map((i, n) => [Date.parse(i.at), n, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , i]) => i)
+    return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || (turn.get(a) ?? 0) - (turn.get(b) ?? 0))
   }
   function keep(r, { thread, messages, seq }) { r.words = thread; r.last = seq; for (const id of messages) r.known.add(id) }
   // Someone else was given the role, or the owner released it.
