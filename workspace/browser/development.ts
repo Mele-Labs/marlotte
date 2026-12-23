@@ -1817,10 +1817,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // Why an answer wasn't sent, by its text field: said under the field, kept across
   // redraws, and gone once the owner changes the answer.
   const invalid = new Map<string, string>()
+  // A press that recorded nothing, by the same field: said as the card says any other outcome, and gone the same way.
+  const failed = new Map<string, string>()
   const explain = (text: HTMLTextAreaElement) => {
-    const said = invalid.get(text.id)
+    const said = invalid.get(text.id), lost = failed.get(text.id)
     const note = document.getElementById(text.id + '-invalid')
-    if (!said) {
+    if (!said && !lost) {
       note?.remove()
       text.removeAttribute('aria-invalid')
       text.removeAttribute('aria-describedby')
@@ -1828,19 +1830,29 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     }
     const p = note ?? document.createElement('p')
     p.id = text.id + '-invalid'
-    p.dataset.invalid = ''
-    p.textContent = said
+    p.toggleAttribute('data-invalid', !lost)
+    if (lost) {
+      // It takes the place of what an earlier press came to.
+      for (const old of text.form?.querySelectorAll('[data-sitting-state]') ?? []) if (old !== p) old.remove()
+      p.dataset.sittingState = 'refused'
+      p.setAttribute('role', 'status')
+      p.tabIndex = -1
+      p.innerHTML = '<strong>Not recorded.</strong> ' + lost
+    } else p.textContent = said!
     // Under the buttons, so it never moves one under the pointer.
     if (!note) (text.form?.querySelector('[data-sitting-actions]') ?? text).after(p)
-    text.setAttribute('aria-invalid', 'true')
+    if (!lost) text.setAttribute('aria-invalid', 'true')
     text.setAttribute('aria-describedby', p.id)
+  }
+  const clear = (text: HTMLTextAreaElement) => {
+    if ([invalid.delete(text.id), failed.delete(text.id)].includes(true)) explain(text)
   }
   if (port.journal) pane.oninput = event => {
     const field = event.target as HTMLInputElement | HTMLTextAreaElement
     const form = answering(field)
     if (!form || !field.hasAttribute('data-draft')) return
     const text = form.querySelector('textarea')!
-    if (invalid.delete(text.id)) explain(text)
+    clear(text)
     // An option and the owner's own words are one answer: choosing one clears the other.
     if (field instanceof HTMLTextAreaElement && field.value) for (const r of form.querySelectorAll<HTMLInputElement>('input[type=radio]')) r.checked = false
     if (field instanceof HTMLInputElement && field.checked) form.querySelector('textarea')!.value = ''
@@ -1883,7 +1895,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       finder!.el.closest('dialog')!.close()
       if (root.hasAttribute('data-rail-open')) root.querySelector<HTMLButtonElement>('[data-rail-toggle]')?.click()
       void opened.then(() => {
-        if (pane.hidden || found !== record || shownSlug() !== record.slug) return say('Couldn’t open that record. Try again.')
+        if (pane.hidden || found !== record || shownSlug() !== record.slug) return say('Couldn’t open that record. Try again.', { failed: true })
         const target = document.getElementById('past-entry-' + record.seq) ?? document.getElementById('found-title')
         const fold = target?.closest('details')
         if (fold) fold.open = true
@@ -2055,6 +2067,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         // Its markup, keycap and all, to give it back as it was.
         const label = sit.innerHTML
         const words = form.querySelector<HTMLInputElement>('input[type=radio]:checked')?.value ?? text.value.trim()
+        clear(text)
         if (!words || new TextEncoder().encode(words).length > 2000) {
           invalid.set(text.id, words ? 'Keep it under 2,000 characters.' : action === 'accept' ? 'Say why you accept it.'
             : action === 'return' ? 'Say why you’re sending it back.' : 'Choose an option or write an answer.')
@@ -2073,19 +2086,26 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         text.readOnly = true
         sit.textContent = { accept: 'Accepting…', return: 'Sending back…', answer: 'Recording…' }[action]
         const request = { action, target: sit.dataset.sitting!, [{ accept: 'judgment', return: 'reason', answer: 'answer' }[action]]: words }
-        if (action === 'answer' && place.view === 'sitting') advancing = sit.dataset.sitting
-        void port.answer(request).then(ok => {
-          // Too long to record with its question: said here, and the form given back as it was.
-          if (ok === 'too-long' && sit.isConnected) {
-            for (const b of others) b.disabled = false
-            sit.removeAttribute('aria-disabled')
-            text.readOnly = false
-            sit.innerHTML = label
-            invalid.set(text.id, 'Too long to record. Shorten it.')
-            explain(text)
-            text.focus()
-          } else if (ok !== true) void observe()
-        }).catch(() => void observe())
+        if (action === 'answer' && place.view === 'sitting') advancing.add(sit.dataset.sitting!)
+        const about = action === 'answer' ? document.getElementById('q-' + sit.dataset.sitting)?.textContent : viewTitle
+        // Nothing was recorded or sent: said here, on the same question, and the form given back as it was.
+        const back = (why: unknown) => {
+          advancing.delete(sit.dataset.sitting!)
+          for (const b of others) b.disabled = false
+          sit.removeAttribute('aria-disabled')
+          text.readOnly = false
+          sit.innerHTML = label
+          if (why === 'too-long') invalid.set(text.id, 'Too long to record. Shorten it.')
+          else failed.set(text.id, why === 'not-saved' ? 'This Mac couldn’t save your answer. Try again.' : 'Try again.')
+          // The journal may have been drawn again since the press.
+          const now = document.getElementById(text.id) as HTMLTextAreaElement | null
+          if (now) explain(now)
+          const at = document.activeElement, note = document.getElementById(text.id + '-invalid')
+          if (now && note && !pane.hidden && (at === document.body || answering(now)?.contains(at))) (why === 'too-long' ? now : note).focus()
+          else say(naming(about, 'Not recorded. ' + (why === 'too-long' ? invalid : failed).get(text.id)), { failed: true })
+          if (why !== 'too-long') void observe()
+        }
+        void port.answer(request).then(ok => { if (ok !== true) back(ok) }).catch(back)
         return
       }
       const button = (event.target as Element).closest<HTMLButtonElement>('button[data-operator-action]:enabled')
@@ -2225,8 +2245,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const shownSlug = () => lastView?.state === 'ready' ? lastView.voyage.slug : ''
     // The Sitting's list, opened under its one row in a narrow window.
     let unfolded = false
-    // A decision answered in the Sitting, until the Engine says what became of it.
-    let advancing: string | undefined
+    // The decisions answered in the Sitting, until the Engine says what became of each.
+    const advancing = new Set<string>()
+    // An outcome said away from its card names what it is about.
+    const naming = (about: string | null | undefined, text: string) => !about ? text : about + (/[?.!…]$/.test(about) ? ' ' : ': ') + text
     // Explain, Discuss, Clarify and Dismiss under Needs you and on the Sitting's chosen decision:
     // the open panel, what the owner dismissed at which revision, and each panel's draft, all kept
     // per Voyage and item and shared by both places. Held in this view only. Nothing here sends,
@@ -2415,7 +2437,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         if (prior && next && next.entry !== prior.entry) {
           reassigned = { voyage: prior.voyage, step: prior.step, entry: next.entry }
           if (!pane.hidden && place.view === 'step' && place.step === prior.step)
-            say('Assignment changed. The previous private review is hidden.', true)
+            say('Assignment changed. The previous private review is hidden.', { offScreen: true })
         } else if (!next || next.entry !== reassigned?.entry) reassigned = undefined
         lastView = view
         homeScope = scopeOf(view)
@@ -2432,29 +2454,35 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         menu.querySelector('span')!.textContent = 'Voyage'
         paintRail(view, shown)
         views.review.hidden = view?.state !== 'ready'
-        // An answer pressed in the Sitting: once the Engine says what became of it, focus
-        // moves to the next open decision, or to "Nothing needs you", and the outcome is said.
-        // Refused, it stays where it is, its option still chosen, and so does one the owner's
-        // earlier answer beat: focus goes to what the card says of it.
-        const pressed = advancing && view?.state === 'ready' ? view.sitting?.[advancing] : undefined
-        let onward: string | undefined, message = false
-        if (advancing && view?.state === 'ready' && pressed?.state !== 'sending' && pressed?.state !== 'unknown') {
-          const stay = pressed?.state === 'refused' || pressed?.reason === 'earlier_recorded'
-          if (place.view === 'sitting' && !pane.hidden && pane.contains(document.activeElement)) {
-            if (stay) message = place.chosen === advancing
-            else {
-              const next = sittingNext(view)
-              if (next) place = { view: 'sitting', chosen: next }
-              onward = sittingFocus(view, next)
-              const told = document.createElement('div')
-              told.innerHTML = sittingOutcome(view, advancing)
-              // With none left, the answered card stays in view and already reads its outcome,
-              // so it is said to assistive technology only.
-              say(told.textContent ?? '', !next)
-            }
+        // An answer pressed in the Sitting: once it is recorded, focus moves to the next open
+        // decision, or to "Nothing needs you", and that is said. Anything else that became of
+        // it stays where it is, and focus goes to what the card says of it. When focus has left
+        // its card, or is in a note to the crew, nothing moves and it is only said.
+        let onward: string | undefined, message = false, news: string[] = [], quietly = false, bad = false
+        if (view?.state === 'ready') for (const entry of advancing) {
+          const pressed = view.sitting?.[entry]
+          if (pressed ? ['sending', 'unknown'].includes(pressed.state) : view.decisions.some(d => d.entry === entry)) continue
+          advancing.delete(entry)
+          if (!pressed || place.view !== 'sitting' || pane.hidden) continue
+          const at = document.activeElement
+          const told = document.createElement('div')
+          told.innerHTML = sittingOutcome(view, entry)
+          const outcome = told.textContent!.trim()
+          if (place.chosen !== entry || !at?.closest('[data-sitting-card]') || at.closest('[data-talk-card]')) {
+            news.push(naming(pressed.question, outcome))
+            bad ||= pressed.state !== 'recorded'
+          } else if (pressed.state !== 'recorded') message = true
+          else {
+            const next = sittingNext(view)
+            if (next) place = { view: 'sitting', chosen: next }
+            onward = sittingFocus(view, next)
+            // With none left, the answered card stays in view and already reads its outcome,
+            // so it is said to assistive technology only.
+            news.push(outcome)
+            quietly = !next
           }
-          advancing = undefined
         }
+        if (news.length) say(news.join(' '), { offScreen: quietly && news.length === 1, failed: bad })
         render(view)
         if (onward) document.getElementById(onward)?.focus()
         else if (message) pane.querySelector<HTMLElement>('[data-sitting-card] [data-sitting-state]')?.focus()
@@ -2642,9 +2670,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]')) {
         const kept = drafts.get(field.id)
         if (typeof kept === 'boolean' && field instanceof HTMLInputElement) field.checked = kept
+        // Words the card already quotes, from a question the plan outran, aren't shown twice.
+        else if (typeof kept === 'string' && field.closest('[data-kept]') && view?.state === 'ready' &&
+          kept.trim() === view.sitting?.[place.chosen ?? '']?.said) drafts.delete(field.id)
         else if (typeof kept === 'string') field.value = kept
       }
-      for (const text of pane.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft]')) if (invalid.has(text.id)) explain(text)
+      for (const text of pane.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft]')) if (invalid.has(text.id) || failed.has(text.id)) explain(text)
       // The same snapshot, word for word, takes back what was open and focused in it. A
       // different one, other work, another Voyage or lost access starts as drawn.
       const thread = pane.querySelector<HTMLElement>('[data-review-thread]')
@@ -2692,11 +2723,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     said.setAttribute('aria-live', 'polite')
     root.append(said)
     let quiet = 0
-    function say(text: string, offScreen = false) {
+    // What went wrong stays up longer: it needs reading, and often acting on.
+    function say(text: string, { offScreen = false, failed = false } = {}) {
       said.toggleAttribute('data-off-screen', offScreen)
       said.textContent = text
       clearTimeout(quiet)
-      quiet = window.setTimeout(() => { said.textContent = '' }, 4000)
+      quiet = window.setTimeout(() => { said.textContent = '' }, failed ? 10000 : 4000)
     }
     const needsYou = async () => {
       const where = needsYouShortcut(lastView, !pane.hidden && place.view === 'overview')

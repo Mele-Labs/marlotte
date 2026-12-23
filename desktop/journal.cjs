@@ -601,7 +601,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     // The whole journal, as the observer, for the check that an answer is still wanted.
     read: voyage => entries(cfg, voyage).catch(error => { throw error instanceof Unreachable ? new Sitting.Offline() : error }),
     // A new record is read back at once, and so is what made an answer stale; any other change only redraws.
-    changed: state => { if (!closed) { broadcast('voyage-changed'); if (state === 'recorded' || state === 'stale') void refresh(true) } },
+    changed: state => { if (!closed) { broadcast('voyage-changed'); if (state === 'recorded' || state === 'stale') void readBack() } },
   })
 
   // Main-only selection lifetime. This pins what was observed, never grants
@@ -798,7 +798,20 @@ async function open(pkg, handle, broadcast, options = {}) {
   function eligibility(v) {
     return v?.state === 'ready' ? [messageSteps.has(v.steps),messageSteps.get(v.steps), ...v.steps.map(row => consistentReports.has(row.assignment))] : []
   }
-  async function refresh(full = false) {
+  // Read back after any read under way, never over it, so a switch of Voyage finishes and says so.
+  let reading, due = false
+  async function readBack() {
+    if (due) return
+    due = true
+    while (reading) await reading.catch(() => {})
+    due = false
+    if (!closed) await refresh(true)
+  }
+  function refresh(full) {
+    const mine = reading = readJournal(full).finally(() => { if (reading === mine) reading = undefined })
+    return mine
+  }
+  async function readJournal(full = false) {
     clearTimeout(timer)
     const ticket = ++generation
     let next
@@ -830,8 +843,9 @@ async function open(pkg, handle, broadcast, options = {}) {
     proof?.project(view)
     revalidate()
     if (changed || replayChanged || withdrawn) broadcast('voyage-changed')
+    sitting?.keep()
     // Once the Engine answers, held and unknown answers go again, each looked up first.
-    if (sitting && !next.lost && next.state === 'ready') void sitting.resume()
+    if (sitting && !next.lost && next.state === 'ready') void sitting.resume(next)
     timer = setTimeout(refresh, poll)
     if (!next.lost && next.state === 'ready') void peek()
     return true
@@ -970,7 +984,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     revalidate()
     if (!view) return view
     let journal = sitting && view.state === 'ready'
-      ? { ...view, sitting: sitting.view(view.voyage.slug) } : view
+      ? { ...view, sitting: sitting.view(view) } : view
     if (journal.state === 'ready') {
       const key=workKey()
       journal = { ...journal, workKey:key, steps: journal.steps.map(row => {
@@ -1017,6 +1031,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     try { sitting.act(request, view) } catch (error) {
       // Said to the owner, who can shorten it. Nothing was written down.
       if (error instanceof Sitting.TooLong) return 'too-long'
+      if (error instanceof Sitting.Unsaved) return 'not-saved'
       throw error
     }
     return true

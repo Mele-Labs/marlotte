@@ -23,7 +23,7 @@ after(() => fs.rmSync(base, { recursive: true, force: true }))
 const out = join(base, 'out')
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck',
   '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-const { journalHTML, journalStatus, clock, sittingCount, sittingNext, sittingHTML, stepHTML, when } = require(join(out, 'components/journal.js'))
+const { journalHTML, journalStatus, clock, sittingCount, sittingNext, sittingHTML, sittingName, stepHTML, when } = require(join(out, 'components/journal.js'))
 // What the owner sees across the Voyage's views: the overview, the Sitting with its
 // card for each decision, and each step, where a handback is judged.
 // Every page the owner can reach: the overview, the Sitting on each decision listed or answered
@@ -818,7 +818,7 @@ test('a refusal shows a reason only for a code this screen can meet, in plain wo
     ['too_large', 'because the answer is too long. Shorten it and try again.'],
   ]) assert.equal(line(code), '<strong>Not recorded.</strong> The Engine refused it, ' + words)
   for (const code of [undefined, 'bad_input', 'supervised_is_engine_only', 'provider_store', 'internal', 'something_new', '<b>x</b>'])
-    assert.equal(line(code), '<strong>Not recorded.</strong> The Engine refused it.', String(code))
+    assert.equal(line(code), '<strong>Not recorded.</strong> The Engine refused it. Try again if you still mean it.', String(code))
 })
 
 test('a long answer is quoted in its first lines, the rest behind one press', async t => {
@@ -949,7 +949,7 @@ test('the Engine refusing a send-back because it was accepted or its handback is
   await h.act({ action: 'return', target: s.assigned.id, reason: 'Tests are missing.' })
   await h.port.sitting.idle()
   assert.equal(h.read().sitting[s.assigned.id].state, 'refused')
-  assert.match(pages(h.read()), /The Engine refused it\./)
+  assert.match(pages(h.read()), /The Engine refused it\. Try again if you still mean it\./)
 })
 
 test('an unknown send-back is looked up by its key at entries v2, and not sent again', async () => {
@@ -1264,7 +1264,7 @@ test('an answer the plan outran says the plan changed, keeps the owner\'s words,
   const { state, reason } = h.read().sitting[asked.id]
   assert.deepEqual({ state, reason }, { state: 'stale', reason: 'plan_replaced' })
   const html = card(h, asked.id)
-  assert.match(html, /<strong>Not recorded\.<\/strong> The plan changed before your answer was recorded\./)
+  assert.match(html, /<strong>Not recorded\.<\/strong> The plan changed at [^<]+, before your answer was recorded\./)
   assert.doesNotMatch(html, elsewhere)
   assert.match(html, /“Approve, but &lt;rename&gt; it”/)
   assert.match(html, /<button type="button" data-slug="build-marlotte">See the current plan<\/button>/)
@@ -1272,7 +1272,7 @@ test('an answer the plan outran says the plan changed, keeps the owner\'s words,
   // Still open in the journal, so still listed, and never counted as something the owner can answer.
   assert.match(sittingHTML(h.read(), s.open.id), new RegExp(`data-choose="${asked.id}"`))
   // The owner's words are labelled, and the options they no longer apply to are gone.
-  assert.match(html, /Your unsent words[\s\S]*“Approve, but/)
+  assert.match(html, /Your words, not recorded[\s\S]*“Approve, but/)
   assert.doesNotMatch(html, /type="radio"|data-recommended|revision/)
   assert.match(journalHTML(h.read()), /Approve this plan\? <span>· Not recorded · The plan changed</)
 })
@@ -1405,7 +1405,7 @@ test('a question whose plan is in force again can be answered again, with the ow
   assert.equal(sittingCount(v), waiting)
   assert.match(sittingHTML(v, s.open.id), new RegExp(`data-choose="${asked.id}"`))
   assert.equal(sittingNext({ ...v, decisions: v.decisions.filter(d => d.entry === asked.id) }), asked.id)
-  assert.doesNotMatch(journalHTML(v), /Approve this plan\? <span>· Not recorded/)
+  assert.doesNotMatch(journalHTML(v), /Approve this plan\?(?:<\/button>)? <span>· Not recorded/)
   await h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
   await h.settle()
   assert.equal(s.records().length, 1)
@@ -1434,7 +1434,7 @@ test('an earlier answer that was sent is looked up before a new one goes, so onl
     if (landed) {
       assert.equal(sent, -1, 'The new answer was never sent')
       assert.deepEqual({ state: p.state, reason: p.reason }, { state: 'stale', reason: 'earlier_recorded' })
-      assert.match(card(h, asked.id), /<strong>Your earlier answer was recorded:<\/strong> “Approve”\. This one wasn’t\.[\s\S]*Your unsent words[\s\S]*“Wait”/)
+      assert.match(card(h, asked.id), /<strong>Your earlier answer was recorded:<\/strong> “Approve”\. This one wasn’t\.[\s\S]*Your words, not recorded[\s\S]*“Wait”/)
     } else {
       assert.ok(looked < sent, 'Looked up before the new one was sent')
       assert.equal(p.state, 'recorded')
@@ -1521,9 +1521,9 @@ test('an answer recorded just as its plan is replaced is shown as about the plan
   const v = h.read()
   assert.equal(v.sitting[asked.id].state, 'recorded')
   assert.deepEqual(v.decided.find(d => d.asked === asked.id).plan, { entry: asked.refs[0].id, revision: 1, current: false, changed: all().find(x => x.kind === 'plan' && x.id !== asked.refs[0].id).recorded_at })
-  assert.match(card(h, asked.id), /<strong>Recorded\.<\/strong>[\s\S]*About plan revision 1, since replaced/)
-  assert.match(journalHTML(v), /Approve this plan\? <span>· Recorded · About plan revision 1, since replaced/)
-  assert.match(journalHTML(v).match(/<article data-ruling>[\s\S]*?<\/article>/)[0], /About plan revision 1, since replaced/)
+  assert.match(card(h, asked.id), /<strong>Recorded\.<\/strong>[\s\S]*The plan has changed since/)
+  assert.match(journalHTML(v), /Approve this plan\?<\/button> <span>· Recorded · The plan has changed since/)
+  assert.match(journalHTML(v).match(/<article data-ruling>[\s\S]*?<\/article>/)[0], /The plan has changed since/)
 })
 
 test('a decision naming an entry the whole journal lacks records nothing, and says its plan can\'t be found', async () => {
@@ -1618,10 +1618,10 @@ test('an earlier answer recorded first is named by its own words, and never gues
   const v = h.read(), html = card(h, asked.id)
   assert.equal(v.sitting[asked.id].reason, 'earlier_recorded')
   assert.match(html, /<strong>Your earlier answer was recorded:<\/strong> “Send it &lt;at&gt; 6 PM”\. This one wasn’t\./)
-  assert.match(html, /Your unsent words[\s\S]*“Ask for changes”/)
+  assert.match(html, /Your words, not recorded[\s\S]*“Ask for changes”/)
   // Nothing left to choose, and no note that this one is recorded.
   assert.doesNotMatch(html, /data-asserted|type="radio"|data-sitting-action|Not recorded/)
-  assert.match(journalHTML(v), /Approve this plan\? <span>· Earlier answer recorded</)
+  assert.match(journalHTML(v), /Approve this plan\?<\/button> <span>· Earlier answer recorded</)
   const draw = view => sittingHTML(view, asked.id).match(/<article data-decision[\s\S]*?<\/article>/)[0]
   // Not read back yet: that it was recorded is known, what it said isn't.
   const early = draw({ ...v, decided: [], decisions: [{ entry: asked.id, question: 'Approve this plan?', waiting: 'owner', options }] })
@@ -1695,13 +1695,18 @@ test('a question the plan outran leads to the new plan\'s question when one is o
   await h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
   await h.settle()
   const html = card(h, asked.id)
-  assert.ok(html.includes(`The plan changed before your answer was recorded. Changed ${time}.`))
+  assert.ok(html.includes(`The plan changed at ${time}, before your answer was recorded.`))
   assert.match(html, new RegExp(`data-open-sitting="${next.id}"`))
-  assert.match(html, /Your unsent words[\s\S]*“Approve”/)
+  assert.match(html, /Your words, not recorded[\s\S]*“Approve”/)
   // No time is made up when none can be read.
   const v = h.read()
   const bare = { ...v, sitting: {}, decisions: v.decisions.map(d => d.entry === asked.id ? { ...d, plan: { ...d.plan, changed: 'soon' } } : d) }
   assert.doesNotMatch(sittingHTML(bare, asked.id), /Changed /)
+  assert.match(sittingHTML({ ...bare, sitting: v.sitting }, asked.id), /The plan changed before your answer was recorded\./)
+  // Another day's has its date.
+  const before = '2026-12-14T23:45:00Z'
+  const earlier = { ...bare, sitting: v.sitting, decisions: v.decisions.map(d => d.entry === asked.id ? { ...d, plan: { ...d.plan, changed: before } } : d) }
+  assert.ok(sittingHTML(earlier, asked.id).includes(`The plan changed on ${when(before).replace(', ', ' at ')}, before your answer was recorded.`))
 })
 
 test('the time a plan changed is when it was first replaced, not when a later one was', () => {
@@ -1731,7 +1736,9 @@ test('an answer refused, then outrun by a plan, says only that the plan changed 
     const html = card(h, asked.id)
     assert.match(html, /<strong>The plan changed, so this question no longer applies\.<\/strong>/)
     assert.doesNotMatch(html, /Not recorded|The Engine refused|type="radio"|data-sitting-action|data-asserted/)
-    assert.match(html, answer === 'Approve' ? /Your unsent words[\s\S]*“Approve”/ : /Your unsent words[\s\S]*<textarea[^>]*>My &lt;own&gt; words<\/textarea>/)
+    // A quote, as in the other states. The field for words typed since starts empty, so it isn't shown.
+    assert.match(html, answer === 'Approve' ? /Your words, not recorded[\s\S]*“Approve”/ : /Your words, not recorded[\s\S]*“My &lt;own&gt; words”/)
+    assert.match(html, /<textarea[^>]*><\/textarea>/)
     assert.match(journalHTML(h.read()), /Approve this plan\? <span>· Not recorded · The plan changed</)
     assert.equal(s.records().length, 1, 'Never sent again')
   }
@@ -1786,8 +1793,9 @@ test('a stale answer that landed late and can\'t be written down is found again'
   const h = await host(s)
   const land = await sentThenOutrun(s, h, asked, 'Approve')
   land()
-  await unwritable(s, () => h.port.sitting.resume())
-  assert.equal(h.read().sitting[asked.id].state, 'stale')
+  await unwritable(s, h.settle)
+  // The journal shows it, so it isn't called not recorded, nor recorded before that is written down.
+  assert.equal(h.read().sitting[asked.id].state, 'unknown')
   await h.settle()
   assert.equal(h.read().sitting[asked.id].state, 'recorded')
   assert.equal(s.records().length, 1)
@@ -1795,10 +1803,548 @@ test('a stale answer that landed late and can\'t be written down is found again'
 
 test('a first press that can\'t be written down is refused, and leaves nothing sending', async () => {
   const s = setup(), h = await host(s)
-  await unwritable(s, () => assert.rejects(async () => h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })))
+  await unwritable(s, async () => assert.equal(await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' }), 'not-saved'))
   assert.equal(h.read().sitting[s.open.id], undefined)
   await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
   await h.settle()
   assert.equal(h.read().sitting[s.open.id].state, 'recorded')
   assert.equal(s.records().length, 1)
+})
+
+// Runs `fn` while any write of the pending answers that `when` picks fails, as on a full disk.
+async function failing(when, fn) {
+  const files = require('../private-files.cjs'), write = files.writeJson
+  let failed = 0
+  files.writeJson = (file, value) => {
+    if (file.endsWith('pending.json') && when(value.actions)) { failed++; throw Object.assign(new Error('full'), { code: 'ENOSPC' }) }
+    return write(file, value)
+  }
+  try { await fn() } finally { files.writeJson = write }
+  assert(failed > 0, 'A write failed')
+  return failed
+}
+const landedAs = state => actions => actions.some(a => a.state === state)
+
+test('an outcome that couldn\'t be written down is shown, and written on a later poll', async () => {
+  for (const [mode, state, request] of [
+    ['refuse', 'refused', s => ({ action: 'answer', target: s.open.id, answer: 'Marlotte' })],
+    ['superseded', 'stale', s => ({ action: 'answer', target: s.open.id, answer: 'Marlotte' })],
+    ['refuse-accepted', 'stale', s => ({ action: 'return', target: s.assigned.id, reason: 'Tests are missing.' })],
+    ['record-down', 'held', s => ({ action: 'answer', target: s.open.id, answer: 'Marlotte' })],
+    ['lost', 'unknown', s => ({ action: 'answer', target: s.open.id, answer: 'Marlotte' })],
+  ]) {
+    const s = setup(), h = await host(s), r = request(s), said = () => pages(h.read())
+    s.mode(mode)
+    await failing(landedAs(state), async () => {
+      await h.act(r)
+      await h.port.sitting.idle()
+      assert.equal(h.read().sitting[r.target].state, state)
+      assert.equal(s.pending().actions[0].state, 'sending')
+      if (['refused', 'stale'].includes(state)) assert.match(said(), /<strong>Not recorded\.<\/strong>/, mode)
+    })
+    // The Engine isn't needed to write it down.
+    s.mode('down')
+    await h.settle()
+    assert.equal(s.pending().actions[0].state, state, mode)
+    assert.equal(s.records().length, 1)
+  }
+})
+
+test('an answer refused, but not written down before the app stopped, is never sent again without a press', async () => {
+  for (const request of [
+    s => ({ action: 'answer', target: s.asked.id, answer: 'Wait for review' }),
+    s => ({ action: 'accept', target: s.assigned.id, judgment: 'Meets the brief.' }),
+    s => ({ action: 'return', target: s.assigned.id, reason: 'Tests are missing.' }),
+  ]) {
+    const s = setup(), h = await host(s), r = request(s)
+    s.mode('refuse')
+    await failing(landedAs('refused'), async () => {
+      await h.act(r)
+      await h.port.sitting.idle()
+      await h.port.close()
+    })
+    // Opened with the Engine away, then again: what is known of it is kept.
+    s.mode('down')
+    const away = await host(s)
+    await away.settle()
+    await away.port.close()
+    assert.equal(s.pending().actions[0].state, 'sending')
+    s.mode('')
+    const again = await host(s)
+    for (let i = 0; i < 3; i++) await again.settle()
+    nothing(s)
+    assert.equal(s.records().length, 1)
+    const html = pages(again.read())
+    assert.match(html, /<strong>Not recorded\.<\/strong> Marlotte closed before this finished\. Try again if you still mean it\./)
+    assert.match(html, new RegExp(`data-sitting="${r.target}"`), 'It can be given again')
+    if (r.action === 'answer') assert.match(html, /value="Wait for review" data-draft checked/)
+    await again.act(r)
+    await again.settle()
+    assert.equal(again.read().sitting[r.target].state, 'recorded')
+    assert.equal(new Set(s.records().map(x => x.key)).size, 1, 'The same words go under the same key')
+    assert.equal(JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8')).recorded.length, 1)
+  }
+})
+
+test('an answer cut off by a stop that lands late is found before a new one goes', async () => {
+  const s = setup(), h = await host(s)
+  s.mode('refuse')
+  await failing(landedAs('refused'), async () => {
+    await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
+    await h.port.sitting.idle()
+    await h.port.close()
+  })
+  s.mode('')
+  const again = await host(s)
+  await again.settle()
+  const key = s.records()[0].key
+  edit(s, (data, all) => {
+    const late = { ...e('build-marlotte', 'decision', { question: 'Which name for the home?', status: 'resolved', resolution: 'Marlotte', source: sitting.SOURCE }, { supersedes: s.open.id }), key, caller: 'person:owner' }
+    data.recorded.push(late)
+    all.push(late)
+  })
+  await again.act({ action: 'answer', target: s.open.id, answer: 'Home' })
+  await again.settle()
+  assert.equal(s.records().length, 1, 'The new one was never sent')
+  assert.equal(again.read().sitting[s.open.id].reason, 'earlier_recorded')
+})
+
+test('a first press whose write failed after it reached the disk isn\'t there after a restart', async () => {
+  const s = setup(), h = await host(s), sync = fs.fsyncSync
+  fs.fsyncSync = fd => { if (fs.fstatSync(fd).isDirectory()) throw new Error('io'); return sync(fd) }
+  try { assert.equal(await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' }), 'not-saved') } finally { fs.fsyncSync = sync }
+  await h.port.close()
+  const again = await host(s)
+  await again.settle()
+  assert.equal(s.records().length, 0)
+})
+
+test('switching Voyage succeeds while a stale answer is read back', async () => {
+  for (let i = 0; i < 4; i++) {
+    const s = setup(), asked = approval(s), h = await host(s)
+    replan(s)
+    h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
+    assert.equal(await h.handlers['journal-choose'](null, 'second-voyage'), true)
+    assert.equal(h.read().voyage.slug, 'second-voyage')
+    await h.port.sitting.idle()
+  }
+})
+
+test('a stale answer found recorded that can\'t be written down is retried only on a poll', async () => {
+  const s = setup(), asked = approval(s), h = await host(s)
+  await sentThenOutrun(s, h, asked, 'Approve')
+  restore(s)
+  await h.settle()
+  const land = await sentThenOutrun(s, h, asked, 'Wait')
+  assert.equal(s.pending().actions.filter(a => a.target === asked.id && a.state === 'stale').length, 2)
+  land()
+  const lists = () => s.calls().filter(c => c.op === 'voyage.list').length
+  await failing(landedAs('recorded'), async () => {
+    const before = lists()
+    await h.port.refresh()
+    await new Promise(r => setTimeout(r, 1500))
+    assert(lists() - before <= 2, `${lists() - before} refreshes from one poll`)
+  })
+  await h.settle()
+  assert.equal(h.read().sitting[asked.id].state, 'recorded')
+})
+
+test('a new answer beaten by the earlier one is retried only on a poll when that can\'t be written down', async () => {
+  const s = setup(), asked = approval(s), h = await host(s)
+  const land = await sentThenOutrun(s, h, asked, 'Approve')
+  restore(s)
+  await h.settle()
+  land()
+  const lists = () => s.calls().filter(c => c.op === 'voyage.list').length
+  await failing(actions => actions.some(a => a.reason === 'earlier_recorded'), async () => {
+    const before = lists()
+    await h.act({ action: 'answer', target: asked.id, answer: 'Wait' })
+    await new Promise(r => setTimeout(r, 1500))
+    assert(lists() - before <= 2, `${lists() - before} refreshes from one press`)
+  })
+  await h.settle()
+  assert.equal(s.records().length, 1)
+  assert.equal(h.read().sitting[asked.id].reason, 'earlier_recorded')
+})
+
+test('accept and send back say when they can\'t be written down, and nothing is sent', async () => {
+  for (const request of [{ action: 'accept', judgment: 'Meets the brief.' }, { action: 'return', reason: 'Tests are missing.' }]) {
+    const s = setup(), h = await host(s)
+    await unwritable(s, async () => assert.equal(await h.act({ ...request, target: s.assigned.id }), 'not-saved'))
+    await h.settle()
+    assert.equal(s.records().length, 0)
+    // Any other failure isn't blamed on the disk.
+    await assert.rejects(async () => h.act({ ...request, target: 've_nowhere' }))
+  }
+})
+
+test('an answer that will be retried says whether the save or the check failed', async () => {
+  const save = /<strong>Not recorded yet\.<\/strong> This Mac couldn’t save your answer\. Marlotte will try again\./
+  const checked = /<strong>Not recorded yet\.<\/strong> Couldn’t check that it’s still open\. It will be tried again\./
+  const s = setup(), h = await host(s)
+  await failing(actions => actions.some(a => a.tried), async () => {
+    await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
+    await h.settle()
+    assert.match(card(h, s.open.id), save)
+    assert.doesNotMatch(card(h, s.open.id), /Couldn’t check|data-asserted/)
+    assert.match(journalHTML(h.read()), /Not recorded yet/)
+    assert.equal(s.records().length, 0)
+  })
+  await h.port.close()
+  // Opened again while the Engine is away, then back: sent once.
+  s.mode('down')
+  const again = await host(s)
+  s.mode('')
+  await again.settle()
+  assert.equal(again.read().sitting[s.open.id].state, 'recorded')
+  assert.equal(again.read().sitting[s.open.id].reason, undefined)
+  assert.equal(s.records().length, 1)
+  // A file from before the reason was kept still reads, as a check that failed.
+  const v = again.read()
+  assert.match(sittingHTML({ ...v, sitting: { [s.asked.id]: { state: 'unchecked', kind: 'decision', said: 'Merge' } } }, s.asked.id), checked)
+})
+
+test('an answer overtaken by an earlier one or a plan says so also when that can\'t be written down', async () => {
+  const s = setup(), asked = approval(s), h = await host(s)
+  const land = await sentThenOutrun(s, h, asked, 'Approve')
+  restore(s)
+  await h.settle()
+  land()
+  await failing(actions => actions.some(a => a.reason === 'earlier_recorded'), async () => {
+    await h.act({ action: 'answer', target: asked.id, answer: 'Wait' })
+    await h.port.sitting.idle()
+    assert.equal(h.read().sitting[asked.id].reason, 'earlier_recorded')
+    assert.match(card(h, asked.id), /Your earlier answer was recorded/)
+    assert.doesNotMatch(card(h, asked.id), /try again|tried again/)
+  })
+  const t = setup(), other = approval(t), g = await host(t)
+  replan(t)
+  await failing(landedAs('stale'), async () => {
+    await g.act({ action: 'answer', target: other.id, answer: 'Approve' })
+    await g.port.sitting.idle()
+    assert.equal(g.read().sitting[other.id].state, 'stale')
+    assert.match(card(g, other.id), /before your answer was recorded\./)
+  })
+  await g.settle()
+  assert.equal(t.pending().actions[0].state, 'stale')
+  assert.equal(t.records().length, 0)
+})
+
+test('the overview line of an answer whose question is gone opens its card', async () => {
+  const s = setup(), asked = approval(s), h = await host(s)
+  const land = await sentThenOutrun(s, h, asked, 'Approve')
+  restore(s)
+  await h.settle()
+  land()
+  await h.act({ action: 'answer', target: asked.id, answer: 'Wait' })
+  await h.settle()
+  const v = h.read()
+  assert.equal(v.decisions.some(d => d.entry === asked.id), false)
+  assert.match(journalHTML(v), new RegExp(`<button type="button" id="open-${asked.id}" data-open-sitting="${asked.id}">Approve this plan\\?</button> <span>· Earlier answer recorded</span></li>`))
+  assert.match(sittingHTML(v, asked.id), /“Approve”[\s\S]*“Wait”/)
+})
+
+// Presses `r`, whose send ends unknown to this Mac as the app stops. Gives back what lands its record late.
+async function cutOff(s, r) {
+  const h = await host(s)
+  s.mode('refuse')
+  await failing(landedAs('refused'), async () => {
+    await h.act(r)
+    await h.port.sitting.idle()
+    await h.port.close()
+  })
+  s.mode('')
+  const { key, input } = s.records().at(-1)
+  return () => edit(s, (data, all) => {
+    const { voyage, kind, body, ...extra } = input
+    const late = { ...e(voyage, kind, body, extra), seq: 900, key, caller: 'person:owner' }
+    data.recorded.push(late)
+    all.push(late)
+    const brief = data.briefs[voyage]
+    if (kind === 'decision') brief.decisions = brief.decisions.filter(d => d.entry !== extra.supersedes)
+  })
+}
+const reopen = async s => { const h = await host(s); await h.settle(); return h }
+const recordedIn = s => JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8')).recorded
+const presses = [
+  s => ({ action: 'answer', target: s.asked.id, answer: 'In my own words' }),
+  s => ({ action: 'accept', target: s.assigned.id, judgment: 'Meets the brief.' }),
+  s => ({ action: 'return', target: s.assigned.id, reason: 'Tests are missing.' }),
+]
+const reworded = r => ({ ...r, ...(r.answer ? { answer: 'Other words' } : r.judgment ? { judgment: 'Other words' } : { reason: 'Other words' }) })
+const wordsOf = r => r.answer ?? r.judgment ?? r.reason
+const closedBefore = /<strong>Not recorded\.<\/strong> Marlotte closed before this finished\. Try again if you still mean it\./
+
+test('a press said not to be saved is never sent by itself, even when it couldn\'t be taken back', async () => {
+  for (const request of presses) {
+    const s = setup(), h = await host(s), r = request(s)
+    const files = require('../private-files.cjs'), write = files.writeJson
+    let n = 0
+    files.writeJson = (file, value) => {
+      if (!file.endsWith('pending.json')) return write(file, value)
+      if (n++ === 0) write(file, value)
+      throw Object.assign(new Error('full'), { code: 'ENOSPC' })
+    }
+    try { assert.equal(await h.act(r), 'not-saved'); await h.port.close() } finally { files.writeJson = write }
+    assert.equal(s.pending().actions[0].state, 'sending', 'Left on disk')
+    const again = await reopen(s)
+    await again.settle()
+    assert.equal(s.records().length, 0)
+    assert.equal(again.read().sitting[r.target].said, wordsOf(r))
+    assert.match(pages(again.read()), closedBefore)
+    await again.act(r)
+    await again.settle()
+    assert.equal(again.read().sitting[r.target].state, 'recorded')
+    assert.equal(recordedIn(s).length, 1)
+  }
+})
+
+test('a press that couldn\'t be taken back is taken back on the next poll', async () => {
+  const s = setup(), h = await host(s)
+  const files = require('../private-files.cjs'), write = files.writeJson
+  let n = 0
+  files.writeJson = (file, value) => {
+    if (!file.endsWith('pending.json')) return write(file, value)
+    if (n++ === 0) write(file, value)
+    throw Object.assign(new Error('full'), { code: 'ENOSPC' })
+  }
+  try { assert.equal(await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' }), 'not-saved') } finally { files.writeJson = write }
+  assert.equal(s.pending().actions.length, 1)
+  await h.settle()
+  assert.deepEqual(s.pending().actions, [])
+})
+
+test('an interrupted or refused press keeps its words over any number of restarts', async () => {
+  for (const request of presses) for (const cut of [true, false]) {
+    const s = setup(), r = request(s)
+    if (cut) await cutOff(s, r)
+    else {
+      const h = await host(s)
+      s.mode('refuse')
+      await h.act(r)
+      await h.port.sitting.idle()
+      await h.port.close()
+      s.mode('')
+    }
+    for (let i = 0; i < 3; i++) {
+      const h = await reopen(s), p = h.read().sitting[r.target]
+      assert.deepEqual([p?.state, p?.said], ['refused', wordsOf(r)], 'Restart ' + i)
+      await h.port.close()
+    }
+    assert.equal(s.records().length, 1, 'Nothing was sent without a press')
+  }
+})
+
+test('a new press after several restarts still looks the earlier send up first', async () => {
+  for (const request of presses) for (const words of [r => r, reworded]) {
+    const s = setup(), r = request(s), land = await cutOff(s, r)
+    for (let i = 0; i < 2; i++) await (await reopen(s)).port.close()
+    const h = await reopen(s)
+    land()
+    await h.act(words(r))
+    await h.settle()
+    assert.equal(s.records().length, 1, 'The new one was never sent')
+    assert.equal(recordedIn(s).length, 1)
+    const p = h.read().sitting[r.target]
+    assert.deepEqual([p.state, p.reason], words === reworded ? ['stale', 'earlier_recorded'] : ['recorded', undefined])
+  }
+})
+
+test('what is kept over a restart goes once its question or handback is settled', async () => {
+  for (const request of presses) {
+    const s = setup(), r = request(s)
+    await cutOff(s, r)
+    const h = await reopen(s)
+    edit(s, (data, all) => {
+      if (r.action === 'answer') {
+        all.push(e('build-marlotte', 'decision', { question: 'x', status: 'resolved', resolution: 'Theirs' }, { supersedes: r.target, seq: 900 }))
+        data.briefs['build-marlotte'].decisions = data.briefs['build-marlotte'].decisions.filter(d => d.entry !== r.target)
+      } else all.push(e('build-marlotte', 'acceptance', { assignment: r.target, accepted_by: 'first-mate', judgment: 'Theirs' }, { seq: 900 }))
+    })
+    await h.settle()
+    const p = h.read().sitting[r.target]
+    assert.deepEqual([p.state, p.reason, p.said], ['stale', undefined, wordsOf(r)])
+    assert.match(pages(h.read()), r.action === 'answer' ? elsewhere : /already accepted or sent back/)
+    await h.port.close()
+    const last = await reopen(s)
+    assert.deepEqual(s.pending().actions, [])
+    assert.equal(last.read().sitting[r.target], undefined)
+  }
+})
+
+test('the same words pressed again as the cut-off send lands are recorded once', async () => {
+  for (const request of presses) {
+    const s = setup(), r = request(s), land = await cutOff(s, r), h = await reopen(s)
+    // It lands after the lookups, as the new send is written down.
+    const files = require('../private-files.cjs'), write = files.writeJson
+    let n = 0
+    files.writeJson = (file, value) => {
+      // The first write takes the press; the second comes right before the send.
+      if (file.endsWith('pending.json') && landedAs('sending')(value.actions) && ++n === 2) land()
+      return write(file, value)
+    }
+    try { await h.act(r); await h.port.sitting.idle() } finally { files.writeJson = write }
+    assert(n >= 2)
+    await h.settle()
+    assert.equal(recordedIn(s).length, 1)
+    assert.equal(new Set(s.records().map(x => x.key)).size, 1)
+    assert.equal(h.read().sitting[r.target].state, 'recorded')
+  }
+})
+
+test('a send that lands after its ten lookups is shown as recorded, never beside Not recorded', async () => {
+  for (const request of presses) {
+    const s = setup(), r = request(s), land = await cutOff(s, r), h = await reopen(s)
+    for (let i = 0; i < 12; i++) await h.port.sitting.resume()
+    const before = lookups(s).length
+    await h.port.sitting.resume()
+    assert.equal(lookups(s).length, before, 'No longer looked up')
+    land()
+    // Until its key is looked up again, nothing says it wasn't recorded.
+    await h.port.refresh()
+    assert.doesNotMatch(pages(h.read()), /Not recorded/)
+    await h.settle()
+    assert.equal(h.read().sitting[r.target].state, 'recorded')
+    assert.doesNotMatch(pages(h.read()), /Not recorded/)
+    assert.equal(s.records().length, 1)
+  }
+  const s = setup(), asked = approval(s), h = await host(s)
+  const land = await sentThenOutrun(s, h, asked, 'Approve')
+  for (let i = 0; i < 12; i++) await h.port.sitting.resume()
+  land()
+  await h.settle()
+  assert.equal(h.read().sitting[asked.id].state, 'recorded')
+})
+
+test('an earlier cut-off press doesn\'t come back once a later one was recorded', async () => {
+  for (const request of presses) {
+    const s = setup(), r = request(s)
+    await cutOff(s, r)
+    const h = await reopen(s)
+    await h.act(reworded(r))
+    await h.settle()
+    assert.equal(h.read().sitting[r.target].state, 'recorded')
+    await h.port.close()
+    const again = await host(s)
+    assert.equal(again.read().sitting[r.target], undefined)
+    assert.deepEqual(s.pending().actions, [])
+  }
+})
+
+// What a window is left showing: it reads the journal only when it is told the journal changed.
+function redrawn(h) {
+  const push = h.changes.push.bind(h.changes)
+  let view = h.read()
+  h.changes.push = name => {
+    if (name === 'voyage-changed') setImmediate(() => { view = h.read() })
+    return push(name)
+  }
+  return () => new Promise(done => setImmediate(() => done(view)))
+}
+const newer = s => edit(s, data => { data.briefs['build-marlotte'].voyage.through += 1 })
+const unlisted = (s, target) => edit(s, (data, all) => {
+  data.briefs['build-marlotte'].decisions = data.briefs['build-marlotte'].decisions.filter(d => d.entry !== target)
+  data.briefs['build-marlotte'].voyage.through += 1
+  all.push(e('build-marlotte', 'note', { text: 'Another entry' }, { seq: 940 }))
+})
+
+test('a window doesn\'t stay on Checking once the check is done', async () => {
+  const checking = /Checking whether it was recorded/
+  // A lost reply, a new plan, then someone else's answer.
+  {
+    const s = setup(), asked = approval(s), h = await host(s)
+    await sentThenOutrun(s, h, asked, 'Approve')
+    const seen = redrawn(h)
+    edit(s, (_, all) => all.push(e('build-marlotte', 'decision', { question: 'x', status: 'resolved', resolution: 'Theirs' }, { supersedes: asked.id, seq: 900 })))
+    unlisted(s, asked.id)
+    for (let i = 0; i < 14; i++) await h.settle()
+    const left = await seen()
+    assert.equal(left.sitting[asked.id].state, 'stale')
+    assert.doesNotMatch(pages(left), checking)
+  }
+  // Cut off by a stop, and the brief leaves the open question out. The journal may be too long to read whole.
+  for (const mode of ['', 'long']) {
+    const s = setup(), r = presses[0](s)
+    await cutOff(s, r)
+    const h = await reopen(s), seen = redrawn(h)
+    s.mode(mode)
+    unlisted(s, r.target)
+    for (let i = 0; i < 14; i++) await h.settle()
+    const left = await seen()
+    assert.equal(left.sitting[r.target].state, 'refused', mode)
+    assert.doesNotMatch(pages(left), checking)
+    assert.match(sittingHTML(left, r.target), closedBefore)
+    assert.equal(s.records().length, 1)
+  }
+})
+
+test('an accept that lands after a newer handback and its lookups is shown as recorded', async () => {
+  for (const cut of [true, false]) for (const polls of [2, 14]) {
+    const s = setup(), r = { action: 'accept', target: s.assigned.id, judgment: 'Good.' }
+    let h, land
+    if (cut) { land = await cutOff(s, r); h = await reopen(s) }
+    else {
+      h = await host(s)
+      s.mode('lost')
+      await h.act(r)
+      await h.port.sitting.idle()
+      let gone, entry
+      edit(s, (data, all) => {
+        gone = data.recorded.splice(0)
+        const i = all.findIndex(x => x.kind === 'acceptance' && x.body.assignment === r.target)
+        if (i >= 0) [entry] = all.splice(i, 1)
+      })
+      s.mode('')
+      land = () => edit(s, (data, all) => { data.recorded.push(...gone); if (entry) all.push({ ...entry, seq: 950 }) })
+    }
+    edit(s, (data, all) => {
+      all.push({ ...all.filter(x => x.kind === 'handback' && x.body.assignment === r.target).at(-1), id: 've_hb2', seq: 930 })
+      for (const a of data.briefs['build-marlotte'].assignments) if (a.entry === r.target && a.handback) a.handback.entry = 've_hb2'
+    })
+    newer(s)
+    for (let i = 0; i < polls; i++) await h.settle()
+    assert.notEqual(h.read().sitting[r.target].state, 'recorded')
+    const seen = redrawn(h)
+    land()
+    newer(s)
+    for (let i = 0; i < 4; i++) await h.settle()
+    const left = await seen()
+    assert.equal(left.sitting[r.target].state, 'recorded', `cut ${cut}, ${polls} polls`)
+    assert.doesNotMatch(pages(left), /Not recorded/)
+    assert.equal(s.records().length, 1)
+  }
+})
+
+test('a refused answer beaten by the owner\'s own earlier one says so', async () => {
+  const s = setup(), r = presses[0](s), land = await cutOff(s, r), h = await reopen(s)
+  s.mode('refuse')
+  await h.act(reworded(r))
+  await h.port.sitting.idle()
+  s.mode('')
+  land()
+  for (let i = 0; i < 3; i++) await h.settle()
+  const p = h.read().sitting[r.target]
+  assert.deepEqual([p.state, p.reason], ['stale', 'earlier_recorded'])
+  assert.doesNotMatch(card(h, r.target), elsewhere)
+})
+
+test('while the connection is lost, an answer still in doubt says when it will be checked', async () => {
+  const s = setup()
+  const h = await host(s)
+  s.mode('lost')
+  await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
+  await h.port.sitting.idle()
+  assert.match(pages(h.read()), /<strong>Checking whether it was recorded…<\/strong>/)
+  s.mode('down')
+  await h.port.refresh()
+  await h.port.sitting.idle()
+  const v = h.read()
+  assert.equal(v.lost, 'unreachable')
+  assert.match(sittingHTML(v, s.open.id), /<strong>Not confirmed yet\.<\/strong> Marlotte will check when the connection is back\.<\/p>/)
+  assert.match(journalHTML(v), /<span>· Not confirmed yet<\/span>/)
+  assert.doesNotMatch(pages(v) + sittingHTML(v, s.open.id) + sittingName(v), /Checking whether|Recording|recording your/)
+  s.mode('')
+  await h.settle()
+  assert.equal(h.read().sitting[s.open.id].state, 'recorded')
+  assert.equal(s.records().length, 1, 'Looked up, not sent again')
 })
