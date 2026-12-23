@@ -2295,7 +2295,7 @@ if (require.main === module) (async () => {
       check(at + 'its place is the Ship, then its name', await page.locator('header .current').evaluate(x => x.textContent.trim()) === 'Harbour orientation' && await page.locator('header [data-crumb]').isHidden())
       check(at + 'one row in the sidebar is marked, the Mission', JSON.stringify(await page.locator('nav [aria-current]').evaluateAll(x => x.map(y => y.id))) === '["rail-mission-orientation"]',
         await page.locator('nav [aria-current]').evaluateAll(x => x.map(y => y.id)))
-      check(at + 'it opens on a scene', await pane.locator('> [data-life=voyage] svg').count() > 3)
+      check(at + 'it opens on its own place', await pane.locator('> [data-life=mission] svg').count() > 3)
       const row = slug => pane.locator('#group-voyage-' + slug), said = slug => row(slug).evaluate(x => [...x.querySelectorAll('strong,[data-voyage-state],[data-home-report]')].map(y => y.textContent.replace(/\s+/g, ' ').trim()))
       const cards = JSON.stringify([await said('map-routes'), await said('sign-berths'), await said('brief-crew'), await said('old-map')])
       check(at + 'each Voyage says how it stands and only what its report holds', cards === JSON.stringify([['Map the routes', 'Running', '1 running · 2 of 5 steps reported done'],

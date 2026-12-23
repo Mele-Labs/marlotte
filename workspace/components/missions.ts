@@ -1,6 +1,6 @@
 import { escape as e, icon } from '../design/ui'
 import { diamond, freshRead, journalStatus, missionName, voyageCard, type JournalView, type Listed } from './journal'
-import { emptyPlace, voyageArt } from './life'
+import { emptyPlace, missionScene } from './life'
 
 // Missions in the rail: the Voyages the Engine already lists, grouped by the
 // scope it recorded on each. The Engine keeps no Mission record yet, so a Mission here is
@@ -56,7 +56,7 @@ export function missionHTML(v: JournalView | null, id: string): string {
   const actionable = v?.state === 'ready' && !!v.sitting && freshRead(v)
   const title = all ? agreed(all, 'missionTitle') : '', goal = all ? agreed(all, 'missionGoal') : ''
   return `<section class="journey" data-journal="mission" tabindex="-1" aria-labelledby="mission-title">
-    ${voyageArt({ slug: 'mission:' + id })}
+    ${missionScene({ slug: id, voyages: all?.map(v => v.slug) ?? [] })}
     <h1 id="mission-title" tabindex="-1">${e(title || missionName(id))}</h1>
     ${goal ? `<p class="voyage-goal" data-mission-goal>${e(goal)}</p>` : ''}
     ${known ? '' : `<p role="status">${journalStatus(v)}</p>`}

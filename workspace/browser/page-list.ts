@@ -75,7 +75,7 @@ export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore
         li.setAttribute('aria-describedby', 'rail-pages')
         li.dataset.railPage = ''
         if (r.draft) li.dataset.draft = r.draft
-        else li.dataset.page = r.page
+        if (r.page) li.dataset.page = r.page
         li.onclick = () => void openRow(pages, r)
         rows.set(id, li)
       }
