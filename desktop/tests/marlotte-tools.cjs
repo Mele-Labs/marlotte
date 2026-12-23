@@ -125,33 +125,29 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.equal(planned.revision, 3)
   await me.says('Write the message', 2000)
 
-  // The quiz: asked by First mate, answered by the owner's own presses, read back by First mate.
-  await fm.refused('quiz_answers', { voyage }, /no quiz/)
-  const questions = [{ question: 'Who should get a reminder?', why: 'It decides the settings page.', reason: 'Most people forget.', choices: [{ choice: 'Everyone with a class', recommended: true }, { choice: 'Only people who ask' }] },
-    { question: 'How should it arrive?', choices: [{ choice: 'On the lock screen' }, { choice: 'By email' }] }]
-  const asked = await fm.use('quiz_ask', { voyage, questions })
-  assert.equal((await fm.use('quiz_ask', { voyage, questions })).quiz, asked.quiz)
+  // The quiz: asked by First mate as decisions that wait on the owner, answered by the owner's own presses, read back by First mate.
+  await fm.refused('quiz_answers', { voyage }, /asked nothing/)
+  const questions = [{ question: 'Who should get a reminder?', recommended: 'Everyone with a class', choices: ['Everyone with a class', 'Only people who ask'] },
+    { question: 'How should it arrive?', choices: ['On the lock screen', 'By email'] }]
+  assert.deepEqual((await fm.use('quiz_ask', { voyage, questions })).asked, questions.map(q => q.question))
+  assert.deepEqual(await fm.use('quiz_ask', { voyage, questions }), { voyage, asked: [], already_waiting: 2 })
   assert.equal((await fm.use('quiz_answers', { voyage })).done, false)
-  const opener = await me.evaluate(`(() => { const e = [...document.querySelectorAll('main button')].find(b => /quiz/i.test(b.textContent + Object.keys(b.dataset).join()) && b.getClientRects().length); if (e) e.id = 'test-quiz'; return e?.outerHTML ?? null })()`)
-  assert.ok(opener, 'the quiz is offered on the Voyage')
+  await me.says('Who should get a reminder?', 2000)
   await me.shot('2-asked')
-  await me.click('#test-quiz')
-  await me.says('Who should get a reminder?')
-  await me.shot('3-quiz')
-  for (const question of questions) {
-    await me.says(question.question)
-    await me.evaluate(`[...document.querySelectorAll('[data-quiz] label, [data-quiz-form] label')].find(l => l.textContent.includes(${JSON.stringify(question.choices[0].choice)})).click()`)
-    await me.click('button[data-quiz-press]:not([data-quiz-skip])')
+  await me.evaluate(`document.querySelector('nav [data-view=sitting]').click()`)
+  for (const [i, { question, choices }] of questions.entries()) {
+    const id = (await entries(voyage)).find(x => x.body.question === question).id
+    await me.evaluate(`document.querySelector('[data-sitting-list] button[data-entry="${id}"], [data-sitting-list] button[data-open-sitting="${id}"], [data-sitting-list] [data-choose="${id}"]')?.click()`)
+    await me.until(`document.querySelector('form[data-answer="${id}"]')`, 'the form for ' + question)
+    await me.evaluate(`[...document.querySelectorAll('form[data-answer="${id}"] label')].find(l => l.textContent.includes(${JSON.stringify(choices[0])})).click()`)
+    if (!i) await me.shot('3-quiz')
+    await me.click(`button[data-sitting="${id}"][data-sitting-action=answer]`)
+    for (const end = Date.now() + 10_000; !(await entries(voyage)).some(x => x.supersedes === id);) { assert.ok(Date.now() < end, 'answer recorded: ' + question); await wait(100) }
   }
-  // First mate hears the answers as the owner's next message, and can read them again.
-  await me.until(`window.offlineVoyage.crew.read().then(v => v.roles.find(r => r.name === 'first-mate').thread.some(i => i.kind === 'you' && i.text.includes('Everyone with a class')))`, 'the answers in the conversation')
   const answers = await fm.use('quiz_answers', { voyage })
   assert.equal(answers.done, true)
-  assert.deepEqual(answers.answers.map(a => a.answer), ['Everyone with a class', 'On the lock screen'])
+  assert.deepEqual(answers.answers.map(a => [a.answer, a.by]), [['Everyone with a class', 'person:owner'], ['On the lock screen', 'person:owner']])
   await me.shot('4-answered')
-  let after
-  for (let i = 0; i < 40; i++) { after = await fm.use('voyage_read', { voyage }); if (after.decided.length === 2) break; await wait(250) }
-  assert.deepEqual(after.decided.map(d => d.by), ['person:owner', 'person:owner'])
 
   // A result goes to the owner; a step someone else holds is not First mate's to report.
   await fm.use('voyage_report', { voyage, step: 's1', result: 'Reminders arrive on the lock screen.', checked: ['Both answers agree.'] })
@@ -171,16 +167,17 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await fm.refused('voyage_plan', { voyage, steps: [{ title: 'A', needs: ['s7'] }] }, /No step has the id s7/)
   await fm.refused('voyage_brief', { voyage, brief: 'x'.repeat(5000) }, /4096/)
   await fm.refused('voyage_read', { voyage: 'nowhere' }, /nowhere/)
-  await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Same?', choices: [{ choice: 'Yes' }, { choice: 'yes' }] }] }, /can’t be shown/)
+  await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Same?', choices: ['Yes', 'yes'] }] }, /are the same/)
+  await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Which?', recommended: 'C', choices: ['A', 'B'] }] }, /isn’t one of its choices/)
   assert.equal((await fm.rpc('tools/call', { name: 'pages', arguments: {} })).error.code, -32602)
   const all = await entries(voyage)
   assert.equal(all.length, count)
   // Every act of a tool is First mate's, and only the owner's own answers are the owner's.
   assert.deepEqual(new Set(all.filter(x => x.kind !== 'decision').map(x => x.caller)), new Set(['agent:first-mate@marlotte']))
-  assert.deepEqual(new Set(all.filter(x => x.kind === 'decision').map(x => x.caller)), new Set(['person:owner']))
+  assert.deepEqual(new Set(all.filter(x => x.kind === 'decision').map(x => x.body.status + ' ' + x.caller)), new Set(['requested agent:first-mate@marlotte', 'resolved person:owner']))
 
-  // What First mate may do with Pages today, asked of the Engine itself.
-  for (const [op, input] of [['pages.list', { ship: 'marlotte' }], ['pages.save', { ship: 'marlotte', change: { kind: 'create', title: 'Notes', paragraphs: ['One'] } }]]) {
+  // What First mate may do with Pages and reports today, asked of the Engine itself.
+  for (const [op, input] of [['pages.list', { ship: 'marlotte' }], ['pages.save', { ship: 'marlotte', change: { kind: 'create', title: 'Notes', paragraphs: ['One'] } }], ['reports.list', {}], ['reports.show', { report: 1 }]]) {
     const said = require('node:child_process').spawnSync(journal.cli, ['--json', 'call', op, '--op-version', '1', '--binding', path.join(home, 'bindings', token), '--idempotency-key', 'pages-1', '--input', JSON.stringify(input)], { env, encoding: 'utf8' })
     assert.equal(JSON.parse(said.stdout).error.code, 'forbidden', op)
   }
@@ -190,13 +187,13 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   const both = await fm.use('voyage_read', { voyage })
   assert.deepEqual([both.title, both.plan.steps[1].status], ['Class reminders', 'running'])
 
-  // With the app closed, Voyages still work and the quiz says why it can't.
+  // With the app closed, every tool still works: none of them needs the window.
   await me.until(`window.offlineVoyage.crew.read().then(v => v.roles.find(r => r.name === 'first-mate').status === 'idle')`)
   me.run('quit').catch(() => {})
   await gone(app)
-  await fm.refused('quiz_answers', { voyage }, /has to be open/)
-  // The session's role ended with it, and a tool never becomes someone else.
-  await fm.refused('voyage_step', { voyage, step: 's1', state: 'held' }, /./)
+  assert.equal((await fm.use('quiz_answers', { voyage })).done, true)
+  await fm.use('voyage_step', { voyage, step: 's1', state: 'held' })
+  assert.equal((await entries(voyage)).at(-1).caller, 'agent:first-mate@marlotte')
   assert.equal(server.exitCode, null)
   server.stdin.end()
   await gone(server)

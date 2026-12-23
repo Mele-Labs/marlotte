@@ -44,6 +44,8 @@ UNCHECKED = {"marlotte-delivery"}
 WRITES = re.compile(r"\b(?:writeJson|writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|writeSync)\(|\bDatabaseSync\b|\blocalStorage\b|\bindexedDB\b")
 APP_WRITES = {
     "desktop/pages-main.cjs": (1, "a Page draft the Engine has not accepted yet"),
+    "desktop/tools-main.cjs": (1, "answers the nudge below; deleted once read"),
+    "desktop/tools-server.cjs": (1, "tells the open window to show a change the Engine already holds; deleted once answered"),
     "desktop/private-files.cjs": (3, "the shared helper itself"),
     "desktop/development-bundle.mjs": (1, "builds the app"),
     "desktop/package.mjs": (2, "builds the app"),

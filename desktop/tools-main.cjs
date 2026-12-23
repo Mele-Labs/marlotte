@@ -1,7 +1,7 @@
 'use strict'
 // The app's half of Marlotte's tools (tools-server.cjs): the entry a session loads them from, and
-// the answers only the open app has. A request is a file in a private folder and so is its answer:
-// no listener, and nothing outside this Mac user's own files. Nothing here writes to the Engine.
+// what a tool may ask of the open window: today, to show a change at once. No record passes this way; those
+// go through the Engine. A request is a file in a private folder and so is its answer, so there is no listener.
 const fs = require('node:fs')
 const { join } = require('node:path')
 const { writeJson } = require('./private-files.cjs')
@@ -23,17 +23,6 @@ function serve(journal, voyage) {
   for (const name of fs.readdirSync(folder)) fs.rmSync(join(folder, name), { force: true })
   const ops = {
     changed: () => voyage.refresh().then(() => ({})),
-    'quiz.ask'({ voyage: slug, questions }) {
-      // The same questions asked again are the same quiz, so a retry never shows two.
-      const quiz = voyage.quiz.offer(slug, { questions }, 'tool')
-      if (!quiz) throw Error('This quiz can’t be shown. Keep a question to 300 bytes and a choice to 160, with no two choices the same.')
-      return { quiz }
-    },
-    'quiz.answers'({ voyage: slug }) {
-      const said = voyage.quiz.answers(slug)
-      if (!said) throw Error('There is no quiz on this Voyage. Use quiz_ask first.')
-      return said
-    },
   }
   const taken = new Set()
   async function look() {

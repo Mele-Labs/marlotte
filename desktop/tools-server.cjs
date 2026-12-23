@@ -2,9 +2,9 @@
 // Marlotte's own tools for the Claude Code session that holds a crew role: an MCP server over stdio
 // that the session starts from the entry tools-main.cjs writes.
 //
-// Voyages go straight to the Engine through its CLI under the role's own binding, so the Engine
-// records each act as that role's. There is no other identity here: with no binding a call fails.
-// What only the open app holds, the quiz, is asked of it through a private folder (tools-main.cjs).
+// Everything shared is read and written through the Engine's CLI under the role's own binding, so the
+// Engine records each act as that role's. There is no other identity here: with no binding a call fails.
+// The open window is only told that something changed, through a private folder (tools-main.cjs).
 const fs = require('node:fs')
 const { join } = require('node:path')
 const { execFile } = require('node:child_process')
@@ -47,9 +47,10 @@ async function list() { return (await run('voyage.list', {})).result.voyages }
 // A Voyage as its journal stands: what nothing has replaced.
 async function read(voyage) {
   const all = []
-  let after, me
+  let after, me, caller
   do {
     const reply = await run('voyage.entries', { voyage, limit: 500, ...(after === undefined ? {} : { after }) })
+    caller = `${reply.receipt.caller.kind}:${reply.receipt.caller.id}`
     me = reply.receipt.caller.id.split('@')[0]
     all.push(...reply.result.entries)
     after = reply.result.next_after
@@ -58,7 +59,7 @@ async function read(voyage) {
   const live = all.filter(x => !replaced.has(x.id)), of = kind => live.filter(x => x.kind === kind)
   const about = of('voyage').at(-1)
   if (!about) throw new Said(`There is no Voyage ${voyage}. Use voyages to see them.`)
-  return { voyage, me, of, about, plan: of('plan').reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined),
+  return { voyage, all, caller, me, of, about, plan: of('plan').reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined),
     scope: all.find(x => x.kind === 'voyage').body.scope ?? 'ship' }
 }
 const mission = scope => scope.startsWith('mission:') ? scope.slice(8) : undefined
@@ -89,8 +90,7 @@ function outline(steps, was = []) {
   return made
 }
 
-// The open app answers through the folder. It is told of a change so that it shows at once; closed,
-// it reads the same record when it opens.
+// Tells the open window of a change so that it shows at once. Closed, it reads the same record when it opens.
 async function app(request, wait = 10_000) {
   const id = randomUUID(), file = join(FOLDER, id), forget = () => { for (const end of ['.ask', '.said', '.tmp']) fs.rmSync(file + end, { force: true }) }
   try {
@@ -196,17 +196,41 @@ const tools = [
       catch (error) { throw changed(error) }
       return { voyage, recorded: true }
     } },
-  { name: 'quiz_ask', input: O({ voyage: VOYAGE, questions: { ...L(O({ question: S('One short question.'), why: S('What the answer changes.'),
-    choices: { ...L(O({ choice: S('A few words.'), about: S('What it means for them.'), recommended: { type: 'boolean' } }, ['choice'])), minItems: 2, maxItems: 6 },
-    reason: S('Why you recommend it.'), several: { type: 'boolean', description: 'More than one can be picked.' } }, ['question', 'choices'])), minItems: 1, maxItems: 5 } }, ['voyage', 'questions']),
-    description: 'Put a short quiz to the owner on a Voyage, before you plan. Ask only what would change the plan and isn’t already decided there. If nothing would, don’t ask. They can also answer in their own words or skip. Then end your turn: their answers come to you as their next message.',
+  { name: 'quiz_ask', input: O({ voyage: VOYAGE, questions: { ...L(O({ question: S('One short question. Say what the answer changes if that isn’t plain.'),
+    choices: { ...L(S('A few words that say what it means for them.')), minItems: 2, maxItems: 6 }, recommended: S('The choice you would make, in the same words.') }, ['question', 'choices'])), minItems: 1, maxItems: 5 } }, ['voyage', 'questions']),
+    description: 'Put a few questions to the owner on a Voyage, before you plan. Ask only what would change the plan and isn’t already decided there. If nothing would, don’t ask. They can also answer in their own words. Then tell them in a sentence, end your turn, and read quiz_answers when they are back.',
     async call({ voyage, questions }) {
-      if ((await read(voyage)).about.body.status !== 'open') throw new Said('This Voyage isn’t open, so the owner wouldn’t see a quiz on it.')
-      return { ...await app({ op: 'quiz.ask', voyage, questions }), asked: true, where: 'On the Voyage’s page in Marlotte.' }
+      for (const { question, choices, recommended } of questions) {
+        if (new Set(choices.map(c => c.trim().toLowerCase())).size !== choices.length) throw new Said(`Two choices of “${question}” are the same. Nothing was asked.`)
+        if (recommended && !choices.includes(recommended)) throw new Said(`What you recommend for “${question}” isn’t one of its choices. Nothing was asked.`)
+      }
+      const v = await read(voyage)
+      if (v.about.body.status !== 'open') throw new Said('This Voyage isn’t open. Nothing was asked.')
+      // One already waiting is not asked twice, so a quiz that stopped partway can be sent again whole.
+      const open = new Set(v.of('decision').filter(d => d.body.status === 'requested').map(d => d.body.question))
+      const asked = []
+      for (const { question, choices, recommended } of questions) {
+        if (open.has(question)) continue
+        try { await record({ voyage, kind: 'decision', body: { question, options: choices, ...(recommended ? { recommendation: recommended } : {}), status: 'requested', waiting_on: 'owner' } }) }
+        catch (error) { throw asked.length ? new Said(`${error.message} Asked before that: ${asked.join(' ')}`) : error }
+        asked.push(question)
+        open.add(question)
+      }
+      return { voyage, asked, already_waiting: questions.length - asked.length || undefined }
     } },
   { name: 'quiz_answers', reads: true, input: O({ voyage: VOYAGE }, ['voyage']),
-    description: 'Read the owner’s answers to the newest quiz on a Voyage, such as in a later session. Plan only once done is true. Each answer is already recorded as their decision, so don’t record it again.',
-    call: ({ voyage }) => app({ op: 'quiz.answers', voyage }) },
+    description: 'Read what the owner answered to the questions you asked on a Voyage, and what still waits. Plan only once done is true. Each answer is already recorded as their decision, so don’t record it again.',
+    async call({ voyage }) {
+      const v = await read(voyage), mine = v.all.filter(d => d.kind === 'decision' && d.body.status === 'requested' && d.body.waiting_on === 'owner' && d.caller === v.caller)
+      if (!mine.length) throw new Said('You have asked nothing on this Voyage. Use quiz_ask first.')
+      const rows = mine.map(d => {
+        // A changed answer replaces the one before it, so the last of them stands.
+        let now = d
+        for (let next; (next = v.all.find(x => x.supersedes === now.id));) now = next
+        return now.body.status === 'resolved' ? { question: d.body.question, answer: now.body.resolution, by: now.caller, on: now.recorded_at } : { question: now.body.question, waiting: true }
+      })
+      return { voyage, done: rows.every(r => !r.waiting), answers: rows }
+    } },
 ]
 
 const INSTRUCTIONS = 'You work in Marlotte with the owner. A Ship holds Missions, which hold Voyages. A Voyage is one goal with its brief, plan, decisions and results. ' +
