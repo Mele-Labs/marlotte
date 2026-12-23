@@ -306,7 +306,7 @@ The command tests are `store::upgrade` in `marlotte-engine` and `tests/upgrade.r
 4. It writes `H/upgrade/<at>/manifest.json`: the schemas it goes from and to, the backup's SHA-256 as `store_backup_sha256`, and each table's rows, largest rowid and hash.
 5. It migrates under the Engine's own rules: one transaction, the usual copy in `backups/`, and a refusal that leaves the old schema and every record. Making that copy can fold the log a killed Engine left into the store, which changes its files and none of its records. Run it again once the cause is fixed; it proves a new backup.
 
-When it finishes it prints the backup, and the exact command that goes back, with this build's own path. If that build's files move, run the same command from their new place.
+When it finishes it prints the backup, and the exact command that goes back, with this build's own path. If that build's files move, run the same command from their new place. If rollbacks in this home kept any `store.post-upgrade`, it also says that Pages, messages, reports and other records made between an upgrade and its rollback may not be in the store now, and names each kept file. It opens none of them.
 
 On a store already at the build's schema it says so and backs nothing up. The crew build still reconciles the private owner credential. A failure in that step can happen after the schema transaction has committed. Correct the reported problem and run the same upgrade again.
 
