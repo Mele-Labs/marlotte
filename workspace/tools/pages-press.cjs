@@ -343,6 +343,9 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         check(`${choice}: at ${width} both choices are above the texts and in view`, at.map(x => x[0]).join() === 'BUTTON,BUTTON,ARTICLE,ARTICLE' && at[1][2] <= at[2][1] && at[1][2] < 844, at)
       }
       await two.page.setViewportSize({ width: 1440, height: 800 })
+      const looks = await two.pane.locator('[data-choices] button').evaluateAll(all => all.map(x => { const c = getComputedStyle(x); return [c.borderTopWidth, c.borderTopStyle, c.borderTopColor, c.color, c.fontSize].join() }))
+      check(choice + ': both choices look like buttons, alike and in normal text', looks[0] === looks[1] && looks[0].startsWith('1px,solid,') && looks[0].endsWith(',' + await two.pane.evaluate(x => getComputedStyle(x).fontSize)), looks)
+      check(choice + ': each has its explanation', (await two.pane.locator('[data-choices] button').evaluateAll(all => all.map(x => document.getElementById(x.getAttribute('aria-describedby')).textContent.slice(0, 8)))).join() === 'Replaces,Leaves t')
       check(choice + ': markup in a version is only text', await two.pane.locator('img').count() === 0)
       check(choice + ': focus lands on the choice', await two.page.evaluate(() => document.activeElement.textContent) === 'Choose a version')
       const before = JSON.stringify([...engine.pages])
