@@ -1487,7 +1487,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       hero.querySelector('[data-home-title]')!.prepend(title)
       home.classList.add('home-brief')
       if (port.roster) hero.append(crewStatus(port.roster))
-      home.append(hero, library.el, brief, notes)
+      home.append(hero, brief, library.el, notes)
     } else {
       const columns = document.createElement('div')
       columns.className = 'home-columns'
@@ -1550,7 +1550,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     page.hidden = true
     path.removeAttribute('data-word')
     // Ship / Voyage / view in the journal; Ship / place in the other modes.
-    const where = place.view === 'mission' ? { current: place.mission } : trail(port?.journal ? 'journal' : port?.operator ? 'operator' : port?.buildPlan ? 'buildPlan' : 'labels', voyageTitle, viewTitle)
+    const where = place.view === 'mission' ? { current: viewTitle } : trail(port?.journal ? 'journal' : port?.operator ? 'operator' : port?.buildPlan ? 'buildPlan' : 'labels', voyageTitle, viewTitle)
     const above = 'crumb' in where ? where.crumb : undefined
     crumb.hidden = gap.hidden = !above
     crumb.textContent = crumb.title = above ?? ''
@@ -1889,7 +1889,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       for (const prior of [lastWaiting, lastReview]) for (const slug of prior) if (!ids.has(slug)) prior.delete(slug)
       const previous = (v: { slug: string; waiting?: number }) =>
         lastReview.has(v.slug) || ((view?.lost || v.waiting === undefined) && lastWaiting.has(v.slug))
-      const own = listed.find(v => v.slug === shown), mission = missionOf(own?.scope)
+      const own = listed.find(v => v.slug === shown), mission = shownMission(view)
       // Until the journal is read, the Voyage's status is unknown, and the row says so.
       rail.querySelector('[data-row]')!.innerHTML = railVoyage({ title: voyageTitle, status, started: own?.started }, waits) + railWork(view)
       const draw = (li: HTMLElement, html: string) => {
@@ -1947,7 +1947,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         }
         const count = view?.lost ? 0 : all.reduce((n, v) => n + (v.waiting ?? 0), 0)
         const prior = all.some(v => previous(v) || (view?.lost && v.waiting))
-        draw(li.querySelector('[data-row]')!, missionRail(id, waits && id === mission && !view?.lost ? true : prior ? 'previous' : false, count))
+        draw(li.querySelector('[data-row]')!, missionRail(all[0]?.missionTitle || id, waits && id === mission && !view?.lost ? true : prior ? 'previous' : false, count))
         const group = li.querySelector(':scope > [role=group]')!
         arrange(group, all.map(v => item(v)), null)
         return li
@@ -2304,7 +2304,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       if (returning && (pane.hidden || place.view !== 'step' || crewReviewReturn(view) !== returning.key)) returning = undefined
       if (place.view === 'sitting') place.chosen = sittingChosen(view, place.chosen)
       const step = place.view === 'step' && view?.state === 'ready' ? view.steps.find(s => s.id === place.step) : undefined
-      viewTitle = place.view === 'mission' ? place.mission : step?.title ?? { overview: 'Overview', sitting: 'Sitting', review: 'Review', step: 'Overview' }[place.view]
+      viewTitle = place.view === 'mission' ? (grouped(view?.voyages ?? []).missions.get(place.mission)?.[0]?.missionTitle || place.mission) : step?.title ?? { overview: 'Overview', sitting: 'Sitting', review: 'Review', step: 'Overview' }[place.view]
       // The Sitting is listed while a decision waits or an answer is in flight, and while it is shown.
       views.sitting.hidden = !(view?.state === 'ready' && (sittingListed(view) || place.view === 'sitting'))
       // Redrawn only when it changes: a click on it must still find its row, so the narrow rail closes.
@@ -2342,7 +2342,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk)
       if (place.view === 'overview' || place.view === 'step') sessionActivity(pane, crew?.snapshot())
       const mission = place.view === 'overview' ? shownMission(view) : undefined
-      if (mission) pane.querySelector('[data-journal]')!.insertAdjacentHTML('afterbegin', missionBack(mission))
+      if (mission) pane.querySelector('[data-journal]')!.insertAdjacentHTML('afterbegin', missionBack(mission, view?.voyages?.find(x => x.slug === (view?.state === 'ready' ? view.voyage.slug : ''))?.missionTitle))
       for (const d of pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'))
         if (seen.has(d.dataset.evidence!)) d.open = seen.get(d.dataset.evidence!)!
       for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]')) {

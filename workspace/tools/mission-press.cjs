@@ -1058,6 +1058,22 @@ if (require.main === module) (async () => {
       check('nothing was sent and nothing failed', p.sent.length === 0 && p.errors.length === 0, p.errors)
       await context.close()
     })
+    part('Phone navigation', async () => {
+      for (const width of [320, 360, 390, 430]) {
+        const { page, context } = await open(browser, { width, height: 844 })
+        await page.locator('[data-rail-toggle]').click()
+        const nav = page.locator('nav:visible').first()
+        const box = await nav.boundingBox()
+        check('phone rail leaves one dismiss target at '+width, box.width >= width - 48 && box.width <= width - 44, box)
+        const fits = await nav.evaluate(n => n.scrollWidth <= n.clientWidth &&
+          [...n.querySelectorAll('[data-row] span, [data-voyage-row] span')].every(el =>
+            el.classList.contains('visually-hidden') || el.scrollWidth <= el.clientWidth + 1))
+        check('phone rail names fit at '+width, fits)
+        await page.keyboard.press('Escape')
+        check('Escape closes the phone rail at '+width, !(await nav.count()))
+        await context.close()
+      }
+    })
     part('Keyboard', async () => {
       const { page, context } = await open(browser, { width: 390, height: 844 })
       await page.locator('[data-rail-toggle]').click()
@@ -1160,6 +1176,68 @@ if (require.main === module) (async () => {
         await page.locator('#group-voyage-' + slug).click(); await until(page, 'journal-title'); await fits('voyage')
         await context.close()
       }
+    })
+    // Mission detail: the outcome, what each Voyage contributes, and one way into the work,
+    // only from what main lists. Nothing reported means nothing said.
+    for (const width of [390, 1440]) part('Mission detail ' + width, async () => {
+      const named = { missionTitle: 'Harbour orientation', missionGoal: 'New crew can find any berth without asking.' }
+      const crew = [
+        v('map-routes', 'Map the routes', 'mission:orientation', { started: true, ...named, activity: { running: 1, done: 2, total: 5, held: 0, current: 'Draw the north quay' } }),
+        v('sign-berths', 'Sign the berths', 'mission:orientation', { started: true, waiting: 2, ...named, activity: { running: 0, done: 1, total: 4, held: 1 } }),
+        v('brief-crew', 'Brief the crew', 'mission:orientation', { started: false, missionTitle: named.missionTitle }),
+        v('old-map', 'Retire the old map', 'mission:orientation', { status: 'done', activity: { running: 0, done: 3, total: 3, held: 0 } }),
+        v('elsewhere', 'Elsewhere in the Ship', 'ship', { started: true, activity: { running: 4, done: 0, total: 9, held: 0, current: 'Not this Mission' } }),
+      ]
+      const journal = showing(crew, 'elsewhere')
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await page.locator(mission('orientation')).click(); await until(page, 'mission-title')
+      const at = 'mission ' + width + ': ', pane = page.locator('[data-journal=mission]')
+      const text = sel => pane.locator(sel).evaluate(x => x.textContent.replace(/\s+/g, ' ').trim())
+      check(at + 'the Mission is named, its ID kept beside it', await text('h1') === 'Harbour orientation' && await text('[data-eyebrow]') === 'Mission · orientation')
+      check(at + 'the outcome is said once', await text('[data-mission-goal]') === 'Outcome New crew can find any berth without asking.' &&
+        (await pane.innerText()).split('New crew can find').length === 2)
+      check(at + 'the summary counts only this Mission, from what is listed', await text('[data-mission-summary]') ===
+        '4 Voyages · 1 needs you · 1 active · 1 on hold · 1 done · 1 without step reports', await text('[data-mission-summary]'))
+      check(at + 'each Voyage says what it contributes', JSON.stringify(await pane.locator('[data-voyage-row]').evaluateAll(rows => rows.map(r =>
+        [r.dataset.slug, r.querySelector('[data-contribution]')?.dataset.contribution ?? '']))) ===
+        JSON.stringify([['map-routes', 'active'], ['sign-berths', 'held'], ['brief-crew', 'unreported'], ['old-map', 'quiet']]))
+      const row = slug => pane.locator('#group-voyage-' + slug)
+      check(at + 'active work names its current step', (await row('map-routes').innerText()).includes('1 running · 2 of 5 steps reported done') &&
+        await row('map-routes').locator('[data-current]').textContent() === 'Current step · Draw the north quay')
+      check(at + 'held steps and listed decisions are said', (await row('sign-berths').innerText()).includes('2 decisions') &&
+        (await row('sign-berths').innerText()).includes('1 on hold · 1 of 4 steps reported done'))
+      check(at + 'nothing is invented for a Voyage that reports nothing', (await row('brief-crew').innerText()).includes('Steps not reported') &&
+        !/running|Current step|steps done/.test(await row('brief-crew').innerText()))
+      check(at + 'another Mission\'s work never shows here', !(await pane.innerText()).includes('Not this Mission') && !(await pane.innerText()).includes('4 running'))
+      check(at + 'one way into the work, the Voyage with decisions', await pane.locator('[data-mission-lead]').count() === 1 &&
+        await pane.locator('[data-mission-lead]').getAttribute('data-slug') === 'sign-berths' &&
+        (await pane.innerText()).split('Start here').length === 2)
+      await page.keyboard.press('Tab')
+      check(at + 'no new stop before the Voyages', (await focus(page)) === 'group-voyage-map-routes', await focus(page))
+      check(at + 'fits, with full-size rows', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+        ![...document.querySelectorAll('[data-journal=mission] *')].some(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1) &&
+        (innerWidth >= 768 || [...document.querySelectorAll('[data-journal=mission] [data-voyage-row]')].every(x => x.getBoundingClientRect().height >= 44))))
+      await shoot(page, 'mission-detail-' + width)
+      // Disagreement or a malformed report is left unsaid.
+      const odd = crew.map(x => x.slug === 'map-routes' ? { ...x, missionGoal: 'Another outcome.', activity: { running: 2, done: 5, total: 5, held: 0 } } : x)
+      await change(page, showing(odd, 'elsewhere'))
+      await page.waitForFunction(() => !document.querySelector('[data-mission-goal]'))
+      check(at + 'conflicting outcomes show neither', !(await pane.innerText()).includes('Another outcome') && await text('h1') === 'Harbour orientation')
+      check(at + 'an impossible count is treated as unreported', await row('map-routes').locator('[data-contribution]').getAttribute('data-contribution') === 'unreported' &&
+        await pane.locator('[data-mission-lead]').getAttribute('data-slug') === 'sign-berths')
+      // Without any report the page is the plain list it was.
+      const plain = crew.map(({ missionTitle, missionGoal, activity, waiting, ...x }) => x)
+      await change(page, showing(plain, 'elsewhere'))
+      await page.waitForFunction(() => document.querySelector('#mission-title')?.textContent === 'orientation')
+      check(at + 'no reports, no claims', !(await pane.locator('[data-contribution], [data-mission-lead], [data-mission-goal]').count()) &&
+        await text('[data-mission-summary]') === '4 Voyages · 1 done · 3 without step reports', await text('[data-mission-summary]'))
+      await change(page, journal)
+      await pane.locator('[data-mission-lead]').waitFor()
+      await pane.locator('[data-mission-lead]').click(); await until(page, 'journal-title')
+      const p = await pressed(page)
+      check(at + 'the way in opens that Voyage, and nothing is sent', p.chosen.join() === 'sign-berths' && !p.sent.length && !p.errors.length, p)
+      await context.close()
     })
     // Explain, Discuss, Clarify and Dismiss on Needs you (docs/crew/inline-discussion.md): opening
     // sends nothing, drafts outlive closing and a new revision, Dismiss keeps the count and undoes.

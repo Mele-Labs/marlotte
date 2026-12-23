@@ -1,3 +1,4 @@
+import { harbor } from './harbor'
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { talkActions, talkCollapsed, talkPanel, talkState, type Subject, type Talk } from './discussion'
 import { chart } from './plan-chart'
@@ -54,7 +55,12 @@ export type Sitting = {
   decision?: Decision
 }
 // `scope` is the Engine's own: `ship`, or `mission:<id>`. missions.ts reads it.
-export type Listed = { slug: string; title: string; scope?: string; status: string; recorded: string; started?: boolean; waiting?: number; oldest?: { question: string; recommendation?: string } }
+export type Listed = {
+  missionTitle?: string
+  missionGoal?: string
+  indexMission?: string
+  activity?: { running:number; done:number; total:number; held:number; current?:string; at?:string }
+  slug: string; title: string; scope?: string; status: string; recorded: string; started?: boolean; waiting?: number; oldest?: { question: string; recommendation?: string } }
 // A resolved decision. `said` is the record's own free-text claim of how it was made.
 type Ruling = Source & { question: string; resolution: string; said?: string }
 type CrewExchange = { title?: string; question: string; receipt?: 'sent' | 'delivered' | 'read'; replies: { text: string; original: boolean }[] }
@@ -63,6 +69,7 @@ export type JournalView =
   | {
       state: 'ready'
       read: string
+      crewSample?: { at:string; tasks:string[]; busy?:boolean }
       workKey?: string
       crewReview?: CrewExchange & { selection?: string; voyage: string; connected: boolean; subject?: string; history?: CrewExchange[] }
       lost?: 'unreachable' | 'unavailable' | 'outdated'
@@ -1456,16 +1463,18 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
         <p>${e(report.handback!.outcome)}</p>
         <p class="journey-note">Assigned to ${holder(report.holder)} · ${verification(report)}</p>
         ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}</section>` : work ? `<section data-progress-view><h2>${allActive ? steps + ' steps in progress' : 'In progress'}</h2>${route}${work}</section>` : ''}
+      ${!work && v.steps.length > 6 ? planSummary(v, true) : ''}
       ${pastRecord(v)}
       ${visuals(v)}
-      ${crewReview(v)}
+      ${!v.workKey && v.crewReview?.history?.length && v.steps.length > 6 && !hidesReview(v)
+        ? `<details data-thread-fold><summary>${e(v.crewReview.subject || 'Crew')} · ${1+v.crewReview.history.length} exchanges</summary>${crewReview(v)}</details>` : crewReview(v)}
       ${contact(v)}
       ${work ? '<div data-session-readout></div>' : ''}
       ${open.length && !inline || (v.past !== undefined && !open.length && !settled.length && !gone.length) ? '' : requests}
       <div data-plan-column>
         ${allActive ? '<details data-full-plan><summary>Full plan · '+e(progressLabel)+'</summary>' : ''}
         <section data-plan${work && steps === 1 && !v.steps[0].assignment?.checks.length ? ' data-single-active' : ''} aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>
-          ${progress.length ? `<p data-progress-label>${e(progressLabel)}</p><div data-progress-track aria-hidden="true">${(progress.length > 32 ? [] : progress).map(x => '<span data-segment="' + e(x) + '"></span>').join('')}</div>` : ''}
+          ${progress.length && (work || steps <= 6) ? `<p data-progress-label>${e(progressLabel)}</p><div data-progress-track aria-hidden="true">${(progress.length > 32 ? [] : progress).map(x => '<span data-segment="' + e(x) + '"></span>').join('')}</div>` : ''}
           ${steps && !progress.length ? `<p class="journey-note" data-plan-count>${steps} step${steps === 1 ? '' : 's'}${v.revision === undefined ? '' : ' · Revision ' + e(String(v.revision))}</p>` : ''}
           ${steps ? v.steps.map((s, i) => row(s, i, shared)).join('') : '<p>No plan recorded.</p>'}
         </section>
@@ -1552,6 +1561,20 @@ export function railWork(v: JournalView | null): string {
 // Home's briefing on the Voyage shown, from what the Engine recorded: what needs the owner,
 // where the work stands and the way back into it, and the steps someone has in hand. The
 // recorded handoff is quoted under its author's name. Nothing here is written for First mate.
+function planSummary(v: Ready, overview = false): string {
+  const marks = v.steps.map(s => s.assignment && standing(s.assignment).waiting ? 'review'
+    : status(s).text === 'Done' ? 'verified' : s.status === 'done' ? 'reported' : s.status)
+  const count = (key:string) => marks.filter(m => m === key).length
+  const held = v.steps.filter(s => s.status === 'held')
+  const action = overview ? 'data-open-step' : 'data-route-step'
+  return `<div data-plan-summary>
+    <span>${v.lost || v.partial || v.omitted ? 'Last known · ' : ''}${count('verified')} of ${marks.length} verified · ${count('reported')} reported done</span>
+    <div data-progress-track aria-hidden="true">${marks.length <= 32 ? marks.map(m => '<span data-segment="'+e(m)+'"></span>').join('') : ''}</div>
+    <span>${count('running') ? count('running')+' marked in progress' : 'No step marked in progress'}</span>
+    ${held.length ? `<details><summary>${held.length} on hold</summary>${held.map(s => `<button type="button" ${action}="${e(s.id)}">${e(s.title)} ${icon('chev')}</button>`).join('')}</details>` : ''}
+  </div>`
+}
+
 export function homeHTML(v: JournalView | null, mission?: string): string {
   if (v?.state !== 'ready') return `<p data-home-none role="status">${journalStatus(v)}</p>`
   const { open } = needs(v)
@@ -1576,7 +1599,19 @@ export function homeHTML(v: JournalView | null, mission?: string): string {
   const asked = new Set(open.map(x => 'step' in x && !x.earlier ? x.step.id : ''))
   const marks = v.steps.map(s => asked.has(s.id) ? 'ask' : status(s).text === 'Reported done' ? 'reported' : s.status)
   const route = v.lost || v.partial || v.omitted ? '' : chart(marks)
+  const long = v.steps.length > 6
+  const listed = v.voyages?.find(row => row.slug === v.voyage.slug)
+  const sample = !v.lost && !v.partial && v.crewSample
+  const recent = sample && clock.now().getTime() >= Date.parse(sample.at) && clock.now().getTime() - Date.parse(sample.at) < 120000
+  const activity = sample ? `<section data-watch aria-label="Crew activity">
+    ${harbor.replace('class="ml-harbor"', recent && sample.busy && sample.tasks.length ? 'class="ml-harbor"' : 'class="ml-harbor ml-harbor--still"')}
+    <h2>Crew update <small>Checked ${when(sample.at)}</small></h2>
+    ${sample.tasks.map(task => '<p>'+e(task)+'</p>').join('') || '<p>No crew activity confirmed</p>'}
+  </section>` : ''
+  const progress = long ? planSummary(v) : ''
+  const focus = marks.flatMap((m,i) => m === 'running' ? [i] : []).slice(0,2)
   const stops = v.steps.map((s,i) => {
+    if (long && !focus.includes(i)) return ''
     const role = s.assignment?.holder.role
     const active = marks[i] === 'running' && role
     const who = active ? `<span data-home-holder>${face(active)}<span>${holder(s.assignment!.holder)}</span></span>` : ''
@@ -1586,15 +1621,17 @@ export function homeHTML(v: JournalView | null, mission?: string): string {
   const plan = stops ? `<div data-plan-strip>${route}<div data-plan-track${route ? ' data-charted' : ''}>${stops}</div></div>` : ''
   const calm = !total && !v.lost && !v.partial && !v.omitted && !plan
   return `
+    ${activity}
     <section data-home-voyage aria-labelledby="home-voyage">
-      ${mission ? `<p data-home-label><button type="button" id="home-mission-${e(mission)}" data-mission="${e(mission)}">${icon('folder')}<span>${e(mission)}</span></button></p>` : ''}
+      ${mission ? `<p data-home-label><button type="button" id="home-mission-${e(mission)}" data-mission="${e(mission)}">${icon('folder')}<span>Mission · ${e(listed?.missionTitle || mission)}</span></button></p>` : ''}
       <h2 id="home-voyage">${e(v.voyage.title)}</h2>
       <button type="button" id="home-continue" data-home-continue>Open Voyage</button>
       ${v.lost ? `<p data-home-note role="status">${journalStatus(v)}</p>` : ''}
       ${v.handoff ? `<figure><figcaption>${e(person(v.handoff.from))} · ${when(v.handoff.at)}</figcaption><blockquote>${e(v.handoff.next)}</blockquote></figure>` :
-        v.voyage.goal ? `<p data-home-goal>${e(v.voyage.goal)}</p>` : ''}
+        !long && v.voyage.goal ? `<p data-home-goal>${e(v.voyage.goal)}</p>` : ''}
+      ${progress}
       ${plan}
-      ${calm ? '<p data-home-note>Nothing needs you in this Voyage.</p>' : ''}
+      ${calm && !long ? '<p data-home-note>Nothing needs you in this Voyage.</p>' : ''}
     </section>
     ${total ? `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>${v.lost ? 'Last seen' : 'Needs you'}</span><span data-count>${total}</span></h2><ul>${asks}${elsewhere}</ul></section>` : ''}`
 }
