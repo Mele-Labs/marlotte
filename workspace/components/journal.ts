@@ -90,7 +90,7 @@ export type JournalView =
       decisions: Decision[]
       decided: Ruling[]
       past?: { judgments: { title:string; text:string; remaining:string[] }[]
-        rows: { seq:number; recorded:string; title:string; replaced:boolean; lines:string[]; evidence:string[] }[] } | null
+        rows: { seq:number; type:string; recorded:string; title:string; replaced:boolean; lines:string[]; facts:string[]; evidence:string[] }[] } | null
       visuals?: {ticket:string; title:string; seq:number; journal:number; kind:'image'|'video'}[]
       handoff?: Source & { from: string; next: string; inFlight: string[]; questions: string[] }
       omitted: number
@@ -794,6 +794,10 @@ function decided(list: Ruling[], shared: string): string {
   </section>`
 }
 
+const TYPES: Record<string, string> = { decision: 'Decision', plan: 'Plan', assignment: 'Assignment', result: 'Result',
+  acceptance: 'Acceptance', evidence: 'Evidence', voyage: 'Voyage', handoff: 'Handoff' }
+export const typeName = (type: string) => TYPES[type] ?? 'Record'
+
 function pastRecord(v: Ready): string {
   if (v.past === undefined) return ''
   if (!v.past || v.lost || v.partial) return '<p role="status">Full history unavailable. Check the connection and refresh.</p>'
@@ -802,9 +806,9 @@ function pastRecord(v: Ready): string {
     ${judgments.map(j => `<h2>${e(j.title)}</h2><p>${e(j.text)}</p>${j.remaining.map(x => `<p><strong>Left open</strong> · ${e(x)}</p>`).join('')}`).join('')}
     <details data-evidence="past-history"><summary>History and evidence · ${rows.length} entries</summary>
       <ol>${rows.map(r => `<li id="past-entry-${r.seq}" tabindex="-1"><strong>${e(r.title)}</strong>${r.replaced ? ' · Replaced' : ''}
-        <small>#${r.seq} · ${e(when(r.recorded))}</small>
+        <small>${typeName(r.type)} · ${e(when(r.recorded))}</small>
         ${r.lines.map(x => '<p>' + e(x) + '</p>').join('')}
-        ${r.evidence.map(x => '<small>' + e(x) + '</small>').join('')}</li>`).join('')}</ol>
+        ${[...r.facts, ...r.evidence].map(x => '<small>' + e(x) + '</small>').join('')}</li>`).join('')}</ol>
     </details></section>`
 }
 

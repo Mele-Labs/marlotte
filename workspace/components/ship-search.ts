@@ -1,5 +1,5 @@
 import { escape as e, icon } from '../design/ui'
-import { when } from './journal'
+import { typeName, when } from './journal'
 
 // Search across every Voyage of the Ship. Matching, ranking and markup only: the
 // records arrive already read, checked and redacted by the desktop host.
@@ -9,8 +9,6 @@ export type SearchedVoyage = { slug: string; title: string; status: string; stat
 export type ShipRecords = { state: 'ready'; read: string; voyages: SearchedVoyage[] } | { state: 'unreachable' | 'unavailable' | 'outdated' }
 export type Found = ShipRecord & { slug: string; voyage: string; status: string }
 
-const NAMES: Record<string, string> = { decision: 'Decision', plan: 'Plan', assignment: 'Assignment', result: 'Result',
-  acceptance: 'Acceptance', evidence: 'Evidence', voyage: 'Voyage', handoff: 'Handoff' }
 export const FILTERS: [string, string][] = [['all', 'All'], ['decision', 'Decisions'], ['plan', 'Plans'], ['assignment', 'Assignments'],
   ['result', 'Results'], ['acceptance', 'Acceptances'], ['evidence', 'Evidence'], ['handoff', 'Handoffs']]
 export const PAGE = 100
@@ -35,30 +33,31 @@ const fold = (s: string) => folded(s).text
 export const words = (query: string) => [...new Set(fold(query).split(/\s+/).filter(Boolean))]
 
 type Row = Found & { titled: string; body: string; source: string }
+type Match = Row & { rank: number }
 export function rows(voyages: SearchedVoyage[]): Row[] {
   return voyages.flatMap(v => v.records.map(r => ({ ...r, slug: v.slug, voyage: v.title, status: v.status,
-    titled: fold(r.title), body: fold([...r.lines, ...r.evidence, NAMES[r.type] ?? ''].join('\n')), source: fold(v.title) })))
+    titled: fold(r.title), body: fold([...r.lines, ...r.evidence, typeName(r.type)].join('\n')), source: fold(v.title) })))
 }
 
 // Every word has to be somewhere in the record or its Voyage's title. What still stands
 // comes before what was replaced. In each, a title match comes first, then the record's
-// own words, then the Voyage's; the newest first.
-export function search(all: Row[], query: string): Row[] {
+// own words, then those that lean on the Voyage's title, least first; the newest first.
+export function search(all: Row[], query: string): Match[] {
   const terms = words(query)
-  const rank = (r: Row) => terms.every(t => r.titled.includes(t)) ? 0 : terms.every(t => r.titled.includes(t) || r.body.includes(t)) ? 1 : 2
+  const rank = (r: Row) => terms.every(t => r.titled.includes(t)) ? 0 : 1 + terms.filter(t => !r.titled.includes(t) && !r.body.includes(t)).length
   return all.filter(r => terms.every(t => r.titled.includes(t) || r.body.includes(t) || r.source.includes(t)))
-    .map(r => ({ r, rank: rank(r), at: Date.parse(r.recorded) }))
-    .sort((a, b) => +a.r.replaced - +b.r.replaced || a.rank - b.rank || b.at - a.at || b.r.seq - a.r.seq).map(x => x.r)
+    .map(r => ({ ...r, rank: rank(r), at: Date.parse(r.recorded) }))
+    .sort((a, b) => +a.replaced - +b.replaced || a.rank - b.rank || b.at - a.at || b.seq - a.seq)
 }
 // Evidence is a check, or any record that names a file or a pull request.
 export const isOf = (r: ShipRecord, type: string) => type === 'all' || r.type === type || (type === 'evidence' && r.evidence.length > 0)
 
 // The results of one type. A replaced record gives way to the one that replaced it, when
-// that is here too, and the later one says so.
-export function listed(matched: Row[], type: string): (Row & { over: boolean })[] {
-  const typed = matched.filter(r => isOf(r, type)), here = new Set(typed.map(key))
+// that is here too and matches at least as well, and the later one says so.
+export function listed(matched: Match[], type: string): (Match & { over: boolean })[] {
+  const typed = matched.filter(r => isOf(r, type)), here = new Map(typed.map(r => [key(r), r.rank]))
   const later = (r: Row) => r.by === undefined ? '' : key({ slug: r.slug, seq: r.by })
-  const gone = typed.filter(r => here.has(later(r))), over = new Set(gone.map(later))
+  const gone = typed.filter(r => here.get(later(r))! <= r.rank), over = new Set(gone.map(later))
   return typed.filter(r => !gone.includes(r)).map(r => ({ ...r, over: over.has(key(r)) }))
 }
 
@@ -101,7 +100,7 @@ export const key = (r: { slug: string; seq: number }) => r.slug + '#' + r.seq
 export function resultHTML(r: Found & { over?: boolean }, terms: string[]): string {
   const text = passage(r, terms)
   return `<li><button type="button" data-voyage-row data-slug="${e(r.slug)}" data-found-key="${e(key(r))}">
-    <small>${e(NAMES[r.type] ?? 'Record')} · ${e(when(r.recorded))} · ${marked(r.voyage, terms)}${r.replaced ? ' · Replaced later' : ''}${r.over ? ' · Replaces an earlier one' : ''}</small>
+    <small>${e(typeName(r.type))} · ${e(when(r.recorded))} · ${marked(r.voyage, terms)}${r.replaced ? ' · Replaced later' : ''}${r.over ? ' · Replaces an earlier one' : ''}</small>
     <strong>${marked(r.title, terms)}</strong>
     ${text ? `<span data-passage>${marked(text, terms)}</span>` : ''}
     ${r.evidence.length ? `<small>${marked(r.evidence.join(' · '), terms)}</small>` : ''}</button></li>`
@@ -142,7 +141,7 @@ export function countText(shown: number, total: number, query: string, type: str
 export function foundHTML(r: Found, full: boolean): string {
   return `<div data-found-bar><button type="button" data-back id="found-back">${icon('back')}<span>Back to Search</span></button></div>
     ${full ? `<section data-found aria-labelledby="found-title"><h2 id="found-title" tabindex="-1">${e(r.title)}</h2>
-      <small>${e(NAMES[r.type] ?? 'Record')} · ${e(when(r.recorded))}${r.replaced ? ' · Replaced later' : ''}</small>
+      <small>${e(typeName(r.type))} · ${e(when(r.recorded))}${r.replaced ? ' · Replaced later' : ''}</small>
       ${r.lines.map(l => `<p>${e(l)}</p>`).join('')}
       ${r.evidence.length ? `<small>${r.evidence.map(e).join(' · ')}</small>` : ''}</section>` : ''}`
 }

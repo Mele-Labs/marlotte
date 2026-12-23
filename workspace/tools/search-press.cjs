@@ -28,7 +28,7 @@ const ready = (...voyages) => ({ state: 'ready', read: at(9), voyages })
 const list = [v('harbor', 'Harbor charts', 'ship', { status: 'done' }), v('flags', 'Signal flags', 'ship', { started: true }), v('night', 'Night watch log', 'ship', { started: true })]
 const long = Array.from({ length: 40 }, (_, i) => r(i + 1, 'decision', i === 4 ? harbor.records[2].title : 'Question ' + (i + 1), ['Some words here']))
 // Record 6 is missing from the history, so it is shown by itself.
-const past = { reconciled: true, rows: long.filter(x => x.seq !== 6), judgments: [] }
+const past = { reconciled: true, rows: long.filter(x => x.seq !== 6).map(x => ({ ...x, facts: [] })), judgments: [] }
 const journal = (more = {}) => showing(list, 'flags', more)
 
 ;(async () => {
@@ -107,6 +107,7 @@ const journal = (more = {}) => showing(list, 'flags', more)
     check('Up returns to the field', await s.page.evaluate(() => document.activeElement.id) === 'ship-search')
     await s.page.keyboard.press('Enter')
     await s.page.waitForFunction(() => document.activeElement.id === 'past-entry-5')
+    check('a history row says what kind of record it is', /^Decision · /.test(await s.page.locator('#past-entry-5 small').first().innerText()))
     check('a past Voyage opens at the record', await s.page.locator('#past-entry-5').isVisible() && (await s.page.evaluate(() => window.__press.chosen)).join() === 'harbor')
     await s.shoot('opened-past')
     await s.page.locator('#found-back').click()
@@ -165,6 +166,26 @@ const journal = (more = {}) => showing(list, 'flags', more)
     await s.set(ready({ ...many, records: many.records.map(x => ({ ...x, lines: ['Other words'] })) })); await s.page.evaluate(() => window.__press.change(window.__press.journal))
     await s.page.waitForFunction(() => document.querySelector('[data-found-list]').innerText.includes('Other words'))
     check('a refresh keeps the scroll and the focused result', was[1] > 0 && (await place()).join() === was.join(), [was, await place()])
+    await s.close()
+    // The list stays where it is while it is read again, and starts at its top from the rail.
+    const kinds = ['decision', 'plan', 'assignment', 'result', 'acceptance', 'handoff']
+    const mixed = ready({ ...many, records: Array.from({ length: 125 }, (_, i) => r(i + 1, kinds[i % 6], 'Leg ' + (i + 1), ['Go on'], { evidence: ['a.png'] })) })
+    s = await visit(mixed, { theme: 'fieldnotes' }); await s.start(); await settled(s.page, '125 records')
+    const lined = () => s.el.locator('[data-filter]').evaluateAll(a => new Set(a.map(x => x.getBoundingClientRect().top)).size)
+    check('the filters fit one line in the light theme', await lined() === 1, await lined()); await s.shoot('filters-125-light'); await s.close()
+    s = await visit(mixed)
+    const spot = () => s.page.evaluate(() => { const b = document.querySelector('[data-found-list]'); return [b.getBoundingClientRect().top, b.scrollTop] })
+    await s.start(); await settled(s.page, '125 records'); const first = await spot()
+    check('the filters fit one line with 125 records', await lined() === 1, await lined())
+    check('a filter stays easy to press', await s.el.locator('[data-filter]').evaluateAll(a => a.every(x => x.offsetHeight >= 32 && x.offsetWidth >= 32)))
+    await s.shoot('filters-125')
+    await s.page.evaluate(() => { document.querySelector('[data-found-list]').scrollTop = 900 })
+    await s.page.keyboard.press('Escape'); await s.el.waitFor({ state: 'hidden' })
+    await s.page.evaluate(() => { window.__press.hold = new Promise(done => { window.__release = done }) })
+    await s.start()
+    check('the rail opens Search at the top, and reading doesn’t move the list', (await s.count()).startsWith('Reading') && (await spot()).join() === first.join(), [first, await spot()])
+    await s.page.evaluate(() => { window.__press.hold = undefined; window.__release() }); await settled(s.page, '125 records')
+    check('nor does the answer', (await spot()).join() === first.join(), [first, await spot()])
     await s.close()
     s = await visit(ready()); await s.start(); await settled(s.page, 'Nothing is recorded')
     check('an empty Ship says so', true); await s.close()

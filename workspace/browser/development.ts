@@ -1573,7 +1573,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       link.setAttribute('aria-haspopup', 'dialog')
       link.dataset.shipFind = ''
       link.innerHTML = findHTML
-      link.onclick = () => { finder.reset(); openSearch!() }
+      // Opened first: a hidden list can't be scrolled back to its top.
+      link.onclick = () => { openSearch!(); finder.reset() }
       homeNav.after(link)
     }
     archive.hidden = true
@@ -4275,7 +4276,7 @@ function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => v
     <input type="search" id="ship-search" aria-label="Search every Voyage" placeholder="Search every Voyage" autocomplete="off" spellcheck="false" maxlength="160">
     <div role="group" aria-label="Show" data-filters>${FILTERS.map(([id, name]) =>
       `<button type="button" data-filter="${id}" aria-pressed="${id === 'all'}">${name}<span></span></button>`).join('')}</div>
-    <p role="status" data-count></p>
+    <div data-told><p role="status" data-count></p></div>
     <div data-gaps hidden><div role="status"></div><button type="button">Try again</button></div>
     <div data-found-list><ul aria-label="Results"></ul><button type="button" data-more>Show more</button></div>`
   const get = <T extends HTMLElement>(s: string) => el.querySelector<T>(s)!

@@ -58,15 +58,35 @@ test('a Voyage’s title is cleaned, also when nothing else of it could be read'
   const s = ship({ bay: answer('bay', raw), lost: Error('no'), odd: Error('no') })
   s.rows[1].title = raw; s.rows[2].title = null
   const got = await s.read()
-  assert.deepEqual(got.map(v => v.title), ['Rotate token=[hidden] in app', 'Rotate token=[hidden] in app', 'Untitled Voyage'])
+  assert.deepEqual(got.map(v => v.title), ['Rotate token=[hidden] in ~/app', 'Rotate token=[hidden] in ~/app', 'Untitled Voyage'])
   assert.equal(/ghp_|someone/.test(JSON.stringify(got)), false)
 })
 
-test('a past Voyage’s history shows the titles Search does, and no hashes', () => {
-  const found = detail('bay', answer('bay', 'Chart the bay')), shown = history(found)
-  assert.deepEqual(shown.rows.map(r => r.title).reverse(), records(found).map(r => r.title))
-  assert.equal(/[0-9a-f]{40}|ve_/.test(JSON.stringify(shown)), false)
-  assert.deepEqual(shown.judgments.map(j => j.title), ['Assignment accepted'])
+test('a past Voyage’s history keeps its whole text, its commits and its exit codes', () => {
+  const all = book('bay', 'Chart the bay'), said = `Serve /v1/voyages, not /v2/voyages. Built from ve_abcdef12 at ${SHA}, in ~/charts/bay.md.`
+  all[5].body.outcome = all[7].body.judgment = all[7].body.residual[0] = said
+  all[5].refs.push({ kind: 'commit', id: SHA })
+  const { rows, judgments } = history(detail('bay', answer('bay', 'Chart the bay', all)))
+  assert.deepEqual(judgments, [{ title: 'Work accepted · Sound the bay', text: said, remaining: [said] }])
+  assert.equal(judgments[0].title, rows[7].title)
+  assert.deepEqual(rows[5].lines, [said])
+  assert.deepEqual(rows[5].evidence, ['PR #12', 'bay.png', 'Commit aaaaaaaa'])
+  assert.deepEqual([rows[6].lines, rows[6].facts], [['npm test'], ['Exit code 1', 'Candidate ' + SHA]])
+  assert.equal(/ghp_|someone/.test(JSON.stringify(history(detail('bay', answer('bay', 'x'))))), false)
+})
+
+test('Search shortens a file’s path only where the text still says the same', () => {
+  const shown = text => { const all = book('bay', 'Bay'); all[5].body.outcome = text; return records(detail('bay', answer('bay', 'Bay', all)))[2].lines[0] }
+  for (const same of ['Serve /v1/voyages, not /v2/voyages.', 'Serve /v1/voyages.json', 'Clear ~/Library, not ~/Documents', 'Keep ~/a/x.md, not ~/b/x.md.', 'Rename ~/a/x.md to x.md'])
+    assert.equal(shown(same), same)
+  assert.equal(shown('See ~/charts/bay.md, then /private/tmp/run/out.log.'), 'See bay.md, then out.log.')
+})
+
+test('work sent back is titled as changes requested', () => {
+  const all = book('bay', 'Bay')
+  all.push({ ...all[7], id: 've_9', seq: 9, kind: 'return', body: { assignment: 've_3', handback: 've_6', reason: 'Tides are missing' } })
+  const [row] = records(detail('bay', answer('bay', 'Bay', all)))
+  assert.deepEqual([row.type, row.title, row.lines], ['result', 'Changes requested · Sound the bay', ['Tides are missing']])
 })
 
 test('one failing and one malformed Voyage are named, and the rest still answer', async () => {
@@ -90,10 +110,12 @@ test('a reading that raced a write, or disagrees with itself, is never whole and
   const raced = answer('bay', 'Bay', undefined, { entries: 7, through: 7 })
   const torn = answer('cape', 'Cape'); torn.brief.voyage.status = 'done'
   const odds = answer('dune', 'Dune'); odds.brief.plan.revision = 2
-  const s = ship({ bay: raced, cape: torn, dune: odds }), got = await s.read()
-  assert.deepEqual(got.map(v => v.state), ['changing', 'changing', 'conflicting'])
+  // Cut short by the limit too, but written to after the brief was read.
+  const both = answer('east', 'East', undefined, { entries: 7, through: 7 }); both.pages[0].next_after = 8
+  const s = ship({ bay: raced, cape: torn, dune: odds, east: both }), got = await s.read()
+  assert.deepEqual(got.map(v => v.state), ['changing', 'changing', 'conflicting', 'partial'])
   await s.read()
-  assert.equal(s.asked.length, 6)
+  assert.equal(s.asked.length, 8)
 })
 
 test('a whole reading is kept until its Voyage changes, and an absent Engine is its own answer', async () => {
@@ -126,6 +148,15 @@ test('a replaced record comes last, and gives way when the one that replaced it 
   assert.deepEqual(show('tide', 'all'), [[4, false], [2, true]])
   assert.deepEqual(show('old', 'all'), [[1, false]])
   assert.deepEqual(show('', 'decision'), [[3, true]])
+})
+
+test('a replaced record stays when the one that replaced it matches less', () => {
+  const list = [r(1, 'plan', 'Plan, revision 1', ['Dredge the harbor'], { replaced: true, by: 2 }), r(2, 'plan', 'Plan, revision 2', ['Paint buoys'])]
+  const all = ui.rows([{ slug: 'a', title: 'Harbor charts', status: 'open', state: 'whole', records: list }])
+  const show = query => ui.listed(ui.search(all, query), 'all').map(x => [x.seq, x.over])
+  assert.deepEqual(show('harbor'), [[2, false], [1, false]])
+  assert.deepEqual(show('harbor charts'), [[2, false], [1, false]])
+  assert.deepEqual(show('charts'), [[2, true]])
 })
 
 test('an accent matches however it was typed, and the mark takes the whole letter', () => {

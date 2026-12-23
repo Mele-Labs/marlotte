@@ -669,7 +669,7 @@ test('Review: each step with evidence, its receipts, a button to the step; Accep
 test('historical evidence is inert text and stale judgments are hidden', () => {
   const past = {
     judgments: [{title:'Assignment accepted',text:'Reviewed this assignment',remaining:['Restart pending']}],
-    rows:[{ seq:41, recorded:at, title:'Decision', replaced:true, lines:['<img src=x>'], evidence:['example PR #3'] }],
+    rows:[{ seq:41, type:'decision', recorded:at, title:'Metres?', replaced:true, lines:['<img src=x>'], facts:['Exit code <1>'], evidence:['example PR #3'] }],
   }
   const voyage = { ...view().voyage, status:'done' }
   const html = journalHTML(view({ voyage, past }))
@@ -679,6 +679,8 @@ test('historical evidence is inert text and stale judgments are hidden', () => {
   assert.match(html, /example PR #3/)
   assert.doesNotMatch(html, /<img src=x>/)
   assert.match(html, /&lt;img/)
+  assert.match(html, /<small>Decision · /)
+  assert.match(html, /Exit code &lt;1&gt;/)
   for (const patch of [{partial:true},{lost:true},{past:null}]) {
     const stale = journalHTML(view({voyage,past,...patch}))
     assert.doesNotMatch(stale, /Reviewed this assignment|Restart pending|example PR #3/)

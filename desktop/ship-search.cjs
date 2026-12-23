@@ -1,18 +1,29 @@
 'use strict'
 // Search: every record in every Voyage of the Ship, as plain text to look through.
 // It asks the Engine only the three questions the journal already asks, and shows
-// only what past-voyages.cjs lets through. It adds no reading or hiding of its own.
+// only what past-voyages.cjs lets through, shortened to fit a result.
 //
 // One Voyage that can't be read never hides the others, and is named. A Voyage read
 // in part, or while it changed, is named too, so a short answer never looks whole.
-const { detail, history, titled } = require('./past-voyages.cjs')
+const { detail, history, line } = require('./past-voyages.cjs')
 
 const AT_ONCE = 3
 
+// A record's own id and a whole hash mean nothing in a result. Of a path to a file on this
+// Mac, its name is enough, unless the text says that name again: "~/a/x.md, not ~/b/x.md"
+// has to keep both. Any other path, such as /v1/voyages, may be what the text is about.
+const plain = s => s.replace(/\bve_[0-9A-Za-z_-]{6,64}\b/g, 'a record').replace(/\b(?:sha256:)?[0-9a-f]{40,64}\b/g, '…')
+  .replace(/(?<=^|[\s"'`(=])(?:~|\/(?:private|tmp|var|Volumes))\/(?:[^\s/"'`()]+\/)*([^\s/"'`()]+\.[A-Za-z]\w*)(?![\w/])/g,
+    (path, file) => s.split(file).length > 2 ? path : file)
+// A Voyage's title as a page may show it, also when nothing else of it could be read.
+function titled(value) {
+  try { return plain(line(value)) || 'Untitled Voyage' } catch { return 'Untitled Voyage' }
+}
+
 // The rows a Voyage's history shows, newest first. Of the references, only a file or a
 // pull request says something to a reader.
-const records = found => history(found).rows.map((row, i) => ({ ...row,
-  evidence: [...new Set(row.evidence.filter((_, j) => ['file', 'pr'].includes(found.entries[i].refs[j].kind)))] })).reverse()
+const records = found => history(found).rows.map(({ facts, ...row }, i) => ({ ...row, title: plain(row.title), lines: row.lines.map(plain),
+  evidence: [...new Set(row.evidence.filter((_, j) => ['file', 'pr'].includes(found.entries[i].refs[j].kind)).map(plain))] })).reverse()
 
 // `list` answers voyage.list whole, `read` one Voyage's brief and entry pages, and
 // `mark` names a list row's revision: while it stands, the Voyage isn't read again.
