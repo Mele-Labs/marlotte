@@ -52,13 +52,14 @@ function session(entry) {
     async use(name, input) { const r = await call(name, input); assert.equal(r.failed, false, name + ': ' + r.text); return JSON.parse(r.text) },
     async refused(name, input, words) { const r = await call(name, input); assert.equal(r.failed, true, name + ' went through: ' + r.text); assert.match(r.text, words) } }
 }
-async function owner(op, input) {
-  const data = JSON.stringify({ op, v: 1, input, idempotency_key: require('node:crypto').randomUUID() })
+async function owner(op, input, v = 1) {
+  const data = JSON.stringify({ op, v, input, idempotency_key: require('node:crypto').randomUUID() })
   const reply = await new Promise((resolve, reject) => require('node:http').request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST',
     headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), 'marlotte-owner': fs.readFileSync(path.join(home, 'private', 'owner.token'), 'utf8').trim() } }, async res => {
     const parts = []; for await (const part of res) parts.push(part); resolve(JSON.parse(Buffer.concat(parts)))
   }).on('error', reject).end(data))
   assert.ok(reply.ok, JSON.stringify(reply.error))
+  return reply.result
 }
 
 test('Marlotte’s tools', { timeout: 240_000 }, async t => {
@@ -96,7 +97,8 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.deepEqual((await fm.rpc('ping')).result, {})
   assert.equal((await fm.rpc('resources/list')).error.code, -32601)
   const names = (await fm.rpc('tools/list')).result.tools.map(x => x.name)
-  assert.deepEqual(names, ['voyages', 'voyage_read', 'voyage_create', 'voyage_brief', 'voyage_plan', 'voyage_step', 'voyage_report', 'voyage_handoff', 'quiz_ask', 'quiz_answers'])
+  assert.deepEqual(names, ['voyages', 'voyage_read', 'voyage_create', 'voyage_brief', 'voyage_plan', 'voyage_step', 'voyage_report', 'voyage_handoff', 'quiz_ask', 'quiz_answers',
+    'pages', 'page_read', 'page_make', 'page_save', 'reports', 'report_read', 'report_reply'])
 
   // A Voyage with its brief and plan shows at once, without a restart or a press.
   assert.deepEqual(await fm.use('voyages', {}), { missions: {}, voyages_without_a_mission: [] })
@@ -127,26 +129,36 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
 
   // The quiz: asked by First mate as decisions that wait on the owner, answered by the owner's own presses, read back by First mate.
   await fm.refused('quiz_answers', { voyage }, /asked nothing/)
-  const questions = [{ question: 'Who should get a reminder?', recommended: 'Everyone with a class', choices: ['Everyone with a class', 'Only people who ask'] },
-    { question: 'How should it arrive?', choices: ['On the lock screen', 'By email'] }]
+  const questions = [{ question: 'Who should get a reminder?', why: 'It sets how many are sent.', recommended: 'Everyone with a class', reason: 'Nobody has to remember to ask.', choices: [{ choice: 'Everyone with a class' }, { choice: 'Only people who ask' }] },
+    { question: 'How should it arrive?', choices: [{ choice: 'On the lock screen' }, { choice: 'By email' }] },
+    { question: 'When should it go out?', choices: [{ choice: 'The day before', about: 'Most have time to change plans.' }, { choice: 'An hour before', about: 'Harder to forget.' }] }]
   assert.deepEqual((await fm.use('quiz_ask', { voyage, questions })).asked, questions.map(q => q.question))
-  assert.deepEqual(await fm.use('quiz_ask', { voyage, questions }), { voyage, asked: [], already_waiting: 2 })
+  assert.deepEqual(await fm.use('quiz_ask', { voyage, questions }), { voyage, asked: [], already_waiting: 3 })
   assert.equal((await fm.use('quiz_answers', { voyage })).done, false)
+  // Read as it is, each field starts with what it names.
+  const [who, , when] = (await entries(voyage)).filter(x => x.kind === 'decision')
+  assert.deepEqual([who.body.question, who.body.recommendation, when.body.options], ['Who should get a reminder?\nIt sets how many are sent.',
+    'Everyone with a class\nNobody has to remember to ask.', ['The day before\nMost have time to change plans.', 'An hour before\nHarder to forget.']])
+  assert.deepEqual((await fm.use('voyage_read', { voyage })).open_questions.map(q => q.question), questions.map(q => q.question))
   await me.says('Who should get a reminder?', 2000)
   await me.shot('2-asked')
   await me.evaluate(`document.querySelector('nav [data-view=sitting]').click()`)
-  for (const [i, { question, choices }] of questions.entries()) {
-    const id = (await entries(voyage)).find(x => x.body.question === question).id
+  for (const [i, { question, choices }] of questions.slice(0, 2).entries()) {
+    const id = (await entries(voyage)).find(x => x.body.question.split('\n')[0] === question).id
     await me.evaluate(`document.querySelector('[data-sitting-list] button[data-entry="${id}"], [data-sitting-list] button[data-open-sitting="${id}"], [data-sitting-list] [data-choose="${id}"]')?.click()`)
     await me.until(`document.querySelector('form[data-answer="${id}"]')`, 'the form for ' + question)
-    await me.evaluate(`[...document.querySelectorAll('form[data-answer="${id}"] label')].find(l => l.textContent.includes(${JSON.stringify(choices[0])})).click()`)
+    await me.evaluate(`[...document.querySelectorAll('form[data-answer="${id}"] label')].find(l => l.textContent.includes(${JSON.stringify(choices[0].choice)})).click()`)
     if (!i) await me.shot('3-quiz')
     await me.click(`button[data-sitting="${id}"][data-sitting-action=answer]`)
     for (const end = Date.now() + 10_000; !(await entries(voyage)).some(x => x.supersedes === id);) { assert.ok(Date.now() < end, 'answer recorded: ' + question); await wait(100) }
   }
+  // The third with the owner's own words beside the choice.
+  await owner('voyage.record', { voyage, kind: 'decision', level: 'recorded', supersedes: when.id, body: { ...when.body, waiting_on: undefined, status: 'resolved',
+    resolution: require('../decision-text.cjs').answer(when.body.options, 'An hour before', 'Not at night') } }, 2)
   const answers = await fm.use('quiz_answers', { voyage })
   assert.equal(answers.done, true)
-  assert.deepEqual(answers.answers.map(a => [a.answer, a.by]), [['Everyone with a class', 'person:owner'], ['On the lock screen', 'person:owner']])
+  assert.deepEqual(answers.answers.map(a => [a.choice, a.words, a.by]), [['Everyone with a class', undefined, 'person:owner'], ['On the lock screen', undefined, 'person:owner'], ['An hour before', 'Not at night', 'person:owner']])
+  assert.deepEqual((await fm.use('voyage_read', { voyage })).decided.map(d => d.choice), answers.answers.map(a => a.choice))
   await me.shot('4-answered')
 
   // A result goes to the owner; a step someone else holds is not First mate's to report.
@@ -167,8 +179,10 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await fm.refused('voyage_plan', { voyage, steps: [{ title: 'A', needs: ['s7'] }] }, /No step has the id s7/)
   await fm.refused('voyage_brief', { voyage, brief: 'x'.repeat(5000) }, /4096/)
   await fm.refused('voyage_read', { voyage: 'nowhere' }, /nowhere/)
-  await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Same?', choices: ['Yes', 'yes'] }] }, /are the same/)
-  await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Which?', recommended: 'C', choices: ['A', 'B'] }] }, /isn’t one of its choices/)
+  await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Same?', choices: [{ choice: 'Yes', about: 'One' }, { choice: ' yes', about: 'Two' }] }] }, /both “yes”/)
+  await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Which?', recommended: 'C', choices: [{ choice: 'A' }, { choice: 'B' }] }] }, /isn’t one of its choices/)
+  // Bytes, not letters: 400 of these are 1200.
+  await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Fits?', choices: [{ choice: 'A' }, { choice: 'B' }] }, { question: 'Long?', choices: [{ choice: 'A', about: '\u20ac'.repeat(400) }, { choice: 'B' }] }] }, /“A” of “Long\?” is 1202 bytes.*at most 1024/)
   assert.equal((await fm.rpc('tools/call', { name: 'pages', arguments: {} })).error.code, -32602)
   const all = await entries(voyage)
   assert.equal(all.length, count)
@@ -176,11 +190,43 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.deepEqual(new Set(all.filter(x => x.kind !== 'decision').map(x => x.caller)), new Set(['agent:first-mate@marlotte']))
   assert.deepEqual(new Set(all.filter(x => x.kind === 'decision').map(x => x.body.status + ' ' + x.caller)), new Set(['requested agent:first-mate@marlotte', 'resolved person:owner']))
 
-  // What First mate may do with Pages and reports today, asked of the Engine itself.
-  for (const [op, input] of [['pages.list', { ship: 'marlotte' }], ['pages.save', { ship: 'marlotte', change: { kind: 'create', title: 'Notes', paragraphs: ['One'] } }], ['reports.list', {}], ['reports.show', { report: 1 }]]) {
-    const said = require('node:child_process').spawnSync(journal.cli, ['--json', 'call', op, '--op-version', '1', '--binding', path.join(home, 'bindings', token), '--idempotency-key', 'pages-1', '--input', JSON.stringify(input)], { env, encoding: 'utf8' })
-    assert.equal(JSON.parse(said.stdout).error.code, 'forbidden', op)
-  }
+  // Pages: First mate's own, the owner's edit in between, and neither lost.
+  assert.deepEqual(await fm.use('pages', {}), { pages: [] })
+  const { page } = await fm.use('page_make', { title: 'Reminder wording', paragraphs: ['## Draft', 'Your class is tomorrow.'] })
+  const first = await fm.use('page_read', { page })
+  assert.deepEqual([first.saved_by, first.revision, first.paragraphs.map(p => p.text)], ['agent:first-mate@marlotte', 1, ['## Draft', 'Your class is tomorrow.']])
+  const theirs = first.paragraphs.map((p, i) => i ? { ...p, text: 'See you tomorrow.' } : p)
+  await owner('pages.save', { ship: 'marlotte', change: { kind: 'edit', page, base: 1, title: 'Wording', paragraphs: theirs } })
+  const stale = await fm.use('page_save', { page, revision: 1, paragraphs: [...first.paragraphs, { text: '- Bring a mat' }] })
+  assert.deepEqual([stale.saved, stale.now.revision, stale.now.saved_by, stale.now.title, stale.now.paragraphs[1].text], [false, 2, 'person:owner', 'Wording', 'See you tomorrow.'])
+  assert.equal((await fm.use('pages', {})).pages[0].revision, 2)
+  assert.deepEqual(await fm.use('page_save', { page, revision: 2, paragraphs: [...stale.now.paragraphs, { text: '- Bring a mat' }] }), { page, saved: true, revision: 3 })
+  const merged = await fm.use('page_read', { page })
+  assert.deepEqual([merged.title, merged.saved_by, merged.paragraphs.map(p => p.text)], ['Wording', 'agent:first-mate@marlotte', ['## Draft', 'See you tomorrow.', '- Bring a mat']])
+  assert.equal((await fm.use('page_read', { page, revision: 1 })).title, 'Reminder wording')
+  await fm.refused('page_read', { page: 'pg_nowhere' }, /./)
+  await fm.refused('page_save', { page, revision: '3', paragraphs: [] }, /revision must be integer/)
+
+  // Reports: this Ship's and those that name none, answered in one thread the app reads.
+  const about = id => [{ kind: 'note', id: 'n' }, { kind: 'screen', id: 'Home' }, { kind: 'ship', id }]
+  await owner('reports.create', { note: 'The rail is too wide.\nOn my small screen.', attached: about('marlotte'), screenshot: { media_type: 'image/png', data: Buffer.from('89504e470d0a1a0a', 'hex').toString('base64') } })
+  await owner('reports.create', { note: 'Another Ship’s', attached: about('elsewhere') })
+  await owner('reports.create', { note: 'From a terminal' })
+  const listed = await fm.use('reports', {})
+  assert.deepEqual(listed.reports.map(x => [x.report, x.first_line, x.from]), [[3, 'From a terminal', 'person:owner'], [1, 'The rail is too wide.', 'person:owner']])
+  const one = await fm.use('report_read', { report: 1 })
+  assert.deepEqual([one.note, one.replied, one.files.map(f => f.kind)], ['The rail is too wide.\nOn my small screen.', [], ['screenshot']])
+  assert.ok(fs.existsSync(one.files[0].path))
+  await fm.refused('report_read', { report: 2 }, /./)
+  await fm.refused('report_reply', { report: 2, reply: 'Mine?' }, /./)
+  await fm.use('report_reply', { report: 1, reply: 'Seen. Looking now.' })
+  await fm.use('report_reply', { report: 3, reply: 'Which terminal?' })
+  await fm.use('report_reply', { report: 1, reply: 'It is narrower in the next build.' })
+  assert.deepEqual((await fm.use('report_read', { report: 1 })).replied.map(x => x.reply), ['Seen. Looking now.', 'It is narrower in the next build.'])
+  const { threads } = await owner('threads.list', { scope: { ship: 'marlotte' } }), ours = threads.filter(t => t.subject === 'Notes and issues')
+  assert.equal(ours.length, 1)
+  assert.deepEqual((await owner('threads.read', { thread: ours[0].thread })).messages.map(m => [m.from === 'owner', m.body]),
+    [[false, 'Report 1: Seen. Looking now.'], [false, 'Report 3: Which terminal?'], [false, 'Report 1: It is narrower in the next build.']])
 
   // Two changes at once: neither is lost.
   await Promise.all([fm.use('voyage_step', { voyage, step: 's3', state: 'running' }), fm.use('voyage_brief', { voyage, title: 'Class reminders' })])
