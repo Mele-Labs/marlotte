@@ -13,7 +13,7 @@ Keep the question, options, draft and **Record answer** visible. Open each actio
 | Clarify | Draft a focused request for the author to reword the question or explain a selected option. A reply can propose a revision. Show what changed and require a fresh answer on that revision. |
 | Dismiss | Collapse this item for me at this revision. Keep a visible pending row and Reopen. A new revision returns to attention. Never hide a blocker from the count, clear a request or change its deadline. |
 
-Only **Record answer** submits the current decision through its own authorized operation. Discussion cannot approve, deny, execute or resolve anything. A stale answer stays a draft for comparison.
+Only **Record answer** submits the current decision through its own authorized operation. One exception, for First mate's quiz before a plan: **Next** submits that question's answer and **Finish** the last one, which says first that the answers become decisions. Discussion cannot approve, deny, execute or resolve anything. A stale answer stays a draft for comparison.
 
 ## One discussion across views
 
