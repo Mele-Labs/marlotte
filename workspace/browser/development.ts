@@ -2303,6 +2303,22 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       if ('say' in where) return say(where.say)
       await go(where.open === 'sitting' ? { view: 'sitting', chosen: where.chosen } : { view: 'overview' }, where.focus)
     }
+    // Keep the focused draft and its action in view as a phone keyboard takes space.
+    if (port.journal) {
+      const revealAnswer = () => {
+        const field = document.activeElement
+        if (!(field instanceof HTMLTextAreaElement) || !pane.contains(field) || !field.closest('[data-sitting-card]')) return
+        const button = field.form?.querySelector('button[data-sitting-action=answer]')
+        const viewport = window.visualViewport
+        const height = viewport?.height ?? window.innerHeight
+        const bottom = (viewport?.offsetTop ?? 0) + height
+        if (!button || button.getBoundingClientRect().bottom <= bottom) return
+        const fits = button.getBoundingClientRect().bottom - field.getBoundingClientRect().top < height * .75
+        field.scrollIntoView({block:fits ? 'center' : 'start', inline:'nearest'})
+      }
+      window.addEventListener('resize',revealAnswer)
+      window.visualViewport?.addEventListener('resize',revealAnswer)
+    }
     // The Sitting's list is one tab stop: Up and Down move and choose, Home and End go to the ends.
     if (port.journal) pane.addEventListener('keydown', ev => {
       const row = (ev.target as Element).closest<HTMLButtonElement>('button[data-choose]')

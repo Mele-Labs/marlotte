@@ -998,7 +998,7 @@ function sittingCard(v: Ready, entry: string): string {
     <p data-source>${meta([shared ? '' : source(d), d.at && when(d.at) ? 'Asked ' + when(d.at) : ''])}</p>
     ${d.recommendation && recommended(d) < 0 ? '<p data-recommendation>Recommended: ' + e(d.recommendation) + '</p>' : ''}
     ${asks ? answer(d, p, open) : d.options.length ? '<ul>' + d.options.map((o, i) => '<li>' + e(o) + mark(d, i) + '</li>').join('') + '</ul>' : ''}
-    ${asks ? '<p class="journey-note" data-asserted>Your answers are recorded as yours on this app’s word. Answering doesn’t start or stop any work.</p>' : ''}
+    ${asks ? '<p class="journey-note" data-asserted>Marlotte records this as your answer. Work won’t start or stop when you answer.</p>' : ''}
   </article>`
 }
 

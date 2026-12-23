@@ -125,6 +125,33 @@ module.exports = { open, showing, v, crewRole, mission, until, pw, EXE }
 if (require.main === module) (async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   try {
+    for (const width of [360,390,1440]) part('Sitting width '+width,async()=>{
+      const decision={...ask,question:'What should happen if the same question was answered on two devices?',options:['Keep the latest answer','Ask me to choose'],recommendation:'Ask me to choose'}
+      const journal=showing([v('review','Resume a quiz','mission:learning',{started:true})],'review',{decisions:[decision],steps:[]})
+      const {page,context}=await open(browser,{width,height:844,journal,theme:'midnight'})
+      await page.locator('#home-open-ve_7').click()
+      const card=page.locator('[data-sitting-card]')
+      await card.waitFor()
+      const field=card.locator('textarea')
+      const full=await card.evaluate(el=>el.clientWidth>=el.closest('[data-sitting-columns]').clientWidth-1)
+      check('Sitting uses the pane width at '+width,width<480 ? full : !full)
+      check('single decision shown once on phone, desktop list retained at '+width,await page.locator('[data-sitting-list]').isVisible()===(width>=480))
+      if(width<480){
+        check('Sitting recommendation fits '+width,await card.locator('[data-recommended]').evaluate(el=>el.getBoundingClientRect().height<32))
+        await field.fill('Keep both versions for review')
+        await page.setViewportSize({width,height:410})
+        await page.waitForFunction(()=>document.querySelector('[data-sitting-action=answer]').getBoundingClientRect().bottom<=innerHeight)
+        check('keyboard leaves draft and answer action visible '+width,await field.evaluate(el=>el.getBoundingClientRect().top>0 && document.activeElement===el && el.value==='Keep both versions for review'))
+        await page.setViewportSize({width,height:844})
+        await change(page,{...journal,revision:2,decisions:[decision,{...ask,entry:'ve_8',seq:8}]})
+        const toggle=page.locator('#sitting-fold')
+        await toggle.click()
+        check('multiple decisions unfold at '+width,await page.locator('[data-sitting-list] button:visible').count()===2)
+        await toggle.click()
+        check('fold preserves draft at '+width,(await field.inputValue())==='Keep both versions for review')
+      }
+      await context.close()
+    })
     part('Rail', async () => {
       const { page, context } = await open(browser)
       const rows = await page.locator('nav [data-rail-mission], nav [role=treeitem][data-slug], #rail-voyages, #rail-other').evaluateAll(a => a.map(b => b.dataset.railMission ? 'mission:' + b.dataset.railMission : b.dataset.slug ?? b.id))
