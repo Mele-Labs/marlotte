@@ -29,6 +29,9 @@ const sourceOnly = voyage || building || observing || journaling
 const silent = trial === 'operator-test' || trial === 'build-test' || voyage || (assignment && !native) || fixture || trial === 'exercise' || trial === 'hidden'
 assert(sourceOnly || assignment || codex || !trial || trial === 'hidden' || (trial === 'exercise' && profile === 'test'))
 const { STOCK_ZIP, PACK_TOOLS } = process.env
+// Local, sealed read-only test application with its own macOS identity.
+const namedStatus = journaling && trial==='journal' && process.argv[10]==='--named-status'
+if (namedStatus) assert(STOCK_ZIP && PACK_TOOLS && slot==='real' && process.argv.length===12)
 const sha = (b) => createHash('sha256').update(b).digest('hex')
 const read = fs.readFileSync
 if (!sourceOnly) assert.equal(
@@ -157,8 +160,8 @@ if (journaling) {
     for (const name of ['crew-startup','native-package-check','pilot-menu','pilot-evidence','pilot-suites','pilot-suite-history','pilot-turn','pilot-review','pilot-select','pilot-check','pilot-example','pilot-change',
       'pilot-workspace','crew-state','crew-supervisor'])
       emit(name + '.cjs',read(desktop + '/' + name + '.cjs'))
-  } else if (process.argv[10] === '--crew-status') {
-    assert(!CREW_CLAUDE && !CREW_BRIDGE && !STOCK_ZIP && !PACK_TOOLS && process.argv.length === 12)
+  } else if (namedStatus || process.argv[10] === '--crew-status') {
+    assert(!CREW_CLAUDE && !CREW_BRIDGE && (namedStatus || (!STOCK_ZIP && !PACK_TOOLS)) && process.argv.length === 12)
     buildPlan.journal.statusShip = process.argv[11]
     emit('crew-enrollment-status.cjs',read(desktop+'/crew-enrollment-status.cjs'))
   } else if (process.argv[10] === '--visuals') {
@@ -249,6 +252,7 @@ emit(
   JSON.stringify({
     name: 'marlotte-development',
     productName: name,
+    ...(namedStatus ? {statusBundle:1} : {}),
     version: '0.1.0',
     codex, assignment, development,
     voyage: voyage ? { version:1, node:process.execPath, digest:sha(read(process.execPath)), engine:process.argv[6] } : undefined,
@@ -317,11 +321,17 @@ emit(
 <dialog class="prefs" aria-labelledby="pref-title"></dialog><dialog class="scope"></dialog></main-host>
 <script src="page.js"></script></html>`,
 )
-if (sourceOnly && !bridge) process.exit(0)
+if (sourceOnly && !bridge && !namedStatus) process.exit(0)
 const { prepareBundle } = await import('./development-bundle.mjs')
 const { sign, archive, seal, a, plist } = await prepareBundle({
   out, stage, name, profile, silent, STOCK_ZIP, PACK_TOOLS,
 })
+if (namedStatus) {
+  assert(!bridge && buildPlan.journal.statusShip && !buildPlan.journal.state && !buildPlan.journal.crew)
+  await archive()
+  console.log('prepared read-only',pin,seal())
+  process.exit(0)
+}
 if (bridge) {
   // Pins are code sealed in the archive. Copy the reviewed bytes without signing them:
   // signing would change the pinned digest. The app's own seal covers the file.

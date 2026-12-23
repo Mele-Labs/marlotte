@@ -406,3 +406,9 @@ Exercise the same operation through a shell, a hook, a delegated worker and an i
 Run `node workspace/tools/ux-contracts.cjs` with Node 24 before a UI handback. CI runs it on source. Desktop packaging runs it on the emitted components before staging. Failures name the rule, source and expected correction. Add a failing case before fixing a regression. No model, browser, network or Engine is needed for these cases.
 
 Home pairs people with current work. A registration alone proves no activity. Paused work names its task and any recorded prerequisite. A dependency alone does not establish who paused the task or why. Only a current, actionable owner request belongs in Needs you. Keep connection diagnostics Below Deck and history in navigation. Test navigation, motion preferences and focus by pressing the staged UI too. Source checks alone cannot establish that shortcuts work or that the screen is understandable.
+
+### Owner test window on macOS
+
+Use the locally sealed **Marlotte Development** application for owner testing. A source run through stock Electron appears as Electron in the Dock, even with a Marlotte window title. Keep one visible test session. Check for the previous process before opening a replacement. Hiding its window leaves the process running. Preserve drafts before a normal quit and verify exit before relaunching.
+
+For a read-only test, pass `--named-status SHIP` instead of `--crew-status SHIP` to the journal packager, with slot `real`, profile `test` and privately verified STOCK_ZIP and PACK_TOOLS as in `scripts/d3-c2/README.md`. Check the emitted code directory hash with codesign, then launch the executable in place with `--build-marlotte`. This temporary application contains no crew launcher, sender, owner credential or installed update. The local draft Pages in this window do not survive quitting.

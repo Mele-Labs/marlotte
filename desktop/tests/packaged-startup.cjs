@@ -289,3 +289,24 @@ test('review stage alone opens the offline Crew menu and refuses packaged or lau
   refused(launch(src,built.resources))
   assert.notEqual(stage('live',{CREW_CLAUDE:cli,CREW_SHIP:'demo'}).status,0)
 })
+
+test('named development journal is read-only, sealed-location only and has no crew launcher',()=>{
+  const done=spawnSync(process.execPath,['--import',hook,'desktop/package.mjs',root,'real','test','journal',cli,home,repo,'demo','--named-status',ship],{
+    cwd:repoRoot,encoding:'utf8',env:{PATH:process.env.PATH,HOME:root,STOCK_ZIP:'stock',PACK_TOOLS:root},
+  })
+  assert.equal(done.status,0,done.stderr)
+  const resources=join(root,'real','Marlotte Development.app','Contents','Resources')
+  const src=join(resources,'app.asar')
+  const result=launch(src,resources)
+  opened(result)
+  assert.deepEqual(result.windows[0].args,['--operator-view','--journal-view','--journal-only','--crew-status'])
+  assert.ok(!result.handlers.includes('crew-act'))
+  assert.equal(fs.existsSync(join(src,'crew-runtime.cjs')),false)
+  assert.equal(fs.existsSync(join(src,'dialogue-rehearsal.cjs')),false)
+  refused(launch(src,resources,{UNPACKAGED:'1'}),/read-only/)
+  refused(launch(src,join(root,'other')),/read-only/)
+  const file=join(src,'package.json'),pkg=JSON.parse(fs.readFileSync(file))
+  pkg.buildPlan.journal.state=home
+  fs.writeFileSync(file,JSON.stringify(pkg))
+  refused(launch(src,resources),/read-only/)
+})

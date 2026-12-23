@@ -122,7 +122,15 @@ async function start(root) {
       // Compiled in by the packager. Null means a build without the native bridge.
       // Read before the crew check, so a build with pins cannot open without its crew.
       const pins = require('./crew-pins.cjs')
-      if (journal.statusShip !== undefined && (app.isPackaged || pins !== null))
+      if (pkg.statusBundle !== undefined) {
+        const resources = join(pkg.base,'real','Marlotte Development.app','Contents','Resources')
+        if (pkg.statusBundle !== 1 || !app.isPackaged || pkg.main !== 'main.cjs' || silent ||
+            pkg.slot !== 'real' || pkg.profile !== 'test' || process.resourcesPath !== resources ||
+            __dirname !== join(resources,'app.asar') || pins !== null || !journal.statusShip ||
+            journal.cli !== join(pkg.base,'real','marlotte') || !journal.voyage || !journal.repo ||
+            Object.keys(journal).sort().join(' ') !== 'cli cliHash home repo statusShip voyage')
+          throw Error('Read-only test package required')
+      } else if (journal.statusShip !== undefined && (app.isPackaged || pins !== null))
         throw Error('Status inspection requires a disposable source stage')
       if (journal.pilot && (app.isPackaged || pins !== null || journal.crew || journal.state ||
           journal.home !== join(pkg.base,'home') || journal.repo !== join(pkg.base,'repo')))
@@ -149,7 +157,9 @@ async function start(root) {
         crewHost = await require('./crew-runtime.cjs').serve(journal, handle, broadcast, () => closing.confirm(), key => voyage?.pinMessage(key))
       }
     } catch (error) {
-      if (!silent) await dialog.showMessageBox(require('./crew-startup.cjs').refusal(error))
+      if (!silent) await dialog.showMessageBox(pkg.statusBundle === 1
+        ? {type:'error',buttons:['Quit'],message:'Marlotte couldn’t verify this read-only development build.'}
+        : require('./crew-startup.cjs').refusal(error))
       app.exit(1)
       return
     }
