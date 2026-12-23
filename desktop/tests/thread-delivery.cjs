@@ -169,3 +169,21 @@ test('a page for another thread is refused and links nothing', async () => {
   wrong = false
   assert.deepEqual((await c.read({ limit: 1 })).messages[0].replies, [])
 })
+
+test('owner receipts require verified socket and file provenance on success and refusal',()=>{
+  const {ownerResult}=require('../thread-delivery.cjs')
+  const op='threads.post_to_holder'
+  const caller={kind:'person',id:'owner',authenticated:true,via:'socket'}
+  const receipt={op,v:1,id:'rc_'+'0'.repeat(26),caller,owner_channel:'file',outcome:'ok'}
+  const reply={ok:true,result:{},receipt}
+  assert.deepEqual(ownerResult(null,reply,op),{})
+  const refused={ok:false,error:{code:'refused',reason:'holder_changed'},receipt:{...receipt,outcome:'refused'}}
+  assert.throws(()=>ownerResult(null,refused,op),{code:'stale_holder'})
+  for(const input of [reply,refused]){
+    for(const change of [{owner_channel:undefined},{owner_channel:'other'},{authorization:'crew'},{rule:{}},
+      ...[{device:'phone'},{key_sha256:'crew'},{via:undefined},{via:'cli'},{binding:null},{epoch:1},{authenticated:false},{id:'other'}]
+        .map(diff=>({caller:{...caller,...diff}}))]){
+      assert.throws(()=>ownerResult(null,{...input,receipt:{...input.receipt,...change}},op),{code:'bad_receipt'})
+    }
+  }
+})

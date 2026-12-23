@@ -233,9 +233,17 @@ pub mod release {
 #[allow(unexpected_cfgs)]
 mod owner_calls {
     #[cfg(crew_messaging)]
+    pub(crate) mod dialogue;
+    #[cfg(crew_messaging)]
     mod call;
     #[cfg(crew_messaging)]
     pub(crate) use call::{Answer, OwnerCalls};
+}
+
+#[allow(unexpected_cfgs)]
+pub mod owner_dialogue {
+    #[cfg(crew_messaging)]
+    pub use super::owner_calls::dialogue::OwnerDialogue;
 }
 
 fn transport(e: hyper::Error) -> ClientError {

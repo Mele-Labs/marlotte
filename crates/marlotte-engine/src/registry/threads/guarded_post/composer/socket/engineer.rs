@@ -468,8 +468,16 @@ impl Companion {
         let live = rehearsal.engine.is_some();
         let Some(engineer) = &self.engineer else {
             return match line {
-                "start" => {
-                    let seat = rehearsal.line(line);
+                "start" | "desktop-start" => {
+                    let seat = rehearsal.line("start");
+                    if line == "desktop-start" {
+                        let row = rehearsal.seat();
+                        let holder = &row["holder"];
+                        rehearsal.dialogue = Some(marlotte_engine_client::owner_dialogue::OwnerDialogue::new(
+                            rehearsal.owner.clone(), SHIP, VOYAGE, "engineer",
+                            holder["binding"].as_str().unwrap(), holder["epoch"].as_u64().unwrap().try_into().unwrap(),
+                        ).unwrap());
+                    }
                     self.engineer = Some(Engineer::with(rehearsal.holder.clone(), rehearsal.say.clone()));
                     seat
                 }

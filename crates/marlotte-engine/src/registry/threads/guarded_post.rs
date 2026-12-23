@@ -15,7 +15,7 @@ mod composer;
 
 const SHIP: &str = "marlotte";
 const VOYAGE: &str = "review";
-const OWNER: &[u8] = b"temporary fixture owner";
+const OWNER: &[u8] = b"temporary-fixture-owner";
 
 struct Fixture {
     dir: tempfile::TempDir,

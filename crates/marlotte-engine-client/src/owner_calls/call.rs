@@ -77,7 +77,7 @@ fn answer<O: Operation>(reply: Reply) -> Answer<O::Output> {
     }
 }
 
-fn by_owner(receipt: &Receipt) -> bool {
+pub(super) fn by_owner(receipt: &Receipt) -> bool {
     let caller = &receipt.caller;
     receipt.id.starts_with("rc_")
         && caller.kind == CallerKind::Person

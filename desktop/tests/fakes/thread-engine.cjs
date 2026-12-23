@@ -43,7 +43,7 @@ function fakeThreadEngine({ ship = 'marlotte' } = {}) {
 
   const refuse = (code, message, reason) => ({ code, message, ...(reason && { reason }) })
   function receipt(op, v, caller, outcome) {
-    return { id: next('rc'), op, v, caller, at: at(), outcome }
+    return { id: next('rc'), op, v, caller, ...(caller.kind==='person' && caller.authenticated ? {owner_channel:'file'} : {}), at: at(), outcome }
   }
 
   function dispatch(bindingId, call) {

@@ -88,6 +88,8 @@ async function launch(phase){
     if(command==='start'){
       if(phase==='reopen'){assert.ok(seat);engine.stdin.write('reopen\n');return}
       assert.equal(seat,undefined)
+      engine.stdin.write('desktop-start\n')
+      return
     }else if(command==='finish'){
       assert.equal(phase,'reopen')
     }else{

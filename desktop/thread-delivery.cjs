@@ -135,11 +135,17 @@ function ownerThreadClient({ ship, voyage, peer, thread, transport, expected }) 
   return threadClient({ ship, voyage, peer, thread, expected, role: { id: OWNER } }, transport, [], ownerResult)
 }
 
+// As by_owner in crates/marlotte-engine-client/src/owner_calls/call.rs: the
+// proved owner over the socket through the owner token file, never an asserted
+// person, another caller or a binding.
 function ownerResult(_, reply, op) {
-  const r = reply?.receipt
-  const caller = r?.caller
+  const r = plain(reply) && plain(reply.receipt) ? reply.receipt : undefined
+  const caller = plain(r?.caller) ? r.caller : undefined
   if (r?.op !== op || r.v !== V || typeof r.id !== 'string' || !RECEIPT.test(r.id) ||
       caller?.kind !== 'person' || caller.id !== OWNER || caller.authenticated !== true ||
+      caller.via !== 'socket' || r.owner_channel !== 'file' ||
+      r.authorization !== undefined || r.rule !== undefined ||
+      caller.device !== undefined || caller.key_sha256 !== undefined ||
       caller.binding !== undefined || caller.epoch !== undefined)
     fail('bad_receipt', 'No verified owner result.')
   if (op === 'threads.post_to_holder' && reply.ok === false && reply.result === undefined &&

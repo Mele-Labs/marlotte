@@ -226,6 +226,7 @@ struct Rehearsal {
     unopened: Option<Engine>,
     runtime: Runtime,
     owner: EngineClient,
+    dialogue: Option<marlotte_engine_client::owner_dialogue::OwnerDialogue>,
     holder: EngineClient,
     say: Say,
     /// The owner's stored messages by key.
@@ -241,6 +242,7 @@ impl Rehearsal {
         let Fixture { dir, engine, .. } = Fixture::new();
         let at = EngineClient::at(dir.path());
         Self {
+            dialogue: None,
             watch: None,
             engine: None,
             unopened: Some(engine),
@@ -368,10 +370,14 @@ impl Rehearsal {
         }
         let post = (op == PostToHolder::NAME)
             .then(|| (call.idempotency_key.clone().expect("a guarded post carries a key"), call.input["message"]["thread"].clone()));
-        let reply = match self.call(&self.owner, call) {
-            Ok(reply) => reply,
-            Err(error) if error.is_unreachable() => return format!("UNREACHABLE {op}"),
-            Err(error) => panic!("{op}: {error:?}"),
+        let reply = if let Some(route) = &mut self.dialogue {
+            self.runtime.block_on(route.send(call)).expect("verified owner conversation reply")
+        } else {
+            match self.call(&self.owner, call) {
+                Ok(reply) => reply,
+                Err(error) if error.is_unreachable() => return format!("UNREACHABLE {op}"),
+                Err(error) => panic!("{op}: {error:?}"),
+            }
         };
         if let (Some((key, thread)), true) = (post, reply.ok) {
             let message = json!(reply.result)["message"].clone();
