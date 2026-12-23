@@ -1,5 +1,6 @@
 //! Desktop pilot only. The supervisor and native main must agree on one
 //! stable private directory before either a new claim or a resume.
+mod recipient;
 mod release;
 mod roots;
 mod structure;
@@ -76,11 +77,12 @@ fn desktop_catalogue(ops: &[marlotte_engine_api::OpInfo]) -> bool {
 // hosted launch, claim or decision operation is required or implied.
 fn owner_catalogue(ops: &[marlotte_engine_api::OpInfo]) -> bool {
     use marlotte_engine_api::{
-        AuthorityLimitToMessaging, AuthorityPreviewMessagingLimit, CrewRoles, OpInfo, ThreadsList,
-        ThreadsOpen, ThreadsPostToHolder, ThreadsRead,
+        AuthorityLimitToMessaging, AuthorityPreviewMessagingLimit, CrewRoles, CrewRoster, OpInfo,
+        ThreadsList, ThreadsOpen, ThreadsPostToHolder, ThreadsRead,
     };
     [
         OpInfo::of::<CrewRoles>(),
+        OpInfo::of::<CrewRoster>(),
         OpInfo::of::<ThreadsOpen>(),
         OpInfo::of::<ThreadsList>(),
         OpInfo::of::<ThreadsRead>(),
@@ -119,10 +121,18 @@ impl DesktopHost {
         role: crate::enrollment::Role,
     ) -> Result<(String, String, u32, String), Outcome> {
         self.check_dialogue().await?;
-        let row = self.app.roster_role(role).await?.ok_or(Outcome::Changed)?;
+        use marlotte_engine_api::{CrewRoster, ListRoster};
+        let (roster, _) = self
+            .app
+            .call::<CrewRoster>(
+                &ListRoster {
+                    ship: Some(self.app.ship.clone()),
+                },
+                None,
+            )
+            .await?;
         self.verify()?;
-        let holder = row.holder.ok_or(Outcome::Changed)?;
-        Ok((row.role.id, holder.binding, holder.epoch, holder.since))
+        recipient::recipient(&self.app.ship, role, &roster)
     }
 
     /// Trusted native main only. One conversation with the role's current
@@ -135,8 +145,16 @@ impl DesktopHost {
         binding: &str,
         epoch: u32,
     ) -> Result<marlotte_engine_client::owner_dialogue::OwnerDialogue, Outcome> {
+        use crate::enrollment::Role;
         use marlotte_engine_client::owner_dialogue::OwnerDialogue;
-        self.check_dialogue().await?;
+        let selected = [Role::FirstMate, Role::Engineer]
+            .into_iter()
+            .find(|candidate| candidate.name() == role)
+            .ok_or(Outcome::Refused)?;
+        let (_, current, generation, _) = self.dialogue_recipient(selected).await?;
+        if current != binding || generation != epoch {
+            return Err(Outcome::Changed);
+        }
         OwnerDialogue::new(
             self.app.client.clone(),
             &self.app.ship,
@@ -327,6 +345,7 @@ mod desktop_tests {
         assert!(owner_catalogue(&all));
         for name in [
             "crew.roles",
+            "crew.roster",
             "threads.open",
             "threads.list",
             "threads.read",

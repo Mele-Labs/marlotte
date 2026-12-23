@@ -53,6 +53,7 @@ export type CrewReviews = {
 export type CrewRole = {
   offline?: boolean
   messagingOnly?: boolean
+  enrolledInbox?: boolean
   messageScope?: { voyage: string; workKey: string }
   conversation?: number
   recoveredDraft?: { voyage: string; workKey: string; conversation: number; text: string }
@@ -613,14 +614,14 @@ function inboxPageHTML(role: CrewRole, open: boolean, now: Date): string {
   const head = `<div data-crew-head>${face(role, 'page')}<h1 tabindex="-1">${t}</h1></div>`
   const state = `<p data-crew-state>${inboxMark}<strong>${label}</strong>${assignmentLine(role)}</p>`
   const source = `<details data-crew-source${open ? ' open' : ''}><summary>${role.offline ? 'Test inbox · No provider connection' : 'Message inbox'}${icon('chevd')}</summary><dl>`
-    + '<dt>Runs</dt><dd>No agent session. This role is bound for messages only.</dd>'
+    + '<dt>Runs</dt><dd>Marlotte delivers messages to this role. It can’t tell whether someone is reading them.</dd>'
     + '<dt>Kept</dt><dd>The local Engine keeps the messages.</dd>'
     + '<dt>Sends</dt><dd>Only from its chat on Home or in a Voyage.</dd></dl></details>'
   const boxed = role.unavailable ? `<section data-crew-notice="engine" role="status"><p data-crew-notice-title>${inboxMark}<strong>Inbox unverified</strong></p>`
     + '<p>Marlotte couldn’t verify this inbox. Messages shown here may be out of date.</p></section>' : ''
   const links = corrections(role.thread)
   const thread = `<ol data-crew-thread role="log" aria-label="Conversation with ${t}">${role.thread.map((i, at) => item(i, role, now, at, links)).join('')}</ol>`
-  const route = `<p data-crew-inbox-route>To message ${t}, use its chat on Home or in a Voyage.</p>`
+  const route = `<p data-crew-inbox-route>To message ${t}, open ${n===firstMate?'Home or the linked Voyage':'the linked Voyage'}.</p>`
   return `<article data-crew-page="${e(n)}" data-status="${e(role.status)}" data-crew-inbox>${head}${state}${source}${boxed}${role.reviews?.state === 'held' ? '' : reviews(role, now)}${gap(role, true)}${thread}${route}</article>`
 }
 

@@ -107,8 +107,12 @@ const requiredMethods = {
   Opening: ['cancel','open'],
   Feed: ['identity','close','next'],
 }
-function checkAddon(addon) {
-  const names = ['takeDesktop', ...Object.keys(requiredMethods)]
+function checkAddon(addon,dialogue=false) {
+  const methods=dialogue ? {...requiredMethods,
+    NativeCrew:[...requiredMethods.NativeCrew,'ownerDialogue','dialogueRecipient'],
+    NativeDialogue:['roster','open','list','read','postToHolder','watch'],
+    NativeOwnerWatch:['next','close']} : requiredMethods
+  const names = ['takeDesktop', ...Object.keys(methods)]
   need(addon && Reflect.ownKeys(addon).length === names.length)
   const own = (obj, key) => Object.getOwnPropertyDescriptor(obj, key)?.value
   for (const name of names) {
@@ -116,7 +120,7 @@ function checkAddon(addon) {
     need(typeof value === 'function')
     if (name === 'takeDesktop') continue
     const proto = own(value, 'prototype')
-    need(proto && requiredMethods[name].every(k => typeof own(proto,k) === 'function'))
+    need(proto && methods[name].every(k => typeof own(proto,k) === 'function'))
     if (name === 'ExitProbe') need(typeof Object.getOwnPropertyDescriptor(proto,'group')?.get === 'function')
     if (name === 'NativeCrew') {
       // Earlier builds may lack chart and release support. Never expose a
@@ -143,15 +147,19 @@ function offlineBootstrap(pins) {
     fixed[key] = value
   }
   return Object.freeze({ ...fixed, offlineReview: true, acquire() {
-    need(process.type === 'browser')
-    const root = process.resourcesPath
-    const before = checkBridge({ root, digest: fixed.bridgeDigest })
-    need(before.ok && require.resolve(before.path) === before.path && !require.cache[before.path])
-    const addon = require(before.path)
-    const after = checkBridge({ root, digest: fixed.bridgeDigest })
-    need(after.ok && ['path','dev','ino','size','mtimeMs','ctimeMs'].every(k => before[k] === after[k]))
-    checkAddon(addon)
-    return addon.takeDesktop()
+    return take(fixed.bridgeDigest,false)
   } })
 }
-module.exports = { handoff, refusal, offlineBootstrap, checkAddon }
+function take(digest,dialogue) {
+  need(pin(digest))
+  need(process.type === 'browser')
+  const root = process.resourcesPath
+  const before = checkBridge({ root, digest: digest })
+  need(before.ok && require.resolve(before.path) === before.path && !require.cache[before.path])
+  const addon = require(before.path)
+  const after = checkBridge({ root, digest: digest })
+  need(after.ok && ['path','dev','ino','size','mtimeMs','ctimeMs'].every(k => before[k] === after[k]))
+  checkAddon(addon,dialogue)
+  return addon.takeDesktop()
+}
+module.exports = { takeDialogue:digest=>take(digest,true), handoff, refusal, offlineBootstrap, checkAddon }

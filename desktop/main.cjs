@@ -122,7 +122,11 @@ async function start(root) {
       // Compiled in by the packager. Null means a build without the native bridge.
       // Read before the crew check, so a build with pins cannot open without its crew.
       const pins = require('./crew-pins.cjs')
-      if (pkg.statusBundle !== undefined) {
+      if (pkg.dialogueBundle !== undefined) {
+        if (!app.isPackaged || silent) throw Error('Packaged dialogue required')
+        dialogue = require('./packaged-dialogue.cjs').open(pkg,pins)
+        externalDialogue = dialogue.storage
+      } else if (pkg.statusBundle !== undefined) {
         const resources = join(pkg.base,'real','Marlotte Development.app','Contents','Resources')
         if (pkg.statusBundle !== 1 || !app.isPackaged || pkg.main !== 'main.cjs' || silent ||
             pkg.slot !== 'real' || pkg.profile !== 'test' || process.resourcesPath !== resources ||
@@ -135,7 +139,7 @@ async function start(root) {
       if (journal.pilot && (app.isPackaged || pins !== null || journal.crew || journal.state ||
           journal.home !== join(pkg.base,'home') || journal.repo !== join(pkg.base,'repo')))
         throw Error('Offline sample requires a disposable review stage')
-      if (pins !== null) {
+      if (!dialogue && pins !== null) {
         if (!app.isPackaged || __dirname !== join(process.resourcesPath, 'app.asar')) throw Error('Packaged desktop required')
         require('./crew-runtime.cjs').supplyOffline(pins)
       }
@@ -170,13 +174,22 @@ async function start(root) {
     : build ? await require('./build.cjs').open(pkg, handle, broadcast)
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
   if (dialogue) {
-    crewHost = await require('./voyage-dialogue-host.cjs').serveDialogue({
-      target:await dialogue.target(externalDialogue, voyage),
-      handle, pinDialogue:voyage.pinDialogue, changed:()=>broadcast('crew-changed'),
-      accepts:sender=>views.has(sender) && !sender.isDestroyed() && sender.getURL()===url,
-      subscribe:dialogue.subscribe, window:dialogue.focus
-    })
-    dialogue.attach(crewHost.proposal)
+    try {
+      crewHost = await require('./voyage-dialogue-host.cjs').serveDialogue({
+        target:await dialogue.target(externalDialogue, voyage),
+        handle, pinDialogue:voyage.pinDialogue, changed:()=>broadcast('crew-changed'),
+        accepts:sender=>views.has(sender) && !sender.isDestroyed() && sender.getURL()===url,
+        subscribe:dialogue.subscribe, window:dialogue.focus
+      })
+      dialogue.attach?.(crewHost.proposal)
+    } catch (error) {
+      if (silent) throw error
+      await dialog.showMessageBox({type:'error',buttons:['Quit'],
+        message:'Marlotte couldn’t open this crew conversation.',
+        detail:'Check that the Voyage is open and the selected crew member is connected. No message was sent.'})
+      app.exit(1)
+      return
+    }
   }
   const work = require('./package.json').assignment
     ? await require('./assignment.cjs').open(root, port, () => broadcast('turn-changed'))

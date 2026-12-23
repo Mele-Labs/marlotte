@@ -3,7 +3,7 @@ import { pageDrafts } from './page-drafts'
 import { homeCrew } from '../components/home-crew'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
-import { corrections, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
+import { corrections, inboxLabel, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
 import { draftOf, drafted, itemOf, panels, templates, type Talk } from '../components/discussion'
 import { crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
@@ -2983,14 +2983,18 @@ function voyageComposer(port: CrewPort) {
     // recovered draft or field, and nothing to send. A missing scope is unavailable.
     const matchesInbox = (r: CrewView['roles'][number]) => !r.messagingOnly ||
       (!!r.messageScope && r.messageScope.voyage === slug && r.messageScope.workKey === workKey)
-    const ready = rows.filter(r => !r.providerBlocked && (r.running || (r.offline && r.messagingOnly)) && r.holding && Number.isSafeInteger(r.conversation) &&
-      r.assignment && typeof r.assignment === 'object' && !r.notice && !r.unavailable && !localTarget(r) &&
+    const enrolled = (r: CrewView['roles'][number]) => r.messagingOnly === true && r.enrolledInbox === true &&
+      r.offline === false && r.running === false && r.status === 'idle'
+    const ready = rows.filter(r => !r.providerBlocked && r.holding && Number.isSafeInteger(r.conversation) &&
+      (enrolled(r) || ((r.running || (r.offline && r.messagingOnly)) && r.assignment && typeof r.assignment === 'object')) &&
+      !r.notice && !r.unavailable && !localTarget(r) &&
       ['working','waiting','idle'].includes(r.status) && rows.filter(other => other.name === r.name).length === 1 &&
       (!pinned || r.name === firstMate) && matchesInbox(r))
     const mate = ready.find(r => r.name === firstMate)
     // Each place remembers its own recipient, so a replaced session is never picked up silently.
     const choice = pinned ? pinnedTo : selected
-    if (!choice.has(slug) && mate) choice.set(slug,key(mate))
+    const initial = mate ?? (!pinned && ready.length===1 && enrolled(ready[0]) ? ready[0] : undefined)
+    if (!choice.has(slug) && initial) choice.set(slug,key(initial))
     const to = choice.get(slug)
     const r = ready.find(r => key(r) === to)
     // An inbox draft stays readable while its scope may still hold: the same inbox, its
@@ -3293,7 +3297,7 @@ function voyageComposer(port: CrewPort) {
     host.querySelector('[data-crew-said]')!.toggleAttribute('data-restored',restored)
     updateCrewDraft(field,restored ? 'Draft recovered. Review before sending.' : draft?.error ?? '',busy || !field.value.trim() || !!draft?.pending)
     const live = !draft?.changed && !r.messagingOnly && activity(r)
-    const status = draft?.changed ? 'Disconnected' : pinned ? '' : r.messagingOnly ? 'Test inbox' : (r.offline ? 'Test chat · ' : 'Ship chat · ') + (r.status === 'waiting' ? 'Needs a decision' : live || (busy ? 'Unavailable' : 'Available'))
+    const status = draft?.changed ? 'Disconnected' : pinned ? '' : inboxLabel(r) ?? (r.offline ? 'Test chat · ' : 'Ship chat · ') + (r.status === 'waiting' ? 'Needs a decision' : live || (busy ? 'Unavailable' : 'Available'))
     const state = host.querySelector<HTMLElement>('[data-availability]')!
     if (state.textContent !== status) {
       state.innerHTML = live ? activitySignal : ''

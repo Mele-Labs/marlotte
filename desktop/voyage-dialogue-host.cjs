@@ -6,6 +6,17 @@
 const { voyageDialogue } = require('./voyage-dialogue.cjs')
 const unavailable = () => ({state:'unavailable',roles:[]})
 
+function inboxView(target,thread,state) {
+  const {name,workKey,conversation,voyage}=target
+  return {state:'ready',roles:[{
+      name,title:target.title,conversation,
+      ...(target.enrolled===true ? {enrolledInbox:true} : {assignment:{harness:'Fixture',label:'Test'}}),
+      status:'idle',offline:target.enrolled!==true,running:false,messagingOnly:true,holding:target.since,thread,
+      messageScope:{voyage,workKey},
+      ...(state.pending ? {recoveredDraft:{voyage,workKey,conversation,text:state.draft}} : {})
+    }]}
+}
+
 async function serveDialogue({ target, handle, pinDialogue, accepts, changed, subscribe, window }) {
   target = Object.freeze({...target,storage:Object.freeze({...target.storage})})
   const {name,workKey,conversation,voyage} = target
@@ -27,12 +38,7 @@ async function serveDialogue({ target, handle, pinDialogue, accepts, changed, su
     if (uncertain && state.ok) uncertain.confirmed = true
     const thread = await chat.history()
     if (!current() || !connected || generation !== started) return
-    view = {state:'ready',roles:[{
-      name,title:target.title,assignment:{harness:'Fixture',label:'Test'},conversation,
-      status:'idle',offline:true,running:false,messagingOnly:true,holding:target.since,thread,
-      messageScope:{voyage,workKey},
-      ...(state.pending ? {recoveredDraft:{voyage,workKey,conversation,text:state.draft}} : {})
-    }]}
+    view = inboxView(target,thread,state)
   }
   // A wake received during a send or a read gets a final reconciliation.
   // The wake never supplies message text, authority or a target.
@@ -187,4 +193,4 @@ async function serveDialogue({ target, handle, pinDialogue, accepts, changed, su
   }
 }
 
-module.exports = { serveDialogue }
+module.exports = { serveDialogue, inboxView }
