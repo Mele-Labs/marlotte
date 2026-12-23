@@ -214,6 +214,25 @@ if (process.argv.includes('--operator-view')) {
     window.addEventListener('keydown', event => {
       if (event.isTrusted && (event.metaKey || event.ctrlKey) && (event.key?.toLowerCase() === 'z' || (event.key === 'Enter' && event.target.closest?.(FIELDS)))) edit()
     }, true)
+    // His acts on whole blocks: a choice from their menu, "+", the keys that move them, and a
+    // handle let go somewhere else than it was taken. A press that only opens the menu is no edit.
+    let taken
+    window.addEventListener('click', event => {
+      const button = event.isTrusted && event.target.closest?.('[data-block-menu] button:enabled, button[data-block-add]:enabled')
+      if (button) edit(button)
+    }, true)
+    window.addEventListener('pointerdown', event => {
+      taken = event.isTrusted && event.target.closest?.('button[data-block-grip]') ? [event.clientX, event.clientY] : undefined
+    }, true)
+    window.addEventListener('pointerup', event => {
+      if (taken && event.isTrusted && Math.hypot(event.clientX - taken[0], event.clientY - taken[1]) > 4) edit()
+      taken = undefined
+    }, true)
+    window.addEventListener('keydown', event => {
+      if (!event.isTrusted || event.isComposing) return
+      const moves = /^Arrow(Up|Down)$/.test(event.key) && event.shiftKey && (event.metaKey || event.ctrlKey) && event.target.closest?.(FIELDS)
+      if (moves || (event.key === 'Enter' && document.querySelector('[data-page-editor] [data-block-menu]'))) edit(event.target)
+    }, true)
     ipc.on('menu', (_, id) => { if (id === 'undo' || id === 'redo') edit() })
 
     async function send(draft, mine) {
