@@ -120,8 +120,8 @@ function open(cfg, o) {
   const event = (r, event, more) => push(r, { ...more, kind: 'event', event })
   function save(r) {
     try {
-      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, open, unanswered, ran } = r
-      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, held, readying, renewed, owed, late, open, unanswered, ran })
+      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, open, unanswered, ran, when } = r
+      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, held, readying, renewed, owed, late, open, unanswered, ran, when })
       r.unsaved = false
     } catch {
       if (!r.unsaved) { r.unsaved = true; event(r, 'unsaved') }
@@ -130,7 +130,7 @@ function open(cfg, o) {
   function role(name) {
     let r = roles.get(name)
     if (r) return r
-    r = { name, title: TITLES[name] ?? name, thread: [], rev: 0, state: 'off', since: now().toISOString(), asked: {}, waiting: new Map(), calls: new Map(), tasks: new Map(), known: new Set(), heads: new Map(), owed: [], going: new Set(), late: {}, open: [], unanswered: {}, ran: [], line: Promise.resolve() }
+    r = { name, title: TITLES[name] ?? name, thread: [], rev: 0, state: 'off', since: now().toISOString(), asked: {}, waiting: new Map(), calls: new Map(), tasks: new Map(), known: new Set(), heads: new Map(), owed: [], going: new Set(), late: {}, open: [], unanswered: {}, ran: [], when: {}, line: Promise.resolve() }
     roles.set(name, r)
     let kept
     try { kept = records.readJson(file(name)) } catch { /* nothing to go back to */ }
@@ -143,6 +143,7 @@ function open(cfg, o) {
         open: (Array.isArray(kept.open) ? kept.open : []).filter(id => UUID.test(id)),
         unanswered: Object.fromEntries(Object.entries(kept.unanswered ?? {}).filter(([id, how]) => UUID.test(id) && ['no', 'asked'].includes(how))),
         ran: (Array.isArray(kept.ran) ? kept.ran : []).filter(t => UUID.test(t?.of) && [t.use, t.name].every(x => typeof x === 'string') && t.input && typeof t.input === 'object' && !Number.isNaN(Date.parse(t.at))),
+        when: Object.fromEntries(Object.entries(kept.when ?? {}).filter(([id, at]) => UUID.test(id) && !Number.isNaN(Date.parse(at)))),
         late: Object.fromEntries(Object.entries(kept.late ?? {}).filter(([id, at]) => /^ms_[\w-]+$/.test(id) && !Number.isNaN(Date.parse(at)))),
         renewed: Number.isSafeInteger(renewed?.after) && str(renewed.at) ? { at: renewed.at, after: renewed.after } : undefined })
     }
@@ -190,6 +191,7 @@ function open(cfg, o) {
   // `open` is what Claude Code was given in a turn that hasn't ended, written down before it is given.
   // `unanswered` is what a turn ended without answering, however it ended, unless the owner stopped it.
   // `ran` is what it began for those: killed, Claude Code can lose the end of its own record.
+  // `when` is when it was given each: the Engine's times are whole seconds, which can put one before what came first.
   // What was done for a message: some of it may have run even when nobody saw the end.
   function done(r, id) {
     const rest = r.thread.slice(r.thread.findIndex(i => i.id === id) + 1), next = rest.findIndex(i => i.kind === 'you')
@@ -206,6 +208,7 @@ function open(cfg, o) {
     if (!answered) for (const id of r.open) if (!next.includes(id)) mark(r, id, 'no')
     r.open = next
     r.ran = r.ran.filter(t => next.includes(t.of) || r.unanswered[t.of])
+    r.when = Object.fromEntries(Object.entries(r.when).filter(([id]) => next.includes(id) || r.unanswered[id]))
     save(r)
     prune(r)
   }
@@ -337,7 +340,13 @@ function open(cfg, o) {
       for (const i of items) if (i.seq > r.renewed.after && !r.late[i.id] && Date.parse(i.at) < Date.parse(r.renewed.at)) i.at = r.renewed.at
       out.unshift({ id: randomUUID(), at: r.renewed.at, kind: 'event', event: 'new' })
     }
-    return { answered, lines: out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || (turn.get(a) ?? 0) - (turn.get(b) ?? 0)) }
+    // The owner's words that aren't in the record come after all the Engine had before them.
+    for (const [n, i] of items.entries()) if (i.kind === 'you' && !turn.has(i)) {
+      i.at = r.when[i.id] ?? i.at
+      if (n && Date.parse(i.at) < Date.parse(items[n - 1].at)) i.at = items[n - 1].at
+    }
+    const last = turn.size + 1
+    return { answered, lines: out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || (turn.get(a) ?? last) - (turn.get(b) ?? last)) }
   }
   function keep(r, { thread, messages, seq }) { r.words = thread; r.last = seq; for (const id of messages) r.known.add(id) }
   // Someone else was given the role, or the owner released it.
@@ -790,6 +799,7 @@ function open(cfg, o) {
       (ran.length ? ` These may already have run for it, so check what they did before you repeat any:\n${ran.length > 40 ? `(${ran.length - 40} before these)\n` : ''}${ran.slice(-40).map(i => `- ${i.name} ${JSON.stringify(i.input).slice(0, 300)}`).join('\n')}` : '') + ']\n\n' : ''
     const given = (earlier?.text ?? '') + repeated + without + before + beside + text
     r.open.push(item.id)
+    r.when[item.id] = item.at
     save(r)
     write(r, { type: 'user', uuid: item.id, parent_tool_use_id: null, message: { role: 'user', content: shots.length ? [...shots.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given } })
     if (r.state === 'idle') state(r, 'working')
