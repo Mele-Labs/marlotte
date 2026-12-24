@@ -2798,7 +2798,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-org-chart] li li::after { content: ""; position: absolute; inset-inline-start: calc(-1 * var(--talk-space-16)); inset-block-start: calc(2 * var(--talk-space-24)); width: var(--talk-space-16); border-top: var(--talk-rule) solid var(--control-border); }
 .development [data-org-chart] li li:last-child::before { height: calc(2 * var(--talk-space-24)); }
 .development [data-chart-role] { background: var(--block-bg); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); padding: var(--talk-space-16); }
-.development [data-chart-role]:has([data-roster-state=Working]) { border-color: var(--primary); }
+.development [data-chart-role][data-role-stands=Working] { border-color: var(--primary); }
 .development [data-chart-role] > div { display: flex; align-items: center; justify-content: space-between; gap: var(--talk-space-8); }
 .development [data-chart-role] > [data-holder-line] { border-top: var(--talk-rule) solid var(--divider); padding-top: var(--talk-space-12); flex-wrap: wrap; }
 .development [data-chart-role] button { min-height: var(--desk-target); color: var(--ink-2); }
@@ -2845,10 +2845,10 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 
 .development [data-chart-role] [data-reports-to] { font-size: .92em; min-height: 2em; padding: 0; color: var(--ink-2); }
 .development [data-chart-role] [data-reports-to]:hover { text-decoration: underline; }
-.development [data-chart-role]:has([data-roster-state="Not started"]) { background: transparent; }
-.development [data-chart-role]:has([data-roster-state="Not started"]) :is(strong, p) { color: var(--ink-2); font-weight: 400; }
-.development [data-chart-role]:has([data-roster-state="Not started"]) [data-chart-person] > :first-child { opacity: .6; }
-.development [data-chart-role]:has([data-roster-state=Vacant]) { border-style: dashed; border-color: var(--control-border); background: transparent; }
+.development [data-chart-role][data-role-stands="Not started"] { background: transparent; }
+.development [data-chart-role][data-role-stands="Not started"] :is(strong, p) { color: var(--ink-2); font-weight: 400; }
+.development [data-chart-role][data-role-stands="Not started"] [data-chart-person] > :first-child { opacity: .6; }
+.development [data-chart-role][data-role-stands=Vacant] { border-style: dashed; border-color: var(--control-border); background: transparent; }
 .development [data-chart-role] :is([data-roster-state=Ready], [data-roster-state="Not started"], [data-roster-state="Not working"], [data-roster-state=Elsewhere], [data-roster-state=Unknown]) { font-weight: 400; color: var(--ink-2); }
 .development [data-chart-role] [data-chart-person] .crew-face { color: var(--ink-2); }
 .development [data-chart-role] [data-reports-to] + p { margin-top: var(--talk-space-4); }
@@ -3455,8 +3455,8 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-pages-bar] [role=status] { text-align:right; }
 .development .pages h1:focus { outline:none; }
 /* While a Page is written, the space beside and below its column is part of the text, so a press or a drag may start there. */
-.development main:has(> .pages:not([hidden],[data-under]) [data-page-text]) { padding-bottom:0; }
-.development main:has(> .pages:not([hidden],[data-under]) [data-page-text]) { --desk-pad:clamp(52px,4vw,58px); --desk-top:var(--talk-space-16); }
+.development main:has(> .pages:not([hidden],[data-under]) > [data-page-editor] > [data-page-text]) { padding-bottom:0; }
+.development main:has(> .pages:not([hidden],[data-under]) > [data-page-editor] > [data-page-text]) { --desk-pad:clamp(52px,4vw,58px); --desk-top:var(--talk-space-16); }
 .development .pages:not([hidden],[data-under]):has([data-page-text]) { --page-width:calc(var(--page-column) * var(--scale)); --page-in:max(0px, calc((100cqw - var(--page-width)) / 2)); --page-side:calc(var(--desk-pad) + var(--page-in)); flex:1 0 auto; display:flex; flex-direction:column; width:100%; padding-bottom:0; }
 .development .pages [data-page-editor]:has([data-page-text]) { flex:1 0 auto; display:flex; flex-direction:column; }
 .development .pages [data-page-text] { flex:1 0 auto; margin-inline:calc(-1 * var(--desk-pad)); padding-inline:var(--page-side); }
@@ -3473,7 +3473,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 /* How a Page stands is beside the way back. A notice stands at the foot of the view, with what to do about it. Neither moves the text:
    the room a notice takes is always there below it, and the line being written is kept above that. */
 .development main { --note-room:6em; }
-.development main:has(> .pages:not([hidden],[data-under]) [data-page-text]) { scroll-padding-bottom:var(--note-room); }
+.development main:has(> .pages:not([hidden],[data-under]) > [data-page-editor] > [data-page-text]) { scroll-padding-bottom:var(--note-room); }
 .development .pages [data-page-text] { padding-bottom:var(--note-room); }
 .development .pages [data-page-editor] { position:relative; }
 .development .pages [data-pages-bar] > [data-page-state] { display:contents; }
@@ -3596,7 +3596,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-block-menu] strong:empty { height:var(--talk-rule); padding:0; margin:var(--talk-space-6) var(--talk-space-10); background:var(--divider); }
 /* Room beside the text for one handle. */
 @media (max-width: 47.99em) {
-  .development main:has(> .pages:not([hidden],[data-under]) [data-page-text]) { --desk-pad:28px; --home-title:32px; --home-gap:var(--talk-space-24); }
+  .development main:has(> .pages:not([hidden],[data-under]) > [data-page-editor] > [data-page-text]) { --desk-pad:28px; --home-title:32px; --home-gap:var(--talk-space-24); }
   .development .pages [data-block-gutter] [data-block-add] { display:none; }
   .development .pages [data-block-gutter] { right:calc(100% - var(--page-in) - var(--level,0) * var(--page-indent)); }
   .development .pages [data-block-gutter] button { width:var(--desk-pad); }
@@ -4483,7 +4483,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-approve-first] { color: var(--ink-2); }
 .development [data-approve][data-open] > [data-approve-more] { flex-basis: 100%; }
 .development [data-plan-dock] [data-approve-more] { max-height: 14em; overflow: auto; }
-.development main:has([data-plan-dock] :is([data-approve], [data-work])) { scroll-padding-bottom: 8em; }
+.development main:has(> .journey:not([hidden]) > [data-journal=ready]) { scroll-padding-bottom: 8em; }
 .development [data-plan-here] { position: sticky; top: var(--talk-space-12); z-index: 3; flex: none; height: 0; display: flex; justify-content: center; }
 .development [data-plan-here][hidden] { display: none; }
 .development [data-plan-here] button { display: flex; align-items: center; gap: var(--talk-space-6); height: var(--desk-row); padding-inline: var(--talk-space-14); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: var(--elevated); color: var(--ink); }
@@ -4526,7 +4526,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 }
 .development > [data-work-said] { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); }
 /* With First mate beside it, a Voyage's page leaves the talking to the conversation. */
-.development[data-beside-on] .journey [data-quiz-line], .development:has([data-beside-switch]:not([hidden])) .journey [data-voyage-ask] { display: none; }
+.development[data-beside-on] .journey [data-quiz-line], .development[data-beside-open] .journey [data-voyage-ask] { display: none; }
 .development[data-beside-on] .journey #journal-title { font-size: calc(var(--home-title) * var(--scale)); line-height: 1.1; }
 .development [data-now] { display: inline-flex; align-items: center; gap: var(--talk-space-6); }
 .development :is(button, a, [data-home-continue], [data-voyage-row]):has(> [data-now]) > :is([data-rail-work], [data-home-report], [data-voyage-state], .visually-hidden):not([data-now]),

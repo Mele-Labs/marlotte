@@ -5440,6 +5440,7 @@ function crewChart(port: StructurePort, roster: () => CrewView, visit: (name: st
       const state = node.querySelector<HTMLElement>('[data-roster-state]')!
       const [kind, words] = crewStanding(r, !!drawn?.roles.some(x => x.name === node.dataset.chartRole))
       counts.set(kind, (counts.get(kind) ?? 0) + 1)
+      node.dataset.roleStands = kind
       if (state.textContent !== words || state.dataset.rosterState !== kind) {
         state.innerHTML = kind === 'Working' ? activityLamp(r!) : ''
         state.append(words)
