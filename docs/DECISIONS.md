@@ -374,4 +374,6 @@ Asked whether to wait for the prototypes too, the owner answered "Send the first
 
 **The combined Voyage start is approved, and its waits must be obvious.** After trying the combined version at 58f742ed on `design/voyage-start`: "Voyage start looks good. When i was done answering the initial questions, it hung and I didn't realize something was happening. it needs to be more obvious especially since in reality that might take a little bit". From the last answer until the plan arrives, both the conversation and the Voyage's Page show that First mate is working on it.
 
+**The pull request view is on the right track, and its quizzes stay.** After trying the third round at b1baf029 on `design/pull-requests`: "For pull requests this is looking much better. I love the idea of adding little quizzes into it. that is perfect". The short questions in the guide are part of the view when it is built.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
