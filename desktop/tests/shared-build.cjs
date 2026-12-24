@@ -89,8 +89,9 @@ test('two that start at once build once', { skip }, async t => {
 test('one that has the heavy turn doesn’t wait for one that waits for it', { skip }, async t => {
   const r = repository(t), other = r.beside('other'); r.put(path.join(r.home, 'slow'), '')
   const heavy = path.join(r.main, 'scripts/heavy')
-  const inside = r.run(r.main, { before: [heavy, 'sh', '-c', 'sleep 3; "$@"', 'sh'] })
-  await new Promise(go => setTimeout(go, 1000))
+  // It starts once the other has said that it builds, which then waits for the heavy turn.
+  const inside = r.run(r.main, { before: [heavy, 'sh', '-c', `touch "$HOME/inside"; until for x in "${r.store}"/*-*.lock; do [ -e "$x" ] && ! lockf -k -s -t 0 "$x" true; done; do sleep 0.1; done; "$@"`, 'sh'] })
+  while (!fs.existsSync(path.join(r.home, 'inside'))) await new Promise(go => setTimeout(go, 50))
   const outside = r.run(other), [a, b] = await Promise.all([inside, outside])
   assert.deepEqual([a.code, a.engine, a.sealed, b.code, b.engine, b.sealed], [0, 'one', true, 0, 'one', true], a.said + b.said)
   assert.match(a.said, /another is about to build this Rust/)
