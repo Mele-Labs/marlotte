@@ -35,7 +35,7 @@ export const thingMenus = (root: HTMLElement, at: ThingPort) => (thing: Thing): 
   }
   if (kind !== 'voyage') return []
   // The one list where the app has it, in its order.
-  const waits = !open ? [] : attention.now() ? attention.needs(a).map(n => ({ name: n.title, end: n.kind === 'review' ? 'Result' : n.kind === 'question' ? 'Question' : '', key: 'need:' + n.key }))
+  const waits = !open ? [] : attention.now() ? attention.needs(a).map(n => ({ name: n.title, end: n.kind === 'review' ? 'Result' : n.kind === 'question' ? 'Question' : '', key: 'need:' + n.id }))
     : waitingRows(open).map(s => ({ name: s.name, end: s.result ? 'Result' : 'Question', key: `${s.result ? 'handback' : 'decision'}:${a}:${s.entry}` }))
   return [[...opens, ...ask({ kind: 'Voyage', id: a, name: thing.name })],
     [...(waits.length ? [{ icon: 'diamond' as const, name: 'Needs you', end: String(waits.length), more: (): MenuItem[] => waits.map(s => ({

@@ -54,7 +54,7 @@ const part = (name, fn) => scenarios.push(async () => { try { await fn() } catch
 
 // A Ship that keeps no conversation on its Voyages: there, a Voyage has the way to ask First mate instead.
 const noTalk = async what => what === 'list' ? { state: 'ok', layouts: [{ number: 1, layout: { v: 1, blocks: [['needs-you', 0, 0, 7], ['plan', 0, 1, 7], ['crew', 1, 0, 5]].map(([kind, column, order, width], i) => ({ id: 'q' + i, kind, shows: {}, column, order, width, height: 0 })) } }] } : { state: 'unavailable' }
-async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, feedback, sections, blocks, side, away, kept, own = false, unread, late, unsent, naming, ship = 'ship' } = {}) {
+async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, feedback, sections, blocks, side, away, kept, own = false, unread, late, unsent, naming, ship = 'ship', listed } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -70,15 +70,16 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
   // What is in First mate's box, kept where every window can read it.
   if (unsent) await context.exposeFunction('unsentHost', (what, now) => what === 'read' ? { pictures: [], ...unsent.now } : (unsent.now = now, true))
   if (sendDraft) await context.exposeFunction('sendDialogueDraft', sendDraft)
-  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, layouts, feedback, sections, blocks, side, away, kept, own, unread, late, ship }) => {
+  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, layouts, feedback, sections, blocks, side, away, kept, own, unread, late, ship, listed }) => {
     // The real preload stands between the page and the fake host, so a press here
     // passes the same one-use permit the app's does.
     const permitted = host => {
       let api
       new Function('require', 'process', preload)(() => ({
         contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'offlineVoyage') api = value } },
-        ipcRenderer: { invoke: (channel, r, ...more) => channel === 'crew-read' ? window.readDialogueView() : channel === 'journal-recheck' ? Promise.resolve(window.repeatTicket = r) : channel === 'journal-choose' ? p.choose(r) : channel === 'journal-stay' ? p.stay() : channel === 'sitting-act' ? p.answer(r) : channel === 'own-act' ? p.act(r) : channel === 'crew-act' ? host.act(r) : pages && /^pages?-/.test(channel) ? window.pagesHost(channel.replace(/^pages?-/, ''), r, ...more) : Promise.reject(Error(channel)), on: (name, fn) => { (window.__heard[name] ??= []).push(fn) }, removeListener() {}, send() {} },
-      }), { argv: ['--operator-view', '--journal-view', '--own-sessions', ...(pages ? ['--pages'] : [])] })
+        ipcRenderer: { invoke: (channel, r, ...more) => channel === 'crew-read' ? window.readDialogueView() : channel === 'journal-recheck' ? Promise.resolve(window.repeatTicket = r) : channel === 'journal-choose' ? p.choose(r) : channel === 'journal-stay' ? p.stay() : channel === 'sitting-act' ? p.answer(r) : channel === 'own-act' ? p.act(r) : channel === 'attention-read' ? Promise.resolve(structuredClone(p.list)) : /^attention-/.test(channel) ? Promise.resolve(true) : channel === 'crew-act' ? host.act(r) : pages && /^pages?-/.test(channel) ? window.pagesHost(channel.replace(/^pages?-/, ''), r, ...more) : Promise.reject(Error(channel)), on: (name, fn) => { (window.__heard[name] ??= []).push(fn) }, removeListener() {}, send() {} },
+      }), { argv: ['--operator-view', '--journal-view', '--own-sessions', ...(listed ? ['--attention'] : []), ...(pages ? ['--pages'] : [])] })
+      if (listed) { p.list = listed; window.offlineVoyage.attention = api.attention }
       if (pages) window.offlineVoyage.pages = api.pages
       Object.assign(window.offlineVoyage, { recheck: api.recheck, choose: api.choose, answer: api.answer, stay: api.stay })
       p.guard = own => { p.act = own.act; own.act = api.crew.own.act; own.hold = api.crew.own.hold }
@@ -142,7 +143,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       // What was said, from now on.
       p.say = said => { Object.assign(p.mate, { rev: p.mate.rev + 1, order: said.map(x => x.id), items: said }); p.tell('own') }
     }
-  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, layouts: !!layouts, feedback: !!feedback, sections, blocks, side, away, kept, own, unread, late, ship })
+  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, layouts: !!layouts, feedback: !!feedback, sections, blocks, side, away, kept, own, unread, late, ship, listed })
   const page = await context.newPage()
   require('./patient.cjs')(page)
   page.setDefaultTimeout(4000)
@@ -2142,24 +2143,25 @@ if (require.main === module) (async () => {
       await context.close()
     })
     part('Across the Ship', async () => {
-      const other = mixed.map(v => v.slug === 'beta-one' ? { ...v, waiting: 2 } : v)
-      const { page, context } = await openFull(browser, { journal: { ...rich, voyages: other } })
+      // Both are in the journal too. That Voyage is on hold, where a result doesn't wait on him.
+      const other = mixed.map(v => v.slug === 'beta-one' ? { ...v, waiting: 2 } : v), two = { ...rich, decisions: [ask, { ...ask, entry: 've_9', seq: 9, question: 'Keep the second example?' }] }
+      const { page, context } = await openFull(browser, { journal: { ...two, voyages: other } })
       const count = page.locator('#rail-mission-example-beta [data-decision-count]')
       check('a folded Mission and Home show decisions in an unvisited Voyage', (await count.innerText()).startsWith('2') && await page.locator('#need-voyage-beta-one').isVisible())
-      await change(page, { ...rich, voyages: other, lost: 'unreachable' })
+      await change(page, { ...two, voyages: other, lost: 'unreachable' })
       // Nothing can be answered over a lost connection, so the request is a previous update, not Needs you (ux-contracts REQUEST).
       const earlier = page.locator('[data-home-brief] [data-home-waits]')
       await earlier.waitFor()
       check('a stale list retains the request as a previous update, without a fresh badge or Needs you', (await count.count()) === 0 && await earlier.locator('h2').innerText() === 'Previous updates' &&
         await earlier.locator('[data-slug=beta-one]').isVisible() && !(await page.locator('[data-home-needs]').count()), await earlier.innerText())
-      await change(page, { ...rich, voyages: other.map(v => ({ ...v, waiting: 0 })) })
+      await change(page, { ...two, voyages: other.map(v => ({ ...v, waiting: 0 })) })
       await page.waitForSelector('#need-voyage-beta-one', { state: 'detached' })
       check('a confirmed zero clears the cross-Voyage request', (await count.count()) === 0)
-      await change(page, { ...rich, voyages: other })
+      await change(page, { ...two, voyages: other })
       const button = page.locator('#need-voyage-beta-one')
       await button.focus()
       const long = 'Should the example Engine keep both records when two example crew members write the same step at once, or keep the first and tell the second that it changed? ' + 'x'.repeat(90)
-      await change(page, { ...rich, voyages: other.map(v => v.slug === 'beta-one' ? { ...v, oldest: { question: long, recommendation: 'Keep both. ' + hostile } } : v) })
+      await change(page, { ...two, voyages: other.map(v => v.slug === 'beta-one' ? { ...v, oldest: { question: long, recommendation: 'Keep both. ' + hostile } } : v) })
       await page.waitForSelector('#need-ask-beta-one')
       const said = await page.locator('[aria-labelledby=home-needs]').innerText()
       check('the oldest question and count show once, advice stays inside the Sitting', said.includes('2 decisions') && said.includes('Oldest: ' + long) && !said.includes('Recommended:') && !(await page.evaluate(() => window.__hit)), said)
