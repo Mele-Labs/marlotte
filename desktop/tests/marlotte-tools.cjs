@@ -227,7 +227,9 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.equal(all.length, count)
   // Every act of a tool is First mate's, and only the owner's own answers are the owner's.
   assert.deepEqual(new Set(all.filter(x => x.kind !== 'decision').map(x => x.caller)), new Set(['agent:first-mate@marlotte']))
-  assert.deepEqual(new Set(all.filter(x => x.kind === 'decision').map(x => x.body.status + ' ' + x.caller)), new Set(['requested agent:first-mate@marlotte', 'resolved person:owner']))
+  // The one exception is being told to go ahead, which First mate records with the owner's words.
+  assert.deepEqual(all.filter(x => x.body.status === 'resolved' && x.caller !== 'person:owner').map(x => [x.body.question, x.body.source]), [['Approve this plan?', 'Just start with the first one.']])
+  assert.deepEqual(new Set(all.filter(x => x.kind === 'decision' && x.body.source !== 'Just start with the first one.').map(x => x.body.status + ' ' + x.caller)), new Set(['requested agent:first-mate@marlotte', 'resolved person:owner']))
 
   // Pages: First mate's own, the owner's edit in between, and neither lost.
   assert.deepEqual(await fm.use('pages', {}), { pages: [] })
