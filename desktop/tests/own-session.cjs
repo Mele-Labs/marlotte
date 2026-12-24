@@ -969,6 +969,21 @@ test('First mate is told what the owner has open', { timeout: 60_000 }, async ()
   await assert.rejects(me.say('Hello', { about: { kind: 'Thing', id: 'p-1', name: 'x' } }))
 })
 
+test('First mate is given the blocks the owner picked in a Page, and told when they aren’t saved', { timeout: 60_000 }, async () => {
+  const me = await session('passage'), page = { kind: 'Page', id: 'p-1', name: 'Reminders' }
+  await me.act('project')
+  const passage = { text: '- Rope\n- Lamp "oil"', blocks: ['para_1', 'para_2'], revision: 3 }
+  await me.say('In this order?', { about: { ...page, passage: { ...passage, more: 1 } } })
+  await me.idle()
+  assert.deepEqual(me.page().items[0].about, { ...page, passage })
+  if (!real) assert.match(me.last(), /They selected these blocks in it \(revision 3, paragraphs \["para_1","para_2"\]\) and this is about them: "- Rope\\n- Lamp \\"oil\\""\. If they ask/)
+  await me.say('And this?', { about: { ...page, passage: { text: 'Rope', blocks: [], words: true, behind: true } } })
+  await me.idle()
+  if (!real) assert.match(me.last(), /They selected these words in it and this is about them: "Rope"\. Their latest changes to the Page aren’t saved/)
+  for (const bad of [{ text: '', blocks: [] }, { text: 'x' }, { text: 'x', blocks: [7] }, { text: 'x', blocks: [], revision: -1 }]) await assert.rejects(me.say('Hello', { about: { ...page, passage: bad } }))
+  await assert.rejects(me.say('Hello', { about: { ...page, kind: 'Voyage', passage } }))
+})
+
 test('a Page it saves is told to the window, and one it couldn’t save is not', { timeout: 60_000 }, async () => {
   const me = await session('pages', project, () => ({ mcpServers: { marlotte: { type: 'stdio', command: process.execPath, args: [path.join(__dirname, 'fakes/page-tools.cjs')] } } }))
   await me.act('project')

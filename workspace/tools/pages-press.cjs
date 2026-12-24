@@ -12,7 +12,7 @@
 // them. The other limits in seconds are many times what they take.
 const path = require('node:path'), fs = require('node:fs'), os = require('node:os')
 const pageText = require('../model/page-text.ts')
-const { open, showing, v, pw, EXE } = require('./mission-press.cjs')
+const { open, showing, v, crewRole, pw, EXE } = require('./mission-press.cjs')
 const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs')
 require('node:module').registerHooks({ resolve: (id, context, next) => next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
 const { pages: host } = require('../../desktop/pages-main.cjs'), { joinDraft } = require('../model/page-join.ts')
@@ -37,12 +37,12 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
   const dirs = []
   const folder = () => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pages-press-')); fs.chmodSync(dir, 0o700); dirs.push(dir); return dir }
   // One window: its own host over a shared or separate Engine and folder of drafts.
-  const visit = async ({ engine = pagesEngine(), hostDir = folder(), width = 1440, theme = 'midnight' } = {}) => {
+  const visit = async ({ engine = pagesEngine(), hostDir = folder(), width = 1440, theme = 'midnight', mate = false } = {}) => {
     const h = host({ native: engine.native, ship: 'demo', hostDir, submit: write => write(), check() {}, stopped: () => false, join: joinDraft })
     const names = { list: h.list, latest: h.latest, read: h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save, link: (_, address) => { went.push(address); return went.opens } }
     const went = Object.assign([], { opens: true }), sender = {}, keeps = { count: 0, after: undefined }
     names.keep = (...args) => { const said = h.keep(...args), sent = args[1]; if (said.state === 'kept') keeps.after?.(sent); return said }
-    const { page, context } = await open(browser, { width, height: width < 700 ? 844 : 800, theme, journal: showing(voyages, 'harbor'),
+    const { page, context } = await open(browser, { width, height: width < 700 ? 844 : 800, theme, journal: showing(voyages, 'harbor'), ...(mate ? { own: true, crew: { state: 'ready', login: 'shared', roles: [crewRole('first-mate', 'First mate', 'idle', { running: true, own: true })] } } : {}),
       records: { state: 'ready', read: '2026-12-20T09:00:00Z', voyages: [harbor] }, pages: (name, ...args) => names[name](sender, ...args.map(x => x ?? undefined)) })
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     const pane = page.locator('section.pages')
@@ -594,8 +594,8 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     await part('one text, by keys', async () => {
       const s = await noted(), { page, is } = s, keys = page.keyboard, press = async (key, times = 1) => { for (let i = 0; i < times; i++) await keys.press(key) }
       const at = async (name, want) => check(name, await s.at() === want, await s.at())
-      await s.click(2, 2); await keys.down('Shift'); await s.click(6, 3); await keys.up('Shift')
-      await at('Shift+click selects to there', 'Bullet 3,2>Quote 7,3')
+      await s.click(2, 2); await keys.down('Shift'); await s.click(2, 4); await keys.up('Shift')
+      await at('Shift+click in a block selects words to there', 'Bullet 3,2,4')
       await s.click(2, 2); await press('Shift+ArrowRight', 3); await at('Shift+Right goes into the next block', 'Bullet 3,2>Bullet 4,0')
       await press('Shift+ArrowLeft', 4); await at('and Shift+Left back', 'Bullet 3,2,1')
       await s.click(1, 3); await press('Shift+ArrowDown', 3); check('Shift+Down goes on over blocks', /^Paragraph 2,3>To-do 5,/.test(await s.at()), await s.at())
@@ -677,11 +677,12 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         await keys.press('Meta+z'); await s.block.nth(9).waitFor()
       }
       const third = await box(2), eighth = await box(7), last = await box(9), text = await s.pane.locator('[data-page-text]').boundingBox(), right = third.x + third.width
-      const from = async (name, x, y, want) => { await mouse.move(x, y); await mouse.down(); await mouse.move(eighth.x + 60, middle(eighth), { steps: 6 }); await mouse.up(); check(`a drag that starts ${name} selects`, want.test(await s.at()), await s.at()) }
-      const reach = async (name, x, y, want) => { await s.block.nth(4).click(); await keys.press('Home'); await keys.down('Shift'); await mouse.click(x, y); await keys.up('Shift'); check(`and Shift+click ${name} goes on to there`, await s.at() === want, await s.at()) }
-      await from('in the left margin', third.x - 100, middle(third), /^Bullet 3,0>Paragraph 8,4$/); await reach('in the left margin', third.x - 100, middle(third), 'To-do 5,0>Bullet 3,0')
-      await from('in the right margin', right + 100, middle(third), /^Bullet 3,4>Paragraph 8,4$/); await reach('in the right margin', right + 100, middle(eighth), 'To-do 5,0>Paragraph 8,4')
-      await from('below the last line', last.x + 60, last.y + 150, /^Paragraph 10,5>Paragraph 8,4$/); await reach('below the last line', last.x + 60, last.y + 150, 'To-do 5,0>Paragraph 10,5')
+      const held = () => s.block.evaluateAll(a => a.flatMap((x, i) => x.parentElement.dataset.held ? [i + 1] : []).join())
+      const from = async (name, x, y, want) => { await mouse.move(x, y); await mouse.down(); await mouse.move(eighth.x + 60, middle(eighth), { steps: 6 }); await mouse.up(); check(`a drag that starts ${name} selects whole blocks`, await held() === want, await held()) }
+      const reach = async (name, x, y, want) => { await s.block.nth(4).click(); await keys.press('Home'); await keys.down('Shift'); await mouse.click(x, y); await keys.up('Shift'); check(`and Shift+click ${name} takes the blocks to there`, await held() === want, await held()) }
+      await from('in the left margin', third.x - 100, middle(third), '3,4,5,6,7,8'); await reach('in the left margin', third.x - 100, middle(third), '3,4,5')
+      await from('in the right margin', right + 100, middle(third), '3,4,5,6,7,8'); await reach('in the right margin', right + 100, middle(eighth), '5,6,7,8')
+      await from('below the last line', last.x + 60, last.y + 150, '8,9,10'); await reach('below the last line', last.x + 60, last.y + 150, '5,6,7,8,9,10')
       for (const [name, x, y, want] of [['left margin', third.x - 100, middle(third), 'Bullet 3,0,0'], ['right margin', right + 100, middle(third), 'Bullet 3,4,4'], ['space below', last.x + 1, last.y + 150, 'Paragraph 10,5,5']]) {
         await s.block.nth(5).click(); await mouse.click(x, y); check(`a click in the ${name} puts the caret on that line`, await s.at() === want, await s.at())
         await mouse.click(x, y, { clickCount: 3 }); check('and three clicks take only its block', new RegExp('^' + want.split(',')[0] + ',0,[45]$').test(await s.at()), await s.at())
@@ -1599,6 +1600,64 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       }
     })
 
+    await part('whole blocks', async () => {
+      const s = await noted(), { page, is } = s, { mouse, keyboard: keys } = page, bar = s.pane.locator('[data-format-bar]')
+      const held = () => s.block.evaluateAll(a => a.flatMap((x, i) => x.parentElement.dataset.held ? [i] : []).join()), has = async (name, want) => check(name, await held() === want, await held())
+      const said = () => s.pane.locator('[data-block-tools] > [aria-live]').textContent()
+      const calls = s.engine.calls.length
+      await s.click(2, 2); await keys.press('Escape'); await has('Escape selects the block he is in', '2'); check('a screen reader hears which', await said() === 'Rope, block selected', await said())
+      check('nothing asks for First mate where they can’t be asked', await bar.innerText().then(x => x.replace(/\s+/g, ' ')) === 'Turn into Duplicate Delete', await bar.innerText())
+      await keys.type('!'); await is('writing goes on where it was', SHOWN.with(2, 'Bullet:Ro!pe'), 'Bullet 3,3,3'); await has('and lets the block go', ''); await s.undo()
+      await keys.press('Escape'); await keys.press('ArrowDown'); await has('Down goes to the next', '3'); await keys.press('Shift+ArrowDown'); await keys.press('Shift+ArrowDown'); await has('and with Shift takes more', '3,4,5'); check('it hears how many', await said() === '3 blocks selected', await said())
+      await keys.press('Shift+ArrowUp'); await has('or fewer', '3,4'); await keys.press('ArrowUp'); await has('Up goes on from the top of them', '2')
+      for (let i = 0; i < 9; i++) await keys.press('ArrowUp'); await has('and stops at the first', '0'); check('with the keyboard still in the text', (await s.at()).startsWith('Heading 1,'), await s.at())
+      await keys.press('Enter'); await has('Return goes back to writing', ''); check('at its end', await s.at() === 'Heading 1,14,14', await s.at())
+      check('selecting is no edit, and nothing to undo', s.engine.calls.length === calls && await s.kinds() === SHOWN.join('|'), await s.kinds())
+      await s.click(2, 1); await keys.down('Shift'); await s.click(4, 3); await keys.up('Shift'); await has('Shift+click in another block takes both and what is between', '2,3,4')
+      await keys.press('Shift+Meta+ArrowDown'); await is('the keys that move a block move them all', [...SHOWN.slice(0, 2), SHOWN[5], ...SHOWN.slice(2, 5), ...SHOWN.slice(6)]); await has('and they stay selected', '3,4,5'); await s.undo(); await is('in one step', SHOWN); await has('which lets them go', '')
+      await s.click(2, 1); await keys.down('Shift'); await s.click(3, 1); await keys.up('Shift'); await keys.press('Tab'); check('Tab goes to what can be done with them', await page.evaluate(() => document.activeElement.textContent) === 'Turn into'); await has('which are still selected', '2,3')
+      await keys.press('Escape'); await has('and Escape comes back to them', '2,3'); check('in the text', (await s.at()).startsWith('Bullet 4,'), await s.at())
+      await keys.press('Meta+x'); await is('Cut takes whole blocks', SHOWN.toSpliced(2, 2)); await keys.press('Enter'); await keys.press('Meta+v'); check('and Paste brings them back with their kind', (await s.kinds()).includes('Bullet:Rope|Bullet:Lamp oil'), await s.kinds())
+      while ((await s.kinds()) !== SHOWN.join('|')) await s.undo()
+      await s.click(6, 1); await keys.press('Escape'); await keys.press('Backspace'); await is('Backspace deletes it', SHOWN.toSpliced(6, 1)); await keys.press('Meta+s'); await s.told('Saved'); check('and that is saved', s.stored().length === 7, s.stored().length); await s.undo(); await is('and undo brings it back', SHOWN)
+      // Its handle takes all that are selected, and a drag from it is a move, never a new selection.
+      await s.click(2, 1); await keys.down('Shift'); await s.click(3, 1); await keys.up('Shift')
+      const rope = await s.block.nth(2).boundingBox(); await mouse.move(rope.x + 10, rope.y + 8); const grip = await s.pane.locator('[data-block-grip]').boundingBox(), first = await s.block.nth(0).boundingBox()
+      await mouse.move(grip.x + 8, grip.y + 12); await mouse.down(); await mouse.move(first.x, first.y - 4, { steps: 8 }); await mouse.up(); await is('a drag by the handle moves them together', [...SHOWN.slice(2, 4), ...SHOWN.slice(0, 2), ...SHOWN.slice(4)]); await has('still selected', '0,1'); await s.undo(); await is('in one step of undo', SHOWN)
+      await s.click(2, 1); await keys.down('Shift'); await s.click(4, 1); await keys.up('Shift'); await bar.getByRole('button', { name: 'Turn into' }).click(); await s.pane.getByRole('menuitemradio', { name: 'Quote' }).click()
+      await is('Turn into turns them all', SHOWN.with(2, 'Quote:Rope').with(3, 'Quote:Lamp oil').with(4, 'Quote:Count the lamps')); await has('and they stay selected', '2,3,4'); await s.undo()
+      await s.click(2, 1); await keys.press('Escape'); await s.title.click(); await has('a press elsewhere lets go', ''); await sound('whole blocks', s); await s.close()
+    })
+
+    for (const width of [1440, 390]) await part('discuss ' + width, async () => {
+      const s = await noted({ width, mate: true }), { page } = s, keys = page.keyboard, n = name => `${width}: ${name}`, bar = s.pane.locator('[data-format-bar]')
+      const sent = () => page.evaluate(() => window.__press.own.filter(r => r.action === 'send').map(r => r.about)), talk = page.locator('[data-beside]'), tag = talk.locator('[data-own-about]'), field = talk.locator('textarea')
+      const quoted = () => tag.innerText().then(x => x.replace(/\s+/g, ' ').trim()), closed = async () => { await talk.locator('[data-own-head] button').last().click(); await talk.waitFor({ state: 'hidden' }) }
+      const shift = async (i, j) => { await s.click(i, 1); await keys.down('Shift'); await s.click(j, 1); await keys.up('Shift') }
+      await shift(2, 4); await s.shoot(`discuss-blocks-${width}`); await bar.getByRole('button', { name: 'Discuss with First mate' }).click(); await field.waitFor()
+      check(n('it opens beside the Page with the blocks attached'), await quoted() === 'Page Harbor notes Rope Lamp oil Count the lamps', await quoted()); check(n('ready to write'), await field.evaluate(x => x === document.activeElement)); check(n('and nothing is sent'), !(await sent()).length)
+      await s.shoot(`discuss-attached-${width}`); await sound(n('the attached blocks'), s)
+      await keys.type('Is this all?'); await keys.press('Enter'); await page.waitForFunction(() => window.__press.own.some(r => r.action === 'send'))
+      const ids = i => s.stored().slice(...i).map(p => p.id); let [about] = await sent()
+      check(n('First mate gets the Page, its revision, the blocks and the words'), JSON.stringify(about) === JSON.stringify({ kind: 'Page', id: s.at0, name: 'Harbor notes', passage: { text: '- Rope\n- Lamp oil\n- [ ] Count the lamps', blocks: ids([2, 5]), revision: 1 } }), about)
+      check(n('and what comes next is about the Page alone'), await quoted() === 'Page Harbor notes', await quoted()); await closed()
+      // Words, by the keys.
+      await s.click(1, 0); for (let i = 0; i < 5; i++) await keys.press('Shift+ArrowRight'); await keys.press('Shift+Meta+j'); await field.waitFor()
+      check(n('some words go by a key'), await quoted() === 'Page Harbor notes Buoys', await quoted())
+      await tag.getByRole('button').click(); check(n('and can be removed'), await quoted() === 'Page Harbor notes', await quoted()); await closed()
+      // From the handle's menu, on a block written a moment ago.
+      await s.click(7, 17); await keys.press('Enter'); await keys.type('Ask the pilots.'); await page.mouse.move(...await s.block.nth(8).boundingBox().then(b => [b.x + 20, b.y + 8]))
+      await s.pane.locator('[data-block-grip]').click(); await s.pane.getByRole('menuitem', { name: 'Discuss with First mate' }).click(); await field.waitFor(); await keys.type('Which ones?'); await keys.press('Enter')
+      await page.waitForFunction(() => window.__press.own.filter(r => r.action === 'send').length === 2); about = (await sent())[1]
+      check(n('new words are saved first, so First mate can change them'), about.passage.text === 'Ask the pilots.' && about.passage.revision > 1 && JSON.stringify(about.passage.blocks) === JSON.stringify(ids([8])) && !about.passage.behind, about); await closed()
+      // The Mac's own menu, on words.
+      await s.click(1, 1); check(n('a right click can offer it'), await page.evaluate(() => window.canDiscuss()) === true); await page.evaluate(() => window.__press.menu('discuss')); await field.waitFor(); check(n('for the block he is in'), (await quoted()).startsWith('Page Harbor notes Buoys are out'), await quoted()); await tag.getByRole('button').click(); await closed()
+      s.engine.off = true; await s.click(8, 3); await keys.type('XX'); await keys.press('Escape'); await keys.press('Tab'); await keys.press('Enter'); await field.waitFor(); await keys.type('And now?'); await keys.press('Enter')
+      await page.waitForFunction(() => window.__press.own.filter(r => r.action === 'send').length === 3); about = (await sent())[2]
+      check(n('words that couldn’t be saved go as he sees them, and say so'), about.passage.text === 'AskXX the pilots.' && about.passage.behind === true, about)
+      check(n('he is told too'), (await talk.innerText()).includes('aren’t saved')); await s.close()
+    })
+
     await part('Tab', async () => {
       const s = await noted(), { page } = s, keys = page.keyboard, open = await s.kinds()
       for (const [i, name] of ['a heading', 'a paragraph', 'a bullet', 'another', 'a to-do', 'a done one', 'a quote', 'the last block'].entries()) {
@@ -1612,7 +1671,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await keys.press('Tab'); check('Tab from the title goes to the text', await page.evaluate(() => document.activeElement.matches('[data-page-text]')))
       await keys.press('Escape'); await keys.type('y'); await keys.press('Tab'); check('typing after Escape holds Tab again', await page.evaluate(() => document.activeElement.matches('[data-page-text]')))
       await keys.press('Escape'); await keys.press('Tab'); check('Escape, then Tab leaves the text', await page.evaluate(() => !document.activeElement.matches('[data-page-text]')))
-      check('a screen reader is told how', await s.pane.locator('[data-page-text]').getAttribute('aria-description') === 'To leave the text, press Escape, then Tab.'); await s.close()
+      check('a screen reader is told how', await s.pane.locator('[data-page-text]').getAttribute('aria-description') === 'To select the block, press Escape, then the arrow keys for others. To leave the text, press Escape, then Tab.'); await s.close()
     })
 
     for (const [width, scale] of [[1440, 1], [1440, 1.5], [390, 1], [390, 1.5], [320, 1.5]]) await part(`long title ${width} ${scale}`, async () => {

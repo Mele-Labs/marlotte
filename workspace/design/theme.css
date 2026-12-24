@@ -2357,7 +2357,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 /* A segment keeps together when it fits, and wraps inside itself only when it is wider than the column. */
 .development [data-journal] :is([data-source], [data-verification], [data-meta]) > span:not([data-free]) { display: inline-block; max-width: 100%; vertical-align: top; }
 .development [data-journal] code[data-short] { display: inline-block; inline-size: var(--talk-commit); overflow: clip; white-space: nowrap; }
-.development [data-journal] .visually-hidden { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.development [data-journal] .visually-hidden, .development [data-block-tools] .visually-hidden { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* At the top, or it makes a short Page scroll. */
+.development [data-block-tools] > .visually-hidden { top: 0; }
 .development [data-journal] [data-command] { display: block; width: fit-content; margin-top: var(--talk-space-4); }
 /* Under a heading's rule, the row needs no rule of its own. */
 /* Home: what waits on the owner in the Voyage shown, and which Voyage that is. */
@@ -3628,6 +3630,12 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .pages [data-block-grip] { cursor:grab; touch-action:none; }
 .development .pages [data-block-grip]:active { cursor:grabbing; }
 .development [data-page-block][data-held]::after { content:''; position:absolute; inset:0 calc(-1 * var(--talk-space-4)); border-radius:var(--r-sm); background:color-mix(in srgb,var(--primary) 16%,transparent); pointer-events:none; }
+/* Blocks one after another are tinted as one. */
+.development [role=list] > [data-held]:first-child::after { top:calc(-1 * var(--talk-space-4)); }
+.development [role=list] > [data-held]:last-child::after { bottom:calc(-1 * var(--talk-space-4)); }
+.development :is([data-held], [role=list]:has(> [data-held]:last-child)) + [data-held]::after, .development [data-held] + [role=list] > [data-held]:first-child::after { border-top-left-radius:0; border-top-right-radius:0; }
+.development [data-held]:is(:has(+ [data-held]), :has(+ [role=list] > [data-held]:first-child))::after, .development [role=list]:has(+ [data-held]) > [data-held]:last-child::after { border-bottom-left-radius:0; border-bottom-right-radius:0; }
+.development [data-page-text][data-picked] { caret-color:transparent; }
 .development [data-page-block][data-held=moving] { opacity:.4; }
 .development [data-block-beam] { position:absolute; z-index:1; font-size:calc(var(--page-text) * var(--scale)); left:calc(var(--page-in) + var(--level,0) * var(--page-indent)); right:var(--page-in); height:var(--talk-space-4); margin-top:calc(-1 * var(--talk-space-2)); border-radius:var(--talk-space-2); background:var(--primary); pointer-events:none; }
 .development [data-block-ghost] { position:absolute; z-index:2; max-width:min(24em,70%); margin:var(--talk-space-8) 0 0 var(--talk-space-12); padding:var(--talk-space-6) var(--talk-space-12); border-radius:var(--r-md); background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--divider); box-shadow:var(--desk-shadow); pointer-events:none; }
@@ -4214,8 +4222,13 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-folder] button { flex: none; }
 .development [data-own-about]:not(:empty) { padding-bottom: var(--talk-space-8); }
 .development [data-about] { display: inline-flex; align-items: center; gap: var(--talk-space-6); max-width: 100%; color: var(--ink-2); font-size: max(.91em, var(--desk-min-type)); }
+.development [data-about] > span { min-width: 0; display: flex; gap: var(--talk-space-4); }
 .development [data-about] b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--ink); }
 .development [data-own-box] [data-about] { padding-inline-start: var(--talk-space-10); border-radius: var(--r-md); background: var(--elevated); }
+.development [data-passage] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--talk-space-2) var(--talk-space-6); }
+.development [data-passage] > q { grid-column: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; padding-inline-start: var(--talk-space-8); border-inline-start: var(--talk-space-2) solid var(--primary); color: var(--ink); quotes: none; }
+.development [data-own-box] [data-passage] { padding-block: var(--talk-space-8); }
+.development [data-passage] > button { grid-area: 1 / 2; }
 .development [data-own-box] [data-about] button { flex: none; display: grid; place-items: center; width: var(--talk-glyph); height: var(--talk-glyph); min-height: 0; padding: 0; border: 0; background: none; }
 .development [data-own-head] { display: flex; align-items: center; gap: var(--talk-space-12); padding-bottom: var(--talk-space-16); }
 .development [data-own-head] :is(.crew-face, img[data-face]) { width: var(--crew-face-sheet); height: var(--crew-face-sheet); }

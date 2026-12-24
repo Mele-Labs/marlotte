@@ -1,11 +1,12 @@
 'use strict'
 // What a right click gives in any text that can be written in: the usual Mac menu, and for a
 // Page's text the kinds its block can become. `turns` is [kind, name, chosen], from the page.
-function editMenu({ editFlags: can, misspelledWord: wrong, dictionarySuggestions: right, selectionText }, turns, { replace, lookUp, turn }) {
+function editMenu({ editFlags: can, misspelledWord: wrong, dictionarySuggestions: right, selectionText }, turns, { replace, lookUp, turn, discuss }) {
   const word = selectionText.trim().replace(/\s+/g, ' '), line = { type: 'separator' }
   return [
     ...(wrong ? [...(right.length ? right.map(label => ({ label, click: () => replace(label) })) : [{ label: 'No Guesses Found', enabled: false }]), line] : []),
     ...(word ? [{ label: `Look Up “${word.length > 24 ? word.slice(0, 24).trimEnd() + '…' : word}”`, click: lookUp }, line] : []),
+    ...(discuss ? [{ label: 'Discuss with First mate', click: discuss }, line] : []),
     { role: 'cut', enabled: can.canCut },
     { role: 'copy', enabled: can.canCopy },
     { role: 'paste', enabled: can.canPaste },

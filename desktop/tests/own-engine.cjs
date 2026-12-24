@@ -21,8 +21,10 @@ test('long words are cut at paragraphs into what the Engine keeps, and joined ar
 
 test('what was attached and what was open are part of the words, and read back as themselves', () => {
   const about = { kind: 'Page', id: 'p-1', name: 'A "b"]\n[Attached: ["x"]]' }
-  for (const [text, more] of [['Look', { pictures: ['a]\n.png', 'b'] }], ['', { pictures: ['a'] }], ['Look', { about }], ['Two\n\nlines', { pictures: ['a'], about }]])
-    assert.deepEqual(heard(said(text, more)), { text, ...more })
+  for (const [text, more] of [['Look', { pictures: ['a]\n.png', 'b'] }], ['', { pictures: ['a'] }], ['Look', { about }], ['Two\n\nlines', { pictures: ['a'], about }],
+    ['Look', { about: { ...about, passage: { text: '- Rope\u2028and\n\n- [ ] "Lamps"]]\n[Typed: [2]]', blocks: ['para_1', 'para_2'], words: true, revision: 3, behind: true } } }], ['Look', { about: { ...about, passage: { text: 'Long words. '.repeat(900), blocks: [] } } }]])
+    assert.deepEqual(heard(parts(said(text, more)).join('')), { text, ...more })
+  assert.deepEqual(heard('Look\n\n[Open: ["Page","A","p",{"text":7}]]'), { text: 'Look', about: { kind: 'Page', name: 'A', id: 'p' } })
   for (const text of ['Hello', '[Attached: nothing]', '[Open: ["a"', 'see [Open: ["a","b","c"]] here']) assert.deepEqual(heard(text), { text })
 })
 

@@ -13,6 +13,13 @@ test('the usual menu, with spelling first and the block last', () => {
   assert.deepEqual(did.map(x => x[0] === 'lookUp' ? ['lookUp'] : x), [['replace', 'harbor'], ['lookUp'], ['turn', 'heading']])
   assert.deepEqual(menu.at(-1).submenu.map(x => x.checked), [false, true])
 })
+test('words in a Page can be taken to First mate, under the spelling and Look Up', () => {
+  let asked = 0
+  const menu = editMenu({ editFlags: flags, misspelledWord: 'harbr', dictionarySuggestions: ['harbor'], selectionText: 'harbr' }, [], { discuss: () => asked++ })
+  assert.deepEqual(names(menu).slice(0, 7), ['harbor', 'separator', 'Look Up “harbr”', 'separator', 'Discuss with First mate', 'separator', 'cut'])
+  menu[4].click()
+  assert.equal(asked, 1)
+})
 test('with nothing selected there is nothing to look up, and outside a Page nothing to turn', () => {
   const menu = editMenu({ editFlags: { ...flags, canCut: false, canCopy: false }, misspelledWord: '', dictionarySuggestions: [], selectionText: ' ' }, [], {})
   assert.deepEqual(menu.map(x => [x.role, x.enabled]), [['cut', false], ['copy', false], ['paste', true], ['pasteAndMatchStyle', true]])

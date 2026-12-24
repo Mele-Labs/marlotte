@@ -21,7 +21,7 @@ export function ownConversation(port: OwnPort, name: string) {
   const scroller = get('[data-own-scroll]'), tag = get('[data-own-about]')
   // `about` was given with the words. `open` is what stands beside the conversation, until the owner removes it.
   // `given` is what was open here when `about` was given, if anything was.
-  let page: OwnPage | undefined, about: OwnAbout | undefined, given = '', open: OwnOpen | undefined, removed = '', last = 0, images: OwnPicture[] = [], pinned = true, reading = false, again = false
+  let page: OwnPage | undefined, about: OwnOpen | undefined, given = '', open: OwnOpen | undefined, removed = '', last = 0, images: OwnPicture[] = [], pinned = true, reading = false, again = false
   const shown = () => el.isConnected && !el.closest('[hidden]')
 
   // The page follows its newest line until the owner scrolls away from it.
@@ -103,7 +103,7 @@ export function ownConversation(port: OwnPort, name: string) {
   // ---- The message box ----
   // Main keeps it as it is written, words and pictures, and only main knows what was sent. This shows it.
   let kept = '', had = false, keeping = false, unkept = false, pressing = false, going: Pressed | undefined, pressed: Pressed[] = []
-  const draft = (): OwnDraft => ({ text: field.value, ...(about ? { about } : {}), ...(images.length ? { pictures: images.filter(p => p.file).map(({ name, file }) => ({ name, file })) } : {}) })
+  const draft = (): OwnDraft => ({ text: field.value, ...(about?.id ? { about: { kind: about.kind, id: about.id, name: about.name, ...(about.passage ? { passage: about.passage } : {}) } } : {}), ...(images.length ? { pictures: images.filter(p => p.file).map(({ name, file }) => ({ name, file })) } : {}) })
   async function keep() {
     if (keeping || !had) return
     keeping = true
@@ -386,7 +386,7 @@ export function ownConversation(port: OwnPort, name: string) {
     const b = target.closest<HTMLButtonElement>('button[data-own-act]:enabled')
     if (!b) return
     const action = b.dataset.ownAct!, id = row?.dataset.id
-    if (action === 'about') { removed = open ? key(open) : ''; say(undefined); return field.focus() }
+    if (action === 'about') { if (!about?.passage) removed = open ? key(open) : ''; say(undefined); return field.focus() }
     if (action === 'leave') return then?.()
     if (action === 'send') return void send()
     if (action === 'more') return menuUnder(document.querySelector<HTMLElement>('main-host')!, b, 'Conversation', [['New conversation', () => void act({ action: 'new' }), busy() || !page?.session]])
@@ -409,10 +409,11 @@ export function ownConversation(port: OwnPort, name: string) {
   const show = async () => { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) }
   const key = (a: OwnOpen) => `${a.kind} ${a.key ?? a.id}`
   const within = () => !!open && ['beside', 'block'].includes(el.dataset.view!)
-  // Beside a page, or in a Voyage's block, that is what it is about, whatever was asked about before he opened it.
-  const tagged = (): OwnOpen | undefined => !within() || about && given === key(open!) ? about : key(open!) !== removed ? open : undefined
+  // Beside a page, or in a Voyage's block, that is what it is about, whatever was asked about before he opened it,
+  // but not what he picked himself.
+  const tagged = (): OwnOpen | undefined => !within() || about?.passage || about && given === key(open!) ? about : key(open!) !== removed ? open : undefined
   function tags() { const a = tagged(); put(tag, a ? ownAboutHTML(a, true) : '') }
-  function say(next?: OwnAbout, from = '') { about = next; given = from; tags(); void keep() }
+  function say(next?: OwnOpen, from = '') { about = next; given = from; tags(); void keep() }
   return {
     el,
     place(host: HTMLElement, view: 'whole' | 'box' | 'beside' | 'block' = 'whole', next?: () => void) {
@@ -431,7 +432,7 @@ export function ownConversation(port: OwnPort, name: string) {
       tags()
     },
     // Ready to write in, about something if it is given. Words already there are kept, below the new ones.
-    start({ text, about }: { text?: string; about?: OwnAbout } = {}) {
+    start({ text, about }: { text?: string; about?: OwnOpen } = {}) {
       if (about) say(about, within() ? key(open!) : '')
       if (text && !field.value.includes(text)) { field.value = [text, field.value].filter(Boolean).join('\n'); edited(0) }
       controls()

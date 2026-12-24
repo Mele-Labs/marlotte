@@ -31,7 +31,7 @@ import type { WorkView } from '../application/assignment'
 import { assignmentHTML, disposableScope, headline, running } from '../components/assignment'
 import { frame } from '../components/desktop'
 import { ownListHTML, type OwnPort } from '../components/own-session'
-import type { OwnAbout } from '../components/own-session'
+import type { OwnAbout, OwnOpen } from '../components/own-session'
 import { ownConversation } from './own-session'
 import { attachBeside } from './beside'
 import { conversation, type Conversation } from '../application/turn'
@@ -71,6 +71,7 @@ declare global {
     prepareClose(): Promise<boolean>
     unkept(): boolean | 'arrangement'
     turnsInto(): [string, string, boolean][]
+    canDiscuss(): boolean
   }
 }
 let journey: ReturnType<typeof attachJourney>
@@ -1129,6 +1130,8 @@ function capture() {
 window.unkept = () => dirty || (pages?.unkept() ?? false) || (journey?.unkept() ?? false) || (actions?.unkept() ?? false) || (!!blocks?.unkept() && 'arrangement')
 // What the right-click menu offers for the block being written in.
 window.turnsInto = () => pages?.turns() ?? []
+// Whether what is selected in a Page can be taken to First mate.
+window.canDiscuss = () => pages?.asks() ?? false
 window.prepareClose = async () => {
   // Nothing can be written before the page has what it opens with.
   if (!data) return true
@@ -1325,7 +1328,7 @@ async function start() {
     journey?.leave()
     crew?.leave()
     return true
-  }, (listed) => store?.hear(listed), whereName)
+  }, (listed) => store?.hear(listed), whereName, { can: () => !!crew?.own(firstMate), discuss: (about) => crew?.discuss(about) })
   host?.pages?.changed(() => pages?.changed())
   if (store && pages) {
     const own = pages
@@ -1495,6 +1498,7 @@ async function start() {
       if (!pages?.undo(id === 'redo') && !journey?.undo(id === 'redo')) document.execCommand(id)
       return
     }
+    if (id === 'discuss') return pages?.ask()
     if (id.startsWith('turn:')) return pages?.turn(id.slice(5))
     if (id === 'lost') return pages?.lost()
     if (id === 'resume') {
@@ -4775,7 +4779,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     let was = side.host.hidden
     new MutationObserver(() => { if (was !== side.host.hidden) { was = side.host.hidden; journey?.crewChanged?.() } }).observe(side.host, { attributes: true, attributeFilter: ['hidden'] })
   }
-  return { beside: () => side?.toggle(), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, snapshot: () => view, place, start, own: ownRole, askAbout }
+  return { beside: () => side?.toggle(), discuss: (about: OwnOpen) => side?.discuss(about), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, snapshot: () => view, place, start, own: ownRole, askAbout }
 }
 
 // Crew structure editor.

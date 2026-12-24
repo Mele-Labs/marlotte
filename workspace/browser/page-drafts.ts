@@ -20,7 +20,8 @@ import {
 } from '../application/page-editor'
 import { emptyPlace } from '../components/life'
 import { rove } from '../components/rail'
-import { element, SIGNED, tooLong, writer, type Editing, type Linked, type Place, type Step } from './page-writer'
+import { element, SIGNED, tooLong, writer, type Editing, type Linked, type Passage, type Place, type Step } from './page-writer'
+import type { OwnOpen } from '../components/own-session'
 import { archivedHTML, awayHTML, backHTML, conflictHTML, wroteIt, discardAsk, isGone, listTold, LOOKING, newPageHTML, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
 const button = (name: string, run: () => void) => {
   const b = element('button', name)
@@ -291,7 +292,7 @@ const STOPPED = 'Marlotte has stopped saving. Copy your text before you quit.'
 
 // The owner's Pages in the main area: the list, and one Page being written. `leaving`
 // puts the page shown away, or refuses.
-export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(): { slug: string; title: string }[]; open(slug: string): boolean; planOf(page: string): Promise<string[]> }, leaving: () => Promise<boolean>, heard: (pages: ListedPage[]) => void, where?: (place: PagePlace) => string) {
+export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(): { slug: string; title: string }[]; open(slug: string): boolean; planOf(page: string): Promise<string[]> }, leaving: () => Promise<boolean>, heard: (pages: ListedPage[]) => void, where?: (place: PagePlace) => string, mate?: { can(): boolean; discuss(about: OwnOpen): void }) {
   const get = (s: string) => root.querySelector<HTMLElement>(s)!
   const main = get('main'), home = get('.private'), path = get('.current')
   const others = [get('.private'), get('.page'), ...root.querySelectorAll<HTMLElement>('section.journey, section.crew')]
@@ -871,7 +872,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       }, { list: linked, open: (href) => void followLink(w, href) }, () => {
         w.told = 'Nothing was pasted. This Page would be too long to save. Paste less, or split it into two Pages.'
         refreshStatus()
-      })
+      }, mate && { can: mate.can, start: (passage) => mate.discuss(discussed(w, passage)) })
       steps = own
       // After the text, where a notice stands at the foot of the view.
       const foot = element('div')
@@ -1394,6 +1395,36 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   for (const el of others) away.observe(el, { attributes: true, attributeFilter: ['hidden'] })
   window.addEventListener('blur', () => { if (shown && timer) void now(shown) })
   window.addEventListener('focus', () => void (!pane.hidden && !shown ? refresh() : look()))
+  // A Page as First mate is told of it. `save` is for the press of Send.
+  function opened(w: Writing): OwnOpen & { save: NonNullable<OwnOpen['save']> } {
+    const about = () => ({ kind: 'Page' as const, id: w.page ?? '', name: w.doc.title.trim() || (w.page ? 'Untitled' : 'New Page') })
+    return { ...about(), key: w.id, async save() {
+      // The Engine takes no Page without a title. This is the one the tag showed.
+      if (!w.page && !w.doc.title.trim()) {
+        w.doc = renamePage(w.doc, about().name)
+        if (w === shown) draw()
+      }
+      const { saved } = w
+      // A save under way may leave words written since, which get one more.
+      for (let i = 0; i < 2 && dirty(w); i++) {
+        if (ready(w)) save(w, false, false, false)
+        await w.sending
+      }
+      return { about: w.page ? about() : undefined, behind: dirty(w) && (w.saved === saved || trouble(w) || !!w.asks) }
+    } }
+  }
+  // A passage of it, in the words he picked. The save gives new blocks the ids First mate changes them by.
+  function discussed(w: Writing, { text, keys, words }: Passage): OwnOpen {
+    const own = opened(w), was = new Map(w.doc.blocks.map((b) => [b.key, b.id]))
+    const passage = () => {
+      const now = new Map(w.doc.blocks.map((b) => [b.key, b.id]))
+      return { text, blocks: keys.flatMap((k) => now.get(k) ?? was.get(k) ?? []), ...(words ? { words } : {}), ...(w.base ? { revision: w.base } : {}) }
+    }
+    return { ...own, passage: passage(), async save() {
+      const { about, behind } = await own.save()
+      return { about: about && { ...about, passage: { ...passage(), ...(behind ? { behind } : {}) } }, behind }
+    } }
+  }
   return {
     create, openPage, openDraft, undo, changed, refresh, planned,
     // Puts the caret at a paragraph of the Page on screen, and brings it into view.
@@ -1406,24 +1437,9 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     // The Page on screen, and every one whose words aren't all saved.
     at: () => shown && { id: shown.id, page: shown.page }, held: unsaved,
     // The Page shown. `save` is for the press of Send beside it.
-    open() {
-      const w = pane.hidden ? undefined : shown
-      const about = () => ({ kind: 'Page' as const, id: w!.page ?? '', name: w!.doc.title.trim() || (w!.page ? 'Untitled' : 'New Page') })
-      return w && { ...about(), key: w.id, async save() {
-        // The Engine takes no Page without a title. This is the one the tag showed.
-        if (!w.page && !w.doc.title.trim()) {
-          w.doc = renamePage(w.doc, about().name)
-          if (w === shown) draw()
-        }
-        const { saved } = w
-        // A save under way may leave words written since, which get one more.
-        for (let i = 0; i < 2 && dirty(w); i++) {
-          if (ready(w)) save(w, false, false, false)
-          await w.sending
-        }
-        return { about: w.page ? about() : undefined, behind: dirty(w) && (w.saved === saved || trouble(w) || !!w.asks) }
-      } }
-    },
+    open: () => (pane.hidden || !shown ? undefined : opened(shown)),
+    asks: () => !!steps && !covered() && steps.asks(),
+    ask: () => { if (steps && !covered()) steps.ask() },
     turns: () => (steps && !covered() ? steps.turns() : []),
     turn: (kind: string) => { if (steps && !covered()) steps.turn(kind) },
     // Nothing typed after the last keep can be lost to a quit.

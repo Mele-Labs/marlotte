@@ -423,11 +423,13 @@ async function start(root) {
     v.on('context-menu', async (_, params) => {
       if (!params.isEditable) return
       const turns = await v.executeJavaScript('window.turnsInto()').catch(() => [])
+      const asks = await v.executeJavaScript('window.canDiscuss()').catch(() => false)
       if (win.isDestroyed()) return
       Menu.buildFromTemplate(editMenu(params, turns, {
         replace: (word) => v.replaceMisspelling(word),
         lookUp: () => v.showDefinitionForSelection(),
         turn: (kind) => v.send('menu', 'turn:' + kind),
+        ...(asks === true ? { discuss: () => v.send('menu', 'discuss') } : {}),
       })).popup({ window: win })
     })
     win.on('close', (e) => {

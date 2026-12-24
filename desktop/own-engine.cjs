@@ -30,16 +30,20 @@ function parts(text) {
 
 // What the owner attached or had open is part of what they said, so it is written under the words. So are the
 // `keys` of what the message carries (own-session.cjs), which leaves the Engine's own record of what reached them.
-const line = (word, value) => `[${word}: ${JSON.stringify(value)}]`
+// On one line, whatever is in it.
+const line = (word, value) => `[${word}: ${JSON.stringify(value).replace(/[\u2028\u2029]/g, c => c === '\u2028' ? '\\u2028' : '\\u2029')}]`
 const UNDER = /^([\s\S]*?)(?:^|\n\n)((?:\[(?:Attached|Open|Carries|Typed): \[.*\]\]\n?)+)$/
 // Words that end in such a line themselves are the owner's, so the last line says where theirs end: `Typed`, their
 // length. It is the last one written, so nothing they type can stand in for it.
 function said(text, { pictures, about, keys }) {
   const words = text.trim()
-  const under = [...(pictures?.length ? [line('Attached', pictures)] : []), ...(about ? [line('Open', [about.kind, about.name, about.id])] : []), ...(keys?.length ? [line('Carries', keys)] : []),
+  const under = [...(pictures?.length ? [line('Attached', pictures)] : []), ...(about ? [line('Open', [about.kind, about.name, about.id, ...(about.passage ? [about.passage] : [])])] : []), ...(keys?.length ? [line('Carries', keys)] : []),
     ...(UNDER.test(words) ? [line('Typed', [words.length])] : [])]
   return [words, under.join('\n')].filter(Boolean).join('\n\n')
 }
+// What the owner picked in a Page: its words as they saw them, and the blocks they are in.
+const passage = p => typeof p?.text === 'string' && !!p.text.trim() && p.text.length <= 1_000_000 && p.text.isWellFormed() && Array.isArray(p.blocks) && p.blocks.length <= 10_000 && p.blocks.every(b => typeof b === 'string' && b && b.length <= 100) &&
+  (p.revision === undefined || Number.isSafeInteger(p.revision) && p.revision > 0) && [p.words, p.behind].every(x => x === undefined || x === true)
 function heard(body) {
   const typed = /\n\n((?:\[(?:Attached|Open|Carries): \[.*\]\]\n)*)\[Typed: \[(\d+)\]\]$/.exec(body), [, words = '', under] = typed && typed.index === +typed[2] ? [, body.slice(0, typed.index), typed[1]] : UNDER.exec(body) ?? []
   if (under === undefined) return { text: body }
@@ -50,7 +54,7 @@ function heard(body) {
       const value = JSON.parse(l.slice(l.indexOf(' ') + 1, -1))
       if (l.startsWith('[Attached')) out.pictures = value.map(String)
       else if (l.startsWith('[Carries')) out.keys = value.map(String)
-      else out.about = { kind: String(value[0]), name: String(value[1]), id: String(value[2]) }
+      else out.about = { kind: String(value[0]), name: String(value[1]), id: String(value[2]), ...(passage(value[3]) ? { passage: value[3] } : {}) }
     }
   } catch { return { text: body } }
   return out
@@ -126,4 +130,4 @@ function engine({ cli, home, native, submit }) {
   }
 }
 
-module.exports = { engine, parts, said, heard }
+module.exports = { engine, parts, said, heard, passage }
