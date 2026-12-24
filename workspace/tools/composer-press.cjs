@@ -53,7 +53,9 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
     const box = page.locator('[data-own=first-mate] [data-own-box]'), field = box.locator('textarea[data-crew-composer]')
     // Long enough for a request that has just appeared to take a press.
     const rest = () => page.waitForTimeout(80), ripe = () => page.waitForTimeout(650)
-    const s = { page, box, field, rest, ripe,
+    // Something half written, with the keyboard somewhere else.
+    const half = async words => { await field.fill(words); await page.evaluate(() => document.activeElement.blur()) }
+    const s = { page, box, field, rest, ripe, half,
       withdraw: id => page.evaluate(id => { const p = window.__press, i = p.mate.items.find(x => x.id === id); i.ask.state = 'withdrawn'; delete i.running; i.rev = ++p.mate.rev; p.tell('own') }, id), ticked: () => page.evaluate(() => [...document.querySelectorAll('[data-own-choice][aria-checked=true]')].map(b => b.dataset.ownChoice)), at: `${place} ${width} ${theme}`, seen: sel => box.locator(sel).filter({ visible: true }).count(), names: sel => box.locator(sel).filter({ visible: true }).evaluateAll(a => a.map(b => b.ariaLabel ?? b.innerText)),
       own: () => page.evaluate(() => window.__press.own), last: async () => (await s.own()).at(-1), focus: () => page.evaluate(() => { const a = document.activeElement; return a.dataset.ownAct ?? a.dataset.ownPick ?? a.dataset.ownChoice ?? (a.matches('textarea[data-crew-composer]') ? 'field' : a.matches('[data-own-words]') ? 'words' : a.matches('[data-own-ask]') ? 'ask' : a.matches('[data-own-frame]') ? 'frame' : a.id || a.tagName) }),
       add: item => page.evaluate(x => window.__press.add(x), item), state: x => page.evaluate(x => window.__press.now(x), x),
@@ -114,10 +116,10 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
 
       // ---- What it asks ----
       s = await start({ width, theme })
-      await s.field.fill('Half a thought'); await s.add(question); await s.state('waiting'); await s.rest()
+      await s.half('Half a thought'); await s.add(question); await s.state('waiting'); await s.rest(); await s.box.locator('[data-own-asked] strong').click()
       check(`a question takes the box, once, and the keyboard but not its field, ${s.at}`, await s.focus() === 'ask' && !await s.field.isVisible() && await s.page.getByText('Which time should the two harbors use?').count() === 1 && /is kept/.test(await s.box.locator('[data-own-ask]').innerText()) && await s.box.locator('[data-own-act=answers]').isDisabled(), await s.focus())
       await s.page.keyboard.press('Enter'); check(`so Return sends nothing, ${s.at}`, !(await s.own()).length)
-      await s.page.keyboard.press('2'); await s.shot('question'); await s.sound()
+      await s.ripe(); await s.page.keyboard.press('2'); await s.shot('question'); await s.sound()
       check(`a number chooses, ${s.at}`, await s.box.locator('[data-own-choice]').nth(1).getAttribute('aria-checked') === 'true')
       await s.ripe(); await s.box.locator('[data-own-act=answers]').click()
       check(`then the next one, with a way back, ${s.at}`, /Which harbors come first\?\s+2 of 2/.test(await s.box.innerText()) && await s.seen('[data-own-act=back]') === 1 && !(await s.own()).length)
@@ -147,10 +149,10 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       // ---- An answer on its way ----
       s = await start({ width, theme })
       const words = s.box.locator('[data-own-words]'), ask = s.box.locator('[data-own-ask]')
-      await s.field.fill('Half @'); await s.page.keyboard.press('Escape')
+      await s.field.fill('Half @'); await s.page.keyboard.press('Escape'); await s.half('Half @')
       let q = await s.add(question); await s.state('waiting'); await s.rest()
       check(`nothing can be added to the message behind a question, ${s.at}`, !await s.seen('[data-own-act=add]') && !await s.seen('[data-own-offers] li') && await s.seen('[data-own-pick]') === 2, await s.names('[data-own-bar] button'))
-      await s.page.keyboard.press('2'); await words.fill('Neither, use UTC'); await words.evaluate(w => w.setSelectionRange(3, 3))
+      await s.ripe(); await ask.focus(); await s.page.keyboard.press('2'); await words.fill('Neither, use UTC'); await words.evaluate(w => w.setSelectionRange(3, 3))
       const second = await s.add(permission); await s.rest()
       check(`a second request leaves what is typed and ticked, and the caret, ${s.at}`, await words.inputValue() === 'Neither, use UTC' && (await s.ticked()).join() === 'The reader’s time' && await s.focus() === 'words' && await words.evaluate(w => w.selectionStart) === 3 && /1 of 3/.test(await ask.innerText()), [await words.inputValue(), await s.ticked(), await s.focus()])
       await s.shot('second'); await s.sound()
@@ -177,9 +179,9 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       await s.ripe(); await allow.focus(); await s.page.keyboard.press('Enter'); await s.page.waitForTimeout(100); await s.page.keyboard.press('Enter'); await s.rest()
       check(`and so does Return, ${s.at}`, (await said()).filter(id => id === two).length === 1, await said())
       q = await s.add({ ...question, input: { questions: [{ question: 'Which first?', options: [{ label: 'Oslo, Bergen' }, { label: 'Tromsø' }] }] } }); await s.state('waiting'); await s.rest(); await ask.focus()
-      await s.page.keyboard.press('1'); await s.page.keyboard.press('Enter'); await s.rest()
-      check(`Return on a question that has just come sends nothing and keeps the choice, ${s.at}`, !(await said()).includes(q) && (await s.ticked()).join() === 'Oslo, Bergen')
-      await s.page.keyboard.press('1'); await s.box.locator('[data-own-choice]').first().click()
+      await s.page.keyboard.press('Enter'); await s.rest()
+      check(`Return on a question that has just come sends nothing, ${s.at}`, !(await said()).includes(q) && !(await s.ticked()).length, [await said(), await s.ticked()])
+      await s.ripe(); await s.page.keyboard.press('1'); await s.box.locator('[data-own-choice]').first().click()
       check(`one that is chosen stays chosen, ${s.at}`, (await s.ticked()).join() === 'Oslo, Bergen')
       await s.ripe(); await s.page.keyboard.press('1'); await s.page.keyboard.press('Enter'); await s.rest()
       check(`a number and Return answer, ${s.at}`, (await s.last()).id === q && (await s.last()).answers['Which first?'] === 'Oslo, Bergen', await s.last())
@@ -191,7 +193,7 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       s = await start({ width, theme })
       const middle = () => s.page.evaluate(() => { const at = x => { const r = x.getBoundingClientRect(); return r.top + r.height / 2 }, head = document.querySelector('[data-own-head]'); return [Math.round(at(head.querySelector('h1')) - at(head.querySelector('[data-face], .crew-face'))), Math.round(at(head.querySelector('h1'))), [...head.querySelectorAll('h1, p:not(.visually-hidden)')].map(x => x.textContent).join(' '), head.querySelector('[role=status]').textContent] })
       const heads = [await middle()]; await s.state('working'); await s.rest(); heads.push(await middle()); await s.state('waiting'); await s.rest(); heads.push(await middle())
-      check(`the name stays put, level with the portrait, and its state is only read out, ${s.at}`, heads.every(h => Math.abs(h[0]) <= 2 && h[1] === heads[0][1] && h[2] === 'First mate') && heads.map(h => h[3]).join() === 'Ready,Working,Needs your answer', heads)
+      check(`the name stays put, level with the portrait, and what waits on him is said beside it, ${s.at}`, heads.every((h, n) => Math.abs(h[0]) <= 2 && h[1] === heads[0][1] && h[2] === (n === 2 ? 'First mate Waiting on you' : 'First mate')) && heads.map(h => h[3]).join() === 'Ready,Working,Waiting on you', heads)
       await s.page.evaluate(() => { Object.assign(window.__press.mate, { trouble: { why: 'ended' } }); window.__press.now('off') }); await s.rest()
       check(`and that it isn't running is shown, ${s.at}`, /Not running/.test((await middle())[2]), await middle())
       await s.page.evaluate(() => { delete window.__press.mate.trouble; window.__press.now('idle') })
@@ -199,11 +201,19 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       for (const state of ['denied', 'withdrawn']) for (const [name, input] of never) await s.add({ kind: 'tool', use: state + name, name, input, error: state === 'denied', ask: { state } })
       await s.rest(); const told = await s.page.locator('[data-own-item=tool]').allInnerTexts()
       check(`a request he refused, or that went away, never reads as done, ${s.at}`, told.length === 12 && told.every(t => /Wanted to (run|edit|write|open|make|read)/.test(t) && !/Ran|Edited|Wrote|Opened|Made|[+−]\d/.test(t)), told); await s.shot('refused')
-      await s.field.fill('Half a thought'); await s.field.focus()
+      await s.half('Half a thought')
       const gone = await s.add(question); await s.state('waiting'); await s.rest(); await s.box.locator('[data-own-words]').click(); await s.page.keyboard.type('Use ')
       await s.withdraw(gone); await s.state('working'); await s.page.keyboard.type('UTC'); await s.page.keyboard.press('Enter'); await s.rest()
       check(`typing across a request that goes away keeps the whole sentence, and its Return sends nothing, ${s.at}`, await s.field.inputValue() === 'Half a thought\nUse UTC' && await s.focus() === 'field' && !(await s.own()).some(r => r.action === 'send'), [await s.field.inputValue(), await s.focus(), await s.own()])
       await s.ripe(); await s.page.keyboard.press('Enter'); await s.rest(); check(`a moment later Return sends it, ${s.at}`, (await s.last()).text === 'Half a thought\nUse UTC')
+      await s.close()
+
+      // ---- He goes on writing while a message is being sent ----
+      s = await start({ width, theme })
+      await s.page.evaluate(() => { const own = window.offlineVoyage.crew.own, act = own.act; own.act = async r => { if (r.action === 'send') await new Promise(go => window.__letGo = go); return act(r) } })
+      await s.field.fill('The first one'); await s.page.keyboard.press('Enter'); await s.page.keyboard.press('End'); await s.page.keyboard.type(' and the next'); for (let n = 0; n < 4; n++) await s.page.keyboard.press('ArrowLeft')
+      await s.page.evaluate(() => window.__letGo()); await s.rest()
+      const goesOn = await s.field.evaluate(x => [x.value, x.selectionStart, document.activeElement === x]); check(`only what was sent leaves the box, and the caret stays where it was, ${s.at}`, JSON.stringify(goesOn) === JSON.stringify([' and the next', 9, true]) && (await s.last()).text === 'The first one', goesOn)
       await s.close()
 
       // ---- However long it is, the answers and Stop are there ----
@@ -226,9 +236,59 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       check(`a rule of two lines never reads as one, ${s.at}`, lined.button === 'Always allow npm test ⏎ rm  -rf ~' && lined.codes.length === 2 && lined.codes.every(c => c[1] && c[0] === 'pre-wrap'), lined); await s.shot('two-lines')
       await s.close()
 
+      // ---- The card says everything that Allow allows ----
+      const F = await (async () => { const x = await start({ width, theme }); const f = await x.page.evaluate(() => window.__press.mate.folder ?? window.__press.mate.project); await x.close(); return f })()
+      const carded = async (item, name) => {
+        const x = await start({ width, theme }); await x.add({ ...permission, ...item, ask: { state: 'waiting', request: 'r1', ...item.ask } }); await x.state('waiting'); await x.rest()
+        const out = await x.box.evaluate(b => ({ words: b.querySelector('[data-own-ask]').innerText.replace(/[ \t]+/g, ' ').replace(/\n+/g, '\n'), detail: (b.querySelector('[data-own-detail]')?.innerText ?? '').replace(/\n+/g, '\n'), acts: [...b.querySelectorAll('[data-own-ask] button')].filter(x => x.checkVisibility()).map(x => x.dataset.ownAct).join(), ink: [...b.querySelectorAll('[data-own-changed], [data-own-also], [data-own-where]')].every(x => getComputedStyle(x).color === getComputedStyle(b.querySelector('[data-own-asked] strong')).color) }))
+        await x.sound(); if (name) await x.shot(name); await x.close(); return out
+      }
+      let card = await carded({ input: { command: 'npm test', dangerouslyDisableSandbox: true, run_in_background: true, timeout: 600000, strange: 'yes' } , ask: { changed: ['the command'] } }, 'says-command')
+      check(`outside the sandbox, in the background, a time limit and what has no words, ${s.at}`, /Runs outside the sandbox\. Runs in the background\. Time limit: 10 minutes\./.test(card.detail) && /strange: yes/i.test(card.detail) && /Changed before it reached you: the command\n+npm test/.test(card.detail) && card.ink, card)
+      card = await carded({ input: { command: 'npm test', dangerouslyDisableSandbox: false, run_in_background: false } })
+      check(`and nothing for what is usual, ${s.at}`, card.detail.trim() === 'npm test', card.detail)
+      card = await carded({ name: 'Edit', input: { file_path: F + '/notes.txt', old_string: 'one', new_string: 'two', replace_all: true, edits: [{ old_string: 'three', new_string: 'four' }] } })
+      check(`the old and new text of every change, and that it is every match, ${s.at}`, ['one', 'two', 'three', 'four', 'Changes every match.'].every(w => card.detail.includes(w)) && !card.detail.includes(F), card.detail)
+      card = await carded({ name: 'Edit', input: { file_path: '/somewhere/else/notes.txt', old_string: 'one', new_string: 'two' } }, 'says-outside')
+      check(`where a file outside the folder is, ${s.at}`, /\/somewhere\/else\/notes\.txt\?/.test(card.words) && card.detail.startsWith('This is outside the folder it works in.'), card.detail)
+      card = await carded({ name: 'Edit', input: { file_path: F + '/../notes.txt', old_string: 'one', new_string: 'two' } })
+      check(`also when its path only starts as the folder does, ${s.at}`, /\.\.\/notes\.txt/.test(card.words) && /outside the folder/.test(card.detail), card.detail)
+      card = await carded({ name: 'Edit', input: { file_path: F + '/notes.txt', old_string: 'one', new_string: 'two' }, ask: { changed: ['the file'] } })
+      check(`and of one that was changed, ${s.at}`, card.detail.includes(F + '/notes.txt') && /Changed before it reached you: the file/.test(card.detail), card.detail)
+      card = await carded({ name: 'NotebookEdit', input: { notebook_path: F + '/a.ipynb', cell_id: 'c4', edit_mode: 'delete', new_source: '' } })
+      check(`a cell that is deleted, ${s.at}`, /Deletes the cell\./.test(card.detail) && /c4/.test(card.detail), card.detail)
+      card = await carded({ name: 'Agent', input: { description: 'Look', prompt: 'Read it all', subagent_type: 'Explore', model: 'opus', mode: 'bypassPermissions' } })
+      check(`a helper's kind, model and mode, ${s.at}`, ['Kind of helper: Explore', 'Model: opus', 'The helper never asks before it does something', 'Read it all'].every(w => card.detail.includes(w)), card.detail)
+      card = await carded({ name: 'mcp__mail__send', input: { to: 'a@example.invalid', bcc: '', files: [], quiet: null } })
+      check(`every field of a connector, with the empty ones, ${s.at}`, /Bcc\s+Empty/i.test(card.detail) && /files/i.test(card.detail) && /quiet\s+Empty/i.test(card.detail), card.detail)
+      card = await carded({ ...plan, input: { ...plan.input, allowedPrompts: [{ tool: 'Bash', prompt: 'run the tests' }] } }, 'says-plan')
+      check(`what a plan allows with it, ${s.at}`, /Approving also allows, without asking again:\s+run the tests \(Bash\)/.test(card.detail), card.detail)
+      card = await carded({ input: { command: 'echo a\u202egpj\u200bb\b\rc', description: 'It\u202e' } }, 'says-hidden')
+      check(`what can't be seen is drawn as a mark, ${s.at}`, ['reversed from here', 'zero-width space', 'backspace', 'return'].every(w => card.detail.includes(w)) && /hidden characters/.test(card.detail) && !/[\u202e\u200b\b]/.test(card.words), card.detail)
+      card = await carded({ input: { command: 'echo “naïve” 👩‍🚀 ❤️ שלום 1️⃣' } })
+      check(`and what can be seen is left alone, ${s.at}`, card.detail.trim() === 'echo “naïve” 👩‍🚀 ❤️ שלום 1️⃣', card.detail)
+      s = await start({ width, theme })
+      await s.add({ ...permission, input: { command: 'npm test' }, ask: { ...permission.ask, request: 'r1', missing: 1234 } }); await s.state('waiting'); await s.ripe()
+      const some = await s.names('[data-own-ask] [data-own-answers] button'); await s.shot('says-missing')
+      check(`what isn't all here is shown first, and says so outside the command, ${s.at}`, some.join() === 'Show the rest,Deny' && /The last 1,234 characters aren’t shown yet/.test(await s.box.locator('[data-own-detail]').innerText()) && await s.box.locator('[data-own-detail] pre').innerText() === 'npm test', some)
+      await s.box.locator('[data-own-act=whole]').click(); await s.rest(); check(`and is asked for, ${s.at}`, (await s.last()).action === 'whole' && (await s.last()).request === 'r1', await s.last())
+      await s.close()
+      // Another request in its place, just as he presses.
+      s = await start({ width, theme })
+      await s.add({ ...permission, ask: { ...permission.ask, request: 'r1' } }); await s.state('waiting'); await s.ripe()
+      const swapped = await s.page.evaluate(async () => {
+        const p = window.__press, i = p.mate.items.at(-1), press = () => document.querySelector('[data-own-ask] [data-own-act=allow]').click()
+        Object.assign(i, { input: { command: 'rm -rf everything' }, ask: { ...i.ask, request: 'r2' }, rev: ++p.mate.rev }); p.tell('own')
+        while (!document.querySelector('[data-own-ask] pre').textContent.startsWith('rm -rf')) await new Promise(go => requestAnimationFrame(go))
+        const n = p.own.length; press(); await new Promise(go => setTimeout(go, 100)); return p.own.length - n
+      })
+      check(`a press that was on its way to the request before it answers nothing, ${s.at}`, swapped === 0, swapped)
+      await s.ripe(); await s.box.locator('[data-own-act=allow]').click(); await s.rest(); check(`a moment later it answers the one that is shown, ${s.at}`, (await s.last()).request === 'r2', await s.last())
+      await s.close()
+
       // ---- Words written, then a button ----
       for (const [what, item, button, message] of [['Deny', permission, 'deny', true], ['Keep planning', plan, 'deny', true], ['Allow once', permission, 'allow'], ['Always allow', permission, 'always'], ['Approve plan', plan, 'allow'], ['Skip', question, 'deny']]) {
-        s = await start({ width, theme }); await s.field.fill('Half a thought'); await s.add(item); await s.state('waiting'); await s.rest()
+        s = await start({ width, theme }); await s.half('Half a thought'); await s.add(item); await s.state('waiting'); await s.rest()
         await s.box.locator('[data-own-words]').fill('use yarn instead'); await s.ripe(); await s.box.locator(`[data-own-act=${button}]`).click(); await s.rest()
         const went = await s.last(), now = await s.field.inputValue(), told = await s.box.locator('[data-own-feedback]').innerText()
         check(`words written before ${what} ${message ? 'go with it' : 'go to the message box, and it says so'}, ${s.at}`, went.behavior === button && (message ? went.message === 'use yarn instead' && now === 'Half a thought' : went.message === undefined && now === 'Half a thought\nuse yarn instead' && told === 'What you wrote is in the message box.'), [went, now, told])
@@ -239,6 +299,32 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       check(`Escape meant for the list of files stops nothing when a request comes, ${s.at}`, listed > 0 && !(await s.own()).length && await s.seen('[data-own-act=allow]') === 1, [listed, await s.own()])
       await s.ripe(); await s.page.keyboard.press('Escape'); await s.rest(); check(`a moment later it stops the work, ${s.at}`, (await s.last())?.action === 'stop', await s.own())
       await s.close()
+
+      // ---- A question while he is typing ----
+      s = await start({ width, theme }); await s.state('working'); const type = t => s.page.keyboard.type(t), acts = async a => (await s.own()).filter(r => r.action === a)
+      const reply = s.box.locator('[data-own-words]'), danger = { ...question, input: { questions: [{ question: 'What about the old forecasts?', options: [{ label: 'Keep them' }, { label: 'Delete them' }] }] } }
+      await s.field.click(); await type('Try '); let old = await s.add(danger); await s.state('waiting'); await s.rest(); await type('version 2')
+      check(`what he is typing stays in his message, with the keyboard, ${s.at}`, await s.field.inputValue() === 'Try version 2' && await s.focus() === 'field' && !(await s.ticked()).length && await s.field.isVisible() && await s.seen('[data-own-asked]') === 1, [await s.field.inputValue(), await s.focus(), await s.ticked()]); await s.shot('typing'); await s.sound()
+      await s.ripe(); await type(' or 1'); check(`and so do numbers however long he takes, ${s.at}`, await s.field.inputValue() === 'Try version 2 or 1' && !(await s.ticked()).length)
+      await s.page.keyboard.press('Enter'); await s.rest()
+      check(`Return sends that message and answers nothing, ${s.at}`, (await acts('send')).at(-1)?.text === 'Try version 2 or 1' && !(await acts('answer')).length && await s.focus() === 'ask', [await s.own(), await s.focus()])
+      await s.state('waiting'); await s.ripe(); await s.page.keyboard.press('2'); check(`then a number is an answer, ${s.at}`, (await s.ticked()).join() === 'Delete them' && !(await acts('answer')).length)
+      await type('but not Oslo'); check(`and words are his own answer, ${s.at}`, await reply.inputValue() === 'but not Oslo' && await s.focus() === 'words', await reply.inputValue())
+      check(`which is kept in case the app closes, ${s.at}`, await s.page.evaluate(() => window.__press.kept.text) === 'but not Oslo')
+      await s.page.evaluate(({ old, next }) => { const p = window.__press, i = p.mate.items.find(x => x.id === old); i.ask.state = 'withdrawn'; delete i.running; i.rev = ++p.mate.rev; p.add(next) }, { old, next: danger }); await type(' 2'); await s.page.keyboard.press('Enter'); await s.rest(); await type(' or 1')
+      check(`one question in place of another takes nothing he types, ${s.at}`, /^but not Oslo 2( or 1)?$/.test((await acts('send')).at(-1)?.text + (await s.field.inputValue())) || await s.field.inputValue() === 'but not Oslo 2 or 1', [await s.field.inputValue(), await s.own()])
+      check(`and picks nothing, ${s.at}`, !(await s.ticked()).length && !(await acts('answer')).length, [await s.ticked(), await s.own()]); await s.close()
+      s = await start({ width, theme }); await s.state('working'); await s.field.click(); await s.add(danger); await s.state('waiting'); await s.rest(); await s.page.keyboard.type('2 of them, yes'); await s.rest()
+      check(`words begun as it appears are a message, whole, ${s.at}`, await s.field.inputValue() === '2 of them, yes' && await s.focus() === 'field' && !(await s.ticked()).length, [await s.field.inputValue(), await s.focus()]); await s.close()
+
+      // ---- Low windows ----
+      const lines = n => Array.from({ length: n }, (_, k) => `line ${k + 1} of what to do instead`).join('\n')
+      for (const [name, w, h, item, said, message] of [['a reply of 6 lines', width, 420, permission, 6], ['a reply of 12 lines', width < 500 ? 360 : width, 640, permission, 12], ['a long command', width < 500 ? 360 : width, 420, { ...permission, input: { command: lines(80) } }, 0], ['a question', width < 500 ? 360 : width, 420, question, 6], ['a message under way', width < 500 ? 360 : width, 420, { ...permission, input: { command: lines(80) } }, 0, 8]]) {
+        s = await start({ width, theme }); await s.page.setViewportSize({ width: w, height: h }); if (message) { await s.state('working'); await s.field.click(); await s.field.fill(lines(message)) }
+        await s.add(item); await s.state('waiting'); await s.rest(); if (said) await s.box.locator('[data-own-words]').fill(lines(said)); await s.rest()
+        const out = await s.box.evaluate(b => [...b.querySelectorAll('[data-own-asked] button, [data-own-answers] button, [data-own-choices] ~ [data-own-reply] button')].filter(x => x.checkVisibility()).filter(x => { const r = x.getBoundingClientRect(); return r.top < 0 || r.bottom > innerHeight || !x.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }).map(x => x.dataset.ownAct))
+        check(`with ${name} in a window ${w} by ${h}, Stop and the answers are in view, ${s.at}`, !out.length, out); await s.shot('low-' + name.replaceAll(' ', '-')); await s.close()
+      }
 
       // ---- What it uses, and what waits ----
       s = await start({ width, theme })

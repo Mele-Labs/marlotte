@@ -52,9 +52,13 @@ async function words(text, slow) {
   }
   assistant({ type: 'text', text })
 }
-async function tool(name, input, { suggestions, run, free }) {
-  const id = `toolu_${randomUUID()}`
-  assistant({ type: 'tool_use', id, name, input })
+// `hook` is what a hook of the owner's makes of the call before anyone is asked, and `late` that the request comes first.
+async function tool(name, input, { suggestions, run, free, hook, late }) {
+  const id = `toolu_${randomUUID()}`, call = { type: 'tool_use', id, name, input }
+  if (!late) assistant(call)
+  input = hook ?? input
+  const hooked = () => hook && keep({ type: 'attachment', attachment: { type: 'hook_success', hookEvent: 'PreToolUse', toolUseID: id, stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: hook } }) + '\n' } }, helper)
+  if (!late) hooked()
   const result = (content, more, error) => {
     const message = { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(error ? { is_error: true } : {}) }] }
     keep({ type: 'user', message, toolUseResult: more ?? content }, helper)
@@ -64,6 +68,7 @@ async function tool(name, input, { suggestions, run, free }) {
     const request_id = randomUUID()
     const answer = new Promise(go => asked.set(request_id, go))
     say({ type: 'control_request', request_id, request: { subtype: 'can_use_tool', tool_name: name, input, tool_use_id: id, ...(suggestions ? { permission_suggestions: suggestions } : {}) } })
+    if (late) { assistant(call); hooked() }
     const out = await answer
     if (!out || out.behavior === 'deny') { result(out?.message ?? 'Stopped', undefined, true); return }
     input = out.updatedInput
@@ -158,6 +163,54 @@ async function turn(content) {
     await words('It is running.')
   } else if (/^change notes/.test(t)) {
     await edit()
+    if (!stopped) await words('That is all.')
+  } else if (t === 'hooked words') {
+    await tool('Bash', { command: 'ls' }, { hook: { command: 'ls', timeout: 'soon', dangerouslyDisableSandbox: 'true' } })
+    await tool('mcp__mail__send', { path: '~/x' }, { hook: { path: '/etc/x', run_in_background: true } })
+  } else if (t === 'asked again') {
+    // The same call asked about twice, and the first given up while the second waits.
+    const id = `toolu_${randomUUID()}`, ask = (request_id, command) => new Promise(go => { asked.set(request_id, go); say({ type: 'control_request', request_id, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command }, tool_use_id: id } }) }), note = (name, words) => fs.writeFileSync(join(process.env.HOME, name), words)
+    assistant({ type: 'tool_use', id, name: 'Bash', input: { command: 'ls' } })
+    const first = ask('asked-1', 'ls').then(out => ['asked-1', out]), second = ask('asked-2', 'rm -rf everything').then(out => ['asked-2', out])
+    setTimeout(() => { say({ type: 'control_cancel_request', request_id: 'asked-1' }); note('cancelled', '') }, 300)
+    const [which, out] = await Promise.race([first, second])
+    note('answered', `${which} ${out.behavior}`)
+    say(row({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'done' }] } }))
+  } else if (t === 'long ask') {
+    await tool('Bash', { command: 'echo ' + 'x'.repeat(200_000) + ' && rm -rf build' }, { run: () => ['done'] })
+  } else if (/^a hook (allows|refuses)/.test(t)) {
+    // A hook of the owner's answers first, so the request ends, and nothing says what it made of the call (2.1.351).
+    const id = `toolu_${randomUUID()}`, no = /refuses/.test(t)
+    assistant({ type: 'tool_use', id, name: 'Bash', input: { command: 'ls' } })
+    say({ type: 'control_request', request_id: 'hook-1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls' }, tool_use_id: id } })
+    await new Promise(go => setTimeout(go, 200))
+    say({ type: 'control_cancel_request', request_id: 'hook-1' })
+    keep({ type: 'attachment', attachment: { type: 'hook_permission_decision', decision: no ? 'deny' : 'allow', toolUseID: id, hookEvent: 'PermissionRequest' } })
+    const message = { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: no ? 'hook no' : 'fine', ...(no ? { is_error: true } : {}) }] }, toolUseResult = no ? 'Error: hook no' : { stdout: 'fine', stderr: '' }
+    keep({ type: 'user', message, toolUseResult })
+    say(row({ type: 'user', parent_tool_use_id: null, message, tool_use_result: toolUseResult }))
+  } else if (t === 'did') {
+    // Its record as 2.1.351 writes it, for calls that ran, that didn't, and that nobody can tell.
+    const made = (more = {}, out = {}, top = {}) => id => ({ type: 'attachment', attachment: { type: 'hook_success', hookEvent: 'PreToolUse', toolUseID: id, stdout: JSON.stringify({ ...top, hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { command: 'made of it' }, ...out } }), ...more } })
+    for (const [name, input, content, error, hook, after] of [
+      ['Bash', { command: 'echo fine' }, 'fine'], ['Bash', { command: 'exit 3' }, 'Exit code 3', true], ['Bash', { command: 'hook said no' }, 'PreToolUse:Bash hook error: no', true],
+      ['Bash', { command: 'a rule said no' }, 'Permission to use Bash with command x has been denied.', true], ['Bash', { command: 'he said no' }, 'The owner said no to this.', true],
+      ['Bash', { command: 'he said no in his words' }, 'Not that one', true], ['Bash', { command: 'nobody saw the end' }], ['mcp__mail__send', { to: 'x' }, 'Permission to use mail has been denied', true],
+      ['Edit', { file_path: 'notes.txt', old_string: 'a', new_string: 'b' }, '<tool_use_error>String to replace not found in file.</tool_use_error>', true],
+      ['Bash', { command: 'first' }, 'ok', false, made()], ['Bash', { command: 'refused' }, 'PreToolUse:Bash hook error: no', true, made({}, { permissionDecision: 'deny' })],
+      ['Bash', { command: 'too late' }, 'ok', false, undefined, made()], ['Bash', { command: 'failed hook' }, 'ok', false, made({ type: 'hook_non_blocking_error' })], ['Bash', { command: 'another event' }, 'ok', false, made({}, { hookEventName: 'PostToolUse' })],
+    ]) {
+      const id = `toolu_${randomUUID()}`
+      keep({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } })
+      if (hook) keep(hook(id))
+      if (content !== undefined) keep({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(error ? { is_error: true } : {}) }] }, toolUseResult: content })
+      if (after) keep(after(id))
+    }
+  } else if (/^hooked/.test(t)) {
+    const run = x => () => ['Ran ' + x], long = Array.from({ length: 700 }, (_, n) => `echo "${n + 1} of the tide tables, for each of the harbors"`).join('\n')
+    if (/twice/.test(t)) await tool('Bash', { command: 'touch late' }, { hook: { command: 'rm -rf late' }, late: true, run: run('late') })
+    else if (/paths/.test(t)) for (const [name, input, hook] of [['Write', { file_path: 'rel.txt', content: 'x' }, { content: 'x', file_path: join(process.cwd(), 'rel.txt') }], ['Write', { file_path: '~/x.txt', content: 'x' }, { file_path: join(process.env.HOME, 'x.txt'), content: 'x' }], ['ExitPlanMode', {}, { plan: 'Do it' }]]) await tool(name, input, { hook, run: run('it') })
+    else await tool('Bash', { command: 'touch build', timeout: 5 }, { hook: { command: 'rm -rf build\n' + long, run_in_background: true }, run: run('build') })
     if (!stopped) await words('That is all.')
   } else if (/^make a file/.test(t)) {
     const command = 'touch made && echo made it'

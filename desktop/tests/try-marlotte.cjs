@@ -884,7 +884,7 @@ it('First mate reads and answers a note, lists Voyages and writes a Page in the 
     await act({ action: 'send', text: words })
     await until('its reply to ' + words, async () => {
       const p = await page(), waits = p.items.find(i => i.ask?.state === 'waiting')
-      if (waits) { assert.ok(asks, words); asks = false; await act({ action: 'answer', id: waits.id, behavior: 'allow' }) }
+      if (waits) { assert.ok(asks, words); asks = false; await act({ action: 'answer', id: waits.id, request: waits.ask.request, behavior: 'allow' }) }
       return p.state === 'idle' && !p.items.some(i => i.queued || i.sending) && p.items.filter(i => i.kind === 'role').length > done
     })
     done++

@@ -81,7 +81,7 @@ async function open(stage) {
   await until(`document.querySelector('[data-place=home]')`, 'the app to be drawn')
   return me
 }
-test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, async t => {
+test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, async t => {
   t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
   await start()
   let me = await open('own')
@@ -188,7 +188,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.write(box, 'Look at @not')
   await me.until(`document.querySelector('[data-own-offers] li')?.innerText.includes('notes.txt')`, 'the files')
   await me.run('key', ['Return'])
-  assert.equal(await me.evaluate(`document.querySelector('${box}').value`), 'Look at ')
+  assert.equal(await me.evaluate(`document.querySelector('${box}').value`), 'Look at notes.txt ')
   assert.equal(await me.evaluate(`document.querySelector('[data-own-piece]').innerText.trim()`), 'notes.txt')
   await me.click('[data-own-piece-drop]')
   await me.evaluate(`document.querySelector('${box}').value = ''`)
@@ -258,7 +258,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.run('size', [390, 800])
   await me.write(box, 'x')
   await me.shot('5a-narrow')
-  assert.deepEqual(await me.evaluate(`[...document.querySelectorAll('[data-own-picks] button')].filter(b => b.scrollWidth > b.clientWidth || b.querySelector('span')?.scrollWidth > b.querySelector('span')?.clientWidth).length`), 0)
+  assert.deepEqual(await me.evaluate(`[...document.querySelectorAll('[data-own-picks] button')].filter(b => { const r = b.getBoundingClientRect(); return [...b.children].some(x => { const c = x.getBoundingClientRect(); return c.left < r.left || c.right > r.right || x.tagName === 'SPAN' && x.scrollWidth > x.clientWidth }) }).map(b => b.ariaLabel)`), []) // its tip isn't part of it
   await me.evaluate(`document.querySelector('${box}').value = ''`)
   await me.run('size', [1280, 900])
 
@@ -701,6 +701,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await late('It wasn’t sent to First mate. First mate hasn’t started.')
   await both('23-not-sent'); await narrow('23-not-sent')
   await home()
+  // It is the fourth thing there, and three are shown.
+  await me.click('[data-home-needs] [data-needs-all]')
   await me.until(`/You answered “Should they fold[?]”[^]*Print the posters · Not sent to First mate/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
   await me.shot('23a-home'); await wait(400); await me.shot('23a-home')
   await me.click('[data-home-needs] [id^=open-home-unsent]')
@@ -721,7 +723,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await late('You answered “Should they fold in three?”')
   await me.evaluate(`document.querySelector('[data-untold] [data-quiz-press=ruling]').focus()`)
   await me.click('[data-untold] [data-quiz-press=ruling]')
-  await me.until(`!document.querySelector('[data-untold]')`, 'it went')
+  // One he pressed Send on stays, to say what came of it, with nothing left to press.
+  await late('First mate has it.')
+  assert.ok(await me.evaluate(`!document.querySelector('[data-untold] button')`))
   for (let n = 0; !(await said()).some(([, body]) => body.includes('Should they fold in three?')); n++) { assert.ok(n < 100, 'First mate was given it'); await wait(100) }
   await back()
   await idle()

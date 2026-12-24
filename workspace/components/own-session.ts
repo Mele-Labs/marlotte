@@ -7,9 +7,12 @@ import { messageBody } from './presentation'
 import { ownWords, plainWords } from './markdown'
 import type { Approval, PlanStep } from './plan-approval'
 import type { Quiz, Unsaid } from './quiz'
+import { english } from '../model/words'
+import { diamond } from './journal'
 
 export type OwnQuestion = { question: string; header?: string; multiSelect?: boolean; options?: Array<{ label: string; description?: string }> }
-type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; why?: string; path?: string; always?: string; keeps?: Array<{ words: string; code?: string; rule?: string; kept: 'folder' | 'project' | 'mac' | 'session' }>; said?: string }
+// `missing` is how many characters of it aren't here, and `hooked` that a hook of the owner's answered.
+type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn' | 'hooked'; request?: string; changed?: string[]; missing?: number; why?: string; path?: string; always?: string; keeps?: Array<{ words: string; code?: string; rule?: string; kept: 'folder' | 'project' | 'mac' | 'session' }>; said?: string }
 type Input = Record<string, unknown>
 export type OwnItem = { id: string; at: string; rev: number } & (
   // `press` is the owner's own press it came from, and `repeats` the message it asks again.
@@ -18,7 +21,7 @@ export type OwnItem = { id: string; at: string; rev: number } & (
   | { kind: 'note'; text: string }
   | { kind: 'event'; event: string; text?: string; begun?: boolean }
   | OwnTool)
-export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; finished?: boolean; error?: boolean; parent?: string
+export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; finished?: boolean; error?: boolean; did?: 'no' | 'unsure'; parent?: string
   // `begun` is only started and left running, until its end is told in `came`. `exit` is a code the session gave.
   begun?: true; came?: 'completed' | 'failed' | 'stopped'; exit?: number
   output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string>; card?: OwnCard
@@ -86,7 +89,7 @@ function changed(i: OwnTool): string {
   if (i.patch) return i.patch
   const each = (s: string, sign: string) => s ? s.replace(/\n$/, '').split('\n').map(l => sign + l) : []
   if (i.name === 'Write') return each(str(i.input.content), '+').join('\n')
-  const edits = Array.isArray(i.input.edits) ? i.input.edits as Input[] : [i.input]
+  const edits = [...(i.input.old_string === undefined && i.input.new_string === undefined && i.input.new_source === undefined ? [] : [i.input]), ...(Array.isArray(i.input.edits) ? i.input.edits as Input[] : [])]
   return edits.flatMap(x => [...each(str(x.old_string), '-'), ...each(str(x.new_string ?? x.new_source), '+')]).join('\n')
 }
 // Marlotte's own tools (desktop/tools-server.cjs), each as one plain line: what it is doing, what it did, and to what.
@@ -140,12 +143,19 @@ const refused = (i: OwnTool) => i.ask?.state === 'denied' || i.ask?.state === 'w
 
 // One line that says what it did, is doing, or wanted to do and wasn't allowed.
 export function toolLine(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, name = i.card?.title): { icon: Icon; verb: string; subject: string; code?: boolean } {
-  if (!refused(i)) return happened(i, page, name)
+  if (i.did === 'unsure' && !refused(i)) return maybe(i, page, name)
+  if (!refused(i) && (i.did !== 'no' || changes[i.name])) return happened(i, page, name)
   const line = happened({ ...i, running: true, error: false }, page, name)
   if (i.name === 'Write') return { ...line, verb: 'Wanted to write' }
   if (i.name === 'Task' || i.name === 'Agent') return { ...line, verb: 'Wanted to start a helper:' }
   // A command's own description says what it was for, and the owner's answer stands beside it.
   return line.verb && !['TaskCreate', 'TaskUpdate', 'ExitPlanMode'].includes(i.name) ? { ...line, verb: wanted(line.verb) } : line
+}
+// Nobody can tell whether it was done, or whether it was done as it was asked.
+const past: Record<string, string> = { Ran: 'run', Read: 'read', Edited: 'edited', Wrote: 'written', Searched: 'searched', Opened: 'opened', Used: 'used' }
+function maybe(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, name?: string) {
+  const { description, ...input } = i.input, done = happened({ ...i, ...(i.name === 'Bash' ? { input } : {}), output: '', error: false }, page, name), [first] = done.verb.split(' ', 1)
+  return past[first] ? { ...done, verb: `May have ${past[first]}${done.verb.slice(first.length)}` } : happened(i, page, name)
 }
 function happened(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, name?: string): { icon: Icon; verb: string; subject: string; code?: boolean } {
   const x = i.input, path = near(str(x.file_path ?? x.notebook_path ?? x.path), page), cut = cutOff(i), on = !!i.running || i.ask?.state === 'waiting' || cut
@@ -174,14 +184,16 @@ function happened(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, name?: 
 const words = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim()
 const label = (name: string) => { const said = words(name); return e(said.charAt(0).toUpperCase() + said.slice(1)) }
 // What was sent to a tool or came back from it, set as a list and never as JSON.
-function readable(value: unknown, deep = 0): string {
+// `whole` leaves nothing out, not even what is empty.
+function readable(value: unknown, deep = 0, whole = false): string {
+  if (whole && (value === '' || value === null)) return '<em>Empty</em>'
   if (value === null || value === undefined || value === '') return ''
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   if (typeof value !== 'object') return `<span data-own-value>${e(String(value))}</span>`
   // Deeper than anyone reads.
-  if (deep > 5) return '…'
-  if (Array.isArray(value)) return value.length ? `<ul>${value.map(v => `<li>${readable(v, deep + 1)}</li>`).join('')}</ul>` : 'None'
-  const rows = Object.entries(value).map(([k, v]) => [k, readable(v, deep + 1)]).filter(([, v]) => v)
+  if (deep > 5) return whole ? e(JSON.stringify(value)) : '…'
+  if (Array.isArray(value)) return value.length ? `<ul>${value.map(v => `<li>${readable(v, deep + 1, whole)}</li>`).join('')}</ul>` : 'None'
+  const rows = Object.entries(value).map(([k, v]) => [k, readable(v, deep + 1, whole)]).filter(([, v]) => v)
   return rows.length ? `<dl>${rows.map(([k, v]) => `<dt>${label(k)}</dt><dd>${v}</dd>`).join('')}</dl>` : ''
 }
 function result(i: OwnTool): string {
@@ -205,8 +217,10 @@ function body(i: OwnTool, inner: string): string {
   return (i.name === 'Read' ? '' : readable(i.input)) + result(i)
 }
 
-const outcome: Record<Ask['state'], string> = { waiting: '', allowed: 'You allowed this', always: 'You always allow this', denied: 'You said no', withdrawn: 'No longer needed' }
+const outcome: Record<Ask['state'], string> = { waiting: '', allowed: 'You allowed this', always: 'You always allow this', denied: 'You said no', withdrawn: 'No longer needed', hooked: 'A hook of yours allowed this, and may have changed it' }
 export const ownQuestions = (i: OwnTool) => (i.name === 'AskUserQuestion' && Array.isArray(i.input.questions) ? i.input.questions : []) as OwnQuestion[]
+// Something between the call and the request rewrote it. What is shown is what the answer is for.
+const changedWords = (a: Ask) => a.changed ? `Changed before it reached you: ${a.changed.join(', ')}` : ''
 function question(i: OwnTool): string {
   return `<dl data-own-answered>${ownQuestions(i).map(q => `<dt>${e(q.question)}</dt><dd>${e(i.answers?.[q.question] ?? (i.ask ? outcome[i.ask.state] : 'Not answered'))}</dd>`).join('')}</dl>`
 }
@@ -232,13 +246,62 @@ function wants(i: OwnTool, page: OwnPage): string {
   const our = mine(i)
   return our ? `Use Marlotte to ${e(words(our).toLowerCase())}?` : `Use ${e(line.subject)}?`
 }
+// A path with its `..` worked out, so that what is inside a folder can be told from what only starts with its name.
+const straight = (path: string) => '/' + path.split('/').reduce<string[]>((at, x) => x === '..' ? at.slice(0, -1) : x && x !== '.' ? [...at, x] : at, []).join('/')
+const inside = (path: string, folder?: string) => !!folder && (straight(path) + '/').startsWith(straight(folder) + '/')
+// What the card shows of each tool by itself. Everything else that a call has is said under it.
+const SHOWN: Record<string, string[]> = { Bash: ['command', 'description'], Edit: ['file_path', 'old_string', 'new_string', 'edits'], MultiEdit: ['file_path', 'edits'], Write: ['file_path', 'content'], NotebookEdit: ['notebook_path', 'new_source'], Read: ['file_path'],
+  Grep: ['pattern'], Glob: ['pattern'], WebSearch: ['query'], WebFetch: ['url'], Skill: ['skill'], Task: ['description', 'prompt'], Agent: ['description', 'prompt'], ExitPlanMode: ['plan', 'planFilePath'] }
+const span = (ms: number) => { const s = ms / 1000; return s >= 60 && s % 60 === 0 ? `${s / 60} minute${s === 60 ? '' : 's'}` : `${s} second${s === 1 ? '' : 's'}` }
+// In plain words what a call would do beyond the usual, or nothing where it is the usual. What has no words here is
+// undefined, and its name and value are shown.
+function besides(i: OwnTool, k: string, v: unknown): string | undefined {
+  const n = i.name, helper = n === 'Task' || n === 'Agent'
+  if ((n === 'Bash' || helper) && k === 'run_in_background' && typeof v === 'boolean') return v ? 'Runs in the background' : ''
+  if (n === 'Bash' && k === 'dangerouslyDisableSandbox' && typeof v === 'boolean') return v ? 'Runs outside the sandbox' : ''
+  if (n === 'Bash' && k === 'timeout' && Number.isFinite(v) && Number(v) > 0) return `Time limit: ${span(Number(v))}`
+  if (n === 'Edit' && k === 'replace_all' && typeof v === 'boolean') return v ? 'Changes every match' : ''
+  if (n === 'NotebookEdit' && k === 'edit_mode') return v === 'delete' ? 'Deletes the cell' : v === 'insert' ? 'Adds a new cell' : v === 'replace' ? '' : undefined
+  if (helper && k === 'mode') return v === 'bypassPermissions' ? 'The helper never asks before it does something' : v === 'acceptEdits' ? 'The helper edits without asking' : v === 'default' ? '' : undefined
+}
+const NAMED: Record<string, string> = { subagent_type: 'Kind of helper', path: 'In', offset: 'From line', limit: 'Lines' }
+function beyond(i: OwnTool): string {
+  const known = SHOWN[i.name] ?? [], said: string[] = [], rest: string[] = []
+  if (!SHOWN[i.name]) return ''
+  for (const [k, v] of Object.entries(i.input)) {
+    // What a card shows is shown as text, so anything else in its place isn't there.
+    if (v === undefined || known.includes(k) && (typeof v === 'string' || k === 'edits' && Array.isArray(v))) continue
+    if (i.name === 'ExitPlanMode' && k === 'allowedPrompts' && Array.isArray(v) && v.every(x => typeof x?.prompt === 'string')) { if (v.length) rest.push(`<p>Approving also allows, without asking again:</p><ul>${v.map(x => `<li>${e(x.prompt)}${x.tool ? ` (${e(String(x.tool))})` : ''}</li>`).join('')}</ul>`); continue }
+    const words = besides(i, k, v)
+    if (words) said.push(words)
+    else if (words === undefined) rest.push(`<p>${NAMED[k] ?? label(k)}: ${typeof v === 'object' ? `<code>${e(JSON.stringify(v))}</code>` : v === '' ? '<em>empty</em>' : `<code>${e(String(v))}</code>`}</p>`)
+  }
+  return said.length + rest.length ? `<div data-own-also>${said.length ? `<p>${said.join('. ')}.</p>` : ''}${rest.join('')}</div>` : ''
+}
+// Where the file is, whole, when its short name would hide it: outside the folder the work is in, or changed on the way.
+function where(i: OwnTool, page: OwnPage): string {
+  const path = str(i.input.file_path ?? i.input.notebook_path)
+  if (!path || !SHOWN[i.name] || inside(path, page.folder ?? page.project) && !i.ask?.changed?.includes('the file')) return ''
+  return `<p data-own-where>${near(path, page) === path ? '' : `<code>${e(path)}</code> `}${inside(path, page.folder ?? page.project) ? '' : page.folder && inside(path, page.project) ? 'This is your own file, not the one in the copy it works in.' : 'This is outside the folder it works in.'}</p>`
+}
 // What it would do, once. A name already in the question isn't here.
 function details(i: OwnTool): string {
-  if (i.name === 'Bash') return (str(i.input.description) ? `<p>${e(str(i.input.description))}</p>` : '') + `<pre tabindex="0" aria-label="Command">${e(str(i.input.command))}</pre>`
+  if (i.name === 'Bash') return `<pre tabindex="0" aria-label="Command">${e(str(i.input.command))}</pre>`
   if (['Read', 'Grep', 'Glob', 'WebSearch', 'Skill'].includes(i.name)) return ''
   if (i.name === 'WebFetch') return `<pre tabindex="0" aria-label="Address">${e(str(i.input.url))}</pre>`
-  return mine(i) ? readable(i.input) : body(i, '')
+  return !SHOWN[i.name] ? readable(i.input, 0, true) : changes[i.name] ? changed(i) && diff(changed(i)) : body(i, '')
 }
+// Characters that show nothing, or change how what is around them reads. Each is drawn as a mark. One that makes one
+// picture of two, or a picture of a sign, is left alone.
+const HIDDEN = /(?![\t\n])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, JOINS = 0x200d, PICTURE = 0xfe0f, SKIN = /\p{Emoji_Modifier}$/u
+const CALLED: Record<number, string> = { 8: 'backspace', 13: 'return', 27: 'escape', 0x200b: 'zero-width space', 0x202e: 'reversed from here', 0x202d: 'forced left to right', 0xad: 'soft hyphen' }
+const mark = (c: string, at: number, all: string) => {
+  const n = c.codePointAt(0)!, before = all.slice(0, at), sign = String.fromCharCode(PICTURE)
+  if (n === JOINS && /\p{Extended_Pictographic}$/u.test((before.endsWith(sign) ? before.slice(0, -1) : before).replace(SKIN, '')) || n === PICTURE && /[\p{Extended_Pictographic}\d#*]$/u.test(before)) return c
+  return `<mark data-own-hidden>${CALLED[n] ?? 'U+' + n.toString(16).toUpperCase().padStart(4, '0')}</mark>`
+}
+// Between the tags only: a name or a choice in one stays as it was given.
+export const revealed = (html: string) => html.replace(/<[^>]*>|[^<]+/g, x => x[0] === '<' ? x : x.replace(HIDDEN, (c, at: number) => mark(c, at, x)))
 const KEPT = {
   folder: 'for all Claude Code work in this Ship’s folder, until you remove it from .claude/settings.local.json there',
   project: 'for everyone who works in this Ship’s folder, until you remove it from .claude/settings.json there',
@@ -264,7 +327,8 @@ function length(i: OwnTool): string {
   const text = str(i.name === 'Bash' ? i.input.command : i.name === 'Write' ? i.input.content : '').trimEnd(), lines = text.split('\n').length
   return lines > 1 ? `${lines.toLocaleString('en-US')} lines` : text.length > 200 ? `${text.length.toLocaleString('en-US')} characters` : ''
 }
-export function ownAskHTML(i: OwnTool, page: OwnPage, n = 0, more = 0, kept = false, esc = true): string {
+export const ownAskHTML = (...of: Parameters<typeof asking>) => revealed(asking(...of))
+function asking(i: OwnTool, page: OwnPage, n = 0, more = 0, kept = false, esc = true): string {
   const all = ownQuestions(i), q = all[n], a = i.ask!, plan = i.name === 'ExitPlanMode', of = all.length + more
   const words = (label: string, holder: string) => `<textarea rows="1" data-own-words aria-label="${e(label)}" placeholder="${e(holder)}"></textarea>`
   const behind = kept ? '<small>What you were writing is kept, and comes back after this.</small>' : ''
@@ -272,13 +336,17 @@ export function ownAskHTML(i: OwnTool, page: OwnPage, n = 0, more = 0, kept = fa
   // The button names what it allows, with a line break shown as one: two commands never read as one.
   const lasts = a.always && !plan ? act('always', `<span>${e(a.always.replace(/\r?\n/g, ' ⏎ '))}</span>`) : ''
   if (q) return head(e(q.question), of > 1 ? `${n + 1} of ${of}` : '', ' id="own-asked"')
+    + (a.changed ? `<p data-own-changed>${e(changedWords(a))}</p>` : '')
     + `<div role="${q.multiSelect ? 'group' : 'radiogroup'}" aria-labelledby="own-asked" data-own-choices>${(q.options ?? []).map((o, k) => `<button type="button" role="${q.multiSelect ? 'checkbox' : 'radio'}" aria-checked="false" data-own-choice="${e(o.label)}"><span data-own-key aria-hidden="true">${k + 1}</span><span>${e(o.label)}${o.description ? `<small>${e(o.description)}</small>` : ''}</span></button>`).join('')}</div>`
     + `<div data-own-reply>${words('Your own answer to: ' + q.question, q.options?.length ? 'Or answer in your own words' : 'Your answer')}${n ? tool('back', 'back', 'Back') : ''}${tool('deny', 'skip', all.length > 1 ? 'Skip these questions' : 'Skip the question')}${tool('answers', 'send', n < all.length - 1 ? 'Next question' : 'Answer', '↵', true, ' disabled')}</div>${behind}`
-  const reaches = a.path && !changes[i.name] && a.path !== i.input.file_path && a.path !== i.input.path
-  const why = [a.why, reaches ? `It reaches ${a.path}` : ''].filter(Boolean).map(w => `<p>${e(w!)}</p>`).join(''), shows = plan ? '' : details(i)
+  const reaches = a.path && !changes[i.name] && a.path !== i.input.file_path && a.path !== i.input.path, about = i.name === 'Bash' && str(i.input.description)
+  const why = [a.why, reaches ? `It reaches ${a.path}` : ''].filter(Boolean).map(w => `<p>${e(w!)}</p>`).join(''), shows = plan ? '' : details(i), also = beyond(i), file = where(i, page), now = changedWords(a)
+  const said = why + (about ? e(about) : '') + file + shows + also, hides = revealed(said) !== said
+  const notes = (now ? `<p data-own-changed>${e(now)}</p>` : '') + (hides ? '<p data-own-changed>It has hidden characters. Each is shown as a mark.</p>' : '')
+    + (a.missing ? `<p data-own-changed>The last ${a.missing.toLocaleString('en-US')} characters aren’t shown yet.</p>` : '')
   return head(plan ? `${e(page.title)}’s plan is ready` : wants(i, page), more ? `1 of ${more + 1}` : '')
-    + (shows || why ? `<div data-own-detail>${why}${shows}</div>` : '')
-    + `<div data-own-answers>${plan ? act('read', 'Read the plan') : ''}${act('allow', plan ? 'Approve plan' : 'Allow once', true)}${lasts}${act('deny', plan ? 'Keep planning' : 'Deny')}</div>${plan ? '' : lasting(a)}`
+    + (shows || why || notes || also || file || about ? `<div data-own-detail>${why}${about ? `<p>${e(about)}</p>` : ''}${file}${notes}${shows}${also}</div>` : '')
+    + `<div data-own-answers>${plan ? act('read', 'Read the plan') : ''}${a.missing ? act('whole', 'Show the rest', true) : act('allow', plan ? 'Approve plan' : 'Allow once', true) + lasts}${act('deny', plan ? 'Keep planning' : 'Deny')}</div>${plan || a.missing ? '' : lasting(a)}`
     + `<div data-own-reply>${words(plan ? 'What to change' : 'Say what to do instead', plan ? 'Or say what to change' : 'Or say what to do instead')}${tool('instead', 'send', 'Send', '↵', true, ' disabled')}</div>${behind}`
 }
 function todos(i: OwnTool): string {
@@ -380,12 +448,12 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       const line = toolLine(i, page, named(i) ?? i.card?.title), failed = broke(i), delta = changes[i.name] && !i.error && !refused(i) ? changed(i) : ''
       const summary = `${icon(failed ? 'refused' : line.icon)}<span>${lineHTML(line)}</span>`
         + (delta ? `<small>+${sum(delta, '+')} −${sum(delta, '-')}</small>` : '')
-        + (i.ask && !waiting ? `<small>${outcome[i.ask.state]}${i.ask.said ? `: ${e(i.ask.said)}` : ''}</small>` : failed ? '<small>Didn’t work</small>' : i.running && !waiting ? '<small>Now</small>' : i.came === 'stopped' ? '<small>Stopped</small>' : '')
+        + (i.ask && !waiting ? `<small>${outcome[i.ask.state]}${i.ask.said ? `: ${e(i.ask.said)}` : ''}</small>` : i.did === 'no' && !changes[i.name] ? '<small>Didn’t go ahead</small>' : failed ? '<small>Didn’t work</small>' : i.running && !waiting ? '<small>Now</small>' : i.came === 'stopped' ? '<small>Stopped</small>' : '')
         + (cutOff(i) && !refused(i) ? '<small>Cut off</small>' : '')
       const nested = inner.map(x => ownItemHTML(x, page, isOpen(x.id), [], isOpen, all, named)).join('')
       if (!waiting && mine(i) && !i.error) return li('tool', `<p data-own-line>${summary}</p>`, i.running ? ' data-running' : '')
       return li(waiting ? 'ask' : 'tool', waiting
-        ? `<section data-waiting aria-label="${e(page.title)}’s plan"><p data-own-line>${summary}</p>${body(i, nested)}</section>`
+        ? `<section data-waiting aria-label="${e(page.title)}’s plan"><p data-own-line>${summary}</p>${revealed(body(i, nested))}</section>`
         : `<details${opened ? ' open' : ''}><summary>${summary}${icon('chev')}</summary><div>${opened ? body(i, nested) : ''}</div></details>`, i.running ? ' data-running' : '')
     }
   }
@@ -403,14 +471,14 @@ const MODES: Record<string, { name: string; about?: string; icon: Icon }> = {
 const LEVELS: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
 export function ownStateWords(p: OwnPage): string {
   if (p.stopping) return 'Stopping'
-  return p.state === 'waiting' ? 'Needs your answer' : p.state === 'working' ? 'Working' : p.state === 'starting' ? 'Starting' : p.trouble ? 'Not running' : p.reading ? 'Loading' : p.sample ? 'Stand-in, no live agent' : 'Ready'
+  return p.state === 'waiting' ? english.waitingOnYou : p.state === 'working' ? 'Working' : p.state === 'starting' ? 'Starting' : p.trouble ? 'Not running' : p.reading ? 'Loading' : p.sample ? 'Stand-in, no live agent' : 'Ready'
 }
 // Beside a Page it is a part of that page, and can be closed. Its state is only read out:
 // the message box says what it does and asks. What the owner has to know, that it isn't running, is shown.
 // `now` is what is on its way to it, before its session says anything.
 export function ownHeadHTML(p: OwnPage, beside = false, now = ''): string {
-  const h = beside ? 'h2' : 'h1', still = p.state === 'working' || p.state === 'waiting' ? ' disabled' : ''
-  return `${face({ name: p.name, title: p.title, status: p.state, thread: [] }, 'page')}<div><${h} tabindex="-1">${e(p.title)}</${h}><p data-state="${p.state}" role="status"${p.trouble && p.state === 'off' || p.sample ? '' : ' class="visually-hidden"'}>${now || ownStateWords(p)}</p></div>`
+  const h = beside ? 'h2' : 'h1', still = p.state === 'working' || p.state === 'waiting' ? ' disabled' : '', waits = p.state === 'waiting' && !p.stopping
+  return `${face({ name: p.name, title: p.title, status: p.state, thread: [] }, 'page')}<div><${h} tabindex="-1">${e(p.title)}</${h}><p data-state="${p.state}" role="status"${p.trouble && p.state === 'off' || p.sample || waits ? '' : ' class="visually-hidden"'}>${waits ? diamond : ''}${now || ownStateWords(p)}</p></div>`
     + (beside ? p.session ? act('new', icon('plus'), false, ` aria-label="New conversation" title="New conversation"${still}`) : '' : !p.project && !p.session ? '' : act('more', icon('more'), false, ' aria-haspopup="menu" aria-label="More" title="More"'))
     + (beside ? `<button type="button" data-own-act="leave" aria-label="Close" title="Close (⌘J)">${icon('close')}</button>` : '')
 }
@@ -529,8 +597,8 @@ export function ownMessage(text: string, pieces: readonly OwnPiece[]): string {
 export function ownListHTML(roles: readonly CrewRole[]): string {
   const last = (r: CrewRole) => r.thread.at(-1) as { kind: string; text?: string; at?: string } | undefined
   return `<h1 tabindex="-1">Conversations</h1><ul data-own-list>${[...roles].sort((a, b) => (last(b)?.at ?? '').localeCompare(last(a)?.at ?? '')).map(r => {
-    const l = last(r), state = r.status === 'waiting' ? 'Needs your answer' : r.status === 'working' ? 'Working' : ''
-    return `<li><button type="button" data-own-open="${e(r.name)}">${face(r, 'page')}<span><strong>${e(r.title)}</strong><span>${l?.text ? e((l.kind === 'you' ? 'You: ' : '') + plainWords(l.text).slice(0, 160)) : 'Start a conversation'}</span></span>${state ? `<small>${state}</small>` : ''}</button></li>`
+    const l = last(r), state = r.status === 'waiting' ? english.waitingOnYou : r.status === 'working' ? 'Working' : ''
+    return `<li><button type="button" data-own-open="${e(r.name)}">${face(r, 'page')}<span><strong>${e(r.title)}</strong><span>${l?.text ? e((l.kind === 'you' ? 'You: ' : '') + plainWords(l.text).slice(0, 160)) : 'Start a conversation'}</span></span>${state ? `<small>${r.status === 'waiting' ? diamond : ''}${state}</small>` : ''}</button></li>`
   }).join('')}</ul>`
 }
 
