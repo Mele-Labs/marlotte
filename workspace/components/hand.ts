@@ -8,7 +8,7 @@ import { escape as e } from '../design/ui'
 // the step they have now, `in` and `at` its Voyage's title and id when that is another one, and `stuck` says it waits for the owner.
 // `said` is what stopped them in their own words, `why` what keeps their conversation from running, `behind` says the project had
 // changes their copy lacks, and `waits` that its changes keep accepted work out.
-export type Hand = { role: string; start?: string; state: 'ready' | 'giving' | 'queued' | 'working' | 'back' | 'accepted' | 'coming' | 'under' | 'left' | 'taken' | 'bare' | Stands; after?: string; in?: string; at?: string; stuck?: true; said?: string; why?: string; cut?: true; signedOut?: true; behind?: true; changed?: true; placed?: boolean; branch?: string; skipped?: string; bare?: true } & Apart
+export type Hand = { role: string; start?: string; state: 'ready' | 'giving' | 'queued' | 'working' | 'back' | 'accepted' | 'coming' | 'under' | 'left' | 'taken' | 'there' | 'bare' | Stands; after?: string; in?: string; at?: string; stuck?: true; said?: string; why?: string; cut?: true; signedOut?: true; behind?: true; changed?: true; placed?: boolean; branch?: string; skipped?: string; bare?: true } & Apart
 export type { Ask }
 type Step = { title: string; hand?: Hand; lacks?: { of: string[]; told: boolean } }
 const firstLine = (s: string) => s.split('\n', 1)[0].trim()
@@ -18,7 +18,7 @@ export const stillOwners = (s: Pick<Step, 'hand'>) => ['ready', 'halted', 'stopp
 const TROUBLE: Record<string, string> = { 'signed-out': 'Claude Code couldn’t sign in.', 'no-claude': 'Claude Code isn’t installed on this Mac.', 'no-plan': 'Claude Code isn’t using your subscription.', 'didnt-start': 'Claude Code didn’t start.', ended: 'Claude Code stopped.',
   'no-project': 'This Ship’s folder isn’t there.', folder: 'This Ship has no folder yet.', 'still-running': 'Its last session is still closing.', lost: 'Its role was given up here.', role: 'The Engine didn’t confirm its role.', declined: 'Its start was cancelled.',
   engine: 'Marlotte’s Engine didn’t take it.', unread: 'Marlotte couldn’t read its conversation.', other: 'Marlotte couldn’t read what else it has to do.' }
-export function apartWords({ why, on, to, of, branch, command }: Apart): string {
+export function apartWords({ why, on, to, of, branch, command, bring }: Apart): string {
   const run = command ? ` ${branch ? `On ${branch}, run` : 'Run'} this in the project:` : '', yours = `so this one is yours to merge.${run}`
   switch (why) {
     case 'dirty': return 'The project has changes that aren’t committed. Commit them first.'
@@ -26,7 +26,7 @@ export function apartWords({ why, on, to, of, branch, command }: Apart): string 
     case 'branch': return on ? `The project is on ${on}, and this goes into ${to}. Switch back first.` : 'The project isn’t on a branch. Switch to one first.'
     case 'lost': return `${to}, the branch it was meant for, is gone.${on ? ` The project is on ${on} now.` : ' Switch to the branch it should go into.'}`
     case 'busy': return on ? `Git’s lock is on the project. Let whatever is using it finish. If nothing is, delete ${on}.` : 'Something else is changing the project, such as a merge that isn’t finished. Finish that first.'
-    case 'half': return `${/ENOSPC/.test(on ?? '') ? 'The disk is full, so' : 'Something in the project stopped Marlotte, so'} some of its files are there and some aren’t. Marlotte puts them back once ${/ENOSPC/.test(on ?? '') ? 'there’s room' : 'it can'}.`
+    case 'half': return `${/ENOSPC/.test(on ?? '') ? 'The disk is full, so' : 'Something in the project stopped Marlotte, so'} some of its files are there and some aren’t. ${/ENOSPC/.test(on ?? '') ? 'Once there’s room, Marlotte' : 'Once it can, Marlotte'} takes out the ones that went in${bring === 'half' ? '' : ', then tries again'}.`
     case 'copied': return 'This copy of the project came with a merge that wasn’t finished, so Marlotte leaves its files alone. What was moved aside is in .git/marlotte-merge/old. Put back what you need, then delete .git/marlotte-merge, and .git/index.lock if it’s there.'
     case 'refused': return `One of the project’s own checks stopped it${on ? `: ${firstLine(on)}` : '.'}${command ? ` You can also merge it yourself.${run}` : ''}`
     case 'attributes': return `It changes ${on}, which says how Git writes your files, ${yours}`
@@ -49,7 +49,7 @@ export function apartWords({ why, on, to, of, branch, command }: Apart): string 
 const copies = (a?: Apart) => a?.command && !a.bring ? a.command : undefined
 const leaveHTML = (a: Apart, title = '') => a.leave ? `<button type="button" data-quiz-press="leave" data-quiz-on="${e(a.leave)}"${title ? ` aria-label="Leave ${e(title)} out of the project"` : ''}>Leave it out</button>` : ''
 const commandHTML = (a: Apart, title = '') => a.command ? `<p data-merge-command><code>${e(a.command)}</code>${!title && copies(a) ? '' : `<button type="button" data-copy-command="${e(a.command)}"${title ? ` aria-label="Copy the command for ${e(title)}"` : ''}>Copy</button>`}</p>` : ''
-export const restHTML = (a: Apart) => commandHTML(a) + (a.leave ? `<p data-leave-out>${leaveHTML(a)}</p>` : '')
+export const restHTML = (a: Apart) => commandHTML(a) + (a.leave ? `<p data-leave-out>${a.there && a.bring ? `<button type="button" data-quiz-press="bring" data-quiz-on="${e(a.bring)}">${bringWord(a)}</button>` : ''}${leaveHTML(a)}</p>` : '')
 const bringWord = (a?: Apart) => a?.why === 'lost' && a.on ? `Put it in ${a.on}` : a?.why && !['dropped', 'unsure', 'rewritten'].includes(a.why) ? 'Try again' : 'Put it in'
 function handWords(h: Hand): string {
   const who = person(h.role), why = TROUBLE[h.why ?? '']
@@ -70,6 +70,7 @@ function handWords(h: Hand): string {
     case 'apart': return [['half', 'rewritten'].includes(h.why ?? '') ? '' : h.why === 'unsure' ? 'The work isn’t in the project.' : 'The work isn’t in the project yet.', apartWords(h), h.why === 'rewritten' ? 'Marlotte can’t tell whether the work is still there.' : ''].filter(Boolean).join(' ')
     case 'coming': return 'Marlotte is putting the work into the project.'
     case 'left': return 'You said to leave this out.'
+    case 'there': return 'You said the work is in the project.'
     case 'taken': return `The work was in ${h.branch ?? 'the project'}, and has been taken out since.`
     case 'under': return h.why === 'half' ? `This waits for ${h.of?.[0]}, which is only partly in the project.` : h.why === 'asked' ? `The work goes into the project once you’ve decided about ${new Intl.ListFormat('en').format(h.of ?? [])}.` : h.why === 'dropped' ? `The work goes into the project once you’ve decided about ${new Intl.ListFormat('en').format(h.of ?? [])}, which the plan has dropped.` : `The work goes into the project once you’ve accepted ${new Intl.ListFormat('en').format(h.of ?? [])} too.`
     case 'clash': return 'The work clashes with what’s in the project. First mate settles that, and you see it before it goes in.'
@@ -86,7 +87,7 @@ export function moveHTML(s: Pick<Step, 'title' | 'hand'>, last: boolean, on?: st
   const moves = (buttons: string) => `<div data-moves>${buttons}</div>`
   const press = (does: string, about: string, word: string, label: string) => `<button type="button" data-quiz-press="${does}" data-quiz-on="${e(about)}"${word === 'Try again' ? ' data-again' : ''} aria-label="${e(label)}">${e(word)}</button>`
   if (h?.start) return moves(h.state === 'halted' ? press('start', h.start, 'Carry on', 'Carry on with ' + s.title) : press('start', h.start, 'Start', 'Start ' + s.title)) + (last || h.state !== 'ready' ? '' : '<p data-hand="ready">The steps after it start when it’s their turn.</p>')
-  if (h?.bring || h?.leave || h?.command) return commandHTML(h, s.title) + (h.bring || h.leave ? moves((h.bring ? press('bring', h.bring, bringWord(h), bringWord(h) + ': ' + s.title) : '') + leaveHTML(h, s.title)) : '')
+  if (h?.bring || h?.leave || h?.command) return commandHTML(h, s.title) + (h.bring || h.leave ? moves((h.there ? press('there', h.there, 'It’s there', `It’s there: ${s.title}`) : '') + (h.bring ? press('bring', h.bring, bringWord(h), bringWord(h) + ': ' + s.title) : '') + leaveHTML(h, s.title)) : '')
   if (on) return moves(press('retry', on, 'Try again', 'Try again to start ' + s.title))
   return h?.stuck && h.at ? moves(`<button type="button" data-voyage-row data-slug="${e(h.at)}" aria-label="Open ${e(h.in ?? '')}">Open</button>`) : ''
 }
@@ -98,7 +99,7 @@ export const askedFor = (a: Ask) => a.name ?? person(a.role) + (a.kind === 'ques
 export const askers = (list: Ask[]) => list.filter((a, i) => list.findIndex(b => b.role === a.role && b.kind === a.kind && b.voyage === a.voyage && b.entry === a.entry) === i)
 // The button of one that asks: the press that moves it on, Copy where he has to run the command himself, or the way to whose conversation it is.
 export const askPress = (a: Ask) => copies(a.apart) ? `data-copy-command="${e(copies(a.apart)!)}"` : a.press ? `data-quiz-press="${a.press}" data-quiz-on="${e(a.on ?? '')}"${askWord(a) === 'Try again' ? ' data-again' : ''}` : `data-open-asker="${e(a.role)}"`
-export const askWord = (a: Ask) => copies(a.apart) ? 'Copy' : a.press === 'bring' ? bringWord(a.apart) : a.press === 'start' ? a.kind === 'halted' ? 'Carry on' : 'Start' : a.press === 'retry' ? 'Try again' : 'Open'
+export const askWord = (a: Ask) => copies(a.apart) ? 'Copy' : a.press === 'there' ? 'It’s there' : a.press === 'bring' ? bringWord(a.apart) : a.press === 'start' ? a.kind === 'halted' ? 'Carry on' : 'Start' : a.press === 'retry' ? 'Try again' : 'Open'
 export const askHere = (a: Ask) => !!a.press || !!copies(a.apart)
 // Its row among what waits in its Voyage: done on the row itself, or in the conversation of whoever it is.
 export const askRow = (a: Ask) => ({ key: `still:${a.voyage ?? ''}:${a.entry}`, tab: 'overview' as const, name: askedFor(a), ask: a, ...(askHere(a) ? { focus: 'open-' + a.entry } : { asker: a.role }) })

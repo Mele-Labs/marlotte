@@ -102,6 +102,14 @@ async function made() {
   }
   assert.ok(!there('s1'))
 }
+// The waiting row as it is on a wide window and on a phone's width.
+async function wide(words, name) {
+  for (const [w, h] of [[1440, 900], [390, 844]]) {
+    await me.run('size', [w, h]); await needs(words)
+    await me.evaluate(`[...document.querySelectorAll('[data-needs] li')].find(x => x.getClientRects().length && x.innerText.includes(${JSON.stringify(words)})).scrollIntoView({ block: 'center' })`); await wait(1200); await both(name + '-' + w)
+  }
+  await me.run('size', [1280, 900])
+}
 async function sameFile() {
   await tab('plan'); await me.click('button[data-open-step=s5]')
   await me.until(`[...document.querySelectorAll('[data-work-as]')].find(x => x.getClientRects().length)?.innerText === 'tides.txt is the same in “${TITLES[2]}”, which you haven’t accepted.'`, 'the result to say so')
@@ -148,7 +156,7 @@ async function half() {
   fs.chmodSync(work, 0o500)
   try {
     await opened(); await accept('s3'); await tab('overview'); await needs(`“${TITLES[2]}” is only partly in the project`)
-    await both('2-half-done')
+    await wide('takes out the ones that went in, then tries again.', '2-half-done')
   } finally { fs.chmodSync(work, 0o700) }
   await tab('overview'); await me.click('[data-needs] [data-quiz-press=bring]'); await isIn('s3')
   assert.equal(git('status', '--porcelain', '--untracked-files=no'), '')
@@ -163,8 +171,9 @@ async function leftOut() {
 }
 async function rewritten() {
   // His own squash drops the merge from the history, so he is asked.
-  git('reset', '-q', '--soft', 'HEAD^'); git('commit', '-qm', 'In one'); await tab('overview'); await needs(`Marlotte can’t tell whether “${TITLES[3]}” is still in the project`); await both('6-rewritten')
-  await me.click('[data-needs] [data-quiz-press=bring]'); await tab('plan'); await row('s4', 'The work is in the project')
+  git('reset', '-q', '--soft', 'HEAD^'); git('commit', '-qm', 'In one'); await tab('overview'); await needs(`Marlotte can’t tell whether “${TITLES[3]}” is still in the project`); await wide(`Marlotte can’t tell whether “${TITLES[3]}” is still in the project`, '6-rewritten')
+  const tip = git('rev-parse', 'HEAD'); await me.click('[data-needs] [data-quiz-press=there]'); await tab('plan'); await row('s4', 'You said the work is in the project.', 'Put it in'); await bothOf('s4', '6-his-word'); assert.equal(git('rev-parse', 'HEAD'), tip)
+  await me.click('article[data-step=s4] [data-quiz-press=bring]'); await row('s4', 'The work is in the project, on ')
   git('mv', 's4.txt', 'moved.txt'); git('commit', '-qm', 'Moved'); await row('s4', 'Its files have changed since.'); await bothOf('s4', '7-changed')
 }
 async function takenOut() {

@@ -30,7 +30,7 @@ const WAIT = 30_000, TRY = 10_000
 
 // `every` gives the open Voyages whose journals have been read, each { slug, title, all }, and `closed` says a Voyage
 // is no longer open, and `unread` that it may be and wasn't read. `pressed` and `saw` are the Sitting's. `changed` is told when what is shown changed.
-function open({ every, closed, unread = slug => !closed(slug) && !every().some(v => v.slug === slug), pressed, saw, goes, go, ins = () => undefined, letIn, outs = () => false, keepOut, within = () => [], row, read: readAll, log, changed, later = LATER, now = Date.now }) {
+function open({ every, closed, unread = slug => !closed(slug) && !every().some(v => v.slug === slug), pressed, saw, goes, go, ins = () => undefined, letIn, outs = () => false, keepOut, there = () => false, sayThere, within = () => [], row, read: readAll, log, changed, later = LATER, now = Date.now }) {
   // The crew's conversations, once there are any: names, who a step can be given to, member(role), assign({voyage, step, role, key}) and project().
   let crew, seen, timer
   // What is on its way, what couldn't be done and when, and what was sent again by itself since the app opened.
@@ -44,7 +44,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   const work = v => ({ ...v, ...(worked.get(v.all) ?? worked.set(v.all, planned(v.all, pressed, saw)).get(v.all)) })
   const voyages = () => every().map(({ slug, title, all }) => work({ slug, title, all }))
   // What the owner accepted, on its way into the project.
-  const landing = new Landing({ voyages, work, crew: () => crew, tell: (...a) => tell(...a), mates: (...a) => mates(...a), lets: v => lets(v), follow: () => follow(), ins, letIn, outs, keepOut, within, row, readAll, log, changed, later, now })
+  const landing = new Landing({ voyages, work, crew: () => crew, tell: (...a) => tell(...a), mates: (...a) => mates(...a), lets: v => lets(v), follow: () => follow(), ins, letIn, outs, keepOut, there, sayThere, within, row, readAll, log, changed, later, now })
   const results = () => landing.results()
   // One the owner took back and let start again is given anew, so when they did is a part of it.
   const key = (v, s) => { const again = lets(v).findLast(g => g.again && g.step === s.step.id && Date.parse(g.at) > when(s.from)); return keyOf('step', v.slug, s.step.id, s.from.id, ...(again ? [again.at] : [])) }
@@ -183,7 +183,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
       // Start on one lets those after it start too, so only the first is asked for. So does Try again for what kept the whole project shut.
       return asks.filter((x, i) => (x.ask !== 'ready' || i === asks.findIndex(y => y.ask === 'ready')) && (!SHUT.includes(x.hand.why) || x.ask !== 'apart' || i === asks.findIndex(y => y.ask === 'apart' && y.hand.why === x.hand.why))).map(({ s, ask, hand }) =>
         called({ role: ['cannot', 'no-mate', 'nobody', 'unheard', 'still', 'apart', 'clash'].includes(ask) || !s.role ? MATE : s.role, kind: ask, of: s.role || MATE, voyage: v.slug, step: s.step.id, title: line(s.step.title),
-          ...(s.step.status === 'failed' ? { failed: true } : {}), ...(s.bare ? { bare: true } : {}), ...(PRESS[ask] && (ask !== 'apart' || hand.bring) ? { press: PRESS[ask], on: hand.start ?? hand.bring ?? key(v, s) } : {}), ...(ask === 'apart' ? { apart: hand } : {}),
+          ...(s.step.status === 'failed' ? { failed: true } : {}), ...(s.bare ? { bare: true } : {}), ...(PRESS[ask] && (ask !== 'apart' || hand.bring) ? { press: hand.there ? 'there' : PRESS[ask], on: hand.start ?? hand.bring ?? key(v, s) } : {}), ...(ask === 'apart' ? { apart: hand } : {}),
           ...(s.from ? { message: key(v, s) } : {}), at: (s.accepted ? when(s.word) : turn(v, s)) || undefined, ...(hand.cut ? { cut: true } : {}), ...(crew.member(s.role)?.working() ? { busy: true } : {}) }))
     }), half = list.some(a => ['half', 'copied'].includes(a.apart?.why)) ? undefined : landing.loose()
     return half ? [...list, called({ role: MATE, kind: 'apart', of: MATE, ...half })] : list
@@ -211,13 +211,15 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     if (dir && !m.direct()) try {
       const head = await git(dir, ['rev-parse', '--short', 'HEAD'])
       // Accepted, and perhaps not in the project yet.
-      const needs = (step.needs ?? []).flatMap(id => { const x = v.steps.find(x => x.step.id === id), sha = workOf(x?.back?.refs); return sha && !landing.keptOut(x) ? [`- ${sha.slice(0, 12)}, the accepted work on “${name(x.step.title)}”`] : [] })
+      const needs = (step.needs ?? []).flatMap(id => { const x = v.steps.find(x => x.step.id === id), sha = workOf(x?.back?.refs); return sha && !landing.keptOut(x) && !landing.saidThere(x) ? [`- ${sha.slice(0, 12)}, the accepted work on “${name(x.step.title)}”`] : [] })
       // What came back may be someone else's, as when First mate settled a clash.
       const back = from === returned && who(s.back?.caller) !== s.role && workOf(s.back?.refs)
       if (back) needs.push(`- ${back.slice(0, 12)}, the result the owner sent back, which ${crew.member(who(s.back.caller))?.title ?? 'someone else'} made`)
       out.push('', BUILT, `- ${head}, the project as it is committed now`, ...needs, 'Merge what it lacks, in your copy only. If that conflicts, put the step on hold and say so.')
       const not = (step.needs ?? []).map(id => v.steps.find(x => x.step.id === id)).filter(x => x?.accepted && landing.keptOut(x))
       if (not.length) out.push('', 'The owner accepted these, and their work was left out of the project or taken out since. Don’t build on it or bring it back. If this step can’t be done without it, put it on hold and say so.', ...not.map(x => `- “${name(x.step.title)}”`))
+      const said = (step.needs ?? []).map(id => v.steps.find(x => x.step.id === id)).filter(x => x && landing.saidThere(x))
+      if (said.length) out.push('', 'The owner says the accepted work on these is in the project already, though Git no longer has its merge. Take it from the project, and don’t merge it again.', ...said.map(x => `- “${name(x.step.title)}”`))
       dirty = !!await uncommitted(dir)
       const branch = log && !log.on(v.slug) && await branchOf(dir)
       if (branch) log.goes(v.slug, branch)
@@ -379,6 +381,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     },
     bring: shown => landing.again(shown),
     leave: shown => landing.leave(shown),
+    there: shown => landing.isThere(shown),
   }
   return {
     follow, start: presses.start, retry: presses.retry, leave: presses.leave, again: presses.bring,
@@ -396,7 +399,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
       return !v ? rows : rows.map(row => {
         const s = v.steps.find(s => s.step.id === row.id && (!v.shut || s.accepted && ins(s.word))), hand = s && stands(v, s), without = s && lacks(s)
         if (!hand) return without ? { ...row, lacks: without } : row
-        const status = { working: 'running', queued: 'queued', giving: 'queued' }[hand.state] ?? (['accepted', 'coming', 'under', 'clash', 'apart', 'left', 'taken', 'bare', 'still', 'unheard'].includes(hand.state) || !hand.state ? row.status : 'waiting')
+        const status = { working: 'running', queued: 'queued', giving: 'queued' }[hand.state] ?? (['accepted', 'coming', 'under', 'clash', 'apart', 'left', 'taken', 'there', 'bare', 'still', 'unheard'].includes(hand.state) || !hand.state ? row.status : 'waiting')
         return { ...row, status, ...(hand.state ? { hand } : {}) }
       })
     },

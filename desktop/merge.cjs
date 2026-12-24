@@ -55,7 +55,8 @@ async function skipped(dir) {
 // What Git said when it failed, without the command.
 const saidBy = error => String(error.message).split('\n').slice(1).join('\n').trim().slice(-600)
 // The merge, made in a folder of its own. The hooks are the ones the project has now, not ones the work brings.
-async function make(dir, from, sha, words, path) {
+// `past` is what is in the project already without Git knowing: only what was made on top of that is brought.
+async function make(dir, from, sha, words, path, past = []) {
   const folder = join(fs.realpathSync(fs.mkdtempSync(join(os.tmpdir(), NAME + '-'))), 'copy'), hooks = await hooksOf(dir)
   // As Git runs them, but for post-merge.
   const hook = (name, ...args) => new Promise((go, no) => execFile('/usr/bin/git', ['-C', folder, '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + hooks, '-c', 'advice.graftFileDeprecated=false', 'hook', 'run', '--ignore-missing', name, '--', ...args], { timeout: 600_000, maxBuffer: 64 * 1024 * 1024, encoding: 'utf8',
@@ -63,10 +64,12 @@ async function make(dir, from, sha, words, path) {
   (error, out, err) => error ? no(new Held('refused', `${err}\n${out}`.trim().slice(-600))) : go()))
   try {
     await git(dir, ['worktree', 'add', '--quiet', '--detach', folder, from])
+    if (past.length) await git(folder, ['merge', '--quiet', '--no-edit', '--no-ff', '--no-gpg-sign', '-s', 'ours', ...past])
     try { await git(folder, ['-c', 'rerere.enabled=false', 'merge', '--no-commit', '--no-ff', '--no-autostash', sha]) } catch (error) {
       const files = [...new Set(parts(await git(folder, ['diff', '--name-only', '--diff-filter=U', '-z'])))]
       throw files.length ? new Held('clash', files) : error
     }
+    if (past.length) await git(folder, ['update-ref', '--no-deref', 'HEAD', from])
     const message = await at(folder, 'MERGE_MSG')
     fs.writeFileSync(message, words + '\n')
     await hook('pre-merge-commit')
@@ -255,7 +258,7 @@ async function halfway(dir) {
 
 // Gives the commit it ended in, or throws Held. `words` is the merge's own message, and `making` is told the commit before
 // anything of the project is touched.
-async function merge(dir, sha, { branch, words, path, making = () => {}, moment = () => {} }) {
+async function merge(dir, sha, { branch, words, path, past, making = () => {}, moment = () => {} }) {
   await mend(dir)
   let stage = await claim(dir)
   try {
@@ -271,7 +274,7 @@ async function merge(dir, sha, { branch, words, path, making = () => {}, moment 
       const from = await tip(dir)
       if (await git(dir, ['merge-base', '--is-ancestor', sha, from]).then(() => true, () => false)) return from
       await rules(dir, from, sha)
-      const to = await make(dir, from, sha, words, path)
+      const to = await make(dir, from, sha, words, path, past)
       await plain(dir, from, await rows(dir, from, to))
       making(to)
       // It takes its folder away itself. From then on one there may be another's.

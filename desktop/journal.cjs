@@ -1184,8 +1184,8 @@ async function open(pkg, handle, broadcast, options = {}) {
   if (quiz) handle('quiz-act', async (sender, request) => {
     // The conversation shows quizzes and plans of other Voyages than the one on screen. The press names which.
     need(view?.state === 'ready' && request && typeof request.voyage === 'string')
-    // Accepted work still goes in, or is left out, once its Voyage is closed.
-    need(['bring', 'leave'].includes(request.action) || quiz.answers(request.voyage))
+    // Accepted work still goes in, is left out or is said to be there once its Voyage is closed.
+    need(['bring', 'leave', 'there'].includes(request.action) || quiz.answers(request.voyage))
     if (handover.takes(request.action)) return handover.act(request.action, request.question)
     if (request.action === 'ask') return quiz.startQuiz(request.voyage, sender)
     if (request.action === 'plan') return quiz.startPlan(request.voyage, sender)
