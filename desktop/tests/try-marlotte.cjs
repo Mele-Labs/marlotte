@@ -315,6 +315,30 @@ it('0. a folder with the files the owner’s has does not stop a new build', asy
   assert.match(await does('prepare'), /Ready, with .* 3 drafts/)
   assert.deepEqual(names(drafts), [1, 2, 3].map(n => id(n) + '.json'))
 })
+it('0. back returns to the app that the last prepare replaced, and back again', async () => {
+  assert.match((await run('back')).said, /nothing to go back to/)
+  let me = await open(); await me.write('Early', 'One'); await me.save(); assert.equal(await me.quit(), 0)
+  const first = fs.statSync(base).ino
+  await does('prepare')
+  me = await open(); await me.write('Late', 'Two'); await me.save()
+  assert.match((await run('back')).said, /Marlotte is open/)
+  assert.equal(await me.quit(), 0)
+  const second = fs.statSync(base).ino, kept = () => aside().map(entry => fs.statSync(path.join(trials, entry)).ino)
+  for (const [now, other, there, gone] of [[first, second, 'Early', 'Late'], [second, first, 'Late', undefined], [first, second, 'Early', 'Late']]) {
+    assert.match(await does('back'), /Went back to the Marlotte used before.*kept at/s)
+    assert.equal(fs.statSync(base).ino, now); assert.deepEqual(kept(), [other])
+    me = await open(); assert.doesNotMatch(me.child.out, /Putting/)
+    const rows = await me.rows(); assert.match(rows, new RegExp(there)); if (gone) assert.doesNotMatch(rows, new RegExp(gone))
+    assert.equal(await me.quit(), 0); assert.equal(fs.statSync(base).ino, now)
+  }
+  // Stopped between the moves, the next command puts back what was there.
+  fs.renameSync(base, base + '-old-' + Date.now())
+  me = await open(); assert.match(await me.rows(), /Early/); assert.equal(await me.quit(), 0); assert.equal(fs.statSync(base).ino, first)
+  // A damaged one is not gone back to.
+  const folder = path.join(trials, aside()[0]); fs.writeFileSync(path.join(folder, 'fixture/fleet.sqlite'), 'not a store'.repeat(1000))
+  const { code, said } = await run('back')
+  assert.notEqual(code, 0); assert.match(said, /damaged. Nothing was changed/); assert.equal(fs.statSync(base).ino, first)
+})
 it('0. a store put back to an earlier time is noticed when only what is said, or only a Voyage, is missing', async () => {
   const early = path.join(HOME, 'quiet.sqlite')
   const say = { crew_message: () => talk('Said later'), voyage_entries: async () => {

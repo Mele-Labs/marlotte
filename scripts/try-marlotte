@@ -6,6 +6,8 @@
 //     scripts/try-marlotte stop              quit the window and stop that Engine, and nothing else
 //     scripts/try-marlotte copies            list the copies of what was written
 //     scripts/try-marlotte restore <copy>    go back to one. What is there now is copied first.
+//     scripts/try-marlotte back              go back to the app that the last prepare replaced, with what
+//                                            was written in it. Run again, it returns to the newer one.
 //
 // The first prepare needs D3_INPUTS, the verified offline packaging seed (scripts/d3-c2/README.md).
 // It needs macOS, Node, tsc, python3 and the crates in the Cargo cache. It uses no network.
@@ -38,7 +40,7 @@ process.emitWarning = quiet
 process.umask(0o077)
 
 const fail = message => { console.error(message); process.exit(1) }
-const usage = () => { console.error('usage: scripts/try-marlotte prepare | open | stop | copies | restore <copy>'); process.exit(64) }
+const usage = () => { console.error('usage: scripts/try-marlotte prepare | open | stop | copies | restore <copy> | back'); process.exit(64) }
 let given
 // Loaded by a test, it runs nothing.
 const running = require.main === module
@@ -387,6 +389,11 @@ function known() {
     + 'Open Marlotte, wait until that answer shows as recorded, quit, then run this again. To open it: ' + path.join(root, 'scripts/try-marlotte') + ' open')
   if (found.length) fail(`This Marlotte has files that scripts/try-marlotte doesn’t know, and they may hold something of yours. Nothing was changed, and Marlotte still opens as before.\n  ${found.map(file => path.join(from, file)).join('\n  ')}\nEach has to be listed in scripts/try-marlotte, in WRITING if it is to be kept or in LEFT if it isn’t.`)
 }
+// The signature can cover an archive that was already short when it was signed, so its files are read too.
+const unsound = slot => {
+  const app = path.join(slot, 'Marlotte Development.app')
+  return damage(path.join(app, 'Contents/Resources/app.asar')) ?? (works('/usr/bin/codesign', '--verify', '--deep', '--strict', app) ? undefined : 'its signature does not hold')
+}
 // Leaves the newest copy holding everything, and says whether the live base can be used as it is.
 function settle() {
   const left = interrupted()
@@ -398,10 +405,7 @@ function settle() {
   const last = newest(), whole = fs.existsSync(ready), there = whole && fs.existsSync(store)
   if (!last && all().length && !there) throw Error('No copy in ' + copies + ' can be read. Nothing was changed.')
   if (!whole) return { last, usable: false }
-  // The signature can cover an archive that was already short when it was signed, so its files are read too.
-  const app = bundle(hidden ? 'hidden' : 'real')
-  const damaged = damage(path.join(app, 'Contents/Resources/app.asar')) ??
-    (works('/usr/bin/codesign', '--verify', '--deep', '--strict', app) ? undefined : 'its signature does not hold')
+  const damaged = unsound(path.join(base, hidden ? 'hidden' : 'real'))
   const usable = !damaged && works(path.join(parts, 'desktop-enrollment'), '--verify')
   // Its Engine has never run.
   if (!last && !there) return { usable, damaged }
@@ -412,6 +416,7 @@ function settle() {
 }
 
 const doing = {
+  back: 'Marlotte is going back to an earlier app. Wait for it to finish, then run this again.',
   prepare: 'Marlotte is being built. That can take a few minutes. Wait for it to finish, then run this again.',
   restore: 'An earlier copy is being put back. Wait for it to finish, then run this again.',
   stop: 'Marlotte is closing. Wait a moment, then run this again.',
@@ -561,13 +566,13 @@ const commands = {
     const kept = aside(), left = []
     if (fs.existsSync(store)) attached(store, [base], left)
     if (left.length) console.log(left.map(file => `Not in the new build: ${file}, ${LACKING}.`).join('\n'))
-    if (kept.length) console.log('Earlier folders, kept until you delete them. To go back to one, move it, don’t copy it:\n  ' + kept.join('\n  '))
+    if (kept.length) console.log('Earlier folders, kept until you delete them. To go back to the last one, run: scripts/try-marlotte back. By hand, move it, don’t copy it:\n  ' + kept.join('\n  '))
     console.log('Ready' + (last ? ', with ' + tally(last) : '') + '. To open it: ' + path.join(root, 'scripts/try-marlotte') + ' open')
   },
   async open() {
     built()
     await alone('opening')
-    if (behind()) fail(`This is an earlier Marlotte than the one in the last copy. Nothing was changed.\nTo open it, use the scripts/try-marlotte that it was made with. To go on from the last copy in the new one, run: ${path.join(root, 'scripts/try-marlotte')} prepare`)
+    if (behind()) fail(`This is an earlier Marlotte than the one in the last copy. Nothing was changed.\nTo open it, use the scripts/try-marlotte that it was made with. If that is this one, put the newer folder back where it was and run this with back. To go on from the last copy in the new one, run: ${path.join(root, 'scripts/try-marlotte')} prepare`)
     const { last, usable, wrong, damaged } = settle()
     if (!usable) {
       const what = last ? ': ' + tally(last) : ''
@@ -613,6 +618,21 @@ const commands = {
     const copy = put(inCopy(which), words(inCopy(which, '.')), [inCopy(which, '.')])
     await lay(copy)
     console.log('Put back: ' + tally(copy) + '. What was there before is still in copies.')
+  },
+  async back() {
+    built()
+    await alone('back')
+    known()
+    const { usable } = settle(), number = at => Number(at.slice(at.lastIndexOf('-') + 1))
+    const to = aside().filter(at => at.includes('-kept-')).sort((a, b) => number(a) - number(b)).at(-1), was = to && path.join(to, 'fixture/fleet.sqlite')
+    if (!to) fail('No earlier folder is kept beside ' + base + ', so there is nothing to go back to.')
+    if (!usable) fail('This Marlotte is damaged, so going back could leave something behind. Nothing was changed. Open it first: ' + path.join(root, 'scripts/try-marlotte') + ' open')
+    if (!fs.existsSync(path.join(to, 'ready')) || !fs.existsSync(was) || trouble(was) || unsound(path.join(to, hidden ? 'hidden' : 'real'))) fail(`The earlier folder is damaged. Nothing was changed. It is ${to}.`)
+    // What the earlier one holds becomes the newest copy, so that opening it doesn't put the newer writing back.
+    const copy = put(was, words(to), [to]), old = `${base}-old-${Date.now()}`
+    fs.renameSync(base, old); fs.renameSync(to, base); fs.renameSync(old, old.replace('-old-', '-kept-')); sync(trials)
+    console.log(`Went back to the Marlotte used before this one, with ${tally(copy)}. What only the other one has is not in it, and is kept at ${old.replace('-old-', '-kept-')}`
+      + `\nTo return to that one, run this again. To open it: ${path.join(root, 'scripts/try-marlotte')} open`)
   },
   keep() {
     if (fs.fstatSync(3, { throwIfNoEntry: false })?.ino !== fs.statSync(lock).ino) usage()
