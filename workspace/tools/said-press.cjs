@@ -7,7 +7,7 @@
 // Prints one line per check and exits 1 if any fails.
 const fs = require('node:fs'), path = require('node:path')
 const { open, showing, crewRole, v, pw, EXE } = require('./mission-press.cjs'), { cite, mine, shown } = require('../../desktop/marks.cjs')
-const shots = process.argv[2]
+const { ended } = require('./ending.cjs'), shots = process.argv[2]
 const results = [], check = (what, ok, saw) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : ' | ' + JSON.stringify(saw))) }
 const you = (text, more) => ({ kind: 'you', text, ...(shown(text) ? { parts: shown(text) } : {}), ...more })
 const long = 'Weekly classes only, for now.\n\nThe single workshops have no list of who is coming, so nobody would get one. I’d add them once bookings are in.'
@@ -99,6 +99,5 @@ async function look(browser, width, theme) {
   if (shots) fs.mkdirSync(shots)
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   try { for (const theme of ['fieldnotes', 'midnight']) for (const width of [1280, 390]) try { await look(browser, width, theme) } catch (e) { check(`${width} ${theme}: could not go on`, false, e.message.split('\n')[0]) } } finally { await browser.close() }
-  console.log(`${results.filter(Boolean).length}/${results.length} passed`)
-  if (results.some(r => !r)) process.exitCode = 1
+  ended(results.length, results.filter(r => !r).length)
 })()
