@@ -830,7 +830,8 @@ const afresh = () => { for (const at of [base, copies]) fs.rmSync(at, { recursiv
 const entries = at => { const db = new DatabaseSync(at, { readOnly: true }); try { return db.prepare('SELECT * FROM voyage_entries ORDER BY seq').all().map(row => ({ ...row })) } finally { db.close() } }
 const bare = list => list.map(({ seq, ...row }) => row)
 const change = (at, sql) => { const db = new DatabaseSync(at); db.exec('DROP TRIGGER IF EXISTS voyage_entries_never_change; ' + sql); db.close() }
-const from = path.join(HOME, 'theirs.sqlite'), other = path.join(HOME, 'other.sqlite')
+// Kept at a path with a space in it.
+const from = path.join(HOME, 'Voyages of theirs/crew.sqlite'), other = path.join(HOME, 'other.sqlite')
 async function theirs() {
   if (fs.existsSync(from)) return
   const me = await open(); await me.list()
@@ -841,7 +842,7 @@ async function theirs() {
   await owner('crew.register', { scope, role: 'first-mate', title: 'First mate' })
   await owner('threads.open', { with: [{ ship: 'marlotte', role: 'first-mate' }], subject: 'Not to be brought', scope })
   assert.equal(await me.quit(), 0)
-  fs.copyFileSync(store, from)
+  fs.mkdirSync(path.dirname(from)); fs.copyFileSync(store, from)
   await does('stop'); for (const at of [base, copies]) fs.rmSync(at, { recursive: true, force: true })
   await does('prepare')
 }
@@ -885,6 +886,13 @@ it('bring adds the Voyages of another store beside what is here, once', async ()
   record('person:owner', { voyage: 'tides', kind: 'voyage', body: { title: 'Tides, done', status: 'done' } })
   assert.equal(await me.quit(), 0)
   assert.match(await does('bring', from), /Nothing was added/)
+  // As it is pasted into a terminal, and then the line that it prints.
+  const paste = line => execFileSync('/bin/zsh', ['-fc', line + ' --hidden'], { env, encoding: 'utf8' })
+  const undone = await does('copies'), first = undone.split('\n').find(line => /from before Voyages/.test(line)).split(' ')[0]
+  await does('restore', first); assert.deepEqual(entries(store), mine)
+  const said = paste(`'${script}' bring '${from}' --name ${name}`)
+  assert.match(said, /Added 2 Voyages/); assert.deepEqual(entries(store).slice(0, mine.length), mine)
+  assert.match(paste(/^To undo it: (.*)$/m.exec(said)[1]), /Put back/); assert.deepEqual(entries(store), mine)
 })
 it('bring: the copy from before it stays, however many are made after it, and a second run names it again', async () => {
   assert.equal(await (await ours()).quit(), 0)
