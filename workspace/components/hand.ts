@@ -34,6 +34,7 @@ export function apartWords({ why, on, to, of, branch, command, bring }: Apart): 
     case 'capitals': return `It changes only the capitals in the name ${on}, which a Mac can take for the same file, ${yours}`
     case 'filter': return `Merging ${on} would run a program from your project, so Marlotte leaves it to you.${run}`
     case 'rewritten': return `${branch ?? 'The project'} no longer has its merge in its history, as after a rebase or a squash.`
+    case 'reverted': return 'The merge that brought this in was reverted.'
     case 'unsure': return 'Marlotte was stopped while putting it there, and Git no longer has the history that says whether it got in.'
     case 'dropped': return 'You accepted this, and the plan has dropped its step since.'
     case 'gone': return 'Marlotte can’t find the accepted work any more. Ask First mate to have it done again.'
@@ -67,7 +68,7 @@ function handWords(h: Hand): string {
     case 'halted': return `You stopped ${who}.`
     case 'cannot': return `Marlotte can’t start ${who}. Ask First mate to give this to someone else.`
     case 'no-mate': return `${who} gets this once First mate has started.`
-    case 'apart': return [h.why === 'half' ? '' : h.why === 'rewritten' ? 'Marlotte can’t tell whether the work is still there.' : h.why === 'unsure' ? 'The work isn’t in the project.' : 'The work isn’t in the project yet.', apartWords(h)].filter(Boolean).join(' ')
+    case 'apart': return [h.why === 'half' ? '' : ['rewritten', 'reverted'].includes(h.why ?? '') ? 'Marlotte can’t tell whether the work is still there.' : h.why === 'unsure' ? 'The work isn’t in the project.' : 'The work isn’t in the project yet.', apartWords(h)].filter(Boolean).join(' ')
     case 'coming': return 'Marlotte is putting the work into the project.'
     case 'left': return 'You said to leave this out.'
     case 'there': return 'You said the work is in the project.'

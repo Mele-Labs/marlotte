@@ -17,7 +17,7 @@ const os = require('node:os')
 const { dirname, join, relative, resolve } = require('node:path')
 const { execFile } = require('node:child_process')
 const { git, AS_NAMED } = require('./work.cjs')
-const records = require('./private-files.cjs')
+const records = require('./private-files.cjs'), { adds } = require('./presses.cjs')
 
 const NAME = 'marlotte-merge'
 const stat = path => { try { return fs.lstatSync(path) } catch { return undefined } }
@@ -291,22 +291,22 @@ async function merge(dir, sha, { branch, words, path, making = () => {}, moment 
 }
 
 // What came of each try, the commit it was about to put in, and the branch a Voyage's work goes to: the one the project
-// was on when its first step was given out. `making` also names the earlier work it brings back into the project, and `out` at
-// which commit Git showed that work was taken out, with the owner's word that this ended. Kept beside the presses, a line each.
+// was on when its first step was given out. `making` also names the earlier work it brings back into the project, and `ended`
+// the owner's word that work is there which Git's own has ended since. Kept beside the presses, a line each.
 function log(folder) {
-  const file = join(folder, 'merges-v1.jsonl'), came = new Map(), on = new Map(), made = new Map(), outs = new Map()
-  const add = ([kind, key, ...rest]) => kind === 'on' ? on.set(key, rest[0]) : kind === 'making' ? made.set(key, { at: rest[0], commit: rest[1], also: rest[2] }) : kind === 'out' ? outs.set(key, { tip: rest[0], word: rest[1] }) : kind === 'came' && came.set(key, { at: rest[0], how: rest[1], ...rest[2] })
+  const file = join(folder, 'merges-v1.jsonl'), came = new Map(), on = new Map(), made = new Map(), ended = new Map(), write = adds(file)
+  const add = ([kind, key, ...rest]) => kind === 'on' ? on.set(key, rest[0]) : kind === 'making' ? made.set(key, { at: rest[0], commit: rest[1], also: rest[2] }) : kind === 'ended' ? ended.set(key, rest[0]) : kind === 'came' && came.set(key, { at: rest[0], how: rest[1], ...rest[2] })
   let kept = ''
   try { kept = records.readText(file) } catch { /* none yet */ }
   for (const l of kept.split('\n')) if (l) try { add(JSON.parse(l)) } catch { /* cut off */ }
-  const keep = line => { add(line); try { records.append(file, line) } catch { /* known until the app stops */ } }
+  const keep = line => { add(line); try { write(line) } catch { /* known until the app stops */ } }
   if (kept && !kept.endsWith('\n')) try { records.append(file, '') } catch { /* the same */ }
   // On disk before anything follows from it.
-  const first = line => { records.append(file, line); add(line) }
+  const first = line => { write(line); add(line) }
   return { came: key => came.get(key), made: key => made.get(key), on: slug => on.get(slug), goes: (slug, branch) => keep(['on', slug, branch]),
     // Or a merge the owner undid could be made again.
     making: (key, at, commit, also) => first(['making', key, at, commit, ...(also?.length ? [also] : [])]),
-    out: key => outs.get(key), wentOut: (key, tip, word) => first(['out', key, tip, word ?? null]),
+    ended: key => ended.get(key), ends: (key, word) => first(['ended', key, word]),
     done: (key, at, how, more) => keep(['came', key, at, how, more ?? {}]) }
 }
 

@@ -20,7 +20,8 @@ const KNOWN = {
   'own-session.cjs records.saveJson(settings, { apiKeyHelper': 'other',
   'own-session.cjs records.writeJson(shared, { project: real })': 'other',
   "sitting.cjs records.append(proofs, '')": 'other',
-  'sitting.cjs records.append(proofs, line)': 'other',
+  "presses.cjs files.append(file, '')": 'other',
+  'presses.cjs files.append(file, line)': 'other',
   'sitting.cjs records.writeJson(file, { version: 1, actions })': 'other',
   'work.cjs fs.copyFileSync(await git(folder': 'other',
   // The project's own files as accepted work goes in, and what says how far that is. No conversation waits on them.
@@ -34,8 +35,6 @@ const KNOWN = {
   'merge.cjs fs.renameSync(from, here)': 'other',
   "merge.cjs if (mine) fs.renameSync(lock, await at(dir, 'index'))": 'other',
   "merge.cjs fs.renameSync(lock, await at(dir, 'index'))": 'other',
-  'merge.cjs records.append(file, line); add(line)': 'other',
-  'merge.cjs records.append(file, line) } catch': 'other',
   "merge.cjs records.append(file, '')": 'other',
 }
 
