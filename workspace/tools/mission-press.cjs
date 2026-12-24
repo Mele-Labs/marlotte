@@ -181,14 +181,15 @@ const fitsTalk = async (page, name) => {
 // it. The usual overview, and where the rest is read, are in tabs-press.cjs.
 const full = async what => what === 'list' ? { state: 'ok', layouts: [{ number: 1, layout: { v: 1, blocks: [['needs-you', 0, 0, 7, 0], ['plan', 0, 1, 7, 0], ['decided', 0, 2, 7, 0], ['conversation', 1, 0, 105, 440], ['crew', 1, 1, 105, 0], ['pages', 1, 2, 105, 0]].map(([kind, column, order, width, height], i) => ({ id: ['decided', 'pages'].includes(kind) ? kind : 'f' + i, kind, shows: {}, column, order, width, height })) } }] } : { state: 'unavailable' }
 // Looks at every turn of the page, from now on, whether the keyboard, the words and the caret are where they are now. Drawn
-// again, a field is another element: `drawn` waits for that, as the one there before has nothing to say any more.
+// again, a field is another element: `drawn` waits for that, as the one there before has nothing to say any more,
+// and then for six more looks, as a quick redraw can be over before the second one.
 const stays = async page => {
   const was = await page.evaluateHandle(() => document.activeElement)
   await page.evaluate(() => {
     const now = () => { const a = document.activeElement; return [a.id, a.value, a.selectionStart, a.selectionEnd].join('|') }, w = window.__stays = { was: now(), strayed: [], turns: 0, on: true }, { port1, port2 } = new MessageChannel()
     port1.onmessage = () => { if (!w.on) return; w.turns++; if (now() !== w.was) w.strayed.push(now()); port2.postMessage(0) }; port2.postMessage(0)
   })
-  return { drawn: () => page.waitForFunction(el => !el.isConnected, was), end: () => page.evaluate(() => { const w = window.__stays; w.on = false; return { ok: w.turns > 5 && !w.strayed.length, was: w.was, turns: w.turns, strayed: w.strayed.slice(0, 3) } }) }
+  return { drawn: async () => { await page.waitForFunction(el => !el.isConnected, was); const from = await page.evaluate(() => window.__stays.turns); await page.waitForFunction(n => window.__stays.turns > n + 5, from) }, end: () => page.evaluate(() => { const w = window.__stays; w.on = false; return { ok: w.turns > 5 && !w.strayed.length, was: w.was, turns: w.turns, strayed: w.strayed.slice(0, 3) } }) }
 }
 // Typing in the step while the selection changes: the field keeps focus, its words and its caret.
 async function typesOn(page, { at, review, refresh, readThenInspect }) {

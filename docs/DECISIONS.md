@@ -539,4 +539,55 @@ First mate asked both in one prompt, and Nick answered each with a press.
 
 **Codex.** Asked whether their ChatGPT account has credits and whether automatic top-up is on, Nick answered "I have a subscription". Whether there are credits, or a top-up, is still unknown. A live Codex try still needs Nick's yes by name.
 
+### Who reviews for which team is shown as data, without guesses (24 Dec 2026)
+
+Nick, on the clip of "who to talk to" on a pull request: "I don't like The Who to talk to. Lots of probably and the teams read as prose instead of structured data." On reading who is in each GitHub team: "My organization stuff is in my work computer so no you can't read it yet from here."
+
+- Teams, people and where each review stands are shown as structured fields, in the pull request, the block and the list, and not as sentences.
+- Nick, a little later: "Armada classic could detect the teams and people for reviews look at that codebase on how to do it". First mate had read the sentence about the work computer as a no. It is about this Mac: their organization can only be reached from the work computer.
+- Read in Classic's source: for each team asked to review, it reads that team's member list with the GitHub sign-in on the machine, and puts each person under the first asked team that lists them. Marlotte does the same, read only.
+- First mate's reading: "probably" goes. Someone in two asked teams is shown on both until their review says which. Where the sign-in may not read teams, the teams and the people stand unmatched and Marlotte says what is missing.
+
+**The crew hears about its own pull requests.** 24 December, on the new team table: "Team table looks better." Then: "Also when a PR in a voyage gets comments or fails CI does Marlotte automatically let the crew member that opened it know or fallback to first mate?"
+
+- State that day, read in the source: no. The code that reads pull requests, checks and discussion exists (`crates/marlotte-github`), but nothing in the app or the Engine uses it, and no design covered telling the crew.
+- Armada Classic does it, read in its source and its docs: a failed check, a conflict, a merge and a reviewer's comment are each told once to the one Job that holds the pull request.
+- First mate's reading: Marlotte does the same. The crew member whose step the pull request belongs to is told, on any agent. If they can't take it, First mate is, and says who has it now. The Voyage shows what came in and who is on it.
+- First mate's reading: a comment is what somebody said, passed on as a quote, and never an instruction to the crew. A question about what the owner wants goes through First mate to the owner. Nobody answers on GitHub in the owner's name.
+- Not settled: pushing a fix to GitHub by itself. The approval above covers reading only, so it needs its own yes.
+
+**Pull request news has to be right, quiet and cheap.** Owner, 24 December: "Classic notified incorrectly though. It was flaky at determining failed CI checks and would be noisy. Marlotte needs to do better and be more efficient with it". This replaces "Marlotte does the same" in the entry above: who is told stays, how a failure is decided does not come from Classic.
+
+- Read in Classic's source and history at f8d4860887: a cancelled or outdated check counts as failed; which check decides goes by a name (`ci`), and without one every check decides; until 2 December a word it didn't know counted as failed; a failure was told while the run was still going and again at each rerun.
+- First mate's reading: a failure is news only when GitHub's own rules require the check, it ended as failed on the newest commit, and the run is over. Cancelled, outdated, skipped, still running and unknown are never a failure, and unknown is shown as unknown.
+- First mate's reading: a check that fails on the base branch too isn't blamed on the crew member. It is told once for the Ship.
+- First mate's reading: a program decides all of this. No agent is started and no log is read until a failure stands.
+- First mate's reading: it is tried on the recorded history of real pull requests first, then runs without telling anyone, and starts telling the crew when it has raised no false alarm.
+
+**The crew has seven roles, and their temporary helpers are deckhands.** Owner, 24 December, after the clip of `design/whole-crew` (3218fa90), asked "Shall I use these seven role names, and 'deckhands' for the helpers?": "Yes, use those role names and deckhands".
+
+- The roles: First mate, Navigator, Carpenter, Lookout, Surveyor, Quartermaster and Bosun. Any role can run on any agent.
+- Engineer becomes Carpenter, Inspector becomes Lookout, and UX Principal and Architecture become Navigator, each with its own brief.
+- An existing conversation with Engineer carries on under the new name. Nothing stored changes.
+- First mate's reading: the names arrive together with the whole crew, after the version being finished now.
+
+**Every deckhand gets a face of its own.** Owner, 24 December: "I think we can do better with the deckhand UI. We have the character creator that lets us just randomize a character so we could use that for deckhands and design a deckhand with a bunch of combinations of hair styles and stuff to make each one unique so we don't burn tokens doing it in real time when they start up".
+
+- This replaces the row of words and a dot for a deckhand in `design/whole-crew`.
+- One deckhand is designed and drawn once, with hair, headwear, clothing and colours that combine. The app picks the combination from the deckhand's own id, so no agent is asked, it costs no tokens, and the same deckhand looks the same after a restart.
+- The creator already works this way: a seed and a table of traits give the same drawing every time (`docs/design/prototypes/voyage-creators/core.js` on `desktop/life`).
+- First mate's reading: this covers using the creator's drawing for deckhands, in the version that brings the whole crew. The creator's own screens still wait for the owner's yes.
+
+**The deckhand is the swab.** Owner, 24 December, shown a Highland calf (A) and a swab (B) with 24 faces each, and First mate's recommendation of B: "Agreed".
+
+- The swab is a small round thing that is nearly all hair. Its outline tells one deckhand from another at chart size, and nobody takes it for one of the seven crew members.
+- "Swab" names the drawing only. In the app the word is "deckhand".
+- It still gets the crew's fur texture and warm light.
+
+**What was drawn gets built.** Owner, 24 December, on the list of what the version being finished lacks: "That's absolutely bonkers. That's a ton that will be missing." Then, leaving for six hours: "let's make progress on all of it to get it working in the app".
+
+- New designs stop until what the owner has already seen and liked works in the app. The list they answered: decisions, crew, Codex, pull requests, Pages (databases, graphs and diagrams, file snippets, canvas), tasks, Voyage settings and phases, sidebar, areas and rules, This Mac and routines, looking back and linking, characters and tool calls, phone, updates.
+- First mate's reading: this covers building and landing those in the app. It doesn't cover the separate yeses already named for a change to their stored data, a GitHub write, phone access, a signing key, a paid service or replacing their installed app. Those are built on branches with throwaway data and asked for once.
+- The version being finished stays first and doesn't grow.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
