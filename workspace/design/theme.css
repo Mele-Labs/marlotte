@@ -3748,11 +3748,10 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-journal] article[data-ruling]:has(> button) { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
 .development [data-quiz] [data-quiz-plan] { flex-basis: 100%; margin: 0; color: var(--ink); }
 .development [data-journal] [data-hold] [data-hold-why] { color: var(--ink); }
-.development [data-approve] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--talk-space-12) var(--talk-space-16); margin-block: var(--talk-space-16); padding: var(--talk-space-12) var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
+.development [data-approve] { scroll-margin-block: var(--talk-space-24); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--talk-space-12) var(--talk-space-16); margin-block: var(--talk-space-16); padding: var(--talk-space-12) var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
 .development [data-approve] :is(p, ul) { margin: 0; overflow-wrap: anywhere; }
 .development [data-approve][data-open] > div:first-child { flex-basis: 100%; }
-.development [data-approve-changes] { display: grid; gap: var(--talk-space-6); padding: var(--talk-space-8) 0; list-style: none; }
-.development [data-approve] [data-approve-changes] li { margin: 0; padding: 0; }
+.development [data-approve] ul[data-approve-changes] { display: grid; gap: var(--talk-space-6); padding: var(--talk-space-8) 0; list-style: none; }
 .development [data-approve-changes] li strong { margin-inline-end: var(--talk-space-6); }
 .development [data-approve-changes] small { display: block; color: var(--ink-2); }
 .development [data-approve-form] { display: grid; flex-basis: 100%; gap: var(--talk-space-6); }

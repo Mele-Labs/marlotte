@@ -147,6 +147,12 @@ These are product direction. They do not change a contract, or approve installin
 - What First mate was told of the owner's answers is known from the press that carried them. The press keeps a key for each answer in the Mac's drafts, beside the message still to go, and the answers themselves stay in the Engine.
 - When crew find something that changes an approved plan, pause the affected steps and ask. Unrelated steps continue.
   - First mate’s choice in building it: a changed or late quiz answer goes to First mate by itself. It names the old and new answers and, after an approved plan, asks First mate to hold only the steps it changes. A step on hold must say why. The Engine’s plan has no field for that, so the reason is kept in the plan entry’s references, with no format change.
+- The owner approves each plan before First mate starts it, and can say in their own words what to change. First mate's choices in building it:
+  - One question for each plan, asked in the plan itself and in Home's one row for that Voyage. A newer plan takes over the waiting question. Only what is new in the work asks again: a step moving on, or a word put right, asks nothing.
+  - The answer is about exactly the revision on show. If the plan changes while it is being read, what changed is shown before it can be approved.
+  - First mate starts no new step before that. If the owner tells it to go ahead, it records their words as the approval. What was approved before carries on.
+  - The approval is a decision that names the plan's entry, so there is no format change.
+- An answer that never reached the journal comes along to the next build, shown as not sent, and goes only when the owner sends it. An answer this app has no proof was pressed here is never called someone else's: it stays recorded, asks for nothing, and can be sent. Accepting work and sending it back are not carried yet. That is left to the result screen.
 
 **First use of the trial app.** The owner called it "severely dissapointing". What he asked for:
 

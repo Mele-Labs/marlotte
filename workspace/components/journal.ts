@@ -1829,7 +1829,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
         ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}${pending ? proposalLink(v,pending) : checks ? checksLink(v,checks) : ''}</section>` : ''}</div>
       ${planAsks(v.quiz?.approval) ? planColumn + side : side + planColumn}
       ${v.handoff ? handoff(v.handoff) : ''}
-      ${decided(v.decided, shared, v.quiz)}
+      ${/* The plan above says how this one stands. */ decided(v.decided.filter(d => !d.entry || !inPlan(v, d.entry)), shared, v.quiz)}
     </div>
     ${v.omitted ? '<p class="journey-note">Some entries aren’t shown here. The Engine’s journal has them all.</p>' : ''}
   </section>`

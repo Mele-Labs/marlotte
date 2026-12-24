@@ -60,8 +60,8 @@ async function open(stage) {
   return me
 }
 const V = 'remind-students-before-class'
-const first = [{ title: 'Send it to the lock screen', outcome: 'A reminder shows on a phone.' }, { title: 'Write the message', outcome: 'You can read the words.' }]
-const next = [{ id: 's1', title: 'Send it to the lock screen', outcome: 'A reminder shows on a phone.' }, { id: 's2', title: 'Write the message in both languages', outcome: 'You can read the words.' }]
+const first = [{ title: 'Show it on the lock screen', outcome: 'A reminder shows on a phone.' }, { title: 'Write the message', outcome: 'You can read the words.' }]
+const next = [{ id: 's1', title: 'Show it on the lock screen', outcome: 'A reminder shows on a phone.' }, { id: 's2', title: 'Write the message in both languages', outcome: 'You can read the words.' }]
 test('planning', { timeout: 240_000 }, async t => {
   t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
   fs.writeFileSync(path.join(base, 'quiz.json'), JSON.stringify(quiz))
@@ -164,22 +164,25 @@ test('planning', { timeout: 240_000 }, async t => {
   await me.shot('12-change-answer')
   await me.click('[data-quiz-answer]')
   await idle()
-  await said('That doesn’t change the plan.').catch(() => said('On hold: '))
+  await said('On hold: Show it on the lock screen. The rest carry on.')
   await idle()
   await me.shot('13-after-change')
   await again(); await needs(['A plan to approve'])
   await me.click('[data-home-needs] [data-quiz-open]')
   await wait(400)
   await both('14-on-hold')
-  console.log('steps', statuses())
+  assert.deepEqual(statuses(), ['held', 'waiting'])
+  await me.says('You changed your answer from “On the lock screen”, so this may not be needed.')
+  await see('[data-approve]')
   await me.click('[data-approve-yes]')
   await said('Started: '); await idle()
   await me.says('You approved this plan.')
   await see('[data-approve]')
   await both('15-approved')
-  console.log('steps', statuses())
+  assert.deepEqual(statuses(), ['held', 'running'], 'the step it doesn’t affect carries on')
   assert.equal(journal().filter(x => x.body.resolution === 'Approve').length, 1)
   await again(); await needs([])
+  assert.deepEqual(statuses(), ['held', 'running'])
   await voyage()
   await both('16-voyage')
   await mate(); await both('17-conversation')

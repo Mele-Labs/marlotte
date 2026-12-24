@@ -157,7 +157,7 @@ async function turn(content) {
   } else if (/I (changed an answer|answered a question) .*for “/.test(t)) {
     // Which steps a change affects is the test's own too: those that name the old answer's words.
     const voyage = voyageIn(t), was = /^Before: (.+)$/m.exec(t)[1], plan = /hold/.test(t) ? JSON.parse(await marlotte('voyage_read', { voyage })).plan : undefined
-    const steps = plan?.steps.filter(s => s.title.includes(was) && !['done', 'held'].includes(s.status)) ?? []
+    const steps = plan?.steps.filter(s => s.title.toLowerCase().includes(was.toLowerCase()) && !['done', 'held'].includes(s.status)) ?? []
     for (const s of steps) {
       const input = { voyage, step: s.id, state: 'held', why: `You changed your answer from “${was}”, so this may not be needed.` }
       await tool('mcp__marlotte__voyage_step', input, { free: () => true, run: async () => [await marlotte('voyage_step', input)] })

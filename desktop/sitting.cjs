@@ -205,7 +205,8 @@ function open(binding, { read, changed }) {
   for (const a of actions) if (a.state === 'sending') cut.add(a)
   // An answer that never reached the journal from another build of the app, which kept it in a slot of its own. It is
   // shown here as not recorded and never goes by itself. It keeps its key, so it is looked up, and the same words
-  // sent again are recorded once. That build's own file is left as it is.
+  // sent again are recorded once. That build's own file is left as it is. Accepting work and
+  // sending it back stay behind for now: they need the result's own screen to be shown on.
   if (binding.crew) {
     const left = []
     for (const slot of fs.readdirSync(binding.crew.hostDir).filter(x => /^sitting-[a-zA-Z0-9]{6}$/.test(x))) {
