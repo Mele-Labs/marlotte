@@ -291,7 +291,7 @@ const STOPPED = 'Marlotte has stopped saving. Copy your text before you quit.'
 
 // The owner's Pages in the main area: the list, and one Page being written. `leaving`
 // puts the page shown away, or refuses.
-export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(): { slug: string; title: string }[]; open(slug: string): boolean }, leaving: () => Promise<boolean>, heard: (pages: ListedPage[]) => void, where?: (place: PagePlace) => string) {
+export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(): { slug: string; title: string }[]; open(slug: string): boolean; planOf(page: string): Promise<string[]> }, leaving: () => Promise<boolean>, heard: (pages: ListedPage[]) => void, where?: (place: PagePlace) => string) {
   const get = (s: string) => root.querySelector<HTMLElement>(s)!
   const main = get('main'), home = get('.private'), path = get('.current')
   const others = [get('.private'), get('.page'), ...root.querySelectorAll<HTMLElement>('section.journey, section.crew')]
@@ -643,6 +643,24 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     if (dirty(w)) return untitled(w) ? 'Add a title to save.' : !trouble(w) && !late(w) ? '' : (late(w) ? 'Not saved yet.' : '') + (onMac(w) ? (late(w) ? ' ' : '') + 'Draft on this Mac' : '')
     return w.page ? 'Saved' : ''
   }
+  // The Voyages whose plan is explained here, each a way to it. The way back may already be one.
+  const plans = element('span')
+  plans.dataset.planOf = ''
+  function planned() {
+    const page = shown?.page
+    if (plans.dataset.planOf !== (page ?? '')) plans.replaceChildren()
+    plans.dataset.planOf = page ?? ''
+    if (page) void voyages.planOf(page).catch((): string[] => []).then((slugs) => {
+      if (shown?.page !== page) return
+      const found = voyages.list().filter((v) => slugs.includes(v.slug) && v.title !== back?.label)
+      if (found.map((v) => v.slug + v.title).join() === [...plans.children].map((b) => (b as HTMLElement).dataset.voyage).join()) return
+      plans.replaceChildren(...found.map((v) => {
+        const b = button('Plan for ' + v.title, () => voyages.open(v.slug))
+        b.dataset.voyage = v.slug + v.title
+        return b
+      }))
+    })
+  }
   function drawPage(w: Writing, focus: boolean) {
     const compared = !!w.conflict && !!w.comparing
     if (compared && steps) w.left = { place: steps.where(), blocks: w.doc.blocks, scroll: main.scrollTop }
@@ -802,7 +820,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     const state = element('div')
     state.dataset.pageState = ''
     state.append(status, does)
-    bar.append(leave, away)
+    bar.append(leave, away, plans)
+    planned()
     if (compared) bar.append(state)
     // More presses where the button was leave focus on the answer.
     for (const el of [bar, state]) el.addEventListener('mousedown', (e) => { if (ask.isConnected && !(e.target as Element).closest('button')) e.preventDefault() })
@@ -1374,7 +1393,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   window.addEventListener('blur', () => { if (shown && timer) void now(shown) })
   window.addEventListener('focus', () => void (!pane.hidden && !shown ? refresh() : look()))
   return {
-    create, openPage, openDraft, undo, changed, refresh,
+    create, openPage, openDraft, undo, changed, refresh, planned,
     // The Page on screen, and every one whose words aren't all saved.
     at: () => shown && { id: shown.id, page: shown.page }, held: unsaved,
     // The Page shown. `save` is for the press of Send beside it.

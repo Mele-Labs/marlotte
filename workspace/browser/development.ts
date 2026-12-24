@@ -1365,7 +1365,7 @@ async function start() {
   const store = host?.journal && host.pages ? pageStore(host.pages) : undefined
   journey = attachJourney(root, canLeave, store)
   crew = attachCrew(root, canLeave)
-  if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug) }, async () => {
+  if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug), planOf: async (page) => await host.planOf?.(page) ?? [] }, async () => {
     root.querySelector<HTMLElement>('#destinations')!.hidden = true
     root.querySelector('.ship')!.setAttribute('aria-expanded', 'false')
     if (!(await canLeave())) return false
@@ -1600,6 +1600,8 @@ type Port = {
   choose?(slug: string): Promise<boolean>
   // Every Voyage's records, for Search.
   records?(): Promise<ShipRecords>
+  // The Voyages whose plan names a Page.
+  planOf?(page: string): Promise<string[]>
   pages?: PagesPort
   // 'too-long' when the owner's words don't fit one record; nothing was sent.
   answer?(request: Record<string, string | number | null>): Promise<boolean | 'too-long'>
@@ -2235,9 +2237,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     }
     // A link in a crew member's message to something in Marlotte (components/markdown.ts). It moves only
     // when pressed, and what the owner was typing stays where it was.
-    const openLinked = async (address: string, from?: string) => {
+    const openLinked = async (address: string, from?: string, here?: { slug: string; title: string }) => {
       const [, kind, id, entry] = /^marlotte:(\w+)\/([^/]+)(?:\/(.+))?$/.exec(address) ?? []
-      if (kind === 'page' && pages) return void pages.openPage(id, from ? { label: 'Back to conversation', run: () => void crew?.start(from) } : undefined)
+      if (kind === 'page' && pages) return void pages.openPage(id, from ? { label: 'Back to conversation', run: () => void crew?.start(from) } : here && { label: here.title, run: () => void toVoyage(here.slug) })
       const listed = () => lastView?.state === 'ready' ? lastView.voyages ?? [] : []
       const known = () => kind === 'mission' ? grouped(listed()).missions.has(id)
         : listed().some(v => v.slug === id) && (!entry || shownSlug() !== id || lastView?.state === 'ready' && (inQuiz(lastView, entry) || lastView.decisions.some(d => d.entry === entry)))
@@ -2258,7 +2260,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // Before the conversation, which keeps its own presses to itself.
     root.addEventListener('click', event => {
       const link = (event.target as Element).closest<HTMLElement>('button[data-in-app]')
-      if (link) void openLinked(link.dataset.inApp!, link.closest<HTMLElement>('[data-own]')?.dataset.own)
+      if (link) void openLinked(link.dataset.inApp!, link.closest<HTMLElement>('[data-own]')?.dataset.own, link.closest('.journey') && lastView?.state === 'ready' ? shipVoyages().find(v => v.slug === shownSlug()) : undefined)
     }, true)
     shipVoyages = () => (lastView?.state === 'ready' ? lastView.voyages ?? [] : []).map(v => ({ slug: v.slug, title: v.displayTitle?.trim() || v.title }))
     toVoyage = slug => {
@@ -3131,7 +3133,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const mark = same && same.read.mark >= 0 && !pane.hidden ? group?.querySelectorAll<HTMLElement>(readingMarks)[same.read.mark] : undefined
       if (mark?.getClientRects().length) main.scrollTop += mark.getBoundingClientRect().top - main.getBoundingClientRect().top - same!.read.offset
     }
-    const unsubscribe = port.changed(() => void observe())
+    const unsubscribe = port.changed(() => { void observe(); pages?.planned() })
     window.addEventListener('pagehide', unsubscribe, { once: true })
     void observe()
     unsaved = () => say('Marlotte couldn’t save your unsent words on this Mac. Copy them before you close it.', { failed: true })

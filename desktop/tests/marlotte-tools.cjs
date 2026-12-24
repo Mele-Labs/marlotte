@@ -209,6 +209,40 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.deepEqual([merged.title, merged.saved_by, merged.paragraphs.map(p => p.text)], ['Wording', 'agent:first-mate@marlotte', ['## Draft', 'See you tomorrow.', '- Bring a mat']])
   assert.equal((await fm.use('page_read', { page, revision: 1 })).title, 'Reminder wording')
   await fm.refused('page_read', { page: 'pg_nowhere' }, /./)
+
+  // The plan and its Page lead to each other, by the plan's own record, whatever the plan becomes.
+  await fm.refused('voyage_plan', { voyage }, /steps, page or both/)
+  await fm.refused('voyage_plan', { voyage, page: 'pg_nowhere' }, /./)
+  const before = (await fm.use('voyage_read', { voyage })).plan
+  assert.equal(before.page, undefined)
+  const linked = await fm.use('voyage_plan', { voyage, page })
+  assert.deepEqual([linked.page, linked.steps], [page, before.steps])
+  await fm.use('voyage_step', { voyage, step: 's3', state: 'running' })
+  await fm.use('voyage_plan', { voyage, steps: [...before.steps.map(({ status: _, ...s }) => s), { title: 'Tell the teachers' }] })
+  assert.equal((await fm.use('voyage_read', { voyage })).plan.page, page)
+  assert.deepEqual((await entries(voyage)).findLast(x => x.kind === 'plan').refs, [{ kind: 'url', id: 'marlotte:page/' + page }])
+  await me.until(`document.querySelector('.journey [data-in-app="marlotte:page/${page}"]')`, 'the plan’s link')
+  await me.shot('6-plan-with-page')
+  await me.click(`.journey [data-in-app="marlotte:page/${page}"]`)
+  await me.until(`document.querySelector('.pages [aria-label="Page title"]')?.value === 'Wording'`, 'the plan’s Page')
+  await wait(300)
+  assert.equal(await me.evaluate(`document.querySelector('.pages [data-back]').innerText.trim()`), 'Remind students before class')
+  assert.equal(await me.evaluate(`document.querySelectorAll('.pages [data-plan-of] button').length`), 0) // the way back is already that
+  await me.click('.pages [data-back]')
+  await me.says('Choose how reminders arrive')
+  // From the list, the Page names the Voyage.
+  await me.click('[data-ship-pages]')
+  await me.click(`.pages [data-page="${page}"]`)
+  await me.until(`document.querySelector('.pages [data-plan-of] button')?.innerText === 'Plan for Remind students before class'`, 'the way to its Voyage')
+  await wait(300)
+  await me.shot('7-page-of-plan')
+  // Another Page takes its place while it is open, and the way to the Voyage goes with it.
+  const { page: other } = await fm.use('page_make', { title: 'A second plan', paragraphs: ['Later.'] })
+  await fm.use('voyage_plan', { voyage, page: other })
+  await me.until(`!document.querySelector('.pages [data-plan-of] button')`, 'the old Page to let go')
+  await fm.use('voyage_plan', { voyage, page })
+  await me.click('.pages [data-plan-of] button')
+  await me.says('Choose how reminders arrive')
   await fm.refused('page_save', { page, revision: '3', paragraphs: [] }, /revision must be integer/)
 
   // Reports: this Ship's and those that name none, answered in one thread the app reads.
