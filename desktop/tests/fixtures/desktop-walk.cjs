@@ -74,6 +74,7 @@ module.exports = ({ electron, fleetd, base, shots, env, home }) => {
       async write(selector, words) { await until(seen(selector), selector); await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`); await run('type', words) },
       shot: async name => { if (shots) await run('shot', path.join(shots, name + '.png')) },
       // The app gone in the middle of whatever it was doing.
+      open: () => child.exitCode === null && child.signalCode === null,
       async crash() { child.kill('SIGKILL'); await gone(child) },
       async quit() {
         asked.set(++last, { resolve() {}, reject() {} })

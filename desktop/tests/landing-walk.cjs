@@ -17,6 +17,8 @@ let me
 
 const opened = async () => { me = await open('own'); await me.run('size', [1280, 900]) }
 const home_ = async () => { await me.evaluate(`document.querySelector('nav [data-place=home]').click()`); await me.until(`document.querySelector('[data-home-ask]')?.getClientRects().length`, 'Home') }
+// Home shows the first three. The rest are one press away, as for the owner.
+const homeAll = async () => { await home_(); if (await me.evaluate(`!!document.querySelector('[data-home-needs] [data-needs-all]')?.checkVisibility()`)) await me.click('[data-home-needs] [data-needs-all]') }
 const tab = async view => {
   await home_()
   const at = `[...document.querySelectorAll('[role=treeitem][data-slug="${V}"], [data-journey-row]')].find(x => x.getClientRects().length)`
@@ -43,7 +45,7 @@ const NAME = `(b => (b.getAttribute('aria-label') || b.innerText).trim().replace
 const stub = () => me.evaluate(`document.execCommand = () => { window.copied = document.activeElement.value; return true }, 1`)
 // What went wrong. The walk goes on to the parts after it, so that one run shows it all.
 const wrong = []
-const part = async (name, go) => { try { await go() } catch (error) { wrong.push(name + ': ' + error.message.slice(0, 1200)); console.log('# went wrong in ' + name + ': ' + error.stack.slice(0, 2500)); await me.shot('failed-' + name).catch(() => {}) } }
+const part = async (name, go) => { try { await go() } catch (error) { wrong.push(name + ': ' + error.message.slice(0, 1200)); console.log('# went wrong in ' + name + ': ' + error.stack.slice(0, 2500)); if (me.open()) await me.shot('failed-' + name).catch(() => {}); await me.crash(); await opened() } }
 async function pressAll(where, go, but = 'x-none') {
   await go(); await wait(600); await stub()
   const listed = `${LISTED}.filter(b => !b.matches(${JSON.stringify(but)}))`, names = await me.evaluate(`${listed}.map(${NAME})`), dead = []
@@ -94,10 +96,10 @@ async function waiting() {
   fs.writeFileSync(path.join(work, 'notes.txt'), 'one\n8:30\nthree\n')
   await accept('s1'); await tab('overview')
   await needs(`“${TITLES[0]}” isn’t in the project yet`); await needs('The project has changes that aren’t committed. Commit them first.')
-  await both('1-waiting'); await home_(); await both('1-home'); await tab('plan')
+  await both('1-waiting'); await home_(); await both('1-home'); await homeAll(); await both('1-home-all'); await tab('plan')
   for (const [w, h] of [[1440, 900], [390, 844]]) { await me.run('size', [w, h]); await wait(300); await both('1-plan-' + w) }
   await me.run('size', [1280, 900]); assert.ok(!there('s1'))
-  git('commit', '-qam', 'Mine'); await home_(); await me.click('[data-home-needs] [data-quiz-press=bring]'); await isIn('s1')
+  git('commit', '-qam', 'Mine'); await homeAll(); await me.click('[data-home-needs] [data-quiz-press=bring]'); await isIn('s1')
 }
 // Git runs a program of the owner's to write this one, so Marlotte leaves it to them. The command it gives does it.
 async function byCommand() {
@@ -106,9 +108,9 @@ async function byCommand() {
   await accept('s2'); await tab('overview'); await needs('Merging s2.txt would run a program from your project, so Marlotte leaves it to you.')
   await both('3-command'); assert.ok(!there('s2'))
   // Copy works from Home too. What it copies stays in the test, off the clipboard of whoever's Mac this is.
-  await home_(); await stub()
+  await homeAll(); await stub()
   await me.click('[data-home-needs] [data-copy-command]'); await me.until(`window.copied?.startsWith('git merge --no-ff ')`, 'the command to be copied')
-  await pressAll('Home, one to merge', home_, '[data-quiz-press=leave]')
+  await pressAll('Home, one to merge', homeAll, '[data-quiz-press=leave]')
   // Where each leads, scrolled clear of the message box, which lies over the end of Home.
   const bare = async id => assert.equal(await me.evaluate(`(() => { const b = document.getElementById('${id}'); b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return b.contains(top) ? '' : top?.outerHTML.slice(0, 200) ?? 'nothing there' })()`), '')
   await home_(); await bare('home-new-voyage'); await me.click('#home-new-voyage'); await me.until(`document.activeElement.matches('textarea[data-crew-composer]') && document.activeElement.value.startsWith('New Voyage')`, 'First mate’s box to begin a Voyage')
@@ -136,7 +138,7 @@ async function half() {
 }
 async function leftOut() {
   fs.writeFileSync(path.join(work, 'notes.txt'), 'one\n9:15\nthree\n')
-  await accept('s4'); await tab('overview'); await pressAll('Home, one held up', home_, '[data-quiz-press=leave]')
+  await accept('s4'); await tab('overview'); await pressAll('Home, one held up', homeAll, '[data-quiz-press=leave]')
   await tab('overview'); await me.click('[data-needs] [data-quiz-press=leave]')
   await tab('plan'); await row('s4', 'You said to leave this out.', 'Put it in'); await both('5-left-out')
   git('commit', '-qam', 'Mine again'); await wait(6000); assert.ok(!there('s4'), 'it stays out')
@@ -156,7 +158,7 @@ async function takenOut() {
 }
 // All five are accepted, so this is the Voyage once its work is finished.
 async function finished() {
-  await pressAll('Home, all accepted', home_)
+  await pressAll('Home, all accepted', homeAll)
   for (const view of ['overview', 'plan', 'results']) await pressAll('Finished, ' + view, () => tab(view))
   await pressAll('An accepted result', async () => { await tab('plan'); await me.click('button[data-open-step=s1]') })
 }

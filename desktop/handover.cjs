@@ -184,7 +184,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
       return asks.filter((x, i) => (x.ask !== 'ready' || i === asks.findIndex(y => y.ask === 'ready')) && (!SHUT.includes(x.hand.why) || x.ask !== 'apart' || i === asks.findIndex(y => y.ask === 'apart' && y.hand.why === x.hand.why))).map(({ s, ask, hand }) =>
         called({ role: ['cannot', 'no-mate', 'nobody', 'unheard', 'still', 'apart', 'clash'].includes(ask) || !s.role ? MATE : s.role, kind: ask, of: s.role || MATE, voyage: v.slug, step: s.step.id, title: line(s.step.title),
           ...(s.step.status === 'failed' ? { failed: true } : {}), ...(s.bare ? { bare: true } : {}), ...(PRESS[ask] && (ask !== 'apart' || hand.bring) ? { press: PRESS[ask], on: hand.start ?? hand.bring ?? key(v, s) } : {}), ...(ask === 'apart' ? { apart: hand } : {}),
-          message: key(v, s), at: (s.accepted ? when(s.word) : turn(v, s)) || undefined, ...(hand.cut ? { cut: true } : {}), ...(crew.member(s.role)?.working() ? { busy: true } : {}) }))
+          ...(s.from ? { message: key(v, s) } : {}), at: (s.accepted ? when(s.word) : turn(v, s)) || undefined, ...(hand.cut ? { cut: true } : {}), ...(crew.member(s.role)?.working() ? { busy: true } : {}) }))
     }), half = list.some(a => ['half', 'copied'].includes(a.apart?.why)) ? undefined : landing.loose()
     return half ? [...list, called({ role: MATE, kind: 'apart', of: MATE, ...half })] : list
   }

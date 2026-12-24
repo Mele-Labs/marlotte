@@ -90,12 +90,14 @@ function world({ steps = [ONE], project } = {}) {
   return w
 }
 // Every step that stands still until the owner acts is in the one list of what needs them, with that step's own buttons.
-const STILL = ['ready', 'halted', 'stopped', 'not-sent', 'no-start', 'unsure', 'cannot', 'no-mate', 'nobody', 'unheard', 'still', 'apart', 'clash']
+const STILL = ['ready', 'halted', 'stopped', 'not-sent', 'no-start', 'unsure', 'cannot', 'no-mate', 'nobody', 'unheard', 'still', 'apart']
 function listed(w) {
   const asking = w.h.asking(), row = slug => ({ slug, title: slug, status: 'open' }), rows = Object.keys(w.all).filter(s => w.planOf(s)).map(row)
   if (!rows.length) return
   const { needs } = today({ journal: () => ({ state: 'ready', voyage: rows[0], voyages: rows, steps: [], decisions: [], asking }) })(), of = slug => needs.filter(n => n.voyage === slug && n.ask)
   assert.equal(new Set(needs.map(n => n.id)).size, needs.length, 'one row for each')
+  // A clash is First mate's to settle at first, so its state alone doesn't say that it waits for the owner. Whatever is asked is in the list.
+  for (const a of asking) assert.ok(of(a.voyage).some(n => n.ask.kind === a.kind && n.ask.step === a.step), `what is asked about “${a.title}” (${a.kind}) isn’t in the list`)
   for (const { slug } of rows.filter(r => !w.gone.has(r.slug))) for (const s of w.planOf(slug).body.steps) {
     const h = w.hand(s.id, slug)?.hand
     if (!STILL.includes(h?.state)) continue

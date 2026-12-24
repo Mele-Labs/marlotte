@@ -139,7 +139,7 @@ const standIn = ({ models }) => {
       check(`and what always allowing covers, its rule and how long, ${s.at}`, /^Any command that starts with npm test, for Claude Code in this Ship’s folder\. Saved as Bash\(npm test \*\) in \.claude\/settings\.local\.json\.$/.test((await s.box.locator('[data-own-keeps]').innerText()).trim()) && !await s.seen('[data-own-keeps] li') && await s.box.locator('[data-own-ask]').evaluate(a => [...a.querySelectorAll('[data-own-answers] button, [data-own-keeps] *')].every(b => b.scrollWidth <= b.clientWidth + 1 || getComputedStyle(b).display === 'inline')), await s.box.locator('[data-own-keeps]').innerText())
       await s.ripe(); await s.shot('permission'); await s.sound()
       await s.page.evaluate(() => { window.__press.refuse = 'state' })
-      await s.box.locator('[data-own-act=allow]').click(); await s.rest()
+      await s.box.locator('[data-own-act=allow]').click(); await s.ripe()
       check(`an answer that didn't go can be pressed again, ${s.at}`, await s.box.locator('[data-own-act=allow]').isEnabled() && /no longer waiting/.test(await s.box.innerText()))
       await s.page.evaluate(() => { window.__press.refuse = undefined })
       await s.box.locator('[data-own-words]').fill('Only the two harbors'); await s.page.keyboard.press('Enter'); await s.rest()
