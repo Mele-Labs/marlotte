@@ -2,6 +2,12 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const start = performance.now()
+// First, and on source either way: a name that nothing defines fails here and not in a test an hour later.
+const lost = require('./undefined-names.cjs').undefinedNames()
+if (lost.failed || lost.names.length) {
+  console.error(lost.failed ? 'Undefined names: could not check. ' + lost.failed : lost.names.join('\n'))
+  process.exitCode = 1
+}
 const compiled = process.argv[2]
 const root = path.resolve(__dirname, '..')
 if (!compiled) require('node:module').registerHooks({
