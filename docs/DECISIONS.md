@@ -514,4 +514,10 @@ Nick: "There needs to be a more efficient way in Marlotte to playback. [...] you
 - Known before this, and not enough: "While you were away" in the approved notifications design, news in words that isn't built yet, and "Since you looked" on Home, which waits for A-011.
 - First mate's reading: it is designed on top of crew showing their work, so what was shown is gathered from the same record, for any agent. It comes after the version being finished.
 
+**The next step after looking back: what was shown, tied to what it is about.** Nick, the same day: "I really can't emphasize enough the next evolution of that is being able to organize those assets to decisions, [requirements] and the areas. Being able to organize all of that data and sift through what is stale, what is relevant and related to something's not only huge for me but for agents. We talked about blocks and how if we can build the UI around blocks that contain everything you might need, you can even have it link to assets and external sources."
+
+- Direction: what is shown, decisions, requirements, areas, Pages, steps, pull requests and outside sources are tied to each other. Nick and any agent can ask of one thing what relates to it, what still holds and what is stale.
+- Blocks are how a person and an agent meet it: a block carries what it needs, with links to what was shown and to outside sources. This joins the idea of a UI system of whole blocks, and recipes, which are recorded above.
+- First mate's reading: areas, decisions, databases, recipes and Page blocks each have links and a word for stale of their own today. One design for all of them comes before any of their storage is built, so links are stored once. A storage change still needs Nick's yes.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
