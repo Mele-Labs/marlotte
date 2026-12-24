@@ -16,6 +16,35 @@ const states = { 'not run': undefined, running: run({ running: true, output: out
 // What the place decides is left out: its width, and where the block stands.
 const LOOKS = ['display', 'visibility', 'gap', 'flexGrow', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'marginTop', 'marginBottom', 'borderTopWidth', 'borderLeftWidth', 'borderTopColor', 'borderTopLeftRadius', 'backgroundColor', 'color', 'fontFamily', 'fontSize', 'fontWeight', 'whiteSpace', 'overflowWrap', 'overflowY', 'minHeight', 'maxHeight', 'cursor', 'textAlign']
 
+// Run takes a press only once it has stood where it is for a moment, and one held key is one press.
+async function stands(browser) {
+  for (const width of [1440, 390]) {
+    const item = (id, text, more) => ({ id, at, rev: 1, kind: 'role', text, ...more }), block = '```sh\n' + command + '\n```'
+    const { page, context } = await open(browser, { width, theme: 'midnight', crew: { state: 'ready', roles: [{ name: 'first-mate', title: 'First mate', status: 'idle', own: true, running: true, thread: [] }] }, own: [item('i0', 'Ready.'), item('i1', block, { commands: [command] })] })
+    if (width < 768) await page.locator('[data-rail-toggle]').click()
+    await page.locator('nav').getByText('First mate').first().click()
+    const button = page.locator('[data-own] [data-own-act=run]').first(); await button.waitFor(); await page.waitForTimeout(800)
+    const plays = () => page.evaluate(() => window.__press.own.filter(x => x.action === 'run').length), top = async () => (await button.boundingBox()).y
+    const press = async () => { const b = await button.boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await page.waitForTimeout(50) }
+    const was = await top()
+    const more = [{ ...item('i0', 'Ready.\n\n' + 'More to say.\n\n'.repeat(3)), rev: 2 }, item('i1', block, { commands: [command] })]
+    await page.evaluate(all => window.__press.say(all), more)
+    await page.waitForFunction(was => Math.abs(document.querySelector('[data-own] [data-own-act=run]').getBoundingClientRect().y - was) > 8, was)
+    await press(); const slid = await plays()
+    await page.waitForTimeout(800); await press(); const stood = await plays()
+    check(`${width}: Run that slid under the pointer waits a moment, then runs once`, slid === 0 && stood === 1, { slid, stood })
+    await button.focus(); await page.waitForTimeout(800)
+    await page.keyboard.down('Enter'); await page.waitForTimeout(50); const first = await plays()
+    // It ends at once, and the key is still down.
+    await page.evaluate(all => window.__press.say(all), [...more, { id: 'r1', at, rev: 3, kind: 'run', of: 'i1', block: 0, folder: '/example/harbor', command, output: 'Merged.', code: 0, ms: 20 }])
+    await page.locator('[data-own-run][data-state=done]').waitFor(); await page.waitForTimeout(800)
+    for (let n = 0; n < 5; n++) await page.keyboard.down('Enter')
+    await page.keyboard.up('Enter'); await page.waitForTimeout(50); const held = await plays()
+    check(`${width}: Return held down on Run is one run, however soon it ends`, first === 2 && held === 2, { first, held })
+    await context.close()
+  }
+}
+
 ;(async () => {
   // The block's own two files, and what they need, with nothing of the conversation.
   const built = fs.mkdtempSync(path.join(os.tmpdir(), 'command-press-'))
@@ -92,31 +121,7 @@ const LOOKS = ['display', 'visibility', 'gap', 'flexGrow', 'paddingTop', 'paddin
       check(`${width}: a press at the same point is Copy before and after the message ends`, before === 'copy' && alone && after === 'copy' && !sent.length, { before, alone, after, sent })
       await context.close()
     }
-    // Run takes a press only once it has stood where it is for a moment, and one held key is one press.
-    for (const width of [1440, 390]) {
-      const item = (id, text, more) => ({ id, at, rev: 1, kind: 'role', text, ...more }), block = '```sh\n' + command + '\n```'
-      const { page, context } = await open(browser, { width, theme: 'midnight', crew: { state: 'ready', roles: [{ name: 'first-mate', title: 'First mate', status: 'idle', own: true, running: true, thread: [] }] }, own: [item('i0', 'Ready.'), item('i1', block, { commands: [command] })] })
-      if (width < 768) await page.locator('[data-rail-toggle]').click()
-      await page.locator('nav').getByText('First mate').first().click()
-      const button = page.locator('[data-own] [data-own-act=run]').first(); await button.waitFor(); await page.waitForTimeout(800)
-      const plays = () => page.evaluate(() => window.__press.own.filter(x => x.action === 'run').length), top = async () => (await button.boundingBox()).y
-      const press = async () => { const b = await button.boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await page.waitForTimeout(50) }
-      const was = await top()
-      await page.evaluate(i => window.__press.say([i]), { ...item('i0', 'Ready.\n\n' + 'More to say.\n\n'.repeat(3)), rev: 2 })
-      await page.waitForFunction(was => Math.abs(document.querySelector('[data-own] [data-own-act=run]').getBoundingClientRect().y - was) > 8, was)
-      await press(); const slid = await plays()
-      await page.waitForTimeout(800); await press(); const stood = await plays()
-      check(`${width}: Run that slid under the pointer waits a moment, then runs once`, slid === 0 && stood === 1, { slid, stood })
-      await button.focus(); await page.waitForTimeout(800)
-      await page.keyboard.down('Enter'); await page.waitForTimeout(50); const first = await plays()
-      // It ends at once, and the key is still down.
-      await page.evaluate(({ at, command }) => window.__press.say([{ id: 'r1', at, rev: 3, kind: 'run', of: 'i1', block: 0, folder: '/example/harbor', command, output: 'Merged.', code: 0, ms: 20 }]), { at, command })
-      await page.locator('[data-own-run][data-state=done]').waitFor(); await page.waitForTimeout(800)
-      for (let n = 0; n < 5; n++) await page.keyboard.down('Enter')
-      await page.keyboard.up('Enter'); await page.waitForTimeout(50); const held = await plays()
-      check(`${width}: Return held down on Run is one run, however soon it ends`, first === 2 && held === 2, { first, held })
-      await context.close()
-    }
+    await stands(browser)
   } catch (error) { failed++; console.log('FAIL could not go on: ' + error.stack.split('\n').slice(0, 4).join(' ')) }
   await browser.close()
   process.exit(failed ? 1 : 0)
