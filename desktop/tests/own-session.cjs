@@ -1601,7 +1601,7 @@ test('a change cut short after its message was stopped is said on a line of its 
   await me.s.close(); e.lose()
   const back = await session('closing-stopped', project, tools)
   await back.act('open'); await back.read()
-  assert.deepEqual(back.order().filter(i => i.kind === 'you').map(i => [i.unanswered, i.half]), [[undefined, undefined], ['no', undefined]])
+  assert.deepEqual(back.order().filter(i => i.kind === 'you').map(i => [i.unanswered, i.half]), [['stopped', undefined], ['no', undefined]])
   assert.deepEqual(back.order().filter(i => i.event === 'unfinished').map(i => i.text), ['Reminders'])
   await back.s.close()
 })
