@@ -176,10 +176,12 @@ async function withdrawn({ me, say, idle, page, box, act }) {
   await me.evaluate(`{ const it = document.querySelector('${box}'); it.value = ''; it.dispatchEvent(new Event('input', { bubbles: true })) }`)
   // A Return is his again once the moment is over.
   await wait(700)
-  // Said before it went, they answer the request, and the file isn't changed.
+  // Said before it went, they answer the request, and the file isn't changed. One that has only just appeared takes no
+  // Return either.
   await say('change notes')
   await me.click(words)
   await me.run('type', 'Because')
+  await wait(700)
   await me.run('key', ['Return'])
   await me.until(`document.querySelector('[data-own-ask]').hidden`, 'his answer')
   assert.equal((await idle()).items.findLast(i => i.ask).ask.state, 'denied')
