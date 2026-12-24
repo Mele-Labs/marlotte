@@ -114,6 +114,7 @@ For engineering and design agents alike. The standard is the owner's [editorial 
 | Every path in the source map exists, and every contract is listed in it | `scripts/check-guidance` |
 | An accepted amendment names its authorization, the files it changes point to it, and the conflicts it closes are no longer open | `scripts/check-guidance` |
 | Engine crates link no UI toolkit; the app never links `marlotte-engine` or `marlotte-engined`; the app adds no store of its own beside the Engine | `scripts/check-engine-deps`, in CI. It reads declared dependencies only; its header lists what it cannot see |
+| Nothing new passes 500 lines a file or 100 a function, and what is already over may not pass its cap | `scripts/check-limits`, a step of [landing](docs/development.md#landing-in-main) that nothing forces, and in CI. [limits.json](limits.json) holds the limits and caps |
 | One heavy command at a time on this Mac | `scripts/heavy`, a lock shared by every worktree. Advisory |
 | CI runs every crate behind `cfg(crew_messaging)` or `cfg(voyage_offline)` with that flag | `scripts/check-guidance` |
 | Guidance changes build and publish nothing | The path filter in `ci.yml` and `nightly.yml` |

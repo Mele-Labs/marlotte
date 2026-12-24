@@ -41,5 +41,5 @@ function session(root, role = 'first-mate') {
   fs.writeFileSync(file, talk.join(''))
   return { hostDir, homes: [root], file }
 }
-const engine = { entries: async () => ({ state: 'ok', entries, partial: false }), status: async () => ({ state: 'ok', status }) }
+const engine = { entries: async voyage => ({ state: 'ok', entries: voyage === 'build' ? entries : [], partial: false }), status: async () => ({ state: 'ok', status }) }
 module.exports = { entries, engine, session, uses, gives, says, line, id, SESSION }

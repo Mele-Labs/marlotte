@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Prints the length of every file or every function under the current folder, one JSON object a line.
+
+    scripts/measure-size files
+    scripts/measure-size functions
+
+Files are read in any language. Functions are found by Lizard (https://github.com/terryyin/lizard, MIT), which reads
+about 25 languages, Rust, TypeScript, JavaScript and Python among them. A script with no extension is
+read by the language its first line names. A file in a language Lizard doesn't know has no functions here.
+Anything Lizard says it can't read is a failure. Its markers for skipping code, .gitignore and its habit of
+skipping a second copy of a file have no effect.
+
+On this repository on 24 Dec 2026 it gave 227 of the 228 functions over 100 lines the same length as exact
+parsers did. It misses catalogue_lists_every_operation_with_schemas in crates/marlotte-engine/tests/engine.rs.
+
+Needs Lizard at the version in scripts/lizard.txt, since another can count differently. Without it this fails.
+
+    uv tool install "$(cat scripts/lizard.txt)"
+"""
+import csv
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+NEEDS = pathlib.Path(__file__).with_name("lizard.txt")
+SCRIPTS = {"python": ".py", "node": ".js", "ruby": ".rb", "perl": ".pl", "lua": ".lua", "php": ".php"}
+# What Lizard 1.26.2 reads. It would take any other file for C.
+READS = set("""r c cbl cc cjs cob cobol cpp cs cxx dart erl es escript f f03 f08 f70 f90 f95 feature for fpp fs fsx ftn gd go gradle
+    groovy gsh gvy gy h hh hpp hrl java js jsx kt kts lua m mjs ml mm pck php pkb pks pl plb pls pm py rb rs scala sol sql st svelte
+    swift ts tsx ttcn ttcnpp twig vue zig""".split())
+SAME_AS = {".mts": ".ts", ".cts": ".ts"}
+# The words that make Lizard skip a function or the rest of a file, and words of the same length that don't.
+MARKERS = {b"#lizard " + b"forgive": b"#lizard-forgive", b"GENERATED " + b"CODE": b"GENERATED-CODE"}
+
+
+def every_file():
+    for folder, _, names in os.walk("."):
+        for name in names:
+            yield os.path.relpath(os.path.join(folder, name))
+
+
+def files():
+    for name in every_file():
+        data = pathlib.Path(name).read_bytes()
+        if b"\0" not in data[:8192]:
+            yield {"file": name, "value": data.count(b"\n") + (not data.endswith(b"\n") and data != b"")}
+
+
+def program():
+    needs = NEEDS.read_text().strip()
+    install = f"Install it with: uv tool install {needs}"
+    found = os.environ.get("LIZARD") or shutil.which("lizard") or shutil.which("lizard", path=os.path.expanduser("~/.local/bin"))
+    if not found:
+        sys.exit(f"Lizard is not installed. {install}")
+    version = subprocess.run([found, "--version"], capture_output=True, text=True).stdout.strip()
+    if f"lizard=={version}" != needs:
+        sys.exit(f"Lizard is {version or 'broken'}, and this needs {needs}. {install}")
+    return found
+
+
+def functions():
+    lizard = program()
+    with tempfile.TemporaryDirectory() as folder:
+        real = {}
+        for name in every_file():
+            data = pathlib.Path(name).read_bytes()
+            ending = os.path.splitext(name)[1].lower()
+            if not ending:
+                first = re.match(rb"#!.*?\b(python|node|ruby|perl|lua|php)", data)
+                ending = SCRIPTS[first[1].decode()] if first else ""
+            ending = SAME_AS.get(ending, ending)
+            if ending[1:] not in READS:
+                continue
+            # Each file is read through a copy, so its name and what else is in the folder can't make Lizard skip it.
+            for marker, plain in MARKERS.items():
+                data = data.replace(marker, plain)
+            copy = os.path.join(os.path.realpath(folder), str(len(real)) + ending)
+            pathlib.Path(copy).write_bytes(data)
+            real[copy] = name
+        listed = os.path.join(folder, "listed")
+        pathlib.Path(listed).write_text("\n".join(real))
+        run = subprocess.run([lizard, "--csv", "-t", "4", "-f", listed], capture_output=True, text=True) if real else None
+    # Lizard exits 1 for a function it finds too complex, which is not asked here.
+    if run and (run.returncode not in (0, 1) or run.stderr.strip()):
+        said = run.stderr.strip()[-500:]
+        for copy, name in real.items():
+            said = said.replace(copy, name)
+        sys.exit(f"Lizard failed: {said}")
+    for row in csv.reader(run.stdout.splitlines() if run else []):
+        name, start, end = row[6], int(row[9]), int(row[10])
+        yield {"file": real[name], "name": row[7], "line": start, "value": end - start + 1}
+
+
+def main():
+    kinds = {"files": files, "functions": functions}
+    if len(sys.argv) != 2 or sys.argv[1] not in kinds:
+        sys.exit("usage: scripts/measure-size files|functions")
+    for row in kinds[sys.argv[1]]():
+        print(json.dumps(row, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
