@@ -283,6 +283,11 @@ if (require.main !== module) return
       if (await page.locator('.journey [data-approve-see]').count()) { await page.locator('.journey [data-approve-see]').click(); await page.waitForTimeout(700) }
       check(at + 'before Approve no step says “Not started”', !/Not started/.test(await text(page.locator('.journey [data-plan]'))), await text(page.locator('.journey [data-plan]')))
 
+      const stood = () => page.evaluate(() => [Math.round(document.querySelector('main').scrollTop), Math.round(document.querySelector('.journey [data-approve-yes]').getBoundingClientRect().top)])
+      await page.locator('main').evaluate(x => { x.scrollTop = 0 }); await page.waitForTimeout(100); const still = await stood()
+      await page.evaluate(() => { document.activeElement.blur(); document.querySelector('.journey [data-approve-yes]').focus() }); await page.waitForTimeout(150)
+      check(at + 'going to Approve by the keyboard moves nothing', String(await stood()) === String(still), [still, await stood()])
+
       // What First mate hasn't read, or was stopped at, comes before Approve
       const ask = page.locator('.journey [data-approve]'), pressed = () => s.calls.filter(c => c[1]?.action === 'approve').length
       const other = s.add({ kind: 'you', text: 'What does it cost?' }); await s.mate('working')

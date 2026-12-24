@@ -2344,7 +2344,7 @@ test('First mate is told it hasn’t seen a message only of those it never had',
     await me.until('it to be read', () => waits(me).every(x => x.endsWith('read')))
     await killed(me)
     // It had the first with the second. Two more were said elsewhere since, and the last of them is what the owner says now.
-    await me.crew.engine.tell('first-mate', 'elsewhere', 'Three'); await me.crew.engine.tell('first-mate', 'elsewhere', 'Four'); await me.act('open')
+    await me.crew.engine.tell('first-mate', 'elsewhere', 'Three'); await me.crew.engine.tell('first-mate', 'elsewhere too', 'Four'); await me.act('open')
     assert.deepEqual(waits(me), ['One read', 'Two, stay busy no', 'Three waits', 'Four waits'])
     await me.act('repeat', { id: one(me, 'Two, stay busy') }); await me.idle()
     assert.equal(part(me.last(), 'before'), 'One\n\n[From Marlotte: this is the one the owner asks again.]\nTwo, stay busy\n\n[From Marlotte: you haven’t seen this one.]\nThree')
