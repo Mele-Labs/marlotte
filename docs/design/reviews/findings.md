@@ -439,3 +439,8 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-database-tasks-3 | Major | Ticking a line that was removed: a sort menu opens and nothing is said | open | design/databases | [Proposal](2026-12-23-database-tasks-proposal.md) |
 | UXR-20261223-database-tasks-4 | Major | The controls are too much for a list of to-dos | open | design/databases | [Proposal](2026-12-23-database-tasks-proposal.md) |
 | UXR-20261223-database-tasks-5 | Minor | That a task is his own note is only in the README | open | design/databases | [Proposal](2026-12-23-database-tasks-proposal.md) |
+| UXR-20261223-decisions-1 | Major | Voyage plan: a crew member's report is shown as "Kept" | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
+| UXR-20261223-decisions-2 | Major | Kept: the word covers more than its check does | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
+| UXR-20261223-decisions-3 | Major | Two that disagree: "This one holds" ends the other decision and doesn't say so | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
+| UXR-20261223-decisions-4 | Minor | After a change: the same difference is repeated on everything that uses it | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
+| UXR-20261223-decisions-5 | Minor | Keyboard: saving a rule loses the place | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
