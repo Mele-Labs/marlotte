@@ -1,5 +1,6 @@
 'use strict'
 // What the Engine is asked to keep of a conversation, and what each of its answers means.
+const engineRoles = require('./fakes/roles.cjs')
 const { test, after } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
 const { engine, parts, said, heard } = require('../own-engine.cjs')
@@ -71,11 +72,18 @@ test('First mate’s words go under its own binding', async () => {
   ]) { answers(reply, code); assert.equal((await e.answer('cl_1', 'th_1', 'id', 'Done')).state, state, JSON.stringify(reply)) }
 })
 
+test('a stand-in for the Engine can’t say of a role what the Engine doesn’t', () => {
+  const row = { ship: 'test', name: 'first-mate' }
+  assert.deepEqual(engineRoles.roles([row]), { roles: [{ role: { kind: 'role', id: 'cr_first-mate', title: 'first-mate' }, claims: [], ...row }] })
+  assert.throws(() => engineRoles.roles([{ ...row, rules: [] }]), /has no “rules”/)
+  assert.throws(() => engineRoles.roles([{ ...row, holder: { binding: 'bd_1' } }]), /always has “epoch”/)
+})
+
 test('only the binding that holds the role now counts as holding it', async () => {
-  const e = engine({ cli, home: base, native: {}, submit: fn => fn() }), row = { ship: 'test', name: 'first-mate' }
-  for (const [holder, state] of [[{ binding: 'bd_1' }, 'ok'], [{ binding: 'bd_2' }, 'ended'], [null, 'ended']]) {
-    answers({ ok: true, receipt: receipt('crew.roles'), result: { roles: [{ ...row, ship: 'other', holder: { binding: 'bd_1' } }, { ...row, holder }] } })
-    assert.equal((await e.holder('cl_1', 'test', 'first-mate')).state, state)
+  const e = engine({ cli, home: base, native: {}, submit: fn => fn() }), row = { ship: 'test', name: 'first-mate' }, held = { epoch: 1, provider: 'Anthropic', harness: 'Claude Code', label: 'Marlotte on this Mac', since: '2026-12-01T00:00:00Z' }
+  for (const [holder, state] of [[{ ...held, binding: 'bd_1' }, 'ok'], [{ ...held, binding: 'bd_2' }, 'ended'], [null, 'ended']]) {
+    answers({ ok: true, receipt: receipt('crew.roles'), result: engineRoles.roles([{ ...row, ship: 'other', holder: { ...held, binding: 'bd_1' } }, { ...row, holder }]) })
+    assert.deepEqual(await e.holder('cl_1', 'test', 'first-mate'), { state, ...(state === 'ok' ? { holder } : {}) })
   }
   // Released: the Engine refuses its token, which is an end to it and not a refusal of the question.
   answers(failed('forbidden', { reason: 'binding_ended' }), 1)

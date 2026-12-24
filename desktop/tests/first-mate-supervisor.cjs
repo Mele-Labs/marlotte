@@ -6,6 +6,7 @@
 // an Engine home, a synthetic HOME and a
 // stand-in for this Mac's own Engine home. No real CLI, provider or home.
 // verify() is a stub that answers with synthetic crew.roles replies.
+const engineRoles = require('./fakes/roles.cjs')
 const { test, before, after, afterEach } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -112,8 +113,8 @@ after(() => fs.rmSync(root, { recursive: true, force: true }))
 function bound({ binding = 'bd_fm1', epoch = 1, holder = binding, label = 'this host' } = {}) {
   return {
     ok: true,
-    result: { roles: [{ role: { kind: 'role', id: 'cr_fm', title: 'First mate' }, ship: SHIP, name: 'first-mate',
-      ...(holder ? { holder: { binding: holder, epoch, provider: 'p', harness: 'h', label, since: '2026-12-17T00:00:00Z' } } : {}), claims: [] }] },
+    result: engineRoles.roles([{ role: { kind: 'role', id: 'cr_fm', title: 'First mate' }, ship: SHIP, name: 'first-mate',
+      ...(holder ? { holder: { binding: holder, epoch, provider: 'p', harness: 'h', label, since: '2026-12-17T00:00:00Z' } } : {}), claims: [] }]),
     receipt: { id: 'rc_1', op: 'crew.roles', v: 1, caller: { kind: 'agent', id: 'first-mate', via: 'socket', binding, epoch },
       at: '2026-12-17T00:00:00Z', outcome: 'ok' },
   }

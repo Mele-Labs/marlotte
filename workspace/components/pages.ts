@@ -6,7 +6,7 @@ import { emptyPlace } from './life'
 // The Pages list, the words for where a Page stands, and two versions side by side.
 // Markup and copy only. A title or text is always escaped, never read as markup.
 export const newPageHTML = icon('plus') + '<span>New Page</span>'
-export const pagesRailHTML = icon('chev') + '<span>All Pages</span>'
+export const pagesRailHTML = icon('layers') + '<span>All Pages</span>'
 export const backHTML = (label: string) => icon('back') + '<span>' + e(label) + '</span>'
 const named = (title: string) => title.trim() || 'Untitled'
 

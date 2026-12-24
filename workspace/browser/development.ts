@@ -18,13 +18,14 @@ import { harborScene } from '../components/life'
 import { life } from './life'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
-import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView, type CrewItem, type CrewRole } from '../components/crew-conversation'
+import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewMembers, crewDoes, crewStanding, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewItem, type CrewRole, type CrewView } from '../components/crew-conversation'
 import { itemOf, type Talk } from '../components/discussion'
 import { evidenceView, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, inPlan, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { quizHTML, quizName, quizOpen, quizWaits, railQuiz } from '../components/quiz'
 import { attachQuiz } from './quiz'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
-import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
+import { attachCutNames } from './cut-names'
+import { attachRail, expand, railChartHTML, railKey, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
 import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
 import { accountHTML, buildHTML, buildRoute, type BuildJourney, holdText, journeyHTML, route, type Journey, unmatchedText } from '../components/journey'
 import type { WorkView } from '../application/assignment'
@@ -247,7 +248,7 @@ function focusEditor() {
   if (collapsed) collapsed.querySelector('summary')?.focus()
   else editor.focus()
 }
-const panel = settings(root, p, 'Marlotte Development', focusEditor)
+const panel = settings(root, p, focusEditor)
 let data: State, incoming: State | undefined, saving: Promise<void> | undefined
 let dirty = false,
   blocked = false,
@@ -1008,65 +1009,6 @@ function attachEdge(id: Side) {
   window.addEventListener('resize', () => paintEdge())
   paintEdge()
 }
-// A rail row's full title, on hover and on keyboard focus, when the rail cuts it off.
-// The row's accessible name already holds the whole title, so the tip is for the eye only.
-function attachRailTitles(tree: HTMLElement) {
-  const tip = document.createElement('div')
-  tip.dataset.railTip = ''
-  tip.setAttribute('aria-hidden', 'true')
-  tip.hidden = true
-  root.append(tip)
-  let timer = 0
-  const hide = () => {
-    clearTimeout(timer)
-    tip.hidden = true
-  }
-  const nav = root.querySelector<HTMLElement>('nav')!
-  const show = (row: HTMLElement) => {
-    clearTimeout(timer)
-    const title = railCut(row)
-    if (!title) return hide()
-    // The tip takes the title's own type and ink, so its text lands where the cut-off text was
-    // and reads as that row does, focused or not.
-    const type = getComputedStyle(title)
-    tip.style.font = type.font
-    tip.style.letterSpacing = type.letterSpacing
-    tip.style.color = type.color
-    tip.textContent = title.textContent
-    tip.hidden = false
-    const pad = getComputedStyle(tip), box = tip.getBoundingClientRect(), from = title.getBoundingClientRect()
-    const at = railTip(from, { left: 0, top: 0, width: box.width, height: box.height,
-      padLeft: parseFloat(pad.paddingLeft) + parseFloat(pad.borderLeftWidth), padTop: parseFloat(pad.paddingTop) + parseFloat(pad.borderTopWidth) },
-      { top: nav.getBoundingClientRect().top, right: window.innerWidth, bottom: window.innerHeight })
-    tip.style.left = at.left + 'px'
-    tip.style.top = at.top + 'px'
-  }
-  const rowOf = (t: EventTarget | null) => (t as Element | null)?.closest?.<HTMLElement>('[role=treeitem]') ?? undefined
-  // Hover waits a moment, as a native tooltip does; moving on to the next row while a tip shows does not.
-  let over: HTMLElement | undefined
-  tree.addEventListener('pointerover', ev => {
-    const row = rowOf(ev.target)
-    if (row === over) return
-    over = row
-    if (!row) return hide()
-    if (!tip.hidden) return show(row)
-    clearTimeout(timer)
-    timer = window.setTimeout(() => show(row), 500)
-  })
-  tree.addEventListener('pointerleave', () => {
-    over = undefined
-    hide()
-  })
-  tree.addEventListener('focusin', ev => {
-    const row = rowOf(ev.target)
-    if (row?.matches(':focus-visible')) show(row)
-  })
-  tree.addEventListener('focusout', hide)
-  tree.addEventListener('keydown', ev => { if (ev.key === 'Escape') hide() })
-  tree.addEventListener('click', hide)
-  root.querySelector('nav')!.addEventListener('scroll', hide)
-  window.addEventListener('blur', hide)
-}
 function paint() {
   document.documentElement.dataset.theme = String(p.get('theme'))
   document.documentElement.dataset.art = p.get('art') ? 'portraits' : 'initials'
@@ -1278,7 +1220,8 @@ function attachFinder(root: HTMLElement, host: Port, store: PageStore | undefine
       ...(store?.rows() ?? []).map((r): Item => ({ id: 'page ' + pageName(r), title: r.title, icon: 'page', page: r, at: r.at, run: () => openPage(r, 'page ' + pageName(r)) })),
       ...roles.map((r): Item => ({ id: 'crew ' + r.name, title: r.title, icon: 'conversation', also: 'conversation crew talk message', note: 'Conversation', run: go('crew ' + r.name, () => void startConversation(r.name)) })),
       { id: 'go home', title: 'Home', icon: 'home', run: press('nav [data-place=home]') },
-      ...(store ? [{ id: 'go pages', title: 'All Pages', icon: 'page' as const, run: press('nav [data-ship-pages]') }] : []),
+      ...(store ? [{ id: 'go pages', title: 'All Pages', icon: 'layers' as const, run: press('nav [data-ship-pages]') }] : []),
+      ...(root.querySelector('nav [data-crew-chart]:not([hidden])') ? [{ id: 'go chart', title: 'Org chart', icon: 'org' as const, also: 'crew roles who', run: press('nav [data-crew-chart]') }] : []),
     ]
   }
   function commands(): Item[] {
@@ -1415,7 +1358,7 @@ async function start() {
     const item = document.createElement('button')
     item.className = 'nav'
     item.setAttribute('role', 'menuitem')
-    item.innerHTML = row.innerHTML
+    item.innerHTML = row.innerHTML + (row.matches('button') ? `<span>${row.getAttribute('aria-label')}</span>` : '')
     menu.querySelector(`[data-link=${before}]`)!.before(item)
     mirrored.set(item, row)
   }
@@ -1507,7 +1450,7 @@ async function start() {
     port.beside.changed(shows)
     void port.beside.read().then(shows, () => {})
   }
-  attachRailTitles(tree)
+  attachCutNames(root)
   const toggleSidebar = () => {
     if (narrow.matches) return drawer(!root.hasAttribute('data-rail-open'))
     if (tree.closest('nav')!.contains(document.activeElement)) toggle.focus()
@@ -1520,7 +1463,7 @@ async function start() {
   scrim.onclick = () => drawer(false)
   narrow.addEventListener('change', () => drawer(false, false))
   // Closed before the pick is handled, so main is no longer inert when the page focuses its h1.
-  tree.addEventListener('click', ev => { const at = ev.target as Element; if (at.closest('[role=treeitem],[data-rail-add]') && !at.closest('[data-rail-fold]')) drawer(false, false) }, true)
+  tree.addEventListener('click', ev => { const at = ev.target as Element; if (at.closest('[role=treeitem],[data-rail-add],[data-crew-chart]') && !at.closest('[data-rail-fold]')) drawer(false, false) }, true)
   finder = host?.journal ? attachFinder(root, host, store, toggleSidebar, () => drawer(false, false)) : undefined
   root.addEventListener('click', ev => {
     const button = (ev.target as Element).closest<HTMLElement>('[data-new-voyage],[data-start-mate],[data-rail-add]')
@@ -2030,11 +1973,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     const above = !inside && parentMission?.title || ('crumb' in where ? where.crumb : undefined)
     crumb.toggleAttribute('data-mission-parent', !!parentMission && !inside)
     missionCrumb.hidden = missionGap.hidden = !inside
-    missionCrumb.textContent = missionCrumb.title = inside?.title ?? ''
+    missionCrumb.textContent = inside?.title ?? ''
     crumb.hidden = gap.hidden = !above
-    crumb.textContent = crumb.title = above ?? ''
+    crumb.textContent = above ?? ''
     path.textContent = where.current
-    path.title = where.current
     tabs.hidden = !port?.journal || place.view === 'mission'
     for (const el of root.querySelectorAll('[data-place],[data-link]'))
       el.removeAttribute('aria-current')
@@ -2863,7 +2805,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         archive.hidden = library.el.hidden
         finder?.changed()
         const shown = view?.state === 'ready' ? view.voyage.slug : ''
-        if (!pane.hidden) crumb.textContent = crumb.title = voyageTitle
+        if (!pane.hidden) crumb.textContent = voyageTitle
         menu.hidden = view?.state === 'empty'
         menu.querySelector('span')!.textContent = 'Voyage'
         paintRail(view, shown)
@@ -4088,18 +4030,10 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   empty.hidden = true
   tree.append(label, empty)
   const chart = port.structure ? crewChart(port.structure, () => view, name => void visit(name)) : undefined
-  if (chart) {
-    const entry = document.createElement('li')
-    entry.className = 'nav'
-    entry.setAttribute('role', 'treeitem')
-
-    entry.tabIndex = -1
-    entry.dataset.crewChart = ''
-    entry.hidden = true
-    entry.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M12 8v4H5v4m7-4h7v4"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/></svg><span>Org chart</span>'
-    entry.onclick = () => void visit('@chart')
-    label.after(entry)
-  }
+  // A small button in the heading, so it isn't taken for one of the crew.
+  if (chart) label.querySelector('[data-rail-add]')!.insertAdjacentHTML('beforebegin', railChartHTML)
+  const chartEntry = label.querySelector<HTMLElement>('[data-crew-chart]')
+  if (chartEntry) chartEntry.onclick = () => void visit('@chart')
   // Breadcrumb for role conversations.
   const where = document.createElement('span')
   where.dataset.crewCrumb = ''
@@ -4127,13 +4061,11 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     // Each of the crew has a row, so the old single place is only for words never sent from it.
     if (view.state !== 'loading' && journey?.finds) for (const place of root.querySelectorAll<HTMLElement>('nav [data-place=conversations],[data-link=conversations]')) place.hidden = !data.conversations.text.trim()
     label.querySelector<HTMLElement>('[data-rail-add]')!.hidden = !view.roles.length
-    const chartRow = tree.querySelector<HTMLElement>('[data-crew-chart]')
-    if (chartRow) chartRow.hidden = !view.roles.length
+    if (chartEntry) chartEntry.hidden = !view.roles.length
     const none = crewRailEmpty(view)
     empty.hidden = !none
     empty.textContent = none ?? ''
-    // A role nobody holds is no one to talk to. First mate and the one being read keep their rows.
-    const there = view.roles.filter(r => r.status !== 'nobody' || r.name === firstMate || (r.name === chosen && !pane.hidden))
+    const there = crewMembers(view, pane.hidden ? undefined : chosen)
     for (const [name, li] of rows) if (!there.some(r => r.name === name)) { li.remove(); rows.delete(name) }
     let after: Element = empty
     for (const r of there) {
@@ -4411,11 +4343,12 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   function mark() {
     const r = role()
     path.removeAttribute('data-word')
-    path.textContent = r?.title ?? 'Crew'
+    path.textContent = r?.title ?? 'Org chart'
     crumb.hidden = gap.hidden = true
     where.hidden = !r
     for (const el of root.querySelectorAll('[data-place],[data-link],nav [role=treeitem][aria-current]')) el.removeAttribute('aria-current')
-    if (chosen === '@chart') tree.querySelector('[data-crew-chart]')?.setAttribute('aria-current', 'page')
+    if (chosen === '@chart') chartEntry?.setAttribute('aria-current', 'page')
+    else chartEntry?.removeAttribute('aria-current')
     rows.get(chosen ?? '')?.setAttribute('aria-current', 'page')
   }
   type Origin = { title: string; slug: string; back: () => void } &
@@ -4480,7 +4413,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     pane.hidden = true
     pane.replaceChildren()
     where.hidden = true
-    tree.querySelector('[data-crew-chart]')?.removeAttribute('aria-current')
+    chartEntry?.removeAttribute('aria-current')
     for (const li of rows.values()) li.removeAttribute('aria-current')
     rove(tree)
   }
@@ -4868,11 +4801,13 @@ type StructurePort = {
 function crewChart(port: StructurePort, roster: () => CrewView, visit: (name: string) => void) {
   const page = document.createElement('div')
   page.dataset.orgChart = ''
-  page.innerHTML = '<div data-chart-top><h1 tabindex="-1">Crew</h1><span></span></div><p data-chart-summary></p><section></section>' +
+  page.innerHTML = '<div data-chart-top><h1 tabindex="-1">Org chart</h1><span></span></div><p data-chart-summary></p><section></section>' +
     '<dialog aria-labelledby="edit-title"><button type="button">Close</button><p></p><section></section></dialog>'
   const modal = page.querySelector('dialog')!, body = page.querySelector('section')!
   const close = modal.querySelector('button')!, status = page.querySelector('p')!, feedback = modal.querySelector('p')!
-  let generation = 0, saving = false, dirty = false
+  let generation = 0, saving = false, dirty = false, drawn: Chart | undefined, added = ''
+  // In the sidebar, and not yet in the Engine: a role is written there when it first starts.
+  const unlisted = () => crewMembers(roster()).filter(r => !drawn?.roles.some(x => x.name === r.name))
   function say(words: string) {
     const current = modal.open ? feedback : status
     for (const el of [feedback, status]) {
@@ -4883,35 +4818,28 @@ function crewChart(port: StructurePort, roster: () => CrewView, visit: (name: st
   }
   function refresh() {
     const view = roster()
+    const strays = unlisted().map(r => r.name).join()
+    if (drawn && strays !== added && !modal.open) return show(drawn)
     const counts = new Map<string, number>()
-    const nodes = page.querySelectorAll<HTMLElement>('[data-chart-role]')
-    for (const node of nodes) {
+    for (const node of page.querySelectorAll<HTMLElement>('[data-chart-role]')) {
       const matches = view.roles.filter(r => r.name === node.dataset.chartRole)
       const r = view.state === 'ready' && matches.length === 1 ? matches[0] : undefined
-      const local = !!r?.holding && r.running && !r.notice && !r.unavailable
-      const work = local && working(r) && typeof r.assignment === 'object'
       const state = node.querySelector<HTMLElement>('[data-roster-state]')!
-      const member = node.querySelector<HTMLElement>('[data-member]')!
-      const a = r?.assignment
-      const free = a === 'vacant'
-      const label = work ? 'Working' : free ? 'Vacant' : typeof a !== 'object' ? 'Unknown'
-        : local && r.status === 'waiting' ? 'Needs you' : local && r.status === 'idle' ? 'Idle' : 'Assigned'
-      counts.set(label, (counts.get(label) ?? 0) + 1)
-      const shown = work ? activity(r) ?? label : label
-      if (state.textContent !== shown || state.dataset.rosterState !== label) {
-        state.innerHTML = work ? activitySignal : ''
-        state.append(shown)
-        state.dataset.rosterState = label
+      const [kind, words] = crewStanding(r, !!drawn?.roles.some(x => x.name === node.dataset.chartRole))
+      counts.set(kind, (counts.get(kind) ?? 0) + 1)
+      if (state.textContent !== words || state.dataset.rosterState !== kind) {
+        state.innerHTML = kind === 'Working' ? activitySignal : ''
+        state.append(words)
+        state.dataset.rosterState = kind
       }
-      member.textContent = typeof a === 'object' ? 'Held by ' + ([...new Set([a.harness, a.label])].filter(Boolean).join(' · ') || 'unnamed session') : ''
       const action = node.querySelector<HTMLButtonElement>('[data-open-role]')!
       action.disabled = !r
-      const words = free ? 'Open role' : local && a && typeof a === 'object' ? 'Message' : 'View role'
-      action.textContent = words + ' ›'
-      action.setAttribute('aria-label', words + ' · ' + node.querySelector('strong')!.textContent)
+      const does = kind === 'Vacant' || kind === 'Unknown' || kind === 'Elsewhere' || r && !r.own && kind === 'Not working' ? 'Open' : 'Message'
+      action.textContent = does
+      action.setAttribute('aria-label', does + ' ' + node.querySelector('strong')!.textContent)
     }
     page.querySelector('[data-chart-top] span')!.textContent =
-      ['Needs you', 'Working', 'Idle', 'Assigned', 'Vacant', 'Unknown'].filter(k => counts.has(k))
+      (['Needs you', 'Working', 'Ready', 'Not started', 'Not working', 'Elsewhere', 'Vacant'] as const).filter(k => counts.has(k))
         .map(k => counts.get(k) + ' ' + k.toLowerCase()).join(' · ')
   }
   function button(label: string, run: () => void) {
@@ -4937,61 +4865,81 @@ function crewChart(port: StructurePort, roster: () => CrewView, visit: (name: st
     dirty = false
     if (modal.open) modal.close()
     body.replaceChildren()
-    refresh()
-    const list = document.createElement('ul')
-    body.append(list)
-    if (!chart.roles.length) { say('This Ship has no registered roles.'); return }
+    drawn = chart
+    const strays = unlisted(), order = roster().roles.map(r => r.name)
+    added = strays.map(r => r.name).join()
+    if (!chart.roles.length && !strays.length) { say('This Ship has no crew yet.'); return }
+    const place = (r: { name: string }) => order.includes(r.name) ? order.indexOf(r.name) : order.length
     const children = new Map<string, Role[]>()
-    for (const role of chart.roles) {
+    for (const role of [...chart.roles].sort((a, b) => place(a) - place(b))) {
       const key = role.reports_to ?? ''
       if (!children.has(key)) children.set(key, [])
       children.get(key)!.push(role)
     }
-    const queue = [{ id: '', list }]
-    for (const group of queue) for (const role of children.get(group.id) ?? []) {
-      const item = document.createElement('li'), card = document.createElement('div')
-      card.dataset.chartRole = role.name
-      const name = document.createElement('div')
-      name.dataset.chartPerson = ''
-      name.innerHTML = face({ name: role.name, title: role.title, status: '', thread: [] }, 'page')
-      const title = document.createElement('strong')
-      title.textContent = display(chart, role)
-      name.append(title)
-      const edit = button('Edit', () => editor(chart, role))
+    // First mate stands on top, under whoever they report to, or else whoever has a crew of their own.
+    const roots = children.get('') ?? [], up = (r?: Role): Role | undefined => r?.reports_to ? up(chart.roles.find(x => x.id === r.reports_to)) : r
+    const mate = chart.roles.find(r => r.name === firstMate), stray = mate ? undefined : strays.find(r => r.name === firstMate)
+    const top = mate ? up(mate) : stray ? undefined : roots.find(r => children.has(r.id))
+    const chief = document.createElement('ul'), rest = document.createElement('ul')
+    chief.dataset.chief = ''
+    if (stray) chief.append(person(stray.name, stray.title, stray.title).item)
+    if (top || stray) body.append(chief)
+    // The others are side by side with no line drawn, because the Engine has none for them.
+    const loose = [...roots.filter(r => r !== top), ...strays.filter(r => r !== stray)].sort((a, b) => place(a) - place(b))
+    if (loose.length) {
+      const title = document.createElement('h2')
+      title.textContent = 'No reporting line yet'
+      rest.dataset.loose = String(loose.length === 1 ? 1 : loose.length === 2 || loose.length === 4 ? 2 : 3)
+      body.append(title, rest)
+    }
+    if (top) draw(top, chief, true)
+    for (const r of loose) if ('id' in r) draw(r, rest); else rest.append(person(r.name, r.title, r.title).item)
+    refresh()
+    if (selected) page.querySelector<HTMLElement>('[data-edit=' + CSS.escape(selected) + ']')?.focus()
+
+    function draw(role: Role, list: HTMLElement, first = false) {
+      const { item, row } = person(role.name, role.title, display(chart, role), role.responsibilities)
+      const edit = button('Edit', () => editor(chart, role)), below = children.get(role.id)
+      edit.dataset.edit = role.id
       edit.setAttribute('aria-label', 'Edit ' + display(chart, role))
-      const row = document.createElement('div')
-      row.append(name, edit)
-      card.append(row)
+      row.append(edit)
       const parent = chart.roles.find(r => r.id === role.reports_to)
       if (parent) {
         const link = button('Reports to ' + display(chart, parent), () => editor(chart, role))
         link.dataset.reportsTo = ''
         link.setAttribute('aria-label', display(chart, role) + ' reports to ' + display(chart, parent) + '. Change supervisor')
-        card.append(link)
+        row.after(link)
       }
-      const words = document.createElement('p')
-      words.textContent = role.responsibilities || 'No responsibilities set'
-      const line = document.createElement('div')
-      line.dataset.holderLine = ''
-      line.innerHTML = '<span data-roster-state></span><bdi data-member></bdi>'
-      const action = button('', () => visit(role.name))
-      action.dataset.openRole = ''
-      const tools = document.createElement('div')
-      tools.append(action)
-      card.append(words, line, tools)
-      item.append(card)
-      group.list.append(item)
-      if (selected === role.id) edit.focus()
-      if (children.has(role.id)) {
-        const nested = document.createElement('ul')
-        const count = children.get(role.id)!.length
-        if (!group.id && count >= 2 && count <= 3) nested.dataset.reports = String(count)
-        nested.setAttribute('aria-label', 'Reports to ' + display(chart, role))
-        item.append(nested)
-        queue.push({ id: role.id, list: nested })
-      }
+      list.append(item)
+      if (!below) return
+      const nested = document.createElement('ul')
+      if (first && below.length <= 3) nested.dataset.reports = String(below.length)
+      nested.setAttribute('aria-label', 'Reports to ' + display(chart, role))
+      item.append(nested)
+      for (const r of below) draw(r, nested)
     }
-    refresh()
+  }
+  // One of the crew: who it is, what it does, whether it's working, and the way to write to it.
+  function person(name: string, title: string, shown: string, said?: string) {
+    const item = document.createElement('li'), card = document.createElement('div'), row = document.createElement('div')
+    card.dataset.chartRole = name
+    const who = document.createElement('div'), called = document.createElement('strong')
+    who.dataset.chartPerson = ''
+    who.innerHTML = face({ name, title, status: '', thread: [] }, 'page')
+    called.textContent = shown
+    who.append(called)
+    row.append(who)
+    const words = document.createElement('p')
+    words.textContent = crewDoes(name, said)
+    words.hidden = !words.textContent
+    const line = document.createElement('div'), action = button('', () => visit(name))
+    line.dataset.holderLine = ''
+    line.innerHTML = '<span data-roster-state></span>'
+    action.dataset.openRole = ''
+    line.append(action)
+    card.append(row, words, line)
+    item.append(card)
+    return { item, row }
   }
 
   function editor(chart: Chart, role: Role) {
@@ -5066,6 +5014,7 @@ function crewChart(port: StructurePort, roster: () => CrewView, visit: (name: st
     const mine = ++generation
     if (modal.open) modal.close()
     dirty = false
+    drawn = undefined
     body.replaceChildren()
     say('Reading the crew…')
     if (await read(mine) || generation !== mine || !page.isConnected) return

@@ -37,7 +37,7 @@ export const page: Kind = {
       // The list may still know its name.
       const name = v?.title ?? host.pages?.rows().find(r => r.page === id)?.title
       const words = readHTML(parts.map(p => p.text))
-      const html = `<h2>${v || name && found?.state === 'unavailable' ? `<button type="button" data-open-page>${e(name?.trim() || 'Untitled')}${icon('chev')}</button>` : e(name?.trim() || 'Page')}</h2>`
+      const html = `<h2>${v || name && found?.state === 'unavailable' ? `<button type="button" data-open-page>${e(name?.trim() || 'Untitled')}</button>` : e(name?.trim() || 'Page')}</h2>`
         + (told ? `<p role="status">${told}</p>${found?.state === 'unavailable' ? '<button type="button" data-again>Try again</button>' : ''}` : `<div data-page-part>${parts.map((p, i) => `<div data-paragraph="${e(p.id)}">${words[i]}</div>`).join('')}</div>`)
       if (html !== drawn) el.innerHTML = drawn = html
     }

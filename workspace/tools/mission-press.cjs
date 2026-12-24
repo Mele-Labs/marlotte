@@ -2587,27 +2587,19 @@ if (require.main === module) (async () => {
       check('no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })
-    // The first message asks where to work. The folder picker is main's, and here it closes when told to.
-    part('The first message, with no project yet', async () => {
-      const theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
-      const { page, context } = await open(browser, { width: 1440, height: 900, crew: theirs, own: { project: null }, layouts: noTalk }), field = page.locator('[data-own=first-mate] textarea >> visible=true'), rest = () => page.waitForTimeout(300)
-      await page.evaluate(() => { const own = window.offlineVoyage.crew.own, act = own.act, held = []
-        window.__pick = (ok = true) => held.shift()?.(ok)
-        own.act = async r => { if (r.action !== 'project') return act(r); await act(r); const ok = await new Promise(f => held.push(f)); return ok ? { ok: true } : { refused: 'cancelled' } } })
-      await page.keyboard.press('Meta+j'); await field.waitFor(); await rest()
+    // A Ship with no folder is asked for one above the message box, never by Send.
+    for (const width of [390, 1440]) part('A Ship with no folder yet ' + width, async () => {
+      const at = `at ${width}`, theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
+      const { page, context } = await open(browser, { width, height: 900, crew: theirs, own: { project: null } }), field = page.locator('[data-own=first-mate] textarea >> visible=true')
       const did = async () => (await pressed(page)).own.filter(a => ['project', 'send'].includes(a.action)).map(a => a.text ?? a.action).join()
-      const pick = async ok => { await page.evaluate(x => window.__pick(x), ok); await rest() }
-      await field.fill('Hello'); await field.press('Enter'); await field.press('Enter'); await rest()
-      check('two quick presses ask for a folder once', await did() === 'project', await did())
-      await pick(false); check('and with none chosen, nothing is sent and the words stay', await did() === 'project' && await field.inputValue() === 'Hello', [await did(), await field.inputValue()])
-      check('and the box can be written in again', await field.isEditable())
-      // Asked about a Voyage, pressed, then rewritten on another while the picker is open.
-      await page.locator('#home-continue, [data-home-voyage]').first().click(); await until(page, 'journal-title'); await page.locator('[data-ask-voyage] button, [data-voyage-ask] button').first().click(); await rest()
-      await field.press('Enter'); await rest(); await field.focus(); await page.keyboard.press('Meta+a'); await page.keyboard.type('Something else'); await page.keyboard.press('Enter'); await rest()
-      check('nothing can be written while the picker is open', await field.inputValue() === 'Hello', await field.inputValue())
-      await pick(true); await pick(true); const one = (await pressed(page)).own.filter(a => a.action === 'send')
-      check('and what he pressed goes, once, about where he pressed it', await did() === 'project,project,Hello' && one[0].about?.id === 'alpha-one' && await field.inputValue() === '' && await field.isEditable(), [await did(), one[0]?.about, await field.inputValue()])
-      check('no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await field.waitFor()
+      check(`Home asks for it beside the message box ${at}`, /Which folder is this Ship’s work in\?/.test(await page.locator('[data-own-folder]').innerText()))
+      await field.fill('Hello'); await field.press('Enter'); await page.waitForTimeout(200)
+      check(`Return sends nothing, opens nothing and says why ${at}`, await did() === '' && await field.inputValue() === 'Hello' && (await page.locator('[data-own-feedback]').innerText()) === 'Choose this Ship’s folder first.' && await page.locator('[data-own-act=send]').isDisabled(), await did())
+      await page.locator('[data-own-folder] button').click()
+      check(`its button asks for the folder ${at}`, await did() === 'project', await did())
+      check(`nothing is wider than the window ${at}`, await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0)
+      check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })
     // With nobody to ask, whatever would ask isn't there.
