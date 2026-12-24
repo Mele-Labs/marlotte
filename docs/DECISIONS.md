@@ -449,4 +449,6 @@ The owner also wants to see it: "I should also have a place in Marlotte to see t
 
 **A long Voyage must be shown at its real size.** 24 December. The owner: "At work I tend to work on complex "voyages" that require multiple phases of delivery and have what I discussed with you before about small plans that develop during later phases. There is a lot to keep track of with the system design, phased rollout and stakeholder communication. I want to see an example of a long running voyage like that in the app or prototype". First mate has a prototype made first. Telling people outside the crew is new: no earlier design covers it.
 
+**This Mac is a page like any other.** 24 December, on the machine view design. The owner: "I like this mac, but like any page I should be able to rearrange and reconfigure the blocks. Where do I configure the bosuns scheduled round frequency. How do I chat with the bosun about potential issues with clean up or anything". So it uses the same Customize on the page as Home and Voyages, the round's schedule is set where the Bosun is shown, and the Bosun can be talked to beside the work as First mate can.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
