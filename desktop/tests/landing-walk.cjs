@@ -88,10 +88,20 @@ async function made() {
   await tab('plan'); await me.click('[data-approve-yes]')
   await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`); await me.click('[data-own-open=engineer]')
   for (const n of TITLES.keys()) {
+    // Steps 3 and 5 each write the same file, which step 4 deletes: nothing in Git says that one came from the other.
+    const copies = path.join(work, '.claude/worktrees'), tides = () => path.join(copies, fs.readdirSync(copies).find(x => fs.existsSync(path.join(copies, x, 's1.txt'))), 'tides.txt')
+    if (n === 2 || n === 4) fs.writeFileSync(tides(), 'High at 9:15\n'); else if (n === 3) fs.rmSync(tides())
     await me.click('[data-own=engineer] [data-own-act=allow]')
     await me.until(`window.offlineVoyage.crew.own.page('engineer').then(p => p.items.filter(i => i.kind === 'role' && !i.writing && i.text?.includes('It’s reported.')).length === ${n + 1})`, 'step ' + (n + 1))
   }
   assert.ok(!there('s1'))
+}
+async function sameFile() {
+  await tab('plan'); await me.click('button[data-open-step=s5]')
+  await me.until(`[...document.querySelectorAll('[data-work-as]')].find(x => x.getClientRects().length)?.innerText === 'tides.txt is the same in “${TITLES[2]}”, which you haven’t accepted.'`, 'the result to say so')
+  await me.evaluate(`[...document.querySelectorAll('[data-work-as]')].find(x => x.getClientRects().length).scrollIntoView({ block: 'center' })`); await wait(1200)
+  for (const [w, h] of [[1440, 900], [390, 844]]) { await me.run('size', [w, h]); await wait(300); await both('0-same-file-' + w) }
+  await me.run('size', [1280, 900])
 }
 async function waiting() {
   fs.writeFileSync(path.join(work, 'notes.txt'), 'one\n8:30\nthree\n')
@@ -168,6 +178,6 @@ test('landing', { timeout: 1_500_000 }, async t => {
   fs.writeFileSync(path.join(base, 'handing.json'), '{}')
   await start(); await opened()
   await made()
-  for (const [name, go] of Object.entries({ waiting, byCommand, half, leftOut, rewritten, takenOut, finished })) await part(name, go)
+  for (const [name, go] of Object.entries({ sameFile, waiting, byCommand, half, leftOut, rewritten, takenOut, finished })) await part(name, go)
   assert.deepEqual(wrong, [])
 })

@@ -1,13 +1,15 @@
 // A press meant for what stood there before must not answer for the owner, nor play a command. So nothing that does takes a
 // press in the first moment after it is drawn, or after it moved by anything but their own scrolling. The one rule
-// for all of it: a new button that answers or runs something is added here.
-const ANSWERS = 'button:is([data-quiz-press], [data-sitting-action], [data-crew-action=answer], [data-own-act=allow], [data-own-act=always], [data-own-act=deny], [data-own-act=answers], [data-own-act=instead], [data-own-act=run]), :is([data-quiz-foot], [data-approve-foot]) button'
+// for all of it: a new button that answers or runs something is added here. One that only tries again has `data-again` and takes
+// every press.
+const ANSWERS = 'button:is([data-quiz-press]:not([data-again]), [data-sitting-action], [data-crew-action=answer], [data-own-act=allow], [data-own-act=always], [data-own-act=deny], [data-own-act=answers], [data-own-act=instead], [data-own-act=run]), :is([data-quiz-foot], [data-approve-foot]) button'
 export const MOMENT = 600
 const NEAR = 8
 // Each by its own markup. One that he turned on by choosing or writing is the same one.
 const named = (b: Element) => b.outerHTML.replace(' disabled=""', '').replace(SOON, '')
-// What lets work go on is large and first to hand, so for that moment it looks as unready as it is, from the first time it is drawn.
-const YES = ':is([data-sitting-action=accept], [data-own-act=allow], [data-approve-yes])'
+// What lets work go on is large and first to hand, and what puts work in the project or keeps it out changes it. So for that
+// moment they look as unready as they are, from the first time they are drawn, and not again when drawn anew where they stood.
+const YES = ':is([data-sitting-action=accept], [data-own-act=allow], [data-approve-yes], [data-quiz-press=start], [data-quiz-press=bring]:not([data-again]), [data-quiz-press=leave])'
 const SOON = ' aria-disabled="true" data-settling=""'
 function shows(b: Element, soon: boolean) {
   if (!b.matches(YES) || soon === b.hasAttribute('data-settling') || (soon && b.ariaDisabled)) return
@@ -65,7 +67,7 @@ export function renew(region: Element) {
 
 export function guardAnswers() {
   // Before it is painted.
-  const drawn = () => { for (const b of document.querySelectorAll(YES)) if (!spots.has(named(b)) && seen(b)) shows(b, true) }
+  const drawn = () => { const now = performance.now(); for (const b of document.querySelectorAll(YES)) if (!spots.get(named(b))?.some(s => now - s.at >= MOMENT) && seen(b)) shows(b, true) }
   new MutationObserver(() => { drawn(); moved() }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
   for (const type of ['resize', 'load']) window.addEventListener(type, moved, true)
   // On its way up: a listener before the page editor's own would let it see the browser's typing as someone else's edit.

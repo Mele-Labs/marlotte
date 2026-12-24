@@ -84,7 +84,7 @@ export const handHTML = (s: Pick<Step, 'hand'>) => !s.hand ? '' : [handWords(s.h
 export function moveHTML(s: Pick<Step, 'title' | 'hand'>, last: boolean, on?: string): string {
   const h = s.hand
   const moves = (buttons: string) => `<div data-moves>${buttons}</div>`
-  const press = (does: string, about: string, word: string, label: string) => `<button type="button" data-quiz-press="${does}" data-quiz-on="${e(about)}" aria-label="${e(label)}">${e(word)}</button>`
+  const press = (does: string, about: string, word: string, label: string) => `<button type="button" data-quiz-press="${does}" data-quiz-on="${e(about)}"${word === 'Try again' ? ' data-again' : ''} aria-label="${e(label)}">${e(word)}</button>`
   if (h?.start) return moves(h.state === 'halted' ? press('start', h.start, 'Carry on', 'Carry on with ' + s.title) : press('start', h.start, 'Start', 'Start ' + s.title)) + (last || h.state !== 'ready' ? '' : '<p data-hand="ready">The steps after it start when it’s their turn.</p>')
   if (h?.bring || h?.leave || h?.command) return commandHTML(h, s.title) + (h.bring || h.leave ? moves((h.bring ? press('bring', h.bring, bringWord(h), bringWord(h) + ': ' + s.title) : '') + leaveHTML(h, s.title)) : '')
   if (on) return moves(press('retry', on, 'Try again', 'Try again to start ' + s.title))
@@ -97,7 +97,7 @@ export const askedFor = (a: Ask) => a.name ?? person(a.role) + (a.kind === 'ques
 // Each once, however many times it asked.
 export const askers = (list: Ask[]) => list.filter((a, i) => list.findIndex(b => b.role === a.role && b.kind === a.kind && b.voyage === a.voyage && b.entry === a.entry) === i)
 // The button of one that asks: the press that moves it on, Copy where he has to run the command himself, or the way to whose conversation it is.
-export const askPress = (a: Ask) => copies(a.apart) ? `data-copy-command="${e(copies(a.apart)!)}"` : a.press ? `data-quiz-press="${a.press}" data-quiz-on="${e(a.on ?? '')}"` : `data-open-asker="${e(a.role)}"`
+export const askPress = (a: Ask) => copies(a.apart) ? `data-copy-command="${e(copies(a.apart)!)}"` : a.press ? `data-quiz-press="${a.press}" data-quiz-on="${e(a.on ?? '')}"${askWord(a) === 'Try again' ? ' data-again' : ''}` : `data-open-asker="${e(a.role)}"`
 export const askWord = (a: Ask) => copies(a.apart) ? 'Copy' : a.press === 'bring' ? bringWord(a.apart) : a.press === 'start' ? a.kind === 'halted' ? 'Carry on' : 'Start' : a.press === 'retry' ? 'Try again' : 'Open'
 export const askHere = (a: Ask) => !!a.press || !!copies(a.apart)
 // Its row among what waits in its Voyage: done on the row itself, or in the conversation of whoever it is.
