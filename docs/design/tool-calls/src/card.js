@@ -14,13 +14,14 @@ const FEW = 3
 const ICON = { read: 'file', search: 'search', web: 'link', edit: 'pen', run: 'terminal', marlotte: 'voyage' }
 const LAMP = { read: 'read', search: 'read', web: 'read', edit: 'write', run: 'run', marlotte: 'think', crew: 'hand' }
 const on = s => s === 'run' || s === 'wait'
-const face = who => `<img data-face alt="" src="${FACES[who]}">`
+// A helper an agent starts by itself has no name and no face of ours.
+const face = who => who ? `<img data-face alt="" src="${FACES[who]}">` : icon('person')
 const lampHTML = state => `<span data-lamp="${state}" aria-hidden="true">${lampArt(state, 'nautical')}</span>`
-const subject = c => c.code ? `<code>${esc(c.of)}</code>` : esc(c.of)
+const subject = c => c.paths?.length > 1 ? some(c.paths.length, 'file') : c.code ? `<code>${esc(c.of)}</code>` : esc(c.of)
 function words(c, s) {
   if (c.kind === 'crew') return on(s) ? `${c.name}: ${esc(c.of)}` : `${c.name} ${s === 'ok' ? 'finished' : 'was on'}: ${esc(c.of)}`
   const [doing, did] = c.say
-  if (c.kind === 'run') return (s === 'unknown' ? 'May have run: ' : s === 'refused' ? 'Wanted to: ' : '') + esc(c.of)
+  if (c.kind === 'run') return (s === 'unknown' ? 'May have run: ' : s === 'refused' ? 'Wanted to: ' : '') + (c.of ? esc(c.of) : `<code>${esc(c.cmd)}</code>`)
   if (s === 'unknown') return `May have ${{ read: 'read', search: 'searched for', web: 'opened', edit: 'edited' }[c.kind] ?? 'done'} ${subject(c)}`
   if (s === 'fail' && NOT[c.kind]) return `${NOT[c.kind]} ${subject(c)}`
   if (s === 'refused') return `Wanted to ${{ read: 'read', search: 'search for', web: 'open', edit: 'edit' }[c.kind] ?? 'do'} ${subject(c)}`
@@ -32,7 +33,7 @@ const NOT = { edit: 'Didn’t edit', web: 'Couldn’t open', read: 'Couldn’t r
 const SAID = { fail: 'Didn’t work', refused: 'Not allowed', cut: 'Cut off', unknown: 'Can’t tell if it finished', wait: 'Waiting on you' }
 const sum = (d, sign) => d.filter(l => l[0] === sign).length
 const delta = c => c.diff ? `<small data-delta>+${sum(c.diff, '+')} −${sum(c.diff, '-')}</small>` : ''
-const mark = (c, s) => s === 'fail' ? icon('refused') : s === 'refused' ? icon('blocked') : s === 'unknown' ? icon('unknown') : s === 'cut' ? icon('stop') : c.kind === 'crew' ? face(c.who) : icon(ICON[c.kind])
+const mark = (c, s) => s === 'fail' ? icon('refused') : s === 'refused' ? icon('blocked') : s === 'unknown' ? icon('unknown') : s === 'cut' ? icon('stop') : c.kind === 'crew' ? face(c.who) : icon(ICON[c.kind] ?? 'more')
 const line = (c, s, secs) => `<i data-mark>${mark(c, s)}</i><span data-words title="${esc(plain(c, s))}">${words(c, s)}</span>${s === 'ok' ? delta(c) : ''}${SAID[s] && !(s === 'fail' && NOT[c.kind]) ? `<small data-say="${s}">${SAID[s]}</small>` : ''}<time>${took(secs)}</time>`
 
 // ---- One run of a turn, at a moment
@@ -58,7 +59,7 @@ class Turn {
     this.to -= by
   }
 }
-const same = c => c.kind + ' ' + c.of
+const same = c => c.kind + ' ' + (c.of || c.cmd)
 // What failed and was never done after. A page that wouldn't open changed nothing, so it is told in its group only, as
 // components/turn-work.ts on desktop/long-work has it.
 const unmended = (turn, calls) => calls.filter(c => ['run', 'edit', 'marlotte', 'crew'].includes(c.kind) && turn.state(c) === 'fail' && !mended(turn, c))
@@ -97,7 +98,7 @@ function looked(calls) {
   const reads = calls.filter(c => c.kind === 'read'), n = new Set(reads.map(c => c.of)).size, finds = calls.length - reads.length
   return [reads.length ? `Read ${some(n, 'file')}` : '', finds ? `${reads.length ? 'searched' : 'Searched'} ${times(finds)}` : ''].filter(Boolean).join(', ')
 }
-const KINDS = [['run', n => `Ran ${some(n, 'command')}`], ['edit', (n, of) => `Changed ${some(of, 'file')}`], ['read', (n, of) => `Read ${some(of, 'file')}`], ['search', n => `Searched ${times(n)}`], ['web', n => `Opened ${some(n, 'web page')}`], ['crew', () => 'Handed work to the crew'], ['marlotte', n => `Used Marlotte ${times(n)}`]]
+const KINDS = [['run', n => `Ran ${some(n, 'command')}`], ['edit', (n, of) => `Changed ${some(of, 'file')}`], ['read', (n, of) => `Read ${some(of, 'file')}`], ['search', n => `Searched ${times(n)}`], ['web', n => `Opened ${some(n, 'web page')}`], ['crew', () => 'Handed work to the crew'], ['marlotte', n => `Used Marlotte ${times(n)}`], ['other', n => `Used other tools ${times(n)}`]]
 function troubles(turn, calls) {
   const n = k => calls.filter(c => turn.state(c) === k).length, m = calls.filter(c => mended(turn, c)).length, f = n('fail') - m, r = n('refused'), u = n('unknown'), x = n('cut')
   return (f ? `<small data-say="fail">${f} failed</small>` : '') + (m ? `<small>${m} failed, then worked</small>` : '') + (r ? `<small data-say="refused">${r} not allowed</small>` : '') + (u ? `<small data-say="unknown">${u} unknown</small>` : '') + (x ? `<small>${x} cut off</small>` : '')
@@ -187,7 +188,7 @@ class Card {
       this.ch = ch; this.head.textContent = this.head.title = this.status.textContent = ch.said || 'Working'
       if (!first && !calm()) this.head.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: EASE })
     }
-    const now = ask ?? calls.findLast(c => turn.state(c) === 'run' && c.kind !== 'crew'), lamp = ask ? 'wait' : now ? LAMP[now.kind] : 'think'
+    const now = ask ?? calls.findLast(c => turn.state(c) === 'run' && c.kind !== 'crew'), lamp = ask ? 'wait' : now ? (LAMP[now.kind] ?? 'think') : 'think'
     if (this.lamp !== lamp) { this.lamp = lamp; this.light.innerHTML = lampHTML(lamp); lampsIn(this.light) }
     this.time.textContent = ask ? 'Waiting on you' : clock(turn.t)
     this.el.toggleAttribute('data-asks', !!ask)
@@ -268,7 +269,7 @@ class Card {
   // Beside the count: what failed and was never put right, what isn't known, and which files aren't as they were.
   said() {
     const { turn } = this, calls = turn.begun(), bad = [...calls.filter(c => turn.state(c) === 'cut' || turn.state(c) === 'unknown'), ...unmended(turn, calls), ...calls.filter(c => turn.state(c) === 'refused')]
-    const changed = calls.filter(c => c.kind === 'edit' && turn.state(c) === 'ok'), files = new Set(changed.map(c => c.of)).size
+    const changed = calls.filter(c => c.kind === 'edit' && turn.state(c) === 'ok'), files = new Set(changed.flatMap(c => c.paths ?? c.of)).size
     this.after.replaceChildren()
     if (this.open.has('card')) return
     this.after.append(...bad.map(c => this.call(c, 'after')))
@@ -281,7 +282,7 @@ class Card {
   parts() {
     const { turn } = this, calls = turn.begun()
     // With no words of First mate's to go by, the kinds are all there is.
-    if (this.by === 'kind' || !turn.chapters.some(c => c.said)) return KINDS.map(([k, say]) => { const its = calls.filter(c => c.kind === k), did = its.filter(c => turn.state(c) !== 'refused' && !(turn.state(c) === 'fail' && NOT[c.kind])); return { key: k, words: did.length ? say(did.length, new Set(did.map(c => c.of)).size) : '', calls: its, kind: true } }).filter(p => p.calls.length)
+    if (this.by === 'kind' || !turn.chapters.some(c => c.said)) return KINDS.map(([k, say]) => { const its = calls.filter(c => c.kind === k), did = its.filter(c => turn.state(c) !== 'refused' && !(turn.state(c) === 'fail' && NOT[c.kind])); return { key: k, words: did.length ? say(did.length, new Set(did.flatMap(c => c.paths ?? c.of)).size) : '', calls: its, kind: true } }).filter(p => p.calls.length)
     return turn.chapters.filter(c => c.at <= turn.t).map(c => ({ key: 'ch' + c.n, words: c.said, calls: calls.filter(x => x.ch === c.n) })).filter(p => p.calls.length)
   }
   groups() {
@@ -307,9 +308,9 @@ class Card {
       if (was?.children[1]?.sync) was.children[1].sync()
     })
   }
-  row(c) { const s = this.turn.state(c); return line(c, s, this.turn.secs(c)) + (c.kind === 'marlotte' ? '' : icon('chev')) }
+  row(c) { const s = this.turn.state(c); return line(c, s, this.turn.secs(c)) + (c.kind === 'marlotte' || c.kind === 'other' ? '' : icon('chev')) }
   call(c, key) {
-    const s = this.turn.state(c), has = c.kind !== 'marlotte'
+    const s = this.turn.state(c), has = c.kind !== 'marlotte' && c.kind !== 'other'
     const el = $(`<div data-item="${c.id}" data-is="${s}"><${has ? `button type="button" data-do="fold" data-key="${key}/${c.id}" aria-expanded="false"` : 'div'} data-row>${this.row(c)}</${has ? 'button' : 'div'}></div>`)
     el.sign = s + took(this.turn.secs(c))
     if (c.kind === 'crew') el.live = body => this.crew(c, key, body)
@@ -374,7 +375,7 @@ class Card {
     for (const x of path) {
       const find = () => at.querySelector(`[data-item="${x.id}"]`)
       while (!(item = find())) { const next = [...at.querySelectorAll('[data-item]')].find(n => n.has?.has(x.id) && !n.children[1]); if (!next) return; this.fold(next, true, true) }
-      if (x.kind !== 'marlotte') this.fold(item, true, true)
+      if (x.kind !== 'marlotte' && x.kind !== 'other') this.fold(item, true, true)
       at = item
     }
     item.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' })

@@ -101,3 +101,17 @@ function crowd(t, n) {
   })
   t.calls.sort((a, b) => a.at - b.at); return t
 }
+
+// The same work from an agent that reports less: a command with no words of its own, one change to several files at once,
+// helpers with no name, and a tool of the owner's that Marlotte has no words for.
+function terse(t) {
+  const less = calls => calls.reduce((out, c) => {
+    const last = out.at(-1)
+    if (c.kind === 'edit' && last?.kind === 'edit' && c.ch === last.ch && c.at - last.at < .3) { last.paths = [...last.paths ?? [last.of], c.of]; last.diff = [...last.diff, ...c.diff]; last.to = Math.max(last.to, c.to); return out }
+    if (c.kind === 'run') c.of = ''
+    if (c.calls) { if (c.by || c.who !== 'engineer') { c.who = ''; c.name = 'Helper' } c.calls = less(c.calls) }
+    if (c.kind === 'web') Object.assign(c, { kind: 'other', say: ['Using', 'Used'], of: 'web-reader: open_page', code: false })
+    out.push(c); return out
+  }, [])
+  t.calls = less(t.calls); return t
+}

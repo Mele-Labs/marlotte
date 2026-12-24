@@ -35,19 +35,19 @@ class Sail {
   update(calls, first) {
     const { turn } = this, ask = turn.asking, own = calls.filter(c => c.kind !== 'crew'), now = ask ?? own.findLast(c => turn.state(c) === 'run') ?? own.at(-1), s = turn.state(now)
     if (this.n !== own.length) { const was = this.n; this.n = own.length; this.goes(first || was === undefined); const ship = this.pic.querySelector('[data-ship]'); if (!first && was !== undefined && ship && !calm()) ship.animate([{ rotate: '0deg' }, { rotate: '-1.6deg', offset: .35 }, { rotate: '0deg' }], { duration: 900, easing: 'ease-in-out' }) }
-    const lamp = ask ? 'wait' : s === 'run' ? LAMP[now.kind] : 'think'; if (this.lamp !== lamp) { this.lamp = lamp; this.lantern.innerHTML = `<span data-lamp="${lamp}" aria-hidden="true">${lampArt(lamp, worldOf())}</span>`; lampsIn(this.lantern) }
+    const lamp = ask ? 'wait' : s === 'run' ? (LAMP[now.kind] ?? 'think') : 'think'; if (this.lamp !== lamp) { this.lamp = lamp; this.lantern.innerHTML = `<span data-lamp="${lamp}" aria-hidden="true">${lampArt(lamp, worldOf())}</span>`; lampsIn(this.lantern) }
     this.say.call = now; const secs = took(turn.secs(now)), html = `<span title="${esc(plain(now, s))}">${words(now, s)}</span>${SAID[s] && s !== 'wait' && !(s === 'fail' && NOT[now.kind]) ? `<small data-say="${s}">${SAID[s]}</small>` : ''}${s === 'wait' ? '' : `<small>${secs}</small>`}`; if (this.html !== html) { this.html = html; this.say.innerHTML = html }
     this.hands(calls, first)
   }
-  // Everyone at work now, crew of crew included, in the order they were sent.
+  // Everyone at work now, crew of crew included, in the order they were sent. With no name to tell helpers apart, what each was asked does.
   hands(calls, first) {
     const { turn, crew, members } = this, out = [], find = list => { for (const c of list) if (c.kind === 'crew') { if (turn.state(c) === 'run') out.push(c); find(turn.begun(c)) } }; find(calls)
     for (const [id, b] of members) if (!out.some(c => c.id === id)) { members.delete(id); b.remove() }
     for (const c of out) {
       let b = members.get(c.id); const its = turn.begun(c).filter(o => o.kind !== 'crew'), at = its.at(-1), s = at && turn.state(at)
-      if (!b) { b = $(`<button type="button" data-do="go" data-hand><img alt="" src="${FACES[c.who]}"><span><b>${c.name}</b><span></span></span></button>`); b.call = c; members.set(c.id, b); crew.append(b); if (!first && !calm()) b.animate([{ opacity: 0, translate: '-12px 0' }, { opacity: 1, translate: '0 0' }], { duration: 280, easing: EASE }) }
+      if (!b) { b = $(`<button type="button" data-do="go" data-hand>${face(c.who)}<span><b>${c.name}</b><span></span></span></button>`); b.call = c; members.set(c.id, b); crew.append(b); if (!first && !calm()) b.animate([{ opacity: 0, translate: '-12px 0' }, { opacity: 1, translate: '0 0' }], { duration: 280, easing: EASE }) }
       if (b.n !== its.length) { if (b.n !== undefined && !first && !calm()) b.firstElementChild.animate([{ translate: '0 0' }, { translate: '0 -3px', offset: .35 }, { translate: '0 0' }], { duration: 420, easing: 'ease-in-out' }); b.n = its.length; b.at = at?.at ?? c.at }
-      const html = at ? words(at, s) : esc(c.of); if (b.html !== html) { b.html = html; b.lastElementChild.lastElementChild.innerHTML = html; b.setAttribute('aria-label', `${c.name}: ${at ? plain(at, s) : c.of}`); b.title = `${c.name}: ${c.of}` }
+      const html = at && c.who ? words(at, s) : esc(c.of); if (b.html !== html) { b.html = html; b.lastElementChild.lastElementChild.innerHTML = html; b.setAttribute('aria-label', `${c.name}: ${at ? plain(at, s) : c.of}`); b.title = `${c.name}: ${c.of}` }
     }
     this.fit()
     if (crew.hidden === !out.length) return

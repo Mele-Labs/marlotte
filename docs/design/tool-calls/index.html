@@ -274,7 +274,7 @@ button[data-row] { width: calc(100% + 16px); margin-inline: -8px; padding-inline
 [data-text] [data-say]:is(button) { display: flex; gap: 8px; align-items: baseline; max-width: 100%; color: var(--ink); } [data-text] button > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } [data-text] button:hover > span { text-decoration: underline; text-underline-offset: 3px; } [data-text] button small { flex: none; }
 [data-look]:not([data-done]) > [data-sum] { position: relative; width: auto; margin: calc(var(--text) * -1.5 - 12px) 14px 12px calc(var(--pic) + 14px); min-height: calc(var(--text) * 1.5); } [data-look] > [data-list] { padding: 0 14px 8px; } [data-look][data-done] > [data-list] { padding-inline: 0; }
 [data-crew] { display: flex; gap: 14px; padding: 8px 14px; border-top: 1px solid var(--divider); font-size: var(--small); } [data-look][data-done] [data-crew] { display: none; }
-[data-hand] { flex: 1 1 0; max-width: 22em; min-width: 0; display: flex; align-items: center; gap: 8px; line-height: 1.35; } [data-hand] img { width: 28px; height: 28px; object-fit: contain; flex: none; } [data-hand] > span { min-width: 0; } [data-hand] b, [data-told] b { font-weight: 600; } [data-hand] > span > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } [data-hand] > span > span { color: var(--ink-2); } [data-hand]:hover b { text-decoration: underline; text-underline-offset: 3px; }
+[data-hand] { flex: 1 1 0; max-width: 22em; min-width: 0; display: flex; align-items: center; gap: 8px; line-height: 1.35; } [data-hand] img { width: 28px; height: 28px; object-fit: contain; flex: none; } [data-hand] > svg { width: 28px; padding: 6px; height: 28px; color: var(--ink-2); } [data-hand] > span { min-width: 0; } [data-hand] b, [data-told] b { font-weight: 600; } [data-hand] > span > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } [data-hand] > span > span { color: var(--ink-2); } [data-hand]:hover b { text-decoration: underline; text-underline-offset: 3px; }
 [data-more] { flex: none; align-self: center; color: var(--ink-2); min-height: 28px; } [data-more]:hover { color: var(--ink); }
 [data-tight] { gap: 6px; align-items: center; } [data-tight] [data-hand] { flex: none; } [data-tight] [data-hand] > span { display: none; } [data-told] { flex: 1; min-width: 0; margin-inline-start: 4px; min-height: 28px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); } [data-told] b { color: var(--ink); }
 @container (max-width: 480px) { [data-scene], [data-look] > [data-sum] { --pic: 124px; --back: -34px; } [data-lantern] { left: 2px; } }
@@ -287,6 +287,7 @@ button[data-row] { width: calc(100% + 16px); margin-inline: -8px; padding-inline
   <section data-for="long"><h2>Go to</h2><div data-pick="go"><button data-v="4">The start</button><button data-v="96">Crew at work</button><button data-v="lookout">Crew inside crew</button><button data-v="five">Five crew at once</button><button data-v="nine">Nine crew at once</button><button data-v="test">A long test run</button><button data-v="ask">Waiting on you</button><button data-v="quiet">No words between actions</button><button data-v="end">Done</button><button data-v="stopped">Stopped</button><button data-v="lost">After a restart</button></div>
   <h2>Speed</h2><div class="seg" data-pick="speed"><button data-v="0">Pause</button><button data-v="1">1×</button><button data-v="4">4×</button><button data-v="20">20×</button></div>
   <h2>Whose ship</h2><div data-pick="whose"><button data-v="offline">A Voyage</button><button data-v="tides">Another Voyage</button><button data-v="space">A Voyage in Space</button><button data-v="forest">A Voyage in the Forest</button><button data-v="ship">The Ship, outside a Voyage</button></div>
+  <h2>The agent</h2><div class="seg" data-pick="says"><button data-v="more">Describes its work</button><button data-v="less">Says less</button></div>
   <h2>Drawn as</h2><div class="seg" data-pick="look"><button data-v="sail">The ship</button><button data-v="log">A log</button></div>
   <h2>Groups</h2><div class="seg" data-pick="by"><button data-v="said">What it was doing</button><button data-v="kind">Kind</button></div></section>
   <h2>Look</h2><div class="seg" data-pick="theme"><button data-v="midnight">Midnight</button><button data-v="fieldnotes">Fieldnotes</button></div>
@@ -2334,6 +2335,20 @@ function crowd(t, n) {
   t.calls.sort((a, b) => a.at - b.at); return t
 }
 
+// The same work from an agent that reports less: a command with no words of its own, one change to several files at once,
+// helpers with no name, and a tool of the owner's that Marlotte has no words for.
+function terse(t) {
+  const less = calls => calls.reduce((out, c) => {
+    const last = out.at(-1)
+    if (c.kind === 'edit' && last?.kind === 'edit' && c.ch === last.ch && c.at - last.at < .3) { last.paths = [...last.paths ?? [last.of], c.of]; last.diff = [...last.diff, ...c.diff]; last.to = Math.max(last.to, c.to); return out }
+    if (c.kind === 'run') c.of = ''
+    if (c.calls) { if (c.by || c.who !== 'engineer') { c.who = ''; c.name = 'Helper' } c.calls = less(c.calls) }
+    if (c.kind === 'web') Object.assign(c, { kind: 'other', say: ['Using', 'Used'], of: 'web-reader: open_page', code: false })
+    out.push(c); return out
+  }, [])
+  t.calls = less(t.calls); return t
+}
+
 // The work card: what First mate is doing now in one steady place, a trail with a mark for every call, and everything
 // it did behind one press, under the words First mate said when it began on it.
 const $ = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild }
@@ -2350,13 +2365,14 @@ const FEW = 3
 const ICON = { read: 'file', search: 'search', web: 'link', edit: 'pen', run: 'terminal', marlotte: 'voyage' }
 const LAMP = { read: 'read', search: 'read', web: 'read', edit: 'write', run: 'run', marlotte: 'think', crew: 'hand' }
 const on = s => s === 'run' || s === 'wait'
-const face = who => `<img data-face alt="" src="${FACES[who]}">`
+// A helper an agent starts by itself has no name and no face of ours.
+const face = who => who ? `<img data-face alt="" src="${FACES[who]}">` : icon('person')
 const lampHTML = state => `<span data-lamp="${state}" aria-hidden="true">${lampArt(state, 'nautical')}</span>`
-const subject = c => c.code ? `<code>${esc(c.of)}</code>` : esc(c.of)
+const subject = c => c.paths?.length > 1 ? some(c.paths.length, 'file') : c.code ? `<code>${esc(c.of)}</code>` : esc(c.of)
 function words(c, s) {
   if (c.kind === 'crew') return on(s) ? `${c.name}: ${esc(c.of)}` : `${c.name} ${s === 'ok' ? 'finished' : 'was on'}: ${esc(c.of)}`
   const [doing, did] = c.say
-  if (c.kind === 'run') return (s === 'unknown' ? 'May have run: ' : s === 'refused' ? 'Wanted to: ' : '') + esc(c.of)
+  if (c.kind === 'run') return (s === 'unknown' ? 'May have run: ' : s === 'refused' ? 'Wanted to: ' : '') + (c.of ? esc(c.of) : `<code>${esc(c.cmd)}</code>`)
   if (s === 'unknown') return `May have ${{ read: 'read', search: 'searched for', web: 'opened', edit: 'edited' }[c.kind] ?? 'done'} ${subject(c)}`
   if (s === 'fail' && NOT[c.kind]) return `${NOT[c.kind]} ${subject(c)}`
   if (s === 'refused') return `Wanted to ${{ read: 'read', search: 'search for', web: 'open', edit: 'edit' }[c.kind] ?? 'do'} ${subject(c)}`
@@ -2368,7 +2384,7 @@ const NOT = { edit: 'Didn’t edit', web: 'Couldn’t open', read: 'Couldn’t r
 const SAID = { fail: 'Didn’t work', refused: 'Not allowed', cut: 'Cut off', unknown: 'Can’t tell if it finished', wait: 'Waiting on you' }
 const sum = (d, sign) => d.filter(l => l[0] === sign).length
 const delta = c => c.diff ? `<small data-delta>+${sum(c.diff, '+')} −${sum(c.diff, '-')}</small>` : ''
-const mark = (c, s) => s === 'fail' ? icon('refused') : s === 'refused' ? icon('blocked') : s === 'unknown' ? icon('unknown') : s === 'cut' ? icon('stop') : c.kind === 'crew' ? face(c.who) : icon(ICON[c.kind])
+const mark = (c, s) => s === 'fail' ? icon('refused') : s === 'refused' ? icon('blocked') : s === 'unknown' ? icon('unknown') : s === 'cut' ? icon('stop') : c.kind === 'crew' ? face(c.who) : icon(ICON[c.kind] ?? 'more')
 const line = (c, s, secs) => `<i data-mark>${mark(c, s)}</i><span data-words title="${esc(plain(c, s))}">${words(c, s)}</span>${s === 'ok' ? delta(c) : ''}${SAID[s] && !(s === 'fail' && NOT[c.kind]) ? `<small data-say="${s}">${SAID[s]}</small>` : ''}<time>${took(secs)}</time>`
 
 // ---- One run of a turn, at a moment
@@ -2394,7 +2410,7 @@ class Turn {
     this.to -= by
   }
 }
-const same = c => c.kind + ' ' + c.of
+const same = c => c.kind + ' ' + (c.of || c.cmd)
 // What failed and was never done after. A page that wouldn't open changed nothing, so it is told in its group only, as
 // components/turn-work.ts on desktop/long-work has it.
 const unmended = (turn, calls) => calls.filter(c => ['run', 'edit', 'marlotte', 'crew'].includes(c.kind) && turn.state(c) === 'fail' && !mended(turn, c))
@@ -2433,7 +2449,7 @@ function looked(calls) {
   const reads = calls.filter(c => c.kind === 'read'), n = new Set(reads.map(c => c.of)).size, finds = calls.length - reads.length
   return [reads.length ? `Read ${some(n, 'file')}` : '', finds ? `${reads.length ? 'searched' : 'Searched'} ${times(finds)}` : ''].filter(Boolean).join(', ')
 }
-const KINDS = [['run', n => `Ran ${some(n, 'command')}`], ['edit', (n, of) => `Changed ${some(of, 'file')}`], ['read', (n, of) => `Read ${some(of, 'file')}`], ['search', n => `Searched ${times(n)}`], ['web', n => `Opened ${some(n, 'web page')}`], ['crew', () => 'Handed work to the crew'], ['marlotte', n => `Used Marlotte ${times(n)}`]]
+const KINDS = [['run', n => `Ran ${some(n, 'command')}`], ['edit', (n, of) => `Changed ${some(of, 'file')}`], ['read', (n, of) => `Read ${some(of, 'file')}`], ['search', n => `Searched ${times(n)}`], ['web', n => `Opened ${some(n, 'web page')}`], ['crew', () => 'Handed work to the crew'], ['marlotte', n => `Used Marlotte ${times(n)}`], ['other', n => `Used other tools ${times(n)}`]]
 function troubles(turn, calls) {
   const n = k => calls.filter(c => turn.state(c) === k).length, m = calls.filter(c => mended(turn, c)).length, f = n('fail') - m, r = n('refused'), u = n('unknown'), x = n('cut')
   return (f ? `<small data-say="fail">${f} failed</small>` : '') + (m ? `<small>${m} failed, then worked</small>` : '') + (r ? `<small data-say="refused">${r} not allowed</small>` : '') + (u ? `<small data-say="unknown">${u} unknown</small>` : '') + (x ? `<small>${x} cut off</small>` : '')
@@ -2523,7 +2539,7 @@ class Card {
       this.ch = ch; this.head.textContent = this.head.title = this.status.textContent = ch.said || 'Working'
       if (!first && !calm()) this.head.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: EASE })
     }
-    const now = ask ?? calls.findLast(c => turn.state(c) === 'run' && c.kind !== 'crew'), lamp = ask ? 'wait' : now ? LAMP[now.kind] : 'think'
+    const now = ask ?? calls.findLast(c => turn.state(c) === 'run' && c.kind !== 'crew'), lamp = ask ? 'wait' : now ? (LAMP[now.kind] ?? 'think') : 'think'
     if (this.lamp !== lamp) { this.lamp = lamp; this.light.innerHTML = lampHTML(lamp); lampsIn(this.light) }
     this.time.textContent = ask ? 'Waiting on you' : clock(turn.t)
     this.el.toggleAttribute('data-asks', !!ask)
@@ -2604,7 +2620,7 @@ class Card {
   // Beside the count: what failed and was never put right, what isn't known, and which files aren't as they were.
   said() {
     const { turn } = this, calls = turn.begun(), bad = [...calls.filter(c => turn.state(c) === 'cut' || turn.state(c) === 'unknown'), ...unmended(turn, calls), ...calls.filter(c => turn.state(c) === 'refused')]
-    const changed = calls.filter(c => c.kind === 'edit' && turn.state(c) === 'ok'), files = new Set(changed.map(c => c.of)).size
+    const changed = calls.filter(c => c.kind === 'edit' && turn.state(c) === 'ok'), files = new Set(changed.flatMap(c => c.paths ?? c.of)).size
     this.after.replaceChildren()
     if (this.open.has('card')) return
     this.after.append(...bad.map(c => this.call(c, 'after')))
@@ -2617,7 +2633,7 @@ class Card {
   parts() {
     const { turn } = this, calls = turn.begun()
     // With no words of First mate's to go by, the kinds are all there is.
-    if (this.by === 'kind' || !turn.chapters.some(c => c.said)) return KINDS.map(([k, say]) => { const its = calls.filter(c => c.kind === k), did = its.filter(c => turn.state(c) !== 'refused' && !(turn.state(c) === 'fail' && NOT[c.kind])); return { key: k, words: did.length ? say(did.length, new Set(did.map(c => c.of)).size) : '', calls: its, kind: true } }).filter(p => p.calls.length)
+    if (this.by === 'kind' || !turn.chapters.some(c => c.said)) return KINDS.map(([k, say]) => { const its = calls.filter(c => c.kind === k), did = its.filter(c => turn.state(c) !== 'refused' && !(turn.state(c) === 'fail' && NOT[c.kind])); return { key: k, words: did.length ? say(did.length, new Set(did.flatMap(c => c.paths ?? c.of)).size) : '', calls: its, kind: true } }).filter(p => p.calls.length)
     return turn.chapters.filter(c => c.at <= turn.t).map(c => ({ key: 'ch' + c.n, words: c.said, calls: calls.filter(x => x.ch === c.n) })).filter(p => p.calls.length)
   }
   groups() {
@@ -2643,9 +2659,9 @@ class Card {
       if (was?.children[1]?.sync) was.children[1].sync()
     })
   }
-  row(c) { const s = this.turn.state(c); return line(c, s, this.turn.secs(c)) + (c.kind === 'marlotte' ? '' : icon('chev')) }
+  row(c) { const s = this.turn.state(c); return line(c, s, this.turn.secs(c)) + (c.kind === 'marlotte' || c.kind === 'other' ? '' : icon('chev')) }
   call(c, key) {
-    const s = this.turn.state(c), has = c.kind !== 'marlotte'
+    const s = this.turn.state(c), has = c.kind !== 'marlotte' && c.kind !== 'other'
     const el = $(`<div data-item="${c.id}" data-is="${s}"><${has ? `button type="button" data-do="fold" data-key="${key}/${c.id}" aria-expanded="false"` : 'div'} data-row>${this.row(c)}</${has ? 'button' : 'div'}></div>`)
     el.sign = s + took(this.turn.secs(c))
     if (c.kind === 'crew') el.live = body => this.crew(c, key, body)
@@ -2710,7 +2726,7 @@ class Card {
     for (const x of path) {
       const find = () => at.querySelector(`[data-item="${x.id}"]`)
       while (!(item = find())) { const next = [...at.querySelectorAll('[data-item]')].find(n => n.has?.has(x.id) && !n.children[1]); if (!next) return; this.fold(next, true, true) }
-      if (x.kind !== 'marlotte') this.fold(item, true, true)
+      if (x.kind !== 'marlotte' && x.kind !== 'other') this.fold(item, true, true)
       at = item
     }
     item.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' })
@@ -2798,19 +2814,19 @@ class Sail {
   update(calls, first) {
     const { turn } = this, ask = turn.asking, own = calls.filter(c => c.kind !== 'crew'), now = ask ?? own.findLast(c => turn.state(c) === 'run') ?? own.at(-1), s = turn.state(now)
     if (this.n !== own.length) { const was = this.n; this.n = own.length; this.goes(first || was === undefined); const ship = this.pic.querySelector('[data-ship]'); if (!first && was !== undefined && ship && !calm()) ship.animate([{ rotate: '0deg' }, { rotate: '-1.6deg', offset: .35 }, { rotate: '0deg' }], { duration: 900, easing: 'ease-in-out' }) }
-    const lamp = ask ? 'wait' : s === 'run' ? LAMP[now.kind] : 'think'; if (this.lamp !== lamp) { this.lamp = lamp; this.lantern.innerHTML = `<span data-lamp="${lamp}" aria-hidden="true">${lampArt(lamp, worldOf())}</span>`; lampsIn(this.lantern) }
+    const lamp = ask ? 'wait' : s === 'run' ? (LAMP[now.kind] ?? 'think') : 'think'; if (this.lamp !== lamp) { this.lamp = lamp; this.lantern.innerHTML = `<span data-lamp="${lamp}" aria-hidden="true">${lampArt(lamp, worldOf())}</span>`; lampsIn(this.lantern) }
     this.say.call = now; const secs = took(turn.secs(now)), html = `<span title="${esc(plain(now, s))}">${words(now, s)}</span>${SAID[s] && s !== 'wait' && !(s === 'fail' && NOT[now.kind]) ? `<small data-say="${s}">${SAID[s]}</small>` : ''}${s === 'wait' ? '' : `<small>${secs}</small>`}`; if (this.html !== html) { this.html = html; this.say.innerHTML = html }
     this.hands(calls, first)
   }
-  // Everyone at work now, crew of crew included, in the order they were sent.
+  // Everyone at work now, crew of crew included, in the order they were sent. With no name to tell helpers apart, what each was asked does.
   hands(calls, first) {
     const { turn, crew, members } = this, out = [], find = list => { for (const c of list) if (c.kind === 'crew') { if (turn.state(c) === 'run') out.push(c); find(turn.begun(c)) } }; find(calls)
     for (const [id, b] of members) if (!out.some(c => c.id === id)) { members.delete(id); b.remove() }
     for (const c of out) {
       let b = members.get(c.id); const its = turn.begun(c).filter(o => o.kind !== 'crew'), at = its.at(-1), s = at && turn.state(at)
-      if (!b) { b = $(`<button type="button" data-do="go" data-hand><img alt="" src="${FACES[c.who]}"><span><b>${c.name}</b><span></span></span></button>`); b.call = c; members.set(c.id, b); crew.append(b); if (!first && !calm()) b.animate([{ opacity: 0, translate: '-12px 0' }, { opacity: 1, translate: '0 0' }], { duration: 280, easing: EASE }) }
+      if (!b) { b = $(`<button type="button" data-do="go" data-hand>${face(c.who)}<span><b>${c.name}</b><span></span></span></button>`); b.call = c; members.set(c.id, b); crew.append(b); if (!first && !calm()) b.animate([{ opacity: 0, translate: '-12px 0' }, { opacity: 1, translate: '0 0' }], { duration: 280, easing: EASE }) }
       if (b.n !== its.length) { if (b.n !== undefined && !first && !calm()) b.firstElementChild.animate([{ translate: '0 0' }, { translate: '0 -3px', offset: .35 }, { translate: '0 0' }], { duration: 420, easing: 'ease-in-out' }); b.n = its.length; b.at = at?.at ?? c.at }
-      const html = at ? words(at, s) : esc(c.of); if (b.html !== html) { b.html = html; b.lastElementChild.lastElementChild.innerHTML = html; b.setAttribute('aria-label', `${c.name}: ${at ? plain(at, s) : c.of}`); b.title = `${c.name}: ${c.of}` }
+      const html = at && c.who ? words(at, s) : esc(c.of); if (b.html !== html) { b.html = html; b.lastElementChild.lastElementChild.innerHTML = html; b.setAttribute('aria-label', `${c.name}: ${at ? plain(at, s) : c.of}`); b.title = `${c.name}: ${c.of}` }
     }
     this.fit()
     if (crew.hidden === !out.length) return
@@ -2832,7 +2848,7 @@ class Sail {
 
 // The conversation around the card, and the prototype's own controls.
 const root = document.documentElement, thread = document.querySelector('.thread'), scroll = document.querySelector('.scroll'), box = document.querySelector('.box')
-const set = { show: 'long', look: 'sail', speed: '1', by: 'said', theme: 'midnight', reduce: 'off', text: '1', go: '96', whose: 'offline', ...Object.fromEntries(new URLSearchParams(location.hash.slice(1))) }
+const set = { show: 'long', look: 'sail', speed: '1', by: 'said', theme: 'midnight', reduce: 'off', text: '1', go: '96', whose: 'offline', says: 'more', ...Object.fromEntries(new URLSearchParams(location.hash.slice(1))) }
 let turn, card, stick = true, answered, draft = ''
 const you = t => $(`<p data-you>${esc(t)}</p>`), role = ps => $(`<div data-role>${ps.map(p => `<p>${esc(p)}</p>`).join('')}</div>`)
 const ASKED = 'Make charts open with no signal. Keep what’s been downloaded for thirty days, and show how old a chart is.'
@@ -2888,10 +2904,11 @@ function load(at) {
   if (set.show === 'kinds') { kinds(); composer(); scroll.scrollTop = 0; return }
   thread.append(you(set.show === 'one' ? 'How many charts are kept on the device?' : ASKED))
   turn = new Turn(set.show === 'one' ? ONE() : /^(five|nine)$/.test(at) ? crowd(LONG(), at === 'five' ? 5 : 9) : LONG())
+  if (set.says === 'less') terse(turn)
   if (at === 'quiet') { turn.chapters = [{ n: 0, said: '', at: 0 }]; for (const c of turn.calls) c.ch = 0 }
-  const crew = turn.calls.find(c => c.who), asks = turn.calls.find(c => c.asks)
+  const crew = turn.calls.find(c => c.who === 'engineer'), asks = turn.calls.find(c => c.asks)
   if (at !== undefined) {
-    const inner = crew.calls.find(c => c.who), test = turn.calls.find(c => c.cmd === TESTS)
+    const inner = crew.calls.find(c => c.calls), test = turn.calls.find(c => c.cmd === TESTS)
     turn.allowed = ['end'].includes(at)
     turn.t = { five: inner.at + 20, nine: inner.at + 20, lookout: inner.at + 20, test: test.at + 31, quiet: test.at + 31, ask: asks.at, end: turn.to, stopped: 231, lost: inner.at + 24 }[at] ?? Number(at)
     if (at === 'stopped' || at === 'lost') turn.over = at
@@ -2915,6 +2932,7 @@ function pick(k, v) {
   if (k === 'theme') { root.dataset.theme = v; card?.scene?.paint() }
   if (k === 'reduce') { root.dataset.reduce = v; if (was !== v && turn && card) { const t = turn; card.el.remove(); const open = card.open?.has('card'); card = undefined; answered = true; const next = thread.children[1]; draw(true); if (next) next.before(card.el); if (open) card.whole(true, true) } else if (was !== v && set.show === 'kinds') load() }
   if (k === 'text') document.body.style.setProperty('--scale', v)
+  if (k === 'says' && was !== v && turn) load(set.show === 'long' ? set.go : undefined)
   if (k === 'whose' && was !== v && turn) load(set.show === 'long' ? set.go : undefined)
   if (k === 'look' && was !== v && turn) load(set.show === 'long' ? set.go : undefined)
   if (k === 'by') card?.regroup?.(v)
@@ -2924,7 +2942,7 @@ function pick(k, v) {
   document.querySelector('[data-for=long]').hidden = set.show !== 'long'
 }
 document.querySelector('aside').addEventListener('click', e => { const b = e.target.closest('[data-pick] button'); if (b) pick(b.parentElement.dataset.pick, b.dataset.v) })
-for (const k of ['theme', 'reduce', 'text', 'look', 'whose', 'by', 'speed']) pick(k, set[k])
+for (const k of ['theme', 'reduce', 'text', 'look', 'whose', 'says', 'by', 'speed']) pick(k, set[k])
 pick('show', set.show)
 
 let last = performance.now()

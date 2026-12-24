@@ -82,6 +82,25 @@ Read in `desktop/own-session.cjs`: a command's output comes only when it ends, s
 
 First mate's short remarks between actions are messages in the conversation today. Here they become the headings. A long one should stay a message, and begin a new card after it.
 
+## Whichever agent it is
+
+The card is drawn from what an action is, and from no agent's name or tool. The kinds are those of the any-agent proposal (`docs/design/any-agent/README.md` on `desktop/any-agent`): `read`, `search`, `web`, `edit`, `run`, `ours`, `helper`, and one plain line for the rest (`skill`, `todo`, `plan`, `server`, `other`). A `question` is a card of its own. This prototype's data calls `ours` and `helper` `marlotte` and `crew`.
+
+What Codex gives was read in the schema that the installed 0.174.0 writes, offline. No turn of it was run for this.
+
+| The card shows | Claude Code | Codex | Where it is missing |
+|---|---|---|---|
+| What a command is for | Often a description | The command only | The command itself, cut to one line |
+| Reading and searching | Tools of their own | Commands, with a best guess at what each does | A guess that is one read or one search is that kind. Anything mixed is a command |
+| A change | One file | Several files in one action | "Edited 3 files" |
+| Start and end | When each arrives | Times of its own | |
+| Failed, refused | Yes | Failed, declined | |
+| Cut off, unknown | Marlotte knows, having stopped it or restarted | The same | |
+| Helpers it starts itself | Nested under their line | A thread for each | "Helper", with no face, and what it was asked in place of what it is doing, so that five can be told apart. Marlotte's own crew keep name and face on any agent, as Marlotte gives them |
+| Words before an action | Text between actions | Messages between actions | "Working" |
+
+"Says less" under The agent shows the long turn with a command's words, helpers' names and web pages missing. **Not known until a live turn:** how often Codex writes a sentence between actions. Where it seldom does, the groups are long.
+
 ## Decided
 
 What First mate said it was doing names the groups ([product decisions](../../DECISIONS.md#owner-rulings-23-dec-2026)). Its short remarks stop being messages of their own, and are behind a press once the turn is done. The prototype keeps the other way, by kind, under Groups for comparison. A turn with no words between its actions still goes by kind.

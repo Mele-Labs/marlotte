@@ -1,6 +1,6 @@
 // The conversation around the card, and the prototype's own controls.
 const root = document.documentElement, thread = document.querySelector('.thread'), scroll = document.querySelector('.scroll'), box = document.querySelector('.box')
-const set = { show: 'long', look: 'sail', speed: '1', by: 'said', theme: 'midnight', reduce: 'off', text: '1', go: '96', whose: 'offline', ...Object.fromEntries(new URLSearchParams(location.hash.slice(1))) }
+const set = { show: 'long', look: 'sail', speed: '1', by: 'said', theme: 'midnight', reduce: 'off', text: '1', go: '96', whose: 'offline', says: 'more', ...Object.fromEntries(new URLSearchParams(location.hash.slice(1))) }
 let turn, card, stick = true, answered, draft = ''
 const you = t => $(`<p data-you>${esc(t)}</p>`), role = ps => $(`<div data-role>${ps.map(p => `<p>${esc(p)}</p>`).join('')}</div>`)
 const ASKED = 'Make charts open with no signal. Keep what’s been downloaded for thirty days, and show how old a chart is.'
@@ -56,10 +56,11 @@ function load(at) {
   if (set.show === 'kinds') { kinds(); composer(); scroll.scrollTop = 0; return }
   thread.append(you(set.show === 'one' ? 'How many charts are kept on the device?' : ASKED))
   turn = new Turn(set.show === 'one' ? ONE() : /^(five|nine)$/.test(at) ? crowd(LONG(), at === 'five' ? 5 : 9) : LONG())
+  if (set.says === 'less') terse(turn)
   if (at === 'quiet') { turn.chapters = [{ n: 0, said: '', at: 0 }]; for (const c of turn.calls) c.ch = 0 }
-  const crew = turn.calls.find(c => c.who), asks = turn.calls.find(c => c.asks)
+  const crew = turn.calls.find(c => c.who === 'engineer'), asks = turn.calls.find(c => c.asks)
   if (at !== undefined) {
-    const inner = crew.calls.find(c => c.who), test = turn.calls.find(c => c.cmd === TESTS)
+    const inner = crew.calls.find(c => c.calls), test = turn.calls.find(c => c.cmd === TESTS)
     turn.allowed = ['end'].includes(at)
     turn.t = { five: inner.at + 20, nine: inner.at + 20, lookout: inner.at + 20, test: test.at + 31, quiet: test.at + 31, ask: asks.at, end: turn.to, stopped: 231, lost: inner.at + 24 }[at] ?? Number(at)
     if (at === 'stopped' || at === 'lost') turn.over = at
@@ -83,6 +84,7 @@ function pick(k, v) {
   if (k === 'theme') { root.dataset.theme = v; card?.scene?.paint() }
   if (k === 'reduce') { root.dataset.reduce = v; if (was !== v && turn && card) { const t = turn; card.el.remove(); const open = card.open?.has('card'); card = undefined; answered = true; const next = thread.children[1]; draw(true); if (next) next.before(card.el); if (open) card.whole(true, true) } else if (was !== v && set.show === 'kinds') load() }
   if (k === 'text') document.body.style.setProperty('--scale', v)
+  if (k === 'says' && was !== v && turn) load(set.show === 'long' ? set.go : undefined)
   if (k === 'whose' && was !== v && turn) load(set.show === 'long' ? set.go : undefined)
   if (k === 'look' && was !== v && turn) load(set.show === 'long' ? set.go : undefined)
   if (k === 'by') card?.regroup?.(v)
@@ -92,7 +94,7 @@ function pick(k, v) {
   document.querySelector('[data-for=long]').hidden = set.show !== 'long'
 }
 document.querySelector('aside').addEventListener('click', e => { const b = e.target.closest('[data-pick] button'); if (b) pick(b.parentElement.dataset.pick, b.dataset.v) })
-for (const k of ['theme', 'reduce', 'text', 'look', 'whose', 'by', 'speed']) pick(k, set[k])
+for (const k of ['theme', 'reduce', 'text', 'look', 'whose', 'says', 'by', 'speed']) pick(k, set[k])
 pick('show', set.show)
 
 let last = performance.now()
