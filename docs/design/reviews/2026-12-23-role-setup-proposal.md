@@ -15,7 +15,7 @@ Making a crew member is a pleasure: a face at once, five briefs that work, and a
 
 ## Verdict
 
-Changes required
+Changes required at 1342bd7b. Approved at 8eb592f6 (see Resolution)
 
 ## Findings
 
@@ -234,3 +234,16 @@ A subagent of the coordinating session, with its own context. It pressed the pro
 
 ## Resolution
 
+Rechecked at 8eb592f6 on 23 December 2026, on a clean copy, at 1440 and 390, by pointer and keyboard. Fieldnotes was checked at 390.
+
+| Finding | Result |
+|---|---|
+| 1 | Resolved. Home and the Voyage say "Inspector can't start: Claude Code is signed out. 2 steps and #218 wait." once, with Try again and Go on without it. The sidebar marks the Voyage. Going on without it covers all three, and one Undo brings them back |
+| 2 | Resolved. "Engineer is fixing both." is on the row, and Go on without it is in the menu of a running review too, saying what it does |
+| 3 | Resolved. At 390 the portrait sits beside the name, and the brief starts at 379 of 800. The look is behind Change the look |
+| 4 | Resolved for Turn on, Go on without it, Undo and Try again. The last Undo of a look wasn't pressed again |
+| 5 | Resolved. The handles sit between the character and the brief |
+| 6 | Resolved. Each review is one line that opens it, and Why is gone |
+| 7 | Resolved. "Would come to about 11 reviews a week" |
+| 8 | Resolved. Three choices under each name, all inside the window |
+| 9 | Resolved. Dots are 9 pixels, letters 12, and On can be pressed |

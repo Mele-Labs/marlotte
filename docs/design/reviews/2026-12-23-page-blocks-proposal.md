@@ -15,7 +15,7 @@ A Page with five blocks still reads as a Page. Each has one quiet line, the text
 
 ## Verdict
 
-Changes required
+Changes required at dd4c6d5a. At 03c4cbfc: approved with finding 9, minor (see Resolution)
 
 ## Findings
 
@@ -219,3 +219,21 @@ A subagent of the coordinating session, with its own context. It pressed the pro
 
 ## Resolution
 
+Rechecked at 0e43df75 on 23 December 2026, on a clean copy, at 1440 and 390 in both themes. Raw and the switch were looked at again at 03c4cbfc, which colors Raw as Markdown. The owner approved the file block after the first review, and the coordinator chose which findings to take.
+
+| Finding | Result |
+|---|---|
+| 1 | Not taken. The words stay as the owner saw them |
+| 2 | Resolved. A replaced decision is struck and says "Replaced today" |
+| 3 | Resolved. From "/" and a name, Down five times and Shift-Down six gives lines 6 to 12 |
+| 4 | Resolved in the words: "Drag over the lines you want". The whole file still stands in the Page until he drags |
+| 5 | Resolved. The count stays beside the notice |
+| 6 | Not taken. The rename notice stays as the owner saw it |
+| 7 | Resolved. Focus stays in the block |
+| 8 | Resolved in part. The README says where the pull request block and the diagram come from. The order is unchanged |
+
+**Formatted and Raw.** The switch reads clearly: one word in the block's top line, always the other view, kept for each block. Chosen lines hold in both. Part of a table keeps its headings and says "Part of a table, lines 16-20". Changed words and a suggestion are marked where they stand, and Raw shows the same change as lines. No control moved on hover.
+
+One small thing is new:
+
+- **UXR-20261223-page-blocks-9** (Minor, Quality). Switching keeps the block's place, except near the end of a Page. There Raw is shorter, the Page runs out, and the block slid 90 pixels from under the pointer. Switching back returned it. Seen at 0e43df75. Correction: keep the room below until he scrolls. Acceptance: the switch stays under the pointer anywhere in a Page.
