@@ -40,6 +40,13 @@ function sliced(left: number, right: number, y: number): number {
   return foot
 }
 
+// Under the last line of a link, or over its first where there is no room.
+function beside(tip: HTMLElement, link: HTMLElement) {
+  const box = tip.getBoundingClientRect(), at = [...link.getClientRects()].at(-1)!, below = at.bottom + 4 + box.height < window.innerHeight
+  tip.style.left = Math.max(4, Math.min(at.left, window.innerWidth - box.width - 4)) + 'px'
+  tip.style.top = (below ? at.bottom + 4 : link.getClientRects()[0].top - box.height - 4) + 'px'
+}
+
 // A link's words are the crew's, so they prove nothing about where it goes. `placeOf` gives the real name of that place,
 // from the Ship itself, and it is shown under the link in the same way.
 const LINK = 'button[data-in-app]'
@@ -53,15 +60,17 @@ export function attachCutNames(root: HTMLElement, placeOf: (address: string) => 
   // Over a dialog too.
   tip.popover = 'manual'
   root.append(tip)
-  let timer = 0, over: HTMLElement | undefined, keyed: HTMLElement | undefined
+  let timer = 0, over: HTMLElement | undefined, keyed: HTMLElement | undefined, at = { x: -1, y: -1 }
   const showing = () => tip.matches(':popover-open')
   const hide = () => {
     clearTimeout(timer)
+    timer = 0
     keyed = undefined
     if (showing()) tip.hidePopover()
   }
   const show = (name: HTMLElement) => {
     clearTimeout(timer)
+    timer = 0
     if (!name.isConnected) return hide()
     const real = realName(name)
     if (real) {
@@ -69,10 +78,7 @@ export function attachCutNames(root: HTMLElement, placeOf: (address: string) => 
       tip.removeAttribute('style')
       tip.textContent = real
       if (!showing()) tip.showPopover()
-      const box = tip.getBoundingClientRect(), at = [...name.getClientRects()].at(-1)!, below = at.bottom + 4 + box.height < window.innerHeight
-      tip.style.left = Math.max(4, Math.min(at.left, window.innerWidth - box.width - 4)) + 'px'
-      tip.style.top = (below ? at.bottom + 4 : name.getClientRects()[0].top - box.height - 4) + 'px'
-      return
+      return beside(tip, name)
     }
     // The name's own type and ink, so the whole of it lands where the cut-off part was.
     const type = getComputedStyle(name)
@@ -111,16 +117,21 @@ export function attachCutNames(root: HTMLElement, placeOf: (address: string) => 
     show(name)
     keyed = name
   }
+  const wait = () => {
+    clearTimeout(timer)
+    timer = window.setTimeout(() => { over = tipped(document.elementFromPoint(at.x, at.y)); if (over) show(over); else hide() }, 250)
+  }
+  root.addEventListener('pointermove', ev => { at = { x: ev.clientX, y: ev.clientY } }, { passive: true })
   // Pointing waits a moment, as the Mac's own tips do. From one tip to the next it doesn't.
   root.addEventListener('pointerover', ev => {
     if (ev.pointerType === 'touch') return
     const name = tipped(ev.target as Element)
     if (name === over) return
     over = name
+    at = { x: ev.clientX, y: ev.clientY }
     if (!name) return hide()
     if (showing()) return show(name)
-    clearTimeout(timer)
-    timer = window.setTimeout(() => show(name), 250)
+    wait()
   })
   root.addEventListener('pointerleave', () => { over = undefined; hide() })
   root.addEventListener('focusin', ev => { if ((ev.target as Element).matches(':focus-visible:not(input, textarea, [contenteditable])')) reach(ev.target as Element) })
@@ -133,7 +144,8 @@ export function attachCutNames(root: HTMLElement, placeOf: (address: string) => 
     if (!/^(Arrow(Up|Down)|Home|End)$/.test(ev.key) || !field.hasAttribute('aria-activedescendant')) { if (field.matches('input, textarea, [contenteditable]')) hide(); return }
     requestAnimationFrame(() => reach(document.getElementById(field.getAttribute('aria-activedescendant') ?? '')))
   })
-  // The keyboard can bring a name into view. Its tip follows it, and a tip that was pointed at goes.
-  root.addEventListener('scroll', () => { const name = keyed; if (name) show(name); else hide(); keyed = name }, true)
+  // The keyboard can bring a name into view. Its tip follows it, and a tip that was pointed at goes. One still to come
+  // waits until nothing moves, and is for what is under the pointer then.
+  root.addEventListener('scroll', () => { const name = keyed; if (name) show(name); else if (timer) wait(); else hide(); keyed = name }, true)
   window.addEventListener('blur', hide)
 }
