@@ -64,9 +64,9 @@ function summary(z: Asked, { slug, title }: Of, notice: string): string {
   return stage(slug, notice, `<h1 id="quiz-title" tabindex="-1">${!n ? 'You skipped every question' : all && !skipped.length ? 'That’s settled' : 'Your answers'}</h1>
     ${note ? `<p data-quiz-note role="status">${note}</p>` : ''}
     ${n ? `<ul data-quiz-heard data-quiz-settled>${given.map(i => row(z, i, `<span data-quiz-mark>${icon((z.answers[i] as { state: string }).state === 'recorded' ? 'done' : 'pending')}</span>`)).join('')}</ul>` : ''}
-    ${skipped.length ? `<section data-quiz-group>${n ? '<h2>Skipped, still open</h2>' : ''}<ul data-quiz-heard>${skipped.map(i => {
+    ${skipped.length ? `<section data-quiz-group>${n ? '<h2>Skipped, still open</h2>' : ''}<ul data-quiz-heard data-quiz-settled>${skipped.map(i => {
       const rec = z.questions[i].choices.filter(c => c.recommended).map(c => c.choice).join('; ')
-      return row(z, i).replace('Skipped', () => rec ? 'First mate recommended: ' + e(rec) : 'No answer')
+      return row(z, i, `<span data-quiz-mark>${icon('pending')}</span>`).replace('Skipped', () => rec ? 'First mate recommended: ' + e(rec) : 'No answer')
     }).join('')}</ul></section>` : ''}
     <div data-quiz-foot>${send ? `<button type="button" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send to First mate</button>` : talk ? '<button type="button" class="primary" data-quiz-talk>Continue with First mate</button>' : ''}<button type="button"${send || talk ? '' : ' class="primary"'} data-quiz-done>Open Voyage</button></div>`)
 }

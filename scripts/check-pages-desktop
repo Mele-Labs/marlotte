@@ -10,7 +10,8 @@
 #
 # It covers an Engine older than Pages, both upgrades and the rollback, a restart of the app and
 # the Engine, Search, two copies in conflict, an Engine stopped while typing, an app stopped by
-# force, a save whose answer never arrives, Pages that save by themselves after a pause, on leaving and on
+# force, which saves what it had kept when it opens again, a right click and its menu (made, and never drawn),
+# the Mac's spelling, a save whose answer never arrives, Pages that save by themselves after a pause, on leaving and on
 # quitting but never for a script in the page, and drafts whose Page is gone: one saved as a new Page,
 # one kept and then discarded.
 # It needs macOS, Node, tsc and the crates in the Cargo cache. It uses no network.

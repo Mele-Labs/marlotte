@@ -295,8 +295,14 @@ test('the box always takes words, and says why they can’t be sent yet', () => 
   assert.doesNotMatch(stopped.match(/<textarea[^>]*>/)[0], /disabled/)
   assert.match(stopped.match(/<textarea[^>]*>/)[0], /data-crew-shut/)
   assert.match(buttons(stopped).find(b => /data-crew-action="send"/.test(b)), /disabled/)
-  const held = c.crewPageHTML(role({ composer: 'busy', status: 'working', running: true, thread: [{ kind: 'you', text: 'Then this', held: 3 }] }), false, now)
-  assert.match(held, /Sends when this turn ends<button type="button" data-crew-take="3">Take back/)
+  const kept = (more, r = {}) => c.crewPageHTML(role({ composer: 'busy', status: 'working', running: true, ...r, thread: [{ kind: 'you', text: 'Then this', held: 'k3', ...more }] }), false, now)
+    .match(/<p data-crew-held>(.*?)<\/p>/)[1].replace(/<button type="button" data-crew-action="([^"]*)" data-crew-role="architecture" data-crew-id="k3">([^<]*)<\/button>/g, ' [$1 $2]')
+  assert.equal(kept({}), 'Sends when this turn ends [take-back Take back]')
+  const left = { stuck: 'not-sent', to: 'role' }, off = { composer: 'stopped', status: 'stopped', running: false }
+  assert.equal(kept(left), 'Not sent [resend Send] [take-back Take back]')
+  assert.equal(kept(left, off), 'Not sent [take-back Take back]', 'no Send while it could go nowhere')
+  assert.equal(kept({ ...left, to: 'local:' }), 'Not sent [take-back Take back]', 'the session it was for is gone')
+  assert.equal(kept({ stuck: 'unsure', to: 'role' }), 'May not have been sent [resend Send]')
 })
 
 test('the said line carries the last press’s outcome, escaped, as a status', () => {

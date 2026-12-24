@@ -121,8 +121,12 @@ async function open() {
     async page(title) {
       const row = `[...document.querySelectorAll('section.pages [data-page-list] li button')].find(x => x.innerText.split('\\n')[0].trim() === ${JSON.stringify(title)})`
       await until(row, 'listed ' + title)
-      await evaluate(`${row}.setAttribute('data-wanted', '')`)
-      await me.click('[data-wanted]'); await until(`document.querySelector('[aria-label="Page title"]')?.value === ${JSON.stringify(title)}`)
+      // The list may be drawn again before the click, without the mark.
+      for (let n = 0; ; n++) {
+        try { await evaluate(`${row}.setAttribute('data-wanted', '')`); await run('click', '[data-wanted]'); break } catch (error) { if (n === 9 || !/Script failed/.test(error.message)) throw error }
+        await until(row, 'listed ' + title)
+      }
+      await until(`document.querySelector('[aria-label="Page title"]')?.value === ${JSON.stringify(title)}`)
     },
     async focus(n) { await evaluate(`(() => { const e = [...document.querySelectorAll('[data-words]')].at(${n}); document.querySelector('[data-page-text]').focus(); getSelection().selectAllChildren(e); getSelection().collapseToEnd() })()`) },
     type: text => run('type', text),
@@ -278,7 +282,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
       await me.list(); await me.page('Aft stores'); await me.focus(0)
       await me.key('a', 'meta'); await me.evaluate(`getSelection().selectAllChildren(document.querySelector('[data-words]'))`); await me.type(mine); await me.kept()
       assert.equal(copy('Aft stores', [theirs]).state, 'saved')
-      await me.save(); await me.told('saved somewhere else'); await me.click('[data-page-save]')
+      await me.save(); await me.told('saved another version'); await me.click('[data-page-save]')
       await me.until(`document.querySelector('[data-page-versions]')?.getClientRects().length`, 'the conflict')
       const both = await me.evaluate(`document.querySelector('section.pages:not([hidden])').innerText`)
       assert.ok(both.includes(mine) && both.includes(theirs), both)
@@ -294,6 +298,38 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
       await me.evaluate(`(() => { const e = document.querySelector('[aria-label="Page title"]'); e.focus(); e.select() })()`)
       await me.type('Kept: ' + lost); await me.save(); await me.told('Saved')
     }
+  })
+
+  await step('7. a right click: spelling, Look Up, the usual three and Turn Into, each of which saves', async () => {
+    // The Mac checks a word as the space after it is typed, so these arrive a word at a time.
+    await me.list(); await write(me, 'Spelling', ['The'])
+    for (const part of [' ', 'harbr', ' ', 'lamp', ' ', 'is', ' ', 'lit.']) { await me.type(part); await wait(100) }
+    await me.key('Return'); await me.type('Second line.')
+    let menu
+    // The Mac's checker answers in its own time.
+    for (let i = 0; i < 20 && !menu?.some(x => x.label === 'harbor'); i++) { await wait(250); menu = await me.run('context', 'harbr') }
+    note(menu)
+    const names = menu.map(x => x.label), kinds = menu.at(-1)
+    assert.ok(names.includes('harbor') && names.includes('Look Up “harbr”'), names.join())
+    assert.deepEqual(names.slice(-6), ['Cut', 'Copy', 'Paste', 'Paste Without Formatting', '', 'Turn Into'])
+    assert.ok(menu.find(x => x.label === 'Cut').enabled)
+    assert.deepEqual(kinds.items.filter(x => x[1]).map(x => x[0]), ['Text'])
+    await me.run('choose', ['harbor'])
+    await me.until(`document.querySelector('[data-words]').textContent === 'The harbor lamp is lit.'`, 'the word is put right')
+    await me.kept(); await me.key('z', 'meta')
+    await me.until(`document.querySelector('[data-words]').textContent === 'The harbr lamp is lit.'`, 'and one undo takes it back')
+    await me.key('z', 'meta', 'shift')
+    menu = await me.run('context', 'Second')
+    assert.ok(!menu.some(x => /Guesses|harbor/.test(x.label)), 'a word that is right has no spelling')
+    await me.run('choose', ['Turn Into', 'Quote'])
+    await me.until(`document.querySelectorAll('[data-page-block]')[1].dataset.blockKind === 'Quote'`, 'the block turns')
+    await me.save(); await me.told('Saved')
+    assert.deepEqual(copy('Spelling').paragraphs.map(p => p.text), ['The harbor lamp is lit.', '> Second line.'])
+    // Chosen under "Turn into", by a press and then by keys, and saved by itself once he leaves.
+    const saved = async want => { await me.list(); for (let i = 0; i < 100 && copy('Spelling').paragraphs.at(-1).text !== want; i++) await wait(100); assert.equal(copy('Spelling').paragraphs.at(-1).text, want) }
+    const handle = async () => { await me.list(); await me.page('Spelling'); await me.run('hover', '[data-page-block]:last-of-type [data-words]'); await me.click('[data-block-grip]'); await me.until(`document.querySelector('[data-block-menu]')`) }
+    await handle(); await me.click('[data-block-menu] [aria-haspopup]'); await me.click('#page-menu-more-1'); await saved('# Second line.')
+    await handle(); for (const key of ['Up', 'Return', 'Down', 'Return']) await me.key(key); await saved('## Second line.')
   })
 
   await step('3b. two copies change different lines: they join and save, on screen and after he has left', async () => {
@@ -332,19 +368,34 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     assert.equal((await me.rows()).filter(row => row.startsWith('Storm log')).length, 1)
   })
 
-  await step('4b. the app is force-stopped mid-edit: what it had kept is a draft, not Saved', async () => {
+  await step('4b. the app is force-stopped mid-edit: what it had kept is saved when it opens again', async () => {
+    const was = copy('Storm log').revision
     await me.page('Storm log'); await me.focus(-1); await me.type(' Kept words.')
     await me.kept(); await wait(1500)
     await me.type(' Last words.'); await me.kill()
     me = await open(); await me.list()
-    note(await me.rows())
+    for (let i = 0; i < 100 && copy('Storm log').revision === was; i++) await wait(100)
+    await me.until(`!document.querySelector('section.pages [data-draft]')`, 'no draft is left')
     await me.page('Storm log')
     const [[, , back]] = (await me.shows()).blocks
     note({ back, status: await me.status() })
     assert.ok(back.startsWith('Wind rising. Reefed the main at two. Kept words.'), back)
-    assert.deepEqual(texts('Storm log'), ['Wind rising. Reefed the main at two.'])
-    await me.save(); await me.told('Saved')
-    assert.deepEqual(texts('Storm log'), [back])
+    assert.deepEqual([copy('Storm log').revision, texts('Storm log')], [was + 1, [back]])
+  })
+
+  await step('4e. force-stopped at any moment of a save or a join: every word is saved once, with no press', async () => {
+    await me.list(); await write(me, 'Tally', ['Ours', 'Theirs']); await me.save(); await me.told('Saved')
+    let ours = 'Ours', theirs = 'Theirs'
+    for (const [i, after] of [0, 10, 30, 60, 100, 200, 500, 1200].entries()) for (const joins of [false, true]) {
+      await me.list(); await me.page('Tally'); await me.focus(0); const word = ' ' + (joins ? 'j' : 'e') + i
+      await me.type(word); await me.kept(); await wait(1200); const was = copy('Tally').revision
+      if (joins) assert.equal(copy('Tally', [ours, theirs += word]).state, 'saved')
+      ours += word
+      me.save().catch(() => {}); await wait(after); await me.kill(); me = await open()
+      for (let n = 0; n < 100 && copy('Tally').paragraphs[0].text !== ours; n++) await wait(100)
+      await me.list(); await me.until(`!document.querySelector('section.pages [data-draft]')`, 'no draft is left')
+      assert.deepEqual([copy('Tally').revision, texts('Tally')], [was + (joins ? 2 : 1), [ours, theirs]], `stopped ${after} ms after ⌘S`)
+    }
   })
 
   await step('4c. a save lands but its answer never does: the Page is made once', async () => {
@@ -356,12 +407,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     assert.equal(copy('Dawn').revision, 1, 'the Engine has the save')
     await me.kill()
     me = await open(); await me.list()
-    await me.until(`[...document.querySelectorAll('section.pages [data-page-list] li')].filter(x => x.innerText.trim().startsWith('Dawn')).length === 2`, 'the saved Page and the unconfirmed draft')
-    note(await me.rows())
-    await me.shoot('unconfirmed')
-    await me.click('section.pages [data-draft]'); await me.until(`document.querySelector('[aria-label="Page title"]')?.value === 'Dawn'`)
-    note(await me.status())
-    await me.save(); await me.told('Saved')
+    await me.until(`document.querySelector('section.pages [data-page-list] li') && !document.querySelector('section.pages [data-draft]')`, 'it is asked about again by itself')
     await me.list(); await wait(500)
     assert.equal((await me.rows()).filter(row => row.startsWith('Dawn')).length, 1)
     assert.deepEqual([copy('Dawn').revision, texts('Dawn')], [1, ['First light.']])
@@ -424,9 +470,11 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
   const asks = question => me.until(`document.querySelector('#discard-question')?.textContent === ${JSON.stringify(question)}`, question)
   const out = at('export')
   await step('5b. rolled back: messages stay, Pages says so, and the Pages are in the export', async () => {
-    // Closing or leaving would save these, so the app is stopped before it can.
+    // Closing or leaving would save these, so the app is stopped before it can, and they lose their
+    // permits: drafts as a build from before permits left them, which wait for his press.
     for (const [title, words] of [['Night watch', ' Unsaved.'], ['Storm log', ' Only here.']]) {
       await me.page(title); await me.focus(-1); await me.type(words); await me.kept(); await wait(1500); await me.kill()
+      fs.rmSync(at('fixture.crew-hosts', 'fixture', 'page-permits-v1'), { recursive: true })
       me = await open(); await me.list(); await me.until(`document.querySelector('[data-page-list] li')`)
     }
     await me.quit(); await stop()
