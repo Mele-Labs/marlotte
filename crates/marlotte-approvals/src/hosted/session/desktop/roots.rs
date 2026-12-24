@@ -389,6 +389,9 @@ mod tests {
         let (home, repo) = (base.join("fixture"), base.join("repo"));
         for path in [&home, &repo] {
             fs::create_dir(path).unwrap();
+        }
+        // The disk's own folder is open to others when it is made.
+        for path in [base, &home, &repo] {
             fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
         }
         let client = || EngineClient::at(&home);
