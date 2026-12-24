@@ -405,4 +405,8 @@ Asked whether to wait for the prototypes too, the owner answered "Send the first
 
 **A Voyage has tabs, with First mate beside the work.** Shown two layouts in `design/inspect-menus-tabs` at 3e66a4e8, the owner answered: "go with tabs, keep first mate beside the work". Overview, Plan, Questions, Results, Pull requests and Pages are tabs, and the conversation stays beside every one of them. The layout with everything on one long page is turned down.
 
+**Below Deck is approved.** After the touch-up at a8780722 on `design/inspect-menus-tabs`: "Below deck looks great". It is built as drawn there.
+
+**The installed app may be replaced.** Asked for on 24 December 2026: "You can update my installed app. Everything in it is just me playing around". This covers putting the first version in place of the installed Marlotte app once it is ready and tested. The old app and its data are kept aside, so going back stays possible. It does not cover a signing key, what Nightly publishes, or the app's own new data folder, which were not named.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
