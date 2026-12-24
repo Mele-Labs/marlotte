@@ -53,15 +53,17 @@ export function attachCutNames(root: HTMLElement, placeOf: (address: string) => 
   // Over a dialog too.
   tip.popover = 'manual'
   root.append(tip)
-  let timer = 0, over: HTMLElement | undefined, keyed: HTMLElement | undefined
+  let timer = 0, over: HTMLElement | undefined, keyed: HTMLElement | undefined, at = { x: -1, y: -1 }
   const showing = () => tip.matches(':popover-open')
   const hide = () => {
     clearTimeout(timer)
+    timer = 0
     keyed = undefined
     if (showing()) tip.hidePopover()
   }
   const show = (name: HTMLElement) => {
     clearTimeout(timer)
+    timer = 0
     if (!name.isConnected) return hide()
     const real = realName(name)
     if (real) {
@@ -111,16 +113,21 @@ export function attachCutNames(root: HTMLElement, placeOf: (address: string) => 
     show(name)
     keyed = name
   }
+  const wait = () => {
+    clearTimeout(timer)
+    timer = window.setTimeout(() => { over = tipped(document.elementFromPoint(at.x, at.y)); if (over) show(over); else hide() }, 250)
+  }
+  root.addEventListener('pointermove', ev => { at = { x: ev.clientX, y: ev.clientY } }, { passive: true })
   // Pointing waits a moment, as the Mac's own tips do. From one tip to the next it doesn't.
   root.addEventListener('pointerover', ev => {
     if (ev.pointerType === 'touch') return
     const name = tipped(ev.target as Element)
     if (name === over) return
     over = name
+    at = { x: ev.clientX, y: ev.clientY }
     if (!name) return hide()
     if (showing()) return show(name)
-    clearTimeout(timer)
-    timer = window.setTimeout(() => show(name), 250)
+    wait()
   })
   root.addEventListener('pointerleave', () => { over = undefined; hide() })
   root.addEventListener('focusin', ev => { if ((ev.target as Element).matches(':focus-visible:not(input, textarea, [contenteditable])')) reach(ev.target as Element) })
@@ -133,7 +140,8 @@ export function attachCutNames(root: HTMLElement, placeOf: (address: string) => 
     if (!/^(Arrow(Up|Down)|Home|End)$/.test(ev.key) || !field.hasAttribute('aria-activedescendant')) { if (field.matches('input, textarea, [contenteditable]')) hide(); return }
     requestAnimationFrame(() => reach(document.getElementById(field.getAttribute('aria-activedescendant') ?? '')))
   })
-  // The keyboard can bring a name into view. Its tip follows it, and a tip that was pointed at goes.
-  root.addEventListener('scroll', () => { const name = keyed; if (name) show(name); else hide(); keyed = name }, true)
+  // The keyboard can bring a name into view. Its tip follows it, and a tip that was pointed at goes. One still to come
+  // waits until nothing moves, and is for what is under the pointer then.
+  root.addEventListener('scroll', () => { const name = keyed; if (name) show(name); else if (timer) wait(); else hide(); keyed = name }, true)
   window.addEventListener('blur', hide)
 }
