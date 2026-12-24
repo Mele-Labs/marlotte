@@ -48,11 +48,8 @@ ELSEWHERE = {
     ("main.cjs", "build.cjs"): "build",
     ("main.cjs", "operator.cjs"): "operator",
     ("main.cjs", "inspection.cjs"): "voyage",
-    ("main.cjs", "packaged-dialogue.cjs"): "journal with --messaging",
-    ("main.cjs", "voyage-dialogue-host.cjs"): "journal with --messaging",
     ("main.cjs", "pilot-evidence.cjs"): "review",
     ("main.cjs", "pilot-menu.cjs"): "review",
-    ("main.cjs", "dialogue-rehearsal.cjs"): "a test's own stage",
     ("journal.cjs", "crew-enrollment-status.cjs"): "journal with --crew-status",
     ("journal.cjs", "visual-evidence.cjs"): "journal with --visuals",
 }
@@ -68,7 +65,6 @@ WORKED_OUT = {
 }
 # Required by name and made neither here nor by package.mjs.
 MISSING = {
-    "dialogue-rehearsal.cjs": "a test's stage adds it",
     "policy.cjs": "the words of a sample in pilot-menu.cjs",
 }
 

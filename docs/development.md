@@ -96,22 +96,6 @@ A walk of the app isn't heavy, because it mostly waits. `scripts/lane build` tak
 
 `scripts/room` measures what is free when it is asked. The limit is 70% of the processor when nobody has touched the Mac for ten minutes and 35% otherwise. No walk starts with less than a quarter of memory free. What already runs is never stopped.
 
-#### Local crew feedback times
-
-On the development Mac, run [check-crew-speed](../scripts/check-crew-speed) with one of these arguments. Choose the smallest relevant check while editing. Run the applicable wider suites before handback. These local checks supplement the release requirements. Each returns nonzero for test failures or a missed time budget.
-
-| Argument | Covers | Local budget |
-| --- | --- | --- |
-| `focus` | Workspace types and hosted session tests together | 1 second |
-| `desktop` | Host, conversation, preload, exchanges, saved reviews, release and hosted session tests | 15 seconds |
-| `voyage` | Renderer staging and Mission interactions in offline Chromium | 15 seconds |
-| `engine` | Crew Engine library tests with a warm Cargo target | 15 seconds |
-| `cold` | Debug Engine daemon build in a fresh temporary target with cached dependencies | 60 seconds |
-
-Use `--compare` with focus or desktop to compare the full test names against an unpartitioned run, outside timing. The partitions run in separate processes with separate fixture roots. The browser uses two independent contexts at a time and keeps screenshot capture serial. The Voyage checks need the Playwright version and Chromium cache specified in [mission-press.cjs](../workspace/tools/mission-press.cjs).
-
-The two Rust checks take the shared heavy lock and use two jobs and two test threads. They time Cargo after lock acquisition. Use `--engine-tree PATH` only for a separate trusted Engine checkout and record both revisions. An initial test compile can exceed the warm budget. Keep its timing and report the next run separately. Never delete a working target to obtain a cold measurement. The cold check cleans its own temporary output. Check a slow run for competing work before changing concurrency.
-
 The ignored test reaches GitHub. Some `marlotte-delivery` tests read this Mac's own state and skip when it is absent, so a local result can differ from CI's.
 
 ## Checks
