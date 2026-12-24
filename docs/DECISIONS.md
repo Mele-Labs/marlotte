@@ -316,4 +316,6 @@ This covers reading pull requests, their checks and their deployments. Merging, 
 
 **The lantern animations merge after planning and quizzes.** "yes, merge the lantern animations after planning and quizzes lands". This covers `claude/ambient-worlds-0391b3` going into local `main`, once planning and quizzes has landed. The owner was told three things come first: an independent check of the fixes made since its last review, a lantern that stops when the crew member stops, and every check plus a look at the packaged app with a real crew member.
 
+**Big graphs need a better answer than a list.** After trying the graphs prototype on `claude/graphs-diagrams-704982`: "Everything in harbor, the big chart is terrible. [...] We need to find a better solution for those big complex charts". The list with arrows, used above 24 parts, is turned down. Also: "On charts with no signal i can't drag the first big chart on the page".
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
