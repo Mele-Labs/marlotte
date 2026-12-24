@@ -192,6 +192,7 @@ Measured means 2.1.351 on a real account, started as Marlotte starts it.
 - **Rules on commands are left out.** `Bash(*.mcp.json*)` and `Bash(*.claude/settings*)` caught the `python3` line, and missed the redirect and the script (measured). They would also ask about harmless reads.
 - **Known limits until slice 5:** what a command writes in those files is started, at once for a hook and at the next start for a server. A script that a hook or server already names can be edited with no question in the last two modes. In the last mode this gives a crew member nothing it couldn't already run as a command.
 - **Skills are left alone.** They are words for the agent, and not programs that start by themselves.
+- **Agent files aren't covered.** A file in `.claude/agents` can name hooks and servers of its own, which start when that agent is used. Claude Code's documentation says they are skipped in this kind of session until the person has trusted that exact folder in a terminal. So they could start in a project the person has trusted. Not tried, and a limit until slice 5: its question has to list them too.
 
 The question above has to compare the settings files and the scripts they name at every start.
 
