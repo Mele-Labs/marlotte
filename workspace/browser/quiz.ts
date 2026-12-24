@@ -138,7 +138,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   async function go(b: HTMLButtonElement) {
     b.disabled = true
     const ok = await port.quiz?.({ action: b.dataset.quizPress, voyage: host.now()?.slug, question: b.dataset.quizOn }).catch(() => false)
-    if (ok !== true) host.failed('Not started. Try again.')
+    if (ok !== true) host.failed(['bring', 'leave'].includes(b.dataset.quizPress!) ? 'That didn’t go through. Try again.' : 'Not started. Try again.')
     await host.read()
     host.draw()
     // Drawn as it was, it is the same button.
@@ -177,7 +177,16 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     // On the Voyage's own line too.
     if (d.quizTell !== undefined) return void port.quiz?.({ action: 'tell', voyage: host.now()?.slug }).catch(() => false).then(() => host.read())
     // On a step that waits for the owner to let it start, or to try again. It names the step, whichever Voyage is shown.
-    if (['start', 'retry', 'bring'].includes(d.quizPress ?? '')) return void go(b)
+    if (d.copyCommand !== undefined) {
+      const text = document.createElement('textarea')
+      text.value = d.copyCommand
+      document.body.append(text)
+      text.select()
+      b.textContent = document.execCommand('copy') ? 'Copied' : 'Not copied'
+      text.remove()
+      return b.focus()
+    }
+    if (['start', 'retry', 'bring', 'leave'].includes(d.quizPress ?? '')) return void go(b)
     if (d.quizTalk !== undefined) return host.converse()
     if (b.closest('[data-approve]')) {
       const at = planPlace()

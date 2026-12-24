@@ -21,7 +21,8 @@ const base = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'merge-')))
 after(() => fs.rmSync(base, { recursive: true, force: true }))
 let n = 0
 // A project, and a commit made beside it that changes `work`.
-function repo(work, first = { 'notes.txt': 'one\ntwo\n', 'old/gone.txt': 'gone\n', 'shape': 'a file\n', 'run.sh': 'echo\n' }) {
+const FIRST = { 'notes.txt': 'one\ntwo\n', 'old/gone.txt': 'gone\n', 'shape': 'a file\n', 'run.sh': 'echo\n' }
+function repo(work, first = FIRST) {
   const dir = join(base, 'project-' + ++n), copy = join(base, 'copy-' + n)
   fs.mkdirSync(dir); git(dir, 'init', '-q', '-b', 'main'); write(dir, first); git(dir, 'add', '-A'); git(dir, 'commit', '-qm', 'Start')
   git(dir, 'worktree', 'add', '-q', '-b', 'work', copy); write(copy, work); if (has(copy, 'run.sh')) fs.chmodSync(join(copy, 'run.sh'), 0o755)
@@ -37,7 +38,7 @@ const go = (dir, sha, more) => merge(dir, sha, { branch: 'main', words: 'Merge �
 const held = async (run, why, on) => { const error = await run.then(() => undefined, e => e); assert.equal(error?.why, why, error?.stack ?? 'it went in'); if (on) assert.deepEqual(error.on, on) }
 
 test('accepted work goes in as one merge, and the project is clean after it', async () => {
-  const { dir, sha } = repo({ ...WORK, '.gitattributes': '*.win text eol=crlf\n', 'a.win': 'x\r\n' })
+  const { dir, sha } = repo({ ...WORK, 'a.win': 'x\r\n' }, { ...FIRST, '.gitattributes': '*.win text eol=crlf\n' })
   fs.mkdirSync(join(dir, '.claude/worktrees/x'), { recursive: true }); write(dir, { '.claude/worktrees/x/y': 'copy', 'mine.txt': 'not tracked' })
   const from = git(dir, 'rev-parse', 'HEAD'), to = await go(dir, sha)
   assert.deepEqual(git(dir, 'log', '-1', '--format=%P|%s|%an', to), `${from} ${sha}|Merge “Notes”|Marlotte`)
@@ -149,4 +150,45 @@ test('names, links and what is run are kept as they are', async () => {
   fs.symlinkSync('notes.txt', join(copy, 'link')); git(copy, 'add', '-A'); git(copy, 'commit', '-qm', 'Link')
   await go(dir, git(copy, 'rev-parse', 'HEAD'))
   assert.deepEqual([fs.readlinkSync(join(dir, 'link')), read(dir, 'a b/“q”\n.txt'), git(dir, 'status', '--porcelain')], ['notes.txt', 'odd\n', ''])
+})
+test('work Git has to write in a way of its own changes nothing, and says which file', async () => {
+  const cases = { attributes: [repo({ ...WORK, 'sub/.gitattributes': '* text\n' }), 'sub/.gitattributes'], filter: [repo({ 'a.up': 'new\n' }), 'a.up'], capitals: [repo({ 'Notes.txt': 'one\n' }, { 'other.txt': 'x\n' }), 'Notes.txt'] }
+  git(cases.filter[0].dir, 'config', 'filter.up.clean', 'cat'); write(cases.filter[0].dir, { '.git/info/attributes': '*.up filter=up\n' })
+  const { dir, copy } = cases.capitals[0]; write(dir, { 'notes.txt': 'one\n' }); git(dir, 'add', '-A'); git(dir, 'commit', '-qm', 'Small'); assert.ok(copy)
+  for (const [why, [{ dir, sha }, on]] of Object.entries(cases)) { const was = seen(dir); await held(go(dir, sha), why, on); assert.deepEqual(seen(dir), was, why); clean(dir) }
+})
+test('when what was moved can’t be put back, the note and his files stay until it can', async () => {
+  const { dir, sha } = repo(WORK), was = seen(dir), real = fs.renameSync
+  fs.renameSync = (a, b) => { if (String(a).includes('/old/') && !String(b).includes('/marlotte-merge/')) throw Object.assign(Error('EPERM'), { code: 'EPERM' }); return real(a, b) }
+  try {
+    await held(go(dir, sha, { moment: m => { if (m === 'branch') throw Error('first') } }), 'half')
+    assert.ok(has(dir, '.git/marlotte-merge/note.json') && has(dir, '.git/marlotte-merge/old/notes.txt'))
+    await held(mend(dir), 'half'); await held(go(dir, sha), 'half')
+  } finally { fs.renameSync = real }
+  await mend(dir); assert.deepEqual(seen(dir), was); clean(dir)
+  await go(dir, sha); clean(dir)
+})
+test('in a copy of the project what is left of a merge is his, and nothing is moved', async () => {
+  const { dir, sha } = repo(WORK), other = dir + '-copied'
+  spawnSync(process.execPath, [__filename, 'stop', dir, sha, '10'])
+  fs.cpSync(dir, other, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true })
+  const was = all(other); await held(mend(other), 'copied'); await held(go(other, sha), 'copied')
+  assert.deepEqual(all(other), was); assert.ok(has(other, '.git/marlotte-merge/note.json'))
+  await mend(dir); clean(dir)
+})
+test('what a commit is can’t be swapped for something else', async () => {
+  const { dir, copy, sha } = repo({ 'good.txt': 'good\n' })
+  write(copy, { 'bad.txt': 'bad\n' }); git(copy, 'add', '-A'); git(copy, 'commit', '-qm', 'Bad'); const bad = git(copy, 'rev-parse', 'HEAD')
+  git(copy, 'replace', sha, bad); const to = await go(dir, sha)
+  assert.deepEqual([has(dir, 'good.txt'), has(dir, 'bad.txt')], [true, false])
+  assert.equal(execFileSync('/usr/bin/git', ['-C', dir, '--no-replace-objects', 'ls-tree', '-r', '--name-only', to], { encoding: 'utf8' }).includes('bad.txt'), false)
+})
+test('another Marlotte that comes in between keeps its folder', async () => {
+  const { dir, sha } = repo(WORK), stage = join(dir, '.git/marlotte-merge')
+  const { stdout } = spawnSync('/bin/ps', ['-o', 'lstart=', '-p', String(process.ppid)], { encoding: 'utf8', env: { LC_ALL: 'C' } }), real = fs.rmSync
+  let mine = 0
+  // His commit makes it start again, and the other one claims the moment ours lets go.
+  fs.rmSync = (path, how) => { real(path, how); if (path === stage && mine === 1) { mine = 2; fs.mkdirSync(stage); fs.writeFileSync(join(stage, 'by.json'), JSON.stringify({ pid: process.ppid, since: stdout.trim() }), { mode: 0o600 }) } }
+  try { await held(go(dir, sha, { moment: m => { if (m === 'note' && !mine) { mine = 1; write(dir, { 'his.txt': 'his\n' }); git(dir, 'add', '-A'); git(dir, 'commit', '-qm', 'His') } } }), 'busy') } finally { fs.rmSync = real }
+  assert.deepEqual([mine, has(dir, '.git/marlotte-merge/by.json')], [2, true])
 })

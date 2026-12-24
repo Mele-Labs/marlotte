@@ -14,13 +14,14 @@
 // What the owner accepts goes into the project by itself, once for each press that says so (presses.cjs, `in`): one merge
 // of that one commit (merge.cjs). What stands in its way is said, and it waits for their next press. Work that clashes
 // with the project is First mate's to settle in its own copy. What it settled is a new result, for the owner to accept.
+// What they accepted is followed until it is in or they leave it out, also when its Voyage closes or the plan drops its step.
 const { createHash } = require('node:crypto')
 const { approvalOf, approves, named, paused, same } = require('./plan-approval.cjs')
 const acceptance = require('./acceptance.cjs')
 const hold = require('./plan-hold.cjs')
 const { cite } = require('./marks.cjs')
 const { workOf, git, holds, under } = require('./work.cjs')
-const { merge, mend, branchOf } = require('./merge.cjs')
+const { merge, mend, halfway, skipped, branchOf, Held } = require('./merge.cjs')
 
 const MATE = 'first-mate'
 const LIVE = ['waiting', 'queued', 'running']
@@ -77,29 +78,46 @@ function planned(all, pressed, saw) {
         wanted: !!from && !reported && (LIVE.includes(s.status) || from === returned && returned.seq > (set?.seq ?? 0)) }
     })
   }
-  return { plan, approved, agreed, acts, asks, paused: paused(all, pressed), steps: steps(), words: (entry, id) => entry.kind === 'plan' ? stepIn(entry, id) : undefined }
+  // Accepted, and since taken out of the plan by `dropped`. The words are the last the plan had for it.
+  function left() {
+    const ids = new Set(all.filter(x => x.kind === 'assignment').map(x => x.body.step).filter(id => id && !plan?.body.steps.some(s => s.id === id)))
+    return [...ids].flatMap(id => {
+      const given = work.deciding(id), got = given && work.of(given.id), n = plans.findLastIndex(p => stepIn(p, id)), dropped = plans[n + 1]
+      return got?.own && got.covers && dropped ? [{ step: { ...stepIn(plans[n], id), status: 'done' }, dropped, given, back: got.back, accepted: true, word: got.record, ok: true }] : []
+    })
+  }
+  return { plan, approved, agreed, acts, asks, paused: paused(all, pressed), steps: steps(), left: left(), words: (entry, id) => entry.kind === 'plan' ? stepIn(entry, id) : undefined }
 }
 
 // `every` gives the open Voyages whose journals have been read, each { slug, title, all }, and `closed` says a Voyage
 // is no longer open, and `unread` that it may be and wasn't read. `pressed` and `saw` are the Sitting's. `changed` is told when what is shown changed.
-function open({ every, closed, unread = slug => !closed(slug) && !every().some(v => v.slug === slug), pressed, saw, goes, go, ins = () => undefined, letIn, log, changed, later = LATER, now = Date.now }) {
+function open({ every, closed, unread = slug => !closed(slug) && !every().some(v => v.slug === slug), pressed, saw, goes, go, ins = () => undefined, letIn, outs = () => false, keepOut, within = () => [], row, read: readAll, log, changed, later = LATER, now = Date.now }) {
   // The crew's conversations, once there are any: names, who a step can be given to, member(role), assign({voyage, step, role, key}) and project().
-  let crew, seen, looked = 0, looking, timer, branch
+  let crew, seen, looked = 0, looking, timer
   // What is on its way, what couldn't be done and when, and what was sent again by itself since the app opened.
   const going = new Set(), stopped = new Map(), tried = new Set()
   // When this app first saw that nobody has a step, by what it is.
   const first = new Map()
-  // By the commit a result is kept in: whether it is `in` the project, and with the project `at` which commit.
+  // By the commit a result is kept in: whether it is `in` the project, with the branch it goes to, `on`, `at` which commit.
+  // `out` is one that was in and was taken out, and `look` why nobody can tell.
   const placed = new Map()
   // The commits a result was to be built on and isn't, by the result.
   const without = new Map()
   // The acceptance whose work is on its way into the project now, and what lies under others that the owner hasn't accepted.
   let coming
   const beneath = new Map()
+  // The Voyages no longer open with accepted work that isn't in yet, by slug, and what is left of a merge that can't be set right now.
+  const shut = new Map()
+  let stuck
   const worked = new WeakMap()
   // Worked out once for each read of a journal. A press is on record before its entry is, so it can't differ later.
-  const voyages = () => every().map(({ slug, title, all }) =>
-    ({ slug, title, all, ...(worked.get(all) ?? worked.set(all, planned(all, pressed, saw)).get(all)) }))
+  const work = v => ({ ...v, ...(worked.get(v.all) ?? worked.set(v.all, planned(v.all, pressed, saw)).get(v.all)) })
+  const voyages = () => every().map(({ slug, title, all }) => work({ slug, title, all }))
+  // Every result the owner accepted, wherever it is now. Of a Voyage that isn't open, those that were to go in.
+  function results() {
+    const open = voyages(), closed = [...shut.values()].filter(v => !open.some(o => o.slug === v.slug)).map(v => work({ ...v, shut: true }))
+    return [...open, ...closed].flatMap(v => [...v.steps, ...v.left].filter(s => s.accepted && (!v.shut || ins(s.word))).map(s => ({ v, s, sha: workOf(s.back.refs) })))
+  }
   // One the owner took back and let start again is given anew, so when they did is a part of it.
   const key = (v, s) => { const again = lets(v).findLast(g => g.again && g.step === s.step.id && Date.parse(g.at) > when(s.from)); return keyOf('step', v.slug, s.step.id, s.from.id, ...(again ? [again.at] : [])) }
   const lets = v => v.approved ? goes(v.approved.entry) : []
@@ -173,19 +191,36 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     if (m?.working()) return { has: 'mate', hand }
     return nobody(ask + keyOf('', v.slug, s.step.id, s.from?.id), Math.max(since, turn(v, s), Date.parse(m?.thread().at(-1)?.at) || 0), ask, hand)
   }
+  // Where accepted work stands with the project.
+  function accepted(v, s) {
+    const sha = workOf(s.back.refs), at = placed.get(sha), last = came(s)
+    if (!at) return { has: 'over' }
+    const hand = { role: who(s.back.caller), state: 'accepted', placed: !!at.in, ...(at.on ? { branch: at.on } : {}), ...(last?.skipped ? { skipped: last.skipped } : {}) }
+    // What was accepted before Marlotte did this stays as it was, unless it gave the work out.
+    if (at.in || !ins(s.word) && (s.dropped || !lets(v).length)) return { has: 'over', hand }
+    const id = s.word.id, bring = { bring: id }, leave = { leave: id }
+    const ask = (why, more) => ({ has: 'nobody', ask: 'apart', hand: { ...hand, state: 'apart', why, ...more } })
+    if (outs(s.word)) return { has: 'over', hand: { ...hand, state: 'left', ...(at.look === 'gone' ? {} : bring) } }
+    if (at.out) return { has: 'over', hand: { ...hand, state: 'taken' } }
+    if (at.look) return last?.how === 'in' ? { has: 'over' } : ask(at.look, leave)
+    if (stuck && ins(s.word) && !last) return ask(stuck.why, { ...bring, ...(stuck.on ? { on: stuck.on } : {}) })
+    if (dropped(s)) return ask('dropped', { ...bring, ...leave })
+    const early = beneath.get(id)
+    if (coming === id || ins(s.word) && !last && !early?.length) return { has: 'crew', hand: { ...hand, state: 'coming' } }
+    if (last?.how === 'clash') return mates(v, s, 'clash', Date.parse(last.at) || 0, { ...hand, state: 'clash' })
+    // It goes by itself once they have accepted that too. What nobody can accept any more is asked about.
+    if (ins(s.word) && !last) {
+      const of = list => list.map(x => x.from), kept = early.filter(x => x.kept), loose = early.filter(x => x.dropped)
+      return kept.length ? ask('kept', { of: of(kept), ...leave }) : early.every(x => x.waits) ? { has: 'owner', hand: { ...hand, state: 'under', of: of(loose.length ? loose : early), ...(loose.length ? { why: 'dropped' } : {}) } } : ask('under', { of: of(early), ...leave })
+    }
+    if (!last || last.how === 'in') return ask(undefined, { ...bring, ...leave })
+    return ask(last.how, { ...(PLAIN.includes(last.how) ? {} : bring), ...leave, ...(last.on ? { on: last.on } : {}), ...(last.to ? { to: last.to } : {}), ...([...PLAIN, 'refused', 'other'].includes(last.how) ? { command: `git merge --no-ff ${sha.slice(0, 12)}` } : {}) })
+  }
+  // One the plan has dropped since they last said it may go in.
+  const dropped = s => !!s.dropped && !(Date.parse(ins(s.word)) > when(s.dropped))
   function where(v, s) {
     const { role } = s, { status } = s.step, m = role && role !== MATE ? crew.member(role) : undefined, live = LIVE.includes(status)
-    if (s.accepted) {
-      const at = placed.get(workOf(s.back.refs)), hand = at && { role: who(s.back.caller), state: 'accepted', placed: at.in, ...(branch ? { branch } : {}) }
-      // What was accepted before Marlotte did this stays as it was, unless it gave the work out.
-      if (!at || at.in || !ins(s.word) && !lets(v).length) return { has: 'over', ...(hand ? { hand } : {}) }
-      const last = came(s), early = beneath.get(s.word.id)
-      if (coming === s.word.id || ins(s.word) && !last && !early?.length) return { has: 'crew', hand: { ...hand, state: 'coming' } }
-      if (last?.how === 'clash') return mates(v, s, 'clash', Date.parse(last.at) || 0, { ...hand, state: 'clash' })
-      // It goes by itself once they have accepted that too. What nobody can accept any more is asked about.
-      if (ins(s.word) && !last) { const of = early.map(x => x.from); return early.every(x => x.waits) ? { has: 'owner', hand: { ...hand, state: 'under', of } } : { has: 'nobody', ask: 'apart', hand: { ...hand, state: 'apart', why: 'under', of } } }
-      return { has: 'nobody', ask: 'apart', hand: { ...hand, state: 'apart', bring: s.word.id, ...(last && last.how !== 'in' ? { why: last.how, ...(last.on ? { on: last.on } : {}), ...(last.to ? { to: last.to } : {}) } : {}) } }
-    }
+    if (s.accepted) return accepted(v, s)
     if (!s.ok) return { has: 'owner' }
     if (s.lost) return mates(v, s, 'still', when(s.back))
     if (s.reported) return { has: 'owner' }
@@ -239,8 +274,11 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   // What stands still until the owner does something, in every open Voyage. `role` is whose conversation says it.
   const PRESS = { ready: 'start', halted: 'start', 'no-start': 'retry', apart: 'bring' }
   function asking() {
-    return !crew ? [] : voyages().flatMap(v => {
-      const asks = v.steps.map(s => ({ s, ...where(v, s) })).filter(x => x.ask)
+    if (!crew) return []
+    const shown = new Map(voyages().map(v => [v.slug, { v, steps: [...v.steps] }]))
+    for (const { v, s } of results()) if (v.shut || s.dropped) shown.set(v.slug, { v, steps: [...(shown.get(v.slug)?.steps ?? []), s] })
+    return [...shown.values()].flatMap(({ v, steps }) => {
+      const asks = steps.map(s => ({ s, ...where(v, s) })).filter(x => x.ask)
       // Start on one lets those after it start too, so only the first is asked for. So does Try again for what kept the whole project shut.
       return asks.filter((x, i) => (x.ask !== 'ready' || i === asks.findIndex(y => y.ask === 'ready')) && (!SHUT.includes(x.hand.why) || x.ask !== 'apart' || i === asks.findIndex(y => y.ask === 'apart' && y.hand.why === x.hand.why))).map(({ s, ask, hand }) =>
         ({ role: ['cannot', 'no-mate', 'nobody', 'unheard', 'still', 'apart', 'clash'].includes(ask) || !s.role ? MATE : s.role, kind: ask, of: s.role || MATE, voyage: v.slug, step: s.step.id, title: line(s.step.title),
@@ -249,7 +287,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   }
   const stands = (v, s) => crew ? where(v, s).hand : undefined
   function look() {
-    const next = JSON.stringify([voyages().map(v => v.steps.map(s => [stands(v, s), lacks(s)])), asking()])
+    const next = JSON.stringify([voyages().map(v => v.steps.map(s => [stands(v, s), lacks(s)])), results().map(({ v, s }) => stands(v, s)), asking()])
     if (next !== seen) { seen = next; changed() }
     follow()
   }
@@ -261,7 +299,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   const uncommitted = dir => git(dir, ['status', '--porcelain', '--untracked-files=normal', '--', ':/', ':(top,exclude).claude/worktrees'])
   async function message(v, s, m) {
     const { step, returned, from } = s, { all, plan } = v, dir = crew.project(), out = [`To do: ${name(step.title)}`, '']
-    out.push(from === returned ? 'The owner sent this back to you.' : 'The owner approved this step, and it’s yours to do now.', '', `Voyage: ${name(v.title)}, id ${v.slug}`, `Step: ${s.n}, id ${step.id}`, '',
+    out.push(from === returned ? 'The owner sent this back to you.' : 'The owner approved this step, and it’s yours to do now.', '', `Voyage: ${name(v.title)}, id ${v.slug}`, `Step: ${s.n}, id ${name(step.id)}`, '',
       cite('The step', `${line(step.title)}\nDone when: ${line(step.outcome ?? step.title)}`, 'approved'))
     if (from === returned) out.push('', cite('What the owner wants changed', returned.body.reason, 'owner'))
     const note = all.findLast(x => x.kind === 'handoff' && !all.some(y => y.supersedes === x.id) && who(x.caller) === MATE)
@@ -270,11 +308,13 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     if (dir && !m.direct()) try {
       const head = await git(dir, ['rev-parse', '--short', 'HEAD'])
       // Accepted, and perhaps not in the project yet.
-      const needs = (step.needs ?? []).flatMap(id => { const x = v.steps.find(x => x.step.id === id), sha = workOf(x?.back?.refs); return sha ? [`- ${sha.slice(0, 12)}, the accepted work on “${name(x.step.title)}”`] : [] })
+      const needs = (step.needs ?? []).flatMap(id => { const x = v.steps.find(x => x.step.id === id), sha = workOf(x?.back?.refs); return sha && !keptOut(x) ? [`- ${sha.slice(0, 12)}, the accepted work on “${name(x.step.title)}”`] : [] })
       // What came back may be someone else's, as when First mate settled a clash.
       const back = from === returned && who(s.back?.caller) !== s.role && workOf(s.back?.refs)
       if (back) needs.push(`- ${back.slice(0, 12)}, the result the owner sent back, which ${crew.member(who(s.back.caller))?.title ?? 'someone else'} made`)
       out.push('', BUILT, `- ${head}, the project as it is committed now`, ...needs, 'Merge what it lacks, in your copy only. If that conflicts, put the step on hold and say so.')
+      const not = (step.needs ?? []).map(id => v.steps.find(x => x.step.id === id)).filter(x => x?.accepted && keptOut(x))
+      if (not.length) out.push('', 'The owner accepted these, and then kept or took their work out of the project. Don’t build on it or bring it back. If this step can’t be done without it, put it on hold and say so.', ...not.map(x => `- “${name(x.step.title)}”`))
       dirty = !!await uncommitted(dir)
       const branch = log && !log.on(v.slug) && await branchOf(dir)
       if (branch) log.goes(v.slug, branch)
@@ -385,7 +425,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
         if (!why) continue
         if (how === 'not-sent') { m.withdraw(k); continue }
         const stop = keyOf('stop', ...of, cause), v = all.find(v => v.slug === of[0]) ?? { slug: of[0], title: of[0] }
-        if (!given[stop] && !going.has(stop)) void write(m, stop, v, `Stop: step ${of[1]}\n\nVoyage: ${name(v.title)}, id ${v.slug}\n\n${why}\n\nStop work on this step and change nothing more for it. Say in one sentence where you left it, and end your turn.`)
+        if (!given[stop] && !going.has(stop)) void write(m, stop, v, `Stop: step ${name(of[1])}\n\nVoyage: ${name(v.title)}, id ${v.slug}\n\n${why}\n\nStop work on this step and change nothing more for it. Say in one sentence where you left it, and end your turn.`)
       }
       for (const v of all) for (const s of v.steps) if (s.role === role) void news(v, s, m)
       const list = load(role), first = has(m, list)
@@ -400,87 +440,148 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
       if (!due || now() - (stopped.get(due.k)?.at ?? -Infinity) < later) continue
       void give(due.v, due.s, m, due.k)
     }
-    for (const v of all) for (const s of v.steps) clashes(v, s)
+    for (const { v, s } of results()) clashes(v, s)
     // One the plan gives to nobody is First mate's to do or to give out.
     for (const v of all) for (const s of v.steps) if (!s.role && s.ok && s.wanted && s.step.status !== 'running' && may(v, s) && ready(v, s))
       void tell(v, keyOf('open', v.slug, s.step.id, s.from.id), `“${name(s.step.title)}” is approved, and nobody has it`, 'The plan names nobody for this step. Do it now, or name who does it with voyage_plan.')
     void place()
   }
-  // Whether an accepted commit is in the project as it is now: it is in its history, or every file changed since the
-  // two parted is there as it was. Files brought in that second way change later, so it stays in while the project goes on from there.
-  async function inside(dir, sha) {
-    const tip = await git(dir, ['rev-parse', 'HEAD']), was = placed.get(sha)
-    if (was?.at === tip) return was.in
-    let there = await holds(dir, sha, tip) || !!was?.in && await holds(dir, was.at, tip)
+  // Whether an accepted commit is in the project as it is now, on the branch it goes to: it is in its history, or every
+  // file changed since the two parted is there as it was. Files brought in that second way change later, so it stays in
+  // while the project goes on from there.
+  async function inside(dir, { v, s, sha }) {
+    const to = log?.on(v.slug), named = to && await tipOf(dir, to), on = named ? to : await branchOf(dir), tip = named || await git(dir, ['rev-parse', 'HEAD']), was = placed.get(sha)
+    if (was?.at === tip && was.on === on) return was.in
+    const set = found => { placed.set(sha, { ...(on ? { on } : {}), ...found }); return !!found.in }
+    const before = was?.in || was?.out || came(s)?.how === 'in'
+    if (!await git(dir, ['cat-file', '-e', sha + '^{commit}']).then(() => true, () => false)) return set(before ? { out: true, at: tip } : { look: 'gone' })
+    if (await holds(dir, sha, tip)) return set(await undone(dir, sha, tip) ? { out: true, at: tip } : { in: true, at: tip })
+    let there = !!was?.in && await holds(dir, was.at, tip)
     if (!there) {
-      const files = (await git(dir, ['diff', '--name-only', '-z', `${tip}...${sha}`])).split('\0').filter(Boolean)
-      there = !files.length || await git(dir, ['diff', '--quiet', sha, tip, '--', ...files.map(f => ':(top,literal)' + f)]).then(() => true, () => false)
+      const files = await changed_(dir, `${tip}...${sha}`)
+      there = !files.length || await alike(dir, sha, tip, files)
     }
-    placed.set(sha, { in: there, at: tip })
-    return there
+    return set(there ? { in: true, at: tip } : { ...(before ? { out: true } : { in: false }), at: tip })
+  }
+  const tipOf = (dir, branch) => git(dir, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]).catch(() => undefined)
+  const changed_ = async (dir, ...range) => (await git(dir, ['diff', '--name-only', '--no-renames', '-z', ...range])).split('\0').filter(Boolean)
+  const alike = (dir, a, b, files) => git(dir, ['diff', '--quiet', a, b, '--', ...files.map(f => ':(top,literal)' + f)]).then(() => true, error => { if (error.code !== 1) throw error; return false })
+  // Whether every file its merge changed is again as it was before that, as after a revert. Its history has the commit still.
+  async function undone(dir, sha, tip) {
+    for (const one of (await git(dir, ['rev-list', '--merges', '--ancestry-path', '--topo-order', '--reverse', `${sha}..${tip}`])).split('\n').filter(Boolean)) {
+      if (await holds(dir, sha, one + '^1')) continue
+      const files = await changed_(dir, one + '^1', one)
+      return !!files.length && await alike(dir, one + '^1', tip, files)
+    }
+    return false
+  }
+  // The Voyages that closed before their accepted work was in, read again when something more is recorded there.
+  async function revisit() {
+    for (const slug of new Set(within().flatMap(([key, slug]) => slug && !['in', 'none'].includes(log?.came(key)?.how) ? [slug] : []))) {
+      const now_ = row?.(slug)
+      if (!now_ || now_.status === 'open' || shut.has(slug) && shut.get(slug).through === now_.through) continue
+      const all = await readAll(slug).catch(() => undefined)
+      if (all) shut.set(slug, { slug, title: now_.title, through: now_.through, all })
+    }
   }
   // Looks at the project again, as it is the project that says what is in it.
   function place() {
-    const dir = crew.project(), all = new Set(voyages().flatMap(v => v.steps.filter(s => s.accepted).map(s => workOf(s.back.refs))).filter(Boolean))
-    if (!dir || looking || now() - looked < later || !all.size) return looking
+    const dir = crew.project()
+    if (!dir || looking || now() - looked < later) return looking
     looked = now()
     return looking = (async () => {
+      const state = () => JSON.stringify([stuck?.why, [...placed], [...shut.values()].map(v => [v.slug, v.through])]), was = state()
+      await revisit()
+      const all = results().filter(x => x.sha)
+      if (all.length) {
+        await right(dir)
+        for (const x of all) try { await inside(dir, x) } catch { placed.set(x.sha, { look: 'unseen' }) }
+        if (!stuck) await enter(dir)
+      }
+      if (state() !== was) changed()
+    })().catch(error => console.error('The project not looked at:', error.message)).finally(() => { looking = undefined })
+  }
+  // Sets right a merge that was stopped halfway. One that can't be is tried again only once something there has changed.
+  async function right(dir) {
+    if (stuck && stuck.seen === await halfway(dir).catch(() => undefined)) return
+    try { await mend(dir); stuck = undefined } catch (error) {
       // Another Marlotte may be at it.
-      await mend(dir).catch(() => {})
-      const was = JSON.stringify([branch, [...placed].map(([sha, p]) => [sha, p.in])])
-      branch = await branchOf(dir)
-      for (const sha of all) try { await inside(dir, sha) } catch { /* not in this project */ }
-      await enter(dir)
-      if (JSON.stringify([branch, [...placed].map(([sha, p]) => [sha, p.in])]) !== was) changed()
-    })().catch(() => {}).finally(() => { looking = undefined })
+      stuck = ['half', 'copied'].includes(error.why) ? { why: error.why, on: error.on, seen: await halfway(dir).catch(() => undefined) } : undefined
+    }
   }
   // ---- Into the project ----
-  const SHUT = ['dirty', 'branch', 'busy']
+  const SHUT = ['dirty', 'branch', 'busy', 'half', 'copied']
+  // What only the owner can merge, however often it is tried.
+  const PLAIN = ['attributes', 'submodule', 'capitals', 'filter']
   // What came of the owner's last press for it, or nothing while that is still to do.
-  const came = s => { const last = log?.came(s.word.id), at = ins(s.word); return last && !(at && at !== last.at) ? last : undefined }
+  const came = s => { const last = log?.came(s.word.key), at = ins(s.word); return last && !(at && at !== last.at) ? last : undefined }
+  const keptOut = s => outs(s.word) || !!placed.get(workOf(s.back.refs))?.out
+  const due = ({ s }) => ins(s.word) && log && !came(s) && !outs(s.word) && !dropped(s)
+  // Whether a merge made before reached the branch, when what came of it was never written down. The owner may have undone it since.
+  async function reached(dir, branch, commit) {
+    const list = (await git(dir, ['reflog', 'show', '--format=%H', 'refs/heads/' + branch]).catch(() => '')).split('\n').filter(Boolean)
+    return !list.length || list.includes(commit)
+  }
   // Every accepted result that may go in and hasn't, one after the other, in the order they were accepted.
   async function enter(dir) {
-    const due = voyages().flatMap(v => v.steps.filter(s => s.accepted && ins(s.word) && log && !came(s) && workOf(s.back.refs)).map(s => ({ v, s, sha: workOf(s.back.refs) })))
-    for (const { v, s, sha } of due.sort((a, b) => Date.parse(ins(a.s.word)) - Date.parse(ins(b.s.word)))) {
-      const at = ins(s.word), done = (how, more) => log.done(s.word.id, at, how, more)
+    for (const x of results().filter(due).sort((a, b) => Date.parse(ins(a.s.word)) - Date.parse(ins(b.s.word)))) {
+      const { v, s, sha } = x, { id, key } = s.word, at = ins(s.word), done = (how, more) => log.done(key, at, how, more)
+      // What they said last holds, up to the moment the project is touched.
+      const still = () => results().some(y => y.s.word.id === id && ins(y.s.word) === at && due(y))
+      if (!sha) { done('none'); continue }
+      if (!still() || placed.get(sha)?.look) continue
       try {
-        if (await inside(dir, sha)) { done('in'); continue }
+        if (await inside(dir, x)) { done('in'); continue }
+        const first = log.on(v.slug), here = await branchOf(dir), made = log.made(key)
+        // The branch it was meant for is gone, so where it goes is theirs to say.
+        if (first && !await tipOf(dir, first)) { done('lost', { to: first, ...(here ? { on: here } : {}) }); continue }
+        if (made && await reached(dir, first ?? here, made.commit)) { done('in'); placed.delete(sha); continue }
         const early = await unsettled(dir, sha)
-        beneath.set(s.word.id, early)
+        beneath.set(id, early)
         if (early.length) continue
-        // One that is gone can't be waited for.
-        const first = log.on(v.slug), to = first && await git(dir, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + first]).then(() => first, () => undefined) || await branchOf(dir)
+        const to = first ?? here
         if (!to) { done('branch'); continue }
-        if (first !== to) log.goes(v.slug, to)
-        coming = s.word.id
+        if (!first) log.goes(v.slug, to)
+        coming = id
         changed()
-        await merge(dir, sha, { branch: to, words: `Merge “${name(s.step.title)}” from the Voyage “${name(v.title)}”`, path: await crew.path?.() })
-        done('in')
+        const path = await crew.path?.(), hook = await skipped(dir)
+        if (!still()) continue
+        await merge(dir, sha, { branch: to, words: `Merge “${name(s.step.title)}” from the Voyage “${name(v.title)}”`, path, making: commit => { if (!still()) throw new Held('changed'); log.making(key, at, commit) } })
+        done('in', hook ? { skipped: hook } : {})
       } catch (error) {
+        if (error.why === 'changed') continue
+        if (['half', 'copied'].includes(error.why)) { stuck = { why: error.why, on: error.on, seen: await halfway(dir).catch(() => undefined) }; return }
         if (!error.why) console.error('Accepted work not brought in:', error.message)
         done(error.why ?? 'other', { ...(error.why === 'clash' ? { files: error.on.slice(0, 20), tip: await git(dir, ['rev-parse', 'HEAD']).catch(() => undefined) } : error.on ? { on: error.on } : {}), ...(error.why === 'branch' ? { to: log.on(v.slug) } : {}) })
-      } finally { coming = undefined }
-      await inside(dir, sha).catch(() => {})
-      changed()
+      } finally {
+        coming = undefined
+        await inside(dir, x).catch(() => {})
+        changed()
+      }
     }
   }
   // What clashes is First mate's to settle, and never in the project.
   function clashes(v, s) {
     const last = s.accepted && log && came(s), sha = workOf(s.back?.refs)
-    if (last?.how === 'clash' && placed.get(sha)?.in === false) void tell(v, keyOf('clash', s.word.id, last.at), `“${name(s.step.title)}” clashes with the project`,
-      `The owner accepted this step, and Marlotte couldn’t put it into the project, which is as it was.\n\n${cite('Files that both have changed', last.files.join('\n'))}\n\nStep: ${s.n}, id ${s.step.id}\nThe project as it is committed: ${last.tip}\nThe accepted work: ${sha}\n\nSettle it in your own copy, never in the project: merge both of these there, keep what each was for, commit the merge, and run the project’s tests. Then report this step with voyage_report: what you settled and how, and what you checked. The owner accepts that, and Marlotte puts it into the project. If only they can say which should win, ask them.`)
+    if (last?.how === 'clash' && placed.get(sha)?.in === false && !outs(s.word)) void tell(v, keyOf('clash', s.word.id, last.at), `“${name(s.step.title)}” clashes with the project`,
+      `The owner accepted this step, and Marlotte couldn’t put it into the project, which is as it was.\n\n${cite('Files that both have changed', last.files.join('\n'))}\n\nStep: ${s.n ? s.n + ', ' : ''}id ${name(s.step.id)}\nThe project as it is committed: ${last.tip}\nThe accepted work: ${sha}\n\nSettle it in your own copy, never in the project: merge both of these there, keep what each was for, commit the merge, and run the project’s tests. ${v.shut ? 'The Voyage isn’t open any more, so open it again with voyage_brief first. ' : ''}${s.dropped ? 'The plan no longer has this step, so put it back with voyage_plan first. ' : ''}Then report this step with voyage_report: what you settled and how, and what you checked. The owner accepts that, and Marlotte puts it into the project. If only they can say which should win, ask them.`)
   }
   // What a commit would bring in besides its own that the owner hasn't accepted, by name. An earlier result of a step is
   // settled by the accepted one that took its place, when that is brought in with it.
   async function unsettled(dir, sha) {
-    const kept = await under(dir, sha), all = voyages(), names = []
+    const kept = await under(dir, sha), open = voyages(), names = []
+    const all = [...open.flatMap(v => v.steps.map(s => ({ v, s }))), ...results().filter(x => x.v.shut || x.s.dropped)]
     const accepted = x => x.accepted && [sha, ...kept].includes(workOf(x.back.refs))
     for (const one of kept) {
-      let from = 'work that isn’t in any open Voyage', waits = false
-      const s = all.flatMap(v => v.steps.map(s => ({ s, title: `“${name(s.step.title)}”${s.accepted ? ' as it was before' : ''}`, had: v.all.some(x => x.kind === 'handback' && workOf(x.refs) === one && v.all.some(a => a.kind === 'assignment' && a.id === x.body.assignment && a.body.step === s.step.id)) }))).find(x => x.had)
-      if (s && accepted(s.s)) continue
-      if (s) { from = s.title; waits = !s.s.accepted }
-      if (!names.some(x => x.from === from)) names.push({ from, waits })
+      let from = 'work that isn’t in any open Voyage', waits = false, why
+      const s = all.map(({ v, s }) => ({ s, title: `“${name(s.step.title)}”`, had: v.all.some(x => x.kind === 'handback' && workOf(x.refs) === one && v.all.some(a => a.kind === 'assignment' && a.id === x.body.assignment && a.body.step === s.step.id)) })).find(x => x.had)
+      if (s && accepted(s.s)) {
+        if (keptOut(s.s)) why = { kept: true }
+        else if (dropped(s.s)) why = { dropped: true }
+        else continue
+      }
+      if (s) { from = s.title + (s.s.accepted && !why ? ' as it was before' : ''); waits = !s.s.accepted || !!why?.dropped }
+      if (!names.some(x => x.from === from)) names.push({ from, waits, ...why })
     }
     return names
   }
@@ -512,10 +613,22 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     // The owner's press to bring accepted work in, or to try that again. What kept the whole project shut kept out
     // everything that waits, so one press tries it all.
     again(shown) {
-      const waits = voyages().flatMap(v => v.steps.map(s => ({ s, hand: stands(v, s) }))).filter(x => x.hand?.bring), one = waits.find(x => x.hand.bring === shown)
+      const waits = results().map(({ v, s }) => ({ v, s, hand: stands(v, s) })).filter(x => x.hand?.bring), one = waits.find(x => x.hand.bring === shown)
       if (!one) return false
-      for (const x of waits) if (x === one || SHUT.includes(x.hand.why) && x.hand.why === one.hand.why) letIn(x.s.word.key)
+      // On show was which branch it would go to instead.
+      if (one.hand.why === 'lost') { if (one.hand.on) log.goes(one.v.slug, one.hand.on) }
+      if (SHUT.includes(one.hand.why)) stuck = undefined
+      for (const x of waits) if (x === one || SHUT.includes(x.hand.why) && x.hand.why === one.hand.why) letIn(x.s.word.key, x.v.slug)
       looked = 0
+      changed()
+      follow()
+      return true
+    },
+    // The owner's press to leave accepted work out of the project. The same press as above takes that back.
+    leave(shown) {
+      const one = results().find(({ v, s }) => stands(v, s)?.leave === shown)
+      if (!one) return false
+      keepOut(one.s.word.key)
       changed()
       follow()
       return true
@@ -526,14 +639,16 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     // The plan's steps with where each stands with whoever does it. The plan's own word for a step says nothing of
     // whether anyone is on it, so where Marlotte knows, that is what is shown.
     steps(slug, rows) {
-      const v = voyages().find(v => v.slug === slug)
+      const v = voyages().find(v => v.slug === slug) ?? results().find(x => x.v.slug === slug)?.v
       return !v ? rows : rows.map(row => {
-        const s = v.steps.find(s => s.step.id === row.id), hand = s && stands(v, s), without = s && lacks(s)
+        const s = v.steps.find(s => s.step.id === row.id && (!v.shut || s.accepted && ins(s.word))), hand = s && stands(v, s), without = s && lacks(s)
         if (!hand) return without ? { ...row, lacks: without } : row
-        const status = { working: 'running', queued: 'queued', giving: 'queued' }[hand.state] ?? (['accepted', 'coming', 'under', 'clash', 'apart', 'bare', 'still', 'unheard'].includes(hand.state) || !hand.state ? row.status : 'waiting')
+        const status = { working: 'running', queued: 'queued', giving: 'queued' }[hand.state] ?? (['accepted', 'coming', 'under', 'clash', 'apart', 'left', 'taken', 'bare', 'still', 'unheard'].includes(hand.state) || !hand.state ? row.status : 'waiting')
         return { ...row, status, ...(hand.state ? { hand } : {}) }
       })
     },
+    // Accepted work of steps the plan no longer has, with where it stands.
+    dropped: slug => results().filter(x => x.v.slug === slug && x.s.dropped).flatMap(({ v, s }) => { const hand = stands(v, s); return hand ? [{ id: s.step.id, title: line(s.step.title), hand }] : [] }),
     asking,
     // A crew member did a step nobody gave them, and says what came of it.
     async untold({ role, voyage, step, result }) {
@@ -544,13 +659,14 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     },
     // Whether an accepted result is in the project, and whether anything would stand in its way there.
     async bring({ voyage, step }) {
-      const v = voyages().find(v => v.slug === voyage), s = v?.steps.find(s => s.step.id === step), sha = workOf(s?.back?.refs), dir = crew?.project()
+      const x = results().find(x => x.v.slug === voyage && x.s.step.id === step), v = x?.v ?? voyages().find(v => v.slug === voyage), s = x?.s ?? v?.steps.find(s => s.step.id === step), sha = workOf(s?.back?.refs), dir = crew?.project()
       if (!s) throw Error('The app hasn’t read that step of that Voyage. Check the ids, or try again in a moment.')
       if (!s.accepted) throw Error('The owner hasn’t accepted this result, so it stays where it is.')
       if (!sha || !dir) throw Error('No files were kept with this result, so there is nothing for Marlotte to bring in.')
-      const branch = await branchOf(dir)
-      if (await inside(dir, sha)) return { in_the_project: true, branch }
-      const { state, why, on, of } = stands(v, s) ?? {}
+      const there = await inside(dir, x), { state, why, on, of, branch } = stands(v, s) ?? {}
+      if (there) return { in_the_project: true, branch }
+      if (state === 'taken') return { in_the_project: false, branch, commit: sha, taken_out: 'It was in the project, and the owner has taken it out. Merging the same commit brings nothing back. Leave it out unless they ask for it.' }
+      if (state === 'left') return { in_the_project: false, branch, commit: sha, left_out: 'The owner chose to leave it out of the project. Leave it out unless they ask for it.' }
       return { in_the_project: false, branch, commit: sha, ...(state === 'coming' ? { next: 'Marlotte is putting it in now.' }
         : state === 'clash' ? { next: 'It clashes with the project. Settle that in your own copy, as Marlotte’s message says, and report the step again.' }
         : { wait: of ? `It would also bring in work the owner hasn’t accepted: ${of.join(', ')}. It goes in by itself once they have.` : 'It waits for the owner, who sees why under Needs you and presses there when it can go.', ...(why ? { why } : {}), ...(on ? { on } : {}) }) }

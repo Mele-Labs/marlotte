@@ -199,7 +199,9 @@ function open(binding, { read, changed }) {
     if (!book.told(entry)) keep(JSON.parse(presses.proof(entry)))
   }
   // The owner's press to put accepted work into the project.
-  const bring = key => keep(['in', key, new Date().toISOString()])
+  const bring = (key, voyage) => keep(['in', key, new Date().toISOString(), voyage])
+  // And to leave it out.
+  const leaveOut = key => keep(['out', key, new Date().toISOString()])
   const save = actions => {
     check()
     records.writeJson(file, { version: 1, actions })
@@ -461,7 +463,7 @@ function open(binding, { read, changed }) {
       actions = [...next, action]
       prove(action)
       // Only one pressed here and now lets the work into the project, not one an older build kept.
-      if (input.kind === 'acceptance') bring(action.key)
+      if (input.kind === 'acceptance') bring(action.key, input.voyage)
       changed()
       void serial(() => deliver(action))
       return action.key
@@ -484,7 +486,10 @@ function open(binding, { read, changed }) {
     // Which steps of an approved plan the crew may start on, and that they may: from the step pressed on, or all of them.
     goes: book.goes,
     ins: book.ins,
+    outs: book.outs,
+    within: book.within,
     bring,
+    leaveOut,
     go(key, step = null, again = false) { keep(['go', key, step, new Date().toISOString(), ...(again ? [true] : [])]) },
     blank,
     // Whether it was made in a build that would have told First mate.

@@ -198,6 +198,9 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
   return {
     follow,
     every,
+    // A Voyage as the last poll listed it, and its whole journal, read now.
+    row: slug => latest.get(slug),
+    read,
     // Whether the last poll found it listed and no longer open: how much was recorded there, so that a later close is another.
     closed: slug => latest.has(slug) && latest.get(slug).status !== 'open' && (latest.get(slug).through ?? true),
     // Whether it may be open with nothing of it read.

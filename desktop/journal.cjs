@@ -681,7 +681,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { slug: view.voyage.slug, title: view.voyage.title, all: journals.get(view.steps) } : undefined,
     read: async voyage => { need(!closed); const { all, partial } = await entries(cfg, voyage); return partial ? undefined : all } })
   // Who does each approved step, and what they were given (handover.cjs).
-  const handover = rulings && require('./handover.cjs').open({ every: rulings.every, closed: rulings.closed, unread: rulings.unread, pressed: sitting.pressed, saw: sitting.saw, goes: sitting.goes, go: sitting.go, ins: sitting.ins, letIn: sitting.bring, log: require('./merge.cjs').log(cfg.crew?.hostDir ?? cfg.state), changed: () => { if (!closed) { broadcast('voyage-changed'); quiz.moved() } } })
+  const handover = rulings && require('./handover.cjs').open({ every: rulings.every, closed: rulings.closed, unread: rulings.unread, pressed: sitting.pressed, saw: sitting.saw, goes: sitting.goes, go: sitting.go, ins: sitting.ins, letIn: sitting.bring, outs: sitting.outs, keepOut: sitting.leaveOut, within: sitting.within, row: rulings.row, read: rulings.read, log: require('./merge.cjs').log(cfg.crew?.hostDir ?? cfg.state), changed: () => { if (!closed) { broadcast('voyage-changed'); quiz.moved() } } })
   // Reads those that are new here or changed, one at a time and never in the way of the one on screen. The ones
   // the conversation names go first, open or not. One that couldn't be read waits for the next recheck.
   let looking = false
@@ -1102,7 +1102,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     revalidate()
     if (!view) return view
     let journal = sitting && view.state === 'ready'
-      ? { ...view, voyages: rulings.listed(view.voyages)?.map(going).map(v => v.started === false && handover.begun(v.slug) ? { ...v, started: true } : v).map(quizzed), ...rulings.beside(sitting.view(view)), steps: handover.steps(view.voyage.slug, view.steps), quiz: quiz.view(view.voyage.slug) } : view
+      ? { ...view, voyages: rulings.listed(view.voyages)?.map(going).map(v => v.started === false && handover.begun(v.slug) ? { ...v, started: true } : v).map(quizzed), ...rulings.beside(sitting.view(view)), steps: handover.steps(view.voyage.slug, view.steps), dropped: handover.dropped(view.voyage.slug), quiz: quiz.view(view.voyage.slug) } : view
     if (journal.state === 'ready') {
       const key=workKey()
       journal = { ...journal, workKey:key, steps: journal.steps.map(row => {
@@ -1173,7 +1173,11 @@ async function open(pkg, handle, broadcast, options = {}) {
   })
   if (quiz) handle('quiz-act', async (sender, request) => {
     // The conversation shows quizzes and plans of other Voyages than the one on screen. The press names which.
-    need(view?.state === 'ready' && request && typeof request.voyage === 'string' && quiz.answers(request.voyage))
+    need(view?.state === 'ready' && request && typeof request.voyage === 'string')
+    // Accepted work still goes in, or is left out, once its Voyage is closed.
+    if (request.action === 'bring') return handover.again(request.question)
+    if (request.action === 'leave') return handover.leave(request.question)
+    need(quiz.answers(request.voyage))
     if (request.action === 'ask') return quiz.startQuiz(request.voyage, sender)
     if (request.action === 'plan') return quiz.startPlan(request.voyage, sender)
     if (request.action === 'tell') return quiz.send(request.voyage, sender)
@@ -1182,7 +1186,6 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (request.action === 'records-seen') return rulings.seenGone()
     if (request.action === 'start') return handover.start(request.question)
     if (request.action === 'retry') return handover.retry(request.question)
-    if (request.action === 'bring') return handover.again(request.question)
     try { quiz.act(request, request.voyage) } catch (error) {
       if (error instanceof Sitting.TooLong) return 'too-long'
       if (error instanceof Sitting.Unsaved) return 'not-saved'

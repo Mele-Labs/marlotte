@@ -39,6 +39,14 @@ test('a step that stands still says why and needs the owner, and one that goes o
     [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'branch', on: 'spike', to: 'main' }, /The project is on spike, and this goes into main\. Switch back first\./, true],
     [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'refused', on: 'Lint failed\nmore' }, /own checks stopped it: Lint failed/, true],
     [{ state: 'apart', status: 'done', placed: false, why: 'under', of: ['“Old”'] }, /also bring in “Old”, which you haven’t accepted\. Ask First mate/, true],
+    [{ state: 'apart', status: 'done', placed: false, why: 'kept', of: ['“Old”'], leave: 've_1' }, /also bring in “Old”, which you’ve kept out of the project\..*Leave it out/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'lost', to: 'main', on: 'spike' }, /main, the branch it was meant for, is gone\. The project is on spike now\. Engineer Put it in spike/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'half', on: 'ENOSPC: no space left' }, /The disk is full, so some of its files are there and some aren’t\. Marlotte puts them back once there’s room\. Engineer Try again/, true],
+    [{ state: 'apart', status: 'done', placed: false, why: 'attributes', on: '.gitattributes', branch: 'main', command: 'git merge --no-ff 0123456789ab', leave: 've_1' }, /changes \.gitattributes, .* yours to merge\. On main, run this in the project: Engineer git merge --no-ff 0123456789ab Copy Leave it out/, true],
+    [{ state: 'apart', status: 'done', placed: false, why: 'gone', leave: 've_1' }, /can’t find the accepted work any more/, true],
+    [{ state: 'left', status: 'done', placed: false, bring: 've_1' }, /You left this work out of the project\. Engineer Put it in/, false],
+    [{ state: 'taken', status: 'done', placed: false, branch: 'main' }, /The work was in main, and has been taken out since\./, false],
+    [{ state: 'accepted', status: 'done', placed: true, branch: 'main', skipped: '.husky/post-merge' }, /on main\. Git’s post-merge hook wasn’t run: \.husky\/post-merge/, false],
     [{ state: 'coming', status: 'done', placed: false }, /Marlotte is putting the work into the project\./, false],
     [{ state: 'under', status: 'done', placed: false, of: ['“Old”'] }, /once you’ve accepted “Old” too\./, false],
   ]) {
@@ -69,6 +77,9 @@ test('each thing that stands still is named under Needs you with the one press t
     [ask('unheard', { bare: true }), /First mate hasn’t heard that “Send it” has no result/, /data-open-asker="first-mate"/],
     [ask('apart', { press: 'bring', on: 've_1', apart: { why: 'dirty' } }), /“Send it” isn’t in the project yet ?The project has changes that aren’t committed/, /data-quiz-press="bring" data-quiz-on="ve_1"[^>]*>Try again</],
     [ask('apart', { press: 'bring', on: 've_1', apart: {} }), /“Send it” isn’t in the project yet/, /data-quiz-press="bring"[^>]*>Put it in</],
+    [ask('apart', { apart: { why: 'filter', on: 'a.bin', branch: 'main', command: 'git merge --no-ff 0123456789ab', leave: 've_1' } }), /yours to merge\. On main, run this in the project: ?git merge --no-ff 0123456789ab/, /data-copy-command="git merge --no-ff 0123456789ab"[^>]*>Copy</],
+    [ask('apart', { press: 'bring', on: 've_1', apart: { why: 'dropped', bring: 've_1', leave: 've_1' } }), /the plan has dropped its step since\. ?Leave it out/, /data-quiz-press="leave" data-quiz-on="ve_1"[^>]*>Leave it out</],
+    [ask('apart', { press: 'bring', on: 've_1', apart: { why: 'half', bring: 've_1' } }), /“Send it” is only partly in the project/, /data-quiz-press="bring"[^>]*>Try again</],
     [ask('clash'), /“Send it” clashes with the project, and First mate hasn’t settled it/, /data-open-asker="first-mate"/],
     [ask('cannot'), /Marlotte can’t start Engineer for “Send it”/, /data-open-asker="first-mate"/],
   ]) for (const html of [homeHTML(view({}, [a])), journalHTML(view({}, [a]))]) { assert.match(plain(html), words); assert.match(html, button) }
@@ -99,4 +110,9 @@ test('the top of the Voyage and the folded plan say who is on a step, only while
     assert.equal(top(hand), undefined)
     assert.match(folded(hand), /Approved · 1 step/)
   }
+})
+test('accepted work of a step the plan dropped has a place on the Voyage, with its press', () => {
+  const html = journalHTML({ ...view({}), dropped: [{ id: 's9', title: 'Pick <b>sounds</b>', hand: { role: 'engineer', state: 'left', bring: 've_9' } }] })
+  assert.match(plain(html), /No longer in the plan Pick &lt;b&gt;sounds&lt;\/b&gt; You left this work out of the project\. Put it in/)
+  assert.match(html, /data-quiz-press="bring" data-quiz-on="ve_9"/)
 })

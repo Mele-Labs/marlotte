@@ -2768,6 +2768,11 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-home-needs] li + li { border-top: var(--talk-rule) solid var(--divider); }
 .development [data-home-needs] li button:not(.primary), .development [data-home-continue]:not(.primary) { border: var(--talk-rule) solid var(--control-border); }
 .development [data-home-needs] li > p, .development [data-home-needs] li p:first-child { font-weight: 600; }
+/* What else can be done about accepted work that isn't in: the command that merges it, and leaving it out. */
+.development [data-merge-command] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--talk-space-8); margin-top: var(--talk-space-6); }
+.development [data-merge-command] code { min-width: 0; padding: var(--talk-space-4) var(--talk-space-8); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-sm); background: var(--canvas); color: var(--ink); overflow-wrap: anywhere; user-select: text; }
+.development [data-leave-out] { margin-top: var(--talk-space-6); }
+.development [data-dropped] h3 { font: inherit; color: var(--ink-2); }
 .development [data-home-note]{ color: var(--ink-2); font-size: max(.91em, var(--desk-min-type)); }
 .development #home-voyage { display: block; font-family: var(--font-display); font-size: calc(var(--home-voyage) * var(--scale)); line-height: 1.2; }
 .development [data-home-goal] { color: var(--ink-2); max-width: var(--home-measure); }

@@ -2208,6 +2208,12 @@ test('only the press on Accept lets its work into the project, and it still does
     assert.equal(kept.length, 1)
     const at = book.ins({ key: fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)).find(l => l[0] === 'in')?.[1] })
     assert.equal(!!Date.parse(at), n === 1)
+    if (n === 1) {
+      // It names the Voyage, so the work is followed when that closes. Leaving it out holds, and is taken back by the next press.
+      const [[key, slug]] = book.within(), entry = { key }
+      assert.equal(slug, JSON.parse(fs.readFileSync(join(s.state, 'pending.json'), 'utf8')).actions[0]?.input.voyage ?? slug); assert.ok(slug)
+      for (const [line, out] of [[['out', key, 'x'], true], [['in', key, '2026-01-01T00:00:00Z', slug], false]]) { book.add(line); assert.equal(book.outs(entry), out) }
+    }
   }
 })
 
