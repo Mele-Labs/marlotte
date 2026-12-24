@@ -37,7 +37,7 @@ const WRITING = [
   // Which session and project each crew member goes back to, words the Engine hasn't confirmed, which answers the owner
   // pressed, what became of each merge into their project, which threads the crew opened and asked reviews in, and
   // conversations an earlier build kept.
-  [`${HOME}.crew-hosts/${ship}`, /^(own-project\.json|(?:presses|merges)-v1\.jsonl|[a-z-]+\.own\.json|[a-z-]+\.conversation(-unread-\d+|-earlier)?\.jsonl?|thread-open-v1-[0-9a-f]{64}(\.pending|\.result)?|review-v1-[0-9a-f]{64}(\.unresolved-[0-9a-f-]{36})?)$/],
+  [`${HOME}.crew-hosts/${ship}`, /^(own-project\.json|(?:presses|merges)-v1\.jsonl|[a-z-]+\.own(?:\.unread-\d+)?\.json|[a-z-]+\.conversation(-unread-\d+|-earlier)?\.jsonl?|thread-open-v1-[0-9a-f]{64}(\.pending|\.result)?|review-v1-[0-9a-f]{64}(\.unresolved-[0-9a-f-]{36})?)$/],
   [`${HOME}.crew-hosts/${ship}/report-outbox-v1`, /^[0-9a-f-]{36}\.json$/],
   [`${HOME}.crew-hosts/${ship}/report-drafts-v1`, /^drafts\.json$/],
   // Which of the crew's answers he has seen.

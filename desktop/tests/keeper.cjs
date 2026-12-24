@@ -81,3 +81,9 @@ test('each kind of file the app names with a version is known here', () => {
   assert.ok(named.includes('presses-v1.jsonl'))
   assert.deepEqual([...new Set(named)].filter(name => !elsewhere.includes(name) && !known.includes(name)), [])
 })
+
+test('a file that couldn’t be read and was set aside is kept too', () => {
+  const { strange } = keeper({ base: '/none', home: 'fixture', profile: 'test', ship: 'marlotte', copies: '/none/Copies' }), crew = 'fixture.crew-hosts/marlotte/'
+  for (const file of ['first-mate-messages.own.json', 'first-mate-messages.own.unread-1798153669681.json', 'own-drafts-v1/drafts-unread-1798153669681.json']) assert.ok(!strange(crew + file), file)
+  assert.ok(strange(crew + 'first-mate-messages.own.other.json'))
+})
