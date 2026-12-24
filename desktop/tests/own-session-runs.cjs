@@ -213,14 +213,15 @@ test('a new session is told what a command that still runs has printed', played,
   assert.match(text, /this is a new one/)
   assert.match(part(text, 'earlier'), /still running\. So far it printed:\nstart/)
 })
-test('a command under a list item, with no language named, is drawn as one that can be played', played, async () => {
+test('a command under a list item is drawn as one that can be played, and a block that names no language isn’t', played, async () => {
   const me = await session('run-list')
   await me.act('project')
   await me.say('show me one in a list'); await me.idle()
   const page = me.page(), i = page.items.findLast(i => i.kind === 'role'), html = drawing().ownItemHTML(i, page, false, [], () => false, page.items)
   assert.deepEqual(i.commands, ['git -C /path/to/project merge --no-ff f985251'])
   assert.match(html, /data-own-block="0"[^]*data-own-act="run"/)
-  assert.ok(!html.includes('```') && plain(html).includes('then tell me'), html)
+  assert.equal(html.split('data-own-act="run"').length, 2)
+  assert.ok(!html.includes('```') && ['Merge made by', 'then tell me'].every(x => plain(html).includes(x)), html)
 })
 test('a command runs only in the folder that was shown', played, async () => {
   const me = await session('run-moved')

@@ -182,7 +182,7 @@ if (process.argv.includes('--operator-view')) {
       // Return in the reply, or on an option of a question.
       if (at.matches?.('[data-own-ask] :is([data-own-words], [data-own-choice]):enabled')) return answerOf(at, at.closest('[data-own-ask]').querySelector('[data-own-act=answers]') ? 'allow' : 'deny')
     }) }, true)
-    const start = ({ action, role, id, request, behavior, block, folder }) => { const ok = started !== undefined && started === JSON.stringify(action === 'answer' ? [action, role, id + ' ' + request, behavior] : action === 'run' ? [action, role, id, block, folder] : [action, role, named(action) ? id : undefined]); if (ok) started = undefined; return ok }
+    const start = ({ action, role, id, request, behavior, block, folder }) => { const ok = started !== undefined && started === JSON.stringify(action === 'answer' ? [action, role, id + ' ' + request, behavior] : action === 'run' ? [action, role, id, block, folder] : [action, role, named(action) ? id : undefined]); if (ok || action === 'run') started = undefined; return ok }
     // Send beside a Page waits for the Page to be saved, so its press is held for that one message, for a while.
     const held = new Map()
     let last = 0
