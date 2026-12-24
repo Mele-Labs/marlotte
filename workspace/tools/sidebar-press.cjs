@@ -109,13 +109,14 @@ const parts = {
     await s.close()
   },
   async 'what stays in sight'({ visit, check, shoot }) {
-    const list = [['one', 'First of the list'], ['two', 'Second of the list'], ['paper', 'Paper to look at', { finished: [{ n: 2, title: 'Choose the paper', by: 'engineer' }] }], ['busy', 'Crew are here'], ['asked', 'A question waits', { waiting: 1, oldest: { question: 'Which size?' } }], ['last', 'Last of the list']]
+    const list = [['one', 'First of the list'], ['two', 'Second of the list'], ['paper', 'Paper to look at', { finished: [{ n: 2, title: 'Choose the paper', by: 'engineer' }] }], ['busy', 'Crew are here'], ['asked', 'A question waits', { waiting: 1, oldest: { question: 'Which size?' } }], ['last', 'Last of the list', { unread: 'failed' }]]
     const journal = showing([v('here', 'Example Voyage', 'mission:example-alpha', { started: true }), ...list.map(([slug, title, more]) => v(slug, title, 'ship', { started: true, ...more }))], 'here', { atWork: ['busy'] })
     const names = s => s.page.evaluate(() => [...document.querySelectorAll('nav [data-voyage-row]')].filter(x => x.checkVisibility()).map(x => x.dataset.slug).join())
     const s = await visit({ journal, side: side({ counts: { voyages: 1 } }) }), more = s.page.locator('nav [data-rail-more]:visible')
     check('shortened to one: finished work, crew at work and a question stay in sight', await names(s) === 'one,paper,busy,asked', await names(s)); check('and the rest are counted', await more.innerText() === 'Show 2 more', await more.allInnerTexts()); await shoot(s, 'stays')
     await s.page.locator('[data-needs-all]').click(); await s.rest()
     check('finished work says Needs you, there and on Home', (await s.page.locator('nav [data-slug=paper]').innerText()).includes('Needs you') && await s.page.locator('[data-home-needs]').getByText('Review step 2, Choose the paper').isVisible())
+    check('what couldn’t be checked is said under Needs you', await s.page.locator('[data-home-needs] > [data-home-unread]').innerText() === 'Marlotte couldn’t check “Last of the list” for finished work.' && await s.page.locator('[data-home-unread]').count() === 1)
     check('no amber diamond stands beside a count of what is verified', await s.page.evaluate(() => [...document.querySelectorAll('nav [data-diamond]')].every(x => !/verified/.test(x.closest('[data-row], button, li').innerText))))
     await s.choose('voyages', 'Hide'); check('hidden, what needs him still shows', await names(s) === 'paper,asked' && (await s.order()).includes('voyages'), await names(s)); await shoot(s, 'stays-hidden')
     await s.close()

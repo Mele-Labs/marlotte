@@ -2868,6 +2868,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         t.innerHTML = drawnHome = html
         sections = [...t.content.children].filter(x => x.localName === 'section')
         for (const el of sections) el.remove()
+        // What couldn't be checked stands under what needs him, where there is some.
+        sections.find(x => x.matches('[data-home-needs]'))?.append(...t.content.querySelectorAll('[data-home-unread]'))
         homeNote.replaceChildren(t.content)
         homeBlocks?.show(brief, shipId, [...sections, ...own])
         if (id) document.getElementById(id)?.focus({ preventScroll: true })
