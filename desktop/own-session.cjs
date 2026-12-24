@@ -6,8 +6,8 @@
 //
 // It holds its crew role in the Engine under a binding of its own (own-role.cjs), so what it says and
 // does there is recorded as that role's. That adds an identity and takes nothing away. The one rule
-// passed to Claude Code keeps its file tools off the Engine's owner key, which is how the Engine tells
-// the owner from crew (A-011).
+// passed to Claude Code keeps its file tools out of the Engine's folder: the owner's key and each role's are
+// there, which is how the Engine tells the owner from crew (A-011).
 //
 // A hosted crew child is a different thing with a different launch: crew-supervisor.cjs.
 //
@@ -19,7 +19,7 @@
 // reply, the owner's words, or how a command the owner ran from a message ended (command-run.cjs).
 const fs = require('node:fs')
 const os = require('node:os')
-const { join, isAbsolute, basename } = require('node:path')
+const { join, isAbsolute, basename, dirname } = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { spawn, execFile } = require('node:child_process')
 const records = require('./private-files.cjs')
@@ -154,7 +154,7 @@ function companions(r, asked) {
 // file tools ask before they change one. A command that writes one still isn't asked about (2.1.351), and neither is a
 // change to a script that they name already.
 const NAMES_PROGRAMS = ['.mcp.json', '.claude/settings*.json'].map(file => `Edit(//**/${file})`)
-// cfg: dir, ship, program ('claude', or the path of a stand-in), key (the folder with the owner key).
+// cfg: dir, ship, program ('claude', or the path of a stand-in), key (the folder with the owner key, in the Engine's).
 // The Ship's work is in one folder, for the whole crew: `own-project.json`. scripts/try-marlotte writes the
 // first one for its own app. o.pick(win) resolves to a folder or undefined. o.engine is own-engine.cjs and o.roles own-role.cjs.
 // o.tools(claim) is Marlotte's own tools under that claim's binding, for that session alone (tools-main.cjs).
@@ -567,7 +567,7 @@ function open(cfg, o) {
     const settings = join(given, randomUUID() + '.json'), forget = () => fs.rmSync(settings, { force: true })
     try {
       fs.mkdirSync(given, { recursive: true, mode: 0o700 })
-      await records.saveJson(settings, { apiKeyHelper: '', env: { ...Object.fromEntries(PAID.map(name => [name, ''])), ...way(mine, home), ...noConsole }, permissions: { ask: NAMES_PROGRAMS, deny: ['Read', 'Edit'].flatMap(tool => [cfg.key, given].map(dir => `${tool}(/${dir}/**)`)) } })
+      await records.saveJson(settings, { apiKeyHelper: '', env: { ...Object.fromEntries(PAID.map(name => [name, ''])), ...way(mine, home), ...noConsole }, permissions: { ask: NAMES_PROGRAMS, deny: ['Read', 'Edit'].flatMap(tool => [dirname(cfg.key), cfg.key, given].map(dir => `${tool}(/${dir}/**)`)) } })
     } catch { return failed('didnt-start', { said: 'Marlotte couldn’t write its settings on this Mac.' }) }
     const seat = await o.roles.take(r.name, { win, held: r.held, keep: held => { r.held = held; return save(r) }, readying: r.readying, mark: on => { r.readying = on || undefined; return save(r) } })
     if (seat.refused) { forget(); return failed(seat.refused) }
