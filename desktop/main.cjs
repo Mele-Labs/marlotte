@@ -305,6 +305,12 @@ async function start(root) {
     if (ok) for (const v of views) if (v !== sender) v.send('blocks-changed', text)
     return ok
   })
+  handle('away', () => port.away.read())
+  handle('away-save', (sender, text) => {
+    const ok = port.away.save(text)
+    if (ok) for (const v of views) if (v !== sender) v.send('away-changed', text)
+    return ok
+  })
   handle('beside', () => port.beside.read())
   handle('beside-save', (sender, width) => {
     const ok = port.beside.save(width)

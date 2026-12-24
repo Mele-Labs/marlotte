@@ -1,6 +1,7 @@
 import { all, fromLayout, remove, toLayout, type Arrangement, type Layout } from './arrangement'
+import type { Place } from './kinds'
 import type { LayoutsPort } from './state'
-import { arrangements, blocksKept, type Arrangement as Sections, type BlocksKept } from '../application/preferences'
+import { arrangements, awayKept, awayWith, blocksKept, type Arrangement as Sections, type AwayKept, type BlocksKept } from '../application/preferences'
 
 // An arrangement kept on this Mac, for each Ship, behind the same port a Voyage's has. Nothing here goes to the
 // Engine. `was` is how the page stood when a block was hidden, so that it can go back where it was.
@@ -37,6 +38,17 @@ export function onThisMac(kept: KeptPort, sections: Pick<KeptPort, 'read'> | und
       now = next
       return { state: 'saved', saved: { voyage: ship, number: base + 1, layout } }
     },
+  }
+}
+
+// Where the blocks he took off a Voyage's page stood. The Engine keeps the page, and this Mac only these places.
+export function placesHere(kept: KeptPort, ship: () => string): Pick<Place, 'was' | 'left'> {
+  let now: AwayKept = {}
+  const first = kept.read().then(value => { now = awayKept(value) })
+  kept.changed(value => { now = awayKept(value) })
+  return {
+    was: (voyage, kind) => { const layout = now[ship()]?.[voyage]?.[kind]; return layout && fromLayout(layout) },
+    left: (voyage, kind, stood) => void first.then(() => { now = awayWith(now, ship(), voyage, kind, toLayout(stood)); return kept.save(JSON.stringify(now)) }),
   }
 }
 

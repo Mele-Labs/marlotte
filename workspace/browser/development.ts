@@ -7,7 +7,8 @@ import { palette } from './palette'
 import { board } from '../blocks/board'
 import type { LayoutsPort } from '../blocks/state'
 import { homePlace, homeUsual } from '../blocks/home'
-import { onThisMac, type KeptPort } from '../blocks/here'
+import { onThisMac, placesHere, type KeptPort } from '../blocks/here'
+import { overview as voyagePlace } from '../blocks/kinds'
 import { sidebar } from '../blocks/sidebar'
 import { menuUnder, openRow, pageMenu, railHead, railPages, pageStore, type PageStore } from './page-list'
 import type { Item } from '../components/palette'
@@ -62,6 +63,7 @@ declare global {
       sections?: Pick<KeptPort, 'read'>
       blocks?: KeptPort
       sidebar?: KeptPort
+      away?: KeptPort
       history(): Promise<{ work?: WorkView; connection?: { account:string; plan:string; model:string; connection:string; failed?:boolean; fixture:boolean }; history: string; ship?: { id: string; name: string; history: string; destinations: Place[] } }>
       readTurn(): Promise<Snapshot | null>
       submit(text: string, revision: number): Promise<Question | false>
@@ -3103,7 +3105,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       },
       ...(store ? { pages: pageBlocks(store) } : {}),
       dress: () => dress(lastView),
-    }, port.layouts)
+    }, port.layouts, window.development.away && { ...voyagePlace, ...placesHere(window.development.away, () => shipId) })
     undo = again => side?.undo(again) || overview.undo(again) || (homeBlocks?.undo(again) ?? false)
     crewSeen = overview.refresh
     blocks = overview

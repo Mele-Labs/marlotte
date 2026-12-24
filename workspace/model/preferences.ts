@@ -71,6 +71,9 @@ export type Arrangements = Record<string, Record<string, Arrangement>>
 // a file of its own, so a build from before it still has what Customize kept.
 type Laid = { v: 1; blocks: { id: string; kind: string; shows: Record<string, string | string[]>; column: number; order: number; width: number; height: number }[] }
 export type BlocksKept = Record<string, { home?: { number: number; layout: Laid | null; away: Record<string, Laid> } }>
+// How a Voyage's page stood when a block was taken off it, by Ship, Voyage and kind, so that it can go back there. The
+// Engine keeps the page itself. Losing this loses only the place, so it is a file of its own.
+export type AwayKept = Record<string, Record<string, Record<string, Laid>>>
 // How the sidebar stands on this Mac, by Ship: its sections in order, those hidden, how many rows each shows (0 is
 // all of them) and what is pinned. A file of its own, for the same reason.
 export type Rail = { order: string[]; hidden: string[]; counts: Record<string, number>; pins: string[] }
@@ -206,17 +209,39 @@ export function arranged(value: unknown): boolean {
 export function blocksKept(value: unknown): BlocksKept {
   return typeof value === 'string' && value && blocked(value) ? JSON.parse(value) : {}
 }
-export function blocked(value: unknown): boolean {
-  if (value === '') return true
-  if (typeof value !== 'string' || value.length > 524_288) return false
-  let all: unknown
-  try { all = JSON.parse(value) } catch { return false }
-  const keys = (v: unknown, ...names: string[]): v is Record<string, unknown> => plain(v) && Object.keys(v).sort().join() === names.sort().join()
-  const count = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 9999, name = (v: unknown) => typeof v === 'string' && /^[\w-]{1,64}$/.test(v)
+const keys = (v: unknown, ...names: string[]): v is Record<string, unknown> => plain(v) && Object.keys(v).sort().join() === names.sort().join()
+const name = (v: unknown) => typeof v === 'string' && /^[\w-]{1,64}$/.test(v)
+function laid(v: unknown): boolean {
+  const count = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 9999
   const shown = (v: unknown) => typeof v === 'string' && v.length <= 200
-  const laid = (v: unknown) => keys(v, 'v', 'blocks') && v.v === 1 && Array.isArray(v.blocks) && v.blocks.length <= 32 && v.blocks.every((b: unknown) =>
+  return keys(v, 'v', 'blocks') && v.v === 1 && Array.isArray(v.blocks) && v.blocks.length <= 32 && v.blocks.every((b: unknown) =>
     keys(b, 'id', 'kind', 'shows', 'column', 'order', 'width', 'height') && name(b.id) && name(b.kind) && [b.column, b.order, b.width, b.height].every(count) &&
     plain(b.shows) && Object.entries(b.shows).every(([k, x]) => name(k) && (shown(x) || Array.isArray(x) && x.length <= 512 && x.every(shown))))
+}
+const BLOCKS = 524_288
+export function awayKept(value: unknown): AwayKept {
+  return typeof value === 'string' && value && awayFrom(value) ? JSON.parse(value) : {}
+}
+export function awayFrom(value: unknown): boolean {
+  if (value === '') return true
+  if (typeof value !== 'string' || value.length > BLOCKS) return false
+  let all: unknown
+  try { all = JSON.parse(value) } catch { return false }
+  const named = (v: unknown, each: (x: unknown) => boolean) => plain(v) && Object.entries(v).every(([k, x]) => name(k) && each(x))
+  return named(all, ship => named(ship, voyage => named(voyage, laid)))
+}
+// The page as it stood, kept with the rest. The Voyages arranged longest ago make room.
+export function awayWith(kept: AwayKept, ship: string, voyage: string, kind: string, stood: Laid): AwayKept {
+  const { [voyage]: had, ...others } = kept[ship] ?? {}, voyages = Object.entries({ ...others, [voyage]: { ...had, [kind]: stood } })
+  const next = () => ({ ...kept, [ship]: Object.fromEntries(voyages) })
+  while (voyages.length > 1 && JSON.stringify(next()).length > BLOCKS) voyages.shift()
+  return next()
+}
+export function blocked(value: unknown): boolean {
+  if (value === '') return true
+  if (typeof value !== 'string' || value.length > BLOCKS) return false
+  let all: unknown
+  try { all = JSON.parse(value) } catch { return false }
   return plain(all) && Object.entries(all).every(([ship, x]) => name(ship) && keys(x, 'home') && keys(x.home, 'number', 'layout', 'away') &&
     Number.isSafeInteger(x.home.number) && (x.home.number as number) >= 0 && (x.home.layout === null || laid(x.home.layout)) &&
     plain(x.home.away) && Object.entries(x.home.away).every(([id, l]) => name(id) && laid(l)))

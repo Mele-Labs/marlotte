@@ -22,7 +22,7 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, what: string, html 
 type Row = Parameters<typeof popMenu>[2][number]
 type Item = { el: HTMLElement; body: HTMLElement; inner: HTMLElement; handle: HTMLButtonElement; given: string; shows: ReturnType<Kind['show']> }
 
-export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'part' | 'again' | 'approve'> & { dress(): void }, port?: LayoutsPort, { kinds, usual, words, cover, was: stood }: Place = overview) {
+export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'part' | 'again' | 'approve'> & { dress(): void }, port?: LayoutsPort, { kinds, usual, words, cover, was: stood, left }: Place = overview) {
   const kindOf = (name: string) => kinds.find(k => k.kind === name)
   const least = (name: string) => kindOf(name)?.width ?? 3
   const shortest = (name: string) => kindOf(name)?.height.least ?? 80
@@ -567,6 +567,8 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     const block = find(core.now(), id)!, kind = kindOf(block.kind), name = called(id)
     if (stays(block)) { const why = `${name} ${words.stays[0].toLowerCase()}${words.stays.slice(1)}`; say(why); return toast.show(why, []) }
     const order = all(stacked(core.now())).filter(b => !unseen(b.id)), next = order[order.findIndex(b => b.id === id) + 1] ?? order.at(-2)
+    // The last of a kind the page begins with can go back where it stood.
+    if (all(usual).some(b => b.kind === block.kind) && all(core.now()).filter(b => b.kind === block.kind).length < 2) left?.(slug, block.kind, core.now())
     change(remove(core.now(), id), kind?.once ? `${name} hidden` : `${name} removed`, { undo: kind?.once ? `Hid “${name}”` : `Removed “${name}”` })
     if (next) items.get(next.id)?.handle.focus({ preventScroll: true })
   }
@@ -576,11 +578,12 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     if (!shows || slug !== voyage || !can()) return (after && items.get(after)?.handle || plus).focus({ preventScroll: true })
     // One that is there with nothing to show gives way to the one he asked for.
     const old = kind.once && all(core.now()).find(b => b.kind === kind.kind), base = old ? remove(core.now(), old.id) : core.now()
-    // One he hid goes back where it was, unless he asked for it somewhere.
-    const was = after || at !== undefined ? undefined : stood?.(slug, kind.kind), own = was && find(was, kind.kind)
-    const id = stood && find(usual, kind.kind) && !find(base, kind.kind) ? kind.kind : newId(core.now()), beside = after ?? looking?.id, under = beside && find(base, beside) ? beside : undefined
+    // One he took off goes back where it was, unless he asked for it somewhere or nothing that stood with it is left.
+    const was = after || at !== undefined || all(base).some(b => b.kind === kind.kind) ? undefined : stood?.(slug, kind.kind), own = was && all(was).some(b => find(base, b.id)) ? all(was).find(b => b.kind === kind.kind) : undefined
+    // Its own id again, unless another block has that by now.
+    const id = own && !find(base, own.id) ? own.id : stood && find(usual, kind.kind) && !find(base, kind.kind) ? kind.kind : newId(core.now()), beside = after ?? looking?.id, under = beside && find(base, beside) ? beside : undefined
     let next: Arrangement
-    if (own) next = restore(base, was, own.id, least, share)
+    if (was && own) next = restore(base, was.map(row => row.map(c => ({ ...c, blocks: c.blocks.map(b => b === own ? { ...b, id } : b) }))), id, least, share)
     else {
       // In a narrow window he is looking at an order, not at the wide page's columns, so there it only goes where there is room.
       const by = narrow.matches && !after ? undefined : under

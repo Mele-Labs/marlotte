@@ -571,6 +571,25 @@ const parts = {
     await s.add('Decided'); await s.rest(); check('one of them can be asked for, and there is one', await s.block('decided').count() === 1 && (await s.order()).includes('decided'), await s.order())
     await s.close()
   },
+  async 'a block taken off goes back to its place'({ visit, check }) {
+    const s = await visit(), usual = await s.order(), kept = () => s.page.evaluate(() => window.__press.away)
+    await s.grip('plan').focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('taken off, its place is kept on this Mac', Object.keys(JSON.parse(await kept()).ship.harbor).join() === 'plan', await kept())
+    check('and the Engine is told only how the page is now', !JSON.stringify(s.engine.saved).includes('away') && !JSON.stringify(s.engine.saved.at(-1).layout).includes('plan'), s.engine.saved)
+    const away = await kept(), again = await visit({ engine: s.engine, away }); check('opened again it is still off', !(await again.order()).includes('plan'), await again.order())
+    await again.add('Plan'); await again.rest(); check('and goes back where it was', await again.order() === usual, await again.order())
+    await again.grip('conversation').focus(); await again.page.keyboard.press('Delete'); await again.rest(); await again.grip('decided').focus(); await again.page.keyboard.press('Delete'); await again.rest()
+    await again.add('First mate conversation'); await again.rest()
+    check('a conversation too, though the page changed since', await again.order() === 'needs-you,plan|conversation', await again.order())
+    await again.add('Decided'); await again.rest(); check('each to its own', await again.order() === usual, await again.order()); await again.close(); await s.close()
+    for (const [name, lost] of [['lost', ''], ['damaged', '{']]) {
+      const e = keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 7), B('d', 'decided', 0, 1, 7), B('t', 'conversation', 1, 0, 105, 440)]) }]), u = await visit({ engine: e, away: lost }); await u.add('Plan'); await u.rest()
+      check(`with the file ${name}, it still comes back, and the page stands`, (await u.order()).includes('plan') && await u.block('plan').count() === 1 && (await u.order()).includes('conversation'), await u.order()); await u.close()
+    }
+    const x = await visit({ engine: keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 7), B('d', 'decided', 0, 1, 7), B('t', 'conversation', 1, 0, 105, 440)]) }]), away }), y = await visit({ engine: keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 7), B('d', 'decided', 0, 1, 7), B('t', 'conversation', 1, 0, 105, 440)]) }]) })
+    await x.add('Plan'); await x.rest(); await y.add('Plan'); await y.rest(); check('with nothing left that stood with it, it goes where a new one does', await x.order() === await y.order(), [await x.order(), await y.order()]); await x.close(); await y.close()
+    const w = await visit({ engine: keeping([{ voyage: 'harbor', number: 1, layout: lay([B('needs', 'needs-you', 0, 0, 7), B('decided', 'decided', 0, 1, 7), B('plan', 'page', 0, 2, 7, 0, { page: 'gone' }), B('t', 'conversation', 1, 0, 105, 440)]) }]), away }); await w.add('Plan'); await w.rest()
+    check('another block that has its id by now is left alone', await w.block('page').count() === 1 && await w.block('plan').count() === 1 && await w.order() === 'needs-you,plan,decided,page|conversation', await w.order()); await w.close()
+  },
   async 'a Page’s troubles'({ visit, check }) {
     const shows = p => keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 7), B('g', 'page', 1, 0, 5, 0, p)]) }])
     for (const [name, trouble, words] of [['is loading', { state: 'slow' }, 'Reading this Page'], ['isn’t his to open', { state: 'refused', code: 'forbidden' }, 'You can’t open this Page.'], ['can’t be reached', { state: 'unavailable' }, 'The Engine isn’t answering']]) {
@@ -606,7 +625,7 @@ const only = process.argv[2]
   let failed = 0
   const run = async ([name, part]) => {
     const lines = [], check = (what, ok, seen) => { if (!ok) failed++; lines.push((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : ' | ' + JSON.stringify(seen))) }
-    const visit = async ({ engine = keeping(), width = 1440, height = 800, journal: j = journal, crew: c = crew, read, words = ['First line', 'Second line', 'Third line'], shows, more = [], own = true, unsent } = {}) => {
+    const visit = async ({ engine = keeping(), width = 1440, height = 800, journal: j = journal, crew: c = crew, read, words = ['First line', 'Second line', 'Third line'], shows, more = [], own = true, unsent, away } = {}) => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blocks-press-')), pages = pagesEngine(), sender = {}
       fs.chmodSync(dir, 0o700); dirs.push(dir)
       const page1 = pages.write('Offline', ...words)
@@ -614,7 +633,7 @@ const only = process.argv[2]
       if (engine === 'later') engine = shows({ page: page1 })
       const h = host({ native: pages.native, ship: 'demo', hostDir: dir, submit: write => write(), check() {}, stopped: () => false, join: joinDraft })
       const names = { list: h.list, latest: h.latest, read: read ? (...a) => read(() => h.page(...a)) : h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save, link: () => true }
-      const { page, context } = await open(browser, { width, height, journal: j, crew: c, own, unsent, layouts: engine?.host, pages: (n, ...a) => names[n](sender, ...a.map(x => x ?? undefined)) })
+      const { page, context } = await open(browser, { width, height, journal: j, crew: c, own, unsent, away, layouts: engine?.host, pages: (n, ...a) => names[n](sender, ...a.map(x => x ?? undefined)) })
       await page.locator('#home-continue, [data-home-voyage]').first().click()
       await page.waitForSelector('[data-journal] [data-board] >> visible=true'); await page.waitForTimeout(400)
       const s = { page, engine, page1, block: kind => page.locator(`[data-journal] [data-board] [data-board-block][data-kind=${kind}]`), grip: kind => s.block(kind).locator('[data-board-handle]'),

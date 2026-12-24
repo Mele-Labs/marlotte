@@ -28,5 +28,7 @@ export type Place = {
   cover?: string
   // How the page stood when a block he hid was hidden.
   was?(id: string, kind: string): Arrangement | undefined
+  // Told as one is taken off, by a page whose port doesn't keep that itself.
+  left?(id: string, kind: string, stood: Arrangement): void
 }
 export const overview: Place = { kinds, usual, words: { customize: 'Customize this Voyage', reset: 'Return to the default', wasReset: 'Back to the default', everywhere: 'Make this the Ship’s default', stays: 'Always stays on the page', unsaved: 'This arrangement isn’t saved. The Engine isn’t answering.' } }

@@ -38,6 +38,28 @@ test('two windows never write over each other, and a hidden block is known until
   assert.equal((await port.list('')).state, 'unavailable')
 })
 
+test('where a block taken off a Voyage stood is kept in a file of its own, and losing it loses nothing else', async t => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'away-')))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const model = await import('../../workspace/model/preferences.ts'), { placesHere } = await import('../../workspace/blocks/here.ts'), { usual } = await import('../../workspace/blocks/kinds.ts')
+  const port = desktop(root, model), kept = { read: async () => port.away.read(), save: async x => port.away.save(x), changed() {} }, settle = () => new Promise(setImmediate)
+  const one = placesHere(kept, () => 'demo'); one.left('tides', 'plan', usual); await settle()
+  const two = placesHere(kept, () => 'demo'); await settle()
+  assert.deepEqual(two.was('tides', 'plan'), usual)
+  assert.deepEqual([two.was('tides', 'crew'), two.was('other', 'plan'), port.blocks.read(), port.sidebar.read()], [undefined, undefined, '', ''])
+  const good = port.away.read()
+  for (const bad of ['{', '[]', 7, 'x'.repeat(600_000), JSON.stringify({ demo: { tides: { plan: 1 } } }), good.replace('"v":1', '"v":2')]) assert.equal(port.away.save(bad), false, String(bad).slice(0, 80))
+  assert.equal(port.away.read(), good)
+  // The Voyages arranged longest ago make room, and the newest is always there.
+  const big = { v: 1, blocks: Array.from({ length: 32 }, (_, n) => ({ id: 'b' + n, kind: 'page', shows: { page: 'p'.repeat(200) }, column: 0, order: n, width: 12, height: 0 })) }
+  let all = JSON.parse(good); for (let n = 0; n < 90; n++) all = model.awayWith(all, 'demo', 'v' + n, 'plan', big)
+  assert.equal(model.awayFrom(JSON.stringify(all)), true)
+  assert.deepEqual([!!all.demo.tides, !!all.demo.v0, !!all.demo.v89], [false, false, true])
+  port.close()
+  fs.writeFileSync(path.join(root, 'records', 'away'), '{')
+  const after = desktop(root, model); assert.equal(after.away.read(), ''); after.close()
+})
+
 test('the sidebar is kept in a file of its own, and only as something it can draw', async t => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sidebar-')))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))

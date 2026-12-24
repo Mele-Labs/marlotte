@@ -72,6 +72,12 @@ contextBridge.exposeInMainWorld('development', {
     save: text => ipc.invoke('blocks-save', text),
     changed: fn => subscribe('blocks-changed', fn),
   },
+  // Where the blocks taken off each Voyage's page stood, kept on this Mac.
+  away: {
+    read: () => ipc.invoke('away'),
+    save: text => ipc.invoke('away-save', text),
+    changed: fn => subscribe('away-changed', fn),
+  },
   // How the sidebar stands on each Ship, kept on this Mac.
   sidebar: {
     read: () => ipc.invoke('sidebar'),
