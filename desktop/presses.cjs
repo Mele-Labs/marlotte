@@ -15,7 +15,7 @@
 // written with the press on Accept, and with each press to try again, and names the Voyage. An `out` line says the owner left it
 // out instead, and a `there` line that they said it is in the project, when Git can't tell, and when. The last of the three holds.
 const { join } = require('node:path'), { createHash } = require('node:crypto')
-const { readText } = require('./private-files.cjs')
+const files = require('./private-files.cjs')
 
 const OWNER = 'person:owner'
 // From this line on, the app gives First mate what was decided.
@@ -44,6 +44,11 @@ function parse(text) {
     pressed: entry => entry.caller === OWNER && lines.has(proof(entry)) && (!meant.has(entry.key) || meant.get(entry.key) === targetOf(entry)),
     saw: entry => shown.get(entry.key) ?? [], goes: entry => goes.get(entry.key) ?? [], ins: entry => ins.get(entry.key), outs: entry => outs.has(entry.key), there: entry => there.get(entry.key), within: () => [...within] }
 }
+// Adds a line. One that failed may be there in part, which would spoil the next.
+function adds(file) {
+  let part = false
+  return line => { if (part) files.append(file, ''); part = true; files.append(file, line); part = false }
+}
 // What the owner's presses let start and let into the project, as the lines above say. `keep` writes one more, and `first`
 // does so before it counts, or throws.
 function lets(book, keep, first) {
@@ -56,6 +61,6 @@ function lets(book, keep, first) {
 }
 // Whether an entry is one of them. With no file, or none that can be read, none is.
 function read(folder) {
-  try { return parse(readText(fileIn(folder))).pressed } catch { return () => false }
+  try { return parse(files.readText(fileIn(folder))).pressed } catch { return () => false }
 }
-module.exports = { TOLD, fileIn, lets, parse, proof, read, targetOf }
+module.exports = { TOLD, adds, fileIn, lets, parse, proof, read, targetOf }

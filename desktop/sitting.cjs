@@ -187,9 +187,7 @@ function open(binding, { read, changed }) {
   if (kept && !kept.endsWith('\n')) try { records.append(proofs, '') } catch { /* known until the app stops */ }
   const book = presses.parse(kept)
   const blank = !kept // nothing pressed here was on record when the app opened
-  // One that failed may be there in part, which would spoil the next.
-  let part = false
-  const append = line => { if (part) records.append(proofs, ''); part = true; records.append(proofs, line); part = false }
+  const append = presses.adds(proofs)
   const keep = line => { book.add(line); try { append(line) } catch { /* known until the app stops */ } }
   if (!book.telling()) keep(presses.TOLD)
   const prove = a => {
