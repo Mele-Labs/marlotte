@@ -9,13 +9,13 @@ module.exports = function crew() {
   const me = { messages, log, offline: false, deaf: false, lost: false, says: 'held', asked: 0, seats: 0 }
   // Each crew member's conversation is a thread of its own.
   const threadOf = role => role === 'first-mate' ? 'th_1' : 'th_' + role, on = new Map(), where = m => on.get(m.message) ?? 'th_1'
-  const post = (from, text, id, thread) => {
+  const post = (from, text, id, thread, first) => {
     const ids = []
     for (const [n, body] of parts(text).entries()) {
       const key = `${id}-${n + 1}`
       if (!keys.has(key)) {
         // Whole seconds, as the Engine has them.
-        const m = { message: 'ms_' + randomUUID(), from, body, seq: messages.length + 1, posted_at: new Date().toISOString().replace(/\.\d+/, ''), ...(ids.length ? { reply_to: ids[0] } : {}), states: [{ party: from === 'owner' ? 'role' : 'owner', read_at: null }] }
+        const m = { message: 'ms_' + randomUUID(), from, body, seq: messages.length + 1, posted_at: new Date().toISOString().replace(/\.\d+/, ''), ...(first ?? ids[0] ? { reply_to: first ?? ids[0] } : {}), states: [{ party: from === 'owner' ? 'role' : 'owner', read_at: null }] }
         messages.push(m)
         keys.set(key, m)
         on.set(m.message, thread)
@@ -28,7 +28,7 @@ module.exports = function crew() {
   me.engine = {
     read: async (role, after = 0) => { const all = messages.filter(m => where(m) === threadOf(role)); return down() ?? { state: 'ok', thread: all.length ? threadOf(role) : null, messages: structuredClone(all.filter(m => m.seq > after)) } },
     // `deaf`: kept, and the answer never came.
-    tell: async (role, id, text) => { const out = down() ?? post('owner', text, id, threadOf(role)); return me.deaf ? { state: 'unknown' } : out },
+    tell: async (role, id, text, after) => { const out = down() ?? post('owner', text, id, threadOf(role), after); return me.deaf ? { state: 'unknown' } : out },
     answer: async (claim, thread, id, text) => down() ?? (me.mute ? { state: 'unknown' } : me.lost ? { state: 'ended' } : me.refuses ? { state: 'refused', code: 'refused' } : post('role', text, id, thread)),
     // A step given to someone, under First mate's own claim. The journal it goes in is the test's.
     assign: async (claim, step) => { const no = down(); if (no) return no.state; (me.assigned ??= []).push([claim, step.voyage, step.step, step.role]); me.onAssign?.(step); return 'ok' },

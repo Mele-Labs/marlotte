@@ -664,7 +664,6 @@ async function open(pkg, handle, broadcast, options = {}) {
     changed: state => { if (!closed) { broadcast('voyage-changed'); if (state === 'recorded' || state === 'stale') void readBack() } },
   })
 
-  if (sitting) Object.assign(check, { pressed: sitting.pressed, saw: sitting.saw })
   // The journals a quiz can be in, other than the one on screen: each as it was at its row's `mark`.
   const others = new Map()
   const quiz = Sitting && require('./quiz.cjs').open({ sitting, stands: (slug, steps) => handover ? handover.steps(slug, steps) : steps, changed: () => { if (!closed) broadcast('voyage-changed') },
@@ -677,6 +676,7 @@ async function open(pkg, handle, broadcast, options = {}) {
       return row && { all, view: { state: 'ready', voyage: row, steps: [], earlier: [], lost: view.lost, decisions: (all ?? []).filter(x => x.kind === 'decision' && x.body.status === 'requested' && !all.some(y => y.supersedes === x.id))
         .map(x => ({ entry: x.id, question: x.body.question, options: x.body.options ?? [], waiting: x.body.waiting_on })) } }
     } })
+  if (sitting) Object.assign(check, { pressed: sitting.pressed, saw: sitting.saw })
   const rulings = Sitting && require('./rulings.cjs').open({ pressed: sitting.pressed, saw: sitting.saw, told: entry => sitting.told(entry), blank: sitting.blank, changed: () => { if (!closed) broadcast('voyage-changed') },
     now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { slug: view.voyage.slug, title: view.voyage.title, all: journals.get(view.steps) } : undefined,
     read: async voyage => { need(!closed); const { all, partial } = await entries(cfg, voyage); return partial ? undefined : all } })
@@ -1097,7 +1097,9 @@ async function open(pkg, handle, broadcast, options = {}) {
       return false
     } finally { pin?.release() }
   })
+  let handed // the Voyage the page was last given
   handle('operator-read', sender => {
+    handed = view?.voyage?.slug
     revalidate()
     if (!view) return view
     let journal = sitting && view.state === 'ready'
@@ -1125,16 +1127,15 @@ async function open(pkg, handle, broadcast, options = {}) {
     while (reading) await reading.catch(() => {})
     return !closed && await refresh(true) === true
   })
-  // Show another listed Voyage, in place.
-  handle('journal-choose', async (sender, slug) => {
-    need(typeof slug === 'string' && view?.voyages?.some(v => v.slug === slug))
-    suites?.invalidate()
-    choosing?.controller.abort()
+  // Show another listed Voyage, in place. To stay keeps the one the page was last given, and takes no name from it.
+  const show = async slug => {
+    suites?.invalidate(); choosing?.controller.abort()
     wanted = slug
-    revalidate()
-    await refresh(true)
+    revalidate(); await refresh(true)
     return view?.state === 'ready' && view.voyage.slug === slug
-  })
+  }
+  handle('journal-choose', async (_, slug) => { need(typeof slug === 'string' && view?.voyages?.some(v => v.slug === slug)); return show(slug) })
+  handle('journal-stay', async () => !!view?.voyages?.some(v => v.slug === handed) && show(handed))
   // Every Voyage's records, for Search. It takes nothing from the page, and asks only
   // what observe() asks.
   const search = require('./ship-search.cjs').open({ mark, offline: error => error instanceof Unreachable || error instanceof Outdated,
@@ -1170,13 +1171,12 @@ async function open(pkg, handle, broadcast, options = {}) {
   }
   // What the owner is told of an answer that nothing was written down of.
   const answered = act => {
-    try { act() } catch (error) {
+    try { act(); return true } catch (error) {
       if (error instanceof Sitting.TooLong) return 'too-long'
       if (error instanceof Sitting.Unsaved) return 'not-saved'
       if (error instanceof Sitting.Moved) return 'changed'
       throw error
     }
-    return true
   }
   if (sitting) handle('sitting-act', (sender, request) => {
     need(view?.state === 'ready')

@@ -1,0 +1,86 @@
+'use strict'
+// The world the tests of the owner's own Claude Code sessions run in: a throwaway home, project and Engine, and a
+// Claude Code. own-session.cjs says which one.
+const { after } = require('node:test'), assert = require('node:assert/strict')
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
+const { execFileSync } = require('node:child_process')
+const real = process.env.OWN_REAL === '1'
+const WAY = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS', ...['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY'].flatMap(name => [name, name.toLowerCase()]), 'NODE_EXTRA_CA_CERTS', 'NODE_TLS_REJECT_UNAUTHORIZED']
+const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'own-session-')))
+const home = path.join(base, 'home'), key = path.join(base, 'engine/private'), project = path.join(base, 'project')
+for (const dir of [path.join(home, '.claude'), key, project]) fs.mkdirSync(dir, { recursive: true })
+fs.writeFileSync(path.join(key, 'owner.token'), 'THE-OWNER-KEY')
+fs.writeFileSync(path.join(home, '.claude/CLAUDE.md'), 'HIS-OWN-INSTRUCTIONS')
+fs.writeFileSync(path.join(project, 'notes.txt'), 'one\ntwo\nthree\n')
+const git = (...args) => execFileSync('/usr/bin/git', ['-C', project, '-c', 'user.name=F', '-c', 'user.email=f@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' })
+git('init', '-q', '-b', 'main'); git('add', '.'); git('commit', '-qm', 'Start')
+const program = path.join(base, 'claude')
+// macOS keeps the real one from reaching anything but this Mac, whatever a test tells it.
+const ONLY_HERE = '(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote ip "localhost:*"))(allow network-outbound (remote unix-socket))(deny network-outbound (literal "/private/var/run/mDNSResponder"))'
+let provider
+const ready = (async () => {
+  // The owner's shell names where it goes, as theirs may.
+  if (real) process.env.ANTHROPIC_BASE_URL = (provider = await require('./provider.cjs').start()).url
+  fs.writeFileSync(program, real
+    ? `#!/bin/sh\nexport CLAUDE_CODE_MAX_RETRIES=0 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1\nexec /usr/bin/sandbox-exec -p '${ONLY_HERE}' "${fs.realpathSync(path.join(os.userInfo().homedir, '.local/bin/claude'))}" "$@"\n`
+    : `#!/bin/sh\nexec "${process.execPath}" "${path.join(__dirname, 'own-claude.cjs')}" "$@"\n`, { mode: 0o700 })
+})()
+const login = path.join(home, '.claude/.credentials.json')
+const signIn = () => fs.writeFileSync(login, JSON.stringify({ claudeAiOauth: { accessToken: 'test-only', refreshToken: 'test-only', expiresAt: Date.now() + 36e5, scopes: ['user:inference', 'user:profile'], subscriptionType: 'max' } }))
+signIn()
+process.env.HOME = home
+process.env.SHELL = '/bin/sh'
+// An app killed the moment it has written a file: nothing it does after that reaches the disk, the Engine or Claude Code.
+const records = require('../../private-files.cjs'), writeJson = records.writeJson, gates = new Set()
+records.writeJson = (file, value) => {
+  const gate = [...gates].find(g => file.startsWith(g.dir + path.sep))
+  if (gate?.dead) throw Error('Killed')
+  writeJson(file, value)
+  if (gate && gate.left > 0 && --gate.left === 0) { gate.die(path.basename(file)); throw Error('Killed') }
+}
+const { open, always } = require('../../own-session.cjs')
+const crewOf = require('./own-crew.cjs')
+const wait = ms => new Promise(go => setTimeout(go, ms))
+const all = [], crews = new Map()
+after(async () => { for (const s of all) await s.close(); provider?.close(); fs.rmSync(base, { recursive: true, force: true }) })
+async function session(name, picks = project, tools) {
+  await ready
+  const dir = path.join(base, 'host-' + name)
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  // One Engine for each name, there again after the app is closed.
+  const crew = crews.get(name) ?? crewOf()
+  crews.set(name, crew)
+  const saved = [], gate = { dir, left: 0 }, s = open({ dir, program, key }, { window: () => crew.window, changed() {}, pagesChanged: page => saved.push(page), engine: Object.fromEntries(Object.keys(crew.engine).map(name => [name, async (...args) => gate.dead ? { state: 'offline' } : crew.engine[name](...args)])), roles: crew.roles, again: 50, tools, pick: async () => typeof picks === 'function' ? picks() : picks })
+  all.push(s)
+  const me = {
+    s, dir, crew, saved, page: () => s.page('first-mate'), say: (text, more) => me.act('send', { text, ...more }), stuck: () => me.order().filter(i => i.stuck).map(i => [i.text, i.stuck]),
+    // Send answers once the press is written down. This waits until it has gone, or says it hasn't.
+    async act(action, more) { const out = await s.act({ role: 'first-mate', action, ...(action === 'answer' ? { request: me.page().items.find(i => i.id === more.id)?.ask?.request } : {}), ...more }, {}, true); if (['send', 'again', 'repeat'].includes(action)) await me.until('it to go', p => !p.items.some(i => i.sending)); return out },
+    async until(what, test) { for (let i = 0; i < 400; i++) { const p = me.page(); const out = test(p); if (out) return out; await wait(25) } assert.fail('waited for ' + what + ', with ' + JSON.stringify(me.page().trouble) + ': ' + JSON.stringify(me.page()).slice(-1500)) },
+    idle: () => me.until('its turn to end', p => p.state === 'idle' && !p.items.some(i => i.queued || i.sending) && p),
+    read: () => me.until('what was said', p => !p.reading && p),
+    order: () => { const p = me.page(); return p.order.map(id => p.items.find(i => i.id === id)) },
+    asks: () => me.until('a question', p => p.items.find(i => i.ask?.state === 'waiting')),
+    last: () => me.page().items.findLast(i => i.kind === 'role')?.text,
+    // Killed after this many more writes, with what Claude Code was doing.
+    dies: left => { gates.add(gate); gate.left = left; gate.die = file => { gate.dead = true; me.died = file; const pid = crew.log.findLast(x => /^role \d/.test(x)); try { if (pid) process.kill(-Number(pid.slice(5)), 'SIGKILL') } catch { /* gone */ } } },
+    async close() { await s.close(); gates.delete(gate); gate.left = 0; gate.dead = false },
+  }
+  return me
+}
+
+const waits = me => me.order().filter(i => i.kind === 'you').map(i => [i.text, i.stuck ?? (i.unanswered === 'removed' ? i.undo ? 'removed' : i.told ? 'left' : 'left unsaid' : i.unsure ? 'unsure' : i.unsent ? 'waits' : i.unanswered ?? 'read')].join(' '))
+const bookOf = me => path.join(me.dir, 'first-mate-messages.own.json'), saved = file => JSON.parse(fs.readFileSync(file))
+// What the last id of a message became, as an app killed then leaves it.
+const became = (me, id, how) => { const all = saved(bookOf(me)), ids = all.messages[id].ids; ids[Object.keys(ids).at(-1)] = how; fs.writeFileSync(bookOf(me), JSON.stringify(all)) }
+
+const killed = async me => {
+  process.kill(Number(execFileSync('/usr/bin/pgrep', ['-n', '-P', String(process.pid), '-f', 'stream-json'], { encoding: 'utf8' })), 'SIGKILL')
+  await me.until('it to end', p => p.state === 'off')
+}
+// What one part of a message holds, between its marks.
+const part = (text, name) => new RegExp(`<(${name}-[0-9a-f]{16})>\\n([^]*?)\\n</\\1>`).exec(text)?.[2]
+const parts = (text, name) => [...text.matchAll(new RegExp(`<(${name}-[0-9a-f]{16})>\\n([^]*?)\\n</\\1>`, 'g'))].map(m => m[2]).join('\n\n')
+const inside = said => [parts(said, 'before'), (part(said, 'owner') ?? said.split('[The owner now says:]\n').at(-1)).split('\n\n').at(-1)].flatMap(x => x.match(/M\d+x/g) ?? [])
+const lines = file => fs.readFileSync(path.join(home, file), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l))
+module.exports = { real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, crewOf, wait, all, session, waits, bookOf, saved, became, killed, part, parts, lines, inside, get provider() { return provider } }

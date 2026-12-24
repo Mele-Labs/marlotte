@@ -4,19 +4,15 @@
 const { CREW: TITLES } = require('./goal.cjs')
 
 // `from` is the window a press was made in, and the rest is own-session.cjs's own.
-function lines({ role, carried, delivered, working, settling, moving, from, send, again, drop, gather, assign, project, path }) {
-  // The keys of what one message carries. One asked again carries what it did the first time.
-  const carries = (r, i) => {
-    const before = r.book.get(i.id)?.repeats, was = before && r.thread.find(x => x.id === before)
-    return [...(i.keys ?? []), ...carried(r).filter(a => a.message === i.id || a.press === i.id).map(a => a.key), ...(was ? carries(r, was) : [])]
-  }
+function lines({ role, carried, carriedBy, delivered, working, settling, moving, from, send, again, drop, gather, assign, project, path }) {
   // One crew member's conversation, for what the app itself takes to it.
   const conversations = r => ({
     title: r.title,
     thread: () => r.thread,
     // Why nothing reaches it now, when that is known.
     trouble: () => r.trouble?.why ?? (r.project ? undefined : 'declined'),
-    carries: i => carries(r, i),
+    // The keys of what one message in it carries.
+    carries: i => carriedBy(r, i),
     // It waits for the owner's answer before it goes on.
     waiting: () => r.state === 'waiting',
     delivered: () => delivered(r),

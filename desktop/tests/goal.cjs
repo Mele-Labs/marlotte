@@ -7,6 +7,7 @@ test('First mate asks a quiz with its tool, never in a reply', () => {
   const told = instructions('first-mate', 'First mate')
   assert.match(told, /mcp__marlotte__quiz_ask/)
   assert.doesNotMatch(told, /```|AskUserQuestion/)
+  assert.match(told, /names bash as its language/)
   // Every tool it is told to use is one the server has.
   const server = require('node:fs').readFileSync(require.resolve('../tools-server.cjs'), 'utf8')
   for (const [, name] of told.matchAll(/mcp__marlotte__(\w+)/g)) assert.match(server, new RegExp(`name: '${name}'`))

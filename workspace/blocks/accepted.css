@@ -1,0 +1,12 @@
+/* What else can be done about accepted work that isn't in: the command that merges it, and leaving it out. */
+.development [data-merge-command] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--talk-space-8); margin-top: var(--talk-space-6); }
+.development [data-merge-command] code { min-width: 0; padding: var(--talk-space-4) var(--talk-space-8); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-sm); background: var(--canvas); color: var(--ink); overflow-wrap: anywhere; user-select: text; }
+.development [data-leave-out] { margin-top: var(--talk-space-6); }
+.development [data-home-needs] li :is([data-merge-command], [data-leave-out]) { margin-block: var(--talk-space-8); }
+.development [data-journal] [data-needs] li :is([data-merge-command], [data-leave-out]) { margin-top: var(--talk-space-8); }
+/* The rest of what a result says, a step the plan dropped, and a step handed over in a conversation. */
+.development [data-journal] [data-outcome-more] { display: grid; gap: var(--talk-space-8); margin-block: 0 var(--talk-space-16); padding-inline-start: var(--talk-space-16); color: var(--ink-2); }
+.development [data-dropped] h3 { font: inherit; color: var(--ink-2); }
+.development [data-home-waits] :is(strong, small) { display:block; overflow-wrap:anywhere; }
+.development [data-own-item=from] { display: flex; flex-direction: column; gap: var(--talk-space-4); }
+.development [data-own-item=from] > [data-own-stuck] { display: flex; gap: var(--talk-space-8); }

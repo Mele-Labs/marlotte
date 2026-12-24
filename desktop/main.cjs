@@ -441,11 +441,14 @@ async function start(root) {
     v.on('context-menu', async (_, params) => {
       if (!params.isEditable) return
       const turns = await v.executeJavaScript('window.turnsInto()').catch(() => [])
+      const [asks, comments] = await v.executeJavaScript('[window.canDiscuss(), window.canComment()]').catch(() => [])
       if (win.isDestroyed()) return
       Menu.buildFromTemplate(editMenu(params, turns, {
         replace: (word) => v.replaceMisspelling(word),
         lookUp: () => v.showDefinitionForSelection(),
         turn: (kind) => v.send('menu', 'turn:' + kind),
+        ...(asks === true ? { discuss: () => v.send('menu', 'discuss') } : {}),
+        ...(comments === true ? { comment: () => v.send('menu', 'comment') } : {}),
         ...(crewHost?.reports ? { note: () => v.send('menu', 'here:note') } : {}),
         deck: () => v.send('menu', 'here:deck'),
       })).popup({ window: win })
