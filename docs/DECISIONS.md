@@ -584,4 +584,10 @@ Nick, on the clip of "who to talk to" on a pull request: "I don't like The Who t
 - "Swab" names the drawing only. In the app the word is "deckhand".
 - It still gets the crew's fur texture and warm light.
 
+**What was drawn gets built.** Owner, 24 December, on the list of what the version being finished lacks: "That's absolutely bonkers. That's a ton that will be missing." Then, leaving for six hours: "let's make progress on all of it to get it working in the app".
+
+- New designs stop until what the owner has already seen and liked works in the app. The list they answered: decisions, crew, Codex, pull requests, Pages (databases, graphs and diagrams, file snippets, canvas), tasks, Voyage settings and phases, sidebar, areas and rules, This Mac and routines, looking back and linking, characters and tool calls, phone, updates.
+- First mate's reading: this covers building and landing those in the app. It doesn't cover the separate yeses already named for a change to their stored data, a GitHub write, phone access, a signing key, a paid service or replacing their installed app. Those are built on branches with throwaway data and asked for once.
+- The version being finished stays first and doesn't grow.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
