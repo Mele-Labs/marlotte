@@ -101,4 +101,4 @@ function checkTree(git, repo, tree) {
   need(common(repo, false) === common(tree, true))
 }
 
-module.exports = { stage, verify, checkTree }
+module.exports = { stage, pin, verify, checkTree }
