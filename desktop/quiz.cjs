@@ -12,7 +12,7 @@
 // Whether First mate was given an answer is never read from what the conversation says. Each answer has a key,
 // made of its question's entry and the entry that answers it, so a changed answer has another. The conversation
 // (own-session.cjs) writes the key down with the press that carries it, and says where that press stands.
-const { TooLong, Changed } = require('./sitting.cjs')
+const { TooLong, Moved } = require('./sitting.cjs')
 const decision = require('./decision-text.cjs')
 const { planPage } = require('./ship-search.cjs')
 const { APPROVE, CHANGES, QUESTION, approvalOf, approves, begun, dropped, still: same } = require('./plan-approval.cjs')
@@ -363,7 +363,7 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
         const { view, all } = now(voyage), a = approvalOf(all, sitting.pressed), said = r.action === 'approve' ? '' : String(r.words ?? '').trim()
         const p = a && plans(voyage), seen = all.find(x => x.id === r.question && x.kind === 'plan')
         // A step that only moved on since makes it no other plan.
-        if (seen && !(p && same(all, seen, a.current))) throw new Changed()
+        if (seen && !(p && same(all, seen, a.current))) throw new Moved()
         need(p && seen && (p.open || (r.action === 'approve' && p.anyway)) && (r.action === 'approve' || (said && said.isWellFormed())))
         if (Buffer.byteLength(said) > WORDS) throw new TooLong()
         sitting.act({ action: 'answer', target: a.now.id, plan: seen.id, answer: decision.answer(a.options, r.action === 'approve' ? APPROVE : CHANGES, said) }, { ...view, decisions: [
@@ -372,7 +372,7 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
       }
       const z = current(voyage), row = z?.rows.find(x => x.now.id === r.question)
       // Answered, taken back or asked again since it was drawn.
-      if (!row && now(voyage)?.all.some(x => x.id === r.question)) throw new Changed()
+      if (!row && now(voyage)?.all.some(x => x.id === r.question)) throw new Moved()
       need(row)
       if (r.action === 'skip') {
         need(!row.answer?.state)

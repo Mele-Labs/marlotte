@@ -90,6 +90,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', reduced } = 
     window.__own = () => own.forEach(f => f())
   }, { preload: fs.readFileSync(path.join(src, 'preload.cjs'), 'utf8') })
   page = await context.newPage()
+  require('./patient.cjs')(page)
   page.setDefaultTimeout(5000)
   const errors = []
   page.on('pageerror', e => errors.push(String(e)))

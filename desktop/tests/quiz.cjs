@@ -7,7 +7,7 @@ const fs = require('node:fs'), vm = require('node:vm')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { TOOL } = require('../quiz.cjs')
-const { TooLong, Changed } = require('../sitting.cjs')
+const { TooLong, Moved } = require('../sitting.cjs')
 const { quiz, journal, conversation: talk } = require('./fixtures/quiz-journal.cjs')
 
 const base = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'quiz-')))
@@ -597,11 +597,11 @@ test('a step that only moves on while his approval waits takes nothing from it',
 test('a press names the question or plan it was drawn for, and one that was replaced since is refused as changed', async () => {
   const w = await two(), { host } = w.app, [first] = w.entries()
   w.put([...w.entries(), { ...first, id: 've_again', seq: 90, key: 'again', supersedes: first.id }]); await w.app.idle()
-  for (const r of [{ action: 'answer', pick: 0, words: '' }, { action: 'skip' }]) assert.throws(() => host.act({ ...r, question: first.id }, V), Changed)
-  assert.throws(() => host.act({ action: 'skip', question: 've_none' }, V), e => !(e instanceof Changed), 'one that never was is no change')
+  for (const r of [{ action: 'answer', pick: 0, words: '' }, { action: 'skip' }]) assert.throws(() => host.act({ ...r, question: first.id }, V), Moved)
+  assert.throws(() => host.act({ action: 'skip', question: 've_none' }, V), e => !(e instanceof Moved), 'one that never was is no change')
   const p = await world({ asked: false }), act = r => () => p.app.host.act(r, V), next = async (...x) => { p.plan(V, ...x); await p.app.idle(); return p.quiz().approval.open }
   const old = await next(['Send it']), now = await next(['Delete it'], { over: true })
-  for (const r of [{ action: 'approve' }, { action: 'change', words: 'Smaller' }]) assert.throws(act({ ...r, question: old }), Changed)
+  for (const r of [{ action: 'approve' }, { action: 'change', words: 'Smaller' }]) assert.throws(act({ ...r, question: old }), Moved)
   assert.deepEqual([w.given().length, p.given().length], [0, 0])
   act({ action: 'approve', question: now })(); await p.app.idle()
   assert.equal(p.given().length, 1)

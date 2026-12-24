@@ -93,8 +93,6 @@ class TooLong extends Error { constructor() { super('Too long') } }
 class Moved extends Error {}
 // An answer that couldn't be written down, so it wasn't taken.
 class Unsaved extends Error {}
-// What the press names is no longer what is there, so nothing was written down.
-class Changed extends Error { constructor() { super('Refused: it changed') } }
 // The journal is longer than the desktop reads, so whether a target is still open can't be checked, now or later.
 class Unreadable extends Error {}
 
