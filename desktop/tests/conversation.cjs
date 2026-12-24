@@ -56,6 +56,8 @@ async function open(stage) {
   const me = {
     run, evaluate, until,
     async click(selector) { await until(seen(selector), selector); await run('click', selector) },
+    // A request takes no press until it has been on screen for a moment.
+    async answer(action) { const button = `[data-own-ask] [data-own-act=${action}]`; await until(seen(button), button); await new Promise(go => setTimeout(go, 700)); await run('click', button) },
     says: words => until(`document.querySelector('main').innerText.includes(${JSON.stringify(words)})`, JSON.stringify(words)),
     async write(selector, words) { await until(seen(selector), selector); await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`); await run('type', words) },
     shot: async name => { if (shots) await run('shot', path.join(shots, name + '.png')) },
@@ -134,7 +136,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await say('change notes')
   await me.until(`document.querySelector('[data-own-ask] [data-add]')`, 'the change')
   await me.shot('2-asks')
-  await me.click('[data-own-act=allow]')
+  await me.answer('allow')
   await me.says('That is all.')
   const { folder } = await idle()
   assert.match(fs.readFileSync(path.join(folder, 'notes.txt'), 'utf8'), /TWO/)
@@ -144,7 +146,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.until(`document.querySelector('details[open] [data-own-diff] [data-add]')`, 'the change, opened')
   assert.ok(!(await me.evaluate(`document.querySelector('main').innerText`)).includes('@@'))
   await say('make a file')
-  await me.click('[data-own-act=always]')
+  await me.answer('always')
   await idle()
   // A helper's question stands in the open, and folds under the helper once it's answered.
   await say('send a helper')
@@ -152,6 +154,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   const allow = '[data-own-ask] [data-own-act=allow]', typed = '[data-crew-composer=first-mate]'
   await me.until(`document.querySelector('${allow}')`, 'the helper’s question')
   await me.evaluate(`{ const x = document.querySelector('${typed}'); x.value = 'Not finished'; x.dispatchEvent(new Event('input', { bubbles: true })) }`)
+  await new Promise(go => setTimeout(go, 700))
   await me.evaluate(`document.querySelector('${allow}').focus()`)
   await me.run('key', ['Return'])
   await new Promise(go => setTimeout(go, 200))
@@ -169,7 +172,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.until(`document.querySelector('[data-own-ask] [data-own-choice]')`, 'the question')
   await me.shot('3-question')
   await me.click('[data-own-choice]')
-  await me.click('[data-own-act=answers]')
+  await me.answer('answers')
   await me.says('"Who gets a reminder?"="Everyone"')
 
   // / and @ offer what there is, and Return takes the one shown.
