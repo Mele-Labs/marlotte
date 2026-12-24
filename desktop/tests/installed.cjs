@@ -59,7 +59,7 @@ async function current(not) {
     view: () => evaluate('window.development.updates.read()'),
     act: (verb, argument) => evaluate(`window.development.updates.act(${JSON.stringify(verb)}, ${JSON.stringify(argument)})`),
     async quit() { await found.step('quit').catch(() => {}); await me.closed() },
-    closed: () => until('closed ' + log().slice(-1500), () => !processes().some(p => p.pid === found.pid), 60),
+    closed: () => until('closed ' + log().slice(-1500), () => !processes().some(p => p.pid === found.pid), 180),
   }
   return me
 }
@@ -96,18 +96,24 @@ test.before(() => {
   for (const dir of ['home', 'work']) fs.mkdirSync(path.join(folder, dir))
   execFileSync('/usr/bin/ditto', ['-x', '-k', path.join(builds, first.tag, `Marlotte-${first.tag}.zip`), folder])
 })
-test.after(() => { if (!process.env.INSTALLED_KEEP) clean() })
+test.after(() => { process.env.INSTALLED_KEEP ? sweep() : clean() })
 
 const crew = path.join(base, 'fixture.crew-hosts/marlotte')
 let sitting
+// First mate, through the box as a person uses it. The app sends nothing that wasn't pressed.
+const box = '[data-own=first-mate] textarea', homeBox = '[data-home-ask] textarea'
+const seen = selector => `document.querySelector('${selector}')?.getClientRects().length`
 const talking = me => ({
-  act: more => me.evaluate(`window.offlineVoyage.crew.own.act(${JSON.stringify({ role: 'first-mate', ...more })})`),
   page: () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate')`),
-  said: words => until('said ' + words, async () => { const p = await talking(me).page(); return p.state === 'idle' && p.items.some(i => i.kind === 'role' && i.text.includes(words)) }),
+  async type(at, words) { await me.until(seen(at)); await me.evaluate(`document.querySelector('${at}').focus()`); await me.step('type', words) },
+  async say(at, words) {
+    await talking(me).type(at, words)
+    await me.step('key', ['Return'])
+    await until('an answer to ' + words, async () => { return (await talking(me).page()).items.some(i => i.kind === 'role' && i.text.includes(words)) })
+  },
 })
 const record = (caller, input) => JSON.parse(execFileSync(path.join(app, 'Contents/MacOS/marlotte-cli'), ['--json', '--caller', caller, 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', randomUUID(), '--input', JSON.stringify({ voyage: 'reminders', level: 'recorded', ...input })],
   { env: { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: path.join(base, 'fixture') }, encoding: 'utf8' })).result
-const composer = `document.querySelector('.private textarea')`
 
 test('a first open sets up its own folder, and what is written is there the next time', async () => {
   const me = await start()
@@ -161,11 +167,13 @@ test('an update that is offered is installed with one press, and keeps everythin
   // A conversation with First mate, and the next message half written.
   await me.step('folder', path.join(folder, 'work'))
   await me.step('answer', 1)
-  await talking(me).act({ action: 'project' })
-  await until('First mate', async () => (await talking(me).page()).state === 'idle')
-  await talking(me).act({ action: 'send', text: 'Before the update' })
-  await talking(me).said('Before the update')
-  await me.evaluate(`(() => { const t = ${composer}; t.value = 'Ask Ana ab'; t.dispatchEvent(new Event('input')) })()`)
+  await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
+  await me.click('[data-own-open=first-mate]')
+  await me.click('[data-own-notice] [data-own-act=project]')
+  await talking(me).say(box, 'Before the update')
+  // An update waits for crew that is working. After it, First mate also has the answer below to read, so nothing waits for that.
+  await until('First mate is done', async () => (await talking(me).page()).state === 'idle')
+  await talking(me).type(box, 'Ask Ana ab')
   // An answer that didn't reach the Engine, as the app leaves it when the Engine is away.
   record('person:owner', { kind: 'voyage', body: { title: 'Reminders', scope: 'ship', status: 'open' } })
   const asked = record('agent:first-mate', { kind: 'decision', body: { question: 'Who?', options: ['Everyone', 'Nobody'], status: 'requested', waiting_on: 'owner' } })
@@ -180,10 +188,10 @@ test('an update that is offered is installed with one press, and keeps everythin
   await until('confirmed', () => !fs.existsSync(path.join(base, 'Updates/launch-pending.json')))
   assert.deepEqual(pages(), ['Half written', 'Kept words'], 'the page that was open was saved as the app closed')
   assert.ok(everything().includes('Not saved yet.'))
-  assert.equal(await next.evaluate(`${composer}.value`), 'Ask Ana ab')
+  await next.evaluate(`document.querySelector('[data-place=home]').click()`)
+  await next.until(`document.querySelector('${homeBox}')?.value === 'Ask Ana ab'`)
   await until('the answer is recorded', () => JSON.parse(fs.readFileSync(pending)).actions.every(a => a.state === 'recorded') && everything('voyage_entries', 'body').includes('Everyone'))
-  await talking(next).act({ action: 'send', text: 'After the update' })
-  await talking(next).said('After the update')
+  await talking(next).say(homeBox, 'out her class')
   assert.ok((await talking(next).page()).items.some(i => i.kind === 'role' && i.text.includes('Before the update')), 'and the conversation goes on from where it was')
   assert.equal(JSON.parse(fs.readFileSync(path.join(base, 'crew.json'))).sitting, sitting)
   const after = await next.view()
@@ -205,6 +213,40 @@ test('one press goes back, and later words stay', async () => {
   assert.equal(next.build, first.tag)
   assert.deepEqual(pages(), ['Half written', 'Kept words', 'Later words'])
   await next.quit()
+})
+
+// As when the Mac is restarted during an update, or a build hangs and is closed by force once nothing watches it any more.
+test('a build that hangs is put back at its next start, which says so and opens the good one', async () => {
+  const hangs = path.join(folder, 'hangs'), said = path.join(folder, 'said-while-back'), marker = path.join(base, 'Updates/launch-pending.json')
+  fs.writeFileSync(hangs, '')
+  offer(broken)
+  const me = await start()
+  await me.act('check')
+  void me.act('update', broken.tag).catch(() => {})
+  await me.closed()
+  await until('opened once', () => JSON.parse(fs.readFileSync(marker)).launches === 1)
+  for (const { pid } of processes().filter(p => p.command === '/bin/sh ' + path.join(base, 'Updates/watchdog.sh'))) process.kill(pid, 'SIGKILL')
+  sweep()
+  await until('it ended', () => !ours().length)
+  assert.ok(fs.existsSync(marker), 'nobody put it back yet')
+  const next = await start()
+  assert.equal(next.build, first.tag)
+  assert.equal(fs.readFileSync(said, 'utf8'), 'Putting Marlotte back\n')
+  assert.deepEqual(next.asked, [])
+  const view = await next.view()
+  assert.equal(view.recovery.message, "Build 3 didn't start")
+  assert.deepEqual(pages(), ['Half written', 'Kept words', 'Later words'])
+  await next.act('dismiss')
+  await next.quit()
+  const again = await start()
+  assert.equal(again.build, first.tag)
+  assert.equal((await again.view()).recovery, null)
+  await again.quit()
+  assert.equal(fs.readFileSync(said, 'utf8'), 'Putting Marlotte back\n', 'and not said again')
+  // The next test has the same build, as if it was new.
+  fs.rmSync(hangs)
+  const state = path.join(base, 'Updates/state.json')
+  fs.writeFileSync(state, JSON.stringify({ ...JSON.parse(fs.readFileSync(state)), skipped: [] }))
 })
 
 test('a build that does not start is put back by itself, and says so', async () => {

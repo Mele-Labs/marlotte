@@ -24,7 +24,7 @@ export type UpdateView = {
   // Counted, and waiting for a yes to exactly `state`. `kept` names the data to bring back, or null for a way back to
   // `previous`. The Engine is stopped until that yes or `cancel`. With `copied`, the copy from that time goes in whole and
   // all since is set aside. Without it, `written` is only what the older build can't hold, and the rest stays. With
-  // `resends`, the older build still has messages he removed before First mate read them.
+  // `resends`, the older build may still send messages he removed, or that First mate already had.
   leaving: { written: Written; state: string | null; copied: string | null; kept: string | null; resends?: boolean } | null
   // The build `failed` didn't start, and `label` was put back. `unseen` until this window has shown it by itself.
   recovery: { kind: string; label: string; failed?: string | null; unseen?: boolean } | null
@@ -196,7 +196,7 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
         p(copied ? `None of your work is deleted. Your data goes back to how it was ${when(copied)}.` + (lines.length ? ' What changed since is set aside on this Mac:' : ' Nothing was written since.')
           : lines.length ? `None of your work is deleted. ${to ?? v.build.label} can’t open these, so they’re set aside on this Mac:` : 'Everything you wrote stays.'),
         ...(lines.length ? [bullets(lines)] : []), ...(lines.length && !copied ? [p('Everything else stays.')] : []),
-        ...(resends ? [p(`${to ?? 'The older version'} may send messages you removed, together with your next one.`)] : []),
+        ...(resends ? [p(`${to ?? 'The older version'} may send messages you removed, and may send some again that First mate already had, together with your next one.`)] : []),
         // Going back skips this build for good, and the older one can't open what is set aside.
         ...(to || lines.length ? [p([to ? `${v.build.label} won’t be offered again.` : '', lines.length ? 'What’s set aside stays on this Mac until a newer build can open it.' : ''].filter(Boolean).join(' '))] : []),
         row(does(to ? `Stay on ${v.build.label}` : 'Not now', () => void act('cancel'), 'cancel'), does(to ? 'Go back and restart' : 'Put it back and restart', () => void act('back', state), 'primary', true))]

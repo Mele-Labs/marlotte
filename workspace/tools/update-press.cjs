@@ -255,7 +255,7 @@ async function run(browser, width, height, theme) {
     is('with nothing to leave it says that', /Everything you wrote stays\. Build 1531 won’t be offered again\. Stay/.test(await words(box)), await words(box))
     await button('Stay on Build 1531').click(); await acts(); await answer({ leaving: null }); await escape()
     await say({ leaving: { written: none, state: null, copied: null, kept: null, resends: true } }); await button('Stay on Build 1531').waitFor()
-    is('removed messages the older build may send are said, though nothing is left', /Everything you wrote stays\. Build 1528 may send messages you removed, together with your next one\. Build 1531 won’t be offered again\./.test(await words(box)), await words(box))
+    is('removed messages the older build may send are said, though nothing is left', /Everything you wrote stays\. Build 1528 may send messages you removed, and may send some again that First mate already had, together with your next one\. Build 1531 won’t be offered again\./.test(await words(box)), await words(box))
     await button('Stay on Build 1531').click(); await acts(); await answer({ leaving: null }); await escape()
 
     const kept = [{ name: 'k1', at: '2026-12-22T09:30:00Z', back: false }, { name: 'k2', at: '2026-12-23T19:00:00Z', back: true }]

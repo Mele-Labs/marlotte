@@ -78,7 +78,7 @@ rm -rf "$new"
 mkdir "$new"
 step copying
 /usr/bin/ditto "$from" "$new/Marlotte.app" || fail "The new app could not be copied."
-/usr/bin/codesign --verify --deep --strict "$new/Marlotte.app" && diff -rq "$from" "$new/Marlotte.app" > /dev/null || fail "The copy isn't the same as $from."
+/usr/bin/codesign --verify --deep --strict "$new/Marlotte.app" && diff -rq --no-dereference "$from" "$new/Marlotte.app" > /dev/null || fail "The copy isn't the same as $from."
 step copied
 if [ -d "$app" ]; then
     mkdir -p "$before"

@@ -10,11 +10,12 @@
 //
 //     the folder is not there                  makes it
 //     there, and empty                         goes on
-//     there, with something, and no record     changes nothing and says so: it is not this app's
+//     there, with something, and no record     writes nothing there and says so: it is not this app's
 //     { begun }                                takes away what that try made and starts over. The record names only
 //                                              what was not there before, and was written before any of it was made.
 //                                              Only folders that are empty go, and the enrolment's own short record.
-//                                              Anything else in there stays, and it says so.
+//                                              Anything else in there stays, and it says so. What Finder leaves in a
+//                                              folder it has shown goes with the folder.
 //     { done }                                 checks the enrolment and opens. Nothing is made again or repaired
 //
 // The Engine starts only after { done } is on disk. So nothing that was written is ever in what is taken away.
@@ -27,6 +28,9 @@ const refuse = (message, detail) => { throw Object.assign(new Refused(message), 
 const there = file => fs.lstatSync(file, { throwIfNoEntry: false })
 const flush = dir => { const fd = fs.openSync(dir, 'r'); try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) } }
 const KEEP = 'Nothing was changed.'
+const broken = file => refuse('Marlotte can’t use its own record', `${file}\n${KEEP}`)
+// What Finder leaves in a folder it has shown is nobody's writing. Only a plain file by that name counts.
+const finders = (dir, name) => name === '.DS_Store' && there(path.join(dir, name))?.isFile()
 
 /** A real folder of this user's that nobody else can open. */
 function own(dir, what) {
@@ -47,26 +51,48 @@ function record(file, value) {
   flush(path.dirname(file))
 }
 function read(file) {
-  if (!there(file)) return
+  const st = there(file)
+  if (!st) return
+  if (!plain(st) || st.size > 65536) broken(file)
   const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
-  try {
-    const st = fs.fstatSync(fd)
-    if (!st.isFile() || st.nlink !== 1 || st.uid !== process.getuid() || (st.mode & 0o7077) || st.size > 65536) refuse('Marlotte can’t use its own record', `${file}\n${KEEP}`)
-    return JSON.parse(fs.readFileSync(fd, 'utf8'))
-  } finally { fs.closeSync(fd) }
+  let value
+  try { value = JSON.parse(fs.readFileSync(fd, 'utf8')) } catch { broken(file) } finally { fs.closeSync(fd) }
+  if (!value || typeof value !== 'object') broken(file)
+  return value
+}
+/** A file of this user's with one name, that nobody else can open. */
+const plain = st => st.isFile() && st.nlink === 1 && st.uid === process.getuid() && !(st.mode & 0o7077)
+/** What setup.json says, in one of the two shapes it is ever written in. */
+function known(base) {
+  const file = path.join(base, 'setup.json'), value = read(file)
+  if (value && value.done !== true && !(Array.isArray(value.begun) && value.begun.every(name => MADE.includes(name)))) broken(file)
+  return value
+}
+const MADE = ['home', 'hosts', 'trees', 'host', 'tree', 'project']
+/** Without a record of setting the folder up, whatever is in it is someone else's. */
+function unknown({ base, profile }) {
+  const found = fs.readdirSync(base).filter(name => !['lock', 'log', 'setup.json.part', profile].includes(name) && !finders(base, name))
+  if (found.length) refuse('Marlotte’s folder already has something in it', `${base}\nIt has no record of setting that folder up, so it won’t use it: ${found.slice(0, 5).join(', ')}. ${KEEP}`)
 }
 
 /** Takes the folder for this app until it ends, however it ends. False when another copy has it. */
-function take(base) {
+function take(spec) {
+  const { base } = spec
   if (!there(base)) {
     const above = path.dirname(base)
     if (!there(above)?.isDirectory()) refuse('Marlotte has nowhere to keep your writing', `${above} isn’t there. ${KEEP}`)
-    make(base)
+    // Another copy may have made it meanwhile.
+    try { make(base) } catch (error) { if (error.code !== 'EEXIST') throw error }
   }
   own(base, 'Marlotte’s folder')
+  const file = path.join(base, 'lock'), was = there(file)
+  if (was && !plain(was)) broken(file)
+  // Before anything is written there. With a lock in it, another copy may be setting it up right now.
+  if (!was && !known(base)) unknown(spec)
   const { O_RDWR, O_CREAT, O_NONBLOCK, O_NOFOLLOW } = fs.constants, O_EXLOCK = 0x20 // macOS: flock(2) as it opens
-  try { return fs.openSync(path.join(base, 'lock'), O_RDWR | O_CREAT | O_NONBLOCK | O_NOFOLLOW | O_EXLOCK, 0o600) } catch (error) {
+  try { return fs.openSync(file, O_RDWR | O_CREAT | O_NONBLOCK | O_NOFOLLOW | O_EXLOCK, 0o600) } catch (error) {
     if (error.code === 'EAGAIN') return undefined
+    if (error.code === 'ELOOP') broken(file)
     throw error
   }
 }
@@ -80,13 +106,19 @@ const parts = ({ base, home, ship, repo }) => {
 
 /** Takes away what an unfinished try made, and nothing else: only what its record names, and only folders that are empty. */
 function undo(spec, begun, step) {
-  const at = parts(spec), named = new Set(begun)
-  const clear = dir => { if (there(dir)) { step('undo ' + path.basename(dir)); fs.rmdirSync(dir) } }
+  const at = parts(spec), named = new Set(begun), gone = []
+  const clear = dir => {
+    if (!there(dir)) return
+    step('undo ' + path.basename(dir))
+    if (there(dir).isDirectory()) { const names = fs.readdirSync(dir); if (names.length === 1 && finders(dir, names[0])) fs.unlinkSync(path.join(dir, names[0])) }
+    fs.rmdirSync(dir)
+    gone.push(path.relative(spec.base, dir))
+  }
   const mark = path.join(at.host, 'desktop-roots-v2')
   try {
     if (named.has('host')) {
       const st = there(mark)
-      if (st?.isFile() && st.nlink === 1 && st.size <= 4096) { step('undo record'); fs.unlinkSync(mark) }
+      if (st?.isFile() && st.nlink === 1 && st.size <= 4096) { step('undo record'); fs.unlinkSync(mark); gone.push(path.relative(spec.base, mark)) }
       for (const name of ['claim-attempts-v1-', 'thread-posts-v1-']) clear(path.join(at.host, name + spec.ship))
       clear(at.host)
     }
@@ -101,32 +133,31 @@ function undo(spec, begun, step) {
     }
   } catch (error) {
     if (!['ENOTEMPTY', 'ENOTDIR', 'EEXIST'].includes(error.code)) throw error
-    refuse('Marlotte’s last try to set itself up didn’t finish', `Something it didn’t make is in ${spec.base}, so it took nothing away there. Move that folder somewhere safe, then open Marlotte again.`)
+    refuse('Marlotte’s last try to set itself up didn’t finish', `Something it didn’t make is in ${spec.base}, and that stays. ${gone.length ? `Marlotte took away only what it had made itself: ${gone.join(', ')}.` : 'Marlotte took nothing away.'} Move that folder somewhere safe, then open Marlotte again.`)
   }
 }
 
-/** Sets the folder up, or checks it. The caller holds the lock. `step` is for the tests, which stop at each one. */
-function prepare(spec, enrolment, step = () => {}) {
+/**
+ * Sets the folder up, or checks it. The caller holds `lock`, and each program it runs here holds it too, so the folder is
+ * not free until that has ended, even when the app was killed. `step` is for the tests, which stop at each one.
+ */
+function prepare(spec, enrolment, lock, step = () => {}) {
   const { base, ship, repo } = spec, at = parts(spec), file = path.join(base, 'setup.json')
   const enrol = action => {
-    const ran = spawnSync(enrolment, [action], { env: { PATH: '/usr/bin:/bin' }, encoding: 'utf8', timeout: 60_000 })
+    const ran = spawnSync(enrolment, [action], { env: { PATH: '/usr/bin:/bin' }, stdio: ['ignore', 'ignore', 'ignore', lock], timeout: 60_000 })
     return ran.status === 0
   }
-  const known = read(file)
-  if (known?.done) {
+  const said = known(base)
+  if (said?.done) {
     for (const [dir, what] of [[at.home, 'The Engine’s folder'], [at.host, 'The crew’s folder'], [at.tree, 'The crew’s work folder']])
       if (!there(dir)) refuse('Part of Marlotte’s folder is gone', `${dir}\n${what} was moved or deleted. Put it back, then open Marlotte again. ${KEEP}`)
     if (!enrol('--verify')) refuse('Marlotte’s folder isn’t the one it set up', `${base}\nOne of its folders was copied, replaced or opened to others, or the project ${repo} was. ${KEEP}`)
     return at
   }
-  if (known?.begun) undo(spec, known.begun, step)
-  else {
-    // What Finder leaves in a folder it has shown is nobody's writing. Only a plain file by that name counts.
-    const found = fs.readdirSync(base).filter(name => !['lock', 'log', 'setup.json.part', spec.profile].includes(name) && !(name === '.DS_Store' && there(path.join(base, name)).isFile()))
-    if (found.length) refuse('Marlotte’s folder already has something in it', `${base}\nIt has no record of setting that folder up, so it won’t use it: ${found.slice(0, 5).join(', ')}. ${KEEP}`)
-  }
+  if (said) undo(spec, said.begun, step)
+  else unknown(spec)
   if (!at.project && !there(repo)?.isDirectory()) refuse('Marlotte can’t find its project', `${repo} isn’t there. ${KEEP}`)
-  const begun = ['home', 'hosts', 'trees', 'host', 'tree', 'project'].filter(name => at[name] && !there(at[name]))
+  const begun = MADE.filter(name => at[name] && !there(at[name]))
   step('begin')
   record(file, { begun })
   step('home')
@@ -134,14 +165,14 @@ function prepare(spec, enrolment, step = () => {}) {
   if (at.project) {
     step('project')
     make(at.project)
-    const git = (...args) => execFileSync('/usr/bin/git', ['-C', at.project, ...args], { env: { PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' }, stdio: 'ignore' })
+    const git = (...args) => execFileSync('/usr/bin/git', ['-C', at.project, ...args], { env: { PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' }, stdio: ['ignore', 'ignore', 'ignore', lock] })
     git('init', '--quiet')
     git('-c', 'user.name=Marlotte', '-c', 'user.email=marlotte@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '--allow-empty', '--message', 'Start')
   }
   step('enrol')
   if (!enrol('--check') || !enrol('--enroll') || !enrol('--verify')) {
     undo(spec, begun, step)
-    refuse('Marlotte couldn’t set itself up', `It checked ${base} and the project ${repo}, and one of them isn’t as it has to be. What it made there was taken away again.`)
+    refuse('Marlotte couldn’t set itself up', `It checked ${base} and the project ${repo}, and one of them isn’t as it has to be. The folders it made there were taken away again.`)
   }
   step('finish')
   record(file, { done: true })
@@ -156,7 +187,7 @@ function crew(spec, { stage, pin }) {
   const known = read(file)
   if (known) {
     // A name, never a path: crew-state.cjs holds it to this Ship's own folder, private and real.
-    if (typeof known.sitting !== 'string' || !/^sitting-[a-zA-Z0-9]{6}$/.test(known.sitting)) refuse('Marlotte can’t use its own record', `${file}\n${KEEP}`)
+    if (typeof known.sitting !== 'string' || !/^sitting-[a-zA-Z0-9]{6}$/.test(known.sitting)) broken(file)
     return pin({ ...config, state: path.join(at.host, known.sitting) })
   }
   const made = stage(config)
@@ -165,6 +196,6 @@ function crew(spec, { stage, pin }) {
 }
 
 /** Whether the folder was ever set up to the end. */
-const done = base => read(path.join(base, 'setup.json'))?.done === true
+const done = base => known(base)?.done === true
 
 module.exports = { take, prepare, crew, done, Refused }

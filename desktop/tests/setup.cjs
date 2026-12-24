@@ -33,14 +33,14 @@ function place(t) {
   fs.writeFileSync(path.join(repo, 'mine'), 'mine')
   return { dir, tool, base, spec: { base, home: 'Fleet', profile: 'Profile', ship: SHIP, repo } }
 }
-const open = ({ spec, tool, base }) => { const lock = setup.take(base); assert.ok(lock); try { return setup.prepare(spec, tool) } finally { fs.closeSync(lock) } }
+const open = ({ spec, tool }) => { const lock = setup.take(spec); assert.ok(lock); try { return setup.prepare(spec, tool, lock) } finally { fs.closeSync(lock) } }
 const all = dir => fs.readdirSync(dir, { recursive: true }).sort()
 /** The same in a program that is killed at step `most`. True when it was. */
-function killed({ spec, tool, base }, most) {
+function killed({ spec, tool }, most) {
   const ran = spawnSync(process.execPath, ['-e', `
     const setup = require(${JSON.stringify(require.resolve('../setup.cjs'))}); let n = 0
-    setup.take(${JSON.stringify(base)})
-    setup.prepare(${JSON.stringify(spec)}, ${JSON.stringify(tool)}, () => { if (++n === ${most}) process.kill(process.pid, 'SIGKILL') })`], { encoding: 'utf8' })
+    const lock = setup.take(${JSON.stringify(spec)})
+    setup.prepare(${JSON.stringify(spec)}, ${JSON.stringify(tool)}, lock, () => { if (++n === ${most}) process.kill(process.pid, 'SIGKILL') })`], { encoding: 'utf8' })
   assert.ok(ran.signal === 'SIGKILL' || ran.status === 0, ran.stderr)
   return ran.signal === 'SIGKILL'
 }
@@ -110,7 +110,7 @@ test('a folder with something in it and no record of ours is left alone', t => {
   fs.mkdirSync(at.base, { mode: 0o700 })
   fs.mkdirSync(path.join(at.base, 'Fleet'), { mode: 0o700 })
   assert.throws(() => open(at), /already has something/)
-  assert.deepEqual(all(at.base), ['Fleet', 'lock'])
+  assert.deepEqual(all(at.base), ['Fleet'], 'and nothing is written in it')
 })
 
 test('only a plain .DS_Store is looked past', t => {
@@ -127,19 +127,19 @@ test('only a plain .DS_Store is looked past', t => {
 test('a folder that others can open, or that is a link, is refused', t => {
   const at = place(t)
   fs.mkdirSync(at.base, { mode: 0o755 })
-  assert.throws(() => setup.take(at.base), /private/)
+  assert.throws(() => setup.take(at.spec), /private/)
   fs.rmdirSync(at.base)
   fs.mkdirSync(path.join(at.dir, 'real'), { mode: 0o700 })
   fs.symlinkSync(path.join(at.dir, 'real'), at.base)
-  assert.throws(() => setup.take(at.base), /private/)
+  assert.throws(() => setup.take(at.spec), /private/)
 })
 
 test('two copies of the app never have the folder at once', t => {
-  const at = place(t), first = setup.take(at.base)
-  const other = spawnSync(process.execPath, ['-p', `require(${JSON.stringify(require.resolve('../setup.cjs'))}).take(${JSON.stringify(at.base)}) === undefined`], { encoding: 'utf8' })
+  const at = place(t), first = setup.take(at.spec)
+  const other = spawnSync(process.execPath, ['-p', `require(${JSON.stringify(require.resolve('../setup.cjs'))}).take(${JSON.stringify(at.spec)}) === undefined`], { encoding: 'utf8' })
   assert.equal(other.stdout.trim(), 'true')
   fs.closeSync(first)
-  const next = setup.take(at.base)
+  const next = setup.take(at.spec)
   assert.ok(next)
   fs.closeSync(next)
 })
@@ -172,4 +172,76 @@ test('the folder for answers not sent yet is chosen once, and only by a name in 
     fs.writeFileSync(path.join(at.base, 'crew.json'), JSON.stringify({ sitting }), { mode: 0o600 })
     assert.throws(() => setup.crew(at.spec, state), /its own record/)
   }
+})
+
+test('what Finder left in a half-made folder goes with it', t => {
+  for (const dir of ['Fleet', 'Fleet.crew-hosts', 'Fleet.crew-worktrees/marlotte']) {
+    const at = place(t)
+    fs.writeFileSync(path.join(at.dir, 'most'), '8')
+    killed(at, 99)
+    fs.rmSync(path.join(at.dir, 'most'))
+    fs.writeFileSync(path.join(at.base, dir, '.DS_Store'), 'x')
+    open(at)
+    assert.ok(setup.done(at.base), dir)
+  }
+})
+
+test('it says what it took away, and what it left', t => {
+  const at = place(t), refused = () => { try { open(at) } catch (error) { return error.detail } }
+  fs.writeFileSync(path.join(at.dir, 'most'), '8')
+  killed(at, 99)
+  fs.rmSync(path.join(at.dir, 'most'))
+  fs.writeFileSync(path.join(at.base, 'Fleet/mine'), 'mine')
+  const was = all(at.base), said = refused(), gone = was.filter(name => !all(at.base).includes(name))
+  assert.ok(gone.length)
+  assert.deepEqual(/made itself: (.*)\. Move/.exec(said)[1].split(', ').sort(), gone)
+  assert.match(refused(), /took nothing away/)
+})
+
+test('a damaged, linked or shared record or lock is refused in words, and left as it is', t => {
+  for (const [name, make] of Object.entries({
+    'setup.json, cut short': file => fs.writeFileSync(file, '{"do', { mode: 0o600 }),
+    'setup.json, not a record': file => fs.writeFileSync(file, 'null', { mode: 0o600 }),
+    'setup.json, a number for a list': file => fs.writeFileSync(file, '{"begun":7}', { mode: 0o600 }),
+    'setup.json, a name it never made': file => fs.writeFileSync(file, '{"begun":["home","other"]}', { mode: 0o600 }),
+    'setup.json, neither': file => fs.writeFileSync(file, '{}', { mode: 0o600 }),
+    'setup.json, a link': (file, mine) => fs.symlinkSync(mine, file),
+    'setup.json, a second name': (file, mine) => fs.linkSync(mine, file),
+    'setup.json, a folder': file => fs.mkdirSync(file, { mode: 0o700 }),
+    'lock, a link': (file, mine) => fs.symlinkSync(mine, file),
+    'lock, a link to nothing': (file, mine) => fs.symlinkSync(mine + '-gone', file),
+    'lock, a second name': (file, mine) => fs.linkSync(mine, file),
+    'lock, a folder': file => fs.mkdirSync(file, { mode: 0o700 }),
+  })) {
+    const at = place(t), mine = path.join(at.dir, 'mine')
+    fs.writeFileSync(mine, '{"done":true}', { mode: 0o600 })
+    fs.mkdirSync(at.base, { mode: 0o700 })
+    make(path.join(at.base, name.split(',')[0]), mine)
+    assert.throws(() => open(at), /can’t use its own record/, name)
+    assert.equal(fs.readFileSync(mine, 'utf8'), '{"done":true}')
+    assert.ok(!fs.existsSync(mine + '-gone') && !fs.existsSync(path.join(at.base, 'Fleet')))
+  }
+})
+
+test('a folder that appears as it is made is the folder', t => {
+  const at = place(t), real = fs.mkdirSync
+  fs.mkdirSync = (...args) => { fs.mkdirSync = real; real(...args); return real(...args) }
+  try { open(at) } finally { fs.mkdirSync = real }
+  assert.ok(setup.done(at.base))
+})
+
+test('the folder is not free while the enrolment runs, even when the app was killed', async t => {
+  const at = place(t), started = path.join(at.dir, 'started'), go = path.join(at.dir, 'go')
+  fs.writeFileSync(at.tool, `#!/bin/sh\n: > '${started}'\nwhile [ ! -e '${go}' ]; do sleep 0.05; done\n`, { mode: 0o700 })
+  const child = require('node:child_process').spawn(process.execPath, ['-e', `const setup = require(${JSON.stringify(require.resolve('../setup.cjs'))}); const lock = setup.take(${JSON.stringify(at.spec)}); setup.prepare(${JSON.stringify(at.spec)}, ${JSON.stringify(at.tool)}, lock)`])
+  const until = async holds => { for (let n = 0; n < 200; n++) { if (holds()) return true; await new Promise(next => setTimeout(next, 50)) } return false }
+  try {
+    assert.ok(await until(() => fs.existsSync(started)))
+    child.kill('SIGKILL')
+    await new Promise(over => child.on('exit', over))
+    assert.equal(setup.take(at.spec), undefined)
+  } finally { fs.writeFileSync(go, '') }
+  let lock
+  assert.ok(await until(() => { lock = setup.take(at.spec); return lock !== undefined }))
+  fs.closeSync(lock)
 })

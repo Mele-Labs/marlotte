@@ -47,7 +47,7 @@ pub use cli_link::{install_cli_link, CliLink};
 pub use error::UpdateError;
 pub use feed::{local_number, offer_here, run_number, Build, Change, Channel, Check, Checked, Http, Manifest, Rejected, Ureq};
 pub use engine::{Engine, EngineRestart, BUNDLED_ENGINED};
-pub use install::{Aside, Launch, OpenNew, Recovery, Relaunch, Session, WindowState};
+pub use install::{Ahead, Aside, Launch, OpenNew, Recovery, Relaunch, Session, WindowState};
 pub use log::{Op, Outcome, Record};
 pub use older::{Older, StepDown};
 pub use paths::{data_dir, installed_app, offers_dir, BUNDLE_ID, DESKTOP_ID, FEED, SIGNER_SHA1};
@@ -383,6 +383,31 @@ impl Updater {
         self.note(Op::Revert, Some(&self.running), &result);
         let previous = result?;
         self.restart(Op::Revert, &previous, true)
+    }
+
+    /// What [`on_launch`](Self::on_launch) has before it, without doing any of it or waiting for anyone. The app asks first, so
+    /// that it can say so in a window: putting a build or its data back can take a minute.
+    pub fn ahead(&self) -> Result<Ahead, UpdateError> {
+        let _settling = match self.hold(&self.settling, &self.layout.settling(), false) {
+            Err(UpdateError::UnderWay) => return Ok(Ahead::Busy),
+            held => held?,
+        };
+        if self.bundle != install::inode(&self.layout.app) {
+            return Ok(Ahead::Clear);
+        }
+        if let Some(pending) = read_json::<Pending>(&self.layout.pending()) {
+            return Ok(match Standing::of(&pending, &self.layout, &self.running) {
+                Standing::Opened | Standing::Undoing if self.running != pending.previous => Ahead::Back,
+                Standing::Undone => Ahead::Back,
+                _ => Ahead::Clear,
+            });
+        }
+        // Data that goes back at this start. Once anything was written it stays aside, and no start takes long over it.
+        let goes = match (self.aside(), self.state().aside) {
+            (Some(_), Some(SetAside { aside, .. })) => store::state(&self.live())? == aside.state,
+            _ => false,
+        };
+        Ok(if goes { Ahead::Back } else { Ahead::Clear })
     }
 
     /// Call first thing at launch, before any window opens. A new build's second launch without
