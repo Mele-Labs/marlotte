@@ -310,8 +310,12 @@ it('0. pictures sent with notes are in every copy, take room once, and are there
   const pictures = Array.from({ length: 5 }, () => Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), require('node:crypto').randomBytes(2_000_000)]))
   for (const [i, bytes] of pictures.entries()) await owner('reports.create', { note: 'Note ' + i, screenshot: { media_type: 'image/png', data: bytes.toString('base64') } })
   const seen = at => names(path.join(at, 'fixture/reports')).map(n => sha(fs.readFileSync(path.join(at, 'fixture/reports', n, 'screenshot.png')))).sort()
+  // One that the Engine is halfway through writing: there is a file, and no record of it.
+  const half = path.join(base, 'fixture/reports/6/screenshot.png')
+  fs.mkdirSync(path.dirname(half)); fs.writeFileSync(half, pictures[0].subarray(0, 700_000))
   const wanted = pictures.map(sha).sort(), full = () => good().filter(copy => seen(path.join(copies, copy)).length === 5)
   await until('the pictures are in a copy', () => full().length)
+  assert.ok(good().every(copy => !fs.existsSync(path.join(copies, copy, 'fixture/reports/6'))))
   for (let i = 0; full().length < 10; i++) {
     const had = good().length
     record('person:owner', { kind: 'voyage', body: { title: 'Reminders ' + i, scope: 'ship', status: 'open' } })
@@ -323,9 +327,15 @@ it('0. pictures sent with notes are in every copy, take room once, and are there
   execFileSync('/bin/sync')
   const { blocks, bfree, bsize } = fs.statfsSync(copies), stores = good().reduce((sum, copy) => sum + fs.statSync(path.join(copies, copy, 'fleet.sqlite')).size, 0)
   assert.ok((blocks - bfree) * bsize - stores < 25_000_000, `${blocks - bfree} blocks of ${bsize}, and ${stores} in stores`)
-  for (const copy of full()) assert.deepEqual(seen(path.join(copies, copy)), wanted)
+  // Every copy has each picture that its store has a record of, whole, and no other.
+  for (const copy of good()) {
+    const recorded = held(path.join(copies, copy, 'fleet.sqlite'), `SELECT path AS x FROM attachments WHERE kind = 'screenshot'`)
+    const at = path.join(copies, copy, 'fixture/reports'), there = names(at).flatMap(n => names(path.join(at, n)).map(file => `reports/${n}/${file}`))
+    assert.deepEqual(there.sort(), recorded.sort(), copy)
+    for (const n of names(at)) assert.ok(pictures[n - 1].equals(fs.readFileSync(path.join(at, n, 'screenshot.png'))), copy)
+  }
   await does('prepare')
-  assert.deepEqual(seen(base), wanted)
+  assert.deepEqual(seen(base), wanted); assert.ok(!fs.existsSync(half))
   // One whose picture is not what was copied is a damaged copy.
   const last = path.join(copies, good().at(-1))
   fs.appendFileSync(path.join(last, 'fixture/reports/1/screenshot.png'), 'x')

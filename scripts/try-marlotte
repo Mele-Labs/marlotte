@@ -143,9 +143,25 @@ function lost(was, now, wanted = name => name !== 'crew_owner') {
     })
   } finally { from.close(); to.close() }
 }
-// The Engine keeps what a report attaches in a folder for that report.
-const beside = from => Object.fromEntries([...WRITING, ...names(path.join(from, 'fixture/reports')).filter(n => /^\d+$/.test(n)).map(n => ['fixture/reports/' + n, /^[\w-]+\.[a-z]+$/])].flatMap(([dir, wanted]) => names(path.join(from, dir)).filter(file => wanted.test(file))
+// The files beside a store: those listed above, and what its reports attach.
+const words = from => Object.fromEntries(WRITING.flatMap(([dir, wanted]) => names(path.join(from, dir)).filter(file => wanted.test(file))
   .map(file => [path.join(dir, file), fs.readFileSync(path.join(from, dir, file))])))
+// The Engine records what a report attaches, with its size, only once the whole file is on disk. So each
+// is looked for by the record of the store at `file`, in the first place that has it whole. One that is
+// still being written has no record yet, and is left for the next copy.
+function attached(file, places) {
+  const db = new DatabaseSync(file, { readOnly: true }), found = {}
+  try {
+    if (!tables(db).includes('attachments')) return found
+    for (const { path: at, bytes } of db.prepare('SELECT path, bytes FROM attachments ORDER BY path').all()) {
+      if (!/^reports\/\d+\/[\w-]+\.[a-z]+$/.test(at)) continue
+      const to = 'fixture/' + at, from = places.map(place => path.join(place, to)).find(from => fs.statSync(from, { throwIfNoEntry: false })?.size === bytes)
+      if (from) found[to] = fs.readFileSync(from)
+    }
+    return found
+  } finally { db.close() }
+}
+const beside = from => { const file = path.join(from, 'fixture/fleet.sqlite'); return { ...words(from), ...(fs.existsSync(file) ? attached(file, [from]) : {}) } }
 const digest = (pages, files) => sha(JSON.stringify([pages.digest, Object.entries(files).map(([file, bytes]) => [file, sha(bytes)]).sort()]))
 
 function write(file, bytes) {
@@ -161,18 +177,23 @@ function fill(to, files, like) {
     fs.mkdirSync(path.join(to, at), { recursive: true, mode: 0o700 })
     spawnSync('/bin/cp', ['-Rc', path.join(like, at) + '/.', path.join(to, at)])
     // The clone can fail or hold more. What stays is only what is asked for, and the rest is written.
-    for (const [file, bytes] of Object.entries(beside(to))) if (file.startsWith(at + '/') && !files[file]?.equals(bytes)) fs.rmSync(path.join(to, file))
+    for (const entry of fs.readdirSync(path.join(to, at), { recursive: true, withFileTypes: true })) {
+      const file = path.join(entry.parentPath, entry.name)
+      if (!entry.isDirectory() && !files[path.relative(to, file)]?.equals(fs.readFileSync(file))) fs.rmSync(file)
+    }
   }
   for (const [file, bytes] of Object.entries(files)) if (fs.existsSync(path.join(to, file))) sync(path.join(to, file)); else write(path.join(to, file), bytes)
 }
 const manifest = copy => JSON.parse(fs.readFileSync(path.join(copies, copy, 'manifest.json')))
 const inCopy = (copy, file = 'fleet.sqlite') => path.join(copies, copy, file)
+// What a copy lists beside its store.
+const listed = copy => Object.fromEntries(Object.keys(manifest(copy).files).filter(file => file !== 'fleet.sqlite').map(file => [file, fs.readFileSync(inCopy(copy, file))]))
 // Numbered, so whatever the clock does the last is the newest.
 const all = () => names(copies).filter(copy => /^copy-\d{6}-/.test(copy))
 function good(copy) {
   try {
     const { version, files, digest: whole } = manifest(copy), at = file => path.join(copies, copy, file)
-    return Object.entries(files).every(([file, hash]) => sha(fs.readFileSync(at(file))) === hash) && digest(saved(at('fleet.sqlite'), version), beside(at('.'))) === whole
+    return Object.entries(files).every(([file, hash]) => sha(fs.readFileSync(at(file))) === hash) && digest(saved(at('fleet.sqlite'), version), listed(copy)) === whole
   } catch { return false }
 }
 function newest() {
@@ -191,21 +212,22 @@ function trouble(file, last) {
   if (last && lost(inCopy(last), file, name => LASTING.includes(name))) return 'is older than the last copy'
 }
 const sync = dir => { const fd = fs.openSync(dir, 'r'); try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) } }
-// A new newest copy, of a store and the files beside it. It is whole or it is not there.
-function put(from, files) {
+// A new newest copy, of a store, the words beside it, and what its reports attach, found in `places`. It
+// is whole or it is not there.
+function put(from, kept, places) {
   const partial = path.join(copies, '.partial-' + randomUUID())
   const copy = `copy-${String(Number(all().at(-1)?.slice(5, 11) ?? 0) + 1).padStart(6, '0')}-${new Date().toISOString().replace(/[:.]/g, '-')}`
   try {
     fs.mkdirSync(partial, { recursive: true, mode: 0o700 })
-    const last = all().at(-1)
-    fill(partial, files, last && inCopy(last, '.'))
     const target = path.join(partial, 'fleet.sqlite'), db = new DatabaseSync(from, { readOnly: true })
     try { db.prepare('VACUUM INTO ?').run(target) } finally { db.close() }
-    const pages = saved(target), listed = { 'fleet.sqlite': sha(fs.readFileSync(target)) }
-    for (const file of Object.keys(files)) listed[file] = sha(fs.readFileSync(path.join(partial, file)))
+    const last = all().at(-1), files = { ...kept, ...attached(target, places) }
+    fill(partial, files, last && inCopy(last, '.'))
+    const pages = saved(target), hashes = { 'fleet.sqlite': sha(fs.readFileSync(target)) }
+    for (const file of Object.keys(files)) hashes[file] = sha(fs.readFileSync(path.join(partial, file)))
     fs.chmodSync(target, 0o600)
     sync(target)
-    write(path.join(partial, 'manifest.json'), JSON.stringify({ version: KIND, digest: digest(pages, files), recorded: recorded(target), revisions: pages.count, drafts: Object.keys(files).filter(f => f.includes('page-drafts')).length, files: listed }))
+    write(path.join(partial, 'manifest.json'), JSON.stringify({ version: KIND, digest: digest(pages, files), recorded: recorded(target), revisions: pages.count, drafts: Object.keys(files).filter(f => /page-drafts-v1\/[^.]+\.json$/.test(f)).length, files: hashes }))
     sync(partial)
     fs.renameSync(partial, path.join(copies, copy))
     sync(copies)
@@ -217,9 +239,9 @@ function put(from, files) {
 }
 // Drafts first: a draft saved meanwhile is then in the store, so no text can be in neither.
 function copyNow() {
-  const files = beside(base), last = newest(), wrong = trouble(store, last)
+  const kept = words(base), last = newest(), wrong = trouble(store, last)
   if (wrong) throw Object.assign(Error('The store ' + wrong), { stop: true })
-  return last && manifest(last).version === KIND && manifest(last).digest === digest(saved(store), files) && manifest(last).recorded === recorded(store) ? last : put(store, files)
+  return last && manifest(last).version === KIND && manifest(last).digest === digest(saved(store), { ...kept, ...attached(store, [base]) }) && manifest(last).recorded === recorded(store) ? last : put(store, kept, [base])
 }
 
 // Which code the parts came from, uncommitted changes included.
@@ -255,8 +277,10 @@ async function build() {
 
 const bundle = slot => path.join(base, slot, 'Marlotte Development.app')
 const engineEnv = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
-const holds = copy => digest(saved(store, manifest(copy).version), beside(base)) === manifest(copy).digest
-const same = copy => holds(copy) && recorded(store) === recorded(inCopy(copy))
+// The live folder against a copy: whether it has all that the copy lists, and whether it has nothing else.
+const holds = (copy, files = Object.fromEntries(Object.keys(listed(copy)).map(file => [file, fs.readFileSync(path.join(base, file))]))) =>
+  digest(saved(store, manifest(copy).version), files) === manifest(copy).digest
+const same = (copy, files) => holds(copy, files) && recorded(store) === recorded(inCopy(copy))
 // Folders set aside: `-old-` while the one that replaces it is made, and `-kept-` after that.
 const aside = () => names(trials).filter(entry => /^-(?:old|kept)-\d+$/.test(entry.slice(path.basename(base).length)) && entry.startsWith(path.basename(base))).map(entry => path.join(trials, entry))
 // Whether everything in a folder set aside is in the live one. If the live one began as all of it, what
@@ -275,16 +299,16 @@ async function lay(copy) {
   // One that was never finished holds nothing that its copy does not.
   if (!fs.existsSync(ready)) fs.rmSync(base, { recursive: true, force: true })
   const had = fs.existsSync(base)
-  const old = `${base}-old-${Date.now()}`, empty = !names(home).some(file => file.startsWith('fleet.sqlite')) && !Object.keys(beside(base)).length
+  const old = `${base}-old-${Date.now()}`, empty = !names(home).some(file => file.startsWith('fleet.sqlite')) && !Object.keys(words(base)).length
   let whole = false
-  try { whole = Boolean(copy) && same(copy) } catch { /* its store is gone or damaged */ }
+  try { whole = Boolean(copy) && same(copy, beside(base)) } catch { /* its store is gone or damaged */ }
   if (had) fs.renameSync(base, old)
   try {
     fs.mkdirSync(base, { recursive: true, mode: 0o700 })
     await tied('scripts/assemble-desktop', ['lay', base, path.join(parts, 'desktop-enrollment')])
     for (const part of ['marlotte-fleetd', 'marlotte', 'crew_bridge.node']) fs.copyFileSync(path.join(parts, part), path.join(base, part), fs.constants.COPYFILE_FICLONE)
     if (copy) {
-      fill(base, beside(inCopy(copy, '.')), inCopy(copy, '.'))
+      fill(base, listed(copy), inCopy(copy, '.'))
       write(store, fs.readFileSync(inCopy(copy)))
       if (!same(copy)) throw Error('What was put back is not what was copied')
       const moved = spawnSync(path.join(base, 'marlotte-fleetd'), ['upgrade', '--home', home], { env: engineEnv, encoding: 'utf8' })
@@ -342,7 +366,7 @@ function settle() {
   const wrong = trouble(store, last)
   if (!wrong) return { last: copyNow(), usable, damaged }
   if (!last) throw Error(`The store in ${base} ${wrong}, and there is no copy that can be read. Nothing was changed.`)
-  return { last: put(inCopy(last), both(beside(path.join(copies, last)), beside(base))), usable: false, wrong }
+  return { last: put(inCopy(last), both(words(inCopy(last, '.')), words(base)), [inCopy(last, '.'), base]), usable: false, wrong }
 }
 
 const doing = {
@@ -531,7 +555,7 @@ const commands = {
     if (!all().includes(which) || !good(which)) fail('There is no good copy of that name. See: scripts/try-marlotte copies')
     await build()
     settle()
-    const copy = put(inCopy(which), beside(path.join(copies, which)))
+    const copy = put(inCopy(which), words(inCopy(which, '.')), [inCopy(which, '.')])
     await lay(copy)
     console.log('Put back: ' + tally(copy) + '. What was there before is still in copies.')
   },
