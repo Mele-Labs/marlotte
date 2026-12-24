@@ -58,6 +58,7 @@ Guides explain and link the sources below. They decide nothing: where a guide an
 | [Goal to result](design/goal-to-result/README.md) | Proposed | A clickable design, with sample data, for giving First mate a goal, approving the plan, following the work and accepting the result or sending it back |
 | [Files and other live blocks in a Page](design/page-blocks/README.md) | Proposed | A clickable design, with sample data, for showing a Ship's file in a Page with its lines, changes, suggestions and branch, and which other live blocks to add |
 | [Decisions](design/decisions/README.md) | Proposed | A clickable design, with sample data, for finding, making, changing and keeping up a Ship's decisions |
+| [Any agent](design/any-agent/README.md) | Proposed | What Claude Code and Codex can each do for a conversation, the one boundary both sit behind, and the order of the work |
 | [A role's page](design/role-setup/README.md) | Proposed | A clickable design, with sample data, for setting up a crew role: its look, its brief, what it may do, and what makes it review something |
 | [Conversation composition](design/conversation-composition.md) | Owner-approved direction, design ledger v24 | Shared alignment, composer placement, reading, feedback, rhythm and comparative evidence. Execution activity styling is separate. |
 | [Art direction and visual coherence](design/art-direction/Marlotte-Art-Direction.md) | Accepted direction, 14 Dec 2026, design ledger v22 | AD01–AD08 govern curated artwork and freedom to mix packs. Six comparison images are evidence only. |
