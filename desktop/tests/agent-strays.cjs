@@ -37,3 +37,14 @@ test('one that detached unseen is ended by its mark, or told of by where it work
   assert.ok(alive(m) && alive(other.pid))
   process.kill(m); other.kill(); marked.child.kill(); apple.child.kill()
 })
+
+test('what the person starts through something the agent left isn’t ended, nor is what it runs in', async () => {
+  // The agent leaves a server. It has the mark, and hands it to what is started in it once the agent has gone.
+  const server = `setTimeout(()=>{const c=require('child_process').spawn(process.execPath,['-e','setTimeout(()=>{},20000)'],{stdio:'ignore'});require('fs').writeFileSync('later',String(c.pid))},3000);setTimeout(()=>{},22000)`
+  const a = agent(LOOSE(process.execPath, ['-e', server])), n = await pid(a.folder, 'pid')
+  await a.look()
+  a.child.kill('SIGKILL'); await new Promise(go => a.child.once('close', go))
+  const later = await pid(a.folder, 'later'), { ended, left } = await a.clear()
+  assert.deepEqual([ended.length, left.length, alive(n), alive(later)], [0, 2, true, true])
+  process.kill(later); process.kill(n)
+})

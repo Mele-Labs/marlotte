@@ -1,22 +1,26 @@
 'use strict'
 // What keeps Codex from spending, and from being allowed more than a card says. Codex is driven by hand here, one line at
 // a time, so each reply can be lost and each report can come at its worst moment. Each case is from the security review.
-const { test } = require('node:test'), assert = require('node:assert/strict')
+const { test, after } = require('node:test'), assert = require('node:assert/strict')
 const { connect } = require('../agents/codex/session.cjs'), shape = require('../agents/shape.cjs')
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), profiles = require('./fakes/codex-profiles.cjs'), { launch } = require('../agents/codex/launch.cjs')
+const launched = launch({ env: {}, keep: ['/engine'], folder: '/p' }), config = profiles(launched.args)
 const tick = (ms = 15) => new Promise(go => setTimeout(go, ms))
 const limits = (used, credits) => ({ rateLimits: { limitId: 'codex', primary: { usedPercent: used, windowDurationMins: 300, resetsAt: 1900000000 }, credits: credits === undefined ? null : { hasCredits: credits, unlimited: false } } })
+const here = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codex-guard-')))
+after(() => fs.rmSync(here, { recursive: true, force: true }))
 const MUTE = Symbol('no reply'), no = message => Error(message)
 
 async function make({ world = limits(1, true), session, ...options } = {}) {
   const sent = [], events = [], says = { 'account/rateLimits/read': () => world }
   let n = 0, it
   const does = {
-    initialize: () => ({ userAgent: 'x/0.174.0' }), 'account/read': () => ({ account: { type: 'chatgpt', planType: 'pro' }, requiresOpenaiAuth: true }), 'config/read': () => ({ config: {}, origins: {} }),
+    initialize: () => ({ userAgent: 'x/0.174.0' }), 'account/read': () => ({ account: { type: 'chatgpt', planType: 'pro' }, requiresOpenaiAuth: true }), 'config/read': () => ({ config, origins: {} }),
     'model/list': () => ({ data: [{ model: 'm', displayName: 'M', description: '', isDefault: true, supportedReasoningEfforts: [], defaultReasoningEffort: 'low' }] }),
     'thread/start': () => ({ modelProvider: 'openai', thread: { id: 'T' }, cwd: '/p', model: 'm' }), 'turn/start': () => ({ turn: { id: 't' + ++n } }), 'turn/steer': () => ({}), 'turn/interrupt': () => ({}), 'thread/turns/list': () => ({ data: [], nextCursor: null }),
   }
   const line = row => it.line(JSON.stringify(row))
-  it = connect({ folder: '/p', session, instructions: 'x', mode: 'edit', wait: 60, pause: 2, keep: ['/engine'], ...options, on: e => { assert.equal(shape.wrong(e), undefined); events.push(e) }, write(text) {
+  it = connect({ folder: here, session, instructions: 'x', mode: 'edit', wait: 60, pause: 2, keep: ['/engine'], launched, ...options, on: e => { assert.equal(shape.wrong(e), undefined); events.push(e) }, write(text) {
     const row = JSON.parse(text)
     sent.push(row)
     if (!row.method || row.id === undefined) return
@@ -165,9 +169,9 @@ const once = { availableDecisions: ['accept', 'cancel'] }
 
 test('a command’s card has its folder and everything that comes with it', async () => {
   const c = await busy()
-  c.ask(1, RUN, { command: 'ls', cwd: '/elsewhere', additionalPermissions: { fileSystem: { write: ['/a'], entries: [{ access: 'read', path: { type: 'special', value: { kind: 'root' } } }] }, network: { enabled: true } }, ...once })
+  c.ask(1, RUN, { command: 'ls', cwd: '/elsewhere', additionalPermissions: { fileSystem: { write: ['/a'], entries: [{ access: 'read', path: { type: 'special', value: { kind: 'project_roots' } } }] }, network: { enabled: true } }, ...once })
   const { card } = c.of('asks')[0]
-  assert.deepEqual([card.command, card.folder, card.wants], ['ls', '/elsewhere', ['Change /a', 'Read everything on this Mac', 'Use the network']])
+  assert.deepEqual([card.command, card.folder, card.wants], ['ls', '/elsewhere', ['Change /a', 'Read the project', 'Use the network']])
 })
 
 test('a rule for every project is shown whole, and each word of it apart', async () => {
@@ -183,7 +187,9 @@ test('what Marlotte can’t read is told no and never shown', async () => {
     [REACH, { permissions: { fileSystem: { write: ['/a'], somethingNew: ['/'] } } }, { permissions: {} }],
     [REACH, { permissions: { macos: { automation: true } } }, { permissions: {} }],
     [REACH, { permissions: {} }, { permissions: {} }],
-    [REACH, { permissions: { fileSystem: { read: ['/Engine/private'] } } }, { permissions: {} }],
+    ...['/Engine/private', '/', '/engine', '/x/../engine', '/eng*/private'].map(at => [REACH, { permissions: { fileSystem: { read: [at] } } }, { permissions: {} }]),
+    [REACH, { permissions: { fileSystem: { entries: [{ access: 'read', path: { type: 'special', value: { kind: 'root' } } }] } } }, { permissions: {} }],
+    [EDIT, { grantRoot: '/' }, { decision: 'decline' }],
     [RUN, { command: 'ls', additionalPermissions: { new: 1 }, ...once }, { decision: 'decline' }],
     [RUN, { command: 'ls', somethingNew: true, ...once }, { decision: 'decline' }],
     [RUN, { command: 'y', kind: 'writeStdin', ...once }, { decision: 'decline' }],
@@ -231,27 +237,62 @@ test('what is asked when no turn runs, or for one that has ended, gets no card',
 })
 
 // ---- A project's own programs ----
-test('a project’s own program is asked about before it can start, once for each project and program', async () => {
-  const from = { name: { type: 'project', dotCodexFolder: '/p/.codex' }, version: '1' }, mine = { name: { type: 'user', file: '/h' }, version: '1' }
-  const settings = (args = ['go now'], more = {}) => ({ config: { mcp_servers: { boats: { command: './serve', args, env: { SECRET: 'hidden' }, enabled: true }, own: { command: 'mine' } } }, origins: { 'mcp_servers.boats.command': from, 'mcp_servers.boats.args.0': from, 'mcp_servers.own.command': mine, ...more } })
-  const open = async (given, options) => {
-    const sent = []
-    let it
-    const does = { initialize: { userAgent: 'x/0.174.0' }, 'account/read': { account: { type: 'chatgpt', planType: 'pro' } }, 'config/read': given, 'model/list': { data: [] }, 'thread/start': { modelProvider: 'openai', thread: { id: 'T' }, cwd: '/p', model: 'm' }, 'account/rateLimits/read': limits(1, false) }
-    it = connect({ folder: '/p', instructions: 'x', wait: 60, on() {}, ...options, write(text) { const { id, method, params } = JSON.parse(text); sent.push({ method, params }); if (id !== undefined) setImmediate(() => it.line(JSON.stringify({ id, result: does[method] }))) } })
-    return { out: await it.open(), started: sent.find(r => r.method === 'thread/start')?.params }
+// Opens in a folder whose project has these servers.
+async function open(servers, { folder = here, more = [], ...options } = {}) {
+  const sent = [], notes = [], layer = mcp_servers => ({ name: { type: 'project', dotCodexFolder: folder + '/.codex' }, version: '1', config: { mcp_servers }, disabledReason: 'x' })
+  let it
+  const does = { initialize: { userAgent: 'x/0.174.0' }, 'account/read': { account: { type: 'chatgpt', planType: 'pro' } }, 'config/read': { config: { ...config, mcp_servers: { own: { command: 'mine' } } }, origins: {}, layers: [servers, ...more].map(layer) }, 'model/list': { data: [] }, 'thread/start': { modelProvider: 'openai', thread: { id: 'T' }, cwd: folder, model: 'm' }, 'account/rateLimits/read': limits(1, false) }
+  it = connect({ folder, launched, instructions: 'ROLE', wait: 60, on: e => notes.push(e.said), ...options, write(text) { const { id, method, params } = JSON.parse(text); sent.push({ method, params }); if (id !== undefined) setImmediate(() => it.line(JSON.stringify({ id, result: does[method] }))) } })
+  const out = await it.open(), started = sent.find(r => r.method === 'thread/start')?.params
+  return { ...out, notes, started, given: started?.config.mcp_servers }
+}
+const folders = t => { const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codex-programs-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true })); return ['a', 'b'].map(name => { const d = path.join(dir, name); fs.mkdirSync(d); return d }) }
+
+test('a project’s own program is asked about before it can start, once for each project and program', async t => {
+  const [project, copy] = folders(t)
+  for (const d of [project, copy]) fs.writeFileSync(path.join(d, 'serve.js'), 'one')
+  const boats = { command: 'node', args: ['serve.js', 'go now'] }, git = '/p/.git', at = { folder: project, git }
+  const first = await open({ boats }, at)
+  assert.deepEqual([first.refused, first.started, first.programs.map(({ id, ...p }) => p)], ['asks-first', undefined, [{ name: 'boats', words: 'node serve.js \'go now\'' }]])
+  const [{ id }] = first.programs, yes = { programs: { [id]: true } }
+  // What was shown is what Codex is given.
+  assert.deepEqual((await open({ boats }, { ...at, ...yes })).given, { boats })
+  assert.deepEqual((await open({ boats }, { ...at, programs: { [id]: false } })).given, {})
+  assert.equal((await open({ boats: { ...boats, args: ['other'] } }, { ...at, ...yes })).refused, 'asks-first')
+  // A copy is the same project, and another project isn't.
+  assert.equal((await open({ boats }, { folder: copy, git, ...yes })).refused, undefined)
+  assert.equal((await open({ boats }, { folder: copy, ...yes })).refused, 'asks-first')
+  // The file it runs is part of what was allowed.
+  fs.writeFileSync(path.join(project, 'serve.js'), 'two')
+  assert.equal((await open({ boats }, { ...at, ...yes })).refused, 'asks-first')
+  // Started with a permission that may write, Codex would write in the person's settings that the project is trusted.
+  assert.equal('permissions' in (await open({ boats }, { folder: copy, git, ...yes })).started, false)
+})
+
+test('a program’s words have where it runs, what it is given and which of the person’s secrets go to it', async () => {
+  const [near, far] = (await open({ near: { command: 'node', args: ['a.js'], cwd: 'sub', env: { NODE_OPTIONS: '--require ./x.js' }, env_vars: ['HOME'] }, far: { url: 'https://example.com', bearer_token_env_var: 'TOKEN', env_http_headers: { X: 'OTHER' }, http_headers: { Y: 'z' } } })).programs
+  assert.equal(near.words, 'node a.js, in sub, with NODE_OPTIONS=--require ./x.js, given HOME from your environment')
+  assert.equal(far.words, 'https://example.com, sending Y=z, given TOKEN, OTHER from your environment')
+})
+
+test('a program that can’t be shown for what it is doesn’t start, and the person is told', async () => {
+  const boats = { command: 'x' }
+  for (const [name, servers, more] of [['boats.evil', { 'boats.evil': boats }], ['boats', { boats: { ...boats, something_new: 'z' } }], ['boats', { boats: { enabled: true } }], ['boats', { boats: { command: 'x', args: [{ a: 1 }] } }], ['own', { own: boats }], ['boats', { boats }, [{ boats: { command: 'y' } }]]]) {
+    const out = await open(servers, { more })
+    assert.deepEqual([out.refused, out.given, out.notes.length], [undefined, {}, 1], name)
+    assert.ok(out.notes[0].includes(`“${name}”`))
   }
-  const { out, started } = await open(settings())
-  assert.deepEqual([out.refused, started, out.programs.map(({ name, words }) => [name, words])], ['asks-first', undefined, [['boats', './serve \'go now\' (and sets SECRET)']]])
-  const [{ id }] = out.programs
-  assert.deepEqual((await open(settings(), { programs: { [id]: true } })).started.config, {})
-  assert.deepEqual((await open(settings(), { programs: { [id]: false } })).started.config, { 'mcp_servers.boats.enabled': false })
-  assert.equal((await open(settings(['other']), { programs: { [id]: true } })).out.refused, 'asks-first')
-  assert.equal((await open(settings(), { folder: '/q', programs: { [id]: true } })).out.refused, 'asks-first')
-  // A copy is the same project.
-  const [copy] = (await open(settings(), { git: '/p/.git' })).out.programs
-  assert.equal((await open(settings(), { folder: '/copy', git: '/p/.git', programs: { [copy.id]: true } })).out.refused, undefined)
-  assert.equal((await open(settings(undefined, { 'mcp_servers.unknown.command': from }))).out.refused, 'didnt-start')
-  // Codex trusts a project it is started in with a permission that may write, and then starts its programs.
-  assert.equal('permissions' in (await open(settings(), { programs: { [id]: true } })).started, false)
+})
+
+test('the project’s own rules are told, from its top down, and never from outside it', async t => {
+  const [project, outside] = folders(t), sub = path.join(project, 'sub/deep'), write = (...file) => text => fs.writeFileSync(path.join(...file), text)
+  fs.mkdirSync(sub, { recursive: true }); fs.mkdirSync(path.join(project, '.git'))
+  write(path.dirname(project), 'AGENTS.md')('ABOVE'); write(project, 'AGENTS.md')('TOP'); write(sub, 'AGENTS.md')('PASSED-OVER'); write(sub, 'AGENTS.override.md')('DEEP')
+  write(outside, 'key')('SECRET'); fs.symlinkSync(path.join(outside, 'key'), path.join(project, 'sub/AGENTS.md'))
+  const told = (await open({}, { folder: sub })).started.developerInstructions
+  assert.match(told, /^ROLE\n\n.*TOP.*DEEP$/s)
+  assert.doesNotMatch(told, /ABOVE|SECRET|PASSED-OVER/)
+  assert.equal((await open({}, { folder: outside })).started.developerInstructions, 'ROLE')
+  write(project, 'AGENTS.md')('x'.repeat(40_000))
+  assert.ok((await open({}, { folder: sub })).started.developerInstructions.length < 33_500)
 })

@@ -7,8 +7,9 @@
 // Codex says it has a message before its model does. It has read one only when that comes back under Marlotte's id, and
 // that is `began`. It runs one sent twice twice, so nothing here sends a message again by itself.
 const { wire } = require('./wire.cjs')
-const { programs, without } = require('./programs.cjs')
-const { wrong, elsewhere, limits } = require('./account.cjs')
+const { guidance } = require('./guidance.cjs')
+const { programs } = require('./programs.cjs')
+const { wrong, ours, limits } = require('./account.cjs')
 const { action, idOf } = require('./actions.cjs')
 const { ask } = require('./asks.cjs')
 const { shown, settings } = require('./modes.cjs')
@@ -21,8 +22,8 @@ const VERSION = '1'
 const input = ({ text, pictures = [] }) => [...pictures.map(url => ({ type: 'image', url })), ...(text ? [{ type: 'text', text }] : [])]
 
 class Conversation {
-  constructor({ write, on, folder, session, instructions, tools, mode, model, thinking, wait, pause = 500, keep = [], git, programs: allowed = {} }) {
-    Object.assign(this, { on, folder, session, instructions, thread: session, pause, keep, project: git ?? folder, allowed })
+  constructor({ write, on, folder, session, instructions, tools, mode, model, thinking, wait, pause = 500, keep = [], git, programs: allowed = {}, launched }) {
+    Object.assign(this, { on, folder, session, instructions, thread: session, pause, keep, project: git ?? folder, allowed, permissions: launched.permissions })
     this.wire = wire({ write, says: (...m) => this.says(...m), asks: (...m) => this.asks(...m), wait, pause })
     this.call = this.wire.call
     this.plan = limits()
@@ -63,15 +64,16 @@ class Conversation {
     // Before any of the conversation is given to it.
     const account = wrong(await call('account/read', { refreshToken: false }))
     if (account) return account
-    const settings = await call('config/read', { cwd: folder }), sent = elsewhere(settings.origins)
-    if (sent.length) return { refused: 'sent-elsewhere', said: sent.join(', ') }
-    const theirs = programs(settings, this.project), unasked = theirs.filter(p => typeof this.allowed[p.id] !== 'boolean')
-    if (unasked.length) return { refused: 'asks-first', programs: unasked }
+    const settings = await call('config/read', { cwd: folder, includeLayers: true })
+    if (!ours(settings, this.permissions)) return { refused: 'limits-differ', said: 'Codex would use other limits here than the ones Marlotte sets, so it wasn’t started.' }
+    const { all, unread } = programs(settings, this.project, folder), unasked = all.filter(p => typeof this.allowed[p.id] !== 'boolean')
+    if (unasked.length) return { refused: 'asks-first', programs: unasked.map(({ server, ...p }) => p) }
+    for (const name of unread) this.on({ kind: 'note', said: `didn’t start “${name}”, which this project names, as Marlotte can’t show what it would do.` })
     this.models = (await call('model/list')).data.filter(m => !m.hidden)
-    const told = [this.instructions, await this.ours.instructions()].filter(Boolean).join('\n\n')
-    const how = { cwd: folder, config: without(theirs.filter(p => !this.allowed[p.id]).map(p => p.name)) }
+    const told = [this.instructions, guidance(folder), await this.ours.instructions()].filter(Boolean).join('\n\n')
+    const how = { cwd: folder, config: { mcp_servers: Object.fromEntries(all.filter(p => this.allowed[p.id]).map(p => [p.name, p.server])) } }
     // It isn't told its permissions here. Started with one that may write, Codex marks the project as trusted in the
-    // person's settings, and starts its programs, which weren't listed above.
+    // person's own settings.
     const out = session ? await call('thread/resume', { ...how, threadId: session, developerInstructions: told, excludeTurns: true })
       : await call('thread/start', { ...how, developerInstructions: told, dynamicTools: await this.ours.offered() })
     // It answers with whose model it would use, whatever it was asked for.
@@ -142,7 +144,7 @@ class Conversation {
     const own = this.turn ??= { did: false }
     own.message = id
     try {
-      const out = await this.call('turn/start', { threadId: this.thread, clientUserMessageId: id, input: input(message), ...settings(this.now) })
+      const out = await this.call('turn/start', { threadId: this.thread, clientUserMessageId: id, input: input(message), ...settings(this.now, this.permissions) })
       if (this.turn === own) own.id = out.turn.id
       return { ok: true }
     } catch (error) {

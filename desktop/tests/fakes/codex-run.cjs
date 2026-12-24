@@ -27,7 +27,7 @@ async function start(at, { agent = 'codex', env = {}, launch = {}, ...more } = {
   let errors = '', seen = 0
   child.stderr.on('data', d => { errors += d })
   child.stdin.on('error', () => {})
-  const wrote = [], it = agents[agent].connect({ write: text => { wrote.push(text); child.stdin.write(text) }, on: e => events.push(e), wait: real ? 20_000 : 2000, pause: 5, ...options })
+  const wrote = [], it = agents[agent].connect({ write: text => { wrote.push(text); child.stdin.write(text) }, on: e => events.push(e), wait: real ? 20_000 : 2000, pause: 5, ...options, launched: how })
   const before = wrote.length
   readline.createInterface({ input: child.stdout }).on('line', it.line)
   const over = new Promise(go => child.once('close', code => { running.delete(child); it.ended(errors); how.forget(); go(code) }))

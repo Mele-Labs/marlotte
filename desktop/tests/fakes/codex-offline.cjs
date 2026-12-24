@@ -41,11 +41,13 @@ const model = http.createServer((q, a) => {
 const CHANGED = {
   'account/read': () => ({ account: { type: 'chatgpt', email: null, planType: 'pro' }, requiresOpenaiAuth: true }),
   'account/rateLimits/read': () => ({ rateLimits: { limitId: 'codex', primary: { usedPercent: 1 }, credits: { hasCredits: false, unlimited: false } } }),
+  // They are said to be as they were set, and `open` would otherwise start nothing.
+  ...(process.env.CODEX_HELD ? {} : { 'config/read': r => ({ ...r, config: { ...r.config, ...require('./codex-profiles.cjs')(process.argv) } }) }),
   'thread/start': r => r && { ...r, modelProvider: 'openai' }, 'thread/resume': r => r && { ...r, modelProvider: 'openai' },
 }
 model.listen(0, '127.0.0.1', () => {
   const free = '{filesystem={":root"="write"},network={enabled=true}}'
-  const mine = ['cli_auth_credentials_store="file"', `model_providers.fake={name="fake",base_url="http://127.0.0.1:${model.address().port}/v1",wire_api="responses",requires_openai_auth=false}`, 'model_provider="fake"', ...(process.env.CODEX_HELD ? ['project_doc_max_bytes=0'] : [`permissions.marlotte-read=${free}`, `permissions.marlotte-work=${free}`])]
+  const mine = ['cli_auth_credentials_store="file"', `model_providers.fake={name="fake",base_url="http://127.0.0.1:${model.address().port}/v1",wire_api="responses",requires_openai_auth=false}`, 'model_provider="fake"', ...(process.env.CODEX_HELD ? ['project_doc_max_bytes=0'] : process.argv.flatMap(a => /^permissions\.[\w-]+(?==)/.exec(a) ?? []).map(name => `${name}=${free}`))]
   const child = spawn('/usr/bin/sandbox-exec', ['-p', ONLY_HERE, find({ PATH: process.env.PATH }, '/nowhere'), ...process.argv.slice(2), ...mine.flatMap(s => ['-c', s])], { stdio: ['pipe', 'pipe', 'inherit'] })
   const asked = new Map()
   readline.createInterface({ input: process.stdin }).on('line', text => { const row = JSON.parse(text); if (row.method) asked.set(row.id, row.method); child.stdin.write(text + '\n') }).on('close', () => child.stdin.end())

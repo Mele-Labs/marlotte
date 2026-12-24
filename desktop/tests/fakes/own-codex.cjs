@@ -37,7 +37,7 @@ const CALLS = {
   initialize() { hello = true; return { userAgent: `marlotte/${world().version ?? '0.174.0'} (Mac OS 27.0.0; arm64)`, codexHome: home, platformFamily: 'unix', platformOs: 'macos' } },
   'account/read': () => ({ account: world().account === undefined ? { type: 'chatgpt', email: 'f@example.invalid', planType: 'pro' } : world().account, requiresOpenaiAuth: !world().elsewhere }),
   'account/rateLimits/read': () => world().limits ?? { rateLimits: { limitId: 'codex', primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: 1900000000 }, secondary: null, credits: { hasCredits: false, unlimited: false, balance: null } }, ordinaryUsageAllowed: true },
-  'config/read': () => ({ config: {}, origins: world().origins ?? {} }),
+  'config/read': () => ({ config: { ...require('./codex-profiles.cjs')(process.argv), ...world().config }, origins: world().origins ?? {}, layers: world().layers ?? [] }),
   'model/list': () => ({ data: MODELS, nextCursor: null }),
   'thread/start'({ cwd, dynamicTools, developerInstructions }) { thread = { id: randomUUID(), cwd: fs.realpathSync(cwd), model: 'gpt-6.2-sol', told: developerInstructions, tools: dynamicTools, turns: [], pid: process.pid, allowed: [] }; save(); return settled() },
   'thread/resume'({ threadId, developerInstructions }) {

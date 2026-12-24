@@ -3,7 +3,7 @@
 //
 // `launch(options)` starts nothing. Options are { env, home, dir, keep, git, copy, folder, programs, session, instructions, tools, mode, model, thinking }
 // and each agent uses what it needs. It gives { args, env, ignored, forget }: `forget` takes away what it wrote to start.
-// `connect(options)` is given the same, with write(text) and on(event). It says nothing to the program before `open`.
+// `connect(options)` is given the same, with write(text), on(event) and `launched`, which is what `launch` gave. It says nothing to the program before `open`.
 //   open()                      { session?, folder?, can } or { refused, said, programs }. For `asks-first` the person is asked about
 //                               each program, and it is started again with `programs`: true or false by its id
 //   send({ id, text, pictures }) { ok }, { unsure } when nobody can tell whether it has it, or { refused, said, resets }: nothing was given.
@@ -19,7 +19,7 @@ const words = v => typeof v === 'string', maybe = test => v => v === undefined |
 const has = shape => v => v !== null && typeof v === 'object' && Object.entries(shape).every(([k, test]) => test(v[k]))
 const one = (...of) => v => of.includes(v)
 
-const REFUSED = ['signed-out', 'billed-apart', 'sent-elsewhere', 'still-running', 'gone', 'too-old', 'didnt-start', 'asks-first']
+const REFUSED = ['signed-out', 'billed-apart', 'limits-differ', 'still-running', 'gone', 'too-old', 'didnt-start', 'asks-first']
 const choice = has({ value: words, name: words, about: maybe(words) })
 const can = has({
   modes: list(choice), mode: words, model: words,

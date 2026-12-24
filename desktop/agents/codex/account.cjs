@@ -17,9 +17,10 @@ function wrong({ account, requiresOpenaiAuth }) {
   if (BY_USE.includes(account.planType)) return { refused: 'billed-apart', said: 'a plan that is paid by use' }
 }
 
-// What sends the sign-in, or what is said, somewhere else. The person's own settings may. A project's may not.
-const ELSEWHERE = /^(model_providers?|openai_base_url|chatgpt_base_url|profiles?|experimental_realtime_ws_base_url)(\.|$)/
-const elsewhere = origins => Object.entries(origins ?? {}).filter(([name, from]) => from?.name?.type === 'project' && ELSEWHERE.test(name)).map(([name]) => name)
+// Whether what Codex would use is what it was started with: nothing in it comes from a project, and the permissions are
+// Marlotte's and nothing more.
+const plain = v => v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).toSorted(([a], [b]) => a < b ? -1 : 1).map(([k, x]) => [k, plain(x)])) : v
+const ours = ({ config, origins }, { read, profiles }) => !Object.values(origins ?? {}).some(by => by?.name?.type === 'project') && config?.default_permissions === read && Object.entries(profiles).every(([name, p]) => JSON.stringify(plain(config.permissions?.[name])) === JSON.stringify(plain(p)))
 
 function limits() {
   let allowed, main, others = {}, read = false, credits, last
@@ -65,4 +66,4 @@ function limits() {
   }
 }
 
-module.exports = { wrong, elsewhere, limits }
+module.exports = { wrong, ours, limits }

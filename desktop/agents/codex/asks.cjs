@@ -3,7 +3,7 @@
 //   { kind, use, why, folder, wants, always: [{ value, words }], ... }, where kind is command, site, edit, reach, question or server
 // A card says everything that Allow gives: `wants` is what comes with it. What can't be put in words is told no, unseen.
 // `always` holds what they can allow beyond this once, the shortest-lived first, and its words say how far each goes.
-const { resolve, sep } = require('node:path')
+const fs = require('node:fs'), { dirname, join, resolve, basename, sep } = require('node:path')
 const { bare } = require('./actions.cjs')
 
 const LIMIT = 600
@@ -15,7 +15,7 @@ const only = (v, ...names) => { for (const [k, x] of Object.entries(v ?? {})) if
 // A command as it would be typed, so where one word ends is seen.
 const line = argv => argv.map(a => /^[\w@%+=:,./~-]+$/.test(a) ? a : `'${a.replaceAll('\'', '\'\\\'\'')}'`).join(' ')
 
-const SPECIAL = { root: 'everything on this Mac', project_roots: 'the project', tmpdir: 'the temporary folder', slash_tmp: '/tmp' }
+const SPECIAL = { project_roots: 'the project', tmpdir: 'the temporary folder', slash_tmp: '/tmp' }
 function place(path) {
   if (path?.type === 'path' && typeof path.path === 'string') return path.path
   if (path?.type === 'glob_pattern' && typeof path.pattern === 'string') return path.pattern
@@ -23,8 +23,14 @@ function place(path) {
   if (!Object.hasOwn(SPECIAL, v?.kind ?? '')) unread('to open a place Marlotte can’t name')
   return SPECIAL[v.kind] + (v.subpath ? ` in ${v.subpath}` : '')
 }
-// macOS takes a path in any case. No answer opens a folder that is kept shut.
-const shut = (path, keep) => keep.some(dir => (resolve(path) + sep).toLowerCase().startsWith((dir + sep).toLowerCase()))
+// No answer opens a folder that is kept shut, or one that it is in. macOS takes a path in any case, and a path can lead
+// somewhere else. Of a pattern only what comes before it is known.
+const real = path => { try { return fs.realpathSync(path) } catch { return dirname(path) === path ? path : join(real(dirname(path)), basename(path)) } }
+const folder = path => { const p = path.toLowerCase(); return p.endsWith(sep) ? p : p + sep }
+function shut(path, keep) {
+  const plain = resolve(/[*?[{]/.test(path) ? path.slice(0, path.search(/[*?[{]/)).replace(/[^/]*$/, '') : path)
+  return keep.some(dir => [plain, real(plain)].some(p => [dir, real(dir)].some(d => folder(p).startsWith(folder(d)) || folder(d).startsWith(folder(p)))))
+}
 function wants(permissions, keep) {
   only(permissions, 'fileSystem', 'network')
   const { fileSystem, network } = permissions

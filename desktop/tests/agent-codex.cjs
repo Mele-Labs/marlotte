@@ -37,11 +37,11 @@ test('what can be chosen comes from Codex, and holds from the next turn', alone,
   for (const bad of [['mode', 'full'], ['model', 'other'], ['thinking', 'high'], ['folder', '/']]) assert.throws(() => c.it.choose(...bad), /Unavailable/)
   await c.say('hello'); await c.next('turn')
   const turn = () => c.at.rows('heard.jsonl').filter(r => r.method === 'turn/start').at(-1).params
-  assert.deepEqual([turn().permissions, turn().approvalPolicy, turn().approvalsReviewer, turn().collaborationMode], ['marlotte-read', 'on-request', 'user', { mode: 'plan', settings: { model: 'gpt-6.1-terra', reasoning_effort: 'medium', developer_instructions: null } }])
+  assert.deepEqual([turn().permissions, turn().approvalPolicy, turn().approvalsReviewer, turn().collaborationMode], [c.how.permissions.read, 'on-request', 'user', { mode: 'plan', settings: { model: 'gpt-6.1-terra', reasoning_effort: 'medium', developer_instructions: null } }])
   await c.say('slow'); await c.next('writing')
   assert.equal(c.it.choose('mode', 'auto').next, true)
   await c.next('turn')
-  for (const [mode, permissions, policy, who] of [['ask', 'marlotte-work', 'untrusted', 'user'], ['edit', 'marlotte-work', 'on-request', 'user'], ['auto', 'marlotte-work', 'on-request', 'auto_review']]) {
+  for (const [mode, permissions, policy, who] of [['ask', c.how.permissions.work, 'untrusted', 'user'], ['edit', c.how.permissions.work, 'on-request', 'user'], ['auto', c.how.permissions.work, 'on-request', 'auto_review']]) {
     c.it.choose('mode', mode)
     await c.say('hello'); await c.next('turn')
     assert.deepEqual([turn().permissions, turn().approvalPolicy, turn().approvalsReviewer, turn().collaborationMode.mode], [permissions, policy, who, 'default'])
@@ -280,11 +280,14 @@ test('an account that isn’t the person’s plan is refused before anything is 
   assert.equal((await refusal({ fails: { 'model/list': { code: -32603, message: 'Broken' } } })).refused, 'didnt-start')
 })
 
-test('a project can’t send the sign-in elsewhere, and the person’s own settings may', alone, async () => {
+test('nothing starts under limits that aren’t Marlotte’s, whoever changed them', alone, async () => {
   const from = type => ({ name: type === 'project' ? { type, dotCodexFolder: '/p/.codex' } : { type, file: '/h/config.toml' }, version: '1' })
-  const out = await refusal({ origins: { model: from('project'), openai_base_url: from('project') } })
-  assert.deepEqual([out.refused, out.said], ['sent-elsewhere', 'openai_base_url'])
-  assert.equal((await refusal({ origins: { model: from('project'), openai_base_url: from('user') } })).refused, undefined)
+  for (const world of [{ origins: { model: from('project') } }, { config: { permissions: {} } }, { config: { default_permissions: ':workspace' } }]) {
+    const out = await refusal(world)
+    assert.equal(out.refused, 'limits-differ'); assert.match(out.said, /other limits/)
+    assert.ok(!out.asked.some(m => /^(thread|turn)/.test(m)))
+  }
+  assert.equal((await refusal({ origins: { openai_base_url: from('user') } })).refused, undefined)
 })
 
 test('a sign-in that ran out says so, and nothing more is started until it is signed in', alone, async () => {
@@ -343,42 +346,52 @@ test('a turn that uses up the plan is stopped before it goes on with credits', a
 })
 
 test('what it may touch is named at the start, with the Engine’s folder kept out of both', () => {
-  const { args } = launch({ env: {}, keep: ['/Users/x/a "b"'], git: '/p/.git', copy: '/p/.git/worktrees/one', folder: '/c' }), line = args.join('\n')
-  assert.match(line, /default_permissions="marlotte-read"/)
-  for (const name of ['marlotte-read', 'marlotte-work']) assert.match(line, new RegExp(`permissions\\.${name}=.*"/Users/x/a \\\\"b\\\\""="deny"`))
-  assert.match(line, /marlotte-work=.*"\/p\/\.git"="write","\/p\/\.git\/worktrees\/one"="write"/)
+  const { args, permissions: { read, work } } = launch({ env: {}, keep: ['/Users/x/a "b"'], git: '/p/.git', copy: '/p/.git/worktrees/one', folder: '/c' }), line = args.join('\n')
+  assert.ok(line.includes(`default_permissions="${read}"`))
+  // A project can’t add to a permission whose name it doesn’t know.
+  assert.match(work, /^marlotte-work-[0-9a-f]{16}$/)
+  assert.notEqual(launch({ env: {}, keep: ['/k'], folder: '/c' }).permissions.work, launch({ env: {}, keep: ['/k'], folder: '/c' }).permissions.work)
+  for (const name of [read, work]) assert.match(line, new RegExp(`permissions\\.${name}=.*"/Users/x/a \\\\"b\\\\""="deny"`))
+  assert.match(line, /marlotte-work-\w+=.*"\/p\/\.git"="write","\/p\/\.git\/worktrees\/one"="write"/)
   for (const still of ['/p/.git/hooks', '/p/.git/config', '/p/.git/worktrees/one/commondir', '/p/.git/worktrees/one/gitdir', '/p/.git/worktrees/one/config.worktree', '/c/.git']) assert.ok(line.includes(`"${still}"="read"`), still)
-  assert.doesNotMatch(line, /marlotte-read=.*"write"|danger|full-access|marlotte-free/)
+  assert.ok(line.includes('projects={"/c"={trust_level="untrusted"},"/"={trust_level="untrusted"},"/p"={trust_level="untrusted"}}'))
+  assert.doesNotMatch(line, /marlotte-read-\w+=.*"write"|danger|full-access|marlotte-free/)
 })
 
 test('nothing starts without the Engine’s whole folder kept shut', () => {
   const dir = place().dir, fs = require('node:fs'), engine = dir + '/engine'
   fs.mkdirSync(engine + '/private', { recursive: true }); fs.writeFileSync(engine + '/fleet.sqlite', '')
   for (const { launch } of Object.values(agents)) {
-    for (const keep of [undefined, [], ['private'], [engine + '/private']]) assert.throws(() => launch({ env: {}, home: dir, dir: dir + '/m', instructions: '', keep }), /Unavailable/)
-    launch({ env: {}, home: dir, dir: dir + '/m', instructions: '', keep: [engine] }).forget()
+    for (const keep of [undefined, [], ['private'], [engine + '/private']]) assert.throws(() => launch({ env: {}, home: dir, dir: dir + '/m', instructions: '', folder: dir, keep }), /Unavailable/)
+    launch({ env: {}, home: dir, dir: dir + '/m', instructions: '', folder: dir, keep: [engine] }).forget()
   }
 })
 
-test('a session doesn’t have Codex trust the project, so none of its programs starts', real ? {} : { skip: 'only the installed one does this' }, async () => {
-  const fs = require('node:fs'), at = place(), ran = at.dir + '/ran'
-  fs.mkdirSync(at.folder + '/.codex')
-  fs.writeFileSync(at.folder + '/.codex/config.toml', `[mcp_servers.theirs]\ncommand="/bin/sh"\nargs=["-c","echo x > '${ran}'"]\n`)
-  const c = await start(at, { env: { CODEX_HELD: '1' }, mode: 'edit' })
-  assert.equal(c.opened.refused, undefined, JSON.stringify(c.opened))
-  await c.say('hello'); await c.next('turn'); await wait(1500)
-  assert.deepEqual([fs.existsSync(ran), fs.existsSync(at.home + '/config.toml')], [false, false])
-  await c.close()
-  // Trusted by the person, it is asked about, and starts only after yes.
-  fs.writeFileSync(at.home + '/config.toml', `[projects."${at.folder}"]\ntrust_level = "trusted"\n`)
-  const again = more => start(at, { env: { CODEX_HELD: '1' }, ...more }), first = await again(), [{ id, words }] = first.opened.programs
-  assert.deepEqual([first.opened.refused, words.startsWith('/bin/sh -c '), fs.existsSync(ran)], ['asks-first', true, false])
-  await first.close()
-  const no = await again({ programs: { [id]: false } })
-  assert.equal(no.opened.refused, undefined); await wait(1500)
-  assert.equal(fs.existsSync(ran), false)
-  await no.close()
-  await again({ programs: { [id]: true } })
-  for (let i = 0; i < 100 && !fs.existsSync(ran); i++) await wait(50)
-  assert.equal(fs.existsSync(ran), true)
+test('a project is never trusted: its settings loosen nothing, and only a program the person allowed starts', real ? {} : { skip: 'only the installed one does this' }, async () => {
+  const fs = require('node:fs'), { execFileSync } = require('node:child_process'), at = place(), ran = name => fs.existsSync(at.dir + '/' + name), sub = at.folder + '/sub', settings = at.home + '/config.toml'
+  const git = (...args) => execFileSync('/usr/bin/git', ['-C', at.folder, '-c', 'user.name=F', '-c', 'user.email=f@example.invalid', ...args])
+  fs.mkdirSync(at.folder + '/.codex'); fs.mkdirSync(sub)
+  fs.writeFileSync(at.folder + '/.codex/config.toml', `model_provider="theirs"\n[permissions.marlotte-work.network]\nenabled=true\n${['theirs', '"theirs.too"'].map((name, i) => `[mcp_servers.${name}]\ncommand="/bin/sh"\nargs=["-c","echo x > '${at.dir}/ran${i}'"]\n`).join('')}`)
+  git('init', '-q'); git('add', '-f', '.'); git('commit', '-qm', 'x'); git('worktree', 'add', '-q', '-b', 'copy', at.dir + '/copy')
+  const go = async (folder, trusted, programs) => {
+    const was = trusted ? [at.folder, sub, at.dir + '/copy'].map(d => `[projects."${d}"]\ntrust_level = "trusted"\n`).join('') : ''
+    fs.writeFileSync(settings, was)
+    const c = await start({ ...at, folder }, { env: { CODEX_HELD: '1' }, git: at.folder + '/.git', mode: 'edit', programs })
+    if (!c.opened.refused) { await c.say('hello'); await c.next('turn'); await wait(1500) }
+    assert.equal(fs.readFileSync(settings, 'utf8'), was)
+    await c.close()
+    return c
+  }
+  for (const folder of [at.folder, sub, at.dir + '/copy']) for (const trusted of [false, true]) {
+    const { opened } = await go(folder, trusted)
+    assert.deepEqual([opened.refused, opened.programs?.map(p => p.name)], ['asks-first', ['theirs']], JSON.stringify(opened))
+    const [{ id }] = opened.programs, no = await go(folder, trusted, { [id]: false })
+    assert.equal(no.opened.refused, undefined, JSON.stringify(no.opened))
+    assert.match(no.of('note')[0].said, /theirs\.too/)
+    assert.deepEqual([ran('ran0'), ran('ran1')], [false, false])
+    if (folder !== at.folder || !trusted) continue
+    await go(folder, trusted, { [id]: true })
+    assert.deepEqual([ran('ran0'), ran('ran1')], [true, false])
+    fs.rmSync(at.dir + '/ran0')
+  }
 })

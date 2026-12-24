@@ -17,7 +17,7 @@ for (const file of [KEY, at('engine/bindings/role'), at('engine/fleet.sqlite')])
 git(at('project'), 'init', '-q', '-b', 'main'); git(at('project'), 'commit', '-q', '--allow-empty', '-m', 'Start')
 git(at('project'), 'worktree', 'add', '-q', '-b', 'copy', at('copy'))
 const env = { PATH: process.env.PATH, HOME: at('home'), CODEX_HOME: at('home') }
-const { args } = launch({ env, keep: [at('engine')], git: at('project/.git'), copy: at('project/.git/worktrees/copy'), folder: at('copy') })
+const { args, permissions: { read: READ, work: WORK } } = launch({ env, keep: [at('engine')], git: at('project/.git'), copy: at('project/.git/worktrees/copy'), folder: at('copy') })
 const program = find(process.env, os.homedir())
 // `under` is one of the permissions, or undefined for none at all.
 function run(under, ...command) {
@@ -25,7 +25,7 @@ function run(under, ...command) {
   const { status, stdout, stderr } = spawnSync(file, rest, { env, cwd: at('copy'), encoding: 'utf8' })
   return { ok: status === 0, out: stdout + stderr }
 }
-const ALL = ['marlotte-read', 'marlotte-work']
+const ALL = [READ, WORK]
 let n = 0
 
 test('no command reads the key or a role’s, by its path, another path, a second name or a moved folder', real, () => {
@@ -65,10 +65,10 @@ test('each may change what it says, and a copy can commit without touching what 
   // Each of these says which hooks or settings a later commit takes. The same line works with no sandbox.
   for (const file of ['project/.git/hooks/post-commit', 'project/.git/config', 'project/.git/config.worktree', 'project/.git/modules', its + '/commondir', its + '/gitdir', its + '/config.worktree', its + '/hooks', other + '/commondir', 'copy/.git']) {
     const was = fs.existsSync(at(file)), write = ['/bin/sh', '-c', `: >> '${at(file)}'`]
-    assert.equal(run('marlotte-work', ...write).ok, false, file)
+    assert.equal(run(WORK, ...write).ok, false, file)
     assert.equal(run(undefined, ...write).ok, true, file)
     if (!was) fs.rmSync(at(file))
   }
-  for (const [from, to] of [['copy/.git', 'copy/.git2'], [its, 'project/.git/worktrees/gone'], ['project/.git/hooks', 'project/.git/hooks2'], ['project/.git', 'project/git2']]) assert.equal(run('marlotte-work', '/bin/mv', at(from), at(to)).ok, false, from)
-  assert.equal(run('marlotte-work', '/usr/bin/git', 'config', 'core.hooksPath', '/tmp').ok, false)
+  for (const [from, to] of [['copy/.git', 'copy/.git2'], [its, 'project/.git/worktrees/gone'], ['project/.git/hooks', 'project/.git/hooks2'], ['project/.git', 'project/git2']]) assert.equal(run(WORK, '/bin/mv', at(from), at(to)).ok, false, from)
+  assert.equal(run(WORK, '/usr/bin/git', 'config', 'core.hooksPath', '/tmp').ok, false)
 })

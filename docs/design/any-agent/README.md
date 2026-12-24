@@ -92,13 +92,20 @@ A fifth mode, "Work anywhere", was built and is **out**. Its security review got
 
 **A project's own programs.** A trusted project can have Codex start programs of its own, outside the sandbox and with no question (run). `open` reads which before the session starts and gives `asks-first` with each one's name and command. The host asks the person once for each project and program, and starts again with the answers. A no switches it off for that session and changes no settings (run). One whose command or arguments changed is asked about again.
 
-- A yes is for the command, not for what is in the file it runs. If that file is in the project, a crew member can change it afterwards.
+- The words have everything a yes gives: the command, where it runs, what it is given, and which of the person's secrets go to it, by name. Anything without words starts nothing.
+- A yes also covers the project's files that the command names, as they are then. When one changes, it is asked again. What those files load isn't looked at, and the card has to say that.
 - **Codex marks a project as trusted by itself** when a session is started with a permission that may write (run). It writes that in the person's own settings, and then starts the project's programs, which weren't listed before. So Marlotte starts every session read-only and names the wider permission with each turn. A test with the installed Codex holds this.
 - A project's hooks didn't run, trusted or not (run). Codex has the person approve those one by one itself.
 
-**What a card says.** Everything that Allow gives: the command, its folder, what comes with it, and a lasting rule in full. A request with any part Marlotte doesn't know is told no, and the person gets a line about it. So is a request to type into a program that is running, as its card would look like a command. One that comes outside a turn gets no card, and a number used twice is refused.
+**A project's settings can't loosen anything.** Codex adds what a trusted project says to a permission of the same name, so a project could open the Engine's key or the network (run, by the review). So:
 
-**What is left running.** Codex ends its ordinary commands on a stop. One that detached itself goes on, and all of them do when Codex is killed (run, by the review). `desktop/agents/strays.cjs` starts an agent in its own process group with a mark, ends what is known to be its own, and gives the names of what goes on. macOS hides the mark of Apple's own programs, so one of those that detaches at once is told of by where it works, and isn't ended. If it works somewhere else as well, it isn't found. The host uses this from slice 5.
+- A project may set its model, its servers and its hooks. With any other setting nothing starts, and the reason names it. A project that sets something harmless is held back too, until it is on that list.
+- The permissions have new names at each start.
+- Codex has to give back exactly the permissions it was started with before a session begins.
+
+**What a card says.** Everything that Allow gives: the command, its folder, what comes with it, and a lasting rule in full. A request with any part Marlotte doesn't know is told no, and the person gets a line about it. So is a request to type into a program that is running, as its card would look like a command. So is one for the Engine's folder, or a folder that it is in. One that comes outside a turn gets no card, and a number used twice is refused.
+
+**What is left running.** Codex ends its ordinary commands on a stop. One that detached itself goes on, and all of them do when Codex is killed (run, by the review). `desktop/agents/strays.cjs` starts an agent in its own process group with a mark, ends what is known to be its own, and gives the names of what goes on. macOS hides the mark of Apple's own programs, so one of those that detaches at once is told of by where it works, and isn't ended. If it works somewhere else as well, it isn't found. What the person starts through something the agent left, such as a shared terminal, isn't ended, and nor is what it runs in. The host uses this from slice 5.
 
 ## 2. The boundary
 
@@ -119,7 +126,7 @@ The host starts the program, as it does now, behind the pipe that holds it until
 
 | | |
 |---|---|
-| `open()` | Starts or resumes. Gives the session, its folder and what it `can` do, or why not: `signed-out`, `billed-apart`, `sent-elsewhere`, `still-running`, `gone`, `too-old`, `didnt-start`, `asks-first` |
+| `open()` | Starts or resumes. Gives the session, its folder and what it `can` do, or why not: `signed-out`, `billed-apart`, `project-settings`, `still-running`, `gone`, `too-old`, `didnt-start`, `asks-first` |
 | `send({id, text, pictures})` | Starts a turn or joins the one under way. The id is Marlotte's. `ok`, `unsure`, or `refused` when nothing was given: also `stopping` and `waiting`, when a turn is being stopped or may be under way |
 | `stop()` | Ends the turn and keeps the session |
 | `answer(ask, reply)` | Allow, always, no with a reason, or answers |
@@ -216,10 +223,8 @@ A proposal for its own piece of work, for both agents. Nothing here is built.
 ## 6. Not proven
 
 - Anything with a signed-in account: a real reply, limits, credits, an expired sign-in as Codex words it.
-- Whether a project's own Codex settings can send the sign-in elsewhere once the project is trusted. Marlotte names the maker itself, and refuses if Codex answers with another.
 - Commands under Codex's sandbox inside a turn, and committing from a copy there. The sandbox was tried by itself.
 - How often a real account leaves credits out of its reports, and which other limits it has. Marlotte takes both the careful way, so it could refuse or stop a turn it needn't.
-- Whether allowing a wide folder on a card could open the Engine's folder inside it. Marlotte refuses a request that names that folder. For a wider one it relies on Codex keeping the refusal, which wasn't tried.
 - Which commands Codex asks to type into, and so how often that is told no.
 - The dynamic tools and the questions outside plan mode are marked experimental and may change with an update. Marlotte checks at the start, and says so if they aren't there.
 - A resumed Codex thread keeps the tools it was started with. After an update that adds one, that conversation doesn't have it until a new session.
