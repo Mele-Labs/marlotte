@@ -1308,7 +1308,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   box-shadow: var(--desk-shadow); overflow-wrap: anywhere; pointer-events: none;
 }
 /* Every panel that floats over the window: flat, a raised fill, a thin edge and the large corner. Set here alone. */
-.development :where([role=menu], [data-own-menu], dialog[data-module-menu], [data-sub-menu], dialog[data-panel], [data-palette], [data-page-library], [data-format-bar], [data-block-menu], [data-note-pop], [data-note-write], [data-note-bar], [data-page-told]) { background: var(--elevated); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); box-shadow: none; }
+.development :where([role=menu], [data-own-menu], dialog[data-module-menu], [data-sub-menu], dialog[data-panel], [data-notices-panel], [data-palette], [data-page-library], [data-format-bar], [data-block-menu], [data-note-pop], [data-note-write], [data-note-bar], [data-page-told]) { background: var(--elevated); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); box-shadow: none; }
 .development [role=menu] {
   position: fixed;
   top: var(--desk-path);
@@ -1579,9 +1579,9 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
   .development main { --desk-pad: 4vw; }
 }
 @media (max-width: 40em) {
-  .development .ship { flex: none; max-width: 64%; min-width: 0; gap: var(--talk-space-4); }
+  .development header > .ship { flex: 0 1 auto; max-width: 64%; min-width: 0; gap: var(--talk-space-4); }
   .development header { gap: .25em; flex-wrap: nowrap; }
-  .development .current { min-width: 0; }
+  .development header .current { flex-shrink: 999; }
 }
 /* Keep the user's type scale. Let the work area scroll as a last resort
    when a long title, a hold or enlarged controls need more space. */
@@ -2141,7 +2141,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 }
 @keyframes opening-turn { to { rotate: 1turn; } }
 .development nav [role=treeitem][aria-current] { background: var(--selection); color: var(--ink); font-weight: 600; }
-.development nav [role=treeitem]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--pref-ring)); }
+.development :is(nav [role=treeitem], [data-notices-panel] button):focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--pref-ring)); }
 .development nav [role=treeitem][aria-expanded] { display: block; padding: 0; }
 /* A row with rows inside it is marked and focused on its own line, never over its children. */
 .development nav [role=treeitem][aria-expanded][aria-current] { background: none; }
@@ -2161,7 +2161,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development nav [data-rail-label] { margin: var(--talk-space-16) 0 var(--talk-space-4); padding-inline: var(--talk-space-10); color: var(--ink-2); font: var(--desk-label); }
 .development nav [data-diamond] { display: contents; }
 .development nav [data-diamond] svg { color: var(--attention); }
-.development nav .visually-hidden, .development header .visually-hidden { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.development nav .visually-hidden, .development header .visually-hidden, .development > [data-notices-said] { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* ⌘⇧D with no Voyage ever opened: one short line under the top row, where the owner is. */
 .development [data-shortcut-said] {
   position: fixed; top: calc(var(--desk-path) + var(--talk-space-8)); left: 50%; translate: -50% 0; z-index: 9; margin: 0;
@@ -2778,7 +2778,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development nav :is([data-row], button[data-voyage-row]):has([data-rail-work]) { row-gap: 0; padding-block: var(--talk-space-6); }
 .development nav [data-rail-work] { grid-column: 2 / -1; font: var(--desk-label); color: var(--ink-2); overflow-wrap: anywhere; }
 .development [data-home-brief] section > h2:has([data-count]) { display: flex; align-items: center; gap: var(--talk-space-8); font: var(--desk-label); font-weight: 600; margin-bottom: var(--talk-space-10); }
-.development [data-home-brief] [data-count] { display: inline-grid; place-content: center; min-width: var(--talk-space-24); height: var(--talk-space-24); padding-inline: var(--talk-space-6); border-radius: var(--talk-space-12); background: var(--elevated); border: var(--talk-rule) solid var(--divider); color: var(--ink-2); }
+.development :is([data-home-brief], [data-notices-panel]) [data-count] { display: inline-grid; place-content: center; min-width: var(--talk-space-24); height: var(--talk-space-24); padding-inline: var(--talk-space-6); border-radius: var(--talk-space-12); background: var(--elevated); border: var(--talk-rule) solid var(--divider); color: var(--ink-2); }
 .development [data-home-needs] ul { border: var(--talk-rule) solid var(--divider); border-radius: var(--r-md); background: var(--elevated); }
 .development [data-home-needs] li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--talk-space-12); align-items: center; padding: var(--talk-space-12) var(--talk-space-16); }
 .development [data-home-needs] li + li { border-top: var(--talk-rule) solid var(--divider); }
@@ -4034,8 +4034,8 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-voyage-views][data-cut~=start]::before, .development [data-voyage-views][data-cut~=end]::after { content: ''; position: sticky; z-index: 1; flex: none; width: var(--talk-space-24); margin-inline: 0 calc(-1 * (var(--talk-space-24) + var(--talk-space-4))); inset-inline: 0 auto; background: linear-gradient(to right, var(--canvas), transparent); pointer-events: none; }
 .development [data-voyage-views][data-cut~=end]::after { margin-inline: calc(-1 * (var(--talk-space-24) + var(--talk-space-4))) 0; inset-inline: auto 0; background: linear-gradient(to left, var(--canvas), transparent); }
 .development [data-voyage-views] [aria-current]::after { content: ''; position: absolute; inset: auto var(--talk-space-8) 0; height: var(--talk-space-2); border-radius: var(--talk-space-2) var(--talk-space-2) 0 0; background: var(--primary); }
-@media (max-width: 47.99em) { .development [data-voyage-views] button { height: var(--desk-target); } .development .journey [data-voyage-head] h1 { font-size: 1.6em; }
-  /* A long name takes two lines. The Overview has all of it. */
+@media (max-width: 47.99em) { .development [data-voyage-views] button { height: var(--desk-target); } .development [data-voyage-head] { flex-wrap: wrap; } .development .journey [data-voyage-head] h1 { flex: 1 1 auto; font-size: 1.6em; }
+  /* A long name has the row to itself, and takes two lines. The Overview has all of it. */
   .development .journey[data-view] [data-voyage-head] h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } }
 .development [data-pick] { position: relative; display: grid; }
 .development [data-pick] select { appearance: none; padding-inline-end: var(--talk-space-24); }
@@ -4120,7 +4120,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-lamp][data-lamp=wait] [data-halo] { scale: 1.75; }
 .development [data-lamp][data-lamp=done] [data-halo] { opacity: .6; }
 .development [data-lamp] [data-lantern] { transform-origin: 50% 9%; }
-.development [data-crew-rail][data-status=idle] [data-lamp] > :not([data-finished]) { display: none; }
+.development [data-crew-rail][data-status=idle] [data-lamp]:not([data-lamp=wait]) > :not([data-finished]) { display: none; }
 .development [data-lamp] [data-finished] > * { position: absolute; inset: 0; }
 .development [data-lamp] [data-finished] { background: radial-gradient(closest-side, var(--canvas) 70%, transparent); }
 .development [data-lamp][data-lamp=review] [data-lantern] { font-size: .84em; translate: -.18em .06em; }

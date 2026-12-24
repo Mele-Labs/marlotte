@@ -7,7 +7,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { closer } = require('../closing.cjs')
 
-function app({ windows = ['a'], busy = [], ready = () => true, voyage } = {}) {
+function app({ windows = ['a'], busy = [], ready = () => true, voyage, told } = {}) {
   const log = []
   const views = new Set()
   const crew = {
@@ -32,7 +32,7 @@ function app({ windows = ['a'], busy = [], ready = () => true, voyage } = {}) {
     return v
   })
   const a = { exit: (code) => log.push(`exit ${code}`) }
-  const c = closer({ app: a, views, windowOf: (v) => views.has(v) ? v.window : null, crew, voyage: voyage?.(log), chat: { close: async () => log.push('chat.close') } })
+  const c = closer({ app: a, views, windowOf: (v) => views.has(v) ? v.window : null, crew, attention: told && { close: () => log.push('attention.close') }, voyage: voyage?.(log), chat: { close: async () => log.push('chat.close') } })
   return { c, log, views, crew, made }
 }
 
@@ -43,6 +43,22 @@ test('a page that says it is ready after its window closed is ignored', async ()
   assert.equal(await c.close([...made], true), true)
   c.shown(made[0], (win) => win.destroy())
   assert.deepEqual(log, ['prepare a', 'crew.close', 'destroy a', 'chat.close', 'exit 0'])
+})
+
+test('what the Mac was told is taken down before the crew stops, and only when the app goes', async () => {
+  const one = app({ told: true })
+  assert.equal(await one.c.close([...one.made], true), true)
+  assert.deepEqual(one.log, ['prepare a', 'attention.close', 'crew.close', 'destroy a', 'chat.close', 'exit 0'])
+  const two = app({ windows: ['a', 'b'], told: true })
+  await two.c.close([two.made[0]], false)
+  assert.deepEqual(two.log, ['prepare a', 'destroy a'])
+  const kept = app({ told: true, ready: () => false })
+  assert.equal(await kept.c.close([...kept.made], true), false)
+  assert.deepEqual(kept.log, ['prepare a'])
+  const stuck = app({ told: true })
+  stuck.crew.close = async () => { throw new Error('stuck') }
+  await stuck.c.close([...stuck.made], true)
+  assert.deepEqual(stuck.log, ['prepare a', 'attention.close', 'exit 1'])
 })
 
 test('closing one window of several leaves the crew running and asks nothing', async () => {

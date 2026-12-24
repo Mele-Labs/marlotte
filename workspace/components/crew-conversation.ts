@@ -73,7 +73,7 @@ export type CrewRole = {
   on?: On
   // Its place in the order the Ship's roles were registered.
   seat?: number
-  name: string; title: string; since?: string; status: string; notice?: string; composer?: string; local?: boolean; generation?: number
+  name: string; title: string; since?: string; status: string; /* why it stopped, with the owner still waiting to hear from it */ halted?: string; notice?: string; composer?: string; local?: boolean; generation?: number
   busy?: boolean; running?: boolean; holding?: string; interruptedAt?: string; resumable?: boolean; resumeBlocked?: boolean; hosted?: boolean; unavailable?: boolean; providerBlocked?: boolean; recoveryChecked?: boolean
   earlier?: boolean; reviews?: CrewReviews
   measures?: { turns: number; failed: number; interrupted: number; permissions: number; incomplete: boolean
@@ -212,8 +212,8 @@ export function seated({ roles }: CrewView): boolean {
 // Someone with nothing to say is only a name.
 // Nothing is said of one who is idle. Its lantern only shows the tick when a turn has just ended.
 export function crewRailRow(role: CrewRole): string {
-  const words = inboxLabel(role) ?? heldSession(role) ?? (role.status === 'idle' || role.status === 'nobody' ? '' : crewGlyph(role.status).words)
-  return face(role, 'rail') + `<span>${e(role.title)}</span>` + (words ? roleMark(role)
+  const words = inboxLabel(role) ?? role.halted ?? heldSession(role) ?? (role.status === 'idle' || role.status === 'nobody' ? '' : crewGlyph(role.status).words)
+  return face(role, 'rail') + `<span>${e(role.title)}</span>` + (words ? (role.halted ? mark('waiting') : roleMark(role))
     + `<small data-rail-work><span class="visually-hidden">, </span>${e(words)}</small>` : role.status === 'idle' ? roleMark(role) : '')
 }
 // The roster is empty. The host can't say whether this build has no crew or none has started.
@@ -630,7 +630,7 @@ export function crewStanding(r: CrewRole | undefined, known: boolean): [Standing
   return ['Elsewhere', 'Outside Marlotte' + (typeof a === 'object' && a.harness ? ', in ' + a.harness : '')]
 }
 const present = (r: CrewRole, before = '', after = '') => `<button type="button" id="home-crew-${e(r.name)}" data-home-role="${e(r.name)}">${before}`
-  + `<strong>${r.name === firstMate && r.status === 'nobody' && !r.providerBlocked && !r.messagingOnly ? 'Open ' : ''}${e(r.title)}</strong>${after && r.status === 'idle' && !working(r) && !heldSession(r) ? after : `<span data-home-state>${roleMark(r)}<span>${e(inboxLabel(r) ?? heldSession(r) ?? activity(r) ?? (r.status === 'idle' ? 'Available' : r.status === 'nobody' ? 'Unstaffed' : crewGlyph(r.status).words))}</span></span>`}</button>`
+  + `<strong>${r.name === firstMate && r.status === 'nobody' && !r.providerBlocked && !r.messagingOnly ? 'Open ' : ''}${e(r.title)}</strong>${after && !r.halted && r.status === 'idle' && !working(r) && !heldSession(r) ? after : `<span data-home-state>${r.halted ? mark('waiting') : roleMark(r)}<span>${e(inboxLabel(r) ?? r.halted ?? heldSession(r) ?? activity(r) ?? (r.status === 'idle' ? 'Available' : r.status === 'nobody' ? 'Unstaffed' : crewGlyph(r.status).words))}</span></span>`}</button>`
 // `open` is whether the conversation is open under it, when it opens there.
 export function crewHomeMate(view: CrewView, open?: boolean): string {
   const mate = view.roles.find(r => r.name === firstMate)
