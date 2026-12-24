@@ -51,7 +51,7 @@ pub(crate) fn record(layout: &Layout, build: &str, pid: u32) -> Result<(), Updat
 
 /// The lock on the store at `live`, after stopping the Engine that this Marlotte started, if that has it. An error, with
 /// the data as it was, when it does not stop or when another program has it.
-pub(crate) fn lock(layout: &Layout, live: &Path) -> Result<std::fs::File, UpdateError> {
+pub(crate) fn lock(layout: &Layout, live: &Path) -> Result<store::Lock, UpdateError> {
     let busy = match store::lock(live) {
         Ok(lock) => return Ok(lock),
         Err(busy) => busy,

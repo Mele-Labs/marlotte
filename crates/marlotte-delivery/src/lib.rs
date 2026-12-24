@@ -729,14 +729,14 @@ impl Updater {
         Ok(previous)
     }
 
-    fn exchange_data(&self, copy: &Path, from: &Path, lock: fs::File) -> Result<(), UpdateError> {
+    fn exchange_data(&self, copy: &Path, from: &Path, lock: store::Lock) -> Result<(), UpdateError> {
         let copy = Copy { store: copy, from, label: &self.running, then: None };
         Ok(exchange::prepare(&self.layout, lock, copy, SystemTime::now())?.swap()?)
     }
 
     /// Stops the Engine and runs `then` with its lock, if the data is still in the state that was `agreed` to. If it is not,
     /// the error is what to `ask` now. When any of it fails, the Engine is started again.
-    fn with_engine_stopped(&self, engine: &dyn Engine, agreed: &str, ask: &dyn Fn() -> Result<Since, UpdateError>, then: impl FnOnce(fs::File) -> Result<(), UpdateError>) -> Result<(), UpdateError> {
+    fn with_engine_stopped(&self, engine: &dyn Engine, agreed: &str, ask: &dyn Fn() -> Result<Since, UpdateError>, then: impl FnOnce(store::Lock) -> Result<(), UpdateError>) -> Result<(), UpdateError> {
         let live = self.live();
         let unchanged = || match store::state(&live)? {
             now if now == older::live_state(agreed) => Ok(()),
