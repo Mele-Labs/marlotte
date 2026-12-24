@@ -365,22 +365,17 @@ Local `main` is the branch in this Mac's repository. Every worktree shares it, s
 
 1. Merge local `main` into your branch and resolve conflicts there. Keep both sides' landed work.
 2. Run the local checks for what changed, on the merged result. Record a failure that `main` already has; never hide it.
-3. Commit, then run `git push . HEAD:main` in your worktree. The `.` means this repository, so nothing leaves the Mac. Git refuses if `main` moved meanwhile; go back to step 1. Never force it.
-4. First mate tells the running agents, who merge `main` at their next safe point.
+3. Commit, then run `scripts/check-limits --at HEAD --base main`. Land only when it exits 0.
+4. Run `git push . HEAD:main` in your worktree. The `.` means this repository, so nothing leaves the Mac. Git refuses if `main` moved meanwhile; go back to step 1. Never force it.
+5. First mate tells the running agents, who merge `main` at their next safe point.
 
-Step 3 also runs `scripts/hooks/pre-push`, which stops the landing if the commit breaks [limits.json](../limits.json). Each Mac needs this once, for all its worktrees:
+`scripts/check-limits` in step 3 holds files and functions to [limits.json](../limits.json). It takes a few seconds and names each file or function, the limit and what to do. Nothing makes anyone run it, so a landing that skips the step is caught only by CI, when `main` is next published.
 
-```bash
-git config core.hooksPath scripts/hooks
-```
+- It needs Lizard at the version in `scripts/lizard.txt`: `uv tool install "$(cat scripts/lizard.txt)"`. Without it, or with another version, the check exits 2 and says "could not check". That is never a pass, so don't land on it.
+- After making something smaller, run it with `--record` and commit the lower cap. Leave the caps of files you didn't touch alone while open branches still need the room.
+- When two finished branches each grew the same file, their sum can pass its cap. First mate, while landing the second, runs `scripts/check-limits --raise "why" FILE...` and commits the result. It raises the caps to exactly today's sizes, only in files already in `main`, and keeps the reason in `limits.json`. The landing run and CI print each raise as `RAISED`. Nobody else raises a cap.
 
-```bash
-uv tool install lizard==1.26.2
-```
-
-Run `scripts/check-limits` yourself before that. It takes a few seconds and names each file or function, the limit and what to do. After making something smaller, run it with `--record` and commit the lower cap. Don't lower caps while `limits.json` still leaves room for branches that haven't landed. Without the first command, or with `git push --no-verify`, only CI holds the limits. The check never raises a cap. A reason to raise one is the owner's to accept.
-
-Don't check `main` out in a worktree, because Git would then refuse step 3. To undo a landed change, revert it with a new commit. Landing installs nothing and touches no Engine home. The remote copy on GitHub can be behind, so compare with local `main`.
+Don't check `main` out in a worktree, because Git would then refuse step 4. To undo a landed change, revert it with a new commit. Landing installs nothing and touches no Engine home. The remote copy on GitHub can be behind, so compare with local `main`.
 
 ## Several worktrees and agents at once
 

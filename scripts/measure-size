@@ -6,13 +6,14 @@
 
 Files are read in any language. Functions are found by Lizard (https://github.com/terryyin/lizard, MIT), which reads
 about 25 languages, Rust, TypeScript, JavaScript and Python among them. A script with no extension is
-read by the language its first line names. On this repository on 24 Dec 2026, 227 of 228 functions over 100
-lines matched exact parsers. The other, in crates/marlotte-engine/tests/engine.rs, is missed.
-Lizard skips a file it can't read without saying so.
+read by the language its first line names. Lizard skips a file it can't read without saying so.
 
-Needs Lizard at the version below, since another version can count differently:
+On this repository on 24 Dec 2026 it gave 227 of the 228 functions over 100 lines the same length as exact
+parsers did. It misses catalogue_lists_every_operation_with_schemas in crates/marlotte-engine/tests/engine.rs.
 
-    uv tool install lizard==1.26.2
+Needs Lizard at the version in scripts/lizard.txt, since another can count differently. Without it this fails.
+
+    uv tool install "$(cat scripts/lizard.txt)"
 """
 import csv
 import json
@@ -24,7 +25,7 @@ import subprocess
 import sys
 import tempfile
 
-VERSION = "1.26.2"
+NEEDS = pathlib.Path(__file__).with_name("lizard.txt")
 SCRIPTS = {"python": ".py", "node": ".js", "ruby": ".rb", "perl": ".pl", "lua": ".lua", "php": ".php"}
 
 
@@ -42,13 +43,14 @@ def files():
 
 
 def program():
-    install = f"Install it with: uv tool install lizard=={VERSION}"
+    needs = NEEDS.read_text().strip()
+    install = f"Install it with: uv tool install {needs}"
     found = os.environ.get("LIZARD") or shutil.which("lizard") or shutil.which("lizard", path=os.path.expanduser("~/.local/bin"))
     if not found:
         sys.exit(f"Lizard is not installed. {install}")
     version = subprocess.run([found, "--version"], capture_output=True, text=True).stdout.strip()
-    if version != VERSION:
-        sys.exit(f"Lizard is {version or 'broken'}, and this needs {VERSION}. {install}")
+    if f"lizard=={version}" != needs:
+        sys.exit(f"Lizard is {version or 'broken'}, and this needs {needs}. {install}")
     return found
 
 

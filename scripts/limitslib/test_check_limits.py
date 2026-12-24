@@ -192,22 +192,43 @@ class Limits(unittest.TestCase):
         self.assert_broken("a.txt", args=("--at", "HEAD"))
         self.assertEqual(self.git("status", "--porcelain"), "D a.txt")
 
-    def test_the_hook_stops_a_push_to_main_and_no_other(self):
-        self.limits()
-        (self.root / "scripts").symlink_to(SCRIPTS)
-        self.git("config", "core.hooksPath", "scripts/hooks")
+    # Two finished branches that grew one file
+
+    def test_a_raise_is_exact_on_record_and_shown(self):
+        self.write("a.py", function("old", 15) + "y = 1\n" * 15)
+        self.write("b.txt", "x\n" * 18)
+        self.limits({"a.py": {"": [30]}}, {"a.py": {"old": [15]}})
         self.land()
-        self.write("a.txt", "x\n" * 21)
+        self.write("a.py", function("old", 17) + "y = 1\n" * 16)
+        self.write("b.txt", "x\n" * 22)
+        self.assert_broken("a.py", "b.txt")
+        self.assertEqual(self.run_check("--raise", "", "a.py")[0], 2)
+        code, out = self.run_check("--raise", "both grew it", "a.py")
+        self.assertEqual(code, 1, out)  # b.txt was not named
+        self.assertNotIn("a.py  [", out)
+        out = self.run_check("--raise", "both grew it", "b.txt")[1]
+        for line in ("RAISED  a.py, file-lines: 30 to 33. both grew it", "RAISED  a.py old, function-lines: 15 to 17.", "RAISED  b.txt, file-lines: 20 to 22."):
+            self.assertIn(line, out)
         self.git("add", "-A")
-        self.git("commit", "-qm", "long")
-        with self.assertRaises(subprocess.CalledProcessError) as stopped:
-            self.git("push", ".", "HEAD:main")
-        self.assertIn("a.txt  [file-lines]", stopped.exception.stderr)
-        self.git("push", ".", "HEAD:elsewhere")
-        self.write("a.txt", "x\n" * 20)
-        self.git("commit", "-qam", "shorter")
-        self.git("push", ".", "HEAD:main")
-        self.assertEqual(self.git("rev-parse", "main"), self.git("rev-parse", "HEAD"))
+        self.git("commit", "-qm", "sum")
+        self.assertIn("RAISED", self.assert_holds("--at", "HEAD", "--base", "main"))
+        self.git("push", "-q", ".", "HEAD:main")
+        self.assertNotIn("RAISED", self.assert_holds())
+        self.write("b.txt", "x\n" * 23)
+        self.assert_broken("b.txt", "may not pass 22")
+
+    def test_a_raise_does_not_cover_a_new_file_or_more_than_is_there(self):
+        self.write("a.txt", "x\n" * 30)
+        self.limits({"a.txt": {"": [30]}})
+        self.land()
+        self.write("new.txt", "x\n" * 30)
+        self.assertEqual(self.run_check("--raise", "why", "new.txt")[0], 2)
+        entry = {"rule": "file-lines", "name": "", "from": 30, "to": 40, "why": "room"}
+        self.write("a.txt", "x\n" * 35)
+        self.limits({"a.txt": {"": [40]}}, raised=[{**entry, "file": "a.txt"}])
+        self.assert_broken("The cap of 40 for a.txt is new or higher")
+        self.limits({"a.txt": {"": [30]}, "new.txt": {"": [30]}}, raised=[{**entry, "file": "new.txt", "to": 30}])
+        self.assert_broken("The cap of 30 for new.txt is new or higher")
 
     # When it can't check, it never says that it holds
 
