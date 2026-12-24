@@ -290,8 +290,8 @@ function run({ command, folder, env, shell }, o) {
   return {
     get output() { return this.kept.output },
     get kept() { return begun ? seen.kept() : { output: '' } },
-    get asks() { return asks },
-    get sure() { return sure },
+    get went() { return went },
+    get asks() { return asks }, get sure() { return sure },
     // What is typed goes to it and nowhere else, one after another. `shown` is how the page was asking: if the
     // terminal no longer asks that way it goes nowhere, since a hidden answer would now be printed.
     type(text, key, shown = asks) {
