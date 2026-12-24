@@ -4,6 +4,7 @@ import { fold } from './fold'
 import { emptyPlace, voyageArt, voyageThumb } from './life'
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { talkActions, talkCollapsed, talkState, type Subject, type Talk } from './discussion'
+import { folds, quoted } from './quoted'
 import { askedQuiz, quizLine, quizNeed, quizNeedHTML, quizNeedName, quizOpen, quizWaits, type Asking, type Quiz, type QuizNeed } from './quiz'
 import { person, providers } from './person'
 import { approvalHTML, planAsks, planSettled, planWaits, type ApprovalPlace } from './plan-approval'
@@ -995,14 +996,7 @@ function outcome(p: Sitting, key: string, quote = true, since = '', again = fals
     ${quote && over?.more ? over.more : ''}${quote && p.kind === 'decision' && p.state === 'stale' ? unsent : ''}${quote ? quoted((p.state !== 'recorded' ? '' : accept ? 'Accepted: ' : back ? 'Sent back: ' : '') + said, p.said, key) : ''}`
 }
 
-// The owner's words as recorded. A long answer shows its first lines, the rest one press away.
-const LONG = 280
-const folds = (said: string) => said.length > LONG || said.split('\n').length > 3
 const unsent = '<p data-said-label>Your words, not recorded</p>'
-function quoted(html: string, said: string, key: string): string {
-  if (!folds(said)) return `<p data-said>${html}</p>`
-  return `<details data-said data-evidence="said-${e(key)}"><summary><span>${html}</span><span data-more>Show all</span><span data-less>Show less</span></summary></details>`
-}
 
 // A decision's texts name something on their first line and say more about it on the rest, as
 // desktop/decision-text.cjs writes them. Most have the one line.

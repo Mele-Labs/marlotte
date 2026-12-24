@@ -136,13 +136,13 @@ async function failed({ check, text, quiz, name, at, width, using, first }) {
   const about = s => text(s.box.first()), line = s => text(s.box.locator('[id$=quiz-said]')), on = s => text(s.box.locator('[id$=quiz-title]')), kept = s => s.box.locator('[data-quiz-unsaved]')
   const typedAt = s => Object.values(s.kept()).filter(x => typeof x === 'string' && x.trim())
   // A change to an answer given before, with a later question open.
-  const change = async (s, page) => {
-    s.slow(0); await press(page); await s.said(quiz[2].question); await page.waitForTimeout(200)
+  const change = async (s, page, long) => {
+    s.slow(0); if (long) { await s.field.fill(long); await page.waitForTimeout(700) } await press(page); await s.said(quiz[2].question); await page.waitForTimeout(200)
     await s.box.locator('[data-quiz-back]').click(); await s.said(quiz[1].question); await s.box.locator('input').nth(1).check(); await page.waitForTimeout(700)
     s.refuse(true); const done = s.hold(); await press(page); await s.said(quiz[2].question)
     return done
   }
-  const row = `Your change wasn’t saved: “${quiz[1].question}” Your earlier answer still stands.`
+  const row = `Your change wasn’t saved: “${quiz[1].question}” “${quiz[1].choices[0].choice}” still stands. The change that wasn’t saved: ${quiz[1].choices[1].choice}`
   await using(1, async (s, page) => {
     const done = await change(s, page); await page.keyboard.type('again'); await page.waitForTimeout(500); await s.show()
     check(`${name}: a change on its way isn’t called unsent`, !/hadn’t sent/.test(await about(s)) && await line(s) === 'Saving your last answer…', await about(s))
@@ -152,7 +152,7 @@ async function failed({ check, text, quiz, name, at, width, using, first }) {
     await s.shot(`write-on-${at}-${width}-change`)
     check(`${name}: with the way back in sight, clear of the buttons`, await kept(s).evaluate(b => { const r = b.getBoundingClientRect(); return [r.top + 3, r.bottom - 3].every(y => document.elementFromPoint(r.left + r.width / 2, y) === b) }) && await s.field.evaluate(x => x.getBoundingClientRect().top > 60))
     await kept(s).click()
-    check(`${name}: there, the change is as they made it`, await on(s) === quiz[1].question && await s.box.locator('input').nth(1).isChecked() && await line(s) === 'Your change wasn’t saved. Your earlier answer still stands.', await about(s))
+    check(`${name}: there, the change is as they made it`, await on(s) === quiz[1].question && await s.box.locator('input').nth(1).isChecked() && await line(s) === `Your change wasn’t saved. “${quiz[1].choices[0].choice}” still stands.`, await about(s))
     await s.shot(`write-on-${at}-${width}-change-back`)
     s.refuse(false); s.slow(0); await page.waitForTimeout(700); await press(page); await s.said(quiz[2].question); await page.waitForTimeout(300)
     check(`${name}: sent again, it is recorded, and they are where they were`, s.given().at(-1) === quiz[1].choices[1].choice && await s.value() === 'again' && !await kept(s).count() && !/hadn’t sent/.test(await about(s)), [s.given(), await about(s)])
@@ -163,6 +163,23 @@ async function failed({ check, text, quiz, name, at, width, using, first }) {
     check(`${name}: with the rest answered it goes to that change, and isn’t done`, !/That’s settled|Your answers/.test(await about(s)) && await s.box.locator('[data-quiz-cancel]').count() === 1, await about(s))
     await s.box.locator('[data-quiz-cancel]').click(); await s.said('That’s settled')
     check(`${name}: given up, what was there before stands`, (await about(s)).includes(quiz[1].choices[0].choice) && !await kept(s).count() && s.given().length === 3, [s.given(), await about(s)])
+  })
+  // What stands is long: cut like any long answer, the rest one press away, in the row and on the question itself.
+  await using(1, async (s, page) => {
+    const long = 'Only to those who asked for one, and never at night. '.repeat(12).trim(); (await change(s, page, long))(); await page.waitForTimeout(400)
+    const cut = async where => {
+      const words = s.box.locator(where + ' > [data-said] summary > span').first(), clipped = () => words.evaluate(x => x.scrollHeight > x.clientHeight + 2), was = await clipped()
+      await words.click(); const whole = !await clipped() && (await text(words)).includes(long); await s.shot(`write-on-${at}-${width}-long-${where.includes('foot') ? 'back' : 'change'}`)
+      // Left open, it would be open on the question too.
+      await words.click()
+      return [was, whole, (await about(s)).includes('Your earlier answer still stands:')]
+    }
+    const row = await cut('[data-kept-words]')
+    check(`${name}: a long one that stands is cut, with all of it one press away`, row.every(Boolean), row)
+    await kept(s).click(); await page.waitForTimeout(700); const there = await cut('[data-quiz-foot]')
+    check(`${name}: and so it is on the question`, there.every(Boolean), there)
+    await s.box.locator('input').nth(2).check()
+    check(`${name}: changed again, that is no longer said`, !await s.box.locator('[data-said]').count() && await line(s) === '', await about(s))
   })
   // The first one wasn't saved. They answer the second, and type straight on.
   await using(0, async (s, page) => {
