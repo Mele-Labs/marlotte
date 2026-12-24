@@ -165,6 +165,8 @@ function open(binding, { read, changed }) {
   // owner's name can be told from what was pressed in this app. It is kept beside the crew's conversations, which every
   // build of the app reads, as a press made in one can go to First mate from the next. Lines are only added, so two
   // builds open at once lose none. One that couldn't be written costs only their press on Send.
+  // This tells apart, it does not protect. A program running as the owner can add a line here and have its own words
+  // count as theirs, as one that can read the owner's credential can record in their name.
   const proofs = join(binding.crew?.hostDir ?? binding.state, 'presses-v1.jsonl'), pressed = new Set()
   const proof = (key, body) => JSON.stringify([key, wordsOf(body)])
   const prove = a => {
@@ -201,6 +203,21 @@ function open(binding, { read, changed }) {
         ...(a.input?.kind === 'return' ? { handback: a.input.body.handback } : {}) }))
   } catch (e) { if (e.code !== 'ENOENT') throw e }
   for (const a of actions) if (a.state === 'sending') cut.add(a)
+  // An answer that never reached the journal from another build of the app, which kept it in a slot of its own. It is
+  // shown here as not recorded and never goes by itself. It keeps its key, so it is looked up, and the same words
+  // sent again are recorded once. That build's own file is left as it is.
+  if (binding.crew) {
+    const left = []
+    for (const slot of fs.readdirSync(binding.crew.hostDir).filter(x => /^sitting-[a-zA-Z0-9]{6}$/.test(x))) {
+      const other = join(binding.crew.hostDir, slot, 'pending.json')
+      if (other !== file) try {
+        const { version, actions: theirs } = records.readJson(other)
+        for (const a of version === 1 ? theirs : []) if (a.input?.kind === 'decision' && !['recorded', 'stale'].includes(a.state) && id(a.key) && id(a.target)) left.push({ ...a, input: permitted(a.input) })
+      } catch { /* that slot has none, or none that can be read */ }
+    }
+    for (const a of left.sort((a, b) => a.at < b.at ? 1 : -1)) if (!actions.some(x => x.target === a.target || x.key === a.key))
+      actions.push({ ...a, state: 'refused', reason: 'interrupted', tried: true, final: undefined })
+  }
   save(actions)
   // Held by a build that kept no proof, they were still pressed here.
   for (const a of actions) prove(a)

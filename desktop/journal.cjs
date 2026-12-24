@@ -16,6 +16,7 @@ const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const { planOf } = require('./sitting.cjs')
 const { planPage } = require('./ship-search.cjs')
+const { asks, work } = require('./plan-approval.cjs')
 const decision = require('./decision-text.cjs')
 const hold = require('./plan-hold.cjs')
 
@@ -294,7 +295,9 @@ function fold(voyage, brief, journal, check) {
       const b = x.body
       need(text(b.question, 4096) && text(b.resolution, 4096) && maybe(b.source, 1024))
       // The plan its question named, as an answer can be recorded just as that plan is replaced.
-      const question = journal.partial ? undefined : byId.get(x.supersedes), about = question && planOf(question, journal.all)
+      const question = journal.partial ? undefined : byId.get(x.supersedes), named = question && planOf(question, journal.all)
+      // A plan recorded again only because a step moved on is the same plan.
+      const about = named && asks(question) && !named.current && !named.missing && planEntry && work(byId.get(named.entry)) === work(planEntry) ? { entry: named.entry, revision: named.revision, current: true } : named
       // Which of the question's options was chosen, and the words beside it, when the question offered any.
       const options = decision.optionsOf(x, y => byId.get(y.supersedes)), { choice, words } = decision.readAnswer(options, b.resolution)
       return { entry: x.id, question: b.question, resolution: b.resolution, ...(options ? { answer: { ...(choice ? { choice } : {}), ...(words ? { words } : {}) } } : {}), said: b.source, ...source(x), ...(x.supersedes ? { asked: x.supersedes } : {}), ...(about ? { plan: about } : {}) }

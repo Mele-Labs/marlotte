@@ -119,11 +119,37 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await show()
   await fm.use('voyage_brief', { voyage, brief: 'Students get a reminder the day before class.' })
   await me.says('Students get a reminder the day before class.', 2000)
-  await fm.use('voyage_step', { voyage, step: 's1', state: 'running' })
+  // The plan it was made with waits for the owner's word, once, however often it is recorded, and nothing starts before that.
+  const approvals = async () => (await entries(voyage)).filter(x => x.kind === 'decision' && x.body.question.split('\n')[0] === 'Approve this plan?')
+  const openApproval = async () => { const all = await approvals(), open = all.filter(x => x.body.status === 'requested' && !all.some(y => y.supersedes === x.id)); assert.ok(open.length < 2, 'one question'); return open[0] }
+  const lastPlan = async () => (await entries(voyage)).findLast(x => x.kind === 'plan')
+  await me.says('Approve this plan?')
+  await fm.refused('voyage_step', { voyage, step: 's1', state: 'running' }, /hasn’t approved/)
+  await fm.refused('voyage_plan', { voyage, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.', status: 'running' }] }, /Use voyage_step|status/)
+  await fm.use('voyage_step', { voyage, step: 's2', state: 'held', why: 'It waits for the first.' })
+  assert.deepEqual((await openApproval()).refs.map(x => x.id), [(await lastPlan()).id], 'asked of the plan as it is')
+  // Told to go ahead in the conversation, it records that in the owner's words.
+  await fm.use('voyage_step', { voyage, step: 's1', state: 'running', go_ahead: 'Just start with the first one.' })
+  assert.equal(await openApproval(), undefined)
+  assert.deepEqual((await approvals()).at(-1).body.source, 'Just start with the first one.')
+  await me.says('First mate recorded that you said to go ahead')
   const planned = await fm.use('voyage_plan', { voyage, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.' }, { title: 'Write the message' }] })
   assert.deepEqual(planned.steps.map(s => [s.id, s.status]), [['s1', 'running'], ['s3', 'waiting']])
-  assert.equal(planned.revision, 3)
+  assert.match(planned.approval, /asked to approve/)
   await me.says('Write the message', 2000)
+  // Only what is new waits. The step already approved carries on, and a word put right asks nothing more.
+  await me.says('Approve these changes?')
+  await fm.refused('voyage_step', { voyage, step: 's3', state: 'running' }, /hasn’t approved/)
+  await fm.use('voyage_step', { voyage, step: 's1', state: 'running' })
+  const asks = async () => (await approvals()).filter(x => x.body.status === 'requested' && !x.supersedes).length, was = await asks()
+  await me.until(`document.querySelector('[data-approve-yes]')?.getClientRects().length`, 'Approve')
+  await me.shot('1b-approve-changes')
+  await me.click('[data-approve-yes]')
+  await me.says('You approved this plan.')
+  assert.equal((await approvals()).at(-1).caller, 'person:owner')
+  await fm.use('voyage_plan', { voyage, approve: false, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.' }, { id: 's3', title: 'Write the message.' }] })
+  await fm.use('voyage_plan', { voyage, approve: false, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.' }, { id: 's3', title: 'Write the message' }] })
+  assert.deepEqual([await asks(), await openApproval()], [was, undefined])
 
   // The quiz: asked by First mate as decisions that wait on the owner, answered by the owner's own presses, read back by First mate.
   await fm.refused('quiz_answers', { voyage }, /asked nothing/)
@@ -134,7 +160,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.deepEqual(await fm.use('quiz_ask', { voyage, questions }), { voyage, asked: [], already_waiting: 3 })
   assert.equal((await fm.use('quiz_answers', { voyage })).done, false)
   // Read as it is, each field starts with what it names.
-  const [who, , when] = (await entries(voyage)).filter(x => x.kind === 'decision')
+  const [who, , when] = (await entries(voyage)).filter(x => x.kind === 'decision' && !x.refs?.length)
   assert.deepEqual([who.body.question, who.body.recommendation, when.body.options], ['Who should get a reminder?\nIt sets how many are sent.',
     'Everyone with a class\nNobody has to remember to ask.', ['The day before\nMost have time to change plans.', 'An hour before\nHarder to forget.']])
   assert.deepEqual((await fm.use('voyage_read', { voyage })).open_questions.map(q => q.question), questions.map(q => q.question))
@@ -156,13 +182,18 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await me.click('[data-quiz-skip]')
   await heading('Your answers')
   assert.ok(!(await entries(voyage)).some(x => x.supersedes === when.id))
-  // The third with the owner's own words beside the choice.
-  await owner('voyage.record', { voyage, kind: 'decision', level: 'recorded', supersedes: when.id, body: { ...when.body, waiting_on: undefined, status: 'resolved',
-    resolution: require('../decision-text.cjs').answer(when.body.options, 'An hour before', 'Not at night') } }, 2)
+  // Then the third after all, with the owner's own words beside the choice.
+  await me.click('[data-quiz-group] button')
+  await heading(questions[2].question)
+  await me.click('[data-quiz-choice]:nth-of-type(2)')
+  await me.evaluate(`document.querySelector('[data-quiz-form] textarea').focus()`)
+  await me.run('type', 'Not at night')
+  await me.click('[data-quiz-answer]')
+  for (const end = Date.now() + 10_000; !(await entries(voyage)).some(x => x.supersedes === when.id);) { assert.ok(Date.now() < end, 'the skipped one answered'); await wait(100) }
   const answers = await fm.use('quiz_answers', { voyage })
   assert.equal(answers.done, true)
   assert.deepEqual(answers.answers.map(a => [a.choice, a.words, a.by]), [['Everyone with a class', undefined, 'person:owner'], ['On the lock screen', undefined, 'person:owner'], ['An hour before', 'Not at night', 'person:owner']])
-  assert.deepEqual((await fm.use('voyage_read', { voyage })).decided.map(d => d.choice), answers.answers.map(a => a.choice))
+  assert.deepEqual((await fm.use('voyage_read', { voyage })).decided.filter(d => d.question !== 'Approve this plan?').map(d => d.choice), answers.answers.map(a => a.choice))
   await me.shot('4-answered')
 
   // A result goes to the owner; a step someone else holds is not First mate's to report.

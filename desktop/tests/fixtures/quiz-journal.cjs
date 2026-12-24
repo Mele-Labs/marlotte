@@ -46,13 +46,22 @@ say(true, { result: { id: entry.id, seq: entry.seq } })
     return { id: 've_' + n, seq: n, key: 'tool-' + n, voyage, kind: 'decision', level: 'recorded', caller: 'agent:first-mate@marlotte',
       body: { ...write(q), status: 'requested', waiting_on: 'owner' } }
   })])
+  // What voyage_plan records, under the same binding (tests/marlotte-tools.cjs runs the tool itself). `over` moves the
+  // waiting question to this plan. Gives the question's entry.
+  let last, open
+  const plan = (voyage, titles, { ask = true, over } = {}) => {
+    const add = x => { const n = entries().length + 1, e = { id: 've_' + n, seq: n, key: 'plan-' + n, voyage, level: 'recorded', caller: 'agent:first-mate@marlotte', ...x }; put([...entries(), e]); return e }
+    last = add({ kind: 'plan', ...(last ? { supersedes: last.id } : {}), body: { revision: (last?.body.revision ?? 0) + 1, steps: titles.map((title, i) => ({ id: 's' + (i + 1), title, status: 'waiting' })) } })
+    if (ask) open = add({ kind: 'decision', ...(over && open ? { supersedes: open.id } : {}), refs: [{ kind: 'url', id: last.id }], body: { question: 'Approve this plan?', options: ['Approve', 'Ask for changes'], status: 'requested', waiting_on: 'owner' } })
+    return open?.id
+  }
   // The Sitting and the quiz over it, joined the way journal.cjs joins them. A record is read back by refresh().
   function start(voyage, changed = () => {}) {
     const binding = { cli, cliHash: createHash('sha256').update(fs.readFileSync(cli)).digest('hex'), home, state }
     let shown
     const refresh = async () => {
       const all = entries(), live = all.filter(x => !all.some(y => y.supersedes === x.id))
-      shown = { all, view: { state: 'ready', voyage: { status: 'open', ...voyage, through: all.length }, steps: [], earlier: [],
+      shown = { all, view: { state: 'ready', voyage: { status: 'open', ...voyage, through: all.length }, steps: live.find(x => x.kind === 'plan')?.body.steps ?? [], ...(live.some(x => x.kind === 'plan') ? { revision: live.find(x => x.kind === 'plan').body.revision } : {}), earlier: [],
         decisions: live.filter(x => x.body.status === 'requested').map(x => ({ entry: x.id, seq: x.seq, by: 'first-mate', question: x.body.question, options: x.body.options ?? [], recommendation: x.body.recommendation, waiting: x.body.waiting_on })),
         decided: live.filter(x => x.body.status === 'resolved').reverse().map(x => ({ entry: x.id, question: x.body.question, resolution: x.body.resolution })) } }
       host.follow()
@@ -64,7 +73,7 @@ say(true, { result: { id: entry.id, seq: entry.seq } })
     const idle = async () => { await sitting.idle(); await refresh(); await new Promise(go => setImmediate(go)) }
     return { host, sitting, refresh, idle, view: () => ({ ...shown.view, sitting: sitting.view(shown.view), quiz: host.view(voyage.slug) }), resume: async () => { await sitting.resume(shown.view); await idle() } }
   }
-  return { state, start, entries, put, ask, mode: m => fs.writeFileSync(join(home, 'mode'), m) }
+  return { state, start, entries, put, ask, plan, mode: m => fs.writeFileSync(join(home, 'mode'), m) }
 }
 // First mate's conversation, as own-session.cjs keeps it: which press carries each answer, by its key.
 function conversation(host, { takes = true, asks = true, kept = {} } = {}) {

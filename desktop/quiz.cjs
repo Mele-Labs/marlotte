@@ -12,8 +12,9 @@
 // Whether First mate was given an answer is never read from what the conversation says. Each answer has a key,
 // made of its question's entry and the entry that answers it, so a changed answer has another. The conversation
 // (own-session.cjs) writes the key down with the press that carries it, and says where that press stands.
-const { TooLong, planOf } = require('./sitting.cjs')
+const { TooLong } = require('./sitting.cjs')
 const decision = require('./decision-text.cjs')
+const { APPROVE, CHANGES, QUESTION, approvalOf, work } = require('./plan-approval.cjs')
 
 const TOOL = 'mcp__marlotte__quiz_ask'
 const WORDS = 2000
@@ -48,14 +49,11 @@ const named = caller => { const name = caller.slice(caller.indexOf(':') + 1).rep
 // The plan in force, and the answers it could have been made from. It is the same plan while its steps are the
 // same, however they stand: `made` is when it was first written, `approved` when the owner last approved it.
 function planned(all) {
-  const outline = p => JSON.stringify(p.body.steps.map(({ status, ...s }) => s)), byId = new Map(all.map(x => [x.id, x]))
   const replaced = new Set(all.map(x => x.supersedes)), plans = all.filter(x => x.kind === 'plan')
   const now = plans.filter(p => !replaced.has(p.id)).reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined)
   if (!now) return
-  const same = new Set(plans.filter(p => outline(p) === outline(now)).map(p => p.id))
-  const approved = all.findLast(x => x.kind === 'decision' && x.body.status === 'resolved' && x.caller === OWNER && !replaced.has(x.id) &&
-    /^approve/i.test(decision.split(x.body.resolution)[0]) && byId.has(x.supersedes) && same.has(planOf(byId.get(x.supersedes), all)?.entry))
-  return { seq: now.seq, made: plans.find(p => same.has(p.id)).seq, approved: approved?.seq }
+  const yes = approvalOf(all)?.approved
+  return { seq: now.seq, made: plans.find(p => work(p) === work(now)).seq, ...(yes && work(yes.plan) === work(now) ? { approved: yes.now.seq } : {}) }
 }
 // How that plan stands to an answer recorded at `seq`: made or approved with it. Nothing when it came first.
 const madeWith = (plan, seq) => !plan ? undefined : plan.approved > seq ? 'approved' : plan.made > seq ? 'made' : undefined
@@ -92,7 +90,18 @@ function open({ sitting, now, voyages, changed: tell }) {
       return { ...r, was, plan, shown: { entry: r.now.id, ...decision.read(body) }, answer, key }
     }) }
   }
+  // Answers the journal never got, that only go once the owner says so: the question, and what they said.
+  function unrecorded(voyage) {
+    const at = now(voyage), a = at?.all && approvalOf(at.all), presses = at?.all ? sitting.view(at.view) : {}
+    return [...(current(voyage)?.rows.map(r => r.now) ?? []), ...(a && a.plan === a.current ? [a.now] : [])].filter(x => presses[x.id]?.state === 'refused').map(x => [x, presses[x.id].said])
+  }
+  // The owner's answer to whether the plan is approved, as one row of the same kind, once the journal has it.
+  function approved(voyage) {
+    const at = now(voyage), a = at?.all && approvalOf(at.all)
+    if (a?.answer && a.mine) return { voyage, title: at.view.voyage.title, plan: true, rows: [{ asked: a.asked, now: a.now, chain: a.chain, shown: {}, answer: { ...a.answer, state: 'recorded' }, key: a.asked.id + ':' + a.now.id }] }
+  }
   const recorded = z => z.rows.every(r => r.key)
+  const name = z => (z.plan ? 'plan ' : '') + z.voyage
 
   // ---- What First mate was given ----
   function words({ shown, answer: a }) {
@@ -100,7 +109,10 @@ function open({ sitting, now, voyages, changed: tell }) {
     return (a.by ? `Answered by ${a.by}, not by me: ` : '') + [a.choice, a.words].filter(Boolean).join('\n')
   }
   // The answers First mate hasn't been given. `was` on one is what it was given instead.
-  const missing = (z, given) => z.rows.filter(r => !r.key || !given[r.key] || given[r.key] === 'dropped')
+  const missing = (z, given) => z.rows.filter(r => !r.key || (!given[r.key] || given[r.key] === 'dropped') && !readOf(z, r))
+  // Or read for itself since it was recorded, as its own conversation shows.
+  const LOOKS = ['quiz_answers', 'voyage_read'].map(name => 'mcp__marlotte__' + name)
+  const readOf = (z, r) => r.now.body.status === 'resolved' && !!talk?.thread().some(i => i.kind === 'tool' && LOOKS.includes(i.name) && i.input?.voyage === z.voyage && i.output && !i.running && !i.error && i.at > r.now.recorded_at)
   // The key of every answer First mate was given to these questions, replaced since or not.
   const keysOf = (z, given) => Object.keys(given).filter(k => z.rows.some(r => k.startsWith(r.asked.id + ':')))
   function standing(z) {
@@ -109,19 +121,25 @@ function open({ sitting, now, voyages, changed: tell }) {
     const given = talk.delivered()
     if (!given) return 'unknown'
     const states = keysOf(z, given).map(k => given[k]), left = missing(z, given)
-    return sending.has(z.voyage) || states.includes('sending') ? 'sending' : ['not-sent', 'unsure'].find(s => states.includes(s)) ??
+    return sending.has(name(z)) || states.includes('sending') ? 'sending' : ['not-sent', 'unsure'].find(s => states.includes(s)) ??
       (left.length ? !left.every(r => r.was) ? 'no' : left.every(r => r.was.answer.skipped) ? 'late' : 'changed' : ['waiting', 'held'].find(s => states.includes(s)) ?? 'sent')
   }
+  // How that stands on the page. 'unproved' is what this app can't tell of answers it has no proof of.
+  const told = (z, how) => how === 'waiting' && talk.waiting() ? 'asking' : ['no', 'late', 'changed'].includes(how) && unproved(z) ? 'unproved' : how
   // Whether what First mate lacks goes by itself: once for each, and never a message the owner took back, one this
   // Mac can't tell was sent, or what only someone else answered.
   const mine = r => r.answer.skipped || !r.answer.by
+  // Those of them that go by themselves. One in the owner's name with no proof here of their press (sitting.cjs) was
+  // recorded by a build that kept none, or by another program. It stays recorded, waits on nobody, and goes only with Send.
+  const proved = r => mine(r) && (r.answer.skipped || sitting.pressed(r.now))
+  const unproved = z => !!talk && missing(z, talk.delivered() ?? {}).some(mine) && !missing(z, talk.delivered() ?? {}).some(proved)
   const once = z => z.voyage + ' ' + missing(z, talk.delivered()).map(r => r.key).join()
   function goes(z) {
     const given = talk.delivered()
-    return !talk.lost() && missing(z, given).some(mine) && !missing(z, given).some(r => given[r.key] === 'dropped') && !tried.has(once(z))
+    return !talk.lost() && missing(z, given).some(proved) && !missing(z, given).some(r => given[r.key] === 'dropped') && !tried.has(once(z))
   }
   // Recorded, and with First mate only once the owner does something.
-  const stuck = (z, how) => ['not-sent', 'unsure', 'held'].includes(how) || (['no', 'late', 'changed'].includes(how) && !goes(z) && missing(z, talk.delivered()).some(mine))
+  const stuck = (z, how) => ['not-sent', 'unsure', 'held'].includes(how) || (['no', 'late', 'changed'].includes(how) && !goes(z) && missing(z, talk.delivered()).some(proved))
   // What a change means for a plan made before it. First mate decides which steps it affects.
   function affects(rows) {
     const old = rows.filter(r => r.was).map(r => [r, madeWith(r.plan, r.was.seq)]).filter(([, how]) => how)
@@ -131,38 +149,54 @@ function open({ sitting, now, voyages, changed: tell }) {
   }
   // The owner's answers as their next message: those First mate hasn't been given. One that didn't go is
   // the same press again, so it can't arrive twice.
-  async function send(z, sender) {
+  async function send(z, sender, all = true) {
     const how = standing(z)
     if (!['no', 'late', 'changed', 'not-sent', 'unsure'].includes(how) || !recorded(z)) return false
     const given = talk.delivered()
     if (['not-sent', 'unsure'].includes(how)) return talk.again(keysOf(z, given).find(k => given[k] === how), sender)
-    const rows = missing(z, given)
+    const rows = missing(z, given).filter(r => all || !mine(r) || proved(r))
     const one = rows.length === 1, first = !keysOf(z, given).some(k => given[k] !== 'dropped')
-    const text = `${first ? 'My answers' : how === 'late' ? one ? 'I answered a question I had skipped' : 'I answered questions I had skipped' : one ? 'I changed an answer' : 'I changed some answers'} for “${z.title}”:\n\n` +
+    const { choice, words: note } = rows[0].answer
+    const text = z.plan ? (choice === APPROVE ? `I approve the plan for “${z.title}”.` : `I’d like changes to the plan for “${z.title}”.`) + (note ? '\n\n' + note : '')
+      : `${first ? 'My answers' : how === 'late' ? one ? 'I answered a question I had skipped' : 'I answered questions I had skipped' : one ? 'I changed an answer' : 'I changed some answers'} for “${z.title}”:\n\n` +
       rows.map(r => r.shown.question + '\n' + (r.was ? `Before: ${r.was.answer.skipped ? 'skipped' : words({ answer: r.was.answer })}\nNow: ` : '') + words(r)).join('\n\n') + affects(rows)
-    sending.add(z.voyage)
+    sending.add(name(z))
     changed()
-    try { return await talk.write(text, { kind: 'Voyage', id: z.voyage, name: z.title }, rows.map(r => r.key), sender) === true } catch { return false } finally { sending.delete(z.voyage); changed() }
+    try { return await talk.write(text, { kind: 'Voyage', id: z.voyage, name: z.title }, rows.map(r => r.key), sender) === true } catch { return false } finally { sending.delete(name(z)); changed() }
   }
   // Answers go by themselves once they are all recorded, wherever the last was given and however often the app
   // closed before that, and so does each one changed or given late.
   // Called after each read of a Voyage and whenever the conversation moves.
-  const follow = () => { for (const voyage of voyages()) one(voyage) }
-  function one(voyage) {
-    const z = talk && current(voyage)
+  const follow = () => { for (const voyage of voyages()) for (const of of [current, approved]) one(voyage, of) }
+  function one(voyage, of) {
+    const z = talk && of(voyage)
     if (!z || !recorded(z)) return
     // An answer changed before the message with the first one went: that message goes no more.
     const old = talk.delivered() ?? {}
-    for (const k of keysOf(z, old)) if (old[k] === 'not-sent' && !z.rows.some(r => r.key === k) && talk.withdraw(k)) return one(voyage)
+    for (const k of keysOf(z, old)) if (old[k] === 'not-sent' && !z.rows.some(r => r.key === k) && talk.withdraw(k)) return one(voyage, of)
     const how = standing(z)
     if (how === 'unknown') return talk.load()
     if (!['no', 'late', 'changed'].includes(how) || !goes(z)) return
     tried.add(once(z))
-    void send(z)
+    void send(z, undefined, false)
+  }
+  // How the plan stands with the owner. `open` names the question they can answer, which is only ever about the plan as
+  // it is; `from` is the plan they answered last, so that what is new can be told; `missed` is an answer to one that had
+  // just been replaced. `covers` is every decision this stands for.
+  function plans(voyage) {
+    const at = now(voyage), a = at?.all && approvalOf(at.all)
+    if (!a) return
+    const presses = sitting.view(at.view), p = presses[a.now.id], asked = a.now.body.status === 'requested', gone = p && ['refused', 'stale'].includes(p.state)
+    const z = approved(voyage), how = z && standing(z), read = said => decision.readAnswer(a.options, said)
+    const answer = p && !gone ? { ...read(p.said), state: 'waiting' } : a.answer && { ...a.answer, state: 'recorded', at: a.now.recorded_at, ...(a.mine ? {} : { told: a.now.body.source }) }
+    return { covers: a.chain, ...(asked ? { asked: true } : {}), ...(asked && !answer && a.plan === a.current ? { open: a.now.id } : {}), ...(gone ? { refused: true } : {}), ...(p?.state === 'refused' && asked && a.plan === a.current ? { kept: read(p.said) } : {}),
+      ...(asked && a.chain.some(id => id !== a.now.id && ['refused', 'stale'].includes(presses[id]?.state)) ? { missed: true } : {}),
+      ...(answer ? { answer } : {}), ...(a.from && work(a.from) !== work(a.current) ? { from: a.from.body.steps, ...(a.approved ? { revised: true } : {}) } : {}), ...(work(a.plan) === work(a.current) ? { same: true } : {}),
+      ...(how ? { told: told(z, how) } : {}), ...(how && stuck(z, how) ? { unsent: true } : {}) }
   }
   // The conversation moved, so what is said of it here may have too.
   function look() {
-    const next = JSON.stringify([talk?.waiting(), ...voyages().map(v => { const z = current(v); return z && standing(z) })])
+    const next = JSON.stringify([talk?.waiting(), ...voyages().flatMap(v => [current, approved].map(of => { const z = of(v); return z && standing(z) }))])
     if (next === seen) return
     seen = next
     tell()
@@ -174,6 +208,15 @@ function open({ sitting, now, voyages, changed: tell }) {
     look,
     // The owner's press. The page names the question by its entry, the choice by number, and the words.
     act(r, voyage) {
+      if (r.action === 'approve' || r.action === 'change') {
+        // Only the question open now, which names the plan as it is. One pressed for an earlier revision approves nothing.
+        const { view, all } = now(voyage), a = approvalOf(all), said = r.action === 'approve' ? '' : String(r.words ?? '').trim()
+        need(a && a.now.id === r.question && a.now.body.status === 'requested' && a.plan === a.current && (r.action === 'approve' || (said && said.isWellFormed())))
+        if (Buffer.byteLength(said) > WORDS) throw new TooLong()
+        sitting.act({ action: 'answer', target: a.now.id, answer: decision.answer(a.options, r.action === 'approve' ? APPROVE : CHANGES, said) }, { ...view, decisions: [
+          { entry: a.now.id, question: a.now.body.question, options: a.options, waiting: 'owner' }] })
+        return void changed()
+      }
       const z = current(voyage), row = z?.rows.find(x => x.now.id === r.question)
       need(row)
       if (r.action === 'skip') {
@@ -197,7 +240,16 @@ function open({ sitting, now, voyages, changed: tell }) {
       follow()
     },
     // `sender` is the page the owner pressed in, where First mate can be started from.
-    send: async (voyage, sender) => { const z = current(voyage); return !!z && send(z, sender) },
+    async send(voyage, sender) {
+      let sent = false
+      const { view } = now(voyage) ?? {}
+      for (const [x, said] of unrecorded(voyage)) {
+        sitting.act({ action: 'answer', target: x.id, answer: said }, { ...view, decisions: [{ entry: x.id, question: x.body.question, options: x.body.options ?? [], waiting: 'owner' }] })
+        sent = true
+      }
+      for (const z of [current(voyage), approved(voyage)]) if (z && await send(z, sender)) sent = true
+      return sent
+    },
     // Joins First mate's conversation.
     connect(conversation) { talk = conversation; changed(); follow() },
     // Asks First mate for a quiz, as the owner's own message. True once it went or waits its turn.
@@ -219,12 +271,14 @@ function open({ sitting, now, voyages, changed: tell }) {
     joined: () => !!talk,
     // What another Voyage's quiz wants of the owner, for Home and the sidebar. Nothing when it wants nothing.
     brief(voyage) {
-      const z = now(voyage)?.view.voyage.status === 'open' && current(voyage)
-      if (!z) return
-      const how = standing(z), left = z.rows.filter(r => !r.answer?.state), unsent = !!how && stuck(z, how)
-      if (left.length || unsent) return { left: left.length, total: z.rows.length, ...(left.length ? { next: (left.find(r => !r.answer) ?? left[0]).shown.question } : {}), ...(unsent ? { unsent } : {}),
+      if (now(voyage)?.view.voyage.status !== 'open') return
+      const z = current(voyage)
+      const plan = plans(voyage), approve = !!plan?.open || !!plan?.unsent
+      if (!z && !approve) return
+      const how = z && standing(z), rows = z ? z.rows : [], left = rows.filter(r => !r.answer?.state), unsent = (!!how && stuck(z, how)) || rows.some(r => unrecorded(voyage).some(([x]) => x === r.now))
+      if (left.length || unsent || approve) return { left: left.length, total: rows.length, ...(approve ? { plan: plan.open ? 'approve' : 'unsent' } : {}), ...(left.length ? { next: (left.find(r => !r.answer) ?? left[0]).shown.question } : {}), ...(unsent ? { unsent } : {}),
         // How many of them the journal still has waiting, and whether a question is one of them.
-        waiting: z.rows.filter(r => r.now.body.status === 'requested').length, has: question => z.rows.some(r => r.asked.body.question === question) }
+        waiting: rows.filter(r => r.now.body.status === 'requested').length + (plan?.asked ? 1 : 0), has: question => rows.some(r => r.asked.body.question === question) || (!!plan?.asked && question === QUESTION.question) }
     },
     moved: () => talk?.changed(),
     // First mate's session said which tools it has, so the page may have a quiz to offer or not.
@@ -232,12 +286,13 @@ function open({ sitting, now, voyages, changed: tell }) {
     // What the page shows on this Voyage. A new quiz is offered only when First mate has the tool to ask one.
     view(voyage) {
       if (now(voyage)?.view.voyage.status !== 'open') return
-      const z = current(voyage), ask = talk?.asks() ? { ask: true } : undefined
+      const z = current(voyage), plan = plans(voyage), ask = talk?.asks() || plan ? { ...(talk?.asks() ? { ask: true } : {}), ...(plan ? { approval: plan } : {}) } : undefined
       if (!z) return ask
-      const how = standing(z), plans = z.rows.map(r => r.answer && !(r.answer.state && r.now.body.status !== 'resolved') ? madeWith(r.plan, r.answer.skipped ? r.asked.seq : r.now.seq) ?? null : null)
-      return { ...ask, ...(how ? { told: how === 'waiting' && talk.waiting() ? 'asking' : how } : {}), ...(how && stuck(z, how) ? { unsent: true } : {}),
+      const how = standing(z), made = z.rows.map(r => r.answer && !(r.answer.state && r.now.body.status !== 'resolved') ? madeWith(r.plan, r.answer.skipped ? r.asked.seq : r.now.seq) ?? null : null)
+      const lost = unrecorded(voyage).filter(([x]) => z.rows.some(r => r.now === x)).length
+      return { ...ask, ...(lost ? { unsent: true, unrecorded: lost } : {}), ...(how ? { told: told(z, how) } : {}), ...(how && stuck(z, how) ? { unsent: true } : {}),
         // What a change to each would find: a plan made or approved with the answer it has now.
-        ...(plans.some(Boolean) ? { plans } : {}),
+        ...(made.some(Boolean) ? { plans: made } : {}),
         // An answer changed after the plan was made, and no plan recorded since.
         ...(z.rows.some(r => r.was && r.now.body.status === 'resolved' && madeWith(r.plan, r.was.seq) && r.plan.seq < r.now.seq) ? { behind: true } : {}), id: z.id, questions: z.rows.map(r => r.shown), answers: z.rows.map(r => r.answer), covers: z.rows.flatMap(r => r.chain) }
     },

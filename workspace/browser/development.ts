@@ -17,7 +17,7 @@ import { confirmed, descendants, editRole, validateChart, type Chart, type Chang
 import { messageBody } from '../components/presentation'
 import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView, type CrewItem, type CrewRole } from '../components/crew-conversation'
 import { itemOf, type Talk } from '../components/discussion'
-import { evidenceView, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
+import { evidenceView, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, inPlan, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { quizHTML, quizName, quizOpen, quizWaits, railQuiz } from '../components/quiz'
 import { attachQuiz } from './quiz'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
@@ -2242,7 +2242,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (kind === 'page' && pages) return void pages.openPage(id, from ? { label: 'Back to conversation', run: () => void crew?.start(from) } : here && { label: here.title, run: () => void toVoyage(here.slug) })
       const listed = () => lastView?.state === 'ready' ? lastView.voyages ?? [] : []
       const known = () => kind === 'mission' ? grouped(listed()).missions.has(id)
-        : listed().some(v => v.slug === id) && (!entry || shownSlug() !== id || lastView?.state === 'ready' && (inQuiz(lastView, entry) || lastView.decisions.some(d => d.entry === entry)))
+        : listed().some(v => v.slug === id) && (!entry || shownSlug() !== id || lastView?.state === 'ready' && (inQuiz(lastView, entry) || inPlan(lastView, entry) || lastView.decisions.some(d => d.entry === entry)))
       await observe()
       // It may be newer than the app's last look at the Engine.
       if (!known() && await port.refresh?.().catch(() => false)) await observe()
@@ -2252,7 +2252,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         if (!entry || shownSlug() !== id) await openListed(id)
         // A quiz holds its own questions. One already answered is with the Voyage's other decisions.
         if (entry && shownSlug() === id && lastView?.state === 'ready')
-          await go(inQuiz(lastView, entry) ? { view: 'quiz' } : lastView.decisions.some(d => d.entry === entry) ? { view: 'sitting', chosen: entry } : { view: 'overview' })
+          await go(inPlan(lastView, entry) ? { view: 'overview' } : inQuiz(lastView, entry) ? { view: 'quiz' } : lastView.decisions.some(d => d.entry === entry) ? { view: 'sitting', chosen: entry } : { view: 'overview' })
         return
       }
       say('That isn’t in Marlotte any more.', { failed: true })
@@ -2754,6 +2754,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     const go = async (next: Place, focus?: string, back = false, row?: HTMLElement) => {
       // Every way to a question a quiz holds comes to the quiz.
       if (next.view === 'sitting' && next.chosen && inQuiz(lastView, next.chosen)) next = { view: 'quiz' }
+      if (next.view === 'sitting' && next.chosen && inPlan(lastView, next.chosen)) next = { view: 'overview' }
       const from = place
       const spot = back && from.view === 'step' && next.view === 'overview' ? planSpot : undefined
       planSpot = undefined
@@ -2993,16 +2994,17 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // Draws the journal for where the pane is, keeping disclosures, drafts, focus and scroll.
     const explore = planExplorer()
     const quiz = attachQuiz(pane, port, {
-      now: () => lastView?.state === 'ready' ? { slug: lastView.voyage.slug, quiz: lastView.quiz } : undefined,
+      now: () => lastView?.state === 'ready' ? { slug: lastView.voyage.slug, quiz: lastView.quiz, steps: lastView.steps } : undefined,
       draw: () => render(lastView), read: () => observe(),
       open: () => go({ view: 'quiz' }), leave: () => void go({ view: 'overview' }),
       converse: () => void crew?.start(),
-      openIn: async (slug, there) => {
+      openIn: async (slug, there, plan) => {
         if (!(lastView?.state === 'ready' && lastView.voyage.slug === slug)) await choose(slug)
         if (!(lastView?.state === 'ready' && lastView.voyage.slug === slug)) return
         there()
         // A Voyage no longer open has its answers under Decided.
-        await go({ view: lastView.quiz?.id ? 'quiz' : 'overview' })
+        await go({ view: lastView.quiz?.id && !plan ? 'quiz' : 'overview' })
+        if (plan) { const at = pane.querySelector<HTMLElement>('#approve-title'); at?.closest('[data-approve]')?.scrollIntoView({ block: 'nearest' }); at?.focus({ preventScroll: true }) }
       },
     })
     const render = (view: JournalView | null) => {
@@ -3064,7 +3066,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         : place.view === 'sitting' ? sittingHTML(view, place.chosen, unfolded, talk)
         : place.view === 'review' ? reviewHTML(view)
         : place.view === 'quiz' && view?.state === 'ready' ? quizHTML(view.quiz, quiz.place(view.quiz), view.voyage, !!view.lost)
-        : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk, quiz.asking(shownSlug()))
+        : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk, quiz.asking(shownSlug()), quiz.approving(!pane.hidden && document.visibilityState === 'visible'))
       placeTabs()
       placing?.fill(pane.querySelector('[data-place-pages]'), place.view === 'mission' ? { kind: 'mission', id: place.mission } : { kind: 'voyage', id: shownSlug() })
       if (place.view === 'mission') crew?.askAbout(pane, { kind: 'Mission', id: place.mission, name: viewTitle.slice(0, 200) })

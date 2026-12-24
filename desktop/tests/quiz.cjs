@@ -269,6 +269,106 @@ test('another’s answer says whose it is, and one nobody but others gave isn’
   await x.app.idle()
   assert.equal(none.thread.length, 0)
 })
+test('with the proof of his press an answer goes in the next build; without it, it stays recorded, asks nothing, and Send is there', async () => {
+  for (const proof of ['kept', 'lost', 'words changed']) {
+    const w = await world(), file = join(w.state, 'presses-v1.jsonl')
+    await w.answer(0, 0); await w.answer(1, 0); await w.answer(2, 0)
+    const was = fs.readFileSync(file, 'utf8')
+    assert.equal(was.trim().split('\n').length, 3)
+    for (const { choices } of quiz) for (const { choice } of choices) assert.ok(!was.includes(choice), 'a fingerprint, not his words')
+    // A new build has its own slot, and nothing of the presses but the proofs.
+    for (const f of fs.readdirSync(w.state)) if (f !== 'presses-v1.jsonl' || proof === 'lost') fs.rmSync(join(w.state, f), { recursive: true })
+    if (proof === 'words changed') w.put(w.entries().map((x, i, all) => i === all.length - 1 ? { ...x, body: { ...x.body, resolution: 'Everything' } } : x))
+    await w.restart(); const t = talk(w.app.host)
+    await w.app.resume(); await w.app.idle()
+    const sent = proof === 'kept'
+    if (proof === 'words changed') {
+      assert.deepEqual([t.thread.length, w.quiz().told, w.app.host.brief(V)], [1, 'unproved', undefined])
+      assert.doesNotMatch(t.thread[0].text, /Everything/, 'only those he pressed')
+      continue
+    }
+    assert.deepEqual([t.thread.length, w.quiz().unsent, w.quiz().told, w.app.host.brief(V), w.states().join()], [sent ? 1 : 0, undefined, sent ? 'sent' : 'unproved', undefined, 'recorded,recorded,recorded'], proof)
+    if (sent) continue
+    // One he changes here goes by itself, and only that one.
+    if (proof === 'lost') {
+      await w.answer(1, 2); await w.app.idle()
+      assert.deepEqual([t.thread.length, w.quiz().told], [1, 'unproved'])
+      assert.match(t.thread[0].text, /By email/); assert.doesNotMatch(t.thread[0].text, /Everyone with a class|Weekly/)
+    }
+    const before = t.thread.length
+    assert.equal(await w.app.host.send(V), true); await w.app.idle(); assert.deepEqual([t.thread.length, w.quiz().told], [before + 1, 'sent'])
+  }
+})
+test('he approves the plan he sees, once, and First mate hears it once', async () => {
+  const w = await world({ asked: false }), t = talk(w.app.host), plan = async (...x) => { const id = w.plan(V, ...x); await w.app.idle(); return id }
+  const act = r => w.app.host.act(r, V), a = () => w.quiz().approval
+  const old = await plan(['Send it', 'Write it']), q = await plan(['Send it', 'Write it twice'], { over: true })
+  assert.deepEqual([a().open, a().from, w.app.host.brief(V).plan], [q, undefined, 'approve'])
+  assert.throws(() => act({ action: 'approve', question: old }), 'the plan before it is never approved')
+  assert.equal(w.given().length, 0)
+  act({ action: 'approve', question: q }); await w.app.idle(); await w.app.idle()
+  assert.deepEqual([a().answer.choice, a().answer.state, a().told, a().open, w.app.host.brief(V)], ['Approve', 'recorded', 'sent', undefined, undefined])
+  assert.deepEqual(t.thread.map(m => m.text), ['I approve the plan for “Reminders”.'])
+  assert.throws(() => act({ action: 'approve', question: q }), 'once')
+  // A plan recorded again because a step moved is the same one. One that changes shows what it was.
+  await plan(['Send it', 'Write it twice'], { ask: false })
+  assert.equal(a().same, true)
+  await plan(['Send it by email', 'Write it twice'])
+  assert.deepEqual([a().revised, a().from.map(s => s.title)], [true, ['Send it', 'Write it twice']])
+  await w.restart(); const again = talk(w.app.host, { kept: t.kept }); await w.app.idle()
+  assert.deepEqual([again.thread.length, !!a().open], [0, true])
+})
+test('what to change goes in his own words, and an approval with no proof of his press waits for Send', async () => {
+  const w = await world({ asked: false }), t = talk(w.app.host), plan = async (...x) => { const id = w.plan(V, ...x); await w.app.idle(); return id }, q = await plan(['Send it'])
+  for (const words of ['', '  ', undefined, '\ud800']) assert.throws(() => w.app.host.act({ action: 'change', question: q, words }, V), JSON.stringify(words))
+  assert.throws(() => w.app.host.act({ action: 'change', question: q, words: 'é'.repeat(1001) }, V), TooLong)
+  w.app.host.act({ action: 'change', question: q, words: 'Use email.\nNot texts.' }, V); await w.app.idle(); await w.app.idle()
+  assert.deepEqual(t.thread.map(m => m.text), ['I’d like changes to the plan for “Reminders”.\n\nUse email.\nNot texts.'])
+  assert.equal(w.quiz().approval.answer.words, 'Use email.\nNot texts.')
+  // Another program records an approval in his name.
+  const next = await plan(['Email it']), n = w.entries().length + 1
+  w.put([...w.entries(), { id: 've_' + n, seq: n, key: 'desktop-made-up', voyage: V, kind: 'decision', caller: 'person:owner', supersedes: next, refs: [], body: { question: 'Approve this plan?', status: 'resolved', resolution: 'Approve' } }])
+  await w.app.idle(); await w.app.idle()
+  assert.deepEqual([t.thread.length, w.quiz().approval.told, w.quiz().approval.unsent, w.app.host.brief(V)], [1, 'unproved', undefined, undefined])
+})
+test('answers First mate read for itself since they were recorded are not sent, nor said to be missing', async () => {
+  const w = await world()
+  await w.answer(0, 0); await w.answer(1, 0); await w.answer(2, 0)
+  w.put(w.entries().map(x => ({ ...x, recorded_at: '2026-12-23T15:00:00Z' })))
+  fs.rmSync(join(w.state, 'presses-v1.jsonl')); for (const f of fs.readdirSync(w.state)) fs.rmSync(join(w.state, f), { recursive: true })
+  const read = x => ({ kind: 'tool', name: 'mcp__marlotte__quiz_answers', input: { voyage: V }, output: '{}', at: '2026-12-23T15:01:00.000Z', ...x })
+  for (const [item, told] of [[read(), 'sent'], [read({ name: 'mcp__marlotte__voyage_read' }), 'sent'], [read({ at: '2026-12-23T14:59:00.000Z' }), 'unproved'], [read({ error: true }), 'unproved'], [read({ output: undefined, running: true }), 'unproved'], [read({ input: { voyage: 'other' } }), 'unproved']]) {
+    await w.restart(); const t = talk(w.app.host); t.thread.push(item); await w.app.idle()
+    assert.deepEqual([w.quiz().told, w.app.host.brief(V), t.thread.length], [told, undefined, 1], JSON.stringify(item))
+  }
+})
+test('an answer the journal never got shows as not sent, goes only with Send, and keeps his words', async () => {
+  const w = await world(), t = talk(w.app.host), file = join(w.state, 'pending.json')
+  await w.answer(0, 0); await w.answer(1, 0)
+  w.mode('down'); await w.answer(2, 1, 'Not in August')
+  // As sitting.cjs takes one from another build's slot (tests/crew-state.cjs).
+  const kept = JSON.parse(fs.readFileSync(file)); assert.equal(kept.actions.at(-1).state, 'held')
+  fs.writeFileSync(file, JSON.stringify({ ...kept, actions: kept.actions.map(a => ({ ...a, state: 'refused', reason: 'interrupted', tried: true })) }))
+  w.mode(''); await w.restart(); const again = talk(w.app.host, { kept: t.kept }); await w.app.resume()
+  assert.deepEqual([w.given().length, w.quiz().unrecorded, w.states()[2], w.app.host.brief(V).unsent], [2, 1, 'refused', true])
+  assert.equal(await w.app.host.send(V), true); await w.app.idle(); await w.app.idle()
+  assert.deepEqual([w.given().length, w.given().at(-1).body.resolution, w.quiz().unrecorded, w.quiz().told, again.thread.length], [3, 'Workshops\nNot in August', undefined, 'sent', 1])
+})
+test('an approval the journal never got is kept with Send, and never for a newer plan', async () => {
+  for (const newer of [false, true]) {
+    const w = await world({ asked: false }), t = talk(w.app.host), file = join(w.state, 'pending.json')
+    const q = w.plan(V, ['Send it']); await w.app.idle()
+    w.mode('down'); w.app.host.act({ action: 'approve', question: q }, V); await w.app.idle()
+    const kept = JSON.parse(fs.readFileSync(file))
+    fs.writeFileSync(file, JSON.stringify({ ...kept, actions: kept.actions.map(a => ({ ...a, state: 'refused', reason: 'interrupted', tried: true })) }))
+    w.mode(''); if (newer) w.plan(V, ['Email it'], { over: true })
+    await w.restart(); const again = talk(w.app.host); await w.app.resume()
+    const a = w.quiz().approval
+    assert.deepEqual([w.given().length, a.kept?.choice, !!a.open, !!a.missed], [0, newer ? undefined : 'Approve', true, newer])
+    assert.equal(await w.app.host.send(V), !newer); await w.app.idle(); await w.app.idle()
+    assert.deepEqual([w.given().length, again.thread.length], newer ? [0, 0] : [1, 1])
+  }
+})
 test('a shortened answer and a question asked again are new to First mate', async () => {
   const w = await world(), t = talk(w.app.host)
   await w.answer(0, 0, 'Not in August'); await w.answer(1, 0); await w.answer(2, 0); await w.app.idle()

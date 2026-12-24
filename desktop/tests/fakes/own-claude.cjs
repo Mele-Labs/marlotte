@@ -129,6 +129,28 @@ async function turn(content) {
     const input = { voyage: voyageIn(t), questions: JSON.parse(fs.readFileSync(join(process.env.HOME, 'quiz.json'), 'utf8')) }
     await tool('mcp__marlotte__quiz_ask', input, { free: () => true, run: async () => [await marlotte('quiz_ask', input)] })
     await words('Three things would change the plan.')
+  } else if (/^New Voyage(?: in [^:]*)?: ./m.test(t)) {
+    // From a goal to a quiz, each through its own tool. The questions are the test's own.
+    const use = async (name, input) => JSON.parse(await tool('mcp__marlotte__' + name, input, { free: () => true, run: async () => [await marlotte(name, input)] }))
+    const { voyage } = await use('voyage_create', { title: 'Remind students before class', brief: /^New Voyage(?: in [^:]*)?: (.*)$/m.exec(t)[1] })
+    await use('quiz_ask', { voyage, questions: JSON.parse(fs.readFileSync(join(process.env.HOME, 'quiz.json'), 'utf8')) })
+    await words(`I started [Remind students before class](marlotte:voyage/${voyage}). Three things would change the plan.`)
+  } else if (/My answers for|I approve the plan|I’d like changes to the plan|^start step/.test(t) && fs.existsSync(join(process.env.HOME, 'plan.json'))) {
+    // The plan is the test's own too: `first`, then `next` once changes are asked for.
+    const use = async (name, input) => { const out = await tool('mcp__marlotte__' + name, input, { free: () => true, run: async () => [await marlotte(name, input)] }); return out && JSON.parse(out) }
+    const plans = JSON.parse(fs.readFileSync(join(process.env.HOME, 'plan.json'), 'utf8')), voyage = /Voyage "/.test(t) ? voyageIn(t) : 'remind-students-before-class'
+    if (/My answers for/.test(t)) {
+      const { page } = await use('page_make', { title: 'Why this plan', paragraphs: ['Reminders go to the lock screen because it is free.'], place: { kind: 'voyage', id: voyage } })
+      await use('voyage_plan', { voyage, steps: plans.first, page })
+      await words('The plan has two steps.')
+    } else if (/I’d like changes/.test(t)) {
+      await use('voyage_plan', { voyage, steps: plans.next })
+      await words('I changed the plan as you asked.')
+    } else {
+      const { plan } = JSON.parse(await marlotte('voyage_read', { voyage })), said = /they said (.+)$/m.exec(t)?.[1], next = plan.steps.find(s => s.status === 'waiting')
+      const out = await use('voyage_step', { voyage, step: next.id, state: 'running', ...(said ? { go_ahead: said } : {}) })
+      await words(out ? 'Started: ' + next.title : 'It has to wait for your approval.')
+    }
   } else if (/My answers for/.test(t)) {
     const input = { voyage: voyageIn(t) }, out = await tool('mcp__marlotte__quiz_answers', input, { free: () => true, run: async () => [await marlotte('quiz_answers', input)] })
     await words(JSON.parse(out).answers.map(a => a.waiting ? 'Still open: ' + a.question : a.choice ? a.choice + (a.words ? ', and you added: ' + a.words : '') : 'In your words: ' + a.words).join('\n\n'))

@@ -207,6 +207,56 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
       } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 9)) }
       await s.close()
     }
+    // The plan's approval: in the plan, and in Home's one row.
+    for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) {
+      const name = `${width} ${theme}: plan`, file = `${width}-${theme}-plan`, s = await start(browser, { width, theme, offered: null }), { page } = s
+      const redraw = async () => { await s.app.idle(); await page.evaluate(() => window.__changed()); await page.waitForTimeout(200) }
+      const box = page.locator('[data-approve]'), given = () => s.j.entries().filter(x => x.body.status === 'resolved')
+      const home = () => page.evaluate(() => document.querySelector('[data-place=home]').click())
+      try {
+        s.talk = s.converse()
+        s.j.plan(V, ['Send it to the lock screen', 'Write the message']); await redraw()
+        await home()
+        const need = page.locator('[data-home-needs]')
+        check(`${name}: Home has one row for it`, await need.locator('li').count() === 1 && /A plan to approve/.test(await need.textContent()), await need.textContent())
+        await s.shot(file + '-0-home')
+        await need.locator('[data-quiz-open]').click()
+        await box.waitFor()
+        await page.waitForTimeout(300)
+        check(`${name}: it opens on the question, with focus there`, await focusId(page) === 'approve-title', await focusId(page))
+        check(`${name}: and all of it is in view`, await box.evaluate(x => { const r = x.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }), await box.evaluate(x => x.getBoundingClientRect().toJSON()))
+        check(`${name}: with one main button, and no second card for it`, await page.locator('[data-journal=ready] button.primary >> visible=true').count() === 1 && (await page.locator('main').innerText()).split('Approve this plan?').length === 2)
+        await s.shot(file + '-1-approve')
+        // It changes while they read.
+        s.j.plan(V, ['Send it by email', 'Write the message'], { over: true }); await redraw()
+        check(`${name}: a plan that changed can’t be approved until they have seen what changed`, await page.locator('[data-approve-yes]').count() === 0 && /changed this plan/.test(await box.textContent()), await box.textContent())
+        await s.shot(file + '-2-changed')
+        await page.locator('[data-approve-see]').click()
+        check(`${name}: then it shows that, and asks`, /Send it by email\s*Was: Send it to the lock screen/.test(await box.textContent()) && await page.locator('[data-approve-yes]').isVisible() && await focusId(page) === 'approve-title', await box.textContent())
+        await s.shot(file + '-3-what-changed')
+        await page.locator('[data-approve-change]').click()
+        await page.locator('[data-approve-send]').click()
+        check(`${name}: asking for changes needs words`, /Say what should change/.test(await box.textContent()) && !given().length)
+        await page.keyboard.type('Use both.')
+        await redraw()
+        check(`${name}: words being written outlast a redraw`, await page.locator('[data-approve-form] textarea').inputValue() === 'Use both.')
+        await s.shot(file + '-4-ask-for-changes')
+        await page.keyboard.press('Meta+Enter')
+        await page.waitForFunction(() => /You asked for changes[^]*First mate has it/.test(document.querySelector('[data-approve]')?.textContent))
+        check(`${name}: they go to First mate as written, once`, s.talk.thread.length === 1 && s.talk.thread[0].text.endsWith('\n\nUse both.') && given()[0]?.body.resolution === 'Ask for changes\nUse both.', s.talk.thread)
+        await s.shot(file + '-5-asked')
+        s.j.plan(V, ['Send it by email', 'Write the message in both languages']); await redraw()
+        await page.locator('[data-approve-yes]').click()
+        await page.waitForFunction(() => /You approved this plan[^]*First mate has it/.test(document.querySelector('[data-approve]')?.textContent))
+        check(`${name}: approved, once, and First mate has it`, given().length === 2 && s.talk.thread.length === 2 && /First mate has it/.test(await box.textContent()), await box.textContent())
+        await s.shot(file + '-6-approved')
+        await home()
+        check(`${name}: and Home is quiet`, !await page.locator('[data-home-needs] li >> visible=true').count())
+        check(`${name}: nothing runs past the edge`, await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth))
+        check(`${name}: no errors`, !s.errors.length, s.errors)
+      } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 9)); await s.shot(file + '-failed') }
+      await s.close()
+    }
     const none = await start(browser, { offered: null })
     check('with no conversation nothing offers a quiz', await none.page.locator('[data-quiz-line]').count() === 0)
     none.converse()
