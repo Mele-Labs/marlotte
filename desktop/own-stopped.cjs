@@ -30,8 +30,10 @@ module.exports = ({ known, working, carried, workingOn, command, changed }) => {
   const FOR_WHAT = { limit: ['reached Claude’s limit', 'Reached Claude’s limit'], again: ['can go on. Ask again.', 'Can go on'], signIn: ['couldn’t sign in to Claude Code', 'Couldn’t sign in'], ended: ['stopped before answering you', 'Stopped'] }
   // What they said that has no answer until they act. A press not known to be with the Engine is in `astray`.
   const owed = (r, i) => i.unanswered === 'no' || i.refused || i.unsure || !!(i.unsent && r.trouble)
+  // Claude Code has commands it doesn't list, so any one word after a slash may be one. A file's path isn't.
+  const bare = (r, i) => command(r, i) || /^\/[\w:-]+(\s|$)/.test(i.text)
   // The last of those, or what was answered after them. A command answers nothing before it, nor does one nobody read.
-  const heldBy = r => r.thread.findLast(i => i.kind === 'you' && !i.sending && !i.stuck && !i.later && i.unanswered !== 'removed' && (owed(r, i) || !i.unsent && !command(r, i)))
+  const heldBy = r => r.thread.findLast(i => i.kind === 'you' && !i.sending && !i.stuck && !i.later && i.unanswered !== 'removed' && (owed(r, i) || !i.unsent && !bare(r, i)))
   function halted(r) {
     const last = heldBy(r)
     // A session that only starts again answers nothing. A message on its way does.
