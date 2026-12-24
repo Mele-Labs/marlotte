@@ -65,10 +65,10 @@ async function comments(browser, width, theme) {
     await page.locator('[data-block-grip]').click(); await page.getByRole('menuitem', { name: 'Comment' }).waitFor()
     const names = await page.locator('dialog[data-module-menu] [role=menuitem] > span').allInnerTexts()
     assert.deepEqual(names, ['Discuss with First mate', 'Comment', ...(width < 700 ? ['Add below'] : []), 'Turn into', 'Duplicate', 'Move up', 'Move down', 'Delete', 'Below Deck', 'Report an issue'])
-    await shoot('4-menu'); await page.getByRole('menuitem', { name: /^Below Deck/ }).click()
-    await page.locator('[data-deck]').getByText('Ask the pilots.').first().waitFor(); await shoot('4-below-deck'); await keys.press('Escape'); await page.locator('[data-deck]').waitFor({ state: 'hidden' })
-    await block.nth(6).click(); await keys.press('Escape'); await page.locator('[data-block-grip]').click(); await page.getByRole('menuitem', { name: 'Comment' }).click(); await say('Today, please.')
+    await shoot('4-menu'); await page.getByRole('menuitem', { name: 'Comment' }).click(); await say('Today, please.')
     assert.deepEqual(refs(2, 'paragraph'), ids(6, 7)); assert.ok(refs(2, 'paragraph')[0] && Number(refs(2, 'revision')[0]) > 1)
+    await block.nth(6).click(); await keys.press('Escape'); await page.locator('[data-block-grip]').click(); await page.getByRole('menuitem', { name: /^Below Deck/ }).click()
+    await page.locator('[data-deck]').getByText('Ask the pilots.').first().waitFor(); await shoot('4-below-deck'); await keys.press('Escape'); await page.locator('[data-deck]').waitFor({ state: 'hidden' })
     log('Words go by a key, and a new block from its handle once it is saved')
 
     // He answers with another comment on the same blocks, and all of it reads down as one conversation.
