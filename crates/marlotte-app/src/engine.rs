@@ -11,7 +11,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use marlotte_delivery::{Engine, EngineRestart, EngineStart, UpdateError, Updater};
-use marlotte_engine_api::{Call, EngineStatusOp, NoInput};
 use marlotte_engine_client::{find_engined, ClientError, EngineClient, Stopped, SystemLaunchctl};
 
 /// How long a stop waits for the old Engine to exit. It holds `fleet.lock` until it does, and an Engine started before
@@ -46,8 +45,9 @@ impl SocketEngine {
 
 impl Engine for SocketEngine {
     fn pid(&self) -> Result<u32, String> {
-        let reply = block_on(self.client.call(Call::of::<EngineStatusOp>(&NoInput {})))?.map_err(|e| e.to_string())?;
-        let status = reply.into_result::<EngineStatusOp>().map_err(|e| format!("fleet.status: {e}"))?;
+        let status = block_on(self.client.running_status())?
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("The Engine isn't running: nothing answers on {}.", self.client.socket_path().display()))?;
         // `kill` reads 0 as this process group.
         match status.pid {
             0 | 1 => Err(format!("fleet.status named pid {}", status.pid)),
@@ -153,6 +153,15 @@ mod tests {
         let home = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
         let error = SocketEngine::at(EngineClient::at(home.path())).pid().unwrap_err();
         assert!(error.starts_with("The Engine isn't running: nothing answers on "), "{error}");
+    }
+
+    #[test]
+    fn an_engine_that_never_replies_is_not_called_stopped() {
+        let home = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
+        let socket = std::os::unix::net::UnixListener::bind(home.path().join("fleet.sock")).unwrap();
+        thread::spawn(move || std::iter::repeat_with(|| socket.accept()).map(std::mem::forget).for_each(drop));
+        let error = SocketEngine::at(EngineClient::at(home.path())).pid().unwrap_err();
+        assert!(error.starts_with("The Engine is running but isn't answering"), "{error}");
     }
 
     #[test]
