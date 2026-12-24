@@ -3506,12 +3506,17 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development .pages [data-page-text] { flex:1 0 auto; margin-inline:calc(-1 * var(--desk-pad)); padding-inline:var(--page-side); }
 .development .pages [data-page-editor]:has([data-page-text]) > :is([data-pages-bar],[aria-label="Page title"]) { width:auto; margin-inline:var(--page-in); }
 /* A Voyage's own text, written under the Voyage. It is part of that page, so it has no way back and takes no more of the window than its words. */
-.development .pages[data-under] { --page-in:0px; --page-side:var(--desk-pad); --home-gap:0px; --home-title:22px; flex:none; margin-top:var(--talk-space-24); padding-bottom:0; }
+.development .pages[data-under] { --page-in:0px; --page-side:var(--desk-pad); --home-gap:0px; --home-title:22px; flex:none; width:100%; max-width:var(--talk-column); margin:var(--talk-space-24) auto 0; padding-bottom:0; }
 .development .pages[data-under] :is([data-back],[data-plan-of]), .development .pages[data-under][data-same-title] [aria-label="Page title"] { display:none; }
 .development .pages[data-under] [data-pages-bar]:not(:has([data-page-state],[data-page-away]:not(:empty))) { display:none; }
 .development .pages[data-under] [data-page-text] { min-height:6em; }
 .development main:has(> .pages[data-under=plan]) [data-plan-page] { display:none; }
-.development main:has(> .pages[data-under]:not([hidden])) [data-side] [data-place-pages]:not(:has(li)) { display:none; }
+.development main:has(> .pages[data-under]:not([hidden])) [data-side] [data-place-pages]:not(:has(li))[data-first] { display:none; }
+.development main:has(> .pages[data-under]:not([hidden])) [data-side] [data-place-pages]:not(:has(li)) h2 { display:none; }
+/* With nothing to show in it, the second column goes. */
+@media (min-width:75em) {
+  .development:is(:has([data-beside-switch]:not([hidden])), :not(:has([data-voyage-ask]:not([hidden])))) main:has(> .pages[data-under]:not([hidden])) [data-columns]:not(:has(> [data-side] > :not([hidden],[data-voyage-ask],[data-needs-you=none],[data-first]:not(:has(li))))) { grid-template-columns:minmax(0,1fr); }
+}
 .development main:has(> .pages[data-under]:not([hidden])) > .journey { flex:none; padding-bottom:0; }
 /* How a Page stands is beside the way back. A notice stands at the foot of the view, with what to do about it. Neither moves the text:
    the room a notice takes is always there below it, and the line being written is kept above that. */

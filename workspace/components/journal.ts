@@ -1852,7 +1852,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
         <p>${e(report.handback!.outcome)}</p>
         <p class="journey-note">Assigned to ${holder(report.holder)} · ${verification(report)}</p>
         ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}${pending ? proposalLink(v,pending) : checks ? checksLink(v,checks) : ''}</section>` : ''}</div>
-      ${planAsks(v.quiz?.approval) || (v.voyage.status === 'open' && !v.steps.some(s => s.assignment)) ? planColumn + side : side + planColumn}
+      ${planAsks(v.quiz?.approval) || (v.voyage.status === 'open' && !note && v.steps.every(s => s.status === 'waiting' && !s.assignment)) ? planColumn + side : side + planColumn}
       ${v.handoff ? handoff(v.handoff) : ''}
       ${/* The plan says how its approval stands, until there is nothing left to do about it. */ decided(v.decided.filter(d => !d.entry || !inPlan(v, d.entry) || (planSettled(v.quiz?.approval) && d.entry === v.quiz!.approval!.answer!.entry)), shared, v.quiz)}
     </div>

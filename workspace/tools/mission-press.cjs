@@ -2528,7 +2528,7 @@ if (require.main === module) (async () => {
       await goHome(page); await page.locator('#home-mission-example-alpha').click(); await until(page, 'mission-title')
       await page.locator('#mission-new-voyage').click()
       const goal = page.locator('[data-own=first-mate] textarea >> visible=true'); await goal.waitFor()
-      check(`New Voyage starts one in that Mission ${at}`, await goal.inputValue() === 'New Voyage: ' && (await about()).startsWith('Mission '), await about())
+      check(`New Voyage starts one in that Mission ${at}`, await goal.inputValue() === 'New Voyage in Example alpha: ', await goal.inputValue())
       await goal.fill('')
       await toVoyage()
       await page.locator('[data-ask-voyage]').click()
@@ -2557,10 +2557,10 @@ if (require.main === module) (async () => {
       const about = async () => (await side.locator('[data-own-about]').innerText()).replace(/\s+/g, ' ').trim()
       const go = async name => { await page.locator('nav button, nav a', { hasText: name }).first().click(); await page.locator('#journal-title', { hasText: name }).waitFor(); await rest() }
       const sends = async () => (await pressed(page)).own.filter(a => a.action === 'send').map(a => a.text + '|' + a.about?.id)
-      await go('Tide alerts'); await page.locator('[data-voyage-ask] button').click(); await rest()
+      await go('Tide alerts'); await page.keyboard.press('Meta+j'); await rest(); await page.keyboard.press('Meta+j'); await rest()
       await go('Harbor charts'); await page.keyboard.press('Meta+j'); await rest()
       check('it is about the Voyage he is on, after he asked about another', await about() === 'Voyage Harbor charts', await about())
-      await page.locator('[data-voyage-ask] button').click(); await rest(); await go('Tide alerts')
+      await go('Tide alerts')
       check('and so with the panel open', await about() === 'Voyage Tide alerts', await about())
       // Main answers a Send only when told to.
       await page.evaluate(() => { const own = window.offlineVoyage.crew.own, act = own.act, held = []; window.__answer = () => held.shift()?.(); own.act = async r => { if (r.action === 'send') { const go = new Promise(f => held.push(f)); const out = await act(r); await go; return out } return act(r) } })

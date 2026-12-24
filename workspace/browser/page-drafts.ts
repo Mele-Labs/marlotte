@@ -1044,7 +1044,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     // The first Page of the Voyage shown, just written by First mate, takes the place of the empty one under it.
     if (beneath && !beneath.page && shown && !shown.page && !dirty(shown) && !pane.contains(document.activeElement) && pages.some((p) => inVoyage(p, beneath!.voyage))) {
       const at = beneath
-      putOff()
+      lift()
       void under(at)
     }
     if (!shown && !pane.hidden) drawRows()
@@ -1393,10 +1393,16 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   // Another page shown, by any route, puts Pages away with its text kept.
   const away = new MutationObserver(() => {
     if (pane.hidden || (beneath ? !get('section.journey').hidden : others.every((el) => el.hidden))) return
-    putOff()
+    if (beneath) lift()
+    else putOff()
   })
   function putOff() {
     turn++
+    lift()
+  }
+  // What is under a Voyage goes, and a Page being opened meanwhile still opens.
+  function lift() {
+    laid++
     putAway()
     beneath = undefined
     delete pane.dataset.under
@@ -1409,17 +1415,18 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   // first of its own Pages, or a new one that is made with the first words. Nothing that is being read moves for it,
   // and one with words of his own stays until he leaves the Voyage.
   let beneath: { voyage: string; title: string; page?: string } | undefined
+  let laid = 0
   // The new one, while it is shown.
   let blankOne: Writing | undefined
   const inVoyage = (p: { place?: PagePlace; archived?: boolean }, voyage: string) => p.place?.kind === 'voyage' && p.place.id === voyage && !p.archived
   async function under(at?: { voyage: string; title: string; page?: string }) {
-    if (!at) return void (beneath && putOff())
+    if (!at) return void (beneath && lift())
     if (beneath?.voyage === at.voyage && (beneath.page === at.page || pane.contains(document.activeElement) || (shown && shown === blankOne && (shown.page || dirty(shown))))) return
-    if (beneath) putOff()
-    const mine = ++turn, here: PagePlace = { kind: 'voyage', id: at.voyage }, belongs = (p: { place?: PagePlace; archived?: boolean }) => inVoyage(p, at.voyage)
+    if (beneath) lift()
+    const mine = ++laid, opened = turn, here: PagePlace = { kind: 'voyage', id: at.voyage }, belongs = (p: { place?: PagePlace; archived?: boolean }) => inVoyage(p, at.voyage)
     beneath = at
     await keeping
-    const all = await port.list().catch(() => undefined), page = at.page ?? all?.pages?.find(belongs)?.page
+    const all = await port.list().catch(() => undefined), page = at.page ?? all?.pages?.filter(belongs).map((p) => p.page).sort()[0] // ids sort by when each was made
     const kept = all?.drafts.find((d) => page ? d.page === page : !d.page && belongs(d))
     let w = [...live.values()].find((w) => page ? w.page === page : !w.page && w.place && belongs(w))
     if (!w && kept) {
@@ -1438,7 +1445,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
         blankOne = w
       }
     }
-    if (mine !== turn) return
+    if (mine !== laid || opened !== turn) return
     // Without one, the Voyage still has the way to its Pages.
     if (!w || get('section.journey').hidden) return void (beneath = undefined)
     back = undefined

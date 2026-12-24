@@ -37,7 +37,7 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
         if (r.action !== 'open') p.own.push(r)
         if (p.refuse) return { refused: p.refuse }
         const item = m.items.find(i => i.id === r.id)
-        if (r.action === 'send') { p.add({ kind: 'you', text: r.text, ...(r.later ? { later: true } : {}) }); if (!r.later) m.state = 'working' }
+        if (r.action === 'send') { const id = p.add({ kind: 'you', text: r.text, ...(r.later ? { later: true } : {}) }); if (!r.later) Object.assign(m, { state: 'working', on: [id], began: new Date().toISOString() }) }
         if (r.action === 'stop') { m.state = 'idle'; for (const i of m.items) { delete i.running; if (i.ask?.state === 'waiting') i.ask.state = 'withdrawn'; if (i.later) i.later = 'held' } }
         if (r.action === 'answer') { item.ask.state = r.behavior === 'deny' ? 'denied' : 'allowed'; delete item.running; if (r.answers) item.answers = r.answers; if (!m.items.some(i => i.ask?.state === 'waiting')) m.state = 'working' }
         if (r.action === 'again') delete item.later

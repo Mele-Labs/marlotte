@@ -86,12 +86,15 @@ const dirs = []
       await s.page.locator('[data-archived] [data-restore]').click(); await s.says('Restored')
       check(at + 'Restore in the Archived list brings it back, and the list goes when it is empty', s.at('Reading list') === 'ship' && await s.page.locator('[data-archived]').isHidden())
       // A Voyage's own Pages, and one made there.
-      await (await s.rail('[data-slug=flags], nav [data-journey-row]')).first().click(); await s.own.waitFor()
-      check(at + 'a Voyage with no Pages still offers a new one', await s.own.locator('li').count() === 0 && await s.own.locator('[data-new-page]').isVisible())
+      await (await s.rail('[data-slug=flags], nav [data-journey-row]')).first().click(); const under = s.page.locator('.pages[data-under] [data-page-text]'); await under.waitFor()
+      check(at + 'a Voyage with no Pages offers its own text to write in, and nothing else', await s.own.isHidden())
+      await under.click(); await s.page.keyboard.type('Red for off'); await s.page.locator('#journal-title').click(); const first = await s.saved(await s.page.locator('#journal-title').innerText())
+      check(at + 'which is a Page of that Voyage once it is written', first && s.engine.where(first).place.id === 'flags', first && s.engine.where(first))
+      await s.own.locator('[data-new-page]').waitFor(); check(at + 'and then offers another', await s.own.locator('li').count() === 0)
       await s.own.locator('[data-new-page]').click(); await s.page.locator('.pages [aria-label="Page title"]').fill('Flag colors'); const made = await s.saved('Flag colors')
       check(at + 'New Page there makes it in that Voyage', made && s.engine.where(made).place.id === 'flags', made && s.engine.where(made))
       await s.page.locator('.pages [data-back]').click(); await s.own.locator('li', { hasText: 'Flag colors' }).waitFor()
-      check(at + 'its way back is to the Voyage, which lists it', await s.page.locator('.journey[data-journal]').isVisible())
+      check(at + 'its way back is to the Voyage, which lists it and keeps its own text', await s.page.locator('.journey[data-journal]').isVisible() && (await under.innerText()).includes('Red for off'), await under.innerText())
       await s.page.waitForTimeout(400); await s.shoot('voyage-' + width)
       check(at + 'nothing runs off the side', await s.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       // A Mission's own.

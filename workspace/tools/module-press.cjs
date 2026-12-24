@@ -569,6 +569,9 @@ async function customize(browser,width,theme){
     await box.waitFor({state:'detached'})
     await page.evaluate(()=>document.querySelector('nav [data-journey-row]').click())
     await page.locator('#journal-plan').waitFor()
+    // With its own text written, the other column offers another Page.
+    await page.locator('.pages[data-under] [data-page-text]').click(); await page.keyboard.type('Ships wait here.'); await page.evaluate(()=>document.activeElement.blur())
+    await page.locator('main [data-side] [data-new-page]').waitFor({timeout:15000})
     await on('#journal-plan')
     await press('Move up').click()
     const [plan,needs]=await Promise.all(['[data-plan-column]','[data-waiting]'].map(s=>page.locator('main '+s).boundingBox()))

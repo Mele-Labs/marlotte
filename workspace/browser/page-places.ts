@@ -93,6 +93,8 @@ export function pagePlaces(root: HTMLElement, store: PageStore, pages: Pages, pl
   function paint() {
     if (!host?.isConnected) return
     host.hidden = !store.places()
+    // The text being written under it is a Page of its own once it is saved. Then there is another to make.
+    host.toggleAttribute('data-first', !!here() && !store.rows().some(r => r.page === here()))
     const html = host.hidden ? '' : placePagesHTML(store.rows().filter(r => samePlace(r.place!, at) && !(at.kind === 'voyage' && here() && [r.page, r.draft].includes(here()))))
     if (host.innerHTML === html) return
     const held = host.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined
