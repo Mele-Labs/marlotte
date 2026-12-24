@@ -17,7 +17,7 @@ import { confirmed, descendants, editRole, validateChart, type Chart, type Chang
 import { messageBody } from '../components/presentation'
 import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView, type CrewItem, type CrewRole } from '../components/crew-conversation'
 import { itemOf, type Talk } from '../components/discussion'
-import { asksIn, unsentIn, evidenceView, PLAIN, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
+import { asksIn, unsentIn, evidenceView, PLAIN, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, whySentBack, homeHTML, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { quizHTML, quizName, quizOpen, railQuiz } from '../components/quiz'
 import { attachQuiz } from './quiz'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
@@ -3032,6 +3032,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         if (p.state !== 'recorded' || settled.has(once)) continue
         settled.add(once)
         for (const k of [...drafts.keys()]) if (k.startsWith(p.kind === 'decision' ? `answer-${entry}-` : `accept-${entry}-${p.handback}-`)) drafts.delete(k)
+      }
+      // Its send-back can be recorded without this page having seen it, when the app closed first.
+      if (view?.state === 'ready') for (const [k, x] of drafts) {
+        const about = /^accept-[^-]+-([^-]+)-text$/.exec(k)?.[1]
+        if (about && typeof x === 'string' && whySentBack(view, about)?.trim() === x.trim()) drafts.delete(k)
       }
       void keep()
     }

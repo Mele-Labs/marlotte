@@ -147,6 +147,18 @@ const complaint = 'Ask a second pilot.'
       check(name + 'and when the app is opened again', (await later.page.locator('[data-earlier-words]').innerText()).includes(complaint), await later.page.locator('main').innerText())
       await later.close()
     })
+    // The app closed after Send back and before its page saw it recorded. Then the step was given out again.
+    for (const [own, reason] of [[true, complaint], [true, 'Something else.'], [false, complaint]]) await part('sent as the app closed', async () => {
+      const dir = folder(), outside = own ? {} : { outside: true }
+      require(path.join(src, 'voyage-drafts.cjs')).open(dir).keep({ fields: { 'accept-ve_3-ve_4-text': complaint } })
+      const v = view([step('d1', 've_6', { ...handback('ve_7', 'Second try.'), seq: 7 })])
+      v.earlier = [{ step: 'd1', assignment: { ...step('d1', 've_3', { ...handback('ve_4', 'First try.'), seq: 4, returned: { ...by, by: own ? 'owner' : 'someone', agent: false, reason, ...outside } }).assignment, seq: 3, replaced: { at } } }]
+      const s = await open(browser, v, { dir })
+      await s.step('d1')
+      const gone = own && reason === complaint, kept = await s.page.locator('[data-earlier-words]').count()
+      check(gone ? 'words the Engine has as his send-back aren’t called unsent' : own ? 'other words about that result still are' : 'nor do another program’s same words take his away', kept === (gone ? 0 : 1), await s.page.locator('[data-view=step]').innerText())
+      await s.close()
+    })
     // However many came before, the newest result and its Accept are in view when the page opens.
     for (const [width, height, theme] of [[1440, 900, 'midnight'], [1280, 800, 'fieldnotes'], [390, 844, 'fieldnotes']]) await part('many earlier results ' + width, async () => {
       const name = width + ': ', sent = n => ({ ...handback('ve_4' + n, `Try number ${n}.`), seq: 40 + n, returned: { ...by, by: 'owner', agent: false, reason: `Not yet, ${n}.` } })

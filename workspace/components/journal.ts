@@ -621,6 +621,13 @@ const sentBack = (h?: Reported) => !h?.returned ? '' : `<div data-sent-back><sma
 // An earlier result that was accepted, before what is shown now.
 const acceptedThen = (x: Accepted) => `<div data-sent-back><small>${x.own ? 'You accepted it' : x.outside ? 'It was accepted' : e(person(x.acceptedBy)) + ' accepted it'}${x.at ? ' · ' + when(x.at) : ''}</small></div>`
 
+// Why the owner sent this result back, once the Engine has it.
+export function whySentBack(v: Ready, entry: string): string | undefined {
+  const works = [...v.steps.map(s => s.assignment), ...(v.earlier ?? []).map(x => x.assignment)]
+  const back = works.flatMap(a => [a?.handback, ...a?.before ?? []]).find(h => h?.entry === entry)?.returned
+  return back && mine(back) ? back.reason : undefined
+}
+
 // The files a result changed, each opening on what changed in it, and any pictures among them.
 function changedFiles(h: Reported): string {
   const w = h.work
