@@ -465,4 +465,8 @@ Measured that day: the button and app tests of one landing take about 24 minutes
 
 **Tasks page, first try.** 24 December. "I have no way to search the tasks". "Keyboard navigation doesn't work at all (its a prototype so I would at least expect the real version to work)". "When I click the page column and get the nice card, there is no way to jump to that page". "When I select a bunch of tasks, I should get more options than just ask first mate. Bulk delete, mark complete, move, etc".
 
+**A wrong quiz answer is a disagreement to resolve.** 24 December, on the pull request guide: "When im wrong on a quiz, what is the follow up action from that. It means there is a misalignment and we need a way to resolve that. Either my understanding was wrong and I just need to learn or the work was done incorrectly and missed a requirement we actually wanted". So a wrong answer leads somewhere: the owner learns it, or the work goes back with what was wanted. First mate's proposal, being drawn: "Makes sense now" or "That's not what I want", with the decision the behaviour came from beside it. It applies to every quiz.
+
+**This Mac and Routines, first try.** 24 December. This Mac: "Some layout issues - add a block button misaligned and overlap on the builds and tests title" and "Clicking make a round now is not clear the round started". Routines: "This is half baked - how do I make a new routine" and "The layout of the routine itself is bad, I can't follow it or skim quickly to find out what happens during the routine."
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
