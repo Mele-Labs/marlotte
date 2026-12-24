@@ -121,7 +121,8 @@ test('handing', { timeout: 300_000 }, async t => {
   await wait(3000)
   assert.equal((await got('engineer')).length, 3)
   assert.equal(all('assignment').length, 3)
-  await me.click('[data-needs] [data-open-asker=engineer]')
+  // From Home it leads to the same place.
+  await goHome(); await me.click('[data-home-needs] [data-notice^="still:"]')
   await me.until(`document.querySelector('[data-own=engineer] [data-own-act=repeat]')?.getClientRects().length`, 'Ask again')
   await both('8-ask-again')
 

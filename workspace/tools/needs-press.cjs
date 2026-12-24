@@ -42,7 +42,7 @@ const seen = page => page.evaluate(() => ({ at: document.activeElement?.id || do
     const s = await open(browser, { journal: journals.harbor, listed: listed(needs), refuse })
     await s.page.evaluate(({ journals, refuse }) => { const p = window.__press
       p.choose = async slug => { p.chosen.push(slug); if (p.hold) await p.hold; if (refuse) return false; p.journal = journals[slug]; return true } }, { journals, refuse })
-    await s.page.waitForSelector('[data-home-needs] [data-notice]')
+    await s.page.waitForSelector('[data-home-needs] li button')
     return s
   }
   const lands = async (name, setup, id, to, voyage) => { for (const [way, press] of Object.entries(ways)) {
