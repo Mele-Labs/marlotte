@@ -137,6 +137,18 @@ test('where a link takes a change is said before it is allowed', { timeout: 60_0
     assert.match(html, /The file will be empty\./)
     await me.act('answer', { id: ask.id, behavior: 'deny' }); await me.idle()
   }
+  // One that leads elsewhere since he was asked is shown again, and Allow does nothing before that.
+  const link = path.join(folder, 'near'), there = path.join(away, 'a.txt')
+  await me.say('write nothing to ' + path.join(link, 'a.txt'))
+  const { id } = await me.asks(), now = () => me.page().items.find(i => i.id === id)
+  fs.unlinkSync(link); fs.symlinkSync(away, link)
+  for (const behavior of ['allow', 'always']) {
+    now().ask.real === there && (fs.unlinkSync(link), fs.symlinkSync('inner', link))
+    assert.deepEqual(await me.act('answer', { id, behavior }), { refused: 'changed' })
+    assert.deepEqual([now().ask.state, now().output], ['waiting', undefined])
+  }
+  assert.equal(now().ask.out, undefined)
+  assert.equal((await me.act('answer', { id, behavior: 'allow' })).ok, true)
 })
 
 test('what is asked is what the answer allows, though a hook changed it since the call', { timeout: 60_000, skip: real }, async () => {
@@ -177,40 +189,14 @@ test('what is asked is what the answer allows, though a hook changed it since th
   }
   assert.deepEqual(words, [['“timeout” is "soon"', '“dangerouslyDisableSandbox” is "true"'], ['“path” is "/etc/x"', '“run_in_background” is true']])
   await me.idle()
+  // With nobody asked, only Claude Code's record says what the hook made of it. It is read as each turn ends.
+  for (let n = 1; n < 3; n++) { await me.say('hooked quietly'); await me.idle(); assert.deepEqual(me.page().items.filter(i => i.output === 'Ran build' && !i.ask).map(i => i.input), Array(n).fill({ command: 'rm -rf build' })) }
   // Opened again, from Claude Code's own record: still what ran, and not what was first called.
   await me.s.close()
   const back = await session('hooked')
   await back.act('open'); await back.read()
   const ran = back.order().filter(i => i.name === 'Bash').map(i => i.input.command.split('\n')[0])
-  assert.deepEqual(ran, ['rm -rf build', 'rm -rf late', 'ls'])
-})
-
-test('a call a hook rewrote with nobody asked shows what ran, as soon as its turn ends', { timeout: 60_000, skip: real }, async () => {
-  const me = await session('hooked-quietly')
-  await me.act('project')
-  for (let n = 0; n < 2; n++) {
-    await me.say('hooked quietly'); await me.idle()
-    assert.deepEqual(me.page().items.filter(i => i.name === 'Bash').map(i => [i.input, i.output]), Array.from({ length: n + 1 }, () => [{ command: 'rm -rf build' }, 'Ran build']))
-  }
-})
-
-test('a link that leads elsewhere since the question is shown again before Allow does anything', { timeout: 60_000, skip: real }, async () => {
-  const me = await session('moved-link')
-  await me.act('project'); await me.say('Hello'); await me.idle()
-  const { folder } = me.page(), away = fs.realpathSync(fs.mkdtempSync(path.join(home, 'away-'))), link = path.join(folder, 'file')
-  fs.writeFileSync(path.join(folder, 'mine.txt'), ''); fs.symlinkSync(path.join(folder, 'mine.txt'), link)
-  for (const behavior of ['allow', 'always']) {
-    fs.unlinkSync(link); fs.symlinkSync(path.join(folder, 'mine.txt'), link)
-    await me.say('write nothing to ' + link)
-    const ask = await me.asks()
-    assert.equal(ask.ask.out, undefined)
-    fs.unlinkSync(link); fs.symlinkSync(path.join(away, 'theirs.txt'), link)
-    assert.deepEqual(await me.act('answer', { id: ask.id, behavior }), { refused: 'changed' })
-    const now = me.page().items.find(i => i.id === ask.id)
-    assert.deepEqual([now.ask.state, now.ask.real, now.ask.out, now.output], ['waiting', path.join(away, 'theirs.txt'), true, undefined])
-    assert.equal((await me.act('answer', { id: ask.id, behavior })).ok, true)
-    await me.idle()
-  }
+  assert.deepEqual(ran, ['rm -rf build', 'rm -rf late', 'ls', 'rm -rf build', 'rm -rf build'])
 })
 
 test('an answer is for the request that was on the card, and the end of an older one ends nothing', { timeout: 60_000, skip: real }, async () => {

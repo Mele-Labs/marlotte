@@ -5190,13 +5190,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     let was = side.host.hidden
     new MutationObserver(() => { if (was !== side.host.hidden) { was = side.host.hidden; journey?.crewChanged?.() } }).observe(side.host, { attributes: true, attributeFilter: ['hidden'] })
   }
-  return { message: (role: string, id: string) => talks.get(role)?.message(id), beside: () => side?.toggle(),
-    // Words for First mate, in its message box where that shows here, or else beside this.
-    write: (text: string) => {
-      if (!ownRole(firstMate)) return
-      if (!talk(firstMate).el.getClientRects().length) side?.show()
-      talk(firstMate).write(text)
-    }, visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), snapshot: () => view, place, start, own: ownRole, askAbout }
+  return { message: (role: string, id: string) => talks.get(role)?.message(id), beside: () => side?.toggle(), write: (text: string) => side?.write(text), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), snapshot: () => view, place, start, own: ownRole, askAbout }
 }
 
 // Crew structure editor.

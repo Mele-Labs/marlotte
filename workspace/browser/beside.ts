@@ -2,7 +2,7 @@
 // It is the same conversation as everywhere else, moved here while it shows.
 import type { OwnOpen } from '../components/own-session'
 
-type Conversation = { el: HTMLElement; place(host: HTMLElement, view: 'beside', close: () => void): void; beside(about?: OwnOpen): void; start(): void }
+type Conversation = { el: HTMLElement; place(host: HTMLElement, view: 'beside', close: () => void): void; beside(about?: OwnOpen): void; start(): void; write(text: string): void }
 export function attachBeside(root: HTMLElement, o: { talk(): Conversation | undefined; open(): OwnOpen | undefined; elsewhere(): void }) {
   const main = root.querySelector('main')!, button = root.querySelector<HTMLButtonElement>('[data-beside-toggle]')!
   const host = document.createElement('aside')
@@ -39,13 +39,16 @@ export function attachBeside(root: HTMLElement, o: { talk(): Conversation | unde
     sync()
     o.talk()!.start()
   }
-  // Shown if it isn't, for words on their way to it.
-  const show = () => { if (host.hidden) toggle() }
+  // Words for it, in its message box where that shows, or else beside this.
+  function write(text: string) {
+    if (!o.talk()?.el.getClientRects().length && host.hidden) toggle()
+    o.talk()?.write(text)
+  }
   button.onclick = toggle
   new ResizeObserver(sync).observe(main.parentElement!)
   new MutationObserver(sync).observe(main, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] })
   // A title is typed in a field, which changes nothing the observer sees.
   main.addEventListener('input', sync)
   sync()
-  return { host, toggle, show, sync }
+  return { host, toggle, write, sync }
 }
