@@ -74,6 +74,8 @@ export function palette(root: HTMLElement, from: { items(): Item[]; texts(query:
     chosen?.addRange(was)
     was = undefined
   })
+  // Something else is about to open in its place.
+  box.addEventListener('leave', () => { chose = true; box.close() })
   field.oninput = () => { draw(); list.scrollTop = 0 }
   field.onkeydown = ev => {
     if (ev.isComposing || ev.metaKey || ev.ctrlKey || ev.altKey) return
@@ -104,7 +106,7 @@ export function palette(root: HTMLElement, from: { items(): Item[]; texts(query:
     // Run inside the press: a Voyage opens only from one.
     item.run()
   }
-  return { open, toggle: () => box.open ? box.close() : open(), query: () => field.value, active: () => active,
+  return { open, toggle: (back?: HTMLElement) => box.open ? box.close() : open('', '', back), query: () => field.value, active: () => active,
     changed() { if (box.open) void refresh() },
     visited(id: string) { visited.set(id, visited.size && Math.max(...visited.values()) + 1 || 1) } }
 }

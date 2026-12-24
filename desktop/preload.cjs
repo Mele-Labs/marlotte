@@ -31,10 +31,12 @@ function subscribe(name, fn) {
 // A note or a report goes out on his own press, once, with the words its box held then: Return, a press
 // on something else, or the report's button. A script in the page can still change what a box holds
 // before he presses, as it can on a Page.
-let sending, settling
+let sending, settling, holding, chosen, kept = {}
 function sends(event) {
   // Resolve and Reopen name their report, and each goes once for each press of its button.
   if (event.type === 'click') settling = event.isTrusted ? event.target.closest?.('button[data-report-resolve]:enabled')?.dataset.reportResolve : undefined
+  holds(event)
+  if (event.type === 'change' || event.type === 'focusout') return
   if (!event.isTrusted || event.repeat || event.isComposing || (event.type === 'keydown' && event.key !== 'Enter')) return
   const key = event.type === 'keydown', note = document.querySelector('[data-note-mode] textarea')
   const report = event.target.closest?.('dialog[data-panel]')?.querySelector('textarea[data-report-words]')
@@ -43,12 +45,27 @@ function sends(event) {
   // A Return before the note's box is up sends it as soon as its picture is taken.
   sending = field && field.value.trim() ? { id: field.dataset.noteWords ?? field.dataset.reportWords, words: field.value, until: performance.now() + 2000 } : undefined
 }
+// How long resolved ones are kept, and in how much room, changes on a choice in its own row of Settings: when he
+// picks it, or once he presses Return on it or leaves it. Each goes once, soon, and only as the number he chose.
+// Less than the Engine keeps now deletes, so only Delete lets that through.
+function holds(event) {
+  const row = event.isTrusted && event.target.closest?.('.prefs [data-row^=notes]')?.dataset.row
+  if (!row) return
+  const select = event.target.closest('select'), button = event.type === 'click' && event.target.closest('button[data-cfg]:enabled')
+  const allow = (value, deletes) => { holding = { row, value: Number(value), deletes, until: performance.now() + 2000 } }
+  if (event.type === 'change' && select) chosen = { row, value: select.selectedOptions[0]?.dataset.holds }
+  if (select && chosen?.row === row && (event.type === 'change' || event.type === 'focusout' || event.key === 'Enter' || event.key === 'Tab')) {
+    allow(chosen.value, false)
+    if (event.type !== 'change') chosen = undefined
+  }
+  if (button) { chosen = holding = undefined; if (['sure', 'back', 'undo'].includes(button.dataset.cfg)) allow(button.dataset.holds, button.dataset.cfg === 'sure') }
+}
 function sent(id, words) {
   const permit = sending
   sending = undefined
   return !!permit && permit.id === id && permit.words === words && performance.now() <= permit.until
 }
-if (process.argv.includes('--reports')) for (const type of ['keydown', 'click']) window.addEventListener(type, sends, true)
+if (process.argv.includes('--reports')) for (const type of ['keydown', 'click', 'change', 'focusout']) window.addEventListener(type, sends, true)
 contextBridge.exposeInMainWorld('development', {
   read: () => ipc.invoke('preferences'),
   commit: (base, edit) => ipc.invoke('commit', base, edit),
@@ -84,6 +101,14 @@ contextBridge.exposeInMainWorld('development', {
       const ok = settling === number + ':' + resolved
       settling = undefined
       return ok ? ipc.invoke('report-resolve', number, resolved) : Promise.resolve({ state: 'failed' })
+    },
+    keeping: () => ipc.invoke('report-keeping').then(now => kept = now),
+    hold(what, value) {
+      const permit = holding
+      holding = undefined
+      if (!permit || permit.row !== { age: 'notesAge', room: 'notesRoom' }[what] || permit.value !== value || performance.now() > permit.until ||
+        !permit.deletes && !(value >= kept?.[what])) return Promise.resolve({ state: 'failed' })
+      return ipc.invoke('report-hold', what, value)
     },
     list: () => ipc.invoke('report-list'),
     seen: () => ipc.invoke('report-seen'),

@@ -183,7 +183,7 @@ const parts = {
     const pair = [{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 12), B('m', 'needs-you', 0, 1, 12)]) }], asks = x => x.page.locator('[data-board] [data-talk=discuss] >> visible=true')
     const t = await visit({ height: 1600, own: false, crew: { state: 'none', roles: [] }, engine: keeping(structuredClone(pair)) }); check('with nobody to ask, neither Needs you offers Discuss', await asks(t).count() === 0); await t.close()
     const f = await visit({ height: 1600, engine: keeping(structuredClone(pair)) }); check('with First mate there, both do', await asks(f).count() === 2, await asks(f).count())
-    await f.page.locator('main h1:visible').first().click({ button: 'right' }); { const names = await f.page.locator('[data-module-menu] [role=menuitem] > span:not([data-face])').allInnerTexts(); check('its menu says it in the same words, before what is special to it', names[0] === 'Discuss with First mate' && names[1] === 'Go to', names) } await f.page.keyboard.press('Escape')
+    await f.page.locator('main h1:visible').first().click({ button: 'right' }); { const names = await f.page.locator('[data-module-menu] [role=menuitem] > span:not([data-face])').allInnerTexts(); check('its menu says it in the same words, before what is special to it', names[0] === 'Discuss with First mate' && names[1] === 'Needs you', names) } await f.page.keyboard.press('Escape')
     await asks(f).last().click(); await f.page.waitForFunction(() => document.activeElement?.closest('[data-own-box]')); check('Discuss in the second asks First mate about it', (await f.page.locator('[data-own-box] [data-about] >> visible=true').innerText()).replace(/\s+/g, ' ').startsWith('Decision Download on its own?')); await f.close()
   },
   async 'folds'({ visit, check }) {
@@ -624,7 +624,9 @@ const only = process.argv[2]
     await part({ visit, check }).catch(e => check('it went to its end', false, String(e).slice(0, 400)))
     console.log(`${name}\n  ${lines.join('\n  ')}`)
   }
-  await Promise.all(Object.entries(parts).filter(([name]) => !only || name.includes(only)).map(run))
+  // Four at a time. All at once, a busy Mac can't open each page in its four seconds.
+  const waiting = Object.entries(parts).filter(([name]) => !only || name.includes(only))
+  await Promise.all([1, 2, 3, 4].map(async () => { while (waiting.length) await run(waiting.shift()) }))
   await browser.close(); for (const d of dirs) fs.rmSync(d, { recursive: true, force: true })
   console.log(failed ? failed + ' failed' : 'all passed'); process.exit(failed ? 1 : 0)
 })().catch(e => { console.error(e); process.exit(1) })

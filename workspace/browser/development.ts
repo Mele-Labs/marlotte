@@ -38,7 +38,7 @@ import { attachBeside } from './beside'
 import { conversation, type Conversation } from '../application/turn'
 import type { Question, Snapshot, ComposerDraft } from '../application/turn'
 import { thread, renderThread, inspect, pendingTurn } from '../components/turn'
-import { beside, rail, scale, notices, english, preferences, type PreferenceHost } from '../application/preferences'
+import { beside, rail, scale, notices, english, preferences, sends, type PreferenceHost } from '../application/preferences'
 import { settings } from '../components/settings'
 
 type Place = 'home' | 'conversations'
@@ -747,7 +747,7 @@ async function connect() {
     editor.focus()
   }
   editor.onkeydown = (ev) => {
-    if (!page.hidden && ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing &&
+    if (!page.hidden && sends(ev, p.get('send')) &&
         ev.keyCode !== 229 && !composing) {
       ev.preventDefault()
       if (!ev.repeat && (!(connection || (work && !work.fixture)) || ev.isTrusted)) send()
@@ -1145,6 +1145,8 @@ window.prepareClose = async () => {
   return !dirty && kept && words && notes && arranged
 }
 let finder: ReturnType<typeof attachFinder> | undefined
+// In a narrow window the sidebar covers the rest. Closed before anything opens there, it gives its button, to go back to.
+let leaveRail: () => HTMLElement | undefined = () => undefined
 // Opens a conversation with one of the crew, ready to type in.
 async function startConversation(role = firstMate, given: { text?: string; about?: OwnAbout } = {}) {
   await crew?.start(role, given)
@@ -1180,7 +1182,7 @@ function shipPlaces(ship: string): Item[] {
     }), ...all.ship.map(v => voyage(v)), ...all.other.map(v => voyage(v))]
 }
 // ⌘K: what can be named in this Ship, the words inside it, and what can be done from anywhere.
-function attachFinder(root: HTMLElement, host: Port, store: PageStore | undefined, sidebar: () => void, closeRail: () => void) {
+function attachFinder(root: HTMLElement, host: Port, store: PageStore | undefined, sidebar: () => void) {
   const readPages = store && pageReader(store.port)
   let records: Extract<ShipRecords, { state: 'ready' }> | undefined, failed: Exclude<ShipRecords['state'], 'ready'> | undefined
   let found: FoundPages | undefined, all: ReturnType<typeof rows> = []
@@ -1240,7 +1242,7 @@ function attachFinder(root: HTMLElement, host: Port, store: PageStore | undefine
       does('settings', 'Settings', 'settings', () => panel.open(undefined, root.querySelector<HTMLElement>('header [data-do=settings]')!), { also: 'preferences options text size labels shortcuts', keys: '⌘,' }),
     ]
   }
-  const toggle = () => { closeRail(); box.toggle() }
+  const toggle = () => box.toggle(leaveRail())
   root.querySelector<HTMLElement>('nav [data-ship-find]')!.onclick = toggle
   store?.listen(() => box.changed())
   return { toggle, changed: box.changed }
@@ -1256,6 +1258,8 @@ async function start() {
     incoming = undefined
   }
   panel.attach()
+  const { reports } = window.development
+  panel.keepsNotes(reports && { read: reports.keeping, save: reports.hold })
   p.listen(paint)
   paint()
   show()
@@ -1344,8 +1348,8 @@ async function start() {
     const discard = (id: string) => void own.openDraft(id).then(() => root.querySelector<HTMLButtonElement>('.pages [data-discard-draft]')?.click())
     const items = pageItems = (r: { draft?: string; page?: string }, row?: HTMLElement): MenuItem[][] => {
       const at = root.querySelector<HTMLElement>('.pages:not([hidden]) [data-page-editor]'), shown = !row && !!at && [r.page, r.draft].includes(at.dataset.pageOf || at.dataset.pageEditor)
-      return [[...(shown ? [] : [{ icon: 'open' as const, name: 'Open', run: () => void openRow(own, r) }]), ...(r.page && (row ?? at) ? actions?.ask((row ?? at)!) ?? [] : [])],
-        [{ icon: 'pen', name: 'Rename', run: () => shown ? at.querySelector<HTMLTextAreaElement>('[aria-label="Page title"]')?.select() : rename(r) }], placing!.menu(r, row),
+      return [[...(shown ? [] : [{ icon: 'open' as const, name: 'Open', run: () => { leaveRail(); void openRow(own, r) } }]), ...(r.page && (row ?? at) ? actions?.ask((row ?? at)!) ?? [] : [])],
+        [{ icon: 'pen', name: 'Rename', run: () => shown ? at.querySelector<HTMLTextAreaElement>('[aria-label="Page title"]')?.select() : (leaveRail(), rename(r)) }], placing!.menu(r, row),
         r.draft ? [{ icon: 'trash', name: 'Discard draft', risk: true, run: () => discard(r.draft!) }] : []]
     }
     pageMenu(root, { items, rest: row => [actions?.on(row) ?? []] })
@@ -1464,12 +1468,17 @@ async function start() {
     toggle.title = (collapsed ? 'Show' : 'Hide') + ' sidebar (⌘\\)'
   }
   drawer(false, false)
+  leaveRail = () => {
+    if (!root.hasAttribute('data-rail-open')) return
+    drawer(false, false)
+    return toggle
+  }
   toggle.onclick = toggleSidebar
   scrim.onclick = () => drawer(false)
   narrow.addEventListener('change', () => drawer(false, false))
-  // Closed before the pick is handled, so main is no longer inert when the page focuses its h1.
-  tree.addEventListener('click', ev => { const at = ev.target as Element; if (at.closest('[role=treeitem],[data-rail-add],[data-crew-chart]') && !at.closest('[data-rail-fold]')) drawer(false, false) }, true)
-  finder = host?.journal ? attachFinder(root, host, store, toggleSidebar, () => drawer(false, false)) : undefined
+  // Closed before the pick is handled, so main is no longer inert when the page focuses its h1. Search closes it itself.
+  tree.addEventListener('click', ev => { const at = ev.target as Element; if (at.closest('[role=treeitem],[data-rail-add],[data-crew-chart]') && !at.closest('[data-rail-fold],[data-ship-find]')) drawer(false, false) }, true)
+  finder = host?.journal ? attachFinder(root, host, store, toggleSidebar) : undefined
   root.addEventListener('click', ev => {
     const button = (ev.target as Element).closest<HTMLElement>('[data-new-voyage],[data-start-mate],[data-rail-add]')
     if (!button) return
@@ -2694,7 +2703,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
           const all = await port.pages!.list()
           return all.pages && new Map([...all.pages.map(p => [p.page, p.title] as const), ...all.drafts.map(d => [d.id, d.title] as const)])
         }),
-        go: goTo, ask: (role, about) => void startConversation(role, { about }), items: id => pageItems?.(id.startsWith('pg_') ? { page: id } : { draft: id }) ?? [] })
+        go: key => { leaveRail(); return goTo(key) }, ask: (role, about) => { leaveRail(); void startConversation(role, { about }) }, items: id => pageItems?.(id.startsWith('pg_') ? { page: id } : { draft: id }) ?? [] })
     }
     // Only a reason for the transition, never a copy of the previous source.
     let reassigned: { voyage: string; step: string; entry: string } | undefined
@@ -3889,13 +3898,14 @@ function voyageComposer(port: CrewPort) {
           }
           field.onkeydown = ev => {
             if (ev.isComposing) return
-            if (ev.repeat && ev.key === 'Enter') { ev.preventDefault(); return }
+            const sending = sends(ev, p.get('send'))
+            if (ev.repeat && sending) { ev.preventDefault(); return }
             if (ev.key === '@' && !field.value && pick && pick.options.length > 1) {
               ev.preventDefault()
               pick.focus()
               try { pick.showPicker() } catch { /* use the native keyboard selection */ }
             }
-            if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); send() }
+            if (sending) { ev.preventDefault(); send() }
           }
           box.querySelector('form')!.onsubmit = ev => ev.preventDefault()
           box.querySelector<HTMLButtonElement>('[data-crew-action=send]')!.onclick = send
@@ -4237,7 +4247,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // The owner's own sessions draw themselves. Each keeps its place and unsent words while the app is open.
   const talks = new Map<string, ReturnType<typeof ownConversation>>()
   const talk = (name: string) => {
-    if (!talks.has(name)) talks.set(name, ownConversation(port!.own!, name))
+    if (!talks.has(name)) talks.set(name, ownConversation(port!.own!, name, () => p.get('send')))
     return talks.get(name)!
   }
   page.addEventListener('click', ev => {
@@ -4705,7 +4715,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       render()
     }, () => { if (action === 'answer') answered = undefined; said.set(name, "That didn't go through. Try again."); render() })
   })
-  // Return sends; Shift-Return starts a new line.
+  // Return sends and Shift-Return starts a new line, or as he has set it.
   if (mateHost) home.addEventListener('click', ev => {
     const b = (ev.target as Element).closest<HTMLButtonElement>('[data-home-hero] button:enabled, [data-home-ask] button:enabled')
     if (b?.dataset.homeRole) return void visit(b.dataset.homeRole)
@@ -4718,7 +4728,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     // A held Return on Hide would go on to press the Show drawn in its place.
     if (ev.repeat && (ev.target as Element).closest?.('[data-crew-reviews] button')) return ev.preventDefault()
     const field = (ev.target as Element).closest?.('textarea[data-crew-composer]')
-    if (!(field instanceof HTMLTextAreaElement) || field.closest('[data-voyage-contact]') || ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || field.disabled) return
+    if (!(field instanceof HTMLTextAreaElement) || field.closest('[data-voyage-contact]') || !sends(ev, p.get('send')) || field.disabled) return
     ev.preventDefault()
     if (!ev.repeat) send(field)
   }

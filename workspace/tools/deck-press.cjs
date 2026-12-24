@@ -80,7 +80,9 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
   record('first-mate','plan',{revision:2,steps:[step('one','Paint the wall','waiting')]},{...gone,supersedes:once})
 
   // The app's own reader of the journal, and the view it makes of it.
-  const binding={cli:marlotte,cliHash:createHash('sha256').update(fs.readFileSync(marlotte)).digest('hex'),home:at('engine'),repo:at('project')}, handlers={}
+  // With no Engine's program beside it, this one starts none once the Engine is gone.
+  const alone=at('alone/marlotte'); fs.mkdirSync(path.dirname(alone),{mode:0o700}); fs.copyFileSync(marlotte,alone); fs.chmodSync(alone,0o700)
+  const binding={cli:alone,cliHash:createHash('sha256').update(fs.readFileSync(alone)).digest('hex'),home:at('engine'),repo:at('project')}, handlers={}
   const port=await journal.open({buildPlan:{journal:{...binding,voyage:'tides'}}},(name,fn)=>{ handlers[name]=fn },()=>{},{poll:3600e3})
   t.after(()=>port.close())
   let view
@@ -98,8 +100,8 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
   t.after(()=>browser.close())
   let naming=page=>handlers['journal-naming']({},page)
   const said=[{kind:'you',text:'Keep it for two weeks.',about:{kind:'Page',id:first.page,name:'How tides are shown'}},{kind:'role',text:'Done. It is in [How tides are shown](marlotte:page/'+first.page+').'}]
-  const {page}=await open(browser,{width:1440,height:900,journal:view,statusOnly:true,naming:page=>naming(page),own:said,crew:{state:'ready',roles:[{name:'first-mate',title:'First mate',status:'idle',own:true,running:true,thread:[]}]},
-    pages:(name,...a)=>{ if (name==='read') asked.push('page'); return calls[name]({},...plainly(a)) },feedback:(name,...a)=>name.startsWith('deck-') ? (name==='deck-records' && asked.push('records'), under[name.slice(5)]({},...plainly(a))) : notes[name]({},...plainly(a))})
+  const {page}=await open(browser,{width:1440,height:900,ship:'fixture',journal:view,statusOnly:true,naming:page=>naming(page),own:said,crew:{state:'ready',roles:[{name:'first-mate',title:'First mate',status:'idle',own:true,running:true,thread:[]}]},
+    pages:(name,...a)=>{ if (name==='read') asked.push('page '+a[1]); return calls[name]({},...plainly(a)) },feedback:(name,...a)=>name.startsWith('deck-') ? (name==='deck-records' && asked.push('records'), under[name.slice(5)]({},...plainly(a))) : notes[name]({},...plainly(a))})
   const side=page.locator('[data-deck]'), title=side.locator('h2'), side1=side.locator('[data-deck-map] > :nth-child(1)'), side2=side.locator('[data-deck-map] > :nth-child(3)')
   const shoot=name=>shots && page.waitForTimeout(400).then(()=>page.screenshot({path:path.join(shots,'real-'+name+'.png')}))
   const inspect=async el=>{ await el.click({button:'right'}); await page.getByRole('menuitem',{name:/Below Deck/}).click(); await side.locator('footer [data-deck-act=raw]').waitFor() }
@@ -157,7 +159,7 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
     await is('Work on Keep the tide table on this Mac',/Not accepted yet/)
     await shut()
     await page.locator('main h1:visible',{hasText:'Tide alerts'}).click({button:'right'})
-    await page.getByRole('menuitem',{name:'Waiting for you, 2'}).hover()
+    await page.getByRole('menuitem',{name:'Needs you, 2'}).hover()
     await page.getByRole('menuitem',{name:'How long before high water?, Question'}).waitFor()
     await shoot('waiting')
     await page.getByRole('menuitem',{name:'Review step 1, Keep the tide table on this Mac, Result'}).click()
@@ -220,7 +222,7 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
   await part('a Page of many versions is read a few at a time, and nothing is asked again while nothing changes',async()=>{
     let v=await save(null,0,'Harbor log',[[null,'Line 1'],[null,'Kept']])
     for (let n=2;n<=30;n++) v=await save(v.page,v.revision,'Harbor log',v.paragraphs.map((p,i)=>[p.id,i ? p.text : 'Line '+n]))
-    await page.evaluate(()=>window.__press.tell('pages-changed'))
+    await page.evaluate(id=>window.__heard['pages-changed'].forEach(f=>f({},id)),v.page)
     await page.locator('nav').getByText('Harbor log').first().click()
     const line=page.locator('main [data-page-block]:visible')
     await line.first().waitFor(); await page.waitForTimeout(500)
@@ -231,14 +233,14 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
     await shoot('versions')
     await side.getByRole('button',{name:'Read earlier versions'}).click()
     await side.getByText('Read from 15 of 30 saved versions.').waitFor()
-    assert.equal(asked.length,15)
+    assert.equal(asked.length,15,asked.join())
     await page.waitForTimeout(11_500)
     assert.equal(asked.length,15,'nothing changed, so nothing was asked')
     await shut()
     // The line goes while the panel is open on it.
-    await onText(line.nth(1)); await is('Kept'); 
+    await onText(line.nth(1)); await is('Kept')
     await save(v.page,v.revision,'Harbor log',[[v.paragraphs[0].id,v.paragraphs[0].text]])
-    await page.evaluate(()=>window.__press.tell('pages-changed'))
+    await page.evaluate(id=>window.__heard['pages-changed'].forEach(f=>f({},id)),v.page)
     await side.getByText(/You took this line out of the Page today at/).waitFor()
     await shoot('taken-out')
     await shut()
@@ -273,7 +275,7 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
   await part('with the Engine away it says from when it is, and says so of what was never read',async()=>{
     await inspect(page.locator('main h1:visible',{hasText:'Tide alerts'})); await is('Tide alerts')
     engine.kill('SIGKILL'); await new Promise(r=>engine.once('exit',r))
-    await page.evaluate(()=>{ const p=window.__press; p.journal={...p.journal,voyage:{...p.journal.voyage,recorded:new Date().toISOString()}}; p.tell('voyage-changed') })
+    await page.evaluate(()=>{ const p=window.__press; p.change({...p.journal,voyage:{...p.journal.voyage,recorded:new Date().toISOString()}}) })
     await side.getByText(/The Engine isn’t answering\. This is as it was today at/).waitFor()
     await shoot('away')
     await shut()
