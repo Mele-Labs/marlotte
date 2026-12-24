@@ -25,7 +25,7 @@ import { life } from './life'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
 import { asRead } from '../components/at-work'
-import { relight } from './patch'
+import { lights, relight } from './patch'
 import { released } from './released'
 import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activityLamp, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewMembers, crewDoes, crewStanding, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewItem, type CrewRole, type CrewView } from '../components/crew-conversation'
 import { itemOf, type Talk } from '../components/discussion'
@@ -2931,7 +2931,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     sync = () => render(lastView)
     // Home as blocks. What the briefing draws, and what others draw into elements of their own, are its sections.
     const homeNote = document.createElement('div'), own = [home.querySelector('[data-home-pages]'), port.roster ? duties : null].filter(x => x !== null)
-    let drawnHome = '', sections: Element[] = []
+    let drawnHome = '', homeLights: HTMLElement[] = [], sections: Element[] = []
     if (port.journal) {
       brief.append(homeNote)
       const kept = window.development.blocks, here = kept && onThisMac(kept, window.development.sections, homeUsual, () => homeBlocks?.look())
@@ -2939,9 +2939,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     }
     paintBrief = () => {
       const html = homeHTML(lastView, shownMission(lastView), !!(lastView?.state === 'ready' && lastView.sitting), !!port.roster, crew && voyageStart(crew.snapshot()))
-      if (html !== drawnHome) {
+      // Who is at work changes often, and what he is pressing or reading stays through it.
+      if (drawnHome && relight(brief, drawnHome, html, homeLights)) {
+        drawnHome = html
+        homeBlocks?.show(brief, shipId, [...sections, ...own])
+      } else {
         const t = document.createElement('template'), id = brief.contains(document.activeElement) ? document.activeElement!.id : ''
         t.innerHTML = drawnHome = html
+        homeLights = lights(t.content)
         sections = [...t.content.children].filter(x => x.localName === 'section')
         for (const el of sections) el.remove()
         // What couldn't be checked stands under what needs him, where there is some.
@@ -2949,7 +2954,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         homeNote.replaceChildren(t.content)
         homeBlocks?.show(brief, shipId, [...sections, ...own])
         if (id) document.getElementById(id)?.focus({ preventScroll: true })
-      } else homeBlocks?.show(brief, shipId, [...sections, ...own])
+      }
     }
     // Done when what the page has is current: a look that a later one overtook waits for that one.
     let latest: Promise<void> | undefined
