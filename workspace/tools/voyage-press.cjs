@@ -372,7 +372,7 @@ if (require.main !== module) return
       // One press of Ask First mate on a Voyage, or in its box where the conversation already stands beside it
       const v = await start(browser, { width }); await v.show()
       await v.page.locator('nav [data-journey-row]').evaluate(x => x.click()); await v.page.waitForTimeout(400)
-      const ask = v.page.locator(':is([data-voyage-ask] button, [data-beside-toggle]) >> visible=true').first(), box = v.page.locator('[data-beside] textarea[data-crew-composer] >> visible=true'), beside = await box.count() === 1, had = await ask.count(); if (had) await ask.click(); else if (beside) await box.click(); await v.page.waitForTimeout(300)
+      const ask = v.page.locator(':is([data-voyage-ask] button, [data-beside-toggle]) >> visible=true').first(), field = v.page.locator('[data-beside] textarea[data-crew-composer] >> visible=true'), beside = await field.count() === 1, had = await ask.count(); if (had) await ask.click(); else if (beside) await field.click(); await v.page.waitForTimeout(300)
       check(at + 'Ask First mate on a Voyage opens the conversation about it, ready to write in', (had || beside) && await v.page.evaluate(() => document.activeElement.matches('textarea[data-crew-composer]') && /Remind students/.test(document.activeElement.closest('form').innerText)), [had, await v.page.locator('main').innerText()])
       await v.close()
 
