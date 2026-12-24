@@ -602,3 +602,44 @@ test('role history survives a new holder but the unsent outbox stays behind', t 
   assert.throws(()=>box({roleHistory:'true'}))
   assert.deepEqual(box({}).load('thread'),saved)
 })
+
+test('a press made in one build is known to the next, by its own key and words, and nothing else is', async t => {
+  const { journal } = require('./fixtures/quiz-journal.cjs')
+  const dir = fs.realpathSync(fs.mkdtempSync(join(require('node:os').tmpdir(), 'crew-press-')))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const j = journal(dir), where = { home: join(dir, 'engine'), repo: join(dir, 'repo'), ship: 'demo' }
+  for (const name of ['repo', 'engine.crew-hosts/demo', 'engine.crew-worktrees/demo']) fs.mkdirSync(join(dir, name), { recursive: true, mode: 0o700 })
+  enroll(where)
+  const cli = join(dir, 'fake'), cliHash = require('node:crypto').createHash('sha256').update(fs.readFileSync(cli)).digest('hex')
+  // Each build packaged has a slot of its own, in the same crew's folder (desktop/package.mjs).
+  const build = (slot = stage(where)) => ({ slot, sitting: require('../sitting.cjs').open({ ...where, cli, cliHash, state: slot.state, crew: { ...slot, ship: where.ship } },
+    { read: async () => ({ all: j.entries(), partial: false }), changed() {} }) })
+  j.ask('v')
+  const [one, two, three] = j.entries()
+  const view = { state: 'ready', voyage: { slug: 'v', title: 'V', status: 'open', through: 3 }, steps: [], earlier: [],
+    decisions: [one, two, three].map(x => ({ entry: x.id, question: x.body.question, options: x.body.options, waiting: 'owner' })) }
+  const press = async (b, target, answer) => { b.sitting.act({ action: 'answer', target, answer }, view); await b.sitting.idle(); return j.entries().at(-1) }
+
+  const a = build(), mine = await press(a, one.id, 'Everyone')
+  const b = build()
+  assert.notEqual(b.slot.state, a.slot.state)
+  assert.equal(b.sitting.pressed(mine), true)
+  assert.equal(b.sitting.pressed({ ...mine, key: 'desktop-other' }), false, 'another entry with the same words')
+  assert.equal(b.sitting.pressed({ ...mine, body: { ...mine.body, resolution: 'Nobody' } }), false, 'other words under its key')
+
+  // Held by a build that kept no proof, and recorded once the Engine answers a later one.
+  j.mode('down'); await press(b, two.id, 'By email')
+  const file = join(b.slot.hostDir, 'presses-v1.jsonl')
+  fs.rmSync(file)
+  const c = build(b.slot)
+  j.mode(''); await c.sitting.resume(view); await c.sitting.idle()
+  const held = j.entries().at(-1)
+  assert.equal(held.body.resolution, 'By email')
+  assert.equal(build().sitting.pressed(held), true)
+
+  // A line cut off by a stop spoils only itself.
+  fs.appendFileSync(file, '["desktop-cut')
+  const last = await press(build(), three.id, 'Weekly classes')
+  assert.equal(last.body.resolution, 'Weekly classes')
+  assert.deepEqual([held, last].map(x => build().sitting.pressed(x)), [true, true])
+})
