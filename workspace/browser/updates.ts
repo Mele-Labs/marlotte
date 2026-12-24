@@ -103,7 +103,7 @@ export function leftBehind(w: Written): string[] {
 
 export function waitingFor(held: UpdateView['held'], title: (name: string) => string, counting = false): string[] {
   if (counting) return [(held?.crew.length ? names(held.crew, title) : 'Your crew is still working.') + ' When they finish, you’ll see what would be set aside.']
-  const crew = held?.crew ?? [], words = 'Some of your words aren’t saved yet.'
+  const crew = held?.crew ?? [], words = 'Some of your changes aren’t saved yet.'
   if (crew.length && held?.words) return [names(crew, title), words, 'Marlotte restarts when both are done.']
   return crew.length ? [names(crew, title) + ' Marlotte restarts when they finish.'] : held?.words ? [words + ' Marlotte restarts when they are.'] : []
 }

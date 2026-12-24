@@ -31,8 +31,8 @@ test('what is left behind is every count that isn’t zero, and says when it can
   assert.deepEqual(leftBehind({ ...none, more: true }), ['Changes that Marlotte can’t count'])
 })
 test('who is still working is named', () => {
-  assert.deepEqual(waitingFor({ crew: ['a', 'b'], words: true }, x => x.toUpperCase()), ['A and B are still working.', 'Some of your words aren’t saved yet.', 'Marlotte restarts when both are done.'])
-  assert.deepEqual(waitingFor({ crew: [], words: true }, x => x), ['Some of your words aren’t saved yet. Marlotte restarts when they are.'])
+  assert.deepEqual(waitingFor({ crew: ['a', 'b'], words: true }, x => x.toUpperCase()), ['A and B are still working.', 'Some of your changes aren’t saved yet.', 'Marlotte restarts when both are done.'])
+  assert.deepEqual(waitingFor({ crew: [], words: true }, x => x), ['Some of your changes aren’t saved yet. Marlotte restarts when they are.'])
   assert.deepEqual(waitingFor({ crew: ['a'], words: false }, x => x), ['a is still working. Marlotte restarts when they finish.'])
   assert.deepEqual(waitingFor(null, x => x), [])
 })
