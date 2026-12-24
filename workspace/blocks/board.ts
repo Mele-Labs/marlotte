@@ -513,10 +513,12 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     let next: Arrangement
     if (own) next = restore(base, was, own.id, least)
     else {
-      const want = !under ? roomiest(base) : { ...below(base, under) } as Extract<Spot, { in: 'column' }>
-      if (under && looking?.before && want.in === 'column') want.at--
+      // In a narrow window he is looking at an order, not at the wide page's columns, so there it only goes where there is room.
+      const by = narrow.matches && !after ? undefined : under
+      const want = !by ? roomiest(base) : { ...below(base, by) } as Extract<Spot, { in: 'column' }>
+      if (by && looking?.before && want.in === 'column') want.at--
       // Alone in its row, the one beside it gives the new one a row too. A row with no room for it does as well.
-      const alone = !!looking && want.in === 'column' && base[want.row].length === 1 && base[want.row][0].blocks.length === 1
+      const alone = !!by && !!looking && want.in === 'column' && base[want.row].length === 1 && base[want.row][0].blocks.length === 1
       const spot: Spot = want.in === 'column' && (alone || !roomIn(base[want.row], want.column, kind.kind, least)) ? { in: 'row', row: want.row + (looking?.before ? 0 : 1) } : want
       next = put(base, { id, kind: kind.kind, shows, height: kind.height.first, place: 0, ...(kind.fills && { most: true as const }) }, spot, least)
     }
