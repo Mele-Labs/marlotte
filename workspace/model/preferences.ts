@@ -268,13 +268,15 @@ function laid(v: unknown): boolean {
     keys(b, 'id', 'kind', 'shows', 'column', 'order', 'width', 'height') && name(b.id) && name(b.kind) && [b.column, b.order, b.width, b.height].every(count) &&
     plain(b.shows) && Object.entries(b.shows).every(([k, x]) => name(k) && (shown(x) || Array.isArray(x) && x.length <= 512 && x.every(shown))))
 }
-const BLOCKS = 524_288
+// What the store takes (`bound` in desktop/profile.cjs), less its own words around it, counted as it writes it.
+const BLOCKS = 65_000
+const fits = (text: string) => encodeURIComponent(JSON.stringify(text)).replace(/%../g, 'x').length <= BLOCKS
 export function awayKept(value: unknown): AwayKept {
   return typeof value === 'string' && value && awayFrom(value) ? JSON.parse(value) : {}
 }
 export function awayFrom(value: unknown): boolean {
   if (value === '') return true
-  if (typeof value !== 'string' || value.length > BLOCKS) return false
+  if (typeof value !== 'string' || !fits(value)) return false
   let all: unknown
   try { all = JSON.parse(value) } catch { return false }
   const named = (v: unknown, each: (x: unknown) => boolean) => plain(v) && Object.entries(v).every(([k, x]) => name(k) && each(x))
@@ -284,12 +286,19 @@ export function awayFrom(value: unknown): boolean {
 export function awayWith(kept: AwayKept, ship: string, voyage: string, kind: string, stood: Laid): AwayKept {
   const { [voyage]: had, ...others } = kept[ship] ?? {}, voyages = Object.entries({ ...others, [voyage]: { ...had, [kind]: stood } })
   const next = () => ({ ...kept, [ship]: Object.fromEntries(voyages) })
-  while (voyages.length > 1 && JSON.stringify(next()).length > BLOCKS) voyages.shift()
+  while (voyages.length > 1 && !fits(JSON.stringify(next()))) voyages.shift()
+  // Another Ship's make room last.
+  while (!fits(JSON.stringify(next()))) {
+    const other = Object.keys(kept).find(k => k !== ship && Object.keys(kept[k]).length)
+    if (!other) break
+    const [, ...rest] = Object.entries(kept[other])
+    kept = { ...kept, [other]: Object.fromEntries(rest) }
+  }
   return next()
 }
 export function blocked(value: unknown): boolean {
   if (value === '') return true
-  if (typeof value !== 'string' || value.length > BLOCKS) return false
+  if (typeof value !== 'string' || !fits(value)) return false
   let all: unknown
   try { all = JSON.parse(value) } catch { return false }
   return plain(all) && Object.entries(all).every(([ship, x]) => name(ship) && keys(x, 'home') && keys(x.home, 'number', 'layout', 'away') &&

@@ -29,7 +29,7 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
   const nav = tree.closest<HTMLElement>('nav')!
   let all: Sidebars = {}, ship = '', opened = new Set<string>(), pointed = '', trying: { id: string; count: number } | undefined
   type Was = { rail: Rail; n: number }
-  let undone: Was[] = [], done: Was[] = [], unkept = false, run = { id: '', at: 0 }, busy = false, held: { id: string; to: number; stop(): void } | undefined
+  let undone: Was[] = [], done: Was[] = [], unkept = false, read = false, run = { id: '', at: 0 }, busy = false, held: { id: string; to: number; stop(): void } | undefined
   let dragging = '', drop: number | undefined
   const now = () => all[ship] ?? usualRail
   const line = document.createElement('li'), said = document.createElement('p'), hint = document.createElement('li')
@@ -271,7 +271,8 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
   // One change is one step of undo. A run of the same key on one heading is one change.
   function change(next: Rail, words: string, undo?: string, key = '') {
     const was = now()
-    if (!ship || JSON.stringify(next) === JSON.stringify(was)) return
+    // Until his arrangement is read, there is nothing to change, and a save would write over it.
+    if (!read || !ship || JSON.stringify(next) === JSON.stringify(was)) return
     if (!key || run.id !== key || performance.now() - run.at > 1000 || !latest.last(done.at(-1)?.n ?? 0)) done.push({ rail: was, n: latest.change() })
     run = { id: key, at: performance.now() }
     undone = []
@@ -532,7 +533,7 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
   tree.addEventListener('focusin', ev => { const on = ev.target as Element; if (on.matches('[data-rail-grip]')) paint(); else stops(on.closest('[role=treeitem]')) })
   latest.add({ turn: again => { const n = (again ? undone : done).at(-1)?.n ?? 0; return !again || latest.standing(n) ? n : 0 }, take: back })
 
-  void Promise.all([kept.read(), kept.unread?.() ?? false]).then(([value, gone]) => { all = sidebars(value); lost = gone; news(); port.relist(); paint() })
+  void Promise.all([kept.read(), kept.unread?.() ?? false]).catch(() => ['', true] as const).then(([value, gone]) => { all = sidebars(value); lost = gone; read = true; news(); port.relist(); paint() })
   kept.changed(value => { all = sidebars(value); lost = false; news(); undone = []; done = []; port.relist(); paint() })
   watching()
   return {

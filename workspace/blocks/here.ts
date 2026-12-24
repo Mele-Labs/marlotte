@@ -17,8 +17,9 @@ export function onThisMac(kept: KeptPort, sections: Pick<KeptPort, 'read'> | und
     for (const [ship, screens] of Object.entries(arrangements(old))) if (screens.home) before[ship] = screens.home
   })
   kept.changed(value => { now = blocksKept(value); lost = false; told() })
-  // What he chose in the Customize before this one holds until he changes something here. It is only read.
-  const at = (ship: string) => now[ship]?.home ?? (before[ship] ? { number: 0, ...carried(before[ship], usual) } : { number: 0, layout: null, away: {} })
+  // What he chose in the Customize before this one holds until he changes something here. It is only read. Where a file
+  // of this one's was there and can't be read, he had gone past that, so it isn't used again.
+  const at = (ship: string) => now[ship]?.home ?? (before[ship] && !lost ? { number: 0, ...carried(before[ship], usual) } : { number: 0, layout: null, away: {} })
   return {
     was: (ship, id) => { const layout = at(ship).away[id]; return layout && fromLayout(layout) },
     hidden: ship => Object.keys(at(ship).away),
@@ -36,7 +37,8 @@ export function onThisMac(kept: KeptPort, sections: Pick<KeptPort, 'read'> | und
       const was = had.layout ?? toLayout(usual), there = new Set((layout ?? toLayout(usual)).blocks.map(b => b.id))
       // One he hid stays known until it is back. A part of a Page he removed is only removed.
       const away = Object.fromEntries([...Object.entries(had.away), ...was.blocks.filter(b => all(usual).some(u => u.id === b.id)).map(b => [b.id, was] as const)].filter(([id]) => !there.has(id)))
-      const next = { ...now, [ship]: { home: { number: base + 1, layout, away } } }
+      const past = lost ? Object.fromEntries(Object.keys(before).map(ship => [ship, { home: { number: 0, layout: null, away: {} } }])) : {}
+      const next = { ...past, ...now, [ship]: { home: { number: base + 1, layout, away } } }
       if (!await kept.save(JSON.stringify(next))) return { state: 'unavailable' }
       now = next
       lost = false

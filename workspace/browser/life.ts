@@ -78,7 +78,7 @@ export function life(root: HTMLElement) {
     // A wagon's wheels turn as far as it goes. One em is 24 of the scene's units, and a wagon is drawn at 0.6.
     for (const s of k.ships) for (const w of s.querySelectorAll<SVGElement>('.wheel'))
       w.animate([{ transform: 'none' }, { transform: `rotate(${(at - was) * 24 / .6 / Number(w.dataset.r)}rad)` }], { duration: 2600, easing: 'cubic-bezier(.4, 0, .2, 1)' })
-    ;[...host.parentElement!.querySelectorAll<HTMLElement>('[data-segment=verified]')].at(-1)?.animate(
+    ;[...host.parentElement!.querySelectorAll<HTMLElement>('[data-segment=accepted]')].at(-1)?.animate(
       [{ transform: 'scaleX(0)', transformOrigin: 'left' }, { transform: 'none', transformOrigin: 'left' }], { duration: 480, easing: 'ease-out' })
   }
 

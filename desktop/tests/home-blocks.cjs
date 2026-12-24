@@ -38,10 +38,36 @@ test('two windows never write over each other, and a hidden block is known until
   assert.equal((await port.list('')).state, 'unavailable')
 })
 
+test('Home that can’t be read is as it was made, and not as the Customize before it left it', async () => {
+  const { onThisMac } = await import('../../workspace/blocks/here.ts'), { homeUsual } = await import('../../workspace/blocks/home.ts')
+  const old = JSON.stringify({ demo: { home: { order: ['pages'], parts: { missions: { hide: true } } } }, other: { home: { order: ['pages'], parts: {} } } })
+  let file = '', gone = true
+  const again = () => onThisMac({ read: async () => file, unread: async () => gone, save: async x => { file = x; gone = false; return true }, changed() {} }, { read: async () => old }, homeUsual, () => {})
+  const laid = async (port, ship) => (await port.list(ship)).layouts[0].layout
+  const port = again(); assert.deepEqual([await laid(port, 'demo'), port.hidden('demo'), port.unread()], [null, [], true])
+  assert.equal((await port.set({ voyage: 'demo', base: 0, layout: null })).state, 'saved')
+  // The other Ship's was in the file that couldn't be read too. It stays so once that has been set aside.
+  assert.equal(await laid(port, 'other'), null); assert.equal(await laid(again(), 'other'), null)
+  file = ''; assert.notEqual(await laid(again(), 'other'), null)
+})
+
+test('a save that fails leaves a file that can’t be read where it is, to be told of again', async t => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'full-')))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const model = await import('../../workspace/model/preferences.ts'), records = path.join(root, 'records'), file = path.join(records, 'blocks')
+  desktop(root, model).close(); fs.writeFileSync(file, '{', { mode: 0o600 })
+  const open = fn => { const port = desktop(root, model); try { return fn(port) } finally { port.close() } }, sync = fs.fsyncSync
+  open(port => { fs.fsyncSync = () => { throw Object.assign(Error('full'), { code: 'ENOSPC' }) }; try { assert.equal(port.blocks.save(text()), false) } finally { fs.fsyncSync = sync } })
+  assert.equal(fs.readFileSync(file, 'utf8'), '{')
+  open(port => { assert.equal(port.blocks.unread(), true); assert.equal(port.blocks.save(text()), true); assert.equal(port.blocks.unread(), false) })
+  open(port => assert.deepEqual([port.blocks.read(), port.blocks.unread()], [text(), false]))
+  assert.equal(fs.readdirSync(records).filter(n => n.startsWith('blocks-unread-')).length, 1)
+})
+
 test('where a block taken off a Voyage stood is kept in a file of its own, and losing it loses nothing else', async t => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'away-')))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
-  const model = await import('../../workspace/model/preferences.ts'), { placesHere } = await import('../../workspace/blocks/here.ts'), { usual } = await import('../../workspace/blocks/kinds.ts')
+  const model = await import('../../workspace/model/preferences.ts'), { placesHere } = await import('../../workspace/blocks/here.ts'), { usual } = await import('../../workspace/blocks/kinds.ts'), { toLayout } = await import('../../workspace/blocks/arrangement.ts')
   const port = desktop(root, model), kept = { read: async () => port.away.read(), save: async x => port.away.save(x), changed() {} }, settle = () => new Promise(setImmediate)
   const one = placesHere(kept, () => 'demo'); one.left('tides', 'plan', usual); await settle()
   const two = placesHere(kept, () => 'demo'); await settle()
@@ -55,6 +81,10 @@ test('where a block taken off a Voyage stood is kept in a file of its own, and l
   let all = JSON.parse(good); for (let n = 0; n < 90; n++) all = model.awayWith(all, 'demo', 'v' + n, 'plan', big)
   assert.equal(model.awayFrom(JSON.stringify(all)), true)
   assert.deepEqual([!!all.demo.tides, !!all.demo.v0, !!all.demo.v89], [false, false, true])
+  // Room is made for what the file itself takes, so what a hundred Voyages hid can still be saved.
+  assert.equal(port.away.save(JSON.stringify(all)), true)
+  all = {}; for (let n = 0; n < 200; n++) { all = model.awayWith(all, n % 2 ? 'demo' : 'other', 'v' + n, 'plan', toLayout(usual)); assert.equal(port.away.save(JSON.stringify(all)), true, String(n)) }
+  assert.deepEqual([!!all.demo.v199, !!all.other.v198], [true, true])
   port.close()
   fs.writeFileSync(path.join(root, 'records', 'away'), '{')
   const after = desktop(root, model); assert.equal(after.away.read(), ''); after.close()
