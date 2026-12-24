@@ -4,14 +4,14 @@
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/palette-press.cjs [render folder]
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
-const path = require('node:path'), fs = require('node:fs'), os = require('node:os')
+const path = require('node:path'), fs = require('node:fs'), os = require('node:os'), { ended } = require('./ending.cjs')
 const { open, showing, v, crewRole, pw, EXE } = require('./mission-press.cjs')
 const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs')
 const { pages: pagesHost } = require('../../desktop/pages-main.cjs')
 const shots = process.argv[2]
 if (shots) fs.mkdirSync(shots, { recursive: true })
-let failed = 0
-const check = (name, ok, seen) => { if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
+let failed = 0, ran = 0
+const check = (name, ok, seen) => { ran++; if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 
 const ago = hours => new Date(Date.now() - hours * 3600e3).toISOString()
 const r = (seq, type, title, lines, more = {}) => ({ seq, type, title, recorded: ago(40 - seq), replaced: false, lines, evidence: [], ...more })
@@ -66,17 +66,6 @@ const ownSession = () => {
     const names = { list: host.list, read: host.page, draft: host.draft, keep: host.keep, discard: host.discard, 'use-saved': host.useSaved, save: host.save }
     const { page, context } = await open(own ? { newContext: async o => { const c = await browser.newContext(o), add = c.addInitScript.bind(c); c.addInitScript = async (...a) => { await add(...a); await add(ownSession) }; return c } } : browser, { width, height: width < 700 ? 844 : 900, theme, journal: work ? showing(list, 'flags') : { state: 'empty' }, crew, records,
       pages: (n, ...a) => names[n]({}, ...a.map(x => x ?? undefined)) })
-    // The app's own rule (inspection-preload.cjs): a Voyage opens only inside a trusted press of its button.
-    await page.evaluate(() => {
-      let pressed
-      window.addEventListener('click', ev => {
-        const b = ev.isTrusted && ev.target.closest?.('button[data-voyage-row]:enabled')
-        pressed = b ? b.dataset.slug : undefined
-        setTimeout(() => { pressed = undefined }, 0)
-      }, true)
-      const choose = window.offlineVoyage.choose
-      window.offlineVoyage.choose = slug => { if (pressed !== slug) { window.__press.errors.push('refused ' + slug); return Promise.resolve(false) } pressed = undefined; return choose(slug) }
-    })
     const list_ = page.locator('#palette-list')
     return { page, list: list_, engine, close: () => context.close(), field: page.locator('#palette-field'),
       palette: async (query = '') => { await page.evaluate(() => window.__press.menu('search')); await page.waitForFunction(() => document.querySelector('[data-palette][open]')); if (query) await page.keyboard.type(query); await page.waitForTimeout(250) },
@@ -138,7 +127,7 @@ const ownSession = () => {
     check('a Voyage opens from Home', await s.chosen() === 'harbor')
     const rail = s.page.locator('#rail')
     const listed = await rail.innerText()
-    check('the sidebar lists Missions, crew and Pages, and each group that adds something has its +', ['Sea room', 'First mate', 'Engine builder', 'Pricing', 'Night ideas', 'All Pages'].every(t => listed.includes(t)) && await rail.locator('[data-rail-add] >> visible=true').count() === 3 && !await rail.locator('[data-rail-label]', { hasText: 'Missions' }).locator('button').count(), listed)
+    check('the sidebar lists Missions, crew and Pages, and each group that adds something has its +', ['Sea room', 'First mate', 'Engine builder', 'Pricing', 'Night ideas', 'All Pages'].every(t => listed.includes(t)) && await rail.locator('[data-rail-add] >> visible=true').count() === 3 && !await rail.locator('[data-rail-label]', { hasText: 'Missions' }).locator('[data-rail-add]').count(), listed)
     check('the window itself never scrolls', await s.page.evaluate(() => { const h = document.querySelector('main-host'); return h.scrollHeight <= h.clientHeight }))
     await rail.locator('[data-rail-page]', { hasText: 'Pricing' }).click(); await s.page.waitForTimeout(300)
     check('a Page opens from the sidebar', (await s.page.locator('.pages').innerText()).includes('lantern'))
@@ -147,7 +136,7 @@ const ownSession = () => {
     check('a Page row says when it was edited in plain words, never that it was saved', /Edited yesterday/.test(await row.innerText()) && !/Saved/.test(await s.page.locator('.pages [data-page-list]').innerText()), await row.innerText())
     await row.hover(); await row.locator('[data-page-actions]').click()
     const menu = await s.page.locator('[data-module-menu][open] button').allInnerTexts()
-    check('its menu opens and renames it, with nothing it can’t do', menu.join() === 'Open,Rename', menu)
+    check('its menu opens and renames it, with nothing it can’t do', menu.join() === 'Open,Rename,Pin to sidebar', menu)
     await s.close()
     s = await visit({ work: false })
     const empty = await s.page.locator('.home-brief').innerText()
@@ -223,5 +212,5 @@ const ownSession = () => {
       }
     }
   } catch (error) { check('could not go on', false, error.message.split('\n').slice(0, 3).join(' ')) } finally { await browser.close(); dirs.forEach(d => fs.rmSync(d, { recursive: true })) }
-  process.exit(failed ? 1 : 0)
+  ended(ran, failed)
 })()

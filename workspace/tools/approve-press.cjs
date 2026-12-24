@@ -1,0 +1,99 @@
+// Development only. What is approved is in sight wherever it can be approved: how many steps the plan has and its first
+// one, or what changed. Pressed as voyage-press.cjs does, over the same stand-ins, with two other things waiting.
+//
+//   node workspace/tools/approve-press.cjs <staged src> [folder for pictures]
+//
+// Prints one line per check and exits 1 if any fails.
+const { pw, EXE, NEW, steps, start, text, check, results } = require('./voyage-press.cjs')
+const plan = (n, last) => Array.from({ length: n }, (_, i) => ({ ...steps[i % 3], title: i === n - 1 && last || `${steps[i % 3].title} ${i + 1}` }))
+
+// Every press on screen that approves, and what is on screen of what it approves. Text is seen where nothing covers it.
+const presses = page => page.evaluate(() => {
+  const seen = x => {
+    if (!x?.checkVisibility()) return false
+    const range = document.createRange(); range.selectNodeContents(x)
+    return [...range.getClientRects()].some(r => { const at = document.elementFromPoint(r.x + Math.min(r.width / 2, 40), r.y + r.height / 2); return !!at && (x.contains(at) || at.contains(x) && at.closest('[data-approve], [data-own-plan], [data-plan]')) })
+  }
+  return [...document.querySelectorAll('[data-approve-yes], [data-own-act=allow]')].filter(b => b.checkVisibility() && seen(b)).map(b => {
+    const its = b.closest('[data-own-plan]') ?? b.closest('[data-approve]'), first = its.querySelectorAll('[data-approve-first], [data-own-brief] > p small, ol > li:first-child > span')
+    return { says: its.innerText.replace(/\s+/g, ' '), gist: [...first].filter(seen).map(x => x.innerText).join(' '), changes: [...its.querySelectorAll('[data-approve-changes] li')].filter(x => seen(x.querySelector('strong') ?? x)).length }
+  })
+})
+const row = page => page.evaluate(() => { const x = document.querySelector('.journey [data-plan] [data-step] h3, .journey [data-plan] article h3, .journey [data-plan] [data-step], .journey [data-plan] article'), r = x?.getBoundingClientRect(), dock = document.querySelector('[data-plan-dock]')?.getBoundingClientRect(); return r && dock ? [Math.round(r.top), Math.round(r.top + 20), Math.round(dock.top), innerHeight, Math.round([...document.querySelectorAll('.journey [data-plan] > article, .journey [data-plan] > [data-step]')].at(-1).getBoundingClientRect().bottom - dock.top)] : null })
+
+// How much taller the box is than what it holds, and whether the way to the plan is said while the plan is on screen.
+const empty = page => page.evaluate(() => { const x = document.querySelector('[data-plan-dock]'), was = x.style.minHeight, tall = x.offsetHeight; x.style.minHeight = ''; const own = x.offsetHeight; x.style.minHeight = was; return tall - own })
+const pill = page => page.evaluate(() => { const at = document.querySelector('[data-plan-here]'), box = document.querySelector('main').getBoundingClientRect(); return [!!at?.checkVisibility(), [...document.querySelectorAll('.journey [data-plan] > [data-step], .journey [data-approve]')].some(x => { const r = x.getBoundingClientRect(); return r.height > 0 && Math.min(r.bottom, box.bottom, innerHeight) - Math.max(r.top, box.top) >= 24 })] })
+
+async function sized(browser, width, height, theme) {
+  const at = `${width} by ${height}${theme ? ' ' + theme : ''}, `, one = width < 768
+  for (const n of [1, 7]) {
+    const s = await start(browser, { width, theme }), { page } = s, j = s.j, of = at + `${n} step${n > 1 ? 's' : ''}: `, name = `${width}-${height}-${n}${theme ? '-' + theme : ''}`
+    const side = async x => { if (one) { await page.locator(`[data-side=${x}]`).click(); await page.waitForTimeout(200) } }
+    const open = async () => { await page.locator('[data-home-needs] [data-quiz-open]').click(); await page.waitForTimeout(500); if (!await page.locator('[data-beside]:not([hidden])').count()) { await page.locator('[data-beside-toggle] >> visible=true').first().click(); await page.waitForTimeout(400) } }
+    const tab = view => page.locator(`[data-voyage-views] [data-view=${view}]`).click().then(() => page.waitForTimeout(250))
+    const gist = new RegExp(`${n} step.*“`), whole = all => all.length > 0 && all.every(x => gist.test(x.gist) && x.gist.includes(plan(n)[0].title))
+    await page.setViewportSize({ width, height }); await s.list([s.here, s.there])
+    const pg = s.store.write('What we are making', 'A lamp that knows the tide.'); await s.paged()
+    for (const q of ['Which harbour is first?', 'Who looks after the lamp?']) { const all = j.entries(), k = all.length + 1; j.put([...all, { id: 've_' + k, seq: k, key: 'tool-' + k, voyage: NEW, kind: 'decision', level: 'recorded', caller: 'agent:first-mate@marlotte', body: { question: q, options: ['One', 'Two'], status: 'requested', waiting_on: 'owner' } }]) }
+    const put = (list, over) => { j.plan(NEW, list, { page: pg, over }); s.did('voyage_plan', { voyage: NEW, steps: list }, { voyage: NEW, revision: 1, steps: list }) }
+    s.add({ kind: 'you', text: 'Plan it', about: { kind: 'Voyage', id: NEW, name: 'Build something really cool' } }); await s.mate('working'); put(plan(n)); await s.mate('idle'); await s.show()
+    await s.go('home'); await page.waitForTimeout(300)
+    check(of + 'Home has the way to the plan, and no Approve', !(await presses(page)).length && /plan to approve/i.test(await text(page.locator('main'))), await text(page.locator('main')))
+    await open(); await side('page'); await tab('overview')
+    check(of + 'Overview has two other things waiting, and the way to the plan', /Needs you 2 .*The plan 1 step, “.*” Open .*Which harbour|Needs you 2 .*The plan 7 steps, starting with “.*” Open .*Which harbour is first/.test(await text(page.locator('.journey').first())), await text(page.locator('.journey').first()))
+    const lies = async () => { const [all, r] = [(await presses(page)).filter(x => !/^Plan for/.test(x.says)), await row(page)]; return [all, r, !all.length || whole(all) && !!r && (n > 1 || r[0] >= 0 && r[1] <= r[2])] }
+    const over = await lies(); check(of + 'an Approve on screen there has its step on screen', over[2] && (!over[0].length || over[1][0] >= 0 && over[1][1] <= over[1][2]), over)
+    await s.shot(name + '-overview')
+    await page.locator('.journey [data-approve-yes]').scrollIntoViewIfNeeded(); await page.waitForTimeout(200)
+    const down = await lies(); check(of + 'and gone to, it lies under the steps and says what it is of', down[0].length === 1 && down[2] && down[1][4] <= 0, down)
+    await s.shot(name + '-overview-approve')
+    await tab('plan'); const left = await empty(page); check(of + 'opening Plan from there leaves no empty space in the box', left === 0, left)
+    await s.shot(name + '-plan-after-overview'); await page.locator('main').evaluate(x => { x.scrollTop = 0 }); await page.waitForTimeout(200)
+    const top = (await presses(page)).filter(x => !/^Plan for/.test(x.says)), first = await row(page)
+    check(of + 'on the Plan tab the first step is on screen, and any Approve there says what it is of', !!first && first[0] >= 0 && first[1] <= Math.min(first[2], first[3]) && (height < 832 || top.length === 1) && (!top.length || whole(top)), [top, first])
+    const link = await page.locator('.journey [data-plan-page] button').boundingBox(), foot = await page.locator('.journey [data-approve-yes]').boundingBox()
+    check(of + 'and “Read the plan’s Page” above it, in sight', !!link && link.y > 0 && link.y + link.height <= Math.min(foot.y, height) && /Read the plan’s Page/.test(await text(page.locator('.journey [data-plan-page]'))), [link, foot])
+    await s.shot(name + '-plan')
+    await page.locator('.journey [data-plan] > [data-step]').last().scrollIntoViewIfNeeded(); await page.locator('.journey [data-approve-yes]').scrollIntoViewIfNeeded(); await page.waitForTimeout(200)
+    const end = await presses(page); check(of + 'and so it does at the last step', whole(end), end)
+    // In the conversation, beside another tab of the Voyage, and by itself.
+    await tab('overview'); await side('talk'); s.add({ kind: 'you', text: 'Thanks, looks good' }); await s.mate('working'); s.add({ kind: 'role', text: 'Press Approve and step 1 starts.' }); await s.mate('idle'); await s.show()
+    const to = async () => { await page.locator('[data-beside] [data-approve-yes]').last().scrollIntoViewIfNeeded(); await page.waitForTimeout(200); return (await presses(page)).filter(x => /^Plan for/.test(x.says)) }
+    const said = await to(); check(of + 'so does the one under First mate’s answer', whole(said), said.length ? said : await text(page.locator('[data-beside]')))
+    await s.shot(name + '-answer')
+    // What he hasn't sent is asked about first, and it is still said what is approved.
+    await page.locator('[data-beside] textarea[data-crew-composer]').fill('And add a sound'); await side('page'); await tab('plan'); await page.locator('.journey [data-approve-yes]').click(); await page.waitForTimeout(250)
+    const without = (await presses(page)).filter(x => /Approve without it/.test(x.says)); check(of + '“Approve without it” says it as well', whole(without), without)
+    await s.shot(name + '-without'); await side('talk'); await page.locator('[data-beside] textarea[data-crew-composer]').fill(''); await side('page')
+    // A plan that changed.
+    put(plan(n, 'Light it at dusk'), true); await s.show(); await page.waitForTimeout(300)
+    check(of + 'a plan that changed can’t be approved before what changed is shown', !(await page.locator('.journey [data-approve-yes]').count()), await text(page.locator('.journey [data-approve]')))
+    const here = await pill(page); check(of + 'nothing says that the plan is here over the plan itself', !(here[0] && here[1]), here)
+    await page.locator('.journey [data-approve-see]').click(); await page.waitForTimeout(300)
+    const changed = (await presses(page)).filter(x => !/^Plan for/.test(x.says)); check(of + 'what changed is in sight with its Approve', changed.length === 1 && changed[0].changes > 0 && /Light it at dusk/.test(changed[0].says), changed)
+    await s.shot(name + '-changed')
+    await page.locator('.journey [data-approve-yes]').click(); await page.waitForTimeout(500)
+    put([...plan(n, 'Light it at dusk'), { ...steps[0], title: 'Ring a bell' }]); await s.show(); await page.waitForTimeout(300)
+    if (await page.locator('.journey [data-approve-see]').count()) { await page.locator('.journey [data-approve-see]').click(); await page.waitForTimeout(300) }
+    const again = (await presses(page)).filter(x => !/^Plan for/.test(x.says)); check(of + '“Approve these changes?” shows them', again.length === 1 && again[0].changes > 0 && /Approve these changes\?/.test(again[0].says) && /New Ring a bell/.test(again[0].says), again)
+    const over2 = await pill(page); check(of + 'nor over what changed', !(over2[0] && over2[1]), over2)
+    await s.shot(name + '-changes')
+    await tab('questions'); put([...plan(n, 'Light it at dusk'), { ...steps[0], title: 'Ring two bells' }]); await s.show(); await page.waitForTimeout(300)
+    const away = await pill(page); check(of + 'from another tab the way to it is said', away[0] && !away[1], away)
+    await tab('overview'); const back = await pill(page); check(of + 'and not on Overview, where the plan is', !back[0], back)
+    await page.locator('.journey [data-approve]').scrollIntoViewIfNeeded(); await tab('plan'); if (await page.locator('.journey [data-approve-see]').count()) { await page.locator('.journey [data-approve-see]').click(); await page.waitForTimeout(300) }
+    const spare = await empty(page); check(of + 'nor is any room left in the box', spare === 0, spare)
+    await tab('overview'); await side('talk'); s.add({ kind: 'you', text: 'Fine by me' }); await s.mate('working'); s.add({ kind: 'role', text: 'Then press Approve.' }); await s.mate('idle'); await s.show()
+    const card = await to(); check(of + 'and so does First mate’s card', card.length > 0 && card.every(x => x.changes > 0 && /Ring two bells/.test(x.says)), card.length ? card : await text(page.locator('[data-beside]')))
+    await s.shot(name + '-changes-answer')
+    check(of + 'nothing failed, and nothing is wider than the window', !s.errors.length && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), s.errors)
+    await s.close()
+  }
+}
+
+;(async () => {
+  const browser = await pw.chromium.launch({ executablePath: EXE, headless: true })
+  try { for (const [w, h, theme] of [[1440, 900], [1440, 600], [1024, 768], [390, 664], [390, 844], [1440, 900, 'midnight']]) await sized(browser, w, h, theme) } finally { await browser.close() }
+  require('./ending.cjs').ended(results.length, results.filter(ok => !ok).length)
+})()

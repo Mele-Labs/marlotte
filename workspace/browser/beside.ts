@@ -3,9 +3,9 @@
 // stands beside it with nothing more to do: the line between them (edge.ts), the switch in the title bar, the
 // kept width, and one side at a time where there isn't room for two.
 import { beside } from '../application/preferences'
-import type { OwnOpen } from '../components/own-session'
+import type { OwnAbout, OwnOpen } from '../components/own-session'
 
-type Conversation = { el: HTMLElement; place(host: HTMLElement, view: 'beside', close: () => void): void; beside(about?: OwnOpen): void; start(): void }
+type Conversation = { el: HTMLElement; place(host: HTMLElement, view: 'beside', close: () => void): void; beside(about?: OwnOpen): void; start(given?: { text?: string; about?: OwnAbout }): void }
 // Which of the two the window shows. A narrow one has room for one, so there `both` is the conversation.
 type Shows = 'talk' | 'both' | 'page'
 // The least of each side, and how far the line can always be moved where both are offered.
@@ -27,11 +27,15 @@ export function attachBeside(root: HTMLElement, o: { talk(): Conversation | unde
   main.after(host)
   const nav = root.querySelector<HTMLElement>('nav')!
   let rail = 0
-  // It stays wanted while the owner goes from one Page to the next, and through places it doesn't stand beside.
+  // Until he says, it stands beside a Voyage wherever there is room for both. What he chose then stays while he goes
+  // from one place to the next, and through places it doesn't stand beside.
   // Once it was, the choice of sides stays in the title bar, so putting one away never takes the way back with it.
-  let shown: Shows = 'page', used = false, from: Element | null = null
+  let chosen: Shows | undefined, shown: Shows = 'page', used = false, from: Element | null = null
   function sync() {
-    const about = o.open(), talk = o.talk(), can = !!about && !!talk, shows = can && shown !== 'page'
+    const about = o.open(), talk = o.talk(), can = !!about && !!talk
+    shown = chosen ?? (about?.kind === 'Voyage' && bothFit(shell(root).clientWidth - (root.hasAttribute('data-rail-drawer') ? 0 : nav.offsetWidth)) ? 'both' : 'page')
+    const shows = can && shown !== 'page'
+    used ||= shows
     button.hidden = !can || used
     sides.hidden = !can || !used
     host.hidden = !shows
@@ -40,7 +44,6 @@ export function attachBeside(root: HTMLElement, o: { talk(): Conversation | unde
     if (nav.offsetWidth && !root.hasAttribute('data-rail-drawer')) rail = nav.offsetWidth
     o.tuck(shows && shown === 'both' && !one && !root.hasAttribute('data-rail-collapsed') && !bothFit(whole - rail))
     root.toggleAttribute('data-beside-on', shows)
-    root.toggleAttribute('data-beside-open', !sides.hidden)
     root.toggleAttribute('data-beside-only', shows && (one || shown === 'talk'))
     if (can) {
       sides.querySelector<HTMLElement>('[data-side=both]')!.hidden = one
@@ -60,8 +63,7 @@ export function attachBeside(root: HTMLElement, o: { talk(): Conversation | unde
   }
   function show(next: Shows) {
     if (shown === 'page' && next !== 'page') from = document.activeElement
-    shown = next
-    used ||= next !== 'page'
+    chosen = next
     sync()
   }
   function close() {
@@ -75,6 +77,12 @@ export function attachBeside(root: HTMLElement, o: { talk(): Conversation | unde
     if (shown === 'page') show('both')
     o.talk()!.start()
   }
+  // With something he picked in what is open, ready to be asked about.
+  function discuss(about: OwnOpen, text?: string) {
+    if (!o.open() || !o.talk()) return
+    if (shown === 'page') show('both')
+    o.talk()!.start({ text, about })
+  }
   const toggle = () => shown !== 'page' && !host.hidden ? close() : open()
   button.onclick = toggle
   sides.onclick = event => {
@@ -86,5 +94,5 @@ export function attachBeside(root: HTMLElement, o: { talk(): Conversation | unde
   // A title is typed in a field, which changes nothing the observer sees.
   main.addEventListener('input', sync)
   sync()
-  return { host, toggle, open, sync, shows: () => !host.hidden }
+  return { host, toggle, open, discuss, sync, shows: () => !host.hidden }
 }

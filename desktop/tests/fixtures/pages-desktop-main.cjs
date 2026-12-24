@@ -70,6 +70,10 @@ app.once('browser-window-created', (_, win) => {
     // As a press on that item does.
     choose([label, inner]) { let x = popped.items.find(i => i.label === label); if (inner) x = x.submenu.items.find(i => i.label === inner); x.click(undefined, win, wc) },
     type: text => wc.insertText(text),
+    // The page hears where its keyboard goes, as in a window in front, and this one stays hidden.
+    async keyboard() { wc.debugger.attach(); await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }) },
+    // Pressed one by one, as `type` isn't: a page that listens for keys hears these.
+    strike(text) { for (const keyCode of text) for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode }) },
     // A real Return also sends the character, which is what starts a new line.
     // Scrolled by hand, up to the top.
     async top(selector) {
@@ -85,6 +89,10 @@ app.once('browser-window-created', (_, win) => {
     menu([top, label]) { BrowserWindow.getFocusedWindow = () => win; Menu.getApplicationMenu().items.find(m => m.label === top || m.role === top).submenu.items.find(i => i.label === label).click() },
     // Messages to Marlotte's tools, all at once, under the binding a session would hold.
     tools: ([binding, ...messages]) => { const t = tools[binding] ??= require('./tools-main.cjs').session(journal, binding); return Promise.all(messages.map(m => t.answer(m))) },
+    // The red button, and what is left after it. Nothing is ever shown, so being in front is said here.
+    close() { win.close() },
+    windows: () => BrowserWindow.getAllWindows().length,
+    front(on) { BrowserWindow.getFocusedWindow = () => on ? win : null; app.emit(on ? 'browser-window-focus' : 'browser-window-blur') },
     quit() { app.quit() },
     questions: () => questions,
     answer(n) { answer = n },

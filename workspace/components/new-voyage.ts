@@ -46,23 +46,28 @@ const CREATE = 'mcp__marlotte__voyage_create', plainly = (s: string) => s.trim()
 export type Kept = { of: string } | { is: string } | { off: true }
 export function goalsStand(goals: NewVoyage[], all: readonly OwnItem[], kept: (id: string) => Kept | undefined, over: (v: NewVoyage) => Work | undefined): void {
   const at = new Map<NewVoyage, number>(), its = new Map<NewVoyage, You[]>()
+  // Taken off the list, a goal can still be the one a Voyage is for: it isn't then another's.
+  const off: NewVoyage[] = [], isOff = (id: string) => { const k = kept(id); return !!k && 'off' in k }
+  const fresh = (i: You, key: string): NewVoyage => ({ title: i.about!.name === 'Untitled' ? '' : i.about!.name, follows: goalTitle(i.text), presses: [key], ids: [i.id], sent: true, ...(i.about!.id === 'ship' ? {} : { mission: { id: i.about!.id, name: '' } }) })
   for (const [n, i] of all.entries()) {
     if (i.kind !== 'you' || i.about?.kind !== 'New Voyage') continue
     const key = pressOf(all, i)!, was = kept(i.id)
-    if (was && 'off' in was) continue
-    let v = goals.find(g => g.presses.includes(key))
+    const from = was && 'of' in was ? was.of : i.id
+    let v = isOff(from) ? off.find(g => g.ids[0] === from) : goals.find(g => g.presses.includes(key))
+    if (!v && isOff(from)) off.push(v = { ...fresh(i, key), ids: [from] })
     if (!v) {
       // Send hasn't answered yet, and it says whose this is.
       if (i.sending) continue
       const root = was && 'of' in was ? goals.find(g => g.ids.includes(was.of)) : undefined
       if (root) root.presses.push(key)
-      else goals.push({ title: i.about.name === 'Untitled' ? '' : i.about.name, follows: goalTitle(i.text), presses: [key], ids: [i.id], sent: true, ...(i.about.id === 'ship' ? {} : { mission: { id: i.about.id, name: '' } }) })
+      else goals.push(fresh(i, key))
       v = root ?? goals.at(-1)!
     }
     if (!at.has(v)) at.set(v, n)
     its.set(v, [...its.get(v) ?? [], i])
   }
-  for (const v of goals) {
+  const every = [...goals, ...off]
+  for (const v of every) {
     const mine = its.get(v) ?? [], live = mine.filter(i => i.unanswered !== 'removed')
     // Not in the conversation yet, as Send has only just answered.
     if (!mine.length && !v.ids.length) continue
@@ -73,11 +78,11 @@ export function goalsStand(goals: NewVoyage[], all: readonly OwnItem[], kept: (i
   }
   // Which Voyage is whose. Nothing goes by the order they were sent in.
   const made = all.flatMap((i, n): { i: OwnTool; n: number }[] => i.kind === 'tool' && i.name === CREATE && !i.running && !i.error && i.card ? [{ i, n }] : [])
-  const open = () => goals.filter(v => at.has(v) && !v.gone && !v.slug && !v.settled), read = (v: NewVoyage) => its.get(v)!.some(reached)
+  const open = () => every.filter(v => at.has(v) && !v.gone && !v.slug && !v.settled), read = (v: NewVoyage) => its.get(v)!.some(reached)
   const called = (i: OwnTool) => i.card!.title ?? String(i.input.title ?? '')
   const give = (v: NewVoyage, i: OwnTool) => { v.slug = i.card!.voyage; v.called = called(i) }
   for (const v of open()) { const was = v.ids.map(kept).find(k => k && 'is' in k) as { is: string } | undefined, i = was && made.find(m => m.i.card!.voyage === was.is)?.i; if (i) give(v, i); else if (was) { v.slug = was.is || undefined; v.settled = true } }
-  const left = made.filter(({ i }) => !goals.some(v => v.slug === i.card!.voyage)).map(m => {
+  const left = made.filter(({ i }) => !every.some(v => v.slug === i.card!.voyage)).map(m => {
     const turn = m.i.turn, before = open().filter(v => at.get(v)! < m.n && read(v))
     // What the turn it was made in was about. An app opened since has only what was said last before it.
     const on = turn ? all.filter((i): i is You => i.kind === 'you' && turn.includes(i.id)) : all.slice(0, m.n).filter((i): i is You => i.kind === 'you' && reached(i)).slice(-1)
@@ -87,7 +92,7 @@ export function goalsStand(goals: NewVoyage[], all: readonly OwnItem[], kept: (i
   })
   for (let moved = true; moved;) {
     moved = false
-    const still = left.filter(m => !goals.some(v => v.slug === m.i.card!.voyage))
+    const still = left.filter(m => !every.some(v => v.slug === m.i.card!.voyage))
     for (const m of still) {
       const can = m.for.filter(v => !v.slug), named = can.filter(v => v.title && plainly(v.title) === plainly(called(m.i)))
       if (named.length === 1) { give(named[0], m.i); moved = true; break }
@@ -99,7 +104,7 @@ export function goalsStand(goals: NewVoyage[], all: readonly OwnItem[], kept: (i
       if (can.length === 1 && (m.about.includes(can[0]) || (w => w?.now === 'over' && w.how === 'done')(over(can[0])))) { give(can[0], m.i); moved = true; break }
     }
   }
-  for (const m of left) if (!goals.some(v => v.slug === m.i.card!.voyage)) for (const v of m.for) if (!v.slug) (v.maybe ??= []).push({ slug: m.i.card!.voyage, title: called(m.i) })
+  for (const m of left) if (!every.some(v => v.slug === m.i.card!.voyage)) for (const v of m.for) if (!v.slug) (v.maybe ??= []).push({ slug: m.i.card!.voyage, title: called(m.i) })
   const both = (v: NewVoyage) => open().filter(x => x.maybe?.some(m => v.maybe!.some(y => y.slug === m.slug)))
   // As many Voyages as goals in the turns that were about them: each has one, whichever is whose.
   const whole = open().filter(v => v.maybe && left.every(m => m.sure || !m.for.includes(v)) && new Set(both(v).flatMap(x => x.maybe!.map(m => m.slug))).size >= both(v).length)

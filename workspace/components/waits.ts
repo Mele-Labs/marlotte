@@ -10,7 +10,7 @@ type You = Extract<OwnItem, { kind: 'you' }>
 export type Work =
   // `next` is a message it hasn't begun on, while it is on another or on its way there.
   // `from` is the owner's press, and `answers` that what is on its way is answers of theirs.
-  | { now: 'starting' | 'next' | 'on' | 'asks' | 'stopping'; from: string; answers?: true; heard?: string; doing?: string; lamp?: Lamp; did: Said[]; count?: number; steps?: string[]; plan?: true; busy?: true }
+  | { now: 'starting' | 'next' | 'on' | 'asks' | 'stopping'; from: string; answers?: true; again?: true; heard?: string; doing?: string; lamp?: Lamp; did: Said[]; count?: number; steps?: string[]; plan?: true; busy?: true }
   | { now: 'over'; how: 'done' | 'cut' | 'failed' | 'closed' | 'off'; took?: number; said?: string; again?: string }
 
 const PLANS = /^mcp__marlotte__(voyage_plan|page_make|page_save)$/
@@ -47,7 +47,12 @@ export const pressOf = (items: readonly OwnItem[], you: You): string => {
 
 export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], what: { voyage: string } | { goal: readonly string[] } | 'any'): Work | undefined => {
   if (!page) return
-  const its = what === 'any' ? () => true : 'voyage' in what ? forVoyage(what.voyage) : (you: You) => what.goal.includes(pressOf(items, you))
+  const says = what === 'any' ? () => true : 'voyage' in what ? forVoyage(what.voyage) : (you: You) => what.goal.includes(pressOf(items, you))
+  // Asked again, it is about what it was about the first time, such as the Voyage that was started for it.
+  const its = (you: You, done: readonly OwnTool[]): boolean => {
+    const first = you.repeats && items.find((i): i is You => i.kind === 'you' && i.id === you.repeats)
+    return says(you, done) || !!first && its(first, turn([first.id]).done)
+  }
   // The messages of one turn, and what it did about them.
   const turn = (on: readonly string[]) => {
     const at = items.findIndex(i => on.includes(i.id)), all = at < 0 ? [] : items.slice(at)
@@ -82,7 +87,7 @@ export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], wha
   const last = [...items].reverse().find((i): i is You => i.kind === 'you' && its(i, []))
   if (last && (last.sending || last.queued || last.later)) {
     if (page.state === 'starting') return { now: 'starting', from: last.at, did: [] }
-    if (page.state !== 'off') return { now: 'next', from: last.at, did: [], ...(last.answers ? { answers: true } : {}), ...(busy && page.on?.length ? { busy: true } : {}) }
+    if (page.state !== 'off') return { now: 'next', from: last.at, did: [], ...(last.repeats ? { again: true } : last.answers ? { answers: true } : {}), ...(busy && page.on?.length ? { busy: true } : {}) }
   }
   if (last && (last.unsent || last.stuck || last.refused || last.queued)) return page.state === 'off' && page.trouble ? { now: 'over', how: 'off' } : undefined
   const ended = page.ended
@@ -125,7 +130,7 @@ const leave: Partial<Record<Waits, string>> = { goal: 'You can leave. The Voyage
 export function workTitle(w: Work, waits: Waits): string {
   switch (w.now) {
     case 'starting': return 'Starting First mate'
-    case 'next': return w.busy ? 'First mate reads this next' : w.answers ? 'Sending your answers to First mate' : sends[waits]
+    case 'next': return w.busy ? 'First mate reads this next' : w.again ? 'Asking First mate again' : w.answers ? 'Sending your answers to First mate' : sends[waits]
     case 'asks': return 'First mate is waiting for you'
     case 'stopping': return 'Stopping'
     case 'on': return waits === 'plan' && w.plan ? 'The plan is being written' : on[waits]
@@ -136,8 +141,8 @@ export function workTitle(w: Work, waits: Waits): string {
 export const working = (w: Work | undefined): w is Exclude<Work, { now: 'over' }> => !!w && w.now !== 'over'
 const time = (w: Exclude<Work, { now: 'over' }>, now: number) => `<span data-work-time data-from="${e(w.from)}">${clock(now - Date.parse(w.from))}</span>`
 
-// Its lantern, by what it is doing: one that waits its turn is on its way, or thinks about another.
-const lampOf = (w: Exclude<Work, { now: 'over' }>) => crewLamp(w.now === 'asks' ? 'wait' : w.now === 'next' && !w.busy ? 'send' : w.now === 'on' ? w.lamp ?? 'think' : 'think')
+// Its lantern, by what it is doing. It is lit from the press on.
+const lampOf = (w: Exclude<Work, { now: 'over' }>) => crewLamp(w.now === 'asks' ? 'wait' : w.now === 'on' ? w.lamp ?? 'think' : 'think')
 
 const faceOf = (moves: boolean) => `<span data-work-face>${roleFace('first-mate', '<span data-monogram>F</span>', '', moves)}</span>`
 
@@ -151,7 +156,7 @@ export function workHTML(w: Work, waits: Waits, now: number, button = ''): strin
   // What it is doing now keeps its line between two things, so nothing under it moves. The lantern goes with it, and
   // with the name of the wait while there is none.
   const doing = w.now === 'on' && !steps ? w.doing ?? (w.did.length ? 'Working' : undefined) : w.now === 'on' ? w.doing : undefined, count = w.did.length ? w.count ?? 0 : 0
-  return `<section data-work="${w.now}" aria-label="First mate">${faceOf(w.now === 'on')}<strong>${doing || w.now === 'asks' ? '' : lampOf(w)}<span>${workTitle(w, waits)}</span></strong>${time(w, now)}${w.now === 'on' ? '<button type="button" data-work-stop>Stop</button>' : ''}<div>${w.now === 'asks' ? '<p>It’s asking in the conversation.</p>' : ''}${doing ? `<p data-work-doing>${lampOf(w)}<span title="${e(doing)}">${e(doing)}</span></p>` : ''}${steps || didHTML(w.did, count)}${count && !steps ? `<p data-work-count>${count < FEW ? actions(count) : `<button type="button" data-work-all-of>${actions(count)}${icon('chev')}</button>`}</p>` : ''}
+  return `<section data-work="${w.now}" aria-label="First mate">${faceOf(w.now === 'on')}<strong>${doing || w.now === 'asks' ? '' : lampOf(w)}<span>${workTitle(w, waits)}</span></strong>${time(w, now)}${w.now === 'on' || w.now === 'starting' ? '<button type="button" data-work-stop>Stop</button>' : ''}<div>${w.now === 'asks' ? '<p>It’s asking in the conversation.</p>' : ''}${doing ? `<p data-work-doing>${lampOf(w)}<span title="${e(doing)}">${e(doing)}</span></p>` : ''}${steps || didHTML(w.did, count)}${count && !steps ? `<p data-work-count>${count < FEW ? actions(count) : `<button type="button" data-work-all-of>${actions(count)}${icon('chev')}</button>`}</p>` : ''}
     <p data-work-quiet data-heard="${e(w.now === 'on' ? w.heard ?? '' : '')}">${w.now === 'on' ? quietWords(w.heard, now) : ''}</p>${leave[waits] && w.now !== 'asks' ? `<p data-work-leave>${leave[waits]}</p>` : ''}</div></section>`
 }
 // In the message box: what the owner waits for by name, over what First mate is doing. Stop is the box's own.

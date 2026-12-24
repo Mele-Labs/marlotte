@@ -61,10 +61,12 @@ const step = (id, status, checks) => ({ ...by, id, title: id, status, role: 'eng
 const view = more => ({ state: 'ready', read: at, voyage: { slug: 'tides', title: 'Tides', status: 'open', recorded: at }, revision: 1, steps: [], decisions: [], decided: [], omitted: 0, partial: false, voyages: [], ...more })
 const way = v => /data-life="voyage" data-of="tides"(?: data-way="([^"]+)")?/.exec(journalHTML(v))[1]
 
-test('the ship moves on a verified step, and not on one only reported done', () => {
+test('the ship moves on an accepted step, and not on one reported done or only checked', () => {
   assert.equal(way(view({})), '0')
   assert.equal(way(view({ steps: [step('a', 'done'), step('b', 'running')] })), '0')
-  assert.equal(way(view({ steps: [step('a', 'done', true), step('b', 'running')] })), '0.5')
+  assert.equal(way(view({ steps: [step('a', 'done', true), step('b', 'running')] })), '0')
+  const accepted = { ...step('a', 'done', true), accepted: true }; accepted.assignment.accepted = { level: 'recorded', at, acceptedBy: 'owner', judgment: 'Fine.' }
+  assert.equal(way(view({ steps: [accepted, step('b', 'running')] })), '0.5')
 })
 
 test('an incomplete record says nothing about where the ship is', () => {

@@ -7,13 +7,14 @@ const fs = require('node:fs'), path = require('node:path')
 const { spawn, execFileSync } = require('node:child_process')
 const { quiz } = require('./fixtures/quiz-journal.cjs')
 const { write } = require('../decision-text.cjs')
+const commands = require('./fixtures/conversation-commands.cjs')
 if (!process.argv[2]) return test('conversation', { skip: 'not run: needs the desktop and Engine that scripts/check-conversation builds' })
 const [electron, fleetd, base, enrollment, shots] = process.argv.slice(2)
 const home = path.join(base, 'fixture')
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
 // What answers for the owner takes no press in the first moment it is there (workspace/browser/settles.ts).
-const ANSWERS = /data-(quiz-|approve-|sitting-action|crew-action=answer|own-act=(allow|always|answers|deny))/
+const ANSWERS = /data-(quiz-|approve-|sitting-action|crew-action=answer|own-act=(allow|always|answers|deny|run))/
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 let engine, app
 // Up once it answers, however busy the Mac is.
@@ -91,6 +92,12 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
   await start()
   let me = await open('own')
+  // The sessions this app started, and nobody else's.
+  const sessions = () => {
+    const its = execFileSync('/bin/ps', ['-A', '-o', 'pid=,ppid=,command='], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n').map(l => l.trim().split(/\s+/)).filter(([, parent, ...command]) => Number(parent) === app.pid && command.includes('stream-json'))
+    assert.ok(its.length)
+    return its.map(([pid]) => Number(pid))
+  }
   const page = () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate')`)
   const box = '[data-own=first-mate] textarea[data-crew-composer]'
   const emptied = () => me.until(`!document.querySelector('${box}').value`, 'the box to empty')
@@ -140,6 +147,11 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.says('Those are the Voyages.')
   assert.equal((await idle()).items.find(i => i.name === 'mcp__marlotte__voyages').error, undefined)
   await me.says('Looked at the Voyages')
+
+  const { code, state } = commands.spots(me), walk = { me, say, idle, page, box, sessions, act: more => me.evaluate(`window.offlineVoyage.crew.own.act(${JSON.stringify({ role: 'first-mate', ...more })})`) }
+  await commands.plays(walk)
+  await commands.answers(walk)
+  await commands.withdrawn(walk)
 
   // A change waits, shows itself, and goes ahead when allowed.
   await say('change notes')
@@ -225,7 +237,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.until(`document.body.innerText.includes('That isn’t in Marlotte any more.')`, 'that it is gone')
   await me.shot('4d-gone')
   await me.evaluate(`document.querySelector('${box}').value = ''`)
-  await say('take your time')
+  // Long enough to still be coming when he has scrolled all the way up.
+  await say('take your time over it')
   await me.until(`document.querySelector('[data-own-thread] [aria-busy=true]')`, 'writing')
   // Stop is on the line that says what it is doing. What waits to be read is last, below the reply being written.
   await me.until(`document.querySelector('[data-own-now] [data-own-act=stop]')?.getClientRects().length`, 'Stop')
@@ -292,12 +305,17 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.write(box, 'And one more thing')
   await paste()
   await wait(300)
-  const lines = p => p.order.map(id => p.items.find(i => i.id === id)).map(i => [i.kind, i.text ?? i.name, i.output, i.unrecorded])
+  // One is still running as the app closes.
+  await me.click(code(1) + ' [data-own-act=run]')
+  await state(1, 'running')
+  await me.until(`document.querySelector('${code(1)} [data-own-out]').innerText === 'start'`, 'its first line')
+  const lines = p => p.order.map(id => p.items.find(i => i.id === id)).map(i => [i.kind, i.text ?? i.name ?? i.command, i.output?.replace('^C', ''), i.unrecorded])
   const before = lines(await page())
   await me.quit()
   me = await open('own')
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.reading)`, 'what was said')
   assert.deepEqual(lines(await page()), before)
+  assert.equal((await page()).items.findLast(i => i.kind === 'run').closed, true)
   await me.evaluate(`document.querySelector('[data-place=home]').click()`)
   await me.until(`document.querySelector('[data-home-ask] textarea')?.value === 'And one more thing'`, 'the unsent words')
   await me.evaluate(`{ const f = document.querySelector('[data-home-ask] textarea'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })) }`)
@@ -326,7 +344,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   marlotte('--caller', 'person:owner', 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', 'voyage-1', '--input',
     JSON.stringify({ voyage: V, kind: 'voyage', level: 'recorded', body: { title: 'Remind students before class', goal: 'Nobody forgets a class.', scope: 'ship', status: 'open' } }))
   fs.writeFileSync(path.join(base, 'quiz.json'), JSON.stringify(quiz))
-  const voyage = async () => { await me.evaluate(`document.querySelector('[data-place=home]').click()`); await me.click(await me.evaluate(`document.querySelector('[role=treeitem][data-slug=${V}]')?.getClientRects().length ? '[role=treeitem][data-slug=${V}]' : '[data-journey-row]'`)); await me.click('[data-voyage-views] [data-view=overview]'); await me.says('Nobody forgets a class.') }
+  // The tabs show once there is more than the Overview.
+  const voyage = async () => { await me.evaluate(`document.querySelector('[data-place=home]').click()`); await me.click(await me.evaluate(`document.querySelector('[role=treeitem][data-slug=${V}]')?.getClientRects().length ? '[role=treeitem][data-slug=${V}]' : '[data-journey-row]'`)); await me.until(`document.querySelector('#journal-title')?.getClientRects().length`, 'the Voyage'); if (await me.evaluate(`!!document.querySelector('[data-voyage-views] [data-view=overview]')?.getClientRects().length`)) await me.click('[data-voyage-views] [data-view=overview]'); await me.says('Nobody forgets a class.') }
   // It can be asked for right after a restart, before First mate has been talked to.
   await me.quit()
   me = await open('own')
@@ -343,16 +362,18 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await linkTo(`decision/${V}/${ask.id}`); await me.until(`document.querySelector('#quiz-title')?.getClientRects().length`, 'the question, in its quiz'); await back()
   assert.deepEqual(asked().map(x => [x.caller, x.body.question, x.body.options, x.body.waiting_on]), quiz.map(q => ['agent:first-mate@marlotte', write(q).question, write(q).options, 'owner']))
   assert.equal(waiting(), 3)
+  // The Voyage's page keeps the same question, out of sight, once a link has been there and back.
+  const here = '[data-own=first-mate] '
   // The first is answered right where it was asked, and the rest on the Voyage.
   const heading = words => me.until(`[...document.querySelectorAll('[id$=quiz-title]')].some(x => x.getClientRects().length && x.textContent === ${JSON.stringify(words)})`, words)
   await heading(quiz[0].question)
-  await me.click('[data-quiz-choice]')
-  await me.write('[data-quiz-form] textarea', 'Not in August')
+  await me.click(here + '[data-quiz-choice]')
+  await me.write(here + '[data-quiz-form] textarea', 'Not in August')
   await me.shot('11-quiz')
-  await me.click('[data-quiz-answer]')
+  await me.click(here + '[data-quiz-answer]')
   await heading(quiz[1].question)
   // What is typed is a draft on this Mac, never an answer, and it is still there after a restart.
-  await me.write('[data-quiz-form] textarea', 'By post')
+  await me.write(here + '[data-quiz-form] textarea', 'By post')
   await wait(1200)
   await me.quit()
   assert.equal(given().length, 1)
@@ -390,7 +411,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.shot('13-quiz-told')
   // A change goes by itself.
   await voyage()
-  await me.click('[data-voyage-views] [data-view=quiz]')
+  await me.click('[data-voyage-views] [data-view=questions]')
   await heading('Your answers')
   await me.click('.journey [data-quiz-go="1"]')
   await heading(quiz[1].question)
@@ -411,7 +432,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   put('agent:engineer', 'plan-1', { kind: 'plan', body: { revision: 1, steps: [{ id: 's1', title: 'Send it By phone', needs: [], status: 'waiting' }, { id: 's2', title: 'Write the message', needs: [], status: 'waiting' }] } })
   await voyage()
   await me.says('Send it By phone')
-  await me.click('[data-voyage-views] [data-view=quiz]')
+  await me.click('[data-voyage-views] [data-view=questions]')
   await me.click('.journey [data-quiz-go="1"]')
   await heading(quiz[1].question)
   await me.click('.journey [data-quiz-choice]')
@@ -457,7 +478,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.shot('15-mission')
   await back()
   await linkTo('decision/posters/' + poster.id)
-  await me.until(`document.querySelector('.journey[data-view=sitting]')?.getClientRects().length && document.querySelector('main').innerText.includes('Which paper should the posters use?')`, 'the decision, in the Sitting')
+  await me.until(`document.querySelector('.journey[data-view=questions]')?.getClientRects().length && document.querySelector('main').innerText.includes('Which paper should the posters use?')`, 'the decision, in Questions')
   await me.shot('16-decision')
   // An ordinary decision is answered there, and First mate hears it in the owner's own words.
   await me.click('form[data-answer] label')
@@ -519,8 +540,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await linkTo('voyage/' + N)
   await journey('Count them')
   await me.shot('17-goal-plan'); await narrow('17-goal-plan')
-  // Below what needs him, the plan is first at every width, and its Page is listed by name.
-  assert.ok(await me.evaluate(`document.querySelector('[data-plan-column]').compareDocumentPosition(document.querySelector('[data-side]')) & Node.DOCUMENT_POSITION_FOLLOWING`))
+  // The plan's step comes before its Page, which is listed by name.
+  assert.ok(await me.evaluate(`document.querySelector('.journey [data-step=s1]').compareDocumentPosition(document.querySelector('.journey [data-place-pages]')) & Node.DOCUMENT_POSITION_FOLLOWING`))
   await me.evaluate(`[...document.querySelectorAll('[data-place-pages] button')].find(b => b.innerText.includes('How I’d count them')).click()`)
   await me.until(`document.querySelector('.pages [aria-label="Page title"]')?.value === 'How I’d count them'`, 'the Page behind the plan')
   await me.click('.pages [data-back]')
@@ -529,7 +550,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.click('[data-quiz-choice]')
   await me.click('[data-quiz-answer]')
   await me.says('First mate has them')
-  await heard('My answers for “Count the notes”:\n\nShall I start?\nStart')
+  await heard('My answers for “Count the notes”:\n\nQuestion: Shall I start?\nMy answer: Start')
   await idle()
   // An answer to a question is no yes to the plan.
   assert.deepEqual([fs.existsSync(path.join(folder, 'count.txt')), notes().findLast(x => x.kind === 'plan').body.steps[0].status], [false, 'waiting'])
@@ -538,7 +559,14 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   // It stops to ask before it writes a file, and the Voyage, its step, the sidebar and Home all say so.
   await overview()
   await me.until(`document.querySelector('[data-needs] [data-open-asker=first-mate]') && [...document.querySelectorAll('article[data-step=s1]')].some(x => x.innerText.includes('Waiting on you'))`, 'the Voyage and its step need him')
-  assert.match(await me.evaluate(`[...document.querySelectorAll('[role=treeitem]')].find(x => x.innerText.includes('Count the notes')).innerText`), /Waiting on you/)
+  assert.match(await me.evaluate(`[...document.querySelectorAll('[role=treeitem]')].find(x => x.innerText.includes('Count the notes')).innerText`), /1 needs you/)
+  await both('17a-asks'); await narrow('17a-asks')
+  // The conversation as a block on the page, which is there once he adds it and closes the one beside it.
+  await me.click('[data-beside] [data-own-act=leave]')
+  await me.click('[data-journal] [data-board-add]')
+  const block = `[...document.querySelectorAll('[data-module-menu] button')].find(b => b.innerText.trim() === 'First mate conversation')`
+  await me.until(block, 'the conversation among the blocks'); await me.evaluate(block + '.click()')
+  await me.until(`document.querySelector('[data-kind=conversation] [data-own-keeps]')?.getClientRects().length`, 'the conversation on the page')
   await me.until(`(() => { const r = x => document.querySelector('[data-kind=conversation] ' + x).getBoundingClientRect(), scroll = r('[data-own-scroll]'), head = r('[data-own-head]'); return head.top >= scroll.top - 1 && head.bottom <= scroll.bottom + 1 })()`, 'its name is whole above what it asks')
   await me.until(`(() => { const n = document.querySelector('[data-kind=conversation] [data-own-keeps]'); return n.scrollHeight <= n.clientHeight + 1 })()`, 'all of what he would allow is in view')
   // Nothing of the conversation shows in between, at any width and in both themes.
@@ -563,12 +591,13 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   }
   assert.deepEqual(between, [], 'nothing shows between the name and the box')
   await me.run('size', [1280, 900])
-  await both('17a-asks'); await narrow('17a-asks')
+  await me.evaluate(`document.querySelector('[data-kind=conversation] [data-board-handle]').focus()`); await me.run('key', ['Delete'])
+  await me.until(`!document.querySelector('[data-journal] [data-kind=conversation]')`, 'the block to go')
   await home()
-  await me.until(`/First mate needs your permission\\s+Count the notes/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
+  await me.until(`/First mate asks to write count[.]txt\\s+First mate can’t go on · Count the notes/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
   assert.doesNotMatch(await me.evaluate(`document.querySelector('[data-home-work]').innerText`), /Count the notes\s+Not started/)
   await narrow('17b-home')
-  await me.click('[data-home-needs] [data-open-asker=first-mate]')
+  await me.click('[data-home-needs] [data-notice]:not([data-slug])')
   await me.click('[data-own-act=always]')
   await me.says('It’s ready for you to look at.')
   await idle()
@@ -581,9 +610,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await busy()
   // What First mate asks waits on Home too, and its button goes to the conversation.
   await home()
-  await me.says('First mate needs your permission')
+  await me.says('First mate asks: Wait for you')
   await me.shot('17b-home-asks')
-  await me.click('[data-home-needs] [data-open-asker=first-mate]')
+  await me.click('[data-home-needs] [data-notice]:not([data-slug])')
   await me.until(`document.querySelector('[data-own=first-mate] [data-own-act=allow]')?.getClientRects().length`, 'the conversation')
   // From the conversation one press opens the result, and nothing there is Marlotte's own shorthand.
   await me.until(`document.querySelector('[data-own-item=result]')?.innerText.includes('count.txt now says')`, 'the result, in the conversation')
@@ -645,6 +674,12 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.until(`/^Accepted\\s+count.txt now says[^]*Accepted by you/.test(document.querySelector('[data-accepted-work]')?.innerText ?? '')`, 'the accepted result on the Voyage')
   assert.equal(await me.evaluate(`/Running|In progress|Not started/.test(document.querySelector('.journey').innerText)`), false)
   await both('21a-voyage'); await narrow('21a-voyage')
+  // What he accepted says so on the tabs too, and the plan counts it.
+  for (const [tab, count] of [['results', ''], ['plan', '1 of 1 accepted']]) {
+    await me.click(`[data-voyage-views] [data-view=${tab}]`)
+    await me.until(`/Accepted by you/.test(document.querySelector('.journey [data-step=s1]')?.innerText ?? '') && document.querySelector('.journey').innerText.replace(/\\s+/g, ' ').includes('${count}')`, 'what he accepted, in ' + tab)
+    await both('21b-' + tab); await narrow('21b-' + tab)
+  }
   await me.click('[data-open-step=s1]')
   await me.says('First mate has it.')
   await both('21-accepted')
@@ -675,6 +710,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.until(`document.querySelector('[data-accepted-work]')?.innerText.includes('one is empty')`, 'the Voyage accepted again')
   // Then the step is reworded: both wordings are shown, and it is his to accept again.
   const entry = (caller, key, input) => marlotte('--caller', caller, 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', key, '--input', JSON.stringify({ voyage: N, level: 'recorded', ...input }))
+  await me.click('[data-voyage-views] [data-view=plan]')
   await me.click('[data-open-step=s1]')
   await me.says('Accepted by you')
   const planned = of('plan').at(-1), reworded = { ...planned.body, revision: planned.body.revision + 1, steps: planned.body.steps.map(s => ({ ...s, title: 'Count every note' })) }
@@ -698,7 +734,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   // Its program ends while the Engine is away, so nobody records it. With the Engine back, the next words go.
   engine.kill('SIGKILL')
   await gone(engine)
-  for (const pid of execFileSync('/usr/bin/pgrep', ['-f', path.join(base, 'own-claude')], { encoding: 'utf8' }).trim().split('\n')) try { process.kill(+pid, 'SIGTERM') } catch { /* gone */ }
+  sessions().forEach(pid => process.kill(pid))
   await me.until(`document.querySelector('[data-own=first-mate]').dataset.state === 'off'`, 'its program ended')
   await start()
   await say('Are you back?')
@@ -744,9 +780,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await home()
   // It is the fourth thing there, and three are shown.
   await me.click('[data-home-needs] [data-needs-all]')
-  await me.until(`/You answered “Should they fold[?]”[^]*Print the posters · Not sent to First mate/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
+  await me.until(`/You answered “Should they fold[?]”[^]*Not sent to First mate · Print the posters/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
   await me.shot('23a-home'); await wait(400); await me.shot('23a-home')
-  await me.click('[data-home-needs] [id^=open-home-unsent]')
+  await me.click('[data-home-needs] [id^="home-open-unsent"]')
   // A crew member puts something in its place. Both are shown, and he takes his back.
   const answered = marlotte('--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage: 'posters' })).entries.findLast(x => x.kind === 'decision')
   record('agent:engineer', 'posters-3', { kind: 'decision', supersedes: answered.id, body: { question: 'Should they fold in three?', options: ['Yes', 'No'], status: 'requested', waiting_on: 'owner' } })
@@ -1004,6 +1040,11 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await wait(300) // a hidden window starts the Page's fade with its first picture
   await me.shot('13-page-not-saved')
   await start()
+  await me.quit()
+
+  // A link to another Voyage opens it, by the owner's own press only.
+  me = await open('own')
+  await require('./linked-voyages.cjs')(me, { [V]: 'Remind students before class', posters: 'Print the posters' })
   await me.quit()
 
   // Without the packager's setting there is no such session.

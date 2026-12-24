@@ -1,7 +1,7 @@
 import type { JournalView } from '../components/journal'
-import { customizing } from './customize'
 import { deck, type DeckPort } from './deck'
 import { noting } from './notes'
+import type { Mate } from './comments'
 import { unfinished } from './unfinished'
 import { node, press, REPORT, reporting, sidePanel, type ReportsPort } from './reports'
 import { sceneAt, screenOf, thingAt, type Thing } from './things'
@@ -21,11 +21,14 @@ export type Command = { id: string; title: string; icon: Icon; keys?: string; al
 export function moduleActions(root: HTMLElement, read: () => JournalView | null, currentStep: () => string | undefined, port: {
   reports?: ReportsPort
   deck?: DeckPort
-  // What another part of the app can do with what was pressed, such as “Move or size” and “Add a block”.
+  // The page of blocks that is on screen, and the one under the pointer, with what a right-click on it offers.
+  blocks?: (hit: Element) => { customize: string; add(): void; adds(at?: { x: number; y: number }): MenuItem[] } | undefined
+  // Opens the sidebar's own menu.
+  sidebar?: () => void
+  // What another part of the app can do with what was pressed, such as pinning it.
   adds?: (hit: Element, thing: Thing) => MenuItem[]
-  sections?: Parameters<typeof customizing>[1]
   crew?: () => CrewView | undefined
-  page?: PagesPort['read']
+  page?: PagesPort['read']; mate?: () => Mate | undefined
   latest?: PagesPort['latest']
   listed?: Parameters<typeof deck>[2]['listed']
   ship?: () => string
@@ -39,7 +42,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
   items?: (page: string) => MenuItem[][]
 }) {
   const all = port.reports, drafts = all && unfinished(all), report = all && reporting(root, all, drafts!, back => void feedback(back))
-  const notes = all && noting(root, all, drafts!, { view: read, step: currentStep, pages: port.pages, go: port.go, replies: n => told(n), leaving: on => leave.setAttribute('aria-pressed', String(on)) })
+  const notes = all && noting(root, all, drafts!, { view: read, step: currentStep, pages: port.pages, page: port.page, go: port.go, mate: port.mate, replies: n => told(n), leaving: on => leave.setAttribute('aria-pressed', String(on)) })
   // The way in, always in sight, and beside it what the crew answered since he looked.
   const leave = press('', () => notes!.mode.start()), replies = press('', () => void feedback(leave))
   function told(n: number) {
@@ -71,7 +74,6 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     inspect.setAttribute('aria-keyshortcuts', 'Alt+Meta+I')
     root.querySelector('[data-beside-toggle]')!.before(inspect)
   }
-  const custom = port.sections && customizing(root, port.sections)
   let shown: (() => void) | undefined
   all?.changed(() => void notes!.load().then(() => shown?.()))
 
@@ -112,6 +114,8 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     return (under && pointer ? sceneAt(under, pointer.x, pointer.y) : undefined) ?? (held && root.contains(held) && !held.closest('dialog,[popover],[data-deck]') ? held : root)
   }
   const back = () => document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : undefined
+  // The page of blocks on screen.
+  const arranged = () => { const on = [...root.querySelector('main')?.children ?? []].find(x => x.checkVisibility() && port.blocks!(x)); return on && port.blocks!(on) }
   // For the Mac's menus, the keyboard and the command palette alike.
   const commands: Command[] = [
     ...(report && notes ? [
@@ -120,19 +124,20 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
       { id: 'feedback', title: 'Notes and reports', icon: 'review' as const, also: 'annotations comments issues bugs feedback list crew replies', run: () => void feedback(back()) },
     ] : []),
     ...(below ? [{ id: 'deck', title: 'Below Deck', icon: 'layers' as const, keys: '⌥⌘I', also: 'inspect records raw session tool calls logs engine health debug', run: () => below.toggle(thingAt(pointed(), root, read(), currentStep()), back()) }] : []),
-    ...(custom ? [{ id: 'customize', title: 'Customize', icon: 'settings' as const, also: 'hide show move order size spacing density text layout section', run: () => { const on = custom.here(pointed()); if (on) custom.open(on, back()) } }] : []),
+    ...(port.blocks ? [{ id: 'customize', get title() { return arranged()?.customize ?? 'Customize Home' }, icon: 'grip' as const, also: 'add a block hide show move order size layout section arrange', run: () => arranged()?.add() }] : []),
+    ...(port.sidebar ? [{ id: 'sidebar', title: 'Customize sidebar', icon: 'sidebar' as const, also: 'pin hide show move order section arrange how many', run: () => port.sidebar!() }] : []),
   ]
 
   const ask = asking({ crew: () => port.crew?.(), ask: (role, about) => port.ask?.(role, about) })
   const does = thingMenus(root, { view: read, step: currentStep, crew: () => port.crew?.(), go: port.go, ask: (role, about) => port.ask?.(role, about), page: id => port.items?.(id) ?? [] })
   // What every menu ends with: a note on the thing, what is known of it, and a report. What is only the app's comes after,
   // where no thing was pressed.
-  function on(hit: Element, thing: Thing = thingAt(hit, root, read(), currentStep()), from?: HTMLElement): MenuItem[] {
-    const mine = notes?.on(thing) ?? []
+  function on(hit: Element, thing: Thing = thingAt(hit, root, read(), currentStep()), from?: HTMLElement, page = false): MenuItem[] {
+    const mine = page && thing.block ? notes?.commentsOn(thing.block) ?? [] : notes?.on(thing) ?? []
     return [
       ...(notes ? [
-        ...(mine.length ? [{ icon: 'note' as const, name: mine.length > 1 ? `Show ${mine.length} notes` : 'Show note', run: () => notes.show(thing) }] : []),
-        { icon: 'plus' as const, name: mine.length ? 'Add another note' : 'Add a note', stays: true, run: () => notes.add(hit, from) },
+        ...(mine.length ? [{ icon: page ? 'comment' as const : 'note' as const, name: mine.length > 1 ? `Show ${mine.length} ${page ? 'comments' : 'notes'}` : page ? 'Show comment' : 'Show note', run: () => page ? notes.showComments(mine) : notes.show(thing) }] : []),
+        ...(page ? [] : [{ icon: 'plus' as const, name: mine.length ? 'Add another note' : 'Add a note', stays: true, run: () => notes.add(hit, from) }]),
       ] : []),
       ...(below ? [{ icon: 'layers' as const, name: 'Below Deck', keys: '⌥⌘I', run: () => below.open(thing, from?.checkVisibility() ? from : back()) }] : []),
       ...(report && notes ? [{ icon: 'flag' as const, name: 'Report an issue', keys: '⇧⌘R', stays: true, run: () => void report.open(notes.aim(hit).place, from) }] : []),
@@ -143,7 +148,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     const from = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement
       : hit.closest<HTMLElement>('button,summary,[tabindex]') ?? undefined
     const spot = (hit.closest('button,summary,[role=treeitem]') ?? hit).getBoundingClientRect()
-    const items = groups(...does(thing), port.adds?.(hit, thing) ?? [], on(hit, thing, from),
+    const items = groups(...does(thing), port.adds?.(hit, thing) ?? [], port.blocks?.(hit)?.adds(at) ?? [], on(hit, thing, from),
       !['screen', 'part'].includes(thing.kind) ? [] : (report && notes ? [{ icon: 'note', name: 'Leave several notes', run: () => notes.mode.start() },
         { icon: 'review', name: 'Notes and reports', ...(notes.count() ? { end: String(notes.count()) } : {}), run: () => void feedback(from) }] : []) as MenuItem[])
     // Search closes before anything that would happen behind it.
@@ -171,5 +176,5 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     if (id === 'note') notes?.add(pointed(), back())
     else below?.open(thingAt(pointed(), root, read(), currentStep()), back())
   }
-  return { commands, on, ask, here, redraw: () => custom?.draw(), unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
+  return { commands, on, ask, here, comments: () => notes?.comments() ?? false, comment: notes?.comment, unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
 }

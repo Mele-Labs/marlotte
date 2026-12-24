@@ -5,14 +5,14 @@
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/names-press.cjs [render folder]
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
-const path = require('node:path'), fs = require('node:fs'), os = require('node:os')
+const path = require('node:path'), fs = require('node:fs'), os = require('node:os'), { ended } = require('./ending.cjs')
 const { open, showing, v, crewRole, pw, EXE } = require('./mission-press.cjs')
 const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs')
 const { pages: pagesHost } = require('../../desktop/pages-main.cjs')
 const shots = process.argv[2]
 if (shots) fs.mkdirSync(shots, { recursive: true })
-let failed = 0
-const check = (name, ok, seen) => { if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
+let failed = 0, ran = 0
+const check = (name, ok, seen) => { ran++; if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const long = 'Build something really cool that a crew would be proud to sail', page2 = 'How we decide what goes into a release and what waits for the one after it, with the reasons we gave each time'
 const goal = 'A goal long enough that the line it stands on beside its Mission has no room for the whole of it, whatever the width of the window'
 const far = more => ({ started: true, missionTitle: 'Far shore', missionGoal: goal, ...more })
@@ -103,10 +103,12 @@ const dirs = []
       const even = x => Math.abs(x.left - x.row) <= 1 && Math.abs(x.add - x.end) <= 1
       const all = await edges('.pages:not([hidden])'); check(at + 'All Pages: the heading, New Page and the rows share their edges', even(all), all)
       await s.rail(true); await page.locator('nav [data-place=home]').click(); await page.locator('[data-home-pages] [data-page-list]').waitFor()
-      const mine = await edges('[data-home-pages]'); check(at + 'Home: so do Pages', even(mine), mine)
+      // On a phone a block's handle has the end of its heading's line, and what adds is just before it.
+      const grip = kind => page.evaluate(kind => { const g = document.querySelector(`[data-kind=${kind}] > [data-board-handle]`); return { from: g.getBoundingClientRect().left, dots: Math.round([...g.querySelectorAll('circle')].at(-1).getBoundingClientRect().right) } }, kind)
+      const mine = await edges('[data-home-pages]'), dots = await grip('pages'); check(at + 'Home: so do Pages', width > 700 ? even(mine) : Math.abs(mine.left - mine.row) <= 1 && mine.add <= dots.from && dots.dots <= mine.end, [mine, dots])
       const work = await page.evaluate(() => { const w = document.querySelector('[data-home-work]'), x = (el, s) => Math.round(el.getBoundingClientRect()[s]), t = el => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect() }
         return { head: Math.round(t(w.querySelector('h2')).left), folder: x(w.querySelector('h3 svg path'), 'left'), cards: [...new Set([...w.querySelectorAll('ul')].map(u => x(u.querySelector('li'), 'left')))], add: Math.round(t(w.querySelector('[data-home-head] button')).right), wide: x(w, 'right') } })
-      check(at + 'and Missions and Voyages', Math.abs(work.head - work.folder) <= 2 && work.cards.every(c => c === work.head) && Math.abs(work.add - work.wide) <= 1, work)
+      check(at + 'and Missions and Voyages', Math.abs(work.head - work.folder) <= 2 && work.cards.every(c => c === work.head) && (width > 700 ? Math.abs(work.add - work.wide) <= 1 : work.add <= (await grip('missions')).from), work)
       if (width > 700) {
         const li = page.locator('[data-home-pages] [data-page-list] li').first(); await li.scrollIntoViewIfNeeded(); await li.hover(); await page.waitForTimeout(150)
         const gap = await li.evaluate(x => { const d = document.createRange(); d.selectNodeContents(x.querySelector('[data-edited]')); return [d.getBoundingClientRect().right, x.querySelector('[data-page-actions]').getBoundingClientRect().left, x.querySelector('strong').getBoundingClientRect().right, d.getBoundingClientRect().left] })
@@ -127,8 +129,8 @@ const dirs = []
     await page.locator('[data-org-chart] [data-chart-role=engineer]').waitFor(); check('Search opens the Org chart, and it needs nobody in the Engine yet', await page.locator('[data-org-chart] [data-chart-role]').count() === 2)
     await page.locator('nav [data-place=home]').click(); await page.locator('header .ship').click(); await page.locator('#destinations').getByText('Org chart').click()
     check('so does the Ship’s menu, by name', await page.locator('[data-org-chart]').isVisible()); await s.close()
-  } catch (error) { failed++; console.log('FAIL could not go on: ' + error.stack.split('\n').slice(0, 4).join(' ')) }
+  } catch (error) { ran++; failed++; console.log('FAIL could not go on: ' + error.stack.split('\n').slice(0, 4).join(' ')) }
   await browser.close()
   for (const d of dirs) fs.rmSync(d, { recursive: true, force: true })
-  process.exit(failed ? 1 : 0)
+  ended(ran, failed)
 })()

@@ -31,16 +31,22 @@ function subscribe(name, fn) {
 // A note or a report goes out on his own press, once, with the words its box held then: Return, a press
 // on something else, or the report's button. A script in the page can still change what a box holds
 // before he presses, as it can on a Page.
-let sending, settling, holding, chosen, kept = {}
+let sending, settling = [], holding, chosen, kept = {}
 function sends(event) {
-  // Resolve and Reopen name their report, and each goes once for each press of its button.
-  if (event.type === 'click') settling = event.isTrusted ? event.target.closest?.('button[data-report-resolve]:enabled')?.dataset.reportResolve : undefined
+  // Resolve and Reopen name their report, or all of a conversation's, and each goes once for each press of its button.
+  if (event.type === 'click') {
+    const [all, to] = event.isTrusted && event.target.closest?.('button[data-report-resolve]:enabled')?.dataset.reportResolve?.split(':') || ['']
+    settling = all.split(',').filter(Boolean).map(n => n + ':' + to)
+  }
   holds(event)
   if (event.type === 'change' || event.type === 'focusout') return
   if (!event.isTrusted || event.repeat || event.isComposing || (event.type === 'keydown' && event.key !== 'Enter')) return
   const key = event.type === 'keydown', note = document.querySelector('[data-note-mode] textarea')
+  // In an open conversation on a Page, only Return in that field, or its own button.
+  const answer = event.target.closest?.('[data-comment-box] form')?.querySelector('textarea[data-note-words]')
   const report = event.target.closest?.('dialog[data-panel]')?.querySelector('textarea[data-report-words]')
-  const field = note ? (key ? !event.shiftKey : !note.parentElement.contains(event.target)) && note
+  const field = answer ? (key ? event.target === answer && !event.shiftKey : event.target.closest('button[data-comment-send]:enabled')) && answer
+    : note ? (key ? !event.shiftKey : !note.parentElement.contains(event.target)) && note
     : report && (key ? event.target === report && (event.metaKey || event.ctrlKey) : event.target.closest('button[data-report-save]:enabled')) && report
   // A Return before the note's box is up sends it as soon as its picture is taken.
   sending = field && field.value.trim() ? { id: field.dataset.noteWords ?? field.dataset.reportWords, words: field.value, until: performance.now() + 2000 } : undefined
@@ -82,11 +88,26 @@ contextBridge.exposeInMainWorld('development', {
   interrupt: (attempt) => !consume('stop-turn') ? Promise.reject(Error('gesture')) : ipc.invoke('turn-stop', attempt),
   observe: (fn) => subscribe('turn-changed', fn),
   ready: () => ipc.send('ready'),
-  // How Customize shows each Ship's sections, kept on this Mac.
-  sections: {
-    read: () => ipc.invoke('sections'),
-    save: text => ipc.invoke('sections-save', text),
-    changed: fn => subscribe('sections-changed', fn),
+  // How Home's blocks stand on each Ship, kept on this Mac. `sections` is what the Customize before it kept, only read.
+  sections: { read: () => ipc.invoke('sections') },
+  blocks: {
+    read: () => ipc.invoke('blocks'),
+    unread: () => ipc.invoke('blocks-unread'),
+    save: text => ipc.invoke('blocks-save', text),
+    changed: fn => subscribe('blocks-changed', fn),
+  },
+  // Where the blocks taken off each Voyage's page stood, kept on this Mac.
+  away: {
+    read: () => ipc.invoke('away'),
+    save: text => ipc.invoke('away-save', text),
+    changed: fn => subscribe('away-changed', fn),
+  },
+  // How the sidebar stands on each Ship, kept on this Mac.
+  sidebar: {
+    read: () => ipc.invoke('sidebar'),
+    unread: () => ipc.invoke('sidebar-unread'),
+    save: text => ipc.invoke('sidebar-save', text),
+    changed: fn => subscribe('sidebar-changed', fn),
   },
   // The owner's notes and reports, which the Engine keeps.
   ...(process.argv.includes('--reports') && { reports: {
@@ -98,8 +119,9 @@ contextBridge.exposeInMainWorld('development', {
     drafts: () => ipc.invoke('report-drafts'),
     keep: all => ipc.invoke('report-keep', all),
     resolve(number, resolved) {
-      const ok = settling === number + ':' + resolved
-      settling = undefined
+      const at = settling.indexOf(number + ':' + resolved), ok = at >= 0
+      if (ok) settling.splice(at, 1)
+      else settling = []
       return ok ? ipc.invoke('report-resolve', number, resolved) : Promise.resolve({ state: 'failed' })
     },
     keeping: () => ipc.invoke('report-keeping').then(now => kept = now),

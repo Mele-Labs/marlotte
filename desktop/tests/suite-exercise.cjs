@@ -258,7 +258,7 @@ async function drive({win,run,click,until,visible,shot,base}) {
     await pause(3700)
     await click('[data-change-file] > summary')
     await click('[data-change-list] > summary')
-  } else if (!multi) await click('[data-plan] [data-open-step="identity"]')
+  } else if (!multi) { await click('[data-voyage-views] [data-view=plan]'); await click('[data-plan] [data-open-step="identity"]') }
   const section = 'document.querySelector("[data-suite-review]")'
   const button = '[data-suite-review] button'
   const says = s => run(section+'?.innerText.includes('+JSON.stringify(s)+')')
@@ -367,7 +367,7 @@ async function drive({win,run,click,until,visible,shot,base}) {
   }
   clearInterval(timer)
   if (process.argv.includes('--crash-after-run')) process.kill(process.pid,'SIGKILL')
-  if (inline) await click('[data-plan] [data-open-step="identity"]')
+  if (inline) { await click('[data-voyage-views] [data-view=plan]'); await click('[data-plan] [data-open-step="identity"]') }
   const saved = join(base,'snapshot.tar')
   const bytes = fs.readFileSync(saved)
   try {

@@ -7,8 +7,10 @@
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
 const fs = require('node:fs'), path = require('node:path')
 const { open, crew, pw, EXE } = require('./mission-press.cjs')
+const { buttons, low, waits } = require('./composer-measures.cjs')
 const shots = process.argv[2]
 if (shots) fs.mkdirSync(shots, { recursive: true })
+const { ended } = require('./ending.cjs')
 const results = []
 const check = (name, ok, seen) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle', thread: [{ kind: 'role', text: 'It’s right for nine of eleven harbors.', at: r.since }] } : r) }
@@ -22,33 +24,34 @@ const question = { kind: 'tool', use: 't9', name: 'AskUserQuestion', running: tr
   { question: 'Which harbors come first?', multiSelect: true, options: [{ label: 'Oslo' }, { label: 'Bergen' }, { label: 'Tromsø' }] }] } }
 const permission = { kind: 'tool', use: 't8', name: 'Bash', running: true, input: { command: 'npm test -- tides', description: 'Run the tide tests' }, ask: { state: 'waiting', always: 'Always allow npm test', keeps: [{ words: 'Any command that starts with', code: 'npm test', rule: 'Bash(npm test *)', kept: 'folder' }] } }
 const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, input: { plan: '## Tides\n\n1. Read the time zone of each harbor.\n2. Test the two that are wrong.' }, ask: { state: 'waiting' } }
+// The stand-in keeps what it is asked to do, and does the part of it that shows.
+const standIn = ({ models }) => {
+  const p = window.__press, own = window.offlineVoyage.crew.own, m = p.mate
+  Object.assign(m, { models, modes: ['default', 'acceptEdits', 'plan', 'auto'], mode: 'auto', effort: 'high', real: 'opus-b', version: '2.1.351', git: true })
+  p.add = item => { const id = 'n' + (m.items.length + 1); m.items.push({ id, at: new Date().toISOString(), rev: ++m.rev, ...item }); m.order.push(id); p.tell('own'); return id }
+  p.now = state => { m.state = state; m.rev++; p.tell('own') }
+  own.files = async (_, q) => ['notes/tides.md', 'src/forecast.ts', 'src/harbor list.ts'].filter(f => f.includes(q))
+  own.act = async r => {
+    if (r.action !== 'open') p.own.push(r)
+    if (p.refuse) return { refused: p.refuse }
+    const item = m.items.find(i => i.id === r.id)
+    if (r.action === 'send') { const id = p.add({ kind: 'you', text: r.text, ...(r.later ? { later: true } : {}) }); if (!r.later) Object.assign(m, { state: 'working', on: [id], began: new Date().toISOString() }) }
+    if (r.action === 'stop') { m.state = 'idle'; for (const i of m.items) { delete i.running; if (i.ask?.state === 'waiting') i.ask.state = 'withdrawn'; if (i.later) i.later = 'held' } }
+    if (r.action === 'answer') { item.ask.state = r.behavior === 'deny' ? 'denied' : 'allowed'; delete item.running; if (r.answers) item.answers = r.answers; if (!m.items.some(i => i.ask?.state === 'waiting')) m.state = 'working' }
+    if (r.action === 'again') delete item.later
+    if (r.action === 'drop') { m.items.splice(m.items.indexOf(item), 1); m.order.splice(m.order.indexOf(r.id), 1) }
+    if (['model', 'mode', 'effort'].includes(r.action)) m[r.action] = r.value
+    if (r.action === 'model') { const x = models.find(x => x.value === r.value); m.effort = x.levels.length ? 'high' : undefined; m.real = x.real }
+    m.rev++; p.tell('own')
+    return { ok: true }
+  }
+  p.tell('own')
+}
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   async function start({ width = 1440, theme = 'fieldnotes', place = 'conversation', own = talk, pages } = {}) {
     const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, crew: theirs, own, pages })
-    // The stand-in keeps what it is asked to do, and does the part of it that shows.
-    await page.evaluate(({ models }) => {
-      const p = window.__press, own = window.offlineVoyage.crew.own, m = p.mate
-      Object.assign(m, { models, modes: ['default', 'acceptEdits', 'plan', 'auto'], mode: 'auto', effort: 'high', real: 'opus-b', version: '2.1.351', git: true })
-      p.add = item => { const id = 'n' + (m.items.length + 1); m.items.push({ id, at: new Date().toISOString(), rev: ++m.rev, ...item }); m.order.push(id); p.tell('own'); return id }
-      p.now = state => { m.state = state; m.rev++; p.tell('own') }
-      own.files = async (_, q) => ['notes/tides.md', 'src/forecast.ts', 'src/harbor list.ts'].filter(f => f.includes(q))
-      own.act = async r => {
-        if (r.action !== 'open') p.own.push(r)
-        if (p.refuse) return { refused: p.refuse }
-        const item = m.items.find(i => i.id === r.id)
-        if (r.action === 'send') { const id = p.add({ kind: 'you', text: r.text, ...(r.later ? { later: true } : {}) }); if (!r.later) Object.assign(m, { state: 'working', on: [id], began: new Date().toISOString() }) }
-        if (r.action === 'stop') { m.state = 'idle'; for (const i of m.items) { delete i.running; if (i.ask?.state === 'waiting') i.ask.state = 'withdrawn'; if (i.later) i.later = 'held' } }
-        if (r.action === 'answer') { item.ask.state = r.behavior === 'deny' ? 'denied' : 'allowed'; delete item.running; if (r.answers) item.answers = r.answers; if (!m.items.some(i => i.ask?.state === 'waiting')) m.state = 'working' }
-        if (r.action === 'again') delete item.later
-        if (r.action === 'drop') { m.items.splice(m.items.indexOf(item), 1); m.order.splice(m.order.indexOf(r.id), 1) }
-        if (['model', 'mode', 'effort'].includes(r.action)) m[r.action] = r.value
-        if (r.action === 'model') { const x = models.find(x => x.value === r.value); m.effort = x.levels.length ? 'high' : undefined; m.real = x.real }
-        m.rev++; p.tell('own')
-        return { ok: true }
-      }
-      p.tell('own')
-    }, { models })
+    await page.evaluate(standIn, { models })
     if (place === 'conversation') { await page.locator('#home-crew-first-mate').click(); await page.locator('[data-home-whole]').click(); await page.waitForFunction(() => document.activeElement?.closest('section.crew [data-own-box]')) }
     const box = page.locator('[data-own=first-mate] [data-own-box]'), field = box.locator('textarea[data-crew-composer]')
     // Long enough for a request that has just appeared to take a press.
@@ -61,7 +64,8 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       add: item => page.evaluate(x => window.__press.add(x), item), state: x => page.evaluate(x => window.__press.now(x), x),
       async shot(name) { if (shots) await page.screenshot({ path: path.join(shots, `${name}-${width}-${theme}.png`), animations: 'disabled' }) },
       async sound() { const x = await page.evaluate(() => ({ wide: document.documentElement.scrollWidth - innerWidth, errors: window.__press.errors, small: [...document.querySelectorAll('[data-own-box] button')].filter(b => b.checkVisibility() && !b.closest('[data-own-levels]') && (b.getBoundingClientRect().height < (innerWidth < 768 ? 44 : 24))).map(b => b.outerHTML.slice(0, 90)), unnamed: [...document.querySelectorAll('[data-own-box] button')].filter(b => b.checkVisibility() && !b.ariaLabel && !b.innerText.trim()).length, out: [...document.querySelectorAll('[data-own-box] :is(button, textarea)')].filter(b => b.checkVisibility()).filter(b => { const r = b.getBoundingClientRect(), f = b.closest('[data-own-box]').getBoundingClientRect(); return r.left < f.left - 9 || r.right > f.right + 9 }).length }))
-        check(`nothing is too wide, small, unnamed or broken, ${s.at}`, x.wide <= 0 && !x.errors.length && !x.small.length && !x.unnamed && !x.out, x) },
+        check(`nothing is too wide, small, unnamed or broken, ${s.at}`, x.wide <= 0 && !x.errors.length && !x.small.length && !x.unnamed && !x.out, x)
+        if (width >= 768) { const y = await low(page); check(`its rows are low and start where the words do, no two buttons touch, and each picture's is square, ${s.at}`, y.fine, y) } },
       close: () => context.close() }
     await rest()
     return s
@@ -72,6 +76,7 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       let s = await start({ width, theme })
       check(`the row is icons with names, and the model's name, ${s.at}`, (await s.names('[data-own-bar] button')).join(' / ') === 'Add a picture, file, Page or Voyage / Model: Opus 2.1, thinking: High / Asks only if risky / Send' && (await s.box.locator('[data-own-bar]').innerText()).trim() === 'Opus 2.1', await s.names('[data-own-bar] button'))
       await s.shot('ready'); await s.sound()
+      for (const [name, did] of await buttons(s, width)) check(`${name}, ${s.at}`, did.fine, did)
       await s.page.keyboard.press('Alt+KeyM')
       const menu = s.page.locator('[data-own-menu]')
       check(`Option-M opens the models on the one in use, by its real name and once, ${s.at}`, await s.page.evaluate(() => document.activeElement.ariaChecked === 'true' && document.activeElement.innerText.startsWith('Opus 2.1 Recommended')) && !/Default|Haiku 1/.test(await menu.innerText()) && (await menu.innerText()).match(/Opus 2.1/g).length === 1, await menu.innerText())
@@ -321,7 +326,7 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       check(`Return sends that message and answers nothing, ${s.at}`, (await acts('send')).at(-1)?.text === 'Try version 2 or 1' && !(await acts('answer')).length && await s.focus() === 'ask', [await s.own(), await s.focus()])
       await s.state('waiting'); await s.ripe(); await s.page.keyboard.press('2'); check(`then a number is an answer, ${s.at}`, (await s.ticked()).join() === 'Delete them' && !(await acts('answer')).length)
       await type('but not Oslo'); check(`and words are his own answer, ${s.at}`, await reply.inputValue() === 'but not Oslo' && await s.focus() === 'words', await reply.inputValue())
-      check(`which is kept in case the app closes, ${s.at}`, await s.page.evaluate(() => window.__press.kept.text) === 'but not Oslo')
+      check(`which is kept in case the app closes, ${s.at}`, await s.page.evaluate(() => window.__press.drafted.text) === 'but not Oslo')
       await s.page.evaluate(({ old, next }) => { const p = window.__press, i = p.mate.items.find(x => x.id === old); i.ask.state = 'withdrawn'; delete i.running; i.rev = ++p.mate.rev; p.add(next) }, { old, next: danger }); await type(' 2'); await s.page.keyboard.press('Enter'); await s.rest(); await type(' or 1')
       check(`one question in place of another takes nothing he types, ${s.at}`, /^but not Oslo 2( or 1)?$/.test((await acts('send')).at(-1)?.text + (await s.field.inputValue())) || await s.field.inputValue() === 'but not Oslo 2 or 1', [await s.field.inputValue(), await s.own()])
       check(`and picks nothing, ${s.at}`, !(await s.ticked()).length && !(await acts('answer')).length, [await s.ticked(), await s.own()]); await s.close()
@@ -371,7 +376,7 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       await fold.focus(); await s.page.keyboard.press('Enter'); const whole = s.box.locator('[data-own-read-all]').first(), cut = () => whole.locator('span').evaluate(x => x.scrollHeight > x.clientHeight + 1 && getComputedStyle(x).display !== 'block')
       const was = await cut(); await whole.focus(); await s.page.keyboard.press('Enter')
       check(`that opens, and each can be read in full with the keyboard, ${s.at}`, was && !await cut() && await whole.getAttribute('aria-expanded') === 'true' && await s.page.evaluate(() => document.activeElement.matches('[data-own-read-all]')), [was, await cut()])
-      await s.shot('unfolded'); await s.sound(); await s.close()
+      await s.shot('unfolded'); await s.sound(); await s.close(); const wait = await waits(await start({ width, theme }), permission); check(`beside what is asked one that waits is shown whole, and two are one line, ${s.at}`, wait.fine, wait)
 
       // ---- Taken out after a press ----
       s = await start({ width, theme })
@@ -397,7 +402,7 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       await s.field.evaluate((f, text) => { const d = new DataTransfer(); d.setData('text/plain', text); f.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) }, long); await s.rest()
       const pieces = await s.box.locator('[data-own-piece]').allInnerTexts()
       check(`what was chosen and long text stand apart, ${s.at}`, pieces.length === 3 && pieces[0] === 'tides.md' && /^First example/.test(pieces[1]) && /^Pasted text\s*12 lines$/.test(pieces[2]) && await s.field.inputValue() === 'tides.md Look at this and First example Voyage ', [pieces, await s.field.inputValue()])
-      await s.rest(); check(`and are kept on this Mac with the words, ${s.at}`, await s.page.evaluate(() => window.__press.kept?.pieces?.length === 3), await s.page.evaluate(() => window.__press.kept))
+      await s.rest(); check(`and are kept on this Mac with the words, ${s.at}`, await s.page.evaluate(() => window.__press.drafted?.pieces?.length === 3), await s.page.evaluate(() => window.__press.drafted))
       await s.box.locator('[data-own-peek]').click(); await s.shot('pieces'); await s.sound()
       check(`long text can be read there, ${s.at}`, /Tide line 11/.test(await s.box.locator('[data-own-pieces] pre').innerText()))
       await s.box.locator('[data-own-piece-drop]').first().click()
@@ -450,6 +455,5 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       await s.sound(); await s.close()
     }
   } catch (error) { check('it could not go on', false, error.stack.split('\n').slice(0, 6).join('\n')) } finally { await browser.close() }
-  console.log(`${results.filter(Boolean).length}/${results.length} passed`)
-  process.exit(results.every(Boolean) ? 0 : 1)
+  ended(results.length, results.filter(x => !x).length)
 })()

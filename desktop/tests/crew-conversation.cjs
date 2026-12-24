@@ -298,6 +298,7 @@ test('the box always takes words, and says why they can’t be sent yet', () => 
   const kept = (more, r = {}) => c.crewPageHTML(role({ composer: 'busy', status: 'working', running: true, ...r, thread: [{ kind: 'you', text: 'Then this', held: 'k3', ...more }] }), false, now)
     .match(/<p data-crew-held>(.*?)<\/p>/)[1].replace(/<button type="button" data-crew-action="([^"]*)" data-crew-role="architecture" data-crew-id="k3">([^<]*)<\/button>/g, ' [$1 $2]')
   assert.equal(kept({}), 'Sends when this turn ends [take-back Take back]')
+  assert.equal(kept({ unsure: true }), 'Sends when this turn ends', 'one that may have gone can’t be taken back')
   const left = { stuck: 'not-sent', to: 'role' }, off = { composer: 'stopped', status: 'stopped', running: false }
   assert.equal(kept(left), 'Not sent [resend Send] [take-back Take back]')
   assert.equal(kept(left, off), 'Not sent [take-back Take back]', 'no Send while it could go nowhere')

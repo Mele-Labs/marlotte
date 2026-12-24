@@ -57,6 +57,11 @@ test('a message it has not begun on is not called work on it', () => {
   assert.equal(workTitle({ ...sending, answers: true }, 'plan'), 'Sending your answers to First mate')
   assert.equal(workTitle(sending, 'goal'), 'Sending your goal to First mate')
   assert.equal(workTitle(sending, 'begin'), 'Telling First mate you approved')
+  // Pressed Ask again, it isn't his message that is new, also when it held his answers.
+  const again = workOn(page({ state: 'idle', on: undefined }), [you('b', 9, { sending: true, repeats: 'a', answers: 'qz' })], mine)
+  assert.equal(workTitle(again, 'plan'), 'Asking First mate again')
+  // Its lantern is lit from the press on: nothing stands empty beside the words.
+  assert(!/data-flight/.test(workHTML(sending, 'plan', T + 9e6)))
   for (const w of [next, sending]) assert(!/still running|data-work-stop/.test(workHTML(w, 'plan', T + 9e6)))
 })
 
@@ -70,6 +75,15 @@ test('each ending is said as it was, and offers no Stop', () => {
   }
   // Said again since, it is no longer how things stand.
   assert.equal(workOn(page({ state: 'idle', on: undefined, ended: { how: 'cut', at: at(65), began: at(5), on: ['a'] } }), [you('a', 1), you('b', 70)], mine), undefined)
+})
+
+test('asked again, it is work on what it was about the first time', () => {
+  // The goal its Voyage was started for: the message names no Voyage, what it made does.
+  const first = you('a', 1, { about: { kind: 'New Voyage', id: 'ship', name: 'Untitled' }, unanswered: 'asked' }), made = tool('t', 2, 'mcp__marlotte__voyage_create', { card: { voyage: 'mine', title: 'Mine', state: 'open' } })
+  const more = { about: first.about, repeats: 'a' }, ended = { ended: { how: 'failed', at: at(65), began: at(5), on: ['a'] } }
+  assert.equal(workTitle(workOn(page({ state: 'idle', on: undefined, ...ended }), [first, made, you('b', 70, { ...more, sending: true })], mine), 'plan'), 'Asking First mate again')
+  assert.equal(workOn(page({ on: ['b'], ...ended }), [first, made, you('b', 70, more)], mine).now, 'on')
+  assert.equal(workOn(page({ on: ['b'], ...ended }), [first, made, you('b', 70, more)], { voyage: 'other' }), undefined)
 })
 
 test('the clock of one wait never goes back', () => {
@@ -167,6 +181,20 @@ test('opened again, one goal after another each has its own, and what was settle
   assert.equal(goals(said, { kept: { b: { of: 'a' } } }).length, 1)
   assert.equal(goals(said, { kept: { a: { off: true } } }).length, 1)
   assert.deepEqual(goals(said, { kept: { a: { is: 'one' }, b: { is: '' } } }).map(x => x.needs), ['', ''])
+})
+
+test('a goal taken off the list can still be the one a Voyage is for: it asks, and never gives it to another', () => {
+  const said = [goal('a', 1), goal('b', 2)], off = { kept: { a: { off: true } } }
+  // Opened again, nothing says which turn it was made in.
+  const [b, more] = goals([...said, made('t', 3, 'cool')], off)
+  assert.deepEqual([b.v.ids, b.v.slug, more], [['b'], undefined, undefined])
+  assert.match(b.says, /can’t tell whether that’s for this goal/)
+  // Made in its turn, it is the removed one's, and the other goes on waiting for its own.
+  const [own] = goals([...said, made('t', 3, 'cool', { turn: ['a'] })], off)
+  assert.deepEqual([own.v.slug, own.v.maybe], [undefined, undefined])
+  assert.equal(goals([...said, made('t', 3, 'cool', { turn: ['b'] })], off)[0].v.slug, 'cool')
+  // What was said more for the removed one goes with it.
+  assert.deepEqual(goals([...said, goal('c', 3)], { kept: { a: { off: true }, c: { of: 'a' } } }).map(x => x.v.ids), [['b']])
 })
 
 test('a goal is worked on by the press that said it, asked again or not', () => {
