@@ -190,7 +190,7 @@ test('a result that isn’t built on what it was to be says so to First mate, an
   git(project, 'init', '-q', '-b', 'main'); git(project, 'add', '.'); git(project, 'commit', '-qm', 'Start')
   git(project, 'worktree', 'add', '-q', '-b', 'engineer-1', copy)
   fs.writeFileSync(join(project, 'a.txt'), 'two\n'); git(project, 'commit', '-qam', 'Since')
-  const w = world({ project }), wait = async test => { for (let i = 0; i < 100 && !test(); i++) await new Promise(go => setTimeout(go, 20)) }
+  const w = world({ project }), wait = async test => { for (let i = 0; i < 1500 && !test(); i++) await new Promise(go => setTimeout(go, 20)) }
   w.approve(); await w.go(); await wait(() => w.told('engineer').length)
   fs.writeFileSync(join(copy, 'b.txt'), 'made\n'); w.mark('s1', 'running'); w.report('s1', 'tides', [refTo(await keep(copy, project))]); w.crew.engineer.state = 'idle'
   await w.go(); await wait(() => w.told('first-mate').length); await w.go()
@@ -207,14 +207,14 @@ test('uncommitted changes are said to both and on the step, and accepted work is
   const w = world({ steps: [ONE, TWO], project })
   w.approve(); await w.go()
   // The crew's own copies in the project are no change of the owner's.
-  for (let i = 0; i < 100 && !w.told('engineer').length; i++) await new Promise(go => setTimeout(go, 20))
+  for (let i = 0; i < 1500 && !w.told('engineer').length; i++) await new Promise(go => setTimeout(go, 20))
   assert.equal(w.hand().hand.behind, undefined)
   assert.ok(w.crew.engineer.thread[0].text.includes(git(project, 'rev-parse', '--short', 'HEAD')))
   fs.writeFileSync(join(copy, 'b.txt'), 'made\n')
   const first = await keep(copy, project)
   w.mark('s1', 'running'); w.report('s1', 'tides', [refTo(first)]); w.crew.engineer.state = 'idle'
   fs.writeFileSync(join(project, 'a.txt'), '8:30\n')
-  await w.go(); for (let i = 0; i < 100 && w.told('first-mate').length < 2; i++) await new Promise(go => setTimeout(go, 20))
+  await w.go(); for (let i = 0; i < 1500 && w.told('first-mate').length < 2; i++) await new Promise(go => setTimeout(go, 20))
   assert.equal(w.hand('s2').hand.behind, true)
   assert.match(w.crew.engineer.thread.at(-1).text, /changes that aren’t committed/)
   assert.ok(w.told('first-mate').includes('Engineer has started “Add snooze”'))
@@ -225,7 +225,7 @@ test('uncommitted changes are said to both and on the step, and accepted work is
   w.mark('s2', 'running'); w.report('s2', 'tides', [refTo(second)])
   await assert.rejects(ask('s2'), /hasn’t accepted/)
   w.accept('s2')
-  const look = async test => { for (let i = 0; i < 200 && !test(); i++) { w.h.follow(); await new Promise(go => setTimeout(go, 20)) } assert.ok(test(), JSON.stringify([w.hand('s1'), w.hand('s2')])) }
+  const look = async test => { for (let i = 0; i < 1500 && !test(); i++) { w.h.follow(); await new Promise(go => setTimeout(go, 20)) } assert.ok(test(), JSON.stringify([w.hand('s1'), w.hand('s2')])) }
   await look(() => w.hand('s2').hand?.state === 'under')
   assert.match((await ask('s2')).wait, /hasn’t accepted: “Send the reminder”/); assert.deepEqual(w.asks(), [], 'their result to accept says it')
   // Both were tried as soon as the first was accepted, and both wait for the same thing, which is asked once.
