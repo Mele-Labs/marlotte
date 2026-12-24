@@ -709,7 +709,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await late('You answered “Should they fold in three?”')
   await me.evaluate(`document.querySelector('[data-untold] [data-quiz-press=ruling]').focus()`)
   await me.click('[data-untold] [data-quiz-press=ruling]')
-  await me.until(`!document.querySelector('[data-untold]')`, 'it went')
+  // One he pressed Send on stays, to say what came of it, with nothing left to press.
+  await late('First mate has it.')
+  assert.ok(await me.evaluate(`!document.querySelector('[data-untold] button')`))
   for (let n = 0; !(await said()).some(([, body]) => body.includes('Should they fold in three?')); n++) { assert.ok(n < 100, 'First mate was given it'); await wait(100) }
   await back()
   await idle()
