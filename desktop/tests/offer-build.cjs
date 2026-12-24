@@ -125,14 +125,17 @@ test('every check that ci runs is one of the checks', () => {
   const steps = fs.readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8').split(/\n {6}- /).slice(1)
   let found = 0
   for (const step of steps) {
-    const run = /\n? *run: *(\|\n)?([\s\S]*)$/.exec(step)
-    // Decides whether to build at all, and checks nothing.
+    const run = /\n? *run: *(\||>-)?([\s\S]*)$/.exec(step)
+    // Decides whether to build at all, and checks nothing. Nor does installing a tool on GitHub's Mac.
     if (!run || step.includes('GITHUB_OUTPUT')) continue
     const flags = /RUSTFLAGS: (.*)/.exec(step)
-    for (const line of run[2].split('\n').map((each) => each.trim().replace(/^'(.*)'$/, '$1')).filter((each) => each && !each.startsWith('#'))) {
+    // One command over several lines, as GitHub joins them. A step's own comment comes after it.
+    const text = run[1] === '>-' ? run[2].split('\n').filter((each) => !each.trim().startsWith('#')).join(' ') : run[2]
+    for (const line of text.split('\n').map((each) => each.trim().replace(/^'(.*)'$/, '$1')).filter((each) => each && !each.startsWith('#') && !each.includes('$RUNNER_TEMP'))) {
       found += 1
-      assert.ok(listed.includes(flags ? `RUSTFLAGS='${flags[1]}' ${line}` : line), line)
+      const here = line.replace('"$BASE"', 'HEAD').split(' && ').map((each) => flags ? `RUSTFLAGS='${flags[1]}' ${each}` : each).join(' && ').replace(/  +/g, ' ')
+      assert.ok(listed.includes(here), here)
     }
   }
-  assert.equal(found, 7)
+  assert.equal(found, 12)
 })
