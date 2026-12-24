@@ -20,8 +20,8 @@ trap 'rm -rf "$base"' EXIT
 trap 'exit 1' HUP INT TERM
 out="$base/built"
 lane="$root/scripts/lane"
-"$lane" build "$root/scripts/assemble-desktop" build "$base" marlotte "$root/target/conversation" "$out"
-# From here on all is from the copies made in that turn. This worktree may move on.
+"$root/scripts/shared-build" "$base" marlotte "$root/target/conversation" "$out"
+# From here on all is from the copies made there. This worktree may move on.
 root=$out; cd "$root"
 "$root/scripts/assemble-desktop" lay "$base" "$out/desktop-enrollment"
 cp -Rc "$electron" "$base/Electron.app"

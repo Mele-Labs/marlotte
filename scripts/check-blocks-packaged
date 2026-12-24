@@ -25,8 +25,8 @@ shots=${1:-}
 base=$(mktemp -d /private/tmp/d21-crew-blocks-XXXXXX)
 trap 'rm -rf "$base"' EXIT
 trap 'exit 1' HUP INT TERM
-out="$PWD/target/pages-desktop"
-scripts/heavy scripts/assemble-desktop build "$base" fixture "$out"
+out="$base/rust"
+scripts/shared-build "$base" fixture "$out"
 scripts/assemble-desktop lay "$base" "$out/addon/debug/examples/desktop-enrollment"
 export PACK_TOOLS="$base/tools"
 STOCK_ZIP=$(python3 -B -c 'import sys,os;sys.path.insert(0,"scripts/d3-c2");from inputs import STOCK,DIGEST;print(os.path.join(os.environ["D3_INPUTS"],DIGEST,STOCK))')
@@ -41,4 +41,4 @@ CREW_CLAUDE="$base/launch/claude" CREW_OWN=claude CREW_SHIP=fixture CREW_BRIDGE=
     node desktop/package.mjs "$base" real test journal "$out/debug/marlotte" "$base/fixture" "$base/project" harbor >/dev/null
 node desktop/tests/fixtures/hidden-bundle.mjs "$base"
 # Nothing inherited reaches Node: NODE_OPTIONS alone can drop every test and still pass.
-env -i PATH="$PATH" node desktop/tests/blocks-packaged.cjs "$base/hidden/Marlotte Development.app" "$bridge" "$out/debug/marlotte" "$out/debug/marlotte-fleetd" "$base" $shots
+scripts/lane walk env -i PATH="$PATH" node desktop/tests/blocks-packaged.cjs "$base/hidden/Marlotte Development.app" "$bridge" "$out/debug/marlotte" "$out/debug/marlotte-fleetd" "$base" $shots
