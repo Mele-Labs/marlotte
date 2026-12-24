@@ -23,11 +23,12 @@ async function broughtBy(dir, sha, tip) {
   for (const one of (await git(dir, ['rev-list', '--merges', '--ancestry-path', '--topo-order', '--reverse', `${sha}..${tip}`])).split('\n').filter(Boolean))
     if (!await holds(dir, sha, one + '^1')) return one
 }
-// Whether a commit after `sha` that says it reverts one of these took the work's files out for good. Anyone can write that
-// in a message, so what counts is the files. The work came back, or never left, if from that commit on they were ever as
-// they came with it or as they were just before that commit. Nor is it out when that commit was reverted in turn. Git is only asked so often, and past that nothing is said.
+// Whether a commit after `sha` that says it reverts it, or `made`, the merge that was for it, took the work's files out for
+// good. Anyone can write that in a message, so what counts is the files. The work came back, or never left, if from that
+// commit on they were ever as they came with it, as the step made them, or as they were just before that commit. One that
+// reverts the merge of other work which brought this along leaves it `unsure`. Nor is it out when that commit was reverted in turn. Git is only asked so often, and past that nothing is said.
 const FAR = 2000, OFTEN = 100
-async function takenOut(dir, sha, tip, came, files) {
+async function takenOut(dir, sha, tip, came, made, files) {
   const mine = new Set(files), list = (await git(dir, ['log', '-z', `-${FAR}`, '--basic-regexp', '--grep=^This reverts commit ', '--format=%H%n%B', `${sha}..${tip}`])).split('\0').filter(Boolean)
     .map(x => ({ by: x.split('\n', 1)[0], of: [...new Set([...x.matchAll(/^This reverts commit ([0-9a-f]{7,64})/gm)].map(m => m[1]))] }))
   // Each is worked out once, however many name it and whatever they name.
@@ -35,24 +36,26 @@ async function takenOut(dir, sha, tip, came, files) {
     if (!known.has(id)) { known.set(id, false); known.set(id, list.some(x => names(x, id) && !undone(x.by))) }
     return known.get(id)
   }
-  const claims = list.filter(x => (names(x, sha) || names(x, came)) && !undone(x.by)).map(x => x.by)
-  let asked = 0
-  for (const by of claims) {
+  const claims = list.filter(x => (names(x, sha) || names(x, came)) && !undone(x.by))
+  let asked = 0, found
+  for (const x of claims) {
+    const by = x.by
     // The commits from there on that changed any of the files, against each parent, whatever the project's own settings say:
     // one of those redoes each merge, with the programs it names. Only one of those can have brought them back.
     const since = [by]
     let seen = 0, at
     for (const x of (await git(dir, ['log', '-z', `-${FAR}`, '--diff-merges=separate', '--name-only', '--no-renames', '--ancestry-path', '--format=%x01%H', `${by}..${tip}`])).split('\0').map(x => x.replace(/^\n/, '')))
       if (x[0] === '\x01') { seen++; at = x.slice(1) } else if (mine.has(x) && since.at(-1) !== at) since.push(at)
-    if (seen >= FAR) return false
+    if (seen >= FAR) return
     let back = false
     for (const one of since) {
-      if (++asked > OFTEN) return false
-      if (back = await alike(dir, came, one, files) || await alike(dir, by + '^1', one, files)) break
+      if (++asked > OFTEN) return
+      if (back = await alike(dir, came, one, files) || await alike(dir, sha, one, files) || await alike(dir, by + '^1', one, files)) break
     }
-    if (!back) return true
+    if (!back && (names(x, sha) || made && names(x, made))) return 'out'
+    if (!back) found = 'unsure'
   }
-  return false
+  return found
 }
 // Whether a merge begun before reached the branch, by what Git kept of where that has been. Nothing when that no longer
 // goes back to when it was begun, or has a gap since. The owner may have undone it.
@@ -72,7 +75,7 @@ async function reached(dir, branch, { at, commit }) {
 class Landing {
   // By the commit a result is kept in: whether it is `in` the project, with the branch it goes to, `on`, `at` which commit.
   // `changed` says the files it came with have changed since. `out` is one that was in and was taken out, `asks` one that
-  // was in and whose merge the branch's history no longer has, `also` what else its merge brought back, and `look` why nobody can tell.
+  // was in and nobody can tell of now, `kept` when the history still has it, so that putting it in again would do nothing, `also` what else its merge brought back, and `look` why nobody can tell.
   placed = new Map()
   // What lies under others that the owner hasn't accepted.
   beneath = new Map()
@@ -93,9 +96,9 @@ class Landing {
   }
   // What came of the owner's last press for it, or nothing while that is still to do.
   came(s) { const last = this.log?.came(s.word.key), at = this.ins(s.word); return last && !(at && at !== last.at) ? last : undefined }
-  // They said it is in the project, when its merge was gone from the history. That ends the asking, and nothing else follows
-  // from it. Git's own that it was taken out ended that word for good.
-  word(s) { const said = this.there(s.word); return said && this.log?.out(s.word.key)?.word !== said ? said : undefined }
+  // They said it is in the project, when nobody could tell. That ends the asking, and nothing else follows from it. It ends
+  // for good once Git can tell, either way.
+  word(s) { const said = this.there(s.word); return said && this.log?.ended(s.word.key) !== said ? said : undefined }
   saidThere(s) { return !!s.accepted && !!this.word(s) && !this.placed.get(workOf(s.back.refs))?.in }
   keptOut(s) { return this.outs(s.word) || !!this.placed.get(workOf(s.back.refs))?.out }
   // Whether the owner is asked about work that was in and whose merge the history no longer has. Nothing else may wait for that answer.
@@ -106,14 +109,14 @@ class Landing {
     const sha = workOf(s.back.refs), at = this.placed.get(sha), last = this.came(s)
     if (!at) return { has: 'over' }
     const hand = { role: who(s.back.caller), state: 'accepted', placed: !!at.in, ...(at.on ? { branch: at.on } : {}), ...(at.changed ? { changed: true } : {}), ...(last?.skipped ? { skipped: last.skipped } : {}), ...(at.also ? { also: at.also } : {}) }
-    const id = s.word.id, bring = { bring: id }, leave = { leave: id }
+    const id = s.word.id, bring = at.kept ? {} : { bring: id }, leave = { leave: id }
     const ask = (why, more) => ({ has: 'nobody', ask: 'apart', hand: { ...hand, state: 'apart', why, ...more } })
-    if (this.wondered(s)) return ask('rewritten', { there: id, ...bring, ...leave })
+    if (this.wondered(s)) return ask(at.kept ? 'reverted' : 'rewritten', { there: id, ...bring, ...leave })
     if (this.saidThere(s)) return { has: 'over', hand: { ...hand, state: 'there', placed: false, ...bring } }
     // What was accepted before Marlotte did this stays as it was, unless it gave the work out.
     if (at.in || !this.ins(s.word) && (s.dropped || !this.lets(v).length)) return { has: 'over', hand }
     if (this.outs(s.word)) return { has: 'over', hand: { ...hand, state: 'left', ...(at.look === 'gone' ? {} : bring) } }
-    if (at.out) return { has: 'over', hand: { ...hand, state: 'taken' } }
+    if (at.out && last) return { has: 'over', hand: { ...hand, state: 'taken', ...bring } }
     if (at.look) return last?.how === 'in' ? { has: 'over' } : ask(at.look, leave)
     if (this.stuck && this.ins(s.word) && !last) {
       const half = this.half()
@@ -148,31 +151,26 @@ class Landing {
   // One the plan has dropped since they last said it may go in.
   dropped(s) { return !!s.dropped && !(Date.parse(this.ins(s.word)) > when(s.dropped)) }
   // Whether an accepted commit is in the project, on the branch it goes to. It is once it is in that branch's history,
-  // whatever was done to its files since. It was taken out when Git says so: a commit says it reverts it and the files
-  // bear that out, or the branch was set back to before it. With the history written anew in some other way nobody can tell, so the owner is asked.
+  // whatever was done to its files since. It was taken out when Git says so now: a commit says it reverts it and the files
+  // bear that out, or the branch is set back to before it. That is worked out anew each time. In any other way nobody can tell, so the owner is asked.
   async inside(dir, x) {
     const { v, s, sha } = x, key = s.word.key
     const to = this.log?.on(v.slug), named = to && await tipOf(dir, to), on = named ? to : await branchOf(dir), tip = named || await git(dir, ['rev-parse', 'HEAD']), was = this.placed.get(sha)
     if (was?.at === tip && was.on === on) return !!was.in
     const set = found => { this.placed.set(sha, { ...(on ? { on } : {}), ...found, ...(found.look ? {} : { at: tip }) }); return !!found.in }
-    // Written down, as the next commit there can take away what Git says it by.
-    const gone = this.log?.out(key), out = async () => {
-      if (!gone?.tip || gone.word !== (this.there(s.word) ?? gone.word) || !await holds(dir, gone.tip, tip)) this.log?.wentOut(key, tip, this.there(s.word) ?? gone?.word)
-      return set({ out: true })
-    }
+    // Git can tell, so their word has ended, also when the next commit takes away what it says that by.
+    const tells = found => { if (this.word(s)) this.log.ends(key, this.word(s)); return set(found) }
     if (!await git(dir, ['cat-file', '-e', sha + '^{commit}']).then(() => true, () => false)) return set({ look: 'gone' })
     if (await holds(dir, sha, tip)) {
       const by = await broughtBy(dir, sha, tip), came = by ?? sha, made = this.log?.made(key), mine = by && by === made?.commit
       // The merge of another step's work, or one that brought nothing new after a squash that had it all, doesn't say which files are this one's.
       const brought = mine ? await changedIn(dir, by + '^1', by) : [], files = brought.length ? brought : await this.own(dir, x)
-      const there = await alike(dir, came, tip, files)
-      if (!there && await takenOut(dir, sha, tip, came, files)) return out()
-      // Back since, and that is what the next look goes by.
-      if (gone?.tip) this.log.wentOut(key, null, gone.word)
-      return set({ in: true, ...(there ? {} : { changed: true }), ...(mine && made.also ? { also: made.also } : {}) })
+      const there = await alike(dir, came, tip, files) || await alike(dir, sha, tip, files), gone = there ? undefined : await takenOut(dir, sha, tip, came, made?.commit, files)
+      if (gone) return gone === 'out' ? tells({ out: true, kept: true }) : set({ asks: true, kept: true })
+      return tells({ in: true, ...(there ? {} : { changed: true }), ...(mine && made.also ? { also: made.also } : {}) })
     }
     if (!was?.in && !was?.out && !was?.asks && this.came(s)?.how !== 'in') return set({ in: false })
-    return gone?.tip && await holds(dir, gone.tip, tip) || await holds(dir, tip, this.log?.made(key)?.commit ?? was?.at) ? out() : set({ asks: true })
+    return await holds(dir, tip, this.log?.made(key)?.commit ?? was?.at) ? tells({ out: true }) : set({ asks: true })
   }
   // The files that a step's own work changed, over every time it was reported.
   async own(dir, { v, s, sha }) {
@@ -345,9 +343,9 @@ class Landing {
     if (!s.accepted) throw Error('The owner hasn’t accepted this result, so it stays where it is.')
     if (!sha || !dir) throw Error('No files were kept with this result, so there is nothing for Marlotte to bring in.')
     const there = await this.inside(dir, x), { state, why, on, of, branch } = this.hand(v, s) ?? {}
-    if (state === 'there') return { in_the_project: 'unknown', branch, commit: sha, owner_said: 'The owner said it is in the project. Git no longer has its merge, so Marlotte can’t tell. There is nothing to do for it.' }
+    if (state === 'there') return { in_the_project: 'unknown', branch, commit: sha, owner_said: 'The owner said it is in the project. Marlotte can’t tell from Git. There is nothing to do for it.' }
     if (there) return { in_the_project: true, branch, ...(this.placed.get(sha)?.changed ? { since: 'Its files have changed since.' } : {}), ...(this.placed.get(sha)?.also ? { also_put_in: this.placed.get(sha).also } : {}) }
-    if (state === 'taken') return { in_the_project: false, branch, commit: sha, taken_out: 'It was in the project, and it has been taken out since. Merging the same commit brings nothing back. Leave it out unless the owner asks for it.' }
+    if (state === 'taken') return { in_the_project: false, branch, commit: sha, taken_out: `It was in the project, and it has been taken out since.${this.placed.get(sha)?.kept ? ' Merging the same commit brings nothing back.' : ''} Leave it out unless the owner asks for it.` }
     // After a squash or a rebase of theirs nobody can tell.
     const in_the_project = this.placed.get(sha)?.asks ? 'unknown' : false
     if (state === 'left') return { in_the_project, branch, commit: sha, left_out: 'The owner said to leave this out. Leave it out unless they ask for it.' }

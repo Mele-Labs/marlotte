@@ -201,8 +201,8 @@ Read in the source on 23 Dec 2026. The app says the owner did something only whe
 | Field | Record |
 |---|---|
 | Applies to | `inside`, `takenOut` and `standing` in `desktop/landing.cjs` |
-| Observed | Run by the delivery review in throwaway projects. Reverting the one commit inside a "Work reported" merge, or the owner's own merge that carried ours, reads "in the project, its files have changed since", as Git records those reverts under another name. When Git has cleaned up a commit that the owner squashed away, the question about it is gone after a restart and the row says nothing |
-| Interpretation | Known and rare. Nothing is lost or merged twice. A row claims "taken out" only when a commit says so and the files were never back since. Past 2,000 commits or 100 comparisons it claims nothing |
+| Observed | Run by the delivery review in throwaway projects. Reverting the one commit inside a "Work reported" merge reads "in the project, its files have changed since", as Git records those reverts under another name. When Git has cleaned up a commit that the owner squashed away, the question about it is gone after a restart and the row says nothing |
+| Interpretation | Known and rare. Nothing is lost or merged twice. A row claims "taken out" only while Git shows it: the branch is set back to before the work, or a commit says it reverts it and the files were never back since. It is worked out anew at each look. Where only the merge of other work that brought this along was reverted, the owner is asked. Past 2,000 commits or 100 comparisons it claims nothing |
 | Revision and environment | `8cf0971b` and `94c132bd`, macOS 27.0, Git 2.54.0 |
 | Recheck when | Either is met in use |
 

@@ -9,7 +9,7 @@ const WORDS = {
   halted: (a, who, what) => `You stopped ${who} before ${what}`,
   nobody: (a, who, what) => `Nobody has started ${what}`,
   unheard: (a, who, what) => `First mate hasn’t heard that ${what} ${a.bare ? 'has no result' : a.failed ? 'failed' : 'is on hold'}`,
-  apart: (a, who, what) => a.apart?.why === 'rewritten' ? `Marlotte can’t tell whether ${what} is still in the project` : a.apart?.why === 'half' || !a.title ? `${a.title ? what : 'a merge'} is only partly in the project` : `${what} isn’t in the project${a.apart?.why === 'unsure' ? '' : ' yet'}`,
+  apart: (a, who, what) => ['rewritten', 'reverted'].includes(a.apart?.why) ? `Marlotte can’t tell whether ${what} is still in the project` : a.apart?.why === 'half' || !a.title ? `${a.title ? what : 'a merge'} is only partly in the project` : `${what} isn’t in the project${a.apart?.why === 'unsure' ? '' : ' yet'}`,
   clash: (a, who, what) => `${what} clashes with the project, and First mate hasn’t settled it`,
   still: (a, who, what) => a.bare ? `${what} was marked done with no result` : `Nobody is working on ${what}`,
   'not-sent': (a, who, what) => `${who} hasn’t started ${what}`,

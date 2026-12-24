@@ -4,7 +4,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs'), { join } = require('node:path'), { execFileSync } = require('node:child_process')
-const { keep, reader, refTo } = require('../work.cjs')
+const { keep, reader, refTo } = require('../work.cjs'), { log } = require('../merge.cjs')
 const { repo, ready_, git, base, MATE, ONE, TWO } = require('./fixtures/handing-over.cjs')
 
 test('once taken out it stays out, whatever he does to its files next, until its work is back', async () => {
@@ -205,15 +205,59 @@ test('said to be there, it can still be put in', async () => {
   const { w, put } = await said('there-bring', squash)
   assert.equal(w.h.again(w.hand().hand.bring), true); await w.until(() => w.hand().hand?.placed); assert.deepEqual([w.hand().hand.state, put('b.txt')], ['accepted', true])
 })
-test('Git’s own word that it was taken out ends his for good, whatever is committed next', async () => {
-  const { w, project, about, row } = await said('there-reset', squash)
-  git(project, 'reset', '-q', '--hard', 'HEAD^1'); await w.until(() => w.hand().hand?.state === 'taken')
-  commit(project, { 'z.txt': 'z\n' }); await w.rest(); assert.equal(w.hand().hand.state, 'taken')
-  commit(project, { 'z.txt': 'more\n' }); w.start(); await w.until(() => w.hand().hand); await w.rest()
-  assert.deepEqual([w.hand().hand.state, row(), (await about()).in_the_project], ['taken', undefined, false])
-  // Merged by hand since, and all in one commit again: nobody can tell, and his old word doesn't answer it.
-  git(project, 'merge', '-q', '--no-edit', git(project, 'for-each-ref', '--format=%(objectname)', 'refs/marlotte/work').split('\n')[0]); await w.until(() => w.hand().hand?.placed)
-  squash(project); await w.until(row); assert.equal(row().press, 'there')
+test('Git’s own word that it was taken out ends his for good, and is itself worked out anew each time', async () => {
+  const { w, project, about, row, put } = await said('there-reset', squash)
+  git(project, 'reset', '-q', '--hard', 'HEAD^1'); await w.until(() => w.hand().hand?.state === 'taken'); assert.ok(w.hand().hand.bring); assert.equal((await about()).in_the_project, false)
+  // With more on top nobody can tell, so he is asked, and his old word doesn't answer it.
+  commit(project, { 'z.txt': 'z\n' }); await w.until(row); w.start(); await w.until(row); assert.deepEqual([row().press, (await about()).in_the_project], ['there', 'unknown'])
+  assert.equal(w.h.act('there', row().apart.there), true); await w.until(() => w.hand().hand?.state === 'there'); w.start(); await w.until(() => w.hand().hand?.state === 'there'); await w.rest(); assert.equal(put('b.txt'), false)
+  // Set back before it once more, and put in again from there.
+  git(project, 'reset', '-q', '--hard', 'HEAD^1'); await w.until(() => w.hand().hand?.state === 'taken'); assert.equal(w.h.again(w.hand().hand.bring), true); await w.until(() => w.hand().hand?.placed); assert.equal(put('b.txt'), true)
+})
+test('work that is in the project isn’t said to be taken out once it is back, however that was looked at in between', async () => {
+  // In two goes, without a word and after one. The branch as it was before the work, and then the work as a pull request brings it. Back at his own squash.
+  for (const how of ['two goes', 'two goes, said', 'pulled', 'by mistake']) {
+    const r = how === 'two goes' || how === 'pulled' ? await ready_('between ' + how, [ONE, { ...TWO, needs: ['s1'] }]) : await said('between ' + how, squash), { w, project, row, sha } = r, was = () => git(project, 'rev-parse', 'HEAD')
+    if (!r.next) { w.answers = 'refused'; w.accept(); await w.until(() => w.hand().hand?.placed) }
+    const his = was(); git(project, 'reset', '-q', how.startsWith('two') ? '--soft' : '--hard', 'HEAD^1'); await w.until(() => w.hand().hand?.state === 'taken')
+    if (how.startsWith('two')) git(project, 'commit', '-qm', 'In one')
+    else if (how === 'pulled') { git(project, 'merge', '-q', '--squash', sha); git(project, 'commit', '-qm', 'From the pull request') } else git(project, 'reset', '-q', '--hard', his)
+    await w.until(row); w.start(); await w.until(row); await w.rest(); assert.deepEqual([row().apart.why, row().press, !!row().apart.bring, r.put('b.txt')], ['rewritten', 'there', true, true], how)
+  }
+})
+test('the merge of a later step reverted takes nothing of the earlier one out that is still there, and where that is hard to tell he is asked', async () => {
+  for (const edited of [false, true]) {
+    const { w, project, copy, next, row, text } = await said('later-reverted-' + edited, squash, c => fs.writeFileSync(join(c, 'a.txt'), 'one\nwork\n'))
+    await next({ 'a.txt': 'one\nwork more\n' }, () => git(copy, 'merge', '-q', '--no-edit', 'main')); await w.until(() => w.hand('s2').hand?.placed && w.hand().hand?.placed)
+    if (edited) { git(project, 'revert', '--no-commit', '-m', '1', 'HEAD'); fs.writeFileSync(join(project, 'a.txt'), 'one\nhis\n'); git(project, 'commit', '-qam', `Back\n\nThis reverts commit ${git(project, 'rev-parse', 'HEAD')}.`) } else git(project, 'revert', '--no-edit', '-m', '1', 'HEAD')
+    await w.until(() => w.hand('s2').hand?.state === 'taken'); await w.rest()
+    if (!edited) { assert.deepEqual([w.hand().hand.state, w.hand().hand.placed, text('a.txt'), row()], ['accepted', true, 'one\nwork\n', undefined]); continue }
+    // Its commit is in the history, so putting it in would do nothing.
+    assert.deepEqual([row().apart.why, row().press, row().apart.bring, !!row().apart.leave], ['reverted', 'there', undefined, true])
+    assert.equal(w.h.act('there', row().apart.there), true); await w.until(() => w.hand().hand?.state === 'there'); commit(project, { 'z.txt': 'z\n' }); await w.rest(); assert.deepEqual([w.hand().hand.state, row()], ['there', undefined])
+  }
+})
+test('his word ends once Git has the work again, so it doesn’t answer for a later time', async () => {
+  const { w, project, next } = await said('old-word', squash), first = git(project, 'rev-parse', 'HEAD^1')
+  await next({ 'c.txt': 'c\n' }); await w.until(() => w.hand('s2').hand?.placed && w.hand().hand?.placed)
+  git(project, 'checkout', '-q', '-b', 'aside', first); commit(project, { 'z.txt': 'z\n' }); git(project, 'branch', '-f', 'main', 'aside'); git(project, 'checkout', '-q', 'main')
+  await w.until(() => w.hand().hand?.state === 'apart' && w.hand('s2').hand?.state === 'apart'); assert.deepEqual([w.hand().hand.why, w.hand('s2').hand.why], ['rewritten', 'rewritten'])
+})
+test('set back while the app was closed, the next step brings the work again and says so', async () => {
+  const { w, project, next, put } = await said('closed', squash); w.h = { look() {}, asking: () => [], steps: () => [] }
+  git(project, 'reset', '-q', '--hard', 'HEAD^1'); commit(project, { 'z.txt': 'z\n' }); w.start()
+  await next({ 'c.txt': 'c\n' }); await w.until(() => w.hand('s2').hand?.placed); assert.deepEqual([put('b.txt'), w.hand('s2').hand.also], [true, FIRST])
+})
+test('a squash that left part of the work out: the next step brings that part, and says so, also after a restart', async () => {
+  const { w, next, put } = await said('part', p => { git(p, 'reset', '-q', '--soft', 'HEAD^1'); git(p, 'rm', '-qf', 'b.txt'); git(p, 'commit', '-qm', 'Part') }, copy => fs.writeFileSync(join(copy, 'd.txt'), 'd\n'))
+  await next({ 'c.txt': 'c\n' }); await w.until(() => w.hand('s2').hand?.placed); w.start(); await w.until(() => w.hand('s2').hand?.placed); assert.deepEqual([put('b.txt'), w.hand('s2').hand.also], [true, FIRST])
+})
+test('a line of the merges cut short spoils none after it', () => {
+  const folder = fs.mkdtempSync(join(base, 'log-')), files = require('../private-files.cjs'), { append } = files, one = log(folder); one.goes('v', 'main')
+  files.append = (to, row) => { fs.appendFileSync(to, JSON.stringify(row).slice(0, 15)); throw Error('no space left') }
+  try { assert.throws(() => one.making('k', 't1', 'c1')) } finally { files.append = append }
+  assert.equal(one.made('k'), undefined); one.making('k', 't2', 'c2'); one.done('k', 't2', 'in')
+  const two = log(folder); assert.deepEqual([two.on('v'), two.made('k').commit, two.came('k').how], ['main', 'c2', 'in'])
 })
 test('brought along by the next step, it is out once a revert names it', async () => {
   const { w, project, sha, put, next } = await said('reverted-by-name', squash); await next({ 'c.txt': 'c\n' }); await w.until(() => w.hand('s2').hand?.placed && w.hand().hand?.placed)

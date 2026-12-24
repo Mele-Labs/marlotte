@@ -187,8 +187,8 @@ function open(binding, { read, changed }) {
   if (kept && !kept.endsWith('\n')) try { records.append(proofs, '') } catch { /* known until the app stops */ }
   const book = presses.parse(kept)
   const blank = !kept // nothing pressed here was on record when the app opened
-  const append = presses.adds(proofs)
-  const keep = line => { book.add(line); try { append(line) } catch { /* known until the app stops */ } }
+  const add = presses.adds(proofs)
+  const keep = line => { book.add(line); try { add(line) } catch { /* known until the app stops */ } }
   if (!book.telling()) keep(presses.TOLD)
   const prove = a => {
     const entry = { key: a.key, body: a.input.body }, target = presses.targetOf(a.input)
@@ -197,7 +197,7 @@ function open(binding, { read, changed }) {
     // One an older build held goes from this one, so it counts from here, even when that build kept its proof.
     if (!book.told(entry)) keep(JSON.parse(presses.proof(entry)))
   }
-  const lets = presses.lets(book, keep, line => { append(line); book.add(line) })
+  const lets = presses.lets(book, keep, line => { add(line); book.add(line) })
   const save = actions => {
     check()
     records.writeJson(file, { version: 1, actions })
