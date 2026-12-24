@@ -94,6 +94,8 @@ scripts/heavy cargo test     # Verified
 
 A walk of the app isn't heavy, because it mostly waits. `scripts/lane build` takes the heavy turn for the build alone, and `scripts/lane walk` runs the walk beside other work. While memory isn't short, one walk may always run, and another starts when two cores are free. [check-conversation](../scripts/check-conversation) shows how: in the build's turn it copies what it built, the app's source and the tests, and it walks those copies. Start such a check by itself, without `scripts/heavy` in front. The checks that run what is in `target/` itself still need `scripts/heavy` in front, for the whole of their run.
 
+`scripts/shared-build <base> <ship> <target folder> <new folder>` gives a check its Engine, CLI and crew bridge, with a copy of the app and its tests from the same moment. Use it in place of `scripts/assemble-desktop build`, and without `scripts/heavy` in front. Worktrees with the same committed Rust share one build, so only the first of them takes the heavy turn. It keeps the three used last in `marlotte-builds` in the shared Git folder, which can be deleted. What is built for a person to use never comes from there.
+
 `scripts/room` measures what is free when it is asked. The limit is 70% of the processor when nobody has touched the Mac for ten minutes and 35% otherwise. No walk starts with less than a quarter of memory free. What already runs is never stopped.
 
 The ignored test reaches GitHub. Some `marlotte-delivery` tests read this Mac's own state and skip when it is absent, so a local result can differ from CI's.

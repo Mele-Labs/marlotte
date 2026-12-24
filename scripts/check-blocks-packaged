@@ -28,10 +28,13 @@ shots=${1:-}
 base=$(mktemp -d /private/tmp/d21-crew-blocks-XXXXXX)
 trap 'rm -rf "$base"' EXIT
 trap 'exit 1' HUP INT TERM
-out="$PWD/target/pages-desktop"
-scripts/heavy scripts/assemble-desktop build "$base" fixture "$out"
+D3_INPUTS=$(cd "$D3_INPUTS" && pwd); export D3_INPUTS
+out="$base/built" lane="$PWD/scripts/lane"
+scripts/shared-build "$base" fixture "$PWD/target/pages-desktop" "$out"
+# From here on all is from the copies made there. This worktree may move on.
+cd "$out"
 # Its enrollment is made once: not found before that, and refused after it, as is one with words added.
-enrollment="$out/addon/debug/examples/desktop-enrollment"
+enrollment="$out/desktop-enrollment"
 refused() { ! "$enrollment" "$@" >/dev/null 2>&1 || { echo "desktop-enrollment $* should have been refused" >&2; exit 1; }; }
 refused --verify
 scripts/assemble-desktop lay "$base" "$enrollment"
@@ -46,10 +49,10 @@ fi
 printf '#!%s\nrequire(%s)\n' "$(node -p process.execPath)" "'$PWD/desktop/tests/fakes/own-claude.cjs'" > "$base/own-claude"
 chmod 700 "$base/own-claude"
 bridge="$base/crew_bridge.node"
-cp "$out/addon/debug/libmarlotte_crew_addon.dylib" "$bridge"
+cp "$out/libmarlotte_crew_addon.dylib" "$bridge"
 chmod 700 "$bridge"
 CREW_CLAUDE="$base/launch/claude" CREW_OWN="$base/own-claude" CREW_SHIP=fixture CREW_BRIDGE="$bridge" CREW_BRIDGE_SHA256=$(shasum -a 256 "$bridge" | cut -d' ' -f1) \
-    node desktop/package.mjs "$base" real test journal "$out/debug/marlotte" "$base/fixture" "$base/project" harbor >/dev/null
+    node desktop/package.mjs "$base" real test journal "$out/marlotte" "$base/fixture" "$base/project" harbor >/dev/null
 sealed=$(node desktop/tests/fixtures/hidden-bundle.mjs "$base")
 # Nothing inherited reaches Node: NODE_OPTIONS alone can drop every test and still pass.
-env -i PATH="$PATH" node desktop/tests/blocks-packaged.cjs "$base/hidden/Marlotte Development.app" "$bridge" "$out/debug/marlotte" "$out/debug/marlotte-fleetd" "$base" "$sealed" $shots
+"$lane" walk env -i PATH="$PATH" node desktop/tests/blocks-packaged.cjs "$base/hidden/Marlotte Development.app" "$bridge" "$out/marlotte" "$out/marlotte-fleetd" "$base" "$sealed" $shots

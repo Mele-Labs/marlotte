@@ -1,0 +1,93 @@
+#!/bin/sh
+# Gives a check of the app its Engine, CLI and crew bridge, from one build every worktree with the same Rust shares.
+#
+#     scripts/shared-build <base> <ship> <target folder> <new folder>
+#
+# It takes what `scripts/assemble-desktop build` takes and leaves the same in the new folder: what was built, and
+# the app's source and tests. All are of the moment it starts, however long it waits, so use nothing else from the
+# worktree afterwards. Start it without scripts/heavy: it takes the heavy turn itself, and only when nobody has
+# built this Rust yet. <target folder> is used only for Rust that isn't shared. For checks only. What is built for a person to use calls assemble-desktop, as this can't be told from what it copies.
+#
+# The builds are in marlotte-builds in the shared Git folder, each under the id of a Git tree of all that goes into it,
+# with the compiler, the SDK and Cargo's settings. Each has that tree written out and is built from it alone, so what
+# is missing from FROM below fails to build and never passes for the same. Nothing inherited reaches the build.
+# Only the bridge is sealed to <base>, so that small part is compiled for each check, one at a time.
+#
+# With Rust that isn't committed, in CI, or without lockf(1), it builds in the worktree, and all is of the moment it
+# has the heavy turn. The three used last are kept. The folder can be deleted when no check is starting.
+set -eu
+FROM="crates Cargo.toml Cargo.lock .cargo rust-toolchain rust-toolchain.toml docs/fleet/recovery.md scripts/assemble-desktop scripts/shared-build"
+self=$(cd "$(dirname "$0")" && pwd)/shared-build
+root=$(dirname "$(dirname "$self")")
+
+bare() { env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" "$@"; }
+# Builds, or only seals the bridge to $base, and hands out copies. The caller has the turn for it.
+assemble() {
+    bare "$at/src/scripts/assemble-desktop" build "$base" "$ship" "$at/target"
+    (cd "$at/target" && cp -c debug/marlotte debug/marlotte-fleetd addon/debug/libmarlotte_crew_addon.dylib addon/debug/examples/desktop-enrollment "$new")
+}
+seal() {
+    [ -e "$at/ready" ] || exit 75
+    touch "$at/ready"
+    assemble
+}
+fill() {
+    # Another may have built it while this one waited.
+    if [ ! -e "$at/ready" ]; then
+        rm -rf "$at"; mkdir -p "$at/src"
+        GIT_INDEX_FILE="$at/index" git -C "$root" read-tree "$tree"
+        GIT_INDEX_FILE="$at/index" git -C "$root" checkout-index --all --prefix="$at/src/"
+        echo "shared-build: nobody has built this Rust yet" >&2
+        (assemble)
+        touch "$at/ready"
+        /usr/bin/lockf -k "$store/seal.lock" "$self" --prune
+    else /usr/bin/lockf -k "$store/seal.lock" "$self" --seal; fi
+}
+prune() {
+    cd "$store"
+    # shellcheck disable=SC2012
+    ls -t ./*/ready | tail -n +4 | while read -r old; do rm -f "$old"; rm -rf "${old%/ready}"; done
+    # What failed or was stopped. While one is being built, its lock is taken.
+    for old in ./*/; do
+        old=${old%/}
+        [ -e "$old/ready" ] || /usr/bin/lockf -k -s -t 0 "$old.lock" rm -rf "$old" || true
+    done
+}
+case "${1:-}" in
+--seal) seal; exit ;;
+--fill) fill; exit ;;
+--prune) prune; exit ;;
+esac
+
+[ $# = 4 ] || { echo "usage: scripts/shared-build <base> <ship> <target folder> <new folder>" >&2; exit 64; }
+[ ! -e "$4" ] || { echo "shared-build: $4 is already there" >&2; exit 64; }
+alone() { echo "shared-build: $1, so this worktree builds its own" >&2; shift; rm -rf "$4"; exec "$root/scripts/lane" build "$root/scripts/assemble-desktop" build "$@"; }
+[ -z "${CI:-}" ] && [ -x /usr/bin/lockf ] || alone "no shared builds here" "$@"
+commit=$(git -C "$root" rev-parse HEAD)
+# shellcheck disable=SC2086
+[ -z "$(git -C "$root" diff --name-only "$commit" -- $FROM; git -C "$root" ls-files -o --exclude-standard -- $FROM)" ] || alone "some Rust isn't committed" "$@"
+# The app of the same commit as the Rust, and now: this worktree may move on while this waits.
+"$root/scripts/assemble-desktop" copy "$4"
+[ "$(git -C "$root" rev-parse HEAD)" = "$commit" ] || { echo "shared-build: a commit landed here just now; starting over" >&2; rm -rf "$4"; exec "$self" "$@"; }
+
+index=$(mktemp -d)
+# shellcheck disable=SC2086
+git -C "$root" ls-tree -r "$commit" -- $FROM | GIT_INDEX_FILE="$index/index" git -C "$root" update-index --index-info
+tree=$(GIT_INDEX_FILE="$index/index" git -C "$root" write-tree)
+rm -rf "$index"
+with=$( { bare rustc -vV; bare cargo -vV; bare xcrun --show-sdk-path --show-sdk-version; bare cc --version; cat "$HOME/.cargo/config.toml" "$HOME/.cargo/config"; } 2>/dev/null | shasum -a 256 | cut -c1-12)
+store="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)/marlotte-builds"
+mkdir -p "$store"
+at="$store/$tree-$with" base=$1 ship=$2 new=$4
+export at base ship new store tree
+
+if [ -e "$at/ready" ]; then
+    code=0; /usr/bin/lockf -k "$store/seal.lock" "$self" --seal || code=$?
+    [ "$code" = 75 ] || exit "$code"
+fi
+# One worktree waits for the heavy turn and the others with the same Rust wait for it. But a check that has the heavy
+# turn already can't wait for one that is waiting for it.
+if "$root/scripts/lane" held; then wait=0; else wait=${HEAVY_WAIT:-3600}; fi
+code=0; /usr/bin/lockf -k -t "$wait" "$at.lock" "$root/scripts/lane" build "$self" --fill || code=$?
+[ "$code" = 75 ] && [ "$wait" = 0 ] || exit "$code"
+alone "another is about to build this Rust" "$@"
