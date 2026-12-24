@@ -28,8 +28,8 @@ const { instructions } = require('./goal.cjs')
 const { said, heard } = require('./own-engine.cjs')
 const { commands } = require('./command-run.cjs')
 const { commentsOf } = require('./comments.cjs')
-const { commandsOf, afterMessages, runIds, recordOf, terminalEnv } = require('./own-runs.cjs')
-const { transcript } = require('./own-transcript.cjs'), callsOf = require('./own-calls.cjs')
+const { commandsOf, afterMessages, runIds, recordOf, terminalEnv, played } = require('./own-runs.cjs')
+const { transcript } = require('./own-transcript.cjs'), callsOf = require('./own-calls.cjs'), hooksOf = require('./own-hooks.cjs')
 const messages = require('./own-messages.cjs')
 const { quoted, outside, toldApart, mineIn, packed } = require('./marks.cjs')
 const { selected, recall, runWords, RAN } = require('./recall.cjs')
@@ -161,7 +161,7 @@ const NAMES_PROGRAMS = ['.mcp.json', '.claude/settings*.json'].map(file => `Edit
 function open(cfg, o) {
   need(isAbsolute(cfg.dir) && isAbsolute(cfg.key) && (cfg.program === 'claude' || isAbsolute(cfg.program)))
   const sample = cfg.program !== 'claude'
-  const home = sample ? process.env.HOME : os.userInfo().homedir, { altered, reaches, connector } = callsOf(home)
+  const home = sample ? process.env.HOME : os.userInfo().homedir, { altered, reaches, turned, connector } = callsOf(home)
   const now = o.now ?? (() => new Date())
   const git = (dir, ...args) => new Promise(resolve => execFile('/usr/bin/git', ['-C', dir, ...args],
     { timeout: 10_000, maxBuffer: 64 * 1024 * 1024, encoding: 'utf8' }, (error, out) => resolve(error ? undefined : out)))
@@ -183,6 +183,7 @@ function open(cfg, o) {
 
   function changed() { painting ??= setTimeout(() => { painting = undefined; if (!closed) { o.changed(); quiz?.look(); rulings?.look() } }, 50) }
   const touch = (r, i) => { i.rev = r.rev = ++revision; changed(); return i }
+  const hooks = hooksOf({ config: () => env?.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), touch, save, bounded })
 
   // ---- What was said and done ----
   // At the end, in front of those that wait there. One sent again waits where it stands, however far up.
@@ -198,13 +199,13 @@ function open(cfg, o) {
   }
   const event = (r, event, more) => push(r, { ...more, kind: 'event', event })
   // On disk soon after. What must not begin before that waits for it.
-  const save = r => { r.unwritten = true; return r.book.save() }
+  function save(r) { r.unwritten = true; return r.book.save() }
   async function writeOwn(r) {
     if (!r.unwritten) return !r.unsaved
     r.unwritten = false
     try {
-      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, ran, began, gone, started, changing, commands, limit, anew } = r, { open, unanswered, when } = r.placed ? flight(r) : r.old
-      await records.saveJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, effort: asked.effort, held, readying, renewed, owed, late, open, unanswered, ran, when, began, gone, started, limit, anew, messages: r.placed && r.book.kept ? r.book.count : r.counted, commands, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
+      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, ran, began, gone, started, changing, commands, limit, anew, recall: retell } = r, { open, unanswered, when } = r.placed ? flight(r) : r.old
+      await records.saveJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, effort: asked.effort, held, readying, renewed, owed, late, open, unanswered, ran, when, began, gone, started, limit, anew, retell, messages: r.placed && r.book.kept ? r.book.count : r.counted, commands, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
       r.unsaved = false
     } catch {
       if (!r.unsaved) { r.unsaved = true; event(r, 'unsaved') }
@@ -222,7 +223,7 @@ function open(cfg, o) {
     r.blank = !kept && !known.has(name)
     if (kept?.version === 1) {
       const str = v => typeof v === 'string' ? v : undefined, { held, renewed } = kept
-      Object.assign(r, { project: str(kept.project), folder: str(kept.folder), tree: /^[a-z0-9-]+$/.test(kept.tree) ? kept.tree : undefined, direct: kept.direct === true, session: str(kept.session), anew: kept.anew === true, asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model), effort: /^[a-z]{1,20}$/.test(kept.effort) ? kept.effort : undefined },
+      Object.assign(r, { project: str(kept.project), folder: str(kept.folder), tree: /^[a-z0-9-]+$/.test(kept.tree) ? kept.tree : undefined, direct: kept.direct === true, session: str(kept.session), anew: kept.anew === true, recall: kept.retell === true, asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model), effort: /^[a-z]{1,20}$/.test(kept.effort) ? kept.effort : undefined },
         held: /^cl_\w+$/.test(held?.claim) && /^rq_\w+$/.test(held.request) ? { claim: held.claim, request: held.request } : undefined,
         readying: kept.readying === true, began: Number.isNaN(Date.parse(kept.began)) ? undefined : kept.began, gone: Number.isNaN(Date.parse(kept.gone)) ? undefined : kept.gone,
         owed: (Array.isArray(kept.owed) ? kept.owed : []).filter(o => (o?.who === 'role' || (o?.who === 'run' && /^ms_\w[\w-]*$/.test(o.first))) && UUID.test(o.id) && typeof o.text === 'string' && !Number.isNaN(Date.parse(o.at))),
@@ -242,7 +243,7 @@ function open(cfg, o) {
     }
     // The Ship's folder has changed since.
     if (project && r.project !== project) { r.project = project; r.session = r.folder = r.tree = undefined }
-    r.recall = !r.session || r.anew
+    r.recall ||= !r.session
     ending(r)
     void gather(r)
     return r
@@ -419,16 +420,7 @@ function open(cfg, o) {
         return
       }
       // The call is recorded as it was first made, and what a hook made of it after that (Claude Code 2.1.351).
-      if (row.type === 'attachment' && row.attachment?.hookEvent === 'PreToolUse') {
-        const i = tools.get(row.attachment.toolUseID)
-        let said
-        try { said = JSON.parse(row.attachment.stdout) } catch { /* something else */ }
-        const own = said?.hookSpecificOutput, made = own?.updatedInput
-        // One that refused the call, or came after its end, made nothing of it.
-        const holds = row.attachment.type === 'hook_success' && own?.hookEventName === 'PreToolUse' && own.permissionDecision !== 'deny' && said.decision !== 'block' && said.continue !== false
-        if (i && i.output === undefined && holds && made && typeof made === 'object' && !Array.isArray(made)) i.input = bounded(made)
-        return
-      }
+      if (row.type === 'attachment' && row.attachment?.hookEvent === 'PreToolUse') return hooks.told(row, tools)
       if (row.type === 'system' && row.subtype === 'compact_boundary') return add(row, { kind: 'event', event: 'compacted' })
       const { content } = row.message ?? row, blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : []
       const words = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
@@ -627,7 +619,7 @@ function open(cfg, o) {
       await r.ended
       return role === 'gone' || closed ? false : failed(role)
     }
-    child.stdio[3].end('go\n')
+    hooks.starts(r); child.stdio[3].end('go\n')
     try {
       const about = await control(r, { subtype: 'initialize' })
       // Said before any message is given to it.
@@ -759,6 +751,7 @@ function open(cfg, o) {
         r.folder = row.cwd
         save(r)
       }
+      hooks.is(r)
       // Only a key or a helper is named here, and not another provider, so this catches some of it and no more.
       if (row.apiKeySource && row.apiKeySource !== 'none') { r.paying = row.apiKeySource; return void leave(r) }
       if (row.permissionMode) r.mode = row.permissionMode
@@ -826,8 +819,8 @@ function open(cfg, o) {
     if (!i) return false
     r.failing = undefined
     void r.book.settle({ [uuid]: 'taken' })
-    // What came before it has reached it with it.
-    if (r.recalling === uuid) { r.hearing = { uuid, ids: r.recalls ?? [] }; r.recall = r.recalls = r.recalled = r.recalling = undefined }
+    // What came before it has reached it with it. Known limit: if its own record then loses this message, it isn't told again.
+    if (r.recalling === uuid) { r.hearing = { uuid, ids: r.recalls ?? [] }; r.recall = r.recalls = r.recalled = r.recalling = undefined; save(r) }
     if (r.changing.some(c => c.by === uuid)) { r.changing = r.changing.filter(c => c.by !== uuid); save(r) }
     restate(r)
     r.thread.splice(r.thread.indexOf(i), 1)
@@ -933,6 +926,7 @@ function open(cfg, o) {
     return out
   }
   function finished(r, row) {
+    hooks.ended(r)
     const cutting = r.cutting, failed = row.is_error || (row.subtype && row.subtype !== 'success')
     settle(r)
     const words = String(row.result ?? row.errors?.join('\n') ?? ''), signIn = !cutting && failed && r.failing === 'authentication_failed'
@@ -1054,6 +1048,8 @@ function open(cfg, o) {
     // Nor for a part he hasn't been shown.
     if (i.ask.missing && behavior !== 'deny') return { refused: 'missing' }
     need(['allow', 'always', 'deny'].includes(behavior) && (message === undefined || typeof message === 'string'))
+    // A link can lead somewhere else since he was asked, and then he is shown where.
+    if (behavior !== 'deny' && turned(r, i, asked.input)) { touch(r, i); return { refused: 'changed' } }
     let response
     if (behavior === 'deny') response = { behavior, message: message?.trim() || 'The owner said no to this.' }
     else {
@@ -1287,7 +1283,8 @@ function open(cfg, o) {
     const along = bare ? [] : [...new Set([...r.thread.filter(i => i.kind === 'run' && i.unsent), ...missed, item].flatMap(i => [...companions(r, i.id), i]))].filter(i => i !== item).sort((a, b) => a.seq - b.seq).concat(notes.goes(r, item, missed, about))
     // Until that is on disk none of them can be sent again.
     for (const i of missed) if (!i.sending) { i.sending = true; touch(r, i) }
-    const back = bare ? [] : r.thread.filter(i => i.undo), earlier = !bare && r.recall && !r.recalling ? recall(r.thread.map(runs.lived), r.title, i => carriedBy(r, i).length) : undefined
+    const back = bare ? [] : r.thread.filter(i => i.undo), before = r.recall && !r.recalling && recall(r.thread.map(runs.lived), r.title, i => carriedBy(r, i).length), earlier = !bare && before || undefined
+    r.recall &&= !!(before || r.recalling) // with nothing said before this session, there is nothing to tell it
     const cut = bare ? [] : left(r).filter(c => !c.by)
     const undone = cut.map(c => `[From Marlotte: your last session ended while you were using ${c.tool}${c.text ? ` for ${JSON.stringify(c.text)}` : ''}. ${c.done ? 'It was finished, so don’t do it again.' : 'It may be only partly done. Look at what’s there before you do it again.'}]\n\n`).join('')
     const content = pack(r, item, along, back.filter(i => r.book.had(i.id)), (earlier?.text ?? '') + undone)
@@ -1484,7 +1481,7 @@ function open(cfg, o) {
     // It couldn't sign in, and has done nothing since.
     const signedOut = r.trouble?.why === 'signed-out' || out >= 0 && !r.thread.slice(out + 1).some(i => ['role', 'tool'].includes(i.kind) || arrived(i) && !i.text.startsWith('/'))
     const status = { off: r.trouble && !['ended', 'declined'].includes(r.trouble.why) ? 'didnt-start' : 'idle', starting: 'starting', idle: 'idle', working: 'working', waiting: 'waiting' }[r.state]
-    return { name, title: r.title, assignment: given.assignment ?? 'vacant', since: r.since, status, running: r.state !== 'off', busy: working(r), own: true, halted: why(r), ...(['working', 'waiting'].includes(r.state) ? { on: workingOn(r) } : {}), ...(sample ? { offline: true } : {}),
+    return { name, title: r.title, assignment: given.assignment ?? 'vacant', since: r.since, status, running: r.state !== 'off', busy: working(r), own: true, halted: why(r), ...(played(r).length ? { runs: played(r).map(i => i.command) } : {}), ...(['working', 'waiting'].includes(r.state) ? { on: workingOn(r) } : {}), ...(sample ? { offline: true } : {}),
       thread: [...r.thread.filter(i => i.kind === 'role' && !i.writing || i.kind === 'you' && !i.later).slice(-3).map(i => ({ kind: i.kind, text: (mineIn(toldApart(i, carriedBy(r, i))) ?? i.text).slice(0, 600), at: i.at })),
         ...(signedOut ? [{ kind: 'event', text: 'Claude Code couldn’t sign in', at: r.thread[out]?.at ?? r.since }] : [])] }
   }
@@ -1648,7 +1645,7 @@ function open(cfg, o) {
   const work = async name => { const r = role(name); return { work: await kept.keep(r.folder, r.project) } }
   const projects = () => [...new Set([...roles.values()].map(r => r.project).filter(Boolean))]
   return { join: joinQuiz, work, projects, typed, stopped, settled, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
-    busy: () => [...roles.values()].filter(working).map(r => ({ name: r.name })), names: () => [...new Set([...Object.keys(TITLES), ...roles.keys()])] }
+    busy: () => [...roles.values()].filter(r => working(r) || played(r).length).map(r => ({ name: r.name, runs: played(r).map(i => i.id) })), names: () => [...new Set([...Object.keys(TITLES), ...roles.keys()])] }
 }
 
 // Puts the owner's sessions in front of the crew host's page calls. A role they can talk to is this

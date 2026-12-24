@@ -312,7 +312,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.until(`document.querySelector('${code(1)} [data-own-out]').innerText === 'start'`, 'its first line')
   const lines = p => p.order.map(id => p.items.find(i => i.id === id)).map(i => [i.kind, i.text ?? i.name ?? i.command, i.output?.replace('^C', ''), i.unrecorded])
   const before = lines(await page())
-  await me.quit()
+  await commands.quits(me, before.findLast(([kind]) => kind === 'run')[1])
   me = await open('own')
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.reading)`, 'what was said')
   assert.deepEqual(lines(await page()), before)

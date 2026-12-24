@@ -149,6 +149,46 @@ test('words that start with “/” keep what the owner picked, also before Clau
   assert.deepEqual(back.page().commands.map(c => c.name), ['compact', 'context'])
 })
 
+test('a new session that has only had a command is still told what was said before, once, also after the app closes', { timeout: 60_000, skip: real && 'reads what the stand-in was given' }, async () => {
+  const saved = me => JSON.parse(fs.readFileSync(path.join(me.dir, 'first-mate.own.json'))), handed = () => lines('handed').at(-1).text
+  fs.writeFileSync(path.join(home, 'handed'), '')
+  try {
+    let me = await session('told-after-command')
+    await me.act('project'); await me.say('The buoys are red'); await me.idle()
+    const { session: old } = saved(me)
+    await me.close(); fs.rmSync(path.join(home, '.claude', `fake-${old}.json`))
+    me = await session('told-after-command'); await me.read()
+    await me.say('/compact'); await me.idle()
+    const { session: now } = saved(me)
+    assert.ok(now && now !== old)
+    // The app closes with the new session known, and nothing told to it yet.
+    await me.close(); me = await session('told-after-command'); await me.read()
+    await me.say('Which colour, stay busy'); await me.until('it to be read', p => p.state === 'working' && !p.items.some(i => i.queued))
+    assert.match(part(handed(), 'earlier'), /The buoys are red/); assert.equal(saved(me).session, now)
+    // Written down as it was taken, so an app killed now doesn't tell it twice.
+    assert.ok(!saved(me).retell)
+    await killed(me); await me.close(); me = await session('told-after-command'); await me.read()
+    await me.say('And now?'); await me.idle(); assert.doesNotMatch(handed(), /<earlier-/)
+    await me.close()
+  } finally { fs.rmSync(path.join(home, 'handed'), { force: true }) }
+})
+
+test('a session with nothing before it is never told that another one ended', { timeout: 60_000, skip: real && 'reads what the stand-in was given' }, async () => {
+  const handed = () => lines('handed').at(-1).text
+  fs.writeFileSync(path.join(home, 'handed'), '')
+  try {
+    let me = await session('nothing-before')
+    await me.act('project'); await me.say('/compact'); await me.idle()
+    await me.say('Hello'); await me.idle(); assert.equal(handed(), 'Hello')
+    // The same after he asked for a new conversation, and closed the app.
+    await me.act('new'); await me.close(); me = await session('nothing-before'); await me.read()
+    await me.say('/compact'); await me.idle()
+    await me.say('Hello again'); await me.idle(); assert.equal(handed(), 'Hello again')
+    assert.ok(!me.page().items.some(i => /^recalled/.test(i.event)))
+    await me.close()
+  } finally { fs.rmSync(path.join(home, 'handed'), { force: true }) }
+})
+
 test('a long selection leaves a new session all that was said, and says what is missing', () => {
   const { recall } = require('../recall.cjs'), say = (text, n) => ({ kind: 'you', text, ...(n ? { about: { kind: 'Page', id: 'pg_1', name: 'Tides', passage: { text: 'S' + 'x'.repeat(n - 2) + 'E', blocks: ['para_1'] } } } : {}) })
   const told = all => recall(all, 'First mate', () => false), many = Array.from({ length: 20 }, (_, i) => say('Question ' + i + '.'))

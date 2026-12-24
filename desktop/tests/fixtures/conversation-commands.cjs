@@ -188,4 +188,18 @@ async function withdrawn({ me, say, idle, page, box, act }) {
   assert.equal(await me.evaluate(`document.querySelector('${box}').value`), '')
 }
 
-module.exports = { spots, plays, answers, withdrawn }
+// Quitting while only a command he played goes on asks first and names it. Cancel leaves it going.
+async function quits(me, command) {
+  const sheet = '.crew-quit[open]', closed = me.quit()
+  await me.until(`document.querySelector('${sheet} li code')?.textContent === ${JSON.stringify(command)}`, 'the question')
+  assert.match(await me.evaluate(`document.querySelector('${sheet}').innerText`), /A command you ran is still going\. Quitting stops it now\./)
+  await me.shot('5c-quit')
+  await me.click(sheet + ' [data-crew-quit-cancel]')
+  await me.until(`!document.querySelector('${sheet}')`, 'the question to go')
+  assert.equal(await me.evaluate(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.items.findLast(i => i.kind === 'run').running)`), true)
+  void me.quit()
+  // The app may close before it can say that the press was made.
+  await me.click(sheet + ' [data-crew-quit-confirm]').catch(error => { if (!/the app closed/.test(error.message)) throw error })
+  await closed
+}
+module.exports = { spots, plays, answers, withdrawn, quits }

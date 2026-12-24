@@ -464,7 +464,7 @@ test('the conversation and its memory outlive the app, and a session Claude Code
   assert.match(back.last(), /- Hello/)
   assert.equal(back.page().folder, folder)
   await back.s.close()
-  fs.rmSync(path.join(home, '.claude'), { recursive: true })
+  fs.rmSync(path.join(home, '.claude'), { recursive: true, maxRetries: 9, retryDelay: 50 })
   fs.mkdirSync(path.join(home, '.claude')); signIn()
   const anew = await session('restart')
   assert.deepEqual(await anew.say('what have I said'), { ok: true })

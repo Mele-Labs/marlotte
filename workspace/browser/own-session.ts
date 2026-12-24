@@ -44,17 +44,13 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   const shown = () => el.isConnected && !el.closest('[hidden]')
   // The lines that are cards, and what the Pages in them are called.
   let parts = new Map<string, CardPart[]>(), pages = new Map<string, string>()
-  const cards = ownCards(host, { read: () => refresh(), write: text => {
-    field.focus()
-    if (text === undefined) return
-    const at = field.value.length
-    field.setSelectionRange(at, at)
-    if (!text) return
-    edited(at)
-    field.setRangeText((at && !/\s$/.test(field.value) ? ' ' : '') + text, at, at, 'end')
-    field.dispatchEvent(new Event('input', { bubbles: true }))
-  }, shown: () => shown() && thread.checkVisibility() && document.visibilityState === 'visible',
+  const cards = ownCards(host, { read: () => refresh(), write, shown: () => shown() && thread.checkVisibility() && document.visibilityState === 'visible',
     steady, near, toPlan, onward: () => { onto(); follow() } })
+  function write() {
+    // A request of First mate's stands where the box does, and their words need the box.
+    if (asked) writes(true)
+    field.focus()
+  }
 
   // The page follows its newest line until the owner scrolls away from it, or First mate asks them something. A new
   // quiz or plan is brought into view, its heading first, and what is said after it doesn't push it away.
@@ -687,6 +683,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     if (asked !== mine) return
     for (const x of askBox.querySelectorAll<HTMLButtonElement | HTMLTextAreaElement>('button, textarea')) x.disabled = false
     ready()
+    // What it says may be something else now, so no second press goes before he has seen it.
+    looked()
     if (document.activeElement === askBox && on?.isConnected) on.focus({ preventScroll: true })
   }
 

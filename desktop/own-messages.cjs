@@ -257,4 +257,4 @@ function open(file, then = () => true) {
   return book
 }
 
-module.exports = { open, uuidOf, againOf }
+module.exports = { open, uuidOf, againOf, UUID }

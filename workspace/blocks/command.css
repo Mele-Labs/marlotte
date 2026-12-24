@@ -69,3 +69,4 @@
 .development [data-own]:has([data-own-run]:not([hidden])) [data-own-box] { padding-bottom: var(--talk-space-24); }
 .development [data-own-unread] { position: absolute; inset: auto var(--talk-space-14) var(--talk-space-4); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font-size: max(.86em, var(--desk-min-type)); }
 .development [data-own-unread]:has(+ [data-own-feedback]:not(:empty)) { visibility: hidden; }
+.development [data-crew-quit-roles] code { min-width: 0; padding-inline-start: var(--talk-space-10); border-inline-start: var(--talk-rule) solid var(--divider); white-space: pre-wrap; overflow-wrap: anywhere; font: max(.91em, var(--desk-min-type))/1.5 var(--mono); }
