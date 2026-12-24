@@ -491,3 +491,9 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-result-loop-9 | Minor | Sidebar: "First mate" drops to its own line under a Page's title | open | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
 | UXR-20261223-result-loop-10 | Minor | Step page at 390: Settings touches the window's edge | open | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
 | UXR-20261223-result-loop-11 | Minor | Answers: three small untruths and gaps | open | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-run-command-1 | Major | Prompt: a command that asks nothing gets an answer box, and it takes the keyboard | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
+| UXR-20261223-run-command-2 | Major | Long output at 390: the newest lines are cut off | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
+| UXR-20261223-run-command-3 | Major | Long output: "Show all 390 lines" is not all of them | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
+| UXR-20261223-run-command-4 | Minor | Result: the same sentence under every command | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
+| UXR-20261223-run-command-5 | Minor | Running and asking: nothing shows it outside the conversation | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
+| UXR-20261223-run-command-6 | Minor | Command: a flag can break after its dashes | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
