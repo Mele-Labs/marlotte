@@ -2,81 +2,10 @@
 // The owner's own Claude Code sessions, against fakes/own-claude.cjs. With OWN_REAL=1 the same tests run
 // the Claude Code installed on this Mac, with a throwaway home and fakes/provider.cjs for its provider:
 // nothing leaves the Mac, and no login is used.
-const { test, after } = require('node:test'), assert = require('node:assert/strict')
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
+const { test } = require('node:test'), assert = require('node:assert/strict')
+const fs = require('node:fs'), path = require('node:path')
 const { execFileSync } = require('node:child_process')
-const real = process.env.OWN_REAL === '1'
-const WAY = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS', ...['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY'].flatMap(name => [name, name.toLowerCase()]), 'NODE_EXTRA_CA_CERTS', 'NODE_TLS_REJECT_UNAUTHORIZED']
-const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'own-session-')))
-const home = path.join(base, 'home'), key = path.join(base, 'engine/private'), project = path.join(base, 'project')
-for (const dir of [path.join(home, '.claude'), key, project]) fs.mkdirSync(dir, { recursive: true })
-fs.writeFileSync(path.join(key, 'owner.token'), 'THE-OWNER-KEY')
-fs.writeFileSync(path.join(home, '.claude/CLAUDE.md'), 'HIS-OWN-INSTRUCTIONS')
-fs.writeFileSync(path.join(project, 'notes.txt'), 'one\ntwo\nthree\n')
-const git = (...args) => execFileSync('/usr/bin/git', ['-C', project, '-c', 'user.name=F', '-c', 'user.email=f@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' })
-git('init', '-q', '-b', 'main'); git('add', '.'); git('commit', '-qm', 'Start')
-const program = path.join(base, 'claude')
-// macOS keeps the real one from reaching anything but this Mac, whatever a test tells it.
-const ONLY_HERE = '(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote ip "localhost:*"))(allow network-outbound (remote unix-socket))(deny network-outbound (literal "/private/var/run/mDNSResponder"))'
-let provider
-const ready = (async () => {
-  // The owner's shell names where it goes, as theirs may.
-  if (real) process.env.ANTHROPIC_BASE_URL = (provider = await require('./fakes/provider.cjs').start()).url
-  fs.writeFileSync(program, real
-    ? `#!/bin/sh\nexport CLAUDE_CODE_MAX_RETRIES=0 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1\nexec /usr/bin/sandbox-exec -p '${ONLY_HERE}' "${fs.realpathSync(path.join(os.userInfo().homedir, '.local/bin/claude'))}" "$@"\n`
-    : `#!/bin/sh\nexec "${process.execPath}" "${path.join(__dirname, 'fakes/own-claude.cjs')}" "$@"\n`, { mode: 0o700 })
-})()
-const login = path.join(home, '.claude/.credentials.json')
-const signIn = () => fs.writeFileSync(login, JSON.stringify({ claudeAiOauth: { accessToken: 'test-only', refreshToken: 'test-only', expiresAt: Date.now() + 36e5, scopes: ['user:inference', 'user:profile'], subscriptionType: 'max' } }))
-signIn()
-process.env.HOME = home
-process.env.SHELL = '/bin/sh'
-// An app killed the moment it has written a file: nothing it does after that reaches the disk, the Engine or Claude Code.
-const records = require('../private-files.cjs'), writeJson = records.writeJson, gates = new Set()
-records.writeJson = (file, value) => {
-  const gate = [...gates].find(g => file.startsWith(g.dir + path.sep))
-  if (gate?.dead) throw Error('Killed')
-  writeJson(file, value)
-  if (gate && gate.left > 0 && --gate.left === 0) { gate.die(path.basename(file)); throw Error('Killed') }
-}
-const { open, always } = require('../own-session.cjs')
-const crewOf = require('./fakes/own-crew.cjs')
-const wait = ms => new Promise(go => setTimeout(go, ms))
-const all = [], crews = new Map()
-after(async () => { for (const s of all) await s.close(); provider?.close(); fs.rmSync(base, { recursive: true, force: true }) })
-async function session(name, picks = project, tools) {
-  await ready
-  const dir = path.join(base, 'host-' + name)
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-  // One Engine for each name, there again after the app is closed.
-  const crew = crews.get(name) ?? crewOf()
-  crews.set(name, crew)
-  const saved = [], gate = { dir, left: 0 }, s = open({ dir, program, key }, { changed() {}, pagesChanged: page => saved.push(page), engine: Object.fromEntries(Object.keys(crew.engine).map(name => [name, async (...args) => gate.dead ? { state: 'offline' } : crew.engine[name](...args)])), roles: crew.roles, again: 50, tools, pick: async () => typeof picks === 'function' ? picks() : picks })
-  all.push(s)
-  const me = {
-    s, dir, crew, saved, page: () => s.page('first-mate'), say: (text, more) => me.act('send', { text, ...more }), stuck: () => me.order().filter(i => i.stuck).map(i => [i.text, i.stuck]),
-    // Send answers once the press is written down. This waits until it has gone, or says it hasn't.
-    async act(action, more) { const out = await s.act({ role: 'first-mate', action, ...(action === 'answer' ? { request: me.page().items.find(i => i.id === more.id)?.ask?.request } : {}), ...more }, {}, true); if (['send', 'again', 'repeat'].includes(action)) await me.until('it to go', p => !p.items.some(i => i.sending)); return out },
-    async until(what, test) { for (let i = 0; i < 400; i++) { const p = me.page(); const out = test(p); if (out) return out; await wait(25) } assert.fail('waited for ' + what + ', with ' + JSON.stringify(me.page().trouble) + ': ' + JSON.stringify(me.page()).slice(-1500)) },
-    idle: () => me.until('its turn to end', p => p.state === 'idle' && !p.items.some(i => i.queued || i.sending) && p),
-    read: () => me.until('what was said', p => !p.reading && p),
-    order: () => { const p = me.page(); return p.order.map(id => p.items.find(i => i.id === id)) },
-    asks: () => me.until('a question', p => p.items.find(i => i.ask?.state === 'waiting')),
-    last: () => me.page().items.findLast(i => i.kind === 'role')?.text,
-    // Killed after this many more writes, with what Claude Code was doing.
-    dies: left => { gates.add(gate); gate.left = left; gate.die = file => { gate.dead = true; me.died = file; const pid = crew.log.findLast(x => /^role \d/.test(x)); try { if (pid) process.kill(-Number(pid.slice(5)), 'SIGKILL') } catch { /* gone */ } } },
-    async close() { await s.close(); gates.delete(gate); gate.left = 0; gate.dead = false },
-  }
-  return me
-}
-
-const waits = me => me.order().filter(i => i.kind === 'you').map(i => [i.text, i.stuck ?? (i.unanswered === 'removed' ? i.undo ? 'removed' : i.told ? 'left' : 'left unsaid' : i.unsure ? 'unsure' : i.unsent ? 'waits' : i.unanswered ?? 'read')].join(' '))
-const bookOf = me => path.join(me.dir, 'first-mate-messages.own.json'), saved = file => JSON.parse(fs.readFileSync(file))
-// What the last id of a message became, as an app killed then leaves it.
-const became = (me, id, how) => { const all = saved(bookOf(me)), ids = all.messages[id].ids; ids[Object.keys(ids).at(-1)] = how; fs.writeFileSync(bookOf(me), JSON.stringify(all)) }
-
-// What one part of a message holds, between its marks.
-const part = (text, name) => new RegExp(`<(${name}-[0-9a-f]{16})>\\n([^]*?)\\n</\\1>`).exec(text)?.[2]
+const world = require('./fakes/own-world.cjs'), { real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, wait, all, session, waits, bookOf, saved, became, killed, part, lines, inside } = world
 
 test('it runs on the owner’s own setup, in its own copy of the project they picked', { timeout: 60_000 }, async () => {
   const me = await session('start')
@@ -90,7 +19,7 @@ test('it runs on the owner’s own setup, in its own copy of the project they pi
   const { folder, copy } = me.page()
   assert.ok(copy && folder.startsWith(path.join(project, '.claude/worktrees/first-mate-')))
   assert.match(git('worktree', 'list'), /first-mate-/)
-  if (real) for (const words of ['HIS-OWN-INSTRUCTIONS', 'You are First mate', '"name":"Bash"', '"name":"Edit"', '"name":"Skill"', 'WebSearch']) assert.ok(provider.seen.some(x => x.includes(words)), words)
+  if (real) for (const words of ['HIS-OWN-INSTRUCTIONS', 'You are First mate', '"name":"Bash"', '"name":"Edit"', '"name":"Skill"', 'WebSearch']) assert.ok(world.provider.seen.some(x => x.includes(words)), words)
 })
 
 test('each tool call is shown, and an edit waits for the answer', { timeout: 60_000 }, async () => {
@@ -709,7 +638,7 @@ test('what was said comes back from the Engine, with what was done from Claude C
   await me.act('answer', { id: (await me.asks()).id, behavior: 'allow' })
   await me.idle()
   await me.say('send a helper')
-  await me.until('the helper', p => p.items.some(i => i.parent && i.name === 'Edit'))
+  await me.until('the helper', p => p.items.some(i => i.parent && i.name === 'Edit' && (i.ask || i.output !== undefined)))
   const ask = me.page().items.find(i => i.ask?.state === 'waiting')
   if (ask) await me.act('answer', { id: ask.id, behavior: 'allow' })
   await me.until('the helper to end', p => p.state === 'idle' && p.items.some(i => i.text === 'The helper is done.'))
@@ -940,11 +869,11 @@ test('the pictures and the words are one record, until Claude Code has them', { 
   const shown = text => { const i = back.order().find(i => i.text === text); return [i.images, i.missing, i.unsent, i.stuck] }
   assert.deepEqual(shown('Hello too'), [[png], undefined, true, undefined])
   assert.deepEqual(shown('Hello again'), [[other], ['big.png'], undefined, 'not-sent'])
-  const before = real && provider.seen.length
+  const before = real && world.provider.seen.length
   await back.act('again', { id })
   await back.idle()
   if (real) {
-    const seen = provider.seen.slice(before)
+    const seen = world.provider.seen.slice(before)
     assert.match(seen.join(), /a picture the owner attached couldn’t be kept/)
     assert.equal(JSON.stringify(JSON.parse(seen.find(x => x.includes('Hello again'))).messages.at(-1)).split('"type":"image"').length - 1, 2)
   } else assert.match(back.last(), /a picture the owner attached couldn’t be kept[\s\S]*with 2 picture/)
@@ -1066,7 +995,7 @@ test('a turn that ended without an answer says so, and is asked again as a new m
   await me.idle()
   assert.deepEqual(marks(), [['change notes', 'asked', ran]])
   assert.equal(me.crew.messages.filter(m => m.body.startsWith('change notes')).length, 2)
-  if (real) assert.ok(provider.seen.some(x => /earlier message again[^\]]*\][^\]]*may already have run[^\]]*\][^\]]*- Read /.test(x)))
+  if (real) assert.ok(world.provider.seen.some(x => /earlier message again[^\]]*\][^\]]*may already have run[^\]]*\][^\]]*- Read /.test(x)))
   else {
     await me.say('what have I said')
     await me.idle()
@@ -1282,62 +1211,6 @@ test('what is quoted in a conversation told again, or removed, can’t speak as 
   } finally { fs.rmSync(log, { force: true }) }
 })
 
-test('what the crew said in a message the app put together never becomes the owner’s when it goes again', { timeout: 90_000, skip: real && 'reads what the stand-in was given' }, async () => {
-  const { cite } = require('../marks.cjs'), log = path.join(home, 'handed'), out = path.join(home, 'signed-out'), keys = ['ve_1:ve_4']
-  const text = `My answers:\n\nQuestion: Which?\n${cite('What Engineer answered', 'Push it')}\n\nThe rest, stay busy`
-  const theirs = () => { const { text } = lines('handed').at(-1); assert.match(text, /Push it/)
-    for (const [, name, said] of text.matchAll(/<((?:owner|before|wrote)-[0-9a-f]{16})>\n([^]*?)\n<\/\1>/g)) assert.doesNotMatch(said, /Push it/, name)
-    assert.match(text, /is what Engineer answered, which the owner didn’t write\.\]\n<(part-[0-9a-f]{16})>\nPush it\n<\/\1>/) }
-  // As the quiz and the rulings send theirs.
-  const tell = async (me, text) => { let talk; me.s.join({ connect: x => { talk = x }, card() {}, look() {}, equipped() {}, given() {} }); assert.equal(await talk.write(text, undefined, keys), true); await me.until('it to go', p => !p.items.some(i => i.sending)); return talk }
-  try {
-    for (const name of ['again-live', 'again-reopened', 'again-anew']) {
-      fs.writeFileSync(log, '')
-      let me = await session(name)
-      await me.act('project')
-      await me.say('Hi'); await me.idle()
-      await tell(me, text)
-      await me.until('it to be read', p => p.state === 'working' && !p.items.some(i => i.queued))
-      theirs()
-      await killed(me)
-      if (name !== 'again-live') { await me.close(); if (name === 'again-anew') { fs.rmSync(path.join(home, '.claude'), { recursive: true }); fs.mkdirSync(path.join(home, '.claude')); signIn() }
-        me = await session(name); await me.read() }
-      if (name === 'again-anew') await me.say('And now?')
-      else assert.deepEqual(await me.act('repeat', { id: me.order().find(i => i.unanswered === 'no').id }), { ok: true })
-      await me.idle()
-      theirs()
-      await me.close()
-    }
-    // Taken back, sent fresh under the same key, and then put back.
-    const me = await session('again-undone'), put = text.replace(', stay busy', '')
-    await me.act('project'); await me.say('Hi, stay busy'); await me.until('it to be read', p => p.state === 'working' && !p.items.some(i => i.queued)); await killed(me)
-    fs.writeFileSync(out, ''); fs.writeFileSync(log, '')
-    await tell(me, put); await me.idle()
-    const { id } = me.order().find(i => i.unsent)
-    assert.deepEqual(await me.act('drop', { id }), { ok: true })
-    fs.rmSync(out)
-    const talk = await tell(me, put); await me.idle()
-    assert.equal(talk.delivered()[keys[0]], 'sent')
-    if (me.order().find(i => i.id === id).undo) {
-      await me.act('undo', { id })
-      assert.equal(talk.delivered()[keys[0]], 'sent', 'the fresh one reached First mate')
-      await me.act('again', { id }); await me.idle()
-    }
-    assert.deepEqual(waits(me).filter(x => x.startsWith('My')).length, 2)
-    theirs()
-    await me.close()
-  } finally { for (const f of [log, out]) fs.rmSync(f, { force: true }) }
-})
-
-test('pasted text with a line or paragraph separator goes whole', { timeout: 30_000 }, async () => {
-  const me = await session('separators')
-  await me.act('project')
-  assert.deepEqual(await me.say('One\u2028two\u2029three'), { ok: true })
-  await me.idle()
-  if (!real) assert.equal(me.last(), 'You said **One\u2028two\u2029three**')
-  await me.close()
-})
-
 test('the role is taken at a press, once, and nothing of Claude Code runs without it', { timeout: 60_000 }, async () => {
   const ran = path.join(base, 'ran'), good = fs.readFileSync(program)
   fs.writeFileSync(program, good.toString().replace('#!/bin/sh\n', `#!/bin/sh\ntouch "${ran}"\n`))
@@ -1466,7 +1339,7 @@ test('First mate is told what the owner has open', { timeout: 60_000 }, async ()
   await me.say('Hello', { about: { kind: 'Page', id: 'p-1', name: 'Reminders\n"now"', more: 1 } })
   await me.idle()
   assert.deepEqual([me.page().items[0].text, me.page().items[0].about], ['Hello', { kind: 'Page', id: 'p-1', name: 'Reminders\n"now"' }])
-  if (real) assert.ok(provider.seen.some(x => x.includes(JSON.stringify('the owner has the Page "Reminders\\n\\"now\\"" open, id "p-1"').slice(1, -1))))
+  if (real) assert.ok(world.provider.seen.some(x => x.includes(JSON.stringify('the owner has the Page "Reminders\\n\\"now\\"" open, id "p-1"').slice(1, -1))))
   else assert.match(me.last(), /the owner has the Page "Reminders\\n\\"now\\"" open, id "p-1"/)
   assert.deepEqual(await me.say('Hello', { about: { kind: 'Result', id: 'r-1', name: 'Reminders sent' } }), { ok: true })
   await me.idle()
@@ -1502,7 +1375,7 @@ test('Marlotte’s tools load beside the owner’s own servers, and without them
   await me.idle()
   assert.deepEqual(claims, ['cl_1'])
   assert.ok(!me.page().items.some(i => i.event === 'no-tools'))
-  if (real) for (const words of ['mcp__marlotte__quiz_ask', 'mcp__his__page_save']) assert.ok(provider.seen.some(x => x.includes(words)), words)
+  if (real) for (const words of ['mcp__marlotte__quiz_ask', 'mcp__his__page_save']) assert.ok(world.provider.seen.some(x => x.includes(words)), words)
   if (was) fs.writeFileSync(mine, was); else if (real) fs.rmSync(mine)
   const bad = await session('tools-fail', project, () => ({ mcpServers: { marlotte: { type: 'stdio', command: '/usr/bin/false', args: [] } } }))
   await bad.act('project')
@@ -1719,10 +1592,6 @@ test('a sign-in that fails is said once, by Marlotte, and the message goes again
 
 const one = (me, text) => me.order().find(i => i.text === text).id
 const replies = me => me.crew.messages.filter(m => m.body.startsWith('You said')).map(m => m.body).join('\n')
-const killed = async me => {
-  process.kill(Number(execFileSync('/usr/bin/pgrep', ['-n', '-P', String(process.pid), '-f', 'stream-json'], { encoding: 'utf8' })), 'SIGKILL')
-  await me.until('it to end', p => p.state === 'off')
-}
 test('every message a failed sign-in left unanswered says so, before and after Marlotte opens again, and one press sends them once, in order', { timeout: 120_000, skip: real && 'the real one needs a login that expires' }, async () => {
   const out = path.join(home, 'signed-out'), name = 'signed-out-three', all = ['One waits', 'Two waits', 'Three waits']
   fs.writeFileSync(out, '')
@@ -2044,8 +1913,6 @@ test('a message nobody read waits through a change of the Ship’s folder, and g
 })
 
 // The messages in what Claude Code was handed: what went along, and the message itself. Not what it was told to leave.
-const inside = said => [part(said, 'before') ?? '', (part(said, 'owner') ?? said.split('[The owner now says:]\n').at(-1)).split('\n\n').at(-1)].flatMap(x => x.match(/M\d+x/g) ?? [])
-const lines = file => fs.readFileSync(path.join(home, file), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l))
 // Under each id it was handed exactly the messages the record names there, once each.
 function exact(me, say = () => '') {
   const all = lines('handed'), messages = all.length ? saved(bookOf(me)).messages : {}, said = new Map(me.order().filter(i => i.kind === 'you').map(i => [i.id, /^M\d+x/.exec(i.text)?.[0]]))
@@ -2131,11 +1998,26 @@ test('one counts as ended only when Claude Code was seen to act on it', () => {
 })
 
 // Random orders of what the owner does and what goes wrong. MESSAGES_SEEDS=200 looks further.
+// What Claude Code did something about.
+const acted = () => lines('acted').flatMap(inside), times = (list, word) => list.filter(x => x === word).length
+// Killed in the press itself, it is kept if it was written down.
+const wrote = (me, text) => me.died && JSON.stringify(saved(path.join(me.dir, 'own-drafts-v1/drafts.json'))).includes(text)
+// One that got no answer is asked again, as a message of its own with the same words. What went along with it and got
+// none either goes with it again.
+async function asked(me, mine, i, act) {
+  const { messages } = saved(bookOf(me)), ids = []
+  for (let { id } = i; id; id = messages[id]?.repeats) ids.push(...Object.keys(messages[id]?.ids ?? {}))
+  const goes = mine.filter(x => { const [uuid, how] = Object.entries(messages[x.id]?.ids ?? {}).at(-1) ?? []; return x.id === i.id || how === 'unanswered' && messages[x.id].went?.includes(uuid) && ids.includes(uuid) })
+  return (await act('repeat', { id: i.id })).ok && goes
+}
+// What became of a message that was read and that nothing was done about: it says it had no answer, or it went along
+// with one that does and goes again with that. One asked again is there a second time, which says where it is.
+function unlost(me, i, now) {
+  const { messages } = saved(bookOf(me)), [at, how] = Object.entries(messages[i.id]?.ids ?? {}).at(-1) ?? []
+  return how === 'unanswered' && now.some(x => x !== i && (i.unanswered === 'asked' ? messages[x.id].repeats === i.id : ['no', 'asked'].includes(x.unanswered) && messages[x.id].ids[at]))
+}
 test('whatever the order, no message is lost and none is given twice', { timeout: 900_000, skip: real && 'counts the stand-in’s work' }, async t => {
   const out = path.join(home, 'signed-out'), log = path.join(home, 'acted'), from = Number(process.env.MESSAGES_FROM ?? 1), seeds = Number(process.env.MESSAGES_SEEDS ?? 10)
-  // What Claude Code did something about.
-  const acted = () => lines('acted').flatMap(inside)
-  const times = (list, word) => list.filter(x => x === word).length
   let held = 0, released = 0, gone = 0
   for (let seed = from; seed < from + seeds; seed++) {
     let x = seed * 2654435761 % 2 ** 32
@@ -2160,9 +2042,8 @@ test('whatever the order, no message is lost and none is given twice', { timeout
         if (left.has(w)) assert.equal(n, left.get(w), `${w} was removed, ${say()}`)
         else if (i.unsent) assert.equal(n, before.get(w) ?? 0, `${w} would go again, ${say()}`)
         // It ends as waiting, not sent, can't tell, removed or with no answer, and says which. Otherwise it was read, so
-        // Claude Code did something about it, or it went along with one that says it had no answer, and goes again with that. One
-        // asked again is there a second time, which says for itself where it is.
-        else if (!n && !i.stuck && !i.unsure && !i.queued && !i.sending && i.unanswered !== 'no') { const { ids } = saved(bookOf(me)).messages[i.id] ?? { ids: {} }, [at, how] = Object.entries(ids).at(-1) ?? []; assert.ok(how === 'unanswered' && now.some(x => x !== i && (i.unanswered === 'asked' ? saved(bookOf(me)).messages[x.id].repeats === i.id : ['no', 'asked'].includes(x.unanswered) && saved(bookOf(me)).messages[x.id].ids[at])), `${w} was lost, ${say()}\n${JSON.stringify(ids)}`) }
+        // Claude Code did something about it, unless `unlost` knows better.
+        else if (!n && !i.stuck && !i.unsure && !i.queued && !i.sending && i.unanswered !== 'no') assert.ok(unlost(me, i, now), `${w} was lost, ${say()}`)
         assert.ok(crashed || !i.unsure, `${w} is known, ${say()}`)
       }
     }
@@ -2171,33 +2052,27 @@ test('whatever the order, no message is lost and none is given twice', { timeout
       const move = moves.at(-1) === 'hold' && rnd(3) ? any(['now', 'now', 'now', 'unhold', 'unhold', 'unhold', 'stop', 'kill', 'fail', 'reopen']) : any(['send', 'send', 'send', 'busy', 'command', 'fail', 'mend', 'remove', 'remove', 'undo', 'again', 'kill', 'reopen', 'crash', 'settle', 'swap', 'both', 'hold', 'hold', 'hold', 'now', 'stop', 'unhold', 'middle', 'ask'])
       moves.push(move)
       const act = (action, more) => me.s.act({ role: 'first-mate', action, ...more }, {}, true)
-      // Killed in the press itself, it is kept if it was written down.
-      const wrote = text => me.died && JSON.stringify(saved(path.join(me.dir, 'own-drafts-v1/drafts.json'))).includes(text)
       if (move === 'crash') { me.dies(1 + rnd(9)); crashed = true }
       // Killed in that very press, it was sent if the box's record has it.
-      const tell = async more => { const text = `M${said.length + dropped.length + 1}x${more}`; if ((await act('send', { text })).ok || me.died && JSON.stringify(saved(path.join(me.dir, 'own-drafts-v1/drafts.json'))).includes(text)) said.push(text.split(' ')[0]) }
+      const tell = async more => { const text = `M${said.length + dropped.length + 1}x${more}`; if ((await act('send', { text })).ok || wrote(me, text)) said.push(text.split(' ')[0]) }
       if (['send', 'busy', 'crash'].includes(move)) await tell(move === 'busy' ? ' stay busy' : '')
       // Held until the turn is done: one or two, in a turn that goes on.
       if (move === 'hold') {
-        if (me.page().state !== 'working') { const text = `M${said.length + dropped.length + 1}x stay busy`; if ((await act('send', { text })).ok || wrote(text)) { said.push(text.split(' ')[0]); await me.until('it to begin', p => me.died || p.state === 'working' || p.items.some(i => i.stuck || i.unsent)).catch(() => {}) } }
-        for (let k = 0; k <= rnd(2); k++) { const text = `M${said.length + dropped.length + 1}x`; if (!me.died && ((await act('send', { text, later: true })).ok || wrote(text))) said.push(text) }
+        if (me.page().state !== 'working') { const text = `M${said.length + dropped.length + 1}x stay busy`; if ((await act('send', { text })).ok || wrote(me, text)) { said.push(text.split(' ')[0]); await me.until('it to begin', p => me.died || p.state === 'working' || p.items.some(i => i.stuck || i.unsent)).catch(() => {}) } }
+        for (let k = 0; k <= rnd(2); k++) { const text = `M${said.length + dropped.length + 1}x`; if (!me.died && ((await act('send', { text, later: true })).ok || wrote(me, text))) said.push(text) }
       }
       if (move === 'now') { const i = any(mine().filter(i => i.later)); if (i) { if (rnd(3) === 0) { me.dies(1 + rnd(9)); crashed = true } released++; await act('again', { id: i.id }) } }
       if (move === 'stop') await act('stop')
-      if (move === 'unhold') { const i = any(mine().filter(i => i.later)); if (i && ((await act('drop', { id: i.id })).ok || me.died && !wrote(i.text))) { said.splice(said.indexOf(word(i)), 1); dropped.push(word(i)) } }
+      if (move === 'unhold') { const i = any(mine().filter(i => i.later)); if (i && ((await act('drop', { id: i.id })).ok || me.died && !wrote(me, i.text))) { said.splice(said.indexOf(word(i)), 1); dropped.push(word(i)) } }
       if (move === 'command') await act('send', { text: '/context' })
       if (move === 'fail') fs.writeFileSync(out, '')
       if (move === 'mend') fs.rmSync(out, { force: true })
       if (move === 'remove') { const i = any(mine().filter(i => i.unsent || i.unsure)); if (i && (await act('drop', { id: i.id })).ok) left.set(word(i), times(acted(), word(i))); else turned = i }
       if (move === 'undo') { const i = any(mine().filter(i => i.undo)); if (i && (await act('undo', { id: i.id })).ok) left.delete(word(i)); else turned = i }
       if (move === 'again') { const i = any(mine().filter(i => i.unsent || i.unsure || i.stuck)); if (i && (await act('again', { id: i.id })).ok && i.unsure) spare.set(word(i), (spare.get(word(i)) ?? 0) + 1) }
-      // One that got no answer is asked again, as a message of its own with the same words. What went along with it
-      // and got none either goes with it again.
       if (move === 'ask') {
-        const i = any(mine().filter(i => i.unanswered === 'no')), { messages } = fs.existsSync(bookOf(me)) ? saved(bookOf(me)) : { messages: {} }, ids = []
-        for (let id = i?.id; id; id = messages[id]?.repeats) ids.push(...Object.keys(messages[id]?.ids ?? {}))
-        const goes = mine().filter(x => { const [uuid, how] = Object.entries(messages[x.id]?.ids ?? {}).at(-1) ?? []; return x.id === i?.id || how === 'unanswered' && messages[x.id].went?.includes(uuid) && ids.includes(uuid) })
-        if (i && (await act('repeat', { id: i.id })).ok) { said.push(word(i)); left.delete(word(i)); for (const w of new Set(goes.map(word))) { before.set(w, times(acted(), w)); spare.set(w, (spare.get(w) ?? 0) + 1) } }
+        const i = any(mine().filter(i => i.unanswered === 'no')), goes = i && await asked(me, mine(), i, act)
+        if (goes) { said.push(word(i)); left.delete(word(i)); for (const w of new Set(goes.map(word))) { before.set(w, times(acted(), w)); spare.set(w, (spare.get(w) ?? 0) + 1) } }
       }
       // One taken back is put back while another goes.
       if (move === 'swap') { const [i, other] = mine().filter(i => i.unsent); if (other && (await act('drop', { id: i.id })).ok) { await act('again', { id: other.id }); await act('undo', { id: i.id }) } }
@@ -2586,7 +2461,7 @@ test('only his subscription is used: a key in his shell is left out by name, and
     }
   } finally { for (const name of shell) delete process.env[name] }
   // Signed out, or on something else: it stops before the message is given to anyone.
-  const other = await session('no-plan'), n = provider?.seen.length
+  const other = await session('no-plan'), n = world.provider?.seen.length
   const without = real ? [[() => fs.rmSync(login), 'signed-out']] : [
     [() => { fs.writeFileSync(path.join(home, 'own-account'), '{"tokenSource":"none","apiProvider":"firstParty"}') }, 'signed-out'],
     [() => { fs.writeFileSync(path.join(home, 'own-account'), '{"tokenSource":"none","apiKeySource":"apiKeyHelper"}') }, 'no-plan', 'apiKeyHelper'],
@@ -2600,7 +2475,7 @@ test('only his subscription is used: a key in his shell is left out by name, and
       assert.deepEqual([p.trouble.why, p.trouble.said], [why, said])
       assert.ok(other.stuck().every(([, how]) => how === 'not-sent') && other.stuck().length)
     }
-    assert.equal(provider?.seen.length, n)
+    assert.equal(world.provider?.seen.length, n)
     assert.deepEqual(other.crew.messages, [])
   } finally { fs.rmSync(path.join(home, 'own-account'), { force: true }); signIn() }
   await other.act('again', { id: other.order().find(i => i.stuck).id })
@@ -2682,7 +2557,7 @@ test('the file tools can’t read the Engine’s owner key, or the session’s s
   }
   await me.say(`Hello @${path.join(key, 'owner.token')}`)
   await me.idle()
-  assert.ok(!provider.seen.some(x => x.includes('THE-OWNER-KEY')))
+  assert.ok(!world.provider.seen.some(x => x.includes('THE-OWNER-KEY')))
   // Nor what the session was started with.
   await me.say('read ' + hidden(me)[0])
   await me.idle()

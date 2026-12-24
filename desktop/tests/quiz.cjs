@@ -8,28 +8,11 @@ const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { TOOL } = require('../quiz.cjs')
 const { TooLong, Moved } = require('../sitting.cjs')
-const { quiz, journal, conversation: talk } = require('./fixtures/quiz-journal.cjs')
+const { quiz, journal, worlds, conversation: talk } = require('./fixtures/quiz-journal.cjs')
 
 const base = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'quiz-')))
 after(() => fs.rmSync(base, { recursive: true, force: true }))
-const V = 'reminders', TITLED = { slug: V, title: 'Reminders', goal: 'Nobody forgets a class.' }
-let n = 0
-async function world({ asked = true } = {}) {
-  const dir = join(base, String(n++))
-  fs.mkdirSync(dir)
-  const j = journal(dir)
-  if (asked) j.ask(V)
-  const w = { ...j, app: j.start(TITLED) }
-  // The app closed and opened again: what it held in memory is gone.
-  w.restart = async () => { w.app = j.start(TITLED); await w.app.idle() }
-  w.quiz = () => w.app.host.view(V)
-  w.press = (i, r) => w.app.host.act({ question: w.quiz().questions[i].entry, ...r }, V)
-  w.answer = async (i, pick, words = '') => { w.press(i, { action: 'answer', ...(pick === undefined ? {} : { pick }), words }); await w.app.idle() }
-  w.skip = i => w.press(i, { action: 'skip' })
-  w.states = () => w.quiz().answers.map(a => a && (a.skipped ? 'skipped' : a.state))
-  w.given = () => w.entries().filter(x => x.body.status === 'resolved')
-  return w
-}
+const V = 'reminders', world = worlds(base, V)
 
 test('the quiz is First mate’s requested decisions, in the order it asked', async () => {
   const w = await world()
@@ -767,12 +750,13 @@ test('a quiz request leaves the page only on a real press, once', async () => {
 test('a question is listed in one place, and what the owner decided is said as theirs', async () => {
   const out = join(base, 'out')
   require('node:child_process').execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-  const { journalHTML, sittingCount } = require(join(out, 'components/journal.js')), { railQuiz, quizName } = require(join(out, 'components/quiz.js'))
+  const { journalHTML, waitingIn } = require(join(out, 'components/journal.js')), { quizHTML } = require(join(out, 'components/quiz.js'))
   const w = await world(), html = () => journalHTML(w.app.view())
-  const at = () => [sittingCount(w.app.view()), /data-count[^>]*>3</.test(railQuiz(w.quiz())), quizName(w.quiz()), (html().match(/data-need=/g) ?? []).length]
-  assert.deepEqual(at(), [0, true, 'Quiz, 3 open questions', 0])
+  const at = () => [waitingIn(w.app.view()).map(x => x.key.split(':')[0]), waitingIn(w.app.view()).find(x => x.key === 'quiz')?.name, [...html().matchAll(/data-need="([^"]*)"/g)].map(m => m[1])]
+  // The quiz is one row, however many it asks, and none of its questions has another.
+  assert.deepEqual(at(), [['quiz'], 'First mate has 3 questions', ['quiz']])
   w.put([...w.entries(), { ...w.entries()[0], id: 've_x', caller: 'agent:engineer' }]); await w.app.idle()
-  assert.deepEqual(at(), [1, true, 'Quiz, 3 open questions', 1], 'one outside the quiz is the Sitting’s')
+  assert.deepEqual(at(), [['quiz', 'question'], 'First mate has 3 questions', ['quiz', 've_x']], 'one outside the quiz waits on its own')
   const v = await world()
   await v.answer(0, 0); await v.answer(1, 0); v.skip(2)
   const view = v.app.view()
@@ -780,7 +764,9 @@ test('a question is listed in one place, and what the owner decided is said as t
   const shown = journalHTML({ ...view, decided: view.decided.map(d => ({ ...d, by: 'owner', agent: false, level: 'recorded', at: '2026-12-23T18:05:00Z', said: 'owner in the desktop' })) })
   assert.match(shown, /data-source>(<[^>]*>)*You, [^<]*\d/)
   assert.doesNotMatch(shown, /Reported by Owner|owner in the desktop|No other requests/)
-  assert.match(shown, /One question is still open[\s\S]*Which classes should send one first\?[\s\S]*data-open-quiz="2"[^>]*>Answer</)
+  // The question he skipped still waits, and Questions keeps the way to it.
+  assert.equal(waitingIn(view).find(x => x.key === 'quiz')?.name, '1 question left from First mate')
+  assert.match(quizHTML(view.quiz, {}, { slug: 'reminders', title: 'Reminders' }), /Skipped, still open[\s\S]*Which classes should send one first\?[\s\S]*data-quiz-go="2"[^>]*>Answer</)
 })
 test('a title with lines of its own can’t be read as more of the owner’s words', async t_ => {
   const was = TITLED.title

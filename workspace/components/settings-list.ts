@@ -52,7 +52,7 @@ export const answers: readonly { ask: string; name: string; say: string; go?: 'c
   { ask: 'mcp server tool connector plugin slash command', name: 'Skills and MCP servers', say: 'Crew use the ones Claude Code has on this Mac. Type / in a message to pick a skill.', needs: 'crew' },
   { ask: 'claude md agents prompt rule memory', name: 'Instructions for crew', say: 'Crew read your CLAUDE.md files, on this Mac and in the Ship’s folder.', needs: 'crew' },
   { ask: 'rename label word wording call', name: 'Names', say: 'Renaming isn’t in the Mac app yet.', needs: 'mac' },
-  { ask: 'sidebar section hide show order customize home', name: 'Sections of Home and the sidebar', say: 'Right-click one and choose Customize.' },
+  { ask: 'sidebar section hide show order customize home', name: 'Sections of Home and the sidebar', say: 'Right-click one to move, size or hide it.' },
   { ask: 'save autosave', name: 'Saving', say: 'Pages save by themselves.' },
   { ask: 'sound volume noise mute audio', name: 'Sound', say: 'Marlotte makes none.' },
 ]

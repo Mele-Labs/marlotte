@@ -65,6 +65,8 @@ const madeWith = (plan, seq) => !plan ? undefined : plan.approved > seq ? 'appro
 // Whether First mate has read the Voyage for itself since `at`, as its own conversation shows.
 const readBy = (thread, voyage, at, by = ['voyage_read']) => thread.some(i => i.kind === 'tool' && by.some(name => i.name === 'mcp__marlotte__' + name) && i.input?.voyage === voyage && i.output && !i.running && !i.error && i.at > at)
 
+// What is cited has a line of its own to say whose it is.
+const after = (label, said) => label + (/\n>/.test(said) ? '\n' : ' ') + said
 // `now` gives one Voyage, or with no name the one on screen: its `view` as the page has it, and `all`, its
 // journal, once that has been read. `voyages` names every open one. `gone` says whether one isn't listed any more, by
 // a list read after `since`. `changed` is told when what is shown changed.
@@ -141,7 +143,6 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
   // ---- What First mate was given ----
   // An answer the owner didn't press stands apart, with whose it is, so nothing in it can pass for more of theirs.
   const notMine = (by, said) => by === 'someone' ? cite('What is recorded under the owner’s name', said, 'unpressed') : cite(`What ${by} answered`, said)
-  const after = (label, said) => label + (/\n>/.test(said) ? '\n' : ' ') + said // what is cited has a line of its own to say whose it is
   function words({ shown, answer: a }) {
     if (a.skipped) return 'Skipped.' + (shown.recommended ? ' You recommended: ' + plain(shown.recommended) : '')
     const said = [a.choice, a.words].filter(Boolean).join('\n')
