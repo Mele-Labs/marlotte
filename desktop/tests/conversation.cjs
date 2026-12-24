@@ -1013,6 +1013,11 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await start()
   await me.quit()
 
+  // A link to another Voyage opens it, by the owner's own press only.
+  me = await open('own')
+  await require('./linked-voyages.cjs')(me, { [V]: 'Remind students before class', posters: 'Print the posters' })
+  await me.quit()
+
   // Without the packager's setting there is no such session.
   me = await open('off')
   assert.equal(await me.evaluate(`window.offlineVoyage.crew.own === undefined`), true)

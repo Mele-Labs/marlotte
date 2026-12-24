@@ -1,5 +1,5 @@
 // Development only. The place the owner goes to last is the one that opens, however slowly the Engine answers.
-// Headless Chromium against a staged renderer, the bridge a fake that chooses as journal.cjs does.
+// Headless Chromium against a staged renderer and the real preload, before a host that chooses as journal.cjs does.
 //
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/latest-press.cjs [new folder for pictures]
 //
@@ -9,11 +9,11 @@ const { open, showing, crewRole, v, pw, EXE } = require('./mission-press.cjs')
 const shots = process.argv[2]
 const results = [], check = (what, ok, saw) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : ' — ' + JSON.stringify(saw))) }
 const listed = [v('reminders', 'Remind students', 'mission:studio'), v('posters', 'Print the posters'), v('invoices', 'Send the invoices'), v('timetable', 'Fix the timetable')]
-const row = slug => `nav [role=treeitem][data-slug=${slug}]`, LINK = '[data-in-app]'
+const row = slug => `nav [role=treeitem][data-slug=${slug}]`, LINK = '[data-own-item=role] [data-in-app]'
 
 // `held` is the call that waits until it is let go: 'choose' or 'observe'.
-async function held(what, theme = 'fieldnotes') {
-  const s = await open(browser, { theme, own: true, layouts: () => ({ show: 'hidden' }), journal: showing(listed, 'reminders'),
+async function held(what, { theme = 'fieldnotes', said = 'Hello.', own = [{ kind: 'role', text: said }] } = {}) {
+  const s = await open(browser, { theme, own, layouts: () => ({ show: 'hidden' }), journal: showing(listed, 'reminders'),
     crew: { state: 'ready', login: 'shared', roles: [crewRole('first-mate', 'First mate', 'idle', { running: true, own: true })] } })
   await s.page.locator(row('posters')).waitFor()
   await s.page.evaluate(what => {
@@ -21,17 +21,19 @@ async function held(what, theme = 'fieldnotes') {
     const gate = name => what === name ? new Promise(go => gates.push(go)) : undefined
     let last = 0
     // As journal.cjs: a later choice overtakes an earlier one, which then says it didn't open.
-    port.choose = async slug => {
+    p.choose = async slug => {
       const mine = ++last
       p.chosen.push(slug); await gate('choose')
       const { title, status, recorded } = p.journal.voyages.find(x => x.slug === slug)
       if (mine === last) p.journal = { ...p.journal, voyage: { slug, title, status, recorded } }
       return p.journal.voyage.slug === slug
     }
-    port.observe = async () => { await gate('observe'); return observe() }
+    let handed = p.journal.voyage // the one the page was last given
+    p.stays = 0; p.stay = async () => { last++; p.stays++; p.journal = { ...p.journal, voyage: handed }; return true }
+    port.observe = async () => { await gate('observe'); handed = p.journal.voyage; return observe() }
     window.letGo = async () => { for (let i = 0; i < 12; i++) { for (const go of gates.splice(0)) go(); await new Promise(r => setTimeout(r, 20)) } }
   }, what)
-  return { ...s, press: selector => s.page.locator(selector).evaluate(el => { el.focus(); el.click() }), letGo: () => s.page.evaluate(() => window.letGo()),
+  return { ...s, press: selector => s.page.locator(selector + ' >> visible=true').first().click(), letGo: () => s.page.evaluate(() => window.letGo()),
     at: () => s.page.evaluate(() => ({ voyage: !document.querySelector('.journey').hidden, header: document.querySelector('header').innerText.replace(/\s+/g, ' '), opening: document.querySelectorAll('[data-opening]').length })) }
 }
 async function part(what, run) { try { await run() } catch (e) { check(what + ': could not go on', false, e.message.split('\n')[0]) } }
@@ -40,9 +42,8 @@ let browser
 async function elsewhere(call) {
   for (const [way, slug, selector] of [['a link to the Voyage shown', 'reminders', LINK], ['a link to another Voyage', 'posters', LINK], ['another Voyage’s row', 'posters', row('posters')]])
     for (const last of [false, true]) await part(way, async () => {
-      const s = await held(call)
-      // The link stands in for one in a message, so it is pressed where it is, shown or not.
-      await s.page.evaluate(slug => document.querySelector('main').insertAdjacentHTML('beforeend', `<button type="button" data-in-app="marlotte:voyage/${slug}">Voyage</button>`), slug)
+      const s = await held(call, { said: `See [this one](marlotte:voyage/${slug}).` })
+      if (selector === LINK) { await s.press('nav [data-crew-rail=first-mate]') }
       await s.press(selector)
       if (!last) await s.press('nav [data-place=home]')
       await s.letGo()
@@ -94,8 +95,55 @@ async function between(call) {
   })
 }
 
+// A press inside the Voyage on show, while another opens, keeps it.
+async function stays(call) {
+  await part('stays', async () => {
+    const s = await held(call)
+    await s.press('nav [data-journey-row]'); await s.letGo()
+    await s.press(row('posters')); await s.press('[data-voyage-views] [data-view=questions]')
+    await s.letGo()
+    const at = await s.at(), now = await s.page.evaluate(() => [window.__press.journal.voyage.slug, window.__press.stays])
+    check(`${call} held: a tab of the Voyage on show, pressed while another opens, keeps that Voyage`, at.voyage && !at.opening && at.header.includes('Remind students') && now.join() === 'reminders,1', [at, now])
+    await s.context.close()
+  })
+}
+
+// A link in the conversation: where it goes, and what may press it.
+async function links(theme) {
+  const talk = async said => { const s = await held('', { theme, own: said }); await s.press('nav [data-crew-rail=first-mate]'); return { ...s, chosen: () => s.page.evaluate(() => window.__press.chosen.join()) } }
+  await part(`${theme} links`, async () => {
+    const s = await talk([{ kind: 'role', text: 'See [Send the invoices](marlotte:voyage/posters), [that one](marlotte:voyage/elsewhere) and [the question](marlotte:decision/invoices/ve_7).' }]), link = s.page.locator(LINK)
+    const tip = s.page.locator('[data-name-tip]:popover-open')
+    await link.first().hover(); await tip.waitFor()
+    check(`${theme}: pointing at a link shows the Voyage it really goes to`, await tip.innerText() === 'Print the posters', await tip.innerText())
+    if (shots) await s.page.screenshot({ path: path.join(shots, 'link-' + theme + '.png') })
+    await s.page.mouse.move(5, 5); await tip.waitFor({ state: 'hidden' })
+    await s.page.locator('[data-own-box] textarea').focus()
+    for (let i = 0; i < 30 && !await link.last().evaluate(el => el === document.activeElement); i++) await s.page.keyboard.press('Shift+Tab')
+    await tip.waitFor()
+    check(`${theme}: so does reaching one with the keyboard, for a screen reader too`, await tip.innerText() === 'Send the invoices' && await link.last().evaluate(el => el.ariaDescription) === 'Send the invoices')
+    await link.first().evaluate(el => el.click()); await s.page.waitForTimeout(300)
+    check(`${theme}: a press by a script opens nothing`, await s.chosen() === '')
+    await link.nth(1).click(); await s.page.getByText('That isn’t in Marlotte any more.').first().waitFor()
+    check(`${theme}: a link to a Voyage that isn’t in this Ship says so and opens nothing`, await s.chosen() === '')
+    await link.last().focus(); await s.page.keyboard.press('Enter'); await s.page.waitForFunction(() => window.__press.journal.voyage.slug === 'invoices')
+    check(`${theme}: Return on a link opens it, once`, await s.chosen() === 'invoices', await s.chosen())
+    await s.context.close()
+  })
+  await part(`${theme} tool links`, async () => {
+    const s = await talk([{ kind: 'tool', name: 'Agent', input: { prompt: 'Look' }, output: 'Read [this](marlotte:voyage/posters).' }])
+    await s.page.locator('[data-own-item=tool] summary').first().click(); await s.page.getByText('Read this.').waitFor()
+    check(`${theme}: what an agent gave back holds no link to a Voyage`, await s.page.locator('[data-own-item=tool] [data-in-app]').count() === 0)
+    // One put there all the same opens nothing.
+    await s.page.evaluate(() => document.querySelector('[data-own-item=tool] details > div').insertAdjacentHTML('beforeend', '<button type="button" data-in-app="marlotte:voyage/posters">Put here</button>'))
+    await s.page.getByText('Put here').click(); await s.page.waitForTimeout(300)
+    check(`${theme}: nor does one put into it open anything`, await s.chosen() === '')
+    await s.context.close()
+  })
+}
+
 async function slow(theme) {
-  const s = await held('choose', theme), shown = () => s.page.locator(row('posters')).evaluate(el => +getComputedStyle(el, '::after').opacity)
+  const s = await held('choose', { theme }), shown = () => s.page.locator(row('posters')).evaluate(el => +getComputedStyle(el, '::after').opacity)
   await s.press(row('posters'))
   const soon = await shown()
   await s.page.waitForTimeout(800)
@@ -111,8 +159,8 @@ async function slow(theme) {
   if (shots) fs.mkdirSync(shots)
   browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   try {
-    for (const call of ['choose', 'observe']) { await elsewhere(call); await another(call); await between(call) }
-    for (const theme of ['fieldnotes', 'midnight']) await part('slow', () => slow(theme))
+    for (const call of ['choose', 'observe']) { await elsewhere(call); await another(call); await between(call); await stays(call) }
+    for (const theme of ['fieldnotes', 'midnight']) { await part('slow', () => slow(theme)); await links(theme) }
   } finally { await browser.close() }
   console.log(`${results.filter(Boolean).length}/${results.length} passed`)
   if (results.some(r => !r)) process.exitCode = 1
