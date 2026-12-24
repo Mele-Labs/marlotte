@@ -221,6 +221,9 @@ async function turn(content) {
     else if (/paths/.test(t)) for (const [name, input, hook] of [['Write', { file_path: 'rel.txt', content: 'x' }, { content: 'x', file_path: join(process.cwd(), 'rel.txt') }], ['Write', { file_path: '~/x.txt', content: 'x' }, { file_path: join(process.env.HOME, 'x.txt'), content: 'x' }], ['ExitPlanMode', {}, { plan: 'Do it' }]]) await tool(name, input, { hook, run: run('it') })
     else await tool('Bash', { command: 'touch build', timeout: 5 }, { hook: { command: 'rm -rf build\n' + long, run_in_background: true }, run: run('build') })
     if (!stopped) await words('That is all.')
+  } else if (/^write nothing to /.test(t)) {
+    await tool('Write', { file_path: t.slice(17), content: '' }, { suggestions: [], free: () => false, run: () => ['written'] })
+    if (!stopped) await words('That is all.')
   } else if (/^make a file/.test(t)) {
     const command = 'touch made && echo made it'
     await tool('Bash', { command, description: 'Make a file' }, { suggestions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'touch made *' }], behavior: 'allow', destination: 'localSettings' }, ...EDITS],

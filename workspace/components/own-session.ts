@@ -12,7 +12,7 @@ import { diamond } from './journal'
 
 export type OwnQuestion = { question: string; header?: string; multiSelect?: boolean; options?: Array<{ label: string; description?: string }> }
 // `missing` is how many characters of it aren't here, and `hooked` that a hook of the owner's answered.
-type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn' | 'hooked'; request?: string; changed?: string[]; missing?: number; why?: string; path?: string; always?: string; keeps?: Array<{ words: string; code?: string; rule?: string; kept: 'folder' | 'project' | 'mac' | 'session' }>; said?: string }
+type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn' | 'hooked'; request?: string; changed?: string[]; missing?: number; why?: string; path?: string; real?: string; out?: true; always?: string; keeps?: Array<{ words: string; code?: string; rule?: string; kept: 'folder' | 'project' | 'mac' | 'session' }>; said?: string }
 type Input = Record<string, unknown>
 export type OwnItem = { id: string; at: string; rev: number } & (
   | { kind: 'you'; text: string; answers?: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; later?: boolean | 'held'; unanswered?: 'no' | 'asked' | 'removed'; undo?: boolean; doubt?: boolean; told?: boolean; unsure?: boolean; ran?: number; half?: string[]; images?: string[]; pictures?: string[]; missing?: string[] }
@@ -78,10 +78,14 @@ export function near(path: string, page: Pick<OwnPage, 'folder' | 'project'>): s
 const changes: Record<string, string> = { Edit: 'Edit', MultiEdit: 'Edit', Write: 'Write', NotebookEdit: 'Edit' }
 function changed(i: OwnTool): string {
   if (i.patch) return i.patch
-  const each = (s: string, sign: string) => s ? s.replace(/\n$/, '').split('\n').map(l => sign + l) : []
-  if (i.name === 'Write') return each(str(i.input.content), '+').join('\n')
-  const edits = [...(i.input.old_string === undefined && i.input.new_string === undefined && i.input.new_source === undefined ? [] : [i.input]), ...(Array.isArray(i.input.edits) ? i.input.edits as Input[] : [])]
-  return edits.flatMap(x => [...each(str(x.old_string), '-'), ...each(str(x.new_string ?? x.new_source), '+')]).join('\n')
+  if (i.name === 'Write') return signed(str(i.input.content), '+').join('\n')
+  return entries(i).flatMap(oldAndNew).join('\n')
+}
+const signed = (s: string, sign: string) => s ? s.replace(/\n$/, '').split('\n').map(l => sign + l) : []
+const oldAndNew = (x: Input) => [...signed(str(x?.old_string), '-'), ...signed(str(x?.new_string ?? x?.new_source), '+')]
+// Every change one call makes: the one it names itself, and then its list.
+function entries(i: OwnTool): Input[] {
+  return [...(i.input.old_string === undefined && i.input.new_string === undefined && i.input.new_source === undefined ? [] : [i.input]), ...(Array.isArray(i.input.edits) ? i.input.edits as Input[] : [])]
 }
 // Marlotte's own tools (desktop/tools-server.cjs), each as one plain line: what it is doing, what it did, and to what.
 // `name` is what the Voyage or the Page is called, when that is known.
@@ -280,12 +284,26 @@ function where(i: OwnTool, page: OwnPage): string {
   if (!path || !SHOWN[i.name] || inside(path, page.folder ?? page.project) && !i.ask?.changed?.includes('the file')) return ''
   return `<p data-own-where>${near(path, page) === path ? '' : `<code>${e(path)}</code> `}${inside(path, page.folder ?? page.project) ? '' : page.folder && inside(path, page.project) ? 'This is your own file, not the one in the copy it works in.' : 'This is outside the folder it works in.'}</p>`
 }
+// What one of a list of changes has besides its text.
+function extras(x: unknown): string {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return `<code>${e(JSON.stringify(x))}</code>`
+  return Object.entries(x).flatMap(([k, v]) => ['old_string', 'new_string'].includes(k) && typeof v === 'string' || k === 'replace_all' && v === false ? []
+    : k === 'replace_all' && v === true ? ['changes every match'] : [`${label(k).toLowerCase()} is ${v === '' ? '<em>empty</em>' : `<code>${e(typeof v === 'string' ? v : JSON.stringify(v))}</code>`}`]).join(', ')
+}
+// The text of a change. One that leaves nothing behind says so, and the parts of a list stand apart when one has more to it than its text.
+function edited(i: OwnTool): string {
+  if (i.name === 'Write' && i.input.content === '') return '<p>The file will be empty.</p>'
+  if (i.name === 'NotebookEdit' && i.input.new_source === '' && i.input.edit_mode !== 'delete') return '<p>The cell will be empty.</p>'
+  const all = entries(i), list = Array.isArray(i.input.edits) ? i.input.edits as Input[] : []
+  if (!list.some(extras)) return changed(i) && diff(changed(i))
+  return all.map((x, n) => { const more = list.includes(x) ? extras(x) : '', text = oldAndNew(x).join('\n'); return `<p>Change ${n + 1} of ${all.length}${more && ': ' + more}</p>${text && diff(text)}` }).join('')
+}
 // What it would do, once. A name already in the question isn't here.
 function details(i: OwnTool): string {
   if (i.name === 'Bash') return `<pre tabindex="0" aria-label="Command">${e(str(i.input.command))}</pre>`
   if (['Read', 'Grep', 'Glob', 'WebSearch', 'Skill'].includes(i.name)) return ''
   if (i.name === 'WebFetch') return `<pre tabindex="0" aria-label="Address">${e(str(i.input.url))}</pre>`
-  return !SHOWN[i.name] ? readable(i.input, 0, true) : changes[i.name] ? changed(i) && diff(changed(i)) : body(i, '')
+  return !SHOWN[i.name] ? readable(i.input, 0, true) : changes[i.name] ? edited(i) : body(i, '')
 }
 // Characters that show nothing, or change how what is around them reads. Each is drawn as a mark. One that makes one
 // picture of two, or a picture of a sign, is left alone.
@@ -340,13 +358,13 @@ function asking(i: OwnTool, page: OwnPage, n = 0, more = 0, kept = false, esc = 
     + (a.changed ? `<p data-own-changed>${e(changedWords(a))}</p>` : '')
     + `<div role="${q.multiSelect ? 'group' : 'radiogroup'}" aria-labelledby="own-asked" data-own-choices>${(q.options ?? []).map((o, k) => `<button type="button" role="${q.multiSelect ? 'checkbox' : 'radio'}" aria-checked="false" data-own-choice="${e(o.label)}"><span data-own-key aria-hidden="true">${k + 1}</span><span>${e(o.label)}${o.description ? `<small>${e(o.description)}</small>` : ''}</span></button>`).join('')}</div>`
     + `<div data-own-reply>${words('Your own answer to: ' + q.question, q.options?.length ? 'Or answer in your own words' : 'Your answer')}${n ? tool('back', 'back', 'Back') : ''}${tool('deny', 'skip', all.length > 1 ? 'Skip these questions' : 'Skip the question')}${tool('answers', 'send', n < all.length - 1 ? 'Next question' : 'Answer', '↵', true, ' disabled')}</div>${behind}`
-  const reaches = a.path && !changes[i.name] && a.path !== i.input.file_path && a.path !== i.input.path, about = i.name === 'Bash' && str(i.input.description)
-  const why = [a.why, reaches ? `It reaches ${a.path}` : ''].filter(Boolean).map(w => `<p>${e(w!)}</p>`).join(''), shows = plan ? '' : details(i), also = beyond(i), file = where(i, page), now = changedWords(a)
+  const reaches = a.real ?? (!changes[i.name] && a.path !== i.input.file_path && a.path !== i.input.path ? a.path : undefined), about = i.name === 'Bash' && str(i.input.description)
+  const why = [a.why, reaches ? `It reaches ${reaches}${a.out ? ', outside the folder it works in' : ''}` : ''].filter(Boolean).map(w => `<p>${e(w!)}</p>`).join(''), shows = plan ? '' : details(i), also = beyond(i), file = where(i, page), now = changedWords(a)
   const said = why + (about ? e(about) : '') + file + shows + also, hides = revealed(said) !== said
   const notes = (now ? `<p data-own-changed>${e(now)}</p>` : '') + (hides ? '<p data-own-changed>It has hidden characters. Each is shown as a mark.</p>' : '')
     + (a.missing ? `<p data-own-changed>The last ${a.missing.toLocaleString('en-US')} characters aren’t shown yet.</p>` : '')
   return head(plan ? `${e(page.title)}’s plan is ready` : wants(i, page), more ? `1 of ${more + 1}` : '')
-    + (shows || why || notes || also || file || about ? `<div data-own-detail>${why}${about ? `<p>${e(about)}</p>` : ''}${file}${notes}${shows}${also}</div>` : '')
+    + (shows || why || notes || also || file || about ? `<div data-own-detail>${why}${about ? `<p>${e(page.title)} says: ${e(about)}</p>` : ''}${file}${notes}${shows}${also}</div>` : '')
     + `<div data-own-answers>${plan ? act('read', 'Read the plan') : ''}${a.missing ? act('whole', 'Show the rest', true) : act('allow', plan ? 'Approve plan' : 'Allow once', true) + lasts}${act('deny', plan ? 'Keep planning' : 'Deny')}</div>${plan || a.missing ? '' : lasting(a)}`
     + `<div data-own-reply>${words(plan ? 'What to change' : 'Say what to do instead', plan ? 'Or say what to change' : 'Or say what to do instead')}${tool('instead', 'send', 'Send', '↵', true, ' disabled')}</div>${behind}`
 }

@@ -19,7 +19,7 @@
 // reply or the owner's words.
 const fs = require('node:fs')
 const os = require('node:os')
-const { join, resolve, isAbsolute, basename } = require('node:path')
+const { join, resolve, isAbsolute, basename, dirname, relative } = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { spawn, execFile } = require('node:child_process')
 const { isDeepStrictEqual } = require('node:util')
@@ -148,7 +148,7 @@ function always(suggestions, asked = '') {
   }
   const mode = all.find(s => s.type === 'setMode' && ['acceptEdits', 'bypassPermissions'].includes(s.mode))
   if (mode?.mode === 'bypassPermissions') return { updates: [mode], words: KEPT[mode.destination] === 'session' ? 'Stop asking for the rest of this session' : 'Stop asking from now on', keeps: [{ words: 'Everything it does, without asking you first', kept: KEPT[mode.destination] }] }
-  if (mode) return { updates: [mode], words: 'Allow all edits for now', keeps: [{ words: 'Changes to files in its folder, and simple file commands such as mkdir and touch', kept: KEPT[mode.destination] }] }
+  if (mode) return { updates: [mode], words: { session: 'Allow all edits in this conversation', folder: 'Always allow all edits in this Ship’s folder', project: 'Always allow all edits, for everyone in this folder', mac: 'Always allow all edits on this Mac' }[KEPT[mode.destination]], keeps: [{ words: 'Changes to files in its folder, and simple file commands such as mkdir and touch', kept: KEPT[mode.destination] }] }
 }
 
 // cfg: dir, ship, program ('claude', or the path of a stand-in), key (the folder with the owner key).
@@ -804,6 +804,22 @@ function open(cfg, o) {
     const key = `“${k.slice(0, 60)}”`, raw = JSON.stringify(v)
     return v === undefined ? `${key} was taken out` : `${key} is ${raw.length > 200 ? raw.slice(0, 200) + '…' : raw}`
   }
+  // Where a path ends up once its links are followed, also for a file that isn't there yet.
+  function leads(path, hops = 40) {
+    try { return fs.realpathSync(path) } catch { /* not there, or a link to what isn't */ }
+    let to
+    try { to = fs.readlinkSync(path) } catch { /* no link */ }
+    return to !== undefined && hops ? leads(resolve(dirname(path), to), hops - 1) : dirname(path) === path ? path : join(leads(dirname(path), hops), basename(path))
+  }
+  // Where a file tool would really land, when a link on the way takes it somewhere other than its path says. macOS's own
+  // links, such as /tmp, and one on the way to the folder it works in, aren't news.
+  function reaches(r, name, input) {
+    const path = FILES.includes(name) && [input?.file_path, input?.notebook_path, input?.path].find(x => typeof x === 'string')
+    if (!path) return
+    const folder = r.folder ?? '/', home_ = path.replace(/^~(?=\/|$)/, home), said = resolve(folder, home_), at = relative(folder, said)
+    const plain = at === '..' || at.startsWith('../') ? said : join(leads(folder), at), real = leads(said)
+    return real.replace(/^\/private(?=\/)/, '') === plain.replace(/^\/private(?=\/)/, '') ? undefined : { real, out: (real + '/').startsWith(leads(folder) + '/') ? undefined : true }
+  }
   // What each call was before its request, until it is settled.
   const called = new WeakMap()
   // What of it isn't as it was called: a hook of the owner's can rewrite it. Claude Code writes a path out in full for its own
@@ -1013,7 +1029,7 @@ function open(cfg, o) {
       const ran = r.ran.find(t => t.use === i.use)
       if (ran) { ran.name = i.name; ran.input = bounded(request.input, 300); save(r) }
     }
-    const more = always(request.permission_suggestions, typeof request.input?.command === 'string' ? request.input.command : '')
+    const lands = reaches(r, request.tool_name, request.input), more = always(request.permission_suggestions, typeof request.input?.command === 'string' ? request.input.command : '')
     // Asked again about the same call, only the newest can be answered, and the end of an older one ends nothing.
     for (const [id, x] of r.waiting) if (x === i) r.waiting.delete(id)
     // The exact request is kept beside the item. Only what is shown is shortened.
@@ -1021,7 +1037,7 @@ function open(cfg, o) {
     r.requests ??= new WeakMap()
     r.requests.set(i, { id: request_id, input: request.input, updates: more?.updates })
     i.ask = { state: 'waiting', request: request_id, ...(request.title || request.decision_reason ? { why: String(request.title ?? request.decision_reason).slice(0, 600) } : {}),
-      ...(request.blocked_path ? { path: request.blocked_path } : {}), ...(changed.length ? { changed } : {}), ...(cuts.more ? { missing: cuts.more } : {}), ...(more ? { always: more.words, keeps: more.keeps } : {}) }
+      ...(request.blocked_path ? { path: request.blocked_path } : {}), ...lands, ...(changed.length ? { changed } : {}), ...(cuts.more ? { missing: cuts.more } : {}), ...(more ? { always: more.words, keeps: more.keeps } : {}) }
     touch(r, i)
     state(r, 'waiting')
   }

@@ -96,7 +96,7 @@ test('each tool call is shown, and an edit waits for the answer', { timeout: 60_
   await me.say('change notes')
   const ask = await me.asks(), { folder } = me.page()
   assert.equal(ask.name, 'Edit')
-  assert.deepEqual([ask.ask.always, ask.ask.keeps.map(k => k.kept)], ['Allow all edits for now', ['session']])
+  assert.deepEqual([ask.ask.always, ask.ask.keeps.map(k => k.kept)], ['Allow all edits in this conversation', ['session']])
   assert.equal(me.page().state, 'waiting')
   assert.match(fs.readFileSync(path.join(folder, 'notes.txt'), 'utf8'), /two/)
   assert.deepEqual(await me.act('answer', { id: ask.id, behavior: 'allow' }), { ok: true })
@@ -115,6 +115,26 @@ function shown() {
   require('node:child_process').execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/own-session.ts'], { cwd: path.join(__dirname, '../..'), stdio: 'inherit' })
   return require(path.join(out, 'components/own-session.js'))
 }
+
+test('where a link takes a change is said before it is allowed', { timeout: 60_000, skip: real }, async () => {
+  const c = shown(), plain = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+  const me = await session('links')
+  await me.act('project'); await me.say('Hello'); await me.idle()
+  const { folder } = me.page(), away = fs.realpathSync(fs.mkdtempSync(path.join(home, 'away-')))
+  fs.writeFileSync(path.join(away, 'there.txt'), 'theirs')
+  fs.mkdirSync(path.join(folder, 'inner'))
+  for (const [to, name] of [[path.join(away, 'there.txt'), 'file'], [path.join(away, 'not yet.txt'), 'nothing'], [away, 'dir'], ['inner', 'near']]) fs.symlinkSync(to, path.join(folder, name))
+  const real_ = fs.realpathSync(folder)
+  for (const [name, lands, out] of [['file', path.join(away, 'there.txt'), true], ['nothing', path.join(away, 'not yet.txt'), true], ['dir/new/deep.txt', path.join(away, 'new/deep.txt'), true], ['near/a.txt', path.join(real_, 'inner/a.txt'), false], ['inner/a.txt'], ['notes.txt']]) {
+    await me.say('write nothing to ' + path.join(folder, name))
+    const ask = await me.asks(), html = plain(c.ownAskHTML(ask, me.page()))
+    assert.deepEqual([ask.ask.real, !!ask.ask.out], [lands, !!out], name)
+    if (lands) assert.ok(html.includes(`It reaches ${lands}${out ? ', outside the folder it works in' : ''} `), html)
+    else assert.doesNotMatch(html, /reaches/)
+    assert.match(html, /The file will be empty\./)
+    await me.act('answer', { id: ask.id, behavior: 'deny' }); await me.idle()
+  }
+})
 
 test('what is asked is what the answer allows, though a hook changed it since the call', { timeout: 60_000, skip: real }, async () => {
   const c = shown(), plain = html => html.replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ')
@@ -2384,7 +2404,8 @@ test('what Always allow would save, and for how long, in words', () => {
   const edits = { type: 'setMode', mode: 'acceptEdits', destination: 'session' }, rule = (toolName, ruleContent, destination = 'localSettings') => ({ type: 'addRules', behavior: 'allow', destination, rules: [{ toolName, ruleContent }] })
   assert.equal(always(undefined), undefined)
   assert.equal(always([{ ...edits, destination: undefined }]), undefined, 'not offered when it can’t say how long it lasts')
-  assert.deepEqual(always([edits]), { updates: [edits], words: 'Allow all edits for now', keeps: [{ words: 'Changes to files in its folder, and simple file commands such as mkdir and touch', kept: 'session' }] })
+  assert.deepEqual(always([edits]), { updates: [edits], words: 'Allow all edits in this conversation', keeps: [{ words: 'Changes to files in its folder, and simple file commands such as mkdir and touch', kept: 'session' }] })
+  assert.deepEqual(['localSettings', 'projectSettings', 'userSettings'].map(destination => always([{ ...edits, destination }]).words), ['Always allow all edits in this Ship’s folder', 'Always allow all edits, for everyone in this folder', 'Always allow all edits on this Mac'])
   const said = (x, asked) => { const { words, keeps } = always(x, asked); return [words, ...keeps.map(k => [k.words, k.code, k.rule, k.kept].join('|'))] }
   // The suggestions Claude Code 2.1.351 was seen to make.
   const npm = rule('Bash', 'npm test *')
