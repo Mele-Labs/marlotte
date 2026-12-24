@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process'), fs = require('node:fs'),
 const out = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'turn-work-test-'))
 after(() => fs.rmSync(out, { recursive: true, force: true }))
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/turn-work.ts'], { cwd: path.resolve(__dirname, '../..'), stdio: 'inherit' })
-const { groups, failures, spells, spellHTML } = require(path.join(out, 'components/turn-work.js')), { plainly, toolLine, ownItemHTML } = require(path.join(out, 'components/own-session.js'))
+const { groups, failures, spells, spellHTML, nowOf, saidOf, didHTML } = require(path.join(out, 'components/turn-work.js')), { briefly, plainly, toolLine, ownItemHTML } = require(path.join(out, 'components/own-session.js'))
 
 let n = 0
 const at = s => new Date(Date.parse('2026-12-20T10:00:00Z') + s * 1000).toISOString()
@@ -45,6 +45,15 @@ test('a command has plain words only where it can be nothing else', () => {
   assert.deepEqual(line('git commit -m x', bad), ['Committing', '', false], 'failed, it isn’t said to be done')
   assert.deepEqual(line('make x\nmake y'), ['Ran', 'make x', true])
   assert.deepEqual([toolLine(tool('Bash', { command: 'x'.repeat(700), description: 'Check the tiles' }), {})].map(l => [l.verb, l.subject, !!l.code]), [['', 'Check the tiles', false]])
+})
+
+test('a long command goes by its first part, and what is on now by words alone', () => {
+  const long = "node tools/measure.cjs --tiles 'x' " + '--check a/b.json '.repeat(40), page = { ...idle, folder: '/w' }
+  assert.equal(briefly(long), 'node tools/measure.cjs…'); assert.equal(briefly('make x | tail'), 'make x | tail')
+  assert.equal(briefly('y'.repeat(700)), 'y'.repeat(80) + '…'); assert.equal(briefly('cat a | ' + 'z'.repeat(90)), 'cat a…')
+  assert.equal(nowOf(ran(long, { running: true }), page), 'Running a command'); assert.equal(nowOf(ran('npm test', { running: true }), page), 'Running the tests')
+  assert.equal(nowOf(tool('Bash', { command: long, description: 'Measure the tiles' }, { running: true }), page), 'Measure the tiles')
+  assert.ok(didHTML([saidOf(ran(long), page)], 1).includes('--check a/b.json'), 'all of it when pointed at')
 })
 
 test('a stretch ends with his next message, or with the turn, and three things are what it takes', () => {

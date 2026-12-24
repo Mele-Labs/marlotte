@@ -381,6 +381,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         }
         check(`${name}: at work it is as tall at 3 actions as at 150`, heights.length === 6 && heights.every(h => Math.abs(h - heights[0]) < 1), heights)
         check(`${name}: what it does now, the last three, and how many`, await work.locator('[data-work-did] li').count() === 3 && /150 actions$/.test(await text(work)) && await work.locator('[data-live-now]').innerText() !== '', await text(work))
+        check(`${name}: what it does now is in words`, /^(Running a command|Running the tests|Reading|Check)/.test(await work.locator('[data-live-now]').innerText()) && !/--/.test(await work.locator('[data-live-now]').innerText()), await work.locator('[data-live-now]').innerText())
         check(`${name}: each is one line`, await single(work.locator('[data-live-now], [data-work-did] li')))
         check(`${name}: and nothing else of it is in the conversation`, await page.locator('[data-own-thread] > li').count() === 2, await page.locator('[data-own-thread] > li').count())
         check(`${name}: with its end in view`, await scroller.evaluate(x => x.scrollHeight - x.clientHeight - x.scrollTop) < 2)
@@ -392,7 +393,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         s.t.working = false; for (const k of ['on', 'began', 'heard']) delete s.run[k]; await s.show()
         const all = work.locator('[data-work-all]')
         check(`${name}: done, it is one line`, /^Worked for 12:04 · 150 actions$/.test(await text(all)), await text(all))
-        check(`${name}: with what still fails and what changed beside it, and not what was put right`, await work.locator('[data-work-failed] > li').count() === 1 && /Changed 6 files/.test(await text(work)) && !/Measure how long/.test(await text(work)), await text(work))
+        check(`${name}: with what still fails and what changed beside it, and not what was put right`, await work.locator('[data-work-failed] > li').count() === 1 && /Changed 3 files, 15 times/.test(await text(work)) && !/Measure how long/.test(await text(work)), await text(work))
         await s.shot(`long-${width}-${theme}-3-done`)
         await all.locator('summary').focus(); await page.keyboard.press('Enter')
         const lines = await work.locator('[data-work-groups] > li').evaluateAll(l => l.map(x => x.innerText.trim()))
@@ -406,7 +407,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         check(`${name}: all of the command is there`, (await failed.locator('pre').first().innerText()).length > 650)
         await failed.locator('[data-own-long] summary').click(); check(`${name}: and all it printed, one press further`, await failed.locator('[data-own-long] pre').isVisible() && await failed.locator('details[open]').count() >= 1)
         await failed.locator('[data-own-long] summary').click()
-        check(`${name}: nothing runs past the edge when it is open`, await fits(page))
+        check(`${name}: nothing runs past the edge when it is open`, await fits(page), await page.evaluate(() => [...document.querySelectorAll('[data-own-thread] *')].filter(x => x.checkVisibility() && x.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map(x => x.outerHTML.slice(0, 160))))
         await list.evaluate(x => { x.scrollTop = 0 }); await work.evaluate(x => x.scrollIntoView({ block: 'start' })); await s.shot(`long-${width}-${theme}-4-opened`)
         check(`${name}: no errors`, !s.errors.length, s.errors)
       } finally { await s.close() }

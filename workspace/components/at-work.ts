@@ -3,7 +3,7 @@
 // reported it says only how long that has been.
 import { escape as e, roleFace } from '../design/ui'
 import { activitySignal } from './crew-conversation'
-import { counted, didHTML, saidOf, wordsOf, type Said } from './turn-work'
+import { counted, didHTML, nowOf, saidOf, type Said } from './turn-work'
 import { failureWords, refused, type OwnItem, type OwnPage, type OwnTool } from './own-session'
 
 type You = Extract<OwnItem, { kind: 'you' }>
@@ -13,7 +13,6 @@ export type Work =
   | { now: 'starting' | 'next' | 'on' | 'asks' | 'stopping'; from: string; answers?: true; heard?: string; doing?: string; did: Said[]; count?: number; steps?: string[]; plan?: true; busy?: true }
   | { now: 'over'; how: 'done' | 'cut' | 'failed' | 'closed' | 'off'; took?: number; said?: string; again?: string }
 
-const words = (i: OwnTool, page: OwnPage) => wordsOf(saidOf(i, page))
 const PLANS = /^mcp__marlotte__(voyage_plan|page_make|page_save)$/
 const makes: Record<string, string> = { voyage_create: 'Starting the Voyage', voyage_plan: 'Writing the plan', quiz_ask: 'Writing questions for you', page_make: 'Writing the Page', page_save: 'Writing the Page' }
 
@@ -73,7 +72,7 @@ export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], wha
     if (said.some(you => its(you, done))) {
       const running = done.filter(i => i.running).at(-1), making = page.making
       const plans = making?.tool === 'mcp__marlotte__voyage_plan' || running?.name === 'mcp__marlotte__voyage_plan'
-      const doing = plans ? undefined : running ? words(running, page) : making?.tool ? makes[making.tool.replace('mcp__marlotte__', '')] : making?.thinking ? 'Thinking' : all.some(i => i.kind === 'role' && i.writing) ? 'Writing to you' : undefined
+      const doing = plans ? undefined : running ? nowOf(running, page) : making?.tool ? makes[making.tool.replace('mcp__marlotte__', '')] : making?.thinking ? 'Thinking' : all.some(i => i.kind === 'role' && i.writing) ? 'Writing to you' : undefined
       return { now: page.stopping ? 'stopping' : page.state === 'waiting' ? 'asks' : 'on', from: pressed(said, done) ?? page.began ?? page.since, heard: page.heard, ...(doing ? { doing } : {}),
         did: done.filter(i => !i.running && !refused(i)).slice(-3).map(i => saidOf(i, page)), count: done.length, ...(making?.steps?.length ? { steps: making.steps } : {}),
         ...(running && PLANS.test(running.name) || making?.tool && PLANS.test(making.tool) ? { plan: true } : {}) }

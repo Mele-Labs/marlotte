@@ -85,11 +85,13 @@ export function spells(all: readonly OwnItem[], page: Pick<OwnPage, 'state' | 'e
 // ---- As they are drawn ----
 const clock = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)), two = (n: number) => String(n).padStart(2, '0'); return s < 3600 ? `${Math.floor(s / 60)}:${two(s % 60)}` : `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` }
 // One thing it did, on one line however long it is. All of it is there when it is pointed at.
-export type Said = { icon: ReturnType<typeof toolLine>['icon']; verb: string; subject: string; code?: boolean; failed?: true }
-export const saidOf = (i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>): Said => ({ ...toolLine(i, page), ...(broke(i) ? { failed: true } : {}) })
+export type Said = { icon: ReturnType<typeof toolLine>['icon']; verb: string; subject: string; code?: boolean; failed?: true; all?: string }
+export const saidOf = (i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>): Said => ({ ...toolLine(i, page), ...(broke(i) ? { failed: true } : {}), ...(i.name === 'Bash' && str(i.input.command) ? { all: str(i.input.command) } : {}) })
+// What it is doing now is only ever said in words.
+export const nowOf = (i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>) => { const s = saidOf(i, page); return i.name === 'Bash' && s.code ? 'Running a command' : wordsOf(s) }
 export const wordsOf = (s: Said) => [s.verb, s.subject].filter(Boolean).join(' ')
 // Now, the last three things and how many in all. Three lines are kept for them, so nothing under it moves.
-export const didHTML = (did: readonly Said[], count: number) => count ? `<ul data-work-did aria-label="Done so far">${did.map(s => `<li>${icon(s.failed ? 'refused' : 'done')}<span title="${e(wordsOf(s))}">${lineHTML(s)}</span>${s.failed ? '<small>failed</small>' : ''}</li>`).join('')}</ul><p data-work-count>${actions(count)}</p>` : ''
+export const didHTML = (did: readonly Said[], count: number) => count ? `<ul data-work-did aria-label="Done so far">${did.map(s => `<li>${icon(s.failed ? 'refused' : 'done')}<span title="${e(s.code && s.all ? `${s.verb} ${s.all}` : wordsOf(s))}">${lineHTML(s)}</span>${s.failed ? '<small>failed</small>' : ''}</li>`).join('')}</ul><p data-work-count>${actions(count)}</p>` : ''
 
 export type Draw = { open(id: string): boolean; item(i: OwnTool): string }
 function listed(s: Spell, d: Draw): string {

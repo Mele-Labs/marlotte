@@ -195,11 +195,19 @@ function happened(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, name?: 
   return { icon: 'engine', verb: on ? 'Using' : 'Used', subject: mcp ? `${mcp[1].replace(/^claude_ai_/, '').replaceAll('_', ' ')} · ${mcp[2].replaceAll('_', ' ')}` : words(i.name).toLowerCase() }
 }
 
+// A long command by its first part: the program, and what it was given before the first option or quote.
+const SHORT = 80
+export function briefly(command: string): string {
+  const line = first(command)
+  if (line.length <= SHORT) return line
+  const words = line.split(/\s+/), to = words.findIndex((w, n) => n > 0 && /^['"-]|[|&;<>]/.test(w)), part = words.slice(0, to < 0 ? undefined : to).join(' ')
+  return (part.length <= SHORT ? part : part.slice(0, SHORT).trimEnd()) + '…'
+}
 // Left running, or failed, it isn't yet what the plain words say of one that is done.
 function commanded(i: OwnTool, on: boolean): { icon: Icon; verb: string; subject: string; code?: boolean } {
   const plain = plainly(str(i.input.command))
   if (plain && (on || !left(i))) return { icon: 'terminal', verb: plain[on || broke(i) && !plain[2] ? 0 : 1], subject: plain[2] ?? '' }
-  return { icon: 'terminal', verb: on ? 'Running' : left(i) ? 'Started' : 'Ran', subject: first(str(i.input.command)), code: true }
+  return { icon: 'terminal', verb: on ? 'Running' : left(i) ? 'Started' : 'Ran', subject: briefly(str(i.input.command)), code: true }
 }
 
 // A name from a program, as words: `file_path` and `filePath` are both file path.
