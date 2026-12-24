@@ -4,7 +4,7 @@ import { node, press } from './reports'
 
 type Build = { tag: string; label: string }
 // What went wrong, as the updater sorts it. `details` is its own text, for a closer look.
-export type Problem = { kind: string; details?: string | null; needed?: number; free?: number }
+export type Problem = { kind: string; details?: string | null; name?: string; needed?: number; free?: number }
 type Offer = Build & { builtAt: string; changes: string[] }
 // What was written that a way back leaves behind. `more` is something else that these counts don't cover.
 type Written = { pages: number; voyages: number; messages: number; reports: number; decisions: number; rules: number; more: boolean }
@@ -69,19 +69,27 @@ export function problemSays(p: Problem, v: Pick<UpdateView, 'build' | 'offer'>):
     case 'engineStopped': return 'Marlotte’s Engine didn’t start again. Nothing was changed. Restart Marlotte to go on.'
     case 'engineBusy': return 'Your data is still in use, so nothing was changed. Try again in a moment.'
   }
-  if (p.kind in LET_GO) return LET_GO[p.kind]![1]
+  if (p.kind in LET_GO) return LET_GO[p.kind]!
   // What happened isn't known, so nothing more is said of it.
   return `That didn’t work. You’re still on ${v.build.label}.`
 }
-// The window was closed on what it asked, which cancelled it (desktop/updates.cjs). The row says so too, until it is read.
-const LET_GO: Record<string, [string, string]> = {
-  notBroughtBack: ['Not brought back', 'You closed the window, so the data set aside wasn’t brought back. It’s still on this Mac.'],
-  notGoneBack: ['Didn’t go back', 'You closed the window, so Marlotte didn’t go back. Nothing was changed.'],
-  notPutBack: ['Not put back', 'You closed the window, so your data wasn’t put back. Nothing was changed.'],
+// The window was closed on what it asked, which cancelled it (desktop/updates.cjs). The row says that much, until it is read.
+// `name` is the data that was to be brought back.
+const CANCELLED = 'Cancelled, nothing changed'
+const LET_GO: Record<string, string> = {
+  notBroughtBack: 'You closed the window, so the data set aside wasn’t brought back. It’s still on this Mac.',
+  notGoneBack: 'You closed the window, so Marlotte didn’t go back. Nothing was changed.',
+  notPutBack: 'You closed the window, so your data wasn’t put back. Nothing was changed.',
 }
+const letGo = (v: UpdateView) => !!v.problem && v.problem.kind in LET_GO
+// What to press when no build is ready: what was let go, or a look for one.
+const next = ({ problem, previous, returns }: UpdateView): { text: string; verb: 'check' | 'count' | 'countKept'; argument?: string } =>
+  problem?.kind === 'notBroughtBack' && problem.name ? { text: 'Bring back the data set aside', verb: 'countKept', argument: problem.name }
+    : problem?.kind === 'notGoneBack' && previous ? { text: `Go back to ${previous.label}`, verb: 'count' }
+      : problem?.kind === 'notPutBack' && returns ? { text: 'Put it back', verb: 'count' } : { text: 'Check again', verb: 'check' }
 // What closing the popover puts away. The counting stopped the Engine: closed without a yes, it starts again. Waiting goes on,
 // and the popover opens when there is a question. What was let go has been read by then, and isn't said again.
-const lapses = (v: UpdateView) => v.state === 'counting' || (!!v.leaving && v.state !== 'closing' && v.state !== 'waiting') || (v.state === 'idle' && (v.problem?.kind ?? '') in LET_GO)
+const lapses = (v: UpdateView) => v.state === 'counting' || (!!v.leaving && v.state !== 'closing' && v.state !== 'waiting') || (v.state === 'idle' && letGo(v))
 // Something to look at again. Nothing went wrong.
 const calms = (p: Problem) => p.kind === 'writtenSince' || p.kind in LET_GO
 
@@ -94,9 +102,9 @@ export function strip(v: UpdateView): { mark: Icon; words: string; tone?: 'ready
   if (v.state === 'closing') return { mark: 'running', words: 'Restarting' }
   if (v.state === 'counting') return { mark: 'running', words: 'Checking your data' }
   if (v.leaving) return { mark: 'held', words: 'Waiting for your answer' }
-  if (v.problem && v.problem.kind in LET_GO) return { mark: 'held', words: LET_GO[v.problem.kind]![0] }
+  if (letGo(v)) return { mark: 'held', words: CANCELLED }
   if (v.recovery) return { mark: 'reset', words: `Back on ${v.recovery.label}`, tone: 'trouble' }
-  if (v.problem && !calms(v.problem)) return { mark: 'refused', words: 'Update problem', tone: 'trouble' }
+  if (v.problem) return { mark: 'refused', words: 'Update problem', tone: 'trouble' }
   // Before a newer build, which comes most days, until it is back.
   if (canTake(v)) return { mark: 'held', words: 'Data set aside' }
   if (v.offer) return { mark: 'update', words: `${v.offer.label} ready`, tone: 'ready' }
@@ -190,12 +198,12 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
     }
     if (v.offer) {
       const { offer } = v, rest = offer.changes.length - FEW
-      return [h(`${offer.label} is ready`), node('small', `You have ${v.build.label}`), ...failed,
-        ...(offer.changes.length ? [bullets(offer.changes.slice(0, FEW))] : []), ...(rest > 0 ? [node('small', `${many(rest, 'more change')} in Build history`)] : []),
+      return [h(`${offer.label} is ready`), node('small', `You have ${v.build.label}`), ...(letGo(v) ? [] : failed),
+        ...(offer.changes.length ? [bullets(offer.changes.slice(0, FEW))] : []), ...(rest > 0 ? [node('small', `${many(rest, 'more change')} in Build history`)] : []), ...(letGo(v) ? failed : []),
         row(does(RESTART, () => void act('update', offer.tag), 'primary', true)), ...more(v)]
     }
     return [h(v.finished ? `Updated to ${v.finished.label}` : v.build.label), ...(failed.length ? failed : v.finished ? [] : [p('This is the newest build.')]),
-      row(does('Check again', () => void act('check'), 'primary')), ...more(v)]
+      row(does(next(v).text, () => void act(next(v).verb, next(v).argument), 'primary')), ...more(v, !letGo(v) || v.problem?.kind === 'notBroughtBack', v.problem?.kind !== 'notBroughtBack')]
   }
   // A yes to exactly what was counted. Anything written since asks again with the new counts.
   function asking(v: UpdateView, { written, state, copied, kept, resends }: NonNullable<UpdateView['leaving']>, h: (t: string) => HTMLElement, p: (t: string) => HTMLElement, failed: HTMLElement[]): HTMLElement[] {
@@ -218,10 +226,10 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
     el.append(node('summary', 'Details'), node('small', text))
     return el
   }
-  function more(v: UpdateView, back = true): HTMLElement[] {
+  function more(v: UpdateView, back = true, aside = true): HTMLElement[] {
     const el = node('footer')
     // Said after the notice about it was put away, for as long as it is so.
-    if (!v.recovery && canTake(v)) el.append(does('Bring back the data set aside', () => void act('countKept', v.aside), 'aside'))
+    if (aside && !v.recovery && canTake(v)) el.append(does('Bring back the data set aside', () => void act('countKept', v.aside), 'aside'))
     if (back && v.previous) el.append(does(`Go back to ${v.previous.label}`, () => void act('count'), 'back'))
     el.append(does(v.kept.length ? 'Build history and data set aside' : 'Build history', () => { box.hidePopover(); void open() }, 'history'))
     return [el]

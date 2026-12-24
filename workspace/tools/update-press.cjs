@@ -73,21 +73,45 @@ const SAYS = {
   engineBusy: /Your data is still in use, so nothing was changed\. Try again in a moment\./, engineStopped: /Engine didn’t start again\. Nothing was changed\. Restart Marlotte to go on\./,
   unknown: /That didn’t work\. You’re still on Build 1531\./,
 }
-// The window was closed on the question, which let go of it. It is said until it was read.
+// The window was closed on the question, which let go of it. The row says so until it was read, and what to press is that again.
 async function letGo(browser, width) {
   const { page, context } = await open(browser, { width, height: 900, updates: calm })
-  const box = page.locator('[data-updates-pop]'), foot = page.locator('nav [data-updates]'), say = view => page.evaluate(v => window.__press.updates.say(v), view)
+  const box = page.locator('[data-updates-pop]'), foot = page.locator('nav [data-updates]'), say = view => page.evaluate(v => window.__press.updates.say(v), view), row = 'Cancelled, nothing changed'
+  const words = async () => (await box.innerText()).replace(/\s+/g, ' ').trim(), acts = () => page.evaluate(() => JSON.stringify(window.__press.updates.acts.splice(0))), answer = view => page.evaluate(v => window.__press.updates.answer(v), view)
+  const is = (name, ok, seen) => check(`${width} ${name}`, ok, seen), kept = [{ name: 'k2', at: '2026-12-23T19:00:00Z', back: true }]
   if (width < 600) { await page.locator('[data-rail-toggle]').click(); await page.waitForTimeout(300) }
-  for (const [kind, row, words] of [['notBroughtBack', 'Not brought back', /You closed the window, so the data set aside wasn’t brought back\./], ['notGoneBack', 'Didn’t go back', /so Marlotte didn’t go back\. Nothing was changed\./], ['notPutBack', 'Not put back', /so your data wasn’t put back\. Nothing was changed\./]]) {
-    await say({ problem: { kind, details: null } }); await page.waitForTimeout(40)
-    check(`${width} ${kind}: the row says so, not as a failure`, (await foot.innerText()).trim() === row && !await foot.getAttribute('data-tone') && !await box.isVisible(), await foot.innerText())
+  for (const [kind, view, says, press, act] of [
+    ['notBroughtBack', { aside: 'k2', kept }, /You closed the window, so the data set aside wasn’t brought back\. It’s still on this Mac\./, 'Bring back the data set aside', '[["countKept","k2"]]'],
+    ['notGoneBack', { aside: null, kept: [] }, /You closed the window, so Marlotte didn’t go back\. Nothing was changed\./, 'Go back to Build 1528', '[["count"]]'],
+    ['notPutBack', { previous: null, returns: true }, /You closed the window, so your data wasn’t put back\. Nothing was changed\./, 'Put it back', '[["count"]]']]) {
+    const problem = { kind, details: null, ...(kind === 'notBroughtBack' ? { name: 'k2' } : {}) }
+    await say({ ...view, problem }); await page.waitForTimeout(40)
+    is(kind + ': the row says so, not as a failure', (await foot.innerText()).trim() === row && !await foot.getAttribute('data-tone') && !await box.isVisible(), await foot.innerText())
     await foot.click()
-    check(`${width} ${kind}: and why, with nothing in red`, words.test(await box.innerText()) && !await box.locator('.failed').count(), await box.innerText())
+    is(kind + ': and why, with nothing in red', says.test(await words()) && !await box.locator('[data-failed]').count(), await words())
+    is(kind + ': what to press is that again, once', await box.getByRole('button', { name: press, exact: true }).count() === 1 && !/Check again/.test(await words()), await words())
     if (shots) await page.waitForTimeout(400), await page.screenshot({ path: path.join(shots, `${kind}-${width}.png`) })
     await page.keyboard.press('Escape'); await page.waitForTimeout(40)
-    check(`${width} ${kind}: read, it is let go`, await page.evaluate(() => JSON.stringify(window.__press.updates.acts.splice(0))) === '[["cancel"]]')
-    await page.evaluate(() => window.__press.updates.answer({ problem: null })); await page.waitForTimeout(40)
-    check(`${width} ${kind}: and the row is as it was`, (await foot.innerText()).trim() === 'Build 1531', await foot.innerText())
+    is(kind + ': read, it is let go', await acts() === '[["cancel"]]')
+    await answer({ problem: null }); await say({ problem }); await page.waitForTimeout(40)
+    await foot.click(); await box.getByRole('button', { name: press, exact: true }).click()
+    is(kind + ': pressed, it asks again', await acts() === act)
+    await answer({ problem: null }); await page.keyboard.press('Escape'); await page.waitForTimeout(40)
+  }
+  await say({ ...ready, previous: calm.previous, returns: false, problem: { kind: 'notGoneBack', details: null } }); await foot.click(); await page.waitForTimeout(40)
+  const at = await box.evaluate(el => ['h2', 'ul', '[role=alert]', '[data-does=primary]'].map(q => Math.round(el.querySelector(q).getBoundingClientRect().top)))
+  is('with a build ready, it stands below what is new', at.every((y, i) => !i || y > at[i - 1]), at)
+  if (shots) await page.waitForTimeout(400), await page.screenshot({ path: path.join(shots, `letgo-ready-${width}.png`) })
+  await page.keyboard.press('Escape'); await page.waitForTimeout(40); await acts(); await answer({ problem: { kind: 'writtenSince', details: null } })
+  is('what the updater said itself is not called cancelled', (await foot.innerText()).trim() === 'Update problem', await foot.innerText())
+  if (width > 600) {
+    await say({ problem: { kind: 'notGoneBack', details: null } })
+    const edge = page.locator('[data-rail-edge]'), at = await edge.boundingBox()
+    await page.mouse.move(at.x + at.width / 2, 400); await page.mouse.down(); await page.mouse.move(20, 400, { steps: 4 }); await page.waitForTimeout(100)
+    const [over, cut, wide] = await foot.evaluate(el => { const s = el.querySelector('span'); return [Math.max(s.scrollWidth - s.clientWidth, s.scrollHeight - s.clientHeight, s.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom), getComputedStyle(s).textOverflow, Math.round(el.closest('nav').getBoundingClientRect().width)] })
+    is('the row’s words fit the sidebar at its narrowest', over <= 0 && cut !== 'ellipsis' && Math.abs(wide - Number(await edge.getAttribute('aria-valuemin'))) <= 1, [over, cut, wide])
+    if (shots) await page.screenshot({ path: path.join(shots, 'letgo-narrow.png') })
+    await page.mouse.up()
   }
   await context.close()
 }

@@ -3430,7 +3430,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development nav [data-updates]:hover { background:var(--elevated); color:var(--ink); }
 .development nav [data-updates]:focus-visible { outline-offset:calc(-1 * var(--pref-ring)); }
 .development nav [data-updates] svg { justify-self:center; }
-.development nav [data-updates] span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.development nav [data-updates] span { white-space:normal; overflow-wrap:anywhere; }
 .development nav [data-updates] small { color:inherit; font-variant-numeric:tabular-nums; }
 .development nav [data-updates][data-tone=ready] :is(svg,span) { color:var(--primary); }
 .development nav [data-updates][data-tone=trouble] :is(svg,span) { color:var(--attention); }

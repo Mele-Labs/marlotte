@@ -446,12 +446,12 @@ async function start(root) {
   function reveal(win) { if (win && !silent) { win.show(); app.focus({ steal: true }) } }
   let up
   const unkept = async (list) => (await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))).filter(Boolean)
-  const update = mine && require('./updates.cjs').serve({ installed: mine, say: note, handle, broadcast, front: () => app.isActive(),
+  const update = mine && require('./updates.cjs').serve({ installed: mine, say: note, handle, broadcast, front: () => app.isActive(), away: () => ![...views].some((v) => BrowserWindow.fromWebContents(v)?.isVisible()),
     held: async () => ({ crew: (crewHost?.busy() ?? []).map((role) => role.name), words: (await unkept([...views])).length > 0 }), quit: () => closing.close([...views], true, true), relaunch: () => app.relaunch() })
   // Nothing writes any more: the Engine stops, the last copy is made, and an update that waits goes on.
   const end = mine && (async () => { await mine.stop(); await update.go() })
   const closing = require('./closing.cjs').closer({
-    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, attention, voyage, work, chat, why, reveal, end,
+    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, attention, voyage, work, chat, why, note, reveal, end,
   })
   // Words that can't be kept stop a quit. Only the owner, asked here, can leave them behind.
   async function close(list, quit) {
@@ -470,7 +470,7 @@ async function start(root) {
     app.exit(0)
   }
   // Asked to stop from outside: the same quit, but it never asks and never forces.
-  process.on('SIGTERM', () => small?.over === false ? app.quit() : void closing.close([...views], true))
+  process.on('SIGTERM', () => small?.over === false ? app.quit() : void closing.outside())
   // scripts/try-marlotte says that the folder a disposable build saves in is gone.
   if (pkg.base) process.on('SIGUSR2', () => { for (const v of views) v.send('menu', 'lost') })
   // Pages drafts rely on one window: see ONE WINDOW ONLY in pages-main.cjs before raising this.
@@ -520,11 +520,11 @@ async function start(root) {
     v.on('context-menu', (_, params) => editing(win, v, params, crewHost?.reports))
     win.on('close', (e) => {
       e.preventDefault()
-      if (views.size === 1 && attention?.hide(win)) return void update?.hidden()
+      if (views.size === 1 && attention?.hide(win)) return void update?.window()
       void close([v], false)
     })
     v.on('destroyed', () => views.delete(v))
-    if (update) win.on('show', () => void update.shown())
+    if (update) for (const moved of ['show', 'hide']) win.on(moved, () => void update.window())
     win.loadURL(url)
     return win
   }

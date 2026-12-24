@@ -7,7 +7,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { closer } = require('../closing.cjs')
 
-function app({ windows = ['a'], busy = [], ready = () => true, voyage, told, reveal } = {}) {
+function app({ windows = ['a'], busy = [], ready = () => true, voyage, told, reveal, notes } = {}) {
   const log = []
   const views = new Set()
   const crew = {
@@ -32,7 +32,7 @@ function app({ windows = ['a'], busy = [], ready = () => true, voyage, told, rev
     return v
   })
   const a = { exit: (code) => log.push(`exit ${code}`) }
-  const c = closer({ app: a, views, windowOf: (v) => views.has(v) ? v.window : null, crew, attention: told && { close: () => log.push('attention.close') }, voyage: voyage?.(log), chat: { close: async () => log.push('chat.close') }, reveal: reveal && (() => log.push('reveal')) })
+  const c = closer({ app: a, views, windowOf: (v) => views.has(v) ? v.window : null, crew, attention: told && { close: () => log.push('attention.close') }, voyage: voyage?.(log), chat: { close: async () => log.push('chat.close') }, reveal: reveal && (() => log.push('reveal')), note: (line) => notes?.push(line) })
   return { c, log, views, crew, made }
 }
 
@@ -91,6 +91,20 @@ test('an update closing by itself asks nothing and brings nothing forward when a
   starts = false
   late.crew.roles = []
   assert.equal(await late.c.close([...late.made], true, true), true)
+})
+
+test('asked to stop from outside with the crew at work, it stays open without asking and the log says why', async () => {
+  const notes = [], { c, log, made, crew } = app({ busy: ['engineer'], reveal: true, notes })
+  await c.outside()
+  assert.deepEqual([log, made[0].menu], [[], []])
+  assert.deepEqual(notes, ['Asked to quit from outside, and stayed open while the crew is at work: engineer'])
+  crew.roles = []
+  await c.outside()
+  assert.equal(log.at(-1), 'exit 0')
+  assert.equal(notes.length, 1)
+  const words = app({ ready: () => false, notes })
+  await words.c.outside()
+  assert.match(notes[1], /could not save/)
 })
 
 test('closing the last window with the crew busy asks too', async () => {

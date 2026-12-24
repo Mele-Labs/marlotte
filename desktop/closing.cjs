@@ -12,7 +12,7 @@
 // `attention` takes down what the Mac was told, before the crew stops, as app.exit gives nothing a chance to later.
 // `reveal` brings a window forward to ask in: one closed to the Dock can't be seen (attention.cjs).
 // An update that waited closes by itself (`quiet`), so it asks nothing and brings nothing forward: it waits again.
-function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why, reveal, end }) {
+function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why, note, reveal, end }) {
   let closing = false
   let asked = []
   let confirmed = false
@@ -74,6 +74,12 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
       for (const v of views) v.send('menu', 'resume')
     }
   }
+  // Asked to stop from outside: the same quit, but it never asks and never forces. The log says why Marlotte stayed open.
+  async function outside() {
+    if (closing || await close([...views], true, true)) return
+    const names = busy().map((x) => x.name)
+    note?.(names.length ? `Asked to quit from outside, and stayed open while the crew is at work: ${names.join(', ')}` : 'Asked to quit from outside, and stayed open: a window has something it could not save')
+  }
   // "Stop crew and quit", pressed in the sheet: false when it didn't quit.
   function confirm() {
     if (closing) return false
@@ -89,6 +95,7 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
     shown,
     close,
     confirm,
+    outside,
     get closing() {
       return closing
     },

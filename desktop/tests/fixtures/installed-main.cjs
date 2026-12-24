@@ -29,13 +29,20 @@ const steps = {
     for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 })
   },
   async shot(file) { fs.writeFileSync(file, (await win.webContents.capturePage()).toPNG()) },
-  state: () => ({ pid: process.pid, build: JSON.parse(fs.readFileSync(path.join(process.resourcesPath, 'build.json'))).build, name: app.name, app: path.dirname(path.dirname(process.resourcesPath)), visible: win.isVisible(), focused: win.isFocused(), data: app.getPath('userData'), asked }),
+  state: () => ({ pid: process.pid, build: JSON.parse(fs.readFileSync(path.join(process.resourcesPath, 'build.json'))).build, name: app.name, app: path.dirname(path.dirname(process.resourcesPath)), visible: win.really(), focused: win.isFocused(), data: app.getPath('userData'), asked }),
   answer(n) { answer = n },
   folder(dir) { folder = dir },
   quit() { setImmediate(() => app.quit()) },
 }
 app.on('browser-window-created', (_, made) => {
-  made.show = made.focus = () => {}
+  // Never on the screen. The app is told what it would see: a window that is up until it is hidden.
+  let up = false
+  const really = made.isVisible.bind(made)
+  made.really = really
+  made.focus = () => {}
+  made.show = made.showInactive = () => { up = true; made.emit('show') }
+  made.hide = () => { up = false; made.emit('hide') }
+  made.isVisible = () => up
   // The one that says that Marlotte is opening. A window has its title only after this event.
   const small = () => made.getTitle() === 'Opening Marlotte'
   // The one that says an update is put back. What it says is kept, and what can be pressed then, and Quit is tried.

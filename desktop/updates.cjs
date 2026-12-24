@@ -10,9 +10,11 @@
 // that is working: the count waits for them, as an update does.
 //
 // Closing the last window only hides it, and Marlotte can stay for days. So a build that is handed over meanwhile is looked
-// for quietly, only when the folder of offers has changed: that reads this Mac alone, and nothing runs until then. And a
-// hidden window can't ask, so closing it lets go of a count, of its question, and of a yes that would wait with the Engine
-// stopped. The window says so when it is back.
+// for quietly, only when the folder of offers has changed: that reads this Mac alone, and nothing runs until then.
+//
+// THE RULE for the Engine, held in one place (`hold`) at every change of state and of the window: while no window can be
+// seen, the Engine is stopped only as long as a program is replacing files. A count, its question, a yes that waits and one
+// that failed are none of that. They are let go, the Engine starts again, and the window says so when it is back.
 //
 // What went wrong is `{ kind, details }`. The window has a sentence of its own for each kind that the updater names
 // (UpdateError::kind), and `details` is never one of them.
@@ -20,6 +22,7 @@ const fs = require('node:fs'), path = require('node:path')
 const { spawn } = require('node:child_process')
 
 const NEXT = 1000 // between looks at whether the crew has finished
+const REPLACES = ['downloading', 'preparing', 'closing'] // while a program is replacing files, or about to
 const OFFERED = 60_000 // between looks at whether the folder of offers has changed
 
 const trouble = ({ kind, error, needed, free }) => ({ kind: kind ?? 'unknown', details: error, ...(kind === 'noRoom' ? { needed, free } : {}) })
@@ -68,13 +71,13 @@ const putBack = ({ updater, data }, agreed, say, relaunch) => async () => {
   relaunch()
 }
 
-function updates({ installed, held, quit, relaunch, changed, say, front = () => true, spawn: start = spawn }) {
+function updates({ installed, held, quit, relaunch, changed, say, front = () => true, away = () => false, spawn: start = spawn }) {
   const { data, program, launch } = installed
-  let state = 'idle', status, problem = null, progress = null, waits = null, leaving = null, halted = false, child, ready, after, timer, counting, dropped, wake, looks = 0, handed, about, away = false
+  let state = 'idle', status, problem = null, progress = null, waits = null, leaving = null, halted = false, child, ready, after, timer, counting, dropped, wake, looks = 0, handed, about, letting
 
   const view = () => shows(status, { state, problem, progress, waits, leaving, counts: !!counting, finished: launch.launch === 'pending' })
   const tell = () => { if (status) changed(view()) }
-  const set = (next, more = {}) => { state = next; ({ progress = null, held: waits = null } = more); tell() }
+  const set = (next, more = {}) => { state = next; ({ progress = null, held: waits = null } = more); tell(); hold() }
   async function look(quiet) {
     const mine = ++looks, at = offers(data), found = await installed.updater(['status', ...data])
     // A press meanwhile, or a later look, has the say.
@@ -88,12 +91,18 @@ function updates({ installed, held, quit, relaunch, changed, say, front = () => 
     await look(true).catch(error => say('It could not look for a newer build: ' + error.message))
     if (JSON.stringify(status) !== was) tell()
   }
+  function hold() {
+    if (!letting && (halted || counting) && !REPLACES.includes(state) && away()) letting = letGo().finally(() => { letting = undefined })
+    return letting
+  }
   async function letGo() {
-    say('The window was closed, so what it asked was cancelled')
+    say('No window is open to ask in, so it was cancelled')
+    // The updater's own reason, where it has one.
+    const why = problem ?? { kind: about.kind, details: null, name: about.name }
     await own.act('cancel').catch(() => {})
     // Otherwise the Engine didn't start again, and that is said instead.
     if (halted) return
-    problem = { kind: about, details: null }
+    problem = why
     tell()
   }
   const busy = () => { if (state !== 'idle') throw Error('Marlotte is already working on an update') }
@@ -127,17 +136,15 @@ function updates({ installed, held, quit, relaunch, changed, say, front = () => 
       hear(child, said => {
         if (said.bytes !== undefined) set(said.bytes < said.total ? 'downloading' : 'preparing', { progress: said.bytes < said.total ? { bytes: said.bytes, total: said.total } : null })
         if (said.ready) { ready = true; done(); void leave() }
-      }, failed => {
+      }, (failed = { error: 'It ended without a word', kind: 'unknown' }) => {
         if (child !== mine) return done()
         child = undefined
         ready = false
         clearTimeout(timer)
-        if (failed) {
-          say('An update did not go on: ' + failed.error)
-          problem = trouble(failed)
-          // Something was written since the count. It is shown anew, to answer again.
-          if (failed.state && leaving) leaving = { ...leaving, written: failed.written, state: failed.state, copied: failed.copied ?? null }
-        }
+        say('An update did not go on: ' + failed.error)
+        problem = trouble(failed)
+        // Something was written since the count. It is shown anew, to answer again.
+        if (failed.state && leaving) leaving = { ...leaving, written: failed.written, state: failed.state, copied: failed.copied ?? null }
         set('idle')
         done()
       })
@@ -151,20 +158,21 @@ function updates({ installed, held, quit, relaunch, changed, say, front = () => 
     const now = await held()
     if (!ready) return
     if (now.crew.length || now.words) {
-      if (away && halted) return void letGo()
       if (state !== 'waiting' || JSON.stringify(now) !== JSON.stringify(waits)) set('waiting', { held: now })
       timer = setTimeout(() => void leave(), NEXT)
       return
     }
     set('closing')
     // It did not close, so something came up at the last moment. The updater still waits for `go`.
-    if (!await quit() && ready) timer = setTimeout(() => void leave(), NEXT)
+    if (await quit() || !ready) return
+    set('waiting', { held: await held() })
+    timer = setTimeout(() => void leave(), NEXT)
   }
 
   function count(name) {
     busy()
     dropped = false
-    about = name ? 'notBroughtBack' : status.previous ? 'notGoneBack' : 'notPutBack'
+    about = { kind: name ? 'notBroughtBack' : status.previous ? 'notGoneBack' : 'notPutBack', name }
     return counting = counted(name).finally(() => { counting = undefined })
   }
   async function counted(name) {
@@ -240,13 +248,8 @@ function updates({ installed, held, quit, relaunch, changed, say, front = () => 
       }
       return view()
     },
-    /** The last window went out of sight, or one is back. */
-    async hidden() {
-      away = true
-      if (counting || (leaving && state === 'idle') || (halted && state === 'waiting')) await letGo()
-    },
-    shown() { away = false; return glance() },
-    glance,
+    /** A window came up or went out of sight, or a while has passed. */
+    async window() { await hold(); await glance() },
     /** The app's last act. The updater takes over once this process is gone. */
     go() {
       if (!ready) return Promise.resolve()
@@ -262,7 +265,7 @@ function serve({ handle, broadcast, ...app }) {
   const own = updates({ ...app, changed: view => broadcast('updates-changed', view) })
   handle('updates-read', () => own.read())
   handle('updates-act', (_, verb, argument) => own.act(verb, argument))
-  setInterval(() => void own.glance(), OFFERED).unref()
+  setInterval(() => void own.window(), OFFERED).unref()
   return own
 }
 

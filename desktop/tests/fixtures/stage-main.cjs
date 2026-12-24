@@ -34,7 +34,7 @@ if (quits) setTimeout(() => { said({ quits: true }); app.quit() }, Number(quits[
 app.on('browser-window-created', (_, win) => {
   let up = false
   win.isVisible = () => up
-  win.show = () => { up = true; said({ shown: true }) }
+  win.show = win.showInactive = () => { up = true; said({ shown: true }) }
   if (!front) setTimeout(() => { said({ front: true }); front = true; app.emit('did-become-active') }, 1000)
   const look = setInterval(async () => {
     const now = await win.webContents.executeJavaScript(`({ message: document.querySelector('h1').textContent, text: document.querySelector('#why').textContent, more: document.querySelector('pre').textContent, asks: !document.querySelector('.first').hidden && !document.querySelector('nav').hidden, again: document.querySelector('.first').textContent })`).catch(() => {})
