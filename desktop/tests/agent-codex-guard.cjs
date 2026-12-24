@@ -238,10 +238,10 @@ test('what is asked when no turn runs, or for one that has ended, gets no card',
 
 // ---- A project's own programs ----
 // Opens in a folder whose project has these servers.
-async function open(servers, { folder = here, more = [], ...options } = {}) {
+async function open(servers, { folder = here, more = [], own = {}, ...options } = {}) {
   const sent = [], notes = [], layer = mcp_servers => ({ name: { type: 'project', dotCodexFolder: folder + '/.codex' }, version: '1', config: { mcp_servers }, disabledReason: 'x' })
   let it
-  const does = { initialize: { userAgent: 'x/0.174.0' }, 'account/read': { account: { type: 'chatgpt', planType: 'pro' } }, 'config/read': { config: { ...config, mcp_servers: { own: { command: 'mine' } } }, origins: {}, layers: [servers, ...more].map(layer) }, 'model/list': { data: [] }, 'thread/start': { modelProvider: 'openai', thread: { id: 'T' }, cwd: folder, model: 'm' }, 'account/rateLimits/read': limits(1, false) }
+  const does = { initialize: { userAgent: 'x/0.174.0' }, 'account/read': { account: { type: 'chatgpt', planType: 'pro' } }, 'config/read': { config: { ...config, ...own, mcp_servers: { own: { command: 'mine' } } }, origins: {}, layers: [servers, ...more].map(layer) }, 'model/list': { data: [] }, 'thread/start': { modelProvider: 'openai', thread: { id: 'T' }, cwd: folder, model: 'm' }, 'account/rateLimits/read': limits(1, false) }
   it = connect({ folder, launched, instructions: 'ROLE', wait: 2000, on: e => notes.push(e.said), ...options, write(text) { const { id, method, params } = JSON.parse(text); sent.push({ method, params }); if (id !== undefined) setImmediate(() => it.line(JSON.stringify({ id, result: does[method] }))) } })
   const out = await it.open(), started = sent.find(r => r.method === 'thread/start')?.params
   return { ...out, notes, started, given: started?.config.mcp_servers }
@@ -291,10 +291,17 @@ test('the project’s own rules are told, from its top down, and never from outs
   fs.mkdirSync(sub, { recursive: true }); fs.mkdirSync(path.join(project, '.git'))
   write(path.dirname(project), 'AGENTS.md')('ABOVE'); write(project, 'AGENTS.md')('TOP'); write(sub, 'AGENTS.md')('PASSED-OVER'); write(sub, 'AGENTS.override.md')('DEEP')
   write(outside, 'key')('SECRET'); fs.symlinkSync(path.join(outside, 'key'), path.join(project, 'sub/AGENTS.md'))
-  const told = (await open({}, { folder: sub })).started.developerInstructions
+  const first = await open({}, { folder: sub }), told = first.started.developerInstructions
+  assert.deepEqual(first.notes, ['was given this project’s own rules: AGENTS.md, sub/deep/AGENTS.override.md.'])
   assert.match(told, /^ROLE\n\n.*TOP.*DEEP$/s)
   assert.doesNotMatch(told, /ABOVE|SECRET|PASSED-OVER/)
   assert.equal((await open({}, { folder: outside })).started.developerInstructions, 'ROLE')
-  write(project, 'AGENTS.md')('x'.repeat(40_000))
-  assert.ok((await open({}, { folder: sub })).started.developerInstructions.length < 33_500)
+  // 32 KiB, counted in bytes and from the top, or what the person's own settings say.
+  write(project, 'AGENTS.md')('é'.repeat(20_000))
+  const long = await open({}, { folder: sub })
+  assert.equal(long.started.developerInstructions.match(/é/g).length, 16_384)
+  assert.doesNotMatch(long.started.developerInstructions, /DEEP|\uFFFD/)
+  assert.deepEqual(long.notes, ['was given this project’s own rules: AGENTS.md. They were too long, so the end was left out.'])
+  assert.equal((await open({}, { folder: sub, own: { project_doc_max_bytes: 101 } })).started.developerInstructions.match(/é/g).length, 50)
+  assert.equal((await open({}, { folder: sub, own: { project_doc_max_bytes: 0 } })).started.developerInstructions, 'ROLE')
 })

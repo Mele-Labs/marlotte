@@ -69,8 +69,10 @@ class Conversation {
     const { all, unread } = programs(settings, this.project, folder), unasked = all.filter(p => typeof this.allowed[p.id] !== 'boolean')
     if (unasked.length) return { refused: 'asks-first', programs: unasked.map(({ server, ...p }) => p) }
     for (const name of unread) this.on({ kind: 'note', said: `didn’t start “${name}”, which this project names, as Marlotte can’t show what it would do.` })
+    const rules = guidance(folder, settings.config.project_doc_max_bytes)
+    if (rules) this.on({ kind: 'note', said: `was given this project’s own rules: ${rules.files.join(', ')}.${rules.cut ? ' They were too long, so the end was left out.' : ''}` })
     this.models = (await call('model/list')).data.filter(m => !m.hidden)
-    const told = [this.instructions, guidance(folder), await this.ours.instructions()].filter(Boolean).join('\n\n')
+    const told = [this.instructions, rules?.text, await this.ours.instructions()].filter(Boolean).join('\n\n')
     const how = { cwd: folder, config: { mcp_servers: Object.fromEntries(all.filter(p => this.allowed[p.id]).map(p => [p.name, p.server])) } }
     // It isn't told its permissions here. Started with one that may write, Codex marks the project as trusted in the
     // person's own settings.

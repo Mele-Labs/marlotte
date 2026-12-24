@@ -95,18 +95,24 @@ A fifth mode, "Work anywhere", was built and is **out**. Its security review got
 - Before a session begins, Codex has to give back exactly the limits it was given, with nothing in force from a project. Otherwise it isn't started, and a sentence says so. The two permissions also have new names at each start.
 - **The project's own programs** are still listed by Codex. The host asks the person about each, once in each project, with its name, its command or address, where it runs, what it is given and which of the person's secrets go to it, by name. One they allow is given to Codex for that session as it was shown. Nothing else starts (run). One that can't be put in words doesn't start, and the person gets a line about it.
 - A yes covers the project's files that the command names, as they are then. When one changes it is asked again. What those files load isn't looked at, and the card has to say so.
-- **The project's rules** in `AGENTS.md` aren't read by Codex then (run), so Marlotte reads and passes them on.
-- A project's model, hooks and command rules for Codex aren't used in Marlotte. A hook the person approved in Codex doesn't run here.
+- **The project's rules** in `AGENTS.md` aren't read by Codex then (run), so Marlotte reads and passes them on, with Codex's own limit: 32 KiB, or what the person's settings say. A line in the session names the files that were read, and says when the end was left out.
+- **What this costs.** In Marlotte, Codex doesn't use a project's own Codex model, hooks or command rules, even ones the person approved. That sentence stands where Codex is chosen for a crew member (`about.without`, shown from slice 6).
 
 Every session is also started read-only, and the wider permission goes with each turn. Started with one that may write, Codex marks the project as trusted in the person's own settings (run).
 
 **What a card says.** Everything that Allow gives: the command, its folder, what comes with it, and a lasting rule in full. A request with any part Marlotte doesn't know is told no, and the person gets a line about it. So is a request to type into a program that is running, as its card would look like a command. So is one for the Engine's folder, or a folder that it is in. One that comes outside a turn gets no card, and a number used twice is refused.
 
-**What is left running.** Codex ends its ordinary commands on a stop. One that detached itself goes on, and all of them do when Codex is killed (run, by the review). `desktop/agents/strays.cjs` starts an agent in its own process group and looks at what runs below it. It ends what it saw there that has no terminal. The rest it can find is named to the person and left alone, as it could be theirs: they may have started it through something the agent left, such as a shared terminal (run, with plain programs).
+**What is left running.** Codex ends its ordinary commands on a stop. One that detached itself goes on, and all of them do when Codex is killed (run, by the review). `desktop/agents/strays.cjs` starts an agent in its own process group and looks at what runs below it.
 
-- One that detaches between two looks is named, not ended. If it is one of Apple's own programs and works outside the agent's folder, it isn't found.
-- One case is still open. If the person has a server that is still below the agent start a program with no terminal, that program was seen there too, and is ended once the agent has gone.
-- The host uses this from slice 5.
+| | |
+|---|---|
+| Started by one of the agent's own commands | Ended |
+| Started through a server, or the server itself | Named. Nobody can tell whose it is: the person may have started it there |
+| Has a terminal, detached before it was seen, or only works in the agent's folder | Named |
+
+On screen: "2 programs are still running from Engineer's work", each with its name, how long it has run, and Stop. It stays on Below Deck until it ends or the person presses. Its id is right after the app was started again too. That comes with slice 5, and its look needs a UX review.
+
+A server is known by the port or named socket it listens on (run, with plain programs). One that takes orders in another way isn't known as one. One of Apple's own programs that detaches between two looks and works outside the agent's folder isn't found.
 
 ## 2. The boundary
 
