@@ -2,14 +2,14 @@
 // Everything here is read from what its session reports (desktop/own-session.cjs). Nothing is guessed: with nothing
 // reported it says only how long that has been.
 import { escape as e, icon, roleFace } from '../design/ui'
-import { activitySignal } from './crew-conversation'
+import { crewLamp, toolLamp, type Lamp } from './lamp'
 import { chores, failureWords, toolLine, type OwnItem, type OwnPage, type OwnTool } from './own-session'
 
 type You = Extract<OwnItem, { kind: 'you' }>
 export type Work =
   // `next` is a message it hasn't begun on, while it is on another or on its way there.
   // `from` is the owner's press, and `answers` that what is on its way is answers of theirs.
-  | { now: 'starting' | 'next' | 'on' | 'asks' | 'stopping'; from: string; answers?: true; heard?: string; doing?: string; did: string[]; steps?: string[]; plan?: true; busy?: true }
+  | { now: 'starting' | 'next' | 'on' | 'asks' | 'stopping'; from: string; answers?: true; heard?: string; doing?: string; lamp?: Lamp; did: string[]; steps?: string[]; plan?: true; busy?: true }
   | { now: 'over'; how: 'done' | 'cut' | 'failed' | 'closed' | 'off'; took?: number; said?: string; again?: string }
 
 const words = (i: OwnTool, page: OwnPage) => { const { verb, subject } = toolLine(i, page); return [verb, subject].filter(Boolean).join(' ') }
@@ -73,7 +73,8 @@ export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], wha
       const running = done.filter(i => i.running).at(-1), making = page.making
       const plans = making?.tool === 'mcp__marlotte__voyage_plan' || running?.name === 'mcp__marlotte__voyage_plan'
       const doing = plans ? undefined : running ? words(running, page) : making?.tool ? makes[making.tool.replace('mcp__marlotte__', '')] : making?.thinking ? 'Thinking' : all.some(i => i.kind === 'role' && i.writing) ? 'Writing to you' : undefined
-      return { now: page.stopping ? 'stopping' : page.state === 'waiting' ? 'asks' : 'on', from: pressed(said, done) ?? page.began ?? page.since, heard: page.heard, ...(doing ? { doing } : {}),
+      const tool = running?.name ?? making?.tool, lamp: Lamp = tool ? toolLamp(tool, page.name) : doing === 'Writing to you' ? 'write' : 'think'
+      return { now: page.stopping ? 'stopping' : page.state === 'waiting' ? 'asks' : 'on', from: pressed(said, done) ?? page.began ?? page.since, heard: page.heard, ...(doing ? { doing } : {}), lamp,
         did: done.filter(i => !i.running && !i.error).map(i => words(i, page)).slice(-3), ...(making?.steps?.length ? { steps: making.steps } : {}),
         ...(running && PLANS.test(running.name) || making?.tool && PLANS.test(making.tool) ? { plan: true } : {}) }
     }
@@ -135,6 +136,9 @@ export function workTitle(w: Work, waits: Waits): string {
 export const working = (w: Work | undefined): w is Exclude<Work, { now: 'over' }> => !!w && w.now !== 'over'
 const time = (w: Exclude<Work, { now: 'over' }>, now: number) => `<span data-work-time data-from="${e(w.from)}">${clock(now - Date.parse(w.from))}</span>`
 
+// Its lantern, by what it is doing: one that waits its turn is on its way, or thinks about another.
+const lampOf = (w: Exclude<Work, { now: 'over' }>) => crewLamp(w.now === 'asks' ? 'wait' : w.now === 'next' && !w.busy ? 'send' : w.now === 'on' ? w.lamp ?? 'think' : 'think')
+
 const faceOf = (moves: boolean) => `<span data-work-face>${roleFace('first-mate', '<span data-monogram>F</span>', '', moves)}</span>`
 
 // In a Voyage's own page, where the thing waited for will appear. `button` is the way on once it has ended.
@@ -144,14 +148,14 @@ export function workHTML(w: Work, waits: Waits, now: number, button = ''): strin
     return `<section data-work="over" aria-label="First mate">${faceOf(false)}<div><strong>${workTitle(w, waits)}</strong>${w.took !== undefined ? ` <small>after ${clock(w.took)}</small>` : ''}<p>${(why + without[waits]).trim()}</p>${w.how === 'failed' && w.said && failureWords(w.said) ? `<details data-own-why><summary>Details</summary><p>${e(w.said)}</p></details>` : ''}</div>${w.again ? `<button type="button" class="primary" data-work-again="${e(w.again)}">Ask again</button>` : button}</section>`
   }
   const steps = w.steps?.length ? `<ol data-work-steps aria-label="Steps written so far">${w.steps.map(s => `<li>${e(s)}</li>`).join('')}</ol>` : ''
-  // The bars go with what is being done, and with the name of the wait while nothing says what that is.
+  // The lantern goes with what is being done, and with the name of the wait while nothing says what that is.
   const doing = w.now === 'on' ? w.doing : undefined
-  return `<section data-work="${w.now}" aria-label="First mate">${faceOf(w.now === 'on')}<strong>${doing || w.now === 'asks' ? '' : activitySignal}<span>${workTitle(w, waits)}</span></strong>${time(w, now)}${w.now === 'on' ? '<button type="button" data-work-stop>Stop</button>' : ''}<div>${w.now === 'asks' ? '<p>It’s asking in the conversation.</p>' : ''}${steps || (w.did.length ? `<ul data-work-did aria-label="Done so far">${w.did.map(d => `<li>${icon('done')}<span>${e(d)}</span></li>`).join('')}</ul>` : '')}${doing ? `<p data-work-doing>${activitySignal}<span>${e(doing)}</span></p>` : ''}
+  return `<section data-work="${w.now}" aria-label="First mate">${faceOf(w.now === 'on')}<strong>${doing || w.now === 'asks' ? '' : lampOf(w)}<span>${workTitle(w, waits)}</span></strong>${time(w, now)}${w.now === 'on' ? '<button type="button" data-work-stop>Stop</button>' : ''}<div>${w.now === 'asks' ? '<p>It’s asking in the conversation.</p>' : ''}${steps || (w.did.length ? `<ul data-work-did aria-label="Done so far">${w.did.map(d => `<li>${icon('done')}<span>${e(d)}</span></li>`).join('')}</ul>` : '')}${doing ? `<p data-work-doing>${lampOf(w)}<span>${e(doing)}</span></p>` : ''}
     <p data-work-quiet data-heard="${e(w.now === 'on' ? w.heard ?? '' : '')}">${w.now === 'on' ? quietWords(w.heard, now) : ''}</p>${leave[waits] && w.now !== 'asks' ? `<p data-work-leave>${leave[waits]}</p>` : ''}</div></section>`
 }
 // In the message box: what the owner waits for by name, over what First mate is doing. Stop is the box's own.
 // Without a name for the wait, only what is being done.
-export const workLineHTML = (w: Exclude<Work, { now: 'over' }>, waits: Waits | undefined, name: string, now: number) => `${activitySignal}<span><strong>${waits ? workTitle(w, waits) : e(w.now === 'starting' ? `Starting ${name}` : w.now === 'stopping' ? 'Stopping' : w.doing ?? 'Working')}</strong>${waits && w.doing && w.now === 'on' ? `<small>${e(w.doing)}</small>` : ''}<small data-work-quiet data-heard="${e(w.now === 'on' ? w.heard ?? '' : '')}">${w.now === 'on' ? quietWords(w.heard, now) : ''}</small></span>${time(w, now)}`
+export const workLineHTML = (w: Exclude<Work, { now: 'over' }>, waits: Waits | undefined, name: string, now: number) => `${lampOf(w)}<span><strong>${waits ? workTitle(w, waits) : e(w.now === 'starting' ? `Starting ${name}` : w.now === 'stopping' ? 'Stopping' : w.doing ?? 'Working')}</strong>${waits && w.doing && w.now === 'on' ? `<small>${e(w.doing)}</small>` : ''}<small data-work-quiet data-heard="${e(w.now === 'on' ? w.heard ?? '' : '')}">${w.now === 'on' ? quietWords(w.heard, now) : ''}</small></span>${time(w, now)}`
 
 // What a Voyage waits for when First mate stopped short of it, for Home and the sidebar. With no plan, however it ended.
 // With one, only what went wrong: a stop was the owner's own, and an answer is an answer.

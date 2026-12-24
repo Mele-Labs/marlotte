@@ -46,7 +46,7 @@ test('the rail row says the state once, for screen readers, and escapes the titl
   const row = c.crewRailRow(role({ title: '<b>X</b>', status: 'waiting' }))
   assert.match(row, /&lt;b&gt;X&lt;\/b&gt;/)
   assert.doesNotMatch(row, /<b>X/)
-  assert.match(row, /data-crew-glyph="attention"/)
+  assert.match(row, /data-lamp="wait"/)
   assert.equal((row.match(/Waiting on you/g) ?? []).length, 1)
   assert.equal(c.crewRailEmpty({ state: 'loading', roles: [] }), undefined)
   assert.equal(c.crewRailEmpty({ state: 'none', roles: [] }), 'To add First mate, open the Crew menu.')

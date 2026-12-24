@@ -1,4 +1,5 @@
 import { menuUnder, type MenuRow } from '../browser/menu'
+import { lights, relight } from '../browser/patch'
 import { icon } from '../design/ui'
 import { all, find, home, move, MOST, newId, put, reach, remove, reorder, roomBeside, roomIn, showing, stacked, step, tall, TWELFTHS, widen, widths, type Arrangement, type Column, type Placed, type Spot } from './arrangement'
 import type { Host, Kind } from './block'
@@ -41,7 +42,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   // How it is arranged, and everything that can happen to that, is state.ts. This draws it.
   const core = arranging(port, { usual, least, shortest, stays: kinds.filter(k => k.stays).map(k => k.kind) }, what => told(what))
   let drawn: Arrangement | undefined
-  let slug = '', parts: Element[] = [], came = '', pristine: Element[] | undefined, drawing = false, held: Drag | undefined, pulling: (() => void) | undefined, run = { id: '', at: 0 }, last = ''
+  let slug = '', parts: Element[] = [], came = '', page = '', pristine: Element[] | undefined, drawing = false, held: Drag | undefined, pulling: (() => void) | undefined, run = { id: '', at: 0 }, last = ''
   const named = (all: Element[], name: string) => all.find(el => el.hasAttribute('data-' + name))
   const sections = (html: string) => { const t = document.createElement('template'); t.innerHTML = html; return [...t.content.querySelector('[data-columns]')!.children] }
   const host: Host = { ...lent, part: name => named(parts, name), again: name => named(pristine ??= sections(came), name),
@@ -646,11 +647,26 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     close: core.close,
     // The crew came, went or changed. A block that shows one of them looks again.
     refresh() { if (grid.getClientRects().length) for (const it of items.values()) it.shows.draw() },
+    // Turns only the lights that say who is at work, wherever he put the sections they are in, and in second views.
+    // False, with nothing done, when more than those changed.
+    relight(html: string): boolean {
+      const on = grid.isConnected, around = on ? lights(pane).filter(x => !grid.contains(x)) : [], after = around.findIndex(x => grid.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING)
+      if (!relight(pane, page, html, on ? [...around.slice(0, after < 0 ? undefined : after), ...parts.flatMap(x => lights(x)), ...after < 0 ? [] : around.slice(after)] : undefined)) return false
+      if (page === html) return true
+      page = html
+      if (!on) return true
+      came = html
+      pristine = undefined
+      const had = [...items.values()].map(it => it.inner.firstChild)
+      for (const it of items.values()) it.shows.draw()
+      if ([...items.values()].some((it, i) => it.inner.firstChild !== had[i])) lent.dress()
+      return true
+    },
     // Draws the overview around the blocks. Anything else in the pane replaces them. `dress` puts in what the app adds,
     // before a block with nothing in it is taken for an empty one.
     draw(html: string, voyage: string | undefined, dress: () => void) {
       const t = document.createElement('template')
-      t.innerHTML = html
+      t.innerHTML = page = html
       const next = t.content.firstElementChild as HTMLElement, columns = voyage === undefined ? undefined : next.querySelector('[data-columns]')
       if (!columns || voyage === undefined) {
         if (grid.isConnected) leave()

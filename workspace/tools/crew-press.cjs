@@ -318,7 +318,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
         await only(page)
         const rail = async () => { if (width < 1024) await page.locator('[data-rail-toggle]').click() }, sheet = page.locator('[data-org-chart]'), button = page.locator('nav [data-rail-label] [data-crew-chart]')
         await page.locator('nav [data-crew-rail=engineer]').waitFor({ state: 'attached' }); await rail()
-        const listed = await page.locator('nav [data-crew-rail] > span:not([data-monogram])').allInnerTexts()
+        const listed = await page.locator('nav [data-crew-rail] > span:not([data-monogram], [data-lamp])').allInnerTexts()
         check(at + 'the Org chart is a button beside the plus, not one of the crew', await button.count() === 1 && !await page.locator('nav [role=treeitem]', { hasText: 'Org chart' }).count() && await button.evaluate(b => b.nextElementSibling.matches('[data-rail-add]') && b.title === 'Org chart' && b.ariaLabel === 'Org chart'))
         check(at + 'big enough to press', await button.evaluate((b, want) => { const r = b.getBoundingClientRect(); return r.width >= want && r.height >= want }, width === 390 ? 44 : 24))
         if (width === 1440) { await page.locator('nav [data-rail-add=talk]').focus(); await page.keyboard.press('Shift+Tab'); check(at + 'the keyboard reaches it', await focused(page) === 'button[data-crew-chart]', await focused(page)); await page.keyboard.press('Enter') } else await button.click()

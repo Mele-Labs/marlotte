@@ -84,7 +84,8 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
     const work = acceptance.open(all, { pressed, saw }), waiting = work.waiting()
     const changed = waiting.filter(x => x.was).map(({ n, title, was }) => ({ n, title, ...(was.own ? {} : { outside: true }) }))
     const finished = waiting.filter(x => !x.was).map(({ n, title, by }) => ({ n, title, by }))
-    return { ...(work.accepted() ? { accepted: true } : {}), ...(changed.length ? { changed } : {}), ...(finished.length ? { finished } : {}) }
+    const hands = work.inHand()
+    return { ...(hands.length ? { inHand: hands } : {}), ...(work.accepted() ? { accepted: true } : {}), ...(changed.length ? { changed } : {}), ...(finished.length ? { finished } : {}) }
   }
   // First mate's conversation, once there is one: write(text, about, keys, sender), delivered(), since(),
   // began(), again(key, sender) and load(). `sender` is the page the owner pressed in, where First mate can be started from.
@@ -205,10 +206,11 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
     listed(rows) {
       const shown = now()
       return rows?.map(r => {
-        const { accepted, ...waits } = results(r.slug === shown?.slug ? shown.all : others.get(r.slug)?.all)
+        const { accepted, inHand, ...waits } = results(r.slug === shown?.slug ? shown.all : others.get(r.slug)?.all)
         const unread = r.status === 'open' && r.slug !== shown?.slug ? missed(latest.get(r.slug) ?? r) : undefined
         // All clear is said of what is there now, or a moment ago, and of nothing older.
-        return { ...r, ...waits, ...(accepted && (!unread || unread === 'reading') ? { accepted } : {}), ...(unread ? { unread } : {}), ...(places.has(r.slug) ? { place: places.get(r.slug) } : {}) }
+        // The one shown is read whole, and its own steps say who has them.
+        return { ...r, ...waits, ...(inHand && r.slug !== shown?.slug ? { inHand } : {}), ...(accepted && (!unread || unread === 'reading') ? { accepted } : {}), ...(unread ? { unread } : {}), ...(places.has(r.slug) ? { place: places.get(r.slug) } : {}) }
       })
     },
     // The conversation moved, so what is said of it here may have too.

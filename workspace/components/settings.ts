@@ -456,7 +456,7 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
   }
   function apply() {
     root.dataset.reduce = String(p.get('reduce'))
-    for (const key of ['feedback', 'press', 'identity', 'answer'] as const)
+    for (const key of ['feedback', 'press', 'identity', 'answer', 'underway', 'atwork', 'sending', 'loading'] as const)
       root.toggleAttribute('data-no-' + key, !p.get(key))
     root.dataset.focus = String(p.get('focus'))
     for (const el of root.querySelectorAll<HTMLElement>('[data-word]'))

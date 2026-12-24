@@ -236,7 +236,7 @@ if (require.main === module) (async () => {
       check('Home names the Ship and says what is recorded', ['Example Ship', 'Needs you 2', 'Keep the example?', 'First mate', 'First example Voyage', 'Second example Voyage'].every(x => text.includes(x)), text)
       check('the briefing says the active step once and places its holder on it', text.split('Second example step').length === 2 && !text.includes(goal) && /Example role · .*Second example step/.test(await page.locator('#home-continue [data-home-report]').innerText()))
       const railSays = await page.locator('[data-journey-row] [data-rail-work]').innerText()
-      check('the rail says what waits for him', railSays === 'Needs you', railSays)
+      check('the rail says what waits for him', railSays === 'Waiting on you', railSays)
       check('Home leaves the completed Voyage in the archive only', (await page.locator('.home-brief [data-slug=ship-two]').count()) === 0 && (await page.locator('[data-past-library] [data-slug=ship-two]').count()) === 1 && (await page.locator('.home-columns').count()) === 0)
       check('one primary action in the briefing', (await page.locator('[data-home-brief] .primary').count()) === 1)
       await page.locator('#home-open-ve_7').click()
@@ -1443,7 +1443,7 @@ if (require.main === module) (async () => {
         const box = row.getBoundingClientRect(), state = phase.getBoundingClientRect(), title = button.getBoundingClientRect()
         const hit = (x, y) => document.elementFromPoint(x, y)?.closest('button[data-open-step]') === button
         return { id: row.dataset.step, number: row.querySelector('.step-number').textContent.trim(), words: phase.innerText.replace(/\s+/g, ' ').trim(),
-          glyphs: glyphs.length, glyphX: glyphs[0] ? Math.round(glyphs[0].getBoundingClientRect().left) : -1, top: Math.abs(state.top - title.top),
+          glyphs: glyphs.length, glyphX: glyphs[0] ? Math.round((r => r.left + r.width / 2)(glyphs[0].getBoundingClientRect())) : -1, top: Math.abs(state.top - title.top),
           lines: Math.round(title.height / parseFloat(getComputedStyle(button).lineHeight)), title: button.textContent.replace(/^Step \d+, /, '').replace(/\s+/g, ' ').trim(),
           clipped: button.scrollWidth > button.clientWidth + 1 || getComputedStyle(button).textOverflow === 'ellipsis',
           height: box.height, taps: hit(state.left + state.width / 2, state.top + state.height / 2) && hit(box.left + box.width / 2, box.top + box.height / 2) && hit(title.left + 2, title.top + title.height / 2),
@@ -1452,7 +1452,7 @@ if (require.main === module) (async () => {
       const fits = () => page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth,
         wide: [...document.querySelectorAll('[data-plan] *')].filter(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1).map(x => x.tagName) }))
       const order = steps.map(s => s.id).join()
-      const words = ['Done', 'Reported done', 'Needs you', 'In progress', 'Failed', 'Reported done', 'Reported done', 'On hold', 'Queued', 'Not started', 'Not started']
+      const words = ['Done', 'Reported done', 'Waiting on you', 'In progress', 'Failed', 'Reported done', 'Reported done', 'On hold', 'Queued', 'Not started', 'Not started']
 
       await toOverview()
       const search = page.locator('#plan-search'), filter = page.locator('#plan-filter')
@@ -1463,10 +1463,21 @@ if (require.main === module) (async () => {
       check(at_+'search combines with the status', !(await matches()).length && await page.locator('[data-plan-result]').innerText()==='No matching steps')
       await filter.selectOption({label:'In progress'})
       check(at_+'search keeps the active step', (await matches()).join()==='m4')
-      const moving = () => page.locator('[data-step=m4] .phase [data-glyph]').evaluate(el=>el.getAnimations().length)
+      const moving = () => page.locator('[data-step=m4] .phase [data-lamp]').evaluate(el=>el.getAnimations({subtree:true}).length)
       await page.emulateMedia({reducedMotion:'no-preference'})
-      check(at_+'current plan activity has motion',await moving()>0)
+      await page.locator('[data-step=m4]').scrollIntoViewIfNeeded()
+      await page.waitForTimeout(200)
+      // The record gives the step to someone. Only their session says whether they are at it.
+      const session = status => page.evaluate(role => { const p = window.__press; p.setCrew({ ...p.crew, roles: [...p.crew.roles.filter(r => r.name !== role.name), role] }) }, crewRole('example-role', 'Example role', status, { running: status === 'working', busy: status === 'working' }))
+      const holds = page.locator('[data-step=m4] [data-assignment]')
+      check(at_+'a step whose holder can’t be seen stands still and says so', await moving()===0 && (await holds.innerText()).includes('Activity unknown'))
+      await session('working'); await page.waitForTimeout(200)
+      check(at_+'current plan activity has motion',await moving()>0 && !/unknown|Not working/.test(await holds.innerText()))
+      await session('stopped'); await page.waitForTimeout(200)
+      check(at_+'it stops with the session, in the same row', await moving()===0 && (await holds.innerText()).includes('Not working') && await filter.inputValue()==='In progress')
+      await session('working'); await page.waitForTimeout(200)
       await page.emulateMedia({reducedMotion:'reduce'})
+      await page.waitForTimeout(100)
       check(at_+'reduced motion leaves a static state',await moving()===0)
       await page.locator('[data-plan] [data-open-step=m4]').click()
       await until(page,'step-title')
@@ -1477,7 +1488,7 @@ if (require.main === module) (async () => {
       check(at_+'clearing brings the whole plan back',(await matches()).length===steps.length)
       const seen = await rows()
       check(at_ + 'the plan keeps its order and step numbers', seen.map(r => r.id).join() === order && seen.map(r => r.number).join() === steps.map((s, i) => i + 1).join(), seen.map(r => r.id + ':' + r.number))
-      check(at_ + 'each row shows one glyph and its short words, with Needs you only for the waiting handback', seen.every(r => r.glyphs === 1) && seen.map(r => r.words).join() === words.join(), seen.map(r => r.words + '/' + r.glyphs))
+      check(at_ + 'each row shows one glyph and its short words, with Waiting on you only for the waiting handback', seen.every(r => r.glyphs === 1) && seen.map(r => r.words).join() === words.join(), seen.map(r => r.words + '/' + r.glyphs))
       check(at_ + 'titles are whole, wrapping where they need to', seen.every(r => !r.clipped) && seen.map(r => r.title).join() === steps.map(s => s.title).join() &&
         (!phone || seen.find(r => r.id === 'm3').lines >= 2), seen.map(r => r.title + '/' + r.lines + (r.clipped ? '/clipped' : '')))
       check(at_ + 'a hostile title stays text', await page.locator('main img[src=x]').count() === 0 && !(await page.evaluate(() => window.__hit)))
@@ -1531,7 +1542,7 @@ if (require.main === module) (async () => {
         const expected = ['1 of 11 verified', '1 needs you', '1 failed', '1 failed verification', '1 may be out of date', '1 queued', '1 waiting for review', '3 reported done', '3 not started']
         check(at_ + 'under a review note the breakdown stays directly under Plan', await shows('[data-holds]') === 1 && await shows('#journal-plan + [data-plan-status]') === 1 &&
           (await tally()).join() === expected.join(), await tally())
-        check(at_ + 'held work under review never reads Needs you', (await texts(page, '[data-step=m8] .phase')).join() === 'On hold' && (await texts(page, '[data-holds] h2')).join() === 'Waiting for review')
+        check(at_ + 'held work under review never reads as a wait', (await texts(page, '[data-step=m8] .phase')).join() === 'On hold' && (await texts(page, '[data-holds] h2')).join() === 'Waiting for review')
         const again = await fits()
         check(at_ + 'the plan under a review note fits the screen', again.over <= 0 && !again.wide.length, again)
         await shoot(page, `mobile-plan-holds-${width}`)
@@ -2047,12 +2058,12 @@ if (require.main === module) (async () => {
       const refresh = async (fields, state = 'ready') => {
         await page.evaluate(v => window.__press.setCrew(v), { state, roles: [{ ...role, ...fields }] })
       }
-      const motion = () => page.evaluate(() => { const el = document.querySelector('[data-session-readout] [data-signal] i'); return el ? getComputedStyle(el).animationName : 'none' })
+      const motion = () => page.evaluate(() => { const el = document.querySelector('[data-session-readout] [data-lamp] [data-loop]'); return !!el?.getAnimations().length })
       await page.emulateMedia({ reducedMotion: 'no-preference' })
-      await page.waitForSelector('[data-session-readout] [data-signal]')
+      await page.waitForSelector('[data-session-readout] [data-lamp] [data-loop]')
       check('context and turn counts are separate and keep zero', (await info.innerText()).includes('1,240 in · 0 out') &&
         await info.locator('meter').getAttribute('value') === '48000')
-      check('only a working session moves its signal, never the ship', await motion() === 'crew-signal' &&
+      check('only a working session moves its signal, never the ship', await motion() &&
         await page.locator('.journey [data-life=voyage]').evaluate(el => [...el.querySelectorAll('.life-picture > div')].every(piece => !piece.getAnimations().length)), await motion())
       const signalLine = page.locator('[data-role-session] strong')
       const read = {kind:'tool',name:'Read',running:true,subject:'private-path'}
@@ -2063,20 +2074,22 @@ if (require.main === module) (async () => {
       await refresh({thread:[{kind:'tool',name:'Grep',running:true}]})
       await shoot(page,'crew-activity')
       await page.emulateMedia({ reducedMotion: 'reduce' })
-      check('system reduced motion stops activity', await motion() === 'none')
+      await page.waitForTimeout(100)
+      check('system reduced motion stops activity', !await motion())
       await page.emulateMedia({ reducedMotion: 'no-preference' })
       await page.evaluate(() => document.querySelector('main-host').dataset.reduce = 'on')
-      check('in-app reduced motion stops activity', await motion() === 'none')
+      await page.waitForTimeout(100)
+      check('in-app reduced motion stops activity', !await motion())
       await page.evaluate(() => document.querySelector('main-host').dataset.reduce = 'system')
       await refresh({ status: 'waiting', usage: { input: 99, contextUsed: 100, contextLimit: 10 } })
-      check('a waiting role stops, invalid context is never inferred', await motion() === 'none' &&
+      check('a waiting role stops, invalid context is never inferred', !await motion() &&
         await info.locator('meter').count() === 0 && (await info.innerText()).includes('Context unavailable'))
       await refresh({ usage: { input: -1, output: 1.2, cacheRead: 30, cacheWrite: 10 } })
       check('invalid tokens dropped, cache counts retained', (await info.innerText()).includes('30 cache read · 10 cache write') && !(await info.innerText()).includes('-1'))
       await refresh({}, 'unreachable')
-      check('lost contact clears usage and motion', await info.count() === 0 && await motion() === 'none')
+      check('lost contact clears usage and motion', await info.count() === 0 && !await motion())
       await refresh({ name: 'unrelated' })
-      check('another role never supplies data', await info.count() === 0 && await motion() === 'none')
+      check('another role never supplies data', await info.count() === 0 && !await motion())
       await refresh({})
       await change(page, { ...rich, steps: [...rich.steps, { ...going, id: 'another', title: 'Another task' }] })
       await page.waitForSelector('[data-current-work] button[data-open-step=another]')
@@ -2091,9 +2104,9 @@ if (require.main === module) (async () => {
         await page.locator('[data-session-readout] h2').innerText() === 'Role sessions across Voyages', holders)
       await shoot(page, 'two-assignments')
       await refresh({ holding: undefined })
-      check('unverified replacement does not contribute session data', await info.count() === 0 && await motion() === 'none')
+      check('unverified replacement does not contribute session data', await info.count() === 0 && !await motion())
       await refresh({ usage: undefined, status: 'starting', since: '2026-12-22T03:00:00Z' })
-      check('a replacement session starts without old usage or activity', await info.count() === 0 && await motion() === 'none')
+      check('a replacement session starts without old usage or activity', await info.count() === 0 && !await motion())
       await change(page, { ...rich, lost: true })
       check('stale plan removes active work', !(await page.locator('[data-current-work]').count()))
       await context.close()
@@ -2196,7 +2209,7 @@ if (require.main === module) (async () => {
         const box = await nav.boundingBox()
         check('phone rail leaves one dismiss target at '+width, box.width >= width - 48 && box.width <= width - 44, box)
         const fits = await nav.evaluate(n => n.scrollWidth <= n.clientWidth &&
-          [...n.querySelectorAll('[data-row] span, [data-voyage-row] span')].every(el =>
+          [...n.querySelectorAll('[data-row] span:not([data-lamp], [data-lamp] *), [data-voyage-row] span:not([data-lamp], [data-lamp] *)')].every(el =>
             el.classList.contains('visually-hidden') || el.scrollWidth <= el.clientWidth + 1))
         check('phone rail names fit at '+width, fits)
         await page.keyboard.press('Escape')
@@ -2292,7 +2305,7 @@ if (require.main === module) (async () => {
       const { page, context } = await open(browser, { journal: showing(list, 'alpha-one', { decisions: [], steps: [going] }) })
       for (const slug of ['ship-one', 'ship-two', 'alpha-two']) {
         const row = await page.locator('nav #rail-voyage-' + slug).innerHTML(), card = await page.locator(`main [data-voyage-row][data-slug=${slug}]:not([id^=open-])`).first().evaluate(el => (el.closest('li,article') ?? el).innerText), waits = slug !== 'alpha-two'
-        check('the sidebar and the card agree about ' + slug, row.includes('Needs you') === waits && row.includes('data-diamond') === waits && card.includes('Needs you') === waits, [row, card])
+        check('the sidebar and the card agree about ' + slug, row.includes('Waiting on you') === waits && row.includes('data-lamp="wait"') === waits && card.includes('Waiting on you') === waits, [row, card])
       }
       const folded = async id => (await page.locator(`${mission(id)} [data-rail-end]`).innerHTML()).includes('data-rail-waits')
       check('and a Mission says it for a Voyage inside', await folded('example-beta') && !await folded('example-alpha'))
@@ -2360,8 +2373,8 @@ if (require.main === module) (async () => {
       check(at + 'it opens on its own place', await pane.locator('> [data-life=mission] svg').count() > 3)
       const row = slug => pane.locator('#group-voyage-' + slug), said = slug => row(slug).evaluate(x => [...x.querySelectorAll('strong,[data-voyage-state],[data-home-report]')].map(y => y.textContent.replace(/\s+/g, ' ').trim()))
       const cards = JSON.stringify([await said('map-routes'), await said('sign-berths'), await said('brief-crew'), await said('old-map')])
-      check(at + 'each Voyage says how it stands and only what its report holds', cards === JSON.stringify([['Map the routes', 'Running', '1 running · 2 of 5 steps reported done'],
-        ['Sign the berths', 'Needs you', '1 of 4 steps reported done'], ['Brief the crew', 'Not started'], ['Retire the old map', 'Done', '3 of 3 steps reported done']]), cards)
+      check(at + 'each Voyage says how it stands and only what its report holds', cards === JSON.stringify([['Map the routes', 'Activity unknown', '1 running · 2 of 5 steps reported done'],
+        ['Sign the berths', 'Waiting on you', '1 of 4 steps reported done'], ['Brief the crew', 'Not started'], ['Retire the old map', 'Done', '3 of 3 steps reported done']]), cards)
       check(at + 'another Mission\'s work never shows here', !(await pane.innerText()).includes('Not this Mission') && !(await pane.innerText()).includes('4 running'))
       await page.keyboard.press('Tab')
       const first = await focus(page); await page.keyboard.press('Tab')
@@ -2415,7 +2428,7 @@ if (require.main === module) (async () => {
       const seen = await rows()
       check(at_ + 'each open Voyage has a card, by owner-friendly name, and finished ones step aside', seen.map(r => r[1]).join('|') === ['Map the routes', hostile, 'Brief the crew', 'Tidy the quay', 'Untitled work', 'Elsewhere in the Ship'].join('|'), seen)
       check(at_ + 'an older running report carries its date', /^1 running as of .+ · 2 of 5 steps reported done$/.test(seen[0]?.[3]), seen[0])
-      check(at_ + 'each says where it stands and only what its report holds', seen[1]?.[2] === 'Needs you' && seen[1]?.[3] === '1 of 4 steps reported done' && seen[2]?.[2] === 'Not started' && seen[2]?.[3] === '', seen)
+      check(at_ + 'each says where it stands and only what its report holds', seen[1]?.[2] === 'Waiting on you' && seen[1]?.[3] === '1 of 4 steps reported done' && seen[2]?.[2] === 'Not started' && seen[2]?.[3] === '', seen)
       check(at_ + 'reports are never called verified', !/verified/i.test(all))
       check(at_ + 'the harbor stays, without the unrelated crew update or its time', await page.locator('[data-life=harbor] svg').count() > 1 && !/Crew update|Unrelated crew task|Checked/.test(all))
       check(at_ + 'no raw IDs or record titles where a name exists', !/mission:|map-routes|loose-ends/.test(all))
@@ -2970,6 +2983,99 @@ if (require.main === module) (async () => {
       check(`Back never takes focus from a field being typed in ${at}`, (await focus(page)) === 'press-probe', await focus(page))
       check(`and still returns to the reading place and disclosures ${at}`, Math.abs((await place()) - kept) <= 2 && (await opened()) === 'true,false,true', [kept, await place(), await opened()])
       check(`Back sends nothing and raises no errors ${at}`, !(await pressed(page)).sent.length && !(await pressed(page)).acts.length && !(await pressed(page)).errors.length, await pressed(page))
+      await context.close()
+    })
+    // The lights change without the page being drawn again, and nothing is replaced under a press.
+    const E = { role: 'engineer', provider: 'claude' }
+    const inHand = (id, title) => ({ id, title, status: 'running', ...by, assignment: { entry: 've_' + id, step: id, holder: E, ...by, checks: [] } })
+    const engineer = (status, more = {}) => ({ state: 'ready', login: 'shared', roles: [crewRole('engineer', 'Engineer', status, { running: status === 'working', busy: status === 'working', ...more })] })
+    const plan = [inHand('s1', 'Mend the sail'), ...['Coil the rope', 'Oil the winch', 'Paint the hull', 'Stow the oars', 'Trim the lamp', 'Tar the seams'].map((title, i) => ({ id: 's' + (i + 2), title, status: 'waiting', ...by }))]
+    part('Lights under focus', async () => {
+      const { page, context } = await open(browser, { theme: 'midnight', crew: engineer('working'), journal: showing(mixed, 'alpha-one', { decisions: [], steps: plan, omitted: 1, reconciled: true }) })
+      await page.evaluate(() => window.__press.setArt(true))
+      await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
+      const summary = page.locator('[data-home-underway] button').first()
+      // Pressed somewhere on the page first, which leaves nothing to put right.
+      await page.locator('#plan-filter').click(); await page.keyboard.press('Escape')
+      await page.evaluate(() => document.querySelector('[data-plan] [data-open-step=s5]').dispatchEvent(new Event('click')))
+      await summary.focus()
+      await page.evaluate(() => { document.activeElement.dataset.probe = 'same' })
+      const now = () => page.evaluate(() => ({ focus: document.activeElement?.dataset.probe, summary: document.querySelector('[data-home-underway]').innerText.replace(/\s+/g, ' '),
+        step: document.querySelector('[data-step=s1] [data-assignment]').innerText, act: document.querySelectorAll('main [data-act=work]:not([data-home-portrait])').length,
+        moving: [...document.querySelectorAll('[data-home-underway], [data-step=s1], #rail-mission-example-alpha [data-journey-row]')].reduce((n, el) => n + el.getAnimations({ subtree: true }).length, 0) }))
+      const before = await now()
+      check('the summary says who is working, and moves', before.summary.includes('is working on') && before.act > 0 && before.moving > 0, before)
+      await page.evaluate(c => window.__press.setCrew(c), engineer('lost', { notice: 'lost' })); await page.waitForTimeout(250)
+      const after = await now()
+      check('a crash rests the light in the summary holding focus, and says so', !after.summary.includes('is working on') && after.summary.includes('Not working') && !after.act && !after.moving && after.step.includes('Not working'), after)
+      check('and the button keeps focus, the same button', after.focus === 'same', after)
+      await page.evaluate(c => window.__press.setCrew(c), engineer('working')); await page.waitForTimeout(250)
+      const back = await now()
+      // A button left disabled by a press that came to nothing is only put right by drawing the page again.
+      await page.evaluate(() => { const b = document.querySelector('[data-open-step=s4]'); b.addEventListener('click', e => { e.stopPropagation(); b.disabled = true }) })
+      const listed = role => page.evaluate(role => { const p = window.__press; p.change({ ...p.journal, voyages: p.journal.voyages.map(v => v.slug === 'ship-one' ? { ...v, inHand: [{ role }] } : v) }) }, role)
+      await page.locator('[data-plan] [data-open-step=s4]').click(); await listed('lookout'); await page.waitForTimeout(150)
+      check('news after a press that left its button disabled draws the whole page', await page.locator('[data-plan] [data-open-step=s4]').isEnabled())
+      await summary.focus(); await page.evaluate(() => { document.activeElement.dataset.probe = 'same' })
+      await listed('surveyor'); await page.waitForTimeout(150)
+      check('and the next of another Voyage leaves it alone', await page.evaluate(() => document.activeElement?.dataset.probe) === 'same')
+      check('it moves again with the session, focus where it was', back.summary.includes('is working on') && back.act > 0 && back.moving > 0 && back.focus === 'same', back)
+      await page.evaluate(() => { const p = window.__press; p.failRead = true; p.setCrew(p.crew) }); await page.waitForTimeout(250)
+      const blind = await now()
+      check('a crew the page can’t read rests every light and says Activity unknown', blind.summary.includes('Activity unknown') && blind.step.includes('Activity unknown') && !blind.act && !blind.moving && blind.focus === 'same', blind)
+      const row = page.locator('[data-crew-rail=engineer]')
+      check('and on the crew member’s own row', (await row.innerText()).includes('Activity unknown') && !(await row.evaluate(el => el.getAnimations({ subtree: true }).length)), await row.innerText())
+      check('no errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
+    // No page moves a light's button to another step without a full redraw today, so this calls relight itself.
+    part('A focused button given another step', async () => {
+      const { page, context } = await open(browser)
+      const code = require('node:module').stripTypeScriptTypes(fs.readFileSync(path.join(__dirname, '../browser/patch.ts'), 'utf8')).replace(/^export /gm, '')
+      const seen = await page.evaluate(code => {
+        const relight = new Function(code + '\nreturn relight')()
+        const line = (step, more, words) => `<p data-home-underway><button data-open-step="${step}" ${more}><b>${words}</b></button></p>`
+        const was = line('s1', 'title="First"', 'One'), now = line('s2', 'aria-label="Second"', 'Two')
+        const el = document.body.appendChild(document.createElement('div')); el.innerHTML = was
+        const b = el.querySelector('button'); b.dataset.added = 'by a script'; b.focus()
+        const done = relight(el, was, now)
+        return [done, b === document.activeElement && b.isConnected, b.dataset.openStep, b.title, b.getAttribute('aria-label'), b.textContent, b.dataset.added]
+      }, code)
+      check('it opens the step it names, keeps focus and what a script added', JSON.stringify(seen) === JSON.stringify([true, true, 's2', '', 'Second', 'Two', 'by a script']), seen)
+      await context.close()
+    })
+    part('Pressing while a long list loads', async () => {
+      const many = [mixed[0], ...Array.from({ length: 200 }, (_, i) => v('load-' + i, 'Loading Voyage ' + i, 'ship', { started: true }))]
+      const { page, context } = await open(browser, { crew: engineer('working'), journal: showing(many, 'alpha-one', { decisions: [], steps: plan }) })
+      await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
+      // Each Voyage in turn says who has a step of it, then no one, 35 ms apart.
+      await page.evaluate(() => { let i = 0
+        window.__load = setInterval(() => { const p = window.__press, n = i++, at = 1 + n % 200
+          p.change({ ...p.journal, voyages: p.journal.voyages.map((v, j) => j === at ? { ...v, inHand: Math.floor(n / 200) % 2 ? undefined : [{ role: 'crew-' + n }] } : v) }) }, 35) })
+      const press = async (sel, hold = 70) => { const [x, y] = await page.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }, sel); await page.mouse.move(x, y); await page.mouse.down(); await page.waitForTimeout(hold); await page.mouse.up() }
+      let landed = 0
+      for (let i = 0; i < 20; i++) {
+        await press('[data-open-step=s2]')
+        const opened = await page.waitForSelector('[data-view=step] >> visible=true', { timeout: 400 }).then(() => true, () => false)
+        if (opened) { landed++; await page.evaluate(() => document.querySelector('header [data-crumb]').click()); await page.waitForSelector('[data-open-step=s2] >> visible=true') }
+      }
+      check('every press on a step lands while 200 Voyages load', landed === 20, landed)
+      await page.locator('[data-open-step=s3]').first().focus()
+      await page.keyboard.down('Space'); await page.waitForTimeout(120); await page.keyboard.up('Space')
+      check('and one with the keyboard', await page.waitForSelector('[data-view=step] >> visible=true', { timeout: 400 }).then(() => true, () => false))
+      await goHome(page)
+      let homes = 0
+      for (let i = 0; i < 10; i++) {
+        await press('#home-continue')
+        if (await page.waitForSelector('[data-journal=ready] >> visible=true', { timeout: 400 }).then(() => true, () => false)) { homes++; await goHome(page) }
+      }
+      check('and on a Voyage on Home', homes === 10, homes)
+      const told = () => page.evaluate(() => { const li = [...document.querySelectorAll('[data-voyage-row]')]; return li.filter(x => x.innerText.includes('Activity unknown')).length })
+      await page.mouse.move(700, 700); await page.mouse.down(); await page.waitForTimeout(100)
+      const held = await told(); await page.waitForTimeout(400)
+      const still = await told(); await page.mouse.up(); await page.waitForTimeout(300)
+      check('a held press waits for the news, and has it on release', held === still && await told() !== still, [held, still, await told()])
+      check('no errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })
     async function worker() {

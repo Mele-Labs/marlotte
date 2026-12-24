@@ -210,7 +210,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       const inTalk = await stopRow('[data-beside]'); check(at + 'Stop is a button on the clock’s row, in the conversation', fine(inTalk), inTalk)
       await side('page'); const onPage = await stopRow('.journey'); check(at + 'and on the Voyage', fine(onPage), onPage)
       check(at + 'the clock doesn’t go back when First mate begins', waited >= 2 && await seconds() >= waited, [waited, await seconds()])
-      check(at + 'both cards have moving bars', await page.locator('[data-beside] [data-own-work] [data-signal]').count() === 1 && await work.locator('[data-signal]').count() === 1)
+      check(at + 'both cards have a lantern lit', await page.locator('[data-beside] [data-own-work] [data-lamp]').count() === 1 && await work.locator('[data-lamp]').count() === 1)
       // A minute with nothing new is said while the card's end stays in view
       await side('talk'); await s.mate('working', '', { heard: new Date(Date.now() - 57500).toISOString() })
       const quietly = await until(() => /Nothing new for a minute/.test(document.querySelector('[data-beside] [data-own-work] [data-work-quiet]')?.textContent ?? '')); await page.waitForTimeout(150)
