@@ -5,18 +5,22 @@
 const test = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
 const { Worker } = require('node:worker_threads')
-const hold = require('../plan-hold.cjs')
+const hold = require('../plan-hold.cjs'), approval = require('../plan-approval.cjs'), presses = require('../presses.cjs')
 
 const WHY = 'The owner changed a decision, so this may not be needed.'
 const step = (id, more) => ({ id, title: 'Step ' + id, outcome: `You see ${id}.`, role: 'engineer', status: 'running', ...more })
 const said = s => ({ id: s.id, title: s.title, outcome: s.outcome, role: s.role })
-// Calls one tool on a plan of these steps. `by` wrote the plan, and `given` says who has a step, by its id.
+// Calls one tool on a plan of these steps, which the owner approved, so that nothing is refused for want of that. `by` wrote the plan, and `given` says who has a step, by its id.
 async function calls(t, me, steps, tool, input, { by = 'first-mate', given = {}, why = WHY } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'who-holds-')), cli = path.join(dir, 'marlotte'), file = path.join(dir, 'journal')
   const entry = (seq, kind, body, more) => ({ id: 'e' + seq, seq, kind, level: 'recorded', recorded_at: '2026-12-24T00:00:00Z', caller: `agent:${by}@demo`, body, refs: [], ...more })
   const refs = hold.carry([], steps, Object.fromEntries(steps.filter(s => s.status === 'held').map(s => [s.id, why])))
+  const { question, choices } = approval.QUESTION, plan = { refs: [{ kind: 'url', id: 'e2' }] }
+  const yes = entry(4, 'decision', { question, status: 'resolved', resolution: approval.APPROVE }, { ...plan, supersedes: 'e3', key: 'k4', caller: 'person:owner' })
+  fs.writeFileSync(presses.fileIn(dir), presses.proof(yes) + '\n', { mode: 0o600 })
   fs.writeFileSync(file, JSON.stringify([entry(1, 'voyage', { title: 'Tides', goal: 'Try', status: 'open' }), entry(2, 'plan', { revision: 1, steps }, { refs }),
-    ...Object.entries(given).map(([id, role], n) => entry(3 + n, 'assignment', { step: id, holder: { role } }, { caller: 'agent:first-mate@demo' }))]))
+    entry(3, 'decision', { question, options: choices.map(c => c.choice), status: 'requested', waiting_on: 'owner' }, { ...plan, caller: 'agent:first-mate@demo' }), yes,
+    ...Object.entries(given).map(([id, role], n) => entry(5 + n, 'assignment', { step: id, holder: { role } }, { caller: 'agent:first-mate@demo' }))]))
   fs.writeFileSync(cli, `#!${process.execPath}
 const fs = require('node:fs'), a = process.argv.slice(2), op = a[2], input = JSON.parse(a[a.indexOf('--input') + 1]), file = ${JSON.stringify(file)}
 const all = JSON.parse(fs.readFileSync(file, 'utf8')), caller = { kind: 'agent', binding: 'cb_1', id: '${me}@demo' }
@@ -45,7 +49,7 @@ const HOLDS = /Only First mate puts a step on hold or lets it go on/
 
 test('First mate holds a step and lets it go on, whoever has it', async t => {
   goes(await calls(t, 'first-mate', [step('a')], 'voyage_step', { step: 'a', state: 'held', why: WHY }, { given: { a: 'engineer' } }), { a: 'held' })
-  goes(await calls(t, 'first-mate', [step('a', { status: 'held' })], 'voyage_step', { step: 'a', state: 'waiting' }), { a: 'waiting' })
+  goes(await calls(t, 'first-mate', [step('a', { status: 'held' })], 'voyage_step', { step: 'a', state: 'running' }), { a: 'running' })
 })
 
 test('no other crew member holds a step, not even its own', async t => {
