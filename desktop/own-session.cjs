@@ -27,7 +27,7 @@ const records = require('./private-files.cjs')
 const drafts = require('./voyage-drafts.cjs')
 const { instructions } = require('./goal.cjs')
 const { said, heard } = require('./own-engine.cjs')
-const { transcript, rewrite, rewritten } = require('./own-transcript.cjs')
+const { transcript, rewrite, rewritten, end } = require('./own-transcript.cjs')
 const messages = require('./own-messages.cjs')
 const { marks, quoted, outside, packed } = require('./marks.cjs')
 const { TOOL } = require('./quiz.cjs')
@@ -658,7 +658,7 @@ function open(cfg, o) {
       await r.ended
       return role === 'gone' || closed ? false : failed(role)
     }
-    child.stdio[3].end('go\n')
+    go(r, child)
     try {
       const about = await control(r, { subtype: 'initialize' })
       // Said before any message is given to it.
@@ -780,6 +780,7 @@ function open(cfg, o) {
         r.folder = row.cwd
         save(r)
       }
+      if (r.hooks.session !== r.session) Object.assign(r.hooks, { session: r.session, to: 0 })
       // Only a key or a helper is named here, and not another provider, so this catches some of it and no more.
       if (row.apiKeySource && row.apiKeySource !== 'none') { r.paying = row.apiKeySource; return void leave(r) }
       if (row.permissionMode) r.mode = row.permissionMode
@@ -983,12 +984,17 @@ function open(cfg, o) {
     }
     return out
   }
+  // What was recorded before Claude Code starts was read when the conversation was, so it isn't read again.
+  const go = (r, child) => { looksFrom(r); child.stdio[3].end('go\n') }
+  const config = () => env?.CLAUDE_CONFIG_DIR ?? join(home, '.claude')
+  function looksFrom(r) {
+    if (!r.hooks || r.hooks.session !== r.session) r.hooks = { session: r.session, to: r.session ? end(config(), r.session) : 0, known: new WeakSet(r.thread.filter(i => i.kind === 'tool')) }
+  }
   // A hook of the owner's can rewrite a call that nobody is asked about, and only the record says so. What was asked shows
   // the request, which is what ran.
   function hookSaid(r) {
-    if (!r.thread.some(i => i.kind === 'tool' && !i.ask && !i.parent && !r.hooks?.known.has(i))) return
-    if (r.hooks?.session !== r.session) r.hooks = { session: r.session, to: 0, known: new WeakSet() }
-    const { made, to } = rewritten(env?.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), r.session, r.hooks.to)
+    if (!r.thread.some(i => i.kind === 'tool' && !i.ask && !i.parent && !r.hooks.known.has(i))) return
+    const { made, to } = rewritten(config(), r.session, r.hooks.to)
     r.hooks.to = to
     for (const i of r.thread) if (i.kind === 'tool') r.hooks.known.add(i)
     for (const [use, input] of made) {

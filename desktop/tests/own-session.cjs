@@ -41,6 +41,7 @@ records.writeJson = (file, value) => {
 }
 const { open, always } = require('../own-session.cjs')
 const crewOf = require('./fakes/own-crew.cjs')
+const record = require('./fakes/record.cjs')
 const wait = ms => new Promise(go => setTimeout(go, ms))
 const all = [], crews = new Map()
 after(async () => { for (const s of all) await s.close(); provider?.close(); fs.rmSync(base, { recursive: true, force: true }) })
@@ -192,11 +193,14 @@ test('what is asked is what the answer allows, though a hook changed it since th
   // With nobody asked, only Claude Code's record says what the hook made of it. It is read as each turn ends.
   for (let n = 1; n < 3; n++) { await me.say('hooked quietly'); await me.idle(); assert.deepEqual(me.page().items.filter(i => i.output === 'Ran build' && !i.ask).map(i => i.input), Array(n).fill({ command: 'rm -rf build' })) }
   // Opened again, from Claude Code's own record: still what ran, and not what was first called.
-  await me.s.close()
+  await me.s.close(); record.grow(home)
   const back = await session('hooked')
   await back.act('open'); await back.read()
   const ran = back.order().filter(i => i.name === 'Bash').map(i => i.input.command.split('\n')[0])
   assert.deepEqual(ran, ['rm -rf build', 'rm -rf late', 'ls', 'rm -rf build', 'rm -rf build'])
+  // What was read as it opened isn't read again as a turn ends.
+  assert.ok(await record.most(async () => { await back.say('hooked quietly'); await back.idle() }) < 1e6)
+  assert.deepEqual(back.order().filter(i => i.name === 'Bash').at(-1).input, { command: 'rm -rf build' })
 })
 
 test('an answer is for the request that was on the card, and the end of an older one ends nothing', { timeout: 60_000, skip: real }, async () => {

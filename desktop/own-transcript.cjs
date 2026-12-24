@@ -45,6 +45,8 @@ function rewrite(row) {
   const holds = own?.hookEventName === 'PreToolUse' && own.permissionDecision !== 'deny' && said.decision !== 'block' && said.continue !== false
   if (holds && input && typeof input === 'object' && !Array.isArray(input)) return { use: row.attachment.toolUseID, input }
 }
+// Where a session's record ends now.
+const end = (config, session) => { try { return fs.statSync(find(config, session)).size } catch { return 0 } }
 // The same for what was recorded since the last look, which ended at byte `from`. A helper's calls are in a record of its
 // own, which isn't read here: until the app opens again, those show as they were first made.
 function rewritten(config, session, from = 0) {
@@ -60,4 +62,4 @@ function rewritten(config, session, from = 0) {
   return { made, to }
 }
 
-module.exports = { transcript, rewrite, rewritten }
+module.exports = { transcript, rewrite, rewritten, end }
