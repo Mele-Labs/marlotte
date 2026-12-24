@@ -3417,7 +3417,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-report-list] summary strong { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .development [data-report-list] details > div { display:grid; gap:var(--talk-space-10); padding-block:var(--talk-space-4) var(--talk-space-10); }
 .development [data-report-state] { flex:none; color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); }
-/* The owner's notes: a marker over each thing, and the note beside it. */
+/* The owner's notes: a marker over each thing while he leaves them, and the note beside it. */
 .development { --note-width:300px; --note-mark:20px; }
 .development [data-module-menu] button small { margin-left:auto; color:var(--ink-2); }
 .development [data-note-marks] button { position:fixed; z-index:6; display:flex; align-items:center; justify-content:center; gap:var(--talk-space-2); min-width:var(--note-mark); height:var(--note-mark); min-height:0; padding:0 var(--talk-space-4); background:var(--primary); color:var(--on-primary); border:0; border-radius:var(--r-sm); font-size:var(--desk-min-type); font-weight:600; }
@@ -3427,6 +3427,12 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-note-pop] { position:fixed; inset:auto; margin:0; padding:var(--talk-space-10) var(--talk-space-12); width:min(var(--note-width),calc(100vw - 2 * var(--talk-space-8))); max-height:60dvh; overflow:auto; background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--divider); border-radius:var(--talk-space-10); box-shadow:var(--menu-shadow); }
 .development [data-note-marks] button:hover { filter:brightness(1.12); background:var(--primary); }
 .development [data-note-marks] button[data-changed]:hover { background:var(--elevated); }
+.development [data-note-here] { position:fixed; z-index:6; pointer-events:none; border:var(--pref-ring) solid var(--attention); border-radius:var(--r-md); }
+.development [data-note-here][hidden] { display:none; }
+.development header [data-note-replies] { gap:var(--talk-space-4); color:var(--primary); font-size:max(.86em,var(--desk-min-type)); white-space:nowrap; }
+.development header [data-note-replies][hidden] { display:none; }
+@media (max-width: 47.99em) { .development header [data-note-replies] span { display:none; } }
+.development [data-reply] small strong { display:inline; color:var(--primary); font-size:inherit; }
 .development [data-note-pop] p { margin:0; }
 .development [data-note-pop] article { margin:0; padding:0; border:0; background:none; box-shadow:none; }
 .development [data-note-pop] :is([data-note-on],small), .development [data-note-changed] { color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); }
@@ -3669,10 +3675,15 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development [data-places]:has([data-step]:not([hidden])) [data-place-said] { flex-basis:100%; min-height:1lh; } }
 /* Leaving notes: an outline on what the pointer is on, over whatever is showing. */
 [data-noting], [data-noting] * { cursor:crosshair !important; }
+[data-noting] :is([data-note-marks] button, [data-note-start]) { cursor:pointer !important; }
+/* The top bar moves the window. A drag on it is a note's here. */
+[data-noting] .development header { -webkit-app-region:no-drag; }
+[data-noting] [data-note-start] { color:var(--primary); background:var(--selection); }
 .development [data-note-mode] { position:fixed; inset:0; width:100%; height:100%; max-width:none; max-height:none; margin:0; padding:0; border:0; background:none; overflow:hidden; pointer-events:none; color:var(--ink); font:400 calc(var(--talk-label) * var(--scale,1))/1.45 var(--font); }
 .development [data-note-mode] > * { position:absolute; margin:0; }
 .development [data-note-mode] [hidden] { display:none; }
 .development [data-note-ring] { border:var(--pref-ring) solid var(--attention); border-radius:var(--r-md); background:color-mix(in srgb,var(--attention) 10%,transparent); }
+.development [data-note-ring][data-area] { background:none; border-radius:var(--r-sm); box-shadow:0 0 0 200vmax color-mix(in srgb,var(--canvas) 40%,transparent); }
 .development [data-note-tag] { max-width:min(var(--menu-widest),80vw); padding:var(--talk-space-2) var(--talk-space-6); border-radius:var(--r-sm); background:var(--attention); color:var(--canvas); font-size:var(--desk-min-type); font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .development [data-note-bar] { left:50%; bottom:var(--talk-space-24); transform:translateX(-50%); width:max-content; max-width:calc(100% - 2 * var(--talk-space-16)); padding:var(--talk-space-8) var(--talk-space-16); border:var(--talk-rule) solid var(--divider); border-radius:var(--talk-space-24); background:var(--elevated); box-shadow:var(--menu-shadow); }
 .development [data-note-write] { display:grid; gap:var(--talk-space-4); width:min(var(--note-width),calc(100% - 2 * var(--talk-space-8))); padding:var(--talk-space-10); border:var(--talk-rule) solid var(--divider); border-radius:var(--talk-space-10); background:var(--elevated); box-shadow:var(--menu-shadow); pointer-events:auto; }

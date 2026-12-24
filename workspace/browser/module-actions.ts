@@ -25,7 +25,26 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
   go: (key: string) => Promise<void>
 }) {
   const all = port.reports, drafts = all && unfinished(all), report = all && reporting(root, all, drafts!, back => void feedback(back))
-  const notes = all && noting(root, all, drafts!, { view: read, step: currentStep, pages: port.pages, go: port.go })
+  const notes = all && noting(root, all, drafts!, { view: read, step: currentStep, pages: port.pages, go: port.go, replies: n => told(n) })
+  // The way in, always in sight, and beside it what the crew answered since he looked.
+  const leave = press('', () => notes!.mode.start()), replies = press('', () => void feedback(leave))
+  function told(n: number) {
+    replies.hidden = !n
+    const word = n === 1 ? ' reply' : ' replies'
+    replies.replaceChildren(String(n), node('span', word))
+    replies.setAttribute('aria-label', n + word)
+  }
+  if (notes) {
+    leave.dataset.noteStart = ''
+    leave.innerHTML = icon('note')
+    leave.title = 'Leave notes (⌥⌘N)'
+    leave.setAttribute('aria-label', 'Leave notes')
+    leave.setAttribute('aria-keyshortcuts', 'Alt+Meta+N')
+    replies.dataset.noteReplies = ''
+    replies.title = 'New from your crew, on your notes'
+    told(0)
+    root.querySelector('[data-beside-toggle]')!.before(replies, leave)
+  }
   const below = port.deck && deck(root, port.deck, { view: read, step: currentStep, crew: port.crew ?? (() => undefined), page: port.page })
   const custom = port.sections && customizing(root, port.sections)
   let shown: (() => void) | undefined
@@ -36,14 +55,21 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     if (!report || !notes) return
     const { box, title, body } = sidePanel(root, 'Notes and reports', back)
     title.focus()
+    const fresh = new Set<string>()
     const draw = async () => {
       const got = await notes.load(), into = node('section')
       if (!box.isConnected) return
       const top = body.scrollTop, was = new Set([...body.querySelectorAll<HTMLElement>('li:has(> details[open])')].map(li => li.dataset.id))
       report.fill(into, got, () => void draw(), (r, row) => { row.dataset.id = r.id; return r.draft && r.type === 'issue' ? press('Finish it', () => { box.close(); void report.open(drafts!.all.get(REPORT)!.place, back) }) : notes.way(r, box, row) })
       into.querySelectorAll<HTMLElement>('li').forEach(li => { if (was.has(li.dataset.id)) li.querySelector('details')!.open = true })
+      const first = !fresh.size
+      for (const r of notes.unseen()) fresh.add(r.id)
+      const news = [...into.querySelectorAll<HTMLElement>('li')].filter(li => fresh.has(li.dataset.id!))
+      for (const li of news) li.querySelector('[data-reply]:last-of-type > small')!.append(Object.assign(document.createElement('strong'), { textContent: ' · New' }))
       body.replaceChildren(into)
       body.scrollTop = top
+      if (first && news[0]) body.scrollTop += news[0].getBoundingClientRect().top - body.getBoundingClientRect().top
+      if (got.state !== 'failed') notes.see(got.reports)
     }
     const mine = shown = () => void draw()
     box.addEventListener('close', () => { if (shown === mine) shown = undefined })

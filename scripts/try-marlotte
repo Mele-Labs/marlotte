@@ -70,6 +70,8 @@ const WRITING = [
   [`fixture.crew-hosts/${SHIP}`, /^(own-project\.json|presses-v1\.jsonl|[a-z-]+\.own\.json|[a-z-]+\.conversation(-unread-\d+|-earlier)?\.jsonl?)$/],
   [`fixture.crew-hosts/${SHIP}/report-outbox-v1`, /^[0-9a-f-]{36}\.json$/],
   [`fixture.crew-hosts/${SHIP}/report-drafts-v1`, /^drafts\.json$/],
+  // Which of the crew's answers he has seen.
+  [`fixture.crew-hosts/${SHIP}/report-seen-v1`, /^drafts\.json$/],
   [`fixture.crew-hosts/${SHIP}/voyage-drafts-v1`, /^drafts\.json$/],
   [`fixture.crew-hosts/${SHIP}/own-drafts-v1`, /^drafts(?:-unread-\d+)?\.json$/],
   [`fixture.crew-hosts/${SHIP}/own-pictures-v1`, /^[0-9a-f]{64}\.json$/],

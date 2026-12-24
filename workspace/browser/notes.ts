@@ -2,21 +2,22 @@ import { icon } from '../components/module-menu'
 import { when, type JournalView } from '../components/journal'
 import type { Unfinished } from './unfinished'
 import { node, press, REPORT, said, settle, unsent, type Report, type Reports, type ReportsPort } from './reports'
-import { boxOf, noteMode } from './note-mode'
-import { find, marksOf, partAt, ready, saying, screenOf, short, shown, standing, thingAt, type Kind, type Place, type Thing } from './things'
+import { boxOf, noteMode, outline } from './note-mode'
+import { find, insideOf, marksOf, partAt, ready, saying, sceneAt, screenOf, short, shown, standing, thingAt, type Area, type Box, type Kind, type Place, type Thing } from './things'
 
 type Note = Report & { kind: Kind }
-type Where = { view: () => JournalView | null; step: () => string | undefined; pages?: () => Promise<Map<string, string> | undefined>; go?: (key: string) => Promise<void> }
+type Where = { view: () => JournalView | null; step: () => string | undefined; pages?: () => Promise<Map<string, string> | undefined>; go?: (key: string) => Promise<void>; replies?: (n: number) => void }
 
-// Notes pinned to things, as the Engine keeps them. A marker sits over each thing, drawn apart from
-// it, so no redraw loses one and nothing the app draws or compares is changed.
+// Notes on things, as the Engine keeps them. While he leaves notes, a marker sits by each thing that has
+// one. At any other time nothing is drawn over the app but the outline of the one he has open.
 export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished, at: Where) {
-  let got: Reports | { state: 'failed' } = { state: 'ok', unreadable: 0, reports: [] }, notes: Note[] = [], open: { key: string; quote: string; again(): void } | undefined
+  let got: Reports | { state: 'failed' } = { state: 'ok', unreadable: 0, reports: [] }, notes: Note[] = [], open: { key: string; quote: string; again(): void; at(): DOMRect | undefined; ring: HTMLElement } | undefined
   let pages: Map<string, string> | undefined
   const layer = node('div', '', 'noteMarks')
   root.append(layer)
   const marks = new Map<string, HTMLButtonElement>()
-  const spotOf = (n: { key: string; quote: string; path: string }) => [n.key, n.quote, n.path].join('\n')
+  // An area is a spot of its own, so words left on one are never in the box of another.
+  const spotOf = (n: { key: string; quote: string; path: string; area?: Area | null }) => [n.key, n.quote, n.path, ...(n.area ? [Object.values(n.area.box).join()] : [])].join('\n')
   // Where the one in the box is kept. A Page saved meanwhile has another name.
   const spotNow = (to: Aimed) => { to.place = { ...to.place, key: drafts.moved.get(to.place.key) ?? to.place.key }; return spotOf(to.place) }
   const idOf = (to: Aimed) => drafts.key(spotNow(to)) ?? to.id
@@ -31,16 +32,19 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     return part && shown(part) && (n.kind === 'screen' || thing.contains(part)) ? part : thing
   }
 
+  const boxIs = (n: Note) => { const el = exactly(n); return el && outline({ el, name: n.name, place: { area: n.area ?? undefined } }, root) }
+  const choosing = () => document.documentElement.dataset.noting === 'choose'
+
   const SIZE = 20, WIDE = 34, EDGE = 6, GAP = 4
   const CONTROL = 'button,input,textarea,select,summary,a,img,svg'
   // `solid` is words or a picture: those of the thing itself aren't covered either.
   type Taken = { el: Element; r: DOMRect; solid: boolean }
-  // What no marker covers: every word drawn, and every control.
+  // What no marker covers: every word drawn, and every control. Not the mode's own words, which come and go.
   function drawn(): Taken[] {
     const all: Taken[] = [], walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), range = document.createRange()
     while (walk.nextNode()) {
       const el = walk.currentNode.parentElement!
-      if (!walk.currentNode.textContent!.trim() || layer.contains(el) || !shown(el)) continue
+      if (!walk.currentNode.textContent!.trim() || layer.contains(el) || el.closest('[data-note-mode]') || !shown(el)) continue
       range.selectNodeContents(walk.currentNode)
       for (const r of range.getClientRects()) if (r.width > 1 && r.bottom > 0 && r.top < innerHeight) all.push({ el, r, solid: true })
     }
@@ -72,8 +76,8 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     return own && (!said || own.right - said.right < 2 * SIZE) ? own : said ?? boxOf(el)
   }
   // A marker hangs on the outside corner of its thing, or as near to it as covers nothing.
-  function seat(el: HTMLElement, n: { name: string }, taken = drawn(), w = SIZE + GAP): DOMRect | undefined {
-    const within = holds(el), b = boxFor(el, n), all = within?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight)
+  function seat(el: HTMLElement, n: { name: string; area?: DOMRect }, taken = drawn(), w = SIZE + GAP): DOMRect | undefined {
+    const within = holds(el), b = n.area ?? boxFor(el, n), all = within?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight)
     const left = Math.max(0, all.left) + 2, top = Math.max(0, all.top) + 2, right = Math.min(innerWidth, all.right) - 2, low = Math.min(innerHeight, all.bottom) - 2
     // Hidden with its thing: scrolled away, or behind something else.
     if (b.bottom < top + 8 || b.top > low - 8 || b.right < left || b.left > right) return
@@ -99,15 +103,23 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     requestAnimationFrame(() => { queued = false; place() })
   }
   // Notes whose markers would lie on each other share one, which counts them and lists them all.
-  type Group = { at: DOMRect; notes: Note[]; spots: string[] }
-  let groups: Group[] = []
+  type Group = { at?: DOMRect; notes: Note[]; spots: string[] }
+  let groups: (Group & { at: DOMRect })[] = []
   function place() {
-    const spots = new Map<string, Note[]>(), taken = notes.length ? drawn() : []
+    if (open) {
+      const r = open.at()
+      open.ring.hidden = !r
+      if (r) {
+        const x = Math.max(2, r.left - 3), y = Math.max(2, r.top - 3)
+        Object.assign(open.ring.style, { left: x + 'px', top: y + 'px', width: Math.min(innerWidth - 2, r.right + 3) - x + 'px', height: Math.min(innerHeight - 2, r.bottom + 3) - y + 'px' })
+      }
+    }
+    const spots = new Map<string, Note[]>(), taken = choosing() && notes.length ? drawn() : []
     // One that is resolved has no marker. It is in the list.
-    for (const n of notes) if (!n.resolved) spots.set(spotOf(n), [...spots.get(spotOf(n)) ?? [], n])
+    if (choosing()) for (const n of notes) if (!n.resolved) spots.set(spotOf(n), [...spots.get(spotOf(n)) ?? [], n])
     groups = []
     for (const [spot, all] of spots) {
-      const n = all[0], el = exactly(n), at = el && !el.closest('dialog') && seat(el, { name: n.part || n.name }, taken, all.length > 1 ? WIDE : undefined)
+      const n = all[0], el = exactly(n), at = el && !el.closest('dialog') && seat(el, { name: n.part || n.name, area: n.area ? boxIs(n) : undefined }, taken, all.length > 1 ? WIDE : undefined)
       // A marker can't be seen over a dialog. Its notes are in the list.
       if (at) groups.push({ at, notes: all, spots: [spot] })
     }
@@ -142,7 +154,7 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
       b.style.top = to.y + 'px'
     }
   }
-  new MutationObserver(changes => { if (notes.length && changes.some(c => !layer.contains(c.target))) draw() })
+  new MutationObserver(changes => { if ((open || choosing()) && changes.some(c => !layer.contains(c.target) && !(c.target instanceof Element && c.target.closest('[data-note-mode]')))) draw() })
     .observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class', 'open', 'data-rail-open', 'data-rail-collapsed'] })
   document.addEventListener('scroll', draw, { capture: true, passive: true })
   window.addEventListener('resize', draw)
@@ -159,9 +171,28 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
       screen: screenOf(root, at.view(), at.step()).name, marks: marksOf(hit, root), width: innerWidth, height: innerHeight,
       theme: document.documentElement.dataset.theme ?? '', voyage: v ? { title: v.voyage.title, slug: v.voyage.slug } : null } }
   }
+  // The same for an area. It belongs to the smallest thing that holds all it takes in.
+  function across(area: DOMRect): Aimed {
+    const top = (x: number, y: number) => sceneAt(document.elementsFromPoint(x, y).find(e => !e.closest('[data-note-marks],[data-note-mode]') && root.contains(e)) ?? root, x, y)
+    const inside = insideOf(root, area, top)
+    let over = inside[0]?.el ?? top(area.x + area.width / 2, area.y + area.height / 2)
+    for (const { el } of inside) while (!over.contains(el)) over = over.parentElement!
+    const to = aim(over), whole = (r: DOMRect): Box => ({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) })
+    to.place.area = { box: whole(area), around: whole(to.el.getBoundingClientRect()), inside: inside.slice(0, 12).map(({ name, path }) => ({ name, path })) }
+    return to
+  }
   let boxed: Aimed | undefined
   const mode = noteMode<Aimed>(root, {
     aim,
+    across,
+    mark(hit) {
+      // The button that starts leaving notes ends it too.
+      if (hit.closest('[data-note-start]')) return () => {}
+      const b = hit.closest('[data-note-marks] button'), g = b && groups.find(g => marks.get(g.spots[0]) === b)
+      return g ? () => show(g.notes[0], g) : undefined
+    },
+    // At once, so no marker is in the picture that goes with a note.
+    turn: place,
     picture: to => port.picture(idOf(to)),
     keep: (to, words) => port.note(idOf(to), words, to.place),
     words(to) { boxed = to; return drafts.words(spotNow(to)) },
@@ -175,7 +206,7 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
       return { rest, next: boxed }
     },
     id: idOf,
-    done() { boxed = undefined; merge() },
+    done() { boxed = undefined; merge(); place() },
   })
   const add = (hit: Element, back?: HTMLElement) => mode.start(aim(hit), back)
   // Goes on with one he left, on the same thing and with the same place.
@@ -190,7 +221,7 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     const toShip = press('Send it to the Ship', () => {
       if (!draft) return
       const { voyage, quote } = draft.place, about = `On “${n.part || n.name}”${quote ? `, at “${quote}”` : ''}${voyage && n.kind !== 'voyage' && n.kind !== 'page' ? ` in ${voyage.title}` : ''}:\n`
-      const place: Place = { ...draft.place, key: 'screen:home', kind: 'screen', name: 'Home', quote: '', was: '', part: '', path: '', screen: 'Home', marks: [], voyage: null }
+      const place: Place = { ...draft.place, key: 'screen:home', kind: 'screen', name: 'Home', quote: '', was: '', part: '', path: '', screen: 'Home', marks: [], voyage: null, area: undefined }
       const to = spotOf(place), mine = about.slice(0, Math.max(0, 8000 - draft.words.length)) + draft.words, had = drafts.words(to)
       if (had.length + mine.length > 7998) { told.textContent = 'Finish the note you left on Home first.'; return }
       drafts.set(to, had ? had + '\n\n' + mine : mine, place, crypto.randomUUID())
@@ -221,7 +252,8 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     return all
   }
 
-  // The notes on one thing, beside it, with what the crew answered. From a marker, those it stands for.
+  // The notes on one thing, beside it and with it outlined, and what the crew answered. From a marker or
+  // the list, those it stands for.
   function show(thing: { key: string; name: string; quote?: string }, group?: Group) {
     root.querySelector<HTMLElement>('[data-note-pop]')?.hidePopover()
     const quote = thing.quote ?? '', spots = group?.spots, several = !!spots && spots.length > 1, first = group?.notes[0], box = node('div', '', 'notePop'), inside = node('div'), back = document.activeElement as HTMLElement | null
@@ -229,10 +261,11 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     box.tabIndex = -1
     box.setAttribute('role', 'dialog')
     box.setAttribute('aria-label', several ? group!.notes.length + ' notes' : 'Notes on ' + thing.name)
-    const plus = press('Add another', () => { const over = first ? exactly(first) : locate({ key: thing.key, quote }); box.hidePopover(); add(over ?? root, back ?? undefined) }), more = node('footer')
+    const plus = press('Add another', () => { const over = first ? exactly(first) : locate({ key: thing.key, quote }), area = first?.area && boxIs(first); box.hidePopover(); if (area) mode.start(across(area), back ?? undefined); else add(over ?? root, back ?? undefined) }), more = node('footer')
     more.append(plus)
     box.append(node('p', several ? group!.notes.length + ' notes here' : first?.part || thing.name, 'noteOn'), inside, ...(several ? [] : [more]))
-    const fill = () => inside.replaceChildren(...(spots ? notes.filter(n => spots.includes(spotOf(n))) : on({ key: thing.key, quote })).map(n => {
+    const mine = () => spots ? notes.filter(n => spots.includes(spotOf(n))) : on({ key: thing.key, quote })
+    const fill = () => { see(mine()); inside.replaceChildren(...mine().map(n => {
       const el = node('article'), is = standing(n, root, at.view(), pages)
       if (is.said) el.append(node('p', is.said, 'noteChanged'))
       el.append(node('p', n.words, 'noteWords'), node('small', [n.number === null ? unsent(n) : 'Note ' + n.number, n.resolved ? 'Resolved' : '', several ? n.part || n.name : spots || n.part === n.name ? '' : n.part, when(n.at)].filter(Boolean).join(' · ')), ...n.answers.map(said))
@@ -240,23 +273,27 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
       if (end) el.append(end)
       if (n.draft) el.append(press('Finish it', () => { box.hidePopover(); finish(n, back ?? undefined) }))
       return el
-    }))
+    })) }
     fill()
     root.append(box)
     box.showPopover()
     box.focus({ preventScroll: true })
     // Under its thing, by its marker, so the thing stays in sight. Under the marker alone when the thing is a whole screen.
-    const el = first ? exactly(first) : locate({ key: thing.key, quote }), whole = el && boxOf(el)
-    const mark = group?.at ?? (el && seat(el, { name: thing.name })) ?? new DOMRect(whole?.x ?? 0, (whole?.y ?? 0) + 8, SIZE, 0)
+    const spot = () => { if (first) return boxIs(first); const el = locate({ key: thing.key, quote }); return el && boxOf(el) }
+    const el = first ? exactly(first) : locate({ key: thing.key, quote }), whole = spot(), ring = node('div', '', 'noteHere')
+    const mark = group?.at ?? (el && seat(el, { name: thing.name, area: first?.area ? whole : undefined })) ?? new DOMRect(whole?.x ?? 0, (whole?.y ?? 0) + 8, SIZE, 0)
     const by = whole && whole.height < innerHeight / 3 && whole.bottom > mark.bottom ? whole : mark
     const size = box.getBoundingClientRect(), under = innerHeight - by.bottom - 14, over = by.top - 14
-    box.style.left = Math.max(8, Math.min(mark.x - 12, innerWidth - size.width - 8)) + 'px'
+    box.style.left = Math.max(8, Math.min(by === whole && !group?.at ? whole!.x - 3 : mark.x - 12, innerWidth - size.width - 8)) + 'px'
     // Kept by the edge nearest its thing, so it grows away from it.
     if (under >= size.height || under >= over) { box.style.top = Math.max(8, by.bottom + 6) + 'px'; box.style.maxHeight = Math.max(160, under) + 'px' }
     else { box.style.bottom = innerHeight - by.top + 6 + 'px'; box.style.maxHeight = Math.max(160, over) + 'px' }
-    const mineNow = open = { key: thing.key, quote, again: fill }
+    layer.append(ring)
+    const mineNow = open = { key: thing.key, quote, again: fill, at: spot, ring }
+    place()
     box.addEventListener('toggle', e => {
       if ((e as ToggleEvent).newState !== 'closed') return
+      ring.remove()
       if (open === mineNow) open = undefined
       const held = box.contains(document.activeElement) || document.activeElement === document.body
       box.remove()
@@ -291,26 +328,39 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
       return
     }
     box.close()
-    const main = root.querySelector('main')!, r = el.getBoundingClientRect(), page = main.getBoundingClientRect()
+    const main = root.querySelector('main')!, r = n.area && boxIs(n) || el.getBoundingClientRect(), page = main.getBoundingClientRect()
     // Only the page scrolls. scrollIntoView would also move the window's top bar.
     if (main.contains(el) && (r.top < page.top || r.bottom > page.bottom)) main.scrollTop += r.top - page.top - Math.max(16, (page.height - r.height) / 3)
-    place()
     if (n.draft) finish(n)
-    else if (n.type === 'note') show(n, groups.find(g => g.spots.includes(spotOf(n))))
+    else if (n.type === 'note') show(n, { notes: [n], spots: [spotOf(n)] })
+  }
+
+  // How many answers to each he has seen, kept on this Mac. One he has open, or that the list shows, is seen.
+  let seen: Record<string, number> = {}
+  const unseen = () => got.state === 'failed' ? [] : got.reports.filter(r => r.number !== null && r.answers.length > (seen[r.number] ?? 0))
+  function see(all: Report[]) {
+    const now = all.filter(r => unseen().includes(r)).map(r => [r.number, r.answers.length])
+    if (!now.length) return
+    Object.assign(seen, Object.fromEntries(now))
+    void port.see(seen).catch(() => false)
+    at.replies?.(unseen().length)
   }
 
   async function load() {
-    got = await port.list().catch(() => ({ state: 'failed' as const }))
+    const [all, had] = await Promise.all([port.list().catch(() => ({ state: 'failed' as const })), port.seen().catch(() => ({}))])
+    got = all
+    for (const [n, count] of Object.entries(had)) seen[n] = Math.max(count, seen[n] ?? 0)
     if (got.state !== 'failed') drafts.move(got.moved)
     merge()
     pages = notes.some(n => n.kind === 'page') ? await at.pages?.().catch(() => undefined) : undefined
     draw()
     open?.again()
+    at.replies?.(unseen().length)
     return listed()
   }
   // Those he has not finished are listed and marked with the rest.
   const unsentYet = (): Report[] => [...drafts.all].map(([key, { words, at, place }]) => ({ type: key === REPORT ? 'issue' : 'note', id: 'draft:' + key, number: null, words, at, refused: false, page: false, answers: [], draft: true,
-    kind: place.kind, key: place.key, name: place.name, quote: place.quote, was: place.was, part: place.part, path: place.path, screen: place.screen }))
+    kind: place.kind, key: place.key, name: place.name, quote: place.quote, was: place.was, part: place.part, path: place.path, screen: place.screen, area: place.area }))
   const listed = () => got.state === 'failed' ? got : { ...got, reports: [...unsentYet().sort((a, b) => b.at.localeCompare(a.at)), ...got.reports] }
   function merge() {
     // One on its way is in the list already, as it went.
@@ -321,5 +371,5 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     draw()
   }
   void drafts.loaded.then(load)
-  return { on, show, add, aim, mode, way, load, count: () => { const all = listed(); return all.state === 'failed' ? 0 : all.reports.filter(r => !r.resolved).length } }
+  return { on, show, add, aim, mode, way, load, unseen, see, count: () => { const all = listed(); return all.state === 'failed' ? 0 : all.reports.filter(r => !r.resolved).length } }
 }

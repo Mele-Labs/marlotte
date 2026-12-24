@@ -5,7 +5,10 @@ import { person, statusText as stepStatus, type JournalView } from '../component
 export type Kind = 'step' | 'decision' | 'handback' | 'role' | 'mission' | 'voyage' | 'page' | 'item' | 'part' | 'screen'
 // Where a note or a report was written: the thing, the smaller part of it that was pressed, and the window.
 export type Place = { key: string; kind: Kind; name: string; quote: string; was: string; part: string; path: string; screen: string; marks: string[][]
-  width: number; height: number; theme: string; voyage: { title: string; slug: string } | null }
+  width: number; height: number; theme: string; voyage: { title: string; slug: string } | null; area?: Area }
+export type Box = { x: number; y: number; width: number; height: number }
+// What he dragged across, in the window as it was then: the area, the box of the thing it belongs to, and what was inside.
+export type Area = { box: Box; around: Box; inside: { name: string; path: string }[] }
 // On a Page, `quote` is the paragraph it landed on.
 export type Thing = { key: string; kind: Kind; name: string; quote?: string }
 type Ready = Extract<JournalView, { state: 'ready' }>
@@ -211,6 +214,34 @@ export function partAt(hit: Element, root: HTMLElement): { el: Element; name: st
   const field = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.placeholder : ''
   const name = el === root ? '' : short(el.getAttribute('aria-label') || field || (el.matches('section,article,main,nav,header,footer,aside,dialog') ? labelOf(el) : wordsOf(el)))
   return { el, name, path: el === root ? '' : pathOf(el, root) }
+}
+// The named things an area takes in, the outermost of each. `top` is what shows at a point.
+export function insideOf(root: HTMLElement, area: Box, top: (x: number, y: number) => Element): { el: Element; name: string; path: string }[] {
+  const found: ReturnType<typeof partAt>[] = []
+  for (const el of root.querySelectorAll(PARTS)) {
+    if (found.some(x => x.el.contains(el)) || !shown(el)) continue
+    const r = el.getBoundingClientRect(), left = Math.max(r.left, area.x), right = Math.min(r.right, area.x + area.width), y = Math.max(r.top, area.y), low = Math.min(r.bottom, area.y + area.height)
+    if (right <= left || low <= y || (right - left) * (low - y) < .6 * r.width * r.height) continue
+    // Behind a dialog, or scrolled out of its list, it is not what he sees there.
+    if (!el.contains(top((left + right) / 2, (y + low) / 2))) continue
+    // A row with no heading goes by its words.
+    const part = partAt(el, root), name = part.name || (el.matches('article') ? short(wordsOf(el)) : '')
+    if (name) found.push({ ...part, name })
+  }
+  return found
+}
+// Where an area is now. It goes with its thing, and is round what was inside once that thing has another size.
+export function areaNow(el: Element, { box, around, inside }: Area, root: HTMLElement): DOMRect {
+  const now = el.getBoundingClientRect()
+  if (Math.abs(now.width - around.width) < 3 && Math.abs(now.height - around.height) < 3) return new DOMRect(box.x + now.x - around.x, box.y + now.y - around.y, box.width, box.height)
+  const all = inside.flatMap(({ path }) => {
+    let at: Element | null = null
+    try { at = path ? root.querySelector(path) : null } catch { /* a path from another build */ }
+    return at && shown(at) ? [at.getBoundingClientRect()] : []
+  })
+  if (!all.length) return now
+  const x = Math.min(...all.map(r => r.left)), y = Math.min(...all.map(r => r.top))
+  return new DOMRect(x, y, Math.max(...all.map(r => r.right)) - x, Math.max(...all.map(r => r.bottom)) - y)
 }
 // The shortest way to say which element it is, from the marks the app draws it with.
 function pathOf(el: Element, root: HTMLElement): string {

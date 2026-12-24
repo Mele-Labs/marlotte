@@ -102,9 +102,14 @@ const size = n => Number.isInteger(n) && n > 0 && n < 100_000
 // The thing a view says was pressed. `part` is the smaller thing inside it, found again by `path`.
 // `was` is what the thing said then, so a later change can be told.
 const TEXTS = { key: 400, name: 400, quote: 400, was: 400, part: 400, path: 1000, screen: 200, theme: 40 }
+// `area` is what he dragged across: its box and that of the thing it is on, in the window, and what was inside.
+const boxed = b => plain(b) && [b.x, b.y].every(n => Number.isInteger(n) && Math.abs(n) < 100_000) && [b.width, b.height].every(n => n === 0 || size(n))
+const dragged = a => plain(a) && boxed(a.box) && boxed(a.around) && Array.isArray(a.inside) && a.inside.length <= 12 && a.inside.every(i => plain(i) && text(i.name, 400) && text(i.path, 1000))
+const boxText = b => `${b.width}x${b.height} at ${b.x},${b.y}`
+const textBox = s => { const [, width, height, x, y] = /^(\d+)x(\d+) at (-?\d+),(-?\d+)$/.exec(s ?? '') ?? []; return width && { x: +x, y: +y, width: +width, height: +height } }
 const placed = a => plain(a) && KINDS.includes(a.kind) && Object.entries(TEXTS).every(([f, most]) => text(a[f], most)) && !!a.key && size(a.width) && size(a.height) &&
   Array.isArray(a.marks) && a.marks.length <= 12 && a.marks.every(m => Array.isArray(m) && m.length <= 24 && m.every(s => text(s, 80))) &&
-  (a.voyage === null || (plain(a.voyage) && text(a.voyage.title, 1024) && text(a.voyage.slug, 64)))
+  (a.voyage === null || (plain(a.voyage) && text(a.voyage.title, 1024) && text(a.voyage.slug, 64))) && (a.area === undefined || dragged(a.area))
 const PARTS = ['picture', 'part', 'voyage', 'app', 'engine']
 
 function reports({ store, build, parts = {}, engineHome, capture, log }) {
@@ -127,6 +132,9 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
         ...(part ? [ref(place.kind, place.key, place.name)] : []),
         ref('ship', store.ship), ref('window', place.width + 'x' + place.height, place.theme),
         ...(part ? [...(place.part || place.path ? [ref('element', place.path || place.part, place.part)] : []), ...(place.quote ? [ref('quote', place.quote)] : []),
+          // Points from the top left of the window, whose size is the one above. The picture can be smaller.
+          ...(place.area ? [ref('area', boxText(place.area.box), 'The area he dragged across, in the window'), ref('area-on', boxText(place.area.around), place.part || place.name),
+            ...place.area.inside.map(i => ref('area-inside', i.path || i.name, i.name))] : []),
           ...(place.was ? [ref('was', place.was)] : []), ...source.slice(1).map(s => ref('source', s))] : []),
         ...(noLog ? [ref('engine-log', 'none', 'This app could read none')] : []),
       ],
@@ -180,12 +188,25 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
   const drafts = () => kept.read()
   const keep = (_sender, all) => kept.keep(all)
 
+  const counts = k => plain(k) && Object.keys(k).join() === 'seen' && plain(k.seen) && Object.entries(k.seen).every(([n, c]) => /^\d{1,15}$/.test(n) && Number.isSafeInteger(c) && c > 0)
+  const looked = store.seen(counts)
+  const seen = () => looked.read().seen
+  // Another window may have seen more, so a count never goes down.
+  function see(_sender, all) {
+    if (!counts({ seen: all })) return false
+    const now = { ...looked.read().seen }
+    for (const [n, c] of Object.entries(all)) now[n] = Math.max(c, now[n] ?? 0)
+    return looked.keep({ seen: now })
+  }
+
   // One report as a view shows it. Any of it may have come from a terminal, so nothing is assumed.
   function row(r, more) {
     const { attached } = r, [first] = attached, ours = ['note', 'issue'].includes(first?.kind) && attached[1]?.kind === 'screen'
     const at = kind => ours && attached.slice(2).find(x => x.kind === kind), thing = ours && KINDS.includes(attached[2]?.kind) ? attached[2] : undefined, el = at('element')
+    const box = textBox(at('area')?.id), around = textBox(at('area-on')?.id)
     return { type: ours ? first.kind : 'report', id: ours ? first.id : 'report-' + r.report, words: r.note ?? '', screen: ours ? attached[1].id : '',
-      kind: thing?.kind ?? null, key: thing?.id ?? '', name: thing?.title ?? '', quote: at('quote')?.id ?? '', was: at('was')?.id ?? '', part: el?.title ?? '', path: el?.id ?? '', ...more }
+      kind: thing?.kind ?? null, key: thing?.id ?? '', name: thing?.title ?? '', quote: at('quote')?.id ?? '', was: at('was')?.id ?? '', part: el?.title ?? '', path: el?.id ?? '',
+      area: box && around ? { box, around, inside: attached.filter(x => x.kind === 'area-inside').map(x => ({ path: x.id, name: x.title ?? '' })) } : null, ...more }
   }
   async function list() {
     try {
@@ -210,7 +231,7 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
     if (!Number.isSafeInteger(n) || n < 1 || typeof resolved !== 'boolean') return { state: 'failed' }
     return store.resolve(n, resolved).catch(() => ({ state: 'failed' }))
   }
-  return { start, save, picture, note, list, show, resolve, drafts, keep }
+  return { start, save, picture, note, list, show, resolve, drafts, keep, seen, see }
 }
 
 // Which lines of source draw each mark, for sourceOf. The packager writes this beside the page.
