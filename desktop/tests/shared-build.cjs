@@ -16,7 +16,7 @@ case $from in */addon) echo "$MARLOTTE_BRIDGE_HOME" | tee "$out/debug/libmarlott
 *) cat "$from/crates/engine.rs" | tee "$out/debug/marlotte" > "$out/debug/marlotte-fleetd" ;; esac
 `
 function repository(t) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'shared-build-'))), home = path.join(dir, 'home'), bin = path.join(dir, 'bin'), main = path.join(dir, 'main')
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'shared-build-'))), home = path.join(dir, 'home'), bin = path.join(dir, 'bin'), main = path.join(dir, 'a main')
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const put = (file, text, mode) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text, { mode }) }
   for (const tool of ['cargo', 'rustc', 'xcrun', 'cc']) put(path.join(bin, tool), tool === 'cargo' ? CARGO : `#!/bin/sh\ncat "$HOME/${tool}" 2>/dev/null; true\n`, 0o755)
@@ -34,15 +34,14 @@ function repository(t) {
     beside: name => { const at = path.join(dir, name); git(main, 'worktree', 'add', '-q', '-b', name, at); return at },
     change: (at, text) => { put(path.join(at, 'crates/engine.rs'), text); git(at, 'commit', '-qam', text.trim()) },
     // Each run has a base of its own, and answers with what it was given.
-    run: (at, { given = 'new', before = [] } = {}) => new Promise(done => {
+    run: (at, before = []) => new Promise(done => {
       const base = path.join(dir, 'base' + ++n), out = path.join(base, 'out'), fresh = path.join(base, 'built'); fs.mkdirSync(base)
-      const command = [...before, path.join(at, 'scripts/shared-build'), base, 'ship', out, ...(given === 'new' ? [fresh] : [])]
+      const command = [...before, path.join(at, 'scripts/shared-build'), base, 'ship', out, fresh]
       const child = spawn(command[0], command.slice(1), { cwd: at, env }); let said = ''
       child.stderr.on('data', x => { said += x })
       child.on('close', code => {
         const read = file => { try { return fs.readFileSync(file, 'utf8').trim() } catch { return null } }
-        const [cli, engine, bridge, enroll] = given === 'new' ? ['marlotte', 'marlotte-fleetd', 'libmarlotte_crew_addon.dylib', 'desktop-enrollment'].map(x => read(path.join(fresh, x)))
-          : ['debug/marlotte', 'debug/marlotte-fleetd', 'addon/debug/libmarlotte_crew_addon.dylib', 'addon/debug/examples/desktop-enrollment'].map(x => read(path.join(out, x)))
+        const [cli, engine, bridge, enroll] = ['marlotte', 'marlotte-fleetd', 'libmarlotte_crew_addon.dylib', 'desktop-enrollment'].map(x => read(path.join(fresh, x)))
         done({ code, said, cli, engine, sealed: bridge === base + '/fixture' && enroll === bridge, app: read(path.join(fresh, 'desktop/app.js')) })
       })
     }),
@@ -57,8 +56,6 @@ test('worktrees with the same Rust share one build, and each has a bridge of its
   const a = await r.run(r.main), b = await r.run(other)
   assert.deepEqual([a.code, a.engine, a.cli, a.sealed, a.app, first(a.said)], [0, 'one', 'one', true, 'app', 1], a.said)
   assert.deepEqual([b.code, b.engine, b.cli, b.sealed, b.app, first(b.said)], [0, 'one', 'one', true, 'changed', 0], b.said)
-  const old = await r.run(other, { given: 'target' })
-  assert.deepEqual([old.code, old.engine, old.sealed], [0, 'one', true])
   assert.equal(r.kept().length, 1)
   // Built from the tree written out beside it, with nothing else there and nothing inherited.
   const src = path.join(r.store, r.kept()[0], 'src')
@@ -90,17 +87,29 @@ test('one that has the heavy turn doesn’t wait for one that waits for it', { s
   const r = repository(t), other = r.beside('other'); r.put(path.join(r.home, 'slow'), '')
   const heavy = path.join(r.main, 'scripts/heavy')
   // It starts once the other has said that it builds, which then waits for the heavy turn.
-  const inside = r.run(r.main, { before: [heavy, 'sh', '-c', `touch "$HOME/inside"; until for x in "${r.store}"/*-*.lock; do [ -e "$x" ] && ! lockf -k -s -t 0 "$x" true; done; do sleep 0.1; done; "$@"`, 'sh'] })
+  const inside = r.run(r.main, [heavy, 'sh', '-c', `touch "$HOME/inside"; until for x in "${r.store}"/*-*.lock; do [ -e "$x" ] && ! lockf -k -s -t 0 "$x" true; done; do sleep 0.1; done; "$@"`, 'sh'])
   while (!fs.existsSync(path.join(r.home, 'inside'))) await new Promise(go => setTimeout(go, 50))
   const outside = r.run(other), [a, b] = await Promise.all([inside, outside])
   assert.deepEqual([a.code, a.engine, a.sealed, b.code, b.engine, b.sealed], [0, 'one', true, 0, 'one', true], a.said + b.said)
   assert.match(a.said, /another is about to build this Rust/)
 })
+test('the app is of the same commit as the Rust, though the worktree moves on while it waits', { skip }, async t => {
+  const r = repository(t), free = path.join(r.home, 'free'), inside = path.join(r.home, 'inside')
+  const holder = spawn(path.join(r.main, 'scripts/heavy'), ['sh', '-c', `touch "${inside}"; until [ -e "${free}" ]; do sleep 0.1; done`], { cwd: r.main, env: { ...process.env, CI: '', HEAVY_MIN_FREE_GB: '0' }, stdio: 'ignore' })
+  while (!fs.existsSync(inside)) await new Promise(go => setTimeout(go, 50))
+  const waiting = r.run(r.main), taken = () => fs.existsSync(r.store) && fs.readdirSync(r.store).some(x => x.endsWith('.lock'))
+  while (!taken()) await new Promise(go => setTimeout(go, 50))
+  r.put(path.join(r.main, 'desktop/app.js'), 'app for two\n'); r.change(r.main, 'two\n'); fs.writeFileSync(free, '')
+  const a = await waiting; await new Promise(go => holder.exitCode === null ? holder.on('close', go) : go())
+  assert.deepEqual([a.code, a.engine, a.app], [0, 'one', 'app'], a.said)
+})
 test('a build that fails is not kept, and the next one starts afresh', { skip }, async t => {
   const r = repository(t); r.put(path.join(r.home, 'broken'), '')
   const a = await r.run(r.main); assert.notEqual(a.code, 0); assert.equal(a.engine, null); assert.deepEqual(r.kept(), [])
-  fs.rmSync(path.join(r.home, 'broken'))
-  const b = await r.run(r.main); assert.deepEqual([b.code, b.engine, first(b.said)], [0, 'one', 1])
+  assert.equal(fs.readdirSync(r.store).filter(x => !x.endsWith('.lock')).length, 1)
+  fs.rmSync(path.join(r.home, 'broken')); r.change(r.main, 'two\n')
+  const b = await r.run(r.main); assert.deepEqual([b.code, b.engine, first(b.said)], [0, 'two', 1])
+  assert.deepEqual(fs.readdirSync(r.store).filter(x => !x.endsWith('.lock')), r.kept(), 'what failed is gone')
 })
 test('the three used last are kept', { skip }, async t => {
   const r = repository(t), first = r.beside('first'), again = () => r.run(first)
