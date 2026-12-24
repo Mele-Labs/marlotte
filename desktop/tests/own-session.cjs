@@ -739,7 +739,7 @@ test('words Claude Code never had say so, and go with the next message', { timeo
 
 test('a message it never had still says what it was about, beside the one it goes with', { timeout: 60_000 }, async () => {
   for (const [n, [about, words]] of [[{ kind: 'Voyage', id: 'harbor', name: 'Harbor charts' }, 'the owner has the Voyage "Harbor charts" open, id "harbor".]'],
-    [{ kind: 'Decision', id: 've_7', name: 'Keep it?', voyage: 'harbor' }, 'the owner has the Decision "Keep it?" open, id "ve_7", in the Voyage with id "harbor".]']].entries()) {
+    [{ kind: 'Decision', id: 've_7 in Voyage harbor', name: 'Keep it?' }, 'the owner has the Decision "Keep it?" open, id "ve_7 in Voyage harbor".]']].entries()) {
     const me = await session('unread-about-' + n)
     await me.act('project')
     await me.say('Hello')
@@ -874,10 +874,9 @@ test('First mate is told what the owner has open', { timeout: 60_000 }, async ()
   assert.deepEqual(await me.say('Hello', { about: { kind: 'Result', id: 'r-1', name: 'Reminders sent' } }), { ok: true })
   await me.idle()
   // First mate reads a Voyage by its id, and can't find it from a decision's.
-  await me.say('Which?', { about: { kind: 'Decision', id: 've_7', name: 'Keep it?', voyage: 'harbor' } })
+  await me.say('Which?', { about: { kind: 'Decision', id: 've_7 in Voyage harbor', name: 'Keep it?' } })
   await me.idle()
-  if (!real) assert.match(me.last(), /the owner has the Decision "Keep it\?" open, id "ve_7", in the Voyage with id "harbor"\.\]/)
-  await assert.rejects(me.say('Hello', { about: { kind: 'Decision', id: 've_7', name: 'x', voyage: 7 } }))
+  if (!real) assert.match(me.last(), /the owner has the Decision "Keep it\?" open, id "ve_7 in Voyage harbor"\.\]/)
   await assert.rejects(me.say('Hello', { about: { kind: 'Thing', id: 'p-1', name: 'x' } }))
 })
 
