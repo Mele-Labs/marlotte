@@ -27,7 +27,7 @@ const offered = view()
 const after = {
   return: view({ handback: { ...handback, returned: { reason: said, level: 'recorded', by: 'owner', agent: false, at } } },
     { ve_3: { state: 'recorded', kind: 'return', said, handback: 've_4' } }),
-  accept: view({ accepted: { acceptedBy: 'owner', judgment: said, level: 'recorded', by: 'owner', agent: false, at } },
+  accept: view({ accepted: { acceptedBy: 'owner', own: true, judgment: said, level: 'recorded', by: 'owner', agent: false, at } },
     { ve_3: { state: 'recorded', kind: 'acceptance', said, handback: 've_4' } }),
 }
 
@@ -156,24 +156,28 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
     for (const width of [380, 1180]) await part(`Buttons at ${width}`, async () => {
       const { page, context } = await open(browser, { width })
       await openStep(page)
-      const tops = () => page.locator('[data-accept] button[data-sitting]').evaluateAll(bs => bs.map(b => Math.round(b.getBoundingClientRect().top)))
+      const tops = (row = '[data-judge]') => page.locator(row + ' button').evaluateAll(bs => bs.map(b => Math.round(b.getBoundingClientRect().top)))
       const before = await tops()
       check(`Accept and Send back share one row at ${width}`, before.length === 2 && before[0] === before[1], before)
-      const back = page.locator('[data-accept] button[data-sitting-action=return]')
+      await page.locator('[data-return-open]').click()
+      const back = page.locator('[data-accept] button[data-sitting-action=return]'), inView = () => page.locator('[data-send-back] button').evaluateAll(bs => bs.every(b => { const r = b.getBoundingClientRect(); return r.top >= 0 && document.elementFromPoint(r.x + r.width / 2, r.bottom - 1)?.closest('button') === b }))
+      const at = await tops('[data-send-back] [data-sitting-actions]'), seen = await inView()
       const box = await back.boundingBox()
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-      const moved = await tops()
-      check(`the empty-reason line moves no button at ${width}`, JSON.stringify(moved) === JSON.stringify(before) &&
-        await page.evaluate(() => !!document.querySelector('[data-sitting-actions] + [data-invalid]')), { before, moved })
+      const moved = await tops('[data-send-back] [data-sitting-actions]')
+      check(`both buttons are in view and don’t move, before and after an empty press at ${width}`, seen && await inView() && moved[0] === at[0], { at, moved, seen })
+      const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.dataset.sittingAction ?? 'none', [box.x + box.width / 2, box.y + box.height / 2])
+      check(`the empty-reason line puts no other button under the pointer at ${width}`, ['none', 'return'].includes(under) && moved[0] === moved[1] &&
+        await page.evaluate(() => !!document.querySelector('[data-send-back] [data-invalid]')), { under, moved })
       await context.close()
     })
     for (const theme of ['fieldnotes', 'midnight'])
       for (const action of ['return', 'accept']) await part(`${theme} ${action}`, async () => {
         const { page, context } = await open(browser, { theme })
         await openStep(page)
-        await page.locator('[data-accept] textarea').fill(said)
+        if (action === 'return') { await page.locator('[data-return-open]').click(); await page.locator('[data-accept] textarea').fill(said) }
         const pressed = `[data-accept] button[data-sitting-action=${action}]`
-        const other = `[data-accept] button[data-sitting-action=${action === 'return' ? 'accept' : 'return'}]`
+        const other = action === 'return' ? '[data-return-close]' : '[data-return-open]'
         await page.locator(pressed).focus()
         await page.keyboard.press('Space')
         const label = await page.locator(pressed).textContent()
@@ -232,13 +236,13 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
     for (const reply of ['not-saved', 'throw']) for (const action of ['accept', 'return']) await part(`${reply} ${action}`, async () => {
       const { page, context } = await open(browser, { reply })
       await openStep(page)
-      await page.locator('[data-accept] textarea').fill(said)
+      if (action === 'return') { await page.locator('[data-return-open]').click(); await page.locator('[data-accept] textarea').fill(said) }
       const button = page.locator(`[data-accept] button[data-sitting-action=${action}]`), label = await button.innerHTML()
       await button.focus()
       await page.keyboard.press('Space')
       await page.waitForTimeout(80)
       check(`${reply} ${action}: focus on why`, await told(page) === why[reply], await told(page))
-      check(`${reply} ${action}: the words are kept and both buttons work`, await page.locator('[data-accept] textarea').inputValue() === said &&
+      check(`${reply} ${action}: the words are kept and both buttons work`, (action === 'accept' || await page.locator('[data-accept] textarea').inputValue() === said) &&
         await button.innerHTML() === label && await page.locator('[data-accept] button[data-sitting]:enabled:not([aria-disabled=true])').count() === 2)
       await push(page); await page.waitForTimeout(80)
       check(`${reply} ${action}: and after the journal is read again`, await told(page) === why[reply], await told(page))
@@ -453,7 +457,7 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
       const both = v => ({ ...v, decisions: [first, other] })
       const { page, context } = await open(browser, { journal: both(offered), next: { [action]: both(after[action]) } })
       await openStep(page)
-      await page.locator('[data-accept] textarea').fill(said)
+      if (action === 'return') { await page.locator('[data-return-open]').click(); await page.locator('[data-accept] textarea').fill(said) }
       await page.locator(`[data-accept] button[data-sitting-action=${action}]`).click()
       await sitting(page)
       await page.locator(text).focus()

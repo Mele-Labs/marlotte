@@ -7,7 +7,7 @@ import { emptyPlace } from './life'
 // The Pages list, the words for where a Page stands, and two versions side by side.
 // Markup and copy only. A title or text is always escaped, never read as markup.
 export const newPageHTML = icon('plus') + '<span>New Page</span>'
-export const pagesRailHTML = icon('chev') + '<span>All Pages</span>'
+export const pagesRailHTML = icon('layers') + '<span>All Pages</span>'
 export const backHTML = (label: string) => icon('back') + '<span>' + e(label) + '</span>'
 const named = (title: string) => title.trim() || 'Untitled'
 
@@ -82,8 +82,8 @@ export function pageRowsHTML(rows: ListRow[], where?: (place: PagePlace) => stri
     r.archived ? `<button type="button" data-restore="${e(r.page!)}" aria-label="Restore ${e(named(r.title))}">Restore</button>` : pageActions(r)}</li>`).join('')
 }
 // A Voyage's or a Mission's own Pages.
-export const placePagesHTML = (rows: ListRow[]) => `<div data-home-head><h2>Pages</h2><button type="button" data-new-page>${newPageHTML}</button></div>`
-  + (rows.length ? `<ul data-page-list>${pageRowsHTML(rows)}</ul>` : '')
+export const placePagesHTML = (rows: ListRow[], none = '') => `<div data-home-head><h2>Pages</h2><button type="button" data-new-page>${newPageHTML}</button></div>`
+  + (rows.length ? `<ul data-page-list>${pageRowsHTML(rows)}</ul>` : none && `<p>${none}</p>`)
 // The Pages put away, under the list, each a press from coming back.
 export const archivedHTML = (rows: ListRow[], where?: (place: PagePlace) => string) => `<summary>Archived <small>${rows.length}</small></summary><ul data-page-list>${pageRowsHTML(rows, where)}</ul>`
 // On an archived Page that is open.
@@ -137,9 +137,14 @@ export function wroteIt(by: string | undefined): string {
   if (by?.startsWith('agent:')) return 'Written by a crew member'
   return by === 'person:owner' ? 'Also written by you' : 'Saved somewhere else'
 }
-function versionHTML(name: string, title: string, retitled: boolean, texts: readonly string[], marks: number[]): string {
-  const read = texts.map(readBlock), counts = ordinals(read), blocks = read.map((b, i) =>
+// A Page's blocks as they read, each its own markup. Links are shown and never followed here.
+export function readHTML(texts: readonly string[]): string[] {
+  const read = texts.map(readBlock), counts = ordinals(read)
+  return read.map((b, i) =>
     `<p data-kind="${b.kind}"${b.level ? ` style="--level:${b.level}"` : ''}>${counts[i] === undefined ? '' : numeral(counts[i], b.level) + '. '}${b.kind === 'to-do' ? `<span role="img" aria-label="${b.done ? 'Done' : 'To do'}">${b.done ? '☑' : '☐'}</span> ` : ''}${b.kind === 'divider' ? '<span role="img" aria-label="Divider">———</span>' : styledHTML(stretches(b))}</p>`)
+}
+function versionHTML(name: string, title: string, retitled: boolean, texts: readonly string[], marks: number[]): string {
+  const blocks = readHTML(texts)
   // Neighbours that differ are marked once, together.
   let html = '', run = ''
   blocks.forEach((block, i) => {

@@ -62,6 +62,16 @@ When a note is wrong or stale, fix or delete it in the change that shows it. A n
 | Revision and environment | The change that made Pages save by themselves, 23 Dec 2026. macOS 27, a debug Engine at schema 9 |
 | Recheck when | The pause, what a receipt holds, or how versions are stored changes |
 
+### Showing what a crew member may do needs a new Engine read
+
+| Field | Record |
+|---|---|
+| Applies to | Any list in the app of what a role may do without asking, after asking, or never. `eb91ce76` had one in the conversation's menu, and it was taken out |
+| Observed | Read in the source: `RoleShown` (`crates/marlotte-engine-api/src/ops/registry.rs`), which `crew.roles` answers with, has the role, its Ship, its name, its holder and its claims, and no rules. So for a held role the list could never be shown, and the app said the Engine wasn't answering. `scripts/check-conversation` failed there. The app's own tests passed, because their stand-in for the Engine added the rules |
+| Interpretation | Inferred: before a role is held, the list was the app's own copy of the usual rules, so it was wrong for a role whose rules had been changed. It also left out each rule's scope, and said "Merge finished work" needed no asking, though the Engine asks first for some merges. A true list needs a read from the Engine that gives a role's rules with their scope, conditions and expiry, and says when a merge is asked about |
+| Revision and environment | `eb91ce76`, 24 Dec 2026 |
+| Recheck when | The Engine answers a role's rules to the owner. `desktop/tests/fakes/roles.cjs` keeps the stand-ins to the fields the Engine's types have |
+
 ### Linux verification of the development desktop
 
 | Field | Record |
@@ -114,6 +124,14 @@ To close a row, record the replacement revision, exact check and independent res
 | Recheck when | The `first-mate-handoff` Voyage's `rerun` step runs, which needs the owner's authorization for another paid session |
 
 What went where. Borrowed caller identity: [the crew's Voyage record](crew/voyage-record.md#who-you-are), and enforcement under [read-only access](#read-only-access-to-the-engine-asked-for-versus-enforced). Engine discovery: [find the crew's Engine](crew/voyage-record.md#find-the-crews-engine), and the `discovery` step of the Voyage `first-mate-handoff`. Missing assignment owners and incomplete context (Missions, a finished Voyage, an unpushed branch): its `ownership` and `context` steps, and checks in the Voyage `ship-inspector`. Token use: its `tokens` step, after `context`. The verdict is recorded in the Voyage `shared-voyage-record`. Owner handbacks report a test's consequential findings even when it completed ([brief the owner](crew/first-mate.md#brief-the-owner)).
+
+### Results and the owner's name: what is left to do
+
+Read in the source on 23 Dec 2026. The app says the owner did something only when it holds the press ([acceptance.cjs](../desktop/acceptance.cjs), `people`). In this order:
+
+1. **Home learns of finished work in other Voyages by reading their journals.** `rulings.listed` gives Home the results that wait there. After each poll the app reads every open Voyage whose journal changed, three at a time, the one read longest ago first. A Voyage behind its list row is marked `unread` until it is read. Home names one that couldn't be read, and says so when a read takes more than five seconds. A journal too long to read whole is tried again only when it changes. A Voyage on hold isn't read, so a result in it is said once the Voyage goes on.
+2. **A send-back recorded under the owner's name with no press still takes Accept away.** It no longer says who did it.
+3. **Pages and reports go by the owner's name.** "Also written by you", "You saved another version" and "Resolved by you" are shown for any program that saves or resolves as `person:owner`. No press is kept for either.
 
 ## Findings documented elsewhere
 

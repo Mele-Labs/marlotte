@@ -20,7 +20,7 @@ export const released = (): Promise<void> | undefined => down ? new Promise(go =
 
 // What says who is at work: a step's standing and holder, the summary's lines, and a Voyage's state.
 const LIGHTS = '.phase, [data-holder], [data-home-underway], [data-voyage-state], [data-home-report]'
-const lights = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>(LIGHTS)].filter(el => !el.parentElement?.closest(LIGHTS))
+export const lights = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>(LIGHTS)].filter(el => !el.parentElement?.closest(LIGHTS))
 const parsed = (html: string) => { const t = document.createElement('template'); t.innerHTML = html; return t.content }
 const same = (a: Node, b: Node) => a.cloneNode(false).isEqualNode(b.cloneNode(false))
 
@@ -52,10 +52,11 @@ function morph(live: Element, was: ParentNode, now: ParentNode) {
   }
 }
 
-/** Redraws only the lights in `el`, which was drawn from `was`. False, with nothing done, when more than those differ. */
-export function relight(el: HTMLElement, was: string, now: string): boolean {
+/** Redraws only the lights in `el`, which was drawn from `was`. False, with nothing done, when more than those differ.
+ * `live` is given when what was drawn has since been moved about: its lights, in the order they were drawn. */
+export function relight(el: HTMLElement, was: string, now: string, live = lights(el)): boolean {
   if (was === now) return true
-  const from = parsed(was), to = parsed(now), live = lights(el), a = lights(from), b = lights(to)
+  const from = parsed(was), to = parsed(now), a = lights(from), b = lights(to)
   if (a.length !== b.length || a.length !== live.length) return false
   const inside = (all: HTMLElement[]) => all.map(x => { const held = document.createDocumentFragment(); held.append(...x.childNodes); return held })
   const before = inside(a), after = inside(b)

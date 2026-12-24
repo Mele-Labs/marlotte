@@ -1398,6 +1398,13 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   window.addEventListener('focus', () => void (!pane.hidden && !shown ? refresh() : look()))
   return {
     create, openPage, openDraft, undo, changed, refresh, planned,
+    // Puts the caret at a paragraph of the Page on screen, and brings it into view.
+    goTo(paragraph: string) {
+      const key = shown?.doc.blocks.find((b) => b.id === paragraph)?.key
+      if (!key || !steps || covered()) return
+      steps.select({ anchor: { key, at: 0 }, focus: { key, at: 0 } }, true)
+      steps.reveal()
+    },
     // The Page on screen, and every one whose words aren't all saved.
     at: () => shown && { id: shown.id, page: shown.page }, held: unsaved,
     // The Page shown. `save` is for the press of Send beside it.

@@ -41,6 +41,8 @@ export type OwnPort = {
     // Where it was kept, or false.
     picture(src: string): Promise<string | false> }
   act(request: { action: string; role: string; [more: string]: unknown }): Promise<{ ok?: boolean; refused?: string; why?: string } | false>
+  // In the press of Send itself: what `send` gives back as `held`, once, when it goes out later than the press.
+  hold?(role: string): number | undefined
   changed(fn: () => void): () => void
 }
 
@@ -186,6 +188,9 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       if (i.quiz) return li('quiz', quizCard(i.quiz))
       if (i.name === 'TodoWrite') return li('todos', todos(i))
       if (i.name === 'AskUserQuestion') return li('ask', `<section aria-label="Question"${waiting ? ' data-waiting' : ''}>${question(i)}</section>`)
+      // What was reported, and the way to it. The rest of the call is Marlotte's own.
+      if (i.name === 'mcp__marlotte__voyage_report' && !i.running && !waiting && !i.error)
+        return li('result', `<section data-quiz-line data-result-card><div><p class="journey-note">Result</p><p>${e(str(i.input.result))}</p></div><button type="button" class="primary" data-in-app="marlotte:result/${e(str(i.input.voyage))}/${e(str(i.input.step))}">See the result</button></section>`)
       const line = toolLine(i, page), delta = changes[i.name] && !i.error ? changed(i) : ''
       const summary = `${i.running && !waiting && !i.error ? crewLamp(toolLamp(i.name, page.name)) : icon(i.error ? 'refused' : line.icon)}<span>${line.verb}${line.subject ? ` ${line.code ? `<code>${e(line.subject)}</code>` : e(line.subject)}` : ''}</span>`
         + (delta ? `<small>+${sum(delta, '+')} −${sum(delta, '-')}</small>` : '')
@@ -229,22 +234,23 @@ export function ownHeadHTML(p: OwnPage, beside = false, items: readonly OwnItem[
 // Why nothing is running, and the way on.
 export function ownNoticeHTML(p: OwnPage): string {
   const t = e(p.title)
-  if (!p.project) return `<h2>Which project should ${t} work in?</h2><p>${t} is Claude Code on this Mac, with your settings and tools. In a git project it works in its own copy, so your files stay as they are.</p><div>${act('project', 'Choose a project', true)}</div>`
   if (!p.trouble) return p.unheard ? `<h2>Marlotte’s Engine isn’t answering</h2><p>Your messages and ${t}’s are recorded there, so they can’t be shown or added to until it does.</p><div>${act('open', 'Try again', true)}</div>` : ''
   const { why, said } = p.trouble
-  if (why === 'declined') return `<h2>${t} hasn’t started</h2><p>Nothing was changed. When you start ${t}, you’re asked once to give it its role in this Ship.</p><div>${act('retry', `Start ${t}`, true)}</div>`
+  if (why === 'declined') return `<h2>${t} hasn’t started</h2><p>Nothing was changed.</p><div>${act('retry', `Start ${t}`, true)}</div>`
   if (why === 'engine') return `<h2>Marlotte’s Engine isn’t answering</h2><p>${t} gets its role and records your messages there, so it can’t start until the Engine does.</p><div>${act('retry', 'Try again', true)}</div>`
-  if (why === 'role') return `<h2>${t} couldn’t be given its role</h2><p>The Engine didn’t confirm it, so ${t} hasn’t started. Your project wasn’t touched.</p><div>${act('retry', 'Try again', true)}</div>`
+  if (why === 'role') return `<h2>${t} couldn’t be given its role</h2><p>The Engine didn’t confirm it, so ${t} hasn’t started. Your files weren’t touched.</p><div>${act('retry', 'Try again', true)}</div>`
   if (why === 'still-running') return `<h2>${t}’s last session is still closing</h2><p>Only one can hold the role at a time.</p><div>${act('retry', 'Try again', true)}</div>`
-  if (why === 'lost') return `<h2>${t}’s role was given up here</h2><p>It was released, or given to another session. Your next message asks whether to give it back.</p>`
+  if (why === 'lost') return `<h2>${t}’s role was given up here</h2><p>It was released, or given to another session. Your next message takes it up again here. If another session holds it, you’re asked first.</p>`
   const more = said ? `<pre tabindex="0">${e(said)}</pre>` : ''
-  if (why === 'no-project') return `<h2>The project folder isn’t there</h2><p>${e(p.project)} was moved or deleted. Put it back and try again, or choose another project.</p><div>${act('retry', 'Try again', true)}${act('project', 'Choose a project')}</div>`
+  if (why === 'no-project') return `<h2>This Ship’s folder isn’t there</h2><p>${e(p.project ?? '')} was moved or deleted. Put it back and try again, or choose another folder.</p><div>${act('retry', 'Try again', true)}${act('project', 'Choose a folder')}</div>`
   if (why === 'no-claude') return `<h2>Claude Code isn’t installed on this Mac</h2><p>Install it from claude.com/claude-code, run claude once in Terminal to sign in, then try again.</p><div>${act('retry', 'Try again', true)}</div>`
   if (why === 'signed-out') return `<h2>Claude Code couldn’t sign in</h2><p>${SIGN_IN}, then try again.</p><div>${act('retry', 'Try again', true)}</div>`
   if (why === 'no-plan') return `<h2>Claude Code isn’t using your subscription</h2><p>It would use ${said === '/login managed key' ? 'your Claude Console sign-in' : e(said ?? '')}, which can be billed separately, so ${t} isn’t running. ${SIGN_IN} and choose your subscription, then try again.</p><div>${act('retry', 'Try again', true)}</div>`
-  if (why === 'didnt-start') return `<h2>Claude Code didn’t start</h2>${more || '<p>It gave no reason. Run claude in Terminal in this project to see what it says.</p>'}<div>${act('retry', 'Try again', true)}${act('project', 'Choose another project')}</div>`
+  if (why === 'didnt-start') return `<h2>Claude Code didn’t start</h2>${more || '<p>It gave no reason. Run claude in Terminal in this folder to see what it says.</p>'}<div>${act('retry', 'Try again', true)}${act('project', 'Choose another folder')}</div>`
   return `<h2>Claude Code stopped</h2>${more}<p>Your next message carries on from here. What it was doing when it stopped may be half done.</p>`
 }
+// A Ship with no folder yet is asked for one here, above the message box, wherever that is shown.
+export const ownFolderHTML = (p: OwnPage) => p.project ? '' : `<p>Which folder is this Ship’s work in?<small>The whole crew works there. In a git project each has a copy of its own, so your files stay as they are.</small></p>${act('project', 'Choose a folder', true)}`
 // The menus under the message box. The project's holds where the work happens too.
 export type OwnChoice = { value: string; name: string; about?: string; on?: boolean; act?: string }
 export function ownMenus(p: OwnPage): Record<'project' | 'mode' | 'model', { label: string; now: string; items: OwnChoice[] }> {
@@ -252,19 +258,19 @@ export function ownMenus(p: OwnPage): Record<'project' | 'mode' | 'model', { lab
   const named = (m: { value: string; name: string }) => m.value === 'default' ? 'Default model' : m.name
   const anew = p.session ? '. Starts a new conversation' : ''
   return {
-    project: { label: 'Project', now: p.name_of_project ?? 'Choose a project', items: [
+    project: { label: 'This Ship’s folder', now: p.name_of_project ?? '', items: [
       ...(p.git === false ? [] : [{ value: 'copy', name: 'Work in a separate copy', about: 'Your own files stay as they are' + (p.direct ? anew : ''), on: !p.direct, act: 'place' },
-        { value: 'project', name: 'Work in your files', about: 'Changes show up in the project right away' + (p.direct ? '' : anew), on: p.direct, act: 'place' }]),
-      { value: '', name: 'Choose another project', act: 'project' }] },
+        { value: 'project', name: 'Work in your files', about: 'Changes show up in the folder right away' + (p.direct ? '' : anew), on: p.direct, act: 'place' }]),
+      { value: '', name: 'Choose another folder', about: 'For the whole crew' + anew, act: 'project' }] },
     mode: { label: 'Mode', now: p.mode ? MODES[p.mode]?.name ?? p.mode : 'Claude Code default', items: p.modes.map(value => ({ value, ...(MODES[value] ?? { name: value }), on: value === p.mode })) },
     model: { label: 'Model', now: named(models.find(m => m.value === p.model)!), items: models.map(m => ({ ...m, name: named(m), on: m.value === p.model })) },
   }
 }
 export function ownBarHTML(p: OwnPage): string {
   const menus = ownMenus(p), busy = p.state === 'working' || p.state === 'waiting'
-  return (['project', 'mode', 'model'] as const).map(what => {
-    const { label, now } = menus[what], direct = what === 'project' && !p.project
-    return `<button type="button" ${direct ? 'data-own-act="project"' : `data-own-pick="${what}" aria-haspopup="menu" aria-expanded="false"`} aria-label="${label}: ${e(now)}"${what === 'project' && busy ? ' disabled' : ''}>${what === 'project' ? icon('folder') : ''}<span>${e(now)}</span>${direct ? '' : icon('chevd')}</button>`
+  return ([...p.project ? ['project' as const] : [], 'mode', 'model'] as const).map(what => {
+    const { label, now } = menus[what]
+    return `<button type="button" data-own-pick="${what}" aria-haspopup="menu" aria-expanded="false" aria-label="${label}: ${e(now)}"${what === 'project' && busy ? ' disabled' : ''}>${what === 'project' ? icon('folder') : ''}<span>${e(now)}</span>${icon('chevd')}</button>`
   }).join('')
 }
 export const ownMenuHTML = (items: OwnChoice[]) => items.map(o =>
@@ -282,7 +288,7 @@ export function ownListHTML(roles: readonly CrewRole[]): string {
 // The page before anything is read: where each part goes.
 export const ownAboutHTML = (a: OwnAbout, remove = false) => `<span data-about>${e(a.kind)} <b>${e(a.name)}</b>${remove ? `<button type="button" data-own-act="about" aria-label="Don’t mention ${e(a.name)}">${icon('close')}</button>` : ''}</span>`
 export const ownBoxHTML = (name: string) => '<div data-own-scroll><div data-own-head></div>' + loading() + '<ol data-own-thread role="log" aria-label="Conversation"></ol><section data-own-notice hidden></section></div>'
-  + `<form data-own-box><ul data-own-offers role="listbox" id="own-offers-${e(name)}" aria-label="Suggestions" hidden></ul><div data-own-about></div><div data-own-pictures></div>`
+  + `<form data-own-box><ul data-own-offers role="listbox" id="own-offers-${e(name)}" aria-label="Suggestions" hidden></ul><div data-own-folder></div><div data-own-about></div><div data-own-pictures></div>`
   + `<textarea rows="1" data-crew-composer="${e(name)}" aria-controls="own-offers-${e(name)}" aria-autocomplete="list"></textarea>`
   + `<div data-own-bar><div data-own-picks></div><button type="button" data-own-act="stop" aria-label="Stop">${icon('stop')}</button><button type="button" data-own-act="send" class="primary" aria-label="Send">${icon('send')}</button></div>`
   + '<p data-own-feedback role="status"></p></form>'
