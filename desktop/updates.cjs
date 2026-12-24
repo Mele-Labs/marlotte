@@ -14,9 +14,8 @@
 //
 // THE RULE for the Engine, held in one place (`hold`) at every change of state and of the window: while no window can be
 // seen, the Engine is stopped only as long as a program is replacing files. A count, its question, a yes that waits and one
-// that failed are none of that. They are let go, the Engine starts again, and the window says so when it is back.
-// LATER: a count that still waits for the crew hasn't stopped the Engine. Hidden then, it could go on, and be let go only
-// once it reaches its question. Today it is let go at once.
+// that failed are none of that. They are let go, the Engine starts again, and the window says so when it is back. A count
+// that still waits for the crew has stopped nothing: it goes on, and is let go when it is the Engine's turn (`due`).
 //
 // What went wrong is `{ kind, details }`. The window has a sentence of its own for each kind that the updater names
 // (UpdateError::kind), and `details` is never one of them.
@@ -73,9 +72,20 @@ const putBack = ({ updater, data }, agreed, say, relaunch) => async () => {
   relaunch()
 }
 
+/** Waits until no crew is working, and says who is each time that changes. `gone` ends it early. */
+async function finished({ held, gone, says, pause }) {
+  for (let was; ;) {
+    const { crew } = await held()
+    if (gone() || !crew.length) return
+    if (JSON.stringify(crew) !== was) says(crew)
+    was = JSON.stringify(crew)
+    await pause()
+  }
+}
+
 function updates({ installed, held, quit, relaunch, changed, say, front = () => true, away = () => false, spawn: start = spawn }) {
   const { data, program, launch } = installed
-  let state = 'idle', status, problem = null, progress = null, waits = null, leaving = null, halted = false, child, ready, after, timer, counting, dropped, wake, looks = 0, handed, about, letting
+  let state = 'idle', status, problem = null, progress = null, waits = null, leaving = null, halted = false, child, ready, after, timer, counting, dropped, wake, looks = 0, handed, about, letting, due, trying
 
   const view = () => shows(status, { state, problem, progress, waits, leaving, counts: !!counting, finished: launch.launch === 'pending' })
   const tell = () => { if (status) changed(view()) }
@@ -94,32 +104,28 @@ function updates({ installed, held, quit, relaunch, changed, say, front = () => 
     if (JSON.stringify(status) !== was) tell()
   }
   function hold() {
-    if (!letting && (halted || counting) && !REPLACES.includes(state) && away()) letting = letGo().finally(() => { letting = undefined })
+    if (!letting && (halted || due) && !trying && !REPLACES.includes(state) && away()) letting = letGo().finally(() => { letting = undefined })
     return letting
   }
   async function letGo() {
     say('No window is open to ask in, so it was cancelled')
-    // The updater's own reason, where it has one.
-    const why = problem ?? { kind: about.kind, details: null, name: about.name }
+    // The updater's own reason, where it has one. It is still the reason when the Engine starts only at a later try.
+    if (problem && problem.kind !== 'engineStopped') about = problem
     await own.act('cancel').catch(() => {})
     // Otherwise the Engine didn't start again, and that is said instead.
     if (halted) return
-    problem = why
+    problem = about
     tell()
   }
   const busy = () => { if (state !== 'idle') throw Error('Marlotte is already working on an update') }
 
   async function halt() {
     if (halted) return
-    for (let was; ;) {
-      const { crew } = await held()
-      if (dropped) return
-      if (!crew.length) break
-      if (JSON.stringify(crew) !== was) set('waiting', { held: { crew, words: false } })
-      was = JSON.stringify(crew)
-      await new Promise(go => { wake = go; setTimeout(go, NEXT) })
-    }
-    if (state === 'waiting') set('counting')
+    await finished({ held, gone: () => dropped, says: crew => set('waiting', { held: { crew, words: false } }), pause: () => new Promise(go => { wake = go; setTimeout(go, NEXT) }) })
+    if (dropped) return
+    due = true
+    set('counting')
+    if (dropped) return
     halted = true
     await installed.halt().catch(as('engineBusy'))
   }
@@ -159,23 +165,27 @@ function updates({ installed, held, quit, relaunch, changed, say, front = () => 
     if (!ready) return
     const now = await held()
     if (!ready) return
-    if (now.crew.length || now.words) {
-      if (state !== 'waiting' || JSON.stringify(now) !== JSON.stringify(waits)) set('waiting', { held: now })
-      timer = setTimeout(() => void leave(), NEXT)
-      return
-    }
-    set('closing')
+    if (now.crew.length || now.words) return wait(now)
+    // Refused before with nothing to say why, it is tried again quietly.
+    if (state !== 'waiting' || waits.crew.length || waits.words) set('closing')
+    trying = true
+    if (await quit().finally(() => { trying = false })) return
+    if (!ready) return void hold()
     // It did not close, so something came up at the last moment. The updater still waits for `go`.
-    if (await quit() || !ready) return
-    set('waiting', { held: await held() })
+    const then = await held()
+    if (ready) wait(then)
+  }
+  function wait(now) {
     timer = setTimeout(() => void leave(), NEXT)
+    if (state !== 'waiting' || JSON.stringify(now) !== JSON.stringify(waits)) set('waiting', { held: now })
+    else hold()
   }
 
   function count(name) {
     busy()
     dropped = false
-    about = { kind: name ? 'notBroughtBack' : status.previous ? 'notGoneBack' : 'notPutBack', name }
-    return counting = counted(name).finally(() => { counting = undefined })
+    about = { kind: name ? 'notBroughtBack' : status.previous ? 'notGoneBack' : 'notPutBack', details: null, name }
+    return counting = counted(name).finally(() => { counting = due = undefined })
   }
   async function counted(name) {
     problem = null

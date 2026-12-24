@@ -15,7 +15,7 @@ function make({ base = '/base', front, status = {}, launch = { launch: 'normal' 
   const own = updates({
     front, away: () => !!now.away, installed: { data: ['--data', base], program: '/updater', launch, halt: async () => { did.push('halt') }, resume: async () => { did.push('resume'); if (now.stuck) throw Error('it did not answer') },
       async updater([verb, ...args]) { did.push([verb, ...args.slice(2)].join(' ')); if (refuse === verb) throw Object.assign(Error('refused'), { line: { kind: 'engineBusy', error: 'refused' } }); return verb === 'status' ? structuredClone(all) : verb === 'count' ? count : {} } },
-    held: async () => structuredClone(now), quit: async () => { did.push('quit'); if (quits) await own.go(); return quits }, relaunch: () => did.push('relaunch'), changed: view => seen.push(view), say() {},
+    held: async () => { await now.look?.(); return { crew: [...now.crew], words: now.words } }, quit: async () => { did.push('quit'); if (now.quits) return now.quits(); if (quits) await own.go(); return quits }, relaunch: () => did.push('relaunch'), changed: view => seen.push(view), say() {},
     spawn(program, args, options) {
       const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), unref() {}, kill() { child.emit('close') } })
       child.wrote = ''
@@ -277,7 +277,7 @@ test('a quiet look never comes between a press and its answer, and leaves what i
 // Goes to one state of a way back, closes the window there or before, and says how it went.
 const PATHS = {
   'counting': async ({ own, close }) => { const press = own.act('countKept', 'one').catch(() => {}); await tick(0); await close(); await press },
-  'counting, waiting for the crew': async ({ own, now, close }) => { now.crew = ['First mate']; const press = own.act('countKept', 'one').catch(() => {}); await tick(); await close(); await press; now.crew = [] },
+  'counting, the crew done only then': async ({ own, now, close }) => { now.crew = ['First mate']; const press = own.act('countKept', 'one').catch(() => {}); await tick(); await close(); now.crew = []; await tick(1100); await press },
   'the question': async ({ own, close }) => { await own.act('countKept', 'one'); await close() },
   'after a yes, and it fails': async ({ yes, children, close }) => { await yes(); await close(); children[0].say({ error: 'no room', kind: 'noRoom', needed: 9, free: 4 }); await tick(); children[0].emit('close') },
   'after a yes, and something was written since': async ({ yes, children, close }) => { await yes(); await close(); children[0].say({ error: 'written', kind: 'writtenSince', written: { pages: 3 }, state: 'new' }); await tick(); children[0].emit('close') },
@@ -352,6 +352,95 @@ test('closing the window leaves an update that waits, and an Engine that didn’
   now.stuck = false
   await own.window()
   assert.equal(did.filter(did => did === 'resume').length, 2)
+  assert.equal((await own.read()).problem.kind, 'notBroughtBack', 'it runs again, so nothing else is said')
+})
+
+test('the updater’s own reason is still said when the Engine starts only at the second try', async () => {
+  const { own, now, children } = make({ status: older })
+  await own.act('countKept', 'one')
+  void own.act('bringBack', { name: 'one', state: 'seen' })
+  await tick()
+  Object.assign(now, { stuck: true, away: true })
+  children[0].say({ error: 'no room', kind: 'noRoom', needed: 9, free: 4 })
+  await tick()
+  children[0].emit('close')
+  await tick()
+  assert.equal((await own.read()).problem.kind, 'engineStopped')
+  now.stuck = false
+  await own.window()
+  assert.deepEqual((await own.read()).problem, { kind: 'noRoom', details: 'no room', needed: 9, free: 4 })
+})
+
+test('a count that waits for the crew goes on with no window, and lets go before the Engine would stop', async () => {
+  const { own, did, now } = make({ status: older, crew: ['First mate'] })
+  const press = own.act('countKept', 'one').catch(() => {})
+  await tick()
+  now.away = true
+  await own.window()
+  assert.equal((await own.read()).state, 'waiting')
+  // Back before the crew has finished, nothing was lost.
+  now.away = false
+  await own.window()
+  assert.equal((await own.read()).waitingFor, 'count')
+  now.away = true
+  now.crew = []
+  await tick(1100)
+  await press
+  assert.deepEqual(did.filter(did => did === 'halt' || did === 'resume'), [])
+  const view = await own.read()
+  assert.deepEqual([view.state, view.problem.kind], ['idle', 'notBroughtBack'])
+})
+
+test('an updater that ends while a refused quit is looked into leaves nothing waiting', async () => {
+  const { own, now, children } = make({ quits: false })
+  void own.act('update', BUILDS[0].tag)
+  await tick()
+  let looks = 0
+  now.look = async () => { if (++looks === 2) { children[0].emit('close'); await tick(0) } }
+  await ready(children[0])
+  assert.equal(looks, 2)
+  assert.equal((await own.read()).state, 'idle')
+  void own.act('update', BUILDS[0].tag)
+  await tick()
+  assert.equal(children.length, 2)
+  children[1].emit('close')
+})
+
+test('a quit that is refused for no reason is tried again quietly, without the row changing', async () => {
+  const { own, did, seen, children } = make({ quits: false })
+  void own.act('update', BUILDS[0].tag)
+  await tick()
+  await ready(children[0])
+  await tick(2200)
+  await own.act('cancel')
+  assert.ok(did.filter(did => did === 'quit').length >= 3)
+  assert.deepEqual(seen.map(view => view.state).filter(state => state === 'closing' || state === 'waiting'), ['closing', 'waiting'])
+})
+
+test('no window, and the updater fails while a quit is tried: the Engine runs in the end', async () => {
+  const { own, did, now, children } = make({ status: older })
+  await own.act('countKept', 'one')
+  void own.act('bringBack', { name: 'one', state: 'seen' })
+  await tick()
+  now.away = true
+  now.quits = async () => { children[0].say({ error: 'no room', kind: 'noRoom', needed: 9, free: 4 }); await tick(); children[0].emit('close'); await tick(); return false }
+  await ready(children[0])
+  await tick(30)
+  assert.ok(did.includes('resume'))
+  assert.deepEqual([(await own.read()).state, (await own.read()).problem.kind], ['idle', 'noRoom'])
+})
+
+test('closing for an update hides the window, and that lets go of nothing', async () => {
+  const { own, did, now, children } = make({ status: older, quits: false })
+  await own.act('countKept', 'one')
+  void own.act('bringBack', { name: 'one', state: 'seen' })
+  await tick()
+  await ready(children[0])
+  now.quits = async () => { now.away = true; await own.window(); return true }
+  await tick(1100)
+  await own.go()
+  assert.equal(children[0].wrote, 'go\n')
+  assert.ok(!did.includes('resume'))
 })
 
 test('the updater is told when the person is in another app', async () => {
