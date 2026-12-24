@@ -1344,11 +1344,11 @@ async function start() {
     const discard = (id: string) => void own.openDraft(id).then(() => root.querySelector<HTMLButtonElement>('.pages [data-discard-draft]')?.click())
     const items = pageItems = (r: { draft?: string; page?: string }, row?: HTMLElement): MenuItem[][] => {
       const at = root.querySelector<HTMLElement>('.pages:not([hidden]) [data-page-editor]'), shown = !row && !!at && [r.page, r.draft].includes(at.dataset.pageOf || at.dataset.pageEditor)
-      return [[...(shown ? [] : [{ icon: 'open' as const, name: 'Open', run: () => void openRow(own, r) }]),
-        { icon: 'pen', name: 'Rename', run: () => shown ? at.querySelector<HTMLTextAreaElement>('[aria-label="Page title"]')?.select() : rename(r) }], placing!.menu(r, row),
+      return [[...(shown ? [] : [{ icon: 'open' as const, name: 'Open', run: () => void openRow(own, r) }]), ...(r.page && (row ?? at) ? actions?.ask((row ?? at)!) ?? [] : [])],
+        [{ icon: 'pen', name: 'Rename', run: () => shown ? at.querySelector<HTMLTextAreaElement>('[aria-label="Page title"]')?.select() : rename(r) }], placing!.menu(r, row),
         r.draft ? [{ icon: 'trash', name: 'Discard draft', risk: true, run: () => discard(r.draft!) }] : []]
     }
-    pageMenu(root, { items, rest: row => actions?.row(row) ?? [] })
+    pageMenu(root, { items, rest: row => [actions?.on(row) ?? []] })
   }
   if (journey) refresh()
   const toolbar = root.querySelector<HTMLButtonElement>('[data-do=settings]')!

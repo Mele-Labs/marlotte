@@ -66,7 +66,8 @@ export function palette(root: HTMLElement, from: { items(): Item[]; texts(query:
     mark(active, true)
   }
   box.addEventListener('close', () => {
-    if (!chose && last?.isConnected) last.focus({ preventScroll: true })
+    // Opened from the sidebar where it has closed since, the focus goes to the button that opens it.
+    if (!chose && last?.isConnected) (last.checkVisibility() ? last : root.querySelector<HTMLElement>('[data-rail-toggle]') ?? last).focus({ preventScroll: true })
     if (!was?.startContainer.isConnected || !document.activeElement?.matches('[contenteditable]')) return
     const chosen = getSelection()
     chosen?.removeAllRanges()

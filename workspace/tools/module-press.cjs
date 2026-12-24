@@ -566,6 +566,13 @@ async function placing(browser,width,theme){
     assert.match(await pop.innerText(),/2 notes here[\s\S]*(Too far[\s\S]*Good Voyage|Good Voyage[\s\S]*Too far)/)
     await shoot('notes-together')
     await page.keyboard.press('Escape')
+    // One Escape closes the menu alone, and gives the keys back to the row it was opened on, with the sidebar as it was.
+    { const rail=()=>page.evaluate(()=>document.querySelector('main-host').hasAttribute('data-rail-open')), box=page.locator('dialog[data-module-menu]')
+      if (width<768) { await page.locator('[data-rail-toggle]').click(); assert.equal(await rail(),true) }
+      const row=page.locator('nav [data-journey-row]').first(), was=await rail()
+      await row.click({button:'right'}); await box.waitFor(); await page.keyboard.press('Escape')
+      assert.equal(await box.count(),0); assert.equal(await rail(),was); assert.ok(await row.evaluate(el=>el===document.activeElement || el.contains(document.activeElement) || document.activeElement.contains(el)))
+      if (width<768) { await page.keyboard.press('Escape'); assert.equal(await rail(),false) } }
     // The Voyage's own menu. A list of its own opens beside its item, or in its place in a narrow window.
     { const title=page.locator('main h1:visible').first(), box=page.locator('dialog[data-module-menu]'), item=name=>box.getByRole('menuitem',{name}), sub=box.locator('[data-sub-menu]'), held=()=>page.evaluate(()=>document.activeElement.textContent)
       await title.click({button:'right'})
@@ -614,8 +621,8 @@ async function placing(browser,width,theme){
       assert.equal(await page.getByRole('menuitem',{name:/Customize|Leave several|Notes and reports/}).count(),0); await page.keyboard.press('Escape') }
     // Customize opens beside what was clicked, and never on it.
     if (width>=768) for (const on of ['nav']) {
-      { const r=await page.locator(on).first().boundingBox(); await page.mouse.click(r.x+r.width/2,r.y+r.height-90,{button:'right'}) }
-      await page.getByRole('menuitem',{name:'Customize'}).click()
+      { const r=await page.locator(on).first().boundingBox(); await page.mouse.move(r.x+r.width/2,r.y+r.height-90) }
+      await page.evaluate(()=>window.__press.menu('do:customize'))
       const box=page.locator('dialog[data-customize]'), a=await box.boundingBox(), b=await page.locator('nav [role=tree]').boundingBox()
       const gap=Math.max(a.x-(b.x+b.width),b.x-(a.x+a.width))
       await page.waitForTimeout(300)
@@ -932,7 +939,7 @@ async function customize(browser,width,theme){
   const {page,context}=await open(browser,{width,height:900,theme,pages:(name,...args)=>calls[name]({},...args.map(x=>x??undefined))})
   const shoot=name=>shots && page.screenshot({path:path.join(shots,`${width}-${theme}-${name}.png`)})
   const box=page.locator('dialog[data-customize]'), press=name=>box.getByRole('button',{name,exact:true})
-  const on=async selector=>{ await page.locator(selector).first().click({button:'right'}); await page.getByRole('menuitem',{name:'Customize'}).click(); await box.waitFor() }
+  const on=async selector=>{ await page.locator(selector).first().hover(); await page.evaluate(()=>window.__press.menu('do:customize')); await box.waitFor() }
   const order=()=>page.evaluate(()=>['needs','work','pages'].map(n=>[n,document.querySelector(`[data-home-${n}]`).getBoundingClientRect()]).filter(([,r])=>r.height).sort((a,b)=>a[1].y-b[1].y).map(([n])=>n))
   const kept=()=>page.evaluate(()=>window.__press.kept===undefined ? undefined : window.__press.kept && JSON.parse(window.__press.kept))
   try {

@@ -81,3 +81,12 @@ test('everyone is named, and an id is only in the raw entry', async () => {
   assert.deepEqual([said.Role, said.Holder, said['Checked by']], ['Engineer', 'Engineer', 'Inspector'])
   assert.doesNotMatch(JSON.stringify(rows.filter(([k]) => k !== 'Handback')), /first-mate|agent|ve_/)
 })
+
+test('a result accepted under the owner’s name counts as theirs only when this app was pressed', async t => {
+  const x = (id, kind, caller, more = {}) => ({ id, kind, caller, ...more })
+  const entries = [x('a', 'acceptance', 'person:owner'), x('b', 'acceptance', 'person:owner'), x('c', 'return', 'person:owner'), x('d', 'decision', 'person:owner', { supersedes: 'q' }),
+    x('e', 'decision', 'person:owner'), x('f', 'acceptance', 'agent:first-mate')]
+  const engine = { entries: async () => ({ state: 'ok', entries }) }
+  assert.deepEqual((await open(t, { engine, pressed: e => e.id === 'a' }).port.records({}, 'demo')).outside, ['b', 'c', 'd'])
+  assert.equal((await open(t, { engine }).port.records({}, 'demo')).outside, undefined)
+})

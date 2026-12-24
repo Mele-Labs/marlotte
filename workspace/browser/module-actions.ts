@@ -21,6 +21,8 @@ export type Command = { id: string; title: string; icon: Icon; keys?: string; al
 export function moduleActions(root: HTMLElement, read: () => JournalView | null, currentStep: () => string | undefined, port: {
   reports?: ReportsPort
   deck?: DeckPort
+  // What another part of the app can do with what was pressed, such as “Move or size” and “Add a block”.
+  adds?: (hit: Element, thing: Thing) => MenuItem[]
   sections?: Parameters<typeof customizing>[1]
   crew?: () => CrewView | undefined
   page?: PagesPort['read']
@@ -139,9 +141,9 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     const from = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement
       : hit.closest<HTMLElement>('button,summary,[tabindex]') ?? undefined
     const spot = (hit.closest('button,summary,[role=treeitem]') ?? hit).getBoundingClientRect()
-    const items = groups(...does(thing), on(hit, thing, from),
-      !['screen', 'part'].includes(thing.kind) ? [] : [...(custom?.at(hit) ? [{ icon: 'settings' as const, name: 'Customize', run: () => custom.open(hit, from) }] : []), ...(report && notes ? [{ icon: 'note', name: 'Leave several notes', run: () => notes.mode.start() },
-        { icon: 'review', name: 'Notes and reports', ...(notes.count() ? { end: String(notes.count()) } : {}), run: () => void feedback(from) }] : []) as MenuItem[]])
+    const items = groups(...does(thing), port.adds?.(hit, thing) ?? [], on(hit, thing, from),
+      !['screen', 'part'].includes(thing.kind) ? [] : (report && notes ? [{ icon: 'note', name: 'Leave several notes', run: () => notes.mode.start() },
+        { icon: 'review', name: 'Notes and reports', ...(notes.count() ? { end: String(notes.count()) } : {}), run: () => void feedback(from) }] : []) as MenuItem[])
     if (items.length) openMenu(root, 'Actions for ' + thing.name, items, at ?? { x: spot.left, y: spot.bottom, top: spot.top }, { head: thing.kind === 'screen' ? '' : thing.message ? 'Message' : thing.name, keys: !at, back: true, from })
   }
   root.addEventListener('contextmenu', e => {
@@ -165,8 +167,8 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     if (id === 'note') notes?.add(pointed(), back())
     else below?.open(thingAt(pointed(), root, read(), currentStep()), back())
   }
-  // A Page's row, wherever it is listed.
-  const row = (el: HTMLElement): MenuItem[][] => { const thing = thingAt(el.querySelector('[data-page]') ?? el, root, read(), currentStep()), id = thing.key.split(':')[1]
-    return [thing.kind === 'page' && id.startsWith('pg_') ? ask({ kind: 'Page', id, name: thing.name }) : [], on(el, thing)] }
-  return { commands, row, here, redraw: () => custom?.draw(), unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
+  // For a Page, in its row or on its own screen.
+  const askOf = (el: Element) => { const thing = thingAt(el.querySelector('[data-page]') ?? el, root, read(), currentStep()), id = thing.key.split(':')[1]
+    return thing.kind === 'page' && id.startsWith('pg_') ? ask({ kind: 'Page', id, name: thing.name }) : [] }
+  return { commands, on, ask: askOf, here, redraw: () => custom?.draw(), unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
 }

@@ -2,7 +2,7 @@ import { about as aboutOf, type About, type Message, type Change, type Join, typ
 import type { Entry } from '../components/deck'
 import { icon, type Icon } from '../components/module-menu'
 import { face as roleIcon, waitingRows, when, type JournalView } from '../components/journal'
-import type { CrewView } from '../components/crew-conversation'
+import { crewGlyph, type CrewView } from '../components/crew-conversation'
 import type { PagesPort } from '../application/page-editor'
 import { engineLog, pre, sessionLog, trouble, type DeckPort, type Trouble } from './deck-raw'
 import { boxOf } from './note-mode'
@@ -104,7 +104,8 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
   function crewKnown(id: string, about: About, voyage?: { key: string; name: string }) {
     const r = at.crew()?.roles.find(r => r.name === id), held = r?.assignment
     if (r) about.name = r.title
-    if (r?.busy) about.state = { words: 'Working', icon: 'running', tone: 'execution' }
+    if (r?.status === 'waiting') { const { words, icon } = crewGlyph('waiting'); about.state = { words, icon, tone: 'attention' } }
+    else if (r?.busy) about.state = { words: 'Working', icon: 'running', tone: 'execution' }
     if (voyage) about.is = ['A member of your crew. What is shown here is from ', voyage, '.']
     about.facts = [...(held && typeof held === 'object' ? [['Runs on', [held.harness]] as [string, Words[]]] : []), ...(r?.since ? [['Here since', [when(r.since)]] as [string, Words[]]] : []), ...about.facts]
   }

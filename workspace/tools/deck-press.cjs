@@ -171,6 +171,14 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
     assert.doesNotMatch(await side.innerText(),/Not recorded|Nothing recorded/)
     await shoot('crew')
     await shut()
+    // Waiting for an answer is said as everywhere else, though the session is still busy.
+    await page.evaluate(()=>{ const p=window.__press; Object.assign(p.crew.roles[0],{status:'waiting',busy:true}); p.tell('crew') })
+    await page.locator('nav').getByText('Waiting on you').waitFor()
+    await page.locator('nav').getByText('First mate').first().click({button:'right'})
+    await page.getByRole('menuitem',{name:/Below Deck/}).click(); await is('First mate',/Waiting on you/); assert.doesNotMatch(await side.innerText(),/Working/)
+    await shoot('crew-waiting')
+    await shut()
+    await page.evaluate(()=>{ const p=window.__press; Object.assign(p.crew.roles[0],{status:'idle',busy:false}); p.tell('crew') })
   })
   await part('a Page: who wrote it, what changed between its versions, and the Voyage that follows it',async()=>{
     await page.locator('nav').getByText('How tides are shown').first().click()
