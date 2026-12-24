@@ -152,10 +152,10 @@ function open(cfg, o) {
   let quiz
   // What the owner decided elsewhere in the Voyage (rulings.cjs), joined with it.
   let rulings
-  for (const each of Object.values(agents)) each.sweep(cfg.dir)
   let env, closed = false, revision = 0, painting, project
   try { ({ project } = records.readJson(shared)) } catch { /* none yet */ }
 
+  for (const each of Object.values(agents)) each.sweep(cfg.dir)
   function changed() { painting ??= setTimeout(() => { painting = undefined; if (!closed) { o.changed(); quiz?.look(); rulings?.look() } }, 50) }
   const touch = (r, i) => { i.rev = r.rev = ++revision; changed(); return i }
   const hooks = hooksOf({ config: () => env?.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), touch, save, bounded })

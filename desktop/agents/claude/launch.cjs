@@ -1,6 +1,5 @@
 'use strict'
-// How Claude Code is started. Until own-session.cjs uses this, it has the same of its own: a change goes in both
-// (docs/design/any-agent/claude-moves.md).
+// How Claude Code is started.
 const fs = require('node:fs')
 const { join, isAbsolute } = require('node:path')
 const { randomUUID } = require('node:crypto')

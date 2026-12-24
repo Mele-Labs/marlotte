@@ -4,21 +4,27 @@ Proposed, 24 December 2026. For slices 3 and 4 of [Any agent](README.md), read i
 
 Each step is one commit that changes no behaviour. `desktop/tests/own-session.cjs` passes unedited after each, against the stand-in and with `OWN_REAL=1`. If a step needs a test changed, it isn't a move, and it stops there.
 
-**Already there, in new files:** `desktop/agents/claude/` is written and passes the list in `desktop/tests/agents.cjs`, the same one Codex passes. `desktop/agents/shape.cjs` is what both are held to. The app doesn't use it. Until it does, the same code is in two places, so a change to how Claude Code is started or read goes in both. The last commit of each slice removes the host's copy.
+**Already there, in new files:** `desktop/agents/claude/` is written and passes the list in `desktop/tests/agents.cjs`, the same one Codex passes. `desktop/agents/shape.cjs` is what both are held to. The app uses its `find`, `launch` and `sweep`, and not yet its `connect`. Until it does, how Claude Code is read is in two places, so a change to that goes in both. The last commit of each slice removes the host's copy.
 
 ## Slice 3: how it is started
 
-| Step | Leaves `own-session.cjs` | Used in its place |
-|---|---|---|
-| 1 | `PAID`, `HANDED`, `PROXIES`, `WAY`, `way`, `onPath` | `find`, and `ignored` from `launch` |
-| 2 | In `begin`: `noConsole`, `plan`, the settings file and its removal, `args` | `launch(...)`, which gives `{ args, env, ignored, forget }` |
-| 3 | `terminalEnv`'s two Claude patterns (`CLAUDECODE`, `CLAUDE_CODE_…`) | A list of names each agent has the host drop. Not written yet |
+Done on `desktop/any-agent`, 24 December 2026. The host's copy is gone.
 
-**The header moves too.** The comment at the top of `desktop/own-session.cjs` describes Claude Code sessions only, and points only at "First mate can do everything a Claude Code session can". Someone who reads just that file would build for Claude alone. In this slice it has to name the boundary every agent goes through (`desktop/agents/shape.cjs`) and point at "Marlotte is multi provider and multi harness" in `docs/DECISIONS.md`. In every slice, check the header comments of each file touched for the same thing.
+| Was in `own-session.cjs` | Now |
+|---|---|
+| `PAID`, `HANDED`, `PROXIES`, `WAY`, `way`, `NAMES_PROGRAMS` | `desktop/agents/claude/launch.cjs`, same names |
+| `onPath` | `find`, same file |
+| In `begin`: `ignored`, `noConsole`, `plan`, `settings`, `forget`, `args` | What `launch(...)` gives: `ignored`, `env`, `forget`, `args`, and `toolArgs(tools)` for `--mcp-config` |
+| Emptying `own-settings` as the app opens | `sweep(dir)` of each agent |
+| The two Claude patterns in `own-runs.cjs` | `about.inside` of each agent |
 
-**One order to settle.** Today the settings are written before the role is taken, so a disk that is full stops the start with no role held. The arguments are made after, as the tools need the claim. `launch` does both at once, so it runs after the role is taken, and a failure there has to end the role again. That is the one place slice 3 could change behaviour. The test for it is written first.
+**The order is kept.** The settings are still written before the role is taken, so a full disk still stops a start with no role held. Only Marlotte's tools need the claim, so they are asked for after, through `toolArgs`.
+
+**One thing changed on purpose, in a commit of its own.** The file tools were kept out of the folder with the owner's key. They are now kept out of the Engine's whole folder, where each role's token and the store are. `launch` refuses to start with less.
 
 What stays in the host: the copy's name (`r.tree`), the gated `/bin/sh` start, the fourth pipe, `seat`.
+
+**In every slice,** check the comments at the top of each file touched. Someone who reads only that file must not take Marlotte for an app for one agent.
 
 ## Slice 4: how it is spoken to
 
