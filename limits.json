@@ -82,7 +82,8 @@
     {"rule": "file-lines", "file": "desktop/tests/own-session.cjs", "name": "", "from": 3065, "to": 3074, "why": "Two finished branches add tests to it: New Voyage and the real Claude Code's own"},
     {"rule": "file-lines", "file": "desktop/tests/own-session.cjs", "name": "", "from": 3074, "to": 3076, "why": "New Voyage and running the crew on any agent, two finished branches that add up in the same files"},
     {"rule": "file-lines", "file": "desktop/tools-server.cjs", "name": "", "from": 552, "to": 553, "why": "New Voyage and running the crew on any agent, two finished branches that add up in the same files"},
-    {"rule": "function-lines", "file": "desktop/tests/marlotte-tools.cjs", "name": "(anonymous)", "from": 325, "to": 327, "why": "New Voyage and running the crew on any agent, two finished branches that add up in the same files"}
+    {"rule": "function-lines", "file": "desktop/tests/marlotte-tools.cjs", "name": "(anonymous)", "from": 325, "to": 327, "why": "New Voyage and running the crew on any agent, two finished branches that add up in the same files"},
+    {"rule": "file-lines", "file": "desktop/tools-server.cjs", "name": "", "from": 553, "to": 555, "why": "Who holds a step and running the crew on any agent, two finished branches that add up in the same files"}
   ],
   "caps": {
     "file-lines": {
@@ -184,7 +185,7 @@
       "desktop/tests/startup.cjs": {"": [587]},
       "desktop/tests/thread-opening.cjs": {"": [725]},
       "desktop/tests/try-marlotte.cjs": {"": [1390]},
-      "desktop/tools-server.cjs": {"": [553]},
+      "desktop/tools-server.cjs": {"": [555]},
       "scripts/check-voyage-assignment": {"": [511]},
       "scripts/d3-c2/slot.py": {"": [559]},
       "scripts/d3-c2/test_enrollment.py": {"": [689]},
