@@ -20,7 +20,7 @@ if (process.argv.includes('--operator-view')) {
     let pressed
     window.addEventListener('click', event => {
       if (!event.isTrusted) return
-      const button = event.target.closest?.('button[data-voyage-row]:enabled, button[data-quiz-open]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled, button[data-visual]:enabled, button[data-open-evidence]:enabled')
+      const button = event.target.closest?.('button[data-voyage-row]:enabled, button[data-quiz-open]:enabled, button[data-notice][data-slug]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled, button[data-visual]:enabled, button[data-open-evidence]:enabled')
       pressed = button?.dataset?.openEvidence ? 'evidence:' + button.dataset.openEvidence : button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting : 'choose:' + (button.dataset.slug ?? button.dataset.quizOpen)) : undefined
       setTimeout(() => { pressed = undefined }, 0)
     }, true)
@@ -33,6 +33,25 @@ if (process.argv.includes('--operator-view')) {
       pressed = 'act:' + button.dataset.sitting
       setTimeout(() => { pressed = undefined }, 0)
     }, true)
+    if (process.argv.includes('--attention')) {
+      let allowing
+      window.addEventListener('click', event => {
+        allowing = !!(event.isTrusted && event.target.closest?.('button[data-allow-notifications]:enabled'))
+        setTimeout(() => { allowing = false }, 0)
+      }, true)
+      actions.attention = {
+        read: () => ipc.invoke('attention-read'),
+        saw: ids => ipc.invoke('attention-saw', ids),
+        set: next => ipc.invoke('attention-set', next),
+        allow: () => { const ok = allowing; allowing = false; return ok ? ipc.invoke('attention-allow') : Promise.resolve(false) },
+        changed: fn => subscribe('attention-changed', fn),
+        // Main sends this for a real press on a Mac notification, so its Voyage may be opened, once.
+        opened: fn => subscribe('attention-open', need => {
+          if (need.voyage) { pressed = 'choose:' + need.voyage; setTimeout(() => { pressed = undefined }, 0) }
+          fn(need)
+        }),
+      }
+    }
     const consume = permit => {
       const ok = pressed === permit
       pressed = undefined

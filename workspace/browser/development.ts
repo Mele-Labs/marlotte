@@ -17,6 +17,8 @@ import { confirmed, descendants, editRole, validateChart, type Chart, type Chang
 import { messageBody } from '../components/presentation'
 import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView, type CrewItem, type CrewRole } from '../components/crew-conversation'
 import { itemOf, type Talk } from '../components/discussion'
+import { attention, type AttentionPort } from '../application/attention'
+import { attachNotices } from './notices'
 import { evidenceView, freshRead, voyageCard, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, inPlan, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { quizHTML, quizName, quizOpen, quizWaits, railQuiz } from '../components/quiz'
 import { attachQuiz } from './quiz'
@@ -1366,6 +1368,7 @@ async function start() {
   const store = host?.journal && host.pages ? pageStore(host.pages) : undefined
   journey = attachJourney(root, canLeave, store)
   crew = attachCrew(root, canLeave)
+  if (host?.attention) attachNotices(root, host.attention, { changed: () => journey?.recount(), go: key => journey?.openNeed(key) })
   if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug), planOf: async (page) => await host.planOf?.(page) ?? [] }, async () => {
     root.querySelector<HTMLElement>('#destinations')!.hidden = true
     root.querySelector('.ship')!.setAttribute('aria-expanded', 'false')
@@ -1590,6 +1593,7 @@ type RoleRead = { title:string; state:string; claims:string; summary:string; nex
 type RosterRead = { roles:RoleRead[]; capabilities:{external:string;hosted:string} }
 type Unsent = { fields: Record<string, string | boolean> }
 type Port = {
+  attention?: AttentionPort
   roster?():Promise<RosterRead|null>
   operator?: boolean
   journal?: boolean
@@ -1817,7 +1821,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   // The record last opened from search, until its Voyage is left, and the way back to the search.
   let found: Found | undefined, foundBack: (() => void) | undefined
   let openFound: ((record: Found) => void) | undefined
-  let openPlace: { voyage(slug: string): unknown; mission(id: string): unknown } | undefined
+  let openPlace: { voyage(slug: string): unknown; mission(id: string): unknown; need(key: string): Promise<void> } | undefined
   if (port.journal) {
     const tools = document.createElement('div')
     tools.dataset.shipTools = ''
@@ -2317,9 +2321,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (kind === 'mission') return go({ view: 'mission', mission: a })
       if (kind === 'role') return void root.querySelector<HTMLElement>(`[data-crew-rail="${CSS.escape(a)}"]`)?.click()
       if (kind === 'page') return void (a.startsWith('pg_') ? pages?.openPage(a) : pages?.openDraft(a))
-      if (!['voyage', 'step', 'decision', 'handback'].includes(kind)) return
+      if (!['voyage', 'step', 'decision', 'handback', 'quiz', 'waiting'].includes(kind)) return
       if (shownSlug() !== a) await openListed(a)
       if (kind === 'step') return go({ view: 'step', step: b })
+      if (kind === 'quiz' && lastView?.state === 'ready' && quizWaits(lastView.quiz)) return go({ view: 'quiz' })
+      if (kind === 'waiting' && sittingListed(lastView)) return go({ view: 'sitting' })
       if (kind === 'decision' && lastView?.state === 'ready' && lastView.sitting) return go({ view: 'sitting', chosen: b })
       if (kind === 'handback') return go({ view: 'step', step: handbackStep(lastView, b)?.id })
       return go({ view: 'overview' })
@@ -2341,7 +2347,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         target?.focus({ preventScroll: true })
       })
     }
-    openPlace = { voyage: openListed, mission: id => go({ view: 'mission', mission: id }) }
+    openPlace = { voyage: openListed, mission: id => go({ view: 'mission', mission: id }), need: goTo }
     // A Voyage row in the rail opens that Voyage on its overview, its one view.
     tree.addEventListener('click', event => {
       const row = (event.target as Element).closest<HTMLElement>('[role=treeitem][data-slug]')
@@ -2565,7 +2571,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     const paintRail = (view: JournalView | null, shown: string) => {
       const listed = view?.voyages ?? [], groups = grouped(listed)
       const focused = tree.contains(document.activeElement) ? document.activeElement as HTMLElement : null
-      const status = view?.state === 'ready' ? view.voyage.status : '', waits = !!journalWaiting(view)
+      const status = view?.state === 'ready' ? view.voyage.status : '', one = !!attention.now(), waits = one ? attention.count(shown) > 0 : !!journalWaiting(view)
       if (shown && view?.state === 'ready') {
         if (pendingHandback(view)) lastReview.add(shown)
         else if (!view.lost && !view.partial && !view.omitted) lastReview.delete(shown)
@@ -2601,7 +2607,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
             railItems.set(v.slug, li)
           }
           const button = li.querySelector('button')!
-          draw(button, railVoyage(v, v.waiting && !view?.lost ? 'listed' : previous(v) || v.waiting ? 'previous' : false))
+          const said = attention.waits(v.slug)
+          draw(button, railVoyage(v, one ? !!said && { said } : v.waiting && !view?.lost ? 'listed' : previous(v) || v.waiting ? 'previous' : false))
           if (described) button.setAttribute('aria-describedby', described)
           else button.removeAttribute('aria-describedby')
           return li
@@ -2635,9 +2642,13 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
           if (!directory) expand(li, false)
           missionItems.set(id, li)
         }
+        if (one) {
+          const n = all.reduce((sum, v) => sum + attention.count(v.slug), 0), on = attention.current()
+          draw(li.querySelector('[data-row]')!, missionRail(all[0]?.missionTitle || missionName(id), n > 0 && 'previous', on ? n : 0, n === 1 ? 'needs you' : 'need you'))
+        }
         const count = view?.lost ? 0 : all.reduce((n, v) => n + (v.waiting ?? 0), 0)
         const prior = all.some(v => previous(v) || (view?.lost && v.waiting))
-        draw(li.querySelector('[data-row]')!, missionRail(all[0]?.missionTitle || missionName(id), waits && id === mission && !view?.lost ? true : prior ? 'previous' : false, count))
+        if (!one) draw(li.querySelector('[data-row]')!, missionRail(all[0]?.missionTitle || missionName(id), waits && id === mission && !view?.lost ? true : prior ? 'previous' : false, count))
         const group = li.querySelector(':scope > [role=group]')!
         if (directory) {
           group.setAttribute("hidden","")
@@ -3259,7 +3270,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         } } satisfies CardHost : undefined,
       // For the palette and the crew: what is listed, and the ways in.
       finds: !!port.journal,
-      view: () => lastView, voyages: () => lastView?.voyages ?? [], shownVoyage: shownSlug, relist() { if (lastView) paintRail(lastView, shownSlug()) }, openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
+      view: () => lastView, voyages: () => lastView?.voyages ?? [], shownVoyage: shownSlug, relist() { if (lastView) paintRail(lastView, shownSlug()) },
+      // The one list changed: every place that reads it is drawn again.
+      recount() { paintBrief(); if (lastView) paintRail(lastView, shownSlug()); render(lastView); library.update(lastView) }, openNeed: (key: string) => openPlace?.need(key), openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
       openRecord(record: Found, back?: () => void) { foundBack = back; openFound?.(record) },
       // What the crew can take decides whether a new Voyage can start from here.
       crewChanged() {
@@ -3518,7 +3531,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     focus: () => pane.focus(),
     inspecting: () => layer.open,
     unkept, close,
-    cards: undefined, needsYou: undefined, finds: false, view: () => null, voyages: () => [], shownVoyage: () => '', relist() {}, openVoyage() {}, openMission() {}, openRecord() {}, crewChanged() {},
+    cards: undefined, needsYou: undefined, finds: false, view: () => null, voyages: () => [], shownVoyage: () => '', relist() {}, recount() {}, openNeed: () => undefined, openVoyage() {}, openMission() {}, openRecord() {}, crewChanged() {},
   }
 }
 

@@ -10,6 +10,8 @@ import {
   type Scalar,
   type Definition,
 } from '../model/preferences'
+import { noticesSettings, noticesTab } from './attention'
+import { attention } from '../application/attention'
 import { english, type Word } from '../model/words'
 import { escape as e, icon, emblem, portrait } from '../design/ui'
 
@@ -38,7 +40,7 @@ export function settings(root: HTMLElement, p: Preferences, profile: string, dra
     query = '',
     pending = false
   const desktop = root.classList.contains('development')
-  let section: typeof groups[number] = 'appearance'
+  let section: typeof groups[number] | 'notices' = 'appearance'
   let crewed = true
   // The desktop can't yet rename every label it shows, so it offers renaming none. It has no
   // reply that arrives with a movement either, so it lists no setting for one.
@@ -123,7 +125,8 @@ export function settings(root: HTMLElement, p: Preferences, profile: string, dra
           : ''
       })
       .join('')
-    return rows || '<p>' + text('none') + '</p>'
+    const told = desktop && (needle || section === 'notices') ? noticesSettings(needle) : ''
+    return rows + told || '<p>' + text('none') + '</p>'
   }
   function draw(focus = '', notice = '') {
     const el = box(),
@@ -141,7 +144,7 @@ export function settings(root: HTMLElement, p: Preferences, profile: string, dra
       const previous = el.querySelector('[data-list]')?.scrollTop ?? 0
       el.innerHTML = `<aside><h2 id="pref-title">${text('settings')}</h2>
         <input type="search" data-filter aria-label="${text('filter')}" placeholder="${text('filter')}">
-        ${offered().map(id => `<button data-section="${id}" ${id === section && !query ? 'aria-current="true"' : ''}>${icon(symbols[groups.indexOf(id)])}<span>${text(id)}</span></button>`).join('')}
+        ${offered().map(id => `<button data-section="${id}" ${id === section && !query ? 'aria-current="true"' : ''}>${icon(symbols[groups.indexOf(id)])}<span>${text(id)}</span></button>`).join('')}${noticesTab(section === 'notices' && !query)}
         <small>${text('profile')} · ${text('application')}</small></aside>
         <div data-list>${list()}</div>
         <button data-cfg="close" aria-label="${text('close')}">${icon('close')}</button>
@@ -509,5 +512,6 @@ export function settings(root: HTMLElement, p: Preferences, profile: string, dra
     },
     true,
   )
+  attention.openSettings = () => { section = 'notices'; open(undefined, root.querySelector<HTMLElement>('[data-notices]') ?? undefined) }
   return { attach, apply, open, update, forgetSelection, crew }
 }

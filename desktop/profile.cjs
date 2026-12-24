@@ -4,6 +4,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 const { isDeepStrictEqual: same } = require('node:util')
+const attention = require('./attention.cjs')
 const bound = 65536
 const hash = (s) => createHash('sha256').update(s).digest('hex')
 const busy = new Set()
@@ -222,7 +223,7 @@ function desktop(root, model) {
   }
   const port = open(dir, model, undefined, legacy ? '' : history || 'invalid', first)
   if (!history || port.draft.snapshot().problem) ship = undefined
-  return { ...port, first, history, ship, sections: apart(dir, 'sections', '', model.arranged), beside: apart(dir, 'beside', undefined, model.besideWidth) }
+  return { ...port, first, history, ship, sections: apart(dir, 'sections', '', model.arranged), beside: apart(dir, 'beside', undefined, model.besideWidth), attention: apart(dir, 'attention', attention.BLANK, attention.fits) }
 }
 // Profile identity. A write-once record named `profile` at the root states
 // the profile's kind and data schema. It is assessed before anything in the

@@ -4457,3 +4457,57 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development:not([data-reduce=on]) [data-fold]::details-content { transition: block-size var(--t-standard) var(--ease), opacity var(--t-standard) var(--ease), content-visibility var(--t-standard) allow-discrete; }
   .development:not([data-reduce=on]) [data-fold] > summary > svg:last-child { transition: rotate var(--t-standard) var(--ease); }
 }
+
+/* What needs the owner: the mark, its list, and the line in a conversation. */
+.development {
+  --ntc-10: 10px;
+  --ntc-12: 12px;
+  --ntc-12-5: 12.5px;
+  --ntc-14: 14px;
+  --ntc-16: 16px;
+  --ntc-2: 2px;
+  --ntc-20: 20px;
+  --ntc-400: 400px;
+  --ntc-58: 58px;
+  --ntc-lift: 0 16px 40px rgb(0 0 0 / .32);
+}
+.development header [data-notices] { display: inline-flex; align-items: center; gap: var(--talk-space-6); min-width: var(--desk-row); height: var(--desk-row); padding: 0 var(--talk-space-10); justify-content: center; border-radius: var(--r-sm); font: 600 var(--talk-label)/1 var(--font); font-variant-numeric: tabular-nums; color: var(--ink); }
+.development header [data-notices]:is(:hover, [aria-expanded=true]) { background: var(--selection); }
+.development header [data-notices][data-none] { color: var(--muted); }
+.development header [data-notices][data-none] svg path { fill: none; stroke: currentColor; }
+.development [data-notices-panel] { position: absolute; z-index: 30; top: var(--ntc-58); right: var(--talk-space-12); width: min(var(--ntc-400), calc(100% - 2 * var(--talk-space-12))); max-height: calc(100% - var(--ntc-58) - var(--talk-space-12)); overflow: auto; overscroll-behavior: contain; padding: var(--talk-space-12); background: var(--elevated); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); box-shadow: var(--ntc-lift); color: var(--ink); font: var(--talk-label)/1.4 var(--font); }
+.development [data-notices-panel][hidden] { display: none; }
+.development [data-notices-panel] > header { all: unset; display: flex; align-items: center; justify-content: space-between; gap: var(--talk-space-8); min-height: var(--desk-row); padding: 0 0 var(--talk-space-4) var(--talk-space-8); }
+.development [data-notices-panel] h2 { margin: 0; padding: 0; font: 600 var(--ntc-14)/1.4 var(--font); color: var(--ink); }
+.development [data-notices-panel] h2 { flex: 1; display: flex; align-items: center; gap: var(--talk-space-8); }
+.development [data-notices-panel] h2 [data-count] { min-width: var(--ntc-20); padding: 0 var(--talk-space-6); border-radius: var(--ntc-10); background: var(--selection); font-size: var(--ntc-12); line-height: var(--ntc-20); text-align: center; }
+.development [data-notices-panel] ul { list-style: none; margin: 0; padding: 0; }
+.development [data-notices-panel] :is(button, li > p) { display: flex; align-items: flex-start; gap: var(--talk-space-10); width: 100%; min-height: var(--desk-row); height: auto; margin: 0; padding: var(--talk-space-8); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; text-align: start; }
+.development [data-notices-panel] button:hover { background: var(--selection); }
+.development [data-notices-panel] button:focus-visible { outline: var(--ntc-2) solid var(--focus); outline-offset: calc(-1 * var(--ntc-2)); }
+.development [data-notices-panel] li span:not([data-diamond]) { flex: 1; min-width: 0; display: grid; gap: var(--talk-space-2); }
+.development [data-notices-panel] strong { font-weight: 600; font-size: var(--ntc-14); overflow-wrap: anywhere; }
+.development [data-notices-panel] small { color: var(--ink-2); font-size: var(--ntc-12-5); }
+.development [data-notices-panel] small strong { color: var(--ink); font-weight: 500; font-size: inherit; }
+.development [data-notices-panel] svg { flex: none; width: var(--ntc-16); height: var(--ntc-16); margin-top: var(--ntc-2); }
+.development [data-notices-panel] [data-diamond] { flex: none; color: var(--attention); }
+.development header [data-notices] [data-diamond] { display: contents; color: var(--attention); }
+.development > [data-notices-said] { position: absolute; width: var(--talk-rule); height: var(--talk-rule); margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.development [data-notices-panel] [data-gone] { color: var(--ink-2); }
+.development [data-notices-panel] [data-gone] strong { color: var(--ink-2); font-weight: 400; }
+.development [data-notices-panel] p:not(li > p) { margin: 0; padding: var(--talk-space-8); color: var(--ink-2); }
+.development [data-notices-panel] footer { margin-top: var(--talk-space-8); padding-top: var(--talk-space-4); border-top: var(--talk-rule) solid var(--divider); }
+.development [data-notices-held] { flex: none; list-style: none; width: 100%; max-width: var(--talk-column); box-sizing: border-box; margin: auto auto var(--talk-space-8); padding: 0; font: var(--talk-label)/1.4 var(--font); }
+.development [data-notices-held] li { display: flex; align-items: center; gap: var(--talk-space-12); padding: var(--talk-space-8) 0; }
+.development [data-notices-held] li + li { border-top: var(--talk-rule) solid var(--divider); }
+.development [data-notices-held] div { flex: 1; min-width: 0; }
+.development [data-notices-held] p { margin: 0; color: var(--ink); }
+.development [data-notices-held] div p:first-child { font-weight: 600; }
+.development [data-notices-held] [data-diamond] { color: var(--attention); }
+.development [data-notices-held] [data-home-note] { color: var(--ink-2); }
+.development [data-notices-held] button { flex: none; height: auto; min-height: var(--desk-row); padding: 0 var(--talk-space-12); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-sm); background: none; color: var(--ink); }
+.development [data-notices-held] button:hover { background: var(--elevated); }
+.development article[data-crew-page] > [data-notices-held] + [data-crew-compose] { margin-top: 0; }
+.development [data-notices-panel] :is([data-more], footer button) { align-items: center; color: var(--ink-2); }
+.development :is([data-sitting-card], [data-own-item=ask] section[aria-label]) > p[data-held] { margin: 0 0 var(--talk-space-8); font-weight: 600; color: var(--attention); }
+.development [data-needs] .journey-note strong { font-weight: 500; color: var(--ink); }

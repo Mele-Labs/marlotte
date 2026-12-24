@@ -1,0 +1,257 @@
+'use strict'
+// node --test desktop/tests/attention.cjs. The one list of what needs the owner (attention.cjs), and the places
+// in the window that read it. The Mac is a fake that records: no notification is sent and no Dock is touched.
+const { test, after } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const { execFileSync } = require('node:child_process')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
+const { today, open, words, BLANK, fits } = require('../attention.cjs')
+
+const out = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'attention-')))
+after(() => fs.rmSync(out, { recursive: true, force: true }))
+execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out,
+  'workspace/components/journal.ts', 'workspace/components/attention.ts', 'workspace/components/missions.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
+const page = require(join(out, 'components/journal.js')), { attention } = require(join(out, 'application/attention.js'))
+const { noticesSettings, noticesTab } = require(join(out, 'components/attention.js'))
+
+const at = '2026-12-16T21:30:00Z', by = { level: 'recorded', by: 'first-mate', agent: true, at }
+const ask = (entry, more = {}) => ({ ...by, entry, seq: 1, question: `Question ${entry}?\nWhat it means`, options: ['Yes', 'No'], waiting: 'owner', ...more })
+const work = (entry, more = {}) => ({ entry, step: 'a', holder: { role: 'engineer' }, ...by, checks: [], handback: { entry: entry + '-h', outcome: 'Done.', claims: [], commits: [], refs: [], ...by }, ...more })
+const view = (more = {}) => ({ state: 'ready', read: at, revision: 1, partial: false, omitted: 0, sitting: {}, steps: [], decisions: [], decided: [],
+  voyage: { slug: 'maps', title: 'Maps', status: 'open', recorded: at }, voyages: [{ slug: 'maps', title: 'Maps', status: 'open', recorded: at }], ...more })
+const from = (v, own) => today({ journal: () => v, own })()
+const need = (id, more = {}) => ({ id, key: `decision:maps:${id}`, title: `Question ${id}?`, kind: 'question', voyage: 'maps', name: 'Maps', stuck: [], ...more })
+const stuck = (id, more = {}) => need(id, { key: 'role:first-mate', kind: 'permission', stuck: ['First mate'], title: 'First mate asks to run ls', inConversation: true, ...more })
+
+function mac(needs = [], { settings = {}, where = 'away', known = true, on = true } = {}) {
+  let kept = { ...BLANK, asked: true, ...settings }
+  const m = { needs, where, known, on, log: [], saves: 0, changes: 0, fail: undefined }
+  const source = () => ({ known: m.known, on: m.on, at: 1, needs: m.needs, voyages: [{ slug: 'maps', name: 'Maps' }], unchecked: [] })
+  source.settled = () => undefined
+  m.list = open({ source, changed: () => m.changes++,
+    record: { read: () => structuredClone(kept), save: r => fits(r) && !m.full ? (m.saves++, kept = structuredClone(r), true) : false },
+    mac: { where: () => m.where, badge: n => m.log.push('badge ' + n), clear: () => m.log.push('clear'), settings: () => m.log.push('settings'), open: n => m.log.push('open ' + n?.id),
+      show: (said, id, failed) => { m.fail = failed; m.log.push('show ' + [said.title, said.subtitle, said.body].filter(Boolean).join(' / ')) } } })
+  m.look = (next, moved) => { if (next) m.needs = next; m.log.length = 0; m.list.look(moved); return m.log.filter(x => !x.startsWith('badge')) }
+  m.kept = () => kept
+  return m
+}
+
+test('the list has what the Voyage’s own page counts, by the same rules', () => {
+  const step = (id, assignment, more = {}) => ({ id, title: 'Step ' + id, status: 'running', ...by, assignment, ...more })
+  const cases = {
+    'waiting on the owner or on somebody else': view({ decisions: [ask('1'), ask('2', { waiting: 'person:nick' }), ask('3', { waiting: 'inspector' }), ask('4', { waiting: undefined })] }),
+    answered: view({ decisions: ['recorded', 'recording', 'held', 'refused', 'unchecked'].map((s, i) => ask('' + i)), sitting: Object.fromEntries(['recorded', 'recording', 'held', 'refused', 'unchecked'].map((state, i) => [i, { kind: 'decision', state, said: 'Yes' }])) }),
+    'an outrun plan': view({ decisions: [ask('1', { plan: { current: false } }), ask('2', { plan: { current: true } }), ask('3', { plan: { current: true } })],
+      sitting: { 2: { kind: 'decision', state: 'stale', reason: 'plan_replaced', said: 'Yes' }, 3: { kind: 'decision', state: 'stale', reason: 'plan_replaced', said: 'Yes', at: '2026-12-17T00:00:00Z' } } }),
+    results: view({ steps: [step('a', work('w1')), step('b', work('w2', { step: 'b', accepted: { acceptedBy: 'owner', judgment: 'Good' } })), step('c', work('w3', { step: 'c' }), { again: true }), step('d')],
+      earlier: [{ step: 'd', title: 'Step d', assignment: work('w4', { step: 'd' }) }] }),
+    'pressed results': view({ steps: ['a', 'b', 'c', 'd', 'e'].map(id => step(id, work('w' + id, { step: id }))), sitting: {
+      wa: { kind: 'acceptance', state: 'stale', said: 'Good' }, wb: { kind: 'acceptance', state: 'stale', handback: 'old', said: 'Good' }, wc: { kind: 'return', state: 'recorded', handback: 'old', said: 'No' },
+      wd: { kind: 'acceptance', state: 'recording', handback: 'wd-h', said: 'Good' }, we: { kind: 'acceptance', state: 'stale', handback: 'we-h', said: 'Good' } } }),
+  }
+  for (const [name, v] of Object.entries(cases)) {
+    const theirs = page.discussed(v).map(s => s.key.replace(/^\w+-/, '')).sort()
+    assert.deepEqual(from(v).needs.map(n => n.id).sort(), theirs, name)
+  }
+})
+
+test('nothing read yet is not nothing waiting', () => {
+  assert.equal(from(null).known, false)
+  assert.equal(from(view(), { stopped: () => ({ reading: true, all: [] }), settled: () => undefined }).known, false)
+  assert.equal(from(view()).known, true)
+  assert.equal(from({ state: 'empty', read: at }).known, true)
+})
+
+test('when the Engine stops answering the list stays, and says so', () => {
+  let v = view({ decisions: [ask('1')] })
+  const source = today({ journal: () => v })
+  assert.equal(source().on, true)
+  v = { state: 'unavailable' }
+  assert.deepEqual([source().on, source().known, source().needs.length], [false, true, 1])
+  v = view({ lost: 'unreachable' })
+  assert.equal(source().on, false)
+})
+
+test('a quiz is one thing, its questions are not listed again, and another Voyage is named by what is known', () => {
+  const v = view({ decisions: [ask('1'), ask('2')], quiz: { covers: ['1'] }, voyages: [
+    { slug: 'maps', title: 'Maps', status: 'open', quiz: { left: 2, total: 3 }, waiting: 1 },
+    { slug: 'tides', title: 'Tides', displayTitle: 'Tide tables', status: 'open', waiting: 2, oldest: { question: 'Which port?' }, unread: true },
+    { slug: 'buoys', title: 'Buoys', status: 'open', waiting: 1, questions: [{ entry: 've_9', question: 'Red?', at }], unread: true },
+    { slug: 'old', title: 'Old', status: 'done' }] })
+  const { needs, unchecked } = from(v)
+  assert.deepEqual(needs.map(n => [n.key, n.title, n.count ?? 1]), [['quiz:maps', '2 questions left from First mate', 1], ['decision:maps:2', 'Question 2?', 1], ['waiting:tides', '2 decisions', 2], ['decision:buoys:ve_9', 'Red?', 1]])
+  assert.deepEqual(unchecked, ['Tide tables', 'Buoys'])
+  // Nothing in the Engine says who has stopped for a decision, so nobody is named.
+  assert.ok(needs.every(n => !n.stuck.length))
+})
+
+test('a Mac notification comes for stuck work only, once, and one stands for all', () => {
+  const m = mac()
+  assert.deepEqual(m.look([need('q'), need('r', { kind: 'review' })]), [])
+  assert.deepEqual(m.look([need('q'), stuck('a')]), ['show First mate can’t go on / Maps / First mate asks to run ls'])
+  assert.deepEqual(m.look(), [])
+  assert.deepEqual(m.look([stuck('a'), stuck('b', { title: 'First mate asks to run pwd' })]), ['show First mate can’t go on / Maps / First mate asks to run ls 1 more is stuck.'])
+  assert.deepEqual(m.look([]), ['clear'])
+  // The same one stuck again later is news again.
+  assert.equal(m.look([stuck('a')]).length, 1)
+})
+
+test('nothing is sent while the owner is here, before they allow it, for a quiet Voyage, when off, or while the Engine is off', () => {
+  for (const [name, options] of Object.entries({ here: { where: 'in' }, unasked: { settings: { asked: false } }, quiet: { settings: { quiet: ['maps'] } }, off: { settings: { stuck: false } }, lost: { on: false }, unread: { known: false } }))
+    assert.deepEqual(mac([stuck('a')], options).look(), [], name)
+})
+
+test('what was on screen while the owner was here is not told again', () => {
+  const m = mac([stuck('a')], { where: 'in' })
+  assert.equal(m.list.saw(['a', 'gone']), true)
+  assert.deepEqual(m.kept().told, ['a'])
+  m.where = 'away'
+  assert.deepEqual(m.look(undefined, true), [])
+  // The window can't say it was seen when nobody was there.
+  assert.equal(m.list.saw(['b']), false)
+  assert.equal(m.list.saw('a'), false)
+})
+
+test('a locked Mac names the Voyage and never the question', () => {
+  const m = mac([stuck('a', { title: 'First mate asks to run secret' })])
+  assert.match(m.look()[0], /secret/)
+  m.where = 'locked'
+  assert.deepEqual(m.look(undefined, true), ['show Something is stuck / Maps'])
+  assert.deepEqual(words([need('q', { kind: 'review' }), need('r', { kind: 'review' })], true, 2), { title: '2 things need you', body: 'Maps' })
+})
+
+test('one that stopped by itself is said once, in its own words', () => {
+  assert.deepEqual(words([stuck('s', { kind: 'stopped', title: 'First mate stopped before answering you' })], false, 1), { title: 'First mate stopped before answering you', subtitle: 'Maps', body: '' })
+})
+
+test('on the Mac: silent and one at a time, a press comes back, and a silent build does nothing at all', () => {
+  const log = [], sent = [], { EventEmitter } = require('node:events'), Module = require('node:module')
+  class Notification extends EventEmitter { constructor(o) { super(); this.o = o; sent.push(this) } show() { log.push('show') } static remove(id) { log.push('remove ' + id) } }
+  const app = Object.assign(new EventEmitter(), { dock: { setBadge: s => log.push('badge ' + s) } }), powerMonitor = Object.assign(new EventEmitter(), { idle: 0, getSystemIdleTime: () => powerMonitor.idle })
+  const load = Module._load
+  Module._load = (id, ...rest) => id === 'electron' ? { app, Notification, powerMonitor, shell: {} } : load(id, ...rest)
+  try {
+    const { onMac } = require('../attention.cjs'), front = { on: true }
+    const real = onMac({ silent: false, front: () => front.on, reach() {} }), quiet = onMac({ silent: true, front: () => false, reach() {} })
+    const told = [], list = { look: m => told.push(['look', m]), pressed: id => told.push(['pressed', id]) }
+    real.follow(list)
+    assert.equal(real.where(), 'in')
+    powerMonitor.idle = 301
+    assert.equal(real.where(), 'away')
+    powerMonitor.emit('lock-screen')
+    assert.equal(real.where(), 'locked')
+    real.show({ title: 'A', body: '' }, 'x', () => told.push('failed')); real.badge(2); real.badge(0); real.clear()
+    assert.equal(sent[0].o.silent, true)
+    sent[0].emit('click'); sent[0].emit('failed')
+    assert.deepEqual(told, [['look', true], ['pressed', 'x'], 'failed'])
+    assert.deepEqual(log, ['show', 'badge 2', 'badge ', 'remove marlotte-attention'])
+    log.length = 0
+    quiet.show({ title: 'A' }, 'x', () => {}); quiet.badge(2); quiet.clear()
+    assert.deepEqual([log, sent.length], [[], 1])
+  } finally { Module._load = load }
+})
+
+test('the Dock has the count only when it is known and current', () => {
+  const m = mac([need('a', { count: 3 }), stuck('b')])
+  m.list.look()
+  m.on = false; m.list.look()
+  m.on = true; m.list.look()
+  assert.equal(m.list.set({ badge: false }), true)
+  assert.deepEqual(m.log.filter(x => x.startsWith('badge')), ['badge 4', 'badge 0', 'badge 4', 'badge 0'])
+})
+
+test('the Mac is asked by a press, and a refusal opens its settings next time', () => {
+  const m = mac([], { settings: { asked: false } })
+  assert.equal(m.list.read().mac, 'unasked')
+  m.list.allow()
+  assert.equal(m.list.read().mac, 'on')
+  assert.equal(m.log[0], 'show Marlotte can tell you when work is stuck')
+  m.fail()
+  assert.equal(m.list.read().mac, 'blocked')
+  m.log.length = 0
+  m.list.allow()
+  assert.deepEqual(m.log, ['settings'])
+})
+
+test('settings take only what they are, and one that can’t be saved is not in force', () => {
+  const m = mac()
+  for (const bad of [null, { told: [] }, { asked: false }, { stuck: 'yes' }, { quiet: [1] }]) assert.equal(m.list.set(bad), false)
+  m.full = true
+  assert.equal(m.list.set({ stuck: false }), false)
+  assert.equal(m.list.read().settings.stuck, true)
+})
+
+test('a press on a notification opens what still waits, or only Marlotte', () => {
+  const m = mac([stuck('a')])
+  m.look()
+  m.log.length = 0
+  m.list.pressed('a'); m.list.pressed('gone')
+  assert.deepEqual(m.log, ['open a', 'open undefined'])
+})
+
+test('whoever has stopped comes first, then the oldest, and one that is gone says how it ended', () => {
+  const m = mac([need('new', { at: 9 }), need('undated'), need('old', { at: 1 }), stuck('s', { at: 10 })])
+  m.list.look()
+  assert.deepEqual(m.list.read().needs.map(n => n.id), ['s', 'old', 'new', 'undated'])
+  m.look([need('new')])
+  assert.equal(m.list.read().gone.old, 'Settled')
+  const changes = m.changes
+  m.look()
+  assert.equal(m.changes, changes)
+})
+
+// ---- The places that read it ----
+const shown = (v, more = {}) => attention.take({ known: true, on: true, at: 1, unchecked: [], voyages: [{ slug: 'maps', name: 'Maps' }], gone: {}, settings: { stuck: true, review: false, badge: true, quiet: [] }, mac: 'on', needs: from(v).needs, ...more })
+after(() => attention.take(undefined))
+
+test('Home, the sidebar, a card and the Voyage give the one number', () => {
+  const v = view({ decisions: [ask('1'), ask('2')] })
+  shown(v, { needs: [...from(v).needs, stuck('toolu_1')] })
+  const [home, row, voyage] = [page.homeHTML(v), page.railWork(v), page.journalHTML(v)]
+  assert.match(home, /Needs you<\/span><span data-count>3</)
+  assert.match(row, />3 need you</)
+  assert.match(voyage, /Needs you<\/span><span data-count>3</)
+  assert.match(voyage, /First mate asks to run ls/)
+  assert.equal(page.voyageStands(v, v.voyages[0]).word, 'Needs you')
+  // A Voyage only the Engine's count is known for has the number too.
+  shown(v, { needs: [need('w', { count: 2, voyage: 'tides' })] })
+  assert.equal(attention.waits('tides'), '2 need you')
+})
+
+test('while the Engine is off no place gives a number or says that nothing waits', () => {
+  const v = view({ decisions: [ask('1')], lost: 'unreachable' })
+  shown(v, { on: false })
+  assert.match(page.homeHTML(v), /Needs you/)
+  // The Voyage's own page calls them previous updates then.
+  for (const html of [page.homeHTML(v), page.journalHTML(v)]) { assert.match(html, /Question 1/); assert.doesNotMatch(html, /data-count|Nothing needs you/) }
+  assert.match(page.railWork(v), /Needed you when last checked/)
+  assert.equal(page.voyageStands(v, v.voyages[0]).word, 'Needed you')
+})
+
+test('when the Engine can say who has stopped, every place names them with nothing else changed', () => {
+  const v = view({ decisions: [ask('1')] })
+  shown(v, { needs: [need('1', { stuck: ['Engineer', 'Inspector'] })] })
+  assert.match(page.homeHTML(v), /<strong>Engineer and Inspector can’t go on<\/strong>/)
+  assert.match(page.journalHTML(v), /<strong>Engineer and Inspector can’t go on<\/strong>/)
+  assert.match(page.sittingHTML(v, '1'), /Engineer and Inspector can’t go on until you answer/)
+})
+
+test('words from the crew are never markup, and a window with no list reads the journal as before', () => {
+  const bad = '<img src=x onerror=1>', v = view()
+  shown(v, { needs: [need('x"y', { title: bad, name: bad, stuck: [bad] })], voyages: [{ slug: 'a"b', name: bad }] })
+  for (const html of [page.homeHTML(v), noticesSettings()]) { assert.doesNotMatch(html, /<img/); assert.doesNotMatch(html, /="x"y|="a"b/) }
+  attention.take(undefined)
+  assert.match(page.homeHTML(view({ decisions: [ask('1')] })), /data-open-sitting="1"/)
+  assert.equal(noticesSettings() + noticesTab(true), '')
+})
+
+test('Settings searches its rows, and can’t send what the Mac won’t show', () => {
+  shown(view(), { mac: 'unasked' })
+  assert.match(noticesSettings(), /data-allow-notifications>Allow notifications</)
+  assert.match(noticesSettings(), /data-told="stuck"[^>]* disabled/)
+  assert.doesNotMatch(noticesSettings('dock'), /when work is stuck/)
+  assert.equal(noticesSettings('zebra'), '')
+})

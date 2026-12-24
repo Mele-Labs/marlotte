@@ -1058,6 +1058,39 @@ function open(cfg, o) {
       git: r.git, direct: !!r.direct, reading: !r.whole && !r.unheard, unheard: !!r.unheard, copy: !!r.folder && r.folder !== r.project, session: !!r.session, trouble: r.trouble, mode: r.mode ?? r.asked.mode, modes: r.modes ?? MODES, model: r.model ?? r.asked.model ?? 'default', models: r.models ?? [], commands: r.commands ?? [],
       order: r.thread.map(i => i.id), items: r.thread.filter(i => i.rev > since).map(lines) }
   }
+  // Whose conversation has stopped until the owner acts (attention.cjs): Claude Code holds the turn for an
+  // answer, or the turn ended and what the owner last said has none. A turn the owner stopped isn't one.
+  // `reading` while a conversation hasn't been read yet, as nobody knows before that.
+  const VERBS = { Edit: 'change', MultiEdit: 'change', Write: 'write', NotebookEdit: 'change', Read: 'read' }
+  function wants(r, i) {
+    const x = i.input ?? {}, short = s => cut(String(s).split('\n', 1)[0].trim(), 120).split('\n')[0]
+    if (i.name === 'AskUserQuestion') return short(x.questions?.[0]?.question || `${r.title} has a question for you`)
+    if (i.name === 'ExitPlanMode') return `${r.title} has a plan for you to approve`
+    if (i.name === 'Bash' && x.command) return `${r.title} asks to run ${short(x.command)}`
+    if (VERBS[i.name] && (x.file_path ?? x.notebook_path)) return `${r.title} asks to ${VERBS[i.name]} ${basename(String(x.file_path ?? x.notebook_path))}`
+    return `${r.title} needs your permission`
+  }
+  function stopped() {
+    const known = [...new Set([...Object.keys(TITLES), ...roles.keys()])].map(role)
+    const all = known.flatMap(r => {
+      const last = r.thread.findLast(i => i.kind === 'you' && !i.sending), of = i => i?.about?.kind === 'Voyage' ? { voyage: i.about.id } : {}
+      const its = { key: 'role:' + r.name, inConversation: true, stuck: [r.title], ...of(last) }
+      const asks = [...r.waiting.values()].filter(i => i.ask?.state === 'waiting').map(i => ({ ...its, id: i.id, kind: i.name === 'AskUserQuestion' ? 'question' : 'permission', title: wants(r, i), at: Date.parse(i.at) }))
+      // A session that only starts again answers nothing. A message on its way does.
+      if (asks.length || working(r) || !last || r.thread.some(i => i.sending)) return asks
+      if (r.unanswered[last.id] !== 'no' && !last.refused && !(last.unsent && r.trouble)) return []
+      const signIn = last.refused || r.trouble?.why === 'signed-out' || r.trouble?.why === 'no-plan'
+      return [{ ...its, id: 'stopped:' + last.id, kind: 'stopped', title: signIn ? `${r.title} couldn’t sign in to Claude Code` : `${r.title} stopped before answering you`, at: Date.parse(last.at) }]
+    })
+    return { reading: known.some(r => !r.whole && !r.unheard), all }
+  }
+  // How one that is gone ended.
+  function settled(id) {
+    for (const r of roles.values()) {
+      const i = r.thread.find(i => i.id === id)
+      if (i?.ask) return i.ask.state === 'withdrawn' ? `${r.title} no longer needs it` : 'You answered'
+    }
+  }
   async function act(request, win) {
     need(request && typeof request === 'object' && typeof request.role === 'string' && NAME.test(request.role) && !closed)
     const r = role(request.role)
@@ -1142,7 +1175,7 @@ function open(cfg, o) {
     },
     picture: src => shots.keep(src),
   }
-  return { join: joinQuiz, typed, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
+  return { join: joinQuiz, typed, stopped, settled, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
     busy: () => [...roles.values()].filter(working).map(r => ({ name: r.name })), names: () => [...new Set([...Object.keys(TITLES), ...roles.keys()])] }
 }
 

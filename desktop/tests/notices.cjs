@@ -1,0 +1,167 @@
+'use strict'
+// Run by WALK=notices scripts/check-conversation: ELECTRON FLEETD BASE ENROLLMENT [SHOTS].
+// What needs the owner, in the real desktop in a hidden window on a disposable Engine: one number everywhere, the list,
+// the way to each thing, a window closed to the Dock, quitting, a restart and an Engine that stops answering.
+const test = require('node:test'), assert = require('node:assert/strict')
+const fs = require('node:fs'), path = require('node:path')
+const { spawn, execFileSync } = require('node:child_process')
+if (!process.argv[2]) return test('notices', { skip: 'not run: needs the desktop and Engine that scripts/check-conversation builds' })
+const [electron, fleetd, base, , shots] = process.argv.slice(2)
+const home = path.join(base, 'fixture'), env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
+const wait = ms => new Promise(go => setTimeout(go, ms))
+const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
+let engine, app
+const start = async () => { engine = spawn(fleetd, { env, stdio: 'ignore' }); await wait(1500) }
+async function open() {
+  const child = app = spawn(electron, [path.join(base, 'own', 'src')], { env: { HOME: base, PATH: '/usr/bin:/bin' }, stdio: ['pipe', 'pipe', 'pipe'] })
+  const asked = new Map()
+  let ready, last = 0, said = ''
+  child.setMaxListeners(0)
+  child.stderr.on('data', part => { said = (said + part).slice(-3000) })
+  const loaded = new Promise((resolve, reject) => { ready = resolve; child.once('exit', code => reject(Error('the app closed, ' + code + ' ' + said))) })
+  loaded.catch(() => {})
+  require('node:readline').createInterface({ input: child.stdout }).on('line', line => {
+    if (line[0] !== '@') return
+    const { id, ready: up, result, error } = JSON.parse(line.slice(1))
+    if (up) return ready()
+    error ? asked.get(id).reject(Error(error)) : asked.get(id).resolve(result)
+  })
+  await loaded
+  const run = (step, value) => new Promise((resolve, reject) => {
+    asked.set(++last, { resolve, reject: error => reject(Error(`${error.message} | ${step} ${JSON.stringify(value)}`)) })
+    child.stdin.write(JSON.stringify({ id: last, step, value }) + '\n')
+  })
+  const evaluate = text => run('evaluate', text)
+  const shot = async name => { if (shots) await run('shot', path.join(shots, name + '.png')) }
+  const until = async (text, what = text) => {
+    for (let i = 0; i < 400; i++) { if (await evaluate(`Promise.resolve(${text}).then(Boolean)`)) return; await wait(50) }
+    await shot('failed')
+    throw Error('waited for ' + what + ' | ' + await evaluate('document.querySelector("main-host").innerText.slice(0, 2500)'))
+  }
+  const there = selector => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.getClientRects().length && !e.disabled)`
+  const me = { run, evaluate, until, shot,
+    async click(selector) { await until(there(selector), selector); await run('click', selector) },
+    text: selector => evaluate(`${there(selector)}?.innerText.replace(/\\s+/g, ' ').trim()`),
+    async quit() { child.stdin.write(JSON.stringify({ id: -1, step: 'quit' }) + '\n'); asked.set(-1, { resolve() {}, reject() {} }); await gone(child) },
+    async keys() { await run('key', ['N', 'meta', 'shift']) } }
+  await until(`document.querySelector('[data-place=home]')`, 'the app to be drawn')
+  return me
+}
+
+test('notices', { timeout: 240_000 }, async t => {
+  t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
+  await start()
+  const { cli } = JSON.parse(fs.readFileSync(path.join(base, 'own/src/package.json'))).buildPlan.journal
+  let n = 0
+  const record = (caller, voyage, kind, body) => execFileSync(cli, ['--json', '--caller', caller, 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', 'n' + ++n, '--input', JSON.stringify({ voyage, kind, body, level: 'recorded' })], { env })
+  const ask = (who, voyage, question) => record('agent:' + who, voyage, 'decision', { question, options: ['Yes', 'No'], status: 'requested', waiting_on: 'owner' })
+  const mark = '[data-notices]', panel = '[data-notices-panel]', box = '[data-own=first-mate] textarea'
+  const number = v => `document.querySelector('${mark}').innerText.trim() === '${v}'`
+
+  // Nothing has been asked, so nothing is counted, and the list says so.
+  let me = await open()
+  await me.run('size', [1280, 900])
+  await me.until(`document.querySelector('${mark}')?.getAttribute('aria-label') === 'Notifications. Nothing needs you'`, 'nothing to need the owner')
+  await me.keys()
+  await me.until(`document.querySelector('${panel}').innerText.includes('Nothing needs you.')`, 'the empty list')
+  await me.shot('1-nothing')
+  await me.keys()
+
+  for (const [slug, title] of [['harbor-map', 'Harbor map'], ['tide-tables', 'Tide tables']]) record('person:owner', slug, 'voyage', { title, goal: 'A chart for a small harbor.', status: 'open' })
+  // What First mate asks is a quiz. What anyone else asks is a decision.
+  ask('engineer', 'harbor-map', 'Should depths be in feet?'); ask('first-mate', 'tide-tables', 'Which port should the tables start from?')
+  await me.until(number(2), 'both questions')
+
+  // First mate asks to change a file, and holds its turn for the answer.
+  await me.evaluate(`document.querySelector('[data-crew-rail=first-mate], [data-link=conversations]').click()`)
+  await me.run('folder', path.join(base, 'work'))
+  await me.run('answer', 1)
+  await me.until(`document.querySelector('[data-own-open=first-mate], [data-own-notice] [data-own-act=project]')`)
+  if (await me.evaluate(`!document.querySelector('[data-own-notice] [data-own-act=project]')`)) await me.click('[data-own-open=first-mate]')
+  await me.click('[data-own-notice] [data-own-act=project]')
+  await me.until(`document.querySelector('[data-own=first-mate]')?.dataset.state === 'idle'`, 'First mate to be ready')
+  await me.evaluate(`document.querySelector('${box}').focus()`)
+  await me.run('type', 'change notes'); await me.run('key', ['Return'])
+  await me.until(`document.querySelector('[data-own-item=ask] [data-held]')`, 'the request, saying who can’t go on')
+  await me.until(number(3), 'all three')
+  await me.shot('2-conversation')
+
+  // Home, the sidebar and the mark have one number, and whoever has stopped comes first.
+  await me.evaluate(`document.querySelector('nav [data-place=home]').click()`)
+  await me.until(`document.querySelector('[data-home-needs] [data-count]')?.innerText === '3'`, 'Home’s number')
+  assert.match(await me.text('[data-home-needs] li'), /asks to change notes\.txt First mate can’t go on/)
+  await me.shot('3-home')
+  await me.keys()
+  await me.until(`document.querySelectorAll('${panel} [data-notice]').length === 3`, 'the list')
+  assert.match(await me.text(panel + ' li'), /^First mate asks to change notes\.txt First mate can’t go on/)
+  await me.shot('4-list')
+  // Escape gives the cursor back. A row opens the very thing, in another Voyage too.
+  await me.run('key', ['Escape'])
+  await me.until(`document.querySelector('${panel}').hidden`)
+  await me.click(mark)
+  await me.click(`${panel} [data-notice][data-slug=tide-tables]`)
+  await me.until(`document.querySelector('#quiz-title')?.getClientRects().length && document.querySelector('main').innerText.includes('Which port should the tables start from?')`, 'the quiz')
+  await me.click(mark)
+  await me.click(`${panel} [data-notice][data-slug=harbor-map]`)
+  await me.until(`document.querySelector('[data-sitting-card] h2')?.innerText === 'Should depths be in feet?'`, 'the question')
+  await me.shot('5-question')
+  // Answered here, it goes from every place at once.
+  await me.click('[data-sitting-card] input[type=radio], [data-sitting-card] label')
+  await me.click('[data-sitting-action=answer]')
+  await me.until(number(2), 'one fewer')
+
+  // Settings has its own section, and a change there holds.
+  await me.click(mark); await me.click(panel + ' [data-preferences]')
+  await me.until(`document.querySelector('dialog.prefs[open] [data-group=notices]')`, 'its settings')
+  await me.shot('6-settings')
+  await me.evaluate(`{ const s = document.querySelector('[data-told=badge]'); s.value = 'off'; s.dispatchEvent(new Event('change', { bubbles: true })) }`)
+  await me.until(`window.offlineVoyage.attention.read().then(a => a.settings.badge === false)`, 'the change')
+  await me.until(`document.querySelector('[data-told=badge]').value === 'off'`)
+  // A script in the page is not a press, so it can't ask the Mac.
+  assert.equal(await me.evaluate(`window.offlineVoyage.attention.allow()`), false)
+  await me.click('dialog.prefs [data-cfg=close]')
+
+  // Words not sent survive the red button: the window is hidden, not gone, and First mate still waits.
+  await me.click(mark); await me.click(`${panel} [data-notice]`)
+  await me.until(`document.querySelector('[data-own-item=ask] [data-own-act=allow]')?.getClientRects().length`, 'the request, from the list')
+  await me.evaluate(`document.querySelector('${box}').focus()`); await me.run('type', 'Not sent yet')
+  await me.run('close'); await wait(300)
+  assert.equal(await me.run('windows'), 1)
+  assert.equal(await me.evaluate(`document.querySelector('${box}').value`), 'Not sent yet')
+
+  // A narrow window.
+  await me.run('size', [700, 800]); await me.keys(); await wait(200); await me.shot('7-narrow'); await me.keys(); await me.run('size', [1280, 900])
+
+  // Quitting names who is waiting.
+  await me.run('front', true)
+  me.run('quit').catch(() => {})
+  await me.until(`document.querySelector('dialog.crew-quit[open]')?.innerText.includes('Waiting on you')`, 'the quit question')
+  assert.match(await me.text('dialog.crew-quit'), /First mate/)
+  // A hidden window draws a frame only when one is taken, so the second has the sheet as it settled.
+  await me.shot('8-quit'); await wait(500); await me.shot('8-quit')
+  assert.ok(await me.evaluate(`(() => { const r = document.querySelector('[data-crew-quit-confirm]').getBoundingClientRect(); return r.width > 0 && r.bottom < innerHeight && r.top > 0 })()`), 'its buttons are on screen')
+  await me.click('[data-crew-quit-confirm]')
+  await gone(app)
+
+  // The request is lost with the app. What is left is said as it is, never as nothing.
+  me = await open()
+  await me.run('size', [1280, 900])
+  await me.until(number(2), 'the question and what was lost')
+  await me.keys()
+  assert.match(await me.text(panel), /First mate stopped before answering you/)
+  // Starting First mate's session again answers nothing, so the number holds through it.
+  for (let i = 0; i < 15; i++) { assert.equal((await me.text(mark)), '2'); await wait(100) }
+  await me.shot('9-restart')
+  await me.keys()
+  // The light theme.
+  await me.click('header [data-do=settings]'); await me.click('dialog.prefs [data-section=appearance]'); await me.click('dialog.prefs [data-mode=fieldnotes]')
+  await me.click('dialog.prefs [data-cfg=close]'); await me.keys(); await wait(200); await me.shot('9-light'); await me.keys()
+
+  // With no Engine there is no number anywhere, and the list says how old it is.
+  engine.kill('SIGKILL'); await gone(engine)
+  await me.until(`document.querySelector('${mark}').innerText.trim() === '?'`, 'the mark to stop counting')
+  await me.keys()
+  assert.match(await me.text(panel), /The Engine isn’t answering\. This is from/)
+  assert.equal(await me.evaluate(`!!document.querySelector('${panel} [data-count], [data-home-needs] [data-count]')`), false)
+  await me.shot('10-off')
+})

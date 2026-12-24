@@ -124,6 +124,36 @@ test('a question is answered in place', { timeout: 60_000 }, async () => {
   assert.match(me.last(), /Who gets a reminder\?.*Everyone/)
 })
 
+test('who can’t go on is known from the conversation: a request, a question or a turn that ended with no answer', { timeout: 60_000 }, async () => {
+  const me = await session('stopped'), now = () => me.s.stopped().all.map(n => [n.kind, n.title, n.stuck.join()])
+  await me.act('project')
+  await me.act('open')
+  assert.deepEqual(now(), [])
+  await me.say('change notes')
+  let ask = await me.asks()
+  assert.deepEqual(now(), [['permission', 'First mate asks to change notes.txt', 'First mate']])
+  await me.act('answer', { id: ask.id, behavior: 'allow' })
+  await me.idle()
+  assert.deepEqual([now(), me.s.settled(ask.id)], [[], 'You answered'])
+  await me.say('ask me')
+  ask = await me.asks()
+  assert.deepEqual(now(), [['question', 'Who gets a reminder?', 'First mate']])
+  // The owner's own Stop leaves nobody waiting on them.
+  await me.act('stop')
+  await me.idle()
+  assert.deepEqual([now(), me.s.settled(ask.id)], [[], 'First mate no longer needs it'])
+  // One that was asked when the app closed is lost, and said as a turn that stopped.
+  await me.say('ask me'); await me.asks()
+  await me.s.close()
+  const back = await session('stopped')
+  assert.equal(back.s.stopped().reading, true)
+  await back.act('open'); await back.read()
+  await back.until('the end of it', () => !back.s.stopped().reading)
+  assert.deepEqual(back.s.stopped().all.map(n => [n.kind, n.title]), [['stopped', 'First mate stopped before answering you']])
+  await back.say('Hello'); await back.idle()
+  assert.deepEqual(back.s.stopped().all, [])
+})
+
 test('it starts in the mode their settings give, and the pickers change mode and model', { timeout: 60_000 }, async () => {
   const settings = path.join(home, '.claude/settings.json')
   fs.writeFileSync(settings, JSON.stringify({ permissions: { defaultMode: 'acceptEdits' } }))

@@ -5,6 +5,7 @@ import { askedQuiz, quizLine, quizNeed, quizNeedHTML, quizNeedName, quizOpen, qu
 import { person, providers } from './person'
 import { approvalHTML, planAsks, planSettled, planWaits, type ApprovalPlace } from './plan-approval'
 import { fold } from './fold'
+import { attention, names, type Need as Waiting } from '../application/attention'
 import { escape as e, icon, roleFace, type Icon } from '../design/ui'
 
 // The desktop's projection of one Voyage's Engine journal, and the Sitting's two
@@ -980,6 +981,24 @@ function handoff(h: NonNullable<Extract<JournalView, { state: 'ready' }>['handof
 // line and acceptances wait on Engine data, so they are left out.
 export const diamond = '<span data-diamond>' + icon('diamond') + '</span>'
 type Card = { entry: string; question: string; note: string; open: string; subject?: Subject }
+
+// The words and the button of one thing that needs the owner, the same in the list, on Home and in a conversation.
+// One that stopped says so in its own words.
+const stopped = (n: Waiting) => n.stuck.length && n.kind !== 'stopped' ? `${names(n.stuck)} can’t go on` : ''
+export const needNote = (n: Waiting, more = [n.name ?? '', ago(n.at ?? NaN)]) => [stopped(n) && `<strong>${e(stopped(n))}</strong>`, ...more.map(e)].filter(Boolean).join(' · ')
+// The Voyage is named on the button, as only a real press on it may open another one.
+export const needOpens = (n: Waiting) => `data-notice="${e(n.id)}"${n.voyage && !n.inConversation ? ` data-slug="${e(n.voyage)}"` : ''}`
+// A Voyage's own list, in the order of the one list, with what was asked in a conversation about it. A row here
+// knows more than the list does, so its own words stay.
+function inOneOrder(voyage: string, cards: Card[]): Card[] {
+  const all = attention.now()?.needs.filter(n => n.voyage === voyage) ?? [], entry = (n: Waiting) => n.key.split(':').pop()
+  const rows = all.flatMap((n): Card[] => {
+    const card = cards.find(c => c.entry === entry(n))
+    return card ? [{ ...card, note: [n.stuck.length ? needNote(n, []) : '', card.note].filter(Boolean).join(' · ') }]
+      : n.inConversation ? [{ entry: n.id, question: n.title, note: needNote(n, [ago(n.at ?? NaN)]), open: 'data-notice' }] : []
+  })
+  return [...rows, ...cards.filter(c => !rows.some(r => r.entry === c.entry))]
+}
 // A settled row opens its card only when its question has left the Sitting's list, the one other way to it.
 // Each open row also offers Discuss and Dismiss. A dismissed row stays listed
 // and counted, with its Open and Reopen; the primary Open moves to the first row not dismissed.
@@ -999,7 +1018,7 @@ function needsYou(open: Card[], settled: Card[], talk?: Talk, empty = 'Nothing n
   const states = open.map(c => c.subject ? talkState(talk, c.subject) : { collapsed: false, returned: false })
   const lead = Math.max(0, states.findIndex(s => !s.collapsed))
   return `<section data-waiting data-needs-you="${viewOnly ? 'none' : open.length > 1 ? 'several' : 'one'}" aria-labelledby="journal-waiting">
-    <h2 id="journal-waiting"><span>${headline}</span><span data-count>${open.length}</span>${viewOnly ? '' : '<kbd data-keycap aria-hidden="true">⌘⇧D</kbd>'}</h2>
+    <h2 id="journal-waiting"><span>${headline}</span>${attention.now() && !attention.current() ? '' : `<span data-count>${open.length}</span>`}${viewOnly ? '' : '<kbd data-keycap aria-hidden="true">⌘⇧D</kbd>'}</h2>
     <ul data-needs>${open.map((c, i) => {
       const { collapsed, returned } = states[i], said = 'need-' + c.entry
       const note = collapsed ? (viewOnly ? 'Dismissed for now.' : 'Dismissed for now. Still waiting on you.') : (returned ? 'Changed since you dismissed it.' + (c.note ? ' · ' : '') : '') + c.note
@@ -1162,7 +1181,7 @@ export function sittingName(v: JournalView | null): string {
   return v?.state === 'ready' && needs(v).open.length ? 'Sitting, no open decisions' : 'Sitting, nothing needs you'
 }
 export function railSitting(v: JournalView | null): string {
-  const n = sittingCount(v)
+  const n = attention.now() && v?.state === 'ready' && v.lost ? 0 : sittingCount(v)
   return icon('sitting') + '<span>Sitting</span>' + (n ? `<span data-count aria-hidden="true">${n}</span>` : '')
 }
 export const railReview = () => icon('review') + '<span>Review</span>'
@@ -1237,6 +1256,7 @@ function sittingCard(v: Ready, entry: string, talk?: Talk): string {
   return `<article data-decision="${id}" data-sitting-card aria-labelledby="q-${id}">
     <h2 id="q-${id}" tabindex="-1">${e(firstLine(d.question))}</h2>${aside(d.question)}
     <p data-source>${meta([shared ? '' : source(d), d.at && when(d.at) ? 'Asked ' + when(d.at) : ''])}</p>
+    ${pending && attention.held(d.entry) ? `<p data-held>${e(attention.held(d.entry))} can’t go on until you answer.</p>` : ''}
     ${closed ? '' : recommendation(d)}
     ${past ? '<p data-sitting-state="outrun" role="status" tabindex="-1">' + (missing ? '<strong>Its plan can’t be found, so you can’t answer this here.</strong>'
       : `<strong>The plan changed, so this question no longer applies.</strong>${changedAt(plan)}`) + '</p>' : ''}
@@ -1246,7 +1266,7 @@ function sittingCard(v: Ready, entry: string, talk?: Talk): string {
     ${past ? `<div data-answer="${id}" data-kept><label for="answer-${id}-text">Your words, not recorded</label><textarea id="answer-${id}-text" rows="2" placeholder=" " readonly data-draft></textarea></div>` : ''}
     ${next ? `<button type="button" data-open-sitting="${e(next)}">Open the new plan’s question</button>`
       : outran && !missing ? `<button type="button" data-slug="${e(v.voyage.slug)}">See the current plan</button>` : outran || left ? voyage : ''}
-    ${asks && !closed && !left && p?.state !== 'held' && p?.state !== 'unchecked' ? '<p class="journey-note" data-asserted>Marlotte records this as your answer. Work won’t start or stop when you answer.</p>' : ''}
+    ${asks && !closed && !left && p?.state !== 'held' && p?.state !== 'unchecked' ? '<p class="journey-note" data-asserted>' + (attention.held(d.entry) ? `Marlotte records this as your answer and tells ${e(attention.held(d.entry))}, who can then go on.` : 'Marlotte records this as your answer. Work won’t start or stop when you answer.') + '</p>' : ''}
     ${talked}
   </article>`
 }
@@ -1791,7 +1811,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
   const work = complete && active.length > 0
   const quietNeeds = quiet(v)
   // With nothing but the quiz, its line above has said it.
-  const requests = (!freshRead(v) && quietNeeds) || (!pending && v.voyage.status === 'open' && (quizWaits(v.quiz) || planWaits(v.quiz?.approval)) && !open.length && !settled.length && !gone.length) ? '' : needsYou(open.map(asked), [...settled.map(x => ({ ...card(x), open: '' })), ...gone.map(([k, p]) =>
+  const requests = (!freshRead(v) && quietNeeds) || (!pending && v.voyage.status === 'open' && (quizWaits(v.quiz) || planWaits(v.quiz?.approval)) && !open.length && !settled.length && !gone.length) ? '' : needsYou(inOneOrder(v.voyage.slug, open.map(asked)), [...settled.map(x => ({ ...card(x), open: '' })), ...gone.map(([k, p]) =>
         ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: 'data-open-sitting', note: stood(k, p) }))], talk,
         pending ? 'The proposed change above waits for your review.' : undefined, viewOnly)
   // A long plan's briefing leads with First mate's note; the goal moves to the full Plan.
@@ -1907,13 +1927,17 @@ export const voyageMark = (v: { status: string; started?: boolean }, waits = fal
 // How a listed Voyage stands, the same on its card and in Search. The Voyage read whole says what waits
 // from its record, any other from the list. Without `actionable`, a wait isn't called the owner's.
 export function voyageStands(v: JournalView | null, r: Listed, actionable = v?.state === 'ready' && !!v.sitting && freshRead(v)): { mark: string; word: string; waits: boolean } {
+  if (attention.now()) {
+    const waits = attention.count(r.slug) > 0, on = attention.now()!.on
+    return { mark: voyageMark(r, waits), word: waits ? on ? 'Needs you' : 'Needed you' : voyageState(r), waits: waits && on }
+  }
   const waits = actionable && (v?.state === 'ready' && r.slug === v.voyage.slug ? needs(v).open.length + (v.quiz?.unsent || v.quiz?.approval?.unsent ? 1 : 0) : r.waiting ?? 0) > 0
   return { mark: voyageMark(r, waits), word: waits ? 'Needs you' : voyageState(r), waits }
 }
-export function railVoyage(v: { title: string; status: string; started?: boolean; waiting?: number; quiz?: QuizNeed }, waits: boolean | 'previous' | 'listed' = false): string {
+export function railVoyage(v: { title: string; status: string; started?: boolean; waiting?: number; quiz?: QuizNeed }, waits: boolean | 'previous' | 'listed' | { said: string } = false): string {
   const status = voyageState(v)
   const words = [status, waits === true ? 'Needs you' : ''].filter(Boolean).join(', ')
-  const prior = waits === 'listed' ? `<small data-rail-work>${v.quiz && v.waiting === 1 ? v.quiz.plan ? v.quiz.plan === 'approve' ? 'Plan to approve' : 'Answer not sent' : v.quiz.unsent ? 'Answers not sent' : 'Quiz' : decisionCount(v.waiting!)}</small>` : waits === 'previous' ? '<small data-rail-work>Needed you when last viewed</small>' : ''
+  const prior = typeof waits === 'object' ? `<small data-rail-work>${waits.said}</small>` : waits === 'listed' ? `<small data-rail-work>${v.quiz && v.waiting === 1 ? v.quiz.plan ? v.quiz.plan === 'approve' ? 'Plan to approve' : 'Answer not sent' : v.quiz.unsent ? 'Answers not sent' : 'Quiz' : decisionCount(v.waiting!)}</small>` : waits === 'previous' ? '<small data-rail-work>Needed you when last viewed</small>' : ''
   return voyageMark(v, !!waits) + `<span>${e(v.title)}</span>` + prior + (words ? `<span class="visually-hidden">, ${words}</span>` : '')
 }
 
@@ -1923,6 +1947,7 @@ export const decisionCount = (n: number) => n + (n === 1 ? ' decision' : ' decis
 // Count steps, never elapsed time or an estimate of effort.
 export function railWork(v: JournalView | null): string {
   if (v?.state !== 'ready') return ''
+  if (attention.waits(v.voyage.slug)) return `<small data-rail-work>${attention.waits(v.voyage.slug)}</small>`
   if (v.lost) return '<small data-rail-work>Last known state</small>'
   if (!v.steps.length) return ''
   const active = v.steps.filter(s => s.status === 'running' && !inReview(s))
@@ -2021,6 +2046,13 @@ function homePhase(s: Step, actionable: boolean): string {
   return `<span class="phase" data-tone="quiet"><span>${issue}Submitted for review</span></span>`
 }
 
+// Needs you on Home, from the one list. It has no number while that may have changed since.
+function homeNeeds(): string {
+  const { needs } = attention.now()!, n = attention.count(), on = attention.current()
+  return !n ? '' : `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span>${on ? `<span data-count>${n}</span>` : ''}</h2><ul>${needs.map((x, i) =>
+    `<li>${diamond}<div><p id="home-need-${e(x.id)}">${e(x.title)}</p><p data-home-note>${needNote(x)}</p></div><button type="button" id="home-open-${e(x.id)}" ${needOpens(x)}${i ? '' : ' class="primary"'} aria-describedby="home-need-${e(x.id)}">Open</button></li>`).join('')}</ul>${needs.length > 2 ? `<button type="button" data-needs-all="${needs.length}">Show all${on ? ' ' + n : ''}</button>` : ''}</section>`
+}
+
 // `start` is the way to a new Voyage, or what is missing before one can start.
 export function homeHTML(v: JournalView | null, mission?: string, ownerActions = true, shipHome = false, start = ''): string {
   if (v?.state === 'empty' && start) return `<section data-home-work aria-labelledby="home-work"><h2 id="home-work" class="visually-hidden">Voyages</h2>
@@ -2059,7 +2091,7 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
   }).join('')
   const total = actionable ? own.length + (quiz ? 1 : 0) + others.reduce((n,r) => n + r.waiting!,0) : 0
   const rows = own.length + (quiz ? 1 : 0) + others.length
-  const needsYou = total ? `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span><span data-count>${total}</span></h2><ul>${asks}${elsewhere}</ul>${rows > 2 ? `<button type="button" data-needs-all="${rows}">Show all ${total}</button>` : ''}</section>` : ''
+  const needsYou = attention.now() ? homeNeeds() : total ? `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span><span data-count>${total}</span></h2><ul>${asks}${elsewhere}</ul>${rows > 2 ? `<button type="button" data-needs-all="${rows}">Show all ${total}</button>` : ''}</section>` : ''
   if (shipHome && v.voyage.status === 'open' && !actionable) {
     const assigned = freshRead(v) && v.steps.some(s => !!inHand(s))
     const selection = v.voyages?.find(r => r.slug === v.voyage.slug)
@@ -2074,9 +2106,9 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
         <h2 id="home-voyage">${e(selection ? named(selection) : v.voyage.title)}</h2>
         <button type="button" id="home-continue" data-home-continue>Open Voyage ${icon('chev')}</button>
       </div>
-    </section>${needsYou}${waitsHTML(v, open, others, true, true)}`
+    </section>${needsYou}${attention.now() ? attention.current() ? waitsHTML(v, [], [], true, true) : '' : waitsHTML(v, open, others, true, true)}`
   }
-  const waits = waitsHTML(v, actionable ? [] : open, actionable ? [] : others)
+  const waits = attention.now() && !attention.current() ? '' : waitsHTML(v, actionable || attention.now() ? [] : open, actionable || attention.now() ? [] : others)
   return `${v.lost ? `<p data-home-note role="status">${journalStatus(v)}</p>` : ''}${needsYou}${waits}${workHTML(v, actionable, start)}`
 }
 

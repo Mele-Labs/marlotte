@@ -55,7 +55,7 @@ if (plan.action === 'exit') {
   process.exit(plan.code)
 } else if (plan.action === 'open') {
   plan.cleanup()
-  if (!silent) app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus())
+  if (!silent) app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.show())
   app.whenReady().then(() => start(plan.root)).catch(async (error) => {
     const reason = why('Marlotte did not open', error)
     if (!silent) await dialog.showMessageBox({ type: 'error', buttons: ['Quit'], message: 'Marlotte couldn’t open', detail: reason }).catch(() => {})
@@ -133,6 +133,7 @@ async function start(root) {
   handle('page-link', (_, address) => !!crewHost?.hasPages && followLink(address, url => shell.openExternal(url)))
   const broadcast = (name, data) => {
     log.note('window told ' + name)
+    if (['voyage-changed', 'own-changed'].includes(name)) attention?.look()
     for (const view of views) if (!view.isDestroyed()) view.send(name, data)
   }
   // Enrollment belongs to the host. No renderer-supplied paths or commands.
@@ -140,7 +141,7 @@ async function start(root) {
   const below = deck({ engine: journal && require('./journal.cjs').reader(journal), engineHome: journal?.home, hostDir: journal?.crew?.hostDir, log,
     app: { build: pkg.pin, profile: pkg.profile, pid: process.pid, runtime: process.versions.electron, engineHome: journal?.home ?? null, folder: root } })
   for (const [name, fn] of Object.entries(below)) handle('deck-' + name, fn)
-  let crewHost, dialogue, externalDialogue
+  let crewHost, dialogue, externalDialogue, attention
   if (journal) {
     try {
       // Compiled in by the packager. Null means a build without the native bridge.
@@ -213,6 +214,23 @@ async function start(root) {
     : build ? await require('./build.cjs').open(pkg, handle, broadcast)
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
   crewHost?.join?.(voyage?.quiz)
+  // The one list of what needs the owner (attention.cjs), where this app can take their answers and every
+  // conversation is a session of its own. Another build would miss what its crew asks.
+  if (voyage?.sitting && crewHost?.hasOwn) {
+    const { today, open, onMac } = require('./attention.cjs'), front = () => !!BrowserWindow.getFocusedWindow()
+    const mac = onMac({ silent, front, reach(need) {
+      const win = BrowserWindow.getAllWindows()[0]
+      reveal(win)
+      if (need) win?.webContents.send('attention-open', need)
+    } })
+    attention = open({ source: today({ journal: voyage.attention, own: crewHost }), record: port.attention, mac, changed: () => broadcast('attention-changed') })
+    handle('attention-read', () => attention.read())
+    handle('attention-saw', (_, ids) => attention.saw(ids))
+    handle('attention-set', (_, next) => attention.set(next))
+    handle('attention-allow', () => attention.allow())
+    mac.follow(attention)
+    attention.look()
+  }
   // What a session's Marlotte tools ask of the open app (tools-server.cjs).
   const stopTools = journal?.crew && voyage ? require('./tools-main.cjs').serve(journal, voyage) : undefined
   if (dialogue) {
@@ -355,8 +373,9 @@ async function start(root) {
       else win.rendered = true
     })
   })
+  function reveal(win) { if (win && !silent) { win.show(); app.focus({ steal: true }) } }
   const closing = require('./closing.cjs').closer({
-    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, voyage, work, chat, why,
+    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, voyage, work, chat, why, reveal,
   })
   // Words that can't be kept stop a quit. Only the owner, asked here, can leave them behind.
   async function close(list, quit) {
@@ -388,7 +407,7 @@ async function start(root) {
       minWidth: 360,
       minHeight: 420,
       webPreferences: {
-        additionalArguments: pkg.buildPlan?.journal ? ['--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : []), ...(crewHost?.hasOwn ? ['--own-sessions'] : []), ...(crewHost?.reports ? ['--reports'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
+        additionalArguments: pkg.buildPlan?.journal ? ['--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : []), ...(crewHost?.hasOwn ? ['--own-sessions'] : []), ...(attention ? ['--attention'] : []), ...(crewHost?.reports ? ['--reports'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
         session: isolated,
         sandbox: true,
         contextIsolation: true,
@@ -429,6 +448,8 @@ async function start(root) {
     })
     win.on('close', (e) => {
       e.preventDefault()
+      // The last window goes out of sight and Marlotte stays in the Dock, with the crew at work. Quit quits.
+      if (attention && views.size === 1) return void (win.isFullScreen() ? (win.once('leave-full-screen', () => win.hide()), win.setFullScreen(false)) : win.hide())
       void close([v], false)
     })
     v.on('destroyed', () => views.delete(v))
@@ -500,6 +521,7 @@ async function start(root) {
   if (!silent)
     app.on('activate', () => {
       if (!views.size) windowForDraft()
+      else if (![...views].some(v => BrowserWindow.fromWebContents(v)?.isVisible())) reveal(BrowserWindow.getAllWindows()[0])
     })
   menu()
   windowForDraft()

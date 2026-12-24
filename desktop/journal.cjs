@@ -1057,11 +1057,12 @@ async function open(pkg, handle, broadcast, options = {}) {
       return false
     } finally { pin?.release() }
   })
+  const projected = () => sitting && view?.state === 'ready'
+    ? { ...view, sitting: sitting.view(view), quiz: quiz.view(view.voyage.slug), voyages: view.voyages?.map(quizzed) } : view
   handle('operator-read', sender => {
     revalidate()
     if (!view) return view
-    let journal = sitting && view.state === 'ready'
-      ? { ...view, sitting: sitting.view(view), quiz: quiz.view(view.voyage.slug), voyages: view.voyages?.map(quizzed) } : view
+    let journal = projected()
     if (journal.state === 'ready') {
       const key=workKey()
       journal = { ...journal, workKey:key, steps: journal.steps.map(row => {
@@ -1213,6 +1214,20 @@ async function open(pkg, handle, broadcast, options = {}) {
           (!wanted || wanted === view.voyage.slug)) return view.voyage.slug
     },
     pinAssignment,
+    // The same journal, for the one list of what needs the owner (attention.cjs), with the questions of each
+    // other Voyage whose journal has been read as it is now. Finished work there isn't looked for, so it says so.
+    attention: () => {
+      const v = projected()
+      if (v?.state !== 'ready') return v
+      return { ...v, voyages: v.voyages?.map(r => {
+        if (r.slug === v.voyage.slug) return r
+        const row = rows.find(x => x.slug === r.slug), kept = others.get(r.slug), asked = quiz?.brief(r.slug)
+        const questions = row && kept?.all && !kept.failed && kept.mark === mark(row) && kept.all
+          .filter(x => x.kind === 'decision' && x.body.status === 'requested' && x.body.waiting_on === 'owner' && !kept.all.some(y => y.supersedes === x.id) && !asked?.has(x.body.question))
+          .map(x => ({ entry: x.id, question: x.body.question, at: x.occurred_at ?? x.recorded_at }))
+        return { ...r, ...(questions ? { questions } : {}), ...(r.status === 'open' && r.started !== false ? { unread: true } : {}) }
+      }) }
+    },
     dismiss() { forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview() },
     refresh: () => refresh(true),
     sitting,

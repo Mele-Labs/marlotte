@@ -1,0 +1,63 @@
+// What needs the owner, as the one list in main has it (desktop/attention.cjs). Home, the sidebar, a Voyage,
+// the corner mark and Settings all read it here, so they can't disagree. A build without that list, such as a
+// reader, has none, and each place then goes by the journal it was given.
+export type Need = {
+  id: string
+  // Where it is answered: `decision:voyage:entry`, `handback:voyage:entry`, `quiz:voyage`, `voyage:voyage`, `role:name`.
+  key: string
+  title: string
+  kind: 'question' | 'permission' | 'review' | 'stopped'
+  voyage?: string
+  name?: string
+  at?: number
+  // Who can't go on until the owner acts. Nobody, when that isn't known.
+  stuck: string[]
+  // How many it stands for, when their questions haven't been read.
+  count?: number
+  inConversation?: boolean
+}
+export type AttentionSettings = { stuck: boolean; review: boolean; badge: boolean; quiet: string[] }
+export type Attention = {
+  // Everything has been read once, and the Engine answers now. `at` is when it last did.
+  known: boolean
+  on: boolean
+  at?: number
+  needs: Need[]
+  // How each one that has gone ended.
+  gone: Record<string, string>
+  voyages: { slug: string; name: string }[]
+  // Voyages where nobody has looked for finished work.
+  unchecked: string[]
+  settings: AttentionSettings
+  mac: 'on' | 'unasked' | 'blocked'
+}
+export type AttentionPort = {
+  read(): Promise<Attention>
+  // These were on screen while the owner was here.
+  saw(ids: string[]): Promise<boolean>
+  set(next: Partial<AttentionSettings>): Promise<boolean>
+  // Asks the Mac, or opens its settings once it has said no. Only a press does.
+  allow(): Promise<boolean>
+  changed(fn: () => void): unknown
+  // The owner pressed a notification about this.
+  opened(fn: (need: Need) => void): unknown
+}
+
+let now: Attention | undefined
+export const attention = {
+  now: () => now,
+  take(next: Attention | undefined) { now = next },
+  // How many things need the owner, in one Voyage or in all.
+  count: (voyage?: string) => (now?.needs ?? []).reduce((n, x) => n + (voyage === undefined || x.voyage === voyage ? x.count ?? 1 : 0), 0),
+  // Whether a number can be given as current.
+  current: () => !!now?.known && now.on,
+  // The same in words, for the sidebar. One that may have changed since isn't a number.
+  waits(voyage: string) {
+    const n = attention.count(voyage)
+    return !n ? '' : now!.on ? n + (n === 1 ? ' needs you' : ' need you') : 'Needed you when last checked'
+  },
+  // Who can't go on until this is answered.
+  held: (entry: string) => names(now?.needs.find(n => n.key.endsWith(':' + entry))?.stuck ?? []),
+  openSettings() {},
+}
+export const names = (all: string[]) => all.length < 2 ? all.join('') : all.slice(0, -1).join(', ') + ' and ' + all.at(-1)
