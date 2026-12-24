@@ -738,11 +738,13 @@ Under `--json`, every failure is one object on stdout and stderr stays empty. An
 |---|---|---|
 | an Engine code, such as `not_found` | The Engine | 1 |
 | `usage` | The CLI, CLI-only | 64 |
+| `not_answering` | The CLI, CLI-only: the Engine accepts connections and gave no answer in 10 seconds to a call that changes nothing, or didn't open its event stream. `engine stop` and `engine restart` then stop and start nothing | 2 |
+| `outcome_unknown` | The CLI, CLI-only: a call that can change something was sent and no answer came, in 10 seconds or because the connection broke. Whether it was done isn't known. Look before sending it again, or repeat it with the same `idempotency_key` | 2 |
 | `unreachable` | The CLI, CLI-only: no home folder, the Engine not running and not startable, or the stream ended because the Engine stopped | 2 |
-| `starting` | The CLI, CLI-only: the Engine was started and is alive, but did not answer within 30 seconds. It was left to finish | 2 |
+| `starting` | The CLI, CLI-only: the Engine was started and is alive, but did not answer within 30 seconds, or `engine status`, `engine stop` or `engine restart` found one that holds its lock and doesn't answer yet. It was left to finish | 2 |
 | `failed` | The CLI, CLI-only: a step of `build offer` failed, such as cargo, `scripts/bundle-app` or `gh` | 1 |
 
-`usage`, `unreachable`, `starting` and `failed` are not in the API's error codes: the Engine never sends them. Without `--json`, the message is the only thing on stderr, after `Starting the Engine…` when a start took more than 3 seconds. `ok` is the first key of every failure object, the Engine's included.
+`usage`, `unreachable`, `starting`, `not_answering`, `outcome_unknown` and `failed` are not in the API's error codes: the Engine never sends them. Without `--json`, the message is the only thing on stderr, after `Starting the Engine…` when a start took more than 3 seconds. `ok` is the first key of every failure object, the Engine's included.
 
 When `events follow --json` ends because the Engine stopped, stderr stays empty and the `unreachable` error also carries `cursor`, the last cursor it read (or the one it started from), or null when a replay read nothing:
 

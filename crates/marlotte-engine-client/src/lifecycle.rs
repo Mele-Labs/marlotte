@@ -66,12 +66,30 @@ pub fn launchd_pid(launchctl: &dyn Launchctl, service: &str) -> Option<u32> {
     output.stdout.lines().find_map(|line| line.trim().strip_prefix("pid = ")?.trim().parse().ok())
 }
 
-/// Whether launchd runs `service`, or is about to: a job that ended too soon after its last start is held back as
-/// `spawn scheduled`, with no pid.
-fn launchd_has_it(launchctl: &dyn Launchctl, service: &str) -> bool {
-    launchctl.run(&["print", service]).is_ok_and(|output| {
-        let mut lines = output.stdout.lines().map(str::trim);
-        output.success && lines.any(|line| line.starts_with("pid = ") || line == "state = spawn scheduled")
+/// What launchd says of a job's processes, from `launchctl print`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Job {
+    pid: Option<u32>,
+    /// launchd holds back a start: `spawn scheduled`.
+    scheduled: bool,
+    /// Its last process ended well, or it has had none. launchd also schedules a job again after a crash.
+    ended_well: bool,
+    /// How many times launchd has run it.
+    runs: u64,
+}
+
+/// `None` when the job is not loaded, or `launchctl` could not run.
+fn launchd_job(launchctl: &dyn Launchctl, service: &str) -> Option<Job> {
+    let output = launchctl.run(&["print", service]).ok().filter(|output| output.success)?;
+    // The job's own lines are one tab in; what is nested in it is deeper and may use the same names.
+    let field = |name: &str| {
+        output.stdout.lines().find_map(|line| line.strip_prefix('\t')?.strip_prefix(name)?.strip_prefix(" = ")).map(str::trim)
+    };
+    Some(Job {
+        pid: field("pid").and_then(|pid| pid.parse().ok()),
+        scheduled: field("state") == Some("spawn scheduled"),
+        ended_well: matches!(field("last exit code"), Some("0" | "(never exited)")),
+        runs: field("runs").and_then(|runs| runs.parse().ok()).unwrap_or(0),
     })
 }
 
@@ -111,21 +129,42 @@ pub struct Restarted {
 }
 
 impl EngineClient {
-    /// The running Engine's status, or `Ok(None)` when no Engine answers.
-    pub(crate) async fn running_status(&self) -> Result<Option<EngineStatus>, ClientError> {
+    /// The running Engine's status, or `Ok(None)` when there is none. One that accepts connections and gives no status
+    /// is [`ClientError::NotAnswering`], and one that doesn't accept any and holds `fleet.lock` is
+    /// [`ClientError::Starting`]: with no pid for either, nothing is stopped or started.
+    pub async fn running_status(&self) -> Result<Option<EngineStatus>, ClientError> {
         if !self.is_running().await {
-            return Ok(None);
+            let free = lock_is_free(&self.home().join("fleet.lock")).unwrap_or(true);
+            // It may have come up since.
+            if !self.is_running().await {
+                return if free { Ok(None) } else { Err(self.not_ready()) };
+            }
         }
         let reply = self.call(Call::of::<EngineStatusOp>(&NoInput {})).await?;
         reply.into_result::<EngineStatusOp>().map(Some).map_err(|e| ClientError::Transport(format!("fleet.status: {}", e.message)))
     }
 
-    /// Stops the Engine that answers on this home: `SIGTERM` to the pid `fleet.status` names, then waits up to `wait`
-    /// for it to let go of `fleet.lock`. `Ok(None)` when no Engine answers, so nothing was stopped.
+    /// An Engine holds `fleet.lock` and accepts no connection: it is starting, or on its way out.
+    fn not_ready(&self) -> ClientError {
+        ClientError::Starting(format!(
+            "The Engine isn't ready: it is still starting, or stopping. It was left as it is. Try again in a moment. {} says what it is doing.",
+            self.home().join("fleet.log").display()
+        ))
+    }
+
+    /// Stops the Engine on this home: `SIGTERM` to the pid `fleet.status` names, then waits up to `wait` for it to let
+    /// go of `fleet.lock`. One that is starting or stopping is first given `wait` to answer or to go. `Ok(None)` when
+    /// there is no Engine, so nothing was stopped.
     pub async fn stop(&self, launchctl: &dyn Launchctl, wait: Duration) -> Result<Option<Stopped>, ClientError> {
-        match self.running_status().await? {
-            None => Ok(None),
-            Some(status) => self.stop_pid(status.pid, launchctl, wait).await.map(Some),
+        let deadline = Instant::now() + wait;
+        loop {
+            match self.running_status().await {
+                Ok(None) => return Ok(None),
+                Ok(Some(status)) => return self.stop_pid(status.pid, launchctl, wait).await.map(Some),
+                // Trying the lock can make a start lose, so it is tried only now and then.
+                Err(ClientError::Starting(_)) if Instant::now() < deadline => tokio::time::sleep(LOOK_EVERY * 25).await,
+                Err(e) => return Err(e),
+            }
         }
     }
 
@@ -210,6 +249,7 @@ impl EngineClient {
         let started = match launchd {
             Some(service) => {
                 let kickstarted_at = SystemTime::now();
+                let ran = launchd_job(launchctl, service).map(|job| job.runs);
                 let output = launchctl
                     .run(&["kickstart", service])
                     .map_err(|e| ClientError::Unreachable(format!("The Engine did not restart: launchctl did not run ({e}).")))?;
@@ -219,7 +259,7 @@ impl EngineClient {
                         output.stderr.trim()
                     )));
                 }
-                self.wait_for_socket(kickstarted_at, launchctl, service, START_WAIT).await?;
+                self.wait_for_socket(kickstarted_at, launchctl, service, ran, START_WAIT).await?;
                 launchd_pid(launchctl, service)
             }
             None => match self.start_if_missing(engined).await? {
@@ -258,30 +298,44 @@ impl EngineClient {
     }
 
     /// Waits up to `wait` for launchd's Engine to answer, and stops waiting with its reason if it refuses to start or its
-    /// process ends. launchd is asked for the process once a second; until it has shown one, it is given [`LAUNCHD_HOLDS`].
+    /// process ends. launchd is asked for the process once a second; until it has shown one, or counted more runs than the
+    /// `ran` before the restart, it is given [`LAUNCHD_HOLDS`]. A process that ended is not waited for again, though launchd
+    /// may run the job once more: one that crashes each time would never be said to have failed.
     /// With no process of launchd's, an Engine that holds `fleet.lock` is one something else is starting, and is waited for.
-    async fn wait_for_socket(&self, since: SystemTime, launchctl: &dyn Launchctl, service: &str, wait: Duration) -> Result<(), ClientError> {
+    async fn wait_for_socket(&self, since: SystemTime, launchctl: &dyn Launchctl, service: &str, ran: Option<u64>, wait: Duration) -> Result<(), ClientError> {
         let began = Instant::now();
         let deadline = began + wait;
         let mut ask = began + Duration::from_secs(1);
-        let mut seen = false;
+        let (mut first, mut runs, mut seen) = (None, 0, false);
         while !self.is_running().await {
             if let Some(reason) = refused_since(self.home(), since) {
                 return Err(ClientError::Unreachable(format!("The Engine did not restart: {reason}")));
             }
             let now = Instant::now();
             if now >= ask.min(deadline) {
-                let alive = launchd_has_it(launchctl, service);
-                let ended = !alive && (seen || now >= deadline.min(began + LAUNCHD_HOLDS));
+                let job = launchd_job(launchctl, service).unwrap_or_default();
+                runs = runs.max(ran.map_or(0, |ran| job.runs.saturating_sub(ran)));
+                // Another process than the first is there only because that one ended.
+                let another = job.pid.is_some() && first.is_some() && first != job.pid;
+                let alive = job.pid.is_some() && !another && runs < 2;
+                first = first.or(job.pid);
+                seen |= first.is_some() || runs > 0;
+                let pending = !seen && job.scheduled && job.ended_well;
+                let ended = !alive && !pending && (seen || now >= deadline.min(began + LAUNCHD_HOLDS));
                 // Trying the lock can make a start lose, so it is tried only once launchd has nothing.
                 if ended && lock_is_free(&self.home().join("fleet.lock")).unwrap_or(true) && !self.is_running().await {
-                    let why = if seen { "its process ended before it answered" } else { "launchd did not run it" };
+                    let why = match runs {
+                        2.. => format!("it ran and stopped {runs} times without answering"),
+                        _ if another => "it ran and stopped more than once without answering".to_owned(),
+                        _ if seen => "it ran and stopped before it answered".to_owned(),
+                        _ => "launchd did not run it".to_owned(),
+                    };
+                    let again = if job.scheduled || job.pid.is_some() { ", and launchd is trying it again" } else { "" };
                     return Err(ClientError::Unreachable(format!(
-                        "The Engine did not restart: {why}; {} may say why.",
+                        "The Engine did not restart: {why}{again}. {} may say why.",
                         self.home().join("fleet.log").display()
                     )));
                 }
-                seen |= alive;
                 if now >= deadline {
                     return Err(still_starting(self.home(), wait));
                 }
@@ -369,15 +423,15 @@ mod tests {
         let dir = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
         let client = EngineClient::at(dir.path());
         let alive = Printed(format!("{SERVICE} = {{\n\tstate = running\n\tpid = 4242\n}}\n"), true);
-        let error = client.wait_for_socket(SystemTime::now(), &alive, SERVICE, Duration::from_millis(1500)).await.unwrap_err();
+        let error = client.wait_for_socket(SystemTime::now(), &alive, SERVICE, None, Duration::from_millis(1500)).await.unwrap_err();
         assert!(matches!(error, ClientError::Starting(_)), "{error:?}");
         // Shown once by launchd, then gone.
         let began = Instant::now();
-        let error = client.wait_for_socket(SystemTime::now(), &Once(Cell::new(true)), SERVICE, START_WAIT).await.unwrap_err();
+        let error = client.wait_for_socket(SystemTime::now(), &Once(Cell::new(true)), SERVICE, None, START_WAIT).await.unwrap_err();
         assert!(began.elapsed() < LAUNCHD_HOLDS, "it does not wait for a process that has ended");
-        assert!(error.to_string().contains("its process ended before it answered"), "{error}");
+        assert!(error.to_string().contains("it ran and stopped before it answered"), "{error}");
         let never = Once(Cell::new(false));
-        let error = client.wait_for_socket(SystemTime::now(), &never, SERVICE, Duration::from_millis(500)).await.unwrap_err();
+        let error = client.wait_for_socket(SystemTime::now(), &never, SERVICE, None, Duration::from_millis(500)).await.unwrap_err();
         assert!(error.is_unreachable());
         assert!(error.to_string().contains("launchd did not run it"), "{error}");
     }
@@ -386,12 +440,75 @@ mod tests {
     async fn an_engine_launchd_is_about_to_run_again_did_not_fail_to_restart() {
         let dir = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
         let client = EngineClient::at(dir.path());
-        // As launchd prints a job that crashed within 10 seconds of its start.
-        let held_back = Printed(format!("{SERVICE} = {{\n\tactive count = 0\n\tstate = spawn scheduled\n\tlast exit code = 1\n}}\n"), true);
-        let error = client.wait_for_socket(SystemTime::now(), &held_back, SERVICE, Duration::from_millis(2500)).await.unwrap_err();
+        // As launchd prints a job that was stopped within 10 seconds of its start and told to start again.
+        let held_back = Printed(scheduled(0, 4), true);
+        let error = client.wait_for_socket(SystemTime::now(), &held_back, SERVICE, Some(4), Duration::from_millis(2500)).await.unwrap_err();
         assert!(matches!(error, ClientError::Starting(_)), "{error:?}");
-        assert!(!launchd_has_it(&Printed(format!("{SERVICE} = {{\n\tstate = not running\n}}\n"), true), SERVICE));
-        assert!(!launchd_has_it(&Printed(String::new(), false), SERVICE), "not loaded");
+        assert_eq!(launchd_job(&Printed(String::new(), false), SERVICE), None, "not loaded");
+    }
+
+    fn scheduled(exit: u8, runs: u64) -> String {
+        format!("{SERVICE} = {{\n\tactive count = 0\n\tstate = spawn scheduled\n\truns = {runs}\n\tlast exit code = {exit}\n\tspawn type = {{\n\t\tstate = active\n\t}}\n}}\n")
+    }
+
+    /// launchd with a job that crashes each time: each question finds the next of these.
+    struct Crashing(Cell<usize>, Vec<String>);
+
+    impl Launchctl for Crashing {
+        fn run(&self, _args: &[&str]) -> io::Result<LaunchctlOutput> {
+            let at = self.0.replace(self.0.get() + 1).min(self.1.len() - 1);
+            Ok(LaunchctlOutput { success: true, stdout: self.1[at].clone(), stderr: String::new() })
+        }
+    }
+
+    #[tokio::test]
+    async fn an_engine_that_crashes_each_time_launchd_runs_it_failed_to_restart() {
+        let running = |pid: u32, runs: u64| format!("{SERVICE} = {{\n\tstate = running\n\truns = {runs}\n\tpid = {pid}\n\tlast exit code = 1\n}}\n");
+        for (seen, why) in [
+            // Shown running, then held back between two crashes.
+            (vec![running(4242, 5), scheduled(1, 5)], "it ran and stopped before it answered, and launchd is trying it again."),
+            // Never shown running: launchd counted the run.
+            (vec![scheduled(1, 5)], "it ran and stopped before it answered, and launchd is trying it again."),
+            (vec![scheduled(1, 7)], "it ran and stopped 3 times without answering, and launchd is trying it again."),
+            // A launchd that doesn't count, running another process each time.
+            (vec![running(4242, 0), running(4243, 0)], "it ran and stopped more than once without answering, and launchd is trying it again."),
+            // The last one ended well, as one that refuses to run does.
+            (vec![scheduled(0, 5)], "it ran and stopped before it answered, and launchd is trying it again."),
+        ] {
+            let dir = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
+            let client = EngineClient::at(dir.path());
+            let began = Instant::now();
+            let error = client.wait_for_socket(SystemTime::now(), &Crashing(Cell::new(0), seen), SERVICE, Some(4), START_WAIT).await.unwrap_err();
+            assert!(error.is_unreachable(), "{error:?}");
+            assert!(error.to_string().contains(why), "{error}");
+            assert!(began.elapsed() < LAUNCHD_HOLDS);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_engine_that_holds_the_lock_and_does_not_answer_yet_is_not_called_stopped() {
+        let dir = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
+        let client = EngineClient::at(dir.path());
+        assert_eq!(client.running_status().await, Ok(None), "no Engine");
+        let held = OpenOptions::new().create(true).truncate(false).write(true).open(dir.path().join("fleet.lock")).unwrap();
+        held.try_lock().unwrap();
+        let launchctl = Printed(String::new(), false);
+        let wait = Duration::from_millis(100);
+        for error in [
+            client.running_status().await.unwrap_err(),
+            client.stop(&launchctl, wait).await.unwrap_err(),
+            client.restart(&launchctl, None, wait).await.unwrap_err(),
+        ] {
+            assert!(matches!(error, ClientError::Starting(_)), "{error:?}");
+            assert!(error.to_string().starts_with("The Engine isn't ready: it is still starting, or stopping."), "{error}");
+        }
+        // One on its way out is waited for.
+        let gone = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            drop(held);
+        });
+        assert_eq!(client.stop(&launchctl, STOP_WAIT).await, Ok(None));
+        gone.await.unwrap();
     }
 
     #[tokio::test]
@@ -401,12 +518,12 @@ mod tests {
         let held = OpenOptions::new().create(true).truncate(false).write(true).open(dir.path().join("fleet.lock")).unwrap();
         held.try_lock().unwrap();
         let shown_once = Once(Cell::new(true));
-        let error = client.wait_for_socket(SystemTime::now(), &shown_once, SERVICE, Duration::from_millis(2500)).await.unwrap_err();
+        let error = client.wait_for_socket(SystemTime::now(), &shown_once, SERVICE, None, Duration::from_millis(2500)).await.unwrap_err();
         assert!(matches!(error, ClientError::Starting(_)), "{error:?}");
         // Once that one is gone too, it has ended.
         drop(held);
-        let error = client.wait_for_socket(SystemTime::now(), &Once(Cell::new(true)), SERVICE, START_WAIT).await.unwrap_err();
-        assert!(error.to_string().contains("its process ended before it answered"), "{error}");
+        let error = client.wait_for_socket(SystemTime::now(), &Once(Cell::new(true)), SERVICE, None, START_WAIT).await.unwrap_err();
+        assert!(error.to_string().contains("it ran and stopped before it answered"), "{error}");
     }
 
     #[tokio::test]
@@ -421,6 +538,43 @@ mod tests {
         let stopped = EngineClient::at(dir.path()).stop_pid(pid, &Printed(String::new(), false), STOP_WAIT).await.unwrap();
         assert_eq!(stopped, Stopped { pid, launchd: None });
         reaped.join().unwrap().unwrap();
+    }
+
+    /// An Engine that accepts every connection and never replies.
+    fn silent(home: &Path) {
+        let socket = std::os::unix::net::UnixListener::bind(home.join("fleet.sock")).unwrap();
+        std::thread::spawn(move || std::iter::repeat_with(|| socket.accept()).map(std::mem::forget).for_each(drop));
+    }
+
+    // The clock is paused, so the 10 seconds pass at once.
+    #[tokio::test(start_paused = true)]
+    async fn an_engine_that_accepts_and_never_replies_is_said_to_be_running_and_is_left_alone() {
+        let dir = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
+        silent(dir.path());
+        let client = EngineClient::at(dir.path());
+        // A second Engine would leave this behind.
+        let engined = dir.path().join("engined");
+        std::fs::write(&engined, "#!/bin/sh\n: > \"$MARLOTTE_FLEET_HOME/ran\"\n").unwrap();
+        std::fs::set_permissions(&engined, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        let launchctl = Printed(String::new(), false);
+        let began = tokio::time::Instant::now();
+        let stop = client.stop(&launchctl, STOP_WAIT).await.unwrap_err();
+        assert_eq!(began.elapsed().as_secs(), 10);
+        let restart = client.restart(&launchctl, Some(&engined), STOP_WAIT).await.unwrap_err();
+        let read = client.call(Call::new("reports.list", serde_json::json!({}))).await.unwrap_err();
+        let stream = client.events(None).await.err().unwrap();
+        for error in [stop, restart, read, stream] {
+            assert!(matches!(error, ClientError::NotAnswering(_)), "{error:?}");
+            assert!(error.to_string().starts_with("The Engine is running but isn't answering"), "{error}");
+        }
+        // What may have been changed is not said to have failed, nor what this client can't tell from that.
+        for op in ["reports.create", "an.operation_of_another_build"] {
+            let error = client.call(Call::new(op, serde_json::json!({}))).await.unwrap_err();
+            assert!(matches!(error, ClientError::OutcomeUnknown(_)), "{error:?}");
+            assert!(error.to_string().contains("whether it was done isn't known"), "{error}");
+        }
+        assert_eq!(client.start_if_missing(Some(&engined)).await.unwrap(), Started::AlreadyRunning);
+        assert!(!dir.path().join("ran").exists());
     }
 
     #[tokio::test]

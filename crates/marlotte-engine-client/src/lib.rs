@@ -17,7 +17,7 @@ use hyper::body::Bytes;
 use hyper::header::{CONTENT_TYPE, HOST};
 use hyper::{Request, StatusCode};
 use hyper_util::rt::TokioIo;
-use marlotte_engine_api::{Call, Reply, CALLER_HEADER};
+use marlotte_engine_api::{catalogue, Call, Reply, CALLER_HEADER};
 use tokio::net::UnixStream;
 
 pub use bundle::{build_mismatch, build_of, installed_app, sha256_hex};
@@ -68,6 +68,9 @@ pub fn is_standard_home(home: &Path) -> bool {
 pub(crate) fn same_place(a: &Path, b: &Path) -> bool {
     a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
+
+/// How long an Engine that accepts connections may take to answer a call, or to open its event stream.
+pub const ANSWER_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Talks to the Engine whose home is `home`. Each call opens its own connection to the socket.
 #[derive(Clone)]
@@ -154,8 +157,35 @@ impl EngineClient {
     }
 
     /// Runs one operation. An error reply is `Ok`, with `ok: false`; `Err` means the call never
-    /// got a reply from the Engine.
+    /// got a reply from the Engine. It waits [`ANSWER_WAIT`] for one. With none by then, or with the connection broken
+    /// after it was sent, a call that can change something is [`ClientError::OutcomeUnknown`].
     pub async fn call(&self, call: Call) -> Result<Reply, ClientError> {
+        let op = call.op.clone();
+        // An operation this client doesn't know may change something.
+        let changes = || catalogue().operations.iter().find(|known| known.name == op).is_none_or(|known| known.mutating);
+        match tokio::time::timeout(ANSWER_WAIT, self.exchange(call)).await {
+            Err(_) if changes() => Err(ClientError::OutcomeUnknown(format!(
+                "The Engine took this and gave no answer in {} seconds, so whether it was done isn't known. Look before you send it again. {} may say why.",
+                ANSWER_WAIT.as_secs(),
+                self.home.join("fleet.log").display()
+            ))),
+            Err(_) => Err(self.not_answering()),
+            Ok(Err(ClientError::Transport(broke))) if changes() => {
+                Err(ClientError::OutcomeUnknown(format!("{broke} Whether this was done isn't known. Look before you send it again.")))
+            }
+            Ok(outcome) => outcome,
+        }
+    }
+
+    pub(crate) fn not_answering(&self) -> ClientError {
+        ClientError::NotAnswering(format!(
+            "The Engine is running but isn't answering: it gave no answer in {} seconds. It was left as it is. Try again in a moment. {} may say why.",
+            ANSWER_WAIT.as_secs(),
+            self.home.join("fleet.log").display()
+        ))
+    }
+
+    async fn exchange(&self, call: Call) -> Result<Reply, ClientError> {
         let body = serde_json::to_vec(&call).map_err(|e| ClientError::Transport(format!("The call did not encode: {e}.")))?;
         let mut request = Request::post("/v1/call")
             .header(HOST, "localhost")

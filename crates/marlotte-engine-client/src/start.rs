@@ -110,7 +110,10 @@ impl EngineClient {
             if self.is_running().await {
                 // Another start may have won while this one's Engine is still finding the lock held: only an Engine
                 // that names this pid is this start's.
-                let answering = self.running_status().await.ok().flatten().map(|status| status.pid);
+                let answering = match self.running_status().await {
+                    Err(silent @ ClientError::NotAnswering(_)) => return Err(silent),
+                    status => status.ok().flatten().map(|status| status.pid),
+                };
                 return Ok(if !lost_race && answering == Some(pid) { Started::Spawned { pid } } else { Started::AlreadyRunning });
             }
             if !lost_race {
@@ -416,6 +419,23 @@ mod tests {
         assert!(signal("-0", &home), "the second one runs");
         assert!(signal("-KILL", &home));
         assert!(matches!(error, ClientError::Starting(_)), "{error:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_engine_that_starts_and_never_replies_is_said_to_be_running() {
+        let dir = short_home();
+        let home = dir.path().join("h");
+        let engined = stand_in(dir.path(), "exec /bin/sleep 60");
+        let socket = home.join("fleet.sock");
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            let socket = std::os::unix::net::UnixListener::bind(socket).unwrap();
+            std::iter::repeat_with(|| socket.accept()).map(std::mem::forget).for_each(drop)
+        });
+        let error = EngineClient::at(&home).start_within(Some(&engined), Duration::from_secs(20)).await.unwrap_err();
+        assert!(signal("-0", &home), "it is left running");
+        assert!(signal("-KILL", &home));
+        assert!(matches!(error, ClientError::NotAnswering(_)), "{error:?}");
     }
 
     #[tokio::test]
