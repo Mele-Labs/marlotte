@@ -7,6 +7,7 @@
 
 mod cli_link;
 mod error;
+mod exchange;
 mod feed;
 mod engine;
 mod install;
@@ -14,11 +15,12 @@ mod log;
 mod paths;
 mod snapshot;
 mod stage;
+mod store;
 mod watchdog;
 
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 pub use cli_link::{install_cli_link, CliLink};
@@ -28,10 +30,13 @@ pub use engine::{Engine, EngineRestart, BUNDLED_ENGINED};
 pub use install::{Launch, OpenNew, Recovery, Relaunch, Session, WindowState};
 pub use log::{Op, Outcome, Record};
 pub use paths::{data_dir, installed_app, offers_dir, BUNDLE_ID, FEED, SIGNER_SHA1};
+pub use store::Written;
 pub use stage::{Codesign, Df, Disk, Downloaded, Staged, Verify};
 
 use install::{read_json, remove, write_json, Pending, State};
 use paths::Layout;
+use snapshot::Keep;
+use store::STORE;
 
 /// Where the updater reads and writes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +71,15 @@ impl Parts {
     pub fn system() -> Self {
         Self { http: Box::new(Ureq), disk: Box::new(Df), verify: Box::new(Codesign), relaunch: Box::new(OpenNew) }
     }
+}
+
+/// What going back to the previous build takes, for the person to confirm.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GoingBack {
+    /// The build Revert goes back to. None when none is kept.
+    pub build: Option<String>,
+    /// Set when the data has to go back too: what was written since, which is set aside.
+    pub written: Option<Written>,
 }
 
 pub struct Updater {
@@ -122,10 +136,66 @@ impl Updater {
         self.restart(Op::Install, &staged.build.tag, true)
     }
 
+    /// What going back would take. The Engine of the previous build cannot open data that the running one upgraded, so
+    /// then the copy from before the switch comes back too.
+    pub fn going_back(&self) -> Result<GoingBack, UpdateError> {
+        let written = match self.earlier_data()? {
+            Some(copy) => Some(store::written(&copy.join(STORE), &self.layout.data.join(STORE))?),
+            None => None,
+        };
+        Ok(GoingBack { build: self.previous_build(), written })
+    }
+
+    /// As [`revert`](Self::revert), with the data from before the switch. `agreed` is what
+    /// [`going_back`](Self::going_back) said was written since and the person agreed to leave. It is set aside, never
+    /// removed, and [`kept_data`](Self::kept_data) lists it. The Engine is stopped, and the build gone back to starts its
+    /// own.
+    pub fn revert_with_data(&self, windows: Vec<WindowState>, engine: &dyn Engine, agreed: Written) -> Result<(), UpdateError> {
+        let result = self.go_back_with_data(windows, engine, agreed);
+        self.note(Op::Revert, Some(&self.running), &result);
+        let previous = result?;
+        self.restart(Op::Revert, &previous, true)
+    }
+
+    /// After a build that upgraded the data failed to start and was rolled back: brings back the data from before it, as
+    /// [`revert_with_data`](Self::revert_with_data) does. Then starts the Engine.
+    pub fn return_data(&self, engine: &dyn Engine, agreed: Written) -> Result<(), UpdateError> {
+        let copy = self.earlier_data()?.ok_or_else(|| UpdateError::Io { cause: "the data is not from a later build".into() })?;
+        self.exchange_data(&copy, engine, agreed)?;
+        let mut state = self.state();
+        state.before = None;
+        Ok(write_json(&self.layout.state(), &state)?)
+    }
+
+    /// The data set aside, by name, oldest first.
+    pub fn kept_data(&self) -> Vec<String> {
+        let kept = snapshot::list(&self.layout.kept()).unwrap_or_default();
+        kept.iter().filter_map(|path| Some(path.file_name()?.to_str()?.to_string())).collect()
+    }
+
+    /// What is in the data now and not in the kept data `name`.
+    pub fn written_beside(&self, name: &str) -> Result<Written, UpdateError> {
+        Ok(store::written(&self.kept_named(name)?.join(STORE), &self.layout.data.join(STORE))?)
+    }
+
+    /// Puts the kept data `name` back, setting aside what is there now, then starts the Engine. `agreed` is what
+    /// [`written_beside`](Self::written_beside) said. Data from a later build than the running one is refused.
+    pub fn bring_back(&self, name: &str, engine: &dyn Engine, agreed: Written) -> Result<(), UpdateError> {
+        let copy = self.kept_named(name)?;
+        if store::schema(&copy.join(STORE))? > store::schema(&self.layout.data.join(STORE))? {
+            return Err(UpdateError::Io { cause: format!("{name} is from a later build; update first") });
+        }
+        self.exchange_data(&copy, engine, agreed)
+    }
+
     /// Goes back to the kept previous build, and skips the one being left so it is never offered again. The build left
-    /// is kept until the one gone back to confirms it started, so a rollback can still put it back.
+    /// is kept until the one gone back to confirms it started, so a rollback can still put it back. When the data has to go
+    /// back too, this does nothing and says what was written since: see [`revert_with_data`](Self::revert_with_data).
     pub fn revert(&self, windows: Vec<WindowState>) -> Result<(), UpdateError> {
-        let result = self.go_back(windows);
+        let result = self.going_back().and_then(|back| match back.written {
+            Some(written) => Err(UpdateError::WrittenSince(written)),
+            None => self.go_back(windows),
+        });
         self.note(Op::Revert, Some(&self.running), &result);
         let previous = result?;
         self.restart(Op::Revert, &previous, true)
@@ -134,7 +204,10 @@ impl Updater {
     /// Call first thing at launch, before any window opens. A new build's second launch without
     /// [`confirm_healthy`](Self::confirm_healthy) means its first did not start properly: the previous build is put
     /// back and relaunched, and the new one is skipped.
+    ///
+    /// It first finishes an exchange of the data that was cut short. After an error, open no data: some may be aside.
     pub fn on_launch(&self) -> Result<Launch, UpdateError> {
+        exchange::resume(&self.layout, &self.running, SystemTime::now())?;
         let Some(mut pending) = read_json::<Pending>(&self.layout.pending()) else { return Ok(Launch::Normal) };
         if pending.build != self.running {
             return Ok(Launch::Normal);
@@ -160,6 +233,7 @@ impl Updater {
             return Ok(());
         };
         remove(&self.layout.pending())?;
+        remove(&self.layout.returned())?;
         if pending.engined_changed {
             fs::write(self.layout.engined_changed(), "")?;
         }
@@ -246,7 +320,7 @@ impl Updater {
     fn install(&self, staged: &Staged, windows: Vec<WindowState>) -> Result<(), UpdateError> {
         let layout = &self.layout;
         let to = &staged.build.tag;
-        self.snapshot()?;
+        let before = self.snapshot()?;
         write_json(&layout.session(), &self.session(to, windows))?;
         let pending = Pending {
             build: to.clone(),
@@ -264,11 +338,83 @@ impl Updater {
         }
         let mut state = self.state();
         state.previous = Some(self.running.clone());
+        state.before = before.file_name().and_then(|name| name.to_str()).map(str::to_string);
         write_json(&layout.state(), &state)?;
         // The staged dir is empty now and the zip is installed; neither is needed again.
         let _ = staged.app.parent().map(fs::remove_dir_all);
         let _ = fs::remove_file(layout.downloads().join(&staged.build.manifest.zip));
         Ok(())
+    }
+
+    /// The snapshot from before the switch, when the data now has another schema than it.
+    fn earlier_data(&self) -> Result<Option<PathBuf>, UpdateError> {
+        let Some(before) = self.state().before else { return Ok(None) };
+        let now = store::schema(&self.layout.data.join(STORE))?;
+        let copy = self.layout.snapshots().join(&before);
+        if !copy.is_dir() {
+            return Err(UpdateError::Io { cause: format!("the copy {before} from before the update is gone") });
+        }
+        let was = store::schema(&copy.join(STORE))?;
+        // With no store from before, the Engine of that build made none, and a new one is not in its way.
+        Ok((was.is_some() && now.is_some() && was != now).then_some(copy))
+    }
+
+    fn kept_named(&self, name: &str) -> Result<PathBuf, UpdateError> {
+        if self.kept_data().iter().any(|kept| kept == name) {
+            Ok(self.layout.kept().join(name))
+        } else {
+            Err(UpdateError::Io { cause: format!("no data named {name} is kept") })
+        }
+    }
+
+    fn go_back_with_data(&self, windows: Vec<WindowState>, engine: &dyn Engine, agreed: Written) -> Result<String, UpdateError> {
+        let layout = &self.layout;
+        let previous = self.previous_build().ok_or(UpdateError::NoPreviousBuild)?;
+        let copy = self.earlier_data()?.ok_or_else(|| UpdateError::Io { cause: "the data does not have to go back".into() })?;
+        self.with_engine_stopped(&copy, engine, agreed, || {
+            // Written down before the builds change places, so whichever is there after a crash knows what to do.
+            let exchange = exchange::prepare(layout, &copy, &previous, &self.running, SystemTime::now())?;
+            if let Err(error) = self.go_back(windows) {
+                exchange::cancel(layout)?;
+                return Err(error);
+            }
+            // The next launch finishes what fails here, before it opens any data.
+            let finished = exchange::finish(layout, exchange).map_err(UpdateError::from);
+            if finished.is_err() {
+                self.note(Op::Revert, Some(&previous), &finished);
+            }
+            Ok(())
+        })?;
+        Ok(previous)
+    }
+
+    fn exchange_data(&self, copy: &Path, engine: &dyn Engine, agreed: Written) -> Result<(), UpdateError> {
+        self.with_engine_stopped(copy, engine, agreed, || {
+            let exchange = exchange::prepare(&self.layout, copy, &self.running, &self.running, SystemTime::now())?;
+            Ok(exchange::finish(&self.layout, exchange)?)
+        })?;
+        engine.start().map_err(|cause| UpdateError::EngineRestartFailed { cause: format!("starting the Engine: {cause}") })
+    }
+
+    /// Stops the Engine and runs `then`, if what the data holds beyond `copy` is still what was `agreed`. When any of it
+    /// fails, the Engine is started again.
+    fn with_engine_stopped(&self, copy: &Path, engine: &dyn Engine, agreed: Written, then: impl FnOnce() -> Result<(), UpdateError>) -> Result<(), UpdateError> {
+        let unchanged = || match store::written(&copy.join(STORE), &self.layout.data.join(STORE))? {
+            now if now == agreed => Ok(()),
+            now => Err(UpdateError::WrittenSince(now)),
+        };
+        unchanged()?;
+        if let Ok(pid) = engine.pid() {
+            engine.stop(pid).map_err(|cause| UpdateError::EngineRestartFailed { cause: format!("stopping Engine {pid}: {cause}") })?;
+        }
+        // One that did not answer may still be there, and nothing is started beside it.
+        exchange::engine_stopped(&self.layout)?;
+        // Something may have been written up to the moment it stopped.
+        let result = unchanged().and_then(|()| then());
+        if result.is_err() {
+            let _ = engine.start();
+        }
+        result
     }
 
     /// Returns the tag of the build gone back to.
@@ -300,6 +446,7 @@ impl Updater {
         let mut state = self.state();
         state.skip(&self.running);
         state.previous = None;
+        state.before = None;
         write_json(&layout.state(), &state)?;
         Ok(previous)
     }
@@ -354,7 +501,9 @@ impl Updater {
 
     fn snapshot(&self) -> Result<PathBuf, UpdateError> {
         let layout = &self.layout;
-        Ok(snapshot::take(&layout.data, &layout.updates, &layout.snapshots(), &self.running, self.config.keep_snapshots, SystemTime::now())?)
+        let before = self.state().before;
+        let keep = Keep { newest: self.config.keep_snapshots, needed: before.as_deref() };
+        Ok(snapshot::take(&layout.data, &layout.updates, &layout.snapshots(), &self.running, keep, SystemTime::now())?)
     }
 
     fn session(&self, to: &str, windows: Vec<WindowState>) -> Session {

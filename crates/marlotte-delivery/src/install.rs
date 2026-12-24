@@ -116,6 +116,10 @@ pub(crate) struct State {
     pub previous: Option<String>,
     /// Builds never offered again: ones reverted from, and ones that did not start.
     pub skipped: Vec<String>,
+    /// The snapshot taken when the newest build was switched to, by its folder's name. It outlives a rollback, as the
+    /// build that failed may have upgraded the data first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
 }
 
 impl State {

@@ -1,6 +1,8 @@
 use std::fmt;
 use std::path::PathBuf;
 
+use crate::Written;
+
 /// Why an update step failed. Each failure state the updater shows has its own variant, so the UI never has to read a
 /// message to know which one it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +21,9 @@ pub enum UpdateError {
     UnpackFailed { cause: String },
     /// There is no kept previous build to go back to.
     NoPreviousBuild,
+    /// Going back means going back to an earlier copy of the data too, and this was written since. The person agrees to
+    /// exactly this before it is done, so one that changed meanwhile is refused with the new count.
+    WrittenSince(Written),
     /// Reading, writing or moving a file failed.
     Io { cause: String },
     /// The Engine a switch replaced could not be stopped, or the new one could not be started.
@@ -46,6 +51,15 @@ impl fmt::Display for UpdateError {
             Self::SignatureMismatch { cause } => write!(f, "signature mismatch: {cause}"),
             Self::UnpackFailed { cause } => write!(f, "unpack failed: {cause}"),
             Self::NoPreviousBuild => write!(f, "no previous build is kept"),
+            Self::WrittenSince(written) => write!(
+                f,
+                "written since the copy: {} Pages, {} Voyages, {} messages, {} reports{}",
+                written.pages,
+                written.voyages,
+                written.messages,
+                written.reports,
+                if written.more { " and more" } else { "" }
+            ),
             Self::Io { cause } => write!(f, "{cause}"),
             Self::EngineRestartFailed { cause } => write!(f, "Engine restart failed: {cause}"),
         }

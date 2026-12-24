@@ -166,6 +166,8 @@ Each entry point was read in the source at the commit that added this table. A s
 
 No contract yet says how channel enrollment, staging, the data snapshot, binary rollback against data restore, or compatibility windows must behave. Until one does, the crate's behaviour is held by its tests and the direction above.
 
+Going back keeps builds and data apart. The snapshot before a switch copies the Engine's store through SQLite and checks it, so a running Engine is safe to copy. Going back on the same schema leaves the data alone. When the newer build upgraded the store, going back brings the snapshot back too: `Updater::revert` refuses and counts what was written since, and `revert_with_data` goes on only with that same count. The newer data is set aside whole in `Updates/kept/`, which nothing removes, and `bring_back` returns to it. An exchange cut short is finished by `on_launch`, so a caller opens no data before it returns, or after it fails.
+
 The app and the CLI reach the Engine only through `marlotte-engine-api` and `marlotte-engine-client`. [docs/fleet/api.md](fleet/api.md#crates) has the boundary rules for the Engine crates and the CLI.
 
 Each part builds and tests on its own:

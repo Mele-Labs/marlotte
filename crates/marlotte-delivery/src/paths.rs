@@ -86,6 +86,25 @@ impl Layout {
         self.updates.join("snapshots")
     }
 
+    /// Data set aside when an earlier copy took its place. Nothing here is ever removed by the updater.
+    pub fn kept(&self) -> PathBuf {
+        self.updates.join("kept")
+    }
+
+    /// A copy of the data on its way in, and how far it has come.
+    pub fn incoming(&self) -> PathBuf {
+        self.updates.join("incoming")
+    }
+
+    pub fn exchange(&self) -> PathBuf {
+        self.updates.join("exchange.json")
+    }
+
+    /// What a revert set aside, until the build gone back to confirms it started.
+    pub fn returned(&self) -> PathBuf {
+        self.updates.join("returned.json")
+    }
+
     /// Where a build is unpacked: `.Marlotte-updates/staged/<tag>/`.
     pub fn staging(&self, tag: &str) -> PathBuf {
         self.beside.join("staged").join(tag)

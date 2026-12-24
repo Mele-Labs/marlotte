@@ -230,7 +230,7 @@ mod tests {
                 engined_changed: false,
             };
             write_json(&layout.pending(), &pending).unwrap();
-            let state = State { previous: Some("build-60-abcdef0".into()), skipped: vec!["build-59-abcdef0".into()] };
+            let state = State { previous: Some("build-60-abcdef0".into()), skipped: vec!["build-59-abcdef0".into()], before: Some("before-61".into()) };
             write_json(&layout.state(), &state).unwrap();
             let text = script(&layout, &pending, &pending.rolled_back(state), std::process::id(), limit, "true").unwrap();
             let script = layout.updates.join("watchdog.sh");
@@ -274,7 +274,7 @@ mod tests {
         assert!(!layout.previous().exists() && !layout.leaving().exists());
         assert!(!layout.pending().exists());
         let state: State = read_json(&layout.state()).unwrap();
-        assert_eq!(state, State { previous: None, skipped: vec!["build-59-abcdef0".into(), "build-61-abcdef0".into()] });
+        assert_eq!(state, State { previous: None, skipped: vec!["build-59-abcdef0".into(), "build-61-abcdef0".into()], before: Some("before-61".into()) });
         let recovery: Recovery = read_json(&layout.recovery()).expect("recovered.json, as on_launch writes it");
         assert_eq!(recovery.message(), "Nightly 61 didn't start");
         assert_eq!(recovery.restored, "build-60-abcdef0");
