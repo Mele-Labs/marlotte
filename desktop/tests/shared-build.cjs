@@ -103,6 +103,20 @@ test('the app is of the same commit as the Rust, though the worktree moves on wh
   const a = await waiting; await new Promise(go => holder.exitCode === null ? holder.on('close', go) : go())
   assert.deepEqual([a.code, a.engine, a.app], [0, 'one', 'app'], a.said)
 })
+test('a commit that lands while the app is copied makes it start over', { skip }, async t => {
+  const r = repository(t), way = path.join(r.main, 'scripts/assemble-desktop'), text = fs.readFileSync(way, 'utf8'), once = path.join(r.home, 'once')
+  // As if another committed just after the copy wrote down which commit it is of.
+  const line = '> "$2/.git/HEAD"\n'; assert.ok(text.includes(line))
+  r.put(way, text.replace(line, line + `    [ -e "${once}" ] || { touch "${once}"; echo two > "$root/crates/engine.rs"; echo "app for two" > "$root/desktop/app.js"; git -C "$root" -c user.name=t -c user.email=t@example.invalid commit -qam two; }\n`), 0o755)
+  r.git(r.main, 'commit', '-qam', 'way')
+  const a = await r.run(r.main); assert.deepEqual([a.code, a.engine, a.app], [0, 'two', 'app for two'], a.said); assert.match(a.said, /starting over/)
+})
+test('a folder that is already there is refused and stays as it is', { skip }, async t => {
+  const r = repository(t); r.put(path.join(r.main, 'crates/new.rs'), 'mine\n')
+  const mine = path.join(r.home, 'mine/kept'); r.put(mine, 'mine')
+  const child = spawn(path.join(r.main, 'scripts/shared-build'), [r.home, 'ship', r.home, path.dirname(mine)], { cwd: r.main, stdio: 'ignore' })
+  assert.equal(await new Promise(go => child.on('close', go)), 64); assert.equal(fs.readFileSync(mine, 'utf8'), 'mine')
+})
 test('a build that fails is not kept, and the next one starts afresh', { skip }, async t => {
   const r = repository(t); r.put(path.join(r.home, 'broken'), '')
   const a = await r.run(r.main); assert.notEqual(a.code, 0); assert.equal(a.engine, null); assert.deepEqual(r.kept(), [])

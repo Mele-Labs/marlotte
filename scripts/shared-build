@@ -60,6 +60,7 @@ case "${1:-}" in
 esac
 
 [ $# = 4 ] || { echo "usage: scripts/shared-build <base> <ship> <target folder> <new folder>" >&2; exit 64; }
+[ ! -e "$4" ] || { echo "shared-build: $4 is already there" >&2; exit 64; }
 alone() { echo "shared-build: $1, so this worktree builds its own" >&2; shift; rm -rf "$4"; exec "$root/scripts/lane" build "$root/scripts/assemble-desktop" build "$@"; }
 [ -z "${CI:-}" ] && [ -x /usr/bin/lockf ] || alone "no shared builds here" "$@"
 commit=$(git -C "$root" rev-parse HEAD)
@@ -67,7 +68,7 @@ commit=$(git -C "$root" rev-parse HEAD)
 [ -z "$(git -C "$root" diff --name-only "$commit" -- $FROM; git -C "$root" ls-files -o --exclude-standard -- $FROM)" ] || alone "some Rust isn't committed" "$@"
 # The app of the same commit as the Rust, and now: this worktree may move on while this waits.
 "$root/scripts/assemble-desktop" copy "$4"
-[ "$(cat "$4/.git/HEAD")" = "$commit" ] || { echo "shared-build: a commit landed here just now; starting over" >&2; rm -rf "$4"; exec "$self" "$@"; }
+[ "$(git -C "$root" rev-parse HEAD)" = "$commit" ] || { echo "shared-build: a commit landed here just now; starting over" >&2; rm -rf "$4"; exec "$self" "$@"; }
 
 index=$(mktemp -d)
 # shellcheck disable=SC2086

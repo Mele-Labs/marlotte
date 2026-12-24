@@ -33,8 +33,8 @@ trap 'exit 1' HUP INT TERM
 mkdir -m 700 "$base/other"
 
 unset CARGO_BUILD_TARGET CARGO_ENCODED_RUSTFLAGS
-out="$base/built" before="$root/target/pages-older"
-RUSTFLAGS="--cfg crew_messaging" "$root/scripts/lane" build cargo build --quiet --offline --locked --target-dir "$before" --manifest-path "$older/crates/marlotte-engined/Cargo.toml"
+out="$base/built" before="$root/target/pages-older" lane="$root/scripts/lane"
+RUSTFLAGS="--cfg crew_messaging" "$lane" build cargo build --quiet --offline --locked --target-dir "$before" --manifest-path "$older/crates/marlotte-engined/Cargo.toml"
 "$root/scripts/shared-build" "$base" fixture "$root/target/pages-desktop" "$out"
 # From here on all is from the copies made there, but for the older Engine. This worktree may move on.
 root=$out; cd "$root"
@@ -49,4 +49,4 @@ stage="$base/app/src"
 cp "$root/desktop/tests/fixtures/pages-desktop-main.cjs" "$stage/build-test.cjs"
 node -e 'const fs = require("fs"), f = process.argv[1]; fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), main: "build-test.cjs", silent: true }))' "$stage/package.json"
 # Nothing inherited reaches Node: NODE_OPTIONS alone can drop every test and still pass.
-"$root/scripts/lane" walk env -i PATH="$PATH" node "$root/desktop/tests/pages-desktop.cjs" "$base/Electron.app/Contents/MacOS/Electron" "$bridge" "$out/marlotte" "$out/marlotte-fleetd" "$before/debug/marlotte-fleetd" "$base" $shots
+"$lane" walk env -i PATH="$PATH" node "$root/desktop/tests/pages-desktop.cjs" "$base/Electron.app/Contents/MacOS/Electron" "$bridge" "$out/marlotte" "$out/marlotte-fleetd" "$before/debug/marlotte-fleetd" "$base" $shots

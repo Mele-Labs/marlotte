@@ -26,7 +26,7 @@ base=$(mktemp -d /private/tmp/d21-crew-blocks-XXXXXX)
 trap 'rm -rf "$base"' EXIT
 trap 'exit 1' HUP INT TERM
 D3_INPUTS=$(cd "$D3_INPUTS" && pwd); export D3_INPUTS
-out="$base/built"
+out="$base/built" lane="$PWD/scripts/lane"
 scripts/shared-build "$base" fixture "$PWD/target/pages-desktop" "$out"
 # From here on all is from the copies made there. This worktree may move on.
 cd "$out"
@@ -44,4 +44,4 @@ CREW_CLAUDE="$base/launch/claude" CREW_OWN=claude CREW_SHIP=fixture CREW_BRIDGE=
     node desktop/package.mjs "$base" real test journal "$out/marlotte" "$base/fixture" "$base/project" harbor >/dev/null
 node desktop/tests/fixtures/hidden-bundle.mjs "$base"
 # Nothing inherited reaches Node: NODE_OPTIONS alone can drop every test and still pass.
-scripts/lane walk env -i PATH="$PATH" node desktop/tests/blocks-packaged.cjs "$base/hidden/Marlotte Development.app" "$bridge" "$out/marlotte" "$out/marlotte-fleetd" "$base" $shots
+"$lane" walk env -i PATH="$PATH" node desktop/tests/blocks-packaged.cjs "$base/hidden/Marlotte Development.app" "$bridge" "$out/marlotte" "$out/marlotte-fleetd" "$base" $shots
