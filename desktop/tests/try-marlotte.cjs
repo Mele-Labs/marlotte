@@ -457,7 +457,8 @@ for (const [when, seen] of [['at once', false], ['once it has come back as not r
   const words = 'Only those who asked'
   let me = await open(); await me.list()
   record('person:owner', { kind: 'voyage', body: { title: 'Reminders', scope: 'ship', status: 'open' } })
-  const asked = record('agent:first-mate', { kind: 'decision', body: { question: 'Who?', options: ['Everyone', 'Nobody'], status: 'requested', waiting_on: 'owner' } })
+  // A choice from First mate would be a quiz.
+  const asked = record('agent:engineer', { kind: 'decision', body: { question: 'Who?', options: ['Everyone', 'Nobody'], status: 'requested', waiting_on: 'owner' } })
   const id = asked.entry ?? asked.id, box = `form[data-answer="${id}"] textarea`, press = `button[data-sitting="${id}"][data-sitting-action="answer"]`
   const crew = path.join(base, 'fixture.crew-hosts/marlotte')
   const actions = () => names(crew).filter(name => name.startsWith('sitting-')).flatMap(name => JSON.parse(fs.readFileSync(path.join(crew, name, 'pending.json'))).actions)
@@ -491,7 +492,7 @@ it('0. an answer that has not reached the Engine comes through a new build and g
   const sound = fs.readFileSync(file), early = good().at(-1)
   for (const command of [['prepare'], ['restore', early]]) {
     const before = at(); await does(...command)
-    assert.notEqual(at(), before); assert.deepEqual(fs.readFileSync(at()), sound)
+    assert[command[0] === 'prepare' ? 'notEqual' : 'equal'](at(), before); assert.deepEqual(fs.readFileSync(at()), sound)
   }
   const file2 = at(), all = good(), kept = aside()
   // One that can't be read is named, and moving it is enough.
