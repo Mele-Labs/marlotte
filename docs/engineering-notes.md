@@ -88,6 +88,16 @@ The Engine is still told how far First mate has read, and only what is true: the
 - Right after **New conversation**, before anything is said in it, everything said since a message First mate never read goes again, though First mate had it.
 - The file is left as it was. The newer build finds it again, and says it can't tell of any message the older one may have sent.
 
+### Showing what a crew member may do needs a new Engine read
+
+| Field | Record |
+|---|---|
+| Applies to | Any list in the app of what a role may do without asking, after asking, or never. `eb91ce76` had one in the conversation's menu, and it was taken out |
+| Observed | Read in the source: `RoleShown` (`crates/marlotte-engine-api/src/ops/registry.rs`), which `crew.roles` answers with, has the role, its Ship, its name, its holder and its claims, and no rules. So for a held role the list could never be shown, and the app said the Engine wasn't answering. `scripts/check-conversation` failed there. The app's own tests passed, because their stand-in for the Engine added the rules |
+| Interpretation | Inferred: before a role is held, the list was the app's own copy of the usual rules, so it was wrong for a role whose rules had been changed. It also left out each rule's scope, and said "Merge finished work" needed no asking, though the Engine asks first for some merges. A true list needs a read from the Engine that gives a role's rules with their scope, conditions and expiry, and says when a merge is asked about |
+| Revision and environment | `eb91ce76`, 24 Dec 2026 |
+| Recheck when | The Engine answers a role's rules to the owner. `desktop/tests/fakes/roles.cjs` keeps the stand-ins to the fields the Engine's types have |
+
 ### Linux verification of the development desktop
 
 | Field | Record |

@@ -104,17 +104,19 @@ Pictures were taken from the prototype in a hidden browser at 1440 by 800 and 39
 
 | ID | Result | Screenshot | Viewport | Theme | Component | Finding | Correction |
 |---|---|---|---|---|---|---|---|
-| DC-A01 | pass | Not kept | 1440, 390 | Both | Decisions | The page keeps one column, and the answer lines up with what follows. |  |
-| DC-A02 | pass | Not kept | 1440, 390 | Both | Decisions | Nothing moved under the pointer: 7 controls on one decision and 11 on the list. |  |
-| DC-A03 | pass | Not kept | 1440, 390 | Both | Decisions | The answer is the second thing read, after his words. |  |
-| DC-A04 | pass | Not kept | 1440, 390 | Both | Decisions | Nothing is wider than the window at 390. |  |
+| DC-A01 | not tested | Not kept | 1440, 390 | Both | Decisions | Not looked at on its own. |  |
+| DC-A02 | not tested | Not kept | 1440, 390 | Both | Decisions | Not looked at on its own. |  |
+| DC-A03 | not tested | Not kept | 1440, 390 | Both | Decisions | Not looked at on its own. |  |
+| DC-A04 | not tested | Not kept | 1440, 390 | Both | Decisions | Not looked at on its own. |  |
 | DC-A06 | fail | Not kept | 1440, 390 | Both | Decisions | Repeated differences after a change. | Finding 4 |
 | DC-A10 | fail | Not kept | 1440, 390 | Both | Decisions | Focus lost once. | Finding 5 |
-| DC-A05 | not tested | Not kept | 1440, 390 | Both | Decisions | Not looked at on its own. |  |
+| DC-A05 | pass | Not kept | 1440, 390 | Both | Decisions | Nothing is wider than the window at 390. |  |
 | DC-A07 | not tested | Not kept | 1440, 390 | Both | Decisions | Not looked at on its own. |  |
 | DC-A08 | not tested | Not kept | 1440, 390 | Both | Decisions | Not looked at on its own. |  |
 | DC-A09 | not tested | Not kept | 1440, 390 | Both | Decisions | Not looked at on its own. |  |
-| DC-A11 | not tested | Not kept | 1440, 390 | Both | Decisions | Not looked at on its own. |  |
+| DC-A11 | this review | Not kept | 1440, 390 | Both | Decisions |  |  |
+
+Corrected 2026-12-24. DC-A01 held a remark about alignment, but it checks for decorative capitals and code type. DC-A02 held a remark about controls on a decision, but it checks navigation. DC-A03 and DC-A04 held remarks about reading order and width. They belong to DC-A06, which already failed, and DC-A05. DC-A11 said not tested, though this review is that check. No finding's severity and no verdict changed.
 
 ## Shared component assessment
 

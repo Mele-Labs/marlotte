@@ -198,7 +198,7 @@ async function turn(content) {
   } else if (/^show your environment/.test(t)) {
     await words(JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(HOME|USER|LOGNAME|SHELL|TMPDIR|LANG|SSH_AUTH_SOCK|PATH|ANTHROPIC_\w+|CLAUDE_CODE_\w+)$/.test(k)))))
   } else if (/^show your settings/.test(t)) {
-    await words(arg('--settings'))
+    await words(fs.readFileSync(arg('--settings'), 'utf8'))
   } else if (/^(make|save) a (lost )?Page/.test(t)) {
     const [name, input] = t.startsWith('make') ? ['page_make', { title: 'Plan', paragraphs: [] }] : ['page_save', { page: t.includes('lost') ? 'pg_lost' : 'pg_1', revision: 1, paragraphs: [] }]
     await tool('mcp__marlotte__' + name, input, { free: () => true, run: async () => [await marlotte(name, input)] })
