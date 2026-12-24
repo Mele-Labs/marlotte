@@ -24,17 +24,17 @@ const plain = o => o && typeof o === 'object' && !Array.isArray(o)
 // A record as it is shown: what looks like a key, a token, a password or an address is taken out of every
 // text in it, and all that is under a name that says so. A name made of short words stays, and so does a commit or a
 // checksum in the field that holds it.
-const SECRET = /key|token|secret|password|passwd|passcode|authorization|credential|cookie/i, SHORT = /(?:^|[_-])(?:pass|pwd|auth)$/i, CAMEL = /[a-z](?:Pass|Pwd|Auth)$/
+const SECRET = /key|token|secret|password|passwd|passcode|passphrase|authorization|credential|cookie/i, SHORT = /(?:^|[_-])(?:pass|pwd|auth)$/i, CAMEL = /[a-z](?:Pass|Pwd|Auth)$/
 const secret = name => SECRET.test(name) || SHORT.test(name) || CAMEL.test(name)
 // In a command given as a list, and in a pair, the value follows its name. Gives which of them are values.
 function follow(list) {
-  const is = (v, name) => typeof v === 'string' && name.test(v), ssh = list.some(v => is(v, /(?:^|\/)sshpass$/)), sql = list.some(v => is(v, /(?:^|\/)(?:mysql\w*|mariadb[\w-]*)$/))
+  const is = (v, name) => typeof v === 'string' && name.test(v), ssh = list.some(v => is(v, /(?:^|\/)sshpass$/)), sql = list.some(v => is(v, /(?:^|\/)(?:mysql\w*|mariadb[\w-]*)$/)), curl = list.some(v => is(v, /(?:^|\/)curl$/))
   return list.map((v, i) => {
     const was = list[i - 1]
     if (typeof v !== 'string') return false
-    if ((sql || ssh) && /^-p./.test(v)) return true
+    if (((sql || ssh) && /^-p./.test(v) && v !== '-port') || (curl && /^(?:-u|--(?:proxy-)?user=)[^\s:]+:./.test(v))) return true
     if (typeof was !== 'string') return false
-    return (/^--?[\w-]+$/.test(was) && secret(was)) || (ssh && was === '-p') || (/^[\w-]+$/.test(was) && secret(was) && ((list.length === 2 && i === 1) || /^set(?:env)?$/.test(list[0])))
+    return (/^--?[\w-]+$/.test(was) && secret(was)) || (/^(?:-u|--(?:proxy-)?user)$/.test(was) && /^[^\s:]+:./.test(v) && !/^\d+:\d+$/.test(v)) || (ssh && was === '-p') || (/^[\w-]+$/.test(was) && secret(was) && ((list.length === 2 && i === 1) || /^set(?:env)?$/.test(list[0])))
   })
 }
 const HASHED = /^(?:id|commits?|candidate|base|head|revision|hash|digest|\w*sha(?:256)?)$/
@@ -45,11 +45,12 @@ const words = s => {
     parts.filter(w => /\d/.test(w) && (/[a-z]/.test(w) || w.length > 4)).length < 2
 }
 const named = s => words(s) ? s : scrub(s)
-// `under` says that a name over it tells of a secret. A count of tokens is none.
+// `under` says that a name over it tells of a secret. A count of tokens is none, and neither is one of what passed.
 function clean(x, field = '', under = false) {
+  const count = /tokens/i.test(field) || (!under && !SECRET.test(field))
   under ||= secret(field)
   if (typeof x === 'string') return under ? '[removed]' : HASHED.test(field) && /^(?:sha256:)?[0-9a-f]{7,64}$/.test(x) ? x : named(x)
-  if (typeof x === 'number') return under && !/tokens/i.test(field) ? '[removed]' : x
+  if (typeof x === 'number') return under && !count ? '[removed]' : x
   if (Array.isArray(x)) { const after = follow(x); return x.map((v, i) => clean(v, field, under || after[i])) }
   if (!plain(x)) return x
   const pair = [x.name, x.key, x.header, x.variable].some(n => typeof n === 'string' && secret(n)), made = {}

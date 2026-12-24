@@ -85,17 +85,18 @@ test('a password is shown nowhere, however a command or a record gives it', asyn
   const word = 'harborseal', aws = 'wJalrXUtnFEMI/K7' + 'MDENG/bPxRfiCYFIXTUREKEY'
   const texts = ['machine example.test login me password ' + word, 'machine example.test\n  login me\n  password ' + word, 'sshpass -p ' + word + ' ssh example.test', 'sshpass -p' + word + ' ssh example.test',
     'mysql -u root -p' + word + ' tides', 'set -x TOKEN ' + word, 'set -gx API_KEY ' + word, 'setenv DB_PASSWORD ' + word, 'DB_PASS=' + word + ' npm test', 'password ' + word + '7', aws, 'It is ' + aws + ' there',
-    JSON.stringify(['curl', '--password', word]), JSON.stringify({ pwd: word })]
-  const values = [['curl', '--password', word], ['sshpass', '-p', word, 'ssh'], ['mysql', '-p' + word], ['set', '-x', 'TOKEN', word], ['TOKEN', word], { pass: word }, { pwd: word }, { auth: word }, { db_pass: word }, { userPass: word }, { env: [{ name: 'PWD', value: word }] }]
+    JSON.stringify(['curl', '--password', word]), JSON.stringify({ pwd: word }),
+    JSON.stringify({ userPass: word }), JSON.stringify(JSON.stringify({ userPass: word })), 'pass: ' + word, 'auth: ' + word, 'auth: Bearer ' + word, 'auth=Basic ' + word, 'passphrase: ' + word, 'gpg --passphrase ' + word, JSON.stringify(['curl', '-u', 'sam:' + word]), 'curl -u sam:' + word]
+  const values = [['curl', '--password', word], ['sshpass', '-p', word, 'ssh'], ['mysql', '-p' + word], ['set', '-x', 'TOKEN', word], ['TOKEN', word], { pass: word }, { pwd: word }, { auth: word }, { db_pass: word }, { userPass: word }, { passphrase: word }, ['curl', '-u', 'sam:' + word], ['curl', '--user', 'sam:' + word], ['curl', '-usam:' + word], { credentials: { pass: 7731 } }, { env: [{ name: 'PWD', value: word }] }]
   const entries = [...texts, ...values].map((v, i) => row('x' + i, i + 1, 'handback', 'agent:engineer', { assignment: 'w', outcome: typeof v === 'string' ? v : 'Ran it', ran: v }))
   const { port, file } = open(t, { engine: { entries: async () => ({ state: 'ok', entries, partial: false }) } }), from = port.session({}, 'first-mate').to
   fs.appendFileSync(file, [...texts.flatMap((s, i) => [fixture.uses(100 + i, 'p' + i, 'Bash', { command: s }), fixture.gives(200 + i, 'p' + i, s), fixture.says(300 + i, s)]), ...values.map((v, i) => fixture.uses(400 + i, 'v' + i, 'Tool', { given: v }))].join(''))
   const { rows } = port.session({}, 'first-mate', { after: from })
   assert.equal(rows.length, texts.length * 3 + values.length)
   const shown = { entries: (await port.records({}, 'demo')).entries, rows, raw: rows.map(r => port.entry({}, 'first-mate', r.at).text), messages: texts.map(text => port.clean({}, { role: 'first-mate', title: 'First mate', at: '', mine: true, text })) }
-  for (const [where, all] of Object.entries(shown)) for (const x of all) for (const secret of [word, aws]) assert.ok(!JSON.stringify(x).includes(secret), where + ' ' + JSON.stringify(x))
+  for (const [where, all] of Object.entries(shown)) for (const x of all) for (const secret of [word, aws, '7731']) assert.ok(!JSON.stringify(x).includes(secret), where + ' ' + JSON.stringify(x))
   // What only reads like one stays.
-  const same = ['The password field is empty', 'A password reset is sent', 'docker run -p 8080:80 tides', 'mysql -u root -p tides', 'PWD=/srv/tides npm test', '# pass 12', 'src/Tides/Harbor/Charts2/Print/Colors/Ab', 'set -e', { compass: 'north', author: 'sam', passed: 12 }, ['set', 'theme', 'dark']]
+  const same = ['The password field is empty', 'A password reset is sent', 'docker run -p 8080:80 tides', 'mysql -u root -p tides', 'PWD=/srv/tides npm test', '# pass 12', 'src/Tides/Harbor/Charts2/Print/Colors/Ab', 'set -e', 'mysql -h db -port 3306', 'pass: 46, fail: 0', JSON.stringify({ pass: 46 }), { pass: 46, fail: 0 }, ['mysql', '-h', 'db', '-port', '3306'], ['docker', 'run', '-u', '501:20'], { compass: 'north', author: 'sam', passed: 12 }, ['set', 'theme', 'dark']]
   for (const text of same) assert.deepEqual(port.clean({}, { text }), { text })
 })
 

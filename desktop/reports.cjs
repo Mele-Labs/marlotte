@@ -15,7 +15,7 @@ const HOME = os.userInfo().homedir
 // than a path does.
 const mixed = s => { let n = 0; for (let i = 1; i < s.length; i++) if (kindOf(s[i]) && kindOf(s[i - 1]) && kindOf(s[i]) !== kindOf(s[i - 1])) n++; return n >= 10 }
 const kindOf = c => /[a-z]/.test(c) ? 'a' : /[A-Z]/.test(c) ? 'A' : /\d/.test(c) ? '1' : ''
-const VALUE = String.raw`(?:"[^"\n]*"|'[^'\n]*'|[^\s"']+)`, NAMED = 'key|token|secret|password|passwd|passcode|passphrase|credential'
+const VALUE = String.raw`(?:"[^"\n]*"|'[^'\n]*'|[^\s"']+)`, SCHEME = '(?:(?:bearer|basic|digest|token)[ \\t]+)?', NAMED = 'key|token|secret|password|passwd|passcode|passphrase|credential'
 // Where a password stands after a space: in a .netrc, and in a command.
 const SPACED = [
   RegExp(String.raw`\b((?:machine|default|login|account)\b[^\n]{0,200}?\bpassword[ \t]+)` + VALUE, 'gi'),
@@ -23,13 +23,17 @@ const SPACED = [
   // In a sentence only what doesn't read as a word goes.
   /\b((?:[Pp]ass(?:word|wd|code|phrase)|PASSWORD)[ \t]+)(?=\S*(?:\d|[a-z][A-Z]|[!#$%^&*+=~@]\S))\S+/g,
   RegExp(String.raw`\b(sshpass\b[^\n|;&]{0,200}?[ \t]-p[ \t]*)` + VALUE, 'g'),
-  RegExp(String.raw`\b((?:mysql\w*|mariadb[\w-]*)\b[^\n|;&]{0,400}?[ \t]-p)(?=\S)` + VALUE, 'g'),
+  RegExp(String.raw`\b((?:mysql\w*|mariadb[\w-]*)\b[^\n|;&]{0,400}?[ \t]-p)(?!ort[ \t=]+\d)(?=\S)` + VALUE, 'g'),
   RegExp(String.raw`\b((?:set(?:[ \t]+--?[\w-]+)+|setenv)[ \t]+\w*(?:${NAMED}|pass|pwd|auth)\w*[ \t]+)` + VALUE, 'gi'),
   // As a list or a record is written out in a text.
   RegExp(String.raw`(--?[\w-]{0,40}(?:${NAMED}|pass|pwd|auth)\\*["'],\s*)(?:\\*"[^"\n]*"|\\*'[^'\n]*')`, 'gi'),
   RegExp(String.raw`((?<![\w])(?:[\w-]{0,40}[_-])?(?:pass|pwd|auth)\\*["']\s*:\s*)(?:\\*"[^"\n]*"|\\*'[^'\n]*')`, 'gi'),
+  RegExp(String.raw`((?<!\w)[\w-]{0,40}[a-z](?:Pass|Pwd|Auth)\\*["']?\s*[:=]\s*)(?:\\*"[^"\n]*"|\\*'[^'\n]*'|[^\s"',;}\\]+)`, 'g'),
+  /((?:-u|--user|--proxy-user)\\*["'],\s*)\\*["'](?!\d+:\d+\\*["'])[^\s"':]+:[^"'\n]+["']/g,
+  // A number after it is a count, as of tests that pass.
+  RegExp(String.raw`(?<![\w-])((?:[\w-]{0,40}[_-])?(?:pass|pwd|auth):[ \t]+)(?!\d+(?![^\s,;}]))(?![/~.])` + SCHEME + String.raw`(?:"[^"\n]*"|'[^'\n]*'|[^\s"',;}]+)`, 'gi'),
   // A folder is no password: PWD is also where a command runs.
-  RegExp(String.raw`(?<![\w-])((?:[\w-]{0,40}[_-])?(?:pass|pwd|auth)=)(?![/~.])` + VALUE, 'gi'),
+  RegExp(String.raw`(?<![\w-])((?:[\w-]{0,40}[_-])?(?:pass|pwd|auth)=)(?![/~.])` + SCHEME + VALUE, 'gi'),
 ]
 const uniform = s => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(s) || /^(?:[a-z]+_)?[0-9A-HJKMNP-TV-Z]{26}$/.test(s)
 // Takes out what looks like a key, a token, a password or an address. Ids stay: they are how a
@@ -47,8 +51,8 @@ function scrub(text) {
     .replace(/\b(authorization\\*["']?\s*[=:]\s*\\*["']?)(?:[a-z][\w-]*[ \t]+)?[^\s"'\\,]+/gi, '$1[removed]')
     .replace(/\b((?:set-)?cookie\\*["']?\s*:\s*\\*["']?)[^\n"'\\]+/gi, '$1[removed]')
     .replace(/(\s(?:-u|--user|--proxy-user)[ =]["']?)(?!\d+:\d+\b)[^\s"':]+:[^\s"']+/g, '$1[removed]')
-    .replace(/((?<![\w-])--?[\w-]{0,40}(?:password|passwd|passcode|token|secret|key|credentials?)[ \t]+)(?!-)(?:"[^"\n]*"|'[^'\n]*'|[^\s"']+)/gi, '$1[removed]')
-    .replace(/((?:key|token|secret|password|passwd|passcode|authorization|credential|cookie)[\w-]*\\*["']?\s*[=:]\s*)(?!\\*["']?\[removed\])(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|(\\+["'])[^\n]{0,4000}?\2|[^\s,;}]+)/gi, '$1[removed]')
+    .replace(/((?<![\w-])--?[\w-]{0,40}(?:password|passwd|passcode|passphrase|token|secret|key|credentials?)[ \t]+)(?!-)(?:"[^"\n]*"|'[^'\n]*'|[^\s"']+)/gi, '$1[removed]')
+    .replace(/((?:key|token|secret|password|passwd|passcode|passphrase|authorization|credential|cookie)[\w-]*\\*["']?\s*[=:]\s*)(?!\\*["']?\[removed\])(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|(\\+["'])[^\n]{0,4000}?\2|[^\s,;}]+)/gi, '$1[removed]')
     .replace(/(?<![A-Za-z0-9+/=_.-])[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/=_.-])/g, run => mixed(run) ? '[removed]' : run)
     .replace(/[^\s@<>()]{1,256}@[^\s@<>()]+\.[A-Za-z]{2,}/g, '[removed]')
     .replace(/\/Users\/[^/\s]+/g, '~')
