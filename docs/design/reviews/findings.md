@@ -546,3 +546,5 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-message-box-10 | Minor | Message box: Stop looks like an empty checkbox | open | Composer build, desktop/composer | [Implementation](2026-12-24-message-box-implementation.md) |
 | UXR-20261224-message-box-11 | Minor | Message box: a waiting message can’t be read in full | open | Composer build, desktop/composer | [Implementation](2026-12-24-message-box-implementation.md) |
 | UXR-20261224-message-box-12 | Minor | Message box: First mate’s open line covers the Ship’s name | open | Composer build, desktop/composer | [Implementation](2026-12-24-message-box-implementation.md) |
+| UXR-20261224-slice-interrupted-1 | Major | A change that was cut off still reads as done | open | desktop/slice-interrupted | [Implementation](2026-12-24-slice-interrupted-implementation.md) |
+| UXR-20261224-slice-interrupted-2 | Minor | Two Send again buttons, and the lower one sends both | open | desktop/slice-interrupted | [Implementation](2026-12-24-slice-interrupted-implementation.md) |
