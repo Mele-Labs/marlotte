@@ -205,7 +205,7 @@ Read in the source on 23 Dec 2026. The app says the owner did something only whe
 | Interpretation | From the security review. Today it gives no new access: whoever can plant one already runs commands as the owner's user. With hosted crew the app runs outside the guard that keeps the key from a session, so a planted program could read the key |
 | Condition | Closed before `providerBlocked` in `desktop/crew-runtime.cjs` is lifted. Note the project's filter and merge settings when a crew copy is made, where crew can't write, with included files followed. If they changed by the time work is reported or merged, run nothing, show the owner what would run and let them decide. Settings in the owner's global config count as theirs. Filters stay on, as Git LFS needs them |
 | Revision and environment | `f5ecb652`, macOS 27.0, Git 2.54.0 |
-| Recheck when | The test marked to do in `desktop/tests/landing.cjs` passes |
+| Recheck when | The test marked to do in `desktop/tests/landing-since.cjs` passes |
 
 ## Findings documented elsewhere
 

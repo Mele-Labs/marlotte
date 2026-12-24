@@ -7,6 +7,7 @@ const fs = require('node:fs'), { tmpdir } = require('node:os'), { join } = requi
 const { open } = require('../../handover.cjs')
 const { QUESTION } = require('../../plan-approval.cjs')
 const { log } = require('../../merge.cjs')
+const { keep, refTo } = require('../../work.cjs')
 const base = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'handover-')))
 after(() => fs.rmSync(base, { recursive: true, force: true }))
 const git = (dir, ...args) => execFileSync('/usr/bin/git', ['-C', dir, '-c', 'user.name=F', '-c', 'user.email=f@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim()
@@ -94,4 +95,14 @@ const repo = name => {
 }
 const until = async test => { for (let i = 0; i < 1500 && !test(); i++) await new Promise(go => setTimeout(go, 20)); assert.ok(test()) }
 
-module.exports = { world, repo, until, settle, git, base, MATE, ENGINEER, OWNER, ONE, TWO }
+// One step whose result is kept and marked done, for the owner to accept. `more` changes the crew's copy before `first` is made.
+async function ready_(name, steps, more = () => {}, first = 'b.txt') {
+  const r = repo(name), w = world({ project: r.project, ...(steps ? { steps } : {}) }), put = file => fs.existsSync(join(r.project, file))
+  w.approve(); await w.go(); await w.until(() => w.told('engineer').length); more(r.copy); r.make(first)
+  const sha = await keep(r.copy, r.project)
+  w.report('s1', 'tides', [refTo(sha)]); w.mark('s1', 'done'); w.crew.engineer.state = 'idle'
+  const row = () => w.h.asking().find(a => a.kind === 'apart'), dirty = () => fs.writeFileSync(join(r.project, 'a.txt'), 'his\n'), tidy = () => git(r.project, 'checkout', '-q', 'a.txt')
+  return { ...r, w, sha, put, row, dirty, tidy, merges: () => git(r.project, 'rev-list', '--first-parent', '--merges', '--count', 'HEAD') }
+}
+
+module.exports = { world, ready_, repo, until, settle, git, base, MATE, ENGINEER, OWNER, ONE, TWO }
