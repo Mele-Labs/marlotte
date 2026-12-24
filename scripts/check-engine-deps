@@ -33,9 +33,9 @@ import re
 import subprocess
 import sys
 
-ENGINE = {"marlotte-engine-api", "marlotte-engine", "marlotte-engine-client", "marlotte-engined"}
+ENGINE = {"marlotte-engine-api", "marlotte-engine", "marlotte-engine-client", "marlotte-engined", "marlotte-github"}
 APP = {"marlotte", "marlotte-app", "marlotte-approvals", "marlotte-crew-bridge"}
-ENGINE_ONLY = {"marlotte-engine", "marlotte-engined"}
+ENGINE_ONLY = {"marlotte-engine", "marlotte-engined", "marlotte-github"}
 CLI = {"marlotte-cli"}
 UNCHECKED = {"marlotte-delivery"}
 

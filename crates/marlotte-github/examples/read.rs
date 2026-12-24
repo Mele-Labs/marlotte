@@ -1,0 +1,49 @@
+//! Reads a checkout's pull requests from GitHub, for real, and prints the answers. With a number, also that pull
+//! request's checks and deployments.
+//!
+//!     cargo run -p marlotte-github --example read -- CHECKOUT [NUMBER]
+
+use std::num::NonZeroU32;
+use std::path::Path;
+use std::process::ExitCode;
+
+use marlotte_github::{Reader, Repository, Want};
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (checkout, number) = match args.as_slice() {
+        [checkout] => (checkout, None),
+        [checkout, number] if number.parse::<NonZeroU32>().is_ok() => (checkout, number.parse().ok()),
+        _ => {
+            eprintln!("usage: read CHECKOUT [NUMBER]");
+            return ExitCode::from(64);
+        }
+    };
+    let repository = match Repository::of(Path::new(checkout)) {
+        Ok(repository) => repository,
+        Err(why) => {
+            eprintln!("No repository to read: {why:?}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let reader = Reader::new();
+    show(&reader.pulls(&repository, Want::Again));
+    if let Some(number) = number {
+        show(&reader.checks(&repository, number, Want::Again));
+        show(&reader.deployments(&repository, number, Want::Again));
+    }
+    ExitCode::SUCCESS
+}
+
+/// As ASCII, so nothing in a title can move the cursor or reorder the text.
+fn show(answer: &impl serde::Serialize) {
+    let text = serde_json::to_string_pretty(answer).expect("an answer is plain data");
+    let mut units = [0; 2];
+    for c in text.chars() {
+        match c {
+            '\n' | ' '..='~' => print!("{c}"),
+            _ => c.encode_utf16(&mut units).iter().for_each(|unit| print!("\\u{unit:04x}")),
+        }
+    }
+    println!();
+}
