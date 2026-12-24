@@ -101,7 +101,7 @@ test('Settings opens where he left it, says nothing of layers, and holds only wh
   assert.deepEqual(await s.q('[data-section]').allInnerTexts(), ['Appearance', 'Motion', 'Conversations', 'Shortcuts', 'Notes', 'What I’ve changed'])
   const seen = []
   for (const id of ['appearance', 'motion', 'behavior', 'keys', 'notes']) { await s.go(id); seen.push(...await s.q('[data-list] [data-row]').evaluateAll(a => a.map(x => x.dataset.row))); assert.doesNotMatch(await s.q('').innerText(), /This device|Effective|Inherited|Default|After reset|Profile|Personal/i) }
-  assert.deepEqual(seen, ['theme', 'art', 'scale', 'focus', 'reduce', 'identity', 'feedback', 'press', 'evidence', 'send', 'search', 'larger', 'smaller', 'normal', 'notesAge', 'notesRoom'])
+  assert.deepEqual(seen, ['theme', 'art', 'scale', 'focus', 'reduce', 'identity', 'underway', 'atwork', 'sending', 'loading', 'feedback', 'press', 'evidence', 'send', 'search', 'larger', 'smaller', 'normal', 'notesAge', 'notesRoom'])
   await s.page.keyboard.press('Escape'); assert.equal(await s.q('').isVisible(), false); assert.match(await s.page.evaluate(() => document.activeElement.dataset.do), /settings/)
   await s.show(); assert.equal(await s.q('[data-title]').innerText(), 'Notes')
 })
@@ -110,7 +110,7 @@ test('each one changes the app at once, and is there when it opens again', async
   await s.show(); await s.q('[data-mode=fieldnotes]').click(); await s.page.waitForFunction(() => document.documentElement.dataset.theme === 'fieldnotes')
   await s.pick('scale', '120%'); assert.equal(await root('scale'), '1.2'); await s.pick('focus', 'Stronger'); assert.equal(await root('data-focus'), 'strong'); await s.pick('art', 'Initials'); assert.equal(await s.page.evaluate(() => document.documentElement.dataset.art), 'initials')
   await s.go('motion'); await s.pick('reduce', 'On'); assert.equal(await root('data-reduce'), 'on'); assert.ok(await s.q('[data-still]').isVisible())
-  for (const id of ['identity', 'feedback', 'press']) { await s.control(id).click(); await s.page.waitForTimeout(60); assert.equal(await s.control(id).getAttribute('aria-checked'), 'false'); assert.equal(await root('data-no-' + id), '') }
+  for (const id of ['identity', 'underway', 'atwork', 'sending', 'loading', 'feedback', 'press']) { await s.control(id).click(); await s.page.waitForTimeout(60); assert.equal(await s.control(id).getAttribute('aria-checked'), 'false'); assert.equal(await root('data-no-' + id), '') }
   await s.go('behavior'); await s.control('evidence').click(); await s.page.waitForTimeout(60); assert.equal(await s.note('evidence'), 'From your next message.')
   assert.deepEqual(['theme', 'scale', 'focus', 'art', 'reduce', 'press', 'evidence'].map(s.value), ['fieldnotes', 120, 'strong', false, 'on', false, true])
 })

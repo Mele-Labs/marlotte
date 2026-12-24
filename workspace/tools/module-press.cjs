@@ -433,12 +433,14 @@ async function run(browser,width,theme){
 async function menus(browser,width,theme){
   const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'module-menus-'))), crew=reportsEngine(), engine=pagesEngine()
   await engine.native.savePage(JSON.stringify({title:'Harbor',paragraphs:['Ships wait outside.']}),'one')
+  await engine.native.savePage(JSON.stringify({title:'Harbor pilots',paragraphs:['Each one carries a lantern.']}),'two')
   const steps=[{id:'wake',role:'engineer',status:'waiting',title:'Resume after restart'}], times={at:'2026-12-23T10:00:00Z'}
   const decisions=['Which tide table?','Which harbor first?'].map((question,i)=>({entry:'q'+i,seq:7+i,question,options:['One','Two'],waiting:'owner',by:'First mate',...times}))
   const store=reportStore({native:crew.native,ship:'demo',hostDir:root,check(){},submit:write=>write(),stopped:()=>false})
   const host=reports({store,build:{version:'1',channel:'test',commit:'abc'},parts,log:history(),engineHome:root,capture:()=>page.screenshot({type:'jpeg'})})
   const under=deck({engine:below.engine,...below.session(root,'engineer'),log:history(),app:{build:'abc',profile:'test',pid:7,runtime:'45',engineHome:null,folder:'/example'}})
   const h=pagesHost({native:engine.native,ship:'demo',hostDir:root,submit:write=>write(),check(){},stopped:()=>false})
+  h.keep({},{id:'11111111-1111-4111-8111-111111111111',page:null,base:0,title:'Night ideas',parts:[{key:'a',id:null,text:'Paint the shed'}]})
   const calls={list:h.list,latest:h.latest,read:h.page,draft:h.draft,keep:h.keep,discard:h.discard,'use-saved':h.useSaved,save:h.save}
   let page, context
   const visit=async()=>{ await context?.close()
@@ -453,18 +455,29 @@ async function menus(browser,width,theme){
   const voyage=async()=>{ await page.evaluate(()=>document.querySelector('nav [data-journey-row]').click()); await page.locator('#journal-plan').waitFor() }
   const find=async words=>{ await page.evaluate(()=>window.__press.menu('search')); await page.locator('#palette-field').fill(words); const row=page.locator('#palette-list [role=option]').first(); await page.waitForTimeout(250); await row.click({button:'right'}); await box().waitFor() }
   try {
-    for (const [name,where,words] of [['Open','main','Chart the harbor'],['Discuss with First mate','message','Chart the harbor'],[/^Below Deck/,'deck','Chart the harbor']])
-      await part(`From a result in Search, ${name.source??name} closes Search first`,async()=>{
+    for (const [name,where,words] of [['Open','main','Chart the harbor'],['Discuss with First mate','message','Chart the harbor'],[/^Below Deck/,'deck','Chart the harbor'],['Open','main','Harbor pilots'],['Discuss with First mate','message','Harbor pilots'],['Rename','main','lantern'],[/^Below Deck/,'deck','lantern']])
+      await part(`From ${words} in Search, ${name.source??name} closes Search first`,async()=>{
         await find(words); await item(name).click(); await settle()
         await shoot('search-'+String(name.source??name).replace(/\W/g,''))
         assert.equal(await searching(),0); assert.equal(await held(),where)
+        if (words==='Chart the harbor') return
+        if (where==='message') assert.match(await page.locator('[data-own-box] [data-about] >> visible=true').innerText(),/Page\s+Harbor pilots/)
+        else if (where==='main') assert.equal(await page.locator('.pages [aria-label="Page title"]:visible').inputValue(),'Harbor pilots')
+        else assert.match(await page.locator('[data-deck]').innerText(),/Harbor pilots/)
+        if (name==='Rename') assert.equal(await page.evaluate(()=>{ const a=document.activeElement; return a.value?.slice(a.selectionStart,a.selectionEnd) }),'Harbor pilots')
       })
+    await part('A Page in Search has a Page’s menu, and a draft its own',async()=>{
+      const names=()=>box().locator('[role=menuitem] > span:not([data-face])').allInnerTexts()
+      for (const [words,first] of [['Harbor pilots',['Open','Discuss with First mate','Rename']],['lantern',['Open','Discuss with First mate','Rename']],['Night ideas',['Open','Rename','Discard draft']]]) {
+        await find(words); assert.deepEqual(await names(),[...first,'Add a note','Below Deck','Report an issue'],words); await shoot('search-page'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
+      }
+    })
     await part('A note and a report stay over Search',async()=>{
       await find('Chart the harbor'); await item(/^Report an issue/).click(); await page.locator('dialog[data-panel]').waitFor()
       assert.equal(await searching(),1)
     })
     if (width<768) {
-      for (const [name,row,where] of [['Open','[data-slug=later]','main'],['Discuss with First mate','[data-slug=later]','message'],['Open','[data-rail-page]','main'],['Discuss with First mate','[data-rail-page]','message'],['Rename','[data-rail-page]','main']])
+      for (const [name,row,where] of [['Open','[data-slug=later]','main'],['Discuss with First mate','[data-slug=later]','message'],['Open','[data-rail-page]','main'],['Discuss with First mate','[data-rail-page][data-page]','message'],['Rename','[data-rail-page]','main']])
         await part(`From the sidebar, ${name} on ${row} closes the sidebar first`,async()=>{
           await page.locator('[data-rail-toggle]').click(); await page.locator('nav '+row).first().click({button:'right'}); await item(name).click(); await settle()
           await shoot('rail-'+name.replace(/\W/g,'')+row.replace(/\W/g,''))
