@@ -352,12 +352,11 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.click('[data-quiz-talk]')
   await me.says('Before: By post')
   await idle()
-  // The owner approves a plan made with that answer, then changes it: only the step it affects is held, and says why.
+  // A plan is made with that answer, then the owner changes it: only the step it affects is held, and says why. Approving
+  // one is First mate's to ask for, and is walked in planning.cjs.
   const put = (caller, key, input) => marlotte('--caller', caller, 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', key, '--input', JSON.stringify({ voyage: V, level: 'recorded', ...input }))
   const last = kind => journal().filter(x => x.kind === kind).at(-1)
   put('agent:engineer', 'plan-1', { kind: 'plan', body: { revision: 1, steps: [{ id: 's1', title: 'Send it By phone', needs: [], status: 'waiting' }, { id: 's2', title: 'Write the message', needs: [], status: 'waiting' }] } })
-  put('agent:engineer', 'plan-ask', { kind: 'decision', refs: [{ kind: 'url', id: last('plan').id }], body: { question: 'Approve this plan?', options: ['Approve', 'Ask for changes'], status: 'requested', waiting_on: 'owner' } })
-  put('person:owner', 'plan-yes', { kind: 'decision', supersedes: last('decision').id, body: { question: 'Approve this plan?', status: 'resolved', resolution: 'Approve' } })
   await voyage()
   await me.says('Send it By phone')
   await me.click('[data-voyage-views] [data-view=quiz]')
@@ -365,9 +364,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await heading(quiz[1].question)
   await me.click('[data-quiz-choice]')
   await me.says('Your earlier words are left out.')
-  await me.says('You approved the plan with your old answer.')
+  await me.says('The plan was made with your old answer.')
   await me.evaluate(`document.querySelector('[data-quiz-plan]').scrollIntoView({ block: 'end' })`)
-  await me.shot('13b-approved-plan')
+  await me.shot('13b-plan-made')
   await me.click('[data-quiz-answer]')
   await me.until(`document.querySelector('[data-quiz-talk]')?.getClientRects().length`, 'it to go')
   assert.equal(given().at(-1).body.resolution, quiz[1].choices[0].choice)
