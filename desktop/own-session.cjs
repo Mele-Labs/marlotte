@@ -179,8 +179,8 @@ function open(cfg, o) {
   const event = (r, event, more) => push(r, { ...more, kind: 'event', event })
   function save(r) {
     try {
-      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, ran, began, gone, started, changing, commands, limit, anew } = r, { open, unanswered, when } = r.placed ? flight(r) : r.old
-      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, effort: asked.effort, held, readying, renewed, owed, late, open, unanswered, ran, when, began, gone, started, limit, anew, messages: r.placed && r.book.kept ? r.book.count : r.counted, commands, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
+      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, ran, began, gone, started, changing, commands, limit, anew, recall: retell } = r, { open, unanswered, when } = r.placed ? flight(r) : r.old
+      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, effort: asked.effort, held, readying, renewed, owed, late, open, unanswered, ran, when, began, gone, started, limit, anew, retell, messages: r.placed && r.book.kept ? r.book.count : r.counted, commands, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
       r.unsaved = false
     } catch {
       if (!r.unsaved) { r.unsaved = true; event(r, 'unsaved') }
@@ -201,7 +201,7 @@ function open(cfg, o) {
     r.blank = !kept && !known.has(name)
     if (kept?.version === 1) {
       const str = v => typeof v === 'string' ? v : undefined, { held, renewed } = kept
-      Object.assign(r, { project: str(kept.project), folder: str(kept.folder), tree: /^[a-z0-9-]+$/.test(kept.tree) ? kept.tree : undefined, direct: kept.direct === true, session: str(kept.session), anew: kept.anew === true, asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model), effort: /^[a-z]{1,20}$/.test(kept.effort) ? kept.effort : undefined },
+      Object.assign(r, { project: str(kept.project), folder: str(kept.folder), tree: /^[a-z0-9-]+$/.test(kept.tree) ? kept.tree : undefined, direct: kept.direct === true, session: str(kept.session), anew: kept.anew === true, recall: kept.retell === true, asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model), effort: /^[a-z]{1,20}$/.test(kept.effort) ? kept.effort : undefined },
         held: /^cl_\w+$/.test(held?.claim) && /^rq_\w+$/.test(held.request) ? { claim: held.claim, request: held.request } : undefined,
         readying: kept.readying === true, began: Number.isNaN(Date.parse(kept.began)) ? undefined : kept.began, gone: Number.isNaN(Date.parse(kept.gone)) ? undefined : kept.gone,
         owed: (Array.isArray(kept.owed) ? kept.owed : []).filter(o => (o?.who === 'role' || (o?.who === 'run' && /^ms_\w[\w-]*$/.test(o.first))) && UUID.test(o.id) && typeof o.text === 'string' && !Number.isNaN(Date.parse(o.at))),
@@ -221,7 +221,7 @@ function open(cfg, o) {
     }
     // The Ship's folder has changed since.
     if (project && r.project !== project) { r.project = project; r.session = r.folder = r.tree = undefined }
-    r.recall = !r.session || r.anew
+    r.recall ||= !r.session
     ending(r)
     void gather(r)
     return r
@@ -861,7 +861,7 @@ function open(cfg, o) {
     r.failing = undefined
     r.book.settle({ [uuid]: 'taken' })
     // What came before it has reached it with it.
-    if (r.recalling === uuid) { r.hearing = { uuid, ids: r.recalls ?? [] }; r.recall = r.recalls = r.recalled = r.recalling = undefined }
+    if (r.recalling === uuid) { r.hearing = { uuid, ids: r.recalls ?? [] }; r.recall = r.recalls = r.recalled = r.recalling = undefined; save(r) }
     if (r.changing.some(c => c.by === uuid)) { r.changing = r.changing.filter(c => c.by !== uuid); save(r) }
     restate(r)
     r.thread.splice(r.thread.indexOf(i), 1)
