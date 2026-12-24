@@ -168,7 +168,7 @@ async function withdrawn({ me, say, idle, page, box, act }) {
   await me.run('type', 'Because ')
   const before = await sent()
   await act({ action: 'stop' })
-  await me.until(`!document.querySelector('[data-own-ask]')`, 'it to be withdrawn')
+  await me.until(`document.querySelector('[data-own-ask]').hidden`, 'it to be withdrawn')
   await me.run('type', 'of that')
   await me.run('key', ['Return'])
   await idle()
@@ -179,7 +179,7 @@ async function withdrawn({ me, say, idle, page, box, act }) {
   await me.click(words)
   await me.run('type', 'Because')
   await me.run('key', ['Return'])
-  await me.until(`!document.querySelector('[data-own-ask]')`, 'his answer')
+  await me.until(`document.querySelector('[data-own-ask]').hidden`, 'his answer')
   assert.equal((await idle()).items.findLast(i => i.ask).ask.state, 'denied')
   assert.equal(await me.evaluate(`document.querySelector('${box}').value`), '')
 }
