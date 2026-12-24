@@ -124,7 +124,7 @@ async function turn(content) {
   } else if (/^show me the names/.test(t)) {
     await words('Run this:\n\n```sh\necho "$USER $LOGNAME $SHELL"\n```')
   } else if (/^show me a password/.test(t)) {
-    await words('Run these:\n\n```sh\nfor i in $(seq 1 400); do echo tick $i; sleep .2; done\n```\n\n```sh\nprintf "Password: "; read -s word; echo; sleep 1\n```\n\n```sh\nprintf "Password: "; read -s -t 3 word; printf "\\nName: "; read name\n```')
+    await words('Run these:\n\n```sh\nfor i in $(seq 1 400); do echo tick $i; sleep .2; done\n```\n\n```sh\nprintf "Password: "; read -s word; echo; sleep 1\n```\n\n```sh\nprintf "Password: "; read -s -t 3 word; printf "\\nName: "; read name\n```\n\n```sh\nprintf "Password: "; read -s -t 2 word; echo; sleep 3; printf "Name: "; read name; echo "got $name"\n```')
   } else if (/^show me a long command/.test(t)) {
     await words('Run this:\n\n```sh\necho first' + '\n'.repeat(41) + Array.from({ length: 30 }, (_, i) => 'echo step ' + i).join('\n') + '\necho last\n```')
   } else if (/^look at the Voyages/.test(t)) {

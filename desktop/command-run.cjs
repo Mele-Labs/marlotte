@@ -178,7 +178,8 @@ const processes = async () => (await ps(['-A', '-o', 'pid=,ppid=,pgid=,tty=,stat
   return pid && !state.startsWith('Z') ? [{ pid: Number(pid), parent: Number(parent), group: Number(group), tty, start }] : []
 })
 
-// The last thing before the command. The login files can have moved away, given `cd` another meaning, or
+// The last thing before the command. A trap that the login files set for each command is cleared, as it
+// would go between this and that. They can have moved away, given `cd` another meaning, or
 // had their own say in going back, so this looks for itself, at which folder it is and not at its name. In
 // another one it ends the shell, and the command never starts.
 const THERE = `if [ "$(/usr/bin/stat -f %d:%i .)" = "$1" ]; then printf '\\033]7770;go\\007'; else printf '\\033]7770;no\\007'; kill -KILL $PPID; fi`
@@ -186,14 +187,14 @@ const quoted = text => `'${text.replaceAll("'", `'\\''`)}'`
 
 // `o.changed()` when there is more to show; `o.ended({ code, ms, stopped, left, unrun })` once, after its
 // last output. `left` is how many processes it started are known to be there still after Stop. `unrun` says
-// that the command never started: its `folder` couldn't be reached, or the login files ended in `setup`.
+// that the command never started: its `folder` couldn't be reached, or the `shell` ended first, by the login files or by a command it can't read.
 function run({ command, folder, env, shell }, o) {
   // Handed down to everything the command starts, so what moved to another group or terminal can be found.
   const mark = 'MARLOTTE_RUN=' + randomUUID()
   let place = ''
   try { const { dev, ino } = fs.statSync(folder, { bigint: true }); place = `${dev}:${ino}` } catch { /* it isn't there, and nothing starts in it */ }
   const from = Date.now(), child = spawn('/bin/bash', ['-c', HOLD, 'sh', '-q', '/dev/null',
-    '/bin/sh', '-c', `stty cols ${COLS} rows ${ROWS}; printf '\\033]7770;%s\\007' "$(tty)"; exec "$@"`, 'sh', shell, '-ilc', `\\builtin cd -- ${quoted(folder)}; export ${mark}; /bin/sh -c ${quoted(THERE)} sh ${place || 'none'}; ${command}`],
+    '/bin/sh', '-c', `stty cols ${COLS} rows ${ROWS}; printf '\\033]7770;%s\\007' "$(tty)"; exec "$@"`, 'sh', shell, '-ilc', `\\builtin trap - DEBUG; \\builtin cd -- ${quoted(folder)}; export ${mark}; /bin/sh -c ${quoted(THERE)} sh ${place || 'none'}; ${command}`],
   { cwd: folder, stdio: ['pipe', 'pipe', 'pipe'],
     // Nobody can turn a pager's pages here, so each prints all of it.
     env: { LANG: 'en_US.UTF-8', ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor', PAGER: 'cat', GIT_PAGER: 'cat', GH_PAGER: 'cat', MANPAGER: 'cat' } })
@@ -278,7 +279,7 @@ function run({ command, folder, env, shell }, o) {
     if (!begun && !away) begin(before)
     child.stdin.destroy()
     end.resolve()
-    o.ended({ code, ms, stopped, ...(left ? { left } : {}), ...(went || stopped ? {} : { unrun: away ? 'folder' : 'setup' }) })
+    o.ended({ code, ms, stopped, ...(left ? { left } : {}), ...(went || stopped ? {} : { unrun: away ? 'folder' : 'shell' }) })
   }
   child.once('error', () => { away = true; void done(127) })
   child.once('close', code => done(code ?? 137))

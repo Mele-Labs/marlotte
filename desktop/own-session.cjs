@@ -49,7 +49,7 @@ function runWords(i) {
   const left = i.left ? ` ${i.left === 1 ? 'One process' : i.left + ' processes'} it started couldn’t be ended and may still be running.` : ''
   // All the Engine has is that it was run: the app was ended before it could say more.
   if (!i.running && i.code === undefined) return `In ${i.folder} the owner ran:\n${i.command}\nMarlotte closed while it ran. What it printed was lost, and something it started may still be running.`
-  if (i.unrun) return `In ${i.folder} the owner pressed play on:\n${i.command}\nIt didn’t run: ${i.unrun === 'folder' ? 'the login shell couldn’t get to that folder' : 'the owner’s login files ended the shell first'}.`
+  if (i.unrun) return `In ${i.folder} the owner pressed play on:\n${i.command}\nIt didn’t run: ${i.unrun === 'folder' ? 'the login shell couldn’t get to that folder' : 'the shell ended before it started'}.${plain(i.output ?? '').trim() ? ' The shell printed:\n' + plain(i.output).trim() : ''}`
   const how = i.running ? 'It is still running. So far it printed:' : i.closed ? `Marlotte closed while it ran.${left} It had printed:` : `${i.stopped ? 'The owner stopped it.' + left : `Exit code ${i.code}.`} It ran for ${Math.max(1, Math.round(i.ms / 1000))} s and printed:`
   return `In ${i.folder} the owner ran:\n${i.command}\n${how}\n${plain(i.output ?? '').trim() || '(nothing)'}`
 }

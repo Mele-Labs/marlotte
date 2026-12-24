@@ -119,6 +119,7 @@ assert(!codeHTML('npm test', 'sh', play).includes('data-own-lines'))
 assert(codeHTML('gh run --dry-run', 'sh', play).includes('<span data-own-word>--dry-run</span>'))
 // Only what is known: nothing says it ended.
 assert(!/ended/i.test(runState({}).words) && /lost.*may still be running/.test(runState({}).words))
+assert(/^It didn’t run/.test(runState({ code: 1, unrun: 'shell' }).words) && !/login files/.test(runState({ code: 1, unrun: 'shell' }).words))
 // Words with a line break of an odd kind take no longer than others.
 for (const start of ['# ', '- ', '1. ', '- [x] ']) { const from = Date.now(); messageBody(start + ' '.repeat(100_000) + 'x\u2028', () => ''); assert(Date.now() - from < 500, start) }
 console.log('PASS commands read alike by main and the page, unseen characters shown')

@@ -90,7 +90,7 @@ export function runState(run: OwnRun): { state: 'running' | 'done' | 'failed' | 
   if (run.running) return { state: 'running', words: 'Running' }
   if (run.code === undefined) return { state: 'closed', words: 'Marlotte closed while it ran. What it printed was lost, and it may still be running' }
   if (run.closed) return { state: 'closed', words: 'Ended when Marlotte closed' }
-  if (run.unrun) return { state: 'failed', words: run.unrun === 'folder' ? 'It didn’t run: your login shell couldn’t get to this folder' : 'It didn’t run: your login files ended the shell first' }
+  if (run.unrun) return { state: 'failed', words: run.unrun === 'folder' ? 'It didn’t run: your login shell couldn’t get to this folder' : 'It didn’t run: the shell ended before it started' }
   if (run.stopped) return { state: 'stopped', words: 'Stopped after' }
   return run.code ? { state: 'failed', words: `Failed with exit code ${run.code} after` } : { state: 'done', words: 'Finished in' }
 }

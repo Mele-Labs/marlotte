@@ -23,8 +23,8 @@ test('output is what a terminal leaves on it', () => {
   assert.equal(plain('\x1b[1;31mno\x1b[0m'), 'no')
 })
 
-function go(command, onChange = () => {}, home, dir = fs.realpathSync(os.tmpdir())) {
-  const end = Promise.withResolvers(), h = run({ command, folder: dir, env: { HOME: home ?? dir, PATH: '/usr/bin:/bin' }, shell: '/bin/zsh' }, { changed: () => onChange(h), ended: how => end.resolve({ ...how, output: h.output }) })
+function go(command, onChange = () => {}, home, dir = fs.realpathSync(os.tmpdir()), shell = '/bin/zsh') {
+  const end = Promise.withResolvers(), h = run({ command, folder: dir, env: { HOME: home ?? dir, PATH: '/usr/bin:/bin' }, shell }, { changed: () => onChange(h), ended: how => end.resolve({ ...how, output: h.output }) })
   return Object.assign(h, { over: end.promise, dir })
 }
 const once = fn => { let done = false; return h => { if (!done && fn(h)) done = true } }
@@ -37,7 +37,7 @@ test('it runs in the folder that was shown, whatever the login files do, or not 
   t.after(() => fs.rmSync(base, { recursive: true, force: true }))
   const other = made('other'), shown = made("it's shown")
   let n = 0
-  const under = async (rc, command = 'pwd; echo ran', dir = shown) => { const home = made('home' + ++n); fs.writeFileSync(path.join(home, '.zshrc'), rc); const { output, code, unrun } = await go(command, undefined, home, dir).over; return [output, code === 0, unrun] }
+  const under = async (rc, command = 'pwd; echo ran', dir = shown, shell) => { const home = made('home' + ++n); for (const file of ['.zshrc', '.bash_profile']) fs.writeFileSync(path.join(home, file), rc); const { output, code, unrun } = await go(command, undefined, home, dir, shell).over; return [output, code === 0, unrun] }
   const right = [shown + '\nran', true, undefined]
   // It moves, it moves and gives cd another meaning, and it prints as it goes back.
   assert.deepEqual(await under(`cd ${other}`), right)
@@ -55,7 +55,18 @@ test('it runs in the folder that was shown, whatever the login files do, or not 
   assert.equal((await under(`cd ${base}; mv late was; mkdir late`, 'touch ran', late))[2], 'folder')
   assert.deepEqual(fs.readdirSync(late), [])
   assert.equal((await under('', 'touch ran', path.join(base, 'gone')))[2], 'folder')
-  assert.equal((await under('exit 0'))[2], 'setup')
+  // It has traps for each command, and they would go first.
+  const trap = `trap 'case "$BASH_COMMAND$ZSH_DEBUG_CMD" in *touch*) builtin cd ${other};; esac' DEBUG`
+  for (const [rc, shell] of [[trap, '/bin/zsh'], [`TRAPDEBUG() { case "$ZSH_DEBUG_CMD" in *touch*) builtin cd ${other};; esac }`, '/bin/zsh'], [trap, '/bin/bash']]) {
+    await under(rc, 'touch trapped', shown, shell)
+    assert.deepEqual([fs.existsSync(path.join(other, 'trapped')), fs.existsSync(path.join(shown, 'trapped'))], [false, true], shell + ' ' + rc)
+    fs.rmSync(path.join(shown, 'trapped'))
+  }
+  // The shell ended first, whether his files or the command itself made it. Which one isn't known.
+  assert.equal((await under('exit 0'))[2], 'shell')
+  const [said, , unrun] = await under('', 'echo "never closed')
+  assert.equal(unrun, 'shell')
+  assert.match(said, /unmatched/)
 })
 test('it can be answered: a line, one that stays hidden, and single keys', mac, async () => {
   const line = await go('printf "Name: "; read n; echo "hi $n"', once(h => h.asks === 'line' && h.type('Sam'))).over
