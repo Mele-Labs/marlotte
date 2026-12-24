@@ -463,3 +463,4 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-start-asks-nothing-1 | Blocking | Conversation menu: "What First mate may do" never opens once First mate has started | open | desktop/start-asks-nothing | [Implementation](2026-12-24-start-asks-nothing-implementation.md) |
 | UXR-20261224-start-asks-nothing-2 | Minor | Permissions sheet: one run of Engine terms | open | desktop/start-asks-nothing | [Implementation](2026-12-24-start-asks-nothing-implementation.md) |
 | UXR-20261224-start-asks-nothing-3 | Minor | Message box: the Ship's folder is still in every message box | open | desktop/start-asks-nothing | [Implementation](2026-12-24-start-asks-nothing-implementation.md) |
+| UXR-20261224-start-asks-nothing-4 | Suggestion | Permissions sheet: "release" alone doesn't say what | open | desktop/start-asks-nothing | [Second implementation](2026-12-24-start-asks-nothing-second-implementation.md) |
