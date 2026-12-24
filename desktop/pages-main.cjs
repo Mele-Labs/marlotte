@@ -6,11 +6,14 @@
 // exact change and key, so an unknown outcome is asked again and never made twice.
 const fs = require('node:fs')
 const { join } = require('node:path')
-const { randomUUID } = require('node:crypto')
+const { createHash, randomUUID } = require('node:crypto')
 const { isDeepStrictEqual } = require('node:util')
 const { readJson, writeJson, syncFolder } = require('./private-files.cjs')
 
 const FOLDER = 'page-drafts-v1'
+// Beside the drafts, which drafts his own typing or press let out: a name of the exact text, by
+// draft. A build from before these opens the drafts as ever, and text it changes has no permit.
+const PERMITS = 'page-permits-v1'
 const LARGEST = 1024 * 1024
 const fields = (obj, names) => obj && Object.getPrototypeOf(obj) === Object.prototype &&
   Object.keys(obj).length === names.length && names.every(name => Object.hasOwn(obj, name))
@@ -71,8 +74,8 @@ const final = new Set(['too_large', 'bad_input', 'not_found'])
 // `placed` hears which Page a draft became, or null when it was discarded, before its file goes.
 function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft, placed = () => {} }) {
   if (!['listPages', 'readPage', 'savePage'].every(name => typeof native[name] === 'function')) return
-  const folder = join(hostDir, FOLDER)
-  const file = id => join(folder, id + '.json')
+  const folder = join(hostDir, FOLDER), permits = join(hostDir, PERMITS)
+  const file = id => join(folder, id + '.json'), permit = id => join(permits, id + '.json')
   // Where each draft stands once its file is gone: the revision it was saved as, or nothing.
   // Text a view sent before it heard so is then not kept as a second draft.
   const settled = new Map()
@@ -83,12 +86,15 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
 
   function open() {
     check()
-    try { fs.mkdirSync(folder, { mode: 0o700 }); syncFolder(hostDir) }
-    catch (error) { if (error.code !== 'EEXIST') throw error }
-    const st = fs.lstatSync(folder)
-    if (!st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o077)) throw Error('Unsafe draft folder')
+    ours(folder)
     if (!tidied) tidy()
     tidied = true
+  }
+  function ours(dir) {
+    try { fs.mkdirSync(dir, { mode: 0o700 }); syncFolder(hostDir) }
+    catch (error) { if (error.code !== 'EEXIST') throw error }
+    const st = fs.lstatSync(dir)
+    if (!st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o077)) throw Error('Unsafe draft folder')
   }
   // A crash between writing and renaming leaves a draft's text under a name nothing reads.
   // Only names this file's own writes make are removed, once, before this run writes any.
@@ -98,9 +104,15 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
       const [id, json, mark, tmp, ...more] = entry.name.split('.')
       // A place whose draft was never written, or is gone, has no Page to go with.
       if (uuid(id) && entry.name === id + '.place.json' && !names.has(id + '.json') && !goes(id)?.page) unplace(id)
+      if (json === 'json' && !mark) untold.add(id)
       if (!entry.isFile() || !uuid(id) || json !== 'json' || !uuid(mark) || tmp !== 'tmp' || more.length) continue
       try { fs.unlinkSync(join(folder, entry.name)) } catch { /* tried again at the next start */ }
     }
+    // A permit whose draft is gone, or was never written, permits nothing.
+    try {
+      ours(permits)
+      for (const name of fs.readdirSync(permits)) if (uuid(name.split('.')[0]) && (!name.endsWith('.json') || !fs.existsSync(join(folder, name)))) fs.unlinkSync(join(permits, name))
+    } catch { /* tried again at the next start */ }
   }
   function load(id) {
     let row
@@ -130,16 +142,61 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
       if (['arranged', 'conflict', 'refused', 'unsupported'].includes(said.state)) unplace(id)
     } catch { /* asked again with the next list */ } finally { busy.delete(id + ' place') }
   }
-  const store = row => writeJson(file(row.draft.id), { ...row, ship, at: Date.now() })
+  const named = ({ id, page, base, title, parts }) => createHash('sha256')
+    .update(JSON.stringify([ship, id, page, base, title, parts.map(p => [p.key, p.id, p.text])])).digest('hex')
+  function allowed(id) {
+    try {
+      const said = readJson(permit(id))
+      return Array.isArray(said) ? said : []
+    } catch { return [] }
+  }
+  const isHis = d => allowed(d.id).includes(named(d))
+  // `his` is this text's own permit, which only the preload or a save it let out can give. The
+  // permit is written first and still names the text it follows, so whichever draft a crash leaves
+  // is known. Any other text has none, even one he left before: he may have taken words out since.
+  // Without one a draft waits for his press, so nothing else depends on it.
+  function store(row, his = false) {
+    const { id } = row.draft, had = allowed(id), now = named(row.draft)
+    try {
+      const before = had.length ? load(id) : undefined, was = before && named(before.draft)
+      const next = [...new Set([...had.filter(x => x === was), ...(his ? [now] : [])])]
+      if (!isDeepStrictEqual(next, had)) {
+        ours(permits)
+        writeJson(permit(id), next)
+      }
+    } catch { /* the draft matters more */ }
+    writeJson(file(id), { ...row, ship, at: Date.now() })
+  }
   function drop(id, standing) {
     try { fs.unlinkSync(file(id)); syncFolder(folder) }
     catch (error) { if (error.code !== 'ENOENT') throw error }
     settled.set(id, standing)
+    try { fs.unlinkSync(permit(id)) } catch { /* it names a draft that is gone */ }
   }
-  // Drafts whose notes have not heard which Page they are on. A later save, joined or not, tells them again.
+  // Drafts whose notes may not have heard which Page they are on. A later save, joined or not, tells them again.
+  // One left by an earlier run may be such a draft, and its file doesn't say.
   const untold = new Set()
   function tell(id, page) {
     try { placed(id, page); untold.delete(id); return true } catch { untold.add(id); return false }
+  }
+  // Whether a draft's file may go. While notes can't be moved to its Page, only that file says which it is.
+  const heard = ({ id, page }) => page === null || !untold.has(id) || tell(id, page)
+  const reads = ({ title, parts }, saved) => title === saved.title && parts.length === saved.paragraphs.length &&
+    parts.every((p, i) => p.id === saved.paragraphs[i].id && p.text === saved.paragraphs[i].text)
+  // Moves the notes that could not be, and lets go of a draft that was kept only for them.
+  async function catchUp() {
+    let away = false
+    for (const id of [...untold]) {
+      try {
+        const row = load(id)
+        if (!row) { untold.delete(id); continue }
+        const { page: on, base } = row.draft
+        if (on === null || busy.has(id) || !tell(id, on) || row.pending || row.conflict) continue
+        const said = away ? undefined : await page(undefined, on, base)
+        if (said?.state === 'ok') { if (reads(row.draft, said.version) && unchanged(row)) drop(id, { page: on, base }) }
+        else { away ||= said?.state !== 'refused'; if (away) untold.add(id) }
+      } catch { /* tried again */ }
+    }
   }
   // The Page a draft stands on, 'draft' while it has none, or null once it was discarded.
   // Undefined for one that this run has not seen and that has no file.
@@ -198,7 +255,7 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
         try {
           const { draft: d, at, pending, conflict } = load(id)
           const to = goes(id)?.place
-          found.push({ id, page: d.page, title: d.title, at, pending: !!pending, conflict: !!conflict, ...(to && { place: to }) })
+          found.push({ id, page: d.page, title: d.title, at, pending: !!pending, conflict: !!conflict, ...(isHis(d) && { his: true }), ...(to && { place: to }) })
         } catch { unreadable++ }
       }
     } catch { return { drafts: [], unreadable: null } }
@@ -206,6 +263,7 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
   }
 
   async function list() {
+    try { open(); await catchUp() } catch { /* said below */ }
     const local = drafts()
     if (local.unreadable !== null) for (const name of fs.readdirSync(folder)) {
       const id = name.endsWith('.place.json') && name.slice(0, -'.place.json'.length)
@@ -266,17 +324,18 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
     try {
       open()
       const row = load(id)
-      return row ? { state: 'ok', draft: row.draft, pending: !!row.pending, conflict: row.conflict } : { state: 'gone' }
+      return row ? { state: 'ok', draft: row.draft, pending: !!row.pending, conflict: row.conflict, ...(isHis(row.draft) && { his: true }) } : { state: 'gone' }
     } catch { return { state: 'failed' } }
   }
 
-  function keep(_sender, sent, from) {
+  // `his` comes from the preload, never from the page.
+  function keep(_sender, sent, from, his) {
     if (!draft(sent)) return { state: 'failed' }
     try {
       open()
       const row = from !== undefined && busy.has(sent.id) ? undefined : merged(sent, from)
       if (!row) return { state: 'stale' }
-      store(row)
+      store(row, his === true)
       return { state: 'kept' }
     } catch { return { state: 'failed' } }
   }
@@ -304,6 +363,7 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
         if (said.version.revision < row.draft.base && said.version.revision !== agreed) return { state: 'earlier', version: said.version }
         saved.version = said.version
       }
+      if (row && !heard(row.draft)) return { state: 'failed' }
       if (row && !row.draft.page) tell(id, null)
       drop(id, { page: null, base: -1 })
       unplace(id)
@@ -346,6 +406,7 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
         shownAnother(row, said.version)
         return { state: 'earlier', version: said.version }
       }
+      if (!heard(row.draft)) return { state: 'failed' }
       other(sent.title, sent.parts.map(p => p.text))
       drop(sent.id, { page: null, base: -1 })
       return { state: 'ok', version: said.version }
@@ -385,7 +446,8 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
       }
       row.pending = { key: randomUUID(), change: change(row.draft), keys: row.draft.parts.map(p => p.key) }
     }
-    store(row)
+    // The preload let this save out.
+    store(row, true)
     return { row, again }
   }
 
@@ -451,13 +513,13 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
     const ids = new Map(pending.keys.map((key, i) => [key, saved.paragraphs[i].id]))
     const { draft: d } = load(id)
     const parts = d.parts.map(p => ({ ...p, id: ids.get(p.key) ?? null }))
-    const same = d.title === saved.title && parts.length === saved.paragraphs.length &&
-      parts.every((p, i) => p.id === saved.paragraphs[i].id && p.text === saved.paragraphs[i].text)
+    const same = reads({ title: d.title, parts }, saved)
     const standing = { page: saved.page, base: saved.revision }
     // A draft that notes could not be told of keeps its file, which says what it became.
     const told = (d.page && !untold.has(id)) || tell(id, saved.page)
     if (same && told) drop(id, standing)
-    else store({ pending: null, conflict: null, draft: { ...d, ...standing, parts } })
+    // One that says no more than the Page does has nothing to save.
+    else store({ pending: null, conflict: null, draft: { ...d, ...standing, parts } }, !same && isHis(d))
     return pending.keys
   }
 

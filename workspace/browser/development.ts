@@ -15,7 +15,7 @@ import { harborScene } from '../components/life'
 import { life } from './life'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
-import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
+import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView, type CrewItem, type CrewRole } from '../components/crew-conversation'
 import { itemOf, type Talk } from '../components/discussion'
 import { evidenceView, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { quizHTML, quizName, quizOpen, railQuiz } from '../components/quiz'
@@ -3485,8 +3485,8 @@ type CrewPort = {
   structure?: StructurePort
   read(): Promise<CrewView>
   act(request: Record<string, string | number | boolean>): Promise<CrewOutcome>
-  // Keeps this press for the same words to the same recipient, sent once the role can take them.
-  hold(request: Record<string, string | number | boolean>): boolean
+  // Has main write the words down, and keeps this press for them, sent once the role can take them.
+  hold(request: Record<string, string | number | boolean>): Promise<{ ok?: boolean; refused?: string; id?: string } | false>
   release(request: Record<string, string | number | boolean>): void
   quit(): Promise<unknown>
   changed(fn: () => void): () => void
@@ -4161,8 +4161,8 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     }
     const moved = origin?.setup ? !vacantMate(view) : origin && (!r || !r.holding || view.state !== 'ready' || r.conversation !== origin.conversation ||
       r.unavailable || r.notice || !r.running || view.roles.filter(x => x.name === chosen).length !== 1)
-    const waits = r ? held.filter(h => h.key === draftKey(r.name)) : []
-    const html = moved ? '<article data-crew-page="@changed"><h1 tabindex="-1">Conversation unavailable</h1><p>Return to the Voyage to check who holds this role. No draft was transferred.</p></article>' : r ? crewPageHTML(waits.length ? { ...r, thread: [...r.thread, ...waits.map(h => ({ kind: 'you' as const, text: h.text, held: h.id }))] } : r, opened.has(r.name), new Date(), said.get(draftKey(r.name)), id => read.has(id)) : crewEmptyHTML(view)
+    const waits = r ? waiting(r) : []
+    const html = moved ? '<article data-crew-page="@changed"><h1 tabindex="-1">Conversation unavailable</h1><p>Return to the Voyage to check who holds this role. No draft was transferred.</p></article>' : r ? crewPageHTML(waits.length ? { ...r, thread: [...r.thread, ...waits] } : r, opened.has(r.name), new Date(), said.get(draftKey(r.name)), id => read.has(id)) : crewEmptyHTML(view)
     const t = document.createElement('template')
     t.innerHTML = html
     const next = t.content.firstElementChild!
@@ -4411,6 +4411,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const feedback = why === 'state' ? `Not sent. ${title} isn't ready for a message.`
       : why === 'identity' ? `Not sent. The Engine didn't confirm this session holds ${title}.`
       : why === 'recipient' ? `Not sent. Who this goes to has changed. Check the name, then send again.`
+      : why === 'unsaved' ? 'Not sent. It couldn’t be kept on this Mac. Try again.'
       : why === 'closed' ? `Not sent. ${title}'s session closed.` : 'Not sent. Try again.'
     said.set(key, newer ? 'Previous message: ' + feedback : feedback)
   }
@@ -4450,15 +4451,26 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const target = pane.contains(field) ? origin : undefined
     const request = { action: 'send', role: name, text, ...(local ? { local, generation: r!.generation! } : {}), ...(target?.conversation !== undefined ? { conversation: target.conversation } : {}) }
     if (r?.composer) {
-      if (!port!.hold(request)) return
-      held.push({ id: ++heldYet, key, name, to, text, request })
-      said.delete(key)
-      drafts.set(key, '')
-      writtenFor.delete(key)
-      field.value = ''
-      if (ask?.contains(field)) void visit(name)
-      render()
-      return paintHome()
+      if (holding.has(key)) return
+      holding.add(key)
+      return void port!.hold(request).catch(() => false as const).then(out => {
+        holding.delete(key)
+        if (!out || !out.ok || !out.id) sent(name, key, out, false)
+        else {
+          held.push({ id: out.id, key, name, to, text })
+          said.delete(key)
+          // On disk, so out of the box. What was typed meanwhile stays.
+          const now = key === draftKey(name) && field.isConnected ? field.value : drafts.get(key) ?? text
+          const left = now.startsWith(text) ? now.slice(text.length).trimStart() : now
+          drafts.set(key, left)
+          if (!left) writtenFor.delete(key)
+          for (const el of new Set([field, pageField(name)])) if (el && key === draftKey(name)) el.value = left
+          if (ask?.contains(field)) void visit(name)
+        }
+        render()
+        paintHome()
+        sendHeld()
+      })
     }
     const task = port!.act(request)
     said.delete(key)
@@ -4486,47 +4498,76 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       paintHome()
     })
   }
-  // Messages pressed while a role was busy, in the order they were sent. The first goes when the role can
-  // take it. If it no longer can, or it would reach someone else, they all go back in the box.
-  type Held = { id: number; key: string; name: string; to: string; text: string; request: Record<string, string | number | boolean>; going?: boolean }
-  let held: Held[] = [], heldYet = 0
-  function takeBack(back: Held[], why = '') {
-    if (!back.length) return
-    held = held.filter(h => !back.includes(h))
-    const { key, name, to } = back[0], field = key === draftKey(name) ? pageField(name) : undefined
-    for (const h of back) port!.release(h.request)
-    const text = [...back.map(h => h.text), drafts.get(key) ?? ''].filter(Boolean).join('\n\n')
-    drafts.set(key, text)
-    writtenFor.set(key, to)
-    edits.set(key, (edits.get(key) ?? 0) + 1)
-    if (why) said.set(key, why)
-    if (field) field.value = text
-    render()
-    paintHome()
-    if (!why) pageField(name)?.focus()
+  // Messages pressed while a role was busy, in the order they were sent. Main has written each down. The first
+  // goes when the role can take it. If it no longer can, or it would reach someone else, they stay in the
+  // conversation as not sent, as any do that an earlier window left.
+  type Held = { id: string; key: string; name: string; to: string; text: string; going?: boolean }
+  let held: Held[] = []
+  // Presses still being written down, and messages that are done with, which a view read before that still lists.
+  const holding = new Set<string>(), over = new Set<string>()
+  function waiting(r: CrewRole): CrewItem[] {
+    const mine = held.filter(h => h.name === r.name)
+    return [...(r.unsent ?? []).filter(u => !over.has(u.id) && !mine.some(h => h.id === u.id))
+      .map(u => ({ kind: 'you' as const, text: u.text, at: u.at, held: u.id, to: u.to, stuck: u.unsure ? 'unsure' as const : 'not-sent' as const })),
+    ...mine.filter(h => h.key === draftKey(r.name)).map(h => ({ kind: 'you' as const, text: h.text, held: h.id }))]
+  }
+  function letGo(all: Held[]) {
+    held = held.filter(h => !all.includes(h))
+    for (const h of all) port!.release({ role: h.name, id: h.id })
+    refresh()
+  }
+  function resend(h: Held) {
+    h.going = true
+    const failed = (out: CrewOutcome) => { sent(h.name, h.key, out, false); letGo(held.filter(x => x.key === h.key)); render() }
+    void port!.act({ action: 'resend', role: h.name, id: h.id }).then(out => {
+      if (!out || !out.ok) return failed(out)
+      over.add(h.id)
+      held = held.filter(x => x !== h)
+      render()
+    }, () => failed(false))
   }
   function sendHeld() {
     for (const name of new Set(held.map(h => h.name))) {
       const all = held.filter(h => h.name === name), [first] = all, r = role(name)
       // An Engine or a crew list that can't be read now says nothing about the role.
       if (first.going || view.state !== 'ready' || r && (holdsMessage(r) || r.composer === 'checking' || r.composer === 'stopping')) continue
-      if (!r || r.composer || crewTarget(r) !== first.to) {
-        takeBack(all.filter(h => h.key === first.key), `Not sent. ${r?.title ?? 'The role'} ${r && !r.composer ? 'is another session now' : 'stopped before reading it'}.`)
-        continue
-      }
-      first.going = true
-      const failed = (out: CrewOutcome) => { sent(name, first.key, out, false); takeBack(held.filter(h => h.key === first.key), said.get(first.key)) }
-      void port!.act(first.request).then(out => {
-        if (!out || !out.ok) return failed(out)
-        held = held.filter(h => h !== first)
-        render()
-      }, () => failed(false))
+      if (!r || r.composer || crewTarget(r) !== first.to) letGo(all.filter(h => h.key === first.key))
+      else resend(first)
     }
+  }
+  // Back in the box, before anything typed since.
+  function takeBack(name: string, id: string) {
+    const h = held.find(h => h.id === id), was = role(name)?.unsent?.find(u => u.id === id), text = h?.text ?? was?.text
+    const key = h?.key ?? draftKey(name)
+    if (text === undefined || h?.going) return
+    void port!.act({ action: 'take-back', role: name, id }).catch(() => false as const).then(out => {
+      if (!out || !out.ok) return refresh()
+      over.add(id)
+      held = held.filter(x => x !== h)
+      port!.release({ role: name, id })
+      const all = [text, drafts.get(key) ?? ''].filter(Boolean).join('\n\n'), field = key === draftKey(name) ? pageField(name) : undefined
+      drafts.set(key, all)
+      writtenFor.set(key, h?.to ?? was!.to)
+      edits.set(key, (edits.get(key) ?? 0) + 1)
+      if (field) field.value = all
+      render()
+      paintHome()
+      pageField(name)?.focus()
+    })
+  }
+  // A press of Send on one that didn't go. While the role is busy it waits again.
+  function sendAgain(name: string, id: string) {
+    const r = role(name), was = r?.unsent?.find(u => u.id === id)
+    if (!r || !was || held.some(h => h.id === id)) return
+    const h: Held = { id, key: draftKey(name), name, to: was.to, text: was.text }
+    said.delete(h.key)
+    held.push(h)
+    if (!r.composer) resend(h)
+    else void port!.hold({ action: 'resend', role: name, id }).then(out => { if (!out || !out.ok) letGo([h]) }, () => letGo([h]))
+    render()
   }
   pane.addEventListener('click', ev => {
     const target = ev.target as Element
-    const take = target.closest<HTMLElement>('[data-crew-take]')
-    if (take) return takeBack(held.filter(h => h.id === Number(take.dataset.crewTake) && !h.going))
     if (target.closest('[data-crew-return]')) return origin?.back()
     const author = target.closest<HTMLButtonElement>('button[data-review-author]')
     if (author && chosen === firstMate) {
@@ -4542,6 +4583,8 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (!b || b.disabled) return
     const { crewAction: action, crewRole: name, crewId: id, crewBehavior: behavior } = b.dataset
     if (!action || !name) return
+    if (action === 'take-back' && id) return takeBack(name, id)
+    if (action === 'resend' && id) return sendAgain(name, id)
     if (origin?.setup) {
       if (action !== 'start' || name !== firstMate || !vacantMate(view)) return
       // Starting is a separate gesture. Stay on the normal role page for
@@ -4646,7 +4689,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // Reads overlap when changes come quickly; only the latest read is shown.
   let reading = 0
   async function refresh() {
-    const mine = ++reading
+    const mine = ++reading, done = [...over]
     let next: CrewView
     try { next = await port!.read() } catch { next = { state: 'unavailable', roles: view.roles } }
     if (mine !== reading) return
@@ -4662,6 +4705,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (seated(view)) root.querySelectorAll<HTMLImageElement>('img[data-drawn]').forEach(face => { face.src = roleArt(face.dataset.drawn!)! })
     sessionActivity(root, view)
     paintRail()
+    for (const id of done) over.delete(id)
     sendHeld()
     render()
     paintHome()
