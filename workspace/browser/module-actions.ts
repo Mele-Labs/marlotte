@@ -9,7 +9,7 @@ import type { PagesPort } from '../application/page-editor'
 import type { CrewView } from '../components/crew-conversation'
 import { icon, type Icon } from '../components/module-menu'
 import type { OwnAbout } from '../components/own-session'
-import { groups, openMenu, type MenuItem } from './menu'
+import { after, groups, openMenu, type MenuItem } from './menu'
 import { asking, thingMenus } from './thing-menus'
 
 // Text that can be written in has the Mac's own menu.
@@ -115,10 +115,10 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     return [
       ...(notes ? [
         ...(mine.length ? [{ icon: 'note' as const, name: mine.length > 1 ? `Show ${mine.length} notes` : 'Show note', run: () => notes.show(thing) }] : []),
-        { icon: 'plus' as const, name: mine.length ? 'Add another note' : 'Add a note', run: () => notes.add(hit, from) },
+        { icon: 'plus' as const, name: mine.length ? 'Add another note' : 'Add a note', stays: true, run: () => notes.add(hit, from) },
       ] : []),
-      ...(below ? [{ icon: 'layers' as const, name: 'Below Deck', keys: '⌥⌘I', run: () => below.open(thing, from) }] : []),
-      ...(report && notes ? [{ icon: 'flag' as const, name: 'Report an issue', keys: '⇧⌘R', run: () => void report.open(notes.aim(hit).place, from) }] : []),
+      ...(below ? [{ icon: 'layers' as const, name: 'Below Deck', keys: '⌥⌘I', run: () => below.open(thing, from?.checkVisibility() ? from : back()) }] : []),
+      ...(report && notes ? [{ icon: 'flag' as const, name: 'Report an issue', keys: '⇧⌘R', stays: true, run: () => void report.open(notes.aim(hit).place, from) }] : []),
     ]
   }
   function show(hit: Element, at?: { x: number; y: number }) {
@@ -129,7 +129,9 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     const items = groups(...does(thing), port.adds?.(hit, thing) ?? [], on(hit, thing, from),
       !['screen', 'part'].includes(thing.kind) ? [] : (report && notes ? [{ icon: 'note', name: 'Leave several notes', run: () => notes.mode.start() },
         { icon: 'review', name: 'Notes and reports', ...(notes.count() ? { end: String(notes.count()) } : {}), run: () => void feedback(from) }] : []) as MenuItem[])
-    if (items.length) openMenu(root, 'Actions for ' + thing.name, items, at ?? { x: spot.left, y: spot.bottom, top: spot.top }, { head: thing.kind === 'screen' ? '' : thing.message ? 'Message' : thing.name, keys: !at, back: true, from })
+    // Search closes before anything that would happen behind it.
+    const search = hit.closest('[data-palette]')
+    if (items.length) openMenu(root, 'Actions for ' + thing.name, search ? after(() => search.dispatchEvent(new Event('leave')), items) : items, at ?? { x: spot.left, y: spot.bottom, top: spot.top }, { head: thing.kind === 'screen' ? '' : thing.message ? 'Message' : thing.name, keys: !at, back: true, from })
   }
   root.addEventListener('contextmenu', e => {
     if (!(e.target instanceof Element) || e.defaultPrevented || e.target.closest(outside)) return
