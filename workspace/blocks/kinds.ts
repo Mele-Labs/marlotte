@@ -23,10 +23,10 @@ export const usual: Arrangement = [[
 export type Place = {
   kinds: readonly Kind[]
   usual: Arrangement
-  words: { reset: string; wasReset: string; everywhere?: string; stays: string; unsaved: string }
+  words: { customize: string; reset: string; wasReset: string; everywhere?: string; stays: string; unsaved: string }
   // What stands over the foot of the page.
   cover?: string
   // How the page stood when a block he hid was hidden.
   was?(id: string, kind: string): Arrangement | undefined
 }
-export const overview: Place = { kinds, usual, words: { reset: 'Return to the default', wasReset: 'Back to the default', everywhere: 'Make this the Ship’s default', stays: 'Always stays on the page', unsaved: 'This arrangement isn’t saved. The Engine isn’t answering.' } }
+export const overview: Place = { kinds, usual, words: { customize: 'Customize this Voyage', reset: 'Return to the default', wasReset: 'Back to the default', everywhere: 'Make this the Ship’s default', stays: 'Always stays on the page', unsaved: 'This arrangement isn’t saved. The Engine isn’t answering.' } }

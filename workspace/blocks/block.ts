@@ -25,6 +25,14 @@ export type Kind = {
   stays?: true
   // Said in a block he added himself while it has nothing to show. The design's own take no room then.
   empty?: string
+  // Its share of a row beside others.
+  share?: number
+  // It is always as tall as what it holds, so nothing in it is out of sight.
+  whole?: true
+  // The id of its heading, when what it says there changes.
+  headed?: string
+  // The rows of a list. A height ends at a whole one, and says how many more there are.
+  rows?: string
   // Whether there is anything for it to show. Without this there always is.
   can?(host: Host): boolean
   // Option-drag makes a second live view of the same thing, placed and sized on its own. A kind that

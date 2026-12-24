@@ -13,6 +13,7 @@
   --board-fade: 48px;
   --board-in: 12px;
   --board-add: 148px;
+  --board-boat: 300px;
   --board-cover: 0px;
   --board-foot: 0px;
 }
@@ -30,7 +31,9 @@
 .development [data-board-block] { position: relative; min-width: 0; }
 .development [data-board-body] { overflow: visible; }
 /* What scrolls keeps the room at its sides that a row's own background stands in. */
-.development [data-board-body][style*=height] { overflow: auto; overscroll-behavior: contain; margin-inline: calc(-1 * var(--talk-space-12)); padding-inline: var(--talk-space-12); }
+.development [data-board-body][style*=height] { overflow: auto; margin-inline: calc(-1 * var(--talk-space-12)); padding-inline: var(--talk-space-12); }
+/* A conversation keeps the wheel to itself. Past the end of anything else, the page goes on. */
+.development [data-board-block][data-kind=conversation] > [data-board-body][style*=height] { overscroll-behavior: contain; }
 /* More past an edge: what is there fades into it. */
 .development [data-board-body]:is([data-above], [data-below]) { --above: 0; --below: 0; mask-image: linear-gradient(transparent, black calc(var(--above) * var(--board-fade)), black calc(100% - var(--below) * var(--board-fade)), transparent); }
 .development [data-board-body][data-above] { --above: 1; }
@@ -85,11 +88,11 @@
 .development [data-board-split]::after { position: sticky; display: block; top: 50%; width: var(--talk-space-4); height: var(--board-pill); margin-inline: auto; }
 /* The bar can be taken hold of from a little above and below it too. */
 .development [data-board-edge]::before { content: ''; position: absolute; inset-block: calc(-1 * var(--talk-space-4)); inset-inline: calc(50% - var(--board-edge) / 2 - var(--talk-space-6)); }
-/* They show with the block they size, so he sees that it can be, and darken under the pointer. */
-.development [data-board-block]:is(:hover, :has(> [data-board-handle]:focus-visible)) > [data-board-edge]::after,
-.development [data-board-column]:is(:hover, :has(> * > [data-board-handle]:focus-visible)) > [data-board-split]::after,
-.development [data-board-column]:has(+ [data-board-column]:is(:hover, :has(> * > [data-board-handle]:focus-visible))) > [data-board-split]::after,
-.development :is([data-board-edge], [data-board-split]):is(:hover, [data-on])::after { opacity: 1; }
+/* They show with the pointer near them, or with the handle of the block they size, and darken under the pointer. */
+.development [data-board-block]:has(> [data-board-handle]:is(:hover, :focus-visible)) > [data-board-edge]::after,
+.development [data-board-column]:has(> * > [data-board-handle]:is(:hover, :focus-visible)) > [data-board-split]::after,
+.development [data-board-column]:has(+ [data-board-column] > * > [data-board-handle]:is(:hover, :focus-visible)) > [data-board-split]::after,
+.development :is([data-board-edge], [data-board-split]):is(:hover, [data-near], [data-on])::after { opacity: 1; }
 .development :is([data-board-edge], [data-board-split]):hover::after { background: var(--ink-2); }
 .development :is([data-board-edge], [data-board-split])[data-on]::after { background: var(--primary); }
 .development [data-board]:is([data-holding=pointer], [data-pulling]) { user-select: none; }
@@ -143,6 +146,14 @@
 /* A block with only something to say stands as far from the one above as any heading does. */
 .development [data-board-inner] > [role=status]:first-child { margin: var(--talk-space-24) 0 0; color: var(--ink-2); }
 
+/* A list ends at a whole row, and says how many more there are. */
+.development [data-board-body][data-rows][style*=height] { overflow: hidden; mask-image: none; }
+.development [data-board-body] [data-past] { visibility: hidden; }
+.development [data-board-more] { min-height: var(--home-open); margin: var(--talk-space-6) 0 0 calc(-1 * var(--talk-space-8)); padding: 0 var(--talk-space-8); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); font: inherit; cursor: pointer; }
+.development [data-board-more]:hover { background: var(--selection); color: var(--ink); }
+.development [data-board-more]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
+@media (max-width: 47.99em) { .development [data-board-more] { min-height: var(--desk-target); } }
+
 /* A block that comes into view stops clear of what stands over the foot of the page. */
 .development [data-board-block] { scroll-margin-block: var(--talk-space-24) calc(var(--board-cover) + var(--talk-space-24)); }
 
@@ -157,6 +168,8 @@
   .development [data-home-brief] [data-board-block] > [data-board-handle] { top: var(--talk-space-14); width: var(--desk-target); height: var(--desk-target); inset-inline-end: calc(-1 * var(--talk-space-14)); }
   .development [data-home-brief] :is([data-home-head], section > h2, [data-ship-focus]) { padding-inline-end: calc(var(--desk-target) - var(--talk-space-4)); }
 }
+/* Beside another block, a boat is no larger than where Missions has the row to itself. */
+@media (min-width: 48em) { .development [data-home-brief] [data-board-column]:not(:only-child) [data-home-work] li { max-width: var(--board-boat); } }
 /* This heading's line is taller, for the button on it. */
 .development [data-home-brief] [data-home-head] { margin-top: calc(-1 * var(--talk-space-4)); }
 /* Without a pointer to show them, the handles are always there. */

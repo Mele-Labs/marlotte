@@ -18,7 +18,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
   reports?: ReportsPort
   deck?: DeckPort
   // The page of blocks that is on screen, and the one under the pointer.
-  blocks?: (hit: Element) => { name?: string; add(at?: { x: number; y: number }): void; change?(at?: { x: number; y: number }): void } | undefined
+  blocks?: (hit: Element) => { customize: string; name?: string; add(at?: { x: number; y: number }): void; change?(at?: { x: number; y: number }): void } | undefined
   crew?: () => CrewView | undefined
   page?: PagesPort['read']
   pages?: () => Promise<Map<string, string> | undefined>
@@ -60,6 +60,8 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     return (under && pointer ? sceneAt(under, pointer.x, pointer.y) : undefined) ?? (held && root.contains(held) && !held.closest('dialog,[popover],[data-deck]') ? held : root)
   }
   const back = () => document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : undefined
+  // The page of blocks on screen.
+  const arranged = () => { const on = [...root.querySelector('main')?.children ?? []].find(x => x.checkVisibility() && port.blocks!(x)); return on && port.blocks!(on) }
   // For the Mac's menus, the keyboard and the command palette alike.
   const commands: Command[] = [
     ...(report && notes ? [
@@ -68,7 +70,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
       { id: 'feedback', title: 'Notes and reports', icon: 'review' as const, also: 'annotations comments issues bugs feedback list crew replies', run: () => void feedback(back()) },
     ] : []),
     ...(below ? [{ id: 'deck', title: 'Below Deck', icon: 'layers' as const, keys: '⌥⌘I', also: 'inspect records raw session tool calls logs engine health debug', run: () => below.toggle(thingAt(pointed(), root, read(), currentStep()), back()) }] : []),
-    ...(port.blocks ? [{ id: 'customize', title: 'Add a block', icon: 'plus' as const, also: 'customize hide show move order size layout section', run: () => { const main = root.querySelector('main'), on = main && [...main.children].find(x => x.checkVisibility() && port.blocks!(x)); if (on) port.blocks!(on)!.add() } }] : []),
+    ...(port.blocks ? [{ id: 'customize', get title() { return arranged()?.customize ?? 'Customize Home' }, icon: 'grip' as const, also: 'add a block hide show move order size layout section arrange', run: () => arranged()?.add() }] : []),
   ]
 
   function show(hit: Element, at?: { x: number; y: number }) {

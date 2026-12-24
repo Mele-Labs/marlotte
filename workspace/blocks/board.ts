@@ -26,7 +26,11 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   const kindOf = (name: string) => kinds.find(k => k.kind === name)
   const least = (name: string) => kindOf(name)?.width ?? 3
   const shortest = (name: string) => kindOf(name)?.height.least ?? 80
-  const nameOf = (name: string) => kindOf(name)?.name ?? 'Block'
+  const share = (name: string) => kindOf(name)?.share ?? 1
+  // The words of a heading, without a count beside them.
+  const heading = (el?: Element | null) => [...el?.querySelector('h2')?.childNodes ?? []].filter(x => x.nodeType === Node.TEXT_NODE).map(x => x.textContent).join('').trim()
+  // A block headed by what it holds goes by that, here or not.
+  const nameOf = (name: string) => { const kind = kindOf(name); return kind?.headed && heading(document.getElementById(kind.headed)?.parentElement ?? named(parts, kind.headed)) || kind?.name || 'Block' }
   const grid = make('div', 'board'), line = make('div', 'boardLine'), said = make('p', 'boardSaid'), note = make('p', 'boardNote'), tools = make('div', 'boardTools')
   const plus = make('button', 'boardAdd', icon('plus') + '<span>Add a block</span>')
   grid.dataset.columns = ''
@@ -65,6 +69,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       if (kind?.empty && !inner.offsetHeight && !find(usual, id)) inner.append(none ?? make('div', 'boardEmpty', `<h2>${kind.name}</h2><p>${kind.empty}</p>`))
       el.toggleAttribute('data-unseen', !inner.offsetHeight)
       cut(body)
+      whole(id)
     }
     // Until there are two things on the page, there is nothing to arrange. A picture that says there is nothing yet isn't one.
     grid.toggleAttribute('data-lone', !core.own() && [...items].filter(([id, { inner }]) => !unseen(id) && !inner.querySelector('[data-empty-place]')).length < 2)
@@ -74,6 +79,45 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     const sized = !!(body.style.height || body.style.maxHeight)
     body.toggleAttribute('data-above', sized && body.scrollTop > 1)
     body.toggleAttribute('data-below', sized && body.scrollHeight - body.scrollTop - body.clientHeight > 1)
+  }
+  // Where each row of a list ends, from the top of its block. Cards side by side are one row.
+  const ends = ({ inner }: Item, rows: string) => {
+    const top = inner.getBoundingClientRect().top
+    return [...new Set([...inner.querySelectorAll(rows)].filter(x => x.getClientRects().length).map(x => Math.ceil(x.getBoundingClientRect().bottom - top)))].sort((a, b) => a - b)
+  }
+  // A list ends at the last whole row that fits, or its first, and says how many more there are. What is past that can't
+  // be reached by the keyboard either. Gives the height it was given back, or 0 once all of it fits.
+  function whole(id: string, height = find(core.now(), id)?.height ?? 0): number {
+    const it = items.get(id)!, rows = kindOf(it.el.dataset.kind!)?.rows
+    if (!rows) return height
+    const at = ends(it, rows), end = at.filter(y => y <= height + 1).at(-1) ?? at[0], more = it.el.querySelector<HTMLButtonElement>(':scope > [data-board-more]')
+    const past = !height || !at.length || end === at.at(-1) ? 0 : end, top = it.inner.getBoundingClientRect().top
+    it.body.style.maxHeight = ''
+    it.body.style.height = past ? past + 'px' : ''
+    it.body.toggleAttribute('data-rows', !!past)
+    let left = 0
+    for (const x of it.inner.querySelectorAll<HTMLElement>(`${rows}, h3, p`)) {
+      const out = !!past && x.getClientRects().length > 0 && x.getBoundingClientRect().top - top >= past - 1
+      x.toggleAttribute('data-past', out)
+      if (out && x.matches(rows)) left++
+    }
+    if (!left) more?.remove()
+    else {
+      const button = more ?? make('button', 'boardMore')
+      button.textContent = `${left} more`
+      button.setAttribute('aria-label', `${left} more in ${called(id)}`)
+      if (!more) {
+        button.type = 'button'
+        button.onclick = () => { change(tall(core.now(), id, 0), `All of ${called(id)} shows`, { undo: `All of “${called(id)}” shows` }); it.handle.focus({ preventScroll: true }) }
+        it.body.after(button)
+      }
+    }
+    return past
+  }
+  // One row more or fewer, or nothing when there isn't one. 0 is all of it.
+  function row(id: string, by: 1 | -1): number | undefined {
+    const it = items.get(id)!, at = ends(it, kindOf(it.el.dataset.kind!)!.rows!), now = it.body.hasAttribute('data-rows') ? at.indexOf(it.body.offsetHeight) : at.length - 1, to = now + by
+    return to < 0 || to >= at.length ? undefined : to === at.length - 1 ? 0 : at[to]
   }
   // What stands over the foot of the page, such as Home's message box. A block comes into view above it, and so does what
   // was just done.
@@ -93,7 +137,20 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   // writing in, else the block under the pointer, else the one in the middle of the window.
   let spare = 0, opened = 0, pointer: { x: number; y: number } | undefined
   grid.addEventListener('pointermove', ev => { pointer = ev.pointerType === 'mouse' ? { x: ev.clientX, y: ev.clientY } : undefined })
-  grid.addEventListener('pointerleave', () => { pointer = undefined })
+  grid.addEventListener('pointerleave', () => { pointer = undefined; near() })
+  // An edge shows when the pointer is close enough to be after it.
+  const NEAR = 40
+  function near(ev?: PointerEvent) {
+    const at = (what: string) => ev && (ev.target as Element).closest<HTMLElement>(what), el = at('[data-board-block]'), column = at('[data-board-column]'), on = new Set<Element | null | undefined>()
+    if (ev && el && el.getBoundingClientRect().bottom - ev.clientY < NEAR) on.add(el.querySelector(':scope > [data-board-edge]'))
+    if (ev && column) {
+      const box = column.getBoundingClientRect(), side = box.right - ev.clientX < NEAR ? column : ev.clientX - box.left < NEAR ? column.previousElementSibling : null
+      on.add(side?.querySelector(':scope > [data-board-split]'))
+    }
+    for (const x of grid.querySelectorAll('[data-near]')) if (!on.has(x)) x.removeAttribute('data-near')
+    for (const x of on) x?.setAttribute('data-near', '')
+  }
+  grid.addEventListener('pointermove', ev => { if (ev.pointerType === 'mouse') near(ev) })
   const room = (to: number) => { spare = Math.max(0, to); grid.style.paddingBottom = spare ? spare + 'px' : '' }
   const reading = () => {
     const field = document.activeElement, box = scroller.getBoundingClientRect(), at = field?.getBoundingClientRect()
@@ -129,7 +186,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     if (spare) room(spare - Math.max(0, scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop))
   }, { passive: true })
   // What he calls it: a Page's block by its Page, any other by its kind.
-  const called = (id: string) => { const kind = kindOf(find(core.now(), id)!.kind); return (!kind?.once && items.get(id)?.inner.querySelector('h2')?.textContent) || kind?.name || 'Block' }
+  const called = (id: string) => { const kind = kindOf(find(core.now(), id)!.kind); return (!kind?.once && items.get(id)?.inner.querySelector('h2')?.textContent) || nameOf(find(core.now(), id)!.kind) }
   const unseen = (id: string) => !!items.get(id)?.el.hasAttribute('data-unseen')
 
   function item(id: string): Item {
@@ -147,7 +204,8 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     body.append(inner)
     if (kind?.fills) growing.observe(body)
     body.onscroll = () => cut(body)
-    el.append(handle, body, edge)
+    el.append(handle, body)
+    if (!kind?.whole) el.append(edge)
     handle.onpointerdown = ev => { if (ev.button === 0 && can()) lift(id, ev) }
     handle.onclick = ev => { if (!ev.detail) more(id) }
     handle.onkeydown = ev => keys(id, ev)
@@ -155,7 +213,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     handle.onfocus = () => { last = id }
     handle.onblur = () => { if (held?.by === 'keys') held.cancel() }
     edge.onpointerdown = ev => { if (ev.button === 0 && can()) stretch(id, edge, ev) }
-    edge.ondblclick = () => change(tall(core.now(), id, 0), `${nameOf(block.kind)} fits its contents`)
+    edge.ondblclick = () => change(tall(core.now(), id, 0), `${nameOf(block.kind)} fits its contents`, resized(id))
     const made = fill({ el, body, inner, handle }, block)
     items.set(id, made)
     return made
@@ -207,6 +265,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
           const known = items.has(b.id), it = item(b.id)
           settleIn(el, it.el, el.querySelectorAll(':scope > [data-board-block]')[i] === it.el ? it.el.nextElementSibling : el.querySelectorAll(':scope > [data-board-block]')[i] ?? el.querySelector(':scope > [data-board-split]'))
           // A height from the Ship's default was set for another Voyage, so here it is only the most the block takes.
+          if (kindOf(b.kind)?.whole) b = { ...b, height: 0 }
           const most = b.most || !core.own() && !kindOf(b.kind)?.fills
           it.body.style.height = b.height && !most ? b.height + 'px' : ''
           it.body.style.maxHeight = b.height && most ? b.height + 'px' : ''
@@ -320,7 +379,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
           if (!spot) {
             say(refused ? `${name}. ${refused}` : 'Cancelled')
           }
-          else change(one ? reorder(put(core.now(), block, below(core.now(), id), least), all(put(rest, block, spot, least)).map(b => b.id)) : put(core.now(), block, spot, least),
+          else change(one ? reorder(put(core.now(), block, below(core.now(), id), least, share), all(put(rest, block, spot, least, share)).map(b => b.id)) : put(core.now(), block, spot, least, share),
             `${name} copied. ${describe(spot, rest)}`, { undo: `Copied “${name}”`, from: from && { id: block.id, rect: from } })
           letGo()
           const now = items.get(block.id) ?? it
@@ -328,7 +387,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
           if (by === 'keys' && spot) now.el.scrollIntoView({ block: 'nearest' })
           return
         }
-        const next = !spot || JSON.stringify(spot) === JSON.stringify(home(list, id)) ? core.now() : one ? reorder(core.now(), all(put(rest, block, spot, least)).map(b => b.id)) : move(core.now(), id, spot, least)
+        const next = !spot || JSON.stringify(spot) === JSON.stringify(home(list, id)) ? core.now() : one ? reorder(core.now(), all(put(rest, block, spot, least, share)).map(b => b.id)) : move(core.now(), id, spot, least, share)
         if (same(next, core.now())) {
           slide(() => {}, from && { id, rect: from })
           say(spot ? `${name} stays where it was` : 'Cancelled')
@@ -401,6 +460,12 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     if (!ev.altKey || ev.metaKey || ev.ctrlKey || !arrow) return
     done()
     if (arrow === 'up' || arrow === 'down') {
+      if (kindOf(block.kind)?.whole) return say(`${name} is as tall as what it holds`)
+      if (kindOf(block.kind)?.rows) {
+        const to = row(id, arrow === 'up' ? -1 : 1)
+        if (to === undefined) return say(arrow === 'up' ? 'One row is the least' : 'All of it shows')
+        return change(tall(core.now(), id, to), !to ? 'All of it shows' : arrow === 'up' ? 'One row fewer' : 'One row more', { run: 'height ' + id })
+      }
       const kind = kindOf(block.kind), now = Math.round(items.get(id)!.body.offsetHeight / 4) * 4
       const height = Math.max(shortest(block.kind), now + (arrow === 'up' ? -1 : 1) * (ev.shiftKey ? 40 : 4))
       return change(tall(core.now(), id, height), `Height ${height}`, { run: 'height ' + id })
@@ -413,9 +478,9 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     const now = core.now(), { row, column } = where(now, id), w = widths(now[row]), trades = column > 0 && column === w.length - 1 && w.reduce((a, b) => a + b, 0) > TWELFTHS - .01
     return trades ? widen(now, row, column - 1, w[column - 1] - by, least) : widen(now, row, column, w[column] + by, least)
   }
-  function wider(id: string, by: number) {
+  function wider(id: string, by: number, chosen = false) {
     const width = () => { const { row, column } = where(core.now(), id); return widths(core.now()[row])[column] }, was = width()
-    change(sized(id, by), 'Width changed', { run: 'width ' + id })
+    change(sized(id, by), 'Width changed', chosen ? resized(id) : { run: 'width ' + id })
     if (width() !== was) return say(`Width ${width()} of ${TWELFTHS}`)
     // A narrower one is held by its own blocks, and a wider one by those it would take from.
     const { row, column } = where(core.now(), id)
@@ -435,6 +500,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   }
 
   // ---- Sizing ----
+  const resized = (id: string) => ({ undo: `Sized “${called(id)}”` })
   // One pointer drag on an edge: `to` each frame, then `end` once, or `undone` on Escape.
   function pull(edge: HTMLElement, down: PointerEvent, to: (dx: number, dy: number) => void, end: () => void, undone: () => void) {
     down.preventDefault()
@@ -465,8 +531,10 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   function stretch(id: string, edge: HTMLElement, down: PointerEvent) {
     const it = items.get(id)!, block = find(core.now(), id)!, from = it.body.offsetHeight, floor = shortest(block.kind)
     let height = block.height
+    if (kindOf(block.kind)?.rows) return pull(edge, down, (_, dy) => { height = whole(id, Math.max(1, from + dy)) },
+      () => change(tall(core.now(), id, height), height ? `${called(id)}, height set` : `All of ${called(id)} shows`, resized(id)), () => void place())
     pull(edge, down, (_, dy) => { it.body.style.maxHeight = ''; it.body.style.height = (height = Math.max(floor, Math.round((from + dy) / 4) * 4)) + 'px'; cut(it.body) },
-      () => change(tall(core.now(), id, height), `${nameOf(block.kind)}, height ${height}`), () => void place())
+      () => change(tall(core.now(), id, height), `${nameOf(block.kind)}, height ${height}`, resized(id)), () => void place())
   }
   function stretchColumn(split: HTMLElement, down: PointerEvent) {
     const el = split.parentElement!, rowEl = el.parentElement!, r = [...grid.querySelectorAll(':scope > [data-board-row]')].indexOf(rowEl), n = [...rowEl.children].indexOf(el)
@@ -486,7 +554,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       const was = cols.map(c => c.offsetWidth), before = widths(row), to = Math.round(w)
       // The nearest twelfth, even when that is the width the row already counts as having.
       const sized = widen(row.some(c => !c.width) ? core.now().map((x, i) => i !== r ? x : x.map((c, k) => ({ ...c, width: before[k] }))) : core.now(), r, n, to, least)
-      change(sized, `Width ${to} of ${TWELFTHS}`)
+      change(sized, `Width ${to} of ${TWELFTHS}`, resized(row[n].blocks.find(b => !unseen(b.id))?.id ?? row[n].blocks[0].id))
       stuck(over)
       if (!calm()) cols.forEach((c, i) => c.offsetWidth !== was[i] && (i === n || c === next) && c.animate([{ flexBasis: was[i] + 'px' }, { flexBasis: c.offsetWidth + 'px' }], speed()))
     }, () => { if (over) toast.hide(); place() })
@@ -496,7 +564,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   const stays = (b: Placed) => !!kindOf(b.kind)?.stays && all(core.now()).filter(x => x.kind === b.kind).length < 2
   function drop(id: string) {
     const block = find(core.now(), id)!, kind = kindOf(block.kind), name = called(id)
-    if (stays(block)) { const words = `${name} always stays on the page`; say(words); return toast.show(words, []) }
+    if (stays(block)) { const why = `${name} ${words.stays[0].toLowerCase()}${words.stays.slice(1)}`; say(why); return toast.show(why, []) }
     const order = all(stacked(core.now())).filter(b => !unseen(b.id)), next = order[order.findIndex(b => b.id === id) + 1] ?? order.at(-2)
     change(remove(core.now(), id), kind?.once ? `${name} hidden` : `${name} removed`, { undo: kind?.once ? `Hid “${name}”` : `Removed “${name}”` })
     if (next) items.get(next.id)?.handle.focus({ preventScroll: true })
@@ -511,7 +579,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     const was = after || at !== undefined ? undefined : stood?.(slug, kind.kind), own = was && find(was, kind.kind)
     const id = stood && find(usual, kind.kind) && !find(base, kind.kind) ? kind.kind : newId(core.now()), beside = after ?? looking?.id, under = beside && find(base, beside) ? beside : undefined
     let next: Arrangement
-    if (own) next = restore(base, was, own.id, least)
+    if (own) next = restore(base, was, own.id, least, share)
     else {
       // In a narrow window he is looking at an order, not at the wide page's columns, so there it only goes where there is room.
       const by = narrow.matches && !after ? undefined : under
@@ -520,14 +588,15 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       // Alone in its row, the one beside it gives the new one a row too. A row with no room for it does as well.
       const alone = !!by && !!looking && want.in === 'column' && base[want.row].length === 1 && base[want.row][0].blocks.length === 1
       const spot: Spot = want.in === 'column' && (alone || !roomIn(base[want.row], want.column, kind.kind, least)) ? { in: 'row', row: want.row + (looking?.before ? 0 : 1) } : want
-      next = put(base, { id, kind: kind.kind, shows, height: kind.height.first, place: 0, ...(kind.fills && { most: true as const }) }, spot, least)
+      next = put(base, { id, kind: kind.kind, shows, height: kind.height.first, place: 0, ...(kind.fills && { most: true as const }) }, spot, least, share)
     }
     if (narrow.matches && !own) {
       const order = all(stacked(next)).map(b => b.id).filter(x => x !== id)
       order.splice(under ? order.indexOf(under) + (looking?.before ? 0 : 1) : order.length, 0, id)
       next = reorder(next, order)
     }
-    change(next, `${kind.name} added`, { undo: `Added “${kind.name}”` })
+    const title = kind.once ? nameOf(kind.kind) : lent.pages?.rows().find(r => r.page === shows.page)?.title?.trim() || kind.name
+    change(next, `${title} added`, { undo: `Added “${title}”` })
     const it = items.get(id)
     if (!it) return plus.focus({ preventScroll: true })
     into(it.el)
@@ -570,7 +639,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   function adding(button: HTMLElement, after?: string, at?: { x: number; y: number }) {
     const have = new Set(all(core.now()).filter(b => !unseen(b.id) || !kindOf(b.kind)?.empty).map(b => b.kind)), full = all(core.now()).length >= MOST
     const more = kinds.filter(k => !(k.once && have.has(k.kind)) && (!k.choose || lent.pages) && (!k.can || k.can(host)))
-    menu(button, 'Add a block', [...more.map(k => [k.name, () => void add(k, after, at?.y), full, icon(k.icon)] as Row),
+    menu(button, 'Add a block', [...more.map(k => [nameOf(k.kind), () => void add(k, after, at?.y), full, icon(k.icon)] as Row),
       ...(after ? [] : [
         [words.reset, () => change(core.start(), words.wasReset, { undo: words.wasReset, returns: true }), core.shipNewer() || !core.own(), icon('reset')],
         ...(!words.everywhere ? [] : [
@@ -578,6 +647,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
           ...(same(core.start(), usual) ? [] : [['Use Marlotte’s arrangement', () => change(usual, 'Marlotte’s arrangement', { undo: 'Back to Marlotte’s arrangement' }), same(core.now(), usual), icon('reset')]]),
           [words.everywhere, () => makeDefault(), core.shipNewer() || same(core.now(), core.start()), icon('check')],
         ]),
+        [narrow.matches || matchMedia('(hover: none)').matches ? 'Use the dots on a block to move, size or hide it.' : 'Point at a block to move, size or hide it.', () => {}, true, BLANK],
       ] as Row[])], after, at)
   }
   plus.onclick = () => adding(plus)
@@ -588,7 +658,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     menu(it.handle, name, [
       ...(kind?.rechoose && lent.pages ? [[kind.rechoose, () => void choose(id), false, icon('page')] as Row] : []),
       ['Move', () => moving(id, at), false, icon('grip')],
-      ['Size', () => sizing(id, at), false, icon('resize')],
+      ...(kind?.whole && narrow.matches ? [] : [['Size', () => sizing(id, at), false, icon('resize')] as Row]),
       ['Add below', () => adding(it.handle, id, at), false, icon('plus')],
       stays(block) ? [words.stays, () => {}, true, BLANK] : [kind?.once ? 'Hide' : 'Remove', () => drop(id), false, icon('close')],
     ], id, at)
@@ -597,7 +667,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   function moving(id: string, at?: { x: number; y: number }) {
     const it = items.get(id)!, block = find(core.now(), id)!, one = narrow.matches, list = one ? stacked(core.now()) : core.now(), rest = remove(list, id), from = home(list, id)
     menu(it.handle, 'Move ' + called(id), (['up', 'down', ...(one ? [] : ['left', 'right'])] as ('up' | 'down' | 'left' | 'right')[]).map(key => {
-      const to = nudge(rest, block.kind, from, key), next = one ? reorder(core.now(), all(put(rest, block, to, least)).map(b => b.id)) : move(core.now(), id, to, least)
+      const to = nudge(rest, block.kind, from, key), next = one ? reorder(core.now(), all(put(rest, block, to, least, share)).map(b => b.id)) : move(core.now(), id, to, least, share)
       return [key[0].toUpperCase() + key.slice(1), () => {
         change(next, `${called(id)} moved. ${describe(to, rest)}`, { undo: `Moved “${called(id)}”` })
         it.handle.focus({ preventScroll: true })
@@ -618,11 +688,15 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   }
   function sizing(id: string, at?: { x: number; y: number }) {
     const it = items.get(id)!, block = find(core.now(), id)!, name = called(id), back = () => it.handle.focus({ preventScroll: true })
-    const height = (to: number, words: string) => { change(tall(core.now(), id, to), words); back() }
+    const height = (to: number, words: string) => { change(tall(core.now(), id, to), words, resized(id)); back() }
+    const rows = (): Row[] => [
+      ...([['Fewer rows', -1], ['More rows', 1]] as const).map(([label, by]) => { const to = row(id, by); return [label, () => height(to!, label), to === undefined, BLANK] as Row }),
+      ['All rows', () => height(0, `All of ${name} shows`), !it.body.hasAttribute('data-rows'), it.body.hasAttribute('data-rows') ? BLANK : icon('check')],
+    ]
     menu(it.handle, 'Size of ' + name, [
-      ...(narrow.matches ? [] : ([['Narrower', -1], ['Wider', 1]] as const).map(([label, by]) => [label, () => { wider(id, by); back() }, same(sized(id, by), core.now()), BLANK] as Row)),
-      ['Fit its contents', () => height(0, `${name} fits its contents`), !block.height, block.height ? BLANK : icon('check')],
-      ...HEIGHTS.map(([label, points]) => [label, () => height(points, `${name}, ${label}`), points < shortest(block.kind) || block.height === points && !block.most, block.height === points ? icon('check') : BLANK] as Row),
+      ...(narrow.matches ? [] : ([['Narrower', -1], ['Wider', 1]] as const).map(([label, by]) => [label, () => { wider(id, by, true); back() }, same(sized(id, by), core.now()), BLANK] as Row)),
+      ...kindOf(block.kind)?.whole ? [] : kindOf(block.kind)?.rows ? rows() : [['Fit its contents', () => height(0, `${name} fits its contents`), !block.height, block.height ? BLANK : icon('check')] as Row,
+      ...HEIGHTS.map(([label, points]) => [label, () => height(points, `${name}, ${label}`), points < shortest(block.kind) || block.height === points && !block.most, block.height === points ? icon('check') : BLANK] as Row)],
     ], id, at)
   }
 
@@ -730,7 +804,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     at(hit: Element) {
       if (!can() || 'lone' in grid.dataset || !pane.contains(hit) || !grid.getClientRects().length) return
       const id = hit.closest<HTMLElement>('[data-board-block]')?.dataset.boardBlock
-      return { name: id && called(id), add: (at?: { x: number; y: number }) => adding(plus, undefined, at), change: id ? (at?: { x: number; y: number }) => more(id, at) : undefined }
+      return { customize: words.customize, name: id && called(id), add: (at?: { x: number; y: number }) => adding(plus, undefined, at), change: id ? (at?: { x: number; y: number }) => more(id, at) : undefined }
     },
     // Puts the blocks in `into`, showing sections other parts of the app draw. They stay the same elements, and only
     // their places are the board's.

@@ -99,7 +99,7 @@ const parts = {
   },
   async 'a Page'({ visit, check }) {
     const s = await visit(), text = () => s.block('page').innerText()
-    await s.add('Part of a Page'); await s.page.locator('[data-choose-part] [data-page]', { hasText: 'Offline' }).click()
+    await s.add('Page'); await s.page.locator('[data-choose-part] [data-page]', { hasText: 'Offline' }).click()
     await s.page.locator('[data-at="0"]').click(); await s.page.locator('[data-at="1"]').click(); await s.page.locator('[data-choose-part] [data-add]').click(); await s.rest()
     check('a Page’s block shows the part he chose', /First line\s+Second line/.test(await text()) && !(await text()).includes('Third'), await text())
     const kept = JSON.stringify(s.engine.saved); check('only the paragraphs’ ids are kept, never their words', kept.includes(s.page1) && !kept.includes('First line'))
@@ -114,11 +114,11 @@ const parts = {
   async 'choosing a part'({ visit, check }) {
     const s = await visit({ more: Array.from({ length: 12 }, (_, i) => 'Tide table ' + (i + 1)) }), box = s.page.locator('[data-choose-part]'), on = sel => s.page.evaluate(q => !!document.activeElement?.matches(q), sel), picked = () => box.locator('[aria-pressed=true]').allInnerTexts()
     const sweep = async (a, b) => { const p = await box.locator(`[data-at="${a}"]`).boundingBox(), q = await box.locator(`[data-at="${b}"]`).boundingBox(); await s.page.mouse.move(p.x + 60, p.y + p.height / 2); await s.page.mouse.down(); await s.page.mouse.move(q.x + 90, q.y + q.height / 2, { steps: 5 }); await s.page.waitForTimeout(60); await s.page.mouse.up() }
-    await s.add('Part of a Page'); check('it starts on the first Page', await s.page.evaluate(() => document.activeElement === document.querySelector('[data-choose-part] [data-page]')))
+    await s.add('Page'); check('it starts on the first Page', await s.page.evaluate(() => document.activeElement === document.querySelector('[data-choose-part] [data-page]')))
     await s.page.keyboard.press('Escape'); check('Escape goes back to Add a block, and adds nothing', !await box.count() && await on('[data-board-add]') && !s.engine.sets.length)
-    await s.grip('plan').focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu] button', { hasText: 'Add below' }).click(); await s.page.locator('[data-module-menu] button', { hasText: 'Part of a Page' }).click()
+    await s.grip('plan').focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu] button', { hasText: 'Add below' }).click(); await s.page.locator('[data-module-menu] button', { hasText: /^\s*Page$/ }).click()
     await s.page.keyboard.press('Escape'); check('or to the block it was asked for under', await s.grip('plan').evaluate(el => el === document.activeElement))
-    await s.add('Part of a Page'); await s.page.keyboard.type('offl'); check('typing finds a Page', await box.locator('[data-page]:visible').count() === 1 && await box.locator('[data-find]').inputValue() === 'offl', await box.innerText())
+    await s.add('Page'); await s.page.keyboard.type('offl'); check('typing finds a Page', await box.locator('[data-page]:visible').count() === 1 && await box.locator('[data-find]').inputValue() === 'offl', await box.innerText())
     check('and the box stays as wide as it was', await box.evaluate(el => el.scrollLeft === 0 && el.scrollWidth <= el.clientWidth), await box.evaluate(el => [el.scrollLeft, el.scrollWidth, el.clientWidth]))
     await s.page.keyboard.type('zz'); check('and says when there is none', (await box.innerText()).includes('No Page has that in its name.'))
     await box.locator('[data-find]').fill('offl'); await s.page.keyboard.press('Enter'); await box.locator('[data-at]').first().waitFor()
@@ -293,8 +293,10 @@ const parts = {
   async 'sizes he can find'({ visit, check }) {
     const s = await visit(), split = kind => s.block(kind).locator('xpath=..').locator('> [data-board-split]'), seen = el => el.evaluate(x => getComputedStyle(x, '::after').opacity), edge = kind => s.block(kind).locator('[data-board-edge]')
     await s.page.mouse.move(2, 790); check('at rest no edge shows', await seen(edge('plan')) === '0' && await seen(split('plan')) === '0')
-    await s.block('plan').hover(); check('pointing at a block shows its bottom edge and its column’s', await seen(edge('plan')) === '1' && await seen(split('plan')) === '1' && await seen(edge('needs-you')) === '0')
-    await s.block('conversation').hover(); check('and in the last column, the one it shares', await seen(edge('conversation')) === '1' && await seen(split('plan')) === '1')
+    await s.block('plan').hover(); check('in the middle of a block no edge shows', await seen(edge('plan')) === '0' && await seen(split('plan')) === '0')
+    const close = async (kind, side) => { const b = await s.block(kind).boundingBox(); await s.page.mouse.move(side === 'foot' ? b.x + b.width / 2 : side === 'right' ? b.x + b.width - 15 : b.x + 15, side === 'foot' ? b.y + b.height - 15 : b.y + b.height / 2); await s.page.waitForTimeout(60) }
+    await close('plan', 'foot'); check('near its foot, its bottom edge', await seen(edge('plan')) === '1' && await seen(split('plan')) === '0'); await close('plan', 'right'); check('near its side, its column’s', await seen(split('plan')) === '1')
+    await close('conversation', 'left'); check('and in the last column, the one it shares', await seen(split('plan')) === '1')
     await s.page.mouse.move(2, 790); await s.grip('plan').focus(); await s.page.keyboard.press('Shift'); check('so does the keyboard on it', await seen(edge('plan')) === '1' && await seen(split('plan')) === '1')
     const wide = kind => s.block(kind).evaluate(el => el.offsetWidth), pick = async (kind, name) => { await s.grip(kind).focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu]').getByRole('button', { name: 'Size', exact: true }).click(); await s.page.locator('[data-module-menu]').getByRole('button', { name, exact: true }).click(); await s.rest() }, on = kind => s.grip(kind).evaluate(el => el === document.activeElement)
     const was = await wide('plan'); await pick('plan', 'Narrower'); const now = await wide('plan'); check('Narrower is in its menu, and the block keeps the keyboard', now < was && await on('plan') && /Width \d+ of 12/.test(await s.said()), [was, now, await s.said()])
@@ -305,6 +307,12 @@ const parts = {
     await s.page.keyboard.press('Enter'); check('and so does its menu', await s.page.locator('[data-module-menu] button', { hasText: 'Always stays on the page' }).isDisabled()); await s.page.keyboard.press('Escape')
     await s.grip('decided').focus(); await s.page.keyboard.press('Delete'); await s.rest(); await s.toast().locator('button', { hasText: 'Undo' }).focus(); await s.page.keyboard.press('Enter'); await s.rest(); check('Undo on the message goes to the block that came back', await on('decided'), await s.page.evaluate(() => document.activeElement.outerHTML.slice(0, 90)))
     await s.page.keyboard.press('Delete'); await s.rest(); await s.page.keyboard.press('Meta+z'); await s.rest(); check('and so does Command-Z', await on('decided')); await s.close()
+  },
+  async 'Needs you is never cut short'({ visit, check }) {
+    const kept = [{ voyage: 'harbor', number: 1, layout: lay([{ ...B('n', 'needs-you', 0, 0, 12), height: 80 }, B('p', 'plan', 0, 1, 12)]) }], e = keeping(structuredClone(kept)), s = await visit({ height: 1100, engine: e }), n = s.block('needs-you')
+    check('a height kept for it is not drawn', await n.locator('[data-board-body]').evaluate(el => !el.style.height && !el.style.maxHeight && el.scrollHeight <= el.clientHeight + 1)); check('and it has no lower edge', !await n.locator('[data-board-edge]').count())
+    check('what is kept stays as it was', !e.sets.length && JSON.stringify(e.saved) === JSON.stringify(kept), e.saved)
+    await s.grip('plan').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.page.waitForTimeout(400); check('and sizing another leaves its height in the record', e.saved[0].layout.blocks.find(b => b.kind === 'needs-you').height === 80, e.saved[0].layout.blocks); await s.close()
   },
   async 'close to the bar'({ visit, check }) {
     for (const off of [-6, 5]) {
