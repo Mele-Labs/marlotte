@@ -457,4 +457,8 @@ Measured that day on `main`: no limit for file size, function length, build size
 
 First mate's engineering limits from this, for this Ship: a new file stays under 500 lines and a new function under 100; a file already over does not grow. They start once this version has landed, because every open branch changes the largest files, and the first work after it is splitting those. They are meant to be Ship rules that Marlotte's Engine keeps and the Bosun measures, with the trend shown in the app. Limits for build size and time follow once the Engine records runs.
 
+**The owner's own PC before a paid service, to take work off this Mac.** 24 December. The owner asked whether Vercel Sandbox could take work off the machine and what it would cost, then: "Damn nevermind. i would rather use my gaming PC I have sitting in my basement". So no paid service is used for this. Nothing is set up yet, and connecting the PC needs its details and the owner's own yes. Building and testing the Mac app stays on a Mac.
+
+Measured that day: the button and app tests of one landing take about 24 minutes in all, one after another. They haven't been tried on Windows or Linux.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
