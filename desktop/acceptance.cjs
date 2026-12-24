@@ -108,15 +108,15 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
     return !reworded(s, work.id) && !sentBack(got.back) && !failing(works, work, got.back)
   }
 
-  // The steps of the plan that wait again: a newer result than the one accepted, or other words.
-  const changed = () => (plan?.body.steps ?? []).flatMap((s, i) => {
+  // The steps of the plan whose newest result waits for the owner. `was` is what was accepted before it, or for other words.
+  const waiting = () => (plan?.body.steps ?? []).flatMap((s, i) => {
     const works = all.filter(x => x.kind === 'assignment' && x.body.step === s.id && stands(x)), work = deciding(s.id), back = work && newest(work.id)
     if (!back || sentBack(back)) return []
     const got = of(work.id), was = got ? got.covers && !reworded(s, work.id) ? undefined : got : works.filter(a => a.seq < work.seq).map(a => of(a.id)).findLast(g => g?.on)
-    return was ? [{ n: i + 1, title: s.title, ...(was.own ? {} : { outside: true }) }] : []
+    return got && !was ? [] : [{ n: i + 1, title: s.title, by: who(back.caller), was }]
   })
 
-  return { of, read, newest, deciding, claimed, final, reworded, settled, step, plan, changed, accepted: () => !!plan?.body.steps.length && plan.body.steps.every(step) }
+  return { of, read, newest, deciding, claimed, final, reworded, settled, step, plan, waiting, accepted: () => !!plan?.body.steps.length && plan.body.steps.every(step) }
 }
 
 module.exports = { open, asks, people, OWNER }

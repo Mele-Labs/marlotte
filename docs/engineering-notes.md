@@ -119,7 +119,7 @@ What went where. Borrowed caller identity: [the crew's Voyage record](crew/voyag
 
 Read in the source on 23 Dec 2026. The app says the owner did something only when it holds the press ([acceptance.cjs](../desktop/acceptance.cjs), `people`). In this order:
 
-1. **A waiting result in a Voyage that isn't open isn't on Home,** so finished work can be missed. `rulings.listed` already gives Home the results that changed after they were accepted, from journals the app has read. It can give the ones never accepted the same way, with no new Engine call. Those journals are read only once First mate's conversation is connected.
+1. **Home can't check every Voyage for finished work at once.** `rulings.listed` gives Home the results that wait in Voyages other than the one on show, from journals the app has read. It reads one after each poll, and only once First mate's conversation is connected. Until then, and for a journal that is too long or fails to read, Home says which Voyages it hasn't checked.
 2. **A send-back recorded under the owner's name with no press still takes Accept away.** It no longer says who did it.
 3. **Pages and reports go by the owner's name.** "Also written by you", "You saved another version" and "Resolved by you" are shown for any program that saves or resolves as `person:owner`. No press is kept for either.
 

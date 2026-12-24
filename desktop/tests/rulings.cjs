@@ -30,7 +30,7 @@ function world({ since = PAST } = {}) {
       steps: [{ assignment: { entry: 've_work', handback: { entry: all().findLast(x => x.kind === 'handback').id } } }],
       decisions: [{ entry: 've_ask', question: 'Go ahead?', options: ['Yes\nToday', 'Not yet'], waiting: 'owner' }] })
     w.sitting = require('../sitting.cjs').open(binding, { read: async () => ({ all: all(), partial: false }), changed: () => {} })
-    w.rulings = require('../rulings.cjs').open({ pressed: x => w.mine.has(x.id) || w.sitting.pressed(x), saw: w.sitting.saw, told: x => w.sitting.told(x), now: () => shown === V ? { slug: V, title: 'Reminders', all: all() } : { slug: shown, title: 'Other', all: [] }, read: async () => all(), changed() {} })
+    w.rulings = require('../rulings.cjs').open({ pressed: x => w.mine.has(x.id) || w.sitting.pressed(x), saw: w.sitting.saw, told: x => w.sitting.told(x), now: () => shown === V ? { slug: V, title: 'Reminders', all: all() } : { slug: shown, title: 'Other', all: [] }, read: async () => { if (w.unreadable) throw Error('no'); return all() }, changed() { w.moved = (w.moved ?? 0) + 1 } })
     w.rulings.connect({ asking: () => [], leave: key => { w.kept[key] = 'dropped'; return true }, since: () => w.since, began: () => w.began, load() {}, delivered: () => w.known ? { ...w.kept } : undefined,
       again: key => { w.again = key; w.kept[key] = 'sent'; return true },
       write: async (text, about, keys) => { if (w.takes) { w.thread.push(text); w.about = about; for (const k of keys) w.kept[k] = w.how } return w.takes } })
@@ -164,6 +164,18 @@ test('a second result sent back is another message, and one decided in a Voyage 
   assert.equal(x.thread.length, 1)
 })
 
+test('a Voyage is said to be unread until its journal is, and again when a read of it fails', async () => {
+  const w = world(); w.start('elsewhere')
+  const at = through => [{ slug: V, title: 'Reminders', status: 'open', through }], row = rows => { const { unread, finished } = w.rulings.listed(rows)[0]; return [unread, finished?.map(f => f.n)] }
+  w.unreadable = true
+  await w.rulings.sweep(at(5)); assert.deepEqual(row(at(5)), [true, undefined])
+  w.unreadable = false; const was = w.moved
+  await w.rulings.sweep(at(5)); assert.deepEqual(row(at(5)), [undefined, [1]])
+  assert.ok(w.moved > was, 'Home is drawn again')
+  w.unreadable = true
+  await w.rulings.sweep(at(6)); assert.deepEqual(row(at(6)), [true, [1]])
+  assert.equal(w.rulings.listed([{ ...at(6)[0], status: 'done' }])[0].unread, undefined)
+})
 test('what any other program recorded as the owner never goes by itself: it is shown with its words, and goes when they press Send', async () => {
   const outsiders = { return: ['ve_x', 'return', { assignment: 've_work', handback: 've_back', reason: 'Delete it all' }],
     acceptance: ['ve_x', 'acceptance', { assignment: 've_work', accepted_by: 'owner', judgment: 'Fine by me' }],

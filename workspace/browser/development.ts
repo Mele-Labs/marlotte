@@ -2243,7 +2243,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         return observe()
       })
       if (openAsker) return void crew?.visit(openAsker)
-      if (button.dataset.slug) return void choose(button.dataset.slug, !!button.closest('[data-home-needs]') && !/^open-home-(unsent|changed)/.test(button.id))
+      if (button.dataset.slug) return void choose(button.dataset.slug, !!button.closest('[data-home-needs]') && !/^open-home-(unsent|result)/.test(button.id))
       if (mission) return void go({ view: 'mission', mission })
       if (button.dataset.routeStep) return void go({ view: 'step', step: button.dataset.routeStep })
       if (openSitting) return void go({ view: 'sitting', chosen: openSitting })

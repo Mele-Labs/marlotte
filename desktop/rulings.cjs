@@ -66,8 +66,10 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
   // What a Voyage's list row says of its results.
   const results = all => {
     if (!all) return {}
-    const work = acceptance.open(all, { pressed, saw }), changed = work.changed()
-    return { ...(work.accepted() ? { accepted: true } : {}), ...(changed.length ? { changed } : {}) }
+    const work = acceptance.open(all, { pressed, saw }), waiting = work.waiting()
+    const changed = waiting.filter(x => x.was).map(({ n, title, was }) => ({ n, title, ...(was.own ? {} : { outside: true }) }))
+    const finished = waiting.filter(x => !x.was).map(({ n, title, by }) => ({ n, title, by }))
+    return { ...(work.accepted() ? { accepted: true } : {}), ...(changed.length ? { changed } : {}), ...(finished.length ? { finished } : {}) }
   }
   // First mate's conversation, once there is one: write(text, about, keys), delivered(), since(), began(), again(key) and load().
   let talk, seen, reading = false
@@ -123,6 +125,9 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
     const of = given ? every().flatMap(v => rulingsOf(v.all, pressed).filter(r => !given[r.key] && Date.parse(r.at) < Date.parse(at)).map(r => ({ name: line(r.name), voyage: v.title }))) : []
     return of.length ? { gone: { at, count: of.length, of: of.slice(0, 3) } } : {}
   }
+  // Not read yet, or not since a read of it failed, so nobody can say what waits there.
+  const missed = slug => !others.get(slug)?.all || unread.has(slug)
+  const stood = slug => JSON.stringify([results(others.get(slug)?.all), gone(), missed(slug)])
   // What waits for the owner's press in every open Voyage.
   const unsent = () => every().flatMap(v =>
     view(v).filter(t => STUCK.includes(t.how)).map(({ kind, name, how, outside }) => ({ voyage: v.slug, kind, name, how, ...(outside === undefined ? {} : { outside: true }) })))
@@ -135,10 +140,11 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
       for (const t of told) if (t.outside === undefined && sitting[t.target]?.state === 'recorded' && sitting[t.target].kind === t.kind) sitting[t.target].told = t
       return { sitting, told, asking: talk?.asking() ?? [], unsent: unsent(), ...gone() }
     },
-    // The listed Voyages, each with whether all its work was accepted, and what changed after it was, where its journal has been read.
+    // The listed Voyages, each with whether all its work was accepted and which results wait, where its journal has been read.
+    // `unread` is one where it hasn't.
     listed(rows) {
       const shown = now()
-      return rows?.map(r => ({ ...r, ...results(r.slug === shown?.slug ? shown.all : others.get(r.slug)?.all) }))
+      return rows?.map(r => ({ ...r, ...results(r.slug === shown?.slug ? shown.all : others.get(r.slug)?.all), ...(r.status === 'open' && r.slug !== shown?.slug && missed(r.slug) ? { unread: true } : {}) }))
     },
     // The conversation moved, so what is said of it here may have too.
     look() {
@@ -156,13 +162,15 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
       const v = due.find(v => !unread.has(v.slug)) ?? [...unread].map(slug => due.find(v => v.slug === slug)).find(Boolean)
       if (!v) return
       reading = true
-      unread.delete(v.slug)
-      const was = JSON.stringify([results(others.get(v.slug)?.all), gone()])
+      const was = stood(v.slug)
       try {
-        others.set(v.slug, { slug: v.slug, title: v.title, through: v.through, all: await read(v.slug) })
-        if (JSON.stringify([results(others.get(v.slug).all), gone()]) !== was) changed()
+        const all = await read(v.slug)
+        others.set(v.slug, { slug: v.slug, title: v.title, through: v.through, all })
+        unread.delete(v.slug)
       }
-      catch { unread.add(v.slug) } finally { reading = false }
+      // Last in line again.
+      catch { unread.delete(v.slug); unread.add(v.slug) } finally { reading = false }
+      if (stood(v.slug) !== was) changed()
       follow()
     },
     // The owner's press, on one shown as not sent.

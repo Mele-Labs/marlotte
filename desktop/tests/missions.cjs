@@ -182,6 +182,19 @@ test('Home says what changed in another Voyage, what First mate never got, and t
   assert.doesNotMatch(words(homeHTML(ready([v('a', 'ship'), v('b', 'ship')], 'a'))), /Needs you|reached/)
 })
 
+test('Home never lets its list look whole while a Voyage hasn’t been checked for finished work', () => {
+  const home = (rows, more) => { const v0 = ready([v('a', 'ship'), ...rows], 'a'); return words(homeHTML({ ...v0, ...more })) }
+  const done = v('b', 'ship', { started: true, finished: [{ n: 3, title: 'Count <them>', by: 'engineer' }], changed: [{ n: 1, title: 'Tell them' }] })
+  assert.match(home([done]), /^Needs you 2 Review step 1, Tell them Voyage b · Changed after you accepted it Open Review step 3, Count &lt;them&gt; Voyage b · Engineer handed it back Open/)
+  assert.doesNotMatch(home([done]), /hasn’t checked/)
+  // With something listed and with nothing.
+  assert.match(home([done, v('c', 'ship', { unread: true })]), /Marlotte hasn’t checked “Voyage c” for finished work yet\./)
+  assert.match(home([v('b', 'ship', { unread: true }), v('c', 'ship', { unread: true })]), /^Marlotte hasn’t checked 2 other Voyages for finished work yet\./)
+  // One that is over has nothing to check, and a stale read claims nothing.
+  assert.doesNotMatch(home([v('b', 'ship', { status: 'done', unread: true, finished: done.finished })]), /hasn’t checked|Count/)
+  assert.doesNotMatch(home([done], { lost: 'unreachable' }), /Count &lt;them|hasn’t checked/)
+})
+
 test('a finished quiz stands under Decided, and one with anything left for the owner stays on top', () => {
   const quiz = (answer, told) => ({ id: 'q', told, questions: [{ entry: 've_q', question: 'When?', choices: [{ choice: 'Now', recommended: true }] }], answers: [answer] })
   const page = q => journalHTML(ready([v('a', 'ship')], 'a', { quiz: q }))

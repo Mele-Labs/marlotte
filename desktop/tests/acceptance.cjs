@@ -166,6 +166,33 @@ for (const [how, change, title] of [['changed', w => w.report('There are 4.'), '
   assert.match(words(screens.homeHTML(v)), RegExp(`Review step 1, ${title} Count the notes · Changed after you accepted it Open`))
   assert.equal(screens.voyageStands(v, v.voyages.find(r => r.slug === w.voyage)).word, 'Needs you')
 })
+real('a finished result in a Voyage that isn’t open needs them, and until it is read Home says it hasn’t been checked', async () => {
+  const w = await accepted()
+  w.plan({}, [{ id: 't', title: 'Tell the harbour', status: 'done' }])
+  const work = w.record('assignment', { step: 't', holder: { role: 'engineer' } }), back = w.record('handback', { assignment: work, outcome: 'It is written.' })
+  const slug = w.voyage + '-next'
+  w.call(OWNER, 'voyage.record', { voyage: slug, kind: 'voyage', level: 'recorded', body: { title: 'Next', goal: 'More', scope: 'ship', status: 'open' } }, ['--idempotency-key', randomUUID()])
+  assert.equal(await w.choose(slug), true)
+  const row = v => v.voyages.find(r => r.slug === w.voyage), look = async n => { let v; for (let i = 0; i < 30 && (!v || row(v).unread || row(v).finished?.length !== n); i++) v = await w.see(); return v }
+  // Nothing reads the others before First mate's conversation joins.
+  const blind = await w.see()
+  assert.equal(row(blind).unread, true); assert.equal(row(blind).finished, undefined)
+  assert.match(words(screens.homeHTML(blind)), /Marlotte hasn’t checked .* for finished work yet\./)
+  assert.doesNotMatch(words(screens.homeHTML(blind)), /Tell the harbour/)
+  w.talk()
+  const v = await look(1), home = words(screens.homeHTML(v))
+  assert.deepEqual(row(v).finished, [{ n: 2, title: 'Tell the harbour', by: 'engineer' }])
+  assert.match(home, /Review step 2, Tell the harbour Count the notes · Engineer handed it back Open/)
+  assert.equal(screens.voyageStands(v, row(v)).word, 'Needs you')
+  // Sent back, it waits for the crew. Handed in again, for them.
+  w.record('return', { assignment: work, handback: back, reason: 'Shorter' }, { by: OWNER })
+  assert.doesNotMatch(words(screens.homeHTML(await look(undefined))), /Tell the harbour/)
+  w.record('handback', { assignment: work, outcome: 'It is short.' })
+  assert.match(words(screens.homeHTML(await look(1))), /Review step 2, Tell the harbour/)
+  // Open, it is listed once, as the Voyage on show.
+  assert.equal(await w.choose(w.voyage), true)
+  assert.equal(words(screens.homeHTML(await w.see())).match(/Review step 2, Tell the harbour/g).length, 1)
+})
 for (const [name, change, was, now] of [['title', { title: 'Count the words' }, 'Count A number', 'Count the words A number'], ['outcome', { outcome: 'A list' }, 'Count A number', 'Count A list']])
   real(`with its ${name} changed, a step they accepted waits for them again, with the old words and the new`, async () => {
     const w = await accepted(), step = v => v.steps[0]

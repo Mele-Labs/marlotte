@@ -107,7 +107,11 @@ export type Listed = {
   activity?: { running:number; done:number; total:number; held:number; current?:string; at?:string }
   slug: string; title: string; scope?: string; status: string; recorded: string; started?: boolean; accepted?: boolean; waiting?: number; oldest?: { question: string; recommendation?: string }
   // Results reported again since they were accepted, by the plan's own numbers. `outside` when no press here accepted them.
-  changed?: { n: number; title: string; outside?: true }[] }
+  changed?: { n: number; title: string; outside?: true }[]
+  // Results nobody has accepted yet, the same way.
+  finished?: { n: number; title: string; by: string }[]
+  // Its journal hasn't been read, so nobody can say whether a result waits there.
+  unread?: true }
 // A resolved decision. `said` is the record's own free-text claim of how it was made.
 // `asked` is the question it answered, kept when that named a plan.
 // `answer` is there when the question offered options: the one chosen, and the words with it or instead.
@@ -2066,6 +2070,9 @@ export const voyageMark = (v: { status: string; started?: boolean; accepted?: bo
 // What the crew has asked in its conversations while on a Voyage. That is this app's own, so it is current whatever
 // the Engine does.
 export const asksIn = (v: JournalView | null, slug: string) => v?.state === 'ready' ? (v.asking ?? []).filter(a => a.voyage === slug) : []
+// The results that wait in a Voyage that isn't the one read whole, in the plan's order, each with why.
+const resultsIn = (r: Listed) => [...(r.changed ?? []).map(c => ({ ...c, why: `Changed after ${c.outside ? 'it was accepted' : 'you accepted it'}` })),
+  ...(r.finished ?? []).map(f => ({ ...f, why: person(f.by) + ' handed it back' }))].sort((a, b) => a.n - b.n)
 export const unsentIn = (v: JournalView | null, slug: string) => v?.state === 'ready' ? (v.unsent ?? []).filter(t => t.voyage === slug) : []
 const askedFor = (a: Ask) => person(a.role) + (a.kind === 'question' ? ' has a question for you' : ' needs your permission')
 // Each once, however many times it asked.
@@ -2073,7 +2080,7 @@ const askers = (list: Ask[]) => list.filter((a, i) => list.findIndex(b => b.role
 // How a listed Voyage stands, the same everywhere it is named: the rail, its card, its page and Search. The Voyage read whole says what waits
 // from its record, any other from the list. Without `actionable`, a wait isn't called the owner's.
 export function voyageStands(v: JournalView | null, r: Listed, actionable = v?.state === 'ready' && !!v.sitting && freshRead(v)): { mark: string; word: string; waits: boolean } {
-  const waits = asksIn(v, r.slug).length > 0 || unsentIn(v, r.slug).length > 0 || actionable && (v?.state === 'ready' && r.slug === v.voyage.slug ? needs(v).open.length : (r.waiting ?? 0) + (r.changed?.length ?? 0)) > 0
+  const waits = asksIn(v, r.slug).length > 0 || unsentIn(v, r.slug).length > 0 || actionable && (v?.state === 'ready' && r.slug === v.voyage.slug ? needs(v).open.length : (r.waiting ?? 0) + resultsIn(r).length) > 0
   return { mark: voyageMark(r, waits), word: waits ? 'Needs you' : voyageState(r), waits }
 }
 export function railVoyage(v: { title: string; status: string; started?: boolean; accepted?: boolean; waiting?: number }, waits: boolean | 'previous' | 'listed' | 'asked' = false): string {
@@ -2215,7 +2222,7 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
   const unsent = late.map((t, i) => {
     const id = `home-unsent-${i}`, shown = t.voyage === v.voyage.slug, at = v.voyages?.find(r => r.slug === t.voyage)
     return `<li>${diamond}<div><p id="${id}">${did(t, t.outside)}</p><p data-home-note>${meta([at ? e(named(at)) : shown ? e(here) : '', t.outside ? 'Marlotte can’t tell if First mate got this' : 'Not sent to First mate'])}</p></div>
-      <button type="button" id="open-${id}" ${shown ? 'data-home-continue' : `data-voyage-row data-slug="${e(t.voyage)}"`}${i || crew.length || actionable && (open.length || others.length || v.voyages?.some(r => r.slug !== v.voyage.slug && r.changed?.length)) ? '' : ' class="primary"'} aria-describedby="${id}">Open</button></li>`
+      <button type="button" id="open-${id}" ${shown ? 'data-home-continue' : `data-voyage-row data-slug="${e(t.voyage)}"`}${i || crew.length || actionable && (open.length || others.length || v.voyages?.some(r => r.slug !== v.voyage.slug && r.status === 'open' && resultsIn(r).length)) ? '' : ' class="primary"'} aria-describedby="${id}">Open</button></li>`
   }).join('')
   const asks = !actionable ? '' : open.map((x, i) => {
     const [id, name, act] = 'decision' in x
@@ -2232,18 +2239,21 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
     return `<li>${diamond}<div><p id="need-ask-${e(r.slug)}">${q && count > 1 ? 'Oldest: ' : ''}${e(q || named(r))}</p><p data-home-note>${e(source)}</p></div>
       <button type="button" data-slug="${e(r.slug)}" data-voyage-row id="need-voyage-${e(r.slug)}" aria-label="Open ${e(named(r))}" aria-describedby="need-ask-${e(r.slug)}"${!i && !asks && !crew.length ? ' class="primary"' : ''}>Open</button></li>`
   }).join('')
-  // What changed after it was accepted, in a Voyage that isn't the one read whole.
-  const again = !actionable ? [] : (v.voyages ?? []).filter(r => r.slug !== v.voyage.slug && r.status === 'open').flatMap(r => (r.changed ?? []).map(c => ({ r, c })))
+  // Results in the Voyages that aren't the one read whole, and which of those couldn't be looked through.
+  const elsewhereOpen = !actionable ? [] : (v.voyages ?? []).filter(r => r.slug !== v.voyage.slug && r.status === 'open')
+  const again = elsewhereOpen.flatMap(r => resultsIn(r).map(c => ({ r, c }))), blind = elsewhereOpen.filter(r => r.unread)
   const redo = again.map(({ r, c }, i) => {
-    const id = `home-changed-${e(r.slug)}-${c.n}`
-    return `<li>${diamond}<div><p id="${id}">Review step ${c.n}, ${e(c.title)}</p><p data-home-note>${meta([e(named(r)), `Changed after ${c.outside ? 'it was accepted' : 'you accepted it'}`])}</p></div>
+    const id = `home-result-${e(r.slug)}-${c.n}`
+    return `<li>${diamond}<div><p id="${id}">Review step ${c.n}, ${e(c.title)}</p><p data-home-note>${meta([e(named(r)), e(c.why)])}</p></div>
       <button type="button" id="open-${id}" data-voyage-row data-slug="${e(r.slug)}" aria-describedby="${id}"${!i && !asks && !elsewhere && !crew.length ? ' class="primary"' : ''}>Open</button></li>`
   }).join('')
   // Every record of what First mate was given is missing, so only that is said, once, until the owner has read it.
   const gone = ownerActions && v.gone ? `<li>${diamond}<div><p id="home-gone">${v.gone.count === 1 ? 'An earlier answer' : v.gone.count + ' earlier answers'} may not have reached First mate</p><p data-home-note>${meta([...v.gone.of.map(x => ({ free: `“${e(x.name)}” in ${e(x.voyage)}` })), v.gone.count > v.gone.of.length ? `${v.gone.count - v.gone.of.length} more` : ''])}</p><p data-home-note>This Mac has no record of what First mate was sent before ${e(when(v.gone.at))}</p></div>
       <button type="button" id="seen-gone" data-quiz-press="records-seen" data-quiz-on="${e(v.voyage.slug)}" data-records-seen aria-describedby="home-gone">Dismiss</button></li>` : ''
+  // Never a list that looks whole when it isn't.
+  const unlooked = !blind.length ? '' : `<p data-home-note data-home-unread>Marlotte hasn’t checked ${blind.length === 1 ? `“${e(named(blind[0]))}”` : blind.length + ' other Voyages'} for finished work yet.</p>`
   const total = crew.length + late.length + again.length + (gone ? 1 : 0) + (actionable ? open.length + others.reduce((n,r) => n + r.waiting!,0) : 0)
-  const needsYou = total ? `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span><span data-count>${total}</span></h2><ul>${crewAsks}${asks}${elsewhere}${redo}${unsent}${gone}</ul>${crew.length + late.length + again.length + (gone ? 1 : 0) + open.length + others.length > 2 ? `<button type="button" data-needs-all="${open.length + others.length}">Show all ${total}</button>` : ''}</section>` : ''
+  const needsYou = (total ? `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span><span data-count>${total}</span></h2><ul>${crewAsks}${asks}${elsewhere}${redo}${unsent}${gone}</ul>${crew.length + late.length + again.length + (gone ? 1 : 0) + open.length + others.length > 2 ? `<button type="button" data-needs-all="${open.length + others.length}">Show all ${total}</button>` : ''}</section>` : '') + unlooked
   if (shipHome && v.voyage.status === 'open' && !actionable) {
     const assigned = freshRead(v) && v.steps.some(s => !!inHand(s))
     const selection = v.voyages?.find(r => r.slug === v.voyage.slug)
