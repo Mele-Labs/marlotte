@@ -1,6 +1,7 @@
 // The one line that says what was just done and takes it back, at the bottom centre of the workspace
 // (the owner's ruling, voyage-slice-rulings-2026-12-10). It goes after five seconds, and stays while the
 // pointer or the keyboard is on it. Trouble stays until it is over.
+
 type Act = [name: string, run: () => void, key?: string]
 // `back` takes the keyboard when the button it was on goes.
 export function toaster(root: HTMLElement, back: () => void) {
@@ -30,6 +31,9 @@ export function toaster(root: HTMLElement, back: () => void) {
         b.onclick = () => { el.remove(); run(); if (document.activeElement === document.body) back() }
         return b
       }))
+      // There is one of these on screen, whichever part of the app it speaks for.
+      if (kind === 'done') for (const other of root.querySelectorAll<HTMLElement>('[data-board-toast]:not([data-trouble])')) if (other !== el) other.remove()
+      el.toggleAttribute('data-trouble', kind === 'trouble')
       if (!el.isConnected) root.append(el)
       wait()
     },
