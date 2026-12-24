@@ -908,7 +908,7 @@ async function unsent(browser,width,theme){
   const failed=[]
   async function part(name,fn,slow=0){
     const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'module-unsent-'))), crew=reportsEngine()
-    const native={...crew.native,async createReport(...args){ if (slow) await new Promise(go=>setTimeout(go,slow)); return crew.native.createReport(...args) }}
+    const native={...crew.native,async createReport(...args){ if (at.slow) await at.slow(); else if (slow) await new Promise(go=>setTimeout(go,slow)); return crew.native.createReport(...args) }}
     const steps=[{id:'wake',role:'engineer',status:'held',title:'Resume after restart'},{id:'review',role:'first-mate',status:'waiting',title:'Independent review'}]
     let page, context
     const main=()=>reports({store:reportStore({native,ship:'demo',hostDir:root,check(){},submit:write=>write(),stopped:()=>false}),build:{version:'1',channel:'test',commit:'abc'},parts,log:history(),engineHome:root,capture:()=>page.screenshot({type:'jpeg'})})
@@ -989,6 +989,33 @@ async function unsent(browser,width,theme){
     assert.equal(await (await at.report()).inputValue(),' and second')
     assert.deepEqual(at.crew.reports.map(r=>r.note),['First part'])
   },900)
+  // He is still typing when the save ends: after a word, after a space alone, and in the middle of what he wrote.
+  for (const [thing,send] of [['note','Enter'],['report','Meta+Enter']]) await part(`What he goes on typing as a ${thing} is saved is the next one, with the caret where it was`,async at=>{
+    const saves=[]; at.slow=()=>new Promise(go=>saves.push(go))
+    const field=thing==='note' ? at.field : at.page.locator('dialog[data-panel] textarea')
+    const caret=()=>field.evaluate(el=>[document.activeElement===el,el.selectionStart,el.selectionEnd])
+    // Sends what is there, types `during`, and once the save has ended, `after`.
+    const through=async(during,after,keys=[])=>{
+      const n=at.crew.reports.length
+      await at.page.keyboard.press(send); await at.until(()=>saves.length===1)
+      await at.page.keyboard.type(during); for (const key of keys) await at.page.keyboard.press(key)
+      saves.shift()(); await at.until(()=>at.crew.reports.length===n+1); await at.page.waitForTimeout(200)
+      await at.page.keyboard.type(after)
+    }
+    await (thing==='note' ? at.box() : at.report())
+    await at.page.keyboard.type('First part'); await through(' and seco','nd')
+    assert.equal(await field.inputValue(),' and second'); assert.deepEqual(await caret(),[true,11,11])
+    if (shots) await at.page.screenshot({path:path.join(shots,`${width}-${theme}-${thing}-going-on.png`)})
+    // The report's next one is gathered when he goes on to it.
+    const on=async()=>{ if (thing==='report') { await at.page.keyboard.press(send); await at.page.getByRole('button',{name:'Save report'}).waitFor() } }
+    await on(); await through(' ','third')
+    assert.equal(await field.inputValue(),' third')
+    await on(); await through(' the end','big ',['ArrowLeft','ArrowLeft','ArrowLeft'])
+    assert.equal(await field.inputValue(),' the big end'); assert.deepEqual(await caret(),[true,9,9])
+    assert.deepEqual(at.crew.reports.map(r=>r.note),['First part','and second','third'])
+    assert.equal(new Set(at.crew.reports.map(r=>r.attached[0].id)).size,3)
+    assert.deepEqual(Object.values(await at.host.drafts()).map(d=>d.words),[' the big end'])
+  })
   await part('His words are kept as he typed them',async at=>{
     await at.box(); await at.page.keyboard.type('Shortcut key: Escape closes it'); await at.page.keyboard.press('Enter')
     await at.until(()=>at.crew.reports.length===1)

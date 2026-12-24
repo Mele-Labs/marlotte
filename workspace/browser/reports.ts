@@ -47,6 +47,15 @@ export const press = (text: string, run: () => void, primary = false) => {
   if (primary) b.className = 'primary'
   return b
 }
+// What is in `field` past `words`, which are sent: his next one. The field keeps it, and the caret where it was in it.
+export function going(field: HTMLTextAreaElement, words: string, rest: string) {
+  // A space alone is not kept as a draft, and he may be about to go on.
+  const left = rest || (field.value.startsWith(words) ? field.value.slice(words.length) : ''), sent = field.value.length - left.length
+  const { selectionStart: from, selectionEnd: to, selectionDirection: way } = field
+  field.value = left
+  field.setSelectionRange(Math.max(0, from - sent), Math.max(0, to - sent), way)
+  return left
+}
 // A panel over the screen the owner is on. The screen stays in view and in use beside it.
 export function sidePanel(root: HTMLElement, name: string, back?: HTMLElement) {
   root.querySelectorAll<HTMLDialogElement>('dialog[data-panel]').forEach(d => { d.close(); d.remove() })
@@ -102,7 +111,8 @@ export function reporting(root: HTMLElement, port: ReportsPort, drafts: Unfinish
     field.maxLength = 8000
     field.placeholder = 'What happened, and what did you expect?'
     field.setAttribute('aria-label', 'What happened')
-    const save = press('Save report', () => void keep(), true)
+    let id = got.id, send = () => void keep()
+    const save = press('Save report', () => send(), true)
     save.dataset.reportSave = ''
     const list = node('ul', '', 'reportParts')
     // One thing that goes with it: what it is, a tick to leave it out, and the whole of it to look at.
@@ -139,18 +149,18 @@ export function reporting(root: HTMLElement, port: ReportsPort, drafts: Unfinish
     foot.append(said, save)
     body.append(field, node('h3', 'Goes with it'), list)
     const ready = () => { save.disabled = !field.value.trim() }
-    field.oninput = () => { drafts.set(REPORT, field.value, place, got.id); ready() }
+    field.oninput = () => { drafts.set(REPORT, field.value, place, id); ready() }
     ready()
     field.focus()
     field.onkeydown = e => {
       if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.isComposing || save.disabled) return
       e.preventDefault()
-      void keep()
+      send()
     }
     const keep = async () => {
       if (got.state !== 'ok') return
       save.disabled = true
-      const words = field.value, { id } = got
+      const words = field.value
       const kept = await port.save({ id, words, without: [...without] }).catch((): Sent => ({ state: 'failed' }))
       if (kept.state !== 'saved' && kept.state !== 'waiting') {
         said.textContent = kept.state === 'refused' ? 'The Engine wouldn’t take this. Your words are still here.' : 'Not saved. Your words are still here. Try again.'
@@ -160,8 +170,20 @@ export function reporting(root: HTMLElement, port: ReportsPort, drafts: Unfinish
       }
       const rest = drafts.sent(REPORT, id, kept.words ?? words, kept.before)
       title.textContent = kept.state === 'saved' ? `Report ${kept.number} saved` : 'Not sent yet'
-      body.replaceChildren(node('p', (kept.state === 'saved' ? 'Your crew can read it now.' : kept.page ? 'It’s about a Page that isn’t saved yet, and goes once it is.' : 'Marlotte can’t reach the Engine. Your report is kept on this Mac and goes when the Engine is back.') +
-        (rest ? ` What you ${kept.before ? 'changed' : 'typed'} after that is kept for your next report.` : '')))
+      const how = kept.state === 'saved' ? 'Your crew can read it now.' : kept.page ? 'It’s about a Page that isn’t saved yet, and goes once it is.' : 'Marlotte can’t reach the Engine. Your report is kept on this Mac and goes when the Engine is back.'
+      if (going(field, words, rest)) {
+        // He is still typing, so his box stays. What goes with the next report is gathered when he goes on to it.
+        id = crypto.randomUUID()
+        for (const el of [...body.children]) if (el !== field) el.remove()
+        said.textContent = how + ` What you ${kept.before ? 'changed' : 'typed'} after that is kept for your next report.`
+        delete said.dataset.failed
+        save.textContent = 'Next report'
+        send = () => { box.close(); void open(place, back) }
+        body.append(said)
+        foot.replaceChildren(press('Notes and reports', () => seeAll(back)), save)
+        return ready()
+      }
+      body.replaceChildren(node('p', how))
       foot.replaceChildren(press('Notes and reports', () => seeAll(back)), press('Done', () => box.close(), true))
       title.focus()
     }
