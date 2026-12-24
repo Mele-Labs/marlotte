@@ -69,7 +69,9 @@ The pictures are the builder's, from staged pages at 1440 by 900 and 390 by 844,
 | DC-A08 | not tested | Not kept | 1440, 390 | Both | conversation | Not looked at on its own. |  |
 | DC-A09 | not tested | Not kept | 1440, 390 | Both | conversation | Not looked at on its own. |  |
 | DC-A10 | not tested | Not kept | 1440, 390 | Both | conversation | Not looked at on its own. |  |
-| DC-A11 | pass | Not kept | 1440, 390 | Both | conversation | Reviewed on the builder's pictures and the running session host. Findings are recorded above. |  |
+| DC-A11 | this review | Not kept | 1440, 390 | Both | conversation |  |  |
+
+Corrected 2026-12-24. DC-A11 said pass, but its pass condition is that Major findings are fixed or answered, and they are open. No finding's severity and no verdict changed.
 
 ## Shared component assessment
 
