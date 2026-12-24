@@ -21,7 +21,7 @@ import { evidenceView, freshRead, voyageCard, type Evidence, crewReviewKey, crew
 import { quizHTML, quizName, quizOpen, quizWaits, railQuiz } from '../components/quiz'
 import { attachQuiz } from './quiz'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
-import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
+import { attachRail, expand, railCut, railTip, railOpen, railOverview, rove, trail } from '../components/rail'
 import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
 import { accountHTML, buildHTML, buildRoute, type BuildJourney, holdText, journeyHTML, route, type Journey, unmatchedText } from '../components/journey'
 import type { WorkView } from '../application/assignment'
@@ -31,12 +31,13 @@ import { ownListHTML, type OwnPort } from '../components/own-session'
 import { UNNAMED, type OwnAbout } from '../components/own-session'
 import { ownConversation } from './own-session'
 import type { CardHost } from './own-cards'
-import { attachBeside } from './beside'
+import { attachBeside, besideBounds } from './beside'
+import { attachEdge } from './edge'
 import { goalTitle, newVoyageHTML, newVoyageSays, type NewVoyage } from '../components/new-voyage'
 import { conversation, type Conversation } from '../application/turn'
 import type { Question, Snapshot, ComposerDraft } from '../application/turn'
 import { thread, renderThread, inspect, pendingTurn } from '../components/turn'
-import { beside, rail, scale, notices, english, preferences, type PreferenceHost } from '../application/preferences'
+import { rail, scale, notices, english, preferences, type PreferenceHost } from '../application/preferences'
 import { settings } from '../components/settings'
 
 type Place = 'home' | 'conversations'
@@ -84,6 +85,8 @@ let filed: ReturnType<typeof railPages>['filed'] | undefined
 const whereName = (place: PagePlace) => placing?.name(place) ?? ''
 // The Ship's Voyages a Page can link to, and the way to one, false when it is not there.
 let shipVoyages = (): { slug: string; title: string }[] => []
+// What @ can name in the message box besides files.
+let shipThings = (): { href: string; name: string; what: string }[] => []
 let toVoyage = (_slug: string) => false
 // The selected open Voyage and the work its chat would address, as the Voyage
 // page draws it. Home's messaging-only chat opens only when the role's own
@@ -894,115 +897,11 @@ function show() {
   }
   journey?.select()
 }
-// What stands at the side of the page and can be sized: the rail, and the conversation. `grows` is
-// the way its edge is dragged to make it wider.
+// How wide the owner made the sidebar and the conversation beside the work (edge.ts), painted again with the preferences.
 let besideKept: number | undefined
-const sides = {
-  rail: { bounds: rail, of: 'nav', grows: 1, label: 'Sidebar width', kept: () => p.profile().device.rail, save: async (value: number) => !await p.commit({ id: 'rail', scope: 'device', value }) },
-  beside: { bounds: beside, of: '[data-beside]', grows: -1, label: 'Conversation width', kept: () => besideKept, async save(value: number) {
-    if (!await port.beside!.save(value).catch(() => false)) return false
-    besideKept = value
-    return true
-  } },
-} as const
-type Side = keyof typeof sides
-// Its width: the saved one for this device, else the fluid default.
-function sidePaint(id: Side, width = sides[id].kept()) {
-  if (typeof width === 'number') root.style.setProperty('--desk-' + id, width + 'px')
-  else root.style.removeProperty('--desk-' + id)
-  const edge = root.querySelector<HTMLElement>(`[data-${id}-edge]`)
-  const panel = root.querySelector<HTMLElement>(sides[id].of)
-  if (!edge || !panel) return
-  const now = Math.round(panel.getBoundingClientRect().width) || width || sides[id].bounds.initial
-  edge.setAttribute('aria-valuenow', String(now))
-  edge.setAttribute('aria-valuetext', `${now} points`)
-}
-// Its edge: an 8 pt separator that drags or steps the width within its bounds.
-// The width shows live and is saved once, when the drag or key ends.
-function attachEdge(id: Side) {
-  const { bounds, of, grows, label, kept, save: keep } = sides[id], panel = root.querySelector<HTMLElement>(of)!
-  const paintEdge = (width?: number) => sidePaint(id, width)
-  const edge = document.createElement('div')
-  edge.tabIndex = 0
-  edge.setAttribute(`data-${id}-edge`, '')
-  for (const [k, v] of Object.entries({ role: 'separator', 'aria-orientation': 'vertical', 'aria-controls': panel.id,
-    'aria-label': label, 'aria-valuemin': String(bounds.min), 'aria-valuemax': String(bounds.max) }))
-    edge.setAttribute(k, v)
-  grows > 0 ? panel.after(edge) : panel.before(edge)
-  const current = () => Math.round(panel.getBoundingClientRect().width)
-  // One write at a time, the latest width last. A failed write puts the saved width back
-  // and shows the profile's problem, so a width that wasn't saved never looks saved.
-  let saving = false, next: number | undefined
-  const save = async (width: number) => {
-    next = width
-    if (saving) return
-    saving = true
-    while (next !== undefined) {
-      const value = next
-      next = undefined
-      if (value === kept()) continue
-      if (!await keep(value)) {
-        next = undefined
-        paint()
-      }
-    }
-    saving = false
-  }
-  let drag: { x: number; from: number; width: number } | undefined
-  edge.addEventListener('pointerdown', ev => {
-    if (ev.button !== 0) return
-    ev.preventDefault()
-    edge.setPointerCapture(ev.pointerId)
-    drag = { x: ev.clientX, from: current(), width: current() }
-    root.toggleAttribute(`data-${id}-resizing`, true)
-    // A drag doesn't focus the edge, so Escape is heard on the window while the drag lasts.
-    window.addEventListener('keydown', cancel, true)
-  })
-  const cancel = (ev: KeyboardEvent) => {
-    if (ev.key !== 'Escape' || !drag) return
-    ev.preventDefault()
-    ev.stopPropagation()
-    end(false)
-  }
-  edge.addEventListener('pointermove', ev => {
-    if (!drag) return
-    drag.width = railWidth(drag.from, (ev.clientX - drag.x) * grows, bounds)
-    paintEdge(drag.width)
-  })
-  const end = (keep: boolean) => {
-    if (!drag) return
-    const { width } = drag
-    drag = undefined
-    window.removeEventListener('keydown', cancel, true)
-    root.removeAttribute(`data-${id}-resizing`)
-    if (keep) void save(width)
-    else paintEdge()
-  }
-  edge.addEventListener('pointerup', () => end(true))
-  // A double press, or Return, puts it back to the width it has until someone sizes it.
-  const reset = () => { root.style.removeProperty('--desk-' + id); const width = railWidth(current(), 0, bounds); paintEdge(width); void save(width) }
-  edge.addEventListener('dblclick', reset)
-  edge.addEventListener('pointercancel', () => end(false))
-  // A held key steps the width as it repeats; it is saved once, when the key comes up.
-  let stepped: number | undefined
-  edge.addEventListener('keydown', ev => {
-    if (ev.metaKey || ev.ctrlKey || ev.altKey) return
-    if (ev.key === 'Enter') { ev.preventDefault(); if (!ev.repeat) reset(); return }
-    const width = railKey(current(), grows > 0 ? ev.key : { ArrowLeft: 'ArrowRight', ArrowRight: 'ArrowLeft' }[ev.key] ?? ev.key, bounds)
-    if (width === null) return
-    ev.preventDefault()
-    paintEdge(width)
-    stepped = width
-  })
-  const settle = () => {
-    if (stepped !== undefined) void save(stepped)
-    stepped = undefined
-  }
-  edge.addEventListener('keyup', settle)
-  edge.addEventListener('blur', settle)
-  window.addEventListener('resize', () => paintEdge())
-  paintEdge()
-}
+const edges: Array<() => void> = []
+// While both sides of the work show and there is too little room, the sidebar opens over them, as in a narrow window.
+let tuckRail = (_on: boolean) => {}
 // A rail row's full title, on hover and on keyboard focus, when the rail cuts it off.
 // The row's accessible name already holds the whole title, so the tip is for the eye only.
 function attachRailTitles(tree: HTMLElement) {
@@ -1066,8 +965,7 @@ function paint() {
   document.documentElement.dataset.theme = String(p.get('theme'))
   document.documentElement.dataset.art = p.get('art') ? 'portraits' : 'initials'
   root.style.setProperty('--scale', String(Number(p.get('scale')) / scale.initial))
-  sidePaint('rail')
-  sidePaint('beside')
+  for (const edge of edges) edge()
   actions?.redraw()
   panel.apply()
   refresh()
@@ -1210,7 +1108,7 @@ async function newVoyage(mission?: { id: string; name: string }) {
   }
   await root.querySelector<HTMLElement>('nav [data-place=home]')!.onclick!(new MouseEvent('click') as PointerEvent)
   if (home.hidden) return
-  const field = root.querySelector<HTMLTextAreaElement>('[data-home-ask] textarea[data-crew-composer]:enabled')
+  const field = root.querySelector<HTMLTextAreaElement>(':is([data-home-ask], [data-home-talk]) textarea[data-crew-composer]:enabled')
   if (!field) return void startConversation()
   if (!field.value.trim()) {
     field.value = voyageWords(mission?.name)
@@ -1375,6 +1273,8 @@ async function start() {
   const host = (window as Window & { offlineVoyage?: Port }).offlineVoyage
   const store = host?.journal && host.pages ? pageStore(host.pages) : undefined
   journey = attachJourney(root, canLeave, store)
+  shipThings = () => [...shipVoyages().map(v => ({ href: 'marlotte:voyage/' + v.slug, name: v.title, what: 'Voyage' })),
+    ...(store?.rows() ?? []).flatMap(p => p.page ? [{ href: 'marlotte:page/' + p.page, name: p.title.trim() || 'Untitled', what: 'Page' }] : [])]
   crew = attachCrew(root, canLeave)
   if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug), planOf: async (page) => await host.planOf?.(page) ?? [] }, async () => {
     root.querySelector<HTMLElement>('#destinations')!.hidden = true
@@ -1476,9 +1376,12 @@ async function start() {
   scrim.dataset.scrim = ''
   scrim.hidden = true
   root.querySelector('.shell')!.append(scrim)
+  let tucked = false
+  const over = () => narrow.matches || tucked
   const drawer = (open: boolean, back = true) => {
+    root.toggleAttribute('data-rail-drawer', over())
     const was = root.hasAttribute('data-rail-open')
-    if (!narrow.matches) {
+    if (!over()) {
       root.removeAttribute('data-rail-open')
       root.removeAttribute('data-rail-collapsed')
       toggle.setAttribute('aria-expanded', 'true')
@@ -1500,16 +1403,23 @@ async function start() {
     }
     else if (was && back) toggle.focus()
   }
-  attachEdge('rail')
-  if (root.querySelector('[data-beside]') && port.beside) {
-    attachEdge('beside')
-    const shows = (width?: number) => { besideKept = width; sidePaint('beside') }
+  edges.push(attachEdge(root, { id: 'rail', label: 'Sidebar width', of: root.querySelector<HTMLElement>('nav')!, grows: 1, bounds: () => rail, kept: () => p.profile().device.rail as number | undefined,
+    save: async value => !await p.commit({ id: 'rail', scope: 'device', value }), failed: paint }))
+  const beside = root.querySelector<HTMLElement>('[data-beside]')
+  if (beside && port.beside) {
+    const width = attachEdge(root, { id: 'beside', label: 'Conversation width', of: beside, grows: -1, bounds: () => besideBounds(root), kept: () => besideKept, async save(value) {
+      if (!await port.beside!.save(value).catch(() => false)) return false
+      besideKept = value
+      return true
+    }, failed: paint })
+    edges.push(width)
+    const shows = (kept?: number) => { besideKept = kept; width() }
     port.beside.changed(shows)
     void port.beside.read().then(shows, () => {})
   }
   attachRailTitles(tree)
   const toggleSidebar = () => {
-    if (narrow.matches) return drawer(!root.hasAttribute('data-rail-open'))
+    if (over()) return drawer(!root.hasAttribute('data-rail-open'))
     if (tree.closest('nav')!.contains(document.activeElement)) toggle.focus()
     const collapsed = root.toggleAttribute('data-rail-collapsed')
     toggle.setAttribute('aria-expanded', String(!collapsed))
@@ -1519,6 +1429,7 @@ async function start() {
   toggle.onclick = toggleSidebar
   scrim.onclick = () => drawer(false)
   narrow.addEventListener('change', () => drawer(false, false))
+  tuckRail = on => { if (tucked === on) return; tucked = on; drawer(false, false) }
   // Closed before the pick is handled, so main is no longer inert when the page focuses its h1.
   tree.addEventListener('click', ev => { const at = ev.target as Element; if (at.closest('[role=treeitem],[data-rail-add]') && !at.closest('[data-rail-fold]')) drawer(false, false) }, true)
   finder = host?.journal ? attachFinder(root, host, store, toggleSidebar, () => drawer(false, false)) : undefined
@@ -1936,9 +1847,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         home.append(title, brief, duties, notes)
       } else {
         // First mate's box, docked at the foot as it is in the conversation.
-        const ask = document.createElement('div')
+        const ask = document.createElement('div'), here = document.createElement('div')
         ask.dataset.homeAsk = ''
-        home.append(hero, brief, notes, ask)
+        // Where the conversation opens, under First mate's line, taking the box with it.
+        here.dataset.homeTalk = ''
+        here.hidden = true
+        home.append(hero, here, brief, notes, ask)
       }
     } else {
       const columns = document.createElement('div')
@@ -4218,13 +4132,21 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // focus, a half-typed word and what a screen reader has already read all survive.
   // Home's part of the crew: First mate's state and composer, and the rest as rows. The
   // composer is there only while Home is, so a role never has two in the document.
-  const mateHost = home.querySelector<HTMLElement>('[data-home-mate]'), ask = home.querySelector<HTMLElement>('[data-home-ask]')
+  const mateHost = home.querySelector<HTMLElement>('[data-home-mate]'), ask = home.querySelector<HTMLElement>('[data-home-ask]'), here = home.querySelector<HTMLElement>('[data-home-talk]')
+  let open = false
   const painted = new Map<HTMLElement, string>()
+  // First mate's line on Home opens the conversation under it, and the one message box goes with it.
+  function opens(next: boolean) {
+    open = next
+    paintHome()
+    if (open) { home.closest('main')!.scrollTo({ top: 0 }); talk(firstMate).start() }
+    else document.getElementById('home-crew-' + firstMate)?.focus({ preventScroll: true })
+  }
   function paintHome() {
     offer()
     journey?.crewChanged()
     if (!mateHost || !ask) return
-    for (const [el, html] of [[mateHost, crewHomeMate(view)]] as const) {
+    for (const [el, html] of [[mateHost, crewHomeMate(view, ownRole(firstMate) && here ? open : undefined)]] as const) {
       if (painted.get(el) === html) continue
       const id = el.contains(document.activeElement) ? document.activeElement!.id : ''
       painted.set(el, html)
@@ -4236,7 +4158,11 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     let prev = ask.firstElementChild
     if (home.hidden || !pane.hidden || !mate || (mate.status === 'nobody' && !mate.own)) return ask.replaceChildren()
     // The conversation's own box. What is sent from here is answered there.
-    if (mate.own && port!.own) return talk(firstMate).place(ask, 'box', () => void visit(firstMate).then(() => talk(firstMate).start()))
+    if (mate.own && port!.own) {
+      if (here) here.hidden = !open
+      if (here && open) return talk(firstMate).place(here, 'here', () => opens(false))
+      return talk(firstMate).place(ask, 'box', () => void visit(firstMate).then(() => talk(firstMate).start()))
+    }
     // A messaging-only First mate takes no unscoped message: the host refuses a send
     // without a work key and conversation. Home offers its Voyage chat instead, only
     // while the role's scope names exactly the selected open Voyage and its work.
@@ -4284,7 +4210,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // The owner's own sessions draw themselves. Each keeps its place and unsent words while the app is open.
   const talks = new Map<string, ReturnType<typeof ownConversation>>()
   const talk = (name: string) => {
-    if (!talks.has(name)) talks.set(name, ownConversation(port!.own!, name, () => journey?.cards))
+    if (!talks.has(name)) talks.set(name, ownConversation(port!.own!, name, () => journey?.cards, () => shipThings()))
     return talks.get(name)!
   }
   page.addEventListener('click', ev => {
@@ -4754,6 +4680,8 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // Return sends; Shift-Return starts a new line.
   if (mateHost) home.addEventListener('click', ev => {
     const b = (ev.target as Element).closest<HTMLButtonElement>('[data-home-hero] button:enabled, [data-home-ask] button:enabled')
+    if (b && 'homeWhole' in b.dataset) return void visit(firstMate).then(() => talk(firstMate).start())
+    if (b?.dataset.homeRole === firstMate && here && ownRole(firstMate)) return opens(!open)
     if (b?.dataset.homeRole) return void visit(b.dataset.homeRole)
     // A scoped chat sends through its own press, with its work key. Never twice, never unscoped.
     if (b?.closest('[data-voyage-contact]')) return
@@ -4896,6 +4824,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     open: () => pane.hidden ? pages?.open() ?? journey?.open() : undefined,
     elsewhere: () => void start(),
     waits: () => role(firstMate)?.status === 'waiting',
+    tuck: on => tuckRail(on),
   })
   // Beside what is open, ready to write in. `text` goes in an empty box only.
   function write(text = '', still = false) {

@@ -116,18 +116,18 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   // The plan it was made with waits for the owner's word, once, however often it is recorded, and nothing starts before that.
   const approvals = async () => (await entries(voyage)).filter(x => x.kind === 'decision' && x.body.question.split('\n')[0] === 'Approve this plan?')
   const openApproval = async () => { const all = await approvals(), open = all.filter(x => x.body.status === 'requested' && !all.some(y => y.supersedes === x.id)); assert.ok(open.length < 2, 'one question'); return open[0] }
-  const lastPlan = async () => (await entries(voyage)).findLast(x => x.kind === 'plan')
   await me.says('Approve this plan?')
   await fm.refused('voyage_step', { voyage, step: 's1', state: 'running' }, /hasn’t approved/)
   await fm.refused('voyage_plan', { voyage, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.', status: 'running' }] }, /Use voyage_step|status/)
+  const asked = await openApproval()
   await fm.use('voyage_step', { voyage, step: 's2', state: 'held', why: 'It waits for the first.' })
-  assert.deepEqual((await openApproval()).refs.map(x => x.id), [(await lastPlan()).id], 'asked of the plan as it is')
+  assert.equal((await openApproval()).id, asked.id, 'a step that only waits asks nothing new')
   // Only the owner's press approves it. A go-ahead First mate says they gave is no way in.
   await fm.refused('voyage_step', { voyage, step: 's1', state: 'running', go_ahead: 'Just start with the first one.' }, /./)
   await me.click('[data-approve-yes]'); await me.says('You approved this plan.')
   assert.equal(await openApproval(), undefined)
   await fm.use('voyage_step', { voyage, step: 's1', state: 'running' })
-  const planned = await fm.use('voyage_plan', { voyage, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.' }, { title: 'Write the message', outcome: 'You can read it.' }] })
+  const planned = await fm.use('voyage_plan', { voyage, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.' }, { id: 's3', title: 'Write the message', outcome: 'You can read it.' }] })
   assert.deepEqual(planned.steps.map(s => [s.id, s.status]), [['s1', 'running'], ['s3', 'waiting']])
   assert.match(planned.approval, /asked to approve/)
   await me.says('Write the message', 2000)
@@ -205,7 +205,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   const count = (await entries(voyage)).length
   await fm.refused('voyage_step', { voyage, step: 's9', state: 'done' }, /no step s9/)
   await fm.refused('voyage_step', { voyage, step: 's1', state: 'finished' }, /must be one of/)
-  await fm.refused('voyage_plan', { voyage, steps: [{ title: 'A', outcome: 'B', needs: ['s7'] }] }, /No step has the id s7/)
+  await fm.refused('voyage_plan', { voyage, steps: [{ id: 's8', title: 'A', outcome: 'B', needs: ['s7'] }] }, /No step has the id s7/)
   await fm.refused('voyage_brief', { voyage, brief: 'x'.repeat(5000) }, /4096/)
   await fm.refused('voyage_read', { voyage: 'nowhere' }, /nowhere/)
   await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Same?', choices: [{ choice: 'Yes', about: 'One' }, { choice: ' yes', about: 'Two' }] }] }, /both “yes”/)
@@ -249,7 +249,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await me.until(`document.querySelector('.journey [data-in-app="marlotte:page/${page}"]')`, 'the plan’s link')
   await me.shot('6-plan-with-page')
   // The new step waits, and the rest of the plan goes on.
-  await fm.refused('voyage_step', { voyage, step: 's2', state: 'running' }, /hasn’t approved/)
+  await fm.refused('voyage_step', { voyage, step: 's4', state: 'running' }, /hasn’t approved/)
   await me.click(`.journey [data-in-app="marlotte:page/${page}"]`)
   await me.until(`document.querySelector('.pages [aria-label="Page title"]')?.value === 'Wording'`, 'the plan’s Page')
   await wait(300)

@@ -1,15 +1,15 @@
 'use strict'
-// How a session of the owner's own is given its crew role: one press, one true sentence, and never
-// again while it holds. The Engine's side is crates/marlotte-approvals; tests/conversation.cjs joins them.
+// How a session of the owner's own is given its crew role: the owner's press and no question, unless
+// something is out of the ordinary. The Engine's side is crates/marlotte-approvals; tests/conversation.cjs joins them.
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const { spawn } = require('node:child_process'), { EventEmitter } = require('node:events')
-const { roles, AGREE } = require('../own-role.cjs')
+const { roles, AGREE, CAN } = require('../own-role.cjs')
 const emitter = more => Object.assign(new EventEmitter(), { isDestroyed: () => false }, more)
 const window = () => emitter({ webContents: emitter() })
 const usual = () => Object.entries(AGREE['first-mate'].usual).map(([capability, mode]) => ({ capability, mode, source: 'default', scope: capability === 'app.settings' ? 'app' : 'ship:test', known: true, new: true, held: false, expired: false, delegable: false }))
 
 // `press` answers each sheet in turn. `now` is what the Engine says of the role's holder.
-function setup({ press = [1], rules = usual(), holder = null, existing = false, now = {}, left, ...options } = {}) {
+function setup({ press = [], rules = usual(), holder = null, existing = false, now = {}, left, ...options } = {}) {
   const log = [], sheets = [], kept = [], marks = []
   const labels = { provider: 'Anthropic', harness: 'Claude Code', label: 'Marlotte on this Mac' }
   let bound
@@ -35,15 +35,14 @@ function setup({ press = [1], rules = usual(), holder = null, existing = false, 
   const engine = { holder: async claim => now[claim] ?? (bound && claim === 'cl_new' ? { state: 'ok', holder: { binding: 'bd_1', epoch: 1, ...labels, since: '2026-12-01T00:00:00Z' } } : { state: 'ended' }) }
   const show = async (win, sheet) => { sheets.push(sheet); return { response: press.shift() ?? 0 } }
   const seats = roles({ ship: 'test', native, engine, show, check() {}, submit: fn => fn() })
-  return { log, sheets, kept, marks, take: more => seats.take('first-mate', { win: window(), keep: ids => { log.push('keep'); kept.push(ids) }, mark: on => marks.push(on), ...more }), stop: seats.stop }
+  return { log, sheets, kept, marks, may: held => seats.may('first-mate', held), take: more => seats.take('first-mate', { win: window(), keep: ids => { log.push('keep'); kept.push(ids) }, mark: on => marks.push(on), ...more }), stop: seats.stop }
 }
 const child = () => spawn('/bin/sleep', ['60'], { detached: true, stdio: 'ignore' })
 
-test('one press adds the role and gives it, and says what that allows', async () => {
+test('one press adds the role and gives it, and asks nothing', async () => {
   const t = setup(), seat = await t.take(), p = child()
   assert.equal(await seat.started(p.pid), 'held')
-  assert.equal(t.sheets.length, 1)
-  assert.deepEqual([t.sheets[0].message, t.sheets[0].detail, t.sheets[0].buttons, t.sheets[0].defaultId, t.sheets[0].cancelId], ['Start First mate in test?', AGREE['first-mate'].says, ['Cancel', 'Start First mate'], 0, 0])
+  assert.deepEqual(t.sheets, [])
   assert.deepEqual(t.log, ['register t1', 'prepare', 'keep', 'process', 'bind'])
   assert.deepEqual(t.kept, [{ claim: 'cl_new', request: 'rq_new' }])
   await Promise.all([seat.end(), seat.end()])
@@ -51,41 +50,48 @@ test('one press adds the role and gives it, and says what that allows', async ()
   assert.equal(t.log.filter(x => x === 'finish').length, 1)
 })
 
-// Every rule is said, in the part of the sentence that says how it is used.
-const SAID = {
-  'voyage.read': /\bread\b.*\bVoyages/, 'voyage.write': /\bchange (Pages and )?Voyages/, 'voyage.close': /\bclose Voyages/, threads: /\bmessage the crew/, 'assignments.manage': /\bassign (their )?work/,
-  'narrative.write': /\bwrite the updates you read/, 'crew.bind': /\b(manage|change) the crew/, 'crew.roles': /\b(manage|change) the crew/, 'authority.delegate': /\btheir permissions/, 'ship.settings': /\bsettings/,
-  'app.settings': /\bsettings/, 'external.merge': /\bmerge\b/, 'external.release': /\brelease\b/,
-}
-for (const [role, { says, usual }] of Object.entries(AGREE)) test('what the owner agrees to says each thing ' + role + ' may do', () => {
-  const [, freely, asks, never = ''] = /without asking first, it can (.*?),(?: and)? it asks you before (.*?)(?:, and it can’t (.*))?\.$/.exec(says)
-  for (const [capability, mode] of Object.entries(usual)) assert.match({ automatic: freely, notify: freely, approval_required: asks, prohibited: never }[mode], SAID[capability] ?? /^$/, capability)
+test('what a role may do can be read, as the Engine has it', async () => {
+  for (const { usual } of Object.values(AGREE)) assert.ok(Object.keys(usual).every(c => CAN[c]))
+  const { may } = await setup().may()
+  assert.deepEqual([may.freely.length, may.asks, may.never], [11, ['Change the app’s settings', 'Release'], []])
+  const held = { claim: 'cl_old', request: 'rq_old' }, rules = [...usual().filter(r => r.capability !== 'voyage.close').map(r => r.capability === 'external.release' ? { ...r, mode: 'automatic' } : r)]
+  const now = (await setup({ now: { cl_old: { state: 'ok', holder: {}, rules } } }).may(held)).may
+  assert.ok(now.freely.includes('Release'))
+  assert.deepEqual(now.never, ['Close Voyages'])
+  assert.deepEqual(await setup({ now: { cl_old: { state: 'offline' } } }).may(held), { refused: 'engine' })
 })
 
-test('Cancel changes nothing, and so does a start nobody pressed', async () => {
-  const t = setup({ press: [0] })
-  assert.deepEqual(await t.take(), { refused: 'declined' })
-  assert.deepEqual(t.log, ['cancel t1'])
+test('a start nobody pressed changes nothing', async () => {
+  const t = setup()
   assert.deepEqual(await t.take({ win: undefined }), { refused: 'declined' })
-  assert.equal(t.sheets.length, 1)
+  assert.deepEqual([t.log, t.sheets], [[], []])
 })
 
-for (const [what, options] of Object.entries({
-  'a wider rule': { rules: usual().map(r => r.capability === 'external.release' ? { ...r, mode: 'automatic' } : r) },
-  'a rule of the owner’s': { rules: usual().map(r => r.capability === 'threads' ? { ...r, source: 'owner', id: 'ar_1', new: false } : r) },
-  'one rule more': { rules: [...usual(), { ...usual()[0], capability: 'external.paid_runs', mode: 'prohibited' }] },
-  'one rule fewer': { rules: usual().slice(1) },
-  'a present holder': { holder: { binding: 'bd_0', epoch: 3, provider: 'Other', harness: 'Other', label: 'Other', since: '2026-12-01T00:00:00Z' } },
-})) test(what + ' is shown in full, and its answer is the one that counts', async () => {
-  const t = setup({ ...options, press: [1, 0], existing: true }), seat = await t.take(), p = child()
+const odd = (more, c) => usual().map(r => r.capability === c ? { ...r, ...more } : r)
+for (const [what, options, message, detail] of [
+  ['a wider rule', { rules: odd({ mode: 'automatic' }, 'external.release') }, 'Start First mate with these permissions?', 'First mate’s permissions aren’t the usual ones. Release outside Marlotte (this Ship): Does it without asking.'],
+  ['a rule of the owner’s', { rules: odd({ source: 'owner', id: 'ar_1', new: false }, 'threads') }, 'Start First mate with these permissions?', 'First mate’s permissions aren’t the usual ones. Threads (this Ship): Does it without asking, set by you.'],
+  ['one rule more', { rules: [...usual(), { ...usual()[0], capability: 'external.paid_runs', mode: 'prohibited' }] }, 'Start First mate with these permissions?', 'First mate’s permissions aren’t the usual ones. Paid runs (this Ship): Never.'],
+  ['one rule fewer', { rules: usual().slice(1) }, 'Start First mate with these permissions?', 'First mate’s permissions aren’t the usual ones. Read Voyages: no permission set.'],
+  ['a present holder', { holder: { binding: 'bd_0', epoch: 3, provider: 'Other', harness: 'Other', label: 'Other', since: '2026-12-01T00:00:00Z' } }, 'Another session holds First mate. Start it here instead?', 'If you start it here, that one stops.'],
+]) test(what + ' is asked about, with only what is different', async () => {
+  for (const press of [0, 1]) {
+    const t = setup({ ...options, press: [press], existing: true }), seat = await t.take(), p = child()
+    assert.equal(await seat.started(p.pid), press ? 'held' : 'declined')
+    assert.deepEqual(t.sheets.map(x => [x.message, x.detail, x.buttons, x.defaultId, x.cancelId]), [[message, detail, ['Cancel', 'Start First mate'], 0, 0]])
+    assert.equal(t.log.includes('bind'), !!press)
+    await seat.end()
+  }
+})
+test('rules that can’t be read are shown as they are, and give nothing', async () => {
+  const t = setup({ rules: odd({ known: false }, 'threads'), press: [1], existing: true }), seat = await t.take(), p = child()
   assert.equal(await seat.started(p.pid), 'declined')
-  assert.equal(t.sheets.length, 2)
-  assert.ok(t.sheets[1].buttons.includes('Decline'))
+  assert.match(t.sheets[0].detail, /couldn’t read the role’s full rules/)
   assert.ok(!t.log.includes('bind'))
   await seat.end()
 })
 
-test('while it is held nothing is asked, and once it isn’t the owner is asked again', async () => {
+test('while it is held nothing is asked, and once it isn’t a press takes it again', async () => {
   const held = { claim: 'cl_old', request: 'rq_old' }, holder = { binding: 'bd_9', epoch: 1, provider: 'Anthropic', harness: 'Claude Code', label: 'Marlotte on this Mac', since: '2026-12-01T00:00:00Z' }
   const t = setup({ now: { cl_old: { state: 'ok', holder } } }), seat = await t.take({ held, win: undefined }), p = child()
   assert.equal(await seat.started(p.pid), 'held')
@@ -93,7 +99,7 @@ test('while it is held nothing is asked, and once it isn’t the owner is asked 
   await seat.end()
   const gone = setup({ now: { cl_old: { state: 'ended' } } })
   assert.equal((await gone.take({ held })).claim, 'cl_new')
-  assert.equal(gone.sheets.length, 1)
+  assert.deepEqual([gone.sheets.length, gone.log[0]], [0, 'register t1'])
   assert.deepEqual(await setup({ now: { cl_old: { state: 'offline' } } }).take({ held }), { refused: 'engine' })
   assert.deepEqual(await setup({ now: { cl_old: { state: 'unknown' } } }).take({ held }), { refused: 'role' })
   assert.deepEqual(await setup({ offline: true }).take(), { refused: 'engine' })

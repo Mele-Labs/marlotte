@@ -858,10 +858,20 @@ it('First mate reads and answers a note, lists Voyages and writes a Page in the 
   await owner('reports.create', { note: 'The clock is wrong' })
   record('person:owner', { kind: 'voyage', body: { title: 'Reminders', scope: 'ship', status: 'open' } })
   const act = more => me.evaluate(`window.offlineVoyage.crew.own.act(${JSON.stringify({ role: 'first-mate', ...more })})`), page = () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate')`)
-  await me.step('folder', work); await me.step('answer', 'last')
+  // Written and sent by hand, as only that gives First mate its role.
+  const greet = async words => {
+    await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
+    await me.click('[data-own-open=first-mate]'); await me.click('[data-own=first-mate] textarea')
+    await me.step('type', words); await me.step('key', ['Return'])
+  }
+  // The Ship's folder is the main checkout, until he chooses another.
+  assert.equal((await page()).project, path.dirname(execFileSync('/usr/bin/git', ['-C', root, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).trim()))
+  await me.step('folder', work)
   await act({ action: 'project' })
-  await until('First mate', async () => (await page()).state === 'idle')
-  let done = 0
+  assert.equal((await page()).project, work)
+  await greet('Hello')
+  await until('First mate', async () => (await page()).state === 'idle' && (await page()).items.some(i => i.kind === 'role'))
+  let done = 1
   // What a tool gave, once it has been let.
   const use = async (words, asks) => {
     await act({ action: 'send', text: words })
@@ -887,19 +897,19 @@ it('First mate reads and answers a note, lists Voyages and writes a Page in the 
   const given = JSON.parse(await use('show your environment')), { username, shell } = os.userInfo()
   assert.deepEqual([given.USER, given.LOGNAME, given.SHELL], [username, username, shell])
   assert.equal(given.SSH_AUTH_SOCK, '/private/tmp/not-an-agent')
-  assert.equal((await me.step('questions')).length, 1)
+  assert.deepEqual(await me.step('questions'), [])
   assert.equal(await me.quit(), 0)
-  // The app it ran in is replaced, so nobody holds the role: the owner is asked once, however old the store.
+  // The app it ran in is replaced, so nobody holds the role: his next message takes it again, however old the store.
   for (const early of [false, true]) {
     if (early) { schema9(store); for (const entry of names(copies)) fs.rmSync(path.join(copies, entry), { recursive: true, force: true }) }
     env.TRY_OWN = stand
     try { await does('prepare') } finally { delete env.TRY_OWN }
     me = await open(); await me.list()
-    await me.step('answer', 'last')
+    assert.equal((await page()).project, work)
     await until('its words', async () => !(await page()).reading)
-    await act({ action: 'send', text: 'Hello, early ' + early })
+    await greet('Hello, early ' + early)
     await until('its reply', async () => (await page()).items.findLast(i => i.kind === 'role')?.text === `You said **Hello, early ${early}**`)
-    assert.deepEqual(await me.step('questions'), ['Start First mate in marlotte?'])
+    assert.deepEqual(await me.step('questions'), [])
     assert.equal(await me.quit(), 0)
     // Opened again as it is, it asks nothing.
     me = await open(); await me.list()
@@ -908,6 +918,43 @@ it('First mate reads and answers a note, lists Voyages and writes a Page in the 
     assert.deepEqual(await me.step('questions'), [])
     assert.equal(await me.quit(), 0)
   }
+  await does('prepare')
+})
+// The same, from a goal to a plan he approves: the quiz, the plan and its approval all go by the tools in the app.
+it('First mate asks, plans, and starts only what was approved, in the packaged app', async () => {
+  const stand = path.join(HOME, 'claude'), work = path.join(HOME, 'work'), { quiz } = require('./fixtures/quiz-journal.cjs')
+  fs.writeFileSync(stand, `#!${process.execPath}\nrequire(${JSON.stringify(path.join(root, 'desktop/tests/fakes/own-claude.cjs'))})\n`, { mode: 0o700 })
+  fs.mkdirSync(work, { recursive: true })
+  env.TRY_OWN = stand
+  try { await does('prepare') } finally { delete env.TRY_OWN }
+  fs.writeFileSync(path.join(base, 'quiz.json'), JSON.stringify(quiz))
+  fs.writeFileSync(path.join(base, 'plan.json'), JSON.stringify({ first: [{ title: 'Write the message', outcome: 'You can read the words.' }, { title: 'Send it', outcome: 'It arrives.' }], next: [] }))
+  const me = await open(); await me.list()
+  await me.step('size', [1280, 900])
+  const page = () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate')`), act = async more => assert.deepEqual(await me.evaluate(`window.offlineVoyage.crew.own.act(${JSON.stringify({ role: 'first-mate', ...more })})`), { ok: true })
+  const said = words => until(words, async () => { const p = await page(); return p.state === 'idle' && !p.items.some(i => i.queued || i.sending) && p.items.some(i => i.kind === 'role' && i.text.includes(words)) }).catch(async error => { throw Error(error.message + ' | ' + JSON.stringify((await page()).items).slice(-1500)) })
+  const heading = words => me.until(`document.querySelector('#quiz-title')?.textContent === ${JSON.stringify(words)}`)
+  const states = () => JSON.parse(execFileSync(path.join(base, 'marlotte'), ['--json', '--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', '{"voyage":"remind-students-before-class"}'],
+    { env: { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }, encoding: 'utf8' })).result.entries.filter(x => x.kind === 'plan').at(-1).body.steps.map(s => s.status)
+  await me.step('folder', work); await me.step('answer', 'last')
+  await act({ action: 'project' })
+  await until('First mate', async () => (await page()).state === 'idle')
+  await act({ action: 'send', text: 'New Voyage: Nobody forgets a class.' })
+  await said('Three things would change the plan.')
+  await me.evaluate(`document.querySelector('nav [data-place=home]').click()`)
+  await me.click('[data-home-needs] [data-quiz-open]')
+  for (const { question } of quiz) { await heading(question); await me.click('[data-quiz-choice]'); await me.click('[data-quiz-answer]') }
+  await said('The plan has two steps.') // the stand-in’s own words
+  await act({ action: 'send', text: 'start step' })
+  await said('It has to wait for your approval.')
+  assert.deepEqual(states(), ['waiting', 'waiting'])
+  await me.evaluate(`document.querySelector('nav [data-place=home]').click()`)
+  await me.click('[data-home-needs] [data-quiz-open]')
+  await me.click('[data-approve-yes]')
+  await said('Started: Write the message')
+  assert.deepEqual(states(), ['running', 'waiting'])
+  assert.ok(!(await page()).items.some(i => i.event === 'no-tools'))
+  assert.equal(await me.quit(), 0)
   await does('prepare')
 })
 // The store as the Engine of schema 9 left it: what 10 and 11 added is taken out again.

@@ -118,9 +118,10 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     if (own) {
       p.own = []
       const now = new Date().toISOString(), items = (Array.isArray(own) ? own : [{ kind: 'role', text: 'Ready when you are.' }]).map((x, n) => ({ id: 'i' + (n + 1), at: now, rev: 1, ...x }))
-      window.offlineVoyage.crew.own = { draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, changed: sub('own'), files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
-        page: async () => ({ rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
-          copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }) }
+      window.offlineVoyage.crew.own = { draft: { read: async () => ({ text: '', pictures: [] }), keep: async (_, draft) => { p.kept = draft; return true }, picture: async () => false }, changed: sub('own'), files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true, ...(r.action === 'may' ? { may: { freely: ['Read Voyages', 'Change Voyages'], asks: ['Release'], never: [] } } : {}) } },
+        page: async () => structuredClone(p.mate) }
+      p.mate = { rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
+          copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }
     }
   }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, own, feedback: !!feedback, sections })
   const page = await context.newPage()
@@ -2535,8 +2536,14 @@ if (require.main === module) (async () => {
       const v = await sent('What is left?')
       check(`a Voyage's own way to ask carries the Voyage ${at}`, v?.kind === 'Voyage' && v.id === 'alpha-one', v)
       await page.locator('[data-own-act=more]').click()
-      await page.locator('[data-module-menu]').getByRole('button', { name: 'New conversation' }).click()
+      await page.locator('[data-module-menu]').getByRole('button', { name: 'New conversation', exact: true }).click()
       check(`New conversation is in the menu ${at}`, (await pressed(page)).own.some(r => r.action === 'new'), (await pressed(page)).own)
+      await page.locator('[data-own-act=more]').click()
+      await page.locator('[data-module-menu]').getByRole('button', { name: 'What First mate may do' }).click()
+      await page.locator('[data-menu-note]').waitFor()
+      check(`and what First mate may do, as a list that fits ${at}`, await page.locator('[data-menu-note]').evaluate(x => { const r = x.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && x.scrollHeight <= x.clientHeight && x.querySelectorAll('li').length === 3 }), await page.locator('[data-menu-note]').innerText())
+      await page.keyboard.press('Escape')
+      check(`Escape closes it, back to the menu's button ${at}`, !await page.locator('[data-menu-note]').count() && await page.evaluate(() => document.activeElement.dataset.ownAct) === 'more')
       check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })
@@ -2577,22 +2584,19 @@ if (require.main === module) (async () => {
       check('no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })
-    // The first message asks where to work. The folder picker is main's, and here it closes when told to.
-    part('The first message, with no project yet', async () => {
-      const theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
-      const { page, context } = await open(browser, { width: 1440, height: 900, crew: theirs, own: { project: null } }), field = page.locator('[data-own=first-mate] textarea >> visible=true'), rest = () => page.waitForTimeout(300)
-      await page.evaluate(() => { const own = window.offlineVoyage.crew.own, act = own.act, held = []
-        window.__pick = (ok = true) => held.shift()?.(ok)
-        own.act = async r => { if (r.action !== 'project') return act(r); await act(r); const ok = await new Promise(f => held.push(f)); return ok ? { ok: true } : { refused: 'cancelled' } } })
-      await page.keyboard.press('Meta+j'); await field.waitFor(); await rest()
+    // A Ship with no folder is asked for one above the message box, never by Send.
+    for (const width of [390, 1440]) part('A Ship with no folder yet ' + width, async () => {
+      const at = `at ${width}`, theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
+      const { page, context } = await open(browser, { width, height: 900, crew: theirs, own: { project: null } }), field = page.locator('[data-own=first-mate] textarea >> visible=true')
       const did = async () => (await pressed(page)).own.filter(a => ['project', 'send'].includes(a.action)).map(a => a.text ?? a.action).join()
-      const pick = async ok => { await page.evaluate(x => window.__pick(x), ok); await rest() }
-      await field.fill('Hello'); await field.press('Enter'); await field.press('Enter'); await rest()
-      check('two quick presses ask for a folder once', await did() === 'project', await did())
-      await pick(false); check('and with none chosen, nothing is sent and the words stay', await did() === 'project' && await field.inputValue() === 'Hello', [await did(), await field.inputValue()])
-      await field.press('Enter'); await field.press('Enter'); await rest(); await field.fill('Hello there'); await pick(true); await pick(true)
-      check('what is in the box when it closes is what goes, once', await did() === 'project,project,Hello there' && await field.inputValue() === '', [await did(), await field.inputValue()])
-      check('no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await field.waitFor()
+      check(`Home asks for it beside the message box ${at}`, /Which folder is this Ship’s work in\?/.test(await page.locator('[data-own-folder]').innerText()))
+      await field.fill('Hello'); await field.press('Enter'); await page.waitForTimeout(200)
+      check(`Return sends nothing, opens nothing and says why ${at}`, await did() === '' && await field.inputValue() === 'Hello' && (await page.locator('[data-own-feedback]').innerText()) === 'Choose this Ship’s folder first.' && await page.locator('[data-own-act=send]').isDisabled(), await did())
+      await page.locator('[data-own-folder] button').click()
+      check(`its button asks for the folder ${at}`, await did() === 'project', await did())
+      check(`nothing is wider than the window ${at}`, await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0)
+      check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })
     // With nobody to ask, whatever would ask isn't there.

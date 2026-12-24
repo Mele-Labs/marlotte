@@ -18,7 +18,13 @@ if (arg('--worktree')) {
 }
 let settings = {}
 try { settings = JSON.parse(fs.readFileSync(join(process.env.HOME, '.claude/settings.json'), 'utf8')) } catch { /* none */ }
-let mode = arg('--permission-mode') ?? settings.permissions?.defaultMode ?? 'default', model = arg('--model') ?? 'default'
+let mode = arg('--permission-mode') ?? settings.permissions?.defaultMode ?? 'default', model = arg('--model') ?? 'default', effort = arg('--effort') ?? 'high'
+// As Claude Code reports them: the default is one of the others by another name, and one has no levels and no Auto.
+const LEVELS = { supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] }
+const MODELS = [{ value: 'default', resolvedModel: 'claude-opus-0', displayName: 'Default (recommended)', description: 'Opus 0 · For complex work', supportsAutoMode: true, ...LEVELS },
+  { value: 'haiku', resolvedModel: 'claude-haiku-0', displayName: 'Haiku 0', description: 'Fastest' },
+  { value: 'opus', resolvedModel: 'claude-opus-0', displayName: 'Opus 0', description: 'For complex work', overflow: true, supportsAutoMode: true, ...LEVELS },
+  { value: 'sonnet', resolvedModel: 'claude-sonnet-0', displayName: 'Sonnet 0', description: 'For simpler work', overflow: true, supportsAutoMode: true, ...LEVELS }]
 const heard = arg('--resume') ? JSON.parse(fs.readFileSync(memory(session), 'utf8')) : []
 const rules = new Set(), asked = new Map()
 let stopped = false, helper = null
@@ -241,8 +247,11 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   if (x.type === 'control_response') { asked.get(x.response.request_id)?.(x.response.response); return void asked.delete(x.response.request_id) }
   const ok = response => say({ type: 'control_response', response: { subtype: 'success', request_id: x.request_id, response } })
   const { subtype } = x.request
-  if (subtype === 'initialize') ok({ commands: [{ name: 'compact', description: 'Free up context' }, { name: 'context', description: 'Show what fills the context' }], models: [{ value: 'default', displayName: 'Default', description: 'The default' }, { value: 'haiku', displayName: 'Haiku', description: 'Fastest' }], current_permission_mode: mode, account: fs.existsSync(join(process.env.HOME, 'own-account')) ? JSON.parse(fs.readFileSync(join(process.env.HOME, 'own-account'))) : { subscriptionType: 'Claude Max', apiProvider: 'firstParty' } })
+  if (subtype === 'initialize') ok({ commands: [{ name: 'compact', description: 'Free up context' }, { name: 'context', description: 'Show what fills the context' }], models: MODELS, claude_code_version: '0.0.1', current_permission_mode: mode, account: fs.existsSync(join(process.env.HOME, 'own-account')) ? JSON.parse(fs.readFileSync(join(process.env.HOME, 'own-account'))) : { subscriptionType: 'Claude Max', apiProvider: 'firstParty' } })
   else if (subtype === 'set_permission_mode') { mode = x.request.mode; ok({ mode }) }
   else if (subtype === 'set_model') { model = x.request.model; ok({ model }) }
+  else if (subtype === 'apply_flag_settings') { effort = x.request.settings.effortLevel; ok({}) }
+  // The level is what the model takes, as the real one says it: none for one without levels.
+  else if (subtype === 'get_settings') { const m = MODELS.find(m => m.value === model); ok({ applied: { model: m?.resolvedModel ?? model, effort: m?.supportsEffort ? effort : null } }) }
   else if (subtype === 'interrupt') { stopped = true; for (const go of asked.values()) go(undefined); asked.clear(); ok({ still_queued: queue.map(m => m.uuid) }) }
 }).on('close', () => process.exit(0))
