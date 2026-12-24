@@ -5,13 +5,29 @@
 const fs = require('node:fs')
 const os = require('node:os')
 const { join } = require('node:path')
-const { engineLog } = require('./reports.cjs')
+const { engineLog, scrub } = require('./reports.cjs')
 const { O_NOFOLLOW, O_NONBLOCK, O_RDONLY } = fs.constants
 
 const NAME = /^[a-z][a-z0-9-]{0,63}$/, SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/, SESSION = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const SPAN = 256 * 1024, MOST = 16 * 1024 * 1024, ROWS = 60, SHOWN = 4000, RAW = 1024 * 1024
-const cut = s => s.length > SHOWN ? s.slice(0, SHOWN) + `\n… ${s.length - SHOWN} more characters in the raw entry` : s
+// Cleaned before it is cut, so no half of a key is left at the end of it.
+function cut(s) {
+  if (s.length <= SHOWN) return scrub(s)
+  const shown = scrub(s.slice(0, SHOWN + 500).replace(/\S*$/, '')).slice(0, SHOWN)
+  return shown + `\n… ${s.length - shown.length} more characters in the raw entry`
+}
 const plain = o => o && typeof o === 'object' && !Array.isArray(o)
+
+// A record as it is shown: what looks like a key, a token, a password or an address is taken out of every
+// text in it. A name made of short words stays, and so does a commit or a checksum in the field that holds it.
+const SECRET = /key|token|secret|password|passwd|passcode|authorization|credential|cookie/i
+const HASHED = /^(?:id|commits?|candidate|base|head|revision|hash|digest|\w*sha(?:256)?)$/
+const words = s => !/^(?:[sprk]k|gh[opusr]|github|xox[a-z]|glpat|npm)[-_]/i.test(s) && s.replace(/^(?:agent|person|system):/, '').split(/[-_/.]/).every(w => /^(?:[a-z]{0,20}|\d+|[a-z0-9]{1,8})$/.test(w))
+function clean(x, field = '') {
+  if (typeof x === 'string') return SECRET.test(field) ? '[removed]' : words(x) || (HASHED.test(field) && /^(?:sha256:)?[0-9a-f]{7,64}$/.test(x)) ? x : scrub(x)
+  if (Array.isArray(x)) return x.map(v => clean(v, field))
+  return plain(x) ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, clean(v, k)])) : x
+}
 
 // Runs `read` on a file of the owner's, or gives nothing when there isn't one.
 function opened(path, read) {
@@ -52,7 +68,7 @@ function rows(line, at) {
     if (b?.type === 'text' && b.text?.trim()) found.push({ ...base, kind: x.type === 'assistant' ? 'says' : x.isMeta || x.isCompactSummary ? 'system' : 'you', text: cut(b.text) })
     else if (b?.type === 'thinking') { if (b.thinking?.trim()) found.push({ ...base, kind: 'thinks', text: cut(b.thinking) }) }
     else if (b?.type === 'tool_use' && plain(b.input)) found.push({ ...base, kind: 'tool', use: String(b.id), name: String(b.name), text: cut(about(b.input)),
-      ...(b.input.command ? { command: true } : {}), ...(b.input.file_path ?? b.input.notebook_path ? { file: String(b.input.file_path ?? b.input.notebook_path) } : {}) })
+      ...(b.input.command ? { command: true } : {}), ...(b.input.file_path ?? b.input.notebook_path ? { file: clean(String(b.input.file_path ?? b.input.notebook_path)) } : {}) })
     else if (b?.type === 'tool_result') found.push({ ...base, kind: 'result', use: String(b.tool_use_id), text: cut(said(b.content)), ...(b.is_error ? { failed: true } : {}), ...changes(x.toolUseResult) })
   }
   else if (x.type === 'system' && typeof x.content === 'string' && x.content.trim()) found.push({ ...base, kind: 'system', text: cut(x.content) })
@@ -63,7 +79,7 @@ function facts(line, into) {
   try { x = JSON.parse(line.toString('utf8')) } catch { return }
   if (!plain(x)) return
   for (const [to, value] of [['model', x.type === 'assistant' && x.message?.model !== '<synthetic>' ? x.message?.model : undefined], ['mode', x.permissionMode], ['folder', x.cwd], ['branch', x.gitBranch], ['version', x.version]])
-    if (typeof value === 'string' && value) into[to] = value
+    if (typeof value === 'string' && value) into[to] = clean(value)
 }
 function split(data, start) {
   const lines = []
@@ -105,7 +121,8 @@ function deck(o) {
     async records(_, voyage) {
       if (!o.engine) return { state: 'none' }
       if (typeof voyage !== 'string' || !SLUG.test(voyage)) return { state: 'unavailable' }
-      return o.engine.entries(voyage)
+      const got = await o.engine.entries(voyage)
+      return got.entries ? { ...got, entries: clean(got.entries) } : got
     },
     async engine() {
       const from = performance.now()
@@ -156,7 +173,7 @@ function deck(o) {
         const data = bytes(fd, at, Math.max(0, Math.min(MOST, st.size - at))), end = data.indexOf(10)
         if (end < 1) return { state: 'missing' }
         let text = data.toString('utf8', 0, end)
-        try { text = JSON.stringify(JSON.parse(text), null, 2) } catch { /* shown as it is */ }
+        try { text = JSON.stringify(clean(JSON.parse(text)), null, 2) } catch { text = scrub(text) }
         return { state: 'ok', text: text.slice(0, RAW), left: Math.max(0, text.length - RAW) }
       }) ?? { state: 'missing' }
     },
