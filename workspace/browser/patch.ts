@@ -24,6 +24,16 @@ const lights = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>(LIGH
 const parsed = (html: string) => { const t = document.createElement('template'); t.innerHTML = html; return t.content }
 const same = (a: Node, b: Node) => a.cloneNode(false).isEqualNode(b.cloneNode(false))
 
+// Only what differs between the two, so an attribute a script has since set stays.
+function attributes(live: Element, was: Element, now: Element) {
+  for (const name of new Set([...was.getAttributeNames(), ...now.getAttributeNames()])) {
+    const value = now.getAttribute(name)
+    if (value === was.getAttribute(name)) continue
+    if (value === null) live.removeAttribute(name)
+    else live.setAttribute(name, value)
+  }
+}
+
 /** Turns what was drawn from `was` into `now`, keeping every node that is the same in both, and the one in focus.
  * What a script has since added to a node stays with it, after the node's own. */
 function morph(live: Element, was: ParentNode, now: ParentNode) {
@@ -33,7 +43,10 @@ function morph(live: Element, was: ParentNode, now: ParentNode) {
     if (!a[i]) live.insertBefore(next, have[a.length] ?? null)
     else if (!b[i]) el?.remove()
     else if (a[i].isEqualNode(b[i])) continue
-    else if (a[i] instanceof Element && el instanceof Element && b[i].nodeName === el.nodeName && (same(a[i], b[i]) || el.contains(document.activeElement))) morph(el, a[i] as Element, b[i] as Element)
+    else if (a[i] instanceof Element && el instanceof Element && b[i].nodeName === el.nodeName && (same(a[i], b[i]) || el.contains(document.activeElement))) {
+      attributes(el, a[i] as Element, b[i] as Element)
+      morph(el, a[i] as Element, b[i] as Element)
+    }
     else if (el) el.replaceWith(next)
     else live.append(next)
   }

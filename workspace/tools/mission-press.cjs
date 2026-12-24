@@ -3072,6 +3072,22 @@ if (require.main === module) (async () => {
       check('no errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })
+    // No page moves a light's button to another step without a full redraw today, so this calls relight itself.
+    part('A focused button given another step', async () => {
+      const { page, context } = await open(browser)
+      const code = require('node:module').stripTypeScriptTypes(fs.readFileSync(path.join(__dirname, '../browser/patch.ts'), 'utf8')).replace(/^export /gm, '')
+      const seen = await page.evaluate(code => {
+        const relight = new Function(code + '\nreturn relight')()
+        const line = (step, more, words) => `<p data-home-underway><button data-open-step="${step}" ${more}><b>${words}</b></button></p>`
+        const was = line('s1', 'title="First"', 'One'), now = line('s2', 'aria-label="Second"', 'Two')
+        const el = document.body.appendChild(document.createElement('div')); el.innerHTML = was
+        const b = el.querySelector('button'); b.dataset.added = 'by a script'; b.focus()
+        const done = relight(el, was, now)
+        return [done, b === document.activeElement && b.isConnected, b.dataset.openStep, b.title, b.getAttribute('aria-label'), b.textContent, b.dataset.added]
+      }, code)
+      check('it opens the step it names, keeps focus and what a script added', JSON.stringify(seen) === JSON.stringify([true, true, 's2', '', 'Second', 'Two', 'by a script']), seen)
+      await context.close()
+    })
     part('Pressing while a long list loads', async () => {
       const many = [mixed[0], ...Array.from({ length: 200 }, (_, i) => v('load-' + i, 'Loading Voyage ' + i, 'ship', { started: true }))]
       const { page, context } = await open(browser, { crew: engineer('working'), journal: showing(many, 'alpha-one', { decisions: [], steps: plan }) })
