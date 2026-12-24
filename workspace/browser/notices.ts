@@ -178,8 +178,7 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
   window.addEventListener('focus', stayed)
   let asked = 0
   const read = async () => {
-    const mine = ++asked, next = await port.read().catch(() => undefined)
-    await released()
+    const mine = ++asked, next = await port.read().catch(() => undefined).finally(released)
     if (mine !== asked || !next) return
     attention.take(next)
     draw()
