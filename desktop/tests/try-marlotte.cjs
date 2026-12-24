@@ -20,8 +20,10 @@ if (!TRY_PACKAGING && !D3_INPUTS) {
 
 const name = 'trytest' + process.pid, root = path.join(__dirname, '../..')
 let script = path.join(root, 'scripts/try-marlotte')
-const user = os.userInfo().homedir, trials = path.join(user, '.marlotte-trial')
-const base = path.join(trials, 'd21-crew-' + name), before = '/private/tmp/d21-crew-' + name
+// Everything is under /private/tmp. The script puts a hidden one there itself, so nothing here is ever
+// beside the owner's, in ~/.marlotte-trial.
+const user = os.userInfo().homedir, trials = '/private/tmp'
+const before = path.join(trials, 'd21-crew-' + name), base = before + '-live'
 const HOME = fs.mkdtempSync('/private/tmp/try-test-'), kept = path.join(HOME, 'Marlotte Trial', name), copies = path.join(kept, 'copies')
 const env = { CARGO_HOME: path.join(user, '.cargo'), RUSTUP_HOME: path.join(user, '.rustup'), ...process.env, HOME }
 const store = path.join(base, 'fixture/fleet.sqlite'), drafts = path.join(base, 'fixture.crew-hosts/marlotte/page-drafts-v1'), ready = path.join(base, 'ready')
@@ -110,10 +112,11 @@ process.on('exit', () => {
   sweep(); eject()
   others(entry => entry)
   for (const at of [before, HOME]) fs.rmSync(at, { recursive: true, force: true })
-  try { fs.rmdirSync(trials) } catch { /* others are using it */ }
 })
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(1))
 
+const intruders = () => names(path.join(user, '.marlotte-trial')).filter(entry => entry.includes(name))
+test.after(() => assert.deepEqual(intruders(), []))
 test.before(async () => {
   fs.mkdirSync(kept, { recursive: true, mode: 0o700 })
   if (TRY_PACKAGING) execFileSync('/bin/cp', ['-Rc', TRY_PACKAGING, path.join(kept, 'packaging')])
@@ -167,9 +170,9 @@ const record = (caller, input) => JSON.parse(execFileSync(path.join(base, 'marlo
 const held = (at, sql) => { const db = new DatabaseSync(at, { readOnly: true }); try { return db.prepare(sql).all().map(row => row.x) } finally { db.close() } }
 const MESSAGES = 'SELECT body AS x FROM crew_message', ENTRIES = 'SELECT body AS x FROM voyage_entries'
 const inCopy = (sql, words) => until('a copy with ' + words, () => held(path.join(copies, good().at(-1), 'fleet.sqlite'), sql).some(x => x.includes(words)))
-const scope = { ship: 'marlotte' }
+const scope = { ship: 'marlotte' }, sha = bytes => require('node:crypto').createHash('sha256').update(bytes).digest('hex')
 // Folders set aside beside the live one.
-const aside = () => names(trials).filter(entry => entry.startsWith('d21-crew-' + name + '-'))
+const aside = () => names(trials).filter(entry => entry.startsWith(path.basename(base) + '-'))
 
 it('0. what was recorded in a Voyage, and a question still open in it, are there after a new build', async () => {
   let app = await open()
@@ -207,27 +210,32 @@ it('0. each message, Voyage record and answer is in a copy while the window is o
   assert.deepEqual([held(store, MESSAGES), held(store, ENTRIES).length], [['Only said here'], 3])
   assert.equal(await again.quit(), 0)
 })
+async function talk(words) {
+  const me = await open(); await me.list()
+  await owner('crew.register', { scope, role: 'first-mate', title: 'First mate' })
+  const { thread } = await owner('threads.open', { with: [{ ship: 'marlotte', role: 'first-mate' }], subject: 'Conversation with First mate', scope })
+  await owner('threads.post', { thread, kind: 'message', body: words })
+  record('person:owner', { kind: 'voyage', body: { title: 'Reminders', scope: 'ship', status: 'open' } })
+  assert.equal(await me.quit(), 0)
+}
+// With the script as it was before copies counted what is said, and only its folder changed.
+async function asBefore(use) {
+  const now = script, text = execFileSync('git', ['show', '3f991de1:scripts/try-marlotte'], { cwd: root, encoding: 'utf8' })
+  const changed = text.replace(/__dirname/g, JSON.stringify(path.join(root, 'scripts'))).replace("'../desktop/archive-check.cjs'", JSON.stringify(path.join(root, 'desktop/archive-check.cjs')))
+    .replace(/^const trials = .*$/m, `const trials = ${JSON.stringify(trials)}`).replace(/^const base = .*$/m, `const base = ${JSON.stringify(base)}`).replace('[trials, base]', '[base]')
+  assert.ok(!changed.includes('.marlotte-trial\''))
+  script = path.join(HOME, 'before'); fs.writeFileSync(script, changed)
+  try { await use() } finally { script = now }
+}
 // What the owner has now: a home and copies from the script as it was before copies counted what is said.
 // Its newest copy then holds none of that, and `prepare` alone would have put that copy in its place.
 it('0. what was said after the last copy, in a home of the script before this one, is there after a new build', async () => {
-  const now = script, at = path.join(HOME, 'before')
-  const text = execFileSync('git', ['show', '3f991de1:scripts/try-marlotte'], { cwd: root, encoding: 'utf8' })
-  fs.writeFileSync(at, text.replace(/__dirname/g, JSON.stringify(path.join(root, 'scripts'))).replace("'../desktop/archive-check.cjs'", JSON.stringify(path.join(root, 'desktop/archive-check.cjs'))))
-  const talk = async words => {
-    const me = await open(); await me.list()
-    await owner('crew.register', { scope, role: 'first-mate', title: 'First mate' })
-    const { thread } = await owner('threads.open', { with: [{ ship: 'marlotte', role: 'first-mate' }], subject: 'Conversation with First mate', scope })
-    await owner('threads.post', { thread, kind: 'message', body: words })
-    record('person:owner', { kind: 'voyage', body: { title: 'Reminders', scope: 'ship', status: 'open' } })
-    assert.equal(await me.quit(), 0)
-  }
-  script = at
   let early
-  try {
-    let me = await open(); await me.write('A', 'One'); await me.save(); assert.equal(await me.quit(), 0)
+  await asBefore(async () => {
+    const me = await open(); await me.write('A', 'One'); await me.save(); assert.equal(await me.quit(), 0)
     early = good().at(-1)
     await talk('Said after the copy')
-  } finally { script = now }
+  })
   for (const copy of good()) {
     assert.equal(JSON.parse(fs.readFileSync(path.join(copies, copy, 'manifest.json'))).recorded, undefined)
     assert.deepEqual([held(path.join(copies, copy, 'fleet.sqlite'), MESSAGES), held(path.join(copies, copy, 'fleet.sqlite'), ENTRIES)], [[], []])
@@ -235,12 +243,97 @@ it('0. what was said after the last copy, in a home of the script before this on
   await does('prepare')
   const whole = () => { assert.deepEqual([revisions(store), held(store, MESSAGES), held(store, ENTRIES).length], [['A'], ['Said after the copy'], 1]) }
   whole()
-  assert.deepEqual(aside(), [])
+  assert.equal(aside().length, 1)
   const me = await open(); await me.list(); assert.equal(await me.quit(), 0); whole()
   // Going back to one of those copies works, and what was there stays in copies.
   await does('restore', early)
   assert.deepEqual([revisions(store), held(store, MESSAGES)], [['A'], []])
   assert.ok(good().some(copy => held(path.join(copies, copy, 'fleet.sqlite'), MESSAGES).length))
+  // And beside it, until the live folder has all of it again.
+  await does('prepare')
+  assert.ok(aside().some(entry => held(path.join(trials, entry, 'fixture/fleet.sqlite'), MESSAGES).length))
+})
+it('0. a prepare of the script before this one, killed midway, loses nothing said after the last copy', async () => {
+  await asBefore(async () => {
+    const me = await open(); await me.write('A', 'One'); await me.save(); assert.equal(await me.quit(), 0)
+    await talk('Only said here')
+    const preparing = start('prepare'), inode = fs.statSync(base).ino
+    await until('the store is laid', () => fs.statSync(base, { throwIfNoEntry: false })?.ino !== inode && fs.existsSync(store), 2000)
+    preparing.kill('SIGKILL'); await preparing.ended
+    assert.ok(!fs.existsSync(ready))
+  })
+  await does('prepare')
+  assert.deepEqual([revisions(store), held(store, MESSAGES), held(store, ENTRIES).length], [['A'], ['Only said here'], 1])
+})
+it('0. the folder a prepare replaces is kept until a later one has everything in it', async () => {
+  await talk('Said before')
+  const first = fs.statSync(base).ino, inodes = () => aside().map(entry => fs.statSync(path.join(trials, entry)).ino)
+  assert.match(await does('prepare'), /The folder it replaces is kept at/)
+  assert.deepEqual(inodes(), [first])
+  const second = fs.statSync(base).ino
+  // As if this one had been built without the message.
+  const folder = path.join(trials, aside()[0]), file = path.join(folder, 'fixture/fleet.sqlite'), db = new DatabaseSync(file)
+  db.exec(`DROP TRIGGER crew_message_never_changes; UPDATE crew_message SET body = 'Only here'`); db.close()
+  await does('prepare')
+  assert.deepEqual(inodes().sort(), [first, second].sort())
+  assert.deepEqual(held(file, MESSAGES), ['Only here'])
+  fs.rmSync(folder, { recursive: true })
+  const third = fs.statSync(base).ino
+  await does('prepare')
+  assert.deepEqual(inodes(), [third])
+})
+it('0. a store put back to an earlier time is noticed when only what is said, or only a Voyage, is missing', async () => {
+  const early = path.join(HOME, 'quiet.sqlite')
+  const say = { crew_message: () => talk('Said later'), voyage_entries: async () => {
+    const me = await open(); await me.list()
+    record('person:owner', { kind: 'voyage', body: { title: 'Later', scope: 'ship', status: 'open' } }); assert.equal(await me.quit(), 0)
+  } }
+  for (const [table, more] of Object.entries(say).reverse()) {
+    let me = await open(); await me.list(); assert.equal(await me.quit(), 0)
+    fs.copyFileSync(store, early)
+    await more()
+    const all = held(store, `SELECT body AS x FROM ${table}`)
+    assert.ok(all.length > held(early, `SELECT body AS x FROM ${table}`).length)
+    fs.copyFileSync(early, store)
+    me = await open(); assert.match(me.child.out, /older than the last copy/, table)
+    await me.list(); assert.equal(await me.quit(), 0)
+    assert.deepEqual(held(store, `SELECT body AS x FROM ${table}`), all)
+  }
+})
+it('0. pictures sent with notes are in every copy, take room once, and are there after a new build', async () => {
+  const file = path.join(HOME, 'pictures.dmg')
+  await does('prepare')
+  execFileSync('/usr/bin/hdiutil', ['create', '-quiet', '-size', '400m', '-fs', 'APFS', '-volname', name, file])
+  execFileSync('/usr/bin/hdiutil', ['attach', '-quiet', '-nobrowse', '-owners', 'on', '-mountpoint', copies, file])
+  image = file
+  let me = await open(); await me.list()
+  const pictures = Array.from({ length: 5 }, () => Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), require('node:crypto').randomBytes(2_000_000)]))
+  for (const [i, bytes] of pictures.entries()) await owner('reports.create', { note: 'Note ' + i, screenshot: { media_type: 'image/png', data: bytes.toString('base64') } })
+  const seen = at => names(path.join(at, 'fixture/reports')).map(n => sha(fs.readFileSync(path.join(at, 'fixture/reports', n, 'screenshot.png')))).sort()
+  const wanted = pictures.map(sha).sort(), full = () => good().filter(copy => seen(path.join(copies, copy)).length === 5)
+  await until('the pictures are in a copy', () => full().length)
+  for (let i = 0; full().length < 10; i++) {
+    const had = good().length
+    record('person:owner', { kind: 'voyage', body: { title: 'Reminders ' + i, scope: 'ship', status: 'open' } })
+    await until('one more copy', () => good().length > had)
+  }
+  assert.equal(await me.quit(), 0)
+  assert.doesNotMatch(me.child.err, /No copy was made/)
+  // Beside the stores themselves, ten copies take the room of the pictures once and not ten times.
+  execFileSync('/bin/sync')
+  const { blocks, bfree, bsize } = fs.statfsSync(copies), stores = good().reduce((sum, copy) => sum + fs.statSync(path.join(copies, copy, 'fleet.sqlite')).size, 0)
+  assert.ok((blocks - bfree) * bsize - stores < 25_000_000, `${blocks - bfree} blocks of ${bsize}, and ${stores} in stores`)
+  for (const copy of full()) assert.deepEqual(seen(path.join(copies, copy)), wanted)
+  await does('prepare')
+  assert.deepEqual(seen(base), wanted)
+  // One whose picture is not what was copied is a damaged copy.
+  const last = path.join(copies, good().at(-1))
+  fs.appendFileSync(path.join(last, 'fixture/reports/1/screenshot.png'), 'x')
+  assert.match(await does('copies'), /damaged/)
+  fs.rmSync(base, { recursive: true })
+  me = await open(); await me.list(); assert.equal(await me.quit(), 0)
+  assert.deepEqual(seen(base), wanted)
+  await does('stop'); eject()
 })
 it('0. a damaged or older store is refused beside copies of the script before this one, and kept', async () => {
   let me = await open(); await me.write('Early', 'One'); await me.save(); assert.equal(await me.quit(), 0)
@@ -253,9 +346,11 @@ it('0. a damaged or older store is refused beside copies of the script before th
   assert.deepEqual(revisions(store).sort(), ['Early', 'Late']); assert.equal(aside().length, 1)
   forget(); fs.writeFileSync(store, 'not a store'.repeat(1000))
   assert.match(await does('prepare'), /The folder it replaces is kept/)
-  assert.deepEqual(revisions(store).sort(), ['Early', 'Late']); assert.equal(aside().length, 2)
+  // The older one held nothing that is not here, so only the damaged one is still kept.
+  assert.deepEqual(revisions(store).sort(), ['Early', 'Late']); assert.equal(aside().length, 1)
+  assert.match(fs.readFileSync(path.join(trials, aside()[0], 'fixture/fleet.sqlite'), 'latin1'), /^not a store/)
 })
-it('0. an upgrade that loses or changes anything is undone, and one to a new format keeps the folder it replaces', async () => {
+it('0. an upgrade that loses or changes anything is undone, and the folder one replaces is kept', async () => {
   const me = await open(); await me.write('A', 'One'); await me.save()
   record('person:owner', { kind: 'voyage', body: { title: 'Reminders', scope: 'ship', status: 'open' } })
   assert.equal(await me.quit(), 0); await does('stop')
@@ -271,7 +366,7 @@ it('0. an upgrade that loses or changes anything is undone, and one to a new for
       assert.equal(fs.statSync(base).ino, inode); assert.deepEqual(held(store, ENTRIES), had); assert.deepEqual(aside(), [])
     }
     upgrades('PRAGMA user_version = 99; CREATE TABLE later (x)')
-    assert.match(await does('prepare'), /The store has a new format\. The folder it replaces is kept at/)
+    assert.match(await does('prepare'), /The folder it replaces is kept at/)
     assert.equal(aside().length, 1); assert.match(aside()[0], /-kept-\d+$/)
     assert.equal(fs.statSync(path.join(trials, aside()[0])).ino, inode)
     assert.deepEqual(held(store, ENTRIES), had)
@@ -442,7 +537,7 @@ it('3. a store put back to an earlier time is not taken for the newest', async (
   const rows = await me.rows()
   for (const title of ['Early', 'Late', 'Unsaved']) assert.match(rows, new RegExp(title))
   assert.equal(await me.quit(), 0)
-  assert.equal(names(trials).filter(entry => entry.startsWith('d21-crew-' + name + '-kept-')).length, 1)
+  assert.equal(aside().length, 1)
 })
 
 it('3. a command killed while it lays the folder down loses no draft', async () => {
@@ -458,7 +553,7 @@ it('3. a command killed while it lays the folder down loses no draft', async () 
   preparing.kill('SIGKILL'); await preparing.ended
   assert.ok(!fs.existsSync(ready))
   me = await open(); assert.match(await me.rows(), /Unsaved/); assert.equal(await me.quit(), 0)
-  assert.deepEqual(names(trials).filter(entry => entry.startsWith('d21-crew-' + name + '-')), [])
+  assert.deepEqual(aside(), [])
 })
 
 it('4. a clock set back does not lengthen names or change which copy is newest', async () => {
@@ -527,7 +622,7 @@ it('restore puts an earlier copy back, and what was there stays in copies', asyn
 // Used through the script itself, with only its folder changed, so this is a home really laid there.
 async function atOldPath(use) {
   const at = path.join(root, 'scripts', '.' + name), text = fs.readFileSync(script, 'utf8')
-  fs.writeFileSync(at, text.replace(/^const trials = .*$/m, `const trials = '/private/tmp'`).replace('[trials, base]', '[base]'))
+  fs.writeFileSync(at, text.replace(/^const base = .*$/m, `const base = ${JSON.stringify(before)}`))
   script = at
   try { await does('prepare'); const me = await open(); await use(me); assert.equal(await me.quit(), 0) } finally { script = path.join(root, 'scripts/try-marlotte'); fs.rmSync(at) }
 }
@@ -595,8 +690,7 @@ it('an app that closes itself while opening says why', async () => {
 })
 
 it('5. a folder that others can write to is refused', async () => {
-  // The folder above is the owner's too, so it is only tried while nothing else is in it.
-  for (const at of names(trials).every(entry => entry.startsWith('d21-crew-' + name)) ? [trials, base] : [base]) {
+  for (const at of [base]) {
     fs.chmodSync(at, 0o777)
     try { const { code, said } = await run('open'); assert.notEqual(code, 0); assert.match(said, /Others can write to/) } finally { fs.chmodSync(at, 0o700) }
   }

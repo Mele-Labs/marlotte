@@ -45,19 +45,18 @@ const labels: Record<BlockKind, string> = {
   divider: 'Divider',
 }
 const icon = (inside: string) => `<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${inside}</svg>`
-// What he chooses from: the typed mark that gives the same, what finds it after a "/", and what
-// it is for. `group` starts a new one in the menu.
-const KINDS: { kind: BlockKind; name: string; mark: string; finds: string[]; what: string; icon: string; group?: string }[] = [
-  { kind: 'paragraph', name: 'Text', mark: '', finds: ['text', 'plain text', 'paragraph'], what: 'Plain writing', group: 'Basics', icon: icon('<path d="M3 4.500V3h10v1.500M8 3v10M6.300 13h3.400"/>') },
-  { kind: 'heading-1', name: 'Heading 1', mark: '#', finds: ['heading 1', 'h1'], what: 'A main part of the Page', icon: icon('<path d="M2.500 3.500v9M8.500 3.500v9M2.500 8h6M11.500 7.500l2-1.200v6.200"/>') },
-  { kind: 'heading', name: 'Heading 2', mark: '##', finds: ['heading 2', 'h2'], what: 'A section', icon: icon('<path d="M2 3.500v9M7.500 3.500v9M2 8h5.500M10.300 7.800a1.700 1.700 0 1 1 3.100 1l-3.100 3.700h3.500"/>') },
-  { kind: 'heading-3', name: 'Heading 3', mark: '###', finds: ['heading 3', 'h3'], what: 'A smaller heading', icon: icon('<path d="M2 3.500v9M7.500 3.500v9M2 8h5.500M10.400 6.500h3.200l-1.900 2.300a1.850 1.850 0 1 1-1.500 3"/>') },
-  { kind: 'quote', name: 'Quote', mark: '>', finds: ['quote', 'blockquote'], what: 'Words that stand apart', icon: icon('<path stroke-width="2" d="M3 3.500v9"/><path d="M6.500 5h7M6.500 8h7M6.500 11h4"/>') },
-  { kind: 'bullet', name: 'Bulleted list', mark: '-', finds: ['bulleted list', 'list', 'ul'], what: 'Items in any order', group: 'Lists', icon: icon('<path stroke-width="2.500" d="M3 4.500h.01M3 11.500h.01"/><path d="M6.500 4.500h7M6.500 11.500h7"/>') },
-  { kind: 'number', name: 'Numbered list', mark: '1.', finds: ['numbered list', 'ordered list', 'list', 'ol'], what: 'Items in order', icon: icon('<path d="M7.500 4.500h6M7.500 11.500h6M2.500 3.300 3.800 2.500v4M2.400 10.300a1.100 1.100 0 1 1 2 .7l-2 2.500h2.300"/>') },
-  { kind: 'to-do', name: 'To-do', mark: '[]', finds: ['to-do', 'todo', 'to do', 'checkbox', 'task'], what: 'Something to tick off', icon: icon('<rect x="2.500" y="2.500" width="11" height="11" rx="2.500"/><path d="m5.300 8.200 2 2 3.500-4"/>') },
-  { kind: 'code', name: 'Code', mark: '```', finds: ['code', 'code block', 'snippet'], what: 'Kept exactly as typed', group: 'More', icon: icon('<path d="M5.500 4.500 2 8l3.500 3.500M10.500 4.500 14 8l-3.500 3.500"/>') },
-  { kind: 'divider', name: 'Divider', mark: '---', finds: ['divider', 'line', 'rule', 'hr'], what: 'A line between parts', icon: icon('<path d="M2 8h12"/><path opacity=".45" d="M4 4h8M4 12h8"/>') },
+// What he chooses from: the typed mark that gives the same, and what finds it after a "/". `group` starts a new one in the menu.
+const KINDS: { kind: BlockKind; name: string; mark: string; finds: string[]; icon: string; group?: string }[] = [
+  { kind: 'paragraph', name: 'Text', mark: '', finds: ['text', 'plain text', 'paragraph'], group: 'Basics', icon: icon('<path d="M3 4.500V3h10v1.500M8 3v10M6.300 13h3.400"/>') },
+  { kind: 'heading-1', name: 'Heading 1', mark: '#', finds: ['heading 1', 'h1'], icon: icon('<path d="M2.500 3.500v9M8.500 3.500v9M2.500 8h6M11.500 7.500l2-1.200v6.200"/>') },
+  { kind: 'heading', name: 'Heading 2', mark: '##', finds: ['heading 2', 'h2'], icon: icon('<path d="M2 3.500v9M7.500 3.500v9M2 8h5.500M10.300 7.800a1.700 1.700 0 1 1 3.100 1l-3.100 3.700h3.500"/>') },
+  { kind: 'heading-3', name: 'Heading 3', mark: '###', finds: ['heading 3', 'h3'], icon: icon('<path d="M2 3.500v9M7.500 3.500v9M2 8h5.500M10.400 6.500h3.200l-1.900 2.300a1.850 1.850 0 1 1-1.500 3"/>') },
+  { kind: 'quote', name: 'Quote', mark: '>', finds: ['quote', 'blockquote'], icon: icon('<path stroke-width="2" d="M3 3.500v9"/><path d="M6.500 5h7M6.500 8h7M6.500 11h4"/>') },
+  { kind: 'bullet', name: 'Bulleted list', mark: '-', finds: ['bulleted list', 'list', 'ul'], group: 'Lists', icon: icon('<path stroke-width="2.500" d="M3 4.500h.01M3 11.500h.01"/><path d="M6.500 4.500h7M6.500 11.500h7"/>') },
+  { kind: 'number', name: 'Numbered list', mark: '1.', finds: ['numbered list', 'ordered list', 'list', 'ol'], icon: icon('<path d="M7.500 4.500h6M7.500 11.500h6M2.500 3.300 3.800 2.500v4M2.400 10.300a1.100 1.100 0 1 1 2 .7l-2 2.500h2.300"/>') },
+  { kind: 'to-do', name: 'To-do', mark: '[]', finds: ['to-do', 'todo', 'to do', 'checkbox', 'task'], icon: icon('<rect x="2.500" y="2.500" width="11" height="11" rx="2.500"/><path d="m5.300 8.200 2 2 3.500-4"/>') },
+  { kind: 'code', name: 'Code', mark: '```', finds: ['code', 'code block', 'snippet'], group: 'More', icon: icon('<path d="M5.500 4.500 2 8l3.500 3.500M10.500 4.500 14 8l-3.500 3.500"/>') },
+  { kind: 'divider', name: 'Divider', mark: '---', finds: ['divider', 'line', 'rule', 'hr'], icon: icon('<path d="M2 8h12"/><path opacity=".45" d="M4 4h8M4 12h8"/>') },
 ]
 // A block with words can become any of these. A divider has none.
 const TURNS = KINDS.filter((k) => k.kind !== 'divider')
@@ -77,6 +76,9 @@ const GRIP = '<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">' 
 const DRAG = 4, EDGE = 56
 // The tallest the "/" menu stands over his text. The rest scrolls.
 const SLASH = 362
+// The least room worth opening it in before looking on the other side, and how long a pointer rests
+// on an item before its own menu opens, or another's closes.
+const LEAST = 200, REST = 200
 // How far in one level of a list stands, in the text's own size, as `--page-indent` has it.
 const INDENT = 1.75
 export const element = <K extends keyof HTMLElementTagNameMap>(tag: K, label = '') => {
@@ -97,6 +99,8 @@ export type Editing = { doc: PageDocument; past: Step[]; ahead: Step[] }
 const STEPS = 500, PAUSE = 1000
 const caret = (key: string, at: number): Place => ({ anchor: { key, at }, focus: { key, at } })
 const collapsed = ({ anchor, focus }: Place) => anchor.key === focus.key && anchor.at === focus.at
+// A Page has no table yet, so one comes in as a line of text for each of its rows, in one block.
+const BETWEEN = ' | ', ruled = /^(?=.*\|)(?=.*-)\s*\|?(\s*:?-+:?\s*\|)*\s*(:?-+:?)?\s*$/
 // Typed at the start of a block, these change its type.
 const typed: Record<string, BlockKind> = {
   '# ': 'heading-1', '## ': 'heading', '### ': 'heading-3', '```': 'code', '- ': 'bullet', '* ': 'bullet', '• ': 'bullet', '> ': 'quote', '[] ': 'to-do', '[ ] ': 'to-do', '[x] ': 'to-do',
@@ -117,6 +121,13 @@ function readLines(all: string[]): Row[] {
       rows.push({ kind: 'code', text: inside.map((x) => (x.startsWith(most) ? x.slice(most.length) : x)).join('\n'), info: fence[2] })
       open = []
       i = ends
+    } else if (all[i].includes('|') && ruled.test(all[i + 1] ?? '')) {
+      const lines = [all[i]]
+      for (i += 2; all[i]?.includes('|') && all[i].trim(); i++) lines.push(all[i])
+      i--
+      const cells = lines.map((x) => x.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim().replaceAll('\\|', '|')))
+      rows.push({ kind: 'paragraph', text: cells.map((row, n) => row.map((c) => (n || !c || c.includes('*') ? c : '**' + c + '**')).join(BETWEEN).trim()).join('\n') })
+      open = []
     } else if (all[i].trim()) rows.push(read(all[i]))
   }
   return rows
@@ -144,36 +155,89 @@ const styles = (all: unknown, text: string): all is Rich['marks'] => Array.isArr
 const words = (row: Row): Rich => ({ text: row.text, marks: row.marks ?? [] })
 // Pasted Markdown, where an underscore is also a sign.
 const readWords = (text: string) => readRich(text.split(/(`+[^]*?`+|\]\([^)]*\)|\w+:\/\/\S+)/).map((part, i) => (i % 2 ? part : part.replace(/(?<![\p{L}\p{N}_\\])(__?)(?=[^\s_])([^_]*[^\s_])\1(?![\p{L}\p{N}_])/gu, (_, sign, own) => sign.replaceAll('_', '*') + own + sign.replaceAll('_', '*')))).join(''))
+// Notion writes a callout as the words <aside> and </aside> around it, and a picture as a link after
+// a "!". A callout's text becomes a quote.
+function fromNotion(rows: Row[]) {
+  const cut = (n: number, a: number, b?: number) => { rows[n] = { ...rows[n], ...cutRich(words(rows[n]), a, b) } }
+  rows.forEach((x, n) => { if (x.text[0] === '!' && x.marks?.some((m) => m.kind === 'link' && m.from === 1)) cut(n, 1) })
+  for (;;) {
+    const ends = rows.findIndex((x) => x.kind !== 'code' && /<\/aside>$/.test(x.text))
+    let from = ends
+    while (from >= 0 && (rows[from].kind === 'code' || !/^<aside>/.test(rows[from].text))) from--
+    if (from < 0) return
+    cut(ends, 0, rows[ends].text.replace(/\s*<\/aside>$/, '').length)
+    cut(from, /^<aside>\s*/.exec(rows[from].text)![0].length)
+    const its = rows.slice(from, ends + 1).map((x): Row => (x.kind ? x : { ...x, kind: 'quote' }))
+    rows.splice(from, its.length, ...its.filter((x) => x.text || x.kind !== 'quote'))
+  }
+}
+// The least that pasted plain text could be stored in, counted without reading it as Markdown: its
+// letters and digits, the bars between cells, and an end for each line. Signs may be only signs.
+// It stops at `most`.
+function fewest(raw: string, most: number): number {
+  let sum = 0, ruler = true
+  for (let from = 0, to; from < raw.length && sum <= most; from = to + 1) {
+    to = raw.indexOf('\n', from)
+    if (to < 0) to = raw.length
+    const line = raw.slice(from, to).trim()
+    // One under a table's first line goes, and so do a fence and what stands after it.
+    if (!line || /^[`~]{3}/.test(line) || (!ruler && ruled.test(line))) { ruler = true; continue }
+    ruler = false
+    sum += 1 + (line.match(/[\p{L}\p{N}]/gu)?.length ?? 0) + Math.max(0, (line.match(/\|/g)?.length ?? 0) - 2)
+  }
+  return sum
+}
+// The least that the styles of some words add to them, as they are stored.
+function signsOf({ text, marks }: Rich): number {
+  const ends = new Map<string, number>()
+  let sum = 0
+  for (const { kind, from, to, href } of marks) {
+    if (!text.slice(from, to).trim()) continue
+    const was = ends.get(kind), between = was === undefined ? undefined : text.slice(was, from)
+    ends.set(kind, to)
+    if (between === undefined || between.trim()) sum += kind === 'link' ? 4 + href!.length : kind === 'bold' || kind === 'strike' ? 4 : 2
+  }
+  return sum
+}
 // Rich text from another app, as blocks and what is styled in them. Nothing of it is kept but
-// words, kinds and links. Undefined when it says no more than its plain text does.
-function readHTML(html: string): Row[] | undefined {
-  // Notion's own plain text is Markdown, and says more.
-  if (!html || html.includes('notionvc')) return
+// words, kinds and links. Undefined when it says no more than its plain text does, and 'long' as
+// soon as it has more than `most` letters, however much is left to read.
+function readHTML(html: string, most: number): Row[] | 'long' | undefined {
+  if (!html) return
+  // Notion's is its Markdown, drawn. Its to-dos, line breaks and callouts are still written as text.
+  const notion = /<!--\s*notionvc:/.test(html)
   const page = new DOMParser().parseFromString(html, 'text/html')
   // Read from the attribute, as the page's own policy leaves `style` empty.
   const css = (el: Element, name: string) => new RegExp('(?:^|;)\\s*' + name + '\\s*:\\s*([^;]+)', 'i').exec(el.getAttribute('style') ?? '')?.[1].trim().toLowerCase() ?? ''
   const heavy = (el: Element) => /^(bold|bolder|[6-9]00)$/.test(css(el, 'font-weight'))
   const all = [...page.body.querySelectorAll<HTMLElement>('*')]
-  if (!all.some((el) => el.matches('b,strong,i,em,s,del,strike,code,pre,hr,a[href],li,h1,h2,h3,h4,h5,h6,blockquote') || heavy(el) || css(el, 'font-style') === 'italic')) return
+  if (!notion && !all.some((el) => el.matches('table,b,strong,i,em,s,del,strike,code,pre,hr,a[href],li,h1,h2,h3,h4,h5,h6,blockquote') || heavy(el) || css(el, 'font-style') === 'italic')) return
   const rows: Row[] = []
-  let row: Row | undefined, text: Rich = { text: '', marks: [] }
+  let row: Row | undefined, text: Rich = { text: '', marks: [] }, spent = 0, inCell = false
+  // Some of what Notion writes is cut out again below.
+  const spend = (letters: number) => { if ((spent += letters) > (notion ? 2 * most : most)) throw 'long' }
   const end = () => {
+    if (wellFormed(text.text)) spend(text.text.trim().length)
     const from = text.text.length - text.text.trimStart().length, to = text.text.trimEnd().length
     if (row?.kind === 'code') {
       rows.push({ ...row, text: text.text.replace(/\n$/, '') })
       row = undefined
     } else if (to > from) {
-      const cut = cutRich(text, from, to), box = /^\[([ xX])\] /.exec(cut.text)
+      const cut = cutRich(text, from, to)
+      if (!inCell) spend(signsOf(cut))
+      const box = /^\[([ xX])\](?: |$)/.exec(cut.text)
       rows.push(row?.kind === 'bullet' && box ? { ...row, kind: 'to-do', done: box[1] !== ' ', ...cutRich(cut, box[0].length) } : { ...row, ...cut })
       // More lines of the same item are its own text no longer.
       if (row?.kind && isListed(row.kind)) row = undefined
     }
     text = { text: '', marks: [] }
   }
-  const walk = (node: Node, on: Style[], list?: { level: number; ordered: boolean; next: number }, pre = false) => node.childNodes.forEach((x) => {
+  type List = { level: number; ordered: boolean; next: number }
+  const walk = (node: Node, on: Style[], list?: List, pre = false): void => node.childNodes.forEach((x) => {
     if (x instanceof Text || x.nodeType === 3) {
-      const data = pre ? x.nodeValue! : x.nodeValue!.replace(/\s+/g, ' ')
+      const data = pre ? x.nodeValue! : notion ? x.nodeValue!.replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n') : x.nodeValue!.replace(/\s+/g, ' ')
       text = joinRich(text, styled(/\s$/.test(text.text) && !pre ? data.trimStart() : data, on))
+      if (text.text.length > 2 * most) throw 'long'
       return
     }
     if (x.nodeType !== 1) return
@@ -184,6 +248,12 @@ function readHTML(html: string): Row[] | undefined {
       if ((el as HTMLInputElement).type === 'checkbox' && row?.kind === 'bullet') row = { ...row, kind: 'to-do', done: el.hasAttribute('checked') }
       return
     }
+    if (tag === 'IMG' && notion) {
+      const src = el.getAttribute('src') ?? '', to = linkTo(src)
+      text = joinRich(text, styled(el.getAttribute('alt')?.trim() || src, to ? [...on, { kind: 'link', href: to }] : on))
+      return
+    }
+    if (tag === 'TABLE' && !el.querySelector('table,ul,ol,h1,h2,h3,h4,h5,h6,pre,blockquote,hr') && [...el.querySelectorAll('tr')].some((x) => x.children.length > 1)) return table(el, on, list)
     const adds: Style[] = [
       ...(heavy(el) || (/^(B|STRONG)$/.test(tag) && !/^(normal|[1-5]00)$/.test(css(el, 'font-weight'))) ? [{ kind: 'bold' as const }] : []),
       ...(slant === 'italic' || (/^(I|EM)$/.test(tag) && slant !== 'normal') ? [{ kind: 'italic' as const }] : []),
@@ -217,8 +287,38 @@ function readHTML(html: string): Row[] | undefined {
     end()
     row = was?.kind === 'quote' ? was : undefined
   })
-  walk(page.body, [])
-  end()
+  // Each cell is read by itself, and holds one line.
+  const table = (el: Element, on: Style[], list?: List) => {
+    end()
+    row = undefined
+    for (const name of el.querySelectorAll('caption')) walk(name, on, list), end()
+    const lines: Rich[] = []
+    for (const line of el.querySelectorAll('tr')) {
+      const cells = [...line.children].map((cell) => {
+        const from = rows.length
+        inCell = true
+        walk(cell, cell.tagName === 'TH' ? [...on, { kind: 'bold' }] : on)
+        end()
+        const parts = rows.splice(from).map((x): Rich => ({ text: x.text.replaceAll('\n', ' '), marks: x.marks ?? [] }))
+        inCell = false
+        const own = joinRich(...parts.flatMap((x, n) => (n ? [' ', x] : [x])))
+        spend(signsOf(own))
+        return own
+      })
+      if (!cells.some((c) => c.text.trim())) continue
+      spend(BETWEEN.length * (cells.length - 1))
+      lines.push(joinRich(...cells.flatMap((c, n) => (n ? [BETWEEN, c] : [c]))))
+    }
+    if (lines.length) rows.push({ kind: 'paragraph', ...joinRich(...lines.flatMap((x, n) => (n ? ['\n', x] : [x]))) })
+  }
+  try {
+    walk(page.body, [])
+    end()
+  } catch (error) {
+    if (error === 'long') return error
+    throw error
+  }
+  if (notion) fromNotion(rows)
   return rows.some((r) => wellFormed(r.text)) ? rows.filter((r) => wellFormed(r.text)).map((r) => ({ ...r, text: r.text.replaceAll('\0', '') })) : undefined
 }
 function readRows(raw: string): Row[] | undefined {
@@ -680,16 +780,18 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
   // Pasted lines become blocks, in one step of undo. Blank ones hold no text.
   // In a list, lines go on as items only when none of them has a mark of its own.
   function paste(data: DataTransfer, before: Place) {
-    const raw = data.getData('text/plain').replace(/\r\n?/g, '\n').replaceAll('\0', ''), copied = readRows(data.getData(COPIED)) ?? readHTML(data.getData('text/html'))
+    const raw = data.getData('text/plain').replace(/\r\n?/g, '\n').replaceAll('\0', ''), ours = readRows(data.getData(COPIED))
+    const most = refused ? Math.max(BYTES, bytes(now())) : Infinity, html = ours ?? readHTML(data.getData('text/html'), most), copied = html === 'long' ? undefined : html
     // An address pasted over words is a link on them.
     const href = /^\s*(https?:\/\/|mailto:|marlotte:)\S+\s*$/i.test(raw) && !collapsed(before) && before.anchor.key === before.focus.key ? linkTo(raw) : undefined
     if (href && now().blocks[index(now(), before.focus.key)].kind !== 'code') return style(before, { kind: 'link', href }, true)
-    const gone = cut(now(), ordered(before)), { doc: rest, at: { key, at } } = raw || copied ? offLine(gone.doc, gone.at) : gone, i = index(rest, key), b = rest.blocks[i]
+    const gone = cut(now(), ordered(before)), { doc: rest, at: { key, at } } = raw || html ? offLine(gone.doc, gone.at) : gone, i = index(rest, key), b = rest.blocks[i]
     // Code takes what is pasted as it is.
-    if (b.kind === 'code') return raw && put(raw, before, 'paste')
+    if (b.kind === 'code') return raw && (raw.length > most ? refused!() : put(raw, before, 'paste'))
+    if (html === 'long' || (!copied && fewest(raw, most) > most)) return refused!()
     const head = cutRich(b, 0, at), tail = cutRich(b, at)
     const lines = copied ?? readLines(raw.split('\n')).map((r) => (r.kind === 'code' ? r : { ...r, ...readWords(r.text) }))
-    const several = copied ? copied.length > 1 : raw.includes('\n')
+    const several = copied ? copied.length > 1 || (!ours && copied[0].kind === 'paragraph') : raw.includes('\n')
     if (!several && (head.text || !lines[0]?.kind)) return (copied || raw) && put(copied ? words(copied[0]) : readWords(raw), before, 'paste')
     const rows: Row[] = lines.length ? lines : [{ text: '' }]
     // After other text, a line with a mark, or one after a break, is a block of its own.
@@ -865,47 +967,53 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
   }
 
   // One menu at a time. The text keeps the keyboard while one is typed into; else the menu has it.
-  type Item = { name: string; hint?: string; icon?: string; what?: string; act: () => void; off?: boolean; on?: boolean; head?: string }
-  let menu: { el: HTMLElement; items: Item[]; at: number; done?: () => void } | undefined
+  type Item = { name: string; hint?: string; icon?: string; act: () => void; off?: boolean; on?: boolean; head?: string; more?: Item[] }
+  // `from` is the menu that a menu of its own was opened from. Both stay on screen.
+  type Menu = { el: HTMLElement; items: Item[]; at: number; done?: () => void; from?: Menu }
+  let menu: Menu | undefined, pause = 0
   // The "/" being written: its block, where the word after it starts, and the block "+" just added.
   let slash: { key: string; from: number; mark: number; added?: Step } | undefined
   function shut() {
     const was = menu
     menu = slash = undefined
+    clearTimeout(pause)
     if (!was) return
     was.el.remove()
+    was.from?.el.remove()
     body.removeAttribute('aria-activedescendant')
     body.removeAttribute('aria-controls')
-    was.done?.()
+    ;(was.from ?? was).done?.()
   }
-  function light(n: number) {
-    if (!menu) return
-    menu.at = n
-    menu.el.querySelectorAll('button').forEach((b, i) => {
+  function light(n: number, on = menu) {
+    if (!on) return
+    on.at = n
+    on.el.querySelectorAll('button').forEach((b, i) => {
       b.toggleAttribute('data-at', i === n)
       if (b.role === 'option') b.ariaSelected = String(i === n)
       if (i === n) {
-        ;(slash ? body : menu!.el).setAttribute('aria-activedescendant', b.id)
+        ;(slash ? body : on.el).setAttribute('aria-activedescendant', b.id)
         // Within the menu only. The text stays where it is.
-        const { el } = menu!, top = b.offsetTop - el.clientTop, room = 6
+        const { el } = on, top = b.offsetTop - el.clientTop, room = 6
         if (top - room < el.scrollTop) el.scrollTop = top - room
         else if (top + b.offsetHeight + room > el.scrollTop + el.clientHeight) el.scrollTop = top + b.offsetHeight + room - el.clientHeight
       }
     })
   }
   function fillMenu(items: Item[]) {
-    const { el } = menu!, role = slash ? 'option' : 'menuitem'
-    menu!.items = items
+    const own = menu!, { el } = own, role = slash ? 'option' : 'menuitem'
+    own.items = items
     el.replaceChildren(...items.flatMap((item, i) => {
       const b = element('button', item.icon ? '' : item.name)
       if (item.icon) {
-        const name = element('span', item.name)
-        if (item.what) name.append(element('small', item.what))
         b.innerHTML = item.icon
-        b.append(name)
+        b.append(element('span', item.name))
       }
       b.type = 'button'
-      b.id = 'page-menu-' + i
+      b.id = el.id + '-' + i
+      if (item.more) {
+        b.setAttribute('aria-haspopup', 'menu')
+        b.ariaExpanded = 'false'
+      }
       b.tabIndex = -1
       b.role = item.on === undefined ? role : 'menuitemradio'
       if (item.on !== undefined) b.ariaChecked = String(item.on)
@@ -915,34 +1023,80 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
         hint.setAttribute('aria-hidden', 'true')
         b.append(hint)
       }
-      b.onpointermove = () => { if (menu?.at !== i && !item.off) light(i) }
-      b.onclick = () => take(i)
+      b.onpointermove = () => {
+        if (own.at === i || item.off) return
+        light(i, own)
+        clearTimeout(pause)
+        // A pointer on its way to the other menu passes over these.
+        if (own !== menu || item.more) pause = setTimeout(() => {
+          if (own !== menu) back()
+          if (item.more) into(i)
+        }, REST)
+      }
+      // It is open while the one it opened is.
+      b.onpointerenter = () => { if (own === menu?.from && own.at === i) clearTimeout(pause) }
+      b.onclick = () => {
+        clearTimeout(pause)
+        if (own !== menu) back()
+        take(i)
+      }
       return item.head === undefined ? [b] : [element('strong', item.head), b]
     }))
     light(Math.max(0, items.findIndex((x) => x.on)))
   }
   function take(n: number) {
     const item = menu?.items[n]
-    if (item && !item.off) item.act()
+    if (item?.more) into(n)
+    else if (item && !item.off) item.act()
   }
-  // Below `at`, or above it when that is where the room is.
-  function open(items: Item[], at: DOMRect, label: string, done?: () => void) {
+  // The menu of one item, beside it, or in place of its own where there is no room beside.
+  function into(n: number) {
+    const from = menu!, item = from.items[n], b = from.el.querySelectorAll('button')[n], el = from.el.getBoundingClientRect()
+    b.ariaExpanded = 'true'
+    open(item.more!, new DOMRect(el.left, b.getBoundingClientRect().top, el.width, 0), item.name, undefined, from)
+    listen()
+  }
+  function back() {
+    const { el, from } = menu!
+    menu = from
+    from!.el.style.visibility = ''
+    from!.el.querySelector('[aria-expanded=true]')!.ariaExpanded = 'false'
+    from!.el.focus({ preventScroll: true })
+    el.remove()
+  }
+  function listen() {
+    const { el } = menu!
+    el.addEventListener('keydown', menuKeys)
+    el.addEventListener('blur', (e) => { if (!(e.relatedTarget as Element | null)?.closest('[data-block-menu]')) shut() })
+    el.focus({ preventScroll: true })
+  }
+  // Below `at`, or above it when that is where the room is, and never past an edge of the window. The
+  // "/" menu keeps off the line it is typed on, and off the title while there is room elsewhere.
+  function open(items: Item[], at: DOMRect, label: string, done?: () => void, from?: Menu) {
     const el = element('div')
     el.dataset.blockMenu = ''
     el.role = slash ? 'listbox' : 'menu'
-    el.id = 'page-menu'
+    el.id = from ? 'page-menu-more' : 'page-menu'
     el.tabIndex = -1
     el.ariaLabel = label
-    menu = { el, items, at: 0, done }
+    menu = { el, items, at: 0, done, from }
     tools.append(el)
     fillMenu(items)
     const home = tools.parentElement!.getBoundingClientRect(), pane = (scroller() ?? document.documentElement).getBoundingClientRect()
-    const top = Math.max(pane.top, 0), bottom = Math.min(pane.bottom, innerHeight), gap = 4, size = el.getBoundingClientRect(), most = slash ? SLASH : Infinity
-    const under = bottom - at.bottom - 2 * gap, above = at.top - top - 2 * gap, up = Math.min(size.height, most) > under && above > under
-    el.style.maxHeight = Math.min(most, Math.max(up ? above : under, 96)) + 'px'
-    el.style.left = Math.max(0, Math.min(at.left - home.left, home.width - size.width)) + 'px'
-    if (up) el.style.bottom = home.bottom - at.top + gap + 'px'
-    else el.style.top = at.bottom - home.top + gap + 'px'
+    const top = Math.max(pane.top, 0), bottom = Math.min(pane.bottom, innerHeight), gap = 4, size = el.getBoundingClientRect(), high = Math.min(size.height, slash ? SLASH : Infinity)
+    const under = bottom - at.bottom - 2 * gap, over = at.top - top - 2 * gap, clear = Math.min(over, at.top - title.getBoundingClientRect().bottom - 2 * gap)
+    const above = slash && Math.max(under, clear) >= LEAST / 2 ? clear : over
+    const up = !from && (slash ? Math.min(high, LEAST) : high) > under && above > under
+    const most = slash ? (up ? above : under) : bottom - top - 2 * gap, tall = Math.min(high, most)
+    const right = at.right - home.left + 2, left = at.left - home.left - size.width - 2, room = Math.min(pane.right, innerWidth) - home.left - gap
+    const beside = right + size.width <= room ? right : left >= pane.left - home.left ? left : undefined
+    if (from && beside === undefined) from.el.style.visibility = 'hidden'
+    const y = from ? (beside === undefined ? from.el.getBoundingClientRect().top : at.top - 7) : up ? at.top - gap - tall : at.bottom + gap
+    const x = (from && beside) ?? Math.max(0, Math.min(at.left - home.left, home.width - size.width))
+    el.style.maxHeight = most + 'px'
+    el.style.left = x + 'px'
+    if (up && slash) el.style.bottom = home.bottom - at.top + gap + 'px'
+    else el.style.top = (slash ? y : Math.max(top + gap, Math.min(y, bottom - gap - tall))) - home.top + 'px'
     light(menu.at)
   }
   function menuKeys(e: KeyboardEvent) {
@@ -953,7 +1107,8 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
       do n = (n + by + items.length) % items.length
       while (items[n].off && n !== at)
       light(n)
-    } else if (e.key === 'Enter' && !e.shiftKey) take(at)
+    } else if ((e.key === 'Enter' && !e.shiftKey) || (e.key === 'ArrowRight' && items[at].more)) take(at)
+    else if (menu.from && (e.key === 'ArrowLeft' || e.key === 'Escape')) back()
     else if (e.key === 'Escape') {
       const typing = !!slash
       shut()
@@ -964,7 +1119,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
   }
 
   const found = (word: string) => KINDS.filter((k) => k.finds.some((x) => x.startsWith(word.toLowerCase())))
-  const kinds = (word: string) => found(word).map(({ kind, name, mark, what, icon, group }): Item => ({ name, icon, what, hint: mark, head: word ? undefined : group, act: () => choose(kind) }))
+  const kinds = (word: string) => found(word).map(({ kind, name, mark, icon, group }): Item => ({ name, icon, hint: mark, head: word ? undefined : group, act: () => choose(kind) }))
   function slashMenu(at: NonNullable<typeof slash>) {
     if (!tools.isConnected) return
     shut()
@@ -1037,22 +1192,20 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     tint(all)
     grip.ariaExpanded = 'true'
     open([
-      ...(picked.every((b) => b.kind === 'divider') ? [] : TURNS).map(({ kind, name, icon }, n): Item => ({ name, icon, on: picked.every((b) => b.kind === kind), act: act(() => turn(range, kind)), head: n ? undefined : 'Turn into' })),
       // Where there is no room for "+", it is here.
-      ...(plus.getClientRects().length ? [] : [{ name: 'Add below', act: act(() => add(key)), head: '' }]),
-      { name: 'Duplicate', act: act(() => copyBelow(all)), head: '' },
+      ...(plus.getClientRects().length ? [] : [{ name: 'Add below', act: act(() => add(key)) }]),
+      { name: 'Duplicate', act: act(() => copyBelow(all)) },
       { name: 'Move up', hint: '⌘⇧↑', off: !i, act: act(() => shift(all, -1)) },
       { name: 'Move down', hint: '⌘⇧↓', off: j === blocks.length - 1, act: act(() => shift(all, 1)) },
-      { name: 'Delete', act: act(() => drop(all)), head: '' },
+      { name: 'Delete', act: act(() => drop(all)) },
+      ...(picked.every((b) => b.kind === 'divider') ? [] : [{ name: 'Turn into', act() {}, head: '', more: TURNS.map(({ kind, name, icon }): Item => ({ name, icon, on: picked.every((b) => b.kind === kind), act: act(() => turn(range, kind)) })) }]),
     ], grip.getBoundingClientRect(), picked.length > 1 ? picked.length + ' blocks' : 'Block', () => {
       held = undefined
       grip.ariaExpanded = 'false'
       tint(undefined)
       beside()
     })
-    menu!.el.addEventListener('keydown', menuKeys)
-    menu!.el.addEventListener('blur', () => shut())
-    menu!.el.focus({ preventScroll: true })
+    listen()
   }
 
   // What the next letter is written with, when that is not what is before it: `set` by a key.

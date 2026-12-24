@@ -199,19 +199,23 @@ if (process.argv.includes('--operator-view')) {
     }
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
     // The editor edited since the last save, and by draft what may still go out once he has left it.
-    let edited, leftAs
+    let edited, leftAs, effect
     const left = new Map()
     function leave(id, text) {
       left.delete(id)
       if (text) left.set(id, text)
-      if (left.size > 30) left.delete(left.keys().next().value)
     }
     function edit(field) {
       const editor = editorShown()
       if (!editor || (field && !editor.contains(field))) return
       edited = editor
-      // Once the edit has had its effect.
-      setTimeout(() => { if (edited === editor && editorOnScreen() === editor) leave(leftAs = editor.dataset.pageEditor, showing(editor)) }, 0)
+      const id = editor.dataset.pageEditor
+      // Once the edit has had its effect, or as soon as that is asked about: he may quit at once.
+      effect = () => {
+        effect = undefined
+        if (edited === editor && editor.isConnected && editor.dataset.pageEditor === id) leave(leftAs = id, showing(editor))
+      }
+      setTimeout(() => effect?.(), 0)
     }
     const FIELDS = '[data-page-text],[aria-label="Page title"]'
     // A script's own command makes no `beforeinput`, though its cut looks like his.
@@ -240,7 +244,7 @@ if (process.argv.includes('--operator-view')) {
     // handle let go somewhere else than it was taken. A press that only opens the menu is no edit.
     let taken
     window.addEventListener('click', event => {
-      const button = event.isTrusted && event.target.closest?.('[data-block-menu] button:enabled, button[data-block-add]:enabled')
+      const button = event.isTrusted && event.target.closest?.('[data-block-menu] button:enabled:not([aria-haspopup]), button[data-block-add]:enabled')
       if (button) edit(button)
     }, true)
     window.addEventListener('pointerdown', event => {
@@ -254,7 +258,7 @@ if (process.argv.includes('--operator-view')) {
       if (!event.isTrusted || event.isComposing) return
       const moves = /^Arrow(Up|Down)$/.test(event.key) && event.shiftKey && (event.metaKey || event.ctrlKey) && event.target.closest?.(FIELDS)
       const nests = event.key === 'Tab' && !event.metaKey && !event.ctrlKey && !event.altKey && event.target.closest?.('[data-page-text]')
-      if (moves || nests || (event.key === 'Enter' && document.querySelector('[data-page-editor] [data-block-menu]'))) edit(event.target)
+      if (moves || nests || (event.key === 'Enter' && document.querySelector('[data-page-editor] [data-block-menu]') && !document.querySelector('[data-block-menu] [data-at][aria-expanded=false]'))) edit(event.target)
     }, true)
     ipc.on('menu', (_, id) => { if (/^(undo|redo|turn:.*)$/.test(id)) edit() })
 
@@ -287,12 +291,18 @@ if (process.argv.includes('--operator-view')) {
       }
       return said
     }
+    // Whether this is what his last edit left, on screen or since he went.
+    function his(draft) {
+      if (!draft?.parts) return false
+      effect?.()
+      const editor = editorOnScreen(), here = editor?.dataset.pageEditor === draft.id
+      return same(asked(draft), here && edited === editor ? showing(editor) : left.get(draft.id))
+    }
     // Six at once, and then one in ten seconds.
     const BURST = 6, EVERY = 10000
     let tokens = BURST, filled = 0
     function automatic(draft) {
-      const editor = editorOnScreen(), here = editor?.dataset.pageEditor === draft.id
-      if (!same(asked(draft), here && edited === editor ? showing(editor) : left.get(draft.id))) return { state: 'unsent' }
+      if (!his(draft)) return { state: 'unsent' }
       const now = performance.now()
       tokens = Math.min(BURST, tokens + (now - filled) / EVERY)
       filled = now
@@ -321,8 +331,13 @@ if (process.argv.includes('--operator-view')) {
       list: () => ipc.invoke('pages-list'),
       latest: () => ipc.invoke('pages-latest'),
       read: (page, revision) => ipc.invoke('pages-read', page, revision),
-      draft: id => ipc.invoke('pages-draft', id),
-      keep: (draft, from) => ipc.invoke('pages-keep', draft, from),
+      // The desktop knows a draft that was his to send when it was kept, and it still is.
+      draft: async id => {
+        const said = await ipc.invoke('pages-draft', id)
+        if (said?.his && !left.has(id) && edited?.dataset.pageEditor !== id) leave(id, asked(said.draft))
+        return said
+      },
+      keep: (draft, from) => ipc.invoke('pages-keep', draft, from, his(draft)),
       discard: (id, agreed) => ipc.invoke('pages-discard', id, agreed),
       useSaved: draft => ipc.invoke('pages-use-saved', draft),
       save: async (draft, mine = false) => {

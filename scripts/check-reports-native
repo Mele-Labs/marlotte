@@ -1,0 +1,23 @@
+#!/bin/sh
+# Runs trusted main's report store through the native host to a disposable Engine.
+#
+#     scripts/heavy scripts/check-reports-native
+#
+# It covers a note and its picture saved and read back, an answer that is lost, a note written while
+# the Engine is away, and First mate listing, showing and answering a note with its own binding.
+# It needs macOS, Node, and the crates in the Cargo cache. It uses no network.
+#
+# What a pass does not show: Electron and its window, the final addon, or the daily Engine.
+# The test addon is a debug build of its own workspace and works only in /private/tmp/d21-crew-*.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+smoke="$root/crates/marlotte-crew-bridge/smoke"
+out="$root/target/structure-smoke"
+# Either would build something other than what is loaded below.
+unset CARGO_BUILD_TARGET CARGO_ENCODED_RUSTFLAGS
+export RUSTFLAGS="--cfg crew_messaging"
+for manifest in "$root/crates/marlotte-engined" "$root/crates/marlotte-cli" "$smoke"; do
+    cargo build --quiet --offline --locked --target-dir "$out" --manifest-path "$manifest/Cargo.toml"
+done
+# Nothing inherited reaches Node: NODE_OPTIONS alone can drop every test and still pass.
+exec env -i PATH="$PATH" node "$smoke/reports.cjs" "$root/desktop/report-store.cjs" "$out/debug/libmarlotte_structure_smoke.dylib" "$out/debug/marlotte-fleetd" "$out/debug/marlotte"

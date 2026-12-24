@@ -357,6 +357,10 @@ function connect(journal, native, show = (win, options) => require('electron').d
       ...(review ? [item('Review request…', review)] : []),
     ] }
   }
+  const common = { native, ship, hostDir, check, submit, stopped: () => stopped }
+  const pages = require('./pages-main.cjs').pages({ ...common, placed: (draft, page) => reports?.placed(draft, page),
+    join: (...args) => require('./model/page-join.js').joinDraft(...args) })
+  const reports = require('./report-store.cjs').reportStore({ ...common, standing: pages?.standing })
   return {
     threads(role) { check(); return hosting.threads(role) },
     arm(input, signalInbox) {
@@ -365,8 +369,7 @@ function connect(journal, native, show = (win, options) => require('electron').d
       return exchange.arm(input)
     },
     opening, menu,
-    pages: require('./pages-main.cjs').pages({ native, ship, hostDir, check, submit, stopped: () => stopped,
-      join: (...args) => require('./model/page-join.js').joinDraft(...args) }),
+    pages, reports,
     structure: require('./structure-main.cjs').structure({
       native, ship, check, run, display, submit, stopped: () => stopped,
       parent: sender => require('electron').BrowserWindow.fromWebContents(sender),
@@ -453,7 +456,7 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
   }
   // For anything that knows a Page was just saved. The window then reads it at once.
   const pagesChanged = page => { if (runtime.pages) broadcast('pages-changed', page) }
-  return { ...host, hasStructure: !!runtime.structure, hasPages: !!runtime.pages, pagesChanged, armExchange, menu: (focused, selected) => runtime.menu(focused, runtime.review(host, armExchange, selected), host.refresh), threads: runtime.threads, opening: runtime.opening,
+  return { ...host, hasStructure: !!runtime.structure, hasPages: !!runtime.pages, pagesChanged, reports: runtime.reports, armExchange, menu: (focused, selected) => runtime.menu(focused, runtime.review(host, armExchange, selected), host.refresh), threads: runtime.threads, opening: runtime.opening,
     close() { return Promise.all([runtime.stop(), host.close()]) },
     quit() { return Promise.all([runtime.stop(), host.quit()]) },
   }

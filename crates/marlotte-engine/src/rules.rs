@@ -198,8 +198,32 @@ fn holder(db: &Connection, ship: &str, assignment: &str) -> Result<String> {
     match home {
         Some(home) if home == ship => Ok(holder),
         Some(_) => Err(EngineError::refused("other_ship", "This assignment belongs to another Ship.")),
-        None => Err(EngineError::refused("needs_ship", "This assignment names no Ship. Record one that replaces it and names this Ship.")),
+        None => Err(no_ship(db, assignment)?),
     }
+}
+
+/// Why an assignment without a Ship can't be planned, and what helps. Replacing one that was handed back would detach
+/// the finished work, so that is never the advice.
+fn no_ship(db: &Connection, assignment: &str) -> Result<EngineError> {
+    // A released crew member's call can't be sent again, by them or anyone else.
+    let (can_restore, handed_back): (bool, bool) = db
+        .query_row(
+            "SELECT coalesce(json_type(e.call, '$.input.ship') = 'text', 0)
+                        AND NOT EXISTS (SELECT 1 FROM crew_binding b WHERE e.caller_kind = 'binding/' || b.id AND b.ended_at IS NOT NULL),
+                    EXISTS (SELECT 1 FROM voyage_entries h WHERE h.voyage = e.voyage AND h.kind = 'handback' AND json_extract(h.body, '$.assignment') = e.id)
+             FROM voyage_entries e WHERE id = ?1",
+            [assignment],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .internal()?;
+    Ok(EngineError::refused(
+        "needs_ship",
+        match (can_restore, handed_back) {
+            (true, _) => "This assignment lost the Ship it named when the store went back to an older schema. Send the call that recorded it again, unchanged and with its key, to put it back.",
+            (false, true) => "This assignment names no Ship and its work is handed back, so it can't be planned. Leave it as it is.",
+            (false, false) => "This assignment names no Ship. Record one that replaces it and names this Ship.",
+        },
+    ))
 }
 
 /// An assignment and every one it replaced, newest first, as the table `line`.

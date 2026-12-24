@@ -11,8 +11,17 @@ fn invalid<T>(_: T) -> napi::Error {
 }
 
 /// The Engine's own key rule, checked here so that a bad key is never an unknown outcome.
+pub(super) fn keyed(key: &str) -> bool {
+    !key.is_empty() && key.len() <= 128 && key.bytes().all(|b| b.is_ascii_graphic())
+}
+
+/// The cast is exact in this range, and JS has no integer type to check instead.
+pub(super) fn whole(n: f64) -> Option<u64> {
+    (n.fract() == 0.0 && (1.0..=9007199254740991.0).contains(&n)).then_some(n as u64)
+}
+
 fn checked(change: &str, key: &str) -> napi::Result<PageChange> {
-    if key.is_empty() || key.len() > 128 || !key.bytes().all(|b| b.is_ascii_graphic()) {
+    if !keyed(key) {
         return Err(invalid(()));
     }
     match serde_json::from_str(change).map_err(invalid)? {
@@ -21,7 +30,7 @@ fn checked(change: &str, key: &str) -> napi::Result<PageChange> {
     }
 }
 
-fn told<T>(read: Result<T, PageError>, ok: impl FnOnce(T) -> Value) -> napi::Result<Value> {
+pub(super) fn told<T>(read: Result<T, PageError>, ok: impl FnOnce(T) -> Value) -> napi::Result<Value> {
     match read {
         Ok(value) => Ok(ok(value)),
         Err(error) => serde_json::to_value(error).map_err(fault),
@@ -42,14 +51,9 @@ impl NativeCrew {
     /// `{state: "ok", version, saved_by}`, or as `listPages`. `saved_by` is null from an older Engine. No revision means the latest.
     #[napi]
     pub async fn read_page(&self, page: String, revision: Option<f64>) -> napi::Result<Value> {
-        let revision = match revision {
-            None => None,
-            // The cast is exact in this range, and JS has no integer type to check instead.
-            Some(n) if n.fract() == 0.0 && (1.0..=9007199254740991.0).contains(&n) => {
-                Some(n as u64)
-            }
-            Some(_) => return Err(invalid(())),
-        };
+        let revision = revision
+            .map(|n| whole(n).ok_or_else(|| invalid(())))
+            .transpose()?;
         told(
             self.host.read_page(page, revision).await,
             |found| json!({ "state": "ok", "version": found.version, "saved_by": found.saved_by }),

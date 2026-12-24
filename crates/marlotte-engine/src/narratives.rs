@@ -90,7 +90,12 @@ pub(crate) fn record(ctx: &mut Ctx<'_>, input: RecordNarrative) -> Result<Record
                 format!("The idempotency key {key} was already used for another narrative, {id}."),
             ));
         }
-        return Ok(Recorded { id, seq: seq as u64 });
+        return Ok(Recorded {
+            id,
+            seq: seq as u64,
+            #[cfg(crew_messaging)]
+            ship_restored: None,
+        });
     }
 
     let subject = Subject::parse(db, &input.subject)?;
@@ -162,7 +167,12 @@ pub(crate) fn record(ctx: &mut Ctx<'_>, input: RecordNarrative) -> Result<Record
     };
     let about = subject.voyage().map(|voyage| Ref { kind: "voyage".to_owned(), id: voyage.to_owned(), title: None });
     ctx.emit_about(NARRATIVE_RECORDED, 1, about.as_ref(), &data)?;
-    Ok(Recorded { id, seq })
+    Ok(Recorded {
+        id,
+        seq,
+        #[cfg(crew_messaging)]
+        ship_restored: None,
+    })
 }
 
 pub(crate) fn latest(ctx: &mut Ctx<'_>, input: LatestNarrative) -> Result<NarrativeLatest, EngineError> {

@@ -41,7 +41,7 @@ Each needs a press or an edit of his, one for each save, and saves without a pre
 
 These are refused, and `attack` in `workspace/tools/pages-press.cjs` holds them: a Page only opened; an edit, press or paste that a script made; other words, title, Page, revision, draft or paragraph ids than the editor shows, control characters and lookalike letters included; a second save from one edit; a hidden editor or a second one; a choice between two versions.
 
-Added on `desktop/page-blocks`, and not reviewed yet. These count as an edit too: a press on a choice in a block's menu or on "+", Return while that menu is open, ⌘⇧↑, ⌘⇧↓ and Tab in the text, and a handle let go more than 4 px from where it was pressed. So is a choice under Turn Into in the Mac's own right-click menu, which only the app itself can send. So do ⌘B, ⌘I, ⌘E and ⌘⇧S or ⌘⇧X in the text, a press on the bar over a selection, and Return in its link field. A press that only opens the menu does not. What goes out is still exactly what the editor shows. Since words can be bold, italic, struck through, code or a link, and are stored as Markdown, the preload now reads a stored paragraph with the workspace's own reader (`workspace/model/page-text.ts`, put into the preload when it is built) and compares each stretch of words with its styles and address. A script could already put a Save button under a press. Now it could put a menu's button there instead, which gets it less: only what the editor shows, once, and within the rate.
+Added on `desktop/page-blocks`, and not reviewed yet. These count as an edit too: a press on a choice in a block's menu or on "+", Return while that menu is open, ⌘⇧↑, ⌘⇧↓ and Tab in the text, and a handle let go more than 4 px from where it was pressed. So is a choice under Turn Into in the Mac's own right-click menu, which only the app itself can send. So do ⌘B, ⌘I, ⌘E and ⌘⇧S or ⌘⇧X in the text, a press on the bar over a selection, and Return in its link field. Opening the menu, or the one under “Turn into”, does not. What goes out is still exactly what the editor shows. Since words can be bold, italic, struck through, code or a link, and are stored as Markdown, the preload now reads a stored paragraph with the workspace's own reader (`workspace/model/page-text.ts`, put into the preload when it is built) and compares each stretch of words with its styles and address. A script could already put a Save button under a press. Now it could put a menu's button there instead, which gets it less: only what the editor shows, once, and within the rate.
 
 A link opens outside Marlotte only from a real press on it, or on its address in the bar over it. The preload passes on that one address, once, and only if it is the one under the press. The main process then opens it with the Mac's default app if it is an `http`, `https` or `mailto` address, and refuses every other kind (`desktop/page-link.cjs`). A script in the page could still change where a link goes just before a press, so a press can open an address the owner did not see. A link to a Page or a Voyage is stored as `marlotte:page/…` or `marlotte:voyage/…`, opens in the app, and never reaches the main process.
 
@@ -61,11 +61,18 @@ The draft on this Mac then moves to the new revision in one write (`keep` with t
 
 When a save meets another edit, the desktop itself says whether the two join (`joinDraft` in the same file). If they don't, it files the conflict and the save permit ends, so nothing goes out until he chooses. Only that choice settles a filed conflict. If they do, no conflict is filed, and the preload keeps the permit: for what the editor shows, or, once he has left the Page, for the text as the desktop joined it. So words he leaves behind are joined and saved without a press, then or when the Engine is back. A join made on screen is told to the preload at once, which lets that text go out after he leaves only if the editor he edited shows it. The joined text can hold words First mate wrote, which the Engine already has.
 
-Still waiting for a press: a draft that was on this Mac when the app closed. The permit is not kept on disk, and keeping it would change the draft file.
+### A draft left when the app closed
+
+A draft that was on this Mac when the app closed saves or joins by itself when the app opens again and the Engine answers, without being opened. A real conflict, a draft with no title and a draft nobody permitted still wait for him.
+
+- **The permit on disk.** When the preload passes on a draft to keep, it says whether the text is what his last edit left. The page's call has no such argument. The desktop then writes the SHA-256 of that exact Ship, Page, revision, title and text to `page-permits-v1/<draft>.json`, beside the drafts. The draft counts as his only while its text still has that name.
+- **A crash.** The permit is written before the draft and names both the old text and the new, so either one is known. `killed at each step` in `desktop/tests/pages-main.cjs` stops the app at every write and on both sides of every save, and nothing is saved twice.
+- **An older build.** The draft files have not changed, so one opens and saves them as before and never looks at the permits. Text it changes has no permit, and waits for Save when a newer build opens it. So do drafts it wrote itself.
+- **What it does not stop.** A program running as the same user can write both files, as it could already write the drafts. A script in the page gains nothing beyond the list above.
 
 ## Not tested
 
-Real macOS dictation and Writing Tools, VoiceOver, and the packaged app. The corrections have had no second review.
+Real macOS dictation and Writing Tools, and VoiceOver. The menu a right click opens is made and pressed in the packaged app, in a hidden window, and never drawn. The corrections have had no second review.
 
 ## Resolution
 

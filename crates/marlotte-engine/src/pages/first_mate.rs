@@ -62,6 +62,9 @@ fn attempts(f: &Fixture, who: &Caller, ship: &str, page: &Value, label: &str) ->
     let look = json!({"ship":ship,"base":0,"look":{"v":1,"parts":{"world":{"choice":"space","locked":false}}}});
     out.push(("look".into(), run(&f.engine, who, "looks.set", look, &format!("{label}-look"))));
     out.push(("looks".into(), run(&f.engine, who, "looks.list", json!({"ship":ship}), "")));
+    let layout = json!({"ship":ship,"base":0,"layout":{"v":1,"blocks":[]}});
+    out.push(("layout".into(), run(&f.engine, who, "layouts.set", layout, &format!("{label}-layout"))));
+    out.push(("layouts".into(), run(&f.engine, who, "layouts.list", json!({"ship":ship}), "")));
     out
 }
 
@@ -178,7 +181,7 @@ fn no_one_else_gets_what_first_mate_has() {
         Credential::Binding { token_sha256: registry::sha256_hex(b"nobody") },
         Some(501),
     );
-    let counts = || ["page_version", "page_receipt", "page_arrangement", "ship_look", "report_state"].map(|table| f.count(table));
+    let counts = || ["page_version", "page_receipt", "page_arrangement", "ship_look", "voyage_layout", "report_state"].map(|table| f.count(table));
     let before = counts();
     for who in [&reader, &named, &asserted("first-mate@ship"), &asserted("owner"), &Caller::socket(CallerKind::Person, "owner", Some(501))] {
         let reply = run(&f.engine, who, "reports.resolve", json!({"report":1,"resolved":true}), "resolve");
