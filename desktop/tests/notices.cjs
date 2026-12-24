@@ -11,7 +11,23 @@ const home = path.join(base, 'fixture'), env = { HOME: base, PATH: '/usr/bin:/bi
 const wait = ms => new Promise(go => setTimeout(go, ms))
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 let engine, app
-const start = async () => { engine = spawn(fleetd, { env, stdio: 'ignore' }); await wait(1500) }
+// Up once it answers, however busy the Mac is.
+const start = async () => {
+  engine = spawn(fleetd, { env, stdio: 'ignore' })
+  for (let i = 0; ; i++) {
+    await wait(250)
+    if (await answers().catch(() => false)) return
+    assert.ok(i < 120, 'the Engine never answered')
+  }
+}
+async function answers() {
+  const data = JSON.stringify({ op: 'catalogue.list', v: 1, input: {}, idempotency_key: require('node:crypto').randomUUID() })
+  const reply = await new Promise((resolve, reject) => require('node:http').request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST',
+    headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), 'marlotte-owner': fs.readFileSync(path.join(home, 'private/owner.token'), 'utf8').trim() } }, async res => {
+    const parts = []; for await (const part of res) parts.push(part); resolve(JSON.parse(Buffer.concat(parts)))
+  }).on('error', reject).end(data))
+  return reply.ok
+}
 async function open() {
   const child = app = spawn(electron, [path.join(base, 'own', 'src')], { env: { HOME: base, PATH: '/usr/bin:/bin' }, stdio: ['pipe', 'pipe', 'pipe'] })
   const asked = new Map()
