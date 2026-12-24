@@ -46,6 +46,7 @@ const parts = {
     for (const width of [1440, 1240, 1100]) {
       const s = await visit({ width, height: 2200 }), at = ' at ' + width, look = () => s.page.evaluate(() => { const li = [...document.querySelectorAll('.home-brief [data-home-work] li')].map(x => x.getBoundingClientRect()); return { boat: Math.round(Math.max(...li.map(b => b.width))), across: new Set(li.map(b => Math.round(b.left))).size, home: document.querySelector('.home-brief').offsetHeight } })
       const was = await look(), m = await s.block('missions').boundingBox(); await s.drag('pages', m.x + m.width - 20, m.y + 60); await s.rest()
+      check('nothing empty offers an edge' + at, await s.page.evaluate(() => [...document.querySelectorAll('.home-brief [data-board-split]')].every(x => !x.getClientRects().length || x.parentElement.querySelector('[data-board-block]:not([data-unseen])'))))
       const now = await look(); check('beside each other, two boats across, none larger, and Home no longer' + at, await s.order() === (width > 1200 ? 'needs/missions|pages' : 'needs,pages,missions') && now.across >= 2 && now.boat <= was.boat + 1 && now.home <= was.home, [await s.order(), was, now]); await shoot(s, 'side-' + width); await s.close()
     }
     {

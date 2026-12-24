@@ -25,6 +25,7 @@
 .development [data-board-row][data-usual] > [data-board-column]:first-child { flex: 1 1 0; }
 .development [data-board-row][data-usual] > [data-board-column]:nth-child(2) { flex: 0 0 var(--home-side); }
 /* A column with nothing to show gives its room to the others. */
+.development [data-board-column]:not(:has(> [data-board-block]:not([data-unseen]))) > [data-board-split] { display: none; }
 .development [data-board-column]:not(:has(> [data-board-block]:not([data-unseen]))) { flex: 0 0 0; margin-inline-start: calc(-1 * var(--desk-gap)); }
 .development [data-board-row]:has(> [data-board-column]:not(:has(> [data-board-block]:not([data-unseen])))) > [data-board-column]:has(> [data-board-block]:not([data-unseen])) { flex-grow: 1; }
 
