@@ -446,3 +446,8 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-decisions-5 | Minor | Keyboard: saving a rule loses the place | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
 | UXR-20261223-live-looks-1 | Minor | Sidebar: the mark moves when the pointer reaches the row | resolved | `fix/live-looks` 5aca248b, not reviewed again | [Implementation](2026-12-23-live-looks-implementation.md) |
 | UXR-20261223-live-looks-2 | Minor | Narrow: All Pages repeats the mark after the sidebar opens | resolved | `fix/live-looks` 5aca248b, not reviewed again | [Implementation](2026-12-23-live-looks-implementation.md) |
+| UXR-20261224-notes-drag-1 | Minor | Top bar at 390: a reply leaves one letter of the page name | open | desktop/notes-drag | [Implementation](2026-12-24-notes-drag-implementation.md) |
+| UXR-20261224-notes-drag-2 | Minor | While choosing: the orange name tag covers the words beside it | open | desktop/notes-drag | [Implementation](2026-12-24-notes-drag-implementation.md) |
+| UXR-20261224-notes-drag-3 | Minor | While choosing: right click does nothing | open | desktop/notes-drag | [Implementation](2026-12-24-notes-drag-implementation.md) |
+| UXR-20261224-notes-drag-4 | Minor | The button in the top bar doesn't say that it is on | open | desktop/notes-drag | [Implementation](2026-12-24-notes-drag-implementation.md) |
+| UXR-20261224-notes-drag-5 | Suggestion | The words at the foot, and in the empty list | open | desktop/notes-drag | [Implementation](2026-12-24-notes-drag-implementation.md) |
