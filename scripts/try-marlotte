@@ -69,8 +69,8 @@ const WRITING = [
   [`fixture.crew-hosts/${SHIP}/page-drafts-v1`, /^[0-9a-f-]{36}(?:\.place)?\.json$/],
   [`fixture.crew-hosts/${SHIP}/page-permits-v1`, /^[0-9a-f-]{36}\.json$/],
   // Which session and project each crew member goes back to, what was said that the Engine hasn't confirmed yet,
-  // which answers the owner pressed himself, and conversations an earlier build kept here itself.
-  [`fixture.crew-hosts/${SHIP}`, /^(own-project\.json|presses-v1\.jsonl|[a-z-]+\.own\.json|[a-z-]+\.conversation(-unread-\d+|-earlier)?\.jsonl?)$/],
+  // which answers the owner pressed himself, what became of each merge, and conversations an earlier build kept here itself.
+  [`fixture.crew-hosts/${SHIP}`, /^(own-project\.json|(?:presses|merges)-v1\.jsonl|[a-z-]+\.own\.json|[a-z-]+\.conversation(-unread-\d+|-earlier)?\.jsonl?)$/],
   [`fixture.crew-hosts/${SHIP}/report-outbox-v1`, /^[0-9a-f-]{36}\.json$/],
   [`fixture.crew-hosts/${SHIP}/report-drafts-v1`, /^drafts\.json$/],
   // Which of the crew's answers he has seen.

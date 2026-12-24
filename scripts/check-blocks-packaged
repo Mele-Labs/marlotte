@@ -25,9 +25,12 @@ shots=${1:-}
 base=$(mktemp -d /private/tmp/d21-crew-blocks-XXXXXX)
 trap 'rm -rf "$base"' EXIT
 trap 'exit 1' HUP INT TERM
-out="$PWD/target/pages-desktop"
-scripts/heavy scripts/assemble-desktop build "$base" fixture "$out"
-scripts/assemble-desktop lay "$base" "$out/addon/debug/examples/desktop-enrollment"
+D3_INPUTS=$(cd "$D3_INPUTS" && pwd); export D3_INPUTS
+out="$base/built" lane="$PWD/scripts/lane"
+scripts/shared-build "$base" fixture "$PWD/target/pages-desktop" "$out"
+# From here on all is from the copies made there. This worktree may move on.
+cd "$out"
+scripts/assemble-desktop lay "$base" "$out/desktop-enrollment"
 export PACK_TOOLS="$base/tools"
 STOCK_ZIP=$(python3 -B -c 'import sys,os;sys.path.insert(0,"scripts/d3-c2");from inputs import STOCK,DIGEST;print(os.path.join(os.environ["D3_INPUTS"],DIGEST,STOCK))')
 export STOCK_ZIP
@@ -35,10 +38,10 @@ if [ -d "$D3_INPUTS/tools" ]; then cp -Rc "$D3_INPUTS/tools" "$PACK_TOOLS"; else
     python3 -B -c 'import sys;sys.path.insert(0,"scripts/d3-c2");import inputs;from pathlib import Path;inputs.materialize(Path(sys.argv[1]),Path(sys.argv[2]))' "$D3_INPUTS" "$PACK_TOOLS"
 fi
 bridge="$base/crew_bridge.node"
-cp "$out/addon/debug/libmarlotte_crew_addon.dylib" "$bridge"
+cp "$out/libmarlotte_crew_addon.dylib" "$bridge"
 chmod 700 "$bridge"
 CREW_CLAUDE="$base/launch/claude" CREW_OWN=claude CREW_SHIP=fixture CREW_BRIDGE="$bridge" CREW_BRIDGE_SHA256=$(shasum -a 256 "$bridge" | cut -d' ' -f1) \
-    node desktop/package.mjs "$base" real test journal "$out/debug/marlotte" "$base/fixture" "$base/project" harbor >/dev/null
+    node desktop/package.mjs "$base" real test journal "$out/marlotte" "$base/fixture" "$base/project" harbor >/dev/null
 node desktop/tests/fixtures/hidden-bundle.mjs "$base"
 # Nothing inherited reaches Node: NODE_OPTIONS alone can drop every test and still pass.
-env -i PATH="$PATH" node desktop/tests/blocks-packaged.cjs "$base/hidden/Marlotte Development.app" "$bridge" "$out/debug/marlotte" "$out/debug/marlotte-fleetd" "$base" $shots
+"$lane" walk env -i PATH="$PATH" node desktop/tests/blocks-packaged.cjs "$base/hidden/Marlotte Development.app" "$bridge" "$out/marlotte" "$out/marlotte-fleetd" "$base" $shots

@@ -87,6 +87,7 @@ const ownSession = () => {
       check(at + 'a draft is found by the words inside it', (await s.titles()).join() === 'Night ideas' && (await s.list.locator('mark').allInnerTexts()).includes('lighthouse'), await s.titles())
       await s.field.fill('thirty'); await s.page.waitForTimeout(100)
       check(at + 'record text is only text', await s.list.locator('img').count() === 0 && !(await s.errors())[1])
+      check(at + 'the words it found stay in their line', await s.list.locator('[data-passage]').evaluateAll(all => all.length > 0 && all.every(x => getComputedStyle(x).display === 'block')))
       await s.field.fill('barnacle'); await s.page.waitForTimeout(100)
       check(at + 'nothing found says so and offers a Page of that name', (await s.titles()).join() === 'New Page “barnacle”' && (await s.page.locator('[data-palette][open] [data-told]').innerText()).includes('Nothing matches'), await s.titles())
       check(at + 'nothing runs off the side', await s.page.evaluate(() => { const d = document.querySelector('[data-palette][open]'); return d.scrollWidth <= d.clientWidth && document.documentElement.scrollWidth <= innerWidth }))
