@@ -61,7 +61,7 @@ test.before(async () => {
   await ran(trial)
   fs.mkdirSync(path.dirname(moved), { recursive: true })
   put(trial, {
-    'real/Marlotte Development.app/Contents/Resources/app.asar': 'a build that reads MARLOTTE_MOVED', [HOSTS + '/presses-v1.jsonl']: '["told"]\n["key","proof"]\n',
+    'real/Marlotte Development.app/Contents/Resources/app.asar': 'a build with trial-moved.cjs', [HOSTS + '/presses-v1.jsonl']: '["told"]\n["key","proof"]\n',
     ready: '', [`fixture/reports/1/picture.png`]: PICTURE, [HOSTS + '/desktop-roots-v2']: 'other folders', [HOSTS + '/own-project.json']: '{"project":"/the/project"}',
     [HOSTS + '/first-mate.own.json']: '{"version":1,"session":"a-session","folder":"/the/project/.claude/worktrees/x"}', [`${HOSTS}/page-drafts-v1/${PAGE}.json`]: '{"text":"not saved yet"}',
     [HOSTS + '/own-drafts-v1/drafts.json']: '{"first-mate":"not sent yet"}', [HOSTS + '/sitting-xyz789/pending.json']: '{"actions":[{"state":"waiting","input":"an answer"}]}',
@@ -257,6 +257,30 @@ test('what was written since on the side that would be left out is named, with w
   well(run(base, ['--anyway']))
   const db = new DatabaseSync(path.join(base, 'fixture/fleet.sqlite'), { readOnly: true })
   try { assert.deepEqual(db.prepare('SELECT page FROM page_version ORDER BY page').all().map(row => row.page), [PAGE, 'new-there', 'other']) } finally { db.close() }
+})
+
+test('with the copy of what was brought gone, it can’t tell what was written since, so it says so and stops, in both directions', () => {
+  const base = fresh(), copies = path.join(base, 'Copies')
+  fs.rmSync(moved, { force: true })
+  well(run(base))
+  const [brought] = fs.readdirSync(copies).filter(copy => fs.existsSync(path.join(copies, copy, 'brought')))
+  well(run(base, ['--back']))
+  fs.rmSync(path.join(copies, brought), { recursive: true })
+  refuses(base, /can’t tell whether you wrote something in the trial since[^]*copy-/, ['--back'])
+  refuses(base, /can’t tell whether you wrote something in this Marlotte before you went back/)
+  well(run(base, ['--back', '--anyway']))
+  came(base)
+})
+
+test('the trial’s app looks for the mark itself, whatever opened it, and no other Marlotte does', () => {
+  const looks = require('../trial-moved.cjs'), home = path.join(dir, '.marlotte-trial/d21-crew-looks/fixture'), mark = path.join(dir, 'Marlotte Trial/looks/moved')
+  assert.equal(process.env.MARLOTTE_MOVED, undefined)
+  assert.equal(looks(home), false)
+  put(path.dirname(mark), { moved: '' })
+  assert.equal(looks(home), true)
+  for (const other of ['.marlotte-trial/d21-crew-other/fixture', 'Library/Application Support/Marlotte Desktop/Fleet', 'd21-crew-looks/fixture']) assert.equal(looks(path.join(dir, other)), false)
+  // The runtime asks it, by the Engine's home, and it is in every packed app.
+  assert.match(fs.readFileSync(path.join(__dirname, '../crew-runtime.cjs'), 'utf8'), /moved: require\('\.\/trial-moved\.cjs'\)\(journal\.home\)/)
 })
 
 test('a full disk says so, and that nothing was changed only when that is so', () => {

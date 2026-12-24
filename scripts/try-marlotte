@@ -24,7 +24,7 @@
 // holds it until the window has closed. The system lets go of it if its holder is killed.
 //
 // `moved` there says that the owner's work went on to the installed Marlotte (scripts/bring-work). `open` then says so, and
-// no crew starts. All of it can still be read. scripts/bring-work --back takes that away again.
+// the app starts no crew (desktop/trial-moved.cjs). All of it can still be read. scripts/bring-work --back takes that away again.
 //
 // --name <name> makes a second, separate one, for tests. --hidden never shows a window and takes
 // steps on stdin (desktop/tests/fixtures/pages-desktop-main.cjs).
@@ -289,7 +289,7 @@ async function keep() {
     gone: () => app?.kill('SIGUSR2') }) // main.cjs has the window say so
   // First mate can use the SSH keys that the owner's terminal can.
   const at = bundle(hidden ? 'hidden' : 'real'), agent = process.env.SSH_AUTH_SOCK, moved = fs.existsSync(path.join(kept, 'moved'))
-  app = spawn(path.join(at, 'Contents/MacOS/Marlotte Development'), ['--build-marlotte'], { cwd: '/', env: { HOME: base, PATH: '/usr/bin:/bin', ...(agent ? { SSH_AUTH_SOCK: agent } : {}), ...(moved ? { MARLOTTE_MOVED: '1' } : {}) }, stdio: hidden ? 'inherit' : ['ignore', 'ignore', 'inherit'] })
+  app = spawn(path.join(at, 'Contents/MacOS/Marlotte Development'), ['--build-marlotte'], { cwd: '/', env: { HOME: base, PATH: '/usr/bin:/bin', ...(agent ? { SSH_AUTH_SOCK: agent } : {}) }, stdio: hidden ? 'inherit' : ['ignore', 'ignore', 'inherit'] })
   const gone = new Promise(go => { app.once('exit', (code, signal) => go(code ?? signal)); app.once('error', error => go(error.message)) })
   process.on('SIGTERM', () => app.kill('SIGTERM'))
   keeping.start()
