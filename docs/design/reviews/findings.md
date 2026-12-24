@@ -676,3 +676,9 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-message-box-23 | Minor | The message box’s menus: The model and mode menus have their own outline | open | The message box build, desktop/composer-land | [Implementation](2026-12-24-message-box-implementation-4.md) |
 | UXR-20261224-note-typing-1 | Minor | The report panel after a save, while he types on: The sentence under the box is longer than it needs to be, and touches the box | open | fix/note-typing | [Implementation](2026-12-24-note-typing-implementation.md) |
 | UXR-20261224-app-icon-1 | Minor | The app’s icon, in the Dock and Finder: The sails have torn edges and a hole | open | The self-update build | [Implementation](2026-12-24-update-window-and-icon.md) |
+| UXR-20261224-lanterns-1 | Major | One crew member with steps in two Voyages turns every light off | resolved | `claude/lanterns-only` efd49b6a | [Implementation](2026-12-24-lanterns-implementation.md) |
+| UXR-20261224-lanterns-2 | Major | A Voyage held up by a question to him says "Not working" | resolved | `claude/lanterns-only` efd49b6a | [Implementation](2026-12-24-lanterns-implementation.md) |
+| UXR-20261224-lanterns-3 | Minor | Working and only started look alike when nothing moves | resolved | `claude/lanterns-only` efd49b6a | [Implementation](2026-12-24-lanterns-implementation.md) |
+| UXR-20261224-lanterns-4 | Minor | "2 active" counts a step nobody is working on | resolved | `claude/lanterns-only` efd49b6a | [Implementation](2026-12-24-lanterns-implementation.md) |
+| UXR-20261224-lanterns-5 | Major | A session that says it is on another Voyage still lights the one it holds | open | claude/lanterns-only | [Implementation](2026-12-24-lanterns-implementation.md) |
+| UXR-20261224-lanterns-6 | Minor | The other Voyage's words read as if it were the one | open | claude/lanterns-only | [Implementation](2026-12-24-lanterns-implementation.md) |

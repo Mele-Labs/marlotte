@@ -160,4 +160,40 @@ A subagent of the coordinating session, with its own context.
 
 ## Resolution
 
-None yet.
+Second look, 24 Dec 2026, at `efd49b6a`. Verdict: Changes required, for finding 5 alone.
+
+| Finding | Now |
+|---|---|
+| 1, one Engineer on two Voyages | Resolved. Neither says "Activity unknown". The Voyage the session names lights, with its step; the other keeps still |
+| 2, a Voyage waiting for him | Resolved in the sidebar, on Home's card, on the step and as a mark on a folded Mission. It wins over another crew member working on the same Voyage |
+| 3, working and started when nothing moves | Resolved. Only a Voyage somebody is on has a glow, in still pictures too |
+| 4, "2 active" | Resolved. With one of two holders at work the line names that one |
+
+### 5. A session that says it is on another Voyage still lights the one it holds
+
+- Kind: Compliance
+- Severity: Major
+- Surface: the Voyage list, Home's cards and the plan
+- Issue: when a crew member holds work in one Voyage and their session names a different one, the held Voyage and its step still move and say "Working". Stopped to ask, it calls him with "Waiting on you". What the session named is only looked at when the crew member holds work in two or more Voyages.
+- Evidence: the Carpenter holding "Faster first launch" and naming "Printed harbour lists": the first said Working, then Waiting on you. The Engineer holding one step and naming another Voyage: the step's light moved. `doing` in `at-work.ts`: `placed = !split || …`
+- Authority: docs/DECISIONS.md, Lamplight; docs/design/principles.md, true state
+- Impact: the light says something the app has been told is not so, and can send him to the wrong Voyage for a question
+- Correction: when the session names a Voyage or step, go by that. Only when it names nothing go by whether it holds just one
+- Acceptance: in both cases above the held Voyage and its step keep still, and it doesn't say "Waiting on you"
+
+### 6. The other Voyage's words read as if it were the one
+
+- Kind: Quality
+- Severity: Minor
+- Surface: the sidebar, Home's cards and the plan
+- Issue: when the session has named one Voyage, the Engineer's others still say "Engineer is working" or "Engineer is waiting on you", and other steps say "Working" or "Waiting on you". The app knows it's elsewhere. The open Voyage's own page also says "Running" under its title while its step is waiting on him.
+- Evidence: the Engineer waiting on "Charts without signal": "Tide alerts" said "Engineer is waiting on you", on the card and in the sidebar
+- Authority: Editorial restraint amendment; the owner's rule that waits must be obvious
+- Impact: small, as the light is right, but he may open the wrong Voyage to answer
+- Correction: once the session has named one, let the others say "Not working". Keep the Engineer's name for when it hasn't. Give the page's title line the same word as the list
+- Acceptance: one question shows "waiting on you" on one Voyage
+
+- **At a glance?** Yes. Moving and glowing is work, amber with its mark is waiting for him, and unlit or without a glow is still. It holds with Reduce Motion, in both themes.
+- **"Needs you" or "Waiting on you"?** "Waiting on you" on a Voyage, a card and a step, whatever is asked, because each is a state. "Needs you" stays the name of the list, and for a folded Mission, whose mark means something inside belongs on that list. Routine wording; it needn't hold the landing.
+- **Checked:** nine crew arrangements on Home and in a Voyage, at 1440 and 390 in both themes, and with Reduce Motion at 1440 in Midnight and 390 in Fieldnotes, where nothing moved. The page ran on a stand-in for the Engine and crew. The packaged app and a real session were not run.
+- **Tests:** `mission-press.cjs` 1084 of 1084. `lamp`, `at-work`, `life`, `journal`, `crew-conversation` and `missions` passed. `own-session.cjs`: 67 passed, 1 skipped, none failed.
