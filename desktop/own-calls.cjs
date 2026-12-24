@@ -35,6 +35,14 @@ module.exports = home => {
     const plain = at === '..' || at.startsWith('../') ? said : join(leads(folder), at), real = leads(said)
     return real.replace(/^\/private(?=\/)/, '') === plain.replace(/^\/private(?=\/)/, '') ? undefined : { real, out: (real + '/').startsWith(leads(folder) + '/') ? undefined : true }
   }
+  // Whether what he was asked about lands somewhere else by now. If so, the question says where.
+  function turned(r, i, input) {
+    const lands = reaches(r, i.name, input)
+    if (lands?.real === i.ask.real && lands?.out === i.ask.out) return false
+    delete i.ask.real; delete i.ask.out
+    Object.assign(i.ask, lands)
+    return true
+  }
   // What of it isn't as it was called: a hook of the owner's can rewrite it. Claude Code writes a path out in full for its own
   // file tools, which changes nothing (2.1.351), and gives a plan with the request.
   function altered(r, name, call, input) {
@@ -44,5 +52,5 @@ module.exports = home => {
     return [...new Set([...Object.keys(call ?? {}), ...Object.keys(input ?? {})])].filter(k => !isDeepStrictEqual(full(k, call?.[k]), full(k, input?.[k])) && !(name === 'ExitPlanMode' && ['plan', 'planFilePath'].includes(k) && call?.[k] === undefined))
       .slice(0, 20).map(k => partOf(name, k, input?.[k])).filter((words, n, all) => all.indexOf(words) === n)
   }
-  return { altered, reaches, connector }
+  return { altered, reaches, turned, connector }
 }

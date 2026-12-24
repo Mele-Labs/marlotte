@@ -8,7 +8,7 @@ export const restOn = (block: HTMLElement) => block.querySelector('pre')!.focus(
 // Drawing the page again can take the line away as the owner types a password, in more ways than one could
 // list. So this looks at the keyboard and not at the causes: unless the owner left the line, no code moves
 // it to where it would be typed out or sent, and the keys of the next moment go nowhere.
-export const ANSWER = '[data-own-type], [data-own-reason], [data-own-other]'
+export const ANSWER = '[data-own-type]'
 const MOMENT = 1000
 let line: HTMLInputElement | undefined, left = false, lost = false, until = 0, home: { id?: string; block?: string } = {}
 // The runs whose answer was cut short, or that asked for something hidden and haven't had it. However long

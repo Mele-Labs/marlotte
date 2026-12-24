@@ -4,7 +4,7 @@
 const { CREW: TITLES } = require('./goal.cjs')
 
 // `from` is the window a press was made in, and the rest is own-session.cjs's own.
-function lines({ role, carried, carriedBy, delivered, working, settling, moving, from, send, again, drop, gather, assign, project, path }) {
+function lines({ role, carried, carriedBy, delivered, working, settling, moving, from, send, again, withdraw, gather, assign, project, path }) {
   // One crew member's conversation, for what the app itself takes to it.
   const conversations = r => ({
     title: r.title,
@@ -22,7 +22,7 @@ function lines({ role, carried, carriedBy, delivered, working, settling, moving,
     // The press that carries this, once more under its own key.
     again: (key, sender) => { const a = carried(r).find(a => a.key === key); return !!a && !moving.has(r) && again(r, { id: a.message ?? a.press }, from(sender)).ok === true },
     // The press that carries this never went, and something else goes in its place.
-    withdraw: key => { const a = carried(r).find(a => a.key === key); return !!a && drop(r, { id: a.press }, true).ok === true },
+    withdraw: key => { const a = carried(r).find(a => a.key === key); return !!a && withdraw(r, a.press) },
     // One that couldn't be read yet, tried again.
     load: () => { if (!r.whole && !r.loading) r.loading = gather(r).finally(() => { r.loading = undefined }) },
   })

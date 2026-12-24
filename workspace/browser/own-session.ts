@@ -44,17 +44,13 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   const shown = () => el.isConnected && !el.closest('[hidden]')
   // The lines that are cards, and what the Pages in them are called.
   let parts = new Map<string, CardPart[]>(), pages = new Map<string, string>()
-  const cards = ownCards(host, { read: () => refresh(), write: text => {
-    field.focus()
-    if (text === undefined) return
-    const at = field.value.length
-    field.setSelectionRange(at, at)
-    if (!text) return
-    edited(at)
-    field.setRangeText((at && !/\s$/.test(field.value) ? ' ' : '') + text, at, at, 'end')
-    field.dispatchEvent(new Event('input', { bubbles: true }))
-  }, shown: () => shown() && thread.checkVisibility() && document.visibilityState === 'visible',
+  const cards = ownCards(host, { read: () => refresh(), write, shown: () => shown() && thread.checkVisibility() && document.visibilityState === 'visible',
     steady, near, toPlan, onward: () => { onto(); follow() } })
+  function write() {
+    // A request of First mate's stands where the box does, and their words need the box.
+    if (asked) writes(true)
+    field.focus()
+  }
 
   // The page follows its newest line until the owner scrolls away from it, or First mate asks them something. A new
   // quiz or plan is brought into view, its heading first, and what is said after it doesn't push it away.
@@ -373,7 +369,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     void keep()
   }
 
-  const refusals: Record<string, string> = { project: 'Choose this Ship’s folder first.', unkept: 'Marlotte couldn’t write that down on this Mac, so nothing changed.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', changed: 'This request changed before your answer, so nothing was answered. Look at it again.', missing: 'Show the rest first.', cancelled: '', 'no-folder': 'It didn’t run: the folder it works in isn’t there.', gone: 'It didn’t run: the folder it showed isn’t there any more. It now shows where it would run.', moved: 'It didn’t run: that isn’t the folder it works in any more. It now shows which one is.', 'prompt-gone': 'Not sent: the command had stopped asking.', unrecorded: 'It didn’t run: Marlotte’s Engine isn’t answering, so it couldn’t be recorded. Try again in a moment.' }
+  const refusals: Record<string, string> = { project: 'Choose this Ship’s folder first.', unkept: 'Marlotte couldn’t write that down on this Mac, so nothing changed.', unwritten: 'It didn’t run. Marlotte couldn’t write that down on this Mac.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', changed: 'This request changed before your answer, so nothing was answered. Look at it again.', missing: 'Show the rest first.', cancelled: '', 'no-folder': 'It didn’t run: the folder it works in isn’t there.', gone: 'It didn’t run: the folder it showed isn’t there any more. It now shows where it would run.', moved: 'It didn’t run: that isn’t the folder it works in any more. It now shows which one is.', 'prompt-gone': 'Not sent: the command had stopped asking.', unrecorded: 'It didn’t run: Marlotte’s Engine isn’t answering, so it couldn’t be recorded. Try again in a moment.' }
   async function act(request: { action: string; [more: string]: unknown }) {
     let out: Awaited<ReturnType<OwnPort['act']>>
     const was = feedback.textContent

@@ -37,8 +37,15 @@ export function ownPlays({ el, items, rows, opened, shown, watch, act }: PlaysHo
     const button = block.querySelector<HTMLButtonElement>('[data-own-act=run]')
     if (!button || button.ariaBusy === 'true' || playing(block)?.running) return
     button.ariaBusy = 'true'
+    const { title, ariaLabel, innerHTML } = button
+    const slow = setTimeout(() => { button.dataset.starting = ''; button.innerHTML = icon('running') + 'Starting'; button.ariaLabel = button.title = 'Starting' }, 300)
     watch(block)
     await act({ action: 'run', id: block.closest<HTMLElement>('[data-id]')!.dataset.id!, block: Number(block.dataset.ownBlock), folder: block.dataset.ownWorks })
+    clearTimeout(slow)
+    delete button.dataset.starting
+    button.innerHTML = innerHTML
+    // One that runs has said so there by now.
+    if (button.title === 'Starting') Object.assign(button, { title, ariaLabel })
     button.ariaBusy = null
   }
   function take(i: OwnRun) {

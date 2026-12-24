@@ -25,3 +25,16 @@ test('the rest of the crew do only what they are given, and ask First mate', () 
   assert.doesNotMatch(told, /work_ready/)
   assert.match(instructions('first-mate', 'First mate'), /puts it into the project by itself/)
 })
+
+test('“Approve” to another program’s copy of the plan’s question approves nothing, and First mate isn’t told that it did', async t_ => {
+  const fs = require('node:fs'), base = fs.realpathSync(fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'goal-'))), V = 'reminders'
+  t_.after(() => fs.rmSync(base, { recursive: true, force: true }))
+  const { rulingsOf } = require('../rulings.cjs'), { worlds, conversation: talk } = require('./fixtures/quiz-journal.cjs')
+  const w = await worlds(base, V)({ asked: false }), t = talk(w.app.host); w.plan(V, ['Send it']); await w.app.idle()
+  const [plan, q] = w.entries()
+  w.put([plan, q, { ...q, id: 've_copy', seq: 3, key: 'copy', caller: 'agent:engineer', refs: undefined }]); await w.app.idle()
+  w.app.sitting.act({ action: 'answer', target: 've_copy', answer: 'Approve' }, w.app.view()); await w.app.idle(); await w.app.idle()
+  assert.ok(w.entries().some(x => x.supersedes === 've_copy' && x.caller === 'person:owner'))
+  assert.deepEqual([rulingsOf(w.entries(), w.app.sitting.pressed), t.heard()], [[], []])
+  assert.equal(w.quiz().approval.answer, undefined)
+})

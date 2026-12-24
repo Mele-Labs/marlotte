@@ -11,7 +11,7 @@ const home = path.join(base, 'fixture'), stage = path.join(base, 'talk/src')
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
 // What answers for the owner takes no press in the first moment it is there (workspace/browser/settles.ts).
-const ANSWERS = /data-(quiz-(answer|skip)|approve-(yes|send|change)|own-act=(allow|always|answers|deny))/
+const ANSWERS = /data-(quiz-(answer|skip)|approve-(yes|send|change)|sitting-action|own-act=(allow|always|answers|deny))/
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 let engine, app
 
@@ -37,8 +37,11 @@ async function open() {
     throw Error('waited for ' + what + ' | ' + await evaluate('document.querySelector("main").innerText.slice(0, 1500)'))
   }
   const seen = selector => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.getClientRects().length && !e.disabled)`
+  // Until the app takes a press on it: the same button, ready, in view and in the same place for that moment.
+  const still = selector => until(`(() => { const b = ${seen(selector)}; b?.scrollIntoView({ block: 'nearest' }); const r = b?.getBoundingClientRect(), is = b && b.ariaDisabled !== 'true' && [b.outerHTML, Math.round(r.x), Math.round(r.y)].join()
+    const w = window.__still ??= {}; if (is !== w.is || !is) Object.assign(w, { is, since: performance.now() }); return is && performance.now() - w.since > 650 })()`, selector + ' to be ready')
   return { run, evaluate, until,
-    async click(selector) { await until(seen(selector), selector); if (ANSWERS.test(selector)) await wait(700); await run('click', selector) },
+    async click(selector) { await until(seen(selector), selector); if (ANSWERS.test(selector)) await still(selector); await run('click', selector) },
     says: (words, ms) => until(`document.querySelector('main').innerText.includes(${JSON.stringify(words)})`, JSON.stringify(words), ms),
     shot: async name => { if (shots) await run('shot', path.join(shots, name + '.png')) } }
 }

@@ -77,7 +77,7 @@ say(true, { result: { id: entry.id, seq: entry.seq } })
       gone: slug => !!shown && !lists.some(v => v.slug === slug), changed })
     void refresh()
     const idle = async () => { await sitting.idle(); await refresh(); await new Promise(go => setImmediate(go)) }
-    return { host, sitting, refresh, idle, list: async all => { lists = all; await refresh() }, view: () => ({ ...shown.view, sitting: sitting.view(shown.view), quiz: host.view(voyage.slug) }), resume: async () => { await sitting.resume(shown.view); await idle() } }
+    return { host, sitting, refresh, idle, choose: async v => { voyage = v; await refresh() }, list: async all => { lists = all; await refresh() }, view: () => ({ ...shown.view, sitting: sitting.view(shown.view), quiz: host.view(voyage.slug) }), resume: async () => { await sitting.resume(shown.view); await idle() } }
   }
   return { state, start, entries, put, ask, plan, mode: m => fs.writeFileSync(join(home, 'mode'), m) }
 }

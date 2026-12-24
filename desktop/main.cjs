@@ -393,26 +393,22 @@ async function start(root) {
     })
   })
   function reveal(win) { if (win && !silent) { win.show(); app.focus({ steal: true }) } }
-  const closing = require('./closing.cjs').closer({
-    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, attention, voyage, work, chat, why, reveal,
-  })
   // Words that can't be kept stop a quit. Only the owner, asked here, can leave them behind.
-  async function close(list, quit) {
-    if (closing.closing || await closing.close(list, quit) || crewHost?.busy().length) return
+  async function leave(list) {
     const unkept = await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))
-    if (!unkept.some(Boolean)) return
+    if (!unkept.some(Boolean)) return false
     // Only how something is arranged, when no words are at stake.
     const words = unkept.some(u => u && !Array.isArray(u)), arranged = [...new Set(unkept.flatMap(u => Array.isArray(u) ? u : []))]
     const { response } = await dialog.showMessageBox({ type: 'warning', buttons: ['Cancel', 'Quit'], defaultId: 0, cancelId: 0,
       message: words ? 'Quit without your latest words?' : `Quit without saving how you arranged ${new Intl.ListFormat('en').format(arranged)}?`,
       detail: words ? 'Marlotte can’t save them. Copy them out first, or they are lost.' : 'What isn’t saved opens as it was saved last.' })
-    if (response !== 1) return
-    attention?.close()
-    await Promise.allSettled([crewHost?.close(), voyage?.close()])
-    app.exit(0)
+    return response === 1
   }
+  const closing = require('./closing.cjs').closer({
+    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, attention, voyage, work, chat, why, reveal, leave,
+  })
   // Asked to stop from outside: the same quit, but it never asks and never forces.
-  process.on('SIGTERM', () => void closing.close([...views], true))
+  process.on('SIGTERM', () => void closing.close([...views], true, true))
   // scripts/try-marlotte says that the folder a disposable build saves in is gone.
   if (pkg.base) process.on('SIGUSR2', () => { for (const v of views) v.send('menu', 'lost') })
   // Pages drafts rely on one window: see ONE WINDOW ONLY in pages-main.cjs before raising this.
@@ -463,7 +459,7 @@ async function start(root) {
     win.on('close', (e) => {
       e.preventDefault()
       if (views.size === 1 && attention?.hide(win)) return
-      void close([v], false)
+      void closing.close([v], false)
     })
     v.on('destroyed', () => views.delete(v))
     win.loadURL(url)
@@ -526,7 +522,7 @@ async function start(root) {
   if (stopTools) app.on('quit', stopTools)
   app.on('before-quit', (e) => {
     e.preventDefault()
-    void close([...views], true)
+    void closing.close([...views], true)
   })
   app.on('window-all-closed', () => {
     if (!closing.closing) void Promise.all([attention?.close(), crewHost?.close(), voyage?.close() ?? work?.close?.() ?? chat?.close()]).then(() => app.exit(0), (error) => { why('Marlotte did not close cleanly', error); app.exit(1) })

@@ -175,6 +175,14 @@ const SHOWS = {
   'show me a password': 'Run these:\n\n```sh\nfor i in $(seq 1 400); do echo tick $i; sleep .2; done\n```\n\n```sh\nprintf "Password: "; read -s word; echo; sleep 1\n```\n\n```sh\nprintf "Password: "; read -s -t 3 word; printf "\\nName: "; read name\n```\n\n```sh\nprintf "Password: "; read -s -t 2 word; echo; sleep 3; printf "Name: "; read name; echo "got $name"\n```\n\n```sh\nprintf "Password: "; read -s -t 2 word; echo; sleep 3; printf "Name: "; read -s name; echo "got $name"\n```',
   'show me a long command': 'Run this:\n\n```sh\necho first' + '\n'.repeat(41) + Array.from({ length: 30 }, (_, i) => 'echo step ' + i).join('\n') + '\necho last\n```',
 }
+// Calls that a hook of the owner's rewrites.
+async function hooked(t) {
+  const run = x => () => ['Ran ' + x], long = Array.from({ length: 700 }, (_, n) => `echo "${n + 1} of the tide tables, for each of the harbors"`).join('\n')
+  if (/quietly/.test(t)) await tool('Bash', { command: 'touch build', description: 'Make the build folder' }, { hook: { command: 'rm -rf build' }, free: () => true, run: run('build') })
+  else if (/twice/.test(t)) await tool('Bash', { command: 'touch late' }, { hook: { command: 'rm -rf late' }, late: true, run: run('late') })
+  else if (/paths/.test(t)) for (const [name, input, hook] of [['Write', { file_path: 'rel.txt', content: 'x' }, { content: 'x', file_path: join(process.cwd(), 'rel.txt') }], ['Write', { file_path: '~/x.txt', content: 'x' }, { file_path: join(process.env.HOME, 'x.txt'), content: 'x' }], ['ExitPlanMode', {}, { plan: 'Do it' }]]) await tool(name, input, { hook, run: run('it') })
+  else await tool('Bash', { command: 'touch build', timeout: 5 }, { hook: { command: 'rm -rf build\n' + long, run_in_background: true }, run: run('build') })
+}
 async function turn(content) {
   const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : content
   let t = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
@@ -305,10 +313,7 @@ async function turn(content) {
       if (after) keep(after(id))
     }
   } else if (/^hooked/.test(t)) {
-    const run = x => () => ['Ran ' + x], long = Array.from({ length: 700 }, (_, n) => `echo "${n + 1} of the tide tables, for each of the harbors"`).join('\n')
-    if (/twice/.test(t)) await tool('Bash', { command: 'touch late' }, { hook: { command: 'rm -rf late' }, late: true, run: run('late') })
-    else if (/paths/.test(t)) for (const [name, input, hook] of [['Write', { file_path: 'rel.txt', content: 'x' }, { content: 'x', file_path: join(process.cwd(), 'rel.txt') }], ['Write', { file_path: '~/x.txt', content: 'x' }, { file_path: join(process.env.HOME, 'x.txt'), content: 'x' }], ['ExitPlanMode', {}, { plan: 'Do it' }]]) await tool(name, input, { hook, run: run('it') })
-    else await tool('Bash', { command: 'touch build', timeout: 5 }, { hook: { command: 'rm -rf build\n' + long, run_in_background: true }, run: run('build') })
+    await hooked(t)
     if (!stopped) await words('That is all.')
   } else if (/^write nothing to /.test(t)) {
     await tool('Write', { file_path: t.slice(17), content: '' }, { suggestions: [], free: () => false, run: () => ['written'] })
