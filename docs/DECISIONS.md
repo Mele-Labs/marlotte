@@ -330,4 +330,8 @@ This covers reading pull requests, their checks and their deployments. Merging, 
 - "The settled state doesnt feel settled, or its hard to tell its settled".
 - "The guide is closer but the "next" button with the text of the item is confusing. maybe it should say next with the next items title as subtext or something".
 
+**Starting a crew member asks nothing.** Trying the app, the owner said of the sheet "Start First mate in marlotte?": "This confirmation is so dumb. I should not have to do this. it feels like overkill". Their own press to message a role is the agreement that it holds the role with its usual permissions. The app still asks when something is out of the ordinary: a permission that isn't the usual one, or a role someone else holds.
+
+**A Ship knows its project.** "Why do I need to select a project when i start first mate? Im already in a ship .... which is the "project"". The folder belongs to the Ship and is set once, with the Ship. Starting or messaging a crew member never asks for it.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
