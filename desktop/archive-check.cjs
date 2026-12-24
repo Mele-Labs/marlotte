@@ -8,15 +8,18 @@ const fs = require('node:fs')
 const { join } = require('node:path')
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 
-// The first thing wrong with `archive`, or null. With `source`, the folder it was packed from, it
-// must hold exactly those files too.
+const UNLISTED = 'its archive has no whole list of its files'
+
+// The first thing wrong with what `archive` holds, or null. With `source`, the folder it was packed
+// from, it must hold exactly those files too. One that is not there, or can't be read, throws: that
+// says nothing about what it holds.
 function wrong(archive, source) {
-  let bytes, list, start
+  const bytes = fs.readFileSync(archive)
+  let list, start
   try {
-    bytes = fs.readFileSync(archive)
     start = 8 + bytes.readUInt32LE(4)
     list = JSON.parse(bytes.toString('utf8', 16, 16 + bytes.readUInt32LE(12)))
-  } catch { return 'its archive can’t be read' }
+  } catch { return UNLISTED }
   const held = new Set()
   const look = (folder, at) => {
     for (const [name, entry] of Object.entries(folder.files)) {
@@ -30,7 +33,9 @@ function wrong(archive, source) {
       if (source && !(fs.existsSync(join(source, file)) && sha(fs.readFileSync(join(source, file))) === hash)) return file + ' differs from its source'
     }
   }
-  const found = look(list, '')
+  let found
+  // A list that isn't one, and not a file that can't be read.
+  try { found = look(list, '') } catch (error) { if (error.code) throw error; return UNLISTED }
   if (found) return found
   const missing = source && fs.readdirSync(source, { recursive: true, withFileTypes: true })
     .filter(entry => !entry.isDirectory()).map(entry => join(entry.parentPath, entry.name).slice(source.length + 1)).find(file => !held.has(file))
