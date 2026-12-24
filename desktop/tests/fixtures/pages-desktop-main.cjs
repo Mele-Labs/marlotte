@@ -46,12 +46,43 @@ app.once('browser-window-created', (_, win) => {
   win.show = win.focus = () => {}
   const wc = win.webContents
   const evaluate = text => wc.executeJavaScript(text)
+  // An element in a few words.
+  const WHAT = String.raw`(x => { const near = x?.closest?.('li, button, a, [role=menuitem]') ?? x; return near ? near.tagName.toLowerCase() + Object.keys(near.dataset).map(k => ' ' + k).join('') + ' "' + near.textContent.replace(/\s+/g, ' ').trim().slice(0, 60) + '"' : 'nothing' })`
+  let aimed
   const steps = {
     evaluate,
+    // Something that arrives between the look and the press can move the control away. A person would aim again, so the page
+    // drops a press that began elsewhere, and it is aimed anew. One that began on the control is never repeated: what the app
+    // makes of it counts. After three misses it is pressed as it is, for a control that something covers.
     async click(selector) {
-      const at = await evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: 'nearest' })
-        const r = e.getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)
-      for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 })
+      for (let left = 3; left >= 0; left--) {
+        const at = await evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}), what = ${WHAT}; e.scrollIntoView({ block: 'nearest' })
+          const r = e.getBoundingClientRect(), over = new AbortController(), aim = {}
+          window.__aim?.over.abort(); window.__aim = { aim, over }
+          const hear = ev => {
+            if (!aim.on) { aim.on = what(ev.target); aim.missed = !e.contains(ev.target); if (!aim.missed || !${left}) { aim.done = true; return over.abort() } }
+            ev.preventDefault(); ev.stopImmediatePropagation()
+            // Its click, if there is one, comes before any timer.
+            if (ev.type === 'mouseup') setTimeout(() => { aim.done = true; over.abort() })
+          }
+          for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) window.addEventListener(type, hear, { capture: true, signal: over.signal })
+          return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)
+        aimed = { selector, ...at, on: 'the page never heard it' }
+        for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 })
+        // The press may close the page, or hold it up with a question.
+        const heard = evaluate(`new Promise(go => { let n = 0; const look = () => window.__aim?.aim.done || n++ > 80 ? go(window.__aim?.aim) : setTimeout(look, 10); look() })`).catch(() => {})
+        const { on, missed } = await Promise.race([heard, sleep(1500)]) ?? {}
+        if (on) Object.assign(aimed, { on, missed })
+        if (!missed) return
+      }
+    },
+    // For a step that never came true: where the last press went, what is there and has the focus now, and a picture.
+    async explain(file) {
+      const now = await evaluate(`(() => { const what = ${WHAT}, seen = selector => [...document.querySelectorAll(selector)].filter(x => x.getClientRects().length)
+        return { under: ${aimed ? `what(document.elementFromPoint(${aimed.x}, ${aimed.y}))` : 'null'}, focus: what(document.activeElement), shown: seen('main > *').map(x => x.className || x.tagName),
+          said: seen('[role=status], [role=alert], dialog[open]').map(x => x.textContent.trim()).filter(Boolean) } })()`)
+      fs.writeFileSync(file, (await wc.capturePage()).toPNG())
+      return { pressed: aimed ?? null, now, picture: file }
     },
     async hover(selector) {
       const at = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.round(r.x + 20), y: Math.round(r.y + r.height / 2) } })()`)

@@ -70,7 +70,7 @@ async function open() {
     status: () => evaluate(`document.querySelector('${pane}[role=status]').textContent`),
     async click(selector) { await me.until(shown(selector)); await step('click', selector) },
     kept: () => me.until(`document.querySelector('${pane}[data-page-editor]')?.dataset.draft === 'kept'`),
-    async told(text) { try { await me.until(`document.querySelector('${pane}[role=status]')?.textContent.includes(${JSON.stringify(text)})`) } catch { throw Error(`not told ${text} but ${await me.status()}`) } },
+    async told(text) { try { await me.until(`document.querySelector('${pane}[role=status]')?.textContent.includes(${JSON.stringify(text)})`) } catch (error) { throw Error(`not told ${text} but ${await me.status()}\n${error.message}`) } },
     async list() {
       await me.click('[data-ship-pages]'); await me.until(shown(pane))
       if (await evaluate(`Boolean(${shown(pane + '[data-back]')})`)) await me.click(pane + '[data-back]')
@@ -91,7 +91,7 @@ async function open() {
     // Its Engine and window are left behind, as when the process is killed.
     async kill() { child.kill('SIGKILL'); await until('killed', () => child.exitCode !== null || child.signalCode !== null) },
   }
-  return me
+  return require('./fixtures/explain.cjs')(me)
 }
 const revisions = file => { const db = new DatabaseSync(file, { readOnly: true }); try { return db.prepare(`SELECT json_extract(content, '$.title') AS title FROM page_version`).all().map(row => row.title) } finally { db.close() } }
 const changes = at => execFileSync('/usr/bin/find', [at, '-exec', '/usr/bin/stat', '-f', '%N %m %c %z', '{}', '+'], { encoding: 'utf8', maxBuffer: 1 << 28 })
@@ -225,8 +225,8 @@ async function talk(words) {
 async function asBefore(use) {
   const now = script, text = execFileSync('git', ['show', '3f991de1:scripts/try-marlotte'], { cwd: root, encoding: 'utf8' })
   const changed = text.replace(/__dirname/g, JSON.stringify(path.join(root, 'scripts'))).replace("'../desktop/archive-check.cjs'", JSON.stringify(path.join(root, 'desktop/archive-check.cjs')))
-    .replace(/^const trials = .*$/m, `const trials = ${JSON.stringify(trials)}`).replace(/^const base = .*$/m, `const base = ${JSON.stringify(base)}`).replace('[trials, base]', '[base]')
-  assert.ok(!changed.includes('.marlotte-trial\''))
+    .replace(/^const trials = .*$/m, `const trials = ${JSON.stringify(trials)}`).replace(/^const base = .*$/m, `const base = ${JSON.stringify(base)}`).replace('[trials, base]', '[base]').replace('i < 200 && !(await answers())', 'i < 2000 && !(await answers())') // it gave an Engine 10 seconds, which a busy Mac can take
+  assert.ok(!changed.includes('.marlotte-trial\'') && changed.includes('i < 2000'))
   script = path.join(HOME, 'before'); fs.writeFileSync(script, changed)
   try { await use() } finally { script = now }
 }
