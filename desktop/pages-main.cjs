@@ -309,7 +309,7 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
       if (said?.state === 'ok' && version(said.version, ship) && said.version.page === id &&
         (at === undefined || said.version.revision === at)) {
         gone.delete(id)
-        return { state: 'ok', version: said.version, ...signed(said.saved_by) }
+        return { state: 'ok', version: said.version, ...signed(said.saved_by), ...(Number.isFinite(Date.parse(said.saved_at)) && { at: said.saved_at }) }
       }
       if (said?.state === 'refused') {
         if (said.code === 'not_found' && at === undefined) gone.add(id)

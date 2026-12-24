@@ -1398,6 +1398,9 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     create, openPage, openDraft, undo, changed, refresh, planned,
     // The Page on screen, and every one whose words aren't all saved.
     at: () => shown && { id: shown.id, page: shown.page }, held: unsaved,
+    // A line of it by the Engine's own name for its paragraph, and the other way round. A line not saved yet has none.
+    paragraph: (key: string) => shown?.doc.blocks.find((b) => b.key === key)?.id ?? undefined,
+    line: (paragraph: string) => shown?.doc.blocks.find((b) => b.id === paragraph)?.key,
     // The Page shown. `save` is for the press of Send beside it.
     open() {
       const w = pane.hidden ? undefined : shown

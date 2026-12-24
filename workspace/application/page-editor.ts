@@ -92,8 +92,8 @@ export type PageSaid = {
   wait?: number
 }
 export type PageUnread = { state: PageTrouble; code?: string }
-// `by` is who saved it, as `kind:id`. An older Engine doesn't say.
-export type PageFound = { state: 'ok'; version: PageVersion; by?: string } | PageUnread
+// `by` is who saved it, as `kind:id`, and `at` is when. An older Engine doesn't say.
+export type PageFound = { state: 'ok'; version: PageVersion; by?: string; at?: string } | PageUnread
 export type PagesPort = {
   list(): Promise<PageList>
   // The saved Pages alone, without the drafts.

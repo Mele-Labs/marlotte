@@ -2660,7 +2660,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (!port.pages) pageDrafts(root,root.querySelector<HTMLElement>('[data-ship-tools]')!)
       actions = moduleActions(root,()=>lastView,()=>place.step,{ reports: window.development.reports, deck: window.development.deck,
         sections: window.development.sections && { ship: () => shipId, ...window.development.sections },
-        crew: () => crew?.snapshot(), page: port.pages && ((id, at) => port.pages!.read(id, at)),
+        crew: () => crew?.snapshot(), page: port.pages && ((id, at) => port.pages!.read(id, at)), latest: port.pages && (() => port.pages!.latest()),
+        paragraph: key => pages?.paragraph(key), line: id => pages?.line(id), message: (role, id) => crew?.message(role, id),
         // Every Page and draft by id, or nothing when the Engine can't say.
         pages: port.pages && (async () => {
           const all = await port.pages!.list()
@@ -4778,7 +4779,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     open: () => pane.hidden ? pages?.open() ?? journey?.open() : undefined,
     elsewhere: () => void start(),
   })
-  return { beside: () => side?.toggle(), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, snapshot: () => view, place, start, own: ownRole, askAbout }
+  return { message: (role: string, id: string) => talks.get(role)?.message(id), beside: () => side?.toggle(), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, snapshot: () => view, place, start, own: ownRole, askAbout }
 }
 
 // Crew structure editor.

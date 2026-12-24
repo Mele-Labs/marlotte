@@ -9,8 +9,9 @@ export type Place = { key: string; kind: Kind; name: string; quote: string; was:
 export type Box = { x: number; y: number; width: number; height: number }
 // What he dragged across, in the window as it was then: the area, the box of the thing it belongs to, and what was inside.
 export type Area = { box: Box; around: Box; inside: { name: string; path: string }[] }
-// On a Page, `quote` is the paragraph it landed on.
-export type Thing = { key: string; kind: Kind; name: string; quote?: string }
+// On a Page, `quote` is the paragraph it landed on, and `block` is that line's key. In a conversation, `message` is
+// the message's own name in it.
+export type Thing = { key: string; kind: Kind; name: string; quote?: string; block?: string; message?: string }
 type Ready = Extract<JournalView, { state: 'ready' }>
 export const ready = (view: JournalView | null): Ready | undefined => view?.state === 'ready' ? view : undefined
 
@@ -68,6 +69,8 @@ function own(el: HTMLElement, root: HTMLElement, view: JournalView | null, step:
     const from = v.steps.find(s => s.assignment?.handback?.entry === entry)
     if (from) return { key: `handback:${v.voyage.slug}:${entry}`, kind: 'handback', name: 'Work on ' + from.title }
   }
+  const talk = (d.ownItem === 'you' || d.ownItem === 'role') && el.closest<HTMLElement>('[data-own]')?.dataset.own
+  if (talk) return { key: 'role:' + talk, kind: 'role', name: person(talk), message: d.id }
   const role = d.dutyRole || d.crewPage || d.own || d.crewRail || d.homeRole
   if (role) return { key: 'role:' + role, kind: 'role', name: person(role) }
   if (v && ('homeContinue' in d || 'journeyRow' in d)) return { key: 'voyage:' + v.voyage.slug, kind: 'voyage', name: v.voyage.title }
@@ -78,7 +81,7 @@ function own(el: HTMLElement, root: HTMLElement, view: JournalView | null, step:
   if (d.slug) return { key: 'voyage:' + d.slug, kind: 'voyage', name: v?.voyages?.find(x => x.slug === d.slug)?.title ?? (short(wordsOf(el)) || d.slug) }
   if (d.pageBlock) {
     const page = el.closest<HTMLElement>('[data-page-editor]'), quote = quoteOf(el)
-    return page ? { ...pageOf(page), ...(quote ? { quote } : {}) } : undefined
+    return page ? { ...pageOf(page), block: d.pageBlock, ...(quote ? { quote } : {}) } : undefined
   }
   if (d.pageEditor || d.page || d.draft) return pageOf(el)
   if (el.matches('nav [role=treeitem], [data-ship-tools] button')) {

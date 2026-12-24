@@ -341,6 +341,8 @@ The `Report 12:` at the start puts the answer on that note within a few seconds,
 
 Right-click anything and choose Below Deck, or press ⌥⌘I. It only reads: a Voyage's entries and `fleet.status` from the Engine, a Page's saved versions, the end of `fleet.log`, and the record Claude Code keeps in `~/.claude/projects` of a session that the app's own host folder names. A view asks for a Voyage or a role, never a path. Each question to the Engine leaves a receipt, so the Engine tab and a Page ask every ten seconds, and only while they are open.
 
+The panel names who made a thing, what it is joined to and what changed it, each from a record that says so (`workspace/components/about.ts`). Where a gap would mislead it says “Not recorded”. It never works a cause out from times or from words that look alike. A Page is read as its newest 30 versions and its first. `scripts/heavy scripts/check-deck-native` feeds it from a disposable Engine.
+
 ### Customize
 
 Right-click a section of Home, a Voyage or the sidebar and choose Customize to hide it, move it, or change its size and spacing. Each choice shows at once. It is kept for that Ship on this Mac, in a `sections` file of its own beside the preferences (`desktop/profile.cjs`), so an older build still opens those and ignores this. Needs you and what waits on you can be moved and sized but not hidden.

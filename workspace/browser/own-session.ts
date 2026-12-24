@@ -1,6 +1,7 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import { menuUnder } from './page-list'
 import { onlyVoyageWords } from '../components/crew-conversation'
+import type { Message } from '../components/about'
 import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
 
 // The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
@@ -417,6 +418,10 @@ export function ownConversation(port: OwnPort, name: string) {
   function say(next?: OwnAbout, from = '') { about = next; given = from; tags(); void keep() }
   return {
     el,
+    message(id: string): Message | undefined {
+      const i = items.get(id)
+      return page && (i?.kind === 'you' || i?.kind === 'role') ? { role: name, title: page.title, at: i.at, mine: i.kind === 'you', text: i.text, ...(i.kind === 'you' && i.about ? { beside: i.about } : {}) } : undefined
+    },
     place(host: HTMLElement, view: 'whole' | 'box' | 'beside' = 'whole', next?: () => void) {
       then = next
       el.dataset.view = view

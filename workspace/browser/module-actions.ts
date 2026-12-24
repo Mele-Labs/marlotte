@@ -4,7 +4,7 @@ import { deck, type DeckPort } from './deck'
 import { noting } from './notes'
 import { unfinished } from './unfinished'
 import { node, press, REPORT, reporting, sidePanel, type ReportsPort } from './reports'
-import { sceneAt, thingAt } from './things'
+import { sceneAt, screenOf, thingAt } from './things'
 import type { PagesPort } from '../application/page-editor'
 import type { CrewView } from '../components/crew-conversation'
 import { icon, type Icon } from '../components/module-menu'
@@ -21,6 +21,10 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
   sections?: Parameters<typeof customizing>[1]
   crew?: () => CrewView | undefined
   page?: PagesPort['read']
+  latest?: PagesPort['latest']
+  paragraph?(line: string): string | undefined
+  line?(paragraph: string): string | undefined
+  message?: Parameters<typeof deck>[2]['message']
   pages?: () => Promise<Map<string, string> | undefined>
   go: (key: string) => Promise<void>
 }) {
@@ -46,7 +50,17 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     told(0)
     root.querySelector('[data-beside-toggle]')!.before(replies, leave)
   }
-  const below = port.deck && deck(root, port.deck, { view: read, step: currentStep, crew: port.crew ?? (() => undefined), page: port.page })
+  const inspect = press('', () => below!.toggle(screenOf(root, read(), currentStep()), inspect))
+  const below = port.deck && deck(root, port.deck, { view: read, step: currentStep, crew: () => port.crew?.(), page: port.page, pages: port.latest, paragraph: port.paragraph, line: port.line, message: port.message, go: port.go, turned: on => inspect.setAttribute('aria-pressed', String(on)) })
+  if (below) {
+    inspect.dataset.deckStart = ''
+    inspect.innerHTML = icon('layers')
+    inspect.title = 'Below Deck (⌥⌘I)'
+    inspect.setAttribute('aria-label', 'Below Deck')
+    inspect.setAttribute('aria-pressed', 'false')
+    inspect.setAttribute('aria-keyshortcuts', 'Alt+Meta+I')
+    root.querySelector('[data-beside-toggle]')!.before(inspect)
+  }
   const custom = port.sections && customizing(root, port.sections)
   let shown: (() => void) | undefined
   all?.changed(() => void notes!.load().then(() => shown?.()))
