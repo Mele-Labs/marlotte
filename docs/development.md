@@ -60,7 +60,7 @@ Apply [Everything is a setting](DECISIONS.md#everything-is-a-setting) as each fe
 | Rust | 1.98.1, installed with Homebrew, no rustup | Verified |
 | Rust | 1.90, the `rust-version` every crate declares | Unverified. No build has used 1.90 |
 | Xcode | Command Line Tools only. Full Xcode isn't needed, because gpui compiles its shaders at run time (`crates/marlotte/Cargo.toml`) | Verified |
-| `python3` | Needed by one test in `crates/marlotte`. Also runs `scripts/check-guidance` and `scripts/check-engine-deps` | Verified with 3.14 |
+| `python3` | Needed by one test in `crates/marlotte`. Also runs `scripts/check-guidance`, `scripts/check-engine-deps` and `scripts/check-limits` | Verified with 3.14 |
 | Network | The first build downloads crates from crates.io | Verified |
 
 ### Linux
@@ -375,10 +375,18 @@ Local `main` is the branch in this Mac's repository. Every worktree shares it, s
 
 1. Merge local `main` into your branch and resolve conflicts there. Keep both sides' landed work.
 2. Run the local checks for what changed, on the merged result. Record a failure that `main` already has; never hide it.
-3. Commit, then run `git push . HEAD:main` in your worktree. The `.` means this repository, so nothing leaves the Mac. Git refuses if `main` moved meanwhile; go back to step 1. Never force it.
-4. First mate tells the running agents, who merge `main` at their next safe point.
+3. Commit, then run `scripts/check-limits --at HEAD --base main`. Land only when it exits 0.
+4. Run `git push . HEAD:main` in your worktree. The `.` means this repository, so nothing leaves the Mac. Git refuses if `main` moved meanwhile; go back to step 1. Never force it.
+5. First mate tells the running agents, who merge `main` at their next safe point.
 
-Don't check `main` out in a worktree, because Git would then refuse step 3. To undo a landed change, revert it with a new commit. Landing installs nothing and touches no Engine home. The remote copy on GitHub can be behind, so compare with local `main`.
+`scripts/check-limits` in step 3 holds files and functions to [limits.json](../limits.json). It takes a few seconds and names each file or function, the limit and what to do. Nothing makes anyone run it, so a landing that skips the step is caught only by CI, when `main` is next published.
+
+- It needs Lizard at the version in `scripts/lizard.txt`: `uv tool install "$(cat scripts/lizard.txt)"`. Without it, or with another version, the check exits 2 and says "could not check". That is never a pass, so don't land on it.
+- After making something smaller, run it with `--record FILE...` and commit the lower cap. A renamed file, or a function moved to another file, carries its cap the same way; name both files at once for a move, even if one is gone. Without files, `--record` lowers every cap in the repository, including room that open branches still need.
+- When two finished branches each grew the same thing, their sum can pass its cap. First mate, while landing the second, runs `scripts/check-limits --raise "why" FILE...` and commits the result. It raises the caps to exactly today's sizes, refuses anything `main` doesn't have yet, and keeps the reason in `limits.json`. The landing run and CI print each raise as `RAISED`. Nobody else raises a cap. The check can't tell a raise written into `limits.json` by hand, so read each `RAISED` line.
+- CI compares with the last published `main`, so it sees several landings as one change. Raises and recorded moves hold there too. A file renamed and then rewritten across several landings may no longer look like a rename to Git, and CI then reports its cap as new.
+
+Don't check `main` out in a worktree, because Git would then refuse step 4. To undo a landed change, revert it with a new commit. Landing installs nothing and touches no Engine home. The remote copy on GitHub can be behind, so compare with local `main`.
 
 ## Several worktrees and agents at once
 
