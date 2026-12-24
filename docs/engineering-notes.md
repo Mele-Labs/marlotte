@@ -206,6 +206,16 @@ Read in the source on 23 Dec 2026. The app says the owner did something only whe
 | Revision and environment | `8cf0971b` and `94c132bd`, macOS 27.0, Git 2.54.0 |
 | Recheck when | Either is met in use |
 
+### After a squash, the next step merges against history that has lost the earlier work
+
+| Field | Record |
+|---|---|
+| Applies to | `enter`, `also` and `inside` in `desktop/landing.cjs` |
+| Observed | Tested in throwaway projects. Once the owner has squashed our merge and said the work is there, the next step is merged as Git does it. Where that step changed lines of the earlier work, it clashes, and First mate settles it once. Where the owner took the earlier work back out, it comes in again, and the row of the next step says so |
+| Interpretation | An ordinary merge can't lose accepted work on a wrong word. Bringing in only the later part did: it put a commit in the history without its files, and kept a settled clash out for good. A file that clashed isn't named as brought back, as the owner accepted how it was settled. A branch reset and committed to while the app was closed isn't seen as taken out |
+| Revision and environment | The change that added this note, macOS 27.0, Git 2.54.0 |
+| Recheck when | A clash after a squash is met often in use |
+
 ### Unaccepted work that can still come in with a later step
 
 | Field | Record |

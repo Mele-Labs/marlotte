@@ -55,8 +55,7 @@ async function skipped(dir) {
 // What Git said when it failed, without the command.
 const saidBy = error => String(error.message).split('\n').slice(1).join('\n').trim().slice(-600)
 // The merge, made in a folder of its own. The hooks are the ones the project has now, not ones the work brings.
-// `past` is what is in the project already without Git knowing: only what was made on top of that is brought.
-async function make(dir, from, sha, words, path, past = []) {
+async function make(dir, from, sha, words, path) {
   const folder = join(fs.realpathSync(fs.mkdtempSync(join(os.tmpdir(), NAME + '-'))), 'copy'), hooks = await hooksOf(dir)
   // As Git runs them, but for post-merge.
   const hook = (name, ...args) => new Promise((go, no) => execFile('/usr/bin/git', ['-C', folder, '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + hooks, '-c', 'advice.graftFileDeprecated=false', 'hook', 'run', '--ignore-missing', name, '--', ...args], { timeout: 600_000, maxBuffer: 64 * 1024 * 1024, encoding: 'utf8',
@@ -64,12 +63,10 @@ async function make(dir, from, sha, words, path, past = []) {
   (error, out, err) => error ? no(new Held('refused', `${err}\n${out}`.trim().slice(-600))) : go()))
   try {
     await git(dir, ['worktree', 'add', '--quiet', '--detach', folder, from])
-    if (past.length) await git(folder, ['merge', '--quiet', '--no-edit', '--no-ff', '--no-gpg-sign', '-s', 'ours', ...past])
     try { await git(folder, ['-c', 'rerere.enabled=false', 'merge', '--no-commit', '--no-ff', '--no-autostash', sha]) } catch (error) {
       const files = [...new Set(parts(await git(folder, ['diff', '--name-only', '--diff-filter=U', '-z'])))]
       throw files.length ? new Held('clash', files) : error
     }
-    if (past.length) await git(folder, ['update-ref', '--no-deref', 'HEAD', from])
     const message = await at(folder, 'MERGE_MSG')
     fs.writeFileSync(message, words + '\n')
     await hook('pre-merge-commit')
@@ -258,7 +255,7 @@ async function halfway(dir) {
 
 // Gives the commit it ended in, or throws Held. `words` is the merge's own message, and `making` is told the commit before
 // anything of the project is touched.
-async function merge(dir, sha, { branch, words, path, past, making = () => {}, moment = () => {} }) {
+async function merge(dir, sha, { branch, words, path, making = () => {}, moment = () => {} }) {
   await mend(dir)
   let stage = await claim(dir)
   try {
@@ -274,9 +271,9 @@ async function merge(dir, sha, { branch, words, path, past, making = () => {}, m
       const from = await tip(dir)
       if (await git(dir, ['merge-base', '--is-ancestor', sha, from]).then(() => true, () => false)) return from
       await rules(dir, from, sha)
-      const to = await make(dir, from, sha, words, path, past)
+      const to = await make(dir, from, sha, words, path)
       await plain(dir, from, await rows(dir, from, to))
-      making(to)
+      await making(to)
       // It takes its folder away itself. From then on one there may be another's.
       stage = undefined
       try { await put(dir, branch, from, to, moment); return to } catch (error) {
@@ -294,18 +291,22 @@ async function merge(dir, sha, { branch, words, path, past, making = () => {}, m
 }
 
 // What came of each try, the commit it was about to put in, and the branch a Voyage's work goes to: the one the project
-// was on when its first step was given out. Kept beside the presses, a line each.
+// was on when its first step was given out. `making` also names the earlier work it brings back into the project, and `out` at
+// which commit Git showed that work was taken out, with the owner's word that this ended. Kept beside the presses, a line each.
 function log(folder) {
-  const file = join(folder, 'merges-v1.jsonl'), came = new Map(), on = new Map(), made = new Map()
-  const add = ([kind, key, ...rest]) => kind === 'on' ? on.set(key, rest[0]) : kind === 'making' ? made.set(key, { at: rest[0], commit: rest[1] }) : came.set(key, { at: rest[0], how: rest[1], ...rest[2] })
+  const file = join(folder, 'merges-v1.jsonl'), came = new Map(), on = new Map(), made = new Map(), outs = new Map()
+  const add = ([kind, key, ...rest]) => kind === 'on' ? on.set(key, rest[0]) : kind === 'making' ? made.set(key, { at: rest[0], commit: rest[1], also: rest[2] }) : kind === 'out' ? outs.set(key, { tip: rest[0], word: rest[1] }) : kind === 'came' && came.set(key, { at: rest[0], how: rest[1], ...rest[2] })
   let kept = ''
   try { kept = records.readText(file) } catch { /* none yet */ }
   for (const l of kept.split('\n')) if (l) try { add(JSON.parse(l)) } catch { /* cut off */ }
   const keep = line => { add(line); try { records.append(file, line) } catch { /* known until the app stops */ } }
   if (kept && !kept.endsWith('\n')) try { records.append(file, '') } catch { /* the same */ }
+  // On disk before anything follows from it.
+  const first = line => { records.append(file, line); add(line) }
   return { came: key => came.get(key), made: key => made.get(key), on: slug => on.get(slug), goes: (slug, branch) => keep(['on', slug, branch]),
-    // On disk before the merge, or one the owner undid could be made again.
-    making(key, at, commit) { const line = ['making', key, at, commit]; records.append(file, line); add(line) },
+    // Or a merge the owner undid could be made again.
+    making: (key, at, commit, also) => first(['making', key, at, commit, ...(also?.length ? [also] : [])]),
+    out: key => outs.get(key), wentOut: (key, tip, word) => first(['out', key, tip, word ?? null]),
     done: (key, at, how, more) => keep(['came', key, at, how, more ?? {}]) }
 }
 

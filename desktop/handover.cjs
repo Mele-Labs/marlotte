@@ -211,15 +211,13 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     if (dir && !m.direct()) try {
       const head = await git(dir, ['rev-parse', '--short', 'HEAD'])
       // Accepted, and perhaps not in the project yet.
-      const needs = (step.needs ?? []).flatMap(id => { const x = v.steps.find(x => x.step.id === id), sha = workOf(x?.back?.refs); return sha && !landing.keptOut(x) && !landing.saidThere(x) ? [`- ${sha.slice(0, 12)}, the accepted work on “${name(x.step.title)}”`] : [] })
+      const needs = (step.needs ?? []).flatMap(id => { const x = v.steps.find(x => x.step.id === id), sha = workOf(x?.back?.refs); return sha && !landing.keptOut(x) ? [`- ${sha.slice(0, 12)}, the accepted work on “${name(x.step.title)}”`] : [] })
       // What came back may be someone else's, as when First mate settled a clash.
       const back = from === returned && who(s.back?.caller) !== s.role && workOf(s.back?.refs)
       if (back) needs.push(`- ${back.slice(0, 12)}, the result the owner sent back, which ${crew.member(who(s.back.caller))?.title ?? 'someone else'} made`)
       out.push('', BUILT, `- ${head}, the project as it is committed now`, ...needs, 'Merge what it lacks, in your copy only. If that conflicts, put the step on hold and say so.')
       const not = (step.needs ?? []).map(id => v.steps.find(x => x.step.id === id)).filter(x => x?.accepted && landing.keptOut(x))
       if (not.length) out.push('', 'The owner accepted these, and their work was left out of the project or taken out since. Don’t build on it or bring it back. If this step can’t be done without it, put it on hold and say so.', ...not.map(x => `- “${name(x.step.title)}”`))
-      const said = (step.needs ?? []).map(id => v.steps.find(x => x.step.id === id)).filter(x => x && landing.saidThere(x))
-      if (said.length) out.push('', 'The owner says the accepted work on these is in the project already, though Git no longer has its merge. Take it from the project, and don’t merge it again.', ...said.map(x => `- “${name(x.step.title)}”`))
       dirty = !!await uncommitted(dir)
       const branch = log && !log.on(v.slug) && await branchOf(dir)
       if (branch) log.goes(v.slug, branch)

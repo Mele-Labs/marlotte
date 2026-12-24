@@ -140,33 +140,92 @@ test('with the branch’s history written anew he is asked once, and either answ
     if (says === 'leave') assert.equal((await w.h.bring({ voyage: 'tides', step: 's1' })).in_the_project, 'unknown')
   }
 })
-test('he says it’s there after a squash: that is his word, and what comes next brings only its own', async () => {
-  const { w, project, copy, make, put, row, merges } = await ready_('its-there', [ONE, { ...TWO, needs: ['s1'] }]); w.answers = 'refused'; w.accept(); await w.until(() => w.hand().hand?.placed)
-  git(project, 'reset', '-q', '--soft', 'HEAD^1'); git(project, 'commit', '-qm', 'In one'); await w.until(row)
-  const tip = git(project, 'rev-parse', 'HEAD'), about = () => w.h.bring({ voyage: 'tides', step: 's1' })
-  assert.equal(w.h.act('there', 'another'), false); assert.equal(w.h.act('there', row().apart.there), true)
-  await w.until(() => w.hand().hand?.state === 'there'); w.start(); await w.until(() => w.hand().hand?.state === 'there'); await w.rest()
+// The owner's merge is gone from the history: in one commit of theirs, or dropped. They say the work is there.
+const squash = p => { git(p, 'reset', '-q', '--soft', 'HEAD^1'); git(p, 'commit', '-qm', 'In one') }
+const commit = (p, files, m = 'Mine') => { for (const [f, text] of Object.entries(files)) { fs.writeFileSync(join(p, f), text); git(p, 'add', f) } git(p, 'commit', '-qm', m) }
+const drop = p => { git(p, 'reset', '-q', '--hard', 'HEAD^1'); commit(p, { 'z.txt': 'z\n' }) }
+async function said(name, how, more, steps = [ONE, { ...TWO, needs: ['s1'] }]) {
+  const r = await ready_(name, steps, more), { w, project, copy } = r
+  w.answers = 'refused'; w.accept(); await w.until(() => w.hand().hand?.placed); how(project); await w.until(r.row)
+  assert.equal(w.h.act('there', r.row().apart.there), true); await w.until(() => w.hand().hand?.state === 'there'); await w.rest(); w.answers = 'ok'
+  // The next step's work, handed in and accepted. `before` is done in the copy first.
+  const next = async (files, before = () => {}) => {
+    await w.until(() => w.all.tides.some(x => x.kind === 'assignment' && x.body.step === 's2')); before(); commit(copy, files, 'Next')
+    w.mark('s2', 'running'); w.report('s2', 'tides', [refTo(await keep(copy, project))]); w.mark('s2', 'done'); w.crew.engineer.state = 'idle'; w.accept('s2')
+  }
+  return { ...r, next, about: (step = 's1') => w.h.bring({ voyage: 'tides', step }), text: f => r.put(f) && fs.readFileSync(join(project, f), 'utf8') }
+}
+const FIRST = ['“Send the reminder”']
+
+test('he says it’s there after a squash: that ends the asking, and the next step goes in as any other', async () => {
+  const { w, project, put, row, merges, next, about } = await said('its-there', squash), tip = git(project, 'rev-parse', 'HEAD')
+  assert.equal(w.h.act('there', 'another'), false); w.start(); await w.until(() => w.hand().hand?.state === 'there'); await w.rest()
   // The app still says only what Git does.
   assert.deepEqual([row(), w.hand().hand.placed, git(project, 'rev-parse', 'HEAD'), (await about()).in_the_project], [undefined, false, tip, 'unknown'])
   assert.match((await about()).owner_said, /The owner said it is in the project\./)
-  // The crew takes it from the project, and isn't told to merge it.
-  w.answers = 'ok'; await w.until(() => w.told('engineer').length > 1); const given = w.crew.engineer.thread.at(-1).text
-  assert.match(given, /The owner says the accepted work on these is in the project already[^]*“Send the reminder”/); assert.doesNotMatch(given, /, the accepted work on “Send the reminder”/)
-  // He takes its file out since. Work made on top of it doesn't bring that back.
-  git(project, 'rm', '-q', 'b.txt'); git(project, 'commit', '-qm', 'Without it'); const before = git(project, 'rev-parse', 'HEAD'), count = Number(merges())
-  make('c.txt'); w.mark('s2', 'running'); w.report('s2', 'tides', [refTo(await keep(copy, project))]); w.mark('s2', 'done'); w.crew.engineer.state = 'idle'; w.accept('s2')
-  await w.until(() => w.hand('s2').hand?.placed); await w.rest(); w.start(); await w.until(() => w.hand().hand); await w.rest()
-  assert.deepEqual([put('b.txt'), put('c.txt'), git(project, 'rev-parse', 'HEAD^1'), Number(merges()) - count, git(project, 'status', '--porcelain', '--untracked-files=no')], [false, true, before, 1, ''])
-  assert.deepEqual([w.hand().hand.state, row(), (await about()).in_the_project], ['there', undefined, 'unknown'])
+  const count = Number(merges()); await next({ 'c.txt': 'c\n' }); await w.until(() => w.hand('s2').hand?.placed); w.start(); await w.until(() => w.hand().hand?.placed); await w.rest()
+  // The squash had it all, so nothing more came in with it.
+  assert.deepEqual([put('b.txt'), put('c.txt'), Number(merges()) - count, w.hand('s2').hand.also, row()], [true, true, 1, undefined, undefined])
+  assert.equal((await about()).in_the_project, true)
 })
-test('said to be there, it can still be put in, and Git’s own word that it was taken out stands above his', async () => {
-  for (const then of ['bring', 'reset']) {
-    const { w, project, put, row } = await ready_('there-' + then); w.accept(); await w.until(() => w.hand().hand?.placed)
-    const start = git(project, 'rev-parse', 'HEAD^1'); git(project, 'reset', '-q', '--soft', 'HEAD^1'); git(project, 'commit', '-qm', 'In one'); await w.until(row)
-    w.h.act('there', row().apart.there); await w.until(() => w.hand().hand?.state === 'there')
-    if (then === 'bring') { assert.equal(w.h.again(w.hand().hand.bring), true); await w.until(() => w.hand().hand?.placed); assert.deepEqual([w.hand().hand.state, put('b.txt')], ['accepted', true]) }
-    else { git(project, 'reset', '-q', '--hard', start); await w.until(() => w.hand().hand?.state === 'taken') }
+test('after a wrong word the next step brings the earlier work along, and says so', async () => {
+  const { w, project, put, next, about } = await said('wrong-word', drop); assert.equal(put('b.txt'), false)
+  await next({ 'c.txt': 'c\n' }); await w.until(() => w.hand('s2').hand?.placed); w.start(); await w.until(() => w.hand().hand?.placed); await w.rest()
+  assert.deepEqual([put('b.txt'), put('c.txt'), w.hand('s2').hand.also, w.hand().hand.also, (await about('s2')).also_put_in], [true, true, FIRST, undefined, FIRST])
+  assert.equal(git(project, 'status', '--porcelain', '--untracked-files=no'), '')
+})
+test('a next step that uses the earlier work never goes in without it', async () => {
+  const { w, put, next } = await said('uses-it', drop, copy => fs.writeFileSync(join(copy, 'helper.txt'), 'helper\n'))
+  await next({ 'a.txt': 'one\nuses helper\n' }); await w.until(() => w.hand('s2').hand?.placed)
+  assert.deepEqual([put('helper.txt'), put('b.txt'), w.hand('s2').hand.also], [true, true, FIRST])
+})
+test('work he took back himself after his squash doesn’t come back silently', async () => {
+  for (const how of ['revert', 'remove']) {
+    const { w, project, put, next } = await said('back-' + how, squash)
+    if (how === 'revert') git(project, 'revert', '--no-edit', 'HEAD'); else { git(project, 'rm', '-q', 'b.txt'); git(project, 'commit', '-qm', 'Without it') }
+    await w.rest(); assert.equal(put('b.txt'), false)
+    await next({ 'c.txt': 'c\n' }); await w.until(() => w.hand('s2').hand?.placed); assert.deepEqual([put('b.txt'), w.hand('s2').hand.also], [true, FIRST])
   }
+})
+test('his own change elsewhere in a file both steps have isn’t taken for the earlier work', async () => {
+  const text = (top, end, middle = '5') => [top, 1, 2, 3, 4, middle, 6, 7, 8, 9, end, ''].join('\n')
+  const { w, project, next, text: has } = await said('both-have', squash, copy => { commit(join(copy, '../../..'), { 'd.txt': text('top', 'end') }); git(copy, 'merge', '-q', 'main'); fs.writeFileSync(join(copy, 'd.txt'), text('work', 'end')) })
+  commit(project, { 'd.txt': text('work', 'his end') }); await next({ 'd.txt': text('work', 'end', 'more') }); await w.until(() => w.hand('s2').hand?.placed)
+  assert.deepEqual([has('d.txt'), w.hand('s2').hand.also], [text('work', 'his end', 'more'), undefined])
+})
+test('a clash settled in the crew’s copy goes in at the first round, with his word as without it', async () => {
+  const { w, project, copy, next, text } = await said('settled', squash, c => fs.writeFileSync(join(c, 'a.txt'), 'one\nwork\n'))
+  commit(project, { 'a.txt': 'one\nhis\n' }); await next({ 'a.txt': 'one\nwork more\n' }); await w.until(() => w.hand('s2').hand?.state === 'clash')
+  try { git(copy, 'merge', '--no-edit', 'main') } catch { /* it clashes */ }
+  commit(copy, { 'a.txt': 'one\nhis and work more\n' }, 'Settled')
+  const g = w.put('tides', MATE, 'assignment', { step: 's2', holder: { role: 'engineer' } }); w.put('tides', 'agent:engineer@marlotte', 'handback', { assignment: g.id, outcome: 'Kept both' }, { refs: [refTo(await keep(copy, project))] }); await w.go(); w.accept('s2')
+  await w.until(() => w.hand('s2').hand?.placed); assert.deepEqual([text('a.txt'), w.hand('s2').hand.also], ['one\nhis and work more\n', undefined])
+})
+test('said to be there, it can still be put in', async () => {
+  const { w, put } = await said('there-bring', squash)
+  assert.equal(w.h.again(w.hand().hand.bring), true); await w.until(() => w.hand().hand?.placed); assert.deepEqual([w.hand().hand.state, put('b.txt')], ['accepted', true])
+})
+test('Git’s own word that it was taken out ends his for good, whatever is committed next', async () => {
+  const { w, project, about, row } = await said('there-reset', squash)
+  git(project, 'reset', '-q', '--hard', 'HEAD^1'); await w.until(() => w.hand().hand?.state === 'taken')
+  commit(project, { 'z.txt': 'z\n' }); await w.rest(); assert.equal(w.hand().hand.state, 'taken')
+  commit(project, { 'z.txt': 'more\n' }); w.start(); await w.until(() => w.hand().hand); await w.rest()
+  assert.deepEqual([w.hand().hand.state, row(), (await about()).in_the_project], ['taken', undefined, false])
+  // Merged by hand since, and all in one commit again: nobody can tell, and his old word doesn't answer it.
+  git(project, 'merge', '-q', '--no-edit', git(project, 'for-each-ref', '--format=%(objectname)', 'refs/marlotte/work').split('\n')[0]); await w.until(() => w.hand().hand?.placed)
+  squash(project); await w.until(row); assert.equal(row().press, 'there')
+})
+test('brought along by the next step, it is out once a revert names it', async () => {
+  const { w, project, sha, put, next } = await said('reverted-by-name', squash); await next({ 'c.txt': 'c\n' }); await w.until(() => w.hand('s2').hand?.placed && w.hand().hand?.placed)
+  git(project, 'revert', '--no-edit', '-m', '1', sha); await w.until(() => w.hand().hand?.state === 'taken'); await w.rest()
+  assert.deepEqual([put('b.txt'), put('c.txt'), w.hand('s2').hand.placed], [false, true, true])
+})
+test('his word that can’t be written down doesn’t count, and can be given again', async () => {
+  const { w, project, row } = await ready_('not-kept'); w.accept(); await w.until(() => w.hand().hand?.placed); squash(project); await w.until(row)
+  w.full = true; assert.equal(w.h.act('there', row().apart.there), false); await w.rest(); assert.equal(row().press, 'there')
+  w.full = false; assert.equal(w.h.act('there', row().apart.there), true); await w.until(() => w.hand().hand?.state === 'there')
+  // Lost since, he is asked again.
+  w.theres.clear(); w.start(); await w.until(row); assert.equal(row().press, 'there')
 })
 test('a file that isn’t text is still in when he changes it, and out once taken back', async () => {
   const bytes = n => Buffer.from([0, n, 0, 255]), { w, project } = await ready_('bytes', [ONE], copy => fs.writeFileSync(join(copy, 'a.txt'), bytes(1)))
