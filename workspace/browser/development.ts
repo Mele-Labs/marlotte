@@ -2256,6 +2256,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       forget(gone)
       return true
     },
+    written: slug => String(drafts.get('approve-words-' + slug) ?? '').trim(),
     sending(slug, after) { drafts.set('approve-sent-' + slug, String(after)); void keep() },
     recorded(slug, said, words) {
       const sent = 'approve-sent-' + slug, key = 'approve-words-' + slug, after = drafts.get(sent)
@@ -3169,7 +3170,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       draw: () => render(lastView), read: () => observe(),
       open: () => go({ view: 'quiz' }), leave: () => void go({ view: 'overview' }),
       converse: () => void crew?.start(),
-      sending: words.sending, recorded: words.recorded,
+      sending: words.sending, recorded: words.recorded, written: words.written,
       openIn: async (slug, there, plan) => {
         if (!(lastView?.state === 'ready' && lastView.voyage.slug === slug)) await choose(slug)
         if (!(lastView?.state === 'ready' && lastView.voyage.slug === slug)) return

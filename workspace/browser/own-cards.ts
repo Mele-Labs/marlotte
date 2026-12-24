@@ -13,7 +13,7 @@ export type CardHost = {
   voyage(slug: string, goal?: string): string | undefined
   open(slug: string): void
   // The owner's unsent words, the same here as on the Voyage's own page.
-  words: { capture(from: HTMLElement): void; restore(to: HTMLElement): void; typed(from: HTMLElement, field: HTMLElement): void; pressed(target: Element): boolean; sending(slug: string, after: number): void; recorded(slug: string, said: number, words: string): void
+  words: { capture(from: HTMLElement): void; restore(to: HTMLElement): void; typed(from: HTMLElement, field: HTMLElement): void; pressed(target: Element): boolean; sending(slug: string, after: number): void; recorded(slug: string, said: number, words: string): void; written(slug: string): string
     // What was typed for the entry an answer took the place of.
     became(quiz?: Quiz): void
     // Those on a question that can't be answered any more.
@@ -60,7 +60,7 @@ export function ownCards(host: () => CardHost | undefined, talk: { read(): Promi
     })
     c.quiz = attachQuiz(el, { quiz: r => host()?.quiz?.(r) ?? Promise.resolve(false) }, {
       now: () => c.i.card && { slug: c.i.card.voyage, quiz: c.i.card.quiz ?? { approval: c.i.card.plan?.approval }, steps: c.i.card.plan?.steps ?? [] },
-      draw: () => talk.steady(() => draw(c, true)), read: talk.read, converse: talk.write, near: talk.near, onward: talk.onward, plans, sending: (slug, after) => host()?.words.sending(slug, after), recorded: (slug, said, words) => host()?.words.recorded(slug, said, words),
+      draw: () => talk.steady(() => draw(c, true)), read: talk.read, converse: talk.write, near: talk.near, onward: talk.onward, plans, sending: (slug, after) => host()?.words.sending(slug, after), recorded: (slug, said, words) => host()?.words.recorded(slug, said, words), written: slug => host()?.words.written(slug) ?? '',
     })
     return c
   }

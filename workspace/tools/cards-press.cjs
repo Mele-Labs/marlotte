@@ -31,7 +31,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
     if (!type) return r.abort()
     r.fulfill({ status: 200, contentType: type + '; charset=utf-8', body: fs.readFileSync(path.join(src, name)) })
   })
-  let slow = 0
+  let slow = 0, refused = false
   const calls = []
   await context.exposeFunction('__host', async (channel, r) => {
     if (channel !== 'operator-read') calls.push([channel, r])
@@ -45,6 +45,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
     if (r.action === 'tell') return host.send(r.voyage)
     if (r.action === 'ask') return host.startQuiz(r.voyage)
     if (r.action === 'plan') return host.startPlan(r.voyage)
+    if (refused) { await new Promise(go => setTimeout(go, slow)); return false }
     try { host.act(r, r.voyage); await app.idle(); rev++; if (slow) await new Promise(go => setTimeout(go, slow)); return true } catch (error) { return error instanceof Moved ? 'changed' : false }
   })
   await context.exposeFunction('__page', () => (lines.forEach(x => { x.id ??= 'i' + ++n }), { rev, name: 'first-mate', title: 'First mate', state: t.working ? 'working' : 'idle', since: at, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
@@ -75,7 +76,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
   await page.goto(ORIGIN + 'index.html')
   await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
   const add = x => { const i = { id: 'i' + ++n, at: new Date().toISOString(), ...x }; lines.push(i); rev++; return i }
-  return { kept: () => kept, slow: ms => { slow = ms }, page, app, j, t, errors, calls, lines, add, here, there,
+  return { kept: () => kept, slow: ms => { slow = ms }, refuse: on => { refused = on }, page, app, j, t, errors, calls, lines, add, here, there,
     did: (name, input, output, more) => add({ kind: 'tool', use: 'u' + (n + 1), name: name.startsWith('=') ? name.slice(1) : 'mcp__marlotte__' + name, input, output: typeof output === 'string' ? output : JSON.stringify(output), ...more }),
     show: async () => { await app.idle(); rev++; told(); await page.waitForTimeout(250) },
     away: async on => { lost = on; j.mode(on ? 'down' : ''); rev++; told(); await page.waitForTimeout(250) },
@@ -355,6 +356,93 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       } finally { await s.close() }
     })
 
+    // Up is up, however they go there and however fast First mate writes: with no wheel or key, as assistive technology
+    // does it, or by the scroll bar.
+    for (const every of [100, 250]) for (const how of ['set', 'bar']) await part(`scroll up ${how} ${every}`, async () => {
+      const bars = how === 'bar' && await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'], ignoreDefaultArgs: ['--hide-scrollbars'] })
+      const s = await start(bars || browser), { page } = s, name = `scroll up, ${how}, text every ${every} ms`, scroller = page.locator('[data-own-scroll]')
+      const at = () => scroller.evaluate(x => ({ top: x.scrollTop, end: x.scrollHeight - x.clientHeight })), LINE = 'A line of some length that First mate wrote. '
+      let timer
+      try {
+        for (let i = 0; i < 14; i++) s.add({ kind: 'role', text: LINE.repeat(6) })
+        const last = s.add({ kind: 'role', text: LINE, writing: true }); s.t.working = true
+        await s.talk(); await s.show()
+        timer = setInterval(() => { last.text += LINE; void page.evaluate(() => window.__own()).catch(() => {}) }, every)
+        await page.waitForTimeout(1200)
+        const before = await at(); check(`${name}: it follows what is written`, before.top > 0 && before.end - before.top < 60, before)
+        if (how === 'set') await scroller.evaluate(x => { x.scrollTop -= 300 })
+        else {
+          // The thumb is at the foot of the bar. It is always there to press, as a Mac can be set to show it.
+          await page.evaluate(() => { for (const rule of ['::-webkit-scrollbar { width: 14px }', '::-webkit-scrollbar-thumb { background: gray }']) document.styleSheets[0].insertRule('[data-own-scroll]' + rule) }); await page.waitForTimeout(300)
+          const b = await scroller.evaluate(x => { const r = x.getBoundingClientRect(); return { x: r.right - (x.offsetWidth - x.clientWidth) / 2, y: r.bottom, wide: x.offsetWidth - x.clientWidth } })
+          check(`${name}: there is a bar to drag`, b.wide > 4, b)
+          await page.mouse.move(b.x, b.y - 30); await page.mouse.down(); for (let y = 40; y <= 100; y += 10) { await page.mouse.move(b.x, b.y - y); await page.waitForTimeout(80) }
+          await page.mouse.up(); await page.waitForTimeout(300)
+        }
+        const from = await at(); await page.waitForTimeout(1200); const to = await at()
+        check(`${name}: it stays where they went, while more is written`, from.top < before.top - 50 && Math.abs(to.top - from.top) < 2 && to.end > from.end, [before, from, to])
+        await scroller.evaluate(x => { x.scrollTop = x.scrollHeight }); await page.waitForTimeout(1000)
+        const back = await at(); check(`${name}: back at the end, it follows again`, back.end > to.end && back.end - back.top < 60, [to, back])
+        // What gets shorter leaves the page at its end, and that is not them.
+        clearInterval(timer); last.text = LINE; await page.evaluate(() => window.__own()); await page.waitForTimeout(300)
+        last.text = LINE.repeat(40); await page.evaluate(() => window.__own()); await page.waitForTimeout(300)
+        const grown = await at(); check(`${name}: text that got shorter doesn’t stop that`, grown.end - grown.top < 2, grown)
+        // Nor does having been elsewhere while more was written.
+        await s.go('home'); await page.waitForTimeout(200); last.text = LINE.repeat(60); await page.evaluate(() => window.__own()); await s.talk(); await page.waitForTimeout(300)
+        const returned = await at(); check(`${name}: nor does being elsewhere`, returned.end - returned.top < 2, returned)
+        check(`${name}: no errors`, !s.errors.length, s.errors)
+      } finally { clearInterval(timer); await s.close(); if (bars) await bars.close() }
+    })
+    // What they type before they see the next question goes in its box, and answers nothing.
+    for (const width of [1440, 390]) await part(`type on ${width}`, async () => {
+      const s = await start(browser, { width }), { page } = s, name = `type on ${width}`, box = page.locator('[data-own-quiz]'), given = () => s.j.entries().filter(x => x.body.status === 'resolved').length
+      try {
+        await s.talk(); s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: [] }); await s.show()
+        await box.locator('input').first().check(); await page.keyboard.press('Meta+Enter'); await title(page, quiz[1].question)
+        await page.waitForFunction(() => /quiz-title$/.test(document.activeElement.id))
+        await page.keyboard.press('Space'); await page.keyboard.press('Enter')
+        check(`${name}: Space and Return on the question do nothing`, await page.evaluate(() => /quiz-title$/.test(document.activeElement.id)) && given() === 1 && await box.locator('textarea').inputValue() === '', given())
+        const SAID = 'Only on days with a class, please, 1 a day'
+        await page.keyboard.type(SAID)
+        check(`${name}: every letter is in the next question’s box, with the keyboard`, await box.locator('textarea').inputValue() === SAID && await page.evaluate(() => document.activeElement.tagName) === 'TEXTAREA', await box.locator('textarea').inputValue())
+        check(`${name}: nothing is chosen or sent by it`, given() === 1 && !await box.locator('input:checked').count(), given())
+        await s.shot(`type-on-${width}`)
+        // With no wait at all, while the answer is still being saved: some of it is left under the question it was typed on.
+        s.slow(400); await page.keyboard.press('Meta+Enter')
+        const MORE = 'And tell the front desk about it as well'; await page.keyboard.type(MORE, { delay: 25 }); await title(page, quiz[2].question); await page.waitForTimeout(400)
+        const next = await box.locator('textarea').inputValue(), all = await text(page.locator('[data-own-thread]'))
+        const cut = Array.from(MORE, (_, i) => i).concat(MORE.length).find(i => next === MORE.slice(i) && (i === 0 || all.includes(MORE.slice(0, i).trim())))
+        check(`${name}: typed straight on, no letter is lost`, cut !== undefined && given() === 2, [cut, next, all.slice(-500), Object.values(s.kept())])
+        await s.shot(`type-on-${width}-saving`)
+        // Not saved, it stays on its question, with what was typed.
+        await box.locator('textarea').fill(''); await box.locator('input').first().focus(); await page.keyboard.press('Space'); s.refuse(true)
+        await page.keyboard.press('Meta+Enter'); await page.keyboard.type('On second thoughts', { delay: 10 }); await page.waitForTimeout(700)
+        check(`${name}: not saved, what was typed is in the box and it says so`, await box.locator('textarea').inputValue() === 'On second thoughts' && /Not saved/.test(await text(box)) && given() === 2, [await box.locator('textarea').inputValue(), await text(box)])
+        check(`${name}: no errors`, !s.errors.length, s.errors)
+      } finally { await s.close() }
+    })
+    // Words under Ask for changes that never went, when another plan comes.
+    for (const [width, theme] of [[1440, 'fieldnotes'], [390, 'midnight']]) await part(`not sent ${width}`, async () => {
+      const s = await start(browser, { width, theme }), { page } = s, name = `not sent ${width}`, ask = page.locator('[data-own-plan] [data-approve]').last(), WORDS = 'Do the students first'
+      try {
+        await s.talk(); s.j.plan(HERE, steps); s.did('voyage_plan', { voyage: HERE, steps }, { voyage: HERE, revision: 1 }); await s.show()
+        await ask.locator('[data-approve-change]').click(); await ask.locator('textarea').fill(WORDS); await page.waitForTimeout(100)
+        check(`${name}: while they are in the box, they are said once`, !(await text(ask)).includes('Not sent yet'), await text(ask))
+        await ask.locator('[data-approve-cancel]').click()
+        check(`${name}: shut away, they are there as not sent`, (await text(ask)).includes('Not sent yet: ' + WORDS), await text(ask))
+        const again = [...steps, { title: 'Show it' }]
+        s.j.plan(HERE, again, { over: true }); s.did('voyage_plan', { voyage: HERE, steps: again }, { voyage: HERE, revision: 2 }); await s.show()
+        check(`${name}: so does the new plan, before anything is opened`, (await text(ask)).includes('Not sent yet: ' + WORDS), await text(ask))
+        await s.shot(`not-sent-${width}-1`)
+        if (await ask.locator('[data-approve-see]').count()) await ask.locator('[data-approve-see]').click()
+        check(`${name}: what changed is one line, with no number`, await ask.locator('[data-approve-changes] li').evaluateAll(l => l.length === 1 && l.every(x => x.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(x).lineHeight) && getComputedStyle(x, '::before').content === 'none')), await text(ask))
+        check(`${name}: and once what changed is open`, (await text(ask)).includes('Not sent yet: ' + WORDS), await text(ask))
+        await s.shot(`not-sent-${width}-2`)
+        await ask.locator('[data-approve-change]').click(); await ask.locator('[data-approve-send]').click(); await s.show()
+        check(`${name}: sent, they aren’t said to be waiting`, !(await text(ask)).includes('Not sent yet') && s.j.entries().filter(x => x.body.resolution?.includes(WORDS)).length === 1, await text(ask))
+        check(`${name}: no errors`, !s.errors.length, s.errors)
+      } finally { await s.close() }
+    })
     // One press asks for a plan. While one is written nothing else is offered.
     for (const width of [1440, 390]) await part(`ask for a plan ${width}`, async () => {
       const s = await start(browser, { width }), { page } = s, plan = page.locator('[data-plan]')

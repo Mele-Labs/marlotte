@@ -1,7 +1,7 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import { menuUnder } from './menu'
 import { sends } from '../application/preferences'
-import { byHand, MOMENT, renew, settled } from './settles'
+import { MOMENT, renew, settled } from './settles'
 import { ownCards, type CardHost } from './own-cards'
 import { belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
 import { onlyVoyageWords } from '../components/crew-conversation'
@@ -32,12 +32,12 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   const scroller = get('[data-own-scroll]'), tag = get('[data-own-about]')
   // `about` was given with the words. `open` is what stands beside the conversation, until the owner removes it.
   // `given` is what was open here when `about` was given, if anything was.
-  let page: OwnPage | undefined, about: OwnAbout | undefined, given = '', open: OwnOpen | undefined, removed = '', last = 0, drew = 0, images: OwnPicture[] = [], pieces: OwnPiece[] = [], pinned = true, reading: Promise<void> | undefined, again = false
+  let page: OwnPage | undefined, about: OwnAbout | undefined, given = '', open: OwnOpen | undefined, removed = '', last = 0, most = 0, images: OwnPicture[] = [], pieces: OwnPiece[] = [], pinned = true, reading: Promise<void> | undefined, again = false
   const shown = () => el.isConnected && !el.closest('[hidden]')
   // The lines that are cards, and what the Pages in them are called.
   let parts = new Map<string, CardPart[]>(), pages = new Map<string, string>()
   const cards = ownCards(host, { read: () => refresh(), write: () => field.focus(), shown: () => shown() && thread.checkVisibility() && document.visibilityState === 'visible',
-    steady, near, toPlan, onward: () => { held = undefined; pinned = true; last = 0; follow() } })
+    steady, near, toPlan, onward: () => { onto(); follow() } })
 
   // The page follows its newest line until the owner scrolls away from it, or First mate asks them something. A new
   // quiz or plan is brought into view, its heading first, and what is said after it doesn't push it away.
@@ -48,28 +48,32 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   below.hidden = true
   scroller.after(below)
   const edge = () => { const top = scroller.getBoundingClientRect().top; return { top: top + head.offsetHeight + 16, foot: top + scroller.clientHeight - 16 } }
-  const move = (by: number) => { scroller.scrollTop += by; last = scroller.scrollTop }
+  // Where the page is, and the furthest it can go.
+  const noted = () => { last = scroller.scrollTop; most = scroller.scrollHeight - scroller.clientHeight }
+  const move = (by: number) => { scroller.scrollTop += by; noted() }
+  // On to the newest line, wherever they are now.
+  const onto = () => { held = undefined; pinned = true; noted() }
   const paintBelow = () => {
     const row = unseen && rows.get(unseen)
     if (!row || row.getBoundingClientRect().top < edge().foot - 24) unseen = undefined
     below.hidden = !unseen
     if (unseen) put(below, belowHTML(cards.waits(unseen)))
   }
-  // A card that gets shorter as it is drawn moves the page too, and that is no word of theirs. Assistive technology
-  // scrolls with no wheel or key, so a move with nothing drawn just before it is theirs as well.
-  scroller.addEventListener('scroll', () => {
+  // Whether they moved the page since it was last looked at, and so let go of what it follows. It is also moved with no
+  // word of theirs: what got shorter leaves it at its end. How they moved it doesn't matter, as assistive technology and
+  // the scroll bar use no wheel or key. Looked at before anything is drawn, as the event for it can come later.
+  function moved() {
     if (!shown()) return
-    if (Math.abs(scroller.scrollTop - last) > 1) {
-      const up = scroller.scrollTop < last
-      last = scroller.scrollTop
-      if (byHand() || performance.now() - drew > 300) {
-        held = undefined
-        // The first of a scroll up is only a little way, and a reply being written would pull them back from it.
-        pinned = last + scroller.clientHeight >= scroller.scrollHeight - (up ? 1 : 24)
-      }
-    }
-    paintBelow()
-  }, { passive: true })
+    const at = scroller.scrollTop, end = scroller.scrollHeight - scroller.clientHeight, up = at < last
+    if (Math.abs(at - last) <= 1) return
+    const shorter = up && end < most && at >= end - 1
+    noted()
+    if (shorter) return
+    held = undefined
+    // The first of a scroll up is only a little way, and a reply being written would pull them back from it.
+    pinned = at >= end - (up ? 1 : 24)
+  }
+  scroller.addEventListener('scroll', () => { moved(); paintBelow() }, { passive: true })
   // The part of a line that asks, at the top of the view. A press on it needs the keyboard there too.
   const asks = (id: string) => rows.get(id)?.querySelector<HTMLElement>(cards.waits(id) === 'plan' ? '[data-own-plan]' : '[data-own-quiz]') ?? rows.get(id)
   function bring(id: string) {
@@ -103,9 +107,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   }
   // Drawn again, what they are looking at stays where it is.
   function steady(draw: () => void) {
-    drew = performance.now()
-    // Where a card that got shorter left the page, read now, as its scroll event can come late.
-    if (pinned || !shown()) { draw(); if (!byHand()) last = scroller.scrollTop; return }
+    moved()
+    if (pinned || !shown()) { draw(); noted(); return }
     const { top } = edge(), id = held ?? [...thread.children].find(x => x.getBoundingClientRect().bottom > top)?.getAttribute('data-id')
     const where = () => id ? rows.get(id)?.getBoundingClientRect().top : undefined, was = where()
     draw()
@@ -119,7 +122,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     const on = document.activeElement, writing = thread.contains(on) && !!on!.closest('[data-question], [data-approve-form], section[data-waiting]')
     const now = new Set(page.order.filter(id => cards.waits(id)))
     // Answered: what comes of it is what they want to see next.
-    if ([...waiting].some(id => !now.has(id) && (held === id || rows.get(id)?.contains(on)))) { held = undefined; pinned = true; last = 0 }
+    if ([...waiting].some(id => !now.has(id) && (held === id || rows.get(id)?.contains(on)))) onto()
     waiting = now
     // One they have written past is one they have left.
     const said = page.order.map(id => { const i = items.get(id); return i?.kind === 'you' && !i.answers }).lastIndexOf(true)
@@ -133,19 +136,17 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   below.onclick = () => {
     const id = unseen
     if (id && cards.waits(id)) { bring(id); asks(id)?.querySelector<HTMLElement>(':is([id$=quiz-title], [id$=approve-title])')?.focus({ preventScroll: true }) }
-    else { held = undefined; pinned = true; last = 0; field.focus({ preventScroll: true }); follow() }
+    else { onto(); field.focus({ preventScroll: true }); follow() }
     paintBelow()
   }
   const follow = () => {
+    moved()
     if (!pinned || !shown()) return
     held = undefined
     // Nor while they answer a question here, which would move under them.
-    if (thread.contains(document.activeElement) && document.activeElement!.closest('[data-question], [data-approve-form]')) { if (!byHand()) last = scroller.scrollTop; return }
-    // Scrolled up since, though its event hasn't come yet.
-    if (scroller.scrollTop < Math.min(last, scroller.scrollHeight - scroller.clientHeight) - 1 && byHand()) { pinned = false; return }
+    if (thread.contains(document.activeElement) && document.activeElement!.closest('[data-question], [data-approve-form]')) return
     scroller.scrollTop = scroller.scrollHeight
-    last = scroller.scrollTop
-    drew = performance.now()
+    noted()
   }
 
   // What the keyboard reaches is brought below the name at the top, never under it.
@@ -386,8 +387,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       images = images.filter(p => !sent.includes(p))
       pieces = pieces.filter(p => !given.includes(p))
       kept = ''
-      pinned = true
-      last = 0
+      onto()
       if (el.dataset.view === 'box') then?.()
       // The next ones are about whatever is open then.
       say(undefined)
@@ -903,8 +903,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       const on = el.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined
       shut()
       host.replaceChildren(el)
-      last = 0
-      pinned = true
+      onto()
       on?.focus({ preventScroll: true })
       fit()
       void show()
