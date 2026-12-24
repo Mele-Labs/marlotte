@@ -40,7 +40,13 @@ function sliced(left: number, right: number, y: number): number {
   return foot
 }
 
-export function attachCutNames(root: HTMLElement) {
+// A link's words are the crew's, so they prove nothing about where it goes. `placeOf` gives the real name of that place,
+// from the Ship itself, and it is shown under the link in the same way.
+const LINK = 'button[data-in-app]'
+
+export function attachCutNames(root: HTMLElement, placeOf: (address: string) => string | undefined) {
+  const realName = (el: HTMLElement) => el.matches(LINK) ? placeOf(el.dataset.inApp!) : undefined
+  const tipped = (at: Element | null) => { const link = at?.closest<HTMLElement>(LINK); return link && realName(link) ? link : nameAt(at) }
   const tip = document.createElement('div')
   tip.dataset.nameTip = ''
   tip.setAttribute('aria-hidden', 'true')
@@ -57,6 +63,17 @@ export function attachCutNames(root: HTMLElement) {
   const show = (name: HTMLElement) => {
     clearTimeout(timer)
     if (!name.isConnected) return hide()
+    const real = realName(name)
+    if (real) {
+      name.ariaDescription = real
+      tip.removeAttribute('style')
+      tip.textContent = real
+      if (!showing()) tip.showPopover()
+      const box = tip.getBoundingClientRect(), at = [...name.getClientRects()].at(-1)!, below = at.bottom + 4 + box.height < window.innerHeight
+      tip.style.left = Math.max(4, Math.min(at.left, window.innerWidth - box.width - 4)) + 'px'
+      tip.style.top = (below ? at.bottom + 4 : name.getClientRects()[0].top - box.height - 4) + 'px'
+      return
+    }
     // The name's own type and ink, so the whole of it lands where the cut-off part was.
     const type = getComputedStyle(name)
     tip.style.font = type.font
@@ -89,7 +106,7 @@ export function attachCutNames(root: HTMLElement) {
     }
   }
   const reach = (el: Element | null) => {
-    const name = nameAt(el)
+    const name = tipped(el)
     if (!name) return hide()
     show(name)
     keyed = name
@@ -97,7 +114,7 @@ export function attachCutNames(root: HTMLElement) {
   // Pointing waits a moment, as the Mac's own tips do. From one tip to the next it doesn't.
   root.addEventListener('pointerover', ev => {
     if (ev.pointerType === 'touch') return
-    const name = nameAt(ev.target as Element)
+    const name = tipped(ev.target as Element)
     if (name === over) return
     over = name
     if (!name) return hide()

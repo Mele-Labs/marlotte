@@ -1,4 +1,5 @@
 import { groups, openMenu, type MenuItem } from './menu'
+import { released } from './released'
 import { wordsOf } from './things'
 import type { ListedPage, PageList, PagesPort } from '../application/page-editor'
 import { pageName, pageRows, placeId, RAIL_PAGES, railPageHTML, type HeldDraft, type ListRow } from '../components/pages'
@@ -22,6 +23,8 @@ export function pageStore(host: PagesPort) {
   async function refresh() {
     const mine = ++asking
     const next = await host.list().catch((): PageList => ({ state: 'unavailable', drafts: [], unreadable: null }))
+    // New rows push the ones below them out from under a press.
+    await released()
     if (mine !== asking) return
     list = next
     for (const tell of told) tell(next)

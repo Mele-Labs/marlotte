@@ -17,6 +17,27 @@ const list = [v('harbor', 'Harbor charts', 'mission:sea', { started: true, missi
 const crew = { state: 'ready', login: 'shared', roles: [crewRole('first-mate', 'First mate', 'idle', { running: true })] }
 const dirs = []
 
+// Pages that others save while the button is down come in above the row it is on. They wait for the press, or it would be lost.
+async function underPress({ page, engine, id, all }) {
+  const row = title => page.locator('nav [data-rail-page]', { hasText: title }), opened = sel => page.locator(sel).waitFor().then(() => true, () => false)
+  const held = async (sel, title) => {
+    const at = await page.locator(sel).boundingBox()
+    await page.mouse.move(at.x + 80, at.y + at.height / 2); await page.mouse.down()
+    engine.write(title, 'Words'); await page.evaluate(() => window.dispatchEvent(new Event('focus'))); await page.waitForTimeout(300)
+    // A pressed button sinks by a pixel. A row in above it would be 30 or more.
+    const still = Math.abs((await page.locator(sel).boundingBox()).y - at.y) < 8 && !await row(title).count()
+    await page.mouse.up(); await row(title).waitFor()
+    return still
+  }
+  await page.locator('nav [data-place=home]').click()
+  check('Pages that arrive under a press wait for it', await held('nav [data-ship-pages]', 'Tide tables'))
+  check('and the press opens All Pages', await opened('.pages h1'))
+  await page.locator('.pages [data-page-list] > li', { hasText: 'Tide tables' }).waitFor(); await page.waitForTimeout(300)
+  check('so do Pages that arrive under a press on the list', await held(`.pages [data-page-list] button[data-page="${id.Pricing}"]`, 'Buoy list'))
+  check('and that press opens its Page', await opened('.pages [aria-label="Page title"]'))
+  await all()
+}
+
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true })
   const visit = async ({ width = 1440, places = true, theme = 'midnight' } = {}) => {
@@ -139,7 +160,7 @@ const dirs = []
     await s.all(); await s.menu('Interview notes'); s.engine.move(s.id['Interview notes'], { kind: 'move', place: { kind: 'voyage', id: 'flags' } })
     await s.pick('Archive'); await s.says('had just been moved to Signal flags')
     check('a move made meanwhile stands, and is said', s.at('Interview notes') === 'voyage flags', s.at('Interview notes'))
-    s.engine.native.arrangePage = async () => ({ state: 'unavailable' }); await s.menu('Interview notes'); await s.pick('Archive'); await s.says('isn’t answering')
+    await underPress(s); s.engine.native.arrangePage = async () => ({ state: 'unavailable' }); await s.menu('Interview notes'); await s.pick('Archive'); await s.says('isn’t answering')
     check('an Engine that isn’t there is said, with nothing to undo', await s.told.getByRole('button').count() === 0 && s.at('Interview notes') === 'voyage flags')
     await s.close()
     s = await visit({ places: false }); await s.all(); await s.menu('Pricing')

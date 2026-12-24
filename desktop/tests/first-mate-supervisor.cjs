@@ -51,7 +51,7 @@ const GRACE = 200
 // Spelled out here, not imported, so a change to the module shows up as a diff.
 const ARGV = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
   '--include-partial-messages', '--permission-mode', 'default', '--permission-prompt-tool', 'stdio',
-  '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', 'project,local',
+  '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', 'project',
   '--tools', 'Task,Bash,Read,Glob,Grep,Edit,Write,NotebookEdit,Skill,ToolSearch']
 
 const SHIP = 'marlotte-test'

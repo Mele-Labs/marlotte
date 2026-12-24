@@ -3,9 +3,9 @@
 // stands beside it with nothing more to do: the line between them (edge.ts), the switch in the title bar, the
 // kept width, and one side at a time where there isn't room for two.
 import { beside } from '../application/preferences'
-import type { OwnOpen } from '../components/own-session'
+import type { OwnAbout, OwnOpen } from '../components/own-session'
 
-type Conversation = { el: HTMLElement; place(host: HTMLElement, view: 'beside', close: () => void): void; beside(about?: OwnOpen): void; start(): void }
+type Conversation = { el: HTMLElement; place(host: HTMLElement, view: 'beside', close: () => void): void; beside(about?: OwnOpen): void; start(given?: { about?: OwnAbout }): void }
 // Which of the two the window shows. A narrow one has room for one, so there `both` is the conversation.
 type Shows = 'talk' | 'both' | 'page'
 // The least of each side, and how far the line can always be moved where both are offered.
@@ -77,6 +77,12 @@ export function attachBeside(root: HTMLElement, o: { talk(): Conversation | unde
     if (shown === 'page') show('both')
     o.talk()!.start()
   }
+  // With something he picked in what is open, ready to be asked about.
+  function discuss(about: OwnOpen) {
+    if (!o.open() || !o.talk()) return
+    if (shown === 'page') show('both')
+    o.talk()!.start({ about })
+  }
   const toggle = () => shown !== 'page' && !host.hidden ? close() : open()
   button.onclick = toggle
   sides.onclick = event => {
@@ -88,5 +94,5 @@ export function attachBeside(root: HTMLElement, o: { talk(): Conversation | unde
   // A title is typed in a field, which changes nothing the observer sees.
   main.addEventListener('input', sync)
   sync()
-  return { host, toggle, open, sync, shows: () => !host.hidden }
+  return { host, toggle, open, discuss, sync, shows: () => !host.hidden }
 }

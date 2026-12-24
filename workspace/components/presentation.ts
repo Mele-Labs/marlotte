@@ -1,18 +1,18 @@
 // Shared by replies, Voyage reports and Page previews. A preview must be
 // explicitly requested and complete. Ordinary code stays readable as code.
-import { markdown } from './markdown'
+import { markdown, type Code } from './markdown'
 import { richHTML } from './rich'
 import { escape as e } from '../design/ui'
 
-export function messageBody(source: string): string {
-  if (!source.includes('data:') && !source.includes('preview')) return markdown(source)
+export function messageBody(source: string, code?: Code): string {
+  if (!source.includes('data:') && !source.includes('preview')) return markdown(source, code)
   if (source.length > 262144)
-    return '<p>Preview limit exceeded. Showing the original message.</p>' + markdown(source)
+    return '<p>Preview limit exceeded. Showing the original message.</p>' + markdown(source, code)
   const lines = source.split(/\r?\n/)
   const content: string[] = []
   let start = 0, previews = 0
   function flush(end: number) {
-    if (end > start) content.push(markdown(lines.slice(start, end).join('\n')))
+    if (end > start) content.push(markdown(lines.slice(start, end).join('\n'), code))
     start = end + 1
   }
   for (let i = 0; i < lines.length && previews < 8; i++) {

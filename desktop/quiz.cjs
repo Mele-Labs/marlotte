@@ -65,6 +65,8 @@ const madeWith = (plan, seq) => !plan ? undefined : plan.approved > seq ? 'appro
 // Whether First mate has read the Voyage for itself since `at`, as its own conversation shows.
 const readBy = (thread, voyage, at, by = ['voyage_read']) => thread.some(i => i.kind === 'tool' && by.some(name => i.name === 'mcp__marlotte__' + name) && i.input?.voyage === voyage && i.output && !i.running && !i.error && i.at > at)
 
+// What is cited has a line of its own to say whose it is.
+const after = (label, said) => label + (/\n>/.test(said) ? '\n' : ' ') + said
 // `now` gives one Voyage, or with no name the one on screen: its `view` as the page has it, and `all`, its
 // journal, once that has been read. `voyages` names every open one. `gone` says whether one isn't listed any more, by
 // a list read after `since`. `changed` is told when what is shown changed.
@@ -232,7 +234,7 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
       : z.plan ? (choice === APPROVE ? `I approve the plan for “${decision.line(z.title)}”.${z.moved ? '\n\nThe plan has changed since I approved it. I haven’t approved what changed, so don’t start that.' : ''}` : `I’d like changes to the plan for “${decision.line(z.title)}”.`) + (note ? '\n\n' + asMine(note) : '') +
       (before.length ? `\n\nBefore that I had asked for changes, and you didn’t get it:\n\n${before.map(r => asMine(r.answer.words)).join('\n\n')}` : '')
       : `${first ? 'My answers' : how === 'late' ? one ? 'I answered a question I had skipped' : 'I answered questions I had skipped' : one ? 'I changed an answer' : 'I changed some answers'} for “${decision.line(z.title)}”:\n\n` +
-      rows.map(r => plain(r.shown.question) + '\n' + (r.was ? `Before:${r.was.answer.by ? '\n' : ' '}${r.was.answer.skipped ? 'skipped' : words({ answer: r.was.answer })}\nNow:${r.answer.by ? '\n' : ' '}` : '') + words(r)).join('\n\n') + affects(rows)
+      rows.map(r => `Question: ${plain(r.shown.question)}\n` + (r.was ? `${after('Before:', r.was.answer.skipped ? 'skipped' : words({ answer: r.was.answer }))}\n${after('Now:', words(r))}` : r.answer.by ? words(r) : after('My answer:', words(r)))).join('\n\n') + affects(rows)
     sending.add(name(z))
     changed()
     try { return await talk.write(text, { kind: 'Voyage', id: z.voyage, name: z.title }, rows.map(r => r.key), sender) === true } catch { return false } finally { sending.delete(name(z)); changed() }

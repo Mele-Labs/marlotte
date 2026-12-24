@@ -6,9 +6,10 @@ import { crewGlyph, type CrewView } from '../components/crew-conversation'
 import type { Report } from './reports'
 import type { ListedPage, PagesPort } from '../application/page-editor'
 import { engineLog, pre, sessionLog, trouble, type DeckPort, type Health, type Trouble } from './deck-raw'
+import { released } from './released'
 import { boxOf } from './note-mode'
 import { node, press } from './reports'
-import { find, messagePath, ready, screenOf, thingAt, type Thing } from './things'
+import { find, leadsTo, messagePath, ready, screenOf, thingAt, voyageIn, type Thing } from './things'
 
 export type { DeckPort } from './deck-raw'
 
@@ -181,7 +182,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
     }
     const words = (all: Words[]) => all.map(w => {
       if (typeof w === 'string') return w
-      const b = press(w.name, () => go(w.key, w.name))
+      const b = leadsTo(press(w.name, () => go(w.key, w.name)), voyageIn(w.key))
       b.dataset.deckGo = w.key
       return b
     })
@@ -191,7 +192,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
 
     function head(a?: About) {
       const el = node('header'), who = node('div'), top = node('p'), title = node('h2', a?.name ?? name), does = node('div', '', 'deckDoes'), was = trail.at(-1)
-      if (was) { const b = act('back', '', 'back', () => { trail.pop(); move(was.key, was.name) }); b.setAttribute('aria-label', b.title = 'Back to ' + was.name); el.append(b) }
+      if (was) { const b = leadsTo(act('back', '', 'back', () => { trail.pop(); move(was.key, was.name) }), voyageIn(was.key)); b.setAttribute('aria-label', b.title = 'Back to ' + was.name); el.append(b) }
       top.append(node('span', 'Below Deck' + (a ? ' · ' + a.says : '')))
       if (a?.state) { const s = node('span', '', 'deckState'); s.dataset.tone = a.state.tone; s.innerHTML = icon(a.state.icon); s.append(a.state.words); top.append(s) }
       title.tabIndex = -1
@@ -229,7 +230,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
       if (!all.length) return node('p', unsure || (key.startsWith('role:') && title === 'Before it' ? '' : `Nothing recorded ${title.toLowerCase()}`), 'deckNone')
       const el = node('div'), ul = node('ul'), some = rest || all.length <= JOINS ? all : all.slice(0, JOINS - 1)
       for (const j of some) {
-        const li = node('li'), b = press('', () => go(j.key, j.name)), text = node('span'), why = node('small', j.why)
+        const li = node('li'), b = leadsTo(press('', () => go(j.key, j.name)), voyageIn(j.key)), text = node('span'), why = node('small', j.why)
         b.dataset.deckGo = j.key
         if (j.waits) why.dataset.waits = ''
         text.append(node('b', j.name), why)
@@ -339,7 +340,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
       body.setAttribute('role', 'group')
       body.setAttribute('aria-label', 'About ' + (a?.name ?? name))
       box.setAttribute('aria-label', 'Below Deck: ' + (a?.name ?? name))
-      const away = act('show', 'Show it', 'open', () => { void at.go(where(key)).then(() => settle()) })
+      const away = leadsTo(act('show', 'Show it', 'open', () => { void at.go(where(key)).then(() => settle()) }), voyageIn(key))
       away.hidden = true
       box.replaceChildren(head(a), away, body, foot(a))
       for (const d of body.querySelectorAll<HTMLDetailsElement>('[data-record]')) if (unfolded.includes(d.dataset.record)) d.open = true
@@ -448,10 +449,9 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
       const mine = ++turn, of = key, anew = fresh
       seenAt = stampOf(of)
       let next: Read
-      try { next = await read(of, anew, many) } catch { next = { state: 'none', why: 'This couldn’t be read. It’s tried again.', again: true } }
+      try { next = await read(of, anew, many).finally(released) } catch { next = { state: 'none', why: 'This couldn’t be read. It’s tried again.', again: true } }
       if (mine !== turn || !box.isConnected) return
-      again = Date.now()
-      fresh = false
+      ;[again, fresh] = [Date.now(), false]
       const text = JSON.stringify(next)
       if (text === drawn) return
       const first = !drawn
