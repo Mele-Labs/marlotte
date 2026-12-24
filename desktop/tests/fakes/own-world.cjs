@@ -50,10 +50,10 @@ async function session(name, picks = project, tools) {
   // One Engine for each name, there again after the app is closed.
   const crew = crews.get(name) ?? crewOf()
   crews.set(name, crew)
-  const saved = [], gate = { dir, left: 0 }, s = open({ dir, program, key }, { changed() {}, pagesChanged: page => saved.push(page), engine: Object.fromEntries(Object.keys(crew.engine).map(name => [name, async (...args) => gate.dead ? { state: 'offline' } : crew.engine[name](...args)])), roles: crew.roles, again: 50, tools, pick: async () => typeof picks === 'function' ? picks() : picks })
+  const saved = [], gate = { dir, left: 0 }, s = open({ dir, program, key }, { changed() { me.changes++ }, pagesChanged: page => saved.push(page), engine: Object.fromEntries(Object.keys(crew.engine).map(name => [name, async (...args) => gate.dead ? { state: 'offline' } : crew.engine[name](...args)])), roles: crew.roles, again: 50, tools, pick: async () => typeof picks === 'function' ? picks() : picks })
   all.push(s)
   const me = {
-    s, dir, crew, saved, page: () => s.page('first-mate'), say: (text, more) => me.act('send', { text, ...more }), stuck: () => me.order().filter(i => i.stuck).map(i => [i.text, i.stuck]),
+    s, dir, crew, saved, changes: 0, page: () => s.page('first-mate'), say: (text, more) => me.act('send', { text, ...more }), stuck: () => me.order().filter(i => i.stuck).map(i => [i.text, i.stuck]),
     // Send answers once the press is written down. This waits until it has gone, or says it hasn't.
     async act(action, more) { const out = await s.act({ role: 'first-mate', action, ...(action === 'answer' ? { request: me.page().items.find(i => i.id === more.id)?.ask?.request } : {}), ...more }, {}, true); if (['send', 'again', 'repeat'].includes(action)) await me.until('it to go', p => !p.items.some(i => i.sending)); return out },
     async until(what, test) { for (let i = 0; i < 400; i++) { const p = me.page(); const out = test(p); if (out) return out; await wait(25) } assert.fail('waited for ' + what + ', with ' + JSON.stringify(me.page().trouble) + ': ' + JSON.stringify(me.page()).slice(-1500)) },

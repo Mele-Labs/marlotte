@@ -7,7 +7,8 @@
 // `ids` is every id the message was given to Claude Code under, in order, and what became of each. `went` is
 // which of those were another message's, that it went along with. `removed` says the owner took it back, and
 // `left` which message went after that, with word of it where First mate had it. `repeats` is the message that
-// this one asks again. `at` is when the owner said it: the Engine's times are whole seconds.
+// this one asks again. `at` is when the owner said it: the Engine's times are whole seconds. `lost` says that Claude
+// Code began on it and doesn't have it in its own record, so a session that goes on from that never heard it.
 //
 // Two files, so an app killed between the two can leave them apart:
 // - This one is written first, and wins for what became of a message. The conversation file keeps how often
@@ -153,6 +154,9 @@ function open(file) {
       }
       return Object.keys(changes).length ? set(changes, true) : kept
     },
+    // Began on, and not in Claude Code's own record. A new conversation that was given the one before it has heard them.
+    lose: uuids => { const lost = Object.entries(all).filter(([id]) => uuids.includes(book.own(id).at(-1))); if (lost.length) set(Object.fromEntries(lost.map(([id, e]) => [id, { ...e, lost: true }])), true) },
+    hear: ids => { const heard = ids.filter(id => get(id)?.lost); if (heard.length) set(Object.fromEntries(heard.map(id => { const { lost, ...e } = get(id); return [id, e] })), true) },
     // Once, when the app has opened: what the files and Claude Code's own record settle. True when this file
     // couldn't be read. `counted` is the count in
     // the conversation file, and `old` what a build without this one left there.
@@ -167,6 +171,8 @@ function open(file) {
       for (const m of messages) {
         const { id } = m, was = get(id), e = was ? { ...was, ids: { ...was.ids } } : { ids: {} }
         // What was under way when the app stopped. Given and nowhere in Claude Code's record, it may still have been read.
+        const own = Object.keys(e.ids).filter(uuid => !e.went?.includes(uuid)).at(-1)
+        if (e.ids[own] === 'taken' && !had.has(own)) e.lost = true
         for (const [uuid, how] of Object.entries(e.ids)) if (['given', 'taken'].includes(how)) e.ids[uuid] = fate(uuid) ?? (how === 'taken' ? 'unanswered' : 'unsure')
         if (strange) {
           const { open, unanswered, began } = old, named = Object.keys(e.ids).length

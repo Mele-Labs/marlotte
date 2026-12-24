@@ -222,7 +222,7 @@ function voyage(slug: string, known: Known): About | undefined {
   const cut = !!known.cut?.has(slug), mine = plan ? steps(plan) : [], stands = known.steps?.get(slug), done = mine.filter(s => workOn(s.id, all, stands).accepted).length, goal = str(now.goal)
   const holders = [...new Set(mine.flatMap(s => holder(workOn(s.id, all, stands).given) || []))]
   const waits = known.waiting?.slug === slug ? known.waiting.count : open.filter(e => whom(str(e.body.waiting_on)) === 'you').length + mine.filter(s => workOn(s.id, all, stands).waits).length
-  const state = cut ? undefined : waits ? { words: `${waits} waiting on you`, icon: 'diamond' as const, tone: 'attention' as const } : open.length ? { words: open.length === 1 ? 'A question is open' : `${open.length} questions are open`, icon: 'diamond' as const, tone: 'attention' as const }
+  const state = cut ? undefined : waits ? { words: `${waits} ${waits === 1 ? 'needs' : 'need'} you`, icon: 'diamond' as const, tone: 'attention' as const } : open.length ? { words: open.length === 1 ? 'A question is open' : `${open.length} questions are open`, icon: 'diamond' as const, tone: 'attention' as const }
     : now.status !== 'open' ? { words: ({ held: 'On hold', done: 'Done', archived: 'Archived' } as Record<string, string>)[str(now.status)] ?? str(now.status), icon: now.status === 'done' ? 'done' as const : now.status === 'held' ? 'held' as const : 'archive' as const, tone: 'muted' as const } : undefined
   const joins = mine.map((s): Join => { const st = stepState(s.id, s, all, stands, cut); return { key: `step:${slug}:${s.id}`, name: s.title, why: st?.words ?? 'A step of its plan', icon: 'review', ...(st?.tone === 'attention' ? { waits: true as const } : {}) } })
   return {

@@ -222,6 +222,8 @@ test('a question is answered in place', { timeout: 60_000 }, async () => {
   assert.match(me.last(), /Who gets a reminder\?.*Everyone/)
 })
 
+require('./fakes/own-listed.cjs')({ session, home, program, real, wait, waits, bookOf, saved, became })
+
 test('it starts in the mode their settings give, and the pickers change mode and model', { timeout: 60_000 }, async () => {
   const settings = path.join(home, '.claude/settings.json')
   fs.writeFileSync(settings, JSON.stringify({ permissions: { defaultMode: 'acceptEdits' } }))
@@ -2810,6 +2812,10 @@ test('quiz answers that didn’t go say so, over a restart, and Send is the same
   await w.until('not-sent')
   const [{ press }] = w.key()
   assert.deepEqual(w.key().map(k => [k.key, k.press]), [['ve_1:ve_4', press], ['ve_2:ve_5', press], ['ve_3:ve_6', press]])
+  // The one list has the message, unless it has the quiz it carries (attention.cjs).
+  const asked = [], once = has => w.me.s.stopped((...of) => (asked.push(of), has)).all.map(n => n.title)
+  assert.deepEqual([once(false), once(true)], [['First mate doesn’t have your message'], []])
+  assert.deepEqual(asked[0], [['ve_1:ve_4', 've_2:ve_5', 've_3:ve_6'], 'reminders'])
   await w.open(me => { me.crew.offline = false })
   await w.until('not-sent')
   assert.equal(w.mine(), 0)
@@ -2819,6 +2825,8 @@ test('quiz answers that didn’t go say so, over a restart, and Send is the same
   await w.until('unsure')
   await w.open(me => { me.crew.deaf = false })
   await w.until('held')
+  asked.length = 0
+  assert.deepEqual([once(false), once(true), asked[0]], [['First mate doesn’t have your message'], [], [['ve_1:ve_4', 've_2:ve_5', 've_3:ve_6'], 'reminders']])
   assert.equal(await w.send(), false, 'the Engine has it, so it goes with his next message')
   await w.me.say('Hello')
   await w.until('sent')

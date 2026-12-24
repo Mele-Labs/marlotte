@@ -1,5 +1,7 @@
 import type { Preferences } from '../application/preferences'
 import { catalog, chord, commands, free, operations, type Edit, type Id, type Scalar, type Scope } from '../model/preferences'
+import { noticeRows } from './attention'
+import { attention } from '../application/attention'
 import { english, type Word } from '../model/words'
 import { escape as e, icon, emblem, portrait } from '../design/ui'
 import { ages, answers, fixed, rooms, rows, say, sections, worded, type Kept, type Row, type Section } from './settings-list'
@@ -64,7 +66,7 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
   // The desktop can't yet rename every name it shows, so it offers renaming none. No reply arrives with a
   // movement there either, so it lists no setting for one.
   const desktop = root.classList.contains('development')
-  const offered = () => sections.filter(({ id }) => !(desktop && id === 'labels') && (id !== 'behavior' || crewed) && (id !== 'notes' || noted()))
+  const offered = () => sections.filter(({ id }) => !(desktop && id === 'labels') && (id !== 'behavior' || crewed) && (id !== 'notes' || noted()) && (id !== 'notices' || !!attention.now()))
   const list = () => rows.filter((r) => !(desktop && r.id === 'answer') && offered().some((s) => s.id === r.section) && (r.id !== 'notesAge' || keeping?.state !== 'ok' || keeping.age !== undefined))
   const names = () => desktop ? [] : Object.keys(english) as Word[]
   const now = (id: Row['id']): Scalar | undefined => id === 'notesAge' ? keeping?.age : id === 'notesRoom' ? keeping?.room : p.get(id)
@@ -174,11 +176,12 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
       return `<div data-k="point" data-line><div data-words><strong>${e(say.point)}</strong><small>${e(say.pointAbout)}</small></div><div data-set>${button('c', 'pick', '', e(say.choose), p.problem() ? ' disabled' : '')}</div></div>`
         + (first.length ? `<h3 data-k="yours">${e(say.yours)}</h3>${first.map(nameRow).join('')}` : '') + `<h3 data-k="theirs">${e(say.theirs)}</h3>${all.filter((x) => !first.includes(x)).map(nameRow).join('')}`
     }
+    if (id === 'notices') return noticeRows().map((x) => x.html).join('')
     if (id === 'motion') return row(mine[0]) + `<p data-k="still" data-intro data-still>${e(say.still)}</p>` + mine.slice(1).map((r) => row(r)).join('')
     if (id === 'keys') return mine.map((r) => row(r)).join('') + `<h3 data-k="fixed">${e(say.keysFixed)}</h3><dl data-k="fixed-keys">${fixed.filter(there).map((x) => `<div><dt>${e(x.name)}</dt><dd><kbd>⌘${e(x.key)}</kbd></dd></div>`).join('')}</dl>`
     return mine.map((r) => row(r)).join('')
   }
-  const there = (x: { needs?: string }) => !x.needs || (x.needs === 'crew' ? crewed : x.needs === 'mac' ? desktop : noted())
+  const there = (x: { needs?: string }) => !x.needs || (x.needs === 'crew' ? crewed : x.needs === 'notices' ? !!attention.now() : x.needs === 'mac' ? desktop : noted())
   // Rows from several sections, under the name of each.
   const grouped = (all: Row[], words: Word[], back: boolean) => [...new Set(all.map((r) => r.section))].map((id) => part(id, all.filter((r) => r.section === id).map((r) => row(r, back)).join(''))).join('') + (words.length ? part('labels', words.map(nameRow).join('')) : '')
   const part = (id: Section, inside: string) => `<section data-k="${id}" data-group="${id}" aria-label="${title(id)}">${button('go', 'go', id, title(id) + icon('chev'), ' data-go')}${inside}</section>`
@@ -189,14 +192,14 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
     if (query.trim()) {
       const all = find(query, list(), (r) => ({ name: w(r.word) + ' ' + english[r.word], also: r.also, choices: values(r.id).map((v) => option(r.id, v)).join(' '), section: w(r.section) + ' ' + sections.find((s) => s.id === r.section)!.also }))
       const told = find(query, answers.filter(there), (a) => ({ name: a.name, also: a.ask, choices: '', section: '' }))
-      const words = find(query, names(), (id) => ({ name: w(id) + ' ' + english[id], also: 'rename label name', choices: '', section: '' })).slice(0, 4), any = all.length + told.length + words.length
+      const words = find(query, names(), (id) => ({ name: w(id) + ' ' + english[id], also: 'rename label name', choices: '', section: '' })).slice(0, 4), heard = find(query, noticeRows(), (x) => ({ name: x.name, also: x.also, choices: '', section: w('notices') })), any = all.length + told.length + words.length + heard.length
       return heading(any ? e(say.found) : text('none')) + trouble + (any ? '' : `<p data-k="only" data-intro>${e(say.only)}</p>${button('all', 'all', '', e(say.all))}`)
-        + told.map((a) => `<div data-k="a${e(a.name)}" data-answer>${a.go ? button('go', 'go', a.go, text('changed') + icon('chev'), ' data-go') : `<strong>${e(a.name)}</strong>`}<p>${e(a.say)}</p></div>`).join('') + grouped(all, words, false)
+        + told.map((a) => `<div data-k="a${e(a.name)}" data-answer>${a.go ? button('go', 'go', a.go, text('changed') + icon('chev'), ' data-go') : `<strong>${e(a.name)}</strong>`}<p>${e(a.say)}</p></div>`).join('') + grouped(all, words, false) + (heard.length ? part('notices', heard.map((x) => x.html).join('')) : '')
     }
     const back = button('list', 'list', '', icon('back') + `<span>${text('settings')}</span>`, ' data-back')
     if (section === 'changed') {
-      const all = list().filter((r) => kept.has(r.id)), words = names().filter((x) => kept.has('word.' + x))
-      return back + heading(title('changed')) + trouble + (all.length + words.length ? grouped(all, words, true) : `<p data-k="nothing" data-intro>${e(say.nothing)}</p>`)
+      const all = list().filter((r) => kept.has(r.id)), words = names().filter((x) => kept.has('word.' + x)), heard = noticeRows().filter((x) => kept.has('notices.' + x.id))
+      return back + heading(title('changed')) + trouble + (all.length + words.length + heard.length ? grouped(all, words, true) + (heard.length ? part('notices', heard.map((x) => x.html).join('')) : '') : `<p data-k="nothing" data-intro>${e(say.nothing)}</p>`)
     }
     return back + heading(title(section)) + trouble + body(section)
   }
@@ -234,7 +237,7 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
     clean()
     section = id
     query = get<HTMLInputElement>('[data-filter]')!.value = ''
-    kept = new Set([...list().filter(altered).map((r) => r.id), ...names().filter(renamed).map((x) => 'word.' + x)])
+    kept = new Set([...list().filter(altered).map((r) => r.id), ...names().filter(renamed).map((x) => 'word.' + x), ...noticeRows().filter((x) => x.altered).map((x) => 'notices.' + x.id)])
     box().dataset.view = 'section'
     draw()
     get('[data-list]')!.scrollTop = 0
@@ -404,7 +407,7 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
     el.oninput = (ev) => { const field = ev.target as HTMLInputElement; if (field.hasAttribute('data-filter')) filterTo(field.value) }
     el.onchange = (ev) => {
       const control = ev.target as HTMLSelectElement
-      if (control.tagName !== 'SELECT') return
+      if (control.tagName !== 'SELECT' || !control.dataset.control) return
       const r = rowOf(control.dataset.control!), value = values(r.id)[control.selectedIndex]
       if (typing && keeps(r.id)) { notes.delete(r.id); typed = { id: r.id, value: value as number }; return draw() }
       void change(r, value).then(() => settle(r.id))
@@ -561,5 +564,7 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
     },
     true,
   )
+  attention.openSettings = () => { section = 'notices'; open(undefined, root.querySelector<HTMLElement>('[data-notices]') ?? undefined) }
+  attention.redraw = draw
   return { attach, apply, open, update, forgetSelection, crew, keepsNotes }
 }
