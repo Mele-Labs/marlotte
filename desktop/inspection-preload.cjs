@@ -52,6 +52,8 @@ if (process.argv.includes('--operator-view')) {
     }
     actions.visual = ticket => typeof ticket==='string' && consume('visual:' + ticket)
       ? ipc.invoke('journal-visual',ticket) : Promise.resolve(null)
+    // A picture in the result on show. It is only drawn, so it needs no press.
+    actions.picture = ticket => typeof ticket === 'string' && /^(?:work|result)-/.test(ticket) ? ipc.invoke('journal-visual', ticket) : Promise.resolve(null)
     actions.evidence = ticket => typeof ticket === 'string' && consume('evidence:' + ticket)
       ? ipc.invoke('journal-evidence', ticket) : Promise.resolve(null)
     // Unsent words, kept on this Mac. Neither sends anything, so neither needs a press.
@@ -79,7 +81,7 @@ if (process.argv.includes('--operator-view')) {
     }, true)
     actions.quiz = request => {
       const { action, voyage, question, pick, words } = request ?? {}
-      const ok = quizPress !== undefined && quizPress === JSON.stringify(['answer', 'change'].includes(action) ? [action, question, pick === undefined ? null : String(pick), String(words).trim()] : [action, ['skip', 'approve'].includes(action) ? question : voyage])
+      const ok = quizPress !== undefined && quizPress === JSON.stringify(['answer', 'change'].includes(action) ? [action, question, pick === undefined ? null : String(pick), String(words).trim()] : [action, ['skip', 'approve', 'ruling', 'ruling-back'].includes(action) ? question : voyage])
       quizPress = undefined
       return ok ? ipc.invoke('quiz-act', request) : Promise.resolve(false)
     }
@@ -466,6 +468,10 @@ if (process.argv.includes('--operator-view')) {
         return (mine || !draft?.parts ? { state: 'unsent' } : automatic(draft)) ?? send(draft, false)
       },
     }
+  }
+  if (process.argv.includes('--layouts')) actions.layouts = {
+    list: voyage => ipc.invoke('layouts-list', voyage),
+    set: change => ipc.invoke('layouts-set', change),
   }
   contextBridge.exposeInMainWorld('offlineVoyage', {
     ...actions, buildPlan: true, operator: true, journal: process.argv.includes('--journal-view'),

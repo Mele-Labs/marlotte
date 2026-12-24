@@ -79,6 +79,8 @@ let result
 if (op === 'voyage.list') result = { voyages: data.voyages }
 else if (op === 'voyage.brief') result = data.briefs[input.voyage]
 else if (op === 'voyage.entries' && input.key !== undefined) result = { entries: data.recorded.filter(e => e.key === input.key && e.caller === caller && seen(e)) }
+// One Voyage's journal can fail while the rest of the Engine answers.
+else if (op === 'voyage.entries' && data.fail?.includes(input.voyage)) { console.log('{"ok":false,"error":{"code":"unavailable"}}'); process.exit(1) }
 else if (op === 'voyage.entries') result = { entries: data.entries[input.voyage].filter(x => (input.after === undefined || x.seq > input.after) && seen(x)) }
 else if (op === 'voyage.record') {
   if (mode === 'superseded') {
@@ -227,11 +229,11 @@ test('only a resolved decision, an acceptance and a return, field for field, are
     { ...acceptance, body: { ...acceptance.body, judgment: 'x'.repeat(5000) } },
   ]
   for (const input of refused) assert.throws(() => sitting.permitted(JSON.parse(JSON.stringify(input))), /Refused/, JSON.stringify(input))
-  // The renderer names a target and the owner's words, nothing else.
+  // The renderer names a target, the owner's words and which result was on the page, nothing else.
   assert.deepEqual(sitting.request({ action: 'answer', target: 've_1', answer: 'Yes' }), { action: 'answer', target: 've_1', answer: 'Yes' })
   assert.deepEqual(sitting.request({ action: 'return', target: 've_1', reason: 'No tests.' }), { action: 'return', target: 've_1', reason: 'No tests.' })
   for (const r of [{ action: 'return', target: 've_1', judgment: 'no' }, { action: 'return', target: 've_1', reason: '  ' },
-    { action: 'return', target: 've_1', reason: 'x'.repeat(2001) }, { action: 'return', target: 've_1', reason: 'no', handback: 've_2' },
+    { action: 'return', target: 've_1', reason: 'x'.repeat(2001) }, { action: 'return', target: 've_1', reason: 'no', handback: 've 2' }, { action: 'answer', target: 've_1', answer: 'Yes', handback: 've_2' }, { action: 'return', target: 've_1', reason: 'no', assignment: 've_2' },
     { action: 'reject', target: 've_1', reason: 'no' }, { action: 'answer', target: 've_1', answer: 'Yes', kind: 'plan' },
     { action: 'accept', target: 've 1', judgment: 'ok' }, { action: 'answer', target: 've_1', answer: '' }, null, 'answer'])
     assert.throws(() => sitting.request(r), /Refused/, JSON.stringify(r))
@@ -500,7 +502,7 @@ test('an older handback the brief no longer lists can still be accepted', async 
   assert.equal(s.records().length, 1)
   assert.equal(s.records()[0].input.body.assignment, oldest.id)
   assert.equal(h.read().sitting[oldest.id].state, 'recorded')
-  // And once accepted, a second acceptance is stale, checked against the journal.
+  // A crew member's word that they accepted it doesn't take their own accept away.
   const again = setup()
   const [first] = crowded(again)
   const h2 = await host(again)
@@ -509,11 +511,11 @@ test('an older handback the brief no longer lists can still be accepted', async 
   fs.writeFileSync(join(again.home, 'fixture.json'), JSON.stringify(d2))
   await h2.act({ action: 'accept', target: first.id, judgment: 'Meets the brief.' })
   await h2.port.sitting.idle()
-  assert.equal(again.records().length, 0)
-  assert.equal(h2.read().sitting[first.id].state, 'stale')
+  assert.equal(again.records().length, 1)
+  assert.equal(h2.read().sitting[first.id].state, 'recorded')
 })
 
-test('an earlier handback of a step assigned again is answered as its own, never as the newer work', async () => {
+test('an earlier handback of a step assigned again is history, and a press on it sends nothing', async () => {
   for (const action of ['accept', 'return']) {
     const s = setup(), file = join(s.home, 'fixture.json'), v = 'build-marlotte'
     const [a] = crowded(s)
@@ -528,13 +530,10 @@ test('an earlier handback of a step assigned again is answered as its own, never
     const words = action === 'accept' ? { judgment: 'Meets the brief.' } : { reason: 'Redo it.' }
     // The newer assignment has nothing handed back, so nothing to answer.
     await assert.rejects(async () => h.act({ action, target: b.id, ...words }), /Refused/)
-    await h.act({ action, target: a.id, ...words })
-    // A second press while the first stands sends nothing.
-    await h.act({ action, target: a.id, ...words })
+    await assert.rejects(async () => h.act({ action, target: a.id, ...words }), /Refused/)
     await h.settle()
-    assert.deepEqual(s.records().map(r => r.input.body.assignment), [a.id])
-    assert.equal(h.read().sitting[a.id].state, 'recorded')
-    assert.equal(h.read().sitting[b.id], undefined)
+    assert.deepEqual(s.records(), [])
+    assert.deepEqual(h.read().sitting, {})
     assert.equal(step().assignment.entry, b.id)
     assert.equal(step().assignment.accepted, undefined)
   }
@@ -638,10 +637,10 @@ test('every answer form and option group is named by its question, and each Acce
     assert.equal(new Set(named).size, named.length, 'No two forms on a page share a name')
   }
   // Accept follows the handback, in the step's evidence, shown without a disclosure.
-  assert.match(html, /<section data-evidence="[^"]+" aria-labelledby="[^"]+"><h2[^>]*>What the crew reported<\/h2>.*data-outcome>Sitting built\.<\/p>.*<div data-accept=.*<button[^>]*data-sitting-action="accept">Accept<\/button>\s*<button[^>]*data-sitting-action="return">Send back<\/button>.*<\/section>/s)
-  // The field is the owner's reason either way, and both buttons share one row the error line sits under.
-  assert.match(html, /<label for="accept-[^"]+-text">Your reason<\/label>/)
-  assert.match(html, /<div data-sitting-actions>\s*<button[^>]*data-sitting-action="accept">Accept<\/button>\s*<button[^>]*data-sitting-action="return">Send back<\/button>\s*<\/div>/)
+  assert.match(html, /<section data-evidence="[^"]+" aria-labelledby="[^"]+">.*<h2[^>]*>[^<]*’s result<\/h2>.*data-outcome>Sitting built\.<\/p>.*<div data-accept=.*<button[^>]*data-sitting-action="accept">Accept<\/button>.*<button[^>]*data-sitting-action="return">Send back<\/button>.*<\/section>/s)
+  // Accept takes no words. Send back's box is there when it is pressed.
+  assert.match(html, /<div data-send-back hidden>\s*<label for="accept-[^"]+-text">What should change\?<\/label>/)
+  assert.match(html, /<div data-sitting-actions data-judge>\s*<button[^>]*data-sitting-action="accept">Accept<\/button>\s*<button[^>]*data-return-open[^>]*>Send back<\/button>\s*<\/div>/)
 })
 
 test('Needs you lists the handback waiting for an answer, pointing at its step, until it is answered', async () => {
@@ -940,8 +939,8 @@ test('a send-back is written down with its key, recorded once as the owner, and 
   assert.equal(a.handback.returned.reason, 'Tests are missing.', 'Read back from the journal at entries v2')
   assert.equal(a.accepted, undefined)
   const html = pages(v)
-  assert.match(html, /<strong>Recorded\.<\/strong> This doesn’t start the work again\.<\/p>/)
-  assert.match(html, /<h3>Sent back by you<\/h3>\s*<p data-outcome>Tests are missing\.<\/p>/)
+  assert.match(html, /<strong>Recorded\.<\/strong><\/p>/)
+  assert.match(html, /You sent it back[^<]*<\/small><p data-outcome>Tests are missing\.<\/p>/)
   assert.equal(html.split('Tests are missing.').length - 1, 1, 'The reason once, from the journal')
   // Sent back is no longer waiting to be verified, nor on the owner.
   assert.match(html, /<p data-verification data-problem="returned"><span>Sent back<\/span><\/p>/)
@@ -958,12 +957,47 @@ test('a send-back is written down with its key, recorded once as the owner, and 
 test('accepting a handback already sent back elsewhere records nothing', async () => {
   const s = setup()
   const h = await host(s)
+  assert.equal(h.read().voyages[0].finished.length, 1)
   edit(s, (_, all) => all.push(e('build-marlotte', 'return', { assignment: s.assigned.id, handback: back(s), reason: 'Elsewhere.' })))
   await h.act({ action: 'accept', target: s.assigned.id, judgment: 'Fine.' })
   await h.port.sitting.idle()
   assert.equal(s.records().length, 0)
   assert.equal(h.read().sitting[s.assigned.id].state, 'stale')
   assert.match(pages(h.read()), /Not recorded\.<\/strong> This was already accepted or sent back, or is no longer open\./)
+  await h.settle()
+  assert.equal(h.read().voyages[0].finished, undefined, 'and Home no longer asks for it')
+})
+
+test('through the host, Home names the Voyages it couldn’t check, and one accepted isn’t once its newer work can’t be read', async () => {
+  const s = setup(), names = ['a', 'b', 'c', 'd'], every = ['build-marlotte', ...names]
+  edit(s, d => {
+    for (const v of names) {
+      const given = e(v, 'assignment', { step: 's', holder: { role: 'engineer' } })
+      d.entries[v] = [e(v, 'plan', { revision: 1, steps: [{ id: 's', title: 'Build ' + v, status: 'running' }] }), given]
+      d.voyages.push({ voyage: v, scope: 'ship', title: 'Voyage ' + v, status: 'open', level: 'recorded', entries: 2, through: n, last_recorded_at: at })
+    }
+    for (const v of [d.voyages[1], d.briefs['second-voyage'].voyage]) v.status = 'open'
+  })
+  const first = await host(s)
+  await first.act({ action: 'accept', target: s.assigned.id, judgment: 'Fine.' }); await first.settle(); first.port.close()
+  // The next time it opens on another Voyage.
+  const h = await host({ ...s, binding: { ...s.binding, voyage: 'second-voyage' } }), { homeHTML } = require(join(out, 'components/journal.js'))
+  const row = slug => h.read().voyages.find(v => v.slug === slug), until = async (what, holds) => { for (let i = 0; !holds(); i++) { assert(i < 600, what + JSON.stringify(h.read().voyages)); await new Promise(r => setTimeout(r, 25)) } }
+  await until('each is read', () => every.every(v => row(v) && !row(v).unread) && row('build-marlotte').accepted)
+  assert(!('through' in row('a')), 'the list itself doesn’t say how far a journal goes')
+  // Each gets a result that can't be read.
+  edit(s, d => {
+    d.fail = every
+    for (const v of every) { d.entries[v].push(e(v, 'handback', { assignment: d.entries[v].find(x => x.kind === 'assignment').id, outcome: 'Built.', commits: [], claims: [] }, { caller: 'agent:engineer' })); d.voyages.find(x => x.voyage === v).through = n }
+  })
+  await h.port.refresh()
+  await until('each is said', () => every.every(v => row(v).unread === 'failed'))
+  assert(!row('build-marlotte').accepted)
+  assert.match(homeHTML(h.read()), /couldn’t check 5 other Voyages for finished work/)
+  edit(s, d => { d.fail = ['b', 'c'] })
+  await h.port.refresh()
+  await until('the rest are back', () => ['a', 'd'].every(v => row(v).finished) && row('build-marlotte').changed)
+  assert.match(homeHTML(h.read()), /couldn’t check “Voyage b” and “Voyage c” for finished work/)
 })
 
 test('a send-back is stale when the work was accepted, sent back, or handed back again since it was shown', async () => {
@@ -1115,6 +1149,25 @@ test('an accept held while a newer handback arrives ends stale, not recorded aga
   assert.match(html, /<p data-said>“Meets the brief\.”<\/p>/)
   assert.doesNotMatch(html, /Accepted: /)
   assert.match(html, /data-sitting-action="accept">Accept</, 'The newer handback can be accepted')
+})
+
+test('an accept or send-back held while its step is given out again ends stale, and says why with the owner’s words', async () => {
+  for (const [action, words] of [['accept', { judgment: 'Meets the brief.' }], ['return', { reason: 'Meets the brief.' }]]) {
+    const s = setup(), h = await host(s)
+    s.mode('record-down')
+    await h.act({ action, target: s.assigned.id, ...words })
+    await h.port.sitting.idle()
+    assert.equal(h.read().sitting[s.assigned.id].state, 'held')
+    edit(s, (_, all) => all.push(e('build-marlotte', 'assignment', { step: all.find(x => x.id === s.assigned.id).body.step, holder: { role: 'engineer' } })))
+    s.mode('')
+    await h.settle(); await h.port.refresh()
+    assert.equal(JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8')).recorded.length, 0)
+    assert.equal(h.read().sitting[s.assigned.id].state, 'stale')
+    const html = pages(h.read())
+    assert.match(html, /<strong>Not recorded\.<\/strong> The step was given out again first\.<\/p>/)
+    assert.match(html, /<p data-said>“Meets the brief\.”<\/p>/)
+    assert.doesNotMatch(html, /data-sitting-action="accept"/)
+  }
 })
 
 test('an accept written down before the shown handback was kept is stale, never sent, and the waiting handback is offered again', async () => {
@@ -1391,7 +1444,7 @@ test('a stale answer whose record appears late becomes recorded, looked up and n
   await h.port.sitting.resume()
   assert.equal(h.read().sitting[asked.id].state, 'stale', 'A lookup that fails says nothing new')
   s.mode('')
-  edit(s, data => { data.recorded = recorded; data.entries['build-marlotte'].push({ ...entry, seq: 900 }) })
+  edit(s, data => { data.recorded = recorded; data.entries['build-marlotte'].push({ ...entry, seq: 90000 }) })
   await h.settle()
   const p = h.read().sitting[asked.id]
   assert.equal(p.state, 'recorded')
@@ -1425,7 +1478,7 @@ async function sentThenOutrun(s, h, asked, answer) {
   assert.equal(h.read().sitting[asked.id].state, 'stale')
   return () => edit(s, data => {
     data.recorded.push(...recorded)
-    data.entries['build-marlotte'].push({ ...entry, seq: 900 })
+    data.entries['build-marlotte'].push({ ...entry, seq: 90000 })
     data.briefs['build-marlotte'].decisions = data.briefs['build-marlotte'].decisions.filter(d => d.entry !== asked.id)
   })
 }
@@ -1634,7 +1687,7 @@ test('answers an earlier build left on disk open as they were left, and end as t
     const s = setup()
     fs.writeFileSync(join(s.home, 'fixture.json'), fs.readFileSync(join(from, 'engine.json')))
     fs.writeFileSync(join(s.state, 'pending.json'), fs.readFileSync(join(from, 'pending.json')), { mode: 0o600 })
-    if (replaced) replan(s, { id: 've_newer', seq: 900 })
+    if (replaced) replan(s, { id: 've_newer', seq: 90000 })
     // The Engine takes no record yet, so what was restored can be read as it was left.
     s.mode('down')
     const h = await host(s)
@@ -2111,7 +2164,7 @@ async function cutOff(s, r) {
   const { key, input } = s.records().at(-1)
   return () => edit(s, (data, all) => {
     const { voyage, kind, body, ...extra } = input
-    const late = { ...e(voyage, kind, body, extra), seq: 900, key, caller: 'person:owner' }
+    const late = { ...e(voyage, kind, body, extra), seq: 90000, key, caller: 'person:owner' }
     data.recorded.push(late)
     all.push(late)
     const brief = data.briefs[voyage]
@@ -2211,9 +2264,11 @@ test('what is kept over a restart goes once its question or handback is settled'
     const h = await reopen(s)
     edit(s, (data, all) => {
       if (r.action === 'answer') {
-        all.push(e('build-marlotte', 'decision', { question: 'x', status: 'resolved', resolution: 'Theirs' }, { supersedes: r.target, seq: 900 }))
+        all.push(e('build-marlotte', 'decision', { question: 'x', status: 'resolved', resolution: 'Theirs' }, { supersedes: r.target, seq: 90000 }))
         data.briefs['build-marlotte'].decisions = data.briefs['build-marlotte'].decisions.filter(d => d.entry !== r.target)
-      } else all.push(e('build-marlotte', 'acceptance', { assignment: r.target, accepted_by: 'first-mate', judgment: 'Theirs' }, { seq: 900 }))
+      } else if (r.action === 'return') all.push(e('build-marlotte', 'acceptance', { assignment: r.target, accepted_by: 'first-mate', judgment: 'Theirs' }, { seq: 90000 }))
+      // Only their own accept closes a result to them, so here a crew member sends it back.
+      else all.push(e('build-marlotte', 'return', { assignment: r.target, handback: all.findLast(x => x.kind === 'handback' && x.body.assignment === r.target).id, reason: 'Theirs' }, { seq: 90000 }))
     })
     await h.settle()
     const p = h.read().sitting[r.target]
@@ -2311,7 +2366,7 @@ test('a window doesn\'t stay on Checking once the check is done', async () => {
     const s = setup(), asked = approval(s), h = await host(s)
     await sentThenOutrun(s, h, asked, 'Approve')
     const seen = redrawn(h)
-    edit(s, (_, all) => all.push(e('build-marlotte', 'decision', { question: 'x', status: 'resolved', resolution: 'Theirs' }, { supersedes: asked.id, seq: 900 })))
+    edit(s, (_, all) => all.push(e('build-marlotte', 'decision', { question: 'x', status: 'resolved', resolution: 'Theirs' }, { supersedes: asked.id, seq: 90000 })))
     unlisted(s, asked.id)
     for (let i = 0; i < 14; i++) await h.settle()
     const left = await seen()
@@ -2438,7 +2493,7 @@ test('a target settled another way is looked up again, though no entry came afte
   newer(s)
   for (let i = 0; i < 14; i++) await h.settle()
   const seen = redrawn(h)
-  edit(s, (_, all) => all.push(e('build-marlotte', 'acceptance', { assignment: r.target, accepted_by: 'owner', judgment: 'Elsewhere.' }, { seq: 940 })))
+  edit(s, (_, all) => all.push(e('build-marlotte', 'acceptance', { assignment: r.target, accepted_by: 'first-mate', judgment: 'Elsewhere.' }, { seq: 940 })))
   for (let i = 0; i < 14; i++) await h.settle()
   const left = await seen()
   assert.ok(left.steps.find(x => x.assignment?.entry === r.target).assignment.accepted)

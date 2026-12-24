@@ -3,7 +3,6 @@ export function example(empty = false): Ship {
   const ship: Ship = {
     accounts: empty ? [] : ['Studio · North', 'Studio · Harbor'],
     name: 'Marlotte',
-    profile: 'Personal',
     standard: 'Preserve private drafts · v3',
     crew: empty
       ? []

@@ -27,6 +27,7 @@ const { instructions } = require('./goal.cjs')
 const { said, heard } = require('./own-engine.cjs')
 const { transcript } = require('./own-transcript.cjs')
 const { TOOL } = require('./quiz.cjs')
+const kept = require('./work.cjs')
 
 const NAME = /^[a-z][a-z0-9-]{0,63}$/
 // Who can be written to before anyone has added them to the Ship.
@@ -84,6 +85,19 @@ function terminalEnv(base) {
 const PAID = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_PROFILE', 'ANTHROPIC_FEDERATION_RULE_ID', 'ANTHROPIC_ORGANIZATION_ID',
   'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD', 'CLAUDE_CODE_USE_GATEWAY']
 const HANDED = ['CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR', 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR']
+// Where a session sends what is said, by which proxy, with which headers, and whose certificate it takes for
+// the server's. The login goes along, so these are the owner's own, from their settings and then their shell
+// as in a terminal, and never a project's. These are the ones that Claude Code 2.1.351 follows from a project.
+const PROXIES = ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY'].flatMap(name => [name, name.toLowerCase()])
+const WAY = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS', ...PROXIES, 'NODE_EXTRA_CA_CERTS', 'NODE_TLS_REJECT_UNAUTHORIZED']
+function way(env, home) {
+  let own
+  try { own = JSON.parse(fs.readFileSync(join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'settings.json'), 'utf8').replace(/^\uFEFF/, '')).env } catch { /* none, or Claude Code can't read it either */ }
+  const his = Object.fromEntries(WAY.map(name => [name, own?.[name] ?? env[name] ?? '']))
+  // A command that Claude Code runs can take an empty https_proxy to mean none, whatever HTTPS_PROXY says.
+  for (const name of PROXIES) his[name] ||= his[name.toUpperCase()] || his[name.toLowerCase()]
+  return his
+}
 // The first thing Claude Code said, without its own lead-in or what to press in its own window. A bare
 // error code says nothing to the owner.
 const brief = words => {
@@ -144,10 +158,16 @@ function open(cfg, o) {
   const shared = join(cfg.dir, 'own-project.json')
   // First mate's quiz (quiz.cjs), once the journal has joined.
   let quiz
+  // What the owner decided elsewhere in the Voyage (rulings.cjs), joined with it.
+  let rulings
+  // What each session is started with, while it runs. The owner's headers can hold a secret, and what is on
+  // a command line can be read by any program. One that is here now was left by an app that was killed.
+  const given = join(cfg.dir, 'own-settings')
+  fs.rmSync(given, { recursive: true, force: true })
   let env, closed = false, revision = 0, painting, project
   try { ({ project } = records.readJson(shared)) } catch { /* none yet */ }
 
-  function changed() { painting ??= setTimeout(() => { painting = undefined; if (!closed) { o.changed(); quiz?.look() } }, 50) }
+  function changed() { painting ??= setTimeout(() => { painting = undefined; if (!closed) { o.changed(); quiz?.look(); rulings?.look() } }, 50) }
   const touch = (r, i) => { i.rev = r.rev = ++revision; changed(); return i }
 
   // ---- What was said and done ----
@@ -161,8 +181,8 @@ function open(cfg, o) {
   const event = (r, event, more) => push(r, { ...more, kind: 'event', event })
   function save(r) {
     try {
-      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, open, unanswered, ran, when, changing } = r
-      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, effort: asked.effort, held, readying, renewed, owed, late, open, unanswered, ran, when, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
+      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, open, unanswered, ran, when, began, gone, changing } = r
+      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, effort: asked.effort, held, readying, renewed, owed, late, open, unanswered, ran, when, began, gone, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
       r.unsaved = false
     } catch {
       if (!r.unsaved) { r.unsaved = true; event(r, 'unsaved') }
@@ -175,11 +195,12 @@ function open(cfg, o) {
     roles.set(name, r)
     let kept
     try { kept = records.readJson(file(name)) } catch { /* nothing to go back to */ }
+    r.blank = !kept && !known.has(name)
     if (kept?.version === 1) {
       const str = v => typeof v === 'string' ? v : undefined, { held, renewed } = kept
       Object.assign(r, { project: str(kept.project), folder: str(kept.folder), tree: /^[a-z0-9-]+$/.test(kept.tree) ? kept.tree : undefined, direct: kept.direct === true, session: str(kept.session), asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model), effort: /^[a-z]{1,20}$/.test(kept.effort) ? kept.effort : undefined },
         held: /^cl_\w+$/.test(held?.claim) && /^rq_\w+$/.test(held.request) ? { claim: held.claim, request: held.request } : undefined,
-        readying: kept.readying === true,
+        readying: kept.readying === true, began: Number.isNaN(Date.parse(kept.began)) ? undefined : kept.began, gone: Number.isNaN(Date.parse(kept.gone)) ? undefined : kept.gone,
         owed: (Array.isArray(kept.owed) ? kept.owed : []).filter(o => o?.who === 'role' && UUID.test(o.id) && typeof o.text === 'string' && !Number.isNaN(Date.parse(o.at))),
         open: (Array.isArray(kept.open) ? kept.open : []).filter(id => UUID.test(id)),
         unanswered: Object.fromEntries(Object.entries(kept.unanswered ?? {}).filter(([id, how]) => UUID.test(id) && ['no', 'asked'].includes(how))),
@@ -207,10 +228,14 @@ function open(cfg, o) {
     boxes = Object.fromEntries(Object.entries(boxes).map(([name, b]) => [name, b.sent ? { ...b, sent: b.sent.map(p => p.later === true ? { ...p, later: 'held' } : p) } : b]))
     store.keep(boxes)
   }
+  // The crew members with nothing kept in it when the app opened.
+  const known = new Set(Object.keys(boxes))
   const named = all => new Set(Object.values(all).flatMap(b => [b, ...(b.sent ?? [])]).flatMap(x => x.pictures ?? []).map(p => p.file))
   if (!store.spoiled) shots.sweep(named(boxes))
   const box = r => boxes[r.name] ?? { text: '' }
   const sent = r => box(r).sent ?? []
+  // All the record holds that isn't in the message box itself.
+  const beyond = r => { const { text, pictures, about, ...rest } = box(r); return rest }
   // Presses the Engine isn't known to have.
   const owing = r => sent(r).filter(p => !p.kept)
   // True once it is on disk. What has happened since a press is true whether or not it could be written: the
@@ -500,15 +525,20 @@ function open(cfg, o) {
     // One copy until a session of its own is asked for: opened and never used, or lost by Claude Code, it
     // is the same copy next time.
     if (tree && !r.tree) { r.tree = `${r.name}-${randomUUID().slice(0, 8)}`; save(r) }
+    const settings = join(given, randomUUID() + '.json'), forget = () => fs.rmSync(settings, { force: true })
+    try {
+      fs.mkdirSync(given, { recursive: true, mode: 0o700 })
+      records.writeJson(settings, { apiKeyHelper: '', env: { ...Object.fromEntries(PAID.map(name => [name, ''])), ...way(env, home), ...noConsole }, permissions: { deny: ['Read', 'Edit'].flatMap(tool => [cfg.key, given].map(dir => `${tool}(/${dir}/**)`)) } })
+    } catch { return failed('didnt-start', { said: 'Marlotte couldn’t write its settings on this Mac.' }) }
     const seat = await o.roles.take(r.name, { win, held: r.held, keep: held => { r.held = held; save(r) }, readying: r.readying, mark: on => { r.readying = on || undefined; save(r) } })
-    if (seat.refused) return failed(seat.refused)
+    if (seat.refused) { forget(); return failed(seat.refused) }
     // A reply offered under the claim before this one may have said so meanwhile.
     r.lost = r.toolless = false
     r.trouble = undefined
     const tools = r.tools = o.tools?.(seat.claim)
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages',
       '--permission-prompt-tool', 'stdio', '--append-system-prompt', instructions(r.name, r.title),
-      '--settings', JSON.stringify({ apiKeyHelper: '', env: { ...Object.fromEntries(PAID.map(name => [name, ''])), ...noConsole }, permissions: { deny: ['Read', 'Edit'].map(tool => `${tool}(/${cfg.key}/**)`) } }),
+      '--settings', settings,
       ...(r.session ? ['--resume', r.session] : tree ? ['--worktree', r.tree] : []),
       // Beside the owner's own servers, never instead of them.
       ...(tools ? ['--mcp-config', JSON.stringify({ mcpServers: tools.mcpServers })] : []),
@@ -525,6 +555,7 @@ function open(cfg, o) {
     const end = Promise.withResolvers()
     r.ended = end.promise
     const over = async () => {
+      forget()
       await seat.end().catch(error => console.error('Crew role not settled:', error.message))
       end.resolve(ended(r, child, said))
     }
@@ -894,7 +925,7 @@ function open(cfg, o) {
     if (!r.project) return { refused: 'project' }
     const press = { id: randomUUID(), at: now().toISOString(), ...words, ...(repeats ? { repeats } : {}), ...(later === true && working(r) ? { later: true } : {}) }
     const all = [...carried(r).filter(a => !keys.includes(a.key)), ...keys.map(key => ({ key, press: press.id }))]
-    if (!put(r, { ...(apart ? box(r) : { text: '' }), sent: [...sent(r), press], ...(all.length ? { carried: all } : {}) })) return { refused: 'unsaved' }
+    if (!put(r, { ...(apart ? box(r) : { text: '', ...beyond(r) }), sent: [...sent(r), press], ...(all.length ? { carried: all } : {}) })) return { refused: 'unsaved' }
     // One that couldn't be kept is still here to send until the app closes.
     const images = pictures.map(p => p.src ?? shots.read(p.file)), here = images.filter(Boolean)
     push(r, { ...line(press), ...(press.later ? {} : { sending: true }), ...(here.length ? { images: here } : {}), ...(here.length < images.length ? { missing: pictures.filter((_, n) => !images[n]).map(p => p.name) } : {}) })
@@ -919,6 +950,7 @@ function open(cfg, o) {
     if (!press || !i || r.going.has(id)) return { refused: 'state' }
     if (press.later) return release(r, press, win)
     delete i.stuck
+    delete i.why
     i.sending = true
     touch(r, i)
     void deliver(r, press, win)
@@ -953,7 +985,7 @@ function open(cfg, o) {
     const i = r.thread.find(i => i.id === press.id), left = owing(r).find(p => p.id === press.id)
     if (!why || closed || !i || !left) return
     delete i.sending
-    touch(r, Object.assign(i, stuck(left)))
+    touch(r, Object.assign(i, stuck(left), { why }))
     hold(r)
   }
   // Undefined once it has gone, or why it hasn't.
@@ -1170,7 +1202,11 @@ function open(cfg, o) {
         if (r.starting) return { ok: await r.starting }
         return r.project && r.held && !r.child && !r.trouble && read === true ? { ok: await start(r) } : { ok: !!r.child }
       }
-      case 'retry': r.trouble = undefined; env = undefined; return await start(r, by) ? { ok: true } : { refused: 'start' }
+      case 'retry': r.trouble = undefined; env = undefined
+        if (!await start(r, by)) return { refused: 'start' }
+        // What was sent and couldn't go because it hadn't started goes now, in the order it was sent.
+        for (const i of r.thread.filter(i => i.stuck === 'not-sent' && i.why === 'start')) again(r, { id: i.id }, by)
+        return { ok: true }
       case 'send': return send(r, { text: request.text, pictures: request.pictures, about: request.about, later: request.later, apart: request.apart === true }, by)
       case 'again': return again(r, request, by)
       case 'repeat': return repeat(r, request, by)
@@ -1201,13 +1237,43 @@ function open(cfg, o) {
       await Promise.race([r.line, wait(3000)])
     }))
   }
-  function joinQuiz(given) {
+  // The Voyage and step a crew member was working on when it asked, from its turn so far. A step is one it said it
+  // started and hasn't said it finished. With none, the Voyage is the only one its turn was about: what it was asked
+  // about, or changed. Two of them, or one it only read, leave it unsaid.
+  function workingOn(r, asked) {
+    const started = new Map(), acted = new Set(), named = new Set()
+    const turn = r.thread.slice(0, Math.max(0, r.thread.indexOf(asked)))
+    for (const { kind, name, input, about, running, error } of turn.slice(Math.max(0, turn.findLastIndex(i => i.kind === 'you')))) {
+      if (kind === 'you' && about?.kind === 'Voyage') { acted.add(about.id); named.add(about.id) }
+      const tool = kind === 'tool' && !running && !error && /^mcp__marlotte__(.+)$/.exec(name)?.[1]
+      if (!tool || typeof input?.voyage !== 'string') continue
+      const { voyage, step, state } = input, key = JSON.stringify([voyage, step])
+      named.add(voyage)
+      if (tool !== 'voyage_read') acted.add(voyage)
+      if (tool === 'voyage_step' && state === 'running') started.set(key, { voyage, step })
+      else if (['voyage_step', 'voyage_report'].includes(tool)) started.delete(key)
+    }
+    if (started.size) return started.size === 1 ? [...started.values()][0] : {}
+    return acted.size === 1 && named.size === 1 ? { voyage: [...acted][0] } : {}
+  }
+  // What a crew member has asked the owner and hasn't been answered.
+  const asking = () => [...roles.values()].flatMap(r => [...r.waiting.values()].map(i =>
+    ({ role: r.name, kind: i.name === 'AskUserQuestion' ? 'question' : 'permission', ...workingOn(r, i) })))
+  function joinQuiz(given, decided) {
     quiz = given
+    rulings = decided
     const mate = role('first-mate')
+    // When this record began. Lost, or written by a build without it, it begins again.
+    if (!box(mate).since) put(mate, { ...box(mate), since: now().toISOString() })
+    // When the first one did, kept apart from it, so what a lost record may have sent can still be shown.
+    if (!mate.began) { mate.began = box(mate).since; save(mate) }
     // The window the owner pressed in, the only place starting it can ask them anything.
     const pressed = sender => sender && require('electron').BrowserWindow.fromWebContents(sender)
-    quiz?.connect({
+    const conversation = {
       thread: () => mate.thread,
+      asking,
+      // Why nothing reaches it now, when that is known.
+      trouble: () => mate.trouble?.why ?? (mate.project ? undefined : 'declined'),
       // The keys of what one message in it carries.
       carries: i => [...(i.keys ?? []), ...carried(mate).filter(a => a.message === i.id || a.press === i.id).map(a => a.key)],
       // It can be asked for a quiz whenever it can be written to, as writing starts it. Only a session that
@@ -1217,18 +1283,33 @@ function open(cfg, o) {
       waiting: () => mate.state === 'waiting',
       working: () => mate.state === 'working',
       delivered: () => delivered(mate),
+      since: () => box(mate).since,
+      began: () => mate.began,
+      // Neither of this Mac's records of it was there when the app opened. `forgot` keeps that until the owner has seen it.
+      blank: () => mate.blank,
+      forgot: gone => { mate.gone = gone ? box(mate).since : undefined; mate.blank = false; save(mate); changed(); return !mate.unsaved },
+      // When what was kept before went missing. Known only by what the Engine has from the owner before then.
+      gone: () => mate.gone && mate.whole && mate.thread.some(i => i.kind === 'you' && Date.parse(i.at) < Date.parse(mate.gone)) ? mate.gone : undefined,
       // Apart from the message box, whose words are the owner's own.
-      write: async (text, about, keys, sender) => { await settling?.catch(() => {}); const out = await send(mate, { text, about, keys, apart: true }, pressed(sender)); return out.ok === true },
+      // What it is about can have a longer name than a message carries.
+      write: async (text, about, keys, sender) => { await settling?.catch(() => {}); const out = await send(mate, { text, about: about && { ...about, name: about.name.slice(0, 500).toWellFormed() }, keys, apart: true }, pressed(sender)); return out.ok === true },
       // The press that carries this answer, once more under its own key.
       again: (key, sender) => { const a = carried(mate).find(a => a.key === key); return !!a && !moving.has(mate) && again(mate, { id: a.press }, pressed(sender)).ok === true },
       // The press that carries this answer never went, and something else goes in its place.
       withdraw: key => { const a = carried(mate).find(a => a.key === key); return !!a && drop(mate, { id: a.press }, true).ok === true },
+      // The owner took this back before it went. One in no press yet is kept under a press that was never made.
+      leave: key => {
+        const a = carried(mate).find(a => a.key === key)
+        return a ? drop(mate, { id: a.press }).ok === true : put(mate, { ...box(mate), carried: [...carried(mate), { key, press: randomUUID(), dropped: true }] })
+      },
       // This Mac's record couldn't be read, so what was waiting to go is lost.
       lost: () => unread,
       // One that couldn't be read yet, tried again.
       load: () => { if (!mate.whole && !mate.loading) mate.loading = gather(mate).finally(() => { mate.loading = undefined }) },
       changed: () => { for (const i of mate.thread) if (quiz.card(i) || quiz.given(i)) touch(mate, i) },
-    })
+    }
+    quiz?.connect(conversation)
+    rulings?.connect(conversation)
   }
   // The message box as it was left, and as it is now. True once it is on disk.
   const typed = {
@@ -1240,12 +1321,15 @@ function open(cfg, o) {
     },
     keep(name, { text, about, pieces, pictures = [] }) {
       need(NAME.test(name))
-      const r = role(name), { sent: was, carried: had } = box(r)
-      return put(r, { ...written(text, pictures, about, pieces), ...(was ? { sent: was } : {}), ...(had ? { carried: had } : {}) })
+      const r = role(name)
+      return put(r, { ...beyond(r), ...written(text, pictures, about, pieces) })
     },
     picture: src => shots.keep(src),
   }
-  return { join: joinQuiz, typed, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
+  // Keeps what a role has changed in its copy, for the result it is about to report (work.cjs).
+  const work = async name => { const r = role(name); return { work: await kept.keep(r.folder, r.project) } }
+  const projects = () => [...new Set([...roles.values()].map(r => r.project).filter(Boolean))]
+  return { join: joinQuiz, work, projects, typed, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
     busy: () => [...roles.values()].filter(working).map(r => ({ name: r.name })), names: () => [...new Set([...Object.keys(TITLES), ...roles.keys()])] }
 }
 

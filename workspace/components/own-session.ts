@@ -321,6 +321,9 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       if (chores.has(i.name) && !waiting && !i.error && !cutOff(i)) return ''
       if (i.name === 'TodoWrite') return li('todos', todos(i))
       if (i.name === 'AskUserQuestion') return li('ask', `<section aria-label="Question">${question(i)}</section>`)
+      // What was reported, and the way to it. The rest of the call is Marlotte's own.
+      if (i.name === 'mcp__marlotte__voyage_report' && !i.running && !waiting && !i.error)
+        return li('result', `<section data-quiz-line data-result-card><div><p class="journey-note">Result</p><p>${e(str(i.input.result))}</p></div><button type="button" class="primary" data-in-app="marlotte:result/${e(str(i.input.voyage))}/${e(str(i.input.step))}">See the result</button></section>`)
       const line = toolLine(i, page, named(i) ?? i.card?.title), failed = broke(i), delta = changes[i.name] && !i.error && !refused(i) ? changed(i) : ''
       const summary = `${icon(failed ? 'refused' : line.icon)}<span>${lineHTML(line)}</span>`
         + (delta ? `<small>+${sum(delta, '+')} −${sum(delta, '-')}</small>` : '')
