@@ -112,7 +112,7 @@ test('a crew member marks its own step: given to it, for its role, or begun by i
 })
 
 test('and never another one’s, whether it marks or reports it', async t => {
-  const other = /is with reviewer, who (marks|reports)/
+  const other = /is with reviewer, (who marks|who reports|so it can’t go on the Voyage)/
   refused(await calls(t, 'engineer', [step('a', { role: 'reviewer' })], 'voyage_step', { step: 'a', state: 'done' }), other)
   refused(await calls(t, 'engineer', [step('a')], 'voyage_step', { step: 'a', state: 'done' }, { given: { a: 'reviewer' } }), other)
   refused(await calls(t, 'engineer', [step('a', { role: undefined })], 'voyage_step', { step: 'a', state: 'done' }, { by: 'reviewer' }), other)

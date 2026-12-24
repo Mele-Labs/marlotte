@@ -351,7 +351,7 @@ const tools = [
         // Only First mate gives out work, so what anyone else did of their own accord is First mate's to take in.
         if (error.reason !== 'prohibited') throw error
         const { told } = await app({ op: 'untold', role: v.me, voyage, step, result }).catch(() => ({}))
-        throw new Said(`${other ? `“${now.title}” is with ${other}, who reports it` : `Nobody gave you “${now.title}”`}, so it can’t go on the Voyage as its result. ${told ? 'First mate has been told what you did, and decides whether it becomes part of the plan.' : 'First mate couldn’t be told.'} Tell the owner in your reply what you did and where it is${told ? '' : ', and that First mate doesn’t know yet'}.`)
+        throw new Said(`Nobody gave you “${now.title}”${other ? `, which is with ${other}` : ''}, so it can’t go on the Voyage as its result. ${told ? 'First mate has been told what you did, and decides whether it becomes part of the plan.' : 'First mate couldn’t be told.'} Tell the owner in your reply what you did and where it is${told ? '' : ', and that First mate doesn’t know yet'}.`)
       }
       // Where the app can't keep the files, the result is recorded without them and its screen says so.
       const { work, missing } = await app({ op: 'work', role: v.me, commits }, 60_000).catch(() => ({}))
