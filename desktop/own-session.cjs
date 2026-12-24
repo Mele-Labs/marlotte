@@ -1,12 +1,19 @@
 'use strict'
-// The owner's own Claude Code sessions, one for each crew member they talk to. Each is what they get
-// from `claude` in a terminal: their program, login, settings, instructions, skills, plugins, servers,
-// hooks and permission rules, in the Ship's folder. Marlotte takes nothing away and adds no question
-// of its own (docs/DECISIONS.md, "First mate can do everything a Claude Code session can").
+// The conversations the owner has with their crew, one for each crew member. Each runs on an agent of theirs: Claude
+// Code, Codex or a third (docs/DECISIONS.md, "Marlotte is multi provider and multi harness"). What belongs to one of
+// them goes in its folder in agents/, and this file goes by agents/index.cjs and agents/shape.cjs alone. Build nothing
+// here for one agent.
+//
+// It isn't there yet. Only Claude Code can be used, and only how it is started has moved. What is still here of how it
+// speaks moves next (docs/design/any-agent/claude-moves.md).
+//
+// A session is what the owner gets from the agent's own program in a terminal, in the Ship's folder: their login,
+// settings, instructions, skills, servers and permission rules. Marlotte takes away only what the agent's folder names
+// (docs/DECISIONS.md, "First mate can do everything a Claude Code session can").
 //
 // It holds its crew role in the Engine under a binding of its own (own-role.cjs), so what it says and
-// does there is recorded as that role's. That adds an identity and takes nothing away. The one rule
-// passed to Claude Code keeps its file tools out of the Engine's folder: the owner's key and each role's are
+// does there is recorded as that role's. That adds an identity and takes nothing away. The agent's
+// file tools are kept out of the Engine's folder: the owner's key and each role's are
 // there, which is how the Engine tells the owner from crew (A-011).
 //
 // A hosted crew child is a different thing with a different launch: crew-supervisor.cjs.
