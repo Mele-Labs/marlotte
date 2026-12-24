@@ -9,7 +9,8 @@ module.exports = page => {
   const { click } = Locator, { press } = Keyboard
   Locator.click = async function (options) {
     if (!options?.force && await this.evaluate((b, s) => !!b.closest(s), ANSWERS)) {
-      await this.scrollIntoViewIfNeeded()
+      // It may be drawn again in the middle of it.
+      await this.scrollIntoViewIfNeeded().catch(() => this.scrollIntoViewIfNeeded())
       await this.page().waitForTimeout(MOMENT)
     }
     return click.call(this, options)

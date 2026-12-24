@@ -161,7 +161,7 @@ export type Fit = { room: number; tight: boolean; wide: boolean }
 export function fitOf(n: number, width: number, em: number): Fit {
   const wide = width >= em * 37
   // Room for how it stands and since when, whole. Where there is little, without the picture.
-  const one = em * (wide ? 12 : 9.4)
+  const one = em * (wide ? 12 : 10.4)
   if (n <= 5 && n * one <= width) return { room: n, tight: false, wide }
   // Beside those that fit it says how many more there are, in fewer words where there is little room.
   const room = Math.min(5, Math.floor((width - 28 - em * (wide ? 6 : 4)) / one)), tight = room < Math.min(n, 2)

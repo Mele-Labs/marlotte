@@ -5,17 +5,19 @@
 const { part, quoted } = require('./marks.cjs')
 const { shortened } = require('./recall.cjs')
 const { runIds } = require('./own-runs.cjs')
+const { UUID } = require('./own-messages.cjs')
 
 const ROOM = 30 * 1024, SOON = 3000
 // Not with this session of First mate's: never read, nobody can tell, read by one before it, or gone with a message that
 // Claude Code began on and then lost.
 const waits = (book, id) => ['waits', 'unsure', 'before'].includes(book.where(id)) || !!book.get(book.owner(book.last(id)[0]))?.lost
 
-// The open ones the Engine has, as they were said.
+// The open ones the Engine has, as they were said. A report from a terminal can have any id, and the book holds only its own
+// kind: one more there, and it couldn't be read at the next start.
 function openOf({ reports = [] } = {}) {
   return reports.flatMap(r => {
     const [first, ...on] = r.attached ?? [], at = kind => on.find(x => x.kind === kind), page = at('page'), blocks = on.filter(x => x.kind === 'paragraph')
-    return first?.kind === 'note' && page && blocks.length && !r.resolved && !r.expired && !r.answers?.length
+    return first?.kind === 'note' && typeof first.id === 'string' && UUID.test(first.id) && page && blocks.length && !r.resolved && !r.expired && !r.answers?.length
       ? [{ id: first.id, number: r.report, page: { id: page.id.replace(/^page:/, ''), name: page.title ?? '' }, blocks: blocks.map(x => x.id), quote: at('quote')?.id ?? '', words: r.note ?? '' }] : []
   }).sort((a, b) => a.number - b.number)
 }
@@ -63,7 +65,6 @@ function commentsOf(list) {
     if (r.anew) {
       const said = r.thread.flatMap(i => i.kind === 'run' ? runIds(i) : [i.id])
       r.book.before(r.book.along().filter(id => !said.includes(id)))
-      r.anew = false
     }
     return r.book
   }

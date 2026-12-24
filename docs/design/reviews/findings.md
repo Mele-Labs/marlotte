@@ -700,3 +700,6 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-ship-card-app-9 | Minor | At 390 with a failure standing, the card changes height as actions pass | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
 | UXR-20261224-ship-card-app-10 | Minor | The helper row is laid out twice when the conversation opens | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
 | UXR-20261224-ship-card-app-11 | Suggestion | Bad line breaks at 390 | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-12 | Minor | After five minutes quiet, the card and the line over the message box both say it | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-13 | Minor | A command waiting for permission reads as if it had begun | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-14 | Suggestion | The count stands apart from the two lines above it | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |

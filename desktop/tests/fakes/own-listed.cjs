@@ -203,7 +203,7 @@ test('a message that never got through is listed: the Engine away, its answer lo
 })
 }
 
-function lostOnes({ session, home, program, real, wait, waits, bookOf, saved, became }) {
+function lostOnes({ cut, session, home, program, real, wait, waits, bookOf, saved, became }) {
 test('a message Claude Code began on and never saved stays listed, whatever it answers later', { timeout: 60_000, skip: real && 'counts the stand-in’s work' }, async () => {
   const MAYBE = ['unsent', 'First mate may not have your message', ''], lost = 'crash unsaved: ship the May tables'
   for (const how of ['open', 'reopened', 'killed']) {
@@ -246,22 +246,30 @@ test('a message Claude Code began on and never saved stays listed, whatever it a
   assert.deepEqual(listed(twice), [])
 })
 
-test('killed at any of the first writes of a message, it is listed as long as the conversation offers to send it again', { timeout: 120_000, skip: real && 'counts the stand-in’s work' }, async () => {
-  for (let n = 1; n <= 6; n++) {
-    let me = await session('listed-killed-' + n)
+for (const power of [false, true]) test(`killed at any write of a message${power ? ', with the end of Claude Code’s own record lost' : ''}, it is there to send again or has its answer, and it is listed as long as the conversation offers to send it again`, { timeout: 120_000, skip: real && 'counts the stand-in’s work' }, async () => {
+  let n = 1, lost = 0
+  for (; n <= 40; n++) {
+    const name = `listed-killed-${power ? 'power-' : ''}${n}`
+    let me = await session(name)
     await me.act('project'); await me.say('Hello'); await me.idle()
     me.died = undefined; me.dies(n)
     await me.s.act({ role: 'first-mate', action: 'send', text: 'Do it' })
-    for (let t = 0; t < 200 && !me.died; t++) await wait(10)
-    assert.ok(me.died, 'write ' + n)
+    for (let t = 0; t < 500 && !me.died && !/You said \*\*Do it\*\*/.test(me.last()); t++) await wait(10)
+    if (!me.died) { await me.idle().catch(() => {}); await me.settled() }
     await me.close()
-    me = await session('listed-killed-' + n); await me.read(); await wait(100)
+    // It was all done before this many.
+    if (!me.died) break
+    if (power && cut(me, 'Do it')) lost++
+    me = await session(name); await me.read(); await wait(100)
     const mine = me.order().find(i => i.text === 'Do it'), offers = !!mine && !!(mine.stuck || mine.unsent || mine.unsure || mine.unanswered === 'no')
     assert.equal(listed(me).length, offers ? 1 : 0, `write ${n}, ${me.died}: ${waits(me)}`)
-    // By the sixth Claude Code may have saved its answer, and then nothing waits.
-    if (n < 6) assert.ok(offers, `write ${n}: ${waits(me)}`)
+    // At no write is it neither. Writes are joined, so by a later one Claude Code may have answered.
+    // The Engine's times are whole seconds, so without Claude Code's record an answer can stand above one just before it.
+    if (!offers) assert.ok(me.order().some(i => i.kind === 'role' && /You said \*\*Do it\*\*/.test(i.text)), `write ${n}: ${waits(me)}`)
+    if (n < 4) assert.ok(offers, `write ${n}: ${waits(me)}`)
     await me.close()
   }
+  assert.ok(n > 5 && n <= 40 && (!power || lost), `every write of it was tried: ${n - 1}, ${lost} with an answer lost`)
 })
 }
 

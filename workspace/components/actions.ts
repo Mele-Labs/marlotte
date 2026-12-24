@@ -97,7 +97,7 @@ export function commandHTML(command: string): string {
 const code = (s: string) => `<code>${e(s)}</code>`
 function commanded(i: OwnTool, command: string, about: string | undefined, s: State): string {
   // One left running hasn't finished: it was only started.
-  const left = s !== 'fail' && !!i.begun && !i.came, before = s === 'unknown' ? 'May have run: ' : s === 'refused' ? 'Wanted to: ' : left ? 'Started: ' : ''
+  const left = s !== 'fail' && !!i.begun && !i.came, before = s === 'unknown' ? 'May have run: ' : s === 'refused' ? 'Wanted to: ' : s === 'wait' ? 'Wants to: ' : left ? 'Started: ' : ''
   if (about) return before + e(about)
   const plain = plainly(command), whole = script(command), on = s === 'run' || s === 'wait' || s === 'cut'
   if (plain && !before) return e([plain[on || s === 'fail' && !plain[2] ? 0 : 1], plain[2]].filter(Boolean).join(' '))
@@ -113,7 +113,7 @@ function known(i: OwnTool, s: State): State {
 }
 // The words for it, as markup. Marlotte's own tools and any that has no kind keep the line they have by themselves.
 export function saysHTML(i: OwnTool, page: Where, stands: State = stateOf(i)): string {
-  const a = actionOf(i), s = known(i, stands), tell = (say: Said, subject: string) => `${say[s === 'run' || s === 'wait' || s === 'cut' ? 0 : s === 'refused' ? 2 : s === 'unknown' ? 3 : s === 'fail' ? say[4] ? 4 : 1 : 1]} ${subject}`
+  const a = actionOf(i), s = known(i, stands), tell = (say: Said, subject: string) => `${s === 'wait' ? say[2].replace('Wanted', 'Wants') : say[s === 'run' || s === 'cut' ? 0 : s === 'refused' ? 2 : s === 'unknown' ? 3 : s === 'fail' ? say[4] ? 4 : 1 : 1]} ${subject}`
   const of = (paths: string[]) => paths.length > 1 ? `${paths.length} files` : paths[0] ? code(near(paths[0], page)) : 'a file'
   switch (a.kind) {
     case 'read': return tell(SAY.read, of(a.paths))

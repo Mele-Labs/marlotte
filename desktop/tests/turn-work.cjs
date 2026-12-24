@@ -162,6 +162,7 @@ test('nothing a hook let through, or that half worked, is said to have been done
   const line = more => text(rowHTML(ran('git push', more), 'x', drawn()))
   assert.match(line({ ask: { state: 'hooked' }, did: 'unsure' }), /^May have run: git push A hook allowed it/)
   assert.match(line({ ...bad, did: 'unsure' }), /^May have run: git push Didn’t work/)
+  assert.match(line({ ask: { state: 'waiting' }, output: undefined, running: true }), /^Wants to: git push Waiting on you/)
   assert.match(line({ ...bad, did: 'no' }), /^Wanted to: git push Didn’t go ahead/)
 })
 
@@ -171,7 +172,7 @@ test('its helpers stand on one row, whoever needs the owner first', () => {
   assert.deepEqual(crew.map(h => plain(h.does)), ['Job 5', 'Job 4', 'Job 1', 'Job 2', 'Job 3'])
   assert.match(text(crewHTML(crew, { room: 1, tight: false, wide: true }, l.now)), /^Job 5 Waiting on you, 1 s 4 more, 1 failed$/)
   assert.match(text(crewHTML(crew, { room: 5, tight: true, wide: false }, l.now)), /Job 5 Waiting on you$/)
-  assert.deepEqual([fitOf(5, 900, 13), fitOf(5, 330, 13), fitOf(9, 180, 13)].map(f => [f.room, f.tight]), [[5, false], [2, false], [1, true]])
+  assert.deepEqual([fitOf(5, 900, 13), fitOf(5, 330, 12), fitOf(9, 180, 13)].map(f => [f.room, f.tight]), [[5, false], [2, false], [1, true]])
   assert.equal(crewOf(s, all, drawn(), { now: l.now + QUIET }).every(h => h.rank === 2), true)
 })
 

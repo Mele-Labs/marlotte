@@ -7,7 +7,7 @@
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { chosen, ended } = require('./ending.cjs')
 require('node:module').registerHooks({ resolve: (id, context, next) => next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
-const { open, showing, v, crewRole, pw, EXE } = require('./mission-press.cjs')
+const { open, showing, v, crewRole, pw, EXE, stays } = require('./mission-press.cjs')
 const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs'), { pages: pagesHost } = require('../../desktop/pages-main.cjs')
 const { reportsEngine } = require('../../desktop/tests/fakes/reports-engine.cjs'), { reports, history } = require('../../desktop/reports.cjs'), { reportStore } = require('../../desktop/report-store.cjs')
 const { deck } = require('../../desktop/deck.cjs'), below = require('../../desktop/tests/fixtures/deck.cjs'), { joinDraft } = require('../model/page-join.ts')
@@ -36,6 +36,74 @@ const parts = {
       if (name !== 'Home') await s.voyage()
       await s.held(name, sel, mark, () => change(s, more)); await s.close()
     }
+  },
+  // The one list has Home drawn again too, for as little as a line that says how long ago.
+  async 'the one list'({ visit }) {
+    const need = (n, at) => ({ id: 'n' + n, key: 'decision:build:ve_1' + n, title: 'Which chart comes ' + n + '?', kind: 'question', voyage: 'build', name: 'Harbor charts', stuck: [], at })
+    const listed = needs => ({ known: true, on: true, needs, gone: {}, voyages: [{ slug: 'build', name: 'Harbor charts' }], unchecked: [], settings: { stuck: true, review: false, badge: true, quiet: [] }, mac: 'unasked' })
+    const tell = (s, list) => s.page.evaluate(list => { window.__press.list = list; window.__heard['attention-changed'].forEach(f => f()) }, list)
+    for (const [name, mark, news] of [
+      ['a new row on Home', 'Which chart comes 9?', (s, at) => tell(s, listed([need(9, at), need(1, at), need(2, at)]))],
+      ['a minute gone by on Home', '1 minute ago', async (s, at) => { await s.page.evaluate(() => { const D = Date; window.Date = class extends D { constructor(...a) { super(...a.length ? a : [Date.now()]) } static now() { return D.now() + 61_000 } } }); await tell(s, listed([need(1, at), need(2, at)])) }],
+    ]) {
+      const at = Date.now(), s = await visit({ listed: listed([need(1, at), need(2, at)]) })
+      await s.held(name, '[id="home-open-n2"]', mark, () => news(s, at)); await s.close()
+    }
+  },
+  // What a press does comes after the click itself: the choice under a label, a section that opens. News waits for that too.
+  async 'a choice in the quiz'({ visit }) {
+    const ask = n => ({ entry: 've_q' + n, question: 'Which coast is charted ' + n + '?', choices: [{ choice: 'The north', recommended: true }, { choice: 'The south', recommended: false }] })
+    const quiz = (...ns) => ({ quiz: { id: 'quiz', questions: ns.map(ask), answers: ns.map(() => null) } })
+    for (const [how, more] of [['with one more question', quiz(1, 2, 3)], ['with its question reworded', { quiz: { ...quiz(1, 2).quiz, questions: [{ ...ask(1), why: 'One more line of why' }, ask(2)] } }]]) {
+      const s = await visit({ journal: journal(quiz(1, 2)) }), choice = s.page.locator('[data-quiz] input[type=radio] >> visible=true')
+      await s.voyage(); await s.page.locator('[data-voyage-views] [data-view=questions]').click(); await choice.first().check(); await s.page.waitForTimeout(700)
+      await s.held('a choice in the quiz, ' + how, '[data-quiz-name] >> nth=1', how.includes('one more') ? '1 of 3' : 'One more line of why', () => s.page.evaluate(more => { const p = window.__press; p.change({ ...p.journal, revision: 1, ...more }) }, more), { does: () => choice.nth(1).isChecked() })
+      await s.close()
+    }
+    // The news comes after the button is up, and before its click.
+    const s = await visit({ journal: journal(quiz(1, 2)) }), choice = s.page.locator('[data-quiz] input[type=radio] >> visible=true')
+    await s.voyage(); await s.page.locator('[data-voyage-views] [data-view=questions]').click(); await choice.first().check(); await s.page.waitForTimeout(700)
+    await s.page.evaluate(more => { window.__order = []; window.addEventListener('pointerup', () => { window.__order.push('news'); const p = window.__press; p.change({ ...p.journal, revision: 1, ...more }) }, { capture: true, once: true }); window.addEventListener('click', () => window.__order.push('click'), { capture: true, once: true }) }, quiz(1, 2, 3))
+    await s.page.locator('[data-quiz-name] >> nth=1').click(); await s.page.waitForTimeout(400)
+    const order = await s.page.evaluate(() => window.__order.join())
+    check('a choice in the quiz, with news between the release and the click: it is made', order === 'news,click' && await choice.nth(1).isChecked(), order)
+    check('a choice in the quiz, with news between the release and the click: and the news is there', (await s.page.locator('[data-quiz-count] >> visible=true').innerText()).includes('1 of 3'))
+    await s.close()
+  },
+  // Drawn again, a field is another element. The keyboard, the words and the caret are put back before anything else can run.
+  async 'the keyboard while they write'({ visit }) {
+    const ask = n => ({ entry: 've_q' + n, question: 'Which coast is charted ' + n + '?', choices: [{ choice: 'The north', recommended: true }, { choice: 'The south', recommended: false }] })
+    const quiz = (...ns) => ({ quiz: { id: 'quiz', questions: ns.map(ask), answers: ns.map(() => null) } }), said = [{ id: 'i1', at: by.at, rev: 1, kind: 'role', text: 'Ready.' }]
+    const tab = async s => { await s.voyage(); await s.page.locator('[data-voyage-views] [data-view=questions]').click(); await s.page.waitForTimeout(400) }
+    for (const [name, more, there, sel, mark, news] of [
+      ['an answer to a decision', {}, tab, 'textarea[id="answer-ve_11-text"]', 'Which chart comes 3?', { decisions: [asks(3), asks(1), asks(2)] }],
+      ['their own words in the quiz', { journal: journal(quiz(1, 2)) }, tab, '[data-quiz] textarea', '1 of 3', quiz(1, 2, 3)],
+      ['the message box', { own: said, crew: { state: 'ready', login: 'shared', roles: [{ ...crewRole('first-mate', 'First mate', 'idle', { running: true }), own: true }] } }, async s => { await s.page.evaluate(() => document.querySelector('[data-place=conversations], [data-link=conversations]').click()); const row = s.page.locator('[data-own-open=first-mate] >> visible=true'); if (await row.count()) await row.click(); await s.page.locator('[data-own-thread] >> visible=true').waitFor() }, '[data-own-box] textarea', 'And one more.', [...said, { id: 'i2', at: by.at, rev: 2, kind: 'role', text: 'And one more.' }]],
+    ]) for (const when of ['as they press in it', 'between the release and the click', 'straight after the click']) {
+      const s = await visit(more), { page } = s, field = page.locator(sel).locator('visible=true').first()
+      await there(s); await field.click(); await page.keyboard.type('Still writing'); await page.waitForTimeout(500)
+      await page.evaluate(news => { const p = window.__press; window.__news = () => Array.isArray(news) ? p.say(news) : p.change({ ...p.journal, revision: 1, ...news }) }, news)
+      const r = await field.boundingBox(); await page.mouse.move(r.x + 40, r.y + r.height / 2)
+      if (when.startsWith('between')) await page.evaluate(() => window.addEventListener('pointerup', () => window.__news(), { capture: true, once: true }))
+      await page.mouse.down(); const looks = await stays(page)
+      if (when.startsWith('as')) { await page.evaluate(() => window.__news()); await page.waitForTimeout(150) }
+      await page.mouse.up(); if (when.startsWith('straight')) await page.evaluate(() => window.__news())
+      const came = await page.waitForFunction(mark => document.body.innerText.includes(mark), mark, { timeout: 3000 }).then(() => true, () => false); await page.waitForTimeout(100)
+      const seen = await looks.end()
+      check(`${name}, with news ${when}: the keyboard, the words and the caret stay`, came && seen.ok && /\|Still writing\|/.test(seen.was), [came, seen]); await s.close()
+    }
+  },
+  async 'a button held for good'({ visit }) {
+    const s = await visit(), on = await s.page.locator('[data-home-brief] [data-kind=missions] button').first().boundingBox()
+    await s.page.mouse.move(on.x + 20, on.y + on.height / 2); await s.page.mouse.down()
+    const change = title => s.page.evaluate(voyages => { const p = window.__press; p.change({ ...p.journal, voyages }) }, [v('new', title, 'ship', { started: true }), v('build', 'Harbor charts', 'ship', { started: true })])
+    const there = (words, timeout) => s.page.waitForFunction(words => document.body.innerText.includes(words), words, { timeout }).then(() => true, () => false)
+    await change('A new Voyage')
+    check('a button held for good: news waits at first', !await there('A new Voyage', 1000))
+    check('a button held for good: then it is drawn', await there('A new Voyage', 11000))
+    await change('Another name')
+    check('a button held for good: and so is what comes after', await there('Another name', 2000))
+    await s.page.mouse.up(); await s.close()
   },
   async 'the crew'({ visit }) {
     const s = await visit({ crew: crew(crewRole('engineer', 'Engineer', 'idle')) })
@@ -67,6 +135,8 @@ const parts = {
     const row = s.page.locator('[data-own-open=first-mate] >> visible=true'); if (await row.count()) await row.click()
     await s.page.locator('[data-own-thread] >> visible=true').waitFor(); await s.page.waitForTimeout(400)
     await s.held('an open conversation', '[data-own-thread] summary', 'And one more', () => s.page.evaluate(said => window.__press.say(said), [...said, line(11), line(12, 'And one more.')]))
+    const sum = '[data-own-thread] details > summary', opened = () => s.page.locator(sum).locator('visible=true').first().evaluate(x => x.parentElement.open)
+    await s.held('a tool call in it that changes', sum, 'And two more', () => s.page.evaluate(said => window.__press.say(said), [...said.map(i => i.id === 'i9' ? { ...i, rev: 20, output: 'harbor.svg\ncoast.svg' } : i), line(11), line(12, 'And one more.'), line(13, 'And two more.')]), { does: opened })
     await s.close()
   },
   async 'a Page among blocks'({ visit }) {
@@ -126,18 +196,19 @@ const parts = {
     return { page, pages, page1, crew: told, store, entries,
       home: () => page.locator('nav [data-place=home]').click(),
       voyage: async () => { await page.locator('#home-continue, [data-home-voyage], nav [data-journey-row]').first().click(); await page.waitForSelector('[data-journal] [data-board] >> visible=true'); await page.waitForTimeout(500) },
-      // `mark` is in the news, so a pass never means that there was none. The press itself opens nothing here.
-      held: async (name, sel, mark, news, { wait = 400, soon } = {}) => {
+      // `mark` is in the news, so a pass never means that there was none. The press itself opens nothing here, but where
+      // `does` says whether it did what it is for.
+      held: async (name, sel, mark, news, { wait = 400, soon, does } = {}) => {
         const on = page.locator(sel).locator('visible=true').first(); await on.scrollIntoViewIfNeeded()
         const el = await on.elementHandle(), at = await el.boundingBox()
-        await el.evaluate(el => { window.__landed = false; window.addEventListener('click', e => { window.__landed = el.contains(e.target); e.stopImmediatePropagation(); e.preventDefault() }, { capture: true, once: true }) })
+        if (!does) await el.evaluate(el => { window.__landed = false; window.addEventListener('click', e => { window.__landed = el.contains(e.target); e.stopImmediatePropagation(); e.preventDefault() }, { capture: true, once: true }) })
         await page.mouse.move(at.x + Math.min(20, at.width / 2), at.y + at.height / 2)
         const before = await page.evaluate(() => document.body.innerText)
         if (soon) { await news(); await page.waitForTimeout(soon); await page.mouse.down() } else { await page.mouse.down(); await news() }
         await page.waitForTimeout(wait)
         const now = await el.boundingBox(), still = await page.evaluate(() => document.body.innerText)
         await page.mouse.up(); await page.waitForTimeout(60)
-        const landed = await page.evaluate(() => window.__landed)
+        const landed = does ? await does() : await page.evaluate(() => window.__landed)
         check(name + ': news waits for a press', !!now && Math.abs(now.y - at.y) < 8 && still === before, { at, now })
         check(name + ': the press lands', landed)
         check(name + ': and the news is there after it', await page.waitForFunction(mark => document.body.innerText.includes(mark), mark, { timeout: 3000 }).then(() => true, () => false))

@@ -277,3 +277,35 @@ A subagent, starting from the change, the accepted design and its own renders. I
 ## Resolution
 
 Open.
+
+## Retest
+
+2026-12-24, the same reviewer, on `6d709607` from a fresh stage, in headless Chromium. `00d8d315` came during the retest. Its difference was read, not rendered: it only moves two pieces of `folded-work.ts` into functions.
+
+**Verdict: Approved with nonblocking refinements.** Nothing blocks landing. This replaces the first verdict.
+
+| Finding | Result | Seen |
+|---|---|---|
+| 1 Return lands on Stop | Fixed | The focus goes to the question, ringed and named "First mate needs your answer", for First mate's and a helper's. A second Return sent nothing |
+| 2 Clock in a live log | Fixed in the markup | The ticking text is under `aria-live="off"`. "1 failed", "2 failed" and "Nothing new for five minutes" were each put in a status line once, and "Waiting on you" is in the one that was there. VoiceOver is still unverified |
+| 3 Helpers can't be told apart | Fixed | What it was asked leads, with the state and time under it. Five at most. Tasks that begin alike still look alike when cut, and pointing or focus shows the whole |
+| 4 Keyboard loses its place | Fixed | A message arriving leaves it on the second line. A failure put right, or a helper finishing, moves it to the count |
+| 5 Helper's question | Fixed | The top line has the command and "Waiting on you", with the waiting lantern, at 1440 and 390 in both themes |
+| 6 Clipped cells | Partly fixed | Whole at 390 and wider. At 360, beside "3 more, 3 quiet", "Nothing new, 6 min" still loses its time. Minor, open |
+| 7 No lantern | Fixed | Lit with only helpers at work, with and without motion |
+| 8 Small buttons | Partly fixed | Count and "1 failed" are 24.1 points tall and don't touch. "1 more" on the helper row is 20.7. Minor, open |
+| 9 Height at 390 | Fixed, within 2 points | 111 throughout, and 109 with a command in code type. 96 at 1440 always |
+| 10 Row laid out twice | Fixed | Five helpers from the first picture on |
+| 11 Line breaks | Fixed | "4:19 PM" and "1 unknown" stay whole |
+
+### New in the retest
+
+| ID | Severity | What | Correction |
+|---|---|---|---|
+| UXR-20261224-ship-card-app-12 | Minor | After five minutes the same thing is said twice on one screen: "Still running, 6 min. Nothing new since 4:19 PM" on the card, and "Nothing new for 6 minutes. It's still running." over the message box. It was there in the first round and I missed it (DC-A06, which should have failed for this state) | Leave it out over the box while the card says it, as the time already is |
+| UXR-20261224-ship-card-app-13 | Minor | A known command that waits for permission reads "Running the tests, Waiting on you", though it hasn't begun. Also there before | Say what is wanted, such as "Wants to run the tests" |
+| UXR-20261224-ship-card-app-14 | Suggestion | From the taller card: at 1440 the count stands 29 points under the second line, and the second line 21 under the heading, so the count looks set apart | Give the three lines one step, keeping the press areas |
+
+The rest of the taller card holds: the picture fills it, nothing runs past the edge from 320 to 1440, and the endings read as before.
+
+Not checked: VoiceOver, text scaling, the packaged app, a real session, and the spoken line while a Voyage's own card says the rest. The merge in progress in the worktree was not reviewed.

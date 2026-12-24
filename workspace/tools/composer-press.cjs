@@ -10,7 +10,7 @@ const { open, crew, pw, EXE } = require('./mission-press.cjs')
 const { buttons, low, waits } = require('./composer-measures.cjs')
 const shots = process.argv[2]
 if (shots) fs.mkdirSync(shots, { recursive: true })
-const { ended } = require('./ending.cjs')
+const pieces = require('./pieces.cjs')
 const results = []
 const check = (name, ok, seen) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle', thread: [{ kind: 'role', text: 'It’s right for nine of eleven harbors.', at: r.since }] } : r) }
@@ -47,7 +47,7 @@ const standIn = ({ models }) => {
   }
   p.tell('own')
 }
-;(async () => {
+;pieces(4, 808, process.env.COMPOSER_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   async function start({ width = 1440, theme = 'fieldnotes', place = 'conversation', own = talk, pages } = {}) {
     const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, crew: theirs, own, pages })
@@ -73,7 +73,7 @@ const standIn = ({ models }) => {
   try {
     for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) {
       // ---- The row and its menus ----
-      let s = await start({ width, theme })
+      if (!await takes(`${width} ${theme}`)) continue; let s = await start({ width, theme })
       check(`the row is icons with names, and the model's name, ${s.at}`, (await s.names('[data-own-bar] button')).join(' / ') === 'Add a picture, file, Page or Voyage / Model: Opus 2.1, thinking: High / Asks only if risky / Send' && (await s.box.locator('[data-own-bar]').innerText()).trim() === 'Opus 2.1', await s.names('[data-own-bar] button'))
       await s.shot('ready'); await s.sound()
       for (const [name, did] of await buttons(s, width)) check(`${name}, ${s.at}`, did.fine, did)
@@ -142,7 +142,7 @@ const standIn = ({ models }) => {
       await s.box.locator('[data-own-act=allow]').click(); await s.rest()
       check(`an answer that didn't go can be pressed again, ${s.at}`, await s.box.locator('[data-own-act=allow]').isEnabled() && /no longer waiting/.test(await s.box.innerText()))
       await s.page.evaluate(() => { window.__press.refuse = undefined })
-      await s.box.locator('[data-own-words]').fill('Only the two harbors'); await s.page.keyboard.press('Enter'); await s.rest()
+      await s.ripe(); await s.box.locator('[data-own-words]').fill('Only the two harbors'); await s.page.keyboard.press('Enter'); await s.rest()
       check(`words instead say no and what to do, ${s.at}`, (await s.last()).behavior === 'deny' && (await s.last()).message === 'Only the two harbors', await s.last())
       await s.add(plan); await s.state('waiting'); await s.rest()
       check(`its plan is read in the conversation and answered in the box, ${s.at}`, /Read the time zone of each harbor/.test(await s.page.locator('[data-own-thread]').innerText()) && (await s.names('[data-own-answers] button')).join() === 'Approve plan,Keep planning', await s.names('[data-own-answers] button'))
@@ -459,5 +459,5 @@ const standIn = ({ models }) => {
       await s.sound(); await s.close()
     }
   } catch (error) { check('it could not go on', false, error.stack.split('\n').slice(0, 6).join('\n')) } finally { await browser.close() }
-  ended(results.length, results.filter(x => !x).length)
-})()
+  return results
+})

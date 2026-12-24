@@ -3,6 +3,7 @@ import { lasted, size, type Entry, type SessionRow } from '../components/deck'
 import { person } from '../components/journal'
 import type { CrewRole } from '../components/crew-conversation'
 import { node, press } from './reports'
+import { released } from './released'
 
 export type Trouble = 'unreachable' | 'outdated' | 'unavailable' | 'none'
 export type Health = { app: { build: string; profile: string; pid: number; runtime: string; engineHome: string | null; folder: string; uptime: number; memory: number }
@@ -209,7 +210,7 @@ export function engineLog(body: HTMLElement, port: DeckPort, changed: () => stri
   let last = 0, mark = '', up = false
   return async () => {
     // Each question leaves a receipt in the Engine, so it is asked again only when something changed or it didn't answer.
-    const now = changed(), here = now === mark && (up || Date.now() - last < 10_000), got = await port.engine(here)
+    const now = changed(), here = now === mark && (up || Date.now() - last < 10_000), got = await port.engine(here).finally(released)
     if (!body.isConnected) return
     if (!here) { last = Date.now(); mark = now; up = got.state === 'ok' }
     if (!body.childElementCount) body.append(state, its, node('h3', 'This app'), app, ...logs.map(l => l.el))
