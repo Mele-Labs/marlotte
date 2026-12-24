@@ -54,7 +54,7 @@ impl NativeCrew {
         )
     }
 
-    /// `{state: "ok", version, saved_by}`, or as `listPages`. `saved_by` is null from an older Engine. No revision means the latest.
+    /// `{state: "ok", version, saved_by, saved_at}`, or as `listPages`. The last two are null from an older Engine. No revision means the latest.
     #[napi]
     pub async fn read_page(&self, page: String, revision: Option<f64>) -> napi::Result<Value> {
         let revision = revision
@@ -62,7 +62,7 @@ impl NativeCrew {
             .transpose()?;
         told(
             self.host.read_page(page, revision).await,
-            |found| json!({ "state": "ok", "version": found.version, "saved_by": found.saved_by }),
+            |found| json!({ "state": "ok", "version": found.version, "saved_by": found.saved_by, "saved_at": found.saved_at }),
         )
     }
 

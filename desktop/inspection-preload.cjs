@@ -63,6 +63,7 @@ if (process.argv.includes('--operator-view')) {
     // Reads only, and names nothing, so it needs no press.
     actions.records = () => ipc.invoke('journal-records')
     actions.planOf = page => ipc.invoke('journal-plan-of', page)
+    actions.naming = page => ipc.invoke('journal-naming', page)
     actions.choose = slug => consume('choose:' + slug) ? ipc.invoke('journal-choose', slug) : Promise.resolve(false)
     // Only a Voyage First mate has just recorded, which the host checks. Nothing else opens without a press.
     actions.followNew = slug => ipc.invoke('journal-follow-new', slug)

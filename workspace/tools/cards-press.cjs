@@ -186,6 +186,15 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         // Each thing has one card.
         s.did('voyage_brief', { voyage: NEW, brief: 'More.' }, { voyage: NEW, title: COOL }); await s.show()
         check(`${name}: a Voyage changed later has its card there, and a line where it started`, await card.count() === 1 && /Started the Voyage Build something really cool/.test(await text(thread)), await text(thread))
+        // When First mate finishes, its lantern shows the tick here, for whoever is looking at the conversation.
+        const lantern = page.locator('[data-own-head] [data-lamp] >> visible=true'), drawnBig = x => x.evaluate(x => { const r = x.getBoundingClientRect(); return r.width >= 12 && r.height >= 12 && !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[data-own-head]') })
+        s.t.working = true; await s.show()
+        check(`${name}: while First mate works, the lantern beside the name can be seen, once`, await lantern.count() === 1 && await drawnBig(lantern), await lantern.count())
+        s.add({ kind: 'role', text: 'That is the plan as it stands.' }); s.t.working = false; await s.show()
+        const tick = lantern.locator('[data-finished]')
+        check(`${name}: and its finished tick, when it is done`, await tick.count() === 1 && await drawnBig(tick), await lantern.evaluateAll(all => all.map(x => x.outerHTML.slice(0, 200))))
+        await s.shot(file + '-8-finished')
+        await tick.waitFor({ state: 'detached' })
         // Under First mate's name, lines fade and aren't cut.
         await page.evaluate(() => { let x = document.querySelector('[data-own-thread]'); while (x && !(x.scrollHeight > x.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(x).overflowY))) x = x.parentElement; (x ?? document.scrollingElement).scrollTop = 220 })
         check(`${name}: lines fade under First mate’s name`, await page.locator('[data-own-head] >> visible=true').first().evaluate(x => { const a = getComputedStyle(x, '::after'); return /gradient/.test(a.backgroundImage) && parseFloat(a.height) >= 12 }))

@@ -7,6 +7,7 @@ import { belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../co
 import { owedTo, steadyClock, type Waits, workLineHTML, workOn, working as atWork } from '../components/waits'
 import type { Unsent } from '../components/plan-approval'
 import { onlyVoyageWords } from '../components/crew-conversation'
+import type { Message } from '../components/about'
 import { ownAboutHTML, ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, ownStateWords, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
 
 // What was sent leaves the box, and nothing else: what he wrote after it stays, with the caret where it was in it.
@@ -278,7 +279,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
         if (row) rest(row)
         })
         arrive(next.order.filter(id => !known.has(id)))
-        put(head, ownHeadHTML(next, el.dataset.view === 'beside', next.state === 'idle' && within() && host()?.work?.() ? 'Sending' : '', next.order.flatMap(id => items.get(id) ?? [])))
+        put(head, ownHeadHTML(next, el.dataset.view === 'beside', next.order.flatMap(id => items.get(id) ?? []), next.state === 'idle' && within() && host()?.work?.() ? 'Sending' : ''))
         get('[data-lamp-load]').hidden = !next.reading
         put(get('[data-own-folder]'), ownFolderHTML(next))
         const words = ownNoticeHTML(next)
@@ -518,18 +519,40 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   // in view. What is long gives way first, then the space between. Where that isn't enough the rest scrolls between Stop
   // and the answers.
   function fit() {
+    size()
+    // Too little of what was said to read is not shown: what is behind the name goes on to the box.
+    const gap = asked && el.dataset.view === 'block' ? get('[data-own-scroll]').getBoundingClientRect().bottom - get('[data-own-head]').getBoundingClientRect().bottom : 0
+    if (gap > 0 && gap < 48) el.style.setProperty('--own-gap', gap + 'px')
+  }
+  function size() {
     const main = el.closest('main'), view = el.dataset.view!, long = askBox.querySelector<HTMLElement>(':is([data-own-detail], [data-own-choices])'), keeps = askBox.querySelector<HTMLElement>('[data-own-keeps]')
     const set = (name: string, px?: number) => px === undefined ? el.style.removeProperty(name) : el.style.setProperty(name, Math.max(0, Math.floor(px)) + 'px'), at = askBox.scrollTop
     for (const name of ['data-own-tight', 'data-own-least']) askBox.removeAttribute(name)
+    const block = view === 'block' ? el.closest<HTMLElement>('[data-board-body]') : null
+    block?.style.removeProperty('--asks-for')
+    set('--own-gap')
     if (!asked || !main || !shown()) { for (const name of ['--own-room', '--own-long', '--own-keeps', '--own-ask', '--own-said', '--own-top']) set(name); return }
+    // Until he sizes the block, it is as tall as its name and all of what he would allow, with nothing between them.
+    // What counts is how tall the block may be, and not how tall what is in it happens to be now.
+    let grows = 0
+    if (block?.style.maxHeight) {
+      for (const name of ['--own-long', '--own-keeps', '--own-ask', '--own-said', '--own-top']) set(name)
+      // Everything below what was said, with the space around the box.
+      const foot = el.getBoundingClientRect().bottom - get('[data-own-scroll]').getBoundingClientRect().bottom
+      const lead = el.getBoundingClientRect().top - block.getBoundingClientRect().top, all = Math.ceil(lead + get('[data-own-head]').offsetHeight + foot + 4)
+      // What is long may scroll, though not below a few lines.
+      const tall = Math.max(Math.min(all, parseFloat(block.style.maxHeight)), all - Math.max(0, (long?.offsetHeight ?? 0) - 120))
+      block.style.setProperty('--asks-for', tall + 'px')
+      grows = tall - lead - (foot - get('[data-own-box]').offsetHeight)
+    }
     const line = view === 'box' ? main.querySelector('[data-home-mate]') : undefined, inside = ['box', 'here'].includes(view) ? main.getBoundingClientRect() : el.getBoundingClientRect()
     // On a Voyage who asks is named above the box, whole, unless the block is made too low for both.
-    const name = view === 'block' ? get('[data-own-head]').offsetHeight : 0, above = inside.height - name >= 300 ? name : 0
-    const room = inside.height - (line ? line.getBoundingClientRect().bottom - inside.top + main.scrollTop + 16 : above + 4), box = get('[data-own-box]')
+    const name = view === 'block' ? get('[data-own-head]').offsetHeight : 0, above = (grows || inside.height) - name >= 300 ? name : 0
+    const room = (grows || inside.height) - (line ? line.getBoundingClientRect().bottom - inside.top + main.scrollTop + 16 : above + 4), box = get('[data-own-box]')
     set('--own-room', room)
     set('--own-ask')
     const share = (least: number) => {
-      const free = room - (box.offsetHeight - (long?.offsetHeight ?? 0) - (keeps?.offsetHeight ?? 0)), some = keeps ? Math.min(keeps.scrollHeight, Math.max(least, free * .4)) : 0
+      const free = room - (box.offsetHeight - (long?.offsetHeight ?? 0) - (keeps?.offsetHeight ?? 0)), some = keeps ? Math.min(keeps.scrollHeight, Math.max(least, free * .4, free - (long?.scrollHeight ?? 0))) : 0
       set('--own-long', Math.max(least, free - some))
       set('--own-keeps', some)
     }
@@ -551,6 +574,15 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     askBox.scrollTop = at
   }
   addEventListener('resize', () => { if (asked) fit() })
+  // The board may lay its block out again after the window has changed, and another theme has other letters.
+  let fitted = '', fitting = 0
+  const laid = new ResizeObserver(() => {
+    const now = [el.offsetWidth, head.offsetHeight].join()
+    if (now === fitted) return
+    fitted = now
+    if (asked) fitting ||= requestAnimationFrame(() => { fitting = 0; if (asked) fit() })
+  })
+  laid.observe(el); laid.observe(head)
   function drawAsks(all: readonly OwnItem[]) {
     const keyOf = (x: OwnTool) => x.id + ' ' + (x.ask?.request ?? ''), waits = all.filter(ownAsks), i = waits.find(x => x.id === asked?.id) ?? waits[0], had = asked?.key
     const from = document.activeElement, here = askBox.contains(from), typing = from === field
@@ -975,6 +1007,10 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   function say(next?: OwnAbout, from = '') { about = next; given = from; tags(); void keep() }
   return {
     el,
+    message(id: string): Message | undefined {
+      const i = items.get(id)
+      return page && (i?.kind === 'you' || i?.kind === 'role') ? { role: name, title: page.title, at: i.at, mine: i.kind === 'you', text: i.text, ...(i.kind === 'you' && i.about ? { beside: i.about } : {}) } : undefined
+    },
     place(host: HTMLElement, view: 'whole' | 'box' | 'here' | 'beside' | 'block' = 'whole', next?: () => void) {
       then = next
       el.dataset.view = view

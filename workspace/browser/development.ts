@@ -1458,6 +1458,7 @@ async function start() {
     if (id === 'crew-quit') return void crew?.quit()
     // Notes go on whatever is showing, a dialog too.
     if (id === 'do:note') return actions?.commands.find(c => c.id === 'note')?.run()
+    if (id.startsWith('here:')) return actions?.here(id.slice(5) as 'note' | 'deck')
     const size = ['larger', 'smaller', 'normal'].includes(id)
     if ((dialog.open && !size) || scope.open || journey?.inspecting() || composing || frozen) return
     if (id === 'search' && finder) return finder.toggle()
@@ -1508,6 +1509,8 @@ type Port = {
   records?(): Promise<ShipRecords>
   // The Voyages whose plan names a Page.
   planOf?(page: string): Promise<string[]>
+  // The Voyages that name a Page in their newest plan or when they started, and those that couldn't be read whole.
+  naming?(page: string): Promise<{ voyages: { slug: string; title: string; plan: boolean }[]; unread: string[] } | null>
   pages?: PagesPort
   // How he arranged a Voyage's overview, kept by the Engine.
   layouts?: LayoutsPort
@@ -2766,7 +2769,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (!port.pages) pageDrafts(root,root.querySelector<HTMLElement>('[data-ship-tools]')!)
       actions = moduleActions(root,()=>lastView,()=>place.step,{ reports: window.development.reports, deck: window.development.deck,
         sections: window.development.sections && { ship: () => shipId, ...window.development.sections },
-        crew: () => crew?.snapshot(), page: port.pages && ((id, at) => port.pages!.read(id, at)),
+        crew: () => crew?.snapshot(), page: port.pages && ((id, at) => port.pages!.read(id, at)), latest: port.pages && (() => port.pages!.latest()), listed: () => pages?.listed(), ship: () => shipId,
+        paragraph: key => pages?.paragraph(key), line: id => pages?.line(id), message: (role, id) => crew?.message(role, id),
+        naming: port.naming && (async page => await port.naming!(page) ?? undefined),
         // Every Page and draft by id, or nothing when the Engine can't say.
         pages: port.pages && (async () => {
           const all = await port.pages!.list()
@@ -3086,6 +3091,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     let sittingItem = '', quizItem = ''
     // Which crew snapshot the pane was last drawn with, exactly (crewReviewKey); kept here, never in the page.
     let reviewShown = ''
+    // The page last drawn: its view and Voyage.
+    let pageDrawn = ''
     // In a snapshot: its disclosures by position, which summary had focus, and the first line
     // still in view with how far it sat from the top. Taken only while the snapshot is in view.
     const readingMarks = ':is(h2, h3, summary, [data-review-line] p)'
@@ -3533,6 +3540,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const focusedKey = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('details[data-evidence]')?.dataset.evidence
       const wasInside = pane.contains(document.activeElement)
       const top = main.scrollTop
+      // At the end of the page there was nothing more to see.
+      const page = place.view + ' ' + (view?.state === 'ready' ? view.voyage.slug : '')
+      const atEnd = page === pageDrawn && !pane.hidden && top + main.clientHeight >= main.scrollHeight - 1
+      pageDrawn = page
       capture()
       settle(view)
       const active = document.activeElement as HTMLElement | null
@@ -5388,7 +5399,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     return true
   }
   const unsaid = (slug: string) => ownRole(firstMate) ? talk(firstMate).unsaid(slug) : undefined
-  return { write, work, answerHere, unsaid, beside: () => side?.toggle(), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), worked: () => talks.get(firstMate)?.worked(), snapshot: () => view, place, start, own: ownRole, askAbout }
+  return { message: (role: string, id: string) => talks.get(role)?.message(id), write, work, answerHere, unsaid, beside: () => side?.toggle(), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), worked: () => talks.get(firstMate)?.worked(), snapshot: () => view, place, start, own: ownRole, askAbout }
 }
 
 // Crew structure editor.
