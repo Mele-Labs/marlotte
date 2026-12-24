@@ -10,7 +10,10 @@
 const { join } = require('node:path')
 const { Worker } = require('node:worker_threads')
 
-const GONE = 'Marlotte’s tools stopped. Try again.'
+const { reads } = require('./tools-server.cjs')
+const LIMIT = 60_000 // for what was begun when the session ended
+// The tool that would change something, if that is what a message asks for.
+const changes = message => message?.method === 'tools/call' && !reads.includes(message.params?.name) ? String(message.params?.name) : undefined
 // What a tool may ask of the open window. No record passes this way; those go through the Engine.
 let ops = {}
 // `voyage` is what journal.cjs opened. Returns what stops it.
@@ -22,7 +25,7 @@ function serve(journal, voyage) {
 }
 
 // The tools for one session. `binding` is the token file of the role that session holds.
-function session(journal, binding) {
+function session(journal, binding, { limit = LIMIT } = {}) {
   const asked = new Map()
   let thread, next = 0, closed
   function start() {
@@ -45,14 +48,20 @@ function session(journal, binding) {
     mcpServers: { marlotte: { type: 'sdk', name: 'marlotte' } },
     // The answer to one message, or undefined to one that wants none.
     async answer(message) {
-      if (!closed && !thread) start()
-      const reply = closed ? null : await new Promise(go => { asked.set(++next, go); thread.postMessage({ n: next, message }) })
-      return reply === null ? { jsonrpc: '2.0', id: message?.id ?? null, error: { code: -32000, message: GONE } } : reply
+      const no = why => ({ jsonrpc: '2.0', id: message?.id ?? null, error: { code: -32000, message: why } })
+      if (closed) return no('Marlotte’s tools stopped before this. Nothing was done.')
+      if (!thread) start()
+      const n = ++next, reply = new Promise(go => { asked.set(n, go) })
+      try { thread.postMessage({ n, message }) } catch { asked.delete(n); return no('Marlotte couldn’t read this call. Nothing was read or changed.') }
+      const said = await reply
+      return said !== null ? said : no(changes(message) ? 'Marlotte’s tools stopped before they said what came of this, so it may be done, or partly. Look at what’s there before you do it again.'
+        : 'Marlotte’s tools stopped. Try again.')
     },
+    changes,
     // The session has ended. A change already begun is finished, and nothing more is taken.
     close() {
       return closed ??= !thread ? Promise.resolve() : new Promise(go => {
-        const t = thread, late = setTimeout(() => void t.terminate(), 30_000).unref()
+        const t = thread, late = setTimeout(() => void t.terminate(), limit)
         t.once('exit', () => { clearTimeout(late); go() })
         t.postMessage({ close: true })
       })

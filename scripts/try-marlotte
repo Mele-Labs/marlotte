@@ -477,6 +477,22 @@ async function clear() {
   if (windows().length) fail(OPEN)
   for (const signal of ['SIGTERM', 'SIGKILL']) await end(left, signal)
 }
+// A crew member works by a key that is kept in the live folder and never copied. In one that a build has
+// just made there is none, so whoever the store says holds a role worked in the folder it replaced, and
+// has ended. The role is given up for them, as it is when a session ends for good.
+async function vacate() {
+  if (names(path.join(home, 'bindings')).length) return
+  for (const { holder } of (await asOwner('crew.roles', { scope: { ship: SHIP } })).roles)
+    if (holder) await asOwner('crew.release', { binding: holder.binding, reason: 'The Marlotte it worked in was replaced by a new build.' })
+}
+const asOwner = (op, input) => new Promise((go, stop) => http.request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST', timeout: 10_000,
+  headers: { 'content-type': 'application/json', 'marlotte-owner': text(path.join(home, 'private/owner.token')).trim() } }, async res => {
+  try {
+    const parts = []; for await (const part of res) parts.push(part)
+    const reply = JSON.parse(Buffer.concat(parts))
+    reply.ok ? go(reply.result) : stop(Error(`${op}: ${reply.error?.message}`))
+  } catch (error) { stop(error) }
+}).on('error', stop).on('timeout', function () { this.destroy(Error(op + ' took too long')) }).end(JSON.stringify({ op, v: 1, input, idempotency_key: randomUUID() })))
 const answers = () => new Promise(go => http.request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST', timeout: 1000 }, res => { res.resume(); go(true) })
   .on('error', () => go(false)).end('{}'))
 
@@ -501,6 +517,7 @@ async function keep() {
   begin()
   for (let i = 0; i < 200 && !(await answers()); i++) await wait(50)
   if (!(await answers())) { ending = true; engine.kill(); throw Error('The Engine did not start') }
+  await vacate().catch(error => say('Who held a role before was not settled: ' + error.message))
   // Without the store it opened, the Engine would go on answering that it saved.
   const same = () => [store, path.join(base, `fixture.crew-hosts/${SHIP}`)].map(file => fs.statSync(file, { throwIfNoEntry: false })?.ino).join()
   const opened = same()
@@ -531,8 +548,9 @@ async function keep() {
       told = true
     }
   }
-  const at = bundle(hidden ? 'hidden' : 'real')
-  app = spawn(path.join(at, 'Contents/MacOS/Marlotte Development'), ['--build-marlotte'], { cwd: '/', env: { HOME: base, PATH: '/usr/bin:/bin' }, stdio: hidden ? 'inherit' : ['ignore', 'ignore', 'inherit'] })
+  // First mate can use the SSH keys that the owner's terminal can.
+  const at = bundle(hidden ? 'hidden' : 'real'), agent = process.env.SSH_AUTH_SOCK
+  app = spawn(path.join(at, 'Contents/MacOS/Marlotte Development'), ['--build-marlotte'], { cwd: '/', env: { HOME: base, PATH: '/usr/bin:/bin', ...(agent ? { SSH_AUTH_SOCK: agent } : {}) }, stdio: hidden ? 'inherit' : ['ignore', 'ignore', 'inherit'] })
   const gone = new Promise(go => { app.once('exit', (code, signal) => go(code ?? signal)); app.once('error', error => go(error.message)) })
   process.on('SIGTERM', () => app.kill('SIGTERM'))
   copy()

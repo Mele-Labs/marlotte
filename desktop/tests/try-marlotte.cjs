@@ -849,7 +849,11 @@ it('First mate reads and answers a note, lists Voyages and writes a Page in the 
   fs.mkdirSync(work, { recursive: true })
   env.TRY_OWN = stand
   try { await does('prepare') } finally { delete env.TRY_OWN }
-  const me = await open(); await me.list()
+  const agent = env.SSH_AUTH_SOCK
+  env.SSH_AUTH_SOCK = '/private/tmp/not-an-agent'
+  let me
+  try { me = await open() } finally { if (agent) env.SSH_AUTH_SOCK = agent; else delete env.SSH_AUTH_SOCK }
+  await me.list()
   await owner('reports.create', { note: 'The clock is wrong' })
   record('person:owner', { kind: 'voyage', body: { title: 'Reminders', scope: 'ship', status: 'open' } })
   const act = more => me.evaluate(`window.offlineVoyage.crew.own.act(${JSON.stringify({ role: 'first-mate', ...more })})`), page = () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate')`)
@@ -881,6 +885,37 @@ it('First mate reads and answers a note, lists Voyages and writes a Page in the 
   // What a terminal would give it, though this script gives the app only HOME and PATH.
   const given = JSON.parse(await use('show your environment')), { username, shell } = os.userInfo()
   assert.deepEqual([given.USER, given.LOGNAME, given.SHELL], [username, username, shell])
+  assert.equal(given.SSH_AUTH_SOCK, '/private/tmp/not-an-agent')
+  assert.equal((await me.step('questions')).length, 1)
   assert.equal(await me.quit(), 0)
+  // The app it ran in is replaced, so nobody holds the role: the owner is asked once, however old the store.
+  for (const early of [false, true]) {
+    if (early) { schema9(store); for (const entry of names(copies)) fs.rmSync(path.join(copies, entry), { recursive: true, force: true }) }
+    env.TRY_OWN = stand
+    try { await does('prepare') } finally { delete env.TRY_OWN }
+    me = await open(); await me.list()
+    await me.step('answer', 'last')
+    await until('its words', async () => !(await page()).reading)
+    await act({ action: 'send', text: 'Hello, early ' + early })
+    await until('its reply', async () => (await page()).items.findLast(i => i.kind === 'role')?.text === `You said **Hello, early ${early}**`)
+    assert.deepEqual(await me.step('questions'), ['Start First mate in marlotte?'])
+    assert.equal(await me.quit(), 0)
+    // Opened again as it is, it asks nothing.
+    me = await open(); await me.list()
+    await act({ action: 'open' })
+    await until('First mate', async () => (await page()).state === 'idle')
+    assert.deepEqual(await me.step('questions'), [])
+    assert.equal(await me.quit(), 0)
+  }
   await does('prepare')
 })
+// The store as the Engine of schema 9 left it: what 10 and 11 added is taken out again.
+function schema9(file) {
+  const db = new DatabaseSync(file)
+  try {
+    db.exec('PRAGMA foreign_keys = OFF; PRAGMA writable_schema = OFF')
+    for (const table of ['assignment_ship', 'decision_draft', 'page_arrangement', 'report_state', 'rule_answer', 'rule_plan', 'rule_work', 'ship_decision', 'ship_look', 'ship_rule', 'voyage_layout']) db.exec('DROP TABLE ' + table)
+    db.exec('DELETE FROM schema_migrations WHERE id > 9')
+    db.exec('PRAGMA user_version = 9')
+  } finally { db.close() }
+}

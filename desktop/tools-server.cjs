@@ -22,8 +22,8 @@ class Said extends Error { constructor(message, reason) { super(message); this.r
 function run(op, input, key) {
   const args = ['--json', 'call', op, '--op-version', String(VERSION[op]), '--binding', BINDING, ...(key ? ['--idempotency-key', key] : []), '--input', JSON.stringify(input)]
   return new Promise((resolve, reject) => execFile(CLI, args, { env: { MARLOTTE_FLEET_HOME: HOME, PATH: '/usr/bin:/bin' }, timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
-    if (error?.code === 2) return reject(new Said('Marlotte’s Engine isn’t running, so nothing was read or changed.'))
-    if (error?.code === 64) return reject(new Said('This session no longer holds its crew role, so nothing was read or changed. ' + stderr.trim().slice(0, 300)))
+    if (error?.code === 2) return reject(new Said('Marlotte’s Engine isn’t running, so nothing was read or changed.', 'unsent'))
+    if (error?.code === 64) return reject(new Said('This session no longer holds its crew role, so nothing was read or changed. ' + stderr.trim().slice(0, 300), 'unsent'))
     let reply
     try { reply = JSON.parse(stdout) } catch { return reject(Error('unknown')) }
     if (reply.ok === true && reply.receipt?.op === op && reply.receipt.caller?.binding) return resolve(reply)
@@ -37,7 +37,8 @@ async function change(op, input, lost) {
   for (let tries = 0; ; tries++) {
     try { return (await run(op, input, key)).result }
     catch (error) {
-      if (error instanceof Said) throw error
+      // Not reached now, though the first may have been.
+      if (error instanceof Said && !(tries && error.reason === 'unsent')) throw error
       if (tries) throw new Said(`The Engine didn’t say whether this was recorded. ${lost} before you try again.`)
     }
   }
@@ -345,6 +346,7 @@ function shaped(value, schema, at = '') {
 }
 
 let writing = Promise.resolve()
+const giving = new Set()
 async function call({ name, arguments: input = {} }) {
   const tool = tools.find(t => t.name === name)
   if (!tool) throw Object.assign(Error('Unknown tool: ' + name), { rpc: -32602 })
@@ -354,7 +356,8 @@ async function call({ name, arguments: input = {} }) {
     const result = tool.reads ? await tool.call(input) : await (writing = writing.catch(() => {}).then(() => tool.call(input)).then(show))
     return { content: [{ type: 'text', text: JSON.stringify(result) }] }
   } catch (error) {
-    return { isError: true, content: [{ type: 'text', text: error instanceof Said ? error.message : 'Marlotte couldn’t read the Engine’s answer. Try again.' }] }
+    return { isError: true, content: [{ type: 'text', text: error instanceof Said ? error.message : tool.reads ? 'Marlotte couldn’t read the Engine’s answer. Try again.'
+      : 'Marlotte couldn’t read the Engine’s answer, so this may be done, or partly. Look at what’s there before you do it again.' }] }
   }
 }
 const methods = {
@@ -372,7 +375,10 @@ async function answer(m) {
   try { return say({ result: await methods[m.method](m.params) }) } catch (error) { return say({ error: { code: error.rpc ?? -32603, message: error.message } }) }
 }
 parentPort?.on('message', async ({ n, message, said, close, ...more }) => {
-  if (close) { await writing.catch(() => {}); process.exit(0) }
   if (said !== undefined) return answers.get(said)?.(more)
-  parentPort.postMessage({ n, reply: await answer(message) })
+  // Each answer is given before the end, so what was done is known.
+  if (close) { await Promise.all(giving); process.exit(0) }
+  const one = answer(message).then(reply => { parentPort.postMessage({ n, reply }); giving.delete(one) })
+  giving.add(one)
 })
+module.exports = { reads: tools.filter(t => t.reads).map(t => t.name) }
