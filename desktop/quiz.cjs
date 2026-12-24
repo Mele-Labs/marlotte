@@ -98,6 +98,23 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
     const at = now(voyage), a = word(at), presses = at?.all ? sitting.view(at.view) : {}, p = a && presses[a.now.id]
     return [...(current(voyage)?.rows.map(r => r.now) ?? []), ...(p && still(at, a, p) ? [a.now] : [])].filter(x => presses[x.id]?.state === 'refused').map(x => [x, presses[x.id].said, x === a?.now ? a : undefined])
   }
+  // The questions that can't be answered where they were asked any more, as what the owner had begun to write on them
+  // is still on this Mac: taken back by First mate, answered by someone else, or in a Voyage that closed. `entries`
+  // are those it could have been written on, and `now` what is recorded, so that a change to it can be told.
+  function unanswerable(voyage) {
+    const at = now(voyage), all = at?.all
+    if (!all) return []
+    const open = at.view.voyage.status === 'open', live = new Set(open ? quizOf(all)?.rows.map(r => r.asked) : [])
+    return all.filter(x => asks(x) && !x.supersedes).flatMap(asked => {
+      const chain = [asked]
+      for (let next; (next = all.find(x => x.supersedes === chain.at(-1).id));) chain.push(next)
+      const last = chain.at(-1), done = last.body.status === 'resolved', by = done && last.caller !== OWNER
+      const entries = (by ? live.has(asked) ? chain.slice(0, -1) : chain : done ? live.has(asked) ? [] : [last] : live.has(asked) ? [] : chain).map(x => x.id)
+      const { question, choices } = decision.read(asked.body)
+      return entries.length ? [{ asked: asked.id, question, choices: choices.map(c => c.choice), entries, why: by ? 'by' : done ? 'change' : last.body.status === 'requested' && last === asked ? 'closed' : 'back',
+        ...(by ? { by: named(last.caller) } : {}), ...(done ? { now: decision.readAnswer(asked.body.options, last.body.resolution) } : {}) }] : []
+    })
+  }
   const word = at => at?.all && approvalOf(at.all, sitting.pressed)
   // Whether what was pressed, or answered, is about the plan as it is now.
   const still = (at, a, p) => { const on = at.all.find(x => x.id === p.plan) ?? a.plan; return same(at.all, on, a.current) }
@@ -246,7 +263,7 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
     // What an approval would set going first, and the questions the plan was made without.
     const done = new Set(a.current.body.steps.filter(s => s.status === 'done').map(s => s.id)), n = a.current.body.steps.findIndex(s => s.status === 'waiting' && (s.needs ?? []).every(id => done.has(id))), first = a.current.body.steps[n]
     const undecided = (current(voyage)?.rows ?? []).filter(r => !r.answer?.state && r.asked.seq < a.current.seq).map(r => r.shown.question)
-    return { covers: a.covers, ...(first ? { first: { n: n + 1, title: first.title, ...(first.role ? { role: first.role } : {}) } } : {}), ...(undecided.length ? { undecided } : {}), ...(asked ? { asked: true } : {}), ...(!answer && (asked || a.now.caller === OWNER) ? { open: a.current.id } : {}), // What they asked to change can still be approved as it stands: it may only have been a question.
+    return { covers: a.covers, ...(a.answers.length ? { said: a.answers.length } : {}), ...(first ? { first: { n: n + 1, title: first.title, ...(first.role ? { role: first.role } : {}) } } : {}), ...(undecided.length ? { undecided } : {}), ...(asked ? { asked: true } : {}), ...(!answer && (asked || a.now.caller === OWNER) ? { open: a.current.id } : {}), // What they asked to change can still be approved as it stands: it may only have been a question.
       ...(answer?.state === 'recorded' && answer.choice === CHANGES ? { anyway: a.current.id } : {}), ...(gone ? { refused: true } : {}), ...(p?.state === 'refused' && still(at, a, p) ? { kept: read(p.said) } : {}),
       ...(p?.state === 'stale' || (asked && a.chain.some(id => id !== a.now.id && ['refused', 'stale'].includes(presses[id]?.state))) ? { missed: true } : {}),
       ...(answer ? { answer } : {}), ...(from && !same(at.all, from, a.current) ? { from: from.body.steps.filter(s => !back.has(s.id)) } : {}), ...(a.approved ? { revised: true } : {}), ...(early.length ? { begun: early } : {}),
@@ -320,7 +337,8 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
     // A Voyage that isn't open takes no more answers.
     const kept = rows.filter(r => !r.gone && (open || r.answer?.state)), back = rows.filter(r => r.gone).map(said), left = open ? [] : rows.filter(r => !r.gone && !r.answer?.state).map(said)
     const fixed = kept.flatMap((r, n) => r.fixed || !open ? [n] : [])
-    return { ...shown, ...(back.length ? { back } : {}), ...(left.length ? { left } : {}), ...(fixed.length ? { fixed } : {}),
+    const calls = new Set(rows.map(r => r.asked.id)), unsaid = unanswerable(voyage).filter(x => calls.has(x.asked))
+    return { ...shown, ...(unsaid.length ? { unsaid } : {}), ...(back.length ? { back } : {}), ...(left.length ? { left } : {}), ...(fixed.length ? { fixed } : {}),
       ...(kept.length ? { quiz: { ...(open && plans(voyage) ? { approval: plans(voyage) } : {}), ...(z && open && kept.some(r => !r.fixed) ? shape(z, kept) : { questions: kept.map(r => r.shown), answers: kept.map(r => r.answer) }), id: rows[0].asked.id } } : {}) }
   }
 
@@ -404,8 +422,9 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
     equipped: changed,
     // What the page shows on this Voyage. A new quiz is offered only when First mate has the tool to ask one.
     view(voyage) {
-      if (now(voyage)?.view.voyage.status !== 'open') return
-      const z = current(voyage), plan = plans(voyage), ask = talk?.asks() || plan ? { ...(talk?.asks() ? { ask: true } : {}), ...(plan ? { approval: plan } : {}) } : undefined
+      const unsaid = unanswerable(voyage)
+      if (now(voyage)?.view.voyage.status !== 'open') return unsaid.length ? { unsaid } : undefined
+      const z = current(voyage), plan = plans(voyage), ask = talk?.asks() || plan || unsaid.length ? { ...(unsaid.length ? { unsaid } : {}), ...(talk?.asks() ? { ask: true } : {}), ...(plan ? { approval: plan } : {}) } : undefined
       // With no quiz, what First mate is doing here is still said: it may be writing the plan.
       const on = z ? undefined : working(voyage)
       if (!z) return on ? { ...ask, working: on } : ask

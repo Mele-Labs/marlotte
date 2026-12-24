@@ -2,7 +2,7 @@
 // Chromium against a staged renderer. The Voyages, the quiz and the answers are the real desktop/quiz.cjs and
 // sitting.cjs over a stand-in CLI, behind the real preload. First mate's lines are written here.
 //
-//   node workspace/tools/cards-press.cjs <staged src> [folder for pictures]
+//   node workspace/tools/cards-press.cjs <staged src> [folder for pictures]     CARDS_ONLY=<pattern> runs some of it
 //
 // Stage as quiz-press.cjs says. Prints one line per check and exits 1 if any fails.
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
@@ -16,7 +16,7 @@ if (shots) fs.mkdirSync(shots, { recursive: true })
 const results = [], check = (name, ok, seen) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const at = '2026-12-23T15:00:00Z', HERE = 'reminders', NEW = 'build-something-really-cool', COOL = 'Build something really cool'
 
-async function start(browser, { width = 1440, theme = 'fieldnotes' } = {}) {
+async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cards-press-')), j = journal(dir)
   let page, lost = false, rev = 1, n = 0
   const told = () => void page?.evaluate(() => { window.__changed?.(); window.__own?.() }).catch(() => {})
@@ -36,8 +36,8 @@ async function start(browser, { width = 1440, theme = 'fieldnotes' } = {}) {
     if (channel !== 'operator-read') calls.push([channel, r])
     if (channel === 'operator-read') return { journal: { ...app.view(), read: at, omitted: 0, partial: false, ...(lost ? { lost: 'unreachable' } : {}), voyages: listed.map(v => { const { has, waiting, ...quiz } = v === here ? {} : host.brief(v.slug) ?? {}; return { status: 'open', started: false, ...v, ...(waiting === undefined ? {} : { waiting: 1, quiz }) } }) } }
     if (channel === 'journal-choose') return true
-    if (channel === 'voyage-drafts-read') return { fields: {} }
-    if (channel === 'voyage-drafts-keep') return true
+    if (channel === 'voyage-drafts-read') return { fields: { ...kept } }
+    if (channel === 'voyage-drafts-keep') { kept = r.fields; return true }
     if (channel !== 'quiz-act') return null
     // As journal.cjs takes it.
     if (!host.answers(r.voyage)) return false
@@ -71,7 +71,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes' } = {}) {
   await page.goto(ORIGIN + 'index.html')
   await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
   const add = x => { const i = { id: 'i' + ++n, at: new Date().toISOString(), ...x }; lines.push(i); rev++; return i }
-  return { page, app, j, t, errors, calls, lines, add, here, there,
+  return { kept: () => kept, page, app, j, t, errors, calls, lines, add, here, there,
     did: (name, input, output, more) => add({ kind: 'tool', use: 'u' + (n + 1), name: name.startsWith('=') ? name.slice(1) : 'mcp__marlotte__' + name, input, output: typeof output === 'string' ? output : JSON.stringify(output), ...more }),
     show: async () => { await app.idle(); rev++; told(); await page.waitForTimeout(250) },
     away: async on => { lost = on; j.mode(on ? 'down' : ''); rev++; told(); await page.waitForTimeout(250) },
@@ -89,8 +89,9 @@ const raw = page => page.evaluate(() => /\{"|"\}|mcp__|voyage_|quiz_|ToolSearch/
 const steps = [{ title: 'Draw three versions', outcome: 'You can compare three drawings side by side.', role: 'design' }, { title: 'Build the one you pick', outcome: 'You can open it and press everything in it.', role: 'engineer' }, { title: 'Try it with two students', outcome: 'You can read what they said.' }]
 
 ;(async () => {
+  const only = process.env.CARDS_ONLY && new RegExp(process.env.CARDS_ONLY)
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
-  const part = async (name, fn) => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
+  const part = async (name, fn) => { if (only && !only.test(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
   try {
     for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) await part(`${width} ${theme}`, async () => {
       const name = `${width} ${theme}`, file = `${width}-${theme}`, s = await start(browser, { width, theme }), { page } = s
@@ -265,6 +266,125 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         s.j.plan(HERE, steps); await s.show()
         check(`no plan ${width}: with one, none of it is left`, /Draw three versions/.test(await text(plan)) && !/no plan yet/.test(await text(plan)), await text(plan))
         check(`no plan ${width}: no errors`, !s.errors.length && !!said, s.errors)
+      } finally { await s.close() }
+    })
+
+    // A plan that changes under a card says so on whichever card is there now.
+    await part('changed plan', async () => {
+      const s = await start(browser), { page } = s, plan = page.locator('[data-own-plan]')
+      try {
+        s.j.plan(NEW, steps)
+        s.did('voyage_plan', { voyage: NEW, steps }, { voyage: NEW, revision: 1 })
+        await s.talk(); await s.show()
+        const again = [{ ...steps[0], title: 'Draw ten versions' }, ...steps.slice(1)]
+        const call = s.did('voyage_plan', { voyage: NEW, steps: again }, '', { running: true })
+        s.j.plan(NEW, again, { over: true }); await s.show()
+        check('changed plan: the card says it changed', /This plan changed since you last looked/.test(await text(plan)) && !await plan.locator('[data-approve-yes]').count(), await text(plan))
+        Object.assign(call, { running: false, output: '{"voyage":"x"}' }); await s.show()
+        check('changed plan: so does the card that takes its place, with no Approve', await plan.count() === 1 && /This plan changed since you last looked/.test(await text(plan)) && !await plan.locator('[data-approve-yes]').count(), await text(plan))
+        await plan.locator('[data-approve-see]').click()
+        check('changed plan: which shows what changed', /What changed:\s*Changed Draw ten versions\s*Was: Draw three versions/.test(await text(plan)) && await plan.locator('[data-approve-yes]').count() === 1, await text(plan))
+        s.did('voyage_plan', { voyage: NEW, steps: again }, { voyage: NEW, revision: 2 }); await s.show()
+        check('changed plan: and that stays through another card', /What changed:\s*Changed Draw ten versions/.test(await text(plan)), await text(plan))
+        check('changed plan: no errors', !s.errors.length, s.errors)
+      } finally { await s.close() }
+    })
+
+    // Words begun on an answer are kept until an answer is recorded, whatever becomes of the question.
+    await part('half written', async () => {
+      const s = await start(browser), { page } = s, box = page.locator('[data-own-quiz]'), HALF = 'Only those who missed one before'
+      const saved = () => Object.values(s.kept()).includes(HALF)
+      try {
+        s.j.ask(NEW)
+        s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: [] })
+        await s.talk(); await s.show()
+        await box.locator('textarea').fill(HALF); await s.show()
+        check('half written: it is on disk', saved(), s.kept())
+        await s.list([s.here, { ...s.there, status: 'done' }]); await s.show()
+        check('half written: the Voyage closed, it still is', saved(), s.kept())
+        check('half written: and it is there to read, with why', /You hadn’t sent this/.test(await text(box)) && (await text(box)).includes(HALF), await text(box))
+        await s.shot('half-closed')
+        await s.list([s.here, s.there]); await s.show()
+        check('half written: open again, it is back in the answer', await box.locator('textarea').inputValue() === HALF, await box.locator('textarea').inputValue())
+        const [one] = s.j.entries()
+        s.j.put([...s.j.entries(), { id: 've_back', seq: 90, key: 'back', voyage: NEW, kind: 'decision', caller: 'agent:first-mate@marlotte', supersedes: one.id, body: { ...one.body, status: 'withdrawn', waiting_on: undefined } }])
+        await s.show()
+        check('half written: the question taken back, it is kept and there to read', saved() && /took back[^]*You hadn’t sent this/.test(await text(box)) && (await text(box)).includes(HALF), [s.kept(), await text(box)])
+        check('half written: and never in the next question’s answer', await box.locator('textarea').inputValue() === '', await box.locator('textarea').inputValue())
+        await s.shot('half-taken-back')
+        await box.locator('[data-kept-remove]').click(); await s.show()
+        check('half written: Remove takes it off this Mac', !saved() && !(await text(box)).includes(HALF), [s.kept(), await text(box)])
+        // An answer recorded is done with its words.
+        await box.locator('textarea').fill('By post'); await box.locator('[data-quiz-answer]').click(); await title(page, quiz[2].question); await s.show()
+        check('half written: one that was sent isn’t kept', !Object.values(s.kept()).includes('By post') && !/hadn’t sent/.test(await text(box)), [s.kept(), await text(box)])
+        check('half written: no errors', !s.errors.length, s.errors)
+      } finally { await s.close() }
+    })
+
+    // The same on the Voyage's own page.
+    for (const width of [1440, 390]) await part(`half written, page ${width}`, async () => {
+      const s = await start(browser, { width }), { page } = s, own = page.locator('[data-journal]')
+      try {
+        s.j.ask(HERE); await s.show()
+        await page.locator('[data-home-needs] [data-quiz-open]').first().click()
+        await page.waitForSelector('#quiz-title')
+        await own.locator('textarea').fill('Only on Mondays')
+        const [one] = s.j.entries()
+        s.j.put([...s.j.entries(), { ...one, id: 've_other', seq: 90, key: 'other', caller: 'agent:first-mate@marlotte', supersedes: one.id, body: { ...one.body, status: 'withdrawn', waiting_on: undefined } }])
+        await s.show()
+        check(`half written, page ${width}: taken back, the words are there with why`, /took back this question[^]*hadn’t sent this:[^]*Only on Mondays/.test(await text(own)) && Object.values(s.kept()).includes('Only on Mondays'), await text(own))
+        await s.shot(`half-page-${width}`)
+        await own.locator('[data-kept-remove]').click()
+        check(`half written, page ${width}: Remove takes them away`, !/Only on Mondays/.test(await text(own)) && !Object.values(s.kept()).includes('Only on Mondays'), await text(own))
+        check(`half written, page ${width}: no errors`, !s.errors.length, s.errors)
+      } finally { await s.close() }
+    })
+
+    // What was said about one plan is never in the box for the next, in either place.
+    for (const from of ['card', 'page']) await part(`changes from the ${from}`, async () => {
+      const s = await start(browser), { page } = s, WORDS = 'Use both.', asked = () => s.j.entries().filter(x => x.body.status === 'resolved' && /Ask for changes/.test(x.body.resolution))
+      const card = page.locator('[data-own-plan]'), own = page.locator('[data-journal] [data-approve]')
+      const toPage = async () => { await s.go('home'); await page.locator('[data-home-needs] [data-quiz-open], [data-home-work] [data-home-continue]').first().click(); await own.first().waitFor() }
+      try {
+        s.j.plan(HERE, steps)
+        s.did('voyage_plan', { voyage: HERE, steps }, { voyage: HERE, revision: 1 })
+        await s.talk(); await s.show()
+        await card.locator('[data-approve-change]').click()
+        await card.locator('textarea').fill(WORDS); await s.show()
+        await toPage()
+        if (from === 'page') {
+          await own.locator('[data-approve-change]').click()
+          check('changes: what was written in the card is on the page', await own.locator('textarea').inputValue() === WORDS)
+          await own.locator('[data-approve-send]').click()
+        } else { await s.talk(); await card.locator('[data-approve-send]').click() }
+        await s.show()
+        check(`changes from the ${from}: recorded once, and off the disk`, asked().length === 1 && !Object.values(s.kept()).includes(WORDS), [asked().length, s.kept()])
+        s.j.plan(HERE, [{ ...steps[0], title: 'Draw both' }, steps[1]]); s.did('voyage_plan', { voyage: HERE, steps }, { voyage: HERE, revision: 2 }); await s.show()
+        await toPage()
+        if (await own.locator('[data-approve-see]').count()) await own.locator('[data-approve-see]').click()
+        await own.locator('[data-approve-change]').click()
+        check(`changes from the ${from}: the next plan’s box on the page is empty`, await own.locator('textarea').inputValue() === '', await own.locator('textarea').inputValue())
+        await own.locator('[data-approve-cancel]').click()
+        await s.talk(); await s.show()
+        if (await card.locator('[data-approve-see]').count()) await card.locator('[data-approve-see]').click()
+        check(`changes from the ${from}: the card asks about the next plan, with no form left open`, !await card.locator('textarea').count(), await text(card))
+        await card.locator('[data-approve-change]').click()
+        check(`changes from the ${from}: and its box is empty too`, await card.locator('textarea').inputValue() === '', await card.locator('textarea').inputValue())
+        await card.locator('[data-approve-send]').click(); await s.show()
+        check(`changes from the ${from}: nothing is recorded again`, asked().length === 1, asked().length)
+        check(`changes from the ${from}: no errors`, !s.errors.length, s.errors)
+      } finally { await s.close() }
+    })
+    // The app closed after they were recorded and before the box was emptied.
+    await part('changes, then closed', async () => {
+      const s = await start(browser, { kept: { ['approve-words-' + HERE]: 'Use both.' } }), { page } = s, card = page.locator('[data-own-plan]')
+      try {
+        s.j.plan(HERE, steps)
+        const ask = s.j.entries().at(-1)
+        s.j.put([...s.j.entries(), { ...ask, id: 've_said', seq: 90, key: 'said', caller: 'person:owner', supersedes: ask.id, body: { ...ask.body, status: 'resolved', waiting_on: undefined, resolution: 'Ask for changes\nUse both.' } }])
+        s.did('voyage_plan', { voyage: HERE, steps }, { voyage: HERE, revision: 1 })
+        await s.talk(); await s.show()
+        check('changes, then closed: what was recorded isn’t kept', !Object.values(s.kept()).includes('Use both.'), [s.kept(), await text(card)])
       } finally { await s.close() }
     })
 

@@ -4,6 +4,8 @@ import { planAsks, samePlan, type ApprovalPlace, type PlanStep } from '../compon
 import { askedQuiz, firstOpen, firstWaiting, type Asking, type Quiz, type QuizPlace } from '../components/quiz'
 
 type Send = (request: Record<string, unknown>) => Promise<boolean | 'too-long' | 'not-saved' >
+// `after` is how often they had answered when they opened Ask for changes, so an answer given in the other place closes it.
+type PlanAt = ApprovalPlace & { shown?: PlanStep[]; after?: number }
 export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   now: () => { slug: string; quiz?: Quiz; steps: PlanStep[] } | undefined
   draw: () => void
@@ -16,6 +18,11 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   openIn?: (slug: string, there: () => void, plan?: boolean) => Promise<void>
   // In the conversation, which moves only as far as the next question needs.
   near?: boolean
+  // The plan as it was last on show here, by Voyage. A conversation's cards have it together: the next card is about
+  // the same plan.
+  plans?: Map<string, PlanAt>
+  // What they said of a plan is recorded, so it is no draft any more.
+  said?: (slug: string, words: string) => void
 }) {
   let place: QuizPlace = {}, shown: string | undefined, listed: { entry: string; given: boolean }[] = [], sending = false, asked: { slug: string; now: Asking } | undefined
   const title = () => pane.querySelector<HTMLElement>('[id$=quiz-title]')
@@ -69,8 +76,9 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
 
   // The plan's approval, by Voyage: the plan as it was last on show with its Approve, so that a change to it is never
   // approved unseen.
-  const plans = new Map<string, ApprovalPlace & { shown?: PlanStep[] }>()
+  const plans = host.plans ?? new Map<string, PlanAt>()
   const planPlace = () => { const slug = host.now()?.slug; if (!slug) return; if (!plans.has(slug)) plans.set(slug, {}); return plans.get(slug)! }
+  const answered = () => host.now()?.quiz?.approval?.said ?? 0
   async function settle(action: 'approve' | 'change', question: string) {
     const now = host.now(), at = planPlace(), text = pane.querySelector<HTMLTextAreaElement>('[data-approve-form] textarea'), words = text?.value.trim() ?? ''
     if (!now || !at || !port.quiz || sending) return
@@ -79,7 +87,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     let result: Awaited<ReturnType<Send>> = false
     try { result = await port.quiz({ action, voyage: now.slug, question, ...(action === 'change' ? { words } : {}) }) } catch {}
     sending = false
-    if (result === true) { if (text) { text.value = ''; text.dispatchEvent(new Event('input', { bubbles: true })) } Object.assign(at, { changing: false, said: undefined, from: undefined, shown: undefined }) }
+    if (result === true) { if (action === 'change') host.said?.(now.slug, words); Object.assign(at, { changing: false, said: undefined, from: undefined, shown: undefined }) }
     else at.said = result === 'too-long' ? 'Not sent. It’s too long, so shorten it.' : 'Not recorded. Look at the plan and try again.'
     await host.read()
     host.draw()
@@ -121,7 +129,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       if (!at) return
       if (d.approveYes !== undefined || d.approveSend !== undefined) return void settle(d.approveYes !== undefined ? 'approve' : 'change', d.quizOn!)
       if (d.approveSee !== undefined) { at.from = at.shown; at.shown = undefined }
-      else at.changing = d.approveChange !== undefined
+      else { at.changing = d.approveChange !== undefined; at.after = answered() }
       at.said = undefined
       host.draw()
       pane.querySelector<HTMLElement>(at.changing ? '[data-approve-form] textarea' : d.approveSee !== undefined ? '[id$=approve-title]' : '[data-approve-change]')?.focus({ preventScroll: true })
@@ -189,8 +197,12 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     // Drawn on the Voyage's overview. `visible` is whether the owner can see it.
     approving(visible: boolean): ApprovalPlace | undefined {
       const now = host.now(), at = planPlace()
+      const answer = now?.quiz?.approval?.answer
+      // Answered in the other place it is open, or as the app last closed.
+      if (answer?.words) host.said?.(now!.slug, answer.words)
+      if (at?.changing && ((answer && !planAsks(now?.quiz?.approval)) || at.after !== answered())) at.changing = false
       if (!now || !at || !planAsks(now.quiz?.approval)) return at
-      const { shown: was, ...rest } = at
+      const { shown: was, after: _, ...rest } = at
       if (was && !samePlan(was, now.steps)) return { ...rest, seen: was }
       if (visible) at.shown = now.steps
       return rest

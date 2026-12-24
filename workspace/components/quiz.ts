@@ -14,7 +14,9 @@ export type QuizAnswer = { pick?: number; words: string; state: 'waiting' | 'rec
 // that the plan was made or approved with the answer it has now. `behind` is there when an answer changed after the
 // plan was made, and the plan hasn't changed since. `planned` says there is a plan, `held` names its steps on hold, and
 // `working` what First mate is doing for this Voyage now: writing its plan, on these answers, or replying to something else.
-export type Quiz = { approval?: Approval; ask?: true; told?: 'unknown' | 'no' | 'sending' | 'waiting' | 'asking' | 'held' | 'sent' | 'changed' | 'late' | 'not-sent' | 'unsure' | 'unproved'; unsent?: true; unrecorded?: number; plans?: ('made' | 'approved' | null)[]; behind?: true; id?: string; questions?: QuizQuestion[]; answers?: QuizAnswer[]; covers?: string[]; planned?: true; held?: string[]; working?: 'plan' | 'answers' | 'replying' }
+// A question that can't be answered here any more, for the words begun on it (see keptHTML).
+export type Unsaid = { question: string; choices: string[]; entries: string[]; why: 'back' | 'closed' | 'change' | 'by'; by?: string; now?: { pick?: number; words: string } }
+export type Quiz = { unsaid?: Unsaid[]; approval?: Approval; ask?: true; told?: 'unknown' | 'no' | 'sending' | 'waiting' | 'asking' | 'held' | 'sent' | 'changed' | 'late' | 'not-sent' | 'unsure' | 'unproved'; unsent?: true; unrecorded?: number; plans?: ('made' | 'approved' | null)[]; behind?: true; id?: string; questions?: QuizQuestion[]; answers?: QuizAnswer[]; covers?: string[]; planned?: true; held?: string[]; working?: 'plan' | 'answers' | 'replying' }
 // What the pane adds: the question on show (-1 is the summary), where Change was pressed, what to say above the buttons.
 // `next` is the first question still waiting, once the quiz is there.
 export type QuizPlace = { next?: true; at?: number; from?: number; said?: string; problem?: boolean }
@@ -51,6 +53,15 @@ const row = (q: Asked, i: number, mark = '', fixed = false) => {
   return `<li>${mark}<span data-quiz-asked>${e(q.questions[i].question)}</span><span data-quiz-said>${answered(a) ? e(saidOf(q.questions[i], a)) : 'Skipped'}${answered(a) && a.by ? `<small>Answered by ${e(a.by)}</small>` : ''}${standing(a)}</span>
     ${fixed ? '' : `<button type="button" data-quiz-go="${i}" aria-label="${answered(a) ? 'Change' : 'Answer'}: ${e(q.questions[i].question)}">${answered(a) ? 'Change' : 'Answer'}</button>`}</li>`
 }
+
+// What the owner had begun to write on a question that is gone, where the question was. `keys` name it on this Mac.
+export type KeptWords = Partial<Unsaid> & { said: string; keys: string[] }
+export const keptHTML = (all: KeptWords[]) => all.map(k => {
+  const q = `“${e(k.question ?? '')}”`
+  const why = !k.question ? 'The Voyage closed. You hadn’t sent this about its plan:' : k.why === 'back' ? `First mate took back this question: ${q} You hadn’t sent this:` : k.why === 'by' ? `${e(k.by!)} answered ${q} You hadn’t sent this:`
+    : k.why === 'closed' ? `This was still open when the Voyage closed: ${q} You hadn’t sent this:` : `You hadn’t sent this change to ${q}`
+  return `<div data-kept-words><p>${why}</p><blockquote>${e(k.said)}</blockquote><button type="button" data-kept-remove="${e(k.keys.join(' '))}">Remove</button></div>`
+}).join('')
 
 // The Voyage overview's line: the quiz while there is one, or the way to ask for one.
 export type Asking = 'asking' | 'failed' | undefined

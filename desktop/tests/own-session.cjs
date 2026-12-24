@@ -1105,6 +1105,14 @@ test('what a tool did is one plain line, and never Marlotte’s own field names 
   assert.doesNotMatch(ours('voyage_plan', { voyage: 'v', steps: [{ title: 'Draw it' }] }, { error: true, output: 'No' }), /Draw it|steps/i)
   assert.equal(said('ToolSearch', { query: 'x' }), '')
   assert.notEqual(said('ToolSearch', { query: 'x' }, { ask: { state: 'waiting' } }), '', 'one that waits for a yes is always shown')
+  // Only a lookup that worked says nothing. What a program printed is always a line, marked when it failed.
+  for (const name of ['ToolSearch', 'TaskList', 'TaskGet']) assert.match(said(name, {}, { error: true, output: 'No such tool' }), /Didn’t work.*No such tool/, name)
+  for (const name of ['TaskOutput', 'BashOutput']) {
+    assert.match(said(name, { task_id: 'b1' }, { output: 'all good' }), /^Read what a command printed/, name)
+    assert.doesNotMatch(said(name, { task_id: 'b1' }, { output: '<status>completed</status>\n<exit_code>0</exit_code>\nExit code 1 is what we fixed' }), /Didn’t work/, name)
+    for (const more of [{ error: true, output: 'Exit code 1: deploy failed' }, { output: 'Exit code 1: deploy failed' }, { output: '<status>failed</status>\n<exit_code>1</exit_code>\n<output>no</output>' }, { error: true, output: 'FAIL: 3 tests failed' }, { output: 'FAIL: 3 tests failed' }])
+      assert.match(said(name, { task_id: 'b1' }, more), /^Read what a command printed Didn’t work/, name + ' ' + more.output)
+  }
   assert.match(said('Bash', { command: 'git log', description: 'Read the three latest commits' }), /^Read the three latest commits/)
   const other = said('mcp__tracker__add', { team_name: '<b>Boats</b>', labels: ['a', 'b'] }, { output: '{"ok":true}' })
   assert.match(other, /^Used tracker · add Team name &lt;b&gt;Boats&lt;\/b&gt; Labels a b Result Ok Yes$/)

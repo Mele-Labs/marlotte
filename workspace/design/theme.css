@@ -3745,8 +3745,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-quiz-line] p { margin: 0; overflow-wrap: anywhere; }
 .development [data-quiz-line] #quiz-line { font-weight: 600; }
 .development [data-quiz-line] button { flex: none; }
-.development :is([data-quiz-line], [data-both], [data-ruling], [data-unplanned]) button:not(.primary) { min-height: var(--desk-row); padding: 0 var(--talk-space-10); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; color: var(--ink); }
-.development :is([data-quiz-line], [data-both], [data-ruling], [data-unplanned]) button:not(.primary):hover { background: var(--selection); }
+.development :is([data-quiz-line], [data-both], [data-ruling], [data-unplanned], [data-kept-words]) button:not(.primary) { min-height: var(--desk-row); padding: 0 var(--talk-space-10); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; color: var(--ink); }
+.development :is([data-quiz-line], [data-both], [data-ruling], [data-unplanned], [data-kept-words]) button:not(.primary):hover { background: var(--selection); }
 .development [data-journal] article[data-ruling]:has(> button) { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
 .development [data-quiz] [data-quiz-plan] { flex-basis: 100%; margin: 0; color: var(--ink); }
 .development [data-journal] [data-hold] [data-hold-why] { color: var(--ink); }
@@ -3766,7 +3766,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-approve] button:not(.primary):hover { background: var(--selection); }
 @media (max-width: 47.99em) { .development [data-approve] button:not(.primary) { min-height: var(--desk-target); } }
 @media (max-width: 47.99em) {
-  .development :is([data-quiz-line], [data-both], [data-ruling], [data-unplanned]) button:not(.primary) { min-height: var(--desk-target); }
+  .development :is([data-quiz-line], [data-both], [data-ruling], [data-unplanned], [data-kept-words]) button:not(.primary) { min-height: var(--desk-target); }
   .development main:has(> .journey:not([hidden]) > [data-quiz]) { --voyage-art: 9em; }
   .development [data-quiz-stage] { grid-template-columns: minmax(0, 1fr); }
   .development [data-quiz-portrait] { margin-top: -3em; }
@@ -4274,6 +4274,11 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-card] [data-own-fold] > summary { min-height: 0; padding: 0; color: var(--ink); }
 .development [data-own-card] [data-own-fold] > div { margin: 0; padding: var(--talk-space-12) 0 0; display: grid; gap: var(--talk-space-12); }
 .development [data-own-quiz] [data-lost] { margin-bottom: var(--talk-space-12); }
+/* Words of theirs on a question that is gone. */
+.development [data-kept-words] { display: grid; justify-items: start; gap: var(--talk-space-8); margin-block: var(--talk-space-12); overflow-wrap: anywhere; }
+.development [data-own-card] [data-kept-words] { margin: 0; }
+.development [data-kept-words] :is(p, blockquote) { margin: 0; color: var(--ink-2); }
+.development [data-kept-words] blockquote { padding-inline-start: var(--talk-space-12); border-inline-start: var(--talk-rule) solid var(--control-border); color: var(--ink); white-space: pre-line; }
 .development [data-own-page] strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .development [data-own-page] small { display: block; }
 .development [data-own-item] details > div :is(dl, ul) { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--talk-space-6) var(--talk-space-16); }
