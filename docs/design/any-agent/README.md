@@ -123,7 +123,7 @@ The host starts the program, as it does now, behind the pipe that holds it until
 
 **A third** is one more folder and a line in the list. The shared tests run against every folder's stand-in.
 
-`CODEX_REAL=1` runs nine of the tests in `desktop/tests/agent-codex.cjs` with the installed Codex 0.174.0 in place of the stand-in, offline and with no account: starting, writing a reply, joining a turn, stopping, going back, allowing and refusing a command, showing an edit, and Marlotte's tools. They pass. The account and the limits are made up there, and its limits on commands are off.
+`CODEX_REAL=1` runs eight of the tests in `desktop/tests/agent-codex.cjs` with the installed Codex 0.174.0 in place of the stand-in, offline and with no account: starting, writing a reply, joining a turn, stopping, going back, allowing and refusing a command, showing an edit, and Marlotte's tools. They pass. The account and the limits are made up there, and its limits on commands are off.
 
 ## Credits
 
