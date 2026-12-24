@@ -19,6 +19,8 @@ Identify the revision you will change and the behaviour you can demonstrate ther
 | What should people see? | [Design precedence](design/authority.md#precedence), [components](design/components.md), [workspace refinements](design/workspace-refinements.md) and the [UX review workflow](design/ux-review-workflow.md). Check the [missing decisions](design/authority.md#missing) before choosing a value. |
 | Can I run it? | Check the assignment's authorization, this revision's entry points, [trial limits](engineering-notes.md#conversation-and-desktop-evidence) and [remaining dependencies](engineering-notes.md#historical-dependencies). A previous run conveys no permission. |
 
+Sort the assignment's prerequisites as [delivery](crew/delivery.md) requires, and record any temporary limitation with its path to production.
+
 ### Apply Voyage lessons
 
 Start with current contracts, settings and applicable tests. Record the revision, outcome, inputs, integrator, destination, receiver, limits and reviews in the brief or PR. Refer to the [improvement backlog](voyage-lessons.md) only to investigate a specific gap. Never load it as routine assignment context. Link evidence in its permitted location.

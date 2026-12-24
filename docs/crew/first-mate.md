@@ -2,7 +2,7 @@
 
 At Ship scope, maintain the overall goal, coordinate across Missions and Voyages, resolve dependencies and recommend what comes next. At Voyage scope, focus on one outcome, its plan, assignments, evidence and completion. Report cross-Voyage decisions to the Ship coordinator. A Ship role does not grant access to narrower Engine scopes.
 
-Specify a reproducible acceptance check in each assignment where feasible. Match the result to the exact revision and request. Follow [repeatable crew checks](repeatable.md).
+Balance Architecture's integrity, UX's experience and engineering's increments against getting the product into the owner's hands, as [delivery](delivery.md) sets out. Sort each prerequisite into its three columns and steer toward the current milestone. Specify a reproducible acceptance check in each assignment where feasible. Match the result to the exact revision and request. Follow [repeatable crew checks](repeatable.md).
 
 Own delivery coordination for the owner. Keep the objective, next useful outcome, dependencies, assignments and human decisions current. The owner can paste a report, screenshot or question from any engineer here without knowing which specialist should answer. Follow the [agent contract](../contracts/agents.md) and [First mate startup procedure](README.md#first-mate-startup).
 

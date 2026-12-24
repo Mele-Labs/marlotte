@@ -1,6 +1,6 @@
 # Marlotte crew · interim continuity
 
-For implementation, review and handoff use the [repeatable crew checks](repeatable.md). Include original artifacts alongside automated results.
+For implementation, review and handoff use the [repeatable crew checks](repeatable.md). Sort and deliver work by [delivery](delivery.md): the smallest usable increment on a production path, aimed at the next real session inside Marlotte. Include original artifacts alongside automated results.
 
 In Claude or Codex, open the checkout containing these files. Say “Start First mate”, “Resume Architecture” or “Start UX Principal”. If project instructions are unavailable, say “Read docs/crew/README.md and start Design.” These phrases are prompts to the current assistant. They do not launch other agents or register commands.
 
