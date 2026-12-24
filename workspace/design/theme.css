@@ -2243,7 +2243,12 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-journal] [data-needs] [data-talk-actions] button { min-height: var(--needs-line); }
 .development [data-journal] :is([data-needs], [data-sitting-card]) [data-talk-actions] button:hover { color: var(--ink); background: var(--selection); }
 /* On the Sitting's chosen decision: after the answer form, in its one column. */
-.development [data-journal] [data-sitting-card] [data-talk-card] { display: grid; gap: var(--talk-space-8); min-width: 0; margin-top: var(--talk-space-16); padding-top: var(--talk-space-12); border-top: var(--talk-rule) solid var(--divider); }
+.development [data-journal] [data-sitting-card] [data-talk-card] { display: grid; gap: var(--talk-space-8); min-width: 0; margin-top: var(--talk-space-8); }
+.development [data-journal] [data-answer-row] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--talk-space-8); }
+.development [data-journal] [data-answer-row] > :not(.visually-hidden) { margin: 0; }
+.development [data-journal] [data-answer-row] textarea { flex: 1 1 14em; min-width: 0; }
+.development [data-journal] [data-answer-row] textarea::placeholder { color: var(--ink-2); opacity: 1; }
+.development [data-journal] [data-answer-row] [data-talk-card] { margin-top: 0; }
 .development [data-journal] [data-sitting-card] [data-talk-card] > p { margin: 0; }
 /* Dismissed: still listed and counted, its words quieter, Open and Reopen kept. */
 .development [data-journal] [data-needs] > li[data-dismissed] p:first-child { color: var(--ink-2); }
@@ -2402,6 +2407,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
   min-height: 4.5em; padding: var(--talk-space-8) var(--talk-space-12); color: var(--ink); background: var(--elevated);
   border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); resize: vertical;
 }
+.development [data-journal] [data-answer-row] textarea { min-height: var(--desk-row); max-height: 14em; field-sizing: content; resize: none; }
 .development [data-journal] button[data-sitting] { justify-self: start; border: var(--talk-rule) solid var(--control-border); }
 /* Accept and Send back are one choice: a row of peers, wrapping only when there is no room. */
 .development [data-journal] [data-sitting-actions] { display: flex; flex-wrap: wrap; gap: var(--talk-space-8); justify-self: start; }
@@ -2471,7 +2477,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development .journey [data-view=plan] [data-plan] { margin-top: 0; }
 .development [data-journal] [data-step-back] { display: inline-flex; align-items: center; gap: var(--talk-space-4); min-height: var(--desk-row); margin-inline-start: calc(-1 * var(--talk-space-6)); padding: 0 var(--talk-space-8) 0 var(--talk-space-4); border: 0; border-radius: var(--r-md); background: none; color: var(--ink-2); }
 .development [data-journal] [data-step-back]:hover { background: var(--selection); color: var(--ink); }
-.development .journey #step-title { margin: var(--talk-space-8) 0 var(--talk-space-16); font-size: 1.35em; overflow-wrap: anywhere; }
+.development .journey #step-title { margin: 0 0 var(--talk-space-16); font-size: 1.35em; overflow-wrap: anywhere; }
 .development #step-title:focus, .development #sitting-title:focus { outline: 0; }
 @media (max-width: 47.99em) { .development [data-journal] [data-step-back] { min-height: var(--desk-target); } }
 /* The Sitting: what waits, one thing at a time. */
@@ -2499,7 +2505,10 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-journal] [data-sitting-card] > h2 { margin: 0; font-size: 1.15em; }
 .development [data-journal] [data-sitting-card] h2:focus { outline: 0; }
 .development [data-journal] [data-sitting-card] [data-answer] { max-width: none; }
+/* Two choices stand side by side where there is room, as drawn. */
+.development [data-journal] [data-sitting-card] [data-answer] fieldset:has(> label:nth-child(2):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @container overview (max-width: 479.98px) {
+  .development [data-journal] [data-sitting-card] [data-answer] fieldset:has(> label:nth-child(2):last-child) { grid-template-columns: minmax(0, 1fr); }
   .development [data-journal] [data-sitting-card] h2 { font-size: 1.45em; line-height: 1.3; }
   .development [data-journal] [data-sitting-card] [data-answer] { gap:var(--talk-space-12); margin-top:var(--talk-space-16); }
   .development [data-journal] [data-sitting-card] [data-answer] fieldset { min-width:0; gap:var(--talk-space-8); }
@@ -2514,7 +2523,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-journal] [data-sitting-card] [data-answer] fieldset label:has(:checked) { border-color: var(--primary); }
 .development [data-journal] [data-sitting-card] [data-answer] fieldset input[type=radio] { width: 1em; height: 1em; font: inherit; margin-top: calc((1lh - 1em) / 2); }
 .development [data-journal] [data-result] [data-accept] form { max-width: none; }
-.development [data-journal] [data-sitting-card] [data-asserted] { margin-top: var(--talk-space-16); }
+.development [data-journal] [data-sitting-card] [data-asserted] { margin-top: var(--talk-space-8); }
 
 .development [data-step-chat]:not(:empty) { display: block; font-size: var(--desk-min-type); font-weight: 400; color: var(--ink-2); margin-top: .25em; }
 .development [data-review-action] { color: var(--primary); font-weight: 600; }
@@ -2543,6 +2552,13 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development .journey[data-journal=ready][data-view] { max-width: var(--desk-width); }
 .development [data-view=step] [data-acceptance] { color: var(--attention); font-weight: 600; }
 .development [data-journal] [data-proof-summary] { margin-block: var(--talk-space-12); color: var(--ink); font-weight: 600; }
+.development [data-journal] [data-checks] { margin: 0; padding: 0; list-style: none; }
+.development [data-journal] [data-checks] summary > code { display: inline; margin: 0; }
+.development [data-journal] [data-checks] > li { margin: 0; }
+.development [data-journal] [data-checks] summary > svg:first-child { color: var(--ink-2); }
+.development [data-journal] [data-ran=good] summary > svg:first-child { color: var(--success); }
+.development [data-journal] [data-ran=bad] summary > :is(svg:first-child, small) { color: var(--failure); }
+.development [data-journal] [data-proof-summary]:has(+ [data-checks]) { margin-bottom: var(--talk-space-4); }
 .development [data-journal] :is([data-checks], [data-named]) code:not([data-short]) { overflow-wrap: anywhere; white-space: pre-wrap; }
 .development [data-view=step] > [data-meta] { margin-top: 0; }
 .development [data-view=step] > section[data-evidence] { margin-top: var(--talk-space-16); border-top: var(--talk-rule) solid var(--divider); }
@@ -3996,7 +4012,9 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-voyage-views][data-cut~=start]::before, .development [data-voyage-views][data-cut~=end]::after { content: ''; position: sticky; z-index: 1; flex: none; width: var(--talk-space-24); margin-inline: 0 calc(-1 * (var(--talk-space-24) + var(--talk-space-4))); inset-inline: 0 auto; background: linear-gradient(to right, var(--canvas), transparent); pointer-events: none; }
 .development [data-voyage-views][data-cut~=end]::after { margin-inline: calc(-1 * (var(--talk-space-24) + var(--talk-space-4))) 0; inset-inline: auto 0; background: linear-gradient(to left, var(--canvas), transparent); }
 .development [data-voyage-views] [aria-current]::after { content: ''; position: absolute; inset: auto var(--talk-space-8) 0; height: var(--talk-space-2); border-radius: var(--talk-space-2) var(--talk-space-2) 0 0; background: var(--primary); }
-@media (max-width: 47.99em) { .development [data-voyage-views] button { height: var(--desk-target); } .development .journey [data-voyage-head] h1 { font-size: 1.6em; } }
+@media (max-width: 47.99em) { .development [data-voyage-views] button { height: var(--desk-target); } .development .journey [data-voyage-head] h1 { font-size: 1.6em; }
+  /* A long name takes two lines. The Overview has all of it. */
+  .development .journey[data-view] [data-voyage-head] h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } }
 .development [data-pick] { position: relative; display: grid; }
 .development [data-pick] select { appearance: none; padding-inline-end: var(--talk-space-24); }
 .development [data-pick] svg { position: absolute; inset-inline-end: var(--talk-space-8); align-self: center; pointer-events: none; color: var(--ink-2); }
@@ -4459,7 +4477,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-journal] [data-stands][data-waits] { color: var(--ink); }
 .development [data-view=step] > section[data-evidence] { border-top: 0; margin-top: var(--talk-space-24); }
 .development [data-view=step] section[data-evidence] > [data-holder] h2 { margin: 0; font-size: 1em; }
-.development [data-journal] [data-evidence] > [data-holder] small { color: var(--ink-2); }
+.development [data-journal] [data-evidence] > [data-holder] small { flex: none; color: var(--ink-2); }
 .development [data-view=step] section[data-evidence] > [data-outcome] { font-size: 1.16em; line-height: 1.5; margin-block: var(--talk-space-8) var(--talk-space-16); }
 .development [data-journal] [data-evidence] h3 { margin-block: var(--talk-space-16) var(--talk-space-4); font-size: 1em; }
 .development [data-journal] [data-evidence] h3 > [data-lines] { font-weight: 400; }
@@ -4479,7 +4497,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-result-pictures] figure { margin: 0; }
 .development [data-result-pictures] :is(img, video) { display: block; max-width: 100%; max-height: var(--fold-most); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-md); }
 .development [data-result-pictures] figcaption { margin-top: var(--talk-space-4); color: var(--ink-2); font-size: max(.86em, var(--desk-min-type)); }
-.development [data-view=step] [data-accept] > form { margin-top: var(--talk-space-24); }
+.development [data-view=step] [data-accept] > form { margin-top: var(--talk-space-16); }
 .development [data-journal] [data-send-back] { display: grid; gap: var(--talk-space-8); scroll-margin-block: var(--talk-space-16); }
 /* Room for the one line that says what the box still needs, so the buttons under it never move. */
 .development [data-journal] [data-send-back] > textarea + [data-sitting-actions] { margin-top: calc(1.5em + var(--talk-space-8)); }

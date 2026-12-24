@@ -311,6 +311,8 @@ const complaint = 'Ask a second pilot.'
         : ticket.startsWith('commit') ? { title: 'Move the buoy', sha: commit, at, message: 'Move the buoy\n\nBy the tide.', cut: false, files: [{ path: 'chart.txt', added: 1, deleted: 1, lines: ['@@ -1 +1 @@', '-a', '+' + long] }] } : null }
       await s.step('d1')
       const name = t => s.page.locator(`[data-named] [data-open-evidence="${t}"]`), sheet = s.page.locator('dialog[data-evidence-view]')
+      check(width + ' the commit, the branch and the files are one press away', !await name('commit ' + commit).isVisible() && await s.page.locator('details[data-named]').count() === 1)
+      await s.page.locator('details[data-named] > summary').click()
       check(width + ' only what opens is a button', await s.page.locator('[data-named] [data-open-evidence]').count() === 3, await s.page.locator('[data-named]').innerHTML())
       const fits = async what => { const r = await s.page.evaluate(() => { const d = document.querySelector('dialog[data-evidence-view]'); return [document.documentElement.scrollWidth - innerWidth, d.scrollWidth - d.clientWidth] }); check(width + ' ' + what + ' fits', r.every(n => n <= 0), r) }
       await name('commit ' + commit).click(); await sheet.waitFor()

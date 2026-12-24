@@ -530,7 +530,7 @@ if (require.main === module) (async () => {
         earlier: [{ title: 'Example step', step: 'd2', retired: false, assignment: { ...step.assignment, checks: [pass], replaced: { at: step.assignment.at } } }] })
       const past = page.locator('#evidence-ve_3')
       check('an earlier handback waits on nobody', await page.locator('[data-open-handback=ve_3]').count() === 0)
-      await past.locator('summary').click()
+      await past.locator('summary').first().click()
       await past.getByText('Verified by').click()
       const older = await past.innerText(), whole = await page.locator('[data-view=step][data-journal]').innerText()
       check('it opens on its own check', older.includes('Verified by Reviewer') && !older.includes('Second role'))
@@ -2719,10 +2719,12 @@ if (require.main === module) (async () => {
       check(`a question’s card offers Discuss and More, naming its question ${at}`,
         (await talk.locator('[data-talk-actions] button').evaluateAll(a => a.map(b => b.textContent.trim()).join())) === 'Discuss,'
         && (await page.locator(`#talk-discuss-${D}`).getAttribute('aria-describedby')) === 'q-ve_7')
-      check(`the actions follow the answer and sit outside it ${at}`, await page.evaluate(() => {
-        const f = document.querySelector('[data-sitting-card] form[data-answer]'), t = document.querySelector('[data-sitting-card] [data-talk-card]')
-        return !!f && !!t && !f.contains(t) && !t.contains(f) && !!(f.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)
-          && t.getBoundingClientRect().top >= f.getBoundingClientRect().bottom - 1 && !t.querySelector('[data-sitting-action], [data-draft]')
+      check(`Discuss follows Record answer, on its line where there is room, and records nothing ${at}`, await page.evaluate(() => {
+        const f = document.querySelector('[data-sitting-card] form[data-answer] [data-sitting-action=answer]'), t = document.querySelector('[data-sitting-card] [data-talk-card]')
+        if (!f || !t) return false
+        const a = f.getBoundingClientRect(), b = t.getBoundingClientRect()
+        return !!(f.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)
+          && (innerWidth < 768 ? b.top >= a.bottom - 1 : b.left >= a.right && Math.abs(a.top + a.bottom - b.top - b.bottom) < 4) && !t.querySelector('[data-sitting-action], [data-draft]')
       }))
       await fits(`Question discussion ${at}`)
 

@@ -494,9 +494,9 @@ test('offline hold: the answer is held, on its card as not recorded yet, and not
     assert.doesNotMatch(html, /<form|data-sitting-action|Review and submit/)
   }
   assert.match(questionsHTML(view({ sitting: { d1: pressed('held') }, decisions: [d] })), /Not recorded yet\.<\/strong> It will be sent when the connection is back/)
-  // Refused: the outcome sits just above Record answer, beside the press it answers.
+  // Refused: the outcome sits just above his words and Record answer, beside the press it answers.
   assert.match(sittingHTML(view({ sitting: { d1: pressed('refused', 'Yes', { reason: 'not_found' }) }, decisions: [d] })),
-    /<\/fieldset>\s*<label for="answer-d1-text">[\s\S]*<\/textarea>\s*<p data-both role="status"><\/p>\s*<p data-sitting-state="refused"[^>]*><strong>Not recorded\.<\/strong>[^<]*<\/p>\s*<button type="button" data-sitting="d1" data-sitting-action="answer"/)
+    /<\/fieldset>\s*<p data-both role="status"><\/p>\s*<p data-sitting-state="refused"[^>]*><strong>Not recorded\.<\/strong>[^<]*<\/p>\s*<div data-answer-row><label class="visually-hidden" for="answer-d1-text">[^<]*<\/label><textarea [^>]*>[^<]*<\/textarea>\s*<button type="button" data-sitting="d1" data-sitting-action="answer"/)
   // Unchecked for good: listed as not recorded, and can't be sent again.
   const final = view({ sitting: { d1: pressed('unchecked', 'Yes', { final: true }) }, decisions: [d] })
   assert.match(questionsHTML(final), /id="q-d1"/)

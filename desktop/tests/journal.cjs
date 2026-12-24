@@ -238,7 +238,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   }
   const mixedChecks = stepHTML({ ...v, steps: [{ ...r, assignment: { ...r.assignment,
     checks: [...r.assignment.checks, { ...r.assignment.checks[0], exit: 1 }] } }] }, 'r1')
-  // The checks and what they saw are in plain sight.
+  // Each check says what ran and how it went. Who ran it, its exit code and its commit are behind its own fold.
   for (const seen of [/1 of 2 checks failed.*<ul data-checks>/s, /<h3>What [^<]* checked<\/h3>.*Four ops/s]) assert.match(mixedChecks, seen)
   assert.doesNotMatch(mixedChecks, /<summary>Inspect evidence/)
   assert.match(text(r1html), /Evidence changed.*Evidence missing.*Evidence not checked/s)
@@ -250,7 +250,15 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   // A check flagged independent by its own holder is not verification.
   // Its handback waits on the owner, so its step reads Waiting on you, in attention.
   assert.match(text(actionable), /data-step="d1".*Desktop implementer · Codex<\/p>.*data-verification>Awaiting verification<(?:(?!<article).)*Waiting on you/s)
-  assert.match(text(d1html), /Desktop implementer \(not(?:&nbsp;|\s)independent\) · Exit 0 · at abc1234 · reported by First mate\s*node --test/)
+  assert.match(text(d1html), /Desktop implementer \(not(?:&nbsp;|\s)independent\) · Exit 0 · at abc1234 · reported by First mate/)
+  assert.match(d1html, /<li data-ran="good"><details data-fold data-evidence="check-[^"]+"><summary><svg.*?<code data-command>node --test[^<]*<\/code><svg[^>]*>.*?<\/svg><\/summary><div data-fold-body><span data-check data-meta>/s)
+  assert.match(mixedChecks, /<li data-ran="bad"><details[^>]*><summary>.*?<small>Failed<\/small>/s)
+  // No commit or exit code shows before its fold is opened.
+  assert.doesNotMatch(d1html.replace(/<div data-fold-body>.*?<\/div><\/details>/gs, ''), /Exit\s|<code data-short/)
+  // Whose result it is, and who passed it on when that was someone else.
+  assert.match(d1html, /<h2 id="evidence-[^"]+" tabindex="-1">Desktop implementer’s result<\/h2>/)
+  const passed = { ...v, steps: v.steps.map(s => s.id === 'd1' ? { ...s, assignment: { ...s.assignment, handback: { ...s.assignment.handback, by: 'first-mate' } } } : s) }
+  assert.match(stepHTML(passed, 'd1'), /<h2 id="evidence-[^"]+" tabindex="-1">Desktop implementer’s result, passed on by First mate<\/h2>/)
   // The qualifier wraps as one unit, never as "(not" over "independent)".
   assert.match(d1html, /<span data-check data-meta><span>Desktop implementer \(not&nbsp;independent\) ·<\/span> <span>Exit/)
   assert.match(html, /data-step="nightly"(?:(?!<article).)*data-tone="quiet"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Not started</s)

@@ -264,6 +264,13 @@ function holder(h: Holder): string {
     (h.provider && !named ? ' · ' + e(providers.get(h.provider) ?? h.provider) : '')
 }
 
+// Whose result it is, and who brought it. The same words on its card and its step.
+const doer = (a: Assignment) => person(a.holder.alias ?? a.holder.role)
+const resultBy = (a: Assignment, again = false) => {
+  const by = a.handback?.by
+  return e(doer(a)) + (again ? '’s new result' : '’s result') + (by && by !== a.holder.role && by !== a.holder.alias ? ', passed on by ' + e(person(by)) : '')
+}
+
 export function face(role: string, atWork = false): string {
   const initials = person(role).split(' ').filter(w => /^\p{L}/u.test(w)).slice(0, 2).map(w => w[0].toUpperCase()).join('')
   return roleFace(role, `<span class="face" data-face data-monogram aria-hidden="true">${e(initials)}</span>`, '', atWork)
@@ -622,9 +629,8 @@ function evidence(a: Assignment, then = '', again = false, recorded = false): st
   const h = a.handback
   if (!h && !a.checks.length && !a.accepted) return ''
   const id = e(`evidence-${a.entry}`)
-  const by = person(h?.by ?? a.holder.role)
   return `<section data-evidence="${e(a.entry)}" aria-labelledby="${id}">
-    <div data-holder>${face(h?.by ?? a.holder.role)}<h2 id="${id}" tabindex="-1">${h ? e(by) + (again ? '’s new result' : '’s result') : 'Evidence'}</h2>${h?.at ? `<small>${when(h.at)}</small>` : ''}</div>
+    <div data-holder>${face(a.holder.role)}<h2 id="${id}" tabindex="-1">${h ? resultBy(a, again) : 'Evidence'}</h2>${h?.at ? `<small>${when(h.at)}</small>` : ''}</div>
     ${receipts(a, recorded, true)}
     ${then}
   </section>`
@@ -676,17 +682,20 @@ const pictures = (h: Reported) => {
 }
 // What was said of one result, and what is there to see of it.
 const said = (a: Assignment, h: Reported) => `<p data-outcome>${e(h.outcome)}</p>${changedFiles(h)}${pictures(h)}${h.claims.length
-  ? `<h3>What ${e(person(h.by ?? a.holder.role))} checked</h3><ul>${h.claims.map(c => '<li>' + e(c) + '</li>').join('')}</ul>` : ''}`
+  ? `<h3>What ${e(doer(a))} checked</h3><ul>${h.claims.map(c => '<li>' + e(c) + '</li>').join('')}</ul>` : ''}`
 
 // What an assignment's record holds: the handback, the checks, and the owner's accept or send-back.
 function receipts(a: Assignment, recorded = false, showFiles = false, judged = true): string {
   const h = a.handback
-  const checks = a.checks.map(c => `<li><span data-check data-meta>${meta([applies(a, c) ? '' : 'Other or unconfirmed revision', e(person(c.ranBy)) + (independent(a, c) ? '' : ' (not&nbsp;independent)'), 'Exit ' + e(String(c.exit)), 'at ' + commit(c.candidate), c.by && c.by !== c.ranBy ? 'reported by ' + e(person(c.by)) : ''])}</span>
-    <code data-command>${e(c.command)}</code>${c.refs.length ? '<ul>' + c.refs.map(r => ref(r, a)).join('') + '</ul>' : ''}</li>`).join('')
+  const named = (refs: Ref[]) => refs.length ? '<ul>' + refs.map(r => ref(r, a)).join('') + '</ul>' : ''
+  // A check says what ran, and only when it failed or was of another revision, that. The count above says the rest. Who ran it, its exit code and its commit are one press away.
+  const code = (r: Ref) => r.kind === 'commit' || r.kind === 'branch'
+  const checks = a.checks.map((c, i) => `<li data-ran="${!applies(a, c) ? 'other' : c.exit === 0 ? 'good' : 'bad'}">${fold(`${icon(!applies(a, c) ? 'ring' : c.exit === 0 ? 'done' : 'refused')}<code data-command>${e(c.command)}</code>${!applies(a, c) ? '<small>Other or unconfirmed revision</small>' : c.exit === 0 ? '' : '<small>Failed</small>'}`, `<span data-check data-meta>${meta([e(person(c.ranBy)) + (independent(a, c) ? '' : ' (not&nbsp;independent)'), 'Exit ' + e(String(c.exit)), 'at ' + commit(c.candidate), c.by && c.by !== c.ranBy ? 'reported by ' + e(person(c.by)) : ''])}</span>${named(c.refs.filter(code))}`, { key: `check-${a.entry}-${i}` })}${named(c.refs.filter(r => !code(r)))}</li>`).join('')
   const listed = h ? [
     ...(a.branch && !h.refs.some(r => r.kind === 'branch' && r.id === a.branch) ? ['<li>Branch ' + opener(a, 'branch', a.branch, '<code>' + e(a.branch) + '</code>') + '</li>'] : []),
     ...h.commits.filter(c => !h.refs.some(r => r.kind === 'commit' && r.id === c)).map(c => '<li>Commit ' + opener(a, 'commit', c, commit(c)) + '</li>'),
     ...h.refs.map(r => ref(r, a))] : []
+  const coded = !!h && (!!a.branch || !!h.commits.length || h.refs.some(code))
   const { failed, count, result, files, flags } = proof(a)
   const historical = recorded || files.some(r => r.hash === 'changed' || r.hash === 'missing')
   const summary = recorded && a.checks.length > 1
@@ -696,7 +705,7 @@ function receipts(a: Assignment, recorded = false, showFiles = false, judged = t
     ${showFiles && a.files?.suites ? (flags.length ? '<p data-proof-summary>' + meta(flags) + '</p>' : '') : result || flags.length ? '<p data-proof-summary>' + meta(historical ? [...flags, summary] : [summary, ...flags]) + '</p>' : ''}
     ${checks ? '<ul data-checks>' + checks + '</ul>' : ''}
     ${showFiles ? fileEvidence(a) : ''}
-    ${!listed.length ? '' : listed.length > 6 ? fold('<span>' + listed.length + ' commits and files named with it</span>', '<ul>' + listed.join('') + '</ul>', { key: 'named-' + a.entry, attrs: 'data-named' }) : '<ul data-named>' + listed.join('') + '</ul>'}
+    ${!listed.length ? '' : coded || listed.length > 6 ? fold('<span>' + (listed.length > 1 ? listed.length + ' commits and files named with it' : h!.commits.length || h!.refs.some(r => r.kind === 'commit') ? 'Commit' : 'Branch') + '</span>', '<ul>' + listed.join('') + '</ul>', { key: 'named-' + a.entry, attrs: 'data-named' }) : '<ul data-named>' + listed.join('') + '</ul>'}
     ${judged ? sentBack(h) : ''}
     ${a.accepted && (!(a.accepted.own || a.accepted.outside) || a.accepted.judgment !== PLAIN) ? `<h3>${a.accepted.own ? 'Your reason' : 'Reason'}</h3>
       ${a.accepted.by && !a.accepted.own && a.accepted.by !== a.accepted.acceptedBy ? '<p class="journey-note">Reported by ' + e(person(a.accepted.by)) + '</p>' : ''}
@@ -1035,7 +1044,7 @@ export function answerParts(options: string[], said: string): { at: number; word
   return { at, words: at < 0 ? said.trim() : otherLines(said) }
 }
 
-function answer(d: Decision, mine: Sitting | undefined, open: boolean, over?: Over): string {
+function answer(d: Decision, mine: Sitting | undefined, open: boolean, over?: Over, aside = ''): string {
   const id = e(d.entry)
   // Refused, or its plan back in force, the form opens again with the option that was sent still chosen.
   const { at: chosen, words } = answerParts(d.options, mine?.said ?? '')
@@ -1044,13 +1053,13 @@ function answer(d: Decision, mine: Sitting | undefined, open: boolean, over?: Ov
     : `<label><input type="radio" name="answered-${id}" value="${e(firstLine(o))}"${i === chosen ? ' checked' : ''}> <span>${option(d, i)}</span></label>`).join('')
   const group = options ? `<fieldset aria-labelledby="q-${id}"${open ? '' : ' disabled'}>${options}</fieldset>` : ''
   if (!open) return `<div data-answer="${id}">${group}${mine ? outcome({ ...mine, said: words }, d.entry, !!words, '', false, over) : ''}</div>`
+  const hint = options ? 'Add a note, or answer in your words' : 'Your answer'
   return `<form data-answer="${id}" aria-labelledby="q-${id}">
     ${group}
-    <label for="answer-${id}-text">${options ? 'Add a note, or answer in your words' : 'Your answer'}</label>
-    <textarea id="answer-${id}-text" rows="2" data-draft>${e(words)}</textarea>
     ${options ? '<p data-both role="status"></p>' : ''}
     ${mine ? outcome(mine, d.entry, false, '', true) : ''}
-    <button type="button" data-sitting="${id}" data-sitting-action="answer" aria-keyshortcuts="Meta+Enter">${recordLabel}</button>
+    <div data-answer-row><label class="visually-hidden" for="answer-${id}-text">${hint}</label><textarea id="answer-${id}-text" rows="1" placeholder="${hint}" data-draft>${e(words)}</textarea>
+      <button type="button" data-sitting="${id}" data-sitting-action="answer" aria-keyshortcuts="Meta+Enter">${recordLabel}</button>${aside}</div>
   </form>`
 }
 
@@ -1378,20 +1387,22 @@ function sittingCard(v: Ready, entry: string, talk?: Talk): string {
   // Open under Needs you is open here: still waiting, or not recorded and open again; read only, anything waiting.
   const pending = yours(d) && !!listed && !past && free
   const talked = pending ? cardTalk(subject({ seq: d.seq, at: d.at, decision: d }, v.voyage.slug), talk, 'q-' + d.entry) : ''
+  // Discuss stands beside Record answer wherever there is one.
+  const inRow = asks && open && !closed
   return `<article data-decision="${id}" data-sitting-card aria-labelledby="q-${id}">
     <h2 id="q-${id}" tabindex="-1">${e(firstLine(d.question))}</h2>${aside(d.question)}
     <p data-source>${meta([shared ? '' : source(d), d.at && when(d.at) ? 'Asked ' + when(d.at) : ''])}</p>
     ${closed ? '' : recommendation(d)}
     ${past ? '<p data-sitting-state="outrun" role="status" tabindex="-1">' + (missing ? '<strong>Its plan can’t be found, so you can’t answer this here.</strong>'
       : `<strong>The plan changed, so this question no longer applies.</strong>${changedAt(plan)}`) + '</p>' : ''}
-    ${closed ? past ? '' : outcome(p!, entry, true, '', false, over) : asks ? answer(d, p, open, left ? over : undefined) : d.options.length ? '<ul>' + d.options.map((_, i) => '<li>' + option(d, i) + '</li>').join('') + '</ul>' : ''}
+    ${closed ? past ? '' : outcome(p!, entry, true, '', false, over) : asks ? answer(d, p, open, left ? over : undefined, inRow ? talked : '') : d.options.length ? '<ul>' + d.options.map((_, i) => '<li>' + option(d, i) + '</li>').join('') + '</ul>' : ''}
     ${p?.state === 'recorded' && planNote(plan) ? '<p class="journey-note">' + planNote(plan) + '</p>' : ''}
     ${past && p ? unsent + quoted('“' + e(p.said.trim()) + '”', p.said, entry) : ''}
     ${past ? `<div data-answer="${id}" data-kept><label for="answer-${id}-text">Your words, not recorded</label><textarea id="answer-${id}-text" rows="2" placeholder=" " readonly data-draft></textarea></div>` : ''}
     ${next ? `<button type="button" data-open-sitting="${e(next)}">Open the new plan’s question</button>`
       : outran && !missing ? '<button type="button" data-voyage-tab="plan">See the current plan</button>' : ''}
     ${asks && !closed && !left && p?.state !== 'held' && p?.state !== 'unchecked' ? '<p class="journey-note" data-asserted>Marlotte records this as your answer. Work won’t start or stop when you answer.</p>' : ''}
-    ${talked}
+    ${inRow ? '' : talked}
   </article>`
 }
 
@@ -1406,7 +1417,7 @@ function voyagePage(v: Ready, view: Tab | 'step' | 'sitting', body: string, attr
   const n = waitingIn(v).length
   return `<section class="journey" data-journal="ready"${view === 'overview' ? '' : ` data-view="${view}"`}${attributes} tabindex="-1" aria-labelledby="journal-title">
     ${sceneOf(v)}
-    <div data-voyage-head><h1 id="journal-title" tabindex="-1">${e(v.voyage.title)}</h1>
+    <div data-voyage-head><h1 id="journal-title" tabindex="-1"${view === 'overview' ? '' : ` title="${e(v.voyage.title)}"`}>${e(v.voyage.title)}</h1>
       ${n ? `<button type="button" id="voyage-waiting" data-voyage-waiting aria-haspopup="menu">${diamond}<span>${n} waiting</span>${icon('chevd')}</button>` : ''}</div>
     ${lostLine(v)}
     ${body}
@@ -1453,9 +1464,9 @@ function resultCard(v: Ready, x: Handback): string {
   const says = folds(h.outcome) ? quoted(e(h.outcome), h.outcome, 'report-' + a.entry) : `<p data-outcome>${e(h.outcome)}</p>`
   return `<article data-result="${id}" aria-labelledby="result-${id}">
     <h2 id="result-${id}" tabindex="-1">${e(handbackTitle(x))}</h2>
-    <p data-source>${holder(a.holder)} handed it back${when(h.at) ? ' ' + when(h.at) : ''}</p>
+    <p data-source>${meta([resultBy(a), when(h.at)])}</p>
     ${claimLine(a, v.sitting) || redone(a) ? `<p data-stands data-waits>${diamond}<span>${claimLine(a, v.sitting) || redone(a) + '.'}</span></p>` : ''}
-    <dl><dt>Asked for</dt><dd>${x.step.outcome ? e(x.step.outcome) : 'The plan doesn’t say'}</dd><dt>${e(person(h.by ?? a.holder.role))} says</dt><dd>${says}</dd></dl>
+    <dl><dt>Asked for</dt><dd>${x.step.outcome ? e(x.step.outcome) : 'The plan doesn’t say'}</dd><dt>What came of it</dt><dd>${says}</dd></dl>
     <button type="button" data-proof${bad ? '="bad"' : p.result ? '="good"' : ''} ${x.earlier ? `data-open-handback="${id}"` : `data-open-step="${e(x.step.id)}"`}>${icon(bad ? 'refused' : p.result ? 'done' : 'ring')}<span>${meta([p.result || (p.flags.length ? '' : 'No checks recorded'), ...p.flags, verification(a)])}</span>${icon('chev')}</button>
     ${accept(a, handbackTitle(x), v.sitting, x.earlier ? 'Earlier result' : '')}
   </article>`

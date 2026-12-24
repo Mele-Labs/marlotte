@@ -318,6 +318,34 @@ part('Needs you stays', async browser => {
   await t.close()
 })
 
+part('A long name and two questions', async browser => {
+  const long = { ...base, voyage: { ...base.voyage, title: 'Keep every chart you have looked at so it opens with no signal at sea' } }
+  const w = await voyage(browser, { journal: long, height: 900 })
+  await w.tab('questions')
+  const cards = await w.page.locator('[data-sitting-card]').evaluateAll(all => all.map(c => c.getBoundingClientRect()).map(r => [r.top, r.bottom]))
+  check('Two two-choice questions fit whole under the tabs at 1440 by 900', cards.length === 2 && cards[1][1] <= 900, cards)
+  const words = w.page.locator('#answer-ve_7-text'), tall = () => words.evaluate(x => x.offsetHeight), one = await tall()
+  await words.fill('One\nTwo\nThree')
+  check('the box for his own words starts at one line and grows', one < 50 && await tall() > one + 20, [one, await tall()])
+  const line = await w.page.locator('[data-decision=ve_7]').evaluate(c => ['[data-sitting-action=answer]', '[data-talk=discuss]'].map(s => c.querySelector(s).getBoundingClientRect()).map(r => (r.top + r.bottom) / 2))
+  check('Discuss stands on the same line as Record answer', Math.abs(line[0] - line[1]) < 2, line)
+  await w.close()
+  const s = await voyage(browser, { width: 390, theme: 'midnight', journal: long }), { page } = s, lines = () => page.locator('#journal-title').evaluate(h => Math.round(h.offsetHeight / parseFloat(getComputedStyle(h).lineHeight)))
+  check('At 390 the Overview has the whole of a long name', await page.locator('#journal-title').evaluate(h => h.scrollHeight <= h.clientHeight + 1) && await lines() > 2, await lines())
+  await s.tab('results')
+  check('and the other tabs two lines of it', await lines() === 2, await lines())
+  const who = 'Engineer’s result, passed on by First mate', card = await s.text('[data-result]')
+  await page.locator('[data-result] [data-proof]').click(); await until(page, 'step-title')
+  const step = await s.text('[data-view=step]')
+  check('The card and the step name the same people for a result, once', [card, step].every(t => t.split(who).length === 2 && !/First mate says|handed it back/.test(t)), [card, step])
+  check('and no exit code or commit shows before a check is opened', !/Exit\s\d|a1b2c3d/.test(card + step), step)
+  const box = await page.locator('[data-sitting-action=accept]').boundingBox()
+  check('With the long name, Accept is whole on a step’s first screen', box.y + box.height <= 844, box)
+  await page.locator('[data-ran] summary').first().click()
+  check('Opened, a check says who ran it, its exit code and its commit', /Engineer \(not\sindependent\) · Exit\s0 · at a1b2c3d/.test(await s.text('[data-ran]')), await s.text('[data-ran]'))
+  await s.close()
+})
+
 part('Add, with no goal', async browser => {
   const { goal: _, ...voyageOnly } = base.voyage
   for (const journal of [base, { ...base, voyage: voyageOnly }]) {
