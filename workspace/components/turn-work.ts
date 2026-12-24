@@ -23,7 +23,7 @@ const thing = (i: OwnTool) => str(i.input.file_path ?? i.input.notebook_path ?? 
 const says: Record<Kind, (n: number, of: number) => string> = {
   read: (n, of) => `Read ${some(of, 'file')}${n > of ? `, ${n} times` : ''}`, search: n => `Searched ${some(n, 'time')}`, web: n => `Opened ${some(n, 'web page')}`, run: n => `Ran ${some(n, 'command')}`,
   file: (n, of) => `Changed ${some(of, 'file')}${n > of ? `, ${n} times` : ''}`, page: (n, of) => `Changed ${some(of, 'Page')}${n > of ? `, ${n} times` : ''}`, voyage: n => `Updated Voyages ${some(n, 'time')}`,
-  looked: n => `Looked things up in Marlotte ${some(n, 'time')}`, asked: n => n === 1 ? 'Asked you once' : `Asked you ${n} times`, helper: n => `Started ${some(n, 'helper')}`, todo: n => `Updated its to-do list ${some(n, 'time')}`, other: n => `Used other tools ${some(n, 'time')}`,
+  looked: n => `Looked things up in Marlotte ${some(n, 'time')}`, asked: n => n === 1 ? 'Asked you once' : `Asked you ${n} times`, helper: n => `Started ${some(n, 'helper')}`, todo: n => `Updated its to-do list ${some(n, 'time')}`, other: n => n === 1 ? 'Used another tool' : `Used other tools ${n} times`,
 }
 export type Group = { kind: Kind; words: string; all: OwnTool[] }
 export function groups(all: readonly OwnTool[]): Group[] {

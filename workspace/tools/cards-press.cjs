@@ -88,6 +88,10 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
 }
 const text = l => l.evaluate(x => x.innerText.replace(/\s+/g, ' ').trim())
 const title = (page, words) => page.waitForFunction(w => [...document.querySelectorAll('[data-own-quiz] [id$=quiz-title]')].at(-1)?.textContent === w, words)
+// Opens each that is closed. Opened, one can bring more, so they are looked for again each time.
+const unfold = async all => {
+  for (let n; (n = await all.evaluateAll(l => l.findIndex(x => !x.parentElement.open))) >= 0;) await all.nth(n).click()
+}
 const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth && [...document.querySelectorAll('[data-own-thread] *')].filter(x => !x.closest('svg, [data-life], .sr-only') && x.checkVisibility()).every(x => x.getBoundingClientRect().right <= innerWidth + 1))
 // Marlotte's own fields and JSON never reach the conversation.
 const raw = page => page.evaluate(() => /\{"|"\}|mcp__|voyage_|quiz_|ToolSearch/.exec(document.querySelector('[data-own-thread]').innerText)?.[0])
@@ -186,7 +190,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         // Each thing has one card.
         s.did('voyage_brief', { voyage: NEW, brief: 'More.' }, { voyage: NEW, title: COOL }); await s.show()
         // Folded with the rest of the work, it is in there.
-        for (const what of ['[data-work-all] > summary', '[data-work-groups] summary']) for (const x of await thread.locator(what).all()) if (!await x.evaluate(x => x.parentElement.open)) await x.click()
+        for (const what of ['[data-work-all] > summary', '[data-work-groups] summary']) await unfold(thread.locator(what))
         check(`${name}: a Voyage changed later has its card there, and a line where it started`, await card.count() === 1 && /Started the Voyage Build something really cool/.test(await text(thread)), await text(thread))
         // When First mate finishes, its lantern shows the tick here, for whoever is looking at the conversation.
         const lantern = page.locator('[data-own-head] [data-lamp] >> visible=true'), drawnBig = x => x.evaluate(x => { const r = x.getBoundingClientRect(); return r.width >= 12 && r.height >= 12 && !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[data-own-head]') })
@@ -798,7 +802,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         s.did('voyage_plan', { voyage: HERE, steps }, 'This Voyage isn’t open. Nothing was recorded.', { error: true })
         s.did('=mcp__tracker__create_issue', { team_name: 'Studio', labels: ['one', 'two'], draft: false }, { issue: { id: 'S-1', web_url: 'https://example.com/1' }, ok: true })
         await s.show()
-        for (const what of ['[data-work-all] > summary', '[data-work-groups] summary', '[data-work-list] summary']) for (const x of await thread.locator(what).all()) if (!await x.evaluate(x => x.parentElement.open)) await x.click()
+        for (const what of ['[data-work-all] > summary', '[data-work-groups] summary', '[data-work-list] summary']) await unfold(thread.locator(what))
         const said = await text(thread)
         check('a failure says why in a sentence', /This Voyage isn’t open/.test(said) && !/Draw three versions/.test(said), said)
         check('another tool’s own words are set as a list, never JSON', /Team name Studio Labels one two Draft No/.test(said) && /Web url https:\/\/example\.com\/1 Ok Yes/.test(said) && !/[{}]/.test(said), said)

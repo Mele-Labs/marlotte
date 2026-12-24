@@ -17,7 +17,7 @@ const words = all => groups(all).map(g => g.words), ran = (command, more) => too
 test('the groups have every action once, and say what failed and what was not allowed', () => {
   const all = [...Array.from({ length: 41 }, (_, i) => tool('Read', { file_path: '/w/' + i })), tool('Grep', { pattern: 'x' }), tool('Glob', { pattern: 'y' }), ran('one'), ran('two', bad), ran('three', { ask: { state: 'denied' }, ...bad }),
     tool('Edit', { file_path: '/w/a' }), tool('Edit', { file_path: '/w/a' }), tool('Write', { file_path: '/w/b' }), tool('Edit', { file_path: '/w/c' }, bad), tool('mcp__marlotte__page_save', { page: 'p' }), tool('mcp__marlotte__voyage_plan', { voyage: 'v' }), tool('mcp__his__thing'), tool('AskUserQuestion')]
-  assert.deepEqual(words(all), ['Read 41 files', 'Searched 2 times', 'Ran 2 commands, 1 failed, 1 not allowed', 'Changed 2 files, 3 times, 1 change failed', 'Changed 1 Page', 'Updated Voyages 1 time', 'Asked you once', 'Used other tools 1 time'])
+  assert.deepEqual(words(all), ['Read 41 files', 'Searched 2 times', 'Ran 2 commands, 1 failed, 1 not allowed', 'Changed 2 files, 3 times, 1 change failed', 'Changed 1 Page', 'Updated Voyages 1 time', 'Asked you once', 'Used another tool'])
   assert.equal(groups(all).reduce((sum, g) => sum + g.all.length, 0), all.length)
   assert.deepEqual(words([ran('one', { exit: 1 })]), ['Ran 1 command, 1 failed'])
   assert.deepEqual(words([ran('one', { ask: { state: 'denied' } })]), ['1 not allowed'])
