@@ -4,6 +4,7 @@ import { ago, diamond, when } from '../components/journal'
 import { askHere } from '../components/hand'
 import { needNote, needOpens } from '../components/needs'
 import { escape as e, icon } from '../components/module-menu'
+import { released } from './released'
 
 const SHOWN = 5
 // Whose conversation a step that stands still is seen to in, when no press of its own moves it on.
@@ -178,6 +179,7 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
   let asked = 0
   const read = async () => {
     const mine = ++asked, next = await port.read().catch(() => undefined)
+    await released()
     if (mine !== asked || !next) return
     attention.take(next)
     draw()
