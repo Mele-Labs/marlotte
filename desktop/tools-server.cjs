@@ -134,6 +134,15 @@ async function app(request, wait = 10_000) {
   } finally { forget() }
   throw new Said('The Marlotte app didn’t answer. It has to be open for this.')
 }
+// What the owner did, as the app's own screens decide it (acceptance.cjs). When the app doesn't say, nothing is theirs.
+async function judged(v) {
+  const named = v.all.filter(x => x.caller.startsWith('person:'))
+  const theirs = named.length ? await app({ op: 'presses', entries: named.map(({ id, key, body }) => ({ id, key, body })) }, 3000).catch(() => undefined) : {}
+  const pressed = x => !!theirs && Object.hasOwn(theirs, x.id), { by } = acceptance.people(pressed)
+  return { work: acceptance.open(v.all, { pressed, saw: x => theirs?.[x.id] ?? [] }), unchecked: !theirs,
+    by: x => pressed(x) || !x.caller.startsWith('person:') ? x.caller : by(x) + ', under the owner’s name' }
+}
+const UNCHECKED = { not_checked: 'Marlotte couldn’t check what the owner did in the app, so nothing here is said to be theirs. Ask them before you rely on it.' }
 const show = result => app({ op: 'changed' }, 3000).then(() => result, () => result)
 
 const S = (description, more) => ({ type: 'string', description, ...more })
@@ -191,19 +200,21 @@ const tools = [
       }
       return { missions, voyages_without_a_mission: ship }
     } },
-  { name: 'voyage_read', reads: true, input: O({ voyage: VOYAGE }, ['voyage']), description: 'Read one Voyage: its brief, plan, results, open questions, decisions and handoff. Read it before you work on it or change it.' + link('decision/VOYAGE/ID') ,
+  { name: 'voyage_read', reads: true, input: O({ voyage: VOYAGE }, ['voyage']), description: 'Read one Voyage: its brief, plan, results, open questions, decisions and handoff. Read it before you work on it or change it. Only accepted: true means the owner accepted a result, as it and its step stand now. Only by: person:owner is the owner’s own answer.' + link('decision/VOYAGE/ID') ,
     async call({ voyage }) {
       const v = await read(voyage), { title, goal, status } = v.about.body
-      const work = acceptance.open(v.all)
+      const { work, by, unchecked } = await judged(v)
       return { voyage, title, brief: goal, status, mission: mission(v.scope), plan: v.plan && { revision: v.plan.body.revision, steps: v.plan.body.steps, page: planPage(v.plan) },
         work: v.of('assignment').map(a => {
           const back = v.of('handback').findLast(h => h.body.assignment === a.id), returned = back && v.of('return').findLast(r => r.body.handback === back.id)
-          const claim = work.claimed(a.id)
-          return { step: a.body.step, with: a.body.holder.role, result: back?.body.outcome, accepted: !!work.of(a.id)?.covers, ...(claim ? { said_to_be_accepted_by: claim.caller } : {}), changed_since_accepted: work.of(a.id)?.covers === false || undefined, sent_back: returned?.body.reason }
+          const got = work.of(a.id), said = got?.own && got.covers ? undefined : work.claimed(a.id) ?? (got?.covers ? got.record : undefined)
+          const reworded = !!got?.own && got.covers && !!v.plan?.body.steps.some(s => s.id === a.body.step && work.reworded(s, a.id))
+          return { step: a.body.step, with: a.body.holder.role, result: back?.body.outcome, accepted: !!got?.own && got.covers && !reworded, ...(said ? { said_to_be_accepted_by: by(said) } : {}),
+            changed_since_accepted: got?.covers === false || undefined, step_reworded_since_accepted: reworded || undefined, sent_back: returned?.body.reason }
         }),
         open_questions: v.of('decision').filter(d => d.body.status === 'requested').map(d => ({ id: d.id, question: questionOf(d.body), waiting_on: d.body.waiting_on })),
-        decided: v.of('decision').filter(d => d.body.status === 'resolved').map(d => ({ id: d.id, question: questionOf(d.body), ...answerOf(v, d), by: d.caller, on: d.recorded_at })),
-        handoff: v.of('handoff').at(-1)?.body }
+        decided: v.of('decision').filter(d => d.body.status === 'resolved').map(d => ({ id: d.id, question: questionOf(d.body), ...answerOf(v, d), by: by(d), on: d.recorded_at })),
+        handoff: v.of('handoff').at(-1)?.body, ...(unchecked ? UNCHECKED : {}) }
     } },
   { name: 'voyage_create', input: O({ title: S('A few plain words.'), brief: S('What the owner wants and why, in plain language.'), mission: S('The Mission it belongs to, as voyages names it, or a short name for a new one. Leave out for none.'),
     steps: L(STEP, 'The plan, if you have one: a few short steps.') }, ['title', 'brief']),
@@ -252,8 +263,8 @@ const tools = [
     async call({ voyage, step, result, checked, commits }) {
       const v = await read(voyage)
       if (!v.plan?.body.steps.some(s => s.id === step)) throw new Said(`The plan has no step ${step}. Nothing was recorded.`)
-      const accepted = new Set(v.of('acceptance').map(x => x.body.assignment))
-      const open = v.of('assignment').findLast(a => a.body.step === step && !accepted.has(a.id))
+      const judgments = acceptance.open(v.all)
+      const open = v.of('assignment').findLast(a => a.body.step === step && !judgments.of(a.id))
       if (open && open.body.holder.role !== v.me) throw new Said(`This step is with ${open.body.holder.role}, who reports it. Nothing was recorded.`)
       const assignment = open?.id ?? await record({ voyage, kind: 'assignment', body: { step, holder: { role: v.me } } })
       // Where the app can't keep the files, the result is recorded without them and its screen says so.
@@ -303,13 +314,13 @@ const tools = [
     async call({ voyage }) {
       const v = await read(voyage), mine = v.all.filter(d => d.kind === 'decision' && d.body.status === 'requested' && d.body.waiting_on === 'owner' && d.caller === v.caller)
       if (!mine.length) throw new Said('You have asked nothing on this Voyage. Use quiz_ask first.')
-      const rows = mine.map(d => {
+      const { by, unchecked } = await judged(v), rows = mine.map(d => {
         // A changed answer replaces the one before it, so the last of them stands.
         let now = d
         for (let next; (next = v.all.find(x => x.supersedes === now.id));) now = next
-        return now.body.status === 'resolved' ? { question: questionOf(d.body), ...answerOf(v, now), by: now.caller, on: now.recorded_at } : { question: questionOf(now.body), waiting: true }
+        return now.body.status === 'resolved' ? { question: questionOf(d.body), ...answerOf(v, now), by: by(now), on: now.recorded_at } : { question: questionOf(now.body), waiting: true }
       })
-      return { voyage, done: rows.every(r => !r.waiting), answers: rows }
+      return { voyage, done: rows.every(r => !r.waiting), answers: rows, ...(unchecked ? UNCHECKED : {}) }
     } },
   { name: 'pages', reads: true, input: O({}), also: { op: 'pages.arrange', input: { place: PLACE('Only the Pages that belong exactly here.'), archived: S('Archived ones are left out unless you ask.', { enum: ['hide', 'include', 'only'] }) }, says: ' Each one’s arrangement says where it belongs.' }, description: 'List this Ship’s Pages, newest first, with who saved each last. A Page is a document the owner reads and edits in the app. Look here before you make one.' + link('page/ID'),
     async call({ place, archived }) {

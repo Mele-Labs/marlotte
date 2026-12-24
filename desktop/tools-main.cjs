@@ -32,6 +32,11 @@ function serve(journal, voyage, work) {
   for (const name of fs.readdirSync(folder)) fs.rmSync(join(folder, name), { force: true })
   const ops = {
     changed: () => voyage.refresh().then(() => ({})),
+    // Which of these entries the owner pressed for in this app, and what was on show at each press.
+    presses: ({ entries }) => {
+      if (!voyage.sitting) throw Error('This copy of Marlotte keeps no presses.')
+      return Object.fromEntries(entries.filter(voyage.sitting.pressed).map(x => [x.id, voyage.sitting.saw(x)]))
+    },
     ...(work ? { work: ({ role }) => work(role) } : {}),
   }
   const taken = new Set()

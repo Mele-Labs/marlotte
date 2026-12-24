@@ -161,7 +161,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
     resolution: require('../decision-text.cjs').answer(when.body.options, 'An hour before', 'Not at night') } }, 2)
   const answers = await fm.use('quiz_answers', { voyage })
   assert.equal(answers.done, true)
-  assert.deepEqual(answers.answers.map(a => [a.choice, a.words, a.by]), [['Everyone with a class', undefined, 'person:owner'], ['On the lock screen', undefined, 'person:owner'], ['An hour before', 'Not at night', 'person:owner']])
+  assert.deepEqual(answers.answers.map(a => [a.choice, a.words, a.by]), [['Everyone with a class', undefined, 'person:owner'], ['On the lock screen', undefined, 'person:owner'], ['An hour before', 'Not at night', 'someone, under the owner’s name']])
   assert.deepEqual((await fm.use('voyage_read', { voyage })).decided.map(d => d.choice), answers.answers.map(a => a.choice))
   await me.shot('4-answered')
 
@@ -194,11 +194,27 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.deepEqual(new Set(all.filter(x => x.kind !== 'decision').map(x => x.caller)), new Set(['agent:first-mate@marlotte']))
   assert.deepEqual(new Set(all.filter(x => x.kind === 'decision').map(x => x.body.status + ' ' + x.caller)), new Set(['requested agent:first-mate@marlotte', 'resolved person:owner']))
 
-  // A crew member's word that the owner accepted it is given to First mate as that crew member's.
+  // One recorded under the owner's name, with no press in the app, isn't theirs.
+  await owner('voyage.record', { voyage, kind: 'acceptance', level: 'recorded', body: { assignment: all.find(x => x.kind === 'assignment').id, accepted_by: 'owner', judgment: 'Accepted.' } }, 2)
+  const result = async () => { const { accepted, said_to_be_accepted_by: by, step_reworded_since_accepted: reworded } = (await fm.use('voyage_read', { voyage })).work[0]; return [accepted, by, reworded] }
+  assert.deepEqual(await result(), [false, 'someone, under the owner’s name', undefined])
+  // Nor is a crew member's word that the owner accepted it anything but that crew member's.
   marlotte('--caller', 'agent:engineer', 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', 'claim-1', '--input',
     JSON.stringify({ voyage, kind: 'acceptance', level: 'recorded', body: { assignment: all.find(x => x.kind === 'assignment').id, accepted_by: 'owner', judgment: 'Fine.' } }))
   const claimed = (await fm.use('voyage_read', { voyage })).work[0]
   assert.deepEqual([claimed.accepted, claimed.said_to_be_accepted_by], [false, 'agent:engineer'])
+  // Only the press is.
+  await me.click('[data-open-step=s1]')
+  await me.click('button[data-sitting-action=accept]')
+  await me.until(`document.querySelector('[data-stands]')?.innerText.startsWith('Accepted by you')`, 'the owner’s own accept')
+  assert.deepEqual(await result(), [true, undefined, undefined])
+  // The step given other words isn't accepted, until they are put back.
+  const steps = (await fm.use('voyage_read', { voyage })).plan.steps, title = t => fm.use('voyage_plan', { voyage, steps: steps.map(({ status: state, ...s }) => ({ ...s, state, ...(s.id === 's1' ? { title: t } : {}) })) })
+  await title('Choose how every reminder arrives')
+  assert.deepEqual(await result(), [false, undefined, true])
+  await title(steps.find(s => s.id === 's1').title)
+  assert.deepEqual(await result(), [true, undefined, undefined])
+  await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=overview]').click()`)
 
   // Pages: First mate's own, the owner's edit in between, and neither lost.
   assert.deepEqual(await fm.use('pages', {}), { pages: [] })
