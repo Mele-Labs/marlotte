@@ -18,9 +18,9 @@ let n = 0
 
 // One Voyage with its journal, and the crew. `mark` changes one step as `caller` would.
 function world({ steps = [ONE], project } = {}) {
-  const w = { assigned: [], answers: 'ok', assigns: 0, all: { tides: [] }, crew: {}, gone: new Set(), going: {} }
+  const w = { skip: 0, now: () => Date.now() + w.skip, unread: new Set(), assigned: [], answers: 'ok', assigns: 0, all: { tides: [] }, crew: {}, gone: new Set(), going: {} }
   const put = (slug, caller, kind, body, more) => {
-    const all = w.all[slug], x = { id: 've_' + ++n, seq: all.length + 1, voyage: slug, kind, caller, body, recorded_at: new Date().toISOString(), ...more }
+    const all = w.all[slug], x = { id: 've_' + ++n, seq: all.length + 1, voyage: slug, kind, caller, body, recorded_at: new Date(w.now()).toISOString(), ...more }
     w.all[slug] = [...all, x]
     return x
   }
@@ -31,7 +31,7 @@ function world({ steps = [ONE], project } = {}) {
     approve(slug = 'tides', old) {
       const asked = put(slug, MATE, 'decision', { question: QUESTION.question, options: QUESTION.choices.map(c => c.choice), status: 'requested', waiting_on: 'owner' }, { refs: [{ kind: 'url', id: planOf(slug).id }] })
       const said = put(slug, OWNER, 'decision', { question: QUESTION.question, status: 'resolved', resolution: 'Approve' }, { supersedes: asked.id, refs: asked.refs, mine: true, key: 'press-' + ++n })
-      if (!old) w.going[said.key] = [null]
+      if (!old) w.going[said.key] = [{ step: null, at: new Date(w.now()).toISOString() }]
     },
     mark(id, status, caller = ENGINEER, slug = 'tides', why) {
       return w.plan(planOf(slug).body.steps.map(s => s.id === id ? { ...s, status } : s), caller, slug, why ? [{ kind: 'url', id: `marlotte:hold/${id}/${encodeURIComponent(why)}` }] : undefined)
@@ -41,14 +41,14 @@ function world({ steps = [ONE], project } = {}) {
     back(reason, slug = 'tides') { return put(slug, OWNER, 'return', { handback: w.all[slug].findLast(x => x.kind === 'handback').id, assignment: w.all[slug].findLast(x => x.kind === 'assignment').id, reason }, { mine: true }) } })
   // A conversation: `how` is where a message stands, by key, and it outlives a restart.
   const member = (name, title) => {
-    const c = w.crew[name] = { title, how: {}, thread: [], state: 'idle', held: true, takes: 'sent', known: true, again: [], withdrawn: [], by: [] }
-    c.api = { title, thread: () => c.thread, trouble: () => c.trouble, carries: i => i.keys ?? [], waiting: () => c.state === 'waiting', working: () => ['working', 'waiting'].includes(c.state), holds: () => c.held, direct: () => !!c.direct,
+    const c = w.crew[name] = { title, name, how: {}, thread: [], state: 'idle', held: true, takes: 'sent', known: true, again: [], withdrawn: [], by: [] }
+    c.api = { title, role: name, thread: () => c.thread, trouble: () => c.trouble, carries: i => i.keys ?? [], waiting: () => c.state === 'waiting', working: () => ['working', 'waiting'].includes(c.state), holds: () => c.held, direct: () => !!c.direct,
       delivered: () => c.known ? { ...c.how } : undefined, load() { c.loads = (c.loads ?? 0) + 1 }, told: key => c.thread.find(i => i.keys?.includes(key))?.text,
       current: () => ['working', 'waiting'].includes(c.state) ? c.thread.findLast(i => i.kind === 'you')?.keys ?? [] : [],
-      again(key, sender) { assert.equal(sender, true); c.again.push(key); return true }, withdraw(key) { c.withdrawn.push(key); delete c.how[key]; return true },
+      again(key, sender) { assert.equal(sender, name === 'engineer' ? true : undefined); c.again.push(key); return true }, withdraw(key) { c.withdrawn.push(key); delete c.how[key]; return true },
       async write(text, about, [key], sender, from) {
         assert.equal(from, 'Marlotte'); assert.ok(!(key in c.how), 'written twice: ' + key)
-        c.by.push(sender); c.thread.push({ kind: 'you', id: 'm' + ++n, text, keys: [key] }); c.how[key] = c.takes
+        c.by.push(sender); c.thread.push({ kind: 'you', id: 'm' + ++n, text, keys: [key], from, at: new Date(w.now()).toISOString() }); c.how[key] = c.takes
         if (c.takes === 'sent' && c.busy !== false) c.state = 'working'
         return c.takes !== 'refused'
       } }
@@ -56,13 +56,16 @@ function world({ steps = [ONE], project } = {}) {
   member('first-mate', 'First mate'); member('engineer', 'Engineer')
   w.crew['first-mate'].busy = false
   w.start = () => {
-    w.h = open({ every: () => Object.entries(w.all).filter(([slug]) => !w.gone.has(slug)).map(([slug, all]) => ({ slug, title: slug === 'tides' ? 'Tide reminders' : slug, all })), closed: slug => w.gone.has(slug), pressed: x => !!x.mine, saw: () => [], goes: x => w.going[x.key] ?? [], go: (key, step) => { (w.going[key] ??= []).push(step) }, changed() {}, later: 0 })
+    w.h = open({ every: () => Object.entries(w.all).filter(([slug]) => !w.gone.has(slug) && !w.unread.has(slug)).map(([slug, all]) => ({ slug, title: slug === 'tides' ? 'Tide reminders' : slug, all })), closed: slug => w.gone.has(slug) && w.all[slug].length, now: w.now, pressed: x => !!x.mine, saw: () => [], goes: x => w.going[x.key] ?? [], go: (key, step, again) => { (w.going[key] ??= []).push({ step, at: new Date(w.now()).toISOString(), ...(again ? { again } : {}) }) }, changed() {}, later: 0 })
     w.h.connect({ names: ['engineer'], member: name => w.crew[name]?.api, project: () => project,
       async assign({ voyage, step, role, key }) { w.assigns++; if (w.answers !== 'ok') return w.answers; if (!w.assigned.includes(key)) { w.assigned.push(key); put(voyage, MATE, 'assignment', { step, holder: { role } }) } return 'ok' } })
   }
   w.go = async () => { w.h.look(); await settle(); w.h.look(); await settle() }
   w.hand = (id = 's1', slug = 'tides') => w.h.steps(slug, w.planOf(slug).body.steps.map(s => ({ ...s })))?.find(s => s.id === id)
   w.state = (id, slug) => { const s = w.hand(id, slug); return [s.status, s.hand?.state] }
+  // Time goes by with nothing else happening, which is what this is about: nobody moves unless someone has it.
+  w.wait = async ms => { w.skip += ms; await w.go() }
+  w.asks = () => w.h.asking().map(a => [a.kind, a.role, a.title, a.press])
   w.told = name => w.crew[name].thread.filter(i => i.kind === 'you').map(i => i.text.split('\n')[0])
   w.plan(steps); w.start()
   return w
@@ -85,14 +88,14 @@ test('a plan approved before this waits for Start, which counts for that step an
   const w = world({ steps: [ONE, TWO, THREE] })
   w.approve('tides', true); w.mark('s1', 'queued', MATE)
   await w.go(); w.start(); await w.go()
-  assert.deepEqual([w.told('engineer'), w.assigned, w.h.asking(), ...['s1', 's2', 's3'].map(id => w.state(id))], [[], [], [], ['waiting', 'ready'], ['waiting', 'ready'], ['waiting', 'ready']])
+  assert.deepEqual([w.told('engineer'), w.assigned, w.asks(), ...['s1', 's2', 's3'].map(id => w.state(id))], [[], [], [['ready', 'engineer', 'Send the reminder', 'start']], ['waiting', 'ready'], ['waiting', 'ready'], ['waiting', 'ready']])
   const { start } = w.hand('s2').hand
-  assert.deepEqual([w.h.start('tides', 've_0 s2'), w.h.start('other', start)], [false, false])
-  assert.equal(w.h.start('tides', start), true); await w.go()
+  assert.deepEqual([w.h.start('tides ve_0 s2'), w.h.start(start.replace('tides', 'other'))], [false, false])
+  assert.equal(w.h.start(start), true); await w.go()
   assert.deepEqual([w.told('engineer'), w.state('s1'), w.state('s2'), w.state('s3')], [['To do: Add snooze'], ['waiting', 'ready'], ['running', 'working'], ['queued', 'queued']])
   // On record, so it holds after a restart. A button drawn before that no longer does anything.
   w.start(); await w.go()
-  assert.deepEqual([w.h.start('tides', start), w.told('engineer').length], [false, 1])
+  assert.deepEqual([w.h.start(start), w.told('engineer').length], [false, 1])
   // Sent back later, one that hasn't been let go still waits.
   w.mark('s2', 'running'); w.report('s2'); w.crew.engineer.state = 'idle'; await w.go()
   assert.deepEqual([w.told('engineer'), w.state('s1')], [['To do: Add snooze', 'To do: Pick a sound'], ['waiting', 'ready']])
@@ -175,7 +178,7 @@ test('they stop, fail or hit a limit, and the step says it until they go on', as
   w.approve(); await w.go(); w.mark('s1', 'running')
   const e = w.crew.engineer
   e.state = 'idle'; e.thread.push({ kind: 'event', event: 'failed', text: 'You’ve hit your limit' }); await w.go()
-  assert.deepEqual([w.state(), w.hand().hand.why, w.h.asking().map(a => [a.role, a.kind, a.title])], [['waiting', 'stopped'], 'You’ve hit your limit', [['engineer', 'stopped', 'Send the reminder']]])
+  assert.deepEqual([w.state(), w.hand().hand.said, w.h.asking().map(a => [a.role, a.kind, a.title])], [['waiting', 'stopped'], 'You’ve hit your limit', [['engineer', 'stopped', 'Send the reminder']]])
   assert.equal(w.told('engineer').length, 1)
   e.thread.push({ kind: 'you', id: 'x', text: 'Carry on' }); e.state = 'working'; await w.go()
   assert.deepEqual([w.state(), w.h.asking()], [['running', 'working'], []])
@@ -284,7 +287,7 @@ test('uncommitted changes are said to both and on the step, and accepted work is
   w.mark('s2', 'running'); w.report('s2', 'tides', [refTo(second)])
   await assert.rejects(ask('s2'), /hasn’t accepted/)
   w.accept('s2')
-  assert.match((await ask('s2')).wait, /hasn’t accepted: Send the reminder/)
+  assert.match((await ask('s2')).wait, /hasn’t accepted: “Send the reminder”/)
   w.accept('s1')
   const dirty = await ask('s1')
   assert.deepEqual([dirty.uncommitted_files, dirty.branch, dirty.commit], [1, 'main', first])
@@ -295,5 +298,174 @@ test('uncommitted changes are said to both and on the step, and accepted work is
   assert.match((await ask('s1')).next, /merge --no-ff/)
   assert.ok(!w.crew['first-mate'].thread.some(i => i.text.includes('aren’t in it')), 'both had what they were to be built on')
   git(project, 'merge', '-q', '--no-ff', '-m', 'Bring it in', first)
-  assert.deepEqual([await ask('s1'), w.hand('s1').hand.placed, (await ask('s2')).in_the_project], [{ in_the_project: true }, true, false])
+  assert.deepEqual([await ask('s1'), w.hand('s1').hand.placed, (await ask('s2')).in_the_project], [{ in_the_project: true, branch: 'main' }, true, false])
 })
+
+// ---- Nothing stands still unsaid ----
+test('a step nobody has is asked of him after half a minute, counted from the record, with one press that moves it on', async () => {
+  const until = async (w, want) => { await w.go(); assert.deepEqual(w.asks(), [], 'not yet'); await w.wait(31_000); assert.deepEqual(w.asks(), want); w.start(); await w.go(); await w.wait(11_000); assert.deepEqual(w.asks(), want, 'opened again, it isn’t another half minute') }
+  // The Engine refuses it, and then takes it.
+  const refused = world(); refused.answers = 'refused'; refused.approve()
+  await refused.go(); assert.deepEqual(refused.state(), ['queued', 'giving'])
+  await until(refused, [['no-start', 'engineer', 'Send the reminder', 'retry']])
+  assert.deepEqual([refused.state(), refused.hand().hand.why], [['waiting', 'no-start'], 'engine'])
+  const { on } = refused.h.asking()[0]
+  assert.equal(refused.h.retry(on), true); assert.deepEqual(refused.asks(), [], 'a press says Starting again')
+  refused.answers = 'ok'; await refused.go(); assert.deepEqual([refused.told('engineer').length, refused.asks(), refused.h.retry(on)], [1, [], false])
+  // The Engine never answers.
+  const silent = world(); silent.answers = new Promise(() => {}); silent.approve(); await until(silent, [['no-start', 'engineer', 'Send the reminder', 'retry']])
+  // Their conversation can't be read.
+  const unread = world(); unread.crew.engineer.known = false; unread.approve(); await until(unread, [['no-start', 'engineer', 'Send the reminder', 'retry']])
+  const loads = unread.crew.engineer.loads; unread.h.retry(unread.h.asking()[0].on); assert.ok(unread.crew.engineer.loads > loads)
+  // The plan names nobody, First mate is told once, and does nothing.
+  const { role, ...open } = ONE, none = world({ steps: [open] }); none.approve(); await until(none, [['nobody', 'first-mate', 'Send the reminder', undefined]])
+  assert.deepEqual(none.told('first-mate'), ['“Send the reminder” is approved, and nobody has it'])
+  none.crew['first-mate'].state = 'working'; assert.deepEqual(none.asks(), [])
+  // They hold it, and the message to First mate doesn't go, though it is tried once more.
+  const held = world(); held.approve(); await held.go(); held.crew['first-mate'].takes = 'not-sent'; held.mark('s1', 'running'); held.mark('s1', 'held', ENGINEER, 'tides', 'Which phone?'); held.crew.engineer.state = 'idle'
+  await until(held, [['unheard', 'first-mate', 'Send the reminder', undefined]])
+  assert.deepEqual([held.told('first-mate').length, held.crew['first-mate'].again.length], [1, 2], 'once more, each time the app opens')
+})
+test('whatever a step’s record and the two conversations say, someone has it, it waits for his word, or he is asked', () => {
+  const HOW = [undefined, 'waiting', 'sending', 'sent', 'not-sent', 'unsure', 'held', 'dropped'], seen = new Set()
+  let n = 0
+  for (const role of ['engineer', 'first-mate', '', 'tester']) for (const status of ['waiting', 'queued', 'running', 'done', 'failed', 'held']) for (const by of [MATE, ENGINEER]) for (const go of ['press', 'old']) for (const result of ['none', 'reported', 'accepted', 'returned', 'returned elsewhere']) {
+    const w = world({ steps: [{ ...ONE, role }] }), mate = w.crew['first-mate'], eng = w.crew.engineer
+    w.approve('tides', go === 'old')
+    if (status !== 'waiting' || by === ENGINEER) w.mark('s1', status, by)
+    if (result !== 'none') {
+      w.put('tides', MATE, 'assignment', { step: 's1', holder: { role: role || 'engineer' } }); w.report()
+      if (result === 'accepted') w.accept()
+      if (result === 'returned') w.back('Louder.')
+      if (result === 'returned elsewhere') { w.back('Louder.'); w.all.tides = w.all.tides.map(({ mine, ...x }) => x.kind === 'return' ? x : { ...x, ...(mine ? { mine } : {}) }) }
+    }
+    const from = w.all.tides.filter(x => x.kind === 'plan' || x.kind === 'return').map(x => x.id), set = w.all.tides.findLast(x => x.kind === 'plan').id
+    for (const how of role === 'engineer' ? HOW : [undefined]) for (const known of [true, false]) for (const busy of [true, false]) for (const cut of [true, false]) for (const mates of ['idle', 'working']) for (const heard of [undefined, 'waiting', 'sent', 'not-sent']) {
+      eng.known = known; eng.state = busy ? 'working' : 'idle'; mate.state = mates
+      eng.how = how ? Object.fromEntries(from.map(id => ['step:' + JSON.stringify(['tides', 's1', id]), how])) : {}
+      mate.how = heard ? { ['held:' + JSON.stringify([set, 's1'])]: heard } : {}
+      eng.thread = [...(how ? [{ kind: 'you', id: 'g', from: 'Marlotte', text: 'To do', keys: Object.keys(eng.how) }] : []), ...(cut ? [{ kind: 'event', event: 'cut', at: new Date(w.now()).toISOString() }] : [])]
+      w.start(); w.h.asking(); w.skip += 31_000
+      const [ask] = w.h.asking(), row = w.hand(); w.skip -= 31_000
+      n++
+      const begun = status !== 'waiting' && status !== 'held' || result === 'returned'
+      const theirs = role === 'engineer' && known && busy && !['dropped', 'not-sent', 'unsure', 'held', 'sending'].includes(how) && (how || status === 'running' && by === ENGINEER)
+      const why = ask ? 'asked: ' + ask.kind
+        : result === 'accepted' ? 'accepted'
+        : result === 'reported' ? 'his to accept'
+        : row.hand?.start ? 'he took it back'
+        : status === 'held' && result !== 'returned' && (by === MATE || role !== 'engineer') ? 'First mate holds it'
+        : status === 'done' && result === 'none' && ['', 'first-mate'].includes(role) ? 'done'
+        : mates === 'working' ? 'First mate is at work'
+        : theirs ? 'they are at work' : undefined
+      assert.ok(why, JSON.stringify({ role, status, by, go, result, how, known, busy, cut, mates, heard, begun, row }))
+      if (ask) assert.ok(row.hand?.state, 'the row says it too: ' + JSON.stringify([ask, status, result]))
+      seen.add(why)
+    }
+  }
+  assert.ok(n > 20_000)
+  for (const kind of ['ready', 'cannot', 'no-start', 'not-sent', 'unsure', 'stopped', 'nobody', 'unheard', 'still', 'halted']) assert.ok(seen.has('asked: ' + kind), kind + ' was never reached')
+})
+test('needs that can never be met are asked about, not waited for', async () => {
+  for (const steps of [[{ ...ONE, needs: ['s9'] }], [{ ...ONE, needs: ['s2'] }, { ...TWO, needs: ['s1'] }]]) {
+    const w = world({ steps }); w.approve(); await w.go(); await w.wait(31_000)
+    assert.ok(w.asks().length, JSON.stringify(steps)); assert.deepEqual(w.told('engineer'), [])
+  }
+})
+test('a step behind one that waits for him says which and in which Voyage', async () => {
+  const w = world(); w.all.other = []; w.plan([TWO], MATE, 'other'); w.approve(); w.approve('other'); await w.go()
+  assert.deepEqual([w.hand('s2', 'other').hand], [{ role: 'engineer', state: 'queued', after: 'Send the reminder', in: 'Tide reminders', at: 'tides' }])
+  w.crew.engineer.state = 'idle'; await w.go()
+  assert.equal(w.hand('s2', 'other').hand.stuck, true)
+  assert.equal(w.h.begun('other'), true)
+})
+
+// ---- Who may start, and when ----
+test('after he asks for changes nothing new is given out until he approves, and work under way goes on', async () => {
+  const change = w => { const asked = w.put('tides', MATE, 'decision', { question: QUESTION.question, options: QUESTION.choices.map(c => c.choice), status: 'requested', waiting_on: 'owner' }, { refs: [{ kind: 'url', id: w.planOf('tides').id }] }); w.put('tides', OWNER, 'decision', { question: QUESTION.question, status: 'resolved', resolution: 'Ask for changes\nDrop snooze.' }, { supersedes: asked.id, refs: asked.refs, mine: true, key: 'c' + ++n }) }
+  const w = world({ steps: [ONE, TWO] }); w.approve(); await w.go(); change(w); w.mark('s1', 'running'); await w.go()
+  assert.deepEqual([w.told('engineer'), w.state('s1')], [['To do: Send the reminder'], ['running', 'working']])
+  w.report(); w.crew.engineer.state = 'idle'; await w.go()
+  assert.deepEqual([w.told('engineer').length, w.state('s2')], [1, ['waiting', undefined]])
+  w.approve(); await w.go(); assert.deepEqual(w.told('engineer'), ['To do: Send the reminder', 'To do: Add snooze'])
+})
+test('a step starts only for the role and after the steps he approved', async () => {
+  const free = world({ steps: [ONE, { ...TWO, needs: ['s1'] }] }); free.approve(); await free.go()
+  free.plan([{ ...ONE, status: 'held' }, TWO]); free.crew.engineer.state = 'idle'; await free.go()
+  assert.deepEqual(free.told('engineer').filter(t => t.includes('snooze')), [])
+  const more = world({ steps: [ONE, TWO] }); more.approve(); more.plan([ONE, { ...TWO, needs: ['s1'] }]); await more.go()
+  assert.deepEqual(more.told('engineer'), ['To do: Send the reminder'], 'waiting for more is no new start')
+  const { role, ...open } = ONE, named = world({ steps: [open] }); named.approve(); await named.go(); named.plan([ONE]); await named.go()
+  assert.deepEqual(named.told('engineer'), [])
+})
+test('his Stop holds: nothing new goes to them, over a restart too, until he writes or presses Carry on', async () => {
+  const w = world({ steps: [ONE, TWO] }), e = w.crew.engineer, cut = () => { w.skip += 1000; e.state = 'idle'; e.thread.push({ kind: 'event', event: 'cut', at: new Date(w.now()).toISOString() }); w.skip += 1000 }
+  w.approve(); await w.go(); w.mark('s1', 'running'); w.report(); cut(); await w.go(); w.start(); await w.go()
+  assert.deepEqual([w.told('engineer').length, w.asks()], [1, [['halted', 'engineer', 'Add snooze', 'start']]])
+  assert.equal(w.h.start(w.hand('s2').hand.start), true); await w.go()
+  assert.equal(w.told('engineer').length, 2)
+  // Stopped on a step: First mate is told once, and holding it and setting it waiting starts nothing.
+  cut(); await w.go(); await w.go()
+  assert.equal(w.told('first-mate').filter(t => t === 'The owner stopped Engineer on “Add snooze”').length, 1)
+  w.mark('s2', 'held', MATE, 'tides', 'Paused.'); await w.go(); w.mark('s2', 'waiting', MATE); await w.go()
+  assert.deepEqual([w.told('engineer').length, w.state('s2')], [2, ['waiting', 'halted']])
+  e.thread.push({ kind: 'you', id: 'x', text: 'Go on.' }); await w.go()
+  assert.deepEqual(w.told('engineer').slice(2), ['Go on.', 'To do: Add snooze'])
+})
+test('a step he took back waits for his Start, which gives it anew, and First mate is told once', async () => {
+  const w = world(), e = w.crew.engineer; e.takes = 'not-sent'; w.approve(); await w.go()
+  e.how[Object.keys(e.how)[0]] = 'dropped'; await w.go(); await w.go(); await w.wait(31_000)
+  assert.deepEqual([w.state(), w.asks(), w.told('engineer').length, w.told('first-mate')], [['waiting', 'back'], [], 1, ['The owner took “Send the reminder” back from Engineer']])
+  e.takes = 'sent'; w.h.start(w.hand().hand.start); await w.go(); w.start(); await w.go()
+  assert.deepEqual([w.told('engineer').length, w.state()], [2, ['running', 'working']])
+})
+test('while a Voyage they have a step in wasn’t read, they are given nothing', async () => {
+  const w = world(); w.all.other = []; w.plan([{ ...ONE, title: 'Elsewhere' }], MATE, 'other'); w.approve(); await w.go(); w.mark('s1', 'running')
+  w.approve('other'); w.unread.add('tides'); w.crew.engineer.state = 'idle'; w.start(); await w.go()
+  assert.deepEqual([w.told('engineer').length, w.state('s1', 'other')], [1, ['queued', 'giving']])
+  await w.wait(31_000); assert.deepEqual([w.asks()[0][0], w.hand('s1', 'other').hand.why], ['no-start', 'other'])
+  w.unread.clear(); w.report(); await w.go(); assert.equal(w.told('engineer').length, 2)
+})
+test('the same with the real reading of the other Voyages, when he opens another one or the app opens on it', async () => {
+  const rulings = require('../rulings.cjs')
+  for (const again of [false, true]) {
+    const w = world(); w.all.other = []; w.plan([{ ...ONE, title: 'Elsewhere' }], MATE, 'other')
+    let shown = 'tides', r
+    const pressed = x => !!x.mine, start = () => {
+      r = rulings.open({ now: () => ({ slug: shown, title: shown, all: w.all[shown] }), read: async s => { await new Promise(go => setTimeout(go, 30)); return w.all[s] }, changed() {}, pressed, saw: () => [], told: () => false, blank: false })
+      w.h = open({ every: r.every, closed: r.closed, unread: r.unread, pressed, saw: () => [], goes: x => w.going[x.key] ?? [], go() {}, changed() {} })
+      w.h.connect({ names: ['engineer'], member: name => w.crew[name]?.api, project: () => undefined, async assign({ voyage, step, role }) { w.put(voyage, MATE, 'assignment', { step, holder: { role } }); return 'ok' } })
+    }
+    const poll = async () => { void r.sweep(Object.entries(w.all).map(([slug, all]) => ({ slug, title: slug, status: 'open', through: all.length })))?.then(w.h.follow); w.h.follow(); await new Promise(go => setTimeout(go, 100)) }
+    start(); w.approve(); await poll(); w.mark('s1', 'running'); await poll(); w.approve('other'); await poll()
+    shown = 'other'; if (again) start()
+    await poll(); await poll()
+    assert.deepEqual(w.told('engineer'), ['To do: Send the reminder'], again ? 'opened again' : 'switched')
+  }
+})
+test('marked done with nothing reported, a step doesn’t let the next one start, and First mate hears', async () => {
+  const w = world({ steps: [ONE, { ...TWO, needs: ['s1'] }] }); w.approve(); await w.go(); w.mark('s1', 'running'); w.mark('s1', 'done'); w.crew.engineer.state = 'idle'; await w.go()
+  assert.deepEqual([w.told('engineer').length, w.told('first-mate'), w.state()], [1, ['“Send the reminder” was marked done with no result'], ['done', 'bare']])
+  await w.wait(31_000); assert.deepEqual(w.asks(), [['still', 'first-mate', 'Send the reminder', undefined]])
+  // First mate's own work needs no result, and one that was done before he approved the plan was approved as done.
+  const own = world({ steps: [{ ...ONE, role: 'first-mate' }, { ...TWO, needs: ['s1'] }] }); own.approve(); own.mark('s1', 'done', MATE); await own.go()
+  const past = world({ steps: [{ ...ONE, status: 'done' }, { ...TWO, needs: ['s1'] }] }); past.approve(); await past.go()
+  assert.deepEqual([own.told('engineer'), past.told('engineer')], [['To do: Add snooze'], ['To do: Add snooze']])
+})
+test('closed a second time while they work on it, they are told to stop a second time', async () => {
+  const w = world(), e = w.crew.engineer; e.api.current = () => e.state === 'working' ? Object.keys(e.how).filter(k => k.startsWith('step')) : []
+  w.approve(); await w.go(); w.gone.add('tides'); await w.go(); await w.go()
+  assert.equal(w.told('engineer').length, 2)
+  w.gone.delete('tides'); w.put('tides', OWNER, 'voyage', { status: 'open' }); e.state = 'working'; await w.go(); w.gone.add('tides'); await w.go(); await w.go()
+  assert.equal(w.told('engineer').length, 3)
+})
+test('one they took up for him keeps them busy, and nothing else is given out meanwhile', async () => {
+  const w = world({ steps: [ONE, TWO] }), e = w.crew.engineer; e.known = false; w.approve(); w.mark('s1', 'running'); e.known = true; e.state = 'working'; await w.go()
+  assert.deepEqual([w.told('engineer'), w.state('s2')], [[], ['queued', 'queued']])
+})
+test('the plan is looked at again just before a step goes', async () => {
+  const w = world(); let let_go; w.answers = new Promise(go => { let_go = go }); w.approve(); await w.go()
+  w.plan([{ ...ONE, title: 'Email it', outcome: 'By email.' }]); w.answers = 'ok'; let_go('ok'); await settle(); await w.go()
+  assert.deepEqual(w.told('engineer'), [])
+})
+
