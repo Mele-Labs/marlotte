@@ -34,7 +34,7 @@ const showing = (voyages, slug, more = {}) => { const { scope, started, ...voyag
 
 const crewRole = (name, title, status, more = {}) => ({ name, title, since: at, status, busy: false, running: false, holding: at, thread: [], ...more })
 // The crew with First mate as the owner's own session, who can be asked something.
-const asked = () => ({ own: true, crew: { state: 'ready', login: 'shared', roles: [crewRole('first-mate', 'First mate', 'idle', { running: true, own: true })] } })
+const asked = () => ({ own: true, layouts: noTalk, crew: { state: 'ready', login: 'shared', roles: [crewRole('first-mate', 'First mate', 'idle', { running: true, own: true })] } })
 const crew = { state: 'ready', login: 'shared', roles: [crewRole('first-mate', 'First mate', 'idle', { running: true }),
   crewRole('architecture', 'Architecture', 'working', { busy: true, running: true, composer: 'busy' }),
   crewRole('inspector', 'Inspector', 'nobody', { composer: 'nobody' }), crewRole('engine-builder', 'Engine builder', 'stopped', { composer: 'stopped' })] }
@@ -2604,7 +2604,7 @@ if (require.main === module) (async () => {
       await page.locator('#home-continue, [data-home-voyage]').first().click(); await until(page, 'journal-title'); await page.locator('[data-ask-voyage] button, [data-voyage-ask] button').first().click(); await rest()
       await field.press('Enter'); await rest(); await field.focus(); await page.keyboard.press('Meta+a'); await page.keyboard.type('Something else'); await page.keyboard.press('Enter'); await rest()
       check('nothing can be written while the picker is open', await field.inputValue() === 'Hello', await field.inputValue())
-      await pick(true); await pick(true); const one = (await pressed(page)).acts.filter(a => a.action === 'send')
+      await pick(true); await pick(true); const one = (await pressed(page)).own.filter(a => a.action === 'send')
       check('and what he pressed goes, once, about where he pressed it', await did() === 'project,project,Hello' && one[0].about?.id === 'alpha-one' && await field.inputValue() === '' && await field.isEditable(), [await did(), one[0]?.about, await field.inputValue()])
       check('no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
