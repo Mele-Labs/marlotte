@@ -113,7 +113,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     if (own) {
       const now = new Date().toISOString(), items = [{ id: 'i1', at: now, rev: 1, kind: 'role', text: 'Ready when you are.' }]
       window.offlineVoyage.crew.own = { draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, changed: () => () => {}, files: async () => [], act: async r => { p.acts.push(r); return { ok: true } },
-        page: async () => ({ rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
+        page: async () => ({ rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
           copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: ['i1'], items }) }
     }
   }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, kept, own, feedback: !!feedback, sections })
@@ -2534,8 +2534,34 @@ if (require.main === module) (async () => {
       await go('Harbor charts'); await field.fill('One'); await field.press('Enter'); await field.pressSequentially(' two'); await field.press('Enter')
       await go('Tide alerts'); await field.pressSequentially(' three'); await field.press('Enter'); await field.pressSequentially(' four'); await answer(); await answer(); await answer()
       check('each press sends its own words, about where it was pressed', (await sends()).slice(1).join() === 'One|harbor, two|harbor, three|tides' && await field.inputValue() === ' four', [await sends(), await field.inputValue()])
-      await field.fill('Five'); await field.press('Enter'); await field.pressSequentially(' six'); await field.press('Enter'); await field.fill('Five sev'); await answer(); await answer()
+      await field.fill('Five'); await field.press('Enter'); await field.pressSequentially(' six'); await field.press('Enter'); for (let i = 0; i < 3; i++) await field.press('Backspace'); await field.pressSequentially('sev'); await answer(); await answer()
       check('and words changed since they were pressed wait for him', (await sends()).slice(4).join() === 'Five|tides' && await field.inputValue() === ' sev', [await sends(), await field.inputValue()])
+      // Words that only begin like the ones sent are new ones, however they came.
+      for (const [how, write] of [['typed', async () => { await field.press('Meta+a'); await field.pressSequentially('Yesterday broke') }], ['put at once', async () => { await field.press('Meta+a'); await page.keyboard.insertText('Yesterday broke') }]]) {
+        const before = (await sends()).length
+        await field.fill('Yes'); await field.press('Enter'); await write(); await answer()
+        check(`words ${how} over the ones sent stay whole`, (await sends()).slice(before).join() === 'Yes|tides' && await field.inputValue() === 'Yesterday broke', [(await sends()).slice(before), await field.inputValue()])
+        await field.fill('Yes'); await field.press('Enter'); await write(); await field.press('Enter'); await answer(); await answer()
+        check(`and go whole when he presses Send again, ${how}`, (await sends()).slice(before + 1).join() === 'Yes|tides,Yesterday broke|tides' && await field.inputValue() === '', [(await sends()).slice(before + 1), await field.inputValue()])
+      }
+      check('no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
+    // The first message asks where to work. The folder picker is main's, and here it closes when told to.
+    part('The first message, with no project yet', async () => {
+      const theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
+      const { page, context } = await open(browser, { width: 1440, height: 900, crew: theirs, own: { project: null } }), field = page.locator('[data-own=first-mate] textarea >> visible=true'), rest = () => page.waitForTimeout(300)
+      await page.evaluate(() => { const own = window.offlineVoyage.crew.own, act = own.act, held = []
+        window.__pick = (ok = true) => held.shift()?.(ok)
+        own.act = async r => { if (r.action !== 'project') return act(r); await act(r); const ok = await new Promise(f => held.push(f)); return ok ? { ok: true } : { refused: 'cancelled' } } })
+      await page.keyboard.press('Meta+j'); await field.waitFor(); await rest()
+      const did = async () => (await pressed(page)).acts.filter(a => ['project', 'send'].includes(a.action)).map(a => a.text ?? a.action).join()
+      const pick = async ok => { await page.evaluate(x => window.__pick(x), ok); await rest() }
+      await field.fill('Hello'); await field.press('Enter'); await field.press('Enter'); await rest()
+      check('two quick presses ask for a folder once', await did() === 'project', await did())
+      await pick(false); check('and with none chosen, nothing is sent and the words stay', await did() === 'project' && await field.inputValue() === 'Hello', [await did(), await field.inputValue()])
+      await field.press('Enter'); await field.press('Enter'); await rest(); await field.fill('Hello there'); await pick(true); await pick(true)
+      check('what is in the box when it closes is what goes, once', await did() === 'project,project,Hello there' && await field.inputValue() === '', [await did(), await field.inputValue()])
       check('no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })
