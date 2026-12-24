@@ -432,9 +432,10 @@ function open(binding, { read, changed }) {
           body: { question: d.question, status: 'resolved', resolution, source: SOURCE } })
       } else {
         const a = answerable(view, r.target)
-        if (r.handback !== undefined && r.handback !== a?.handback?.entry) throw new Moved()
+        need(a?.handback)
+        if (r.handback !== a.handback.entry) throw new Moved()
         // Only the owner's own press closes a result to them.
-        need(a?.handback && !a.accepted?.own && !a.handback.returned && !(r.action === 'return' && a.final))
+        need(!a.accepted?.own && !a.handback.returned && !(r.action === 'return' && a.final))
         if (r.action === 'accept' && row?.title) step = acceptance.asks(row)
         // The handback shown, kept here for an accept too, though its record names only the assignment.
         handback = a.handback.entry

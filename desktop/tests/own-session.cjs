@@ -75,13 +75,15 @@ const bookOf = me => path.join(me.dir, 'first-mate-messages.own.json'), saved = 
 // What the last id of a message became, as an app killed then leaves it.
 const became = (me, id, how) => { const all = saved(bookOf(me)), ids = all.messages[id].ids; ids[Object.keys(ids).at(-1)] = how; fs.writeFileSync(bookOf(me), JSON.stringify(all)) }
 
+// A message that is taken says which one it is.
+const went = ({ id, ...said }) => { assert.match(id, /^[0-9a-f-]{36}$/); return said }
 test('it runs on the owner’s own setup, in its own copy of the project they picked', { timeout: 60_000 }, async () => {
   const me = await session('start')
   assert.deepEqual(await me.say('Hello'), { refused: 'project' })
   assert.deepEqual(await me.act('project'), { ok: true })
   assert.deepEqual(await me.act('retry'), { ok: true })
   assert.ok(me.page().commands.length && me.page().models.length)
-  assert.deepEqual(await me.say('Hello'), { ok: true })
+  assert.deepEqual(went(await me.say('Hello')), { ok: true })
   await me.idle()
   assert.equal(me.last(), 'You said **Hello**')
   const { folder, copy } = me.page()
@@ -544,7 +546,7 @@ test('the conversation and its memory outlive the app, and a session Claude Code
   fs.rmSync(path.join(home, '.claude'), { recursive: true })
   fs.mkdirSync(path.join(home, '.claude')); signIn()
   const anew = await session('restart')
-  assert.deepEqual(await anew.say('what have I said'), { ok: true })
+  assert.deepEqual(went(await anew.say('what have I said')), { ok: true })
   await anew.idle()
   assert.equal(anew.page().folder, folder) // and what was made there
   assert.ok(anew.page().items.some(i => i.event === 'recalled'))
@@ -658,7 +660,7 @@ test('while the folder changes nobody still in the old one is sent anything', { 
   let picks = project
   const me = await session('moving', () => picks), to = (role, action, more) => me.s.act({ role, action, ...more }, {}, true)
   await me.act('project')
-  for (const role of ['first-mate', 'engineer']) assert.deepEqual(await to(role, 'send', { text: 'Hello' }), { ok: true })
+  for (const role of ['first-mate', 'engineer']) assert.deepEqual(went(await to(role, 'send', { text: 'Hello' })), { ok: true })
   // Pressed just now, before anything has started: it isn't cut off by the folder.
   picks = other
   assert.equal((await to('first-mate', 'project')).refused, 'busy')
@@ -670,7 +672,7 @@ test('while the folder changes nobody still in the old one is sent anything', { 
   for (const [action, more] of [['send', { text: 'And now?' }], ['retry'], ['new'], ['project']]) assert.deepEqual(await to('engineer', action, more), { refused: 'busy', why: 'The Ship’s folder is still changing. Try again in a moment.' }, action)
   assert.deepEqual([me.s.page('engineer').items.length, me.s.typed.read('engineer').text], [said, 'And now?'])
   assert.deepEqual(await move, { ok: true })
-  assert.deepEqual(await to('engineer', 'send', { text: 'And now?' }), { ok: true })
+  assert.deepEqual(went(await to('engineer', 'send', { text: 'And now?' })), { ok: true })
   await me.until('its reply', () => me.s.page('engineer').items.findLast(i => i.kind === 'role')?.text.includes('And now?'))
   assert.equal(me.s.page('engineer').folder, other)
   assert.ok(!me.s.page('engineer').items.some(i => i.unsent || i.refused || i.stuck))
@@ -746,12 +748,12 @@ test('the owner’s words are in the Engine before Claude Code has them, once', 
   await me.act('project')
   await me.act('open')
   me.crew.offline = true
-  assert.deepEqual(await me.say('Hello'), { ok: true })
+  assert.deepEqual(went(await me.say('Hello')), { ok: true })
   assert.deepEqual(me.stuck(), [['Hello', 'not-sent']])
   assert.deepEqual(await me.act('drop', { id: me.page().items[0].id }), { ok: true })
   me.crew.offline = false
   me.crew.deaf = true
-  assert.deepEqual(await me.say('Hello'), { ok: true }) // kept, but nobody saw the answer
+  assert.deepEqual(went(await me.say('Hello')), { ok: true }) // kept, but nobody saw the answer
   const [press] = me.page().items
   assert.deepEqual([press.text, press.stuck], ['Hello', 'unsure'])
   assert.equal(me.last(), undefined)
@@ -832,7 +834,7 @@ test('one press nobody saw kept is one message, however it is found again, and C
     assert.deepEqual([press.text, press.stuck, owed(me).length], ['Add a reminder', 'unsure', 1])
     me = await between(me, press.id)
     // The next words take it along when it hasn't gone.
-    assert.deepEqual(await me.say('Something else'), { ok: true })
+    assert.deepEqual(went(await me.say('Something else')), { ok: true })
     await me.idle()
     assert.equal(me.crew.messages.filter(m => m.body === 'Add a reminder').length, 1, name)
     assert.equal(me.order().filter(i => i.text === 'Add a reminder').length, 1, name)
@@ -851,7 +853,7 @@ test('the same words pressed again are another message', { timeout: 60_000 }, as
   me.crew.deaf = false
   await me.say('Something else')
   await me.idle()
-  assert.deepEqual(await me.say('Hello, yes'), { ok: true })
+  assert.deepEqual(went(await me.say('Hello, yes')), { ok: true })
   await me.idle()
   assert.equal(me.last(), 'You said **Hello, yes**')
   assert.equal(me.crew.messages.filter(m => m.body === 'Hello, yes').length, 2)
@@ -966,7 +968,7 @@ test('a press is out of the box and written down before Send answers, and nothin
   await me.act('project')
   await me.act('retry')
   me.s.typed.keep('first-mate', { text: 'Hello' })
-  assert.deepEqual(await me.s.act({ role: 'first-mate', action: 'send', text: 'Hello' }, {}, true), { ok: true })
+  assert.deepEqual(went(await me.s.act({ role: 'first-mate', action: 'send', text: 'Hello' }, {}, true)), { ok: true })
   assert.deepEqual([box(me).text, box(me).sent.map(p => p.text)], ['', ['Hello']])
   await me.idle()
   me.s.typed.keep('first-mate', { text: 'Hello again' })
@@ -1011,7 +1013,7 @@ test('with the disk full after Return, what says Not sent was not sent, before a
   const sending = me.s.act({ role: 'first-mate', action: 'send', text: 'Hello again' })
   fs.chmodSync(folder, 0o500)
   try {
-    assert.deepEqual(await sending, { ok: true })
+    assert.deepEqual(went(await sending), { ok: true })
     await me.until('it to stop', () => me.stuck().length)
     assert.deepEqual([me.stuck(), posted()], [[['Hello again', 'not-sent']], 0])
     await me.s.close()
@@ -1304,7 +1306,7 @@ test('the role is taken at a press, once, and nothing of Claude Code runs withou
     await me.act('open') // looking asks nothing
     assert.equal(me.crew.asked, 1)
     me.crew.says = 'role' // agreed to, then not given by the Engine
-    assert.deepEqual(await me.say('Hello'), { ok: true })
+    assert.deepEqual(went(await me.say('Hello')), { ok: true })
     assert.deepEqual(me.stuck(), [['Hello', 'not-sent']])
     assert.equal(me.page().trouble.why, 'role')
     assert.deepEqual(me.crew.messages, [])
@@ -1404,7 +1406,7 @@ test('First mate is told what the owner has open', { timeout: 60_000 }, async ()
   assert.deepEqual([me.page().items[0].text, me.page().items[0].about], ['Hello', { kind: 'Page', id: 'p-1', name: 'Reminders\n"now"' }])
   if (real) assert.ok(provider.seen.some(x => x.includes(JSON.stringify('the owner has the Page "Reminders\\n\\"now\\"" open, id "p-1"').slice(1, -1))))
   else assert.match(me.last(), /the owner has the Page "Reminders\\n\\"now\\"" open, id "p-1"/)
-  assert.deepEqual(await me.say('Hello', { about: { kind: 'Result', id: 'r-1', name: 'Reminders sent' } }), { ok: true })
+  assert.deepEqual(went(await me.say('Hello', { about: { kind: 'Result', id: 'r-1', name: 'Reminders sent' } })), { ok: true })
   await me.idle()
   // First mate reads a Voyage by its id, and can't find it from a decision's.
   await me.say('Which?', { about: { kind: 'Decision', id: 've_7 in Voyage harbor', name: 'Keep it?' } })
@@ -2026,7 +2028,7 @@ test('Ask again sends what went along with it too, also after Marlotte opens aga
       await killed(me)
       if (name === 'along-reopened') { await me.s.close(); me = await session(name); await me.read() }
       assert.deepEqual(waits(me), ['One read', 'Two read', 'Three, stay busy no'])
-      assert.deepEqual(await me.act('repeat', { id: one(me, 'Three, stay busy') }), { ok: true })
+      assert.deepEqual(went(await me.act('repeat', { id: one(me, 'Three, stay busy') })), { ok: true })
       await me.idle()
       assert.match(me.last(), /wrote this earlier\.\]\s+One\s+Two\s[^]*Three, stay busy\*\*$/)
       assert.deepEqual(waits(me), ['One read', 'Two read', 'Three, stay busy asked', 'Three, stay busy read'])

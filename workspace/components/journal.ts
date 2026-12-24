@@ -2041,7 +2041,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
     <h1 id="journal-title" tabindex="-1">${e(v.voyage.title)}</h1>
     ${note ? '<p data-plan-note>' + e(note) + '</p>' : v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
-    <p data-meta class="journey-note">${meta([v.voyage.status !== 'open' ? voyageState(v.voyage) : own && sitting && freshRead(v) && !owed.length && !late && !done ? voyageState(own) : '', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
+    <p data-meta class="journey-note">${meta([v.voyage.status !== 'open' ? voyageState(v.voyage) : own && sitting && freshRead(v) && !owed.length && !late && !done ? v.planning?.includes(v.voyage.slug) ? 'Being planned' : voyageState(own) : '', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
     ${v.voyage.status === 'open' ? (askedQuiz(v.quiz) || !v.quiz?.approval ? quizLine(v.quiz, v.voyage.slug, asking) : '') + untold(v) : ''}
     <div data-columns>
       <div data-lead>${owed.length && !inline ? requests : ''}${done}

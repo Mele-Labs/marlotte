@@ -244,7 +244,14 @@ const parts = {
       check(width > 1000 ? 'beside the plan' + at : 'before the plan' + at, width > 1000 ? talk.x > plan.x + plan.width - 1 && Math.abs(talk.y - plan.y) < 2 : talk.y < plan.y, [plan, talk])
       await box.fill('Half a'); await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(500)
       const left = await s.block('conversation').boundingBox(); check('opened beside, it leaves a line and not a hole' + at, (await s.block('conversation').textContent()).trim() === 'Open beside this Voyage.' && left.height < 90, [left, await s.block('conversation').textContent()])
-      await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(500); check('and comes back with his words, as tall as it was' + at, await box.inputValue() === 'Half a' && Math.abs((await s.block('conversation').boundingBox()).height - talk.height) < 2, await s.block('conversation').boundingBox()); await s.close()
+      await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(500)
+      if (width > 1000) check('and comes back with his words, as tall as it was' + at, await box.inputValue() === 'Half a' && Math.abs((await s.block('conversation').boundingBox()).height - talk.height) < 2, await s.block('conversation').boundingBox())
+      else {
+        // With room for one side, the switch in the title bar keeps the way to it.
+        const gone = await box.count() === 0 && await s.page.locator('#journal-title').isVisible(); await s.page.locator('[data-side=talk]').click(); await s.page.waitForTimeout(300)
+        check('closed, the switch brings it back with his words' + at, gone && await s.page.locator('[data-beside] textarea').inputValue() === 'Half a', gone)
+      }
+      await s.close()
     }
     const s = await visit({ crew: { state: 'none', roles: [] } }); check('without First mate it takes no room', !(await s.order()).includes('conversation') && (await s.block('conversation').boundingBox()).height === 0, [await s.order(), await s.block('conversation').boundingBox()])
     await s.page.evaluate(c => window.__press.setCrew(c), crew); await s.page.waitForTimeout(500); check('and is there when they are', (await s.order()).endsWith('|conversation') && (await s.block('conversation').boundingBox()).height > 150, [await s.order(), await s.block('conversation').boundingBox()]); await s.close()
@@ -371,7 +378,7 @@ const parts = {
     await go('Harbor charts'); await s.page.locator('[data-talk=discuss]').first().click(); await rest(); check('a question he asks about there is what it is about', (await tag()).startsWith('Decision Download on its own?'), await tag())
     const asked = await sent('Which?'), full = (await s.page.evaluate(() => window.__press.own)).at(-1).about; check('and First mate is told its Voyage too', asked === 'Which?,Decision,ve_7 in Voyage harbor', full)
     await s.page.locator('[data-talk=discuss]').first().click(); await rest(); await go('Tide alerts'); check('until he opens something else', await tag() === 'Voyage Tide alerts', await tag())
-    await s.page.locator('[data-voyage-ask] button').click(); await rest(); await s.page.locator('nav [data-rail-page]', { hasText: 'Offline' }).click(); await rest(); check('a Page as well', (await tag()) === 'Page Offline', await tag())
+    await s.page.locator('nav [data-rail-page]', { hasText: 'Offline' }).click(); await rest(); check('a Page as well', (await tag()) === 'Page Offline', await tag())
     await side.locator('[data-own-act=about]').click(); check('and it can be taken off', await tag() === '', await tag()); await s.close()
   },
   async 'more than the Engine keeps'({ visit, check }) {
