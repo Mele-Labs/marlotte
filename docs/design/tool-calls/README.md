@@ -57,10 +57,13 @@ Read in `desktop/own-session.cjs`: a command's output comes only when it ends, s
 
 First mate's short remarks between actions are messages in the conversation today. Here they become the headings. A long one should stay a message, and begin a new card after it.
 
-## Choices for the owner
+## Decided
 
-1. **What names the groups:** what First mate said it was doing (recommended), or the kind of action, as built now. The prototype has both, under Groups. The cost: First mate's short remarks stop being messages of their own, and are behind a press once the turn is done.
-2. **Whether the trail stays** when a turn is done. Recommended: yes. It is one thin line, and the quickest way back to an action.
+What First mate said it was doing names the groups ([product decisions](../../DECISIONS.md#owner-rulings-23-dec-2026)). Its short remarks stop being messages of their own, and are behind a press once the turn is done. The prototype keeps the other way, by kind, under Groups for comparison. A turn with no words between its actions still goes by kind.
+
+## Still the owner's choice
+
+Whether the trail stays when a turn is done. Recommended: yes. It is one thin line, and the quickest way back to an action.
 
 ## Checks
 
