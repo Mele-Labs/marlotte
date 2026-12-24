@@ -318,7 +318,7 @@ impl SmallDisk {
     fn new() -> Self {
         let disk = Self(tempfile::tempdir().unwrap());
         let image = disk.0.path().join("small.dmg");
-        hdiutil(&["create", "-quiet", "-size", "48m", "-fs", "APFS", "-volname", "small", &image.to_string_lossy()]);
+        hdiutil(&["create", "-quiet", "-size", "20m", "-fs", "APFS", "-volname", "small", &image.to_string_lossy()]);
         hdiutil(&["attach", "-quiet", "-nobrowse", "-noverify", "-mountpoint", &disk.root().to_string_lossy(), &image.to_string_lossy()]);
         disk
     }
@@ -346,7 +346,7 @@ fn fill(path: &Path, room: usize) {
     file.write_all(&vec![1; room]).and_then(|()| file.sync_all()).unwrap();
     let mut file = fs::File::create(path).unwrap();
     for size in [1 << 20, 1 << 16, 1 << 12] {
-        for _ in 0..64 {
+        for _ in 0..32 {
             if file.write_all(&vec![1; size]).is_err() {
                 break;
             }
@@ -354,6 +354,8 @@ fn fill(path: &Path, room: usize) {
         let _ = file.sync_all();
     }
     fs::remove_file(held).unwrap();
+    // What a delete frees is counted as free at once, and can be written to only once the delete is on the disk.
+    let _ = file.sync_all();
 }
 
 #[test]
@@ -361,8 +363,8 @@ fn fill(path: &Path, room: usize) {
 fn a_full_disk_stops_everything_with_nothing_lost() {
     let disk = SmallDisk::new();
     for doing in ALL {
-        let (mut failed, mut done) = (0, 0);
-        for room in [0, 128, 256, 512, 768, 1024, 1280, 16384].map(|kilobytes| kilobytes * 1024) {
+        let (mut failed, mut done, mut said) = (0, 0, String::new());
+        for room in [0, 128, 256, 512, 768, 1024, 1280, 4096].map(|kilobytes| kilobytes * 1024) {
             let root = disk.root().join("world");
             let world = before(doing, false, Dir::Given(root.clone()));
             // Pages enough that a copy of them does not fit in what is left on any small disk.
@@ -371,7 +373,10 @@ fn a_full_disk_stops_everything_with_nothing_lost() {
             fill(&filler, room);
             match act(doing, &world) {
                 Ok(()) => done += 1,
-                Err(_) => failed += 1,
+                Err(error) => {
+                    failed += 1;
+                    said = error.cause();
+                }
             }
             let what = format!("{doing:?} with {room} bytes free");
             // Opened while it is still full, it may refuse, and must not make anything worse.
@@ -381,7 +386,7 @@ fn a_full_disk_stops_everything_with_nothing_lost() {
             fs::remove_dir_all(&root).unwrap();
         }
         eprintln!("{doing:?}: {failed} failed, {done} done");
-        assert!(done > 0, "{doing:?} never had room");
+        assert!(done > 0, "{doing:?} never had room: {said}");
         assert!(failed > 0 || doing == Doing::Confirm, "{doing:?} was never short of room");
     }
 }
