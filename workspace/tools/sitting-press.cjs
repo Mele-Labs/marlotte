@@ -7,7 +7,7 @@
 //   node workspace/tools/sitting-press.cjs $B/stage/src
 //
 // Prints one line per check and exits 1 if any fails.
-const fs = require('node:fs'), path = require('node:path'), { ended } = require('./ending.cjs')
+const fs = require('node:fs'), path = require('node:path'), pieces = require('./pieces.cjs')
 const home = require('node:os').homedir()
 const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
@@ -34,7 +34,8 @@ const after = {
 const results = []
 const check = (name, ok, seen) => { results.push(ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' — ' + JSON.stringify(seen))) }
 // A step that can't go on fails as one check, and the next starts afresh.
-const part = async (name, fn) => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n')[0]) } }
+let takes
+const part = async (name, fn) => { if (!await takes(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n')[0]) } }
 
 // One question in each state.
 const ask = (entry, question) => ({ ...by, entry, seq: Number(entry.slice(3)), question, options: ['Yes', 'No'], waiting: 'owner' })
@@ -114,7 +115,8 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
   return out
 })
 
-;(async () => {
+;pieces(4, 203, process.env.SITTING_ONLY, async given => {
+  takes = given
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   try {
     // Needs you names the handback, and its Open opens the step on its title.
@@ -506,5 +508,5 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
       await context.close()
     })
   } finally { await browser.close() }
-  ended(results.length, results.filter(ok => !ok).length)
-})()
+  return results
+})
