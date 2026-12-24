@@ -58,7 +58,7 @@ const parts = {
     check('the handle keeps the keyboard', await s.grip('plan').evaluate(el => el === document.activeElement))
     check('what was done is said at the bottom centre of the workspace', await s.centred(), await s.toast().boundingBox())
     await s.page.keyboard.press('Meta+z'); await s.rest()
-    check('undo takes it back, and the Engine holds it as his own', await s.order() === usual && s.engine.saved.at(-1).layout?.blocks.some(b => b.kind === 'plan'), [await s.order(), s.engine.saved])
+    check('undo takes it back, and the Engine holds the default', await s.order() === usual && s.engine.saved.at(-1).layout === null, [await s.order(), s.engine.saved])
     await s.page.keyboard.press('Meta+Shift+z'); await s.rest(); check('and does it again', (await s.order()).endsWith('|crew,plan'))
     await s.drag('plan', c.x - 300, c.y + 20); await s.page.mouse.move(700, 700); await s.page.waitForTimeout(5600)
     check('and the line leaves by itself', !await s.toast().count())

@@ -249,7 +249,8 @@ export function reverse(now: Arrangement, from: Arrangement, to: Arrangement, le
   for (const block of all(from)) {
     const was = find(to, block.id)
     if (was && was.kind !== block.kind) return
-    if (!was) { a = back(a, from, find(a, block.id) ? { ...block, id: newId(a) } : block, least); stood = false; continue }
+    if (!was && find(a, block.id)) return
+    if (!was) { a = back(a, from, block, least); stood = false; continue }
     if (!find(a, block.id)) continue
     const own = { ...(was.height !== block.height && { height: block.height }), ...(was.place !== block.place && { place: block.place }), ...(JSON.stringify(was.shows) !== JSON.stringify(block.shows) && { shows: block.shows }) }
     a = a.map(row => row.map(c => ({ ...c, blocks: c.blocks.map(b => b.id === block.id ? { ...b, ...own } : b) })))

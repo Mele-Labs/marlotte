@@ -134,8 +134,14 @@ async function run(seed, tally = {}, say = () => {}) {
     }
     const was = (w.last ??= {})[w.voyage]
     if (was && w.holding && !w.own) assert.ok(same(was, now), `${w.name}’s page moved under him`)
-    if (was && !w.own && !same(was, now)) for (const m of [...(w.mine[w.voyage] ?? []), ...(w.undone[w.voyage] ?? [])]) m.since.push(...each(was, now))
+    if (was && !w.own) {
+      // While it follows the default by his own doing, only that learns of it. The rest do once someone else arranges it.
+      const all = [w.mine, w.undone].map(x => x[w.voyage] ?? []), ends = all.map(x => x.at(-1)).filter(m => m?.gave), theirs = same(was, now) ? [] : each(was, now)
+      if (w.of.own() && w.follows) theirs.push(...ends.flatMap(m => m.since))
+      for (const m of !w.of.own() && ends.length ? ends : all.flat()) for (const x of theirs) if (!m.since.some(y => same(x, y))) m.since.push(x)
+    }
     w.last[w.voyage] = now
+    w.follows = !w.of.own()
     w.start = w.of.start()
     w.own = false
   }
@@ -156,8 +162,10 @@ async function run(seed, tally = {}, say = () => {}) {
   // default, comes back whole, and given up again it is the default.
   function undone(w, m, before) {
     const after = w.of.now()
-    if (m?.gave && !m.own) return assert.ok(same(after, m.gave), `${w.name} didn’t get back what he gave up`)
-    if (m?.again) return assert.ok(same(after, w.of.start()), `${w.name} chose the default again and it isn’t shown`)
+    if (!m) return
+    if (!w.of.own()) return assert.ok(m.followed && same(after, w.of.start()), `${w.name} follows the default, and didn’t before`)
+    assert.ok(!m.followed || m.passed || m.since.length || w.of.shipNewer(), `${w.name} followed the default before, and doesn’t now`)
+    if (m.gave && !m.own) return assert.ok(same(after, m.gave), `${w.name} didn’t get back what he gave up`)
     if (same(before, after) || !m) return
     count('undone'); if (m.since.length) count('undone beside someone else’s')
     for (const o of m.since) {
@@ -191,25 +199,26 @@ async function run(seed, tally = {}, say = () => {}) {
     say('agent', ship, voyage ?? 'default', what.what, what.id ?? '')
     write(ship, voyage, now.number, layout, 'the agent', what)
   }
-  const mine = (w, d) => (w.mine[w.voyage] ??= []).push({ did: d, since: [] })
+  // `followed`: the Voyage followed the default before it. `gave`: what he had, when it follows the default after it.
+  const mine = (w, d, followed, before) => (w.mine[w.voyage] ??= []).push({ did: d, since: [], followed, gave: w.of.own() ? undefined : before })
   const acts = {
     change(w) {
       if (!w.of.can()) return
-      const before = w.of.now(), whole = rnd() < .08, [next, d] = whole ? [w.of.start(), { what: 'all' }] : did(before)
+      const before = w.of.now(), followed = !w.of.own(), whole = rnd() < .08, [next, d] = whole ? [w.of.start(), { what: 'all' }] : did(before)
       if (same(next, before)) return
       w.did = d
       const took = w.of.change(next)
       if (took === false) { count('refused as full'); assert.ok(refuses(a.toLayout(next)), 'refused what the Engine would keep'); assert.ok(same(w.of.now(), before), 'changed what it said it left'); return }
       if (same(w.of.now(), before)) return
       assert.ok(w.of.own(), 'his change isn’t his own')
-      w.own = true; say(w.name, w.voyage, d.what, d.id ?? ''); mine(w, d); w.undone[w.voyage] = []
+      w.own = true; say(w.name, w.voyage, d.what, d.id ?? ''); mine(w, d, followed); w.undone[w.voyage] = []
     },
     follow(w) {
       if (!w.of.can() || !w.of.own() || w.of.shipNewer()) return
       const gave = w.of.now()
       w.did = { what: 'all' }; w.chose.add(w.voyage); w.of.toDefault(); count('back to the default'); say(w.name, w.voyage, 'back to the default')
       assert.ok(!w.of.own() && same(w.of.now(), w.of.start()), 'chose the default and doesn’t follow it')
-      w.own = true; mine(w, w.did); w.mine[w.voyage].at(-1).gave = gave; w.undone[w.voyage] = []
+      w.own = true; mine(w, w.did, false, gave); w.undone[w.voyage] = []
     },
     undo(w) {
       const m = (w.mine[w.voyage] ??= []).at(-1), before = w.of.now(), own = w.of.own()
@@ -217,27 +226,27 @@ async function run(seed, tally = {}, say = () => {}) {
       const said = w.of.undo()
       if (!said) return
       assert.ok(!w.holding, 'undid while he holds a block')
-      if (said.state === 'done') assert.ok(w.of.own(), 'an Undo made it follow the default')
-      if (m) m.own = own
+      if (m) { m.own = own; if (m.followed) w.chose.add(w.voyage) }
       say(w.name, w.voyage, 'undo', JSON.stringify(said)); w.mine[w.voyage].pop()
       if (said.state === 'theirs') { count('said it was changed since'); assert.ok(same(w.of.now(), before), 'changed what it said it left'); return }
-      w.own = true; undone(w, m, before); (w.undone[w.voyage] ??= []).push({ did: w.did, since: [], again: !!m?.gave })
+      w.own = true; undone(w, m, before); (w.undone[w.voyage] ??= []).push({ did: w.did, since: [], followed: !own, gave: w.of.own() ? undefined : before })
     },
     redo(w) {
-      const m = (w.undone[w.voyage] ??= []).at(-1), before = w.of.now()
+      const m = (w.undone[w.voyage] ??= []).at(-1), before = w.of.now(), own = w.of.own()
+      if (m) { m.own = own; if (m.followed) w.chose.add(w.voyage) }
       w.did = { ...m?.did, what: m?.did.what === 'remove' ? 'add' : m?.did.what === 'add' ? 'remove' : m?.did.what }
       const said = w.of.redo()
       if (!said) return
       say(w.name, w.voyage, 'redo', said.state); w.undone[w.voyage].pop()
-      if (said.state === 'done') { assert.equal(w.of.own(), !m?.again, 'only choosing the default again follows it'); w.own = true; undone(w, m, before); mine(w, w.did); if (m?.again) w.mine[w.voyage].at(-1).gave = before }
+      if (said.state === 'done') { w.own = true; undone(w, m, before); mine(w, w.did, !own, before) }
     },
     hold(w) { if (w.holding) w.of.release(); else w.of.hold(); w.holding = !w.holding; say(w.name, w.holding ? 'picks up' : 'puts down') },
     focus(w) { say(w.name, 'looks'); void w.of.look() },
-    go(w) { w.voyage = w.voyage === 'v1' ? 'v2' : 'v1'; w.holding = false; w.of.open(w.voyage); say(w.name, 'opens', w.voyage) },
+    go(w) { w.voyage = w.voyage === 'v1' ? 'v2' : 'v1'; w.holding = false; w.of.open(w.voyage); w.follows = false; say(w.name, 'opens', w.voyage) },
     default(w) {
       if (!w.of.can()) return
       w.did = { what: 'all' }; (w.had[''] ??= []).push(a.toLayout(w.of.now()))
-      if (w.of.makeDefault(w.of.now())) { say(w.name, w.voyage, 'is the default'); (w.mine.ship ??= []).push({ since: [] }) }
+      if (w.of.makeDefault(w.of.now())) { say(w.name, w.voyage, 'is the default'); (w.mine.ship ??= []).push({ since: [] }); for (const m of w.mine[w.voyage] ?? []) m.passed = true }
     },
     undoDefault(w) {
       const m = (w.mine.ship ??= []).at(-1), before = w.of.start()
@@ -247,7 +256,7 @@ async function run(seed, tally = {}, say = () => {}) {
       assert.ok(!m.since.length, `${w.name} undid the default over someone else’s`)
       w.mine.ship = []
     },
-    answer(w) { for (const which of ['voyage', 'ship']) if ((which === 'ship' ? w.of.shipStanding() : w.of.standing()) !== 'kept') { const how = (which === 'ship' ? w.of.shipStanding() : w.of.standing()) === 'unsaved' || rnd() < .5 ? 'mine' : 'others'; w.did = { what: 'all' }; say(w.name, which, how); const was = w.of.now(); w.of[how](which); if (which !== 'ship' && !same(was, w.of.now())) { w.own = true; mine(w, w.did); if (!w.of.own()) { w.mine[w.voyage].at(-1).gave = was; w.chose.add(w.voyage) } w.undone[w.voyage] = [] } if (which === 'ship') for (const m of w.mine.ship ?? []) m.since = []; count(how) } },
+    answer(w) { for (const which of ['voyage', 'ship']) if ((which === 'ship' ? w.of.shipStanding() : w.of.standing()) !== 'kept') { const how = (which === 'ship' ? w.of.shipStanding() : w.of.standing()) === 'unsaved' || rnd() < .5 ? 'mine' : 'others'; w.did = { what: 'all' }; say(w.name, which, how); const was = w.of.now(), followed = !w.of.own(); w.of[how](which); if (which !== 'ship' && !same(was, w.of.now())) { w.own = true; mine(w, w.did, followed, was); w.undone[w.voyage] = [] } if (which === 'ship') for (const m of w.mine.ship ?? []) m.since = []; count(how) } },
   }
   const often = ['change', 'change', 'change', 'change', 'undo', 'undo', 'redo', 'hold', 'focus', 'go', 'default', 'undoDefault', 'answer', 'focus', 'follow']
   const after = async () => { await tick(); for (const w of windows) { look(w); (w.starts ??= []).push(a.toLayout(w.of.start())) } }
