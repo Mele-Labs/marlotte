@@ -102,7 +102,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
         // Once the Engine has a press, it is a line of its own in place of the one the keyboard was on.
         const newest = lost && next.order.filter(id => items.get(id)?.kind === 'you').at(-1)
         if (newest) rest(rows.get(newest)!)
-        put(head, ownHeadHTML(next, el.dataset.view === 'beside'))
+        put(head, ownHeadHTML(next, el.dataset.view === 'beside', next.order.flatMap(id => items.get(id) ?? [])))
+        get('[data-lamp-load]').hidden = !next.reading
         put(get('[data-own-folder]'), ownFolderHTML(next))
         const words = ownNoticeHTML(next)
         put(notice, words)
