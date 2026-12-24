@@ -6,7 +6,8 @@
 // `ids` is every id the message was given to Claude Code under, in order, and what became of each. `went` is
 // which of those were another message's, that it went along with. `removed` says the owner took it back, and
 // `left` which message went after that, with word of it where First mate had it. `repeats` is the message that
-// this one asks again. `at` is when the owner said it: the Engine's times are whole seconds.
+// this one asks again. `at` is when the owner said it: the Engine's times are whole seconds. `lost` says that Claude
+// Code began on it and doesn't have it in its own record, so a session that goes on from that never heard it.
 //
 // Two files, so an app killed between the two can leave them apart:
 // - This one is written first, and wins for what became of a message. The conversation file keeps how often
@@ -41,29 +42,30 @@ function sound(e) {
     && ['left', 'repeats'].every(k => e[k] === undefined || UUID.test(e[k])) && (e.at === undefined || !Number.isNaN(Date.parse(e.at)))
 }
 
-// What Claude Code's own record says of each id it has: answered, refused, or taken when it shows no answer.
+// What Claude Code's own record says of each id it has: answered, refused, begun when it shows something done and no
+// answer, or taken when it shows neither.
 function fates(rows) {
   const had = new Map(), texts = []
-  let open = [], last
+  let open = []
   for (const row of rows) {
     const { content } = row.message ?? {}, blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : []
     if (row.type === 'user' && !row.isMeta && !row.origin && !blocks.some(b => b.type === 'tool_result')) {
       const words = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
-      if (/^\[Request interrupted/.test(words)) { for (const id of open) had.set(id, 'stopped'); open = []; last = undefined; continue }
+      if (/^\[Request interrupted/.test(words)) { for (const id of open) had.set(id, 'stopped'); open = []; continue }
       texts.push({ id: row.uuid, words })
       // Its own commands are answered beside the conversation.
       if (/^<command-name>/.test(words)) { had.set(row.uuid, 'answered'); continue }
-      had.set(last = row.uuid, 'taken')
+      had.set(row.uuid, 'taken')
       open = [...open.filter(id => had.get(id) !== 'answered'), row.uuid]
     } else if (row.type === 'assistant') {
       if (row.isApiErrorMessage && row.error === 'authentication_failed') {
-        if (last) { had.set(last, 'refused'); open = open.filter(id => id !== last) }
+        for (const id of open) if (had.get(id) === 'taken') had.set(id, 'refused')
+        open = open.filter(id => had.get(id) !== 'refused')
       } else {
         // Its last words end a turn. Words before a tool, or that say why it couldn't go on, don't.
         const ends = !row.isApiErrorMessage && row.message?.stop_reason !== 'tool_use' && blocks.at(-1)?.type === 'text'
-        for (const id of open) had.set(id, ends ? 'answered' : 'taken')
+        for (const id of open) had.set(id, ends ? 'answered' : 'begun')
       }
-      last = undefined
     }
   }
   return { had, texts, first: Date.parse(rows.find(r => r.timestamp)?.timestamp) }
@@ -78,7 +80,8 @@ function open(file) {
     state = 'ok'
   } catch (error) { if (error.code !== 'ENOENT') { state = 'damaged'; spoiled = true } }
   const get = id => Object.hasOwn(all, id) ? all[id] : undefined
-  const last = id => Object.entries(get(id)?.ids ?? {}).at(-1) ?? []
+  // One that had no answer, and then went along with that same message asked again, stands as it did if it never got there.
+  const last = id => { const all = Object.entries(get(id)?.ids ?? {}); return (all.findLast(([, how]) => !['never', 'refused'].includes(how))?.[1] === 'unanswered' ? all.findLast(([, how]) => how === 'unanswered') : all.at(-1)) ?? [] }
   // What couldn't be read is kept beside the new one, for whoever looks into it. A second name, so that the file is
   // never missing between the two. Without that, nothing is written over it.
   function aside() {
@@ -116,7 +119,6 @@ function open(file) {
     // The ids that were its own.
     own: id => Object.keys(get(id)?.ids ?? {}).filter(uuid => !get(id).went?.includes(uuid)),
     owner: uuid => Object.keys(all).find(id => Object.hasOwn(all[id].ids, uuid) && !all[id].went?.includes(uuid)),
-    carried: id => { const own = book.own(id); return Object.keys(all).filter(x => all[x].went?.some(uuid => own.includes(uuid))) },
     // Asked again as another message, which wasn't taken back.
     asked: id => !!get(id)?.asked || Object.values(all).some(e => e.repeats === id && !e.removed),
     // Taken back, and nothing has gone since that would have to be unsaid.
@@ -150,6 +152,9 @@ function open(file) {
       }
       return Object.keys(changes).length ? set(changes, true) : kept
     },
+    // Began on, and not in Claude Code's own record. A new conversation that was given the one before it has heard them.
+    lose: uuids => { const lost = Object.entries(all).filter(([id]) => uuids.includes(book.own(id).at(-1))); if (lost.length) set(Object.fromEntries(lost.map(([id, e]) => [id, { ...e, lost: true }])), true) },
+    hear: ids => { const heard = ids.filter(id => get(id)?.lost); if (heard.length) set(Object.fromEntries(heard.map(id => { const { lost, ...e } = get(id); return [id, e] })), true) },
     // Once, when the app has opened: what the files and Claude Code's own record settle. True when this file
     // couldn't be read. `counted` is the count in
     // the conversation file, and `old` what a build without this one left there.
@@ -157,13 +162,15 @@ function open(file) {
       const without = conversation && counted === undefined, stale = state === 'damaged' || (counted ?? 0) > count
       const older = without && state === 'ok', strange = without || stale || state === 'none' && !conversation
       const { had, texts, first } = fates(rows), changes = {}
-      const fate = (uuid, open = true) => { const found = had.get(uuid); return found === 'taken' ? open ? 'unanswered' : 'ended' : found }
+      const fate = (uuid, open = true) => { const found = had.get(uuid); return found === 'begun' ? open ? 'unanswered' : 'ended' : found === 'taken' ? open ? 'unanswered' : 'unsure' : found }
       const known = new Set(Object.values(all).flatMap(e => Object.keys(e.ids))), mine = new Set(messages.flatMap(({ id }) => ids(id)))
       // Something this file doesn't know of has these words in it. That is enough to doubt, and never to settle.
       const elsewhere = ({ text }) => !!text && texts.some(t => !known.has(t.id) && `\n${t.words}\n`.includes(`\n${text}\n`) && !(mine.has(t.id) && t.words.trim() === text))
       for (const m of messages) {
         const { id } = m, was = get(id), e = was ? { ...was, ids: { ...was.ids } } : { ids: {} }
         // What was under way when the app stopped. Given and nowhere in Claude Code's record, it may still have been read.
+        const own = Object.keys(e.ids).filter(uuid => !e.went?.includes(uuid)).at(-1)
+        if (e.ids[own] === 'taken' && !had.has(own)) e.lost = true
         for (const [uuid, how] of Object.entries(e.ids)) if (['given', 'taken'].includes(how)) e.ids[uuid] = fate(uuid) ?? (how === 'taken' ? 'unanswered' : 'unsure')
         if (strange) {
           const { open, unanswered, began } = old, named = Object.keys(e.ids).length

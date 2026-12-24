@@ -234,7 +234,7 @@ test('notices', { timeout: 240_000 }, async t => {
   await me.evaluate(`{ const b = document.querySelector('${box}'); b.focus(); b.select() }`)
   // The answer it never read goes along with the next thing said.
   await me.run('type', 'Hello'); await me.run('key', ['Return'])
-  await me.until(`document.querySelector('[data-own=first-mate]')?.dataset.state === 'idle' && document.querySelector('[data-own=first-mate]').innerText.includes('[The owner now says:] Hello')`, 'the answer to go along')
+  await me.until(`document.querySelector('[data-own=first-mate]')?.dataset.state === 'idle' && document.querySelector('[data-own=first-mate]').innerText.replace(/<\\/?owner-[0-9a-f]+>|\\s+/g, " ").match(/The owner now says:\\] +Hello/)`, 'the answer to go along')
   await me.run('type', 'reach the limit until ' + (Math.ceil(Date.now() / 1000) + 20)); await me.run('key', ['Return'])
   await me.until(`document.querySelector('[data-crew-rail=first-mate]').innerText.includes('Reached Claude’s limit')`, 'the limit')
   await me.until(number(1), 'only the question to count')

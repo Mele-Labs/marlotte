@@ -8,6 +8,7 @@ import { palette } from './palette'
 import { board } from '../blocks/board'
 import type { LayoutsPort } from '../blocks/state'
 import { menuUnder, type MenuItem } from './menu'
+import { short } from './things'
 import { openRow, pageMenu, railHead, railPages, pageStore, type PageStore } from './page-list'
 import type { Item } from '../components/palette'
 import { findHTML, foundHTML, gaps, key, listed, pageGaps, pageReader, rows, search, words, type Found, type FoundPages, type ShipRecords } from '../components/ship-search'
@@ -1148,6 +1149,8 @@ window.prepareClose = async () => {
   return !dirty && kept && words && notes && arranged
 }
 let finder: ReturnType<typeof attachFinder> | undefined
+// In a narrow window the sidebar covers the rest. Closed before anything opens there, it gives its button, to go back to.
+let leaveRail: () => HTMLElement | undefined = () => undefined
 // Opens a conversation with one of the crew, ready to type in.
 async function startConversation(role = firstMate, given: { text?: string; about?: OwnAbout } = {}) {
   await crew?.start(role, given)
@@ -1183,7 +1186,7 @@ function shipPlaces(ship: string): Item[] {
     }), ...all.ship.map(v => voyage(v)), ...all.other.map(v => voyage(v))]
 }
 // ⌘K: what can be named in this Ship, the words inside it, and what can be done from anywhere.
-function attachFinder(root: HTMLElement, host: Port, store: PageStore | undefined, sidebar: () => void, closeRail: () => void) {
+function attachFinder(root: HTMLElement, host: Port, store: PageStore | undefined, sidebar: () => void) {
   const readPages = store && pageReader(store.port)
   let records: Extract<ShipRecords, { state: 'ready' }> | undefined, failed: Exclude<ShipRecords['state'], 'ready'> | undefined
   let found: FoundPages | undefined, all: ReturnType<typeof rows> = []
@@ -1243,7 +1246,7 @@ function attachFinder(root: HTMLElement, host: Port, store: PageStore | undefine
       does('settings', 'Settings', 'settings', () => panel.open(undefined, root.querySelector<HTMLElement>('header [data-do=settings]')!), { also: 'preferences options text size labels shortcuts', keys: '⌘,' }),
     ]
   }
-  const toggle = () => { closeRail(); box.toggle() }
+  const toggle = () => box.toggle(leaveRail())
   root.querySelector<HTMLElement>('nav [data-ship-find]')!.onclick = toggle
   store?.listen(() => box.changed())
   return { toggle, changed: box.changed }
@@ -1350,8 +1353,9 @@ async function start() {
     const discard = (id: string) => void own.openDraft(id).then(() => root.querySelector<HTMLButtonElement>('.pages [data-discard-draft]')?.click())
     const items = pageItems = (r: { draft?: string; page?: string }, row?: HTMLElement): MenuItem[][] => {
       const at = root.querySelector<HTMLElement>('.pages:not([hidden]) [data-page-editor]'), shown = !row && !!at && [r.page, r.draft].includes(at.dataset.pageOf || at.dataset.pageEditor)
-      return [[...(shown ? [] : [{ icon: 'open' as const, name: 'Open', run: () => void openRow(own, r) }]), ...(r.page && (row ?? at) ? actions?.ask((row ?? at)!) ?? [] : [])],
-        [{ icon: 'pen', name: 'Rename', run: () => shown ? at.querySelector<HTMLTextAreaElement>('[aria-label="Page title"]')?.select() : rename(r) }], placing!.menu(r, row),
+      const title = (shown ? at.querySelector<HTMLTextAreaElement>('[aria-label="Page title"]')?.value : [...store.rows(), ...store.archived()].find(x => x.page === r.page)?.title)?.trim()
+      return [[...(shown ? [] : [{ icon: 'open' as const, name: 'Open', run: () => { leaveRail(); void openRow(own, r) } }]), ...(r.page ? actions?.ask({ kind: 'Page', id: r.page, name: short(title ?? '') || 'Untitled' }) ?? [] : [])],
+        [{ icon: 'pen', name: 'Rename', run: () => shown ? at.querySelector<HTMLTextAreaElement>('[aria-label="Page title"]')?.select() : (leaveRail(), rename(r)) }], placing!.menu(r, row),
         r.draft ? [{ icon: 'trash', name: 'Discard draft', risk: true, run: () => discard(r.draft!) }] : []]
     }
     pageMenu(root, { items, rest: row => [actions?.on(row) ?? []] })
@@ -1470,12 +1474,17 @@ async function start() {
     toggle.title = (collapsed ? 'Show' : 'Hide') + ' sidebar (⌘\\)'
   }
   drawer(false, false)
+  leaveRail = () => {
+    if (!root.hasAttribute('data-rail-open')) return
+    drawer(false, false)
+    return toggle
+  }
   toggle.onclick = toggleSidebar
   scrim.onclick = () => drawer(false)
   narrow.addEventListener('change', () => drawer(false, false))
-  // Closed before the pick is handled, so main is no longer inert when the page focuses its h1.
-  tree.addEventListener('click', ev => { const at = ev.target as Element; if (at.closest('[role=treeitem],[data-rail-add],[data-crew-chart]') && !at.closest('[data-rail-fold]')) drawer(false, false) }, true)
-  finder = host?.journal ? attachFinder(root, host, store, toggleSidebar, () => drawer(false, false)) : undefined
+  // Closed before the pick is handled, so main is no longer inert when the page focuses its h1. Search closes it itself.
+  tree.addEventListener('click', ev => { const at = ev.target as Element; if (at.closest('[role=treeitem],[data-rail-add],[data-crew-chart]') && !at.closest('[data-rail-fold],[data-ship-find]')) drawer(false, false) }, true)
+  finder = host?.journal ? attachFinder(root, host, store, toggleSidebar) : undefined
   root.addEventListener('click', ev => {
     const button = (ev.target as Element).closest<HTMLElement>('[data-new-voyage],[data-start-mate],[data-rail-add]')
     if (!button) return
@@ -2719,7 +2728,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
           const all = await port.pages!.list()
           return all.pages && new Map([...all.pages.map(p => [p.page, p.title] as const), ...all.drafts.map(d => [d.id, d.title] as const)])
         }),
-        go: goTo, ask: (role, about) => void startConversation(role, { about }), items: id => pageItems?.(id.startsWith('pg_') ? { page: id } : { draft: id }) ?? [] })
+        go: key => { leaveRail(); return goTo(key) }, ask: (role, about) => { leaveRail(); void startConversation(role, { about }) }, items: id => pageItems?.(id.startsWith('pg_') ? { page: id } : { draft: id }) ?? [] })
     }
     // Only a reason for the transition, never a copy of the previous source.
     let reassigned: { voyage: string; step: string; entry: string } | undefined

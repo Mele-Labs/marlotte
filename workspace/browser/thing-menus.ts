@@ -1,15 +1,12 @@
 import { attention } from '../application/attention'
 import type { CrewView } from '../components/crew-conversation'
 import { discussed, face, waitingRows, type JournalView } from '../components/journal'
-import type { Icon } from '../components/module-menu'
 import type { OwnAbout } from '../components/own-session'
 import type { MenuItem } from './menu'
-import { ready, screenOf, wordsOf, type Thing } from './things'
+import { ready, screenOf, type Thing } from './things'
 
 export type ThingPort = { view(): JournalView | null; step(): string | undefined; crew(): CrewView | undefined; go(key: string): Promise<void>
   ask(role: string, about: OwnAbout): void; page(id: string): MenuItem[][] }
-
-const VIEWS: Record<string, Icon> = { overview: 'overview', sitting: 'sitting', quiz: 'sitting', review: 'review' }
 
 // Discussing one thing with the crew.
 export const asking = (at: Pick<ThingPort, 'crew' | 'ask'>) => (about: OwnAbout): MenuItem[] => {
@@ -36,13 +33,11 @@ export const thingMenus = (root: HTMLElement, at: ThingPort) => (thing: Thing): 
     return [[...opens, ...(asked ? ask(asked.about) : [])]]
   }
   if (kind !== 'voyage') return []
-  const tabs = open ? [...root.querySelectorAll<HTMLButtonElement>('[data-voyage-views] > button')].filter(t => t.checkVisibility()) : []
   // The one list where the app has it, in its order.
   const waits = !open ? [] : attention.now() ? attention.needs(a).map(n => ({ name: n.title, end: n.kind === 'review' ? 'Result' : n.kind === 'question' ? 'Question' : '', key: n.key }))
     : waitingRows(open).map(s => ({ name: s.name, end: s.result ? 'Result' : 'Question', key: `${s.result ? 'handback' : 'decision'}:${a}:${s.entry}` }))
   return [[...opens, ...ask({ kind: 'Voyage', id: a, name: thing.name })],
-    [...(tabs.length ? [{ icon: 'voyage' as const, name: 'Go to', more: (): MenuItem[] => tabs.map(t => ({ icon: VIEWS[t.dataset.view!] ?? 'open', name: wordsOf(t), on: t.hasAttribute('aria-current') || t.getAttribute('aria-pressed') === 'true', run: () => t.click() })) }] : []),
-    ...(waits.length ? [{ icon: 'diamond' as const, name: 'Waiting for you', end: String(waits.length), more: (): MenuItem[] => waits.map(s => ({
+    [...(waits.length ? [{ icon: 'diamond' as const, name: 'Needs you', end: String(waits.length), more: (): MenuItem[] => waits.map(s => ({
       icon: s.end === 'Result' ? 'review' : 'sitting', name: s.name, wrap: true, ...(s.end ? { end: s.end } : {}), run: go(s.key),
     })) }] : [])]]
 }

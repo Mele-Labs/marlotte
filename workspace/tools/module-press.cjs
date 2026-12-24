@@ -429,6 +429,108 @@ async function run(browser,width,theme){
     assert.deepEqual(await page.evaluate(()=>[window.__press.acts,window.__press.sent,window.__press.errors,window.__press.checks||0]),[[],[],[],0])
   } finally { await context.close(); fs.rmSync(root,{recursive:true,force:true}) }
 }
+// What a menu does where something covers the window: Search closes first, and so does the sidebar at 390.
+async function menus(browser,width,theme){
+  const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'module-menus-'))), crew=reportsEngine(), engine=pagesEngine()
+  await engine.native.savePage(JSON.stringify({title:'Harbor',paragraphs:['Ships wait outside.']}),'one')
+  await engine.native.savePage(JSON.stringify({title:'Harbor pilots',paragraphs:['Each one carries a lantern.']}),'two')
+  const steps=[{id:'wake',role:'engineer',status:'waiting',title:'Resume after restart'}], times={at:'2026-12-23T10:00:00Z'}
+  const decisions=['Which tide table?','Which harbor first?'].map((question,i)=>({entry:'q'+i,seq:7+i,question,options:['One','Two'],waiting:'owner',by:'First mate',...times}))
+  const store=reportStore({native:crew.native,ship:'demo',hostDir:root,check(){},submit:write=>write(),stopped:()=>false})
+  const host=reports({store,build:{version:'1',channel:'test',commit:'abc'},parts,log:history(),engineHome:root,capture:()=>page.screenshot({type:'jpeg'})})
+  const under=deck({engine:below.engine,...below.session(root,'engineer'),log:history(),app:{build:'abc',profile:'test',pid:7,runtime:'45',engineHome:null,folder:'/example'}})
+  const h=pagesHost({native:engine.native,ship:'demo',hostDir:root,submit:write=>write(),check(){},stopped:()=>false})
+  h.keep({},{id:'11111111-1111-4111-8111-111111111111',page:null,base:0,title:'Night ideas',parts:[{key:'a',id:null,text:'Paint the shed'}]})
+  const calls={list:h.list,latest:h.latest,read:h.page,draft:h.draft,keep:h.keep,discard:h.discard,'use-saved':h.useSaved,save:h.save}
+  let page, context
+  const visit=async()=>{ await context?.close()
+    ;({page,context}=await open(browser,{width,height:800,theme,own:true,crew:{state:'ready',roles:[{name:'first-mate',title:'First mate',status:'idle',own:true,running:true,thread:[]}]},statusOnly:true,journal:showing([v('build','Deliver messages','ship'),v('later','Chart the harbor','ship')],'build',{steps,decisions}),
+      pages:(name,...args)=>calls[name]({},...args.map(x=>x??undefined)),feedback:(name,...args)=>name.startsWith('deck-') ? under[name.slice(5)]({},...args.map(x=>x??undefined)) : host[name]({},...args)}))
+    await page.locator('header [data-note-start]').waitFor(); await page.locator('nav [data-rail-page]').first().waitFor({state:'attached'}) }
+  const box=()=>page.locator('dialog[data-module-menu]'), item=name=>box().getByRole('menuitem',{name}), searching=()=>page.locator('[data-palette][open]').count(), rail=()=>page.evaluate(()=>document.querySelector('main-host').hasAttribute('data-rail-open'))
+  // Where the keyboard is: in the message box, in Below Deck, in the window's own screen, or nowhere.
+  const held=()=>page.evaluate(()=>{ const a=document.activeElement; return a.closest('[data-own-box]') ? 'message' : a.closest('[data-deck]') ? 'deck' : a.closest('main') ? 'main' : a.matches('[data-rail-toggle]') ? 'sidebar button' : a===document.body ? 'nowhere' : a.closest('nav') ? 'sidebar' : a.outerHTML.slice(0,80) })
+  const settle=()=>page.waitForTimeout(400), shoot=name=>shots && page.screenshot({path:path.join(shots,`${width}-${theme}-${name}.png`)})
+  const failed=[], part=async(name,does)=>{ await visit(); try { await does(); log(width,name) } catch (e) { failed.push(name); console.log('FAIL',width,name,e.message.split('\n').slice(0,6).join(' ')) } }
+  const voyage=async()=>{ await page.evaluate(()=>document.querySelector('nav [data-journey-row]').click()); await page.locator('#journal-plan').waitFor() }
+  const find=async words=>{ await page.evaluate(()=>window.__press.menu('search')); await page.locator('#palette-field').fill(words); const row=page.locator('#palette-list [role=option]').first(); await page.waitForTimeout(250); await row.click({button:'right'}); await box().waitFor() }
+  try {
+    for (const [name,where,words] of [['Open','main','Chart the harbor'],['Discuss with First mate','message','Chart the harbor'],[/^Below Deck/,'deck','Chart the harbor'],['Open','main','Harbor pilots'],['Discuss with First mate','message','Harbor pilots'],['Rename','main','lantern'],[/^Below Deck/,'deck','lantern']])
+      await part(`From ${words} in Search, ${name.source??name} closes Search first`,async()=>{
+        await find(words); await item(name).click(); await settle()
+        await shoot('search-'+String(name.source??name).replace(/\W/g,''))
+        assert.equal(await searching(),0); assert.equal(await held(),where)
+        if (words==='Chart the harbor') return
+        if (where==='message') assert.match(await page.locator('[data-own-box] [data-about] >> visible=true').innerText(),/Page\s+Harbor pilots/)
+        else if (where==='main') assert.equal(await page.locator('.pages [aria-label="Page title"]:visible').inputValue(),'Harbor pilots')
+        else assert.match(await page.locator('[data-deck]').innerText(),/Harbor pilots/)
+        if (name==='Rename') assert.equal(await page.evaluate(()=>{ const a=document.activeElement; return a.value?.slice(a.selectionStart,a.selectionEnd) }),'Harbor pilots')
+      })
+    await part('A Page in Search has a Page’s menu, and a draft its own',async()=>{
+      const names=()=>box().locator('[role=menuitem] > span:not([data-face])').allInnerTexts()
+      for (const [words,first] of [['Harbor pilots',['Open','Discuss with First mate','Rename']],['lantern',['Open','Discuss with First mate','Rename']],['Night ideas',['Open','Rename','Discard draft']]]) {
+        await find(words); assert.deepEqual(await names(),[...first,'Add a note','Below Deck','Report an issue'],words); await shoot('search-page'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
+      }
+    })
+    await part('A note and a report stay over Search',async()=>{
+      await find('Chart the harbor'); await item(/^Report an issue/).click(); await page.locator('dialog[data-panel]').waitFor()
+      assert.equal(await searching(),1)
+    })
+    if (width<768) {
+      for (const [name,row,where] of [['Open','[data-slug=later]','main'],['Discuss with First mate','[data-slug=later]','message'],['Open','[data-rail-page]','main'],['Discuss with First mate','[data-rail-page][data-page]','message'],['Rename','[data-rail-page]','main']])
+        await part(`From the sidebar, ${name} on ${row} closes the sidebar first`,async()=>{
+          await page.locator('[data-rail-toggle]').click(); await page.locator('nav '+row).first().click({button:'right'}); await item(name).click(); await settle()
+          await shoot('rail-'+name.replace(/\W/g,'')+row.replace(/\W/g,''))
+          assert.equal(await rail(),false); assert.equal(await held(),where)
+        })
+      await part('Escape from Search opened in the sidebar gives the keyboard to the sidebar’s button',async()=>{
+        await page.locator('[data-rail-toggle]').click(); await page.locator('nav [data-ship-find]').click(); await page.locator('[data-palette][open]').waitFor()
+        await page.keyboard.press('Escape'); await settle()
+        assert.equal(await searching(),0); assert.equal(await held(),'sidebar button')
+      })
+      await part('Below Deck is flat, with the corners of the report panel',async()=>{
+        await voyage()
+        const look=async(name,sel)=>{ await page.locator('main h1:visible').first().click({button:'right'}); await item(name).click(); await page.locator(sel).waitFor(); await settle(); return page.locator(sel).evaluate(el=>{ const c=getComputedStyle(el); return [c.borderTopLeftRadius,c.borderTopRightRadius,c.borderBottomLeftRadius,c.boxShadow].join() }) }
+        const deck=await look(/^Below Deck/,'[data-deck]'); await shoot('deck'); await page.keyboard.press('Escape')
+        assert.equal(deck,await look(/^Report an issue/,'dialog[data-panel]')); assert.match(deck,/,none$/)
+      })
+    }
+    await part('The Voyage’s menu: discussing it, what needs him, then the last three, in one line',async()=>{
+      await voyage()
+      const title=page.locator('main h1:visible').first(), sub=box().locator('[data-sub-menu]'), now=()=>page.evaluate(()=>document.activeElement.querySelector('span:not([data-face])').textContent)
+      await title.click({button:'right'})
+      const names=box().locator('[role=menuitem] > span:not([data-face])')
+      assert.deepEqual(await names.allInnerTexts(),['Discuss with First mate','Needs you','Add a note','Below Deck','Report an issue'])
+      const x=await names.evaluateAll(all=>all.map(n=>Math.round(n.getBoundingClientRect().left))); assert.equal(new Set(x).size,1,x.join())
+      await shoot('menu')
+      // A list of its own opens beside its item, or in its place in a narrow window.
+      await page.keyboard.press('n'); assert.equal(await now(),'Needs you','a letter chooses the item it starts')
+      await page.keyboard.press('ArrowRight'); assert.equal(await now(),'Which tide table?')
+      assert.equal(await item('Needs you').getAttribute('aria-expanded'),width<768 ? null : 'true')
+      await page.keyboard.press('ArrowLeft'); assert.equal(await now(),'Needs you'); assert.equal(await sub.count(),0)
+      if (width>=768) {
+        // The pointer opens it, and may cross the item below on its way there.
+        await item('Needs you').hover(); await sub.waitFor()
+        const r=await item('Needs you').boundingBox(), to=await sub.getByRole('menuitem',{name:'Which harbor first?'}).boundingBox()
+        assert.ok(to.x>=r.x+r.width-8,'beside it')
+        await page.mouse.move(r.x+r.width-30,r.y+r.height-2); await page.mouse.move(to.x+20,to.y+10,{steps:12})
+        assert.equal(await sub.count(),1,'still open')
+      } else { await item('Needs you').click(); await sub.getByRole('menuitem',{name:'Back from Needs you'}).waitFor(); assert.equal(await item('Add a note').count(),0,'it takes the place of the first list') }
+      await shoot('menu-within')
+      await sub.getByRole('menuitem',{name:'Which harbor first?'}).click()
+      await page.locator('[data-voyage-views] [data-view=sitting][aria-current]').waitFor({state:'attached'})
+      assert.equal(await box().count(),0)
+    })
+    await part('A More button chooses the first item from the keyboard, and none from the pointer',async()=>{
+      await voyage()
+      const more=page.locator('main [data-talk=more]:visible').first(), chosen=()=>page.evaluate(()=>document.activeElement.matches('[data-module-menu] button'))
+      await more.focus(); await page.keyboard.press('Enter'); await box().waitFor(); assert.equal(await chosen(),true); await page.keyboard.press('Escape')
+      await more.click(); await box().waitFor(); assert.equal(await chosen(),false)
+    })
+    assert.deepEqual(await page.evaluate(()=>window.__press.errors),[])
+  } finally { await context?.close(); fs.rmSync(root,{recursive:true,force:true}) }
+  if (failed.length) throw Error(`${failed.length} failed at ${width}`)
+}
 // Each marker hangs on its own thing, covers nothing, and those that would meet share one.
 async function placing(browser,width,theme){
   const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'module-place-'))), crew=reportsEngine()
@@ -524,28 +626,7 @@ async function placing(browser,width,theme){
       await row.click({button:'right'}); await box.waitFor(); await page.keyboard.press('Escape')
       assert.equal(await box.count(),0); assert.equal(await rail(),was); assert.ok(await row.evaluate(el=>el===document.activeElement || el.contains(document.activeElement) || document.activeElement.contains(el)))
       if (width<768) { await page.keyboard.press('Escape'); assert.equal(await rail(),false) } }
-    // The Voyage's own menu. A list of its own opens beside its item, or in its place in a narrow window.
-    { const title=page.locator('main h1:visible').first(), box=page.locator('dialog[data-module-menu]'), item=name=>box.getByRole('menuitem',{name}), sub=box.locator('[data-sub-menu]'), held=()=>page.evaluate(()=>document.activeElement.textContent)
-      await title.click({button:'right'})
-      await page.keyboard.press('g'); assert.equal(await held(),'Go to','a letter chooses the item it starts')
-      await page.keyboard.press('ArrowRight')
-      assert.equal(await held(),'Overview')
-      assert.equal(await item('Go to').getAttribute('aria-expanded'),width<768 ? null : 'true')
-      assert.equal(await sub.getByRole('menuitemradio',{name:'Overview'}).getAttribute('aria-checked'),'true','where he is now is checked')
-      await page.keyboard.press('ArrowLeft'); assert.equal(await held(),'Go to'); assert.equal(await sub.count(),0)
-      if (width>=768) {
-        // The pointer opens it, and may cross the item below on its way there.
-        await item('Go to').hover(); await sub.waitFor()
-        const r=await item('Go to').boundingBox(), to=await sub.getByRole('menuitemradio',{name:'Review'}).boundingBox()
-        assert.ok(to.x>=r.x+r.width-8,'beside it')
-        await page.mouse.move(r.x+r.width-30,r.y+r.height-2); await page.mouse.move(to.x+20,to.y+10,{steps:12})
-        assert.equal(await sub.count(),1,'still open')
-      } else { await item('Go to').click(); await sub.getByRole('menuitem',{name:'Back from Go to'}).waitFor(); assert.equal(await item('Add a note').count(),0,'it takes the place of the first list') }
-      await shoot('menu-within')
-      await sub.getByRole('menuitemradio',{name:'Review'}).click()
-      await page.locator('[data-voyage-views] [data-view=review][aria-current]').waitFor({state:'attached'})
-      assert.equal(await box.count(),0)
-      await page.locator('[data-voyage-views] [data-view=overview]').click()
+    { const title=page.locator('main h1:visible').first(), box=page.locator('dialog[data-module-menu]')
       // The press that closes a menu does nothing else.
       await title.click({button:'right'}); await box.waitFor()
       const tab=await page.locator('[data-voyage-views] [data-view=review]').boundingBox()
@@ -1030,7 +1111,7 @@ async function unsent(browser,width,theme){
   await part('What he types while a report is being saved is kept for the next',async at=>{
     await at.report(); await at.page.keyboard.type('First part'); await at.page.keyboard.press('Meta+Enter')
     await at.page.keyboard.type(' and second')
-    await at.page.getByText('What you typed after that is kept for your next report').waitFor()
+    await at.page.getByText('Your crew can read it now. These words start your next report.').waitFor()
     await at.page.keyboard.press('Escape')
     assert.equal(await (await at.report()).inputValue(),' and second')
     assert.deepEqual(at.crew.reports.map(r=>r.note),['First part'])
@@ -1167,5 +1248,5 @@ async function unsent(browser,width,theme){
 }
 ;(async()=>{
   const browser=await pw.chromium.launch({executablePath:EXE,args:['--disable-background-networking']})
-  try { for (const [width,theme] of [[1440,'midnight'],[390,'fieldnotes']]) { if (process.env.AREAS) { await approving(browser,width,theme); await areas(browser,width,theme); continue } if (!process.env.PLACING) { await unsent(browser,width,theme); await run(browser,width,theme) } await placing(browser,width,theme); await areas(browser,width,theme); await approving(browser,width,theme); await customize(browser,width,theme) } } finally { await browser.close() }
+  try { for (const [width,theme] of [[1440,'midnight'],[390,'fieldnotes']]) { if (process.env.MENUS) { await menus(browser,width,theme); continue } if (process.env.AREAS) { await approving(browser,width,theme); await areas(browser,width,theme); continue } if (!process.env.PLACING) { await unsent(browser,width,theme); await run(browser,width,theme) } await placing(browser,width,theme); await areas(browser,width,theme); await approving(browser,width,theme); await customize(browser,width,theme); await menus(browser,width,theme) } } finally { await browser.close() }
 })().catch(e=>{console.error(e);process.exitCode=1})
