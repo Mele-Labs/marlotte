@@ -425,7 +425,7 @@ test('the package carries every module the crew app requires', () => {
   const list = pkg.match(/for \(const name of (\[[^\]]*'crew-host'[^\]]*\])\) emit/)
   assert.ok(list, 'package.mjs names the crew modules in one list')
   const packed = new Set(JSON.parse(list[1].replace(/'/g, '"')).map(n => n + '.cjs'))
-  for (const name of ['journal.cjs', 'sitting.cjs', 'quiz.cjs', 'voyage-drafts.cjs', 'private-files.cjs', 'past-voyages.cjs', 'decision-text.cjs', 'plan-hold.cjs', 'plan-approval.cjs', 'presses.cjs', 'ship-search.cjs', 'result-media.cjs', 'evidence-files.cjs']) {
+  for (const name of ['journal.cjs', 'sitting.cjs', 'acceptance.cjs', 'quiz.cjs', 'rulings.cjs', 'voyage-drafts.cjs', 'private-files.cjs', 'past-voyages.cjs', 'decision-text.cjs', 'plan-hold.cjs', 'plan-approval.cjs', 'presses.cjs', 'ship-search.cjs', 'result-media.cjs', 'evidence-files.cjs', 'work.cjs']) {
     assert.ok(pkg.includes(`emit('${name}'`), name)
     packed.add(name)
   }

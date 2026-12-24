@@ -2,6 +2,7 @@
 //! stable private directory before either a new claim or a resume.
 mod conversation;
 mod left_over;
+mod layouts;
 mod pages;
 mod recipient;
 mod release;

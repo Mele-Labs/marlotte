@@ -5,7 +5,7 @@ const http = require('node:http'), { join } = require('node:path')
 // A plan written a piece at a time, as a model's input arrives.
 const PLAN = exports.PLAN = { voyage: 'reminders', steps: [{ title: 'Draw \u201cthree\u201d versions', outcome: 'You can compare them.' }, { title: 'Build the one you pick', outcome: 'You can open it.' }] }
 exports.start = async () => {
-  const seen = []
+  const seen = [], from = [], asked = []
   const server = http.createServer(async (req, res) => {
     const parts = []
     for await (const p of req) parts.push(p)
@@ -17,6 +17,7 @@ exports.start = async () => {
     const results = Array.isArray(last.content) ? last.content.filter(b => b.type === 'tool_result') : []
     const system = JSON.stringify(body.system), cwd = /Primary working directory: ([^\\"]+)/.exec(system + JSON.stringify(body.messages))?.[1] ?? process.cwd()
     seen.push(JSON.stringify(body))
+    from.push(req.headers['x-from'])
     const file = join(cwd, 'notes.txt'), words = text => [{ type: 'text', text }], use = (name, input) => [{ type: 'tool_use', id: 'toolu_' + seen.length, name, input }]
     const steps = body.messages.slice(body.messages.findLastIndex(m => m.role === 'user' && said(m).some(x => x.includes(t)))).filter(m => m.role === 'assistant').length
     const answer = results.map(b => typeof b.content === 'string' ? b.content : JSON.stringify(b.content)).join()
@@ -51,6 +52,8 @@ exports.start = async () => {
     send('message_stop', {})
     res.end()
   })
+  // Asked to be a proxy, it says no.
+  server.on('connect', (req, socket) => { asked.push(req.url); socket.on('error', () => {}); socket.end('HTTP/1.1 403 No\r\n\r\n') })
   await new Promise(go => server.listen(0, '127.0.0.1', go))
-  return { url: 'http://127.0.0.1:' + server.address().port, seen, close: () => { server.closeAllConnections(); server.close() } }
+  return { url: 'http://127.0.0.1:' + server.address().port, seen, from, asked, close: () => { server.closeAllConnections(); server.close() } }
 }

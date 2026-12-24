@@ -12,7 +12,7 @@ import { ownAboutHTML, ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTM
 // and the message box stays at the foot. In the `box` view only the message box shows, until something
 // is sent; then `then` tells the host, which gives it room. In the `here` view it is
 // opened in place, under a line that already says who this is, and in the `beside` view it stands next to what the owner has
-// open. `then` closes both. `things` are what @ can name besides files.
+// open. `then` closes both. In the `block` view it is part of a Voyage's page. `things` are what @ can name besides files.
 export function ownConversation(port: OwnPort, name: string, host: () => CardHost | undefined = () => undefined, things: () => Array<{ href: string; name: string; what: string }> = () => []) {
   const el = document.createElement('article')
   el.dataset.own = name
@@ -393,7 +393,8 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   function edited(from: number) {
     for (const p of [going, ...pressed]) if (p && (from < p.text.length || !field.value.startsWith(p.text))) p.there = false
   }
-  field.addEventListener('beforeinput', () => edited(field.selectionStart))
+  // The browser says this of typing that the box doesn't take, too.
+  field.addEventListener('beforeinput', () => { if (!field.readOnly) edited(field.selectionStart) })
   // Taken out of the box, and of every press that hasn't gone.
   function takeOut(x: OwnPicture | OwnPiece) {
     images = images.filter(p => p !== x)
@@ -808,15 +809,15 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
       return void settle({ action: 'answer', id: asked.id, behavior: action, ...(told && words ? { message: words } : {}) }, !told)
     }
     if (['again', 'drop', 'repeat'].includes(action) && id) return void once(row!, { action, id })
-    void act({ action }).then(() => { if (action === 'project') field.focus() })
+    void act({ action }).then(() => { if (['project', 'retry'].includes(action)) field.focus() })
   })
   // Put away, it is still read while a new Voyage waits in it to be recorded.
   let missed = false
   port.changed(() => { if (shown() || host()?.awaited?.()) void refresh(); else missed = true })
   const show = async () => { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) }
   const key = (a: OwnOpen) => `${a.kind} ${a.key ?? a.id}`
-  const within = () => !!open && el.dataset.view === 'beside'
-  // Beside a page, that is what it is about, whatever was asked about before he opened it.
+  const within = () => !!open && ['beside', 'block'].includes(el.dataset.view!)
+  // Beside a page, or in a Voyage's block, that is what it is about, whatever was asked about before he opened it.
   const tagged = (): OwnOpen | undefined => !within() || about && given === key(open!) ? about : key(open!) !== removed ? open : undefined
   // What the owner has written about a Voyage that First mate hasn't got.
   function unsaid(slug: string): { what: Unsent; go(): void } | undefined {
@@ -830,7 +831,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   function say(next?: OwnAbout, from = '') { about = next; given = from; tags(); void keep() }
   return {
     el,
-    place(host: HTMLElement, view: 'whole' | 'box' | 'here' | 'beside' = 'whole', next?: () => void) {
+    place(host: HTMLElement, view: 'whole' | 'box' | 'here' | 'beside' | 'block' = 'whole', next?: () => void) {
       then = next
       el.dataset.view = view
       tags()
@@ -851,7 +852,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     // The Voyages moved, so their cards may have too.
     voyages: () => cards.redraw(),
     unsaid,
-    // What the owner has open beside it. Another one brings the tag back.
+    // What the owner has open beside it, or the Voyage it is a block of. Another one brings the tag back.
     beside(next?: OwnOpen) {
       if (next && open && key(next) !== key(open)) removed = ''
       open = next
