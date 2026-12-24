@@ -160,6 +160,8 @@ The host starts the program, as it does now, behind the pipe that holds it until
 
 **The question (slice 5, any agent).** The first time a Ship's folder names programs of its own, the person gets one question that lists them, in the parts described [above](#what-it-may-do). It comes again only when what they would start changes, whoever changed it, a crew member included. Until it is answered the session starts without them. An answer belongs to the project and the exact program.
 
+The same question covers clean filters and merge drivers named in the project's Git settings, which Marlotte's own Git starts when work is reported or merged. What was found, and what must be closed before hosted crew, is in `docs/engineering-notes.md` under "Git settings that name a program" (on `desktop/first-path-join`, not in `main` yet).
+
 | For Claude Code | How | Known from |
 |---|---|---|
 | Hooks off until a yes | `disableAllHooks: true` in Marlotte's settings file, which wins over the project's | Measured |
