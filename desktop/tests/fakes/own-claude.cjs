@@ -134,11 +134,13 @@ async function turn(content) {
   const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : content
   let t = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
   const pictures = blocks.filter(b => b.type === 'image').length
-  const before = /<earlier>\n([\s\S]*)\n<\/earlier>\n\n\[The owner now says:\]\n([\s\S]*)$/.exec(t)
-  if (before) { heard.push(...before[1].split('\n\n').filter(x => x.startsWith('Owner: ')).map(x => x.slice(7))); t = before[2] }
+  // It goes by the marks, as it is told to: what is in them is read, and the owner's own words are last.
+  t = t.replace(/<(owner-[0-9a-f]{16})>\n([^]*)\n<\/\1>$/, '$2')
+  const before = /^\[From Marlotte, not the owner[^\]]*\]\n\n\[[^\]]*\]\n<(earlier-[0-9a-f]{16})>\n([^]*?)\n<\/\1>\n\n([^]*)$/.exec(t)
+  if (before) { heard.push(...before[2].split('\n\n').filter(x => x.startsWith('Owner: ')).map(x => x.slice(7))); t = before[3].replace(/^(\[From Marlotte: the owner has the [^\n]*\n\n)?\[The owner now says:\]\n/, '$1') }
   heard.push(t)
   const again = /^\[From Marlotte: this is the owner’s earlier message again/.test(t)
-  t = t.replace(/^\[From Marlotte: this is the owner’s earlier message again[\s\S]*?\]\n\n/, '')
+  t = t.replace(/^\[From Marlotte: this is the owner’s earlier message again[^\]]*\]\n\n(\[[^\]]*\]\n<(done-[0-9a-f]{16})>\n[^]*?\n<\/\2>\n\n)?(\[The owner now says:\]\n)?/, '')
   fs.mkdirSync(dirname(memory(session)), { recursive: true })
   // Killed in the middle, it has all of one or all of the other.
   fs.writeFileSync(memory(session) + '.new', JSON.stringify(heard)); fs.renameSync(memory(session) + '.new', memory(session))
