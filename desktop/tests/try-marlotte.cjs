@@ -29,7 +29,7 @@ const env = { CARGO_HOME: path.join(user, '.cargo'), RUSTUP_HOME: path.join(user
 const store = path.join(base, 'fixture/fleet.sqlite'), drafts = path.join(base, 'fixture.crew-hosts/marlotte/page-drafts-v1'), ready = path.join(base, 'ready')
 const wait = ms => new Promise(go => setTimeout(go, ms))
 // What answers for the owner takes no press in the first moment it is there (workspace/browser/settles.ts).
-const ANSWERS = /data-(quiz-(answer|skip)|approve-(yes|send|change)|own-act=(allow|always|answers|deny))/
+const ANSWERS = /data-(quiz-(answer|skip)|approve-(yes|send|change)|sitting-action|own-act=(allow|always|answers|deny))/
 const names = dir => fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []
 const good = () => names(copies).filter(copy => !copy.startsWith('.'))
 const until = async (what, holds, tries = 400) => { for (let i = 0; i < tries; i++) { if (await holds()) return; await wait(50) } throw Error('never: ' + what) }
@@ -464,7 +464,7 @@ for (const [when, seen] of [['at once', false], ['once it has come back as not r
   const id = asked.entry ?? asked.id, box = `form[data-answer="${id}"] textarea`, press = `button[data-sitting="${id}"][data-sitting-action="answer"]`
   const crew = path.join(base, 'fixture.crew-hosts/marlotte')
   const actions = () => names(crew).filter(name => name.startsWith('sitting-')).flatMap(name => JSON.parse(fs.readFileSync(path.join(crew, name, 'pending.json'))).actions)
-  const show = async () => { await me.click('nav [data-place=home]'); await me.click(`[data-open-sitting="${id}"]`); await me.click(box) }
+  const show = async () => { await me.click('nav [data-place=home]'); await me.click(`[data-home-needs] [data-notice="${id}"]`); await me.click(box) }
   await show(); await me.type(words)
   // Its Engine doesn't answer, so the answer is on its way when everything is killed.
   const engine = spawnSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n').map(line => /^\s*(\d+) (.*)$/.exec(line)).find(found => found?.[2].startsWith(path.join(base, 'marlotte-fleetd')))[1]
