@@ -30,6 +30,8 @@ const { transcript } = require('./own-transcript.cjs')
 const NAME = /^[a-z][a-z0-9-]{0,63}$/
 // Who can be written to before anyone has added them to the Ship.
 const TITLES = { 'first-mate': 'First mate', engineer: 'Engineer' }
+// Said to a message or a start for someone still in the old folder. His words stay in the box.
+const CHANGING = { refused: 'busy', why: 'The Ship’s folder is still changing. Try again in a moment.' }
 const MODES = ['default', 'acceptEdits', 'plan', 'auto']
 const SHOWN = 20_000 // characters of one command's output, or of one change
 const RECALL = 120 * 1024
@@ -859,26 +861,35 @@ function open(cfg, o) {
     control(r, { subtype: 'interrupt' }).catch(() => {})
     return { ok: true }
   }
+  // Those still in the old folder while it changes. Nothing starts or is sent there meanwhile.
+  const moving = new Set()
   // The Ship's folder, for the whole crew. A session can't move, so each starts another.
   async function pick(r, win) {
-    const busy = () => { const x = [...roles.values()].find(x => working(x) || x.starting); return x && { refused: 'busy', why: `${x.title} is ${x.state === 'starting' ? 'starting' : 'working'}. Change the folder when that’s done.` } }
+    const busy = () => { const x = [...roles.values()].find(x => working(x) || x.starting || x.going.size || x.thread.some(i => i.sending)); return x && { refused: 'busy', why: `${x.title} is ${x.state === 'starting' ? 'starting' : 'working'}. Change the folder when that’s done.` } }
     if (busy()) return busy()
     const chosen = await o.pick(win)
     if (!chosen) return { refused: 'cancelled' }
     need(isAbsolute(chosen) && fs.statSync(chosen).isDirectory())
+    if (moving.size) return CHANGING
     if (busy()) return busy()
-    records.writeJson(shared, { project: chosen })
-    const moved = project !== chosen
-    project = chosen
-    for (const x of roles.values()) {
-      if (moved && (x.session || x.child)) {
-        // Only the one he is talking to starts afresh. The others are given what was said.
-        if (x === r) await renew(x)
-        else { await leave(x); x.session = x.folder = x.tree = undefined; x.recall = true; x.tasks.clear() }
+    // Where it really is, so a link pointed elsewhere later moves nobody.
+    const real = fs.realpathSync(chosen)
+    records.writeJson(shared, { project: real })
+    const moved = project !== real
+    project = real
+    for (const x of roles.values()) moving.add(x)
+    try {
+      for (const x of moving) {
+        if (moved && (x.session || x.child)) {
+          // Only the one he is talking to starts afresh. The others are given what was said.
+          if (x === r) await renew(x)
+          else { await leave(x); x.session = x.folder = x.tree = undefined; x.recall = true; x.tasks.clear() }
+        }
+        Object.assign(x, { project, trouble: undefined, rev: ++revision })
+        if (x === r || x.held) save(x)
+        moving.delete(x)
       }
-      Object.assign(x, { project, trouble: undefined, rev: ++revision })
-      if (x === r || x.held) save(x)
-    }
+    } finally { moving.clear() }
     changed()
     // There to talk to at once, when it has its role already.
     if (r.held) void start(r).catch(() => {})
@@ -972,6 +983,7 @@ function open(cfg, o) {
   async function act(request, win, pressed) {
     need(request && typeof request === 'object' && typeof request.role === 'string' && NAME.test(request.role) && !closed)
     const r = role(request.role), by = pressed ? win : undefined
+    if (moving.has(r) && ['open', 'retry', 'send', 'again', 'place', 'new', 'project'].includes(request.action)) return CHANGING
     switch (request.action) {
       // Looking at a conversation never asks for anything: only a press can put a question up.
       case 'open': {
@@ -987,7 +999,6 @@ function open(cfg, o) {
       case 'answer': return answer(r, request)
       case 'project': return pick(r, win)
       case 'new': { const out = await renew(r); if (out.ok && r.held) void start(r).catch(() => {}); return out }
-      case 'may': return o.roles.may(r.name, r.held)
       case 'place': return place(r, request.value)
       case 'mode': case 'model': return choose(r, request.action, request.value)
     }

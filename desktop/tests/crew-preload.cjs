@@ -556,3 +556,16 @@ test('main is told that Send or Start was pressed only for the press of that one
   click(el('button', { ownAct: 'send' })); assert.equal(await act('send', { role: 'engineer' }), false)
   click(el('button', { ownAct: 'send' })); p.tick(); assert.equal(await act('send'), false) // drawn again later
 })
+
+test('one Return is one message, whichever way it is sent', async () => {
+  const field = { value: 'Hello', dataset: { crewComposer: 'first-mate', conversation: '', crewTarget: 'role' }, matches: s => s.startsWith('[data-own] textarea'), closest: s => s === '[data-own]' ? { dataset: { own: 'first-mate' } } : s.startsWith('textarea[data-crew-composer]') ? field : null }
+  const old = p => p.crew.act({ action: 'send', role: 'first-mate', text: 'Hello', conversation: '' }), own = p => p.crew.own.act({ action: 'send', role: 'first-mate', text: 'Hello' })
+  const pressed = () => { const p = load(false, false, false, true); p.fire('keydown', { isTrusted: true, key: 'Enter', target: field }); return p }
+  let p = pressed(); await own(p)
+  assert.equal(p.sent.at(-1)[2], true)
+  assert.equal(await old(p), false)
+  assert.equal(await p.crew.hold({ action: 'send', role: 'first-mate', text: 'Hello', conversation: '' }), false)
+  assert.equal(p.sent.length, 1)
+  p = pressed(); await old(p); await own(p)
+  assert.deepEqual(p.sent.map(x => [x[0], x[2]]), [['crew-act', undefined], ['own-act', false]])
+})

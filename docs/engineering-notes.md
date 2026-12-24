@@ -62,6 +62,16 @@ When a note is wrong or stale, fix or delete it in the change that shows it. A n
 | Revision and environment | The change that made Pages save by themselves, 23 Dec 2026. macOS 27, a debug Engine at schema 9 |
 | Recheck when | The pause, what a receipt holds, or how versions are stored changes |
 
+### Showing what a crew member may do needs a new Engine read
+
+| Field | Record |
+|---|---|
+| Applies to | Any list in the app of what a role may do without asking, after asking, or never. `eb91ce76` had one in the conversation's menu, and it was taken out |
+| Observed | Read in the source: `RoleShown` (`crates/marlotte-engine-api/src/ops/registry.rs`), which `crew.roles` answers with, has the role, its Ship, its name, its holder and its claims, and no rules. So for a held role the list could never be shown, and the app said the Engine wasn't answering. `scripts/check-conversation` failed there. The app's own tests passed, because their stand-in for the Engine added the rules |
+| Interpretation | Inferred: before a role is held, the list was the app's own copy of the usual rules, so it was wrong for a role whose rules had been changed. It also left out each rule's scope, and said "Merge finished work" needed no asking, though the Engine asks first for some merges. A true list needs a read from the Engine that gives a role's rules with their scope, conditions and expiry, and says when a merge is asked about |
+| Revision and environment | `eb91ce76`, 24 Dec 2026 |
+| Recheck when | The Engine answers a role's rules to the owner. `desktop/tests/fakes/roles.cjs` keeps the stand-ins to the fields the Engine's types have |
+
 ### Linux verification of the development desktop
 
 | Field | Record |

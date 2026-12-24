@@ -278,6 +278,42 @@ test('the folder is the Ship’s: one for the whole crew, there again next time'
   assert.equal(back.page().project, other)
 })
 
+test('the folder kept is the real one, so a link pointed elsewhere later moves nobody', { timeout: 60_000 }, async () => {
+  const real = path.join(base, 'linked'), link = path.join(base, 'a-link'), dir = path.join(base, 'host-link')
+  fs.mkdirSync(real); fs.symlinkSync(real, link)
+  const me = await session('link', link)
+  assert.deepEqual(await me.act('project'), { ok: true })
+  assert.deepEqual([me.page().project, JSON.parse(fs.readFileSync(path.join(dir, 'own-project.json'))).project], [real, real])
+  fs.unlinkSync(link); fs.symlinkSync(project, link)
+  await me.say('Hello')
+  await me.idle()
+  assert.equal(me.page().folder, real)
+})
+
+test('while the folder changes nobody still in the old one is sent anything', { timeout: 60_000 }, async () => {
+  const other = path.join(base, 'moved-to')
+  fs.mkdirSync(other)
+  let picks = project
+  const me = await session('moving', () => picks), to = (role, action, more) => me.s.act({ role, action, ...more }, {}, true)
+  await me.act('project')
+  for (const role of ['first-mate', 'engineer']) assert.deepEqual(await to(role, 'send', { text: 'Hello' }), { ok: true })
+  // Pressed just now, before anything has started: it isn't cut off by the folder.
+  picks = other
+  assert.equal((await to('first-mate', 'project')).refused, 'busy')
+  await me.until('both', () => ['first-mate', 'engineer'].every(n => { const p = me.s.page(n); return p.state === 'idle' && p.items.some(i => i.kind === 'role') && !p.items.some(i => i.queued || i.sending) }))
+  const move = to('first-mate', 'project')
+  while (JSON.parse(fs.readFileSync(path.join(me.dir, 'own-project.json'))).project !== other) await wait(1)
+  const said = me.s.page('engineer').items.length
+  await me.s.typed.keep('engineer', { text: 'And now?' })
+  for (const [action, more] of [['send', { text: 'And now?' }], ['retry'], ['new'], ['project']]) assert.deepEqual(await to('engineer', action, more), { refused: 'busy', why: 'The Ship’s folder is still changing. Try again in a moment.' }, action)
+  assert.deepEqual([me.s.page('engineer').items.length, me.s.typed.read('engineer').text], [said, 'And now?'])
+  assert.deepEqual(await move, { ok: true })
+  assert.deepEqual(await to('engineer', 'send', { text: 'And now?' }), { ok: true })
+  await me.until('its reply', () => me.s.page('engineer').items.findLast(i => i.kind === 'role')?.text.includes('And now?'))
+  assert.equal(me.s.page('engineer').folder, other)
+  assert.ok(!me.s.page('engineer').items.some(i => i.unsent || i.refused || i.stuck))
+})
+
 test('what was said comes back from the Engine, with what was done from Claude Code’s record', { timeout: 60_000 }, async () => {
   const me = await session('record')
   await me.act('project')

@@ -1,7 +1,7 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
-import { menuUnder, noteUnder } from './page-list'
+import { menuUnder } from './page-list'
 import { onlyVoyageWords } from '../components/crew-conversation'
-import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, ownFolderHTML, ownMayHTML, type OwnAbout, type OwnDraft, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
+import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, ownFolderHTML, type OwnAbout, type OwnDraft, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
 
 // The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
 // `place` moves it there. The host gives it a height and nothing else: what was said scrolls inside,
@@ -356,11 +356,6 @@ export function ownConversation(port: OwnPort, name: string) {
   el.addEventListener('drop', ev => { if (ev.dataTransfer?.files.length) { ev.preventDefault(); add(ev.dataTransfer.files) } })
   el.addEventListener('submit', ev => ev.preventDefault())
   el.addEventListener('change', ev => ev.stopPropagation())
-  async function may() {
-    const out = await port.act({ action: 'may', role: name }).catch(() => false as const), more = head.querySelector<HTMLElement>('[data-own-act=more]')
-    if (!out || !out.may) { feedback.textContent = 'Marlotte’s Engine isn’t answering, so this can’t be shown now.'; return }
-    if (more && page) noteUnder(document.querySelector<HTMLElement>('main-host')!, more, `What ${page.title} may do`, ownMayHTML(page.title, out.may))
-  }
   // Nothing is drawn inside a line until it is opened: some hold a lot.
   el.addEventListener('click', ev => {
     ev.stopPropagation()
@@ -381,8 +376,7 @@ export function ownConversation(port: OwnPort, name: string) {
     if (action === 'about') { removed = open ? key(open) : ''; say(undefined); return field.focus() }
     if (action === 'leave') return then?.()
     if (action === 'send') return void send()
-    if (action === 'more') return menuUnder(document.querySelector<HTMLElement>('main-host')!, b, 'Conversation', [['New conversation', () => void act({ action: 'new' }), busy() || !page?.session],
-      [`What ${page!.title} may do`, () => void may()]])
+    if (action === 'more') return menuUnder(document.querySelector<HTMLElement>('main-host')!, b, 'Conversation', [['New conversation', () => void act({ action: 'new' }), busy() || !page?.session]])
     if (action === 'answers' && id) {
       const i = items.get(id), answers: Record<string, string> = {}
       const all = i?.kind === 'tool' && Array.isArray(i.input.questions) ? i.input.questions as Array<{ question: string }> : []
