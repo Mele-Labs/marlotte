@@ -89,7 +89,7 @@ test('a Voyage’s light says only what its record says', () => {
   }
   assert.match(journalHTML(read(step('b', 'running', 'lookout'))), /data-lamp="review"[^>]*><\/span><span>In review</)
   // A failure and a hold can be read without the drawing.
-  assert.match(railWork(read(step('a', 'failed'))), />A step failed · 0\/1 verified</)
+  assert.match(railWork(read(step('a', 'failed'))), />A step failed · 0\/1 accepted</)
   assert.match(railVoyage({ title: 'T', status: 'held' }), /<small[^>]*>On hold</)
 })
 

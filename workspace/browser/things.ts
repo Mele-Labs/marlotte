@@ -1,4 +1,4 @@
-import { person, statusText as stepStatus, type JournalView } from '../components/journal'
+import { person, statusText as stepStatus, tabNames, type JournalView, type Tab } from '../components/journal'
 
 // What a press landed on: a record the Engine keeps, a Page, or a named part of the screen.
 // `key` finds it again after a redraw or a restart. `name` is what the owner is shown.
@@ -44,7 +44,7 @@ export function screenOf(root: HTMLElement, view: JournalView | null, step: stri
   const v = ready(view), at = el.querySelector<HTMLElement>('[data-view]:not([data-voyage-views] *,[data-own])')?.dataset.view ?? el.dataset.view
   if (v && el.matches('.journey')) {
     if (at === 'step' && step) return stepOf(v, step)
-    if (at && at !== 'overview') return { key: `screen:${at}:${v.voyage.slug}`, kind: 'screen', name: named || v.voyage.title }
+    if (at && at !== 'overview') return { key: `screen:${at}:${v.voyage.slug}`, kind: 'screen', name: at === 'sitting' ? 'Sitting' : tabNames[at as Tab] ?? named }
     return { key: 'voyage:' + v.voyage.slug, kind: 'voyage', name: v.voyage.title }
   }
   return { key: 'screen:' + (el.id || el.className || 'other'), kind: 'screen', name: named || 'This screen' }
@@ -82,7 +82,7 @@ function own(el: HTMLElement, root: HTMLElement, view: JournalView | null, step:
   const role = d.dutyRole || d.crewPage || d.own || d.crewRail || d.homeRole || d.openAsker
   if (role) return { key: 'role:' + role, kind: 'role', name: person(role) }
   if (v && ('homeContinue' in d || 'journeyRow' in d)) return { key: 'voyage:' + v.voyage.slug, kind: 'voyage', name: v.voyage.title }
-  const id = d.routeStep || d.openStep || (el.matches('article') ? d.step : undefined) || (d.view === 'step' && !el.closest('nav') ? step : undefined)
+  const id = d.routeStep || d.openStep || (el.matches('article') ? d.step : undefined) || (d.view === 'step' && !el.closest('nav') ? step : undefined) || (d.result && v?.steps.find(s => s.assignment?.entry === d.result)?.id)
   if (v && id) return stepOf(v, id)
   const mission = d.railMission || d.mission
   if (mission) return { key: 'mission:' + mission, kind: 'mission', name: v?.voyages?.find(x => x.scope === 'mission:' + mission)?.missionTitle || short(wordsOf(el.querySelector('[data-row]') ?? el)) || mission }
@@ -138,7 +138,9 @@ export function marksOf(hit: Element, root: HTMLElement): string[][] {
 
 // Where a thing is drawn now, the main part of the window before the sidebar. Nothing when it isn't.
 export function find(at: { key: string; quote: string }, root: HTMLElement, view: JournalView | null, step: string | undefined): HTMLElement | undefined {
-  const [kind, ...rest] = at.key.split(':'), v = ready(view), id = (s: string) => CSS.escape(s)
+  // Notes left before the tabs name the pages there were then.
+  const key = at.key.replace(/^(part:)?screen:quiz:/, '$1screen:questions:').replace(/^(part:)?screen:review:/, '$1screen:results:')
+  const [kind, ...rest] = key.split(':'), v = ready(view), id = (s: string) => CSS.escape(s)
   const pick = (selector: string) => {
     const all = [...root.querySelectorAll<HTMLElement>(selector)].filter(shown)
     return all.find(el => el.closest('main')) ?? all.find(el => el.closest('[data-beside]')) ?? all[0]
@@ -171,10 +173,10 @@ export function find(at: { key: string; quote: string }, root: HTMLElement, view
   if (at.key === 'part:header') return pick('main-host > header')
   if (at.key.startsWith('part:dialog:')) return [...root.querySelectorAll<HTMLElement>('dialog')].filter(shown).find(el => (labelOf(el) || 'Dialog') === at.key.slice(12))
   const here = screenOf(root, view, step).key
-  if (kind === 'screen') return here === at.key ? sectionShown(root) : undefined
+  if (kind === 'screen') return here === key ? sectionShown(root) : undefined
   // A part is named by the screen it is on, then by its own mark.
-  const cut = at.key.lastIndexOf(':'), mark = at.key.slice(cut + 1)
-  if (kind === 'part' && here === at.key.slice(5, cut)) return pick(`main [data-${mark.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}]`)
+  const cut = key.lastIndexOf(':'), mark = key.slice(cut + 1)
+  if (kind === 'part' && here === key.slice(5, cut)) return pick(`main [data-${mark.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}]`)
 }
 
 const status = (s: string) => stepStatus.get(s) ?? s

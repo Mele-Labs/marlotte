@@ -131,7 +131,7 @@ test('A Voyage’s blocks in the packaged desktop', { timeout: 600_000 }, async 
     await me.lift('plan', ['Down', 'alt'])
     await saved(1)
     await me.click('[data-board-add]')
-    await me.press('Part of a Page'); await me.press('Tide tables'); await me.press('Add the whole Page')
+    await me.press('Page'); await me.press('Tide tables'); await me.press('Add the whole Page')
     const { layout, by } = await saved(2)
     assert.equal(by, 'person:owner')
     assert.deepEqual(layout.blocks.find(b => b.kind === 'page').shows, { page })
@@ -203,7 +203,7 @@ test('A Voyage’s blocks in the packaged desktop', { timeout: 600_000 }, async 
 
   await step('a Page block follows its Page, and keeps showing one that was archived', async () => {
     await me.click('[data-board-add]')
-    await me.press('Part of a Page'); await me.press('Tide tables'); await me.press('Add the whole Page')
+    await me.press('Page'); await me.press('Tide tables'); await me.press('Add the whole Page')
     await saved(10)
     const { version } = { version: await owner('pages.read', { ship: 'fixture', page }) }
     await owner('pages.save', { ship: 'fixture', change: { kind: 'edit', page, base: version.revision, title: 'Tide tables', paragraphs: [...version.paragraphs, { text: 'Neaps on Friday.' }] } })

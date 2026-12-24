@@ -603,12 +603,13 @@ test('a quiz request leaves the page only on a real press, once', async () => {
 test('a question is listed in one place, and what the owner decided is said as theirs', async () => {
   const out = join(base, 'out')
   require('node:child_process').execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-  const { journalHTML, sittingCount } = require(join(out, 'components/journal.js')), { railQuiz, quizName } = require(join(out, 'components/quiz.js'))
+  const { journalHTML, waitingIn } = require(join(out, 'components/journal.js')), { quizHTML } = require(join(out, 'components/quiz.js'))
   const w = await world(), html = () => journalHTML(w.app.view())
-  const at = () => [sittingCount(w.app.view()), /data-count[^>]*>3</.test(railQuiz(w.quiz())), quizName(w.quiz()), (html().match(/data-need=/g) ?? []).length]
-  assert.deepEqual(at(), [0, true, 'Quiz, 3 open questions', 0])
+  const at = () => [waitingIn(w.app.view()).map(x => x.key.split(':')[0]), waitingIn(w.app.view()).find(x => x.key === 'quiz')?.name, [...html().matchAll(/data-need="([^"]*)"/g)].map(m => m[1])]
+  // The quiz is one row, however many it asks, and none of its questions has another.
+  assert.deepEqual(at(), [['quiz'], 'First mate has 3 questions', ['quiz']])
   w.put([...w.entries(), { ...w.entries()[0], id: 've_x', caller: 'agent:engineer' }]); await w.app.idle()
-  assert.deepEqual(at(), [1, true, 'Quiz, 3 open questions', 1], 'one outside the quiz is the Sitting’s')
+  assert.deepEqual(at(), [['quiz', 'question'], 'First mate has 3 questions', ['quiz', 've_x']], 'one outside the quiz waits on its own')
   const v = await world()
   await v.answer(0, 0); await v.answer(1, 0); v.skip(2)
   const view = v.app.view()
@@ -616,7 +617,9 @@ test('a question is listed in one place, and what the owner decided is said as t
   const shown = journalHTML({ ...view, decided: view.decided.map(d => ({ ...d, by: 'owner', agent: false, level: 'recorded', at: '2026-12-23T18:05:00Z', said: 'owner in the desktop' })) })
   assert.match(shown, /data-source>(<[^>]*>)*You, [^<]*\d/)
   assert.doesNotMatch(shown, /Reported by Owner|owner in the desktop|No other requests/)
-  assert.match(shown, /One question is still open[\s\S]*Which classes should send one first\?[\s\S]*data-open-quiz="2"[^>]*>Answer</)
+  // The question he skipped still waits, and Questions keeps the way to it.
+  assert.equal(waitingIn(view).find(x => x.key === 'quiz')?.name, '1 question left from First mate')
+  assert.match(quizHTML(view.quiz, {}, { slug: 'reminders', title: 'Reminders' }), /Skipped, still open[\s\S]*Which classes should send one first\?[\s\S]*data-quiz-go="2"[^>]*>Answer</)
 })
 test('a title with lines of its own can’t be read as more of the owner’s words', async t_ => {
   const was = TITLED.title

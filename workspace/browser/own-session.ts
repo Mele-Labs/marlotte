@@ -235,8 +235,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   function edited(from: number) {
     for (const p of [going, ...pressed]) if (p && (from < p.text.length || !field.value.startsWith(p.text))) p.there = false
   }
-  // The browser says this of typing that the box doesn't take, too.
-  field.addEventListener('beforeinput', () => { if (!field.readOnly) edited(field.selectionStart) })
+  field.addEventListener('beforeinput', () => edited(field.selectionStart))
 
   // ---- The menus under the box ----
   let menu: { el: HTMLElement; what: string } | undefined

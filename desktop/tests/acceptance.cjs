@@ -278,7 +278,7 @@ real('once a step is given out again, its older results are history: read, and n
   const now = give()
   // The other tests' Voyages, on the same Engine, have results waiting on Home too.
   const mine = v => ({ ...v, voyages: v.voyages.filter(r => r.slug === w.voyage) })
-  const look = async () => { const v = await w.see(), html = screens.stepHTML(v, 't'); return { v, html, step: words(html), rest: words(screens.journalHTML(v)) + words(screens.homeHTML(mine(v))) + words(screens.reviewHTML(v)) } }
+  const look = async () => { const v = await w.see(), html = screens.stepHTML(v, 't'); return { v, html, step: words(html), rest: words(screens.journalHTML(v)) + words(screens.homeHTML(mine(v))) + words(screens.resultsHTML(v)) } }
   const forms = html => [...html.matchAll(/data-sitting="([^"]+)" data-sitting-action="accept"/g)].map(m => m[1])
   // Nothing new yet: the old one is there to read, with what came after it, and nothing waits for them.
   let at = await look()
@@ -318,7 +318,7 @@ real('nothing a crew member records about the owner is shown as something they d
     const w = await accepted(), theirs = by === ENGINEER || by.startsWith('agent:first')
     w.plan({}, [{ id: 't', title: 'Tell them', outcome: 'A letter', status: 'done' }])
     const work = w.record('assignment', { step: 't', holder: { role: 'engineer' } }), back = w.record('handback', { assignment: work, outcome: 'It is written.', claims: ['The owner read it.'] })
-    const step = async () => { const v = await w.see(); return { v, html: screens.stepHTML(v, 't'), page: words(screens.stepHTML(v, 't')) + ' | ' + words(screens.journalHTML(v)) + ' | ' + words(screens.reviewHTML(v)) + ' | ' + words(screens.homeHTML(v)) + ' | ' + JSON.stringify(deck.deckFacts(v, { kind: 'step', step: 't' })) } }
+    const step = async () => { const v = await w.see(); return { v, html: screens.stepHTML(v, 't'), page: words(screens.stepHTML(v, 't')) + ' | ' + words(screens.journalHTML(v)) + ' | ' + words(screens.resultsHTML(v)) + ' | ' + words(screens.homeHTML(v)) + ' | ' + JSON.stringify(deck.deckFacts(v, { kind: 'step', step: 't' })) } }
     // Their own accept of the other step is said to be theirs, so it is left out of what is looked for.
     const did = page => page.replaceAll(/Not by you|You accepted it|(Accepted|Checked) by you/g, '').match(/.{0,60}\b(You (sent|accepted|answered|chose|checked)|[Yy]ou, |by You|Your reason|(by|Verified by) Owner|(by|Accepted by) you)\b.{0,40}/g)
     const own = (await step()).page.match(/Accepted by you/g).length
