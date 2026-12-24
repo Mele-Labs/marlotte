@@ -410,12 +410,12 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-pull-requests-5 | Minor | The word Next on a pull request that can't go | open | design/pull-requests | [Proposal](2026-12-23-pull-requests-proposal.md) |
 | UXR-20261223-pull-requests-6 | Minor | View: a few lines too many at the top | open | design/pull-requests | [Proposal](2026-12-23-pull-requests-proposal.md) |
 | UXR-20261223-pull-requests-7 | Minor | Keyboard: keeping a note loses the place | open | design/pull-requests | [Proposal](2026-12-23-pull-requests-proposal.md) |
-| UXR-20261223-page-blocks-1 | Major | Change notice: the two answers don't say what they do | not taken | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
+| UXR-20261223-page-blocks-1 | Major | Change notice: the two answers don't say what they do | declined | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
 | UXR-20261223-page-blocks-2 | Major | Decision block: "Keep the old one" sounds like taking back the decision | resolved | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
 | UXR-20261223-page-blocks-3 | Major | Choosing lines by keyboard: starts at the last line and can't reach back simply | resolved | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
 | UXR-20261223-page-blocks-4 | Major | Choosing lines by pointer: easy, but nothing tells him he can | resolved | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
 | UXR-20261223-page-blocks-5 | Minor | A suggestion disappears while the code has changed | resolved | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
-| UXR-20261223-page-blocks-6 | Minor | Notices that need no answer | not taken | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
+| UXR-20261223-page-blocks-6 | Minor | Notices that need no answer | declined | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
 | UXR-20261223-page-blocks-7 | Minor | Keyboard: answering a notice loses the place | resolved | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
 | UXR-20261223-page-blocks-8 | Minor | The other seven blocks: right ones, with one order change | resolved | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
 | UXR-20261223-page-blocks-9 | Minor | Formatted and Raw: near the end of a Page the block slides when switching | open | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |

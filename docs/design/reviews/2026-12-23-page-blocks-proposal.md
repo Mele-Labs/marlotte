@@ -223,12 +223,12 @@ Rechecked at 0e43df75 on 23 December 2026, on a clean copy, at 1440 and 390 in b
 
 | Finding | Result |
 |---|---|
-| 1 | Not taken. The words stay as the owner saw them |
+| 1 | Declined by the coordinator. The owner called the design perfect with these words |
 | 2 | Resolved. A replaced decision is struck and says "Replaced today" |
 | 3 | Resolved. From "/" and a name, Down five times and Shift-Down six gives lines 6 to 12 |
 | 4 | Resolved in the words: "Drag over the lines you want". The whole file still stands in the Page until he drags |
 | 5 | Resolved. The count stays beside the notice |
-| 6 | Not taken. The rename notice stays as the owner saw it |
+| 6 | Declined by the coordinator, for the same reason |
 | 7 | Resolved. Focus stays in the block |
 | 8 | Resolved in part. The README says where the pull request block and the diagram come from. The order is unchanged |
 
