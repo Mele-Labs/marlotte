@@ -827,16 +827,18 @@ async function approving(browser,width,theme){
 // Words he has not sent: no key, quit or slow save loses them, and only his own press sends them.
 async function unsent(browser,width,theme){
   const failed=[]
-  async function part(name,fn,slow=0){
+  async function part(name,fn,held=false){
     const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'module-unsent-'))), crew=reportsEngine()
-    const native={...crew.native,async createReport(...args){ if (slow) await new Promise(go=>setTimeout(go,slow)); return crew.native.createReport(...args) }}
+    // `held` keeps every report on its way until the part lets them go, so nothing here is a race with a clock.
+    let arrive; const gate=held && new Promise(go=>{ arrive=go })
+    const native={...crew.native,async createReport(...args){ await gate; return crew.native.createReport(...args) }}
     const steps=[{id:'wake',role:'engineer',status:'held',title:'Resume after restart'},{id:'review',role:'first-mate',status:'waiting',title:'Independent review'}]
     let page, context
     const main=()=>reports({store:reportStore({native,ship:'demo',hostDir:root,check(){},submit:write=>write(),stopped:()=>false}),build:{version:'1',channel:'test',commit:'abc'},parts,log:history(),engineHome:root,capture:()=>page.screenshot({type:'jpeg'})})
     const host=main()
     const visit=async()=>{ await context?.close(); ({page,context}=await open(browser,{width,height:800,theme,crew:null,statusOnly:true,journal:showing([v('build','Deliver messages','ship')],'build',{steps,decisions:[],sitting:undefined}),feedback:(name,...args)=>host[name]({},...args)})) }
     const at={
-      visit, crew, host, outbox:()=>fs.readdirSync(path.join(root,'report-outbox-v1')).length,
+      visit, crew, host, arrive, outbox:()=>fs.readdirSync(path.join(root,'report-outbox-v1')).length,
       get page(){ return page },
       get field(){ return page.locator('[data-note-mode] textarea') },
       start:()=>page.evaluate(()=>window.__press.menu('do:note')),
@@ -893,7 +895,7 @@ async function unsent(browser,width,theme){
   })
   await part('What he types while a note is being saved stays, and is a note of its own',async at=>{
     await at.box(); await at.page.keyboard.type('First part'); await at.page.keyboard.press('Enter')
-    await at.page.keyboard.type(' and second')
+    await at.page.keyboard.type(' and second'); at.arrive()
     await at.until(()=>at.crew.reports.length===1)
     await at.page.locator('[data-note-mode]').getByText('These words came after it').waitFor()
     assert.equal(await at.field.inputValue(),' and second')
@@ -901,15 +903,15 @@ async function unsent(browser,width,theme){
     await at.until(()=>at.crew.reports.length===2)
     assert.deepEqual(at.crew.reports.map(r=>r.note),['First part','and second'])
     await at.until(async()=>!Object.keys(await at.host.drafts()).length)
-  },900)
+  },true)
   await part('What he types while a report is being saved is kept for the next',async at=>{
     await at.report(); await at.page.keyboard.type('First part'); await at.page.keyboard.press('Meta+Enter')
-    await at.page.keyboard.type(' and second')
+    await at.page.keyboard.type(' and second'); at.arrive()
     await at.page.getByText('What you typed after that is kept for your next report').waitFor()
     await at.page.keyboard.press('Escape')
     assert.equal(await (await at.report()).inputValue(),' and second')
     assert.deepEqual(at.crew.reports.map(r=>r.note),['First part'])
-  },900)
+  },true)
   await part('His words are kept as he typed them',async at=>{
     await at.box(); await at.page.keyboard.type('Shortcut key: Escape closes it'); await at.page.keyboard.press('Enter')
     await at.until(()=>at.crew.reports.length===1)
@@ -965,13 +967,13 @@ async function unsent(browser,width,theme){
   await part('A note is sent once, however the window ends while it goes',async at=>{
     await at.box(); await at.page.keyboard.type('Only once'); await at.page.keyboard.press('Enter')
     await at.until(async()=>at.outbox()===1)
-    await at.visit()
+    await at.visit(); at.arrive()
     await at.until(()=>at.crew.reports.length===1)
     await at.until(async()=>!Object.keys(await at.host.drafts()).length)
     const list=await listing(at)
     assert.deepEqual([await list.getByText('Only once').count(),await list.getByText('Not finished').count()],[1,0])
     assert.equal(at.crew.reports.length,1)
-  },900)
+  },true)
   await part('A note sent while the box was closed is not sent again, and changed words are a new one',async at=>{
     await at.box(); await at.page.keyboard.type('First words'); await at.page.keyboard.press('Enter')
     await at.until(()=>at.outbox()===1)

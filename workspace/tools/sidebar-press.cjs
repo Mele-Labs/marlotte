@@ -6,10 +6,11 @@
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
 require('node:module').registerHooks({ resolve: (id, context, next) => next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
-const { open, crewRole, pw, EXE } = require('./mission-press.cjs'), { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs')
+const { open, showing, v, crewRole, pw, EXE } = require('./mission-press.cjs'), { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs')
 const { pages: host } = require('../../desktop/pages-main.cjs'), { joinDraft } = require('../model/page-join.ts'), { railed } = require('../model/preferences.ts')
 const [only = '', shots] = process.argv.slice(2)
 if (shots) fs.mkdirSync(shots, { recursive: true })
+const side = more => JSON.stringify({ ship: { order: ['pinned', 'missions', 'voyages', 'other', 'crew', 'pages'], hidden: [], counts: {}, pins: [], ...more } })
 const usual = 'missions,voyages,other,crew,pages'
 const parts = {
   async 'at rest'({ visit, check, shoot }) {
@@ -107,6 +108,18 @@ const parts = {
     await s.page.locator('nav [data-ship-find]').click(); await s.page.keyboard.type('customize sidebar'); await s.rest(); await s.page.keyboard.press('Enter'); await s.rest(); check('and Search has it', await s.menu().getByRole('button', { name: 'Put the sidebar back' }).count() === 1)
     await s.close()
   },
+  async 'what stays in sight'({ visit, check, shoot }) {
+    const list = [['one', 'First of the list'], ['two', 'Second of the list'], ['paper', 'Paper to look at', { finished: [{ n: 2, title: 'Choose the paper', by: 'engineer' }] }], ['busy', 'Crew are here'], ['asked', 'A question waits', { waiting: 1, oldest: { question: 'Which size?' } }], ['last', 'Last of the list']]
+    const journal = showing([v('here', 'Example Voyage', 'mission:example-alpha', { started: true }), ...list.map(([slug, title, more]) => v(slug, title, 'ship', { started: true, ...more }))], 'here', { atWork: ['busy'] })
+    const names = s => s.page.evaluate(() => [...document.querySelectorAll('nav [data-voyage-row]')].filter(x => x.checkVisibility()).map(x => x.dataset.slug).join())
+    const s = await visit({ journal, side: side({ counts: { voyages: 1 } }) }), more = s.page.locator('nav [data-rail-more]:visible')
+    check('shortened to one: finished work, crew at work and a question stay in sight', await names(s) === 'one,paper,busy,asked', await names(s)); check('and the rest are counted', await more.innerText() === 'Show 2 more', await more.allInnerTexts()); await shoot(s, 'stays')
+    await s.page.locator('[data-needs-all]').click(); await s.rest()
+    check('finished work says Needs you, there and on Home', (await s.page.locator('nav [data-slug=paper]').innerText()).includes('Needs you') && await s.page.locator('[data-home-needs]').getByText('Review step 2, Choose the paper').isVisible())
+    check('no amber diamond stands beside a count of what is verified', await s.page.evaluate(() => [...document.querySelectorAll('nav [data-diamond]')].every(x => !/verified/.test(x.closest('[data-row], button, li').innerText))))
+    await s.choose('voyages', 'Hide'); check('hidden, what needs him still shows', await names(s) === 'paper,asked' && (await s.order()).includes('voyages'), await names(s)); await shoot(s, 'stays-hidden')
+    await s.close()
+  },
   async 'not kept'({ visit, check }) {
     const s = await visit(); await s.page.evaluate(() => { window.__press.unkept = true }); await s.choose('pages', 'Hide'); check('it says it couldn’t be kept', (await s.toast().allInnerTexts()).join().includes('couldn’t be kept')); await s.page.evaluate(() => { window.__press.unkept = false }); await s.toast().getByRole('button', { name: 'Try again' }).click(); await s.rest(); check('and Try again keeps it', JSON.parse(await s.kept()).ship.hidden.join() === 'pages')
     const other = await visit({ side: JSON.stringify({ other: { order: ['pinned', 'pages', 'missions', 'voyages', 'other', 'crew'], hidden: [], counts: {}, pins: [] } }) }); check('another Ship’s is not this one’s', await other.order() === usual, await other.order()); await other.close()
@@ -118,21 +131,21 @@ const parts = {
   let failed = 0
   for (const theme of ['midnight', 'fieldnotes']) for (const [name, part] of Object.entries(parts).filter(([name]) => name.includes(only))) {
     const lines = [], check = (what, ok, seen) => { if (!ok) failed++; lines.push((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : ' | ' + JSON.stringify(seen))) }
-    const visit = async ({ width = 1440, height = 1000, side, pages = 3 } = {}) => {
+    const visit = async ({ width = 1440, height = 1000, side, journal, pages = 3 } = {}) => {
       const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sidebar-press-'))), engine = pagesEngine('demo', 9, true), sender = {}
       dirs.push(dir)
       for (let i = pages; i > 3; i--) engine.write('Chart ' + i, 'First line')
       for (const title of ['Offline charts', 'Tide tables', 'Harbor notes']) engine.write(title, 'First line', 'Second line')
       const h = host({ native: engine.native, ship: 'demo', hostDir: dir, submit: write => write(), check() {}, stopped: () => false, join: joinDraft })
       const names = { list: h.list, latest: h.latest, read: h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save, arrange: h.arrange, link: () => true }
-      const { page, context } = await open(browser, { width, height, theme, side, own: true, crew: { state: 'ready', roles: [{ ...crewRole('first-mate', 'First mate'), own: true, status: 'idle' }] }, pages: (n, ...a) => names[n](sender, ...a.map(x => x ?? undefined)) })
+      const { page, context } = await open(browser, { width, height, theme, side, ...(journal && { journal }), own: true, crew: { state: 'ready', roles: [{ ...crewRole('first-mate', 'First mate'), own: true, status: 'idle' }] }, pages: (n, ...a) => names[n](sender, ...a.map(x => x ?? undefined)) })
       const s = { page, head: id => page.locator('nav [data-rail-label]', { has: page.locator('#rail-' + id) }), grip: id => s.head(id).locator('[data-rail-grip]'),
         order: () => page.evaluate(() => [...document.querySelectorAll('nav [data-rail-label]')].filter(x => x.checkVisibility() && !x.matches('[data-rail-lift]')).map(x => x.firstElementChild.id.slice(5)).join()),
         rows: id => page.evaluate(id => { let n = 0; for (let x = document.getElementById('rail-' + id).parentElement.nextElementSibling; x && !x.matches('[data-rail-label]'); x = x.nextElementSibling) if (x.checkVisibility() && !x.matches('[data-ship-pages], [data-rail-more], [data-rail-size], [data-rail-line]')) n++; return n }, id),
         pins: () => page.evaluate(() => [...document.querySelectorAll('nav [data-pin]')].map(x => (x.querySelector('[data-title]') ?? [...x.querySelectorAll('span')].find(y => !y.matches('[data-diamond], [data-glyph-slot]')))?.textContent).join('|')),
         on: () => page.evaluate(() => document.activeElement.closest('[data-rail-label]')?.firstElementChild.id.slice(5)), said: () => page.locator('nav > [role=status]').textContent(),
         kept: () => page.evaluate(() => window.__press.side), rest: () => page.waitForTimeout(350), toast: () => page.locator('[data-board-toast]'), menu: () => page.locator('[data-module-menu]'), lit: id => s.grip(id).evaluate(el => getComputedStyle(el).opacity === '1'),
-        side: more => JSON.stringify({ ship: { order: ['pinned', 'missions', 'voyages', 'other', 'crew', 'pages'], hidden: [], counts: {}, pins: [], ...more } }),
+        side,
         choose: async (id, ...names) => { await s.grip(id).focus(); await page.keyboard.press('Enter'); for (const name of names) { await s.menu().getByRole('button', { name, exact: true }).click(); await page.waitForTimeout(100) } await s.rest() },
         drag: async (id, y, up = true) => { await s.head(id).hover(); const g = await s.grip(id).boundingBox(); await page.mouse.move(g.x + 10, g.y + 12); await page.mouse.down(); await page.mouse.move(g.x + 12, g.y + 18, { steps: 3 }); await page.mouse.move(g.x + 12, y, { steps: 10 }); await page.waitForTimeout(150); if (up) { await page.mouse.up(); await s.rest() } },
         close: async () => { const errors = await page.evaluate(() => window.__press.errors); check('no errors in the window', !errors.length, errors); await context.close() } }

@@ -14,6 +14,8 @@ type At = { x: number; y: number }
 type Row = Parameters<typeof popMenu>[2][number]
 const BLANK = '<svg width="16" height="16" aria-hidden="true"></svg>'
 const WAITS = '[data-diamond], [data-crew-glyph=attention]'
+// What stays however few show, though not in a hidden section: what is open, and where crew are at work.
+const STAYS = '[aria-current], [data-working-now], [data-at-work]'
 const SHOW = [3, 8, 15]
 const within = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n))
 
@@ -119,7 +121,7 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
         if (lead(el)) {
           n++
           const needs = !!el.querySelector(WAITS)
-          leave = !needs && (away || !!most && n > most && !el.matches('[aria-current], [data-working-now]') && !el.querySelector('[aria-current]'))
+          leave = !needs && (away || !!most && n > most && !el.matches(STAYS) && !el.querySelector(STAYS))
           any ||= !leave
           if (leave) left++
         }
@@ -148,7 +150,7 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
     busy = false
   }
   const watch = new MutationObserver(paint)
-  const watching = () => watch.observe(tree, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'aria-current', 'data-working-now'] })
+  const watching = () => watch.observe(tree, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'aria-current', 'data-working-now', 'data-at-work'] })
 
   // What he pinned. It keeps its own place too, so these are second rows for the same things.
   const drawn = new Map<string, { li: HTMLElement; row: HTMLElement; html: string }>()

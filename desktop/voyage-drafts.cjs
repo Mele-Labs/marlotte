@@ -21,13 +21,14 @@ const voyages = { folder: 'voyage-drafts-v1', none: { fields: {} }, old: 'talk',
 // never in both or in neither. `asked` is set while the Engine may have it, `kept` is the Engine's id for it once
 // it does, and `repeats` the message this one asks again. `held` is one pressed while a hosted role was busy, which only
 // crew-host.cjs sends: `went` is the session it may have gone to. `carried` is what the owner decided elsewhere that a
-// press takes to them, each by a key of its own, kept after the press has gone with the Engine's id for the message.
-// A picture is named here and its file is below; one without a file couldn't be kept.
+// press takes to them, each by a key of its own, kept after the press has gone with the Engine's id for the message, and
+// `since` is when that record began. A picture is named here and its file is below; one without a file couldn't be kept.
 const ROLE = /^[a-z][a-z0-9-]{0,63}$/, FILE = /^[0-9a-f]{64}$/, ID = /^[0-9a-f-]{36}$/
 const words = d => plain(d) && typeof d.text === 'string' && (d.about === undefined || (plain(d.about) && ['kind', 'id', 'name'].every(k => typeof d.about[k] === 'string'))) &&
   (d.pictures === undefined || (Array.isArray(d.pictures) && d.pictures.length <= 20 && d.pictures.every(p => plain(p) && typeof p.name === 'string' && (p.file === undefined || FILE.test(p.file)))))
 const conversations = { folder: 'own-drafts-v1', none: {}, valid: kept => plain(kept) && Object.entries(kept).every(([role, d]) => ROLE.test(role) && words(d) &&
   (d.sent === undefined || (Array.isArray(d.sent) && d.sent.every(p => words(p) && ID.test(p.id) && !Number.isNaN(Date.parse(p.at)) && ['kept', 'repeats'].every(k => p[k] === undefined || ID.test(p[k]))))) &&
+  (d.since === undefined || !Number.isNaN(Date.parse(d.since))) &&
   (d.carried === undefined || (Array.isArray(d.carried) && d.carried.every(a => plain(a) && typeof a.key === 'string' && ID.test(a.press) && (a.message === undefined || ID.test(a.message)))))) }
 const PICTURE = /^data:image\/(?:png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$/
 const picture = src => { const data = typeof src === 'string' && PICTURE.exec(src)?.[1]; return !!data && data.length < 14_000_000 }

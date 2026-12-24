@@ -48,4 +48,7 @@ function optionsOf(d, replaced) {
   return d?.body?.options?.length ? d.body.options : undefined
 }
 
-module.exports = { split, write, read, answer, readAnswer, optionsOf }
+// A title is somebody else's words. On one line, and no longer than it needs, it can't be read as more of the owner's.
+const line = s => { const all = Array.from(String(s ?? '').replace(/[\p{C}\p{Z}\s]+/gu, ' ').trim()); return all.length > 200 ? all.slice(0, 200).join('') + '…' : all.join('') }
+
+module.exports = { split, write, read, answer, readAnswer, optionsOf, line }
