@@ -16,8 +16,8 @@ const PLAIN = ['attributes', 'submodule', 'capitals', 'filter']
 
 const tipOf = (dir, branch) => git(dir, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]).catch(() => undefined)
 const changedIn = async (dir, ...range) => (await git(dir, ['diff', '--name-only', '--no-renames', '-z', ...range])).split('\0').filter(Boolean)
-// Whether these files are the same in both.
-const alike = async (dir, a, b, files) => !files.length || git(dir, ['diff', '--quiet', a, b, '--', ...files.map(f => ':(top,literal)' + f)]).then(() => true, error => { if (error.code !== 1) throw error; return false })
+// Whether these files are the same in both, by name: that starts none of the diff programs a project can set.
+const alike = async (dir, a, b, files) => { const other = new Set(await changedIn(dir, a, b)); return !files.some(f => other.has(f)) }
 // The merge that first brought a commit into the history of `tip`, or nothing when it came without one.
 async function broughtBy(dir, sha, tip) {
   for (const one of (await git(dir, ['rev-list', '--merges', '--ancestry-path', '--topo-order', '--reverse', `${sha}..${tip}`])).split('\n').filter(Boolean))
@@ -26,9 +26,13 @@ async function broughtBy(dir, sha, tip) {
 // Whether a revert in the history after `sha` names one of these commits, and wasn't itself reverted. Git writes that
 // name, and so can anyone in a message, so by itself it says nothing.
 async function reverted(dir, sha, tip, names) {
-  const list = (await git(dir, ['log', '-z', '--no-show-signature', '--grep=^This reverts commit ', '--format=%H%n%B', `${sha}..${tip}`])).split('\0').filter(Boolean)
+  const list = (await git(dir, ['log', '-z', '--grep=^This reverts commit ', '--format=%H%n%B', `${sha}..${tip}`])).split('\0').filter(Boolean)
     .flatMap(x => [...x.matchAll(/^This reverts commit ([0-9a-f]{7,64})/gm)].map(m => ({ by: x.split('\n', 1)[0], of: m[1] })))
-  const undone = id => list.some(x => id.startsWith(x.of) && !undone(x.by))
+  // Each is worked out once, however many name it and whatever they name.
+  const known = new Map(), undone = id => {
+    if (!known.has(id)) { known.set(id, false); known.set(id, list.some(x => id.startsWith(x.of) && !undone(x.by))) }
+    return known.get(id)
+  }
   return names.some(undone)
 }
 // Whether a merge begun before reached the branch, by what Git kept of where that has been. Nothing when that no longer
@@ -161,9 +165,9 @@ class Landing {
       if (state() !== was) this.changed()
     })().catch(error => console.error('The project not looked at:', error.message)).finally(() => { this.looking = undefined })
   }
-  // Sets right a merge that was stopped halfway. One that can't be is tried again only once something there has changed.
+  // Sets right a merge that was stopped halfway. One that can't be is tried again only once something there is seen to have changed.
   async right(dir) {
-    if (this.stuck && this.stuck.seen === await halfway(dir).catch(() => undefined)) return
+    if (this.stuck && [this.stuck.seen, undefined].includes(await halfway(dir).catch(() => undefined))) return
     try { this.back.add(await mend(dir)); this.stuck = undefined } catch (error) { await this.jam(dir, error) }
   }
   // Another Marlotte may be at it, which is no trouble.

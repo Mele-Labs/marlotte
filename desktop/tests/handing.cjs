@@ -104,7 +104,8 @@ test('handing', { timeout: 300_000 }, async t => {
   await goHome(); await me.click('[data-home-needs] [data-quiz-press=bring]')
   await me.until(`!document.querySelector('[data-home-needs]')?.innerText.includes('isn’t in the project')`, 'it to go in')
   const kept = all('handback')[0].refs.find(r => r.id.startsWith('marlotte:work/')).id.slice(14)
-  for (let i = 0; i < 100 && !fs.existsSync(path.join(work, 's1.txt')); i++) await wait(100)
+  // The files come first and the branch last.
+  for (let i = 0; i < 100 && git('log', '-1', '--format=%s').trim() === 'Earlier'; i++) await wait(100)
   assert.equal(fs.readFileSync(path.join(work, 's1.txt'), 'utf8'), 'Done: s1')
   assert.deepEqual([git('log', '-1', '--format=%s|%an').trim(), git('rev-parse', 'HEAD^2').trim(), fs.readFileSync(path.join(work, 'notes.txt'), 'utf8')], ['Merge “Send the reminder” from the Voyage “Tide reminders”|Marlotte', kept, 'one\n8:30\nthree\n'])
   await plan(); await row('s1', ['The work is in the project, on '])

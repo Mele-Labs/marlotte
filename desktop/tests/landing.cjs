@@ -5,7 +5,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs'), { join } = require('node:path'), { execFileSync } = require('node:child_process')
 const { open } = require('../handover.cjs')
-const { keep, refTo } = require('../work.cjs')
+const { keep, reader, refTo } = require('../work.cjs')
 const { log } = require('../merge.cjs')
 const { world, repo, until, git, base, MATE, ONE, TWO } = require('./fixtures/handing-over.cjs')
 
@@ -267,6 +267,34 @@ test('moved, edited or deleted by hand it is still in the project, its files are
     w.crew.engineer.known = true; await w.until(() => w.told('engineer').length > 1); assert.doesNotMatch(w.crew.engineer.thread.at(-1).text, /taken out since/, how)
   }
 })
+test('no program the project’s settings name for showing changes or signatures is started, from the copy to the project and after', async () => {
+  const ran = join(base, 'planted-ran'), program = join(base, 'planted.sh'), bare = (dir, input, ...args) => execFileSync('/usr/bin/git', ['-C', dir, ...args], { input, encoding: 'utf8' }).trim()
+  // One that says the same of every file would make a changed one look as it was.
+  fs.writeFileSync(program, `#!/bin/sh\necho "$@" >> '${ran}'\necho same\n`, { mode: 0o755 })
+  const { w, project, sha } = await ready_('planted', [ONE], copy => {
+    fs.writeFileSync(join(copy, '../../../.git/info/attributes'), '*.txt diff=his\n')
+    for (const [key, value] of [['log.showSignature', 'true'], ['gpg.program', program], ['diff.external', program], ['diff.his.textconv', program]]) git(copy, 'config', key, value)
+    fs.writeFileSync(join(copy, 'signed.txt'), 'signed\n'); git(copy, 'add', '.'); git(copy, 'commit', '-qm', 'Signed')
+    const signed = bare(copy, git(copy, 'cat-file', 'commit', 'HEAD').replace('\n\n', '\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n iQ\n -----END PGP SIGNATURE-----\n\n') + '\n', 'hash-object', '-t', 'commit', '-w', '--stdin')
+    git(copy, 'reset', '-q', '--soft', signed)
+  })
+  const quiet = when => assert.equal(fs.existsSync(ran) ? fs.readFileSync(ran, 'utf8') : '', '', when)
+  quiet('keeping it'); const files = reader(() => [project]); await files.find([{ refs: [refTo(sha)] }]); assert.ok(files.of([refTo(sha)]).files.length); quiet('reading it')
+  // Git lets that one go first, so the other wouldn’t be seen to start.
+  git(project, 'config', '--unset', 'diff.external')
+  w.accept(); await w.until(() => w.hand().hand?.placed); quiet('putting it in'); fs.writeFileSync(join(project, 'b.txt'), 'his\n'); git(project, 'commit', '-qam', 'His')
+  await w.until(() => w.hand().hand.changed); git(project, 'rm', '-q', 'b.txt'); git(project, 'commit', '-qm', 'Out', '-m', `This reverts commit ${sha}.`); await w.until(() => w.hand().hand?.state === 'taken'); quiet('looking at it since')
+  // The program does start when asked for, or none of this says anything.
+  bare(project, '', 'log', '--format=%H', sha); assert.notEqual(fs.existsSync(ran), false)
+})
+test('many commits that each say many times they revert the one before are gone through at once', async () => {
+  const { w, project } = await ready_('chain'); w.accept(); await w.until(() => w.hand().hand?.placed); const merge = git(project, 'rev-parse', 'HEAD')
+  fs.writeFileSync(join(project, 'b.txt'), 'his\n'); git(project, 'add', 'b.txt'); await w.rest()
+  // Built beside the branch, which then has them all at once. The last one is an odd one, so the merge is undone.
+  let on = git(project, 'write-tree'), at = merge
+  for (let i = 0; i < 25; i++) at = git(project, 'commit-tree', on, '-p', at, '-m', 'Tidy', '-m', Array(20).fill(`This reverts commit ${at}.`).join('\n'))
+  git(project, 'reset', '-q', '--hard', at); const since = Date.now(); await w.until(() => w.hand().hand?.state === 'taken'); assert.ok(Date.now() - since < 10_000)
+})
 test('a commit that only says it reverts the work takes nothing out', async () => {
   const { w, project } = await ready_('claims'), says = sha => git(project, 'commit', '-q', '--allow-empty', '-m', 'Tidy', '-m', `This reverts commit ${sha}.`)
   w.accept(); await w.until(() => w.hand().hand?.placed); const merge = git(project, 'rev-parse', 'HEAD')
@@ -323,7 +351,7 @@ test('halfway in and unable to go back, it says so, tries again only when someth
     assert.deepEqual([row().apart.why, row().press, fs.existsSync(join(stage, 'note.json')), tries], ['half', 'bring', true, 1])
   } finally { fs.linkSync = link; fs.unlinkSync = real }
   await w.rest(); assert.equal(row().apart.why, 'half')
-  real(join(project, '.git/index.lock')); assert.equal(w.h.again(row().on), true); await w.until(() => put('b.txt')); await w.rest()
+  real(join(project, '.git/index.lock')); assert.equal(w.h.again(row().on), true); await w.until(() => w.hand().hand?.placed); await w.rest()
   assert.deepEqual([row(), merges(), fs.existsSync(stage)], [undefined, '1', false]); fs.statfsSync = room
 })
 // Stops the merge at that file, and keeps its lock from being taken away until the disk is well again.

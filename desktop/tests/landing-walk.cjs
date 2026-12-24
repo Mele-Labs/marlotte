@@ -104,8 +104,8 @@ async function byCommand() {
   await home_(); await stub()
   await me.click('[data-home-needs] [data-copy-command]'); await me.until(`window.copied?.startsWith('git merge --no-ff ')`, 'the command to be copied')
   await pressAll('Home, one to merge', home_, '[data-quiz-press=leave]')
-  // Where each leads, pressed as it stands when Home opens, with nothing over it.
-  const bare = async id => assert.equal(await me.evaluate(`(() => { const b = document.getElementById('${id}'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return b.contains(top) ? '' : top?.outerHTML.slice(0, 200) ?? 'nothing there' })()`), '')
+  // Where each leads, scrolled clear of the message box, which lies over the end of Home.
+  const bare = async id => assert.equal(await me.evaluate(`(() => { const b = document.getElementById('${id}'); b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return b.contains(top) ? '' : top?.outerHTML.slice(0, 200) ?? 'nothing there' })()`), '')
   await home_(); await bare('home-new-voyage'); await me.click('#home-new-voyage'); await me.until(`document.activeElement.matches('textarea[data-crew-composer]') && document.activeElement.value.startsWith('New Voyage')`, 'First mate’s box to begin a Voyage')
   await home_(); await bare('home-new-page'); await me.click('#home-new-page'); await me.until(`[...document.querySelectorAll('[data-page-editor]')].some(p => p.getClientRects().length)`, 'a new Page to write in')
   await tab('overview')
