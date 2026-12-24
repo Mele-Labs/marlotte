@@ -177,13 +177,14 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     if (!crew) return []
     const shown = new Map(voyages().map(v => [v.slug, { v, steps: [...v.steps] }]))
     for (const { v, s } of results()) if (v.shut || s.dropped) shown.set(v.slug, { v, steps: [...(shown.get(v.slug)?.steps ?? []), s] })
-    return [...shown.values()].flatMap(({ v, steps }) => {
+    const list = [...shown.values()].flatMap(({ v, steps }) => {
       const asks = steps.map(s => ({ s, ...where(v, s) })).filter(x => x.ask)
       // Start on one lets those after it start too, so only the first is asked for. So does Try again for what kept the whole project shut.
       return asks.filter((x, i) => (x.ask !== 'ready' || i === asks.findIndex(y => y.ask === 'ready')) && (!SHUT.includes(x.hand.why) || x.ask !== 'apart' || i === asks.findIndex(y => y.ask === 'apart' && y.hand.why === x.hand.why))).map(({ s, ask, hand }) =>
         ({ role: ['cannot', 'no-mate', 'nobody', 'unheard', 'still', 'apart', 'clash'].includes(ask) || !s.role ? MATE : s.role, kind: ask, of: s.role || MATE, voyage: v.slug, step: s.step.id, title: line(s.step.title),
           ...(s.step.status === 'failed' ? { failed: true } : {}), ...(s.bare ? { bare: true } : {}), ...(PRESS[ask] && (ask !== 'apart' || hand.bring) ? { press: PRESS[ask], on: hand.start ?? hand.bring ?? key(v, s) } : {}), ...(ask === 'apart' ? { apart: hand } : {}) }))
-    })
+    }), half = list.some(a => ['half', 'copied'].includes(a.apart?.why)) ? undefined : landing.loose()
+    return half ? [...list, { role: MATE, kind: 'apart', of: MATE, ...half }] : list
   }
   const stands = (v, s) => crew ? where(v, s).hand : undefined
   function look() {

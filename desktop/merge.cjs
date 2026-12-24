@@ -26,13 +26,14 @@ const at = async (dir, name) => git(dir, ['rev-parse', '--path-format=absolute',
 const tip = dir => git(dir, ['rev-parse', '--verify', 'HEAD^{commit}'])
 const branchOf = dir => git(dir, ['symbolic-ref', '--short', 'HEAD']).catch(() => undefined)
 const COMMITTER = { GIT_AUTHOR_NAME: 'Marlotte', GIT_AUTHOR_EMAIL: 'marlotte@localhost', GIT_COMMITTER_NAME: 'Marlotte', GIT_COMMITTER_EMAIL: 'marlotte@localhost' }
-// What stops it: why, and `on` as what that is about.
-class Held extends Error { constructor(why, on) { super(why); this.why = why; this.on = on } }
+// What stops it: why, `on` as what that is about, and `to` the merge that is halfway in.
+class Held extends Error { constructor(why, on, to) { super(why); this.why = why; this.on = on; this.to = to } }
 
 // A merge, rebase or the like that the owner has under way, or Git at work.
 const UNDERWAY = ['index.lock', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer', 'BISECT_LOG']
+const near = async (dir, path) => { const p = relative(await git(dir, ['rev-parse', '--show-toplevel']), path); return p.startsWith('..') ? path : p }
 async function clear(dir, branch, held) {
-  for (const name of UNDERWAY) if (!(held && name === 'index.lock') && stat(await at(dir, name))) throw new Held('busy')
+  for (const name of UNDERWAY) if (!(held && name === 'index.lock') && stat(await at(dir, name))) throw new Held('busy', name === 'index.lock' ? await near(dir, await at(dir, name)) : undefined)
   if (await branchOf(dir) !== branch) throw new Held('branch', await branchOf(dir))
   if (await git(dir, ['status', '--porcelain', '--untracked-files=no', '--ignore-submodules=dirty'])) throw new Held('dirty')
 }
@@ -49,8 +50,7 @@ async function skipped(dir) {
   try { fs.accessSync(file, fs.constants.X_OK) } catch { return undefined }
   // Husky keeps one of its own for each hook there is, which runs the project's if it has one.
   if (/\.husky\/_\/?$/.test(hooks) && !stat(file = join(dirname(hooks), 'post-merge'))) return undefined
-  const near = relative(await git(dir, ['rev-parse', '--show-toplevel']), file)
-  return near.startsWith('..') ? file : near
+  return near(dir, file)
 }
 // What Git said when it failed, without the command.
 const saidBy = error => String(error.message).split('\n').slice(1).join('\n').trim().slice(-600)
@@ -155,9 +155,9 @@ function undo(dir, stage, files) {
   each(files.filter(f => f.old), f => { const here = join(dir, f.path), old = join(stage, 'old', f.path); if (stat(old) && !stat(here)) { folderFor(here); fs.renameSync(old, here) } })
   if (failed) throw failed
 }
-// Which folder a note was written in. In a copy of the project, or one brought back, the same file has another number,
-// and another file may have that one.
-const place = stage => { const s = fs.statSync(stage); return [stage, s.ino, s.birthtimeMs].join() }
+// Which folder a note was written in, wherever that was moved since. In a copy of the project, or one brought back, the
+// same file has another number, and another file may have that one.
+const place = stage => { const s = fs.statSync(stage); return [s.ino, s.birthtimeMs].join() }
 
 // `moment` is told what comes next, so a test can stop it there.
 async function put(dir, branch, from, to, moment) {
@@ -178,7 +178,7 @@ async function put(dir, branch, from, to, moment) {
     records.writeJson(join(stage, 'note.json'), { version: 1, place: place(stage), branch, from, to, files })
     moment('lock')
     // The same file under a second name, so a lock left behind is known to be this one.
-    try { fs.linkSync(index, lock); mine = true } catch (error) { throw error.code === 'EEXIST' ? new Held('busy') : error }
+    try { fs.linkSync(index, lock); mine = true } catch (error) { throw error.code === 'EEXIST' ? new Held('busy', await near(dir, lock)) : error }
     moment('look')
     const prints = files.map(f => print(stat(join(top, f.path))))
     await clear(dir, branch, true)
@@ -215,20 +215,20 @@ async function put(dir, branch, from, to, moment) {
       undo(top, stage, files)
       if (mine) fs.unlinkSync(lock)
       fs.rmSync(stage, { recursive: true, force: true })
-    } catch (left) { throw new Held('half', left.message) }
+    } catch (left) { throw new Held('half', left.message, to) }
     throw error
   }
 }
 
 // Sets right what was stopped halfway, by its own note. With none, nothing had begun. Until it can, all of it stays for
-// the next time, and it throws `half`.
+// the next time, and it throws `half`. Gives the merge it put back before anyone could have gone on from it.
 async function mend(dir) {
   const stage = await stageOf(dir)
   if (!stat(stage)) return
   if (await others(stage)) throw new Held('busy')
-  let note
+  let note, back
   try { note = records.readJson(join(stage, 'note.json')) } catch { /* stopped before it was written */ }
-  if (note && note.place !== place(stage)) throw new Held('copied', stage)
+  if (note && note.place !== place(stage)) throw new Held('copied', stage, note.to)
   try {
     if (note) {
       const lock = await at(dir, 'index.lock'), top = await git(dir, ['rev-parse', '--show-toplevel']), mine = !!stat(lock) && stat(lock).ino === stat(join(stage, 'index'))?.ino
@@ -237,11 +237,12 @@ async function mend(dir) {
       else {
         // With the lock taken away and the branch elsewhere, someone has gone on from there, and it is theirs.
         if (mine || now === note.from) undo(top, stage, note.files)
-        if (mine) fs.unlinkSync(lock)
+        if (mine) { fs.unlinkSync(lock); back = note.to }
       }
     }
     fs.rmSync(stage, { recursive: true, force: true })
-  } catch (error) { throw new Held('half', error.message) }
+    return back
+  } catch (error) { throw new Held('half', error.message, note?.to) }
 }
 // What a try to set it right depends on. While this is the same, another would end the same way.
 async function halfway(dir) {

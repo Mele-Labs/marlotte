@@ -218,9 +218,51 @@ test('a merge he undid isn’t made again when what came of it was never written
   // One that never reached the branch is made.
   const b = await ready_('never'); b.dirty(); const key = b.w.accept().key; log(b.w.folder).making(key, b.w.ins[key][0], '1'.repeat(40)); b.tidy(); b.w.start(); await b.w.until(() => b.put('b.txt'))
 })
-test('with no history of the branch, one that was about to go in isn’t said to be in, and goes in', async () => {
-  const { w, project, put, dirty, tidy } = await ready_('no-history'); dirty(); const key = w.accept().key; log(w.folder).making(key, w.ins[key][0], '1'.repeat(40))
-  git(project, 'config', 'core.logAllRefUpdates', 'false'); fs.rmSync(join(project, '.git/logs'), { recursive: true }); tidy(); w.start(); await w.until(() => w.hand().hand?.placed); assert.equal(put('b.txt'), true)
+test('with no history of the branch, whether one about to go in got there isn’t known, so he is asked, and it goes in when he says', async () => {
+  const { w, project, put, row, dirty, tidy } = await ready_('no-history'); dirty(); const key = w.accept().key; log(w.folder).making(key, w.ins[key][0], '1'.repeat(40))
+  git(project, 'config', 'core.logAllRefUpdates', 'false'); fs.rmSync(join(project, '.git/logs'), { recursive: true }); tidy(); w.start(); await w.until(row); await w.rest()
+  assert.deepEqual([row().apart.why, row().press, put('b.txt')], ['unsure', 'bring', false])
+  assert.equal(w.h.again(row().on), true); await w.until(() => put('b.txt')); await w.rest(); assert.equal(w.hand().hand.placed, true)
+})
+test('a merge is known to have never got there only while Git’s history of the branch has no gap since', async () => {
+  for (const gap of [false, true]) {
+    const { w, project, put, dirty, tidy, row } = await ready_('gap-' + gap); dirty(); const key = w.accept().key; log(w.folder).making(key, w.ins[key][0], '1'.repeat(40)); tidy()
+    for (const m of ['One', 'Two']) git(project, 'commit', '-q', '--allow-empty', '-m', m)
+    const file = join(project, '.git/logs/refs/heads/main'), lines = fs.readFileSync(file, 'utf8').split('\n')
+    // Both are from after it was begun, and Git dropped the first.
+    for (const n of [1, 2]) lines[n] = lines[n].replace(/> (\d+) /, (_, t) => `> ${+t + 5} `)
+    fs.writeFileSync(file, lines.filter((l, n) => !gap || n !== 1).join('\n'))
+    w.start(); await w.until(() => gap ? row() : put('b.txt')); await w.rest(); assert.deepEqual([put('b.txt'), row()?.apart.why], gap ? [false, 'unsure'] : [true, undefined])
+  }
+})
+test('work that was stopped before it got there was never in, with or without Git’s history of the branch', async () => {
+  const { w, project, put, row } = await ready_('stopped'), link = fs.linkSync, lock = join(project, '.git/index.lock')
+  git(project, 'config', 'core.logAllRefUpdates', 'false'); fs.rmSync(join(project, '.git/logs'), { recursive: true })
+  fs.linkSync = (a, b) => { if (String(b).endsWith('index.lock') && !fs.existsSync(lock)) fs.writeFileSync(lock, 'his'); return link(a, b) }
+  try { w.accept(); await w.until(row); await w.rest() } finally { fs.linkSync = link }
+  assert.deepEqual([row().apart.why, row().apart.on, w.hand().hand.state], ['busy', '.git/index.lock', 'apart'])
+  fs.rmSync(lock); assert.equal(w.h.again(row().on), true); await w.until(() => put('b.txt')); await w.rest(); assert.equal(w.hand().hand.placed, true)
+})
+test('once taken out it stays out, whatever he does to its files next, until its work is back', async () => {
+  const { w, project } = await ready_('stays-out', [ONE], copy => { fs.writeFileSync(join(copy, 'a.txt'), 'two\n') }), state = () => w.hand().hand?.state, his = (text, m) => { fs.writeFileSync(join(project, 'a.txt'), text); git(project, 'commit', '-qam', m) }
+  w.accept(); await w.until(() => w.hand().hand?.placed); const merge = git(project, 'rev-parse', 'HEAD')
+  his('two\n\n\n\n\n\n\nhis\n', 'More'); await w.rest(); assert.equal(w.hand().hand.placed, true)
+  // Undone with his own change beside it, so the files aren’t as they were before.
+  git(project, 'revert', '--no-edit', '-m', '1', merge); await w.until(() => state() === 'taken')
+  his('his next\n', 'Next'); await w.rest(); assert.equal(state(), 'taken')
+  assert.equal((await w.h.bring({ voyage: 'tides', step: 's1' })).in_the_project, false)
+  w.start(); await w.rest(); assert.equal(state(), 'taken')
+  git(project, 'reset', '-q', '--hard', 'HEAD^1'); git(project, 'revert', '--no-edit', 'HEAD'); await w.until(() => w.hand().hand?.placed)
+  his('again\n', 'Again'); w.start(); await w.until(() => w.hand().hand); await w.rest(); assert.equal(w.hand().hand.placed, true)
+})
+test('taken out on a branch that was merged since, it is out, and put into one commit it is still in', async () => {
+  const { w, project } = await ready_('out-aside'); w.accept(); await w.until(() => w.hand().hand?.placed)
+  git(project, 'checkout', '-q', '-b', 'aside'); git(project, 'revert', '--no-edit', '-m', '1', 'HEAD'); git(project, 'checkout', '-q', 'main')
+  git(project, 'commit', '-q', '--allow-empty', '-m', 'His'); await w.rest(); assert.equal(w.hand().hand.placed, true)
+  git(project, 'merge', '-q', '--no-edit', 'aside'); await w.until(() => w.hand().hand?.state === 'taken')
+  const one = await ready_('squashed'); one.w.accept(); await one.w.until(() => one.w.hand().hand?.placed)
+  git(one.project, 'reset', '-q', '--soft', 'HEAD^1'); git(one.project, 'commit', '-qm', 'In one'); fs.writeFileSync(join(one.project, 'b.txt'), 'more\n'); git(one.project, 'commit', '-qam', 'More')
+  one.w.start(); await one.w.until(() => one.w.hand().hand); await one.w.rest(); assert.equal(one.w.hand().hand.placed, true)
 })
 test('a file whose name begins with a space is in once it is in', async () => {
   const { w, put } = await ready_('space', [ONE], undefined, ' b.txt'); w.accept(); await w.until(() => put(' b.txt')); await w.rest()
@@ -244,6 +286,55 @@ test('halfway in and unable to go back, it says so, tries again only when someth
   await w.rest(); assert.equal(row().apart.why, 'half')
   real(join(project, '.git/index.lock')); assert.equal(w.h.again(row().on), true); await w.until(() => put('b.txt')); await w.rest()
   assert.deepEqual([row(), merges(), fs.existsSync(stage)], [undefined, '1', false]); fs.statfsSync = room
+})
+// Stops the merge at that file, and keeps its lock from being taken away until the disk is well again.
+const halve = file => {
+  const real = fs.unlinkSync, link = fs.linkSync
+  fs.linkSync = (a, b) => { if (String(b).endsWith('/' + file)) throw Object.assign(Error('first'), { code: 'EIO' }); return link(a, b) }
+  fs.unlinkSync = f => { if (String(f).endsWith('index.lock')) throw Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }); return real(f) }
+  return () => { fs.linkSync = link; fs.unlinkSync = real }
+}
+test('halfway in with its step given out again, it is still said and can be tried, and is put right', async () => {
+  for (const press of [true, false]) {
+    const { w, project, copy, sha, put, row } = await ready_('half-again-' + press), lock = join(project, '.git/index.lock'), room = fs.statfsSync, free = room(project), well = halve('b.txt'); fs.statfsSync = () => free
+    try {
+      w.accept(); await w.until(row); w.mark('s1', 'running'); w.report('s1', 'tides', [refTo(git(copy, 'rev-parse', 'HEAD'))]); await w.rest()
+      assert.deepEqual([row().title, row().voyage, row().step, row().apart.why, row().press, fs.existsSync(lock)], ['Send the reminder', 'tides', 's1', 'half', 'bring', true])
+      w.start(); await w.until(row); assert.equal(row().title, 'Send the reminder')
+    } finally { well() }
+    if (press) assert.equal(w.h.again(row().on), true); else { fs.statfsSync = () => ({ ...free, bavail: free.bavail + 2 ** 40 }) }
+    await w.until(() => !row()); await w.rest(); fs.statfsSync = room
+    assert.deepEqual([fs.existsSync(lock), put('b.txt'), git(project, 'status', '--porcelain', '--untracked-files=no')], [false, false, ''])
+    assert.equal(w.h.again('half'), false)
+  }
+})
+test('one put back from halfway is known never to have got there, with no history of the branch either', async () => {
+  const { w, project, put, row } = await ready_('half-no-history'), well = halve('b.txt'); git(project, 'config', 'core.logAllRefUpdates', 'false'); fs.rmSync(join(project, '.git/logs'), { recursive: true })
+  try { w.accept(); await w.until(row) } finally { well() }
+  assert.equal(w.h.again(row().on), true); await w.until(() => put('b.txt')); await w.rest(); assert.equal(row(), undefined)
+})
+test('with two waiting, the one that is partly in is named, and the other waits for it', async () => {
+  const { w, copy, project, make, put } = await ready_('half-of-two', [ONE, TWO]); await w.until(() => w.told('engineer').length > 1)
+  git(copy, 'checkout', '-q', '--detach', 'main'); make('c.txt'); w.report('s2', 'tides', [refTo(git(copy, 'rev-parse', 'HEAD'))]); w.mark('s2', 'done'); w.crew.engineer.state = 'idle'
+  const well = halve('c.txt'), rows = () => w.h.asking().filter(a => a.kind === 'apart')
+  try {
+    w.accept('s2'); w.accept('s1'); await w.until(() => rows().length); await w.rest()
+    assert.deepEqual([rows().map(a => [a.title, a.apart.why]), w.hand('s1').hand.state, w.hand('s1').hand.why, w.hand('s1').hand.of], [[['Add snooze', 'half']], 'under', 'half', ['“Add snooze”']])
+    assert.match((await w.h.bring({ voyage: 'tides', step: 's1' })).wait, /“Add snooze” is only partly in/)
+  } finally { well() }
+  w.h.again(rows()[0].on); await w.until(() => put('b.txt') && put('c.txt')); await w.rest(); assert.deepEqual(rows(), [])
+})
+test('a project moved while a merge was halfway in is put right where it is now, and in a copy the row says what to take away', async () => {
+  const { w, project, put, row } = await ready_('half-moved'), well = halve('b.txt'), moved = project + '-now'
+  try { w.accept(); await w.until(row) } finally { well() }
+  fs.renameSync(project, moved); fs.symlinkSync(moved, project); await w.until(() => put('b.txt')); await w.rest()
+  assert.deepEqual([w.hand().hand.placed, row(), fs.existsSync(join(moved, '.git/index.lock'))], [true, undefined, false])
+  const b = await ready_('half-copied'), end = halve('b.txt'), copy = b.project + '-copy', stage = join(b.project, '.git/marlotte-merge')
+  try { b.w.accept(); await b.w.until(b.row) } finally { end() }
+  fs.cpSync(b.project, copy, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true }); fs.renameSync(b.project, b.project + '-first'); fs.renameSync(copy, b.project)
+  await b.w.until(() => b.row()?.apart.why === 'copied'); fs.rmSync(stage, { recursive: true })
+  await b.w.until(() => b.row()?.apart.why === 'busy'); assert.equal(b.row().apart.on, '.git/index.lock')
+  fs.rmSync(join(b.project, '.git/index.lock')); assert.equal(b.w.h.again(b.row().on), true); await b.w.until(() => b.put('b.txt'))
 })
 test('a press on one that is stuck halfway doesn’t let in work of a step the plan has dropped', async () => {
   const { w, copy, project, make, put, row } = await ready_('half-dropped', [ONE, TWO]), stage = join(project, '.git/marlotte-merge'), real = fs.unlinkSync, link = fs.linkSync

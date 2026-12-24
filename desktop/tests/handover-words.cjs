@@ -43,6 +43,10 @@ test('a step that stands still says why and needs the owner, and one that goes o
     [{ state: 'apart', status: 'done', placed: false, why: 'kept', of: ['“Old”'], leave: 've_1' }, /also bring in “Old”, which you’ve kept out of the project\..*Leave it out/, true],
     [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'lost', to: 'main', on: 'spike' }, /main, the branch it was meant for, is gone\. The project is on spike now\. Engineer Put it in spike/, true],
     [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'half', on: 'ENOSPC: no space left' }, /The disk is full, so some of its files are there and some aren’t\. Marlotte puts them back once there’s room\. Engineer Try again/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', leave: 've_1', why: 'unsure' }, /The work isn’t in the project\. Marlotte was stopped while putting it there, and Git no longer has the history that says whether it got in\. Engineer Put it in ?Leave it out/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'busy', on: '.git/index.lock' }, /If nothing is, delete \.git\/index\.lock\. Engineer Try again/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'copied' }, /then delete \.git\/marlotte-merge, and \.git\/index\.lock if it’s there\./, true],
+    [{ state: 'under', status: 'done', placed: false, why: 'half', of: ['“Old”'] }, /This waits for “Old”, which is only partly in the project\./, false],
     [{ state: 'apart', status: 'done', placed: false, why: 'attributes', on: '.gitattributes', branch: 'main', command: 'git merge --no-ff 0123456789ab', leave: 've_1' }, /changes \.gitattributes, .* yours to merge\. On main, run this in the project: Engineer git merge --no-ff 0123456789ab Copy Leave it out/, true],
     [{ state: 'apart', status: 'done', placed: false, why: 'gone', leave: 've_1' }, /can’t find the accepted work any more/, true],
     [{ state: 'left', status: 'done', placed: false, bring: 've_1' }, /You left this work out of the project\. Engineer Put it in/, false],
@@ -85,6 +89,10 @@ test('each thing that stands still is named under Needs you with the one press t
     [ask('clash'), /“Send it” clashes with the project, and First mate hasn’t settled it/, /data-open-asker="first-mate"/],
     [ask('cannot'), /Marlotte can’t start Engineer for “Send it”/, /data-open-asker="first-mate"/],
   ]) for (const html of [homeHTML(view({}, [a])), journalHTML(view({}, [a]))]) { assert.match(plain(html), words); assert.match(html, button) }
+})
+test('a merge left halfway in that no step can be found for is said on Home, with one press to try again', () => {
+  const html = homeHTML(view({}, [{ role: 'first-mate', of: 'first-mate', kind: 'apart', press: 'bring', on: 'half', apart: { why: 'half', bring: 'half' } }]))
+  assert.match(plain(html), /A merge is only partly in the project/); assert.match(html, /data-quiz-press="bring" data-quiz-on="half"[^>]*>Try again</)
 })
 test('what a result was made without is said where it is accepted, and First mate only once it was told', () => {
   const said = lacks => plain(journalHTML(view({ lacks, status: 'done' })))

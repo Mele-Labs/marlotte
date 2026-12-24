@@ -35,14 +35,15 @@ export function apartWords({ why, on, to, of, branch, command }: Apart): string 
     case 'way': return `Your own ${on} is in its way in the project. Move it first.`
     case 'branch': return on ? `The project is on ${on}, and this goes into ${to}. Switch back first.` : 'The project isn’t on a branch. Switch to one first.'
     case 'lost': return `${to}, the branch it was meant for, is gone.${on ? ` The project is on ${on} now.` : ' Switch to the branch it should go into.'}`
-    case 'busy': return 'Something else is changing the project, such as a merge that isn’t finished. Finish that first.'
+    case 'busy': return on ? `Git’s lock is on the project. Let whatever is using it finish. If nothing is, delete ${on}.` : 'Something else is changing the project, such as a merge that isn’t finished. Finish that first.'
     case 'half': return `${/ENOSPC/.test(on ?? '') ? 'The disk is full, so' : 'Something in the project stopped Marlotte, so'} some of its files are there and some aren’t. Marlotte puts them back once ${/ENOSPC/.test(on ?? '') ? 'there’s room' : 'it can'}.`
-    case 'copied': return 'This copy of the project came with a merge that wasn’t finished, so Marlotte leaves its files alone. What was moved aside is in .git/marlotte-merge/old. Put back what you need, then delete .git/marlotte-merge.'
+    case 'copied': return 'This copy of the project came with a merge that wasn’t finished, so Marlotte leaves its files alone. What was moved aside is in .git/marlotte-merge/old. Put back what you need, then delete .git/marlotte-merge, and .git/index.lock if it’s there.'
     case 'refused': return `One of the project’s own checks stopped it${on ? `: ${firstLine(on)}` : '.'}${command ? ` You can also merge it yourself.${run}` : ''}`
     case 'attributes': return `It changes ${on}, which says how Git writes your files, ${yours}`
     case 'submodule': return `It changes ${on}, which is a repository of its own, ${yours}`
     case 'capitals': return `It changes only the capitals in the name ${on}, which a Mac can take for the same file, ${yours}`
     case 'filter': return `Git runs a program of yours to write ${on}, ${yours}`
+    case 'unsure': return 'Marlotte was stopped while putting it there, and Git no longer has the history that says whether it got in.'
     case 'dropped': return 'You accepted this, and the plan has dropped its step since.'
     case 'gone': return 'Marlotte can’t find the accepted work any more. Ask First mate to have it done again.'
     case 'unseen': return 'Marlotte couldn’t look in the project. It tries again by itself.'
@@ -56,7 +57,7 @@ export function apartWords({ why, on, to, of, branch, command }: Apart): string 
 // Copy is the row's own button when no press of the app's would do.
 const copies = (a?: Apart) => a?.command && !a.bring ? a.command : undefined
 export const restHTML = (a: Apart, title = '') => `${a.command ? `<p data-merge-command><code>${e(a.command)}</code>${!title && copies(a) ? '' : `<button type="button" data-copy-command="${e(a.command)}"${title ? ` aria-label="Copy the command for ${e(title)}"` : ''}>Copy</button>`}</p>` : ''}${a.leave ? `<p data-leave-out><button type="button" data-quiz-press="leave" data-quiz-on="${e(a.leave)}"${title ? ` aria-label="Leave ${e(title)} out of the project"` : ''}>Leave it out</button></p>` : ''}`
-const bringWord = (a?: Apart) => a?.why === 'lost' && a.on ? `Put it in ${a.on}` : a?.why && a.why !== 'dropped' ? 'Try again' : 'Put it in'
+const bringWord = (a?: Apart) => a?.why === 'lost' && a.on ? `Put it in ${a.on}` : a?.why && !['dropped', 'unsure'].includes(a.why) ? 'Try again' : 'Put it in'
 function handWords(h: Hand): string {
   const who = person(h.role), why = TROUBLE[h.why ?? '']
   if (h.bare) return `${who} marked this done without reporting a result.${h.state === 'unheard' ? ' First mate hasn’t heard.' : ''}`
@@ -73,11 +74,11 @@ function handWords(h: Hand): string {
     case 'halted': return `You stopped ${who}.`
     case 'cannot': return `Marlotte can’t start ${who}. Ask First mate to give this to someone else.`
     case 'no-mate': return `${who} gets this once First mate has started.`
-    case 'apart': return [h.why === 'half' ? '' : 'The work isn’t in the project yet.', apartWords(h)].filter(Boolean).join(' ')
+    case 'apart': return [h.why === 'half' ? '' : h.why === 'unsure' ? 'The work isn’t in the project.' : 'The work isn’t in the project yet.', apartWords(h)].filter(Boolean).join(' ')
     case 'coming': return 'Marlotte is putting the work into the project.'
     case 'left': return 'You left this work out of the project.'
     case 'taken': return `The work was in ${h.branch ?? 'the project'}, and has been taken out since.`
-    case 'under': return h.why === 'dropped' ? `The work goes into the project once you’ve decided about ${new Intl.ListFormat('en').format(h.of ?? [])}, which the plan has dropped.` : `The work goes into the project once you’ve accepted ${new Intl.ListFormat('en').format(h.of ?? [])} too.`
+    case 'under': return h.why === 'half' ? `This waits for ${h.of?.[0]}, which is only partly in the project.` : h.why === 'dropped' ? `The work goes into the project once you’ve decided about ${new Intl.ListFormat('en').format(h.of ?? [])}, which the plan has dropped.` : `The work goes into the project once you’ve accepted ${new Intl.ListFormat('en').format(h.of ?? [])} too.`
     case 'clash': return 'The work clashes with what’s in the project. First mate settles that, and you see it before it goes in.'
     case 'accepted': return h.placed ? `The work is in the project${h.branch ? `, on ${h.branch}` : ''}.${h.skipped ? ` Git’s post-merge hook wasn’t run: ${h.skipped}` : ''}` : `The work is still in ${who}’s copy.`
   }
@@ -107,7 +108,7 @@ export const askedFor = (a: Ask) => {
     case 'halted': return `You stopped ${who} before ${what}`
     case 'nobody': return `Nobody has started ${what}`
     case 'unheard': return `First mate hasn’t heard that ${what} ${a.bare ? 'has no result' : a.failed ? 'failed' : 'is on hold'}`
-    case 'apart': return a.apart?.why === 'half' ? `${what} is only partly in the project` : `${what} isn’t in the project yet`
+    case 'apart': return a.apart?.why === 'half' || !a.title ? `${a.title ? what : 'A merge'} is only partly in the project` : `${what} isn’t in the project${a.apart?.why === 'unsure' ? '' : ' yet'}`
     case 'clash': return `${what} clashes with the project, and First mate hasn’t settled it`
     case 'still': return a.bare ? `${what} was marked done with no result` : `Nobody is working on ${what}`
     case 'not-sent': return `${who} hasn’t started ${what}`

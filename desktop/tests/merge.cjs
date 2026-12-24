@@ -95,7 +95,7 @@ test('nothing starts over his own changes, on another branch, or while Git is at
     ['way', 'notes.txt', d => { git(d, 'update-index', '--assume-unchanged', 'notes.txt'); write(d, { 'notes.txt': 'hidden from Git\n' }) }],
     ['branch', 'other', d => git(d, 'checkout', '-q', '-b', 'other')],
     ['branch', undefined, d => git(d, 'checkout', '-q', '--detach')],
-    ['busy', undefined, d => fs.writeFileSync(join(d, '.git/index.lock'), 'his')],
+    ['busy', '.git/index.lock', d => fs.writeFileSync(join(d, '.git/index.lock'), 'his')],
     ['busy', undefined, d => fs.writeFileSync(join(d, '.git/MERGE_HEAD'), '')],
   ]) {
     const { dir, sha } = repo(WORK)
