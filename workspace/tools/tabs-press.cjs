@@ -286,6 +286,16 @@ part('Beside First mate', async browser => {
   await s.close()
 })
 
+part('Add, with no goal', async browser => {
+  const { goal: _, ...voyageOnly } = base.voyage
+  for (const journal of [base, { ...base, voyage: voyageOnly }]) {
+    const s = await voyage(browser, { journal }), add = s.page.locator('[data-journal] [data-board-add]'), place = await seen(s.page, '[data-journal] [data-board-add]')
+    await add.click()
+    check(`Add stands below the tabs, and opens, ${journal.voyage.goal ? 'beside a goal' : 'with no goal'}`, place && await s.page.locator('[data-module-menu]').isVisible())
+    await s.close()
+  }
+})
+
 part('Read only and empty', async browser => {
   const { sitting: _, ...only } = base
   let s = await voyage(browser, { journal: only }), { page } = s

@@ -427,6 +427,8 @@ async function run(browser,width,theme){
     assert.deepEqual(await page.evaluate(()=>[window.__press.acts,window.__press.sent,window.__press.errors,window.__press.checks||0]),[[],[],[],0])
   } finally { await context.close(); fs.rmSync(root,{recursive:true,force:true}) }
 }
+// The Plan put on the overview, where notes are left on it.
+const planned=async what=>what==='list' ? {state:'ok',layouts:[{number:1,layout:{v:1,blocks:[{id:'plan',kind:'plan',shows:{},column:0,order:0,width:12,height:0}]}}]} : {state:'unavailable'}
 // Each marker hangs on its own thing, covers nothing, and those that would meet share one.
 async function placing(browser,width,theme){
   const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'module-place-'))), crew=reportsEngine()
@@ -434,7 +436,7 @@ async function placing(browser,width,theme){
   const store=reportStore({native:crew.native,ship:'demo',hostDir:root,check(){},submit:write=>write(),stopped:()=>false})
   const host=reports({store,build:{version:'1',channel:'test',commit:'abc'},parts,log:history(),engineHome:root,capture:()=>page.screenshot({type:'jpeg'})})
   const under=deck({engine:below.engine,...below.session(root,'engineer'),log:history(),app:{build:'abc',profile:'test',pid:7,runtime:'45',engineHome:null,folder:'/example'}})
-  const {page,context}=await open(browser,{width,height:800,theme,own:true,crew:{state:'ready',roles:[{name:'first-mate',title:'First mate',status:'idle',own:true,running:true,thread:[]}]},statusOnly:true,journal:showing([v('build','Deliver messages','ship'),v('later','Chart the harbor','ship')],'build',{steps,decisions:[],sitting:undefined}),
+  const {page,context}=await open(browser,{width,height:800,theme,own:true,layouts:planned,crew:{state:'ready',roles:[{name:'first-mate',title:'First mate',status:'idle',own:true,running:true,thread:[]}]},statusOnly:true,journal:showing([v('build','Deliver messages','ship'),v('later','Chart the harbor','ship')],'build',{steps,decisions:[],sitting:undefined}),
     feedback:(name,...args)=>name.startsWith('deck-') ? under[name.slice(5)]({},...args.map(x=>x??undefined)) : host[name]({},...args)})
   const mode=page.locator('[data-note-mode]'), write=mode.locator('textarea'), pop=page.locator('[data-note-pop]'), marks=page.locator('[data-note-marks] button:visible')
   const shoot=name=>shots && page.screenshot({path:path.join(shots,`${width}-${theme}-${name}.png`)})
@@ -487,7 +489,7 @@ async function placing(browser,width,theme){
     }
     await end()
     // One on First mate's conversation stays with it: on its own page and beside the Voyage.
-    await page.locator('[data-beside-toggle]').click()
+    if (!await page.locator('[data-beside]').isVisible()) await page.locator('[data-beside-toggle]').click()
     await page.locator('[data-beside] [data-own-thread]').getByText('Ready when you are.').waitFor()
     await page.evaluate(()=>window.__press.menu('do:note'))
     await note('[data-beside] [data-own-thread]','Too quiet')
@@ -553,7 +555,7 @@ async function areas(browser,width,theme){
   const calls={list:h.list,latest:h.latest,read:h.page,draft:h.draft,keep:h.keep,discard:h.discard,'use-saved':h.useSaved,save:h.save}
   const visit=async()=>{
     await context?.close()
-    ;({page,context}=await open(browser,{width,height:800,theme,crew:null,statusOnly:true,journal:showing([v('build','Deliver messages','ship'),v('later','Chart the harbor','ship')],'build',{steps,decisions:[],sitting:undefined}),
+    ;({page,context}=await open(browser,{width,height:800,theme,crew:null,layouts:planned,statusOnly:true,journal:showing([v('build','Deliver messages','ship'),v('later','Chart the harbor','ship')],'build',{steps,decisions:[],sitting:undefined}),
       pages:(name,...args)=>calls[name]({},...args.map(x=>x??undefined)),feedback:(name,...args)=>host[name]({},...args)}))
     await page.locator('header [data-note-start]').waitFor()
   }

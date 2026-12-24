@@ -4037,6 +4037,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-voyage-views][hidden] { display: none; }
 .development main > [data-voyage-views] { display: none; }
 @media (max-height: 36em) { .development [data-voyage-views] { top: calc(-1 * var(--talk-space-6)); } }
+/* Add stands on the goal's line. With no goal it has a line of its own, and not one under the tabs. */
+@media (min-width: 48em) { .development .journey:not(:has(> :is(.voyage-goal, [data-plan-note]))) > [data-voyage-views] ~ [data-board]:not([data-fixed], [data-lone]) { margin-top: calc(var(--home-open) + var(--talk-space-16) + var(--talk-space-4)); } }
 /* What is scrolled to, or reached with Tab, stops below them. */
 .development main:has(> .journey:not([hidden]) [data-voyage-views]:not([hidden])) { scroll-padding-top: calc(var(--desk-target) + var(--talk-space-8)); }
 .development [data-voyage-views] button { flex: none; position: relative; display: inline-flex; align-items: center; gap: var(--talk-space-6); height: var(--voyage-tab); min-height: 0; padding: 0 var(--talk-space-10); border-radius: var(--r-sm); background: none; color: var(--ink-2); white-space: nowrap; }
