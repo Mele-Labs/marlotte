@@ -7,7 +7,7 @@ import { crewLamp, loading, toolLamp, type Lamp } from './lamp'
 import { escape as e, icon, roleFace, seatCrew, type Icon } from '../design/ui'
 export { roleArt } from '../design/ui'
 import { when } from './journal'
-import { doingText, working } from './at-work'
+import { doingText, working, type On } from './at-work'
 import { plainWords } from './markdown'
 import { emptyPlace } from './life'
 
@@ -69,6 +69,7 @@ export type CrewRole = {
   conversation?: number
   recoveredDraft?: { voyage: string; workKey: string; conversation: number; text: string }
   assignment?: 'unknown' | 'vacant' | { harness: string; label: string }
+  on?: On
   // Its place in the order the Ship's roles were registered.
   seat?: number
   name: string; title: string; since?: string; status: string; notice?: string; composer?: string; local?: boolean; generation?: number

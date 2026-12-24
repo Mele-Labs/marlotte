@@ -1,5 +1,5 @@
 import { crewLamp, loading, voyageLamp, type Lamp } from './lamp'
-import { doing, doingText, ours, type Doing, type Holder as Hand } from './at-work'
+import { asRead, doing, doingText, ours, type Doing, type Holder as Hand } from './at-work'
 import { fold } from './fold'
 import { emptyPlace, voyageArt, voyageThumb } from './life'
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
@@ -401,9 +401,11 @@ const stepGlyph = new Map<string, Icon>([['waiting', 'ring'], ['queued', 'ring']
 function phase(s: Step, fresh: boolean, asked = false): string {
   if (asked || inReview(s)) {
     const issue = s.status === 'failed' || s.status === 'held' ? status(s).text + ' · ' : ''
-    return `<span class="phase" data-tone="attention">${diamond}<span>${issue}Needs you</span></span>`
+    // One still under way that stopped to ask has the same light as its Voyage.
+    return `<span class="phase" data-tone="attention">${s.status === 'running' && !inReview(s) ? voyageLamp('wait') : diamond}<span>${issue}Needs you</span></span>`
   }
   if (passed(s)) return `<span class="phase" data-tone="quiet">${icon('done')}<span>Accepted</span></span>`
+  if (stepDoing(s, fresh) === 'wait') return `<span class="phase" data-tone="attention">${voyageLamp('wait')}<span>${doingText.wait}</span></span>`
   const shown = status(s), mark = shown.text === 'Reported done' ? 'reported' : stepGlyph.get(s.status), lamp = stepLamp(s, fresh)
   return `<span class="phase"${shown.text === 'Reported done' ? ' data-reported' : ''}${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${mark ? s.status === 'running' ? voyageLamp(lamp) : icon(mark) : ''}<span>${s.status === 'running' && lamp === 'review' ? 'In review' : shown.text}</span></span>`
 }
@@ -815,7 +817,7 @@ function row(s: Step, index: number, shared: string, hold = '', actionable = tru
     <span class="step-number" aria-hidden="true">${index + 1}</span>
     <div><button type="button" data-open-step="${e(s.id)}"><span class="visually-hidden">Step ${index + 1}, </span>${stepTitle(s)}</button>
       ${hold ? `<div data-hold>${hold}</div>` : ''}
-      ${a ? `<div data-holder>${face(a.holder.role, actionable && stepDoing(s, fresh) === 'work')}<p data-assignment>${holder(a.holder)}${stillText(s, fresh)}</p></div>` : ''}
+      ${a ? `<div data-holder>${face(a.holder.role, actionable && stepDoing(s, fresh) === 'work')}<p data-assignment>${holder(a.holder)}${stepDoing(s, fresh) === 'wait' ? '' : stillText(s, fresh)}</p></div>` : ''}
       ${s.outcome && !hold ? `<p data-step-outcome>${e(s.outcome)}</p>` : ''}
       ${under ? `<p data-source>${under}</p>` : ''}
       ${state ? `<p data-verification${issue ? ` data-problem="${issue}"` : ''}>${state}</p>` : ''}
@@ -1951,7 +1953,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
   const progress = complete && steps > 1 ? v.steps.map(s => inReview(s) ? 'review'
     : status(s).text === 'Done' ? 'verified' : s.status === 'done' || passed(s) ? 'reported' : s.status) : []
   // One thing in words, what failed before what is verified. The bar has the rest.
-  const said = [['verified', ' of ' + steps + ' verified'], ['reported', ' reported done'], ['review', ' in review'], ['running', ' active'], ['failed', ' failed']]
+  const said = [['verified', ' of ' + steps + ' verified'], ['reported', ' reported done'], ['review', ' in review'], ['running', ' in progress'], ['failed', ' failed']]
     .map(([key, words]) => [progress.filter(x => x === key).length, words] as const)
   const progressLabel = !progress.length ? '' : said[4][0] ? said[4].join('') : said[0].join('')
   const progressWhole = said.filter(([n], i) => n || !i).map(x => x.join('')).join(', ')
@@ -2095,24 +2097,28 @@ export function voyageState(v: { status: string; started?: boolean; accepted?: b
 // the app sees them at work (at-work.ts). A crew's own report of running steps shows neither.
 type Marked = Pick<Listed, 'status' | 'started' | 'accepted' | 'activity' | 'inHand' | 'unread'> & { slug?: string }
 const settledLamp = new Map<string, Lamp>([['held', 'held'], ['done', 'done']])
-function underWay(r: Marked, v: JournalView | null | undefined = lastRead.view): Lamp | 'rest' | 'unknown' {
+function underWay(r: Marked, v: JournalView | null | undefined = lastRead.view): { lamp: Lamp; word?: string; who?: string; named?: boolean } {
   const here = v?.state === 'ready' && v.voyage.slug === r.slug ? v : undefined
   const hands = here ? here.steps.flatMap(s => inHand(s)?.holder ?? []) : r.inHand ?? []
-  if (!hands.length) return here && freshRead(here) && here.steps.some(s => s.status === 'failed') ? 'block' : !here && reported(r)?.running ? 'unknown' : 'lit'
+  const unknown = { lamp: 'lit' as const, word: doingText.unknown }
+  if (!hands.length) return here && freshRead(here) && here.steps.some(s => s.status === 'failed') ? { lamp: 'block', word: 'A step failed' } : !here && reported(r)?.running ? unknown : { lamp: 'lit' }
   // Its last record is out of date and a newer one can't be had.
-  if (here ? !freshRead(here) : v?.lost || r.unread === 'slow' || r.unread === 'failed') return 'unknown'
-  const at = hands.map(h => [h.role, doing(h, heldBySession(h.role, r.slug) > 0)])
-  if (at.some(([, x]) => x === 'work')) return at.every(([role, x]) => x === 'rest' || (x === 'work' && role === 'lookout')) ? 'review' : 'go'
-  return at.some(([, x]) => x === 'unknown') ? 'unknown' : 'rest'
+  if (here ? !freshRead(here) : v?.lost || r.unread === 'slow' || r.unread === 'failed') return unknown
+  const at = hands.map(h => ({ role: h.role, does: doing(h, heldBySession(h.role, r.slug) > 0, on => on.voyage === r.slug) }))
+  const first = (does: Doing) => at.find(x => x.does === does)?.role
+  if (first('wait')) return { lamp: 'wait', word: doingText.wait }
+  const who = first('work'), asks = first('asks'), busy = first('busy')
+  if (who) return at.every(x => x.does === 'rest' || (x.does === 'work' && x.role === 'lookout')) ? { lamp: 'review', word: 'In review', who } : { lamp: 'go', word: 'Working', who }
+  // Theirs is a turn that may be on another Voyage, so the light keeps still and only says who.
+  return asks ? { lamp: 'lit', word: person(asks) + ' is waiting on you', named: true } : busy ? { lamp: 'lit', word: person(busy) + ' is working', named: true } : first('unknown') ? unknown : { lamp: 'lit', word: doingText.rest }
 }
-const lampOf = (x: ReturnType<typeof underWay>): Lamp => x === 'rest' || x === 'unknown' ? 'lit' : x
 export const voyageMark = (r: Marked, waits = false, v?: JournalView | null) => {
-  const lamp = waits ? 'wait' : r.status === 'open' ? r.accepted ? 'done' : typeof r.started !== 'boolean' ? undefined : r.started ? lampOf(underWay(r, v ?? undefined)) : 'off' : settledLamp.get(r.status)
+  const lamp = waits ? 'wait' : r.status === 'open' ? r.accepted ? 'done' : typeof r.started !== 'boolean' ? undefined : r.started ? underWay(r, v ?? undefined).lamp : 'off' : settledLamp.get(r.status)
   return lamp ? voyageLamp(lamp, r.slug) : r.status === 'open' ? '<span data-glyph-slot aria-hidden="true"></span>' : icon(r.status === 'archived' ? 'archive' : 'voyage')
 }
-// What the light adds to the word for a Voyage's state.
-const underWayText: Partial<Record<ReturnType<typeof underWay>, string>> = { ...doingText, go: 'Working', review: 'In review', block: 'A step failed' }
-const stateWord = (r: Marked, v?: JournalView | null) => (r.status === 'open' && r.started && !r.accepted && underWayText[underWay(r, v ?? undefined)]) || voyageState(r)
+// The word for a Voyage's state, with what its light adds.
+const lightOf = (r: Marked, v?: JournalView | null) => r.status === 'open' && r.started && !r.accepted ? underWay(r, v ?? undefined) : undefined
+const stateWord = (r: Marked, v?: JournalView | null) => lightOf(r, v)?.word || voyageState(r)
 // What the crew has asked in its conversations while on a Voyage. That is this app's own, so it is current whatever
 // the Engine does.
 export const asksIn = (v: JournalView | null, slug: string) => v?.state === 'ready' ? (v.asking ?? []).filter(a => a.voyage === slug) : []
@@ -2125,17 +2131,18 @@ const askedFor = (a: Ask) => person(a.role) + (a.kind === 'question' ? ' has a q
 const askers = (list: Ask[]) => list.filter((a, i) => list.findIndex(b => b.role === a.role && b.kind === a.kind && b.voyage === a.voyage) === i)
 // How a listed Voyage stands, the same everywhere it is named: the rail, its card, its page and Search. The Voyage read whole says what waits
 // from its record, any other from the list. Without `actionable`, a wait isn't called the owner's.
-export function voyageStands(v: JournalView | null, r: Listed, actionable = v?.state === 'ready' && !!v.sitting && freshRead(v)): { mark: string; word: string; waits: boolean } {
+// `calls` is also whoever has its step having stopped to ask.
+export function voyageStands(v: JournalView | null, r: Listed, actionable = v?.state === 'ready' && !!v.sitting && freshRead(v)): { mark: string; word: string; waits: boolean; calls: boolean } {
   const waits = asksIn(v, r.slug).length > 0 || unsentIn(v, r.slug).length > 0 || actionable && (v?.state === 'ready' && r.slug === v.voyage.slug ? needs(v).open.length + (v.quiz?.unsent || v.quiz?.approval?.unsent ? 1 : 0) : (r.waiting ?? 0) + resultsIn(r).length) > 0
-  return { mark: voyageMark(r, waits, v), word: waits ? 'Needs you' : stateWord(r, v), waits }
+  return { mark: voyageMark(r, waits, v), word: waits ? 'Needs you' : stateWord(r, v), waits, calls: waits || lightOf(r, v)?.lamp === 'wait' }
 }
 export function railVoyage(v: Marked & { title: string; waiting?: number; quiz?: QuizNeed }, waits: boolean | 'previous' | 'listed' | 'asked' = false, view?: JournalView | null): string {
-  const status = stateWord(v, view)
+  const status = stateWord(v, view), light = lightOf(v, view)
   const words = [status === 'Accepted' ? '' : status, waits === true ? 'Needs you' : ''].filter(Boolean).join(', ')
   const prior = waits === 'asked' ? '<small data-rail-work>Needs you</small>' : waits === 'listed' ? `<small data-rail-work>${v.quiz && v.waiting === 1 ? v.quiz.plan ? v.quiz.plan === 'approve' ? 'Plan to approve' : 'Answer not sent' : v.quiz.unsent ? 'Answers not sent' : 'Quiz' : decisionCount(v.waiting!)}</small>` : waits === 'previous' ? '<small data-rail-work>Needed you when last viewed</small>' : !waits && v.accepted && v.status === 'open' ? '<small data-rail-work>Accepted</small>'
     : v.status === 'held' && !waits && view?.state !== 'ready' ? '<small data-rail-work aria-hidden="true">On hold</small>'
-    : !waits && !view && Object.values(doingText).includes(status) ? `<small data-rail-work aria-hidden="true">${status}</small>` : ''
-  return voyageMark(v, !!waits, view) + `<span>${e(v.title)}</span>` + prior + (words ? `<span class="visually-hidden">, ${words}</span>` : '')
+    : !waits && !view && light?.word && (light.lamp === 'lit' || light.lamp === 'wait') ? `<small data-rail-work aria-hidden="true">${e(status)}</small>` : ''
+  return voyageMark(v, !!waits, view) + `<span>${e(v.title)}</span>` + prior + (words ? `<span class="visually-hidden">, ${e(words)}</span>` : '')
 }
 
 export const decisionCount = (n: number) => n + (n === 1 ? ' decision' : ' decisions')
@@ -2148,12 +2155,12 @@ export function railWork(v: JournalView | null): string {
   if (!v.steps.length) return ''
   const active = v.steps.filter(s => underway(s))
   const complete = v.steps.filter(s => status(s).text === 'Done').length
-  const assigned = active.length === 1 ? active[0].assignment?.holder : undefined
-  const who = assigned?.alias || assigned?.role
-  const now = underWay({ ...v.voyage, started: true }, v)
-  const label = v.voyage.status === 'held' ? 'On hold' : now === 'rest' || now === 'unknown' ? doingText[now]! : active.length ? (who ? person(who) : active.length + ' active')
-    : now === 'block' ? underWayText.block! : ''
-  return `<small data-rail-work>${e(label)}${label ? ' · ' : ''}${complete}/${v.steps.length} verified</small>`
+  // Only the steps that someone is on now. With more than one in the same hands, which it is may not be known.
+  const on = active.filter(s => stepDoing(s, freshRead(v)) === 'work'), holding = on[0]?.assignment?.holder
+  const { word, who, named } = underWay({ ...v.voyage, started: true }, v)
+  const label = v.voyage.status === 'held' ? 'On hold' : !who ? word ?? '' : on.length > 1 ? on.length + ' active' : person(holding?.alias || holding?.role || who)
+  // Someone's name with what they are doing takes the whole line. The plan beside it has the count.
+  return `<small data-rail-work>${e(label)}${named && label === word ? '' : `${label ? ' · ' : ''}${complete}/${v.steps.length} verified`}</small>`
 }
 
 // Home's briefing on the Voyage shown, from what the Engine recorded: what needs the owner,
@@ -2194,13 +2201,15 @@ function heldBySession(role: string, not?: string): number {
 export function handsNow(): string {
   const v = lastRead.view
   const all = [...v?.state === 'ready' ? v.steps.flatMap(s => inHand(s)?.holder ?? []) : [], ...(v?.voyages ?? []).flatMap(r => r.inHand ?? [])]
-  return [...new Set(all.map(h => JSON.stringify([h.role, h.alias, h.provider, doing(h)])))].sort().join()
+  return [...new Set(all.map(h => JSON.stringify([h.role, h.alias, h.provider, doing(h), asRead.crew?.roles.find(r => r.name === h.role)?.on])))].sort().join()
 }
 function stepDoing(s: Step, fresh: boolean): Doing | undefined {
   const a = inHand(s)
-  return !a ? undefined : fresh ? doing(a.holder, heldBySession(a.holder.role) > 1) : 'unknown'
+  const v = lastRead.view, open = v?.state === 'ready' ? v : undefined
+  return !a ? undefined : !fresh ? 'unknown' : doing(a.holder, heldBySession(a.holder.role) > 1, on => !!on.voyage && on.voyage === open?.voyage.slug
+    && (on.step ? on.step === s.id : heldBySession(a.holder.role) - heldBySession(a.holder.role, on.voyage) === 1))
 }
-// Why a step in hand has a light that is still.
+// Why a step in hand has a light that isn't at work.
 const stillText = (s: Step, fresh: boolean) => { const said = doingText[stepDoing(s, fresh) ?? 'work']; return said ? ' · ' + said : '' }
 function inHand(s: Step): Assignment | undefined {
   const a = s.assignment
@@ -2394,11 +2403,11 @@ function reportLine(r: Listed, asks: number, now = clock.now()): string {
 // is on what. Only the Voyage read whole can say that last part from its steps.
 export function voyageCard(v: JournalView | null, r: Listed, actionable: boolean, attributes: string): string {
   const here = v?.state === 'ready' && r.slug === v.voyage.slug ? v : undefined
-  const { mark, word, waits } = voyageStands(v, r, actionable), state = voyageState(r)
+  const { mark, word, calls } = voyageStands(v, r, actionable), state = voyageState(r)
   const s = here && r.status === 'open' && freshRead(here) ? here.steps.find(inHand) : undefined
   const now = s ? `${face(inHand(s)!.holder.role)}<span>${holder(inHand(s)!.holder)} · ${e(s.title)}</span>` : e(reportLine(r, 0).split(' · ').filter(x => x !== state && x !== 'No step reports').join(' · '))
   return `<li><button type="button" ${attributes}>${voyageThumb(r.slug)}
-      <strong>${e(named(r))}</strong><small data-voyage-state${waits ? ' data-asks' : ''}>${mark}<span>${word || 'Open'}</span></small>${now ? `<small data-home-report>${now}</small>` : ''}</button></li>`
+      <strong>${e(named(r))}</strong><small data-voyage-state${calls ? ' data-asks' : ''}>${mark}<span>${e(word || 'Open')}</span></small>${now ? `<small data-home-report>${now}</small>` : ''}</button></li>`
 }
 function workHTML(v: Ready, actionable: boolean, start: string): string {
   const shown = v.voyages?.find(r => r.slug === v.voyage.slug)

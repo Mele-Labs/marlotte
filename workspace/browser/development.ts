@@ -2643,7 +2643,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         }
         const count = view?.lost ? 0 : all.reduce((n, v) => n + (v.waiting ?? 0), 0)
         const prior = all.some(v => previous(v) || (view?.lost && v.waiting))
-        draw(li.querySelector('[data-row]')!, missionRail(all[0]?.missionTitle || missionName(id), !view?.lost && (waits && id === mission || all.some(v => voyageStands(view, v).waits)) ? true : prior ? 'previous' : false, count))
+        draw(li.querySelector('[data-row]')!, missionRail(all[0]?.missionTitle || missionName(id), !view?.lost && (waits && id === mission || all.some(v => voyageStands(view, v).calls)) ? true : prior ? 'previous' : false, count))
         const group = li.querySelector(':scope > [role=group]')!
         if (directory) {
           group.setAttribute("hidden","")

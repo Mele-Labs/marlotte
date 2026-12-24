@@ -1102,7 +1102,7 @@ function open(cfg, o) {
     if (given.title) r.title = given.title
     // Writing to it starts it, so nothing running is only idle.
     const status = { off: r.trouble && !['ended', 'declined'].includes(r.trouble.why) ? 'didnt-start' : 'idle', starting: 'starting', idle: 'idle', working: 'working', waiting: 'waiting' }[r.state]
-    return { name, title: r.title, assignment: given.assignment ?? 'vacant', since: r.since, status, running: r.state !== 'off', busy: working(r), own: true, ...(sample ? { offline: true } : {}),
+    return { name, title: r.title, assignment: given.assignment ?? 'vacant', since: r.since, status, running: r.state !== 'off', busy: working(r), own: true, ...(['working', 'waiting'].includes(r.state) ? { on: workingOn(r) } : {}), ...(sample ? { offline: true } : {}),
       thread: [...r.thread.filter(i => i.kind === 'role' && !i.writing || i.kind === 'you').slice(-3).map(({ kind, text, at }) => ({ kind, text: text.slice(0, 600), at })),
         ...(r.trouble?.why === 'signed-out' || r.thread.at(-1)?.event === 'signed-out' ? [{ kind: 'event', text: 'Claude Code couldn’t sign in', at: r.thread.at(-1)?.at ?? r.since }] : [])] }
   }
@@ -1160,12 +1160,12 @@ function open(cfg, o) {
       await Promise.race([r.line, wait(3000)])
     }))
   }
-  // The Voyage and step a crew member was working on when it asked, from its turn so far. A step is one it said it
+  // The Voyage and step a crew member was working on when it asked, or is on now, from its turn so far. A step is one it said it
   // started and hasn't said it finished. With none, the Voyage is the only one its turn was about: what it was asked
   // about, or changed. Two of them, or one it only read, leave it unsaid.
   function workingOn(r, asked) {
     const started = new Map(), acted = new Set(), named = new Set()
-    const turn = r.thread.slice(0, Math.max(0, r.thread.indexOf(asked)))
+    const turn = asked ? r.thread.slice(0, Math.max(0, r.thread.indexOf(asked))) : r.thread
     for (const { kind, name, input, about, running, error } of turn.slice(Math.max(0, turn.findLastIndex(i => i.kind === 'you')))) {
       if (kind === 'you' && about?.kind === 'Voyage') { acted.add(about.id); named.add(about.id) }
       const tool = kind === 'tool' && !running && !error && /^mcp__marlotte__(.+)$/.exec(name)?.[1]

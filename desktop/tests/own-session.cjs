@@ -1739,6 +1739,7 @@ test('what waits on the owner names the Voyage and step it was on when it asked'
   ]) {
     await me.say('work through ' + JSON.stringify(calls), more); await me.asks()
     assert.deepEqual(host.asking(), [{ role: 'first-mate', kind: 'permission', ...where }], JSON.stringify([calls, more]))
+    assert.deepEqual(me.s.seat('first-mate').on, where, 'and its row says the same')
     await answer()
   }
   // One from an earlier turn says nothing of this one.

@@ -25,9 +25,9 @@ beforeEach(() => { asRead.crew = lastRead.view = undefined })
 
 // Every status the app gives a session that isn't in a turn, however it left one: it crashed, was stopped, or
 // the app was closed or restarted under it.
-const RESTING = [['idle'], ['waiting'], ['starting'], ['stopping'], ['stopped'], ['didnt-start', { notice: 'didnt-start' }], ['lost', { notice: 'lost' }], ['interrupted', { notice: 'interrupted', interruptedAt: at }]]
+const RESTING = [['idle'], ['starting'], ['stopping'], ['stopped'], ['didnt-start', { notice: 'didnt-start' }], ['lost', { notice: 'lost' }], ['interrupted', { notice: 'interrupted', interruptedAt: at }]]
 const UNSEEN = [['may-still-run', { notice: 'may-still-run' }], ['nobody'], ['held', { notice: 'held' }], ['given', { notice: 'given' }],
-  ['released', { notice: 'released' }], ['ended', { notice: 'ended' }], ['checking'], ['engine', { notice: 'engine' }], ['working', { notice: 'engine' }], ['working', { unavailable: true }],
+  ['released', { notice: 'released' }], ['ended', { notice: 'ended' }], ['checking'], ['engine', { notice: 'engine' }], ['working', { notice: 'engine' }], ['working', { unavailable: true }], ['waiting', { notice: 'engine' }], ['waiting', { messagingOnly: true }],
   ['working', { messagingOnly: true }], ['stopped', { assignment: { harness: 'Codex', label: 'Another Mac' } }], ['stopped', { assignment: 'unknown' }]]
 
 test('only a session in a turn is at work', () => {
@@ -79,14 +79,60 @@ test('one session holding work in several places moves none it can’t be placed
   const working = crew(role('engineer', 'working'))
   let v = show(working, read([step('a', ENGINEER)], [other('o', ENGINEER)]))
   assert.deepEqual([lamp(v), lamp(v, v.voyages[1])], ['lit', 'lit'])
-  assert.equal(voyageStands(v, v.voyages[1]).word, 'Activity unknown')
+  // What is known is that they're working, which their own row says too.
+  assert.deepEqual(v.voyages.map(r => voyageStands(v, r).word), ['Engineer is working', 'Engineer is working'])
+  assert.match(railVoyage(v.voyages[1]), /<small data-rail-work aria-hidden="true">Engineer is working</)
+  assert.match(railWork(v), />Engineer is working</)
+  assert.match(journalHTML(v), /data-assignment>[^\n]* · Working</)
+  assert.doesNotMatch(journalHTML(v) + homeHTML(v), /Activity unknown/)
+  // Unless the session says which it is on.
+  const on = (at, status = 'working') => show(crew(role('engineer', status, { on: at })), v)
+  on({ voyage: 'o', step: 'x' })
+  assert.deepEqual(v.voyages.map(r => [lamp(v, r), voyageStands(v, r).word]), [['lit', 'Engineer is working'], ['go', 'Working']])
+  on({ voyage: 's', step: 'a' })
+  assert.deepEqual(v.voyages.map(r => lamp(v, r)), ['go', 'lit'])
+  assert.match(journalHTML(v), /data-step="a"(?:(?!<\/article>)[^])*data-lamp="go"/)
+  on({ voyage: 's' })
+  assert.match(journalHTML(v), /data-step="a"(?:(?!<\/article>)[^])*data-lamp="go"/, 'the only step they have there')
+  on({ voyage: 's', step: 'gone' })
+  assert.doesNotMatch(journalHTML(v), /data-step="a"(?:(?!<\/article>)[^])*data-lamp="go"/)
   // Someone else's Engineer, in another program, is not this session.
   v = show(working, read([step('a', ENGINEER)], [other('o', { role: 'engineer', provider: 'codex' })]))
   assert.deepEqual([lamp(v), lamp(v, v.voyages[1])], ['go', 'lit'])
   // Two steps of one Voyage: the Voyage is being worked on, and which step isn't known.
   v = show(working, read([step('a', ENGINEER), step('b', ENGINEER)]))
   assert.equal(lamp(v), 'go')
+  assert.match(railWork(v), />Engineer · 0\/2 verified</)
   assert.doesNotMatch(journalHTML(v), /data-step="[ab]"(?:(?!<\/article>)[^])*data-lamp="go"/)
+})
+
+test('whoever stopped to ask the owner calls from their Voyage and its step', () => {
+  const at = (status, steps, others = [], more = {}) => { const v = show(crew(role('engineer', status, more), role('lookout', 'working')), read(steps, others)); return v }
+  let v = at('waiting', [step('a', ENGINEER)])
+  assert.deepEqual([lamp(v), voyageStands(v, v.voyages[0])].map(x => x.word ?? x), ['wait', 'Waiting on you'])
+  assert.equal(voyageStands(v, v.voyages[0]).calls, true)
+  assert.match(journalHTML(v), /data-step="a"(?:(?!<\/article>)[^])*class="phase" data-tone="attention"><span data-lamp="wait"[^>]*><\/span><span>Waiting on you</)
+  assert.match(homeHTML(v), /data-voyage-state data-asks><span data-lamp="wait"[^>]*><\/span><span>Waiting on you</)
+  assert.match(railWork(v), />Waiting on you · 0\/1 verified</)
+  // Said over whoever else is at work there, and gone once it is answered.
+  assert.equal(lamp(at('waiting', [step('a', ENGINEER), step('b', { role: 'lookout' })])), 'wait')
+  assert.equal(lamp(at('working', [step('a', ENGINEER)])), 'go')
+  // In the list as well.
+  v = at('waiting', [], [other('o', ENGINEER)])
+  assert.match(railVoyage(v.voyages[1]), /data-lamp="wait"[^]*<small data-rail-work aria-hidden="true">Waiting on you<[^]*, Waiting on you<\/span>$/)
+  // With work in two Voyages, which of them stopped isn't known until the session says.
+  v = at('waiting', [step('a', ENGINEER)], [other('o', ENGINEER)])
+  assert.deepEqual(v.voyages.map(r => [lamp(v, r), voyageStands(v, r).word, voyageStands(v, r).calls]), Array(2).fill(['lit', 'Engineer is waiting on you', false]))
+  v = at('waiting', [step('a', ENGINEER)], [other('o', ENGINEER)], { on: { voyage: 'o' } })
+  assert.deepEqual(v.voyages.map(r => lamp(v, r)), ['lit', 'wait'])
+})
+
+test('the number at work is the number of steps whose light moves', () => {
+  const LOOKOUT = { role: 'lookout' }, steps = [step('a', ENGINEER), step('b', LOOKOUT), step('c', { role: 'bosun' })]
+  const said = (...roles) => /data-rail-work>([^<]*) · /.exec(railWork(show(crew(...roles), read(steps))))[1]
+  assert.equal(said(role('engineer', 'working'), role('lookout', 'working'), role('bosun', 'stopped')), '2 active')
+  assert.equal(said(role('engineer', 'stopped'), role('lookout', 'working'), role('bosun', 'stopped')), 'Lookout')
+  assert.equal(said(role('engineer', 'stopped'), role('lookout', 'idle'), role('bosun', 'stopped')), 'Not working')
 })
 
 test('a record that can’t be read now moves nothing, whatever the session does', () => {

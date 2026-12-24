@@ -5,7 +5,7 @@ import type { World } from './life'
 // its way. Each function gives an empty, decorative host, and the words beside it say the same thing.
 // browser/life.ts draws the lantern in it, in the world it belongs to, and moves it.
 
-/** `off` hasn't started or isn't running. `lit` is there, with nothing under way. `held` is put on hold. */
+/** `off` hasn't started or isn't running. `lit` is there with nothing under way, so it casts no glow. `held` is put on hold. */
 export type Lamp = 'off' | 'lit' | 'go' | 'wait' | 'held' | 'block' | 'review' | 'done' | 'think' | 'read' | 'write' | 'run' | 'send' | 'hand' | 'report'
 /** Which of the Motion settings stops it. */
 type Group = 'underway' | 'atwork' | 'sending'
@@ -62,9 +62,9 @@ const SPARK = [0, 1, 2, 3].map(n => `<i data-spark="${n}" data-loop="lamp-fly-${
 /** A lantern's own markup. */
 export function lampArt(state: Lamp, world: World): string {
   if (state === 'send' || state === 'hand' || state === 'report') return `<b data-flight>${SPARK}</b>`
-  const lit = state !== 'off' && state !== 'held' && state !== 'block'
+  const lit = state !== 'off' && state !== 'lit' && state !== 'held' && state !== 'block'
   const sway = state === 'go' || state === 'read' || state === 'write' ? 'lamp-sway' : ''
-  const glow = state === 'wait' ? 'lamp-call' : state === 'run' ? 'lamp-morse' : state === 'think' ? 'lamp-breathe' : lit && state !== 'done' && state !== 'lit' ? 'lamp-glow' : ''
+  const glow = state === 'wait' ? 'lamp-call' : state === 'run' ? 'lamp-morse' : state === 'think' ? 'lamp-breathe' : lit && state !== 'done' ? 'lamp-glow' : ''
   const loop = (name: string) => name && ` data-loop="${name}"`
   return (lit ? `<i data-halo${loop(glow)}></i>` : '') + (state === 'review' ? '<i data-beam data-loop="lamp-beam"></i>' : '')
     + `<b data-lantern${loop(sway)}>${lantern(state, world)}</b>`
