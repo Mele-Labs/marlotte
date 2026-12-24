@@ -252,10 +252,11 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         check(at + `${how}: says so, stops the clock and has a next press`, said.includes(words) && said.includes('no plan yet') && !await page.locator('.journey [data-work-time], .journey [data-work-stop]').count() && await page.locator('.journey [data-work] button').count() === 1 && await wide(), said)
         await say('Go on with the plan.'); await s.mate('working'); await side('page')
       }
+      await page.locator('main').evaluate(x => { x.scrollTop = 0 })
       const waitWide = await work.evaluate(x => x.getBoundingClientRect().width)
       const pg = s.store.write('What we are making', 'A lamp that knows the tide.'); s.did('page_make', { title: 'What we are making' }, { page: pg }); await s.paged()
       s.j.plan(NEW, steps, { page: pg }); s.did('voyage_plan', { voyage: NEW, steps }, { voyage: NEW, revision: 1, steps }); s.add({ kind: 'role', text: 'I assumed it is for one person.' }); await s.mate('idle'); await s.show(); await page.waitForTimeout(500)
-      check(at + 'the plan opens in its own tab', await lit(page) === 'plan' && await page.locator('[data-voyage-views] [data-view=plan]').isVisible(), await lit(page))
+      check(at + 'the plan opens in its own tab', await lit(page) === 'plan' && await page.locator('[data-voyage-views] [data-view=plan]').isVisible(), [await lit(page), await page.locator('main').evaluate(x => x.scrollTop), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120))])
       check(at + 'the plan is there with one Approve in view', await page.locator('.journey [data-approve-yes]').count() === 1 && await page.locator('[data-approve-yes] >> visible=true').count() === 1 && !await work.count(), await page.locator('[data-approve-yes]').count())
       const planWide = () => page.locator('.journey [data-plan]').first().evaluate(x => x.getBoundingClientRect().width)
       check(at + 'with a Page in the Ship and one in the Voyage, the plan is as wide as the wait was', Math.abs(await planWide() - waitWide) <= 1, [waitWide, await planWide()])
@@ -264,8 +265,8 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       if (width === 1440) { await page.setViewportSize({ width: 1900, height: 900 }); await page.waitForTimeout(300); const all = await page.locator('.journey [data-board]').evaluate(x => x.getBoundingClientRect().width); check(at + 'also in a wider window', Math.abs(await planWide() - all) <= 1, [all, await planWide()]); await page.setViewportSize({ width, height: 900 }); await page.waitForTimeout(300) }
       check(at + 'no line says where the conversation is', !/Open beside this Voyage/.test(await page.locator('.journey').first().innerText()))
       await s.mate('working')
-      const names = [await page.locator('.journey [data-meta]').first().textContent(), await page.locator('nav [data-journey-row]').first().textContent()]
-      check(at + 'it is a plan to approve everywhere, while First mate finishes its reply', names.every(x => /Plan to approve/.test(x) && !/Being planned|Not started|Waiting on you/.test(x)), names)
+      const names = [await page.locator('.journey').first().innerText(), await page.locator('nav [data-journey-row]').first().textContent(), await page.locator('#voyage-waiting').innerText()]
+      check(at + 'it is a plan to approve everywhere, while First mate finishes its reply', /Approve this plan/.test(names[0]) && /Plan to approve/.test(names[1]) && names[2].trim() === '1 waiting' && !names.some(x => /Being planned|Not started|Waiting on you/.test(x)), names)
       await s.mate('idle')
       check(at + 'his own words are kept under it', (await own.innerText()).includes('Only for the winter.') && await page.locator('p[data-plan-page] >> visible=true').count() === 1)
 
