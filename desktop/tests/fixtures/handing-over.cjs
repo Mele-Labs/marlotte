@@ -67,7 +67,7 @@ function world({ steps = [ONE], project } = {}) {
     w.h.connect({ names: ['engineer'], member: name => w.crew[name]?.api, project: () => project,
       async assign({ voyage, step, role, key }) { w.assigns++; if (w.answers !== 'ok') return w.answers; if (!w.assigned.includes(key)) { w.assigned.push(key); put(voyage, MATE, 'assignment', { step, holder: { role } }) } return 'ok' } })
   }
-  w.go = async () => { w.h.look(); await settle(); w.h.look(); await settle() }
+  w.go = async () => { w.h.look(); await settle(); w.h.look(); await settle(); listed(w) }
   w.hand = (id = 's1', slug = 'tides') => w.h.steps(slug, w.planOf(slug).body.steps.map(s => ({ ...s })))?.find(s => s.id === id)
   w.state = (id, slug) => { const s = w.hand(id, slug); return [s.status, s.hand?.state] }
   // Time goes by with nothing else happening, which is what this is about: nobody moves unless someone has it.

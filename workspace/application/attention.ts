@@ -1,7 +1,7 @@
 // What needs the owner, as the one list in main has it (desktop/attention.cjs). Home, the sidebar, a Voyage,
 // the corner mark and Settings all read it here, so they can't disagree. A build without that list, such as a
 // reader, has none, and each place then goes by the journal it was given.
-import type { Ask } from '../components/hand'
+import type { Ask } from './ask'
 export type Need = {
   id: string
   // Where it is answered: `decision:voyage:entry`, `handback:voyage:entry`, `quiz:voyage`, `voyage:voyage`, `role:name`.

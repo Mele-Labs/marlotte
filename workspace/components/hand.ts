@@ -1,5 +1,6 @@
 // How a step stands with whoever does it, and where its accepted work is: the words, and the buttons that move it on.
 // Drawn from what the host holds (desktop/handover.cjs); every word is escaped.
+import type { Apart, Ask, Stands } from '../application/ask'
 import { person } from './person'
 import { escape as e } from '../design/ui'
 
@@ -8,18 +9,7 @@ import { escape as e } from '../design/ui'
 // `said` is what stopped them in their own words, `why` what keeps their conversation from running, `behind` says the project had
 // changes their copy lacks, and `waits` that its changes keep accepted work out.
 export type Hand = { role: string; start?: string; state: 'ready' | 'giving' | 'queued' | 'working' | 'back' | 'accepted' | 'coming' | 'under' | 'left' | 'taken' | 'bare' | Stands; after?: string; in?: string; at?: string; stuck?: true; said?: string; why?: string; cut?: true; signedOut?: true; behind?: true; changed?: true; placed?: boolean; branch?: string; skipped?: string; bare?: true } & Apart
-// Why accepted work isn't in the project: `on` is the file or branch it is about, `to` the branch it goes to, `of` what
-// lies under it that wasn't accepted, `bring` what a press to try again is about, `leave` one to leave it out, and `command` what
-// the owner can run to merge it.
-export type Apart = { why?: string; on?: string; to?: string; of?: string[]; bring?: string; leave?: string; command?: string; branch?: string }
-// Why a step stands still until the owner does something.
-// `bare` is one marked done with no result.
-type Stands = 'stopped' | 'not-sent' | 'no-start' | 'unsure' | 'cannot' | 'no-mate' | 'nobody' | 'unheard' | 'still' | 'halted' | 'apart' | 'clash'
-
-// The other kinds are of a step that stands still until the owner does something, `of` is who has it, and `role` whose conversation says so.
-// `press` and `on` are the button that moves it on, where that is one press.
-export type Ask = { role: string; kind: 'question' | 'permission' | 'ready' | Stands; voyage?: string; step?: string; of?: string; title?: string; name?: string; entry?: string; at?: number; failed?: true; bare?: true; press?: 'start' | 'retry' | 'bring'; on?: string; apart?: Apart }
-
+export type { Ask }
 type Step = { title: string; hand?: Hand; lacks?: { of: string[]; told: boolean } }
 const firstLine = (s: string) => s.split('\n', 1)[0].trim()
 // What the row says of whoever does the step, beside its state.
