@@ -164,7 +164,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.deepEqual(await fm.use('quiz_ask', { voyage, questions }), { voyage, asked: [], already_waiting: 3 })
   assert.equal((await fm.use('quiz_answers', { voyage })).done, false)
   // Read as it is, each field starts with what it names.
-  const [who, , when] = (await entries(voyage)).filter(x => x.kind === 'decision' && !x.refs?.length)
+  const [who, , when] = (await entries(voyage)).filter(x => x.kind === 'decision' && x.body.status === 'requested' && !x.refs?.length)
   assert.deepEqual([who.body.question, who.body.recommendation, when.body.options], ['Who should get a reminder?\nIt sets how many are sent.',
     'Everyone with a class\nNobody has to remember to ask.', ['The day before\nMost have time to change plans.', 'An hour before\nHarder to forget.']])
   assert.deepEqual((await fm.use('voyage_read', { voyage })).open_questions.map(q => q.question), questions.map(q => q.question))
