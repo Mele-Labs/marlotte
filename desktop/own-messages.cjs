@@ -130,8 +130,8 @@ function open(file, then = () => {}) {
     owner: uuid => Object.keys(all()).find(id => Object.hasOwn(all()[id].ids, uuid) && !all()[id].went?.includes(uuid)),
     // Asked again as another message, which wasn't taken back.
     asked: id => !!get(id)?.asked || Object.values(all()).some(e => e.repeats === id && !e.removed),
-    // Taken back, and nothing has gone since that would have to be unsaid.
-    undoable: id => { const e = get(id); return !!e?.removed && (!e.left || ['never', 'refused'].includes(how(e.left) ?? 'never')) },
+    // Taken back, nothing has gone since that would have to be unsaid, and the same message doesn't stand as another repeat.
+    undoable: id => { const e = get(id); return !!e?.removed && !(e.repeats && book.asked(e.repeats)) && (!e.left || ['never', 'refused'].includes(how(e.left) ?? 'never')) },
     // First mate had it, and was told to leave it.
     told: id => { const e = get(id); return !!e?.removed && !!e.left && ['taken', 'answered', 'unanswered', 'stopped', 'ended'].includes(how(e.left)) && book.had(id) },
     // Every id that stands so, in the order given.

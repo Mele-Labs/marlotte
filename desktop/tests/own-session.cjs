@@ -1657,6 +1657,33 @@ test('a message that waits can be removed, and put back until a later one goes',
   } finally { fs.rmSync(out, { force: true }) }
 })
 
+test('a message asked again, removed and asked again can’t also be put back', { timeout: 60_000, skip: real && 'the real one needs a login that expires' }, async () => {
+  const out = path.join(home, 'signed-out')
+  try {
+    let me = await session('repeat-twice')
+    const act = (action, id) => me.s.act({ role: 'first-mate', action, id }, {}, true), copies = () => me.order().filter(i => i.kind === 'you' && i.text === 'One stay busy')
+    await me.act('project'); await me.say('One stay busy'); await me.until('it to begin', p => p.state === 'working'); await killed(me); await me.settled()
+    fs.writeFileSync(out, '')
+    const [{ id }] = copies(), ask = async () => { assert.deepEqual(await act('repeat', id), { ok: true }); await me.until('it to wait', p => p.items.some(i => i.unsent)); await me.idle(); return copies().find(i => i.unsent).id }
+    const first = await ask()
+    assert.deepEqual(await act('drop', first), { ok: true }); assert.ok(copies().find(i => i.id === first).undo)
+    // Pressed together, only one of them does it.
+    const both = await Promise.all([act('undo', first), act('repeat', id)])
+    assert.equal(both.filter(x => x.ok).length, 1, JSON.stringify(both)); await me.settled()
+    if (both[0].ok) await act('drop', first)
+    const second = both[1].ok ? (await me.until('it to wait', p => p.items.some(i => i.unsent)), await me.idle(), copies().find(i => i.unsent).id) : await ask()
+    for (let n = 0; n < 2; n++) {
+      assert.equal(copies().find(i => i.id === first).undo, undefined)
+      assert.deepEqual(await act('undo', first), { refused: 'state' })
+      await me.close(); me = await session('repeat-twice'); await me.read()
+    }
+    // With the second removed too, either can be put back, and then not the other.
+    assert.deepEqual(await act('drop', second), { ok: true }); assert.deepEqual(copies().filter(i => i.undo).length, 2)
+    assert.deepEqual([await act('undo', first), await act('undo', second)], [{ ok: true }, { refused: 'state' }])
+    await me.close()
+  } finally { fs.rmSync(out, { force: true }) }
+})
+
 test('one that failed while the next was already waiting still says so when Marlotte opens again', { timeout: 60_000, skip: real && 'the real one needs a login that expires' }, async () => {
   let me = await session('signed-out-first')
   await me.act('project')
@@ -1996,15 +2023,25 @@ async function asked(me, mine, i, act) {
   const goes = mine.filter(x => { const [uuid, how] = Object.entries(messages[x.id]?.ids ?? {}).at(-1) ?? []; return x.id === i.id || how === 'unanswered' && messages[x.id].went?.includes(uuid) && ids.includes(uuid) })
   return (await act('repeat', { id: i.id })).ok && goes
 }
+// The last id it went under, and how that ended.
+const lastOf = e => Object.entries(e?.ids ?? {}).findLast(([, how]) => !['never', 'refused'].includes(how)) ?? []
+const noAnswer = (me, i) => fs.existsSync(bookOf(me)) && lastOf(saved(bookOf(me)).messages[i.id])[1] === 'unanswered'
 // What became of a message that was read and that nothing was done about: it says it had no answer, or it went along
-// with one that does and goes again with that. One asked again is there a second time, which says where it is.
+// with one that does and goes again with that. One asked again is there a second time, and once that copy went, what
+// went along with the first went with it too.
 function unlost(me, i, now) {
-  const { messages } = saved(bookOf(me)), [at, how] = Object.entries(messages[i.id]?.ids ?? {}).at(-1) ?? []
-  return how === 'unanswered' && now.some(x => x !== i && (i.unanswered === 'asked' ? messages[x.id].repeats === i.id : ['no', 'asked'].includes(x.unanswered) && messages[x.id].ids[at]))
+  const { messages } = saved(bookOf(me)), sent = JSON.parse(fs.readFileSync(path.join(me.dir, 'own-drafts-v1/drafts.json'), 'utf8'))
+  const [at] = lastOf(messages[i.id])
+  const copies = id => now.filter(x => messages[x.id]?.repeats === id && x.unanswered !== 'removed'), pressed = id => JSON.stringify(sent).includes(`"repeats":"${id}"`)
+  const went = x => Object.values(messages[x.id].ids).some(how => !['never', 'refused'].includes(how))
+  if (!noAnswer(me, i)) return false
+  if (i.unanswered === 'asked') return pressed(i.id) || copies(i.id).length === 1
+  const x = now.find(x => x !== i && messages[x.id]?.ids[at] && !messages[x.id].went?.includes(at))
+  return x?.unanswered === 'no' || x?.unanswered === 'asked' && (pressed(x.id) || copies(x.id).some(x => !went(x)))
 }
 test('whatever the order, no message is lost and none is given twice', { timeout: 900_000, skip: real && 'counts the stand-in’s work' }, async t => {
   const out = path.join(home, 'signed-out'), log = path.join(home, 'acted'), from = Number(process.env.MESSAGES_FROM ?? 1), seeds = Number(process.env.MESSAGES_SEEDS ?? 10)
-  let held = 0, released = 0, gone = 0
+  let held = 0, released = 0, gone = 0, twice = 0
   for (let seed = from; seed < from + seeds; seed++) {
     let x = seed * 2654435761 % 2 ** 32
     const rnd = n => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return (x >>> 0) % n }, any = list => list[rnd(list.length)]
@@ -2020,6 +2057,10 @@ test('whatever the order, no message is lost and none is given twice', { timeout
       const did = acted(), now = mine(), say = () => `seed ${seed}: ${moves.join(', ')}\n${waits(me).join('\n')}\n${JSON.stringify(me.page().trouble)}\n${fs.readFileSync(log, 'utf8')}`
       assert.deepEqual(now.map(word).toSorted(), said.toSorted(), 'each is there once, ' + say())
       exact(me, say)
+      // Asked again, a message is there more than once. Only one of them may still go, or have gone: the rest were removed
+      // or say they were asked again. And no turn has the same message twice.
+      for (const w of new Set(now.map(word))) assert.ok(now.filter(i => word(i) === w && !['removed', 'asked'].includes(i.unanswered)).length <= 1, `${w} stands twice, ${say()}`)
+      for (const l of lines('acted')) assert.equal(new Set(inside(l)).size, inside(l).length, `one turn had the same message twice, ${say()}`)
       // One held for later and removed was never given, and never is.
       for (const w of dropped) assert.equal(times(did, w), 0, `${w} was removed while it waited, ${say()}`)
       for (const i of now) {
@@ -2031,12 +2072,14 @@ test('whatever the order, no message is lost and none is given twice', { timeout
         // It ends as waiting, not sent, can't tell, removed or with no answer, and says which. Otherwise it was read, so
         // Claude Code did something about it, unless `unlost` knows better.
         else if (!n && !i.stuck && !i.unsure && !i.queued && !i.sending && i.unanswered !== 'no') assert.ok(unlost(me, i, now), `${w} was lost, ${say()}`)
+        // Begun on counts for nothing when its turn had no answer: it goes again, or what it went along with does and takes it.
+        if (!i.unanswered && noAnswer(me, i)) assert.ok(unlost(me, i, now), `${w} was left behind, ${say()}`)
         assert.ok(crashed || !i.unsure, `${w} is known, ${say()}`)
       }
     }
     for (let n = 0; n < 14; n++) {
       // What is held is mostly gone by the next move, so one that does something about it often comes right after.
-      const move = moves.at(-1) === 'hold' && rnd(3) ? any(['now', 'now', 'now', 'unhold', 'unhold', 'unhold', 'stop', 'kill', 'fail', 'reopen']) : any(['send', 'send', 'send', 'busy', 'command', 'fail', 'mend', 'remove', 'remove', 'undo', 'again', 'kill', 'reopen', 'crash', 'settle', 'swap', 'both', 'hold', 'hold', 'hold', 'now', 'stop', 'unhold', 'middle', 'ask'])
+      const move = moves.at(-1) === 'hold' && rnd(3) ? any(['now', 'now', 'now', 'unhold', 'unhold', 'unhold', 'stop', 'kill', 'fail', 'reopen']) : any(['send', 'send', 'send', 'busy', 'command', 'fail', 'mend', 'remove', 'remove', 'undo', 'again', 'kill', 'reopen', 'crash', 'settle', 'swap', 'both', 'hold', 'hold', 'hold', 'now', 'stop', 'unhold', 'middle', 'ask', 'ask', 'twice'])
       moves.push(move)
       const act = (action, more) => me.s.act({ role: 'first-mate', action, ...more }, {}, true)
       if (move === 'crash') { me.dies(1 + rnd(9)); crashed = true }
@@ -2060,6 +2103,20 @@ test('whatever the order, no message is lost and none is given twice', { timeout
       if (move === 'ask') {
         const i = any(mine().filter(i => i.unanswered === 'no')), goes = i && await asked(me, mine(), i, act)
         if (goes) { said.push(word(i)); left.delete(word(i)); for (const w of new Set(goes.map(word))) { before.set(w, times(acted(), w)); spare.set(w, (spare.get(w) ?? 0) + 1) } }
+      }
+      // One asked again can't go: he removes it, asks again, and would put the first back. Another may have gone along with it.
+      if (move === 'twice') {
+        if (!mine().some(i => i.unanswered === 'no') && me.page().state !== 'working') { if (rnd(2)) { fs.writeFileSync(out, ''); await tell(''); await settle() } fs.rmSync(out, { force: true }); await tell(' stay busy'); await me.until('it to begin', p => p.state === 'working').catch(() => {}); await killed(me).catch(() => {}); await me.settled() }
+        fs.writeFileSync(out, '')
+        const ask = async i => { const goes = i && await asked(me, mine(), i, act); if (goes) { said.push(word(i)); left.delete(word(i)); for (const w of new Set(goes.map(word))) { before.set(w, times(acted(), w)); spare.set(w, (spare.get(w) ?? 0) + 1) } await settle() } return goes }
+        const i = any(mine().filter(i => i.unanswered === 'no'))
+        if (await ask(i)) {
+          const copy = mine().findLast(x => x.unsent && word(x) === word(i))
+          if (copy && (await act('drop', { id: copy.id })).ok) {
+            left.set(word(i), times(acted(), word(i)))
+            if (await ask(mine().find(x => x.id === i.id && x.unanswered === 'no'))) { twice++; await act('undo', { id: copy.id }) }
+          }
+        }
       }
       // One taken back is put back while another goes.
       if (move === 'swap') { const [i, other] = mine().filter(i => i.unsent); if (other && (await act('drop', { id: i.id })).ok) { await act('again', { id: other.id }); await act('undo', { id: i.id }) } }
@@ -2109,8 +2166,9 @@ test('whatever the order, no message is lost and none is given twice', { timeout
     gone += dropped.length
     if (said.length > 3) assert.ok(lines('handed').length, `seed ${seed}: nothing ever went, so nothing was tried`)
   }
-  t.diagnostic(`${seeds} orders: ${held} times one was seen held, ${released} sent now, ${gone} removed while held`)
+  t.diagnostic(`${seeds} orders: ${held} times one was seen held, ${released} sent now, ${gone} removed while held, ${twice} asked again twice`)
   if (seeds > 5) assert.ok(held && released && gone, 'the ones held were tried')
+  if (seeds > 20) assert.ok(twice, 'one asked again twice was tried')
   fs.rmSync(log); fs.rmSync(path.join(home, 'handed'))
 })
 

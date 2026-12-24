@@ -282,13 +282,15 @@ function open(cfg, o) {
     const rest = r.thread.slice(r.thread.findIndex(i => i.id === id) + 1), next = rest.findIndex(arrived)
     return rest.slice(0, next < 0 ? rest.length : next).filter(i => i.kind === 'tool' && !['AskUserQuestion', 'TodoWrite'].includes(i.name) && !['denied', 'withdrawn'].includes(i.ask?.state))
   }
+  // Its record has a repeat only once the Engine does. Before that it is among those to be sent.
+  const undoable = (r, id) => { const of = r.book.get(id)?.repeats; return r.book.undoable(id) && !(of && sent(r).some(p => !p.kept && p.repeats === of)) }
   function stands(r, { id }) {
     const { book } = r, how = book.last(id)
     switch (book.where(id)) {
       case 'waits': return { unsent: true, ...(how[1] === 'refused' ? { refused: true } : {}) }
       case 'given': return { queued: true }
       case 'unsure': return { unsure: true }
-      case 'removed': return { unanswered: 'removed', ...(book.undoable(id) ? { undo: true, ...(Object.values(book.get(id).ids).includes('unsure') ? { doubt: true } : {}) } : book.told(id) ? { told: true } : {}) }
+      case 'removed': return { unanswered: 'removed', ...(undoable(r, id) ? { undo: true, ...(Object.values(book.get(id).ids).includes('unsure') ? { doubt: true } : {}) } : book.told(id) ? { told: true } : {}) }
       // One that went along with another is asked again with that.
       case 'unanswered': if (book.own(id).includes(how[0])) return { unanswered: book.asked(id) || sent(r).some(p => p.repeats === id) ? 'asked' : 'no' }
     }
@@ -1092,6 +1094,7 @@ function open(cfg, o) {
       response = { behavior: 'allow', updatedInput, ...(behavior === 'always' && asked.updates ? { updatedPermissions: asked.updates } : {}) }
     }
     // The owner's words are on disk before Claude Code has them: if everything stops now, they are asked again with the message.
+    // When they can't be written, as on a full disk, they go all the same and the conversation says it isn't saved.
     const t = r.ran.find(t => t.use === i.use), words = behavior === 'deny' && message?.trim()
     if (t && (words || i.answers)) {
       asked.answered = true
@@ -1244,10 +1247,15 @@ function open(cfg, o) {
     return { ok: true }
   })
   const undo = (r, { id }) => inTurn(r, async () => {
-    if (!r.thread.some(i => i.id === id) || !r.book.undoable(id)) return { refused: 'state' }
-    if (!await r.book.undo(id)) return { refused: 'unkept' }
-    over(r, {})
-    return { ok: true }
+    const of = r.book.get(id)?.repeats
+    if (!r.thread.some(i => i.id === id) || !undoable(r, id) || of && r.repeating.has(of)) return { refused: 'state' }
+    // Until it is on disk, the same message can't be asked again beside it.
+    if (of) r.repeating.add(of)
+    try {
+      if (!await r.book.undo(id)) return { refused: 'unkept' }
+      over(r, {})
+      return { ok: true }
+    } finally { r.repeating.delete(of) }
   })
   async function deliver(r, press, win) {
     r.going.add(press.id)
