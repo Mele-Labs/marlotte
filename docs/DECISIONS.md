@@ -484,4 +484,9 @@ Measured that day: the button and app tests of one landing take about 24 minutes
 
 **A Voyage that is really a Mission.** Owner, 24 December: "How does a really long voyage turn into a mission? Like when we're planning and first mate is like oh this is more of a mission with 3 voyages." So First mate should see this while planning and propose it. How the split is shown and agreed is to be drawn. Nothing is split without the owner's word.
 
+**First mate's design choices, 24 Dec 2026** (within delegated authority; the owner may change them)
+
+- **What First mate doesn't understand changes nothing.** Where the owner writes in their own words and Marlotte turns it into something (a plan's step, a routine, a filter, a setting), words it couldn't read never become one. It says so once, keeps the words in the field, and offers examples or a question. What it left out is named with a true reason, and a proposed change shows what the owner wrote beside what it became. Found by reviewers in the prototypes: "Never mind" became a new step in a plan, and "mine" a filter with no results.
+- **A long Voyage opens on the active work.** Overview starts with who is working, on what and what comes next. The Plan tab opens at today, with finished work folded into one line and later work below. This answers the owner's note that active work should be more prominent, with the full plan there when wanted.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
