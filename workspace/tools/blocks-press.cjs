@@ -309,10 +309,10 @@ const parts = {
     await s.page.keyboard.press('Delete'); await s.rest(); await s.page.keyboard.press('Meta+z'); await s.rest(); check('and so does Command-Z', await on('decided')); await s.close()
   },
   async 'Needs you is never cut short'({ visit, check }) {
-    const kept = [{ voyage: 'harbor', number: 1, layout: lay([{ ...B('n', 'needs-you', 0, 0, 12), height: 80 }, B('p', 'plan', 0, 1, 12)]) }], e = keeping(structuredClone(kept)), s = await visit({ height: 1100, engine: e }), n = s.block('needs-you')
+    const kept = [{ voyage: 'harbor', number: 1, layout: lay([{ ...B('n', 'needs-you', 0, 0, 12), height: 160 }, B('p', 'plan', 0, 1, 12)]) }], e = keeping(structuredClone(kept)), s = await visit({ height: 1100, engine: e }), n = s.block('needs-you')
     check('a height kept for it is not drawn', await n.locator('[data-board-body]').evaluate(el => !el.style.height && !el.style.maxHeight && el.scrollHeight <= el.clientHeight + 1)); check('and it has no lower edge', !await n.locator('[data-board-edge]').count())
     check('what is kept stays as it was', !e.sets.length && JSON.stringify(e.saved) === JSON.stringify(kept), e.saved)
-    await s.grip('plan').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.page.waitForTimeout(400); check('and sizing another leaves its height in the record', e.saved[0].layout.blocks.find(b => b.kind === 'needs-you').height === 80, e.saved[0].layout.blocks); await s.close()
+    await s.grip('plan').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.page.waitForTimeout(400); check('and sizing another leaves its height in the record', e.saved[0].layout.blocks.find(b => b.kind === 'needs-you').height === 160, e.saved[0].layout.blocks); await s.close()
   },
   async 'close to the bar'({ visit, check }) {
     for (const off of [-6, 5]) {
@@ -431,7 +431,7 @@ const parts = {
     await s.toast().locator('button', { hasText: 'Use theirs' }).click(); await s.rest(); check('theirs can be taken', await s.order() === 'plan,needs-you', await s.order())
     check('and the keyboard isn’t left nowhere', await s.page.evaluate(() => document.activeElement !== document.body)); await s.page.keyboard.press('Meta+z'); await s.rest()
     check('and undone', !(await s.order()).includes('plan'), await s.order())
-    s.engine.off = true; await s.grip('needs-you').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.page.waitForTimeout(300)
+    s.engine.off = true; await s.grip('decided').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.page.waitForTimeout(300)
     check('an Engine that isn’t answering is said', (await s.toast().innerText()).includes('isn’t saved'))
     s.engine.off = false; await s.toast().locator('button', { hasText: 'Try again' }).click(); await s.page.waitForTimeout(300)
     check('and trying again saves it', !await s.toast().count() && s.engine.saved[0].layout.blocks.some(b => b.height), s.engine.saved)
@@ -446,7 +446,7 @@ const parts = {
     await s.add('Use Marlotte’s arrangement'); await s.rest(); check('and Marlotte’s own is still there to use', (await s.order()).includes('plan') && s.engine.saved.find(x => x.voyage === 'tides').layout, await s.order())
     await go('Harbor charts'); check('one he arranged keeps its own', await s.order() === his, await s.order())
     ship().number = 9; ship().layout = lay([B('q', 'needs-you', 0, 0, 12), B('r', 'decided', 0, 1, 12)])
-    await s.grip('needs-you').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.rest(); await s.add('Make this the Ship’s default'); await s.page.waitForTimeout(300)
+    await s.grip('decided').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.rest(); await s.add('Make this the Ship’s default'); await s.page.waitForTimeout(300)
     check('a default changed elsewhere is never written over silently', (await s.toast().innerText()).includes('somewhere else') && ship().number === 9, [await s.toast().innerText(), ship()])
     await s.toast().locator('button', { hasText: 'Use mine' }).click(); await s.page.waitForTimeout(300); check('his goes over it when he says so', ship().number === 10 && !ship().layout.blocks.some(b => b.id === 'r'), ship())
     await s.toast().locator('button', { hasText: 'Undo' }).click(); await s.page.waitForTimeout(300); check('and Undo is there', ship().number === 11, ship())
@@ -466,7 +466,7 @@ const parts = {
       await s.add('Make this the Ship’s default'); await go(s, 'Tide alerts'); const before = await s.order(); e.wait = ''; e.held.shift()(); await s.page.waitForTimeout(500)
       check('a Ship’s default that is saved after he moved on saves nothing for the next Voyage', before === usual && !e.saved.some(x => x.voyage === 'tides') && e.sets.every(x => x.voyage !== 'tides'), [before, e.sets.map(x => x.voyage), e.saved.map(x => x.voyage)])
       check('which shows the new default', await s.order() === his, await s.order())
-      e.wait = 'set'; await s.grip('needs-you').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await go(s, 'Harbor charts'); e.wait = ''; e.held.shift()(); await s.page.waitForTimeout(300)
+      e.wait = 'set'; await s.grip('decided').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await go(s, 'Harbor charts'); e.wait = ''; e.held.shift()(); await s.page.waitForTimeout(300)
       check('a change saved after he moved on is its own Voyage’s', e.sets.at(-1).voyage === 'tides' && await s.order() === his, e.sets.at(-1)); await s.close()
     }
     {
@@ -512,7 +512,7 @@ const parts = {
     }
     {
       const e = keeping([{ voyage: 'harbor', number: 1, layout: lay(Array.from({ length: 32 }, (_, i) => B('z' + i, 'decided', i * 10, 0, 12))) }]), s = await visit({ engine: e })
-      check('32 blocks without Needs you show it as well', await s.page.locator('[data-journal] [data-board-block]').count() === 33); await s.grip('needs-you').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.rest()
+      check('32 blocks without Needs you show it as well', await s.page.locator('[data-journal] [data-board-block]').count() === 33); await s.grip('decided').first().focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.rest()
       check('which is more than the Engine keeps, and is said', !e.sets.length && (await s.toast().innerText()).includes('Remove a block first'), [e.sets.length, await s.toast().allInnerTexts()])
       await s.grip('decided').first().focus(); await s.page.keyboard.press('Delete'); await s.page.waitForTimeout(400); check('and removing one makes it fit', e.saved[0].layout.blocks.length === 32 && e.saved[0].layout.blocks.some(b => b.kind === 'needs-you'), e.saved[0].layout.blocks.length); await s.close()
     }
