@@ -4,6 +4,7 @@
 const fs = require('node:fs')
 const { join, isAbsolute } = require('node:path')
 const { randomUUID } = require('node:crypto')
+const { kept } = require('../keep.cjs')
 const records = require('../../private-files.cjs')
 
 // The owner's rule is their Claude subscription and nothing billed apart from it. Claude Code would take
@@ -35,7 +36,7 @@ function find(env, home) {
 
 // `dir` is Marlotte's own folder for its sessions. The settings are written there, for this start alone.
 // `copy` is the name of a copy of the project to work in, which Claude Code makes.
-function launch({ env, home, dir, keep = [], session, copy, instructions, tools, mode, model }) {
+function launch({ env, home, dir, keep, session, copy, instructions, tools, mode, model }) {
   const ignored = [...PAID, ...HANDED].filter(name => env[name])
   // With its login expired, Claude Code would go on by itself with a Claude Console sign-in and say
   // nothing of it. That is kept in the folder this names, and there is none here.
@@ -43,7 +44,7 @@ function launch({ env, home, dir, keep = [], session, copy, instructions, tools,
   for (const name of ignored) delete plan[name]
   const given = join(dir, 'own-settings'), settings = join(given, randomUUID() + '.json')
   fs.mkdirSync(given, { recursive: true, mode: 0o700 })
-  records.writeJson(settings, { apiKeyHelper: '', env: { ...Object.fromEntries(PAID.map(name => [name, ''])), ...way(env, home), ...noConsole }, permissions: { deny: ['Read', 'Edit'].flatMap(tool => [...keep, given].map(dir => `${tool}(/${dir}/**)`)) } })
+  records.writeJson(settings, { apiKeyHelper: '', env: { ...Object.fromEntries(PAID.map(name => [name, ''])), ...way(env, home), ...noConsole }, permissions: { deny: ['Read', 'Edit'].flatMap(tool => [...kept(keep), given].map(dir => `${tool}(/${dir}/**)`)) } })
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages',
     '--permission-prompt-tool', 'stdio', '--append-system-prompt', instructions,
     '--settings', settings,

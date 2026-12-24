@@ -195,7 +195,7 @@ for (const [agent, side] of Object.entries(SIDES)) {
 
   all('what would bill apart is left out of its environment, and named', () => {
     const env = { PATH: '/bin', KEPT: 'yes', ...Object.fromEntries(side.paid.map(name => [name, 'sk-test'])) }, where = at()
-    const how = agents[agent].launch({ env, home: where.dir, dir: path.join(where.dir, 'marlotte'), instructions: '' })
+    const how = agents[agent].launch({ env, home: where.dir, dir: path.join(where.dir, 'marlotte'), instructions: '', keep: [path.join(where.dir, 'engine')] })
     assert.deepEqual(how.ignored.toSorted(), side.paid.toSorted())
     assert.ok(side.paid.every(name => !(name in how.env)) && how.env.KEPT === 'yes')
     assert.ok(!how.args.join().includes('sk-test'))

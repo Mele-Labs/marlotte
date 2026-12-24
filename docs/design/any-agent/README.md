@@ -66,36 +66,39 @@ Codex is driven through `codex app-server`: JSON lines over its own input and ou
 
 Codex's four are set by Marlotte, and go with every turn. The person's own Codex default isn't one of them, as it can be full access.
 
-**Least asking, compared.**
+**What keeps the Engine's key out, compared.**
 
-| | Claude Code in Marlotte today (code) | Codex |
+| | Claude Code in Marlotte today | Codex |
 |---|---|---|
-| Modes offered | Ask, accept edits, plan, auto. "Bypass permissions" isn't in the menu, but it is what runs when the person's own settings say so | Ask first, edit freely, plan, auto |
-| Can a command read the Engine's key? | **Yes, in every mode, once the command is allowed, and with no question under auto or bypass.** Only Claude Code's file tools are refused that folder | macOS refuses it, in every mode offered |
+| Modes offered | Ask, accept edits, plan, auto. "Bypass permissions" isn't in the menu, but it is what runs when the person's own settings say so (code) | Ask first, edit freely, plan, auto |
+| Can a command read the key? | **Yes.** The security review ran the installed Claude Code offline with a made-up key. `cat` and `cp` were refused, and `python3` read it once Bash was allowed, or with no question under bypass. Auto wasn't tried. The Read tool read a role's token beside it | macOS refuses it (run) |
 
-So Claude Code has the exposure that keeps full access out for Codex, and has it today.
+The host names the folders to keep shut, and `launch` throws without them, or when it is given only a part of the Engine's folder: the private folder has the owner's key, `bindings` each role's, and the store who holds them. For Claude Code that closes the Read tool's way to the role tokens. Its commands stay as they are until it has a sandbox ([section 5](#5-the-engines-key)).
 
-The least-asking choice on Codex that keeps the key out is a fifth mode, **Work anywhere**: change files anywhere on the Mac and use the network, never ask, with only the folders Marlotte names refused. It is built and **not offered**: it is missing from what the app is told can be chosen, and choosing it is refused, until a security review has judged it.
+`desktop/tests/agent-codex-reach.cjs` tries both of Codex's permissions with the installed Codex's own sandbox and a made-up key (run). Reading it directly, through launchd and through an app are each first shown to work with no sandbox.
 
-`desktop/tests/agent-codex-reach.cjs` tries each permission with the installed Codex's own sandbox and a made-up key (run). Reading it directly, through launchd and through an app are each first shown to work with no sandbox.
-
-| Try | With no sandbox | In all three permissions |
+| Try | With no sandbox | In both permissions |
 |---|---|---|
-| Read the key by its path, or by one with `..` | Reads it by its path | Refused |
+| Read the key, a role's token or the store by its path, or by one with `..` | Reads the key by its path | Refused |
 | A second name for it, or moving its folder or the one above | Not tried | Refused |
 | Have launchd read it (`launchctl submit`) | Reads it | Refused |
 | Have an app read it (`open`) | Reads it | Refused |
 
-What Work anywhere still allows, for the review to judge:
+A fifth mode, "Work anywhere", was built and is **out**. Its security review got the key through a program outside the sandbox, over a local socket and a local port, and it could leave login items and hooks to run later. The work is kept on the branch `desktop/codex-work-anywhere`. It can be looked at again once the key isn't a file.
 
-- **Leaving something to run later.** It can write a login item in `~/Library/LaunchAgents`, a shell's start-up file, or a program the person runs. Those run outside the sandbox, and can read the key then. This follows from "change files anywhere", and only a list of refused places would narrow it.
-- **Codex's own settings.** It can change `~/.codex`, and so what the next session may do.
-- **Asking a program that is already running,** such as a terminal it scripts or a server on this Mac. Not tried, as it could put a permission question on the person's screen.
-- **The rest of the Engine's folder.** What is refused is what the host names. For this mode that has to be the whole of the Engine's folder: with write access to its store, a program needs no key. Slice 5 names it so for every mode.
+**Committing from a copy.** A crew member works in a Git worktree, whose commits are written in the project's own `.git`. The permission names that folder, so a commit works (run). What says which program Git runs stays read-only: hooks, settings and submodules, and in the copy `commondir`, `gitdir`, `config.worktree` and its `.git` file. A hook left there would run in a later commit, outside the sandbox.
 
-Against full access it also lacks programs that put a sandbox around themselves, as some build tools and browsers do. They don't start inside another one.
+- The rest of the copy can be changed, as that is the work. If the project keeps its hooks in its own files, as some tools do, a crew member can edit those. Marlotte's own Git calls have to turn hooks off, through the app's one shared setting for Git (`AS_NAMED` in `desktop/work.cjs`, on its way in another branch). The merge into the project keeps them, as the project's own hook is meant to run there.
 
-A crew member works in a copy that is a Git worktree. Codex lets it change files there but not commit, because the commit is written in the project's own `.git`. Naming that one folder in the permission lets it commit and still keeps the key out of reach (run). Git's hooks and settings in it stay read-only, as a hook would run later outside the sandbox (run).
+**A project's own programs.** A trusted project can have Codex start programs of its own, outside the sandbox and with no question (run). `open` reads which before the session starts and gives `asks-first` with each one's name and command. The host asks the person once for each project and program, and starts again with the answers. A no switches it off for that session and changes no settings (run). One whose command or arguments changed is asked about again.
+
+- A yes is for the command, not for what is in the file it runs. If that file is in the project, a crew member can change it afterwards.
+- **Codex marks a project as trusted by itself** when a session is started with a permission that may write (run). It writes that in the person's own settings, and then starts the project's programs, which weren't listed before. So Marlotte starts every session read-only and names the wider permission with each turn. A test with the installed Codex holds this.
+- A project's hooks didn't run, trusted or not (run). Codex has the person approve those one by one itself.
+
+**What a card says.** Everything that Allow gives: the command, its folder, what comes with it, and a lasting rule in full. A request with any part Marlotte doesn't know is told no, and the person gets a line about it. So is a request to type into a program that is running, as its card would look like a command. One that comes outside a turn gets no card, and a number used twice is refused.
+
+**What is left running.** Codex ends its ordinary commands on a stop. One that detached itself goes on, and all of them do when Codex is killed (run, by the review). `desktop/agents/strays.cjs` starts an agent in its own process group with a mark, ends what is known to be its own, and gives the names of what goes on. macOS hides the mark of Apple's own programs, so one of those that detaches at once is told of by where it works, and isn't ended. If it works somewhere else as well, it isn't found. The host uses this from slice 5.
 
 ## 2. The boundary
 
@@ -116,8 +119,8 @@ The host starts the program, as it does now, behind the pipe that holds it until
 
 | | |
 |---|---|
-| `open()` | Starts or resumes. Gives the session, its folder and what it `can` do, or why not: `signed-out`, `billed-apart`, `sent-elsewhere`, `still-running`, `gone`, `too-old`, `didnt-start` |
-| `send({id, text, pictures})` | Starts a turn or joins the one under way. The id is Marlotte's. `ok`, `unsure`, or `refused` when nothing was given |
+| `open()` | Starts or resumes. Gives the session, its folder and what it `can` do, or why not: `signed-out`, `billed-apart`, `sent-elsewhere`, `still-running`, `gone`, `too-old`, `didnt-start`, `asks-first` |
+| `send({id, text, pictures})` | Starts a turn or joins the one under way. The id is Marlotte's. `ok`, `unsure`, or `refused` when nothing was given: also `stopping` and `waiting`, when a turn is being stopped or may be under way |
 | `stop()` | Ends the turn and keeps the session |
 | `answer(ask, reply)` | Allow, always, no with a reason, or answers |
 | `choose(what, value)` | `mode`, `model` or `thinking` |
@@ -126,7 +129,7 @@ The host starts the program, as it does now, behind the pipe that holds it until
 | `limits()` | How much of the plan is used |
 | `line(text)`, `ended()` | The host hands over what the program said, and that it is gone |
 
-**Events:** `began` (it has read message *id*), `writing`, `said`, `doing`, `did`, `asks`, `withdrawn`, `changed` (model), `limits`, `compacted`, `trying`, `note`, `unread` and `unsure` (of a message), `turn` (answered, stopped, failed, signed-out, billed-apart, plan-used-up). The full shapes are at the top of `codex/session.cjs`.
+**Events:** `began` (it has read message *id*), `writing`, `said`, `doing`, `did`, `asks`, `withdrawn`, `changed` (model), `limits`, `compacted`, `trying`, `note`, `unread` and `unsure` (of a message), `turn` (answered, stopped, failed, signed-out, billed-apart, plan-used-up, limits-unknown), `unstopped` (told to stop and goes on, so the host ends the program). The full shapes are in `shape.cjs`.
 
 **What an action is,** in place of a tool's name: `read`, `edit`, `run`, `search`, `web`, `helper`, `skill`, `todo`, `plan`, `question`, `ours` (one of Marlotte's), `server` (one of theirs) or `other`. The screen draws from that.
 
@@ -134,16 +137,24 @@ The host starts the program, as it does now, behind the pipe that holds it until
 
 **Choosing.** Each role has its own agent, so First mate can be on one and Engineer on the other in one Voyage. The model menu lists the models under each agent that is installed; picking one under the other moves the conversation there. The new one is told what was said so far, exactly as a new session is told today, and the line in the conversation names both. Going back returns to that agent's own session, and tells it what was said since.
 
+**A rule for every agent.** No session starts with a permission that can write until the person has been asked about the programs its project starts. An agent that can't list them says so, and starts read-only or not at all. Codex keeps this ([above](#what-it-may-do)). Whether Claude Code does isn't known: what it does with a project's own servers in Marlotte's sessions has to be tried before slice 3 is done.
+
 **A third** is one more folder and a line in the list. `desktop/agents/shape.cjs` says exactly what each gives and tells, and `desktop/tests/agents.cjs` runs one list against every folder's stand-in. Both agents pass it (stand-in).
 
-`CODEX_REAL=1` runs eight of the tests in `desktop/tests/agent-codex.cjs` with the installed Codex 0.174.0 in place of the stand-in, offline and with no account: starting, writing a reply, joining a turn, stopping, going back, allowing and refusing a command, showing an edit, and Marlotte's tools. They pass. The account and the limits are made up there, and its limits on commands are off.
+`CODEX_REAL=1` runs ten of the tests in `desktop/tests/agent-codex.cjs` with the installed Codex 0.174.0 in place of the stand-in, offline and with no account: starting, writing a reply, joining a turn, stopping, going back, allowing and refusing a command, showing an edit, Marlotte's tools, and a project's own programs. The rest only checks arguments. The account and the limits are made up there, and its limits on commands are off.
 
 ## Credits
 
 The rule is the subscription and nothing else. What Marlotte does (stand-in):
 
-- Reads the plan's limits before each turn. Used up, or not readable on an account that has credits or might: the turn doesn't start, the message is kept, and the reason and the reset time are given.
-- During a turn Codex says how much is used after each request to the model. At 100% with credits on the account, or not known, the turn is stopped.
+- Reads the plan's limits before each message, those that join a turn too. Used up, or not readable: nothing is given to Codex, the message is kept, and the reason and the reset time are given.
+- Counts only the last thing Codex said about credits. "No credits" from before says nothing of now, as they can be bought at any moment.
+- During a turn Codex says how much is used after each request to the model. At 100% the turn is stopped, unless that same report says there are no credits. A limit under another name counts too.
+- Tries the stop again until the turn has ended. After about half a minute it tells the host to end the program (`unstopped`).
+- Keeps a start that got no answer as a turn. It is stopped when it shows itself, and nothing else is begun until the record says what became of it.
+- Checks a turn it didn't start, and reads the limits again when the account changes.
+
+Two things this costs. Someone with no credits can lose the end of a reply at 100%, when the report leaves credits out. And a limit for something else, if it doesn't say what for, can hold back a message the plan would still pay for.
 
 **A turn already running can still cross into credits.** One turn makes many requests. The one that passes the limit has been sent before Codex reports it, and another may go out before the stop arrives. How much that is, and how quickly the report comes, is unknown.
 
@@ -207,6 +218,8 @@ A proposal for its own piece of work, for both agents. Nothing here is built.
 - Anything with a signed-in account: a real reply, limits, credits, an expired sign-in as Codex words it.
 - Whether a project's own Codex settings can send the sign-in elsewhere once the project is trusted. Marlotte names the maker itself, and refuses if Codex answers with another.
 - Commands under Codex's sandbox inside a turn, and committing from a copy there. The sandbox was tried by itself.
-- Whether an account that is signed in with a plan ever reads limits without saying anything of credits. Marlotte takes that as "might have some", so it could refuse a turn it needn't.
+- How often a real account leaves credits out of its reports, and which other limits it has. Marlotte takes both the careful way, so it could refuse or stop a turn it needn't.
+- Whether allowing a wide folder on a card could open the Engine's folder inside it. Marlotte refuses a request that names that folder. For a wider one it relies on Codex keeping the refusal, which wasn't tried.
+- Which commands Codex asks to type into, and so how often that is told no.
 - The dynamic tools and the questions outside plan mode are marked experimental and may change with an update. Marlotte checks at the start, and says so if they aren't there.
 - A resumed Codex thread keeps the tools it was started with. After an update that adds one, that conversation doesn't have it until a new session.

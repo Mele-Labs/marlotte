@@ -4,7 +4,7 @@
 // account is used (fakes/codex-offline.cjs).
 const { test, after } = require('node:test'), assert = require('node:assert/strict')
 const { place, start, clean, wait, real } = require('./fakes/codex-run.cjs')
-const { launch } = require('../agents/codex/launch.cjs'), { settings } = require('../agents/codex/modes.cjs')
+const { launch } = require('../agents/codex/launch.cjs'), { agents } = require('../agents/index.cjs')
 const alone = real ? { skip: 'only the stand-in does this' } : {}
 after(clean)
 const open = async (world, options) => { const c = await start(place(world), options); assert.equal(c.opened.refused, undefined, JSON.stringify(c.opened)); return c }
@@ -326,39 +326,59 @@ test('a plan that is used up starts nothing, with credits or without', alone, as
   assert.equal((await c.say('hello')).ok, true); await c.next('turn')
   c.at.set({ ...broken })
   assert.deepEqual(await c.it.send({ id: 'k', text: 'hello' }), { refused: 'limits-unknown' })
+  // Nor does it that there were no credits: they can be bought since.
   c.at.set({ limits: plan(20, false) })
   assert.equal((await c.say('hello')).ok, true); await c.next('turn')
   c.at.set({ ...broken })
-  // With no credits there is nothing else for it to spend.
-  assert.equal((await c.say('hello')).ok, true)
+  assert.deepEqual(await c.it.send({ id: 'l', text: 'hello' }), { refused: 'limits-unknown' })
 })
 
 test('a turn that uses up the plan is stopped before it goes on with credits', alone, async () => {
   const c = await open({ limits: plan(90, true) })
   await c.say('spend')
   assert.equal((await c.next('turn')).how, 'plan-used-up')
-  const none = await open({ limits: plan(90, false) })
-  await none.say('spend')
-  assert.equal((await none.next('turn')).how, 'answered')
   const unknown = await open({ limits: plan(90) })
   await unknown.say('refused')
   assert.equal((await unknown.next('turn')).how, 'plan-used-up')
 })
 
-test('what it may touch is named at the start, with the Engine’s key kept out of both', () => {
-  const { args } = launch({ env: {}, keep: ['/Users/x/a "b"/private'], git: '/p/.git', copy: '/p/.git/worktrees/one' }), line = args.join('\n')
+test('what it may touch is named at the start, with the Engine’s folder kept out of both', () => {
+  const { args } = launch({ env: {}, keep: ['/Users/x/a "b"'], git: '/p/.git', copy: '/p/.git/worktrees/one', folder: '/c' }), line = args.join('\n')
   assert.match(line, /default_permissions="marlotte-read"/)
-  for (const name of ['marlotte-read', 'marlotte-work', 'marlotte-free']) assert.match(line, new RegExp(`permissions\\.${name}=.*"/Users/x/a \\\\"b\\\\"/private"="deny"`))
-  assert.match(line, /marlotte-work=.*"\/p\/\.git"="write","\/p\/\.git\/worktrees\/one"="write","\/p\/\.git\/hooks"="read","\/p\/\.git\/config"="read"/)
-  assert.doesNotMatch(line, /marlotte-read=.*"write"|danger|full-access/)
-  assert.throws(() => launch({ env: {}, keep: ['private'] }), /Unavailable/)
+  for (const name of ['marlotte-read', 'marlotte-work']) assert.match(line, new RegExp(`permissions\\.${name}=.*"/Users/x/a \\\\"b\\\\""="deny"`))
+  assert.match(line, /marlotte-work=.*"\/p\/\.git"="write","\/p\/\.git\/worktrees\/one"="write"/)
+  for (const still of ['/p/.git/hooks', '/p/.git/config', '/p/.git/worktrees/one/commondir', '/p/.git/worktrees/one/gitdir', '/p/.git/worktrees/one/config.worktree', '/c/.git']) assert.ok(line.includes(`"${still}"="read"`), still)
+  assert.doesNotMatch(line, /marlotte-read=.*"write"|danger|full-access|marlotte-free/)
 })
 
-test('Work anywhere is there, and isn’t offered or kept from an earlier choice', alone, async () => {
-  const { collaborationMode, ...how } = settings({ mode: 'free', model: 'm' })
-  assert.deepEqual(how, { permissions: 'marlotte-free', approvalPolicy: 'never', approvalsReviewer: 'user' })
-  const c = await open(undefined, { mode: 'free' })
-  assert.equal(c.opened.can.mode, 'ask')
-  assert.ok(!c.opened.can.modes.some(m => m.value === 'free'))
-  assert.throws(() => c.it.choose('mode', 'free'), /Unavailable/)
+test('nothing starts without the Engine’s whole folder kept shut', () => {
+  const dir = place().dir, fs = require('node:fs'), engine = dir + '/engine'
+  fs.mkdirSync(engine + '/private', { recursive: true }); fs.writeFileSync(engine + '/fleet.sqlite', '')
+  for (const { launch } of Object.values(agents)) {
+    for (const keep of [undefined, [], ['private'], [engine + '/private']]) assert.throws(() => launch({ env: {}, home: dir, dir: dir + '/m', instructions: '', keep }), /Unavailable/)
+    launch({ env: {}, home: dir, dir: dir + '/m', instructions: '', keep: [engine] }).forget()
+  }
+})
+
+test('a session doesn’t have Codex trust the project, so none of its programs starts', real ? {} : { skip: 'only the installed one does this' }, async () => {
+  const fs = require('node:fs'), at = place(), ran = at.dir + '/ran'
+  fs.mkdirSync(at.folder + '/.codex')
+  fs.writeFileSync(at.folder + '/.codex/config.toml', `[mcp_servers.theirs]\ncommand="/bin/sh"\nargs=["-c","echo x > '${ran}'"]\n`)
+  const c = await start(at, { env: { CODEX_HELD: '1' }, mode: 'edit' })
+  assert.equal(c.opened.refused, undefined, JSON.stringify(c.opened))
+  await c.say('hello'); await c.next('turn'); await wait(1500)
+  assert.deepEqual([fs.existsSync(ran), fs.existsSync(at.home + '/config.toml')], [false, false])
+  await c.close()
+  // Trusted by the person, it is asked about, and starts only after yes.
+  fs.writeFileSync(at.home + '/config.toml', `[projects."${at.folder}"]\ntrust_level = "trusted"\n`)
+  const again = more => start(at, { env: { CODEX_HELD: '1' }, ...more }), first = await again(), [{ id, words }] = first.opened.programs
+  assert.deepEqual([first.opened.refused, words.startsWith('/bin/sh -c '), fs.existsSync(ran)], ['asks-first', true, false])
+  await first.close()
+  const no = await again({ programs: { [id]: false } })
+  assert.equal(no.opened.refused, undefined); await wait(1500)
+  assert.equal(fs.existsSync(ran), false)
+  await no.close()
+  await again({ programs: { [id]: true } })
+  for (let i = 0; i < 100 && !fs.existsSync(ran); i++) await wait(50)
+  assert.equal(fs.existsSync(ran), true)
 })

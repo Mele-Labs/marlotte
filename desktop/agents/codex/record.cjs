@@ -35,4 +35,10 @@ async function fates(call, threadId, ids) {
   return Object.fromEntries(ids.map(id => { const t = found.find(t => mine(t).includes(id)); return [id, t ? HOW[t.status] : whole ? 'never' : 'unsure'] }))
 }
 
-module.exports = { record, fates }
+// The turn that has this message. Null when none has, and undefined when not all of it was read.
+async function turnOf(call, threadId, id) {
+  const { all, whole } = await turns(call, threadId, all => all.some(t => mine(t).includes(id)))
+  return all.find(t => mine(t).includes(id)) ?? (whole ? null : undefined)
+}
+
+module.exports = { record, fates, turnOf }

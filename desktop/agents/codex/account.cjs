@@ -3,9 +3,10 @@
 // apart, so a turn starts only when the plan itself still pays for it.
 //
 // Codex spends credits that were bought by itself once the plan's limit is reached, and has no setting against it. So a
-// plan that is used up starts nothing, and neither does one whose limits can't be read, unless there are no credits.
+// plan that is used up starts nothing, and neither does one whose limits can't be read. Credits can be bought at any
+// moment, so only the last thing Codex said counts, and when that left them out they are unknown.
 // A turn asks its model many times, and the limit can be reached between two of them. Codex says how much is used after
-// each, and `spending` is then true: the turn is stopped there. What the one before it cost can't be taken back.
+// each, for the plan or for one model, and `spending` is then true: the turn is stopped there. What the one before it cost can't be taken back.
 
 // These are paid by use, whatever their name.
 const BY_USE = ['self_serve_business_usage_based', 'enterprise_cbp_usage_based']
@@ -21,40 +22,45 @@ const ELSEWHERE = /^(model_providers?|openai_base_url|chatgpt_base_url|profiles?
 const elsewhere = origins => Object.entries(origins ?? {}).filter(([name, from]) => from?.name?.type === 'project' && ELSEWHERE.test(name)).map(([name]) => name)
 
 function limits() {
-  let allowed, main, others = {}, read = false
+  let allowed, main, others = {}, read = false, credits, last
   const time = s => Number.isFinite(s) ? new Date(s * 1000).toISOString() : undefined
   // An update leaves out what it doesn't know. That takes nothing back.
   const merge = (was, now) => ({ ...was, ...Object.fromEntries(Object.entries(now ?? {}).filter(([, v]) => v !== null && v !== undefined)) })
   const windows = l => [l?.primary, l?.secondary].filter(Boolean)
-  // The plan's own limits, and one that is only for this model.
-  const mine = model => [main, ...Object.values(others).filter(l => l && (l.normalModelSlug === model || l.limitId === 'codex'))].filter(Boolean)
+  // The plan's own limits, and any other that doesn't say it is for another model.
+  const mine = model => [main, ...Object.values(others).filter(l => l && (!l.normalModelSlug || l.normalModelSlug === model))].filter(Boolean)
   const full = l => !!l.rateLimitReachedType || l.spendControlReached === true || windows(l).some(w => w.usedPercent >= 100)
-  const credits = () => { const c = main?.credits ?? Object.values(others).find(l => l?.credits)?.credits; return c ? c.hasCredits || c.unlimited : undefined }
+  const any = c => c ? c.hasCredits || c.unlimited : undefined
   return {
     set({ rateLimits, rateLimitsByLimitId, ordinaryUsageAllowed }) {
       main = rateLimits
       others = rateLimitsByLimitId ?? {}
       allowed = ordinaryUsageAllowed ?? undefined
+      last = undefined
+      credits = any(main?.credits ?? Object.values(others).find(l => l?.credits)?.credits)
       read = !!main && (windows(main).length > 0 || allowed !== undefined)
     },
     update(now) {
       if (!now) return
       if (!now.limitId || now.limitId === (main?.limitId ?? 'codex')) main = merge(main, now)
       if (now.limitId) others = { ...others, [now.limitId]: merge(others[now.limitId], now) }
+      last = now
+      credits = any(now.credits)
     },
     // It couldn't be read this time, so what was read before says nothing of now.
-    unread() { read = false },
+    unread() { read = false; credits = undefined },
     // Undefined when a turn may start.
     stops(model) {
       const used = mine(model).filter(full), resets = used.flatMap(windows).filter(w => w.usedPercent >= 100).map(w => w.resetsAt).filter(Number.isFinite)
       if (read && (allowed === false || used.length)) return { refused: 'plan-used-up', ...(resets.length ? { resets: time(Math.max(...resets)) } : {}) }
-      if (!read && credits() !== false) return { refused: 'limits-unknown' }
+      if (!read && credits !== false) return { refused: 'limits-unknown' }
     },
-    // Whether what comes next in this turn may be paid with credits.
-    spending: model => credits() !== false && mine(model).some(full),
+    // Whether what comes next in this turn may be paid with credits. A helper may use another model, so any limit counts
+    // when it is the one just told of.
+    spending: model => credits !== false && (!!last && full(last) || mine(model).some(full)),
     // For the screen: how much of each window is used, and when it is whole again.
     get now() {
-      return { known: read, credits: credits(), windows: windows(main).map(w => ({ used: w.usedPercent, minutes: w.windowDurationMins ?? undefined, resets: time(w.resetsAt) })) }
+      return { known: read, credits, windows: windows(main).map(w => ({ used: w.usedPercent, minutes: w.windowDurationMins ?? undefined, resets: time(w.resetsAt) })) }
     },
   }
 }

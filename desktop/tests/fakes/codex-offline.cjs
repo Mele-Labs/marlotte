@@ -3,8 +3,8 @@
 // The Codex installed on this Mac, for agent-codex.cjs with CODEX_REAL=1. macOS keeps it from reaching anything but this
 // Mac, its home is a throwaway, and its model is the stand-in below. It has no account, so three things it says are
 // changed on the way: whose account it is, what is left of the plan, and whose model answers.
-// Codex's own limits on commands can't run inside macOS's, so its two permissions are opened here. What they hold is
-// not shown by these tests.
+// Codex's own limits on commands can't run inside macOS's, so its two permissions are opened here, unless CODEX_HELD is
+// set. Then they are as Marlotte sets them, and no command runs. What they hold is in agent-codex-reach.cjs.
 const http = require('node:http'), { spawn } = require('node:child_process'), readline = require('node:readline')
 const { find } = require('../../agents/codex/launch.cjs')
 const ONLY_HERE = '(version 1)(allow default)(deny network*)(allow network* (local unix-socket))(allow network-outbound (remote ip "localhost:*"))'
@@ -45,7 +45,7 @@ const CHANGED = {
 }
 model.listen(0, '127.0.0.1', () => {
   const free = '{filesystem={":root"="write"},network={enabled=true}}'
-  const mine = ['cli_auth_credentials_store="file"', `model_providers.fake={name="fake",base_url="http://127.0.0.1:${model.address().port}/v1",wire_api="responses",requires_openai_auth=false}`, 'model_provider="fake"', `permissions.marlotte-read=${free}`, `permissions.marlotte-work=${free}`, `permissions.marlotte-free=${free}`]
+  const mine = ['cli_auth_credentials_store="file"', `model_providers.fake={name="fake",base_url="http://127.0.0.1:${model.address().port}/v1",wire_api="responses",requires_openai_auth=false}`, 'model_provider="fake"', ...(process.env.CODEX_HELD ? ['project_doc_max_bytes=0'] : [`permissions.marlotte-read=${free}`, `permissions.marlotte-work=${free}`])]
   const child = spawn('/usr/bin/sandbox-exec', ['-p', ONLY_HERE, find({ PATH: process.env.PATH }, '/nowhere'), ...process.argv.slice(2), ...mine.flatMap(s => ['-c', s])], { stdio: ['pipe', 'pipe', 'inherit'] })
   const asked = new Map()
   readline.createInterface({ input: process.stdin }).on('line', text => { const row = JSON.parse(text); if (row.method) asked.set(row.id, row.method); child.stdin.write(text + '\n') }).on('close', () => child.stdin.end())

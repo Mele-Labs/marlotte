@@ -2,13 +2,14 @@
 // How Codex is started. What it may touch is set here, as named permissions, and each turn names the one it has.
 const fs = require('node:fs')
 const { join, isAbsolute } = require('node:path')
+const { kept } = require('../keep.cjs')
 
 // The owner's rule is their subscription and nothing billed apart from it. Each of these is another way to pay or to
 // sign in, or sends the sign-in somewhere else, so none is given to it. The account is checked as well (account.cjs).
 // `forced_login_method` is never set: where it doesn't match, Codex signs the person out.
 const PAID = ['OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN', 'OPENAI_IDENTITY_TOKEN_FILE', 'OPENAI_IDENTITY_TOKEN_SOURCE',
   'OPENAI_ORGANIZATION', 'OPENAI_PROJECT', 'OPENAI_BASE_URL', 'AWS_BEARER_TOKEN_BEDROCK']
-const READ = 'marlotte-read', WORK = 'marlotte-work', FREE = 'marlotte-free'
+const READ = 'marlotte-read', WORK = 'marlotte-work'
 
 function find(env, home) {
   for (const dir of [...(env.PATH ?? '').split(':'), join(home, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin']) {
@@ -17,20 +18,26 @@ function find(env, home) {
   }
 }
 
-// `keep` are folders no command may read or write, as the Engine's key is in one (A-011). `git` is the project's .git and
-// `copy` its part for this copy, both changed by a commit. What Git runs or is told by them stays as it is: a hook
-// would run later, outside all this.
-// FREE is the whole Mac but for `keep`. Full access isn't among them, as nothing can be kept from that.
-function launch({ env, keep = [], git, copy }) {
-  const writes = [git, copy].filter(Boolean)
-  if (![...keep, ...writes].every(isAbsolute)) throw Error('Unavailable')
+// What a commit from here changes. `git` is the project's .git, and `copy` its part for `folder` when that is a copy.
+// What says which program Git runs stays as it is: hooks, settings, the submodules' own, and in a copy the files that
+// say where those are. One left there would run later, in a commit outside all this.
+function commits({ git, copy, folder }) {
+  if (!git) return []
+  const still = [...['hooks', 'config', 'config.worktree', 'modules', 'worktrees'].map(name => join(git, name)),
+    ...(copy ? [...['hooks', 'config', 'config.worktree', 'commondir', 'gitdir'].map(name => join(copy, name)), join(folder, '.git')] : [])]
+  return [[git, 'write'], ...(copy ? [[copy, 'write']] : []), ...still.map(path => [path, 'read'])]
+}
+
+// Full access isn't offered, as nothing can be kept from that.
+function launch({ env, keep, git, copy, folder }) {
+  const extra = commits({ git, copy, folder })
+  if (!extra.every(([path]) => isAbsolute(path))) throw Error('Unavailable')
   const table = rows => `{${rows.map(([path, how]) => `${JSON.stringify(path)}="${how}"`).join(',')}}`
-  const kept = keep.map(path => [path, 'deny'])
+  const shut = kept(keep).map(path => [path, 'deny'])
   const settings = {
     default_permissions: `"${READ}"`,
-    [`permissions.${READ}`]: `{extends=":read-only",filesystem=${table(kept)}}`,
-    [`permissions.${WORK}`]: `{extends=":workspace",filesystem=${table([...kept, ...writes.map(path => [path, 'write']), ...(git ? ['hooks', 'config'].map(name => [join(git, name), 'read']) : [])])}}`,
-    [`permissions.${FREE}`]: `{filesystem=${table([[':root', 'write'], ...kept])},network={enabled=true}}`,
+    [`permissions.${READ}`]: `{extends=":read-only",filesystem=${table(shut)}}`,
+    [`permissions.${WORK}`]: `{extends=":workspace",filesystem=${table([...shut, ...extra])}}`,
     // The one that its own sign-in goes with, whatever a project or a profile names.
     model_provider: '"openai"',
     // Without it Codex can ask the person something only in plan mode.
@@ -42,4 +49,4 @@ function launch({ env, keep = [], git, copy }) {
   return { args: ['app-server', ...Object.entries(settings).flatMap(([name, value]) => ['-c', `${name}=${value}`])], env: plan, ignored: PAID.filter(name => env[name]), forget() {} }
 }
 
-module.exports = { find, launch, READ, WORK, FREE }
+module.exports = { find, launch, READ, WORK }

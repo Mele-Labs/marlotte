@@ -7,6 +7,7 @@
 // Codex says it has a message before its model does. It has read one only when that comes back under Marlotte's id, and
 // that is `began`. It runs one sent twice twice, so nothing here sends a message again by itself.
 const { wire } = require('./wire.cjs')
+const { programs, without } = require('./programs.cjs')
 const { wrong, elsewhere, limits } = require('./account.cjs')
 const { action, idOf } = require('./actions.cjs')
 const { ask } = require('./asks.cjs')
@@ -20,8 +21,8 @@ const VERSION = '1'
 const input = ({ text, pictures = [] }) => [...pictures.map(url => ({ type: 'image', url })), ...(text ? [{ type: 'text', text }] : [])]
 
 class Conversation {
-  constructor({ write, on, folder, session, instructions, tools, mode, model, thinking, wait, pause }) {
-    Object.assign(this, { on, folder, session, instructions, thread: session })
+  constructor({ write, on, folder, session, instructions, tools, mode, model, thinking, wait, pause = 500, keep = [], git, programs: allowed = {} }) {
+    Object.assign(this, { on, folder, session, instructions, thread: session, pause, keep, project: git ?? folder, allowed })
     this.wire = wire({ write, says: (...m) => this.says(...m), asks: (...m) => this.asks(...m), wait, pause })
     this.call = this.wire.call
     this.plan = limits()
@@ -33,9 +34,11 @@ class Conversation {
     this.read = new Set()
     // What it asked, what it is doing, and its helpers' threads by the action that started each.
     this.waiting = new Map()
+    this.asked = new Set()
     this.acting = new Map()
     this.helpers = new Map()
-    // The turn under way: its id once that is known, and whether it has done anything.
+    // The turn under way: its id once that is known, `message` it was started with, `lost` when nobody answered that,
+    // `did` when it has done anything, and `stopping`, with `why` when it wasn't the person.
     this.turn = undefined
     // Why nothing more may be said to it, once that is so.
     this.blocked = undefined
@@ -60,12 +63,17 @@ class Conversation {
     // Before any of the conversation is given to it.
     const account = wrong(await call('account/read', { refreshToken: false }))
     if (account) return account
-    const sent = elsewhere((await call('config/read', { cwd: folder })).origins)
+    const settings = await call('config/read', { cwd: folder }), sent = elsewhere(settings.origins)
     if (sent.length) return { refused: 'sent-elsewhere', said: sent.join(', ') }
+    const theirs = programs(settings, this.project), unasked = theirs.filter(p => typeof this.allowed[p.id] !== 'boolean')
+    if (unasked.length) return { refused: 'asks-first', programs: unasked }
     this.models = (await call('model/list')).data.filter(m => !m.hidden)
     const told = [this.instructions, await this.ours.instructions()].filter(Boolean).join('\n\n')
-    const out = session ? await call('thread/resume', { threadId: session, cwd: folder, developerInstructions: told, excludeTurns: true })
-      : await call('thread/start', { cwd: folder, developerInstructions: told, dynamicTools: await this.ours.offered() })
+    const how = { cwd: folder, config: without(theirs.filter(p => !this.allowed[p.id]).map(p => p.name)) }
+    // It isn't told its permissions here. Started with one that may write, Codex marks the project as trusted in the
+    // person's settings, and starts its programs, which weren't listed above.
+    const out = session ? await call('thread/resume', { ...how, threadId: session, developerInstructions: told, excludeTurns: true })
+      : await call('thread/start', { ...how, developerInstructions: told, dynamicTools: await this.ours.offered() })
     // It answers with whose model it would use, whatever it was asked for.
     if (out.modelProvider !== 'openai') return { refused: 'billed-apart', said: String(out.modelProvider) }
     this.thread = out.thread.id
@@ -98,20 +106,27 @@ class Conversation {
   // ---- What the person says ----
   inLine(fn) { const next = this.queue.then(fn); this.queue = next.catch(() => {}); return next }
   send(message) { return this.inLine(() => this.give(message)) }
+  // Why nothing may be said to it now, whatever its plan has left.
+  bars() { return this.gone ? { refused: 'ended' } : this.blocked ? { refused: this.blocked } : this.turn?.stopping ? { refused: 'stopping' } : undefined }
   async give(message) {
-    const { given, plan } = this
-    if (this.gone) return { refused: 'ended' }
-    if (this.blocked) return { refused: this.blocked }
+    const { given } = this, barred = this.bars()
+    if (barred) return barred
+    if (this.turn && !this.turn.id && !await this.locate(true)) return this.bars() ?? { refused: 'waiting' }
+    // Before each one, those that join a turn as well: they are paid for too.
+    await this.look()
+    const no = () => this.bars() ?? this.plan.stops(this.now.model)
+    const stops = no()
+    if (stops) return stops
     given.add(message.id)
     try {
       if (this.turn?.id && await this.join(message)) return { ok: true }
-      if (!this.turn) await this.look()
-      const stops = plan.stops(this.now.model)
-      if (stops) { given.delete(message.id); return stops }
+      const late = no()
+      if (late) { given.delete(message.id); return late }
       return await this.start(message)
     } catch (error) {
       // Refused, it has none of it. With no answer, its record may say.
       if (!error.lost) { given.delete(message.id); return { refused: 'failed', said: error.message.slice(0, 600) } }
+      if (this.turn?.lost) await this.locate()
       return await this.settle([message.id]) ? { ok: true } : { unsure: true }
     }
   }
@@ -125,21 +140,51 @@ class Conversation {
   steer(message, id) { return this.call('turn/steer', { threadId: this.thread, expectedTurnId: this.turn.id, ...(id ? { clientUserMessageId: id } : {}), input: input(message) }) }
   async start({ id, ...message }) {
     const own = this.turn ??= { did: false }
+    own.message = id
     try {
       const out = await this.call('turn/start', { threadId: this.thread, clientUserMessageId: id, input: input(message), ...settings(this.now) })
       if (this.turn === own) own.id = out.turn.id
       return { ok: true }
     } catch (error) {
-      if (this.turn === own && !own.id) this.turn = undefined
+      // With no answer it may be under way, so it is a turn until something says it isn't.
+      if (error.lost) own.lost = true
+      else if (this.turn === own && !own.id) this.turn = undefined
       throw error
     }
   }
+  // Which turn it is, for one whose start wasn't answered. False when that can't be told. When the record has none, there
+  // is none, but only with `sure`: just after the start it may not have been written yet.
+  async locate(sure) {
+    const own = this.turn
+    let found
+    try { found = await past.turnOf(this.call, this.thread, own.message) } catch { /* nobody can tell */ }
+    if (this.turn !== own || own.id) return true
+    if (found?.status === 'inProgress') { own.id = found.id; this.under(own); return true }
+    if (found !== null || !sure) return false
+    this.turn = undefined
+    if (own.stopping) this.on({ kind: 'turn', how: own.why ?? 'stopped' })
+    await this.settle([...this.given])
+    return true
+  }
   async stop() {
-    const { turn } = this
-    if (!turn) return { refused: 'state' }
-    turn.stopping = true
-    if (turn.id) await this.call('turn/interrupt', { threadId: this.thread, turnId: turn.id }).catch(() => {})
+    if (!this.turn) return { refused: 'state' }
+    this.turn.stopping = true
+    void this.press(this.turn)
     return { ok: true }
+  }
+  interrupt(own) { this.call('turn/interrupt', { threadId: this.thread, turnId: own.id }).catch(() => {}) }
+  // Until it has stopped. One that goes on all the same is for the host to end, as it may be spending.
+  async press(own) {
+    if (own.pressing) return
+    own.pressing = true
+    for (let tries = 0; tries < 6; tries++) {
+      if (own.id) this.interrupt(own)
+      else if (own.lost) void this.locate(true)
+      await new Promise(go => setTimeout(go, this.pause * 2 ** tries))
+      if (this.turn !== own || this.gone) return
+    }
+    own.pressing = false
+    this.on({ kind: 'unstopped' })
   }
   // Asks the record about messages it was given and hasn't said it read. True when it has them all.
   async settle(ids) {
@@ -161,11 +206,16 @@ class Conversation {
 
   // ---- What it asks ----
   asks(method, params, id) {
-    if (method === 'item/tool/call') { if (params.namespace !== 'marlotte') return false; void this.ours.call(params).then(out => this.wire.reply(id, out)); return }
-    const made = ask(method, params)
+    const key = JSON.stringify(id)
+    // An answer goes by its number, so a second one with the same number could take the answer to the first.
+    if (this.asked.has(key)) { this.withdraw(one => one.id === id); return false }
+    this.asked.add(key)
+    const over = !this.turn || (params.threadId === this.thread && params.turnId && this.turn.id && params.turnId !== this.turn.id)
+    if (method === 'item/tool/call') { if (over || params.namespace !== 'marlotte') return false; void this.ours.call(params).then(out => this.wire.reply(id, out)); return }
+    const made = ask(method, params, this.keep), action = this.acting.get(params.itemId)
     if (!made) return false
-    if (made.cannot) { this.wire.reply(id, made.with('deny')); this.on({ kind: 'note', said: made.cannot }); return }
-    const key = `${id}`, action = this.acting.get(params.itemId)
+    const cannot = over ? 'was asked for something outside a turn. It was told no.' : made.cannot ?? (made.card.kind === 'edit' && !action ? 'was asked to change files without being told which. It was told no.' : undefined)
+    if (cannot) { this.wire.reply(id, made.no); this.on({ kind: 'note', said: cannot }); return }
     this.waiting.set(key, { id, made })
     this.on({ kind: 'asks', ask: key, card: made.card, ...(action ? { action } : {}), ...this.parent(params.threadId) })
   }
@@ -178,7 +228,9 @@ class Conversation {
     this.wire.reply(one.id, one.made.with(how, answers))
     // Its protocol has no place for why. It is told in the same turn, if that goes on.
     const why = said?.trim()
-    if (how === 'deny' && why && this.turn?.id) this.steer({ text: `[From Marlotte: the owner said no to what you just asked, and wrote this.]\n\n${why}` }).catch(() => this.on({ kind: 'note', said: 'didn’t get your reason, as the turn had ended.' }))
+    if (how !== 'deny' || !why || !this.turn?.id) return { ok: true }
+    if (this.bars() ?? this.plan.stops(this.now.model)) this.on({ kind: 'note', said: 'didn’t get your reason, as nothing more can be said in this turn.' })
+    else this.steer({ text: `[From Marlotte: the owner said no to what you just asked, and wrote this.]\n\n${why}` }).catch(() => this.on({ kind: 'note', said: 'didn’t get your reason, as the turn had ended.' }))
     return { ok: true }
   }
   withdraw(test) { for (const [key, one] of this.waiting) if (test(one)) { this.waiting.delete(key); this.on({ kind: 'withdrawn', ask: key }) } }
@@ -215,8 +267,7 @@ class Conversation {
       case 'turn/started':
         this.turn ??= { did: false }
         this.turn.id = p.turn.id
-        if (this.turn.stopping) void this.stop()
-        return
+        return this.under(this.turn)
       case 'turn/completed': return this.ends(p.turn)
       case 'item/agentMessage/delta': this.did(); return on({ kind: 'writing', id: idOf(this.thread, p.itemId), text: p.delta })
       case 'turn/plan/updated': return on({ kind: 'did', action: { use: 'todo ' + p.turnId, kind: 'todo', items: p.plan.map(({ step, status }) => ({ text: step, state: { completed: 'done', inProgress: 'running' }[status] ?? 'waiting' })), output: '' } })
@@ -224,14 +275,29 @@ class Conversation {
       case 'model/rerouted': return on({ kind: 'changed', model: p.toModel })
     }
   }
-  halt(why) { if (this.turn && !this.turn.why) { this.turn.why = why; void this.stop() } }
+  halt(why) { const { turn } = this; if (!turn) return; if (!turn.stopping) turn.why = why; void this.stop() }
+  // A turn is known to be under way. One Marlotte didn't start, or lost sight of, wasn't checked just before.
+  under(own) {
+    if (own.stopping) { this.interrupt(own); void this.press(own); return }
+    this.guard()
+    if (!own.message || own.lost) void this.recheck()
+  }
+  async recheck() {
+    const own = this.turn
+    await this.look()
+    const no = this.plan.stops(this.now.model)
+    if (own && no && this.turn === own) this.halt(no.refused)
+  }
   // From here on it would be paid with credits.
   guard() { if (this.turn && this.plan.spending(this.now.model)) this.halt('plan-used-up') }
   // The person signed out, or in another way, while it ran.
   moved({ authMode, planType }) {
     const type = { chatgpt: 'chatgpt', apikey: 'apiKey' }[authMode] ?? authMode
     this.blocked = (type ? wrong({ account: { type, planType } }) : { refused: 'signed-out' })?.refused
-    if (this.blocked) this.halt(this.blocked)
+    if (this.blocked) return this.halt(this.blocked)
+    // It may be another account, with other limits.
+    this.plan.unread()
+    void this.recheck()
   }
   ends({ id, status, error }) {
     if (this.turn?.id && this.turn.id !== id) return
