@@ -68,7 +68,8 @@
     {"rule": "function-lines", "file": "workspace/browser/development.ts", "name": "look", "from": 156, "to": 161, "why": "New Voyage joins finished branches (tabs, handover to the crew, landing's questions, plan cards) that add up in the same files"},
     {"rule": "function-lines", "file": "workspace/browser/page-places.ts", "name": "pagePlaces", "from": 151, "to": 152, "why": "New Voyage joins finished branches (tabs, handover to the crew, landing's questions, plan cards) that add up in the same files"},
     {"rule": "function-lines", "file": "workspace/tools/places-press.cjs", "name": "(anonymous)", "from": 138, "to": 140, "why": "New Voyage joins finished branches (tabs, handover to the crew, landing's questions, plan cards) that add up in the same files"},
-    {"rule": "function-lines", "file": "desktop/tests/planning.cjs", "name": "(anonymous)", "from": 129, "to": 140, "why": "New Voyage joins finished branches (tabs, handover to the crew, landing's questions, plan cards) that add up in the same files"}
+    {"rule": "function-lines", "file": "desktop/tests/planning.cjs", "name": "(anonymous)", "from": 129, "to": 140, "why": "New Voyage joins finished branches (tabs, handover to the crew, landing's questions, plan cards) that add up in the same files"},
+    {"rule": "file-lines", "file": "desktop/tests/own-session.cjs", "name": "", "from": 3065, "to": 3074, "why": "Two finished branches add tests to it: New Voyage and the real Claude Code's own"}
   ],
   "caps": {
     "file-lines": {
@@ -163,7 +164,7 @@
       "desktop/tests/hosted-session.cjs": {"": [1521]},
       "desktop/tests/journal.cjs": {"": [2003]},
       "desktop/tests/launch.cjs": {"": [1827]},
-      "desktop/tests/own-session.cjs": {"": [3065]},
+      "desktop/tests/own-session.cjs": {"": [3074]},
       "desktop/tests/pages-desktop.cjs": {"": [551]},
       "desktop/tests/pages-main.cjs": {"": [916]},
       "desktop/tests/pilot-workspace.cjs": {"": [863]},
