@@ -4407,6 +4407,10 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-journal] [data-sent-back] { width: fit-content; max-width: 85%; margin: var(--talk-space-16) 0 var(--talk-space-24) auto; padding: var(--talk-space-10) var(--talk-space-14); border-radius: var(--r-lg); background: var(--selection); color: var(--ink); }
 .development [data-journal] [data-sent-back] small { color: var(--ink-2); }
 .development [data-journal] [data-sent-back] p { margin: var(--talk-space-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.development [data-journal] [data-reworded] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14em), 1fr)); gap: var(--talk-space-12); margin-block: var(--talk-space-16); }
+.development [data-journal] [data-reworded] > div { padding-inline-start: var(--talk-space-12); border-inline-start: var(--talk-rule) solid var(--divider); }
+.development [data-journal] [data-reworded] small { color: var(--ink-2); }
+.development [data-journal] [data-reworded] p { margin: var(--talk-space-2) 0 0; overflow-wrap: anywhere; }
 .development [data-result-pictures] { display: grid; gap: var(--talk-space-16); margin-block: var(--talk-space-16); }
 .development [data-result-pictures] figure { margin: 0; }
 .development [data-result-pictures] :is(img, video) { display: block; max-width: 100%; max-height: var(--fold-most); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-md); }

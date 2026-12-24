@@ -86,7 +86,7 @@ test('what a crew member asks in its conversation needs the owner on Home, the c
 test('once the owner has accepted all of it, every place says so and the Voyage leads with the result', () => {
   const work = (by, more) => ({ entry: 've_' + by, holder: { role: 'engineer' }, checks: [], level: 'recorded', by: 'first-mate', agent: true, at: late,
     handback: { entry: 've_h', outcome: 'There are <3> notes.', claims: [], commits: [], refs: [], level: 'recorded', by: 'engineer', agent: true, at: late },
-    accepted: { acceptedBy: 'owner', judgment: 'Accepted.', level: 'recorded', by, agent: by !== 'owner', at: late }, ...more })
+    accepted: { acceptedBy: 'owner', own: true, judgment: 'Accepted.', level: 'recorded', by, agent: by !== 'owner', at: late }, ...more })
   // The host says it, from the whole journal (acceptance.cjs), and no screen works it out again.
   const one = (assignment, accepted) => ready([v('a', 'ship', { started: true, ...(accepted ? { accepted } : {}) })], 'a',
     { steps: [{ id: 's1', title: 'Count them', status: 'running', level: 'recorded', at: late, assignment, ...(accepted ? { accepted } : {}) }] })

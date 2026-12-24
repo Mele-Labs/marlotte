@@ -491,7 +491,7 @@ test('an older handback the brief no longer lists can still be accepted', async 
   assert.equal(s.records().length, 1)
   assert.equal(s.records()[0].input.body.assignment, oldest.id)
   assert.equal(h.read().sitting[oldest.id].state, 'recorded')
-  // And once accepted, a second acceptance is stale, checked against the journal.
+  // A crew member's word that they accepted it doesn't take their own accept away.
   const again = setup()
   const [first] = crowded(again)
   const h2 = await host(again)
@@ -500,8 +500,8 @@ test('an older handback the brief no longer lists can still be accepted', async 
   fs.writeFileSync(join(again.home, 'fixture.json'), JSON.stringify(d2))
   await h2.act({ action: 'accept', target: first.id, judgment: 'Meets the brief.' })
   await h2.port.sitting.idle()
-  assert.equal(again.records().length, 0)
-  assert.equal(h2.read().sitting[first.id].state, 'stale')
+  assert.equal(again.records().length, 1)
+  assert.equal(h2.read().sitting[first.id].state, 'recorded')
 })
 
 test('an earlier handback of a step assigned again is answered as its own, never as the newer work', async () => {
@@ -2203,7 +2203,9 @@ test('what is kept over a restart goes once its question or handback is settled'
       if (r.action === 'answer') {
         all.push(e('build-marlotte', 'decision', { question: 'x', status: 'resolved', resolution: 'Theirs' }, { supersedes: r.target, seq: 90000 }))
         data.briefs['build-marlotte'].decisions = data.briefs['build-marlotte'].decisions.filter(d => d.entry !== r.target)
-      } else all.push(e('build-marlotte', 'acceptance', { assignment: r.target, accepted_by: 'first-mate', judgment: 'Theirs' }, { seq: 90000 }))
+      } else if (r.action === 'return') all.push(e('build-marlotte', 'acceptance', { assignment: r.target, accepted_by: 'first-mate', judgment: 'Theirs' }, { seq: 90000 }))
+      // Only their own accept closes a result to them, so here a crew member sends it back.
+      else all.push(e('build-marlotte', 'return', { assignment: r.target, handback: all.findLast(x => x.kind === 'handback' && x.body.assignment === r.target).id, reason: 'Theirs' }, { seq: 90000 }))
     })
     await h.settle()
     const p = h.read().sitting[r.target]
@@ -2428,7 +2430,7 @@ test('a target settled another way is looked up again, though no entry came afte
   newer(s)
   for (let i = 0; i < 14; i++) await h.settle()
   const seen = redrawn(h)
-  edit(s, (_, all) => all.push(e('build-marlotte', 'acceptance', { assignment: r.target, accepted_by: 'owner', judgment: 'Elsewhere.' }, { seq: 940 })))
+  edit(s, (_, all) => all.push(e('build-marlotte', 'acceptance', { assignment: r.target, accepted_by: 'first-mate', judgment: 'Elsewhere.' }, { seq: 940 })))
   for (let i = 0; i < 14; i++) await h.settle()
   const left = await seen()
   assert.ok(left.steps.find(x => x.assignment?.entry === r.target).assignment.accepted)

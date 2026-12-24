@@ -2,7 +2,7 @@ import { person, when, type JournalView } from './journal'
 
 type Ready = Extract<JournalView, { state: 'ready' }>
 type Step = Ready['steps'][number]
-type Source = { level?: string | null; by?: string; agent?: boolean; at?: string }
+type Source = { level?: string | null; by?: string; outside?: boolean; agent?: boolean; at?: string }
 type Ref = { hash?: string }
 export type DeckKey = { step?: string; role?: string; decision?: string; kind: string }
 type Row = [string, string]
@@ -19,9 +19,13 @@ export function called(caller: string): string {
   return caller === 'owner' || caller.startsWith('person:') ? 'You' : person(id)
 }
 
+// Who wrote an entry as the Engine keeps it. Any program on this Mac can write under the owner's name.
+export const writer = (caller: string) => caller.startsWith('person:') ? 'Under your name' : called(caller)
+
 function source(s: Source): string {
   const parts = [s.level ?? 'unknown level']
-  if (s.by) parts.push(`by ${called(s.by)}`)
+  if (s.outside) parts.push('under your name, not pressed here')
+  else if (s.by) parts.push(`by ${called(s.by)}`)
   if (s.at) parts.push(when(s.at))
   return parts.join(', ')
 }
@@ -66,7 +70,7 @@ function stepFacts(v: Ready, id: string, rows: Row[]) {
     const by = [...new Set(checks.map(c => called(c.ranBy)))].join(', ')
     rows.push(['Verification', `${checks.length} checks, ${passed} passed, ${checks.length - passed} failed, ${indep} independent`], ['Checked by', by])
   } else rows.push(['Verification', 'No checks'])
-  rows.push(['Accepted', a.accepted?.outside ? `As the owner, with no press here, ${source(a.accepted)}` : a.accepted ? `By ${called(a.accepted.acceptedBy)}, ${source(a.accepted)}` : 'Not accepted'])
+  rows.push(['Accepted', a.claimed ? `Not by you. ${called(a.claimed.by!)} says you did, ${source(a.claimed)}` : a.accepted?.own ? `By You, ${source(a.accepted)}` : a.accepted?.outside ? source(a.accepted) : a.accepted ? `By ${called(a.accepted.acceptedBy)}, ${source(a.accepted)}` : 'Not accepted'])
   const refs: Ref[] = [...(h?.refs ?? []), ...checks.flatMap(c => c.refs)]
   if (refs.length) rows.push(['Evidence', refCounts(refs)])
 }

@@ -198,7 +198,8 @@ const tools = [
       return { voyage, title, brief: goal, status, mission: mission(v.scope), plan: v.plan && { revision: v.plan.body.revision, steps: v.plan.body.steps, page: planPage(v.plan) },
         work: v.of('assignment').map(a => {
           const back = v.of('handback').findLast(h => h.body.assignment === a.id), returned = back && v.of('return').findLast(r => r.body.handback === back.id)
-          return { step: a.body.step, with: a.body.holder.role, result: back?.body.outcome, accepted: !!work.of(a.id)?.covers, changed_since_accepted: work.of(a.id)?.covers === false || undefined, sent_back: returned?.body.reason }
+          const claim = work.claimed(a.id)
+          return { step: a.body.step, with: a.body.holder.role, result: back?.body.outcome, accepted: !!work.of(a.id)?.covers, ...(claim ? { said_to_be_accepted_by: claim.caller } : {}), changed_since_accepted: work.of(a.id)?.covers === false || undefined, sent_back: returned?.body.reason }
         }),
         open_questions: v.of('decision').filter(d => d.body.status === 'requested').map(d => ({ id: d.id, question: questionOf(d.body), waiting_on: d.body.waiting_on })),
         decided: v.of('decision').filter(d => d.body.status === 'resolved').map(d => ({ id: d.id, question: questionOf(d.body), ...answerOf(v, d), by: d.caller, on: d.recorded_at })),

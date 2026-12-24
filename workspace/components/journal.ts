@@ -10,7 +10,8 @@ import { escape as e, icon, roleFace, type Icon } from '../design/ui'
 // field and builds every record; this only presents them and passes on the owner's words.
 type Level = 'external' | 'recorded' | 'supervised'
 // `by` is who recorded the entry; a body's own claim of who did the work has its own field.
-type Source = { level: Level | null; by?: string; agent?: boolean; at?: string }
+// `outside` is one recorded under the owner's name with no press of this app's, so it is never said to be theirs.
+type Source = { level: Level | null; by?: string; agent?: boolean; outside?: true; at?: string }
 type Ref = { kind: string; id: string; label?: string; sha256?: string; hash?: 'matches' | 'changed' | 'missing' | 'unchecked' }
 type Holder = { role: string; alias?: string; provider?: string; harness?: string }
 type Check = Source & { ranBy: string; candidate: string; command: string; exit: number; independent: boolean; refs: Ref[] }
@@ -42,11 +43,15 @@ type Assignment = Source & {
   before?: Reported[]
   checks: Check[]
   accepted?: Accepted
-  // What was accepted before it was reported again: which result that was, and whether the Engine will take a send-back of this work now.
-  acceptedBefore?: Accepted & { handback?: string; final?: true }
+  // What was accepted before it was reported again, or before its step was reworded, and which result that was.
+  // `asked` is what the step said when it was accepted, when only that has changed.
+  acceptedBefore?: Accepted & { handback?: string; asked?: { title?: string; outcome?: string } }
+  // A crew member's word that the owner accepted it. It still waits for them.
+  claimed?: Source
+  final?: true
 }
-// `outside` is one recorded under the owner's name with no press of this app's, so it is never said to be theirs.
-type Accepted = Source & { acceptedBy: string; judgment: string; outside?: true }
+// `own` is the owner's own press in this app, the only thing said to be theirs (desktop/acceptance.cjs).
+type Accepted = Source & { acceptedBy: string; judgment: string; own?: true }
 // An assignment that decides no step: its step was retired, changed or assigned again, or isn't
 // listed. `step` is the plan's step whose page still offers its handback while that waits.
 type Earlier = { title: string; step?: string; retired: boolean; assignment: Assignment }
@@ -76,6 +81,8 @@ export type Sitting = {
   told?: Told
   // For an accept or a send-back: the handback the owner was shown.
   handback?: string
+  // The step has said something else since.
+  reworded?: true
   question?: string
   reason?: string
   // Unchecked for good: the journal is too long to check, so it won't be tried again.
@@ -186,13 +193,14 @@ export function ago(at: number, now = clock.now()): string {
   return day.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(day.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
 }
 
-// What the owner recorded.
-const mine = (s: Source) => !s.agent && s.level !== 'external' && s.by === 'owner'
+// What the owner pressed here.
+const mine = (s: Source) => !s.agent && !s.outside && s.level !== 'external' && s.by === 'owner'
 
 // One line per row says how Marlotte knows. A writer can claim any level, so
 // D1 never shows a stronger level than a report: nothing here was run by Marlotte.
 function source(s: Source): string {
   if (s.level === 'external') return 'Outside Marlotte'
+  if (s.level && s.outside) return 'Recorded under your name, not pressed here'
   if (s.level && s.by) return mine(s) ? 'You' : 'Reported by ' + e(person(s.by))
   return 'Source unknown'
 }
@@ -261,7 +269,9 @@ function meta(parts: (string | { free: string })[]): string {
 
 // The owner reads as you, as "Needs you" does.
 const owner = (id: string) => id === 'owner' || id.startsWith('person:')
-const acceptor = (id: string) => owner(id) ? 'you' : e(person(id))
+// Who accepted it: the owner only by their own press.
+const acceptedBy = (x: Accepted) => x.own ? 'Accepted by you' : x.outside ? 'Was accepted' : 'Accepted by ' + e(person(x.acceptedBy))
+const claimed = (a: Assignment) => a.claimed ? `${e(person(a.claimed.by!))} says you accepted this` : ''
 
 const kindText = (kind: string) => e(kind.charAt(0).toUpperCase() + kind.slice(1))
 
@@ -343,8 +353,7 @@ function verification(a: Assignment): string {
     : check && check.exit !== 0 ? ['Verification failed', e(person(check.ranBy)), checker]
     : check ? ['Verified by ' + e(person(check.ranBy)) + ' at ' + commit(check.candidate), checker]
     : [(a.handback && !a.handback.returned) || a.accepted ? (a.files?.suites ? 'Independent review pending' : 'Awaiting verification') : '']
-  const accepted = a.accepted?.outside ? ['Was accepted'] : a.accepted ? ['Accepted by ' + acceptor(a.accepted.acceptedBy),
-    a.accepted.by !== a.accepted.acceptedBy ? by(a.accepted.by) : ''] : []
+  const accepted = a.accepted ? [acceptedBy(a.accepted), !a.accepted.own && a.accepted.by !== a.accepted.acceptedBy ? by(a.accepted.by) : ''] : [claimed(a)]
   const returned = !a.accepted && a.handback?.returned ? ['Sent back'] : []
   return meta([...state, ...accepted, ...returned, a.acceptedBefore ? redone(a) : ''])
 }
@@ -576,10 +585,10 @@ function evidence(a: Assignment, then = '', earlier = false, recorded = false, s
 }
 
 // The owner's words that sent a result back, as they said them, and when.
-const sentBack = (h?: Reported) => !h?.returned ? '' : `<div data-sent-back><small>${acceptor(h.returned.by ?? '') === 'you' ? 'You' : acceptor(h.returned.by ?? '')} sent it back${h.returned.at ? ' · ' + when(h.returned.at) : ''}</small><p data-outcome>${e(h.returned.reason)}</p></div>`
+const sentBack = (h?: Reported) => !h?.returned ? '' : `<div data-sent-back><small>${mine(h.returned) ? 'You sent it back' : h.returned.outside ? 'It was sent back' : e(person(h.returned.by ?? '')) + ' sent it back'}${h.returned.at ? ' · ' + when(h.returned.at) : ''}</small><p data-outcome>${e(h.returned.reason)}</p></div>`
 
 // An earlier result that was accepted, before what is shown now.
-const acceptedThen = (x: Accepted) => `<div data-sent-back><small>${x.outside ? 'It was accepted' : (acceptor(x.acceptedBy) === 'you' ? 'You' : acceptor(x.acceptedBy)) + ' accepted it'}${x.at ? ' · ' + when(x.at) : ''}</small></div>`
+const acceptedThen = (x: Accepted) => `<div data-sent-back><small>${x.own ? 'You accepted it' : x.outside ? 'It was accepted' : e(person(x.acceptedBy)) + ' accepted it'}${x.at ? ' · ' + when(x.at) : ''}</small></div>`
 
 // The files a result changed, each opening on what changed in it, and any pictures among them.
 function changedFiles(h: Reported): string {
@@ -630,8 +639,8 @@ function receipts(a: Assignment, recorded = false, showFiles = false): string {
     ${showFiles ? fileEvidence(a) : ''}
     ${!listed.length ? '' : listed.length > 6 ? fold('<span>' + listed.length + ' commits and files named with it</span>', '<ul>' + listed.join('') + '</ul>', { key: 'named-' + a.entry, attrs: 'data-named' }) : '<ul data-named>' + listed.join('') + '</ul>'}
     ${sentBack(h)}
-    ${a.accepted && (!owner(a.accepted.acceptedBy) || a.accepted.judgment !== PLAIN) ? `<h3>${owner(a.accepted.acceptedBy) && !a.accepted.outside ? 'Your reason' : 'Reason'}</h3>
-      ${a.accepted.by && a.accepted.by !== a.accepted.acceptedBy ? '<p class="journey-note">Reported by ' + e(person(a.accepted.by)) + '</p>' : ''}
+    ${a.accepted && (!(a.accepted.own || a.accepted.outside) || a.accepted.judgment !== PLAIN) ? `<h3>${a.accepted.own ? 'Your reason' : 'Reason'}</h3>
+      ${a.accepted.by && !a.accepted.own && a.accepted.by !== a.accepted.acceptedBy ? '<p class="journey-note">Reported by ' + e(person(a.accepted.by)) + '</p>' : ''}
       <p data-outcome>${e(a.accepted.judgment)}</p>` : ''}`
 }
 
@@ -642,7 +651,7 @@ export const PLAIN = 'Accepted.'
 // `set` is what the plan says of a step it holds or calls failed, whose result is then not called finished.
 function standsLine(a: Assignment, sitting?: Record<string, Sitting>, set = ''): string {
   const { waiting, mine } = standing(a, sitting)
-  const move = a.accepted?.outside ? `This was accepted${a.accepted.at ? ', ' + when(a.accepted.at) : ''}.` : a.accepted ? `Accepted by ${acceptor(a.accepted.acceptedBy)}${a.accepted.by !== a.accepted.acceptedBy && a.accepted.by ? ', reported by ' + e(person(a.accepted.by)) : ''}${a.accepted.at ? ', ' + when(a.accepted.at) : ''}.`
+  const move = a.accepted?.outside ? `This was accepted${a.accepted.at ? ', ' + when(a.accepted.at) : ''}.` : a.accepted ? `${acceptedBy(a.accepted)}${!a.accepted.own && a.accepted.by !== a.accepted.acceptedBy && a.accepted.by ? ', reported by ' + e(person(a.accepted.by)) : ''}${a.accepted.at ? ', ' + when(a.accepted.at) : ''}.`
     : a.handback?.returned ? 'Sent back. The next result will show here.'
     : !waiting || (mine && mine.state !== 'refused' && mine.state !== 'stale') ? '' : `${set ? 'Its result is' : 'It’s finished and'} waiting ${sitting ? 'for you' : 'to be accepted'}.`
   const check = verified(a), who = check && e(person(check.ranBy)) + (check.by && check.by !== check.ranBy ? ', reported by ' + e(person(check.by)) : '')
@@ -652,23 +661,24 @@ function standsLine(a: Assignment, sitting?: Record<string, Sitting>, set = ''):
     : failed ? (failed.other ? 'Another assignment failed verification' : 'Verification failed') + ', ' + e(person(failed.ranBy)) + (failed.by && failed.by !== failed.ranBy ? ', reported by ' + e(person(failed.by)) : '') + '.'
     : check ? check.exit === 0 ? `Verified by ${who} at ${commit(check.candidate)}.` : `Verification failed, ${who}.`
     : a.handback?.returned ? '' : a.files?.suites ? 'The independent review is still to come.' : 'Nobody else has checked it yet.'
-  return [set && set + '.', waiting && a.acceptedBefore ? redone(a) + '.' : '', move, seen].filter(Boolean).join(' ')
+  return [set && set + '.', waiting && a.acceptedBefore ? redone(a) + '.' : '', waiting && a.claimed ? claimed(a) + '.' : '', move, seen].filter(Boolean).join(' ')
 }
 
 // Where the owner stands on an assignment's handback: what they pressed, and whether
 // the form is offered. The card and Needs you read it the same way.
 function standing(a: Assignment, sitting?: Record<string, Sitting>) {
   const held = sitting?.[a.entry]
-  // Pressed for an earlier handback. A send-back of it that was recorded says nothing
+  // Pressed for an earlier handback, or for other words of the step. A send-back of it that was recorded says nothing
   // about a newer one, and nor does an accept. Any other outcome is still shown, with the owner's words.
-  const earlier = !!held?.handback && held.handback !== a.handback?.entry
+  const earlier = !!held?.reworded || !!held?.handback && held.handback !== a.handback?.entry
   const mine = earlier && held?.kind !== 'decision' && held?.state === 'recorded' ? undefined : held
   const waiting = !!a.handback && !a.accepted && !a.handback.returned
   // An accept saved before the shown handback was kept names none, so it ends stale
   // unsent. While the handback waits, it is offered again. Nothing says which handback
   // the owner saw, so their words aren't put back for one that may be newer.
   const unkept = held?.kind === 'acceptance' && !held.handback
-  const open = !!sitting && waiting && (!mine || mine.state === 'refused' || ((earlier || unkept) && mine.state === 'stale'))
+  // One accepted by anyone but them can still be accepted by them, though it isn't listed as waiting.
+  const open = !!sitting && (waiting || !!a.handback && !!a.accepted && !a.accepted.own && !a.handback.returned) && (!mine || mine.state === 'refused' || ((earlier || unkept) && mine.state === 'stale'))
   // Listed under Needs you until the owner's press is recorded, with how it stands.
   const listed = waiting && mine?.state !== 'recorded'
   return { mine, waiting, unkept, newer: earlier, open, listed }
@@ -677,7 +687,7 @@ function standing(a: Assignment, sitting?: Record<string, Sitting>) {
 // Accept is one press. Send back opens the box for what should change, which the browser shows when it is pressed.
 function accept(a: Assignment, title: string, sitting?: Record<string, Sitting>, earlier = false): string {
   const { mine, waiting, unkept, newer, open } = standing(a, sitting)
-  if (!sitting || (!mine && !waiting)) return ''
+  if (!sitting || (!mine && !waiting && !open)) return ''
   // Once the journal shows the owner's words, the card doesn't repeat them.
   const shown = mine?.state === 'recorded' && (mine.kind === 'return' ? a.handback?.returned?.reason : a.accepted?.judgment) === mine.said
   // The reason is about the result shown, so its field is that result's own.
@@ -687,9 +697,9 @@ function accept(a: Assignment, title: string, sitting?: Record<string, Sitting>,
     ${open ? `<form data-on="${e(a.handback!.entry)}" aria-label="Accept or send back the ${earlier ? 'earlier ' : ''}work for ${e(title)}">
       <div data-sitting-actions data-judge>
         <button type="button" class="primary" data-sitting="${id}" data-sitting-action="accept">Accept</button>
-        ${a.acceptedBefore?.final ? '' : `<button type="button" data-return-open aria-expanded="false" aria-controls="${field}">Send back</button>`}
+        ${a.final ? '' : `<button type="button" data-return-open aria-expanded="false" aria-controls="${field}">Send back</button>`}
       </div>
-      ${a.acceptedBefore?.final ? '<p class="journey-note">Accepted work can’t be sent back. To have it changed, tell First mate.</p>' : ''}
+      ${a.final ? `<p class="journey-note">${a.claimed ? 'It’s recorded as accepted, so it can’t be sent back here.' : 'Accepted work can’t be sent back.'} To have it changed, tell First mate.</p>` : ''}
       <div data-send-back hidden>
         <label for="${field}">What should change?</label>
         <textarea id="${field}" rows="2" data-draft></textarea>
@@ -743,7 +753,7 @@ function row(s: Step, index: number, shared: string, hold = '', actionable = tru
   const from = source(a ?? s)
   const issue = a ? problem(a) : ''
   // Who checked it and who accepted it. The step's page has the rest.
-  const state = !a ? '' : issue || !verified(a) ? verification(a) : icon('done') + meta(['Checked by ' + e(person(verified(a)!.ranBy)), a.accepted?.outside ? 'Was accepted' : a.accepted ? 'Accepted by ' + acceptor(a.accepted.acceptedBy) : a.acceptedBefore ? redone(a) : ''])
+  const state = !a ? '' : issue || !verified(a) ? verification(a) : icon('done') + meta(['Checked by ' + e(person(verified(a)!.ranBy)), a.accepted ? acceptedBy(a.accepted) : a.acceptedBefore ? redone(a) : claimed(a)])
   return `<article data-step="${e(s.id)}" data-status="${e(s.status)}"${now === undefined ? '' : ` data-current-work data-running-role="${e(a?.holder.role ?? '')}"`}>
     <span class="step-number" aria-hidden="true">${index + 1}</span>
     <div><button type="button" data-open-step="${e(s.id)}"><span class="visually-hidden">Step ${index + 1}, </span>${stepTitle(s)}</button>
@@ -1692,6 +1702,10 @@ function contact(v: Ready, step?: Step): string {
   return `<div data-voyage-contact="${e(v.voyage.slug)}" data-work-key="${e(target?.messageKey ?? v.workKey)}" data-draft-step="${e(target?.id ?? '')}"></div>`
 }
 
+// What the step said when the owner accepted its result, beside what it says now.
+const reworded = (was: { title?: string; outcome?: string }, now: Step) => `<section data-reworded aria-label="What changed">
+  ${([['When you accepted it', was], ['Now', now]] as const).map(([name, x]) => `<div><small>${name}</small><p><strong>${x.title ? e(x.title) : 'Its words weren’t kept.'}</strong></p>${x.outcome ? `<p>${e(x.outcome)}</p>` : ''}</div>`).join('')}</section>`
+
 export function stepHTML(v: JournalView | null, id: string, reassigned = false): string {
   if (v?.state !== 'ready') return journalHTML(v)
   const n = v.steps.findIndex(s => s.id === id)
@@ -1704,7 +1718,7 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
   const proof = a ? evidence(a, accept(a, s.title, v.sitting), false, v.observation?.step === id) : ''
   // With a result, one line says where it stands, and who did it is said beside it.
   const line = a?.handback || a?.accepted ? standsLine(a, v.sitting, ['failed', 'held'].includes(s.status) ? shown.text : '') : ''
-  const waits = !!a && standing(a, v.sitting).open
+  const waits = !!a && standing(a, v.sitting).open && standing(a, v.sitting).waiting
   // The outcome above already says the step's outcome.
   const hold = holdHTML(v, s, false)
   const talk = contact(v, s)
@@ -1716,6 +1730,7 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
     ${line ? `<p data-stands${waits ? ' data-waits' : ''}>${waits ? diamond : ''}<span>${line}</span></p>` : ''}
     ${line ? (shared || (a?.level && a.level !== 'external') ? '' : `<p data-meta class="journey-note">Assignment ${from.charAt(0).toLowerCase() + from.slice(1)}</p>`)
       : `<p data-meta class="journey-note">${meta(['Step ' + (n + 1), `<span class="phase"${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${shown.text}</span>`, shared ? '' : (a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from)])}</p>${a?.checks.length ? `<p data-stands><span>${standsLine(a, v.sitting)}</span></p>` : ''}`}
+    ${a?.acceptedBefore?.asked && !a.handback?.returned ? reworded(a.acceptedBefore.asked, s) : ''}
     ${hold ? `<div data-hold data-step-hold>${hold}</div>` : ''}
     ${a && (!line || holder(a.holder) !== `<span title="${e(person(a.holder.role))}">${e(person(a.holder.role))}</span>`) ? `<div data-holder>${face(a.holder.role, freshRead(v) && !!inHand(s))}<p data-assignment>Assigned to ${holder(a.holder)}</p></div>` : ''}
     ${line ? '' : talk}
@@ -1784,8 +1799,9 @@ export function journalStatus(v: JournalView | null): string {
 type Handback = Exclude<Need, { decision: Decision }>
 const redone = (a: Assignment) => {
   const was = a.acceptedBefore
-  if (was) return a.handback?.returned ? '' : `Changed after ${!was.outside && acceptor(was.acceptedBy) === 'you' ? 'you accepted it' : 'it was accepted'}`
-  return a.before?.at(-1)?.returned ? 'Changed after you sent it back' : ''
+  if (was) return a.handback?.returned ? '' : `Changed after ${was.own ? 'you accepted it' : 'it was accepted'}`
+  const back = a.before?.at(-1)?.returned
+  return back ? `Changed after ${mine(back) ? 'you sent it back' : 'it was sent back'}` : ''
 }
 const handbackName = (x: Handback) => `Review ${x.earlier ? 'earlier work for ' : ''}step ${x.n + 1}, ${x.step.title}`
 function reportPreview(x: Handback, shared: string): string {
@@ -1932,7 +1948,7 @@ function acceptedHTML(v: Ready): string {
   return `<section data-accepted-work aria-labelledby="journal-accepted"><h2 id="journal-accepted">Accepted</h2>${v.steps.map(({ title, assignment }) => {
     const { handback, accepted } = assignment!
     return `<div>${v.steps.length > 1 ? `<h3>${e(title)}</h3>` : ''}<p>${e(handback!.outcome)}</p>
-      <p class="journey-note">${meta(['Accepted by ' + acceptor(accepted!.acceptedBy), accepted!.at ? e(when(accepted!.at)) : ''])}</p></div>`
+      <p class="journey-note">${meta([acceptedBy(accepted!), accepted!.at ? e(when(accepted!.at)) : ''])}</p></div>`
   }).join('')}</section>`
 }
 

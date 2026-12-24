@@ -535,6 +535,25 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.until(`document.querySelector('[data-stands]')?.innerText.startsWith('Accepted by you')`, 'the new result accepted')
   await overview()
   await me.until(`document.querySelector('[data-accepted-work]')?.innerText.includes('one is empty')`, 'the Voyage accepted again')
+  // Then the step is reworded: both wordings are shown, and it is his to accept again.
+  const entry = (caller, key, input) => marlotte('--caller', caller, 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', key, '--input', JSON.stringify({ voyage: N, level: 'recorded', ...input }))
+  await me.click('[data-open-step=s1]')
+  await me.says('Accepted by you')
+  const last = of('plan').at(-1), reworded = { ...last.body, revision: last.body.revision + 1, steps: last.body.steps.map(s => ({ ...s, title: 'Count every note' })) }
+  entry('agent:first-mate', 'reworded-1', { kind: 'plan', supersedes: last.id, body: reworded })
+  await me.until(`/Changed after you accepted it[^]*When you accepted it\\s+Count them[^]*Now\\s+Count every note/.test(document.querySelector('.journey')?.innerText ?? '') && document.querySelector('[data-sitting-action=accept]')`, 'the old words, the new and Accept')
+  await both('22c-reworded'); await narrow('22c-reworded')
+  await me.click('[data-sitting-action=accept]')
+  await me.says('Accepted by you')
+  // A crew member's word that he accepted something is only their word.
+  const work = entry('agent:first-mate', 'claim-1', { kind: 'assignment', body: { step: 's1', holder: { role: 'engineer' } } })
+  entry('agent:engineer', 'claim-2', { kind: 'handback', body: { assignment: work.id, outcome: 'It counts drafts too.' } })
+  entry('agent:engineer', 'claim-3', { kind: 'acceptance', body: { assignment: work.id, accepted_by: 'owner', judgment: 'Fine.' } })
+  await me.says('Engineer says you accepted this.')
+  await both('22d-claimed'); await narrow('22d-claimed')
+  await me.until(`document.querySelector('.journey [data-sitting-action=accept]')`, 'Accept kept')
+  // Below it stands the earlier work, which he did accept.
+  assert.doesNotMatch(await me.evaluate(`document.querySelector('.journey [data-evidence]').innerText + document.querySelector('.journey > [data-stands]').innerText`), /Accepted by you/)
   await back()
   await idle()
 

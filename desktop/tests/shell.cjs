@@ -221,7 +221,7 @@ test('handbacks: open ones need you beside the decisions, oldest first, and open
   assert.match(band(journalHTML(view({ sitting: { 'as-s2': { ...held, state: 'refused' } }, steps: [s2] }))), /data-needs-you="one"[\s\S]*id="open-as-s2"/)
   // Recorded, or accepted: it no longer waits and isn't listed.
   for (const over of [{ sitting: { 'as-s2': { ...held, state: 'recorded' } }, steps: [s2] },
-    { sitting: {}, steps: [handback('s2', 'Lay out the overview', 5, { accepted: { level: 'recorded', at, acceptedBy: 'owner', judgment: 'Good.' } })] }]) {
+    { sitting: {}, steps: [handback('s2', 'Lay out the overview', 5, { accepted: { level: 'recorded', at, acceptedBy: 'owner', own: true, judgment: 'Good.' } })] }]) {
     const b2 = band(journalHTML(view(over)))
     assert.match(b2, /data-needs-you="none"/)
     assert.doesNotMatch(b2, /Review step/)
@@ -249,7 +249,7 @@ test('plan glyphs: one per row from the v28 set; a waiting handback takes the di
   assert.match(plan, /<span class="phase" data-tone="attention"><span data-diamond>[\s\S]*?<\/span><span>Needs you<\/span><\/span>/)
   assert.equal(plan.match(/data-tone="attention"/g).length, 1)
   // Accepted, it no longer needs the owner.
-  const accepted = journalHTML(view({ sitting: {}, steps: [handback('s1', 'Build', 5, { accepted: { level: 'recorded', at, acceptedBy: 'owner', judgment: 'Good.' } })] }))
+  const accepted = journalHTML(view({ sitting: {}, steps: [handback('s1', 'Build', 5, { accepted: { level: 'recorded', at, acceptedBy: 'owner', own: true, judgment: 'Good.' } })] }))
   assert.doesNotMatch(accepted.slice(accepted.indexOf('data-plan-column')), /data-tone="attention"/)
 })
 
@@ -662,7 +662,7 @@ test('Review: each step with evidence, its receipts, a button to the step; Accep
   // The window's title-bar rule styles every <header> in the app, so the card's head is a div.
   assert.doesNotMatch(html, /<header/)
   // Accepted: who accepted is said once, in the verification line; the receipts give the reason.
-  const ok = handback('s3', 'Shell', 6, { accepted: { level: 'recorded', at, acceptedBy: 'owner', judgment: 'Matches the note.' } })
+  const ok = handback('s3', 'Shell', 6, { accepted: { level: 'recorded', at, acceptedBy: 'owner', own: true, judgment: 'Matches the note.' } })
   for (const page of [reviewHTML(view({ sitting: {}, steps: [ok] })), stepHTML(view({ sitting: {}, steps: [ok] }), 's3')]) {
     assert.equal(page.match(/Accepted by you/g).length, 1)
     assert.match(page, /<h3>Your reason<\/h3>\s*<p data-outcome>Matches the note\.<\/p>/)
