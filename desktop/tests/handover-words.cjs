@@ -26,7 +26,7 @@ test('a result says which files an earlier one has just the same, by the step he
 test('a step that stands still says why and needs the owner, and one that goes on doesn’t', () => {
   for (const [hand, words, needs] of [
     [{ state: 'giving' }, /Starting/, false],
-    [{ state: 'ready', start: 'v ve_1 s1' }, /Engineer Start The steps after it start when it’s their turn\. .*Ready to start/, false],
+    [{ state: 'ready', start: 'v ve_1 s1' }, /Engineer It arrives\. Start The steps after it start when it’s their turn\. .*Ready to start/, false],
     [{ state: 'working', status: 'running' }, /In progress/, false],
     [{ state: 'queued', status: 'queued' }, /Engineer gets this when it finishes what it’s doing\. .*Queued/, false],
     [{ state: 'queued', status: 'queued', after: 'Pick a sound' }, /Engineer does “Pick a sound” first\. .*Queued/, false],
@@ -45,30 +45,32 @@ test('a step that stands still says why and needs the owner, and one that goes o
     [{ state: 'no-mate' }, /once First mate has started/, true],
     [{ state: 'working', status: 'running', behind: true }, /Engineer started without your uncommitted changes\./, false],
     [{ state: 'accepted', status: 'done', placed: true, branch: 'main' }, /The work is in the project, on main\./, false],
-    [{ state: 'apart', status: 'done', placed: false, bring: 've_1' }, /The work isn’t in the project yet\. Engineer Put it in/, true],
-    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'dirty' }, /changes that aren’t committed\. Commit them first\. Engineer Try again/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1' }, /The work isn’t in the project yet\. Put it in/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'dirty' }, /changes that aren’t committed\. Commit them first\. Try again/, true],
     [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'way', on: 'a.txt' }, /Your own a\.txt is in its way/, true],
     [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'branch', on: 'spike', to: 'main' }, /The project is on spike, and this goes into main\. Switch back first\./, true],
     [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'refused', on: 'Lint failed\nmore' }, /own checks stopped it: Lint failed/, true],
     [{ state: 'apart', status: 'done', placed: false, why: 'under', of: ['“Old”'] }, /also bring in “Old”, which you haven’t accepted\. Ask First mate/, true],
     [{ state: 'apart', status: 'done', placed: false, why: 'kept', of: ['“Old”'], leave: 've_1' }, /also bring in “Old”, which you’ve kept out of the project\..*Leave it out/, true],
-    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'lost', to: 'main', on: 'spike' }, /main, the branch it was meant for, is gone\. The project is on spike now\. Engineer Put it in spike/, true],
-    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'half', on: 'ENOSPC: no space left' }, /The disk is full, so some of its files are there and some aren’t\. Once there’s room, Marlotte takes out the ones that went in, then tries again\. Engineer Try again/, true],
-    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', leave: 've_1', why: 'unsure' }, /The work isn’t in the project\. Marlotte was stopped while putting it there, and Git no longer has the history that says whether it got in\. Engineer Put it in ?Leave it out/, true],
-    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'busy', on: '.git/index.lock' }, /If nothing is, delete \.git\/index\.lock\. Engineer Try again/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'lost', to: 'main', on: 'spike' }, /main, the branch it was meant for, is gone\. The project is on spike now\. Put it in spike/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'half', on: 'ENOSPC: no space left' }, /The disk is full, so some of its files are there and some aren’t\. Once there’s room, Marlotte takes out the ones that went in, then tries again\. Try again/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', leave: 've_1', why: 'unsure' }, /The work isn’t in the project\. Marlotte was stopped while putting it there, and Git no longer has the history that says whether it got in\. Put it in ?Leave it out/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'busy', on: '.git/index.lock' }, /If nothing is, delete \.git\/index\.lock\. Try again/, true],
     [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'copied' }, /then delete \.git\/marlotte-merge, and \.git\/index\.lock if it’s there\./, true],
     [{ state: 'under', status: 'done', placed: false, why: 'half', of: ['“Old”'] }, /This waits for “Old”, which is only partly in the project\./, false],
-    [{ state: 'apart', status: 'done', placed: false, why: 'attributes', on: '.gitattributes', branch: 'main', command: 'git merge --no-ff 0123456789ab', leave: 've_1' }, /changes \.gitattributes, .* yours to merge\. On main, run this in the project: Engineer git merge --no-ff 0123456789ab Copy Leave it out/, true],
+    [{ state: 'apart', status: 'done', placed: false, why: 'attributes', on: '.gitattributes', branch: 'main', command: 'git merge --no-ff 0123456789ab', leave: 've_1' }, /changes \.gitattributes, .* yours to merge\. On main, run this in the project: git merge --no-ff 0123456789ab Copy Leave it out/, true],
     [{ state: 'apart', status: 'done', placed: false, why: 'gone', leave: 've_1' }, /can’t find the accepted work any more/, true],
-    [{ state: 'apart', status: 'done', placed: false, there: 've_1', bring: 've_1', leave: 've_1', why: 'rewritten', branch: 'main' }, /Marlotte can’t tell whether the work is still there\. Engineer It’s there ?Put it in ?Leave it out/, true],
-    [{ state: 'there', status: 'done', placed: false, bring: 've_1' }, /You said the work is in the project\. Engineer Put it in/, false],
-    [{ state: 'left', status: 'done', placed: false, bring: 've_1' }, /You said to leave this out\. Engineer Put it in/, false],
+    [{ state: 'apart', status: 'done', placed: false, there: 've_1', bring: 've_1', leave: 've_1', why: 'rewritten', branch: 'main' }, /Marlotte can’t tell whether the work is still there\. It’s there ?Put it in ?Leave it out/, true],
+    [{ state: 'there', status: 'done', placed: false, bring: 've_1' }, /You said the work is in the project\. Put it in/, false],
+    [{ state: 'left', status: 'done', placed: false, bring: 've_1' }, /You said to leave this out\. Put it in/, false],
     [{ state: 'taken', status: 'done', placed: false, branch: 'main' }, /The work was in main, and has been taken out since\./, false],
     [{ state: 'accepted', status: 'done', placed: true, branch: 'main', skipped: '.husky/post-merge' }, /on main\. Git’s post-merge hook wasn’t run: \.husky\/post-merge/, false],
     [{ state: 'coming', status: 'done', placed: false }, /Marlotte is putting the work into the project\./, false],
     [{ state: 'under', status: 'done', placed: false, of: ['“Old”'] }, /once you’ve accepted “Old” too\./, false],
   ]) {
     const said = row(hand)
+    // Who has it comes first, then what it is for, as in every row of a plan.
+    assert.match(said, /Send it E Engineer It arrives\. /)
     assert.match(said, words); assert.equal(/Waiting on you/.test(said), needs, said)
     if (needs) assert.doesNotMatch(said, /Queued|In progress|Not started/)
   }
@@ -136,7 +138,7 @@ test('Now and the folded plan say who is on a step, only while their session say
   const folded = (hand, lost) => plain(ownCardHTML({ kind: 'tool', id: 't', name: 'mcp__marlotte__voyage_plan', input: {}, card: { voyage: 'v', title: 'Tides', state: 'open', ...(lost ? { lost } : {}),
     plan: { steps: [{ ...step, hand }], approval: { covers: [], told: 'sent', answer: { choice: 'Approve', state: 'recorded' } } } } }, ['plan'], { at: 'x' }))
   const top = (hand, lost) => plain(NOW.exec(journalHTML({ ...view({ hand, status: hand?.state === 'working' ? 'running' : 'queued' }), ...(lost ? { lost: true } : {}) }))[0])
-  for (const [state, words, now] of [['giving', 'Engineer is starting “Send it”', /Send it It arrives\. Engineer Starting $/], ['working', 'Engineer is working on “Send it”', /Send it It arrives\. Engineer In progress $/]]) {
+  for (const [state, words, now] of [['giving', 'Engineer is starting “Send it”', /Send it E Engineer It arrives\. Starting $/], ['working', 'Engineer is working on “Send it”', /Send it E Engineer It arrives\. In progress $/]]) {
     const hand = { role: 'engineer', state }
     assert.match(top(hand), now)
     assert.ok(folded(hand).includes(words), folded(hand))
