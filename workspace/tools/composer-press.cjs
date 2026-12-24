@@ -204,7 +204,11 @@ const standIn = ({ models }) => {
       await s.page.evaluate(() => { delete window.__press.mate.trouble; window.__press.now('idle') })
       const never = [['Bash', { command: 'rm -rf build' }], ['Edit', { file_path: '/example/harbor/src/a.ts', old_string: 'a', new_string: 'b' }], ['Write', { file_path: '/example/harbor/src/b.ts', content: 'b' }], ['WebFetch', { url: 'https://example.invalid/tides' }], ['mcp__marlotte__page_make', { title: 'Tides' }], ['Read', { file_path: '/example/harbor/c.txt' }]]
       for (const state of ['denied', 'withdrawn']) for (const [name, input] of never) await s.add({ kind: 'tool', use: state + name, name, input, error: state === 'denied', ask: { state } })
-      await s.rest(); const told = await s.page.locator('[data-own-item=tool]').allInnerTexts()
+      await s.rest(); const folded = await s.page.locator('[data-own-item=work]').innerText()
+      // One line says it for all of them, and opened, each says its own.
+      for (const summary of ['[data-work-all] > summary', '[data-work-groups] summary']) for (const one of await s.page.locator(summary).all()) { await one.click(); await s.rest() }
+      const told = await s.page.locator('[data-work-list] > ol > li').allInnerTexts()
+      check(`and the one line for them claims nothing done, ${s.at}`, !/Ran|Changed|Edited|Failed/.test(folded), folded)
       check(`a request he refused, or that went away, never reads as done, ${s.at}`, told.length === 12 && told.every(t => /Wanted to (run|edit|write|open|make|read)/.test(t) && !/Ran|Edited|Wrote|Opened|Made|[+−]\d/.test(t)), told); await s.shot('refused')
       await s.half('Half a thought')
       const gone = await s.add(question); await s.state('waiting'); await s.rest(); await s.box.locator('[data-own-words]').click(); await s.page.keyboard.type('Use ')
