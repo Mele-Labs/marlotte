@@ -25,7 +25,8 @@ export function follow(was: Chosen, old: PageDocument, doc: PageDocument): Chose
   // Of a whole block that others were joined to, only its own words are still what he picked.
   const narrow = () => { if (!words) { words = true; start = 0; end = had.get(keys.at(-1)!)!.length } }
   for (const key of was.keys) {
-    const text = had.get(key), now = has.get(key)
+    const text = had.get(key)
+    let now = has.get(key)
     if (text === undefined || now === text || done.has(key)) continue
     if (now === undefined) {
       // Joined to the one above it.
@@ -53,13 +54,18 @@ export function follow(was: Chosen, old: PageDocument, doc: PageDocument): Chose
       continue
     }
     const below = old.blocks[old.blocks.findIndex((b) => b.key === key) + 1]
-    if (below && !has.has(below.key) && now.length > text.length) {
+    if (below && !has.has(below.key)) {
       // The one below was joined to it, and was his too only if he picked it. That one is next in line.
       if (!keys.includes(below.key)) {
         if (!last(key)) return { keys: [], words, start, end }
         narrow()
       }
       if (now === text + below.text) continue
+      // Written in as well. What it brought along is no change to this one, and what can't be told from that isn't his.
+      if (last(key)) {
+        now = now.endsWith(below.text) ? now.slice(0, now.length - below.text.length) : now.slice(0, changedIn(text, now)[0])
+        if (now === text) continue
+      }
     }
     if (!words) continue
     const [head, tail] = changedIn(text, now), by = now.length - text.length, from = first(key) ? start : 0, to = last(key) ? end : text.length

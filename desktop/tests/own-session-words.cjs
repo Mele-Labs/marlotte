@@ -134,3 +134,20 @@ test('words that start with “/” keep what the owner picked, also before Clau
   assert.equal(back.page().state, 'off')
   assert.deepEqual(back.page().commands.map(c => c.name), ['compact', 'context'])
 })
+
+test('a long selection leaves a new session all that was said, and says what is missing', () => {
+  const { recall } = require('../recall.cjs'), say = (text, n) => ({ kind: 'you', text, ...(n ? { about: { kind: 'Page', id: 'pg_1', name: 'Tides', passage: { text: 'S' + 'x'.repeat(n - 2) + 'E', blocks: ['para_1'] } } } : {}) })
+  const told = all => recall(all, 'First mate', () => false), many = Array.from({ length: 20 }, (_, i) => say('Question ' + i + '.'))
+  for (const last of [[say('In this order?', 130_000)], [1, 2, 3].map(i => say('Which ' + i + '?', 45_000))]) {
+    const { whole, text } = told([...many, ...last]), n = last[0].about.passage.text.length
+    assert.equal(whole, true)
+    for (const { text: words } of [...many, ...last]) assert.ok(text.includes('\n' + words + '\n'), words)
+    assert.ok(text.length < 20_000 && /\nSx{399}\n…\nx{399}E\n/.test(text), text.slice(0, 900))
+    assert.match(text, new RegExp(`in the Page "Tides"\\. .*Only its start and its end are here: ${n - 800} of its ${n} characters are left out.*The Page’s id is "pg_1"`))
+  }
+  // However many there are, they only use up their own room, and the newest have it.
+  const lots = told(Array.from({ length: 200 }, (_, i) => say('Look at ' + i + '.', 45_000)))
+  assert.ok(lots.whole && lots.text.includes('\nLook at 0.\n') && /this was about 45000 characters .* in the Page "Tides"\. They are left out here/.test(lots.text))
+  assert.ok(lots.text.lastIndexOf('They are left out here') < lots.text.lastIndexOf('\nSx'))
+  assert.match(told([say('Short?', 900)]).text, /\nSx{898}E\n/)
+})

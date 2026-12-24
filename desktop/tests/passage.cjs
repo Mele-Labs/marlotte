@@ -27,3 +27,18 @@ test('two changes at once never add words he didn’t pick', () => {
   assert.equal(left(all, ['a', 'b'], { a: 'RopeLamps', c: 'Oil' }, 1, 2), 'opeLa')
   assert.equal(left(all, ['a', 'b'], { a: 'Rope', c: 'Oil' }), 'Rope')
 })
+
+test('a block joined and written in at once never brings its words along', () => {
+  let seed = 7
+  const dice = n => (seed = (seed * 48271) % 2147483647) % n, word = letters => Array.from({ length: 1 + dice(6) }, () => letters[dice(letters.length)]).join('')
+  // One edit: some of it cut, and something typed there.
+  const edit = s => { const at = dice(s.length + 1), to = Math.min(s.length, at + dice(3)); return s.slice(0, at) + ['', '!', '!!'][dice(3)] + s.slice(to) }
+  for (let i = 0; i < 100_000; i++) {
+    const old = { o: word('xy'), a: word('ab'), b: word('cd'), c: word('ef') }, how = dice(4)
+    const a = how === 1 ? old.a : edit(old.a), b = how === 0 ? old.b : edit(old.b)
+    const now = { o: old.o, a: a + b, c: old.c }, whole = dice(2), from = dice(old.a.length), to = from + 1 + dice(old.a.length - from)
+    const got = whole ? left(old, ['a'], now) : left(old, ['a'], now, from, to)
+    assert.doesNotMatch(got, /[c-f]/, JSON.stringify({ old, now, whole, from, to, got }))
+  }
+  assert.equal(left({ a: 'Rope', b: 'Lamps' }, ['a'], { a: 'Rape' + 'Lamps' }), 'Rape')
+})
