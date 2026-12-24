@@ -63,9 +63,15 @@ async function open(stage) {
     throw Error('waited for ' + what + ' | ' + await evaluate('document.querySelector("main").innerText.slice(0, 1500)') + ' | ' + JSON.stringify(await run('questions')))
   }
   const seen = selector => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.getClientRects().length && !e.disabled)`
+  // As long as the app takes no press on it: the same button, in view and in the same place, for that moment.
+  // Counted from a frame that showed it: a window that is out of sight can go a second without one.
+  const still = selector => evaluate(`new Promise(done => { let was, since = performance.now(), n = 0; const look = () => {
+    const b = document.querySelector(${JSON.stringify(selector)}); b?.scrollIntoView({ block: 'nearest' }); const r = b?.getBoundingClientRect(), now = b && [b.outerHTML, Math.round(r.x), Math.round(r.y)].join()
+    if (now !== was) { was = now; since = performance.now() }
+    if (b && performance.now() - since > 700 || ++n > 200) done(1); else requestAnimationFrame(() => setTimeout(look, 50)) }; requestAnimationFrame(look) })`)
   const me = {
     run, evaluate, until,
-    async click(selector) { await until(seen(selector), selector); if (ANSWERS.test(selector)) await wait(700); await run('click', selector) },
+    async click(selector) { await until(seen(selector), selector); if (ANSWERS.test(selector)) await still(selector); await run('click', selector) },
     // A request takes no press until it has been on screen for a moment.
     async answer(action) { const button = `[data-own-ask] [data-own-act=${action}]`; await me.click(button) },
     says: words => until(`document.querySelector('main').innerText.includes(${JSON.stringify(words)})`, JSON.stringify(words)),
@@ -416,6 +422,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.click('.journey [data-quiz-answer]')
   await me.until(`document.querySelector('.journey [data-quiz-talk]')?.getClientRects().length`, 'it to go')
   assert.equal(given().at(-1).body.resolution, quiz[1].choices[0].choice)
+  // The line is drawn again as First mate gets to it, and takes no press for a moment after.
+  await me.says('Your plan is ready. On hold: Send it By phone.')
+  await idle()
   await me.click('.journey [data-quiz-talk]')
   await me.says('On hold: Send it By phone. The rest carry on.')
   await idle()
@@ -505,7 +514,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.click('[data-own-pick=mode]')
   await me.run('key', ['Up'])
   await me.run('key', ['Return'])
-  await me.until(`document.querySelector('[data-own-pick=mode]').innerText.trim() === 'Manual'`, 'asking before each change')
+  await me.until(`document.querySelector('[data-own-pick=mode]').ariaLabel.startsWith('Asks before changes')`, 'asking before each change')
   const home = () => me.evaluate(`[...document.querySelectorAll('[role=treeitem], nav button')].find(x => x.innerText.trim() === 'Home').click()`)
   await linkTo('voyage/' + N)
   await journey('Count them')
@@ -543,7 +552,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   const plain = counted()
   assert.match(plain, /^\d+$/)
   // While First mate is busy his press waits, and nothing says it has it.
-  const busy = async () => { await back(); await say('wait for me'); await me.until(`document.querySelector('[data-own=first-mate] [data-waiting] [data-own-act=allow]')`, 'First mate waiting') }
+  const busy = async () => { await back(); await say('wait for me'); await me.until(`document.querySelector('[data-own=first-mate] [data-own-ask] [data-own-act=allow]')`, 'First mate waiting') }
   const free = async () => { await back(); await me.click('[data-own-act=allow]') }
   await busy()
   // What First mate asks waits on Home too, and its button goes to the conversation.

@@ -280,20 +280,22 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       check(`what isn't all here is shown first, and says so outside the command, ${s.at}`, some.join() === 'Show the rest,Deny' && /The last 1,234 characters aren’t shown yet/.test(await s.box.locator('[data-own-detail]').innerText()) && await s.box.locator('[data-own-detail] pre').innerText() === 'npm test', some)
       await s.box.locator('[data-own-act=whole]').click(); await s.rest(); check(`and is asked for, ${s.at}`, (await s.last()).action === 'whole' && (await s.last()).request === 'r1', await s.last())
       await s.close()
-      // Another request in its place, just as he presses.
+      // Another request in its place, just as he presses, with other words and with the same ones.
+      for (const command of ['rm -rf everything', permission.input.command]) {
       s = await start({ width, theme })
       await s.add({ ...permission, ask: { ...permission.ask, request: 'r1' } }); await s.state('waiting'); await s.ripe()
       const place = await s.box.locator('[data-own-act=allow]').boundingBox(), count = async () => (await s.own()).length, before = await count()
-      await s.page.evaluate(async () => {
+      await s.page.evaluate(async command => {
         const p = window.__press, i = p.mate.items.at(-1)
-        Object.assign(i, { input: { command: 'rm -rf everything' }, ask: { ...i.ask, request: 'r2' }, rev: ++p.mate.rev }); p.tell('own')
-        while (!document.querySelector('[data-own-ask] pre').textContent.startsWith('rm -rf')) await new Promise(go => requestAnimationFrame(go))
-      })
+        Object.assign(i, { input: { command }, ask: { ...i.ask, request: 'r2' }, rev: ++p.mate.rev }); p.tell('own')
+        while (!document.querySelector('[data-own-ask]').dataset.request.endsWith(' r2')) await new Promise(go => requestAnimationFrame(go))
+      }, command)
       await s.page.mouse.click(place.x + place.width / 2, place.y + place.height / 2); await s.rest()
       const swapped = await count() - before, still = await s.box.locator('[data-own-act=allow]').boundingBox()
-      check(`a press that was on its way to the request before it answers nothing, ${s.at}`, swapped === 0 && Math.abs(still.x - place.x) + Math.abs(still.y - place.y) < 8, [swapped, place, still])
-      await s.ripe(); await s.box.locator('[data-own-act=allow]').click(); await s.rest(); check(`a moment later it answers the one that is shown, ${s.at}`, (await s.last()).request === 'r2', await s.last())
+      check(`a press that was on its way to the request before it answers nothing, ${command}, ${s.at}`, swapped === 0 && Math.abs(still.x - place.x) + Math.abs(still.y - place.y) < 8, [swapped, place, still])
+      await s.ripe(); await s.box.locator('[data-own-act=allow]').click(); await s.rest(); check(`a moment later it answers the one that is shown, ${command}, ${s.at}`, (await s.last()).request === 'r2', await s.last())
       await s.close()
+      }
 
       // ---- Words written, then a button ----
       for (const [what, item, button, message] of [['Deny', permission, 'deny', true], ['Keep planning', plan, 'deny', true], ['Allow once', permission, 'allow'], ['Always allow', permission, 'always'], ['Approve plan', plan, 'allow'], ['Skip', question, 'deny']]) {
