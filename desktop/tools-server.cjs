@@ -93,7 +93,7 @@ const pressed = entry => presses.read(join(FOLDER, '..'))(entry)
 const requested = (v, plan_, old) => record({ voyage: v.voyage, kind: 'decision', ...(old ? { supersedes: old.id } : {}), refs: [{ kind: 'url', id: plan_ }], body: { ...decision.write(approval.QUESTION), status: 'requested', waiting_on: 'owner' } })
 // Puts the plan `plan_` with these steps to them, unless they have already answered it.
 async function ask(v, plan_, steps) {
-  const a = approval.approvalOf(v.all ?? [], pressed), same = x => approval.work(x) === approval.work({ body: { steps } })
+  const a = approval.approvalOf(v.all ?? [], pressed), same = x => approval.still(v.all, x, { body: { steps } })
   const waiting = a?.now.body.status === 'requested' ? a.now : undefined
   // A step that only moved on makes it no other plan, and their answer may be on its way.
   if (waiting && a.plan && same(a.plan)) return true
@@ -113,7 +113,7 @@ async function unapproved(v, step) {
   const a = approval.approvalOf(v.all ?? [], pressed), said = a?.answer, now = v.plan?.body.steps.find(s => s.id === step.id)
   if (!now || !approval.same(now, step)) return new Said(what + 'Record it with voyage_plan first, as a step that waits.')
   if (v.me !== 'first-mate') return new Said(what + 'Only First mate can ask them to. Tell First mate.')
-  if (said?.choice === approval.CHANGES && approval.work(said.plan) === approval.work(v.plan)) return new Said(what + `They asked for changes to this plan: ${said.words} Change it with voyage_plan, and they are asked again. If it was only a question, answer it: they can still approve the plan as it is.`)
+  if (said?.choice === approval.CHANGES && approval.still(v.all, said.plan, v.plan)) return new Said(what + `They asked for changes to this plan: ${said.words} Change it with voyage_plan, and they are asked again. If it was only a question, answer it: they can still approve the plan as it is.`)
   try { await ask(v, v.plan.id, v.plan.body.steps) } catch { return new Said(what + 'They couldn’t be asked just now. Try again. If it still fails, say in one sentence what you want to do and that it waits for them, with no tool names and none of this message.') }
   return new Said(what + 'They are asked in the app, and only Approve there counts. Their answer comes to you as a message. Say in one sentence what you want to do and that it waits for them, in plain words with no tool names and none of this message. End your turn if nothing else can go on.')
 }
@@ -145,24 +145,27 @@ const changed = error => error.reason === 'already_superseded' ? new Said('Someo
 
 // A started step with other words is other work, which hasn't started.
 const reworded = (was, now) => approval.begun(was) && !approval.same(was, now)
-function outline(steps, was = []) {
-  const kept = new Map(was.map(s => [s.id, s])), ids = new Set(steps.map(s => s.id).filter(Boolean))
+// `past` is every plan before this one, so that the id of a step that was dropped is never another step's.
+function outline(steps, was = [], past = []) {
+  const had = new Map(past.flatMap(p => p.body.steps).map(s => [s.id, s])), kept = new Map(was.map(s => [s.id, s])), ids = new Set(steps.map(s => s.id).filter(Boolean))
   let n = 0
   // One given without its id is the step with the same words, when just one step of the plan and one given have them.
   const words = s => JSON.stringify([s.title, s.outcome ?? '']), free = was.filter(s => !ids.has(s.id)), nameless = steps.filter(s => !s.id)
   const only = (list, s) => { const found = list.filter(x => words(x) === words(s)); return found.length === 1 ? found[0] : undefined }
   steps = steps.map(s => { const id = !s.id && only(nameless, s) && only(free, s)?.id; if (id) ids.add(id); return id ? { ...s, id } : s })
   const unsaid = steps.find(s => !s.id), gone = was.filter(s => !ids.has(s.id))
-  const next = () => { let id; do id = 's' + ++n; while (ids.has(id) || kept.has(id)); return id }
+  const next = () => { let id; do id = 's' + ++n; while (ids.has(id) || had.has(id)); return id }
   const made = steps.map(({ id = next(), title, outcome, role, needs, state }) => ({ id, title, ...(outcome ? { outcome } : {}), ...(role ? { role } : {}),
     ...(needs?.length ? { needs } : {}), status: state ?? (reworded(kept.get(id), { id, title, outcome }) ? 'waiting' : kept.get(id)?.status) ?? 'waiting' }))
   const all = new Set(made.map(s => s.id))
   if (all.size !== made.length) throw new Said('Two steps have the same id. Nothing was recorded.')
+  const taken = made.find(s => !kept.has(s.id) && had.has(s.id) && !approval.same(had.get(s.id), s))
+  if (taken) throw new Said(`${taken.id} was “${had.get(taken.id).title}”, which was dropped, and its approval and results stay with it. Give “${taken.title}” an id that no step has had, such as ${next()}. Nothing was recorded.`)
   // They approve what each step gives them. One recorded without that before this can stay as it is.
   const bare = made.find(s => !s.outcome?.trim() && !(kept.has(s.id) && approval.same(kept.get(s.id), s)))
   if (bare) throw new Said(`“${bare.title}” doesn’t say what the owner will have when it is done. Give it an outcome they can see or try, in a sentence. Nothing was recorded.`)
   // It may be one of those with other words, which the owner is shown as a change, or a new one in their place.
-  if (unsaid && gone.length) throw new Said(`Is “${unsaid.title}” one of the steps already in the plan? These would be dropped: ${gone.map(s => `${s.id} “${s.title}”`).join(', ')}. If it is one of them, give it that id. If it is new, give it an id that no step has. Nothing was recorded.`)
+  if (unsaid && gone.length) throw new Said(`Is “${unsaid.title}” one of the steps already in the plan? These would be dropped: ${gone.map(s => `${s.id} “${s.title}”`).join(', ')}. If it is one of them, give it that id. If it is new, give it an id that no step has had, such as ${next()}. Nothing was recorded.`)
   const lost = made.flatMap(s => s.needs ?? []).find(id => !all.has(id))
   if (lost) throw new Said(`No step has the id ${lost}, which another step needs. Nothing was recorded.`)
   return made
@@ -192,7 +195,7 @@ const S = (description, more) => ({ type: 'string', description, ...more })
 const L = (items, description) => ({ type: 'array', items, description })
 const O = (properties, required = [], description) => ({ type: 'object', ...(description ? { description } : {}), properties, required, additionalProperties: false })
 const VOYAGE = S('The Voyage’s id, from voyages.')
-const STEP = O({ id: S('Keep the id of a step that is already in the plan. For a new one leave it out, or give one that no step has when you drop another step.'), title: S('Short and plain.'), outcome: S('What the owner will be able to see or try when it is done, in a sentence. Every step needs one.'),
+const STEP = O({ id: S('Keep the id of a step that is already in the plan. For a new one leave it out, or give one that no step has had when you drop another step.'), title: S('Short and plain.'), outcome: S('What the owner will be able to see or try when it is done, in a sentence. Every step needs one.'),
   role: S('Who does it, such as first-mate or engineer. They see this before they approve.'), needs: L(S('A step’s id.'), 'Steps that must finish first.'), state: S('A new step waits.', { enum: STATES }) }, ['title'])
 
 const PAGE = S('The Page’s id, from pages.')
@@ -285,7 +288,7 @@ const tools = [
       if (!steps && !page) throw new Said('Give steps, page or both. Nothing was recorded.')
       if (!steps && !v.plan) throw new Said('This Voyage has no plan yet, so it needs steps. Nothing was recorded.')
       if (page) await shownPage(page)
-      const now = steps ? outline(steps, v.plan?.body.steps) : v.plan.body.steps, before = new Map(v.plan?.body.steps.map(s => [s.id, s]))
+      const now = steps ? outline(steps, v.plan?.body.steps, v.all.filter(x => x.kind === 'plan')) : v.plan.body.steps, before = new Map(v.plan?.body.steps.map(s => [s.id, s]))
       const early = now.find(s => approval.begun(s) && s.status !== before.get(s.id)?.status), stopped = now.filter(s => reworded(before.get(s.id), s)).map(s => s.title)
       if (early) throw new Said(`Use voyage_step to start “${early.title}”, once the owner has approved the plan. Nothing was recorded.`)
       return { ...await plan(v, now, { page }), page: page ?? planPage(v.plan), ...(stopped.length ? { stopped, stop: 'These had started. Their words changed, so they wait for the owner again. Stop any work on them.' } : {}) }

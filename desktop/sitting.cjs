@@ -25,7 +25,7 @@ const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const decisionText = require('./decision-text.cjs')
 const presses = require('./presses.cjs')
-const { QUESTION, work } = require('./plan-approval.cjs')
+const { QUESTION, still } = require('./plan-approval.cjs')
 
 const CALLER = 'person:owner'
 const SOURCE = 'owner in the desktop'
@@ -61,7 +61,7 @@ function planOf(decision, all) {
 
 const sameWork = (all, entry) => {
   const live = all.filter(x => x.kind === 'plan' && !all.some(y => y.supersedes === x.id)).reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined)
-  return !!live && work(live) === work(all.find(x => x.id === entry))
+  return !!live && still(all, all.find(x => x.id === entry), live)
 }
 
 // The only three records this app may write, field for field.

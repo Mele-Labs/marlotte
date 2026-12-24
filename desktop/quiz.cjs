@@ -14,7 +14,7 @@
 // (own-session.cjs) writes the key down with the press that carries it, and says where that press stands.
 const { TooLong } = require('./sitting.cjs')
 const decision = require('./decision-text.cjs')
-const { APPROVE, CHANGES, QUESTION, approvalOf, approves, begun, work } = require('./plan-approval.cjs')
+const { APPROVE, CHANGES, QUESTION, approvalOf, approves, begun, dropped, still: same } = require('./plan-approval.cjs')
 
 const TOOL = 'mcp__marlotte__quiz_ask'
 const WORDS = 2000
@@ -53,7 +53,7 @@ function planned(all, pressed) {
   const now = plans.filter(p => !replaced.has(p.id)).reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined)
   if (!now) return
   const yes = approvalOf(all, pressed)?.approved
-  return { seq: now.seq, made: plans.find(p => work(p) === work(now)).seq, ...(yes && work(yes.plan) === work(now) ? { approved: yes.entry.seq } : {}) }
+  return { seq: now.seq, made: plans.find(p => same(all, p, now)).seq, ...(yes && same(all, yes.plan, now) ? { approved: yes.entry.seq } : {}) }
 }
 // How that plan stands to an answer recorded at `seq`: made or approved with it. Nothing when it came first.
 const madeWith = (plan, seq) => !plan ? undefined : plan.approved > seq ? 'approved' : plan.made > seq ? 'made' : undefined
@@ -97,7 +97,7 @@ function open({ sitting, now, voyages, changed: tell }) {
   }
   const word = at => at?.all && approvalOf(at.all, sitting.pressed)
   // Whether what was pressed, or answered, is about the plan as it is now.
-  const still = (at, a, p) => { const on = at.all.find(x => x.id === p.plan) ?? a.plan; return work(on) === work(a.current) }
+  const still = (at, a, p) => { const on = at.all.find(x => x.id === p.plan) ?? a.plan; return same(at.all, on, a.current) }
   // What the owner said of the Voyage's plan, once the journal has it, as one message with rows of the same kind: every
   // change they asked for here, whatever was asked or planned since, and last what they decided last. An approval that
   // something later took the place of isn't among them, but `all` has its key too. Of what they didn't press here,
@@ -107,7 +107,7 @@ function open({ sitting, now, voyages, changed: tell }) {
     if (!last) return
     // Words they took back before First mate got them stay back once they have said something else.
     const given = talk?.delivered() ?? {}, row = ({ entry, asked, choice, words }) => ({ asked, now: entry, chain: [entry.id], shown: {}, answer: { choice, words, state: 'recorded' }, key: asked.id + ':' + entry.id })
-    return { voyage, title: at.view.voyage.title, plan: true, moved: last.choice === APPROVE && work(last.plan) !== work(a.current), all: said.map(x => row(x).key), rows: said.filter(x => x === last || (x.choice === CHANGES && given[row(x).key] !== 'dropped')).map(row) }
+    return { voyage, title: at.view.voyage.title, plan: true, moved: last.choice === APPROVE && !same(at.all, last.plan, a.current), all: said.map(x => row(x).key), rows: said.filter(x => x === last || (x.choice === CHANGES && given[row(x).key] !== 'dropped')).map(row) }
   }
   const owed = voyage => [current(voyage), reply(voyage)].filter(Boolean)
   const recorded = z => z.rows.every(r => r.key)
@@ -235,16 +235,18 @@ function open({ sitting, now, voyages, changed: tell }) {
     if (!a?.current) return
     const presses = sitting.view(at.view), p = presses[a.now.id], asked = a.now.body.status === 'requested', gone = p && ['refused', 'stale'].includes(p.state)
     const read = said => { const { choice, words } = decision.readAnswer(a.options, said); return { choice, words } }
-    const settled = a.answer && work(a.answer.plan) === work(a.current), answer = p && !gone ? { ...read(p.said), state: 'waiting' } : settled ? { choice: a.answer.choice, words: a.answer.words, state: 'recorded', at: a.now.recorded_at, entry: a.now.id } : undefined
+    const settled = a.answer && same(at.all, a.answer.plan, a.current), answer = p && !gone ? { ...read(p.said), state: 'waiting' } : settled ? { choice: a.answer.choice, words: a.answer.words, state: 'recorded', at: a.now.recorded_at, entry: a.now.id } : undefined
     const z = reply(voyage), stands = z && standing(z), pending = answer?.state === 'waiting', how = settled && !pending && stands, late = z && !pending && stuck(z, stands)
     const from = (a.approved ?? a.answers.at(-1))?.plan, ok = approves(at.all, sitting.pressed), early = a.current.body.steps.filter(s => begun(s) && !ok(s)).map(s => s.title)
+    // A step that was dropped and is there again is new to them.
+    const left = from ? dropped(at.all, from) : new Set(), back = new Set(a.current.body.steps.map(s => s.id).filter(id => left.has(id)))
     // What an approval would set going first, and the questions the plan was made without.
     const done = new Set(a.current.body.steps.filter(s => s.status === 'done').map(s => s.id)), n = a.current.body.steps.findIndex(s => s.status === 'waiting' && (s.needs ?? []).every(id => done.has(id))), first = a.current.body.steps[n]
     const undecided = (current(voyage)?.rows ?? []).filter(r => !r.answer?.state && r.asked.seq < a.current.seq).map(r => r.shown.question)
     return { covers: a.covers, ...(first ? { first: { n: n + 1, title: first.title, ...(first.role ? { role: first.role } : {}) } } : {}), ...(undecided.length ? { undecided } : {}), ...(asked ? { asked: true } : {}), ...(!answer && (asked || a.now.caller === OWNER) ? { open: a.current.id } : {}), // What they asked to change can still be approved as it stands: it may only have been a question.
       ...(answer?.state === 'recorded' && answer.choice === CHANGES ? { anyway: a.current.id } : {}), ...(gone ? { refused: true } : {}), ...(p?.state === 'refused' && still(at, a, p) ? { kept: read(p.said) } : {}),
       ...(p?.state === 'stale' || (asked && a.chain.some(id => id !== a.now.id && ['refused', 'stale'].includes(presses[id]?.state))) ? { missed: true } : {}),
-      ...(answer ? { answer } : {}), ...(from && work(from) !== work(a.current) ? { from: from.body.steps } : {}), ...(a.approved ? { revised: true } : {}), ...(early.length ? { begun: early } : {}),
+      ...(answer ? { answer } : {}), ...(from && !same(at.all, from, a.current) ? { from: from.body.steps.filter(s => !back.has(s.id)) } : {}), ...(a.approved ? { revised: true } : {}), ...(early.length ? { begun: early } : {}),
       ...(how ? { told: told(z, how) } : {}), ...(late ? { unsent: true } : {}) }
   }
   // The conversation moved, so what is said of it here may have too.
@@ -266,7 +268,7 @@ function open({ sitting, now, voyages, changed: tell }) {
         const { view, all } = now(voyage), a = approvalOf(all, sitting.pressed), said = r.action === 'approve' ? '' : String(r.words ?? '').trim()
         const p = a && plans(voyage), seen = all.find(x => x.id === r.question && x.kind === 'plan')
         // A step that only moved on since makes it no other plan.
-        need(p && seen && work(seen) === work(a.current) && (p.open || (r.action === 'approve' && p.anyway)) && (r.action === 'approve' || (said && said.isWellFormed())))
+        need(p && seen && same(all, seen, a.current) && (p.open || (r.action === 'approve' && p.anyway)) && (r.action === 'approve' || (said && said.isWellFormed())))
         if (Buffer.byteLength(said) > WORDS) throw new TooLong()
         sitting.act({ action: 'answer', target: a.now.id, plan: seen.id, answer: decision.answer(a.options, r.action === 'approve' ? APPROVE : CHANGES, said) }, { ...view, decisions: [
           { entry: a.now.id, question: QUESTION.question, options: a.options, waiting: 'owner' }] })

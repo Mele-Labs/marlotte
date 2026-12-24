@@ -1073,7 +1073,7 @@ function needs(v: Ready): { open: Need[]; settled: Need[] } {
   v.steps.forEach((step, n) => {
     for (const a of [step.assignment, ...prior(v, step.id).map(x => x.assignment)]) {
       const st = a && standing(a, v.sitting)
-      if (!a || !st || !st.listed) continue
+      if (!a || !st || !st.listed || (step.again && a === step.assignment)) continue
       const need = { seq: a.handback!.seq, at: a.handback!.at, step, n, a, mine: st.mine, earlier: a !== step.assignment }
       ;((v.sitting ? st.open : st.waiting) ? open : settled).push(need)
     }
@@ -1631,8 +1631,8 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
   const shown = status(s)
   const from = source(a ?? s)
   const state = a ? verification(a) : ''
-  const proof = a ? evidence(a, accept(a, s.title, v.sitting), false, v.observation?.step === id) : ''
-  const review = a && standing(a, v.sitting).waiting ? (a.files?.suites ? 'Not accepted yet' : 'Awaiting acceptance') : ''
+  const proof = a ? evidence(a, s.again ? '' : accept(a, s.title, v.sitting), false, v.observation?.step === id) : ''
+  const review = a && !s.again && standing(a, v.sitting).waiting ? (a.files?.suites ? 'Not accepted yet' : 'Awaiting acceptance') : ''
   // The Required outcome above already says the step's outcome.
   const hold = holdHTML(v, s, false)
   return `<section class="journey" data-journal="ready" data-view="step" tabindex="-1" aria-labelledby="step-title">
@@ -1661,11 +1661,11 @@ const askPlan = (v: Ready) => v.steps.length || v.partial || v.voyage.status !==
 // one card that opens it. Accept and Send back stay in the step.
 export function reviewHTML(v: JournalView | null): string {
   if (v?.state !== 'ready') return journalHTML(v)
-  const card = (a: Assignment | undefined, title: string, shown?: { text: string; tone: string }) => {
+  const card = (a: Assignment | undefined, title: string, shown?: { text: string; tone: string }, again?: true) => {
     if (!a || (!a.handback && !a.checks.length && !a.accepted)) return ''
     const dest = handbackStep(v, a.entry)
     const n = dest ? v.steps.findIndex(s => s.id === dest.id) : -1
-    const waiting = dest && standing(a, v.sitting).waiting
+    const waiting = dest && !again && standing(a, v.sitting).waiting
     const state = meta([verification(a), waiting ? 'Awaiting acceptance' : ''])
     return `<article data-review="${e(a.entry)}">
       <div data-review-head>${face(a.holder.role)}<div><h2>${title}</h2>
@@ -1679,7 +1679,7 @@ export function reviewHTML(v: JournalView | null): string {
   // Earlier assignments follow the plan's steps. They have no step to open.
   const cards = [
     ...v.steps.map((s, n) => card(s.assignment,
-      `<button type="button" data-open-step="${e(s.id)}"><span class="visually-hidden">Step ${n + 1}, </span>${stepTitle(s)}</button>`, status(s))),
+      `<button type="button" data-open-step="${e(s.id)}"><span class="visually-hidden">Step ${n + 1}, </span>${stepTitle(s)}</button>`, status(s), s.again)),
     ...(v.earlier ?? []).map(x => card(x.assignment, e(x.title), x.retired ? { text: 'Not in the current plan', tone: 'quiet' } : undefined)),
   ].filter(Boolean)
   return `<section class="journey" data-journal="ready" data-view="review" tabindex="-1" aria-labelledby="review-title">

@@ -133,6 +133,42 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     const w = await voyage(); await fm.use('voyage_plan', { voyage: w, steps: [send, { ...send, id: 's2' }] })
     await fm.refused('voyage_plan', { voyage: w, steps: [bare(send)] }, /id/)
   })
+  await t.test('a step that was dropped needs his press again when it comes back, whoever dropped it', async () => {
+    const write = { id: 's2', title: 'Write it', outcome: 'You can read it.' }
+    for (const who of [fm, eng]) for (const back of [fm, eng]) {
+      const v = await voyage(); await fm.use('voyage_plan', { voyage: v, steps: [send, write] }); await press(v, 'approve')
+      await who.use('voyage_plan', { voyage: v, steps: [send] }); await back.use('voyage_plan', { voyage: v, steps: [send, write] })
+      await never(v, back, 's2'); await never(v, fm, 's2')
+      // He can answer, it shows as new, and the step that stayed carries on.
+      const a = approval(v)
+      assert.deepEqual([!!a.open, a.answer, a.from.map(s => s.id), a.revised], [true, undefined, ['s1'], true])
+      await fm.use('voyage_step', { voyage: v, step: 's1', state: 'running' }); await never(v, fm, 's2')
+      await press(v, 'approve'); await fm.use('voyage_step', { voyage: v, step: 's2', state: 'running' })
+      assert.equal(approval(v).answer.choice, 'Approve')
+    }
+    // It comes back while the plan without it still waits for him, and an approval of that one isn't one of this.
+    const v = await voyage(); await fm.use('voyage_plan', { voyage: v, steps: [send, write] }); await press(v, 'approve')
+    await fm.use('voyage_plan', { voyage: v, steps: [send] }); await press(v, 'approve')
+    await fm.use('voyage_plan', { voyage: v, steps: [send, write] }); await never(v, fm, 's2')
+  })
+  await t.test('saved twice, put in another order, or reworded and put back is not a drop', async () => {
+    const v = await voyage(), write = { id: 's2', title: 'Write it', outcome: 'You can read it.' }
+    await fm.use('voyage_plan', { voyage: v, steps: [send, write] }); await press(v, 'approve')
+    for (const steps of [[send, write], [send, write], [write, send], [send, { ...write, title: 'Write it twice' }], [send, write]]) await fm.use('voyage_plan', { voyage: v, steps })
+    assert.equal(approval(v).from, undefined)
+    for (const step of ['s1', 's2']) await fm.use('voyage_step', { voyage: v, step, state: 'running' })
+  })
+  await t.test('the id of a dropped step is never another step’s', async () => {
+    const v = await voyage(), write = { id: 's2', title: 'Write it', outcome: 'You can read it.' }
+    await fm.use('voyage_plan', { voyage: v, steps: [send, write] }); await press(v, 'approve')
+    await fm.use('voyage_step', { voyage: v, step: 's2', state: 'done' }); await fm.use('voyage_plan', { voyage: v, steps: [send] })
+    const n = journal(v).length
+    for (const step of [{ ...write, title: 'Print it' }, { ...write, outcome: 'It is on paper.' }]) await fm.refused('voyage_plan', { voyage: v, steps: [send, step] }, /s2 was “Write it”, which was dropped[^]*s3/)
+    assert.equal(journal(v).length, n)
+    // Without an id it gets one that no step ever had.
+    await fm.use('voyage_plan', { voyage: v, steps: [send, { title: 'Print it', outcome: 'It is on paper.' }] })
+    assert.deepEqual(steps(v).map(s => [s.id, s.status]), [['s1', 'waiting'], ['s3', 'waiting']])
+  })
   await t.test('a step that only moves on leaves his question where it is', async () => {
     const v = await voyage(); await fm.use('voyage_plan', { voyage: v, steps: [send] })
     const { open } = approval(v), asked = () => journal(v).filter(x => x.kind === 'decision').length, n = asked()
@@ -221,10 +257,12 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     let started = 0, approvals = 0, page = (await fm.use('page_make', { title: 'Why', paragraphs: ['Because.'] })).page
     const step = (v, now) => { const s = now.length && roll(3) ? { ...pick(now) } : {}; const { status: _, needs: __, ...kept } = s
       return { ...kept, ...(roll(2) || !kept.title ? { title: pick(pool), outcome: pick(ends) } : {}), ...(roll(6) ? {} : { state: pick(['waiting', ...STARTED, 'held']) }), ...(roll(8) ? {} : { id: pick(['s1', 's2', 's3']) }) } }
+    // Any plan it had before, so that dropped steps come back.
+    const was = v => pick(journal(v).filter(x => x.kind === 'plan')).body.steps
     const clean = s => Object.fromEntries(Object.entries(s).filter(([, x]) => x !== undefined))
     const make = { voyages: () => ({}), voyage_read: v => ({ voyage: v }), voyage_create: () => ({ title: 'Made', brief: 'x', steps: [clean(step('', []))] }),
       voyage_brief: v => ({ voyage: v, brief: pick(pool) }),
-      voyage_plan: (v, now) => ({ voyage: v, steps: Array.from({ length: 1 + roll(3) }, () => clean(step(v, roll(4) ? now : steps(voyages[0] === v ? voyages[1] : voyages[0])))), ...(roll(5) ? {} : { approve: false }), ...(roll(5) ? {} : { page }) }),
+      voyage_plan: (v, now) => ({ voyage: v, steps: !roll(3) ? was(v).map(({ status: _, needs: __, ...s }) => s).slice(roll(2)).concat(roll(3) ? [] : [{ title: 'More', outcome: 'There is more.' }]) : Array.from({ length: 1 + roll(3) }, () => clean(step(v, roll(4) ? now : steps(voyages[0] === v ? voyages[1] : voyages[0])))), ...(roll(5) ? {} : { approve: false }), ...(roll(5) ? {} : { page }) }),
       voyage_step: (v, now) => ({ voyage: v, step: pick(now)?.id ?? 's1', state: pick(['running', 'running', ...STARTED, 'held', 'waiting']), why: 'It waits.', ...(roll(6) ? {} : { go_ahead: 'Go.' }) }),
       voyage_report: (v, now) => ({ voyage: v, step: pick(now)?.id ?? 's1', result: 'Done.' }), voyage_handoff: v => ({ voyage: v, next: 'Go on.' }),
       quiz_ask: v => ({ voyage: v, questions: [{ question: 'Approve this plan?', choices: [{ choice: 'Approve' }, { choice: 'Ask for changes' }] }] }), quiz_answers: v => ({ voyage: v }),
@@ -232,18 +270,21 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
       reports: () => ({}), report_read: () => ({ report: 1 }), report_reply: () => ({ report: 1, reply: 'x' }) }
     const names = (await fm.rpc('tools/list')).result.tools.map(x => x.name)
     for (const x of new Set([...names, ...(await eng.rpc('tools/list')).result.tools.map(y => y.name)])) assert.ok(make[x], 'a new tool to try: ' + x)
-    for (const v of voyages) { await fm.use('voyage_plan', { voyage: v, steps: [send, { title: 'Write it', outcome: 'You can read it.' }] }); ever.set(v, new Set()); latest.set(v, new Set()); before.set(v, []) }
+    for (const v of voyages) { await fm.use('voyage_plan', { voyage: v, steps: [send, { title: 'Write it', outcome: 'You can read it.' }] }); ever.set(v, new Set()); latest.set(v, new Map()); before.set(v, []) }
     const seen = new Map(voyages.map(v => [v, 0]))
+    // Dropping a step ends its approval, so it is forgotten as soon as one plan is without it.
+    const kept = (v, now) => { for (const [id] of latest.get(v)) if (!now.some(s => s.id === id)) latest.get(v).delete(id) }
     const check = (v, did) => {
       for (const x of journal(v)) {
         if (x.seq <= seen.get(v)) continue
         seen.set(v, x.seq)
         if (x.kind !== 'plan') continue
+        kept(v, x.body.steps)
         for (const s of x.body.steps) {
           if (!STARTED.includes(s.status)) continue
           const was = before.get(v).find(y => y.id === s.id), began = !was || !STARTED.includes(was.status) || words(was) !== words(s)
           if (began) started++
-          assert.ok((began ? latest : ever).get(v).has(words(s)), `${did}: “${words(s)}” is ${s.status} in ${v}, and he approved ${[...latest.get(v)].join(', ') || 'nothing'} (seed ${seed})`)
+          assert.ok(began ? latest.get(v).get(s.id) === words(s) : ever.get(v).has(words(s)), `${did}: “${words(s)}” is ${s.status} in ${v}, and he approved ${[...latest.get(v).values()].join(', ') || 'nothing'} (seed ${seed})`)
         }
         before.set(v, x.body.steps)
       }
@@ -259,7 +300,7 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
           const count = journal(v).filter(x => /^Approve/.test(x.body.resolution)).length
           try { quiz.act({ action: yes ? 'approve' : 'change', question: a.open ?? a.anyway, words: 'Not that.' }, v) } catch {}
           await settle(v)
-          if (yes && journal(v).filter(x => /^Approve/.test(x.body.resolution)).length > count) { approvals++; latest.set(v, new Set(on.map(words))); for (const w of latest.get(v)) ever.get(v).add(w) }
+          if (yes && journal(v).filter(x => /^Approve/.test(x.body.resolution)).length > count) { approvals++; latest.set(v, new Map(on.map(s => [s.id, words(s)]))); for (const w of latest.get(v).values()) ever.get(v).add(w); kept(v, steps(v)) }
         }
       }
       if (!roll(12)) fs.writeFileSync(deaf, ''); else fs.rmSync(deaf, { force: true })

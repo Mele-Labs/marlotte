@@ -789,6 +789,8 @@ test('a finished step that is started again says so, not how it ended before', a
     assert.doesNotMatch(row(journalHTML(await revised(before))), /Started again/, how)
     const v = await revised([...before, p3]), html = journalHTML(v)
     assert.match(row(html), /Started again/, how); assert.doesNotMatch(row(html), /Done|Needs you|Checked by|Accepted by/, how)
+    // Nothing asks for a review of the result it had before, anywhere.
+    for (const [where, page] of Object.entries({ voyage: html, review: reviewHTML(v), step: stepHTML(v, 's') })) assert.doesNotMatch(text(page), /Review step 1|In review|Awaiting acceptance|Not accepted yet|Accept<|Pending work/, how + ' ' + where)
     assert.doesNotMatch(text(html), /1 of 2 verified/, how)
     // Its new result is judged as any other.
     const next = handed(a)

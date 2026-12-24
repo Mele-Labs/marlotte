@@ -1,7 +1,7 @@
 'use strict'
 // What of a Voyage's plan the owner approved, read from its journal. The one rule: a step starts only while its exact
-// words, and what must be true when it is done, are in the plan the owner last approved by their own press. `approves`
-// is the only place that compares them. The tool that records a plan asks it (tools-server.cjs), and so does the page.
+// words, and what must be true when it is done, are in the plan the owner last approved by their own press, and no plan
+// since has been without it: dropping a step ends its approval. `approves` is the only place that decides it. The tool that records a plan asks it (tools-server.cjs), and so does the page.
 //
 // First mate asks with one decision that names the plan's entry. The owner's press names the plan they had in front of
 // them too, so an answer is always about exactly that revision, whoever wrote it and whether or not it was asked about.
@@ -13,6 +13,12 @@ const QUESTION = { question: 'Approve this plan?', choices: [{ choice: APPROVE }
 const mate = caller => /^agent:first-mate(@|$)/.test(caller)
 // What the plan is, however its steps stand. The Engine gives a step's fields back in its own order.
 const work = plan => plan.body.steps.map(s => JSON.stringify([s.id, s.title, s.outcome ?? '', s.role ?? '', s.needs ?? []])).join('\n')
+
+// The steps that some plan recorded after this one was without, by id. One of them that is there again was dropped and
+// came back. Saving a plan again, moving its steps or changing their words drops nothing.
+const dropped = (all, plan) => { const later = all.filter(x => x.kind === 'plan' && x.seq > plan.seq); return new Set(plan.body.steps.map(s => s.id).filter(id => later.some(p => !p.body.steps.some(s => s.id === id)))) }
+// Whether `now` is still the plan `was`, so that what the owner said to the one stands for the other.
+const still = (all, was, now) => work(was) === work(now) && !dropped(all, was).size
 
 const asks = x => x.kind === 'decision' && x.body.status === 'requested' && mate(x.caller) && x.body.question === QUESTION.question && x.body.options?.join() === [APPROVE, CHANGES].join() && !!x.refs?.length
 
@@ -42,12 +48,14 @@ function approvalOf(all, pressed) {
 const same = (a, b) => a.id === b.id && a.title === b.title && (a.outcome ?? '') === (b.outcome ?? '')
 // Whether the owner approved a step as it is worded now.
 function approves(all, pressed) {
-  const yes = approvalOf(all, pressed)?.approved?.plan.body.steps ?? []
-  return step => yes.some(s => same(s, step))
+  const plan = approvalOf(all, pressed)?.approved?.plan
+  if (!plan) return () => false
+  const gone = dropped(all, plan)
+  return step => !gone.has(step.id) && plan.body.steps.some(s => same(s, step))
 }
 
 const begun = s => ['queued', 'running', 'done', 'failed'].includes(s?.status)
 // Whether recording `step` in the place of `was` starts it. Reporting how started work ended starts nothing.
 const starts = (was, step) => begun(step) && !(begun(was) && same(was, step) && (was.status === step.status || ['done', 'failed'].includes(step.status)))
 
-module.exports = { asks, APPROVE, CHANGES, QUESTION, approvalOf, approves, begun, same, starts, work }
+module.exports = { asks, APPROVE, CHANGES, QUESTION, approvalOf, approves, begun, dropped, same, starts, still }
