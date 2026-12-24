@@ -37,7 +37,8 @@ function approvalOf(all, pressed) {
   const last = rows.at(-1)
   if (!last) return
   const options = last.asked.body.options, now = last.chain.at(-1)
-  const answers = rows.flatMap(({ asked, chain }) => chain.flatMap((x, i) => x.body.status === 'resolved' && x.caller === OWNER
+  // An answer to something else that was put in the place of the question says nothing of the plan.
+  const answers = rows.flatMap(({ asked, chain }) => chain.flatMap((x, i) => x.body.status === 'resolved' && x.caller === OWNER && asks(chain.slice(0, i).findLast(y => y.body.status === 'requested'))
     ? [{ ...decision.readAnswer(options, x.body.resolution), entry: x, asked, plan: planOf(x) ?? planOf(chain.slice(0, i).findLast(asks)) }] : []))
     .filter(a => a.choice !== APPROVE || pressed(a.entry)).sort((a, b) => a.entry.seq - b.entry.seq)
   return { asked: last.asked, now, chain: last.chain.map(x => x.id), covers: rows.flatMap(r => r.chain.map(x => x.id)), plan: planOf(last.chain.findLast(asks)), options, answers,

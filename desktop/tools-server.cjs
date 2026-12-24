@@ -356,9 +356,9 @@ const tools = [
       if (!mine.length) throw new Said('You have asked nothing on this Voyage. Use quiz_ask first.')
       const rows = mine.map(d => {
         // A changed answer replaces the one before it, so the last of them stands.
-        let now = d
-        for (let next; (next = v.all.find(x => x.supersedes === now.id));) now = next
-        return now.body.status === 'resolved' ? { question: questionOf(d.body), ...answerOf(v, now), by: now.caller, on: now.recorded_at } : { question: questionOf(now.body), waiting: true }
+        let now = d, put = d
+        for (let next; (next = v.all.find(x => x.supersedes === now.id));) { now = next; if (now.body.status === 'requested') put = now }
+        return now.body.status === 'resolved' ? { question: questionOf(put.body), ...answerOf(v, now), by: now.caller, on: now.recorded_at } : { question: questionOf(now.body), waiting: true }
       })
       return { voyage, done: rows.every(r => !r.waiting), answers: rows }
     } },

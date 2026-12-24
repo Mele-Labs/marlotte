@@ -592,3 +592,24 @@ test('a question is listed in one place, and what the owner decided is said as t
   assert.doesNotMatch(shown, /Reported by Owner|owner in the desktop|No other requests/)
   assert.match(shown, /One question is still open[\s\S]*Which classes should send one first\?[\s\S]*data-open-quiz="2"[^>]*>Answer</)
 })
+
+// Another crew member puts a question of its own in the place of one the owner was asked.
+const swap = (w, id, body) => w.put([...w.entries(), { id: 've_swap', seq: w.entries().length + 1, key: 'swap', voyage: V, kind: 'decision', caller: 'agent:engineer@marlotte', recorded_at: new Date().toISOString(), supersedes: id, body: { status: 'requested', waiting_on: 'owner', ...body } }])
+test('his answer to a question put in the place of First mate’s is no answer to that one', async () => {
+  const w = await world({ asked: false })
+  w.ask(V, [quiz[0]]); await w.app.idle()
+  swap(w, 've_1', { question: 'Delete the old backups?', options: ['Yes', 'No'] }); await w.app.idle()
+  w.app.sitting.act({ action: 'answer', target: 've_swap', answer: 'Yes' }, w.app.view()); await w.app.idle(); await w.app.idle()
+  assert.equal(w.quiz()?.questions, undefined)
+  assert.equal(w.entries().at(-1).supersedes, 've_swap')
+})
+test('his “Approve” to something put in the place of the plan’s question approves no plan', async () => {
+  const w = await world({ asked: false }), { approvalOf, approves } = require('../plan-approval.cjs')
+  w.plan(V, ['Send it']); await w.app.idle()
+  swap(w, w.entries().findLast(x => x.kind === 'decision').id, { question: 'What should the button say?', options: ['Approve', 'Accept'] }); await w.app.idle()
+  w.app.sitting.act({ action: 'answer', target: 've_swap', answer: 'Approve' }, w.app.view()); await w.app.idle(); await w.app.idle()
+  const all = w.entries(), { pressed } = w.app.sitting
+  assert.deepEqual([all.at(-1).body.resolution, pressed(all.at(-1))], ['Approve', true])
+  assert.equal(approvalOf(all, pressed).approved, undefined)
+  assert.equal(approves(all, pressed)(all.find(x => x.kind === 'plan').body.steps[0]), false)
+})
