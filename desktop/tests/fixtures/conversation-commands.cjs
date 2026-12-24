@@ -61,7 +61,9 @@ async function plays({ me, say, idle, page }) {
   await wait(300)
   assert.equal(await me.evaluate(`document.querySelector('${code(1)} [data-own-run]').dataset.state`), 'stopped')
   await say('what have I said?')
-  await me.says('pressed play on 3 commands')
+  // Each has a record of its own, the one he stopped too.
+  await me.until(`document.querySelector('main').innerText.split('is a record of a command the owner pressed play on').length === 4`, 'a record of each of the three')
+  await me.says('The owner stopped it.')
   await me.says('hello Sam')
   await idle()
   assert.equal(await me.evaluate(`document.querySelector('[data-own-unread]').innerText`), '')
