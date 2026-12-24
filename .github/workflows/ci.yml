@@ -45,12 +45,36 @@ jobs:
       - name: Test
         if: steps.code.outputs.run == 'true'
         run: cargo test
-      # The default build compiles none of the pilot's crew commands.
-      - name: Scoped crew wait
+      # Without the flag the pilot's crates and tests compile to nothing, and the step above calls that ok. One command is
+      # one build. scripts/check-guidance fails when a crate that names the flag is missing here.
+      - name: Crew messaging
         if: steps.code.outputs.run == 'true'
         env:
           RUSTFLAGS: --cfg crew_messaging
-        run: cargo test --locked -p marlotte-cli --test cli -- scoped_wait
+        run: >-
+          cargo test --locked --features marlotte-crew-bridge/node
+          -p marlotte-approvals -p marlotte-crew-bridge -p marlotte-cli
+          -p marlotte-engine -p marlotte-engine-api -p marlotte-engine-client -p marlotte-engined
+      # These start the marlotte-fleetd that the step above built, so they come straight after it. Left out: one that
+      # needs rows from scripts/check-messaging-preview.
+      - name: The owner's press on a real Engine
+        if: steps.code.outputs.run == 'true'
+        env:
+          RUSTFLAGS: --cfg crew_messaging
+        run: >-
+          cargo build --locked -p marlotte-engined &&
+          cargo test --locked -p marlotte-approvals -- --ignored --skip compare_engine_messaging_previews
+      # The installed app's bridge, whose one home is another folder than the crew's build has.
+      - name: The installed app's bridge
+        if: steps.code.outputs.run == 'true'
+        env:
+          RUSTFLAGS: --cfg crew_messaging
+        run: cargo test --locked -p marlotte-approvals --features owner-desktop
+      - name: Offline crew registry
+        if: steps.code.outputs.run == 'true'
+        env:
+          RUSTFLAGS: --cfg d22_desktop --cfg voyage_offline
+        run: cargo test --locked -p marlotte-engine -p marlotte-engine-api
       # Built with the app, the Engine gets serde_json's preserve_order from gpui. Rule order and its pins must not change.
       - name: Authority rules with preserved key order
         if: steps.code.outputs.run == 'true'

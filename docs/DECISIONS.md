@@ -419,4 +419,44 @@ Asked whether to wait for the prototypes too, the owner answered "Send the first
 
 **A question about steps, not yet decided.** After the Voyage start prototype: "How much should first mate and me be able to configure when a step starts and when its considered done and what kind of evidence should be provided?" And: "What happens when you need more quizzing?" First mate's proposal: First mate fills in when a step starts, when it is done and what evidence it needs, the owner can change each before approving, and a Ship can have its own defaults.
 
+**Pull requests need a permanent home in the Ship, and the guide has to be steady.** After trying the prototypes at 56702519 (the block) and 66df01b8 (the view), on 24 December 2026:
+
+- "Just like decisions, tasks, I think we need a permanent home for ship PRs where I can search through them, create filters and ask first mate to find me a specific set of PRs via natural language".
+- "I should be able to dispatch a review by right clicking on a PR".
+- "The empty state needs some work and ambient illustrations".
+- "Why does the "Guide me through it" only seem to appear in certain situations. Im confused why its not there in every test scenario".
+- "I like the quizzes, but when I answer the UI changes so much I am not sure what I am looking at. Its not immediately obvious what I got "right" or "wrong"".
+
+First mate's reading: the guide is offered in the same place on every pull request, whatever its state, and an answer to a question is marked where it was given, without moving the rest of the screen.
+
+**The first routines a Ship can schedule.** On 24 December 2026, about clearing old build files: "This needs to be part of the routines we talked about, also cleaning up documenation and ensuring the readme is up to date". So the design of routines covers these three first, for any Ship: clearing build files, tidying documentation, and checking that the README still matches the project.
+
+The owner also pointed at Armada Classic: "Like something about "o" files with rust taking up room it didn't realize". What Classic learned, read in its documents, and how Marlotte stood that morning:
+
+- A debug build on macOS keeps its debug information in loose `.o` files in `deps/`. Each incremental rebuild writes new names and nothing removes the old ones. Classic found 110 GiB in one folder, nearly all of it used by no program. Marlotte had 53 GB of loose `.o` files in 61 build folders, not yet sorted into used and unused.
+- Classic reads which `.o` files each built program names (`nm -ap`, the `N_OSO` entries) and removes the rest. It leaves a folder alone while a build holds Cargo's lock, or when a program can't be read.
+- It clears by free space as well as by age: first unused `.o` files, then incremental caches, then whole build folders of merged work.
+- It does not share one build folder between worktrees. That broke builds.
+- A `target` folder can hold more than Cargo's output, so a cleanup removes only the profile folders that hold a `.cargo-lock`.
+
+**The crew looks after the machine, and the owner can see how it is doing.** On 24 December 2026: "You don't need to ask me. You all created that, you should clean up after yourselves". And: "I shouldn't have to babysit you about this routine maintenance and care of the machine. Cleaning up disk space and background tests that have gone crazy". So the crew clears its own build files and leftovers, and stops its own runaway tests, without asking. This covers only what the crew made and nothing uses. It never covers the owner's data, preserved evidence or uncommitted work.
+
+On whose job it is: "This isn't the first mates job, but maybe a new role. But it's the first mates job to ensure that crew is running". First mate's proposal, not yet a decision, is the Bosun, a role that already has a name and a portrait and no duty in a contract.
+
+The owner also wants to see it: "I should also have a place in Marlotte to see this below deck view of system metrics". It belongs in Below Deck and works for any Ship. The design is to come.
+
+**Tool calls in conversations get their own design.** 24 December. The owner: "Can we solicit the help of [the ambient animations session] to improve the look/feel/animation of tool calls in conversations and learn from some of what [the graphs session] did". It starts from work at its real size, builds on the work card and the lanterns, and the owner sees a prototype before anything is built.
+
+**The finished pieces of this version may be merged.** 24 December. Told that the notifications merge needed a yes, the owner said: "Yes merge whatever you need". It covers the pieces already planned for this version, notifications among them, once each has passed its review and checks. The graphs, the ship creator, the new app's data folder and the signing key keep their own questions.
+
+**A long Voyage must be shown at its real size.** 24 December. The owner: "At work I tend to work on complex "voyages" that require multiple phases of delivery and have what I discussed with you before about small plans that develop during later phases. There is a lot to keep track of with the system design, phased rollout and stakeholder communication. I want to see an example of a long running voyage like that in the app or prototype". First mate has a prototype made first. Telling people outside the crew is new: no earlier design covers it.
+
+**This Mac is a page like any other.** 24 December, on the machine view design. The owner: "I like this mac, but like any page I should be able to rearrange and reconfigure the blocks. Where do I configure the bosuns scheduled round frequency. How do I chat with the bosun about potential issues with clean up or anything". So it uses the same Customize on the page as Home and Voyages, the round's schedule is set where the Bosun is shown, and the Bosun can be talked to beside the work as First mate can.
+
+**The Bosun works through a Ship's own rules too, on any Ship.** 24 December. The owner asked how Marlotte does on "Build size and speed" and "File line size and other type of things we discussed", and said: "These are also things Bosun should work through on any ship. How much are we adhering to the rules of the ship".
+
+Measured that day on `main`: no limit for file size, function length, build size or build time had been written down, and nothing checks one. `workspace/browser/development.ts` went from 900 lines on 16 December to 5,168. 24 code files are over 1,000 lines, and 139 functions over 100.
+
+First mate's engineering limits from this, for this Ship: a new file stays under 500 lines and a new function under 100; a file already over does not grow. They start once this version has landed, because every open branch changes the largest files, and the first work after it is splitting those. They are meant to be Ship rules that Marlotte's Engine keeps and the Bosun measures, with the trend shown in the app. Limits for build size and time follow once the Engine records runs.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)

@@ -2044,7 +2044,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 /* A column is as wide as its words need. One with more than a few keeps room to read them, and the table scrolls. */
 .development .markdown-table [data-long] { min-width: 8em; }
 .development .markdown-table :is(th, td):not([data-long]) { white-space: nowrap; }
-.development .markdown-table th { background: var(--sidebar); }
+.development .markdown-table :is(th, thead td) { background: var(--sidebar); }
 .development :is(.rich-body, .rich-page, .rich-notes, .rich-update, .message .answer) :is(summary,pre,.markdown-table):focus-visible {
   outline: var(--pref-ring) solid var(--focus);
   outline-offset: var(--talk-space-2);
