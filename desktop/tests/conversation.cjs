@@ -71,7 +71,7 @@ async function open(stage) {
     if (now !== was) { was = now; since = performance.now() }
     if (b && performance.now() - since > 700 || ++n > 200) done(1); else requestAnimationFrame(() => setTimeout(look, 50)) }; requestAnimationFrame(look) })`)
   const me = {
-    run, evaluate, until,
+    run, evaluate, until, still,
     async click(selector) { await until(seen(selector), selector); if (ANSWERS.test(selector)) await still(selector); await run('click', selector) },
     // A request takes no press until it has been on screen for a moment.
     async answer(action) { const button = `[data-own-ask] [data-own-act=${action}]`; await me.click(button) },
@@ -721,8 +721,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   // Then the step is reworded: both wordings are shown, and it is his to accept again.
   const entry = (caller, key, input) => marlotte('--caller', caller, 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', key, '--input', JSON.stringify({ voyage: N, level: 'recorded', ...input }))
   await me.click('[data-voyage-views] [data-view=plan]')
-  await me.click('[data-open-step=s1]')
-  await me.says('Accepted by you')
+  // Once its row stands still, and until the step itself is open: the row says Accepted by you too.
+  await me.still('[data-open-step=s1]'); await me.click('[data-open-step=s1]')
+  await me.until(`document.querySelector('#step-title')?.innerText.includes('Count them') && document.querySelector('.journey').innerText.includes('Accepted by you')`, 'the step they accepted, open')
   const planned = of('plan').at(-1), reworded = { ...planned.body, revision: planned.body.revision + 1, steps: planned.body.steps.map(s => ({ ...s, title: 'Count every note' })) }
   entry('agent:first-mate', 'reworded-1', { kind: 'plan', supersedes: planned.id, body: reworded })
   await me.until(`/Changed after you accepted it[^]*When you accepted it\\s+Count them[^]*Now\\s+Count every note/.test(document.querySelector('.journey')?.innerText ?? '') && document.querySelector('[data-sitting-action=accept]')`, 'the old words, the new and Accept')
@@ -751,8 +752,11 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.says('You said Are you back?')
   await idle()
 
+  const roomy = async () => { const was = await me.evaluate('innerWidth'); if (was !== 1280) { console.log('# opened ' + was + ' wide'); await me.run('size', [1280, 900]) } }
   const reopen = async () => {
     me = await open('own')
+    // Killed, the app may not have kept its window's size, and with less room the sidebar folds away beside a conversation.
+    await roomy()
     // The page answers presses a moment after it is drawn.
     await me.until(`document.querySelector('[data-own-open=first-mate]')?.getClientRects().length || (document.querySelector('[data-link=conversations], [data-place=conversations]')?.click(), false)`, 'the conversations')
     await me.click('[data-own-open=first-mate]')
@@ -891,12 +895,15 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
     assert.deepEqual(shownNow.filter(i => i.text === `Killed after ${ms}.`).map(i => [i.stuck, i.unsent]), [[undefined, undefined]], 'shown once, ' + ms)
   }
 
-  // Beside a Voyage, ⌘J opens the same conversation, and it knows what is open.
+  // Beside a Voyage the same conversation stands by itself where there is room. ⌘J puts it away and back, and it knows what is open.
   const beside = '[data-beside] ' + box, jay = () => me.run('key', ['j', 'meta'])
   const about = () => me.evaluate(`document.querySelector('[data-beside]:not([hidden]) [data-own-about]')?.innerText.trim() ?? null`)
   const closed = () => me.until(`document.querySelector('[data-beside]').hidden`, 'the conversation put away')
   await voyage()
-  await me.until(`document.querySelector('[data-beside-toggle]')?.getClientRects().length`, 'the way to the conversation')
+  const stands = () => me.until(`document.querySelector('[data-beside]')?.hidden === false`, 'the conversation beside it')
+  await stands()
+  await jay()
+  await closed()
   await jay()
   await me.until(`document.activeElement === document.querySelector('${beside}')`, 'the box beside the Voyage')
   assert.match(await about(), /Remind students before class/)
@@ -969,9 +976,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   app.kill('SIGKILL')
   await gone(app)
   me = await open('own')
+  await roomy()
   await voyage()
-  await jay()
-  await me.until(`document.querySelector('[data-beside]')?.hidden === false`, 'the conversation')
+  await stands()
   assert.equal(await width(), wide)
   await me.write(beside, 'Hello after that')
   await me.run('key', ['Return'])
