@@ -77,8 +77,24 @@ fn an_update_waits_for_the_app_to_quit_and_opens_the_new_build() {
 }
 
 #[test]
+fn the_app_the_person_is_in_stays_in_front() {
+    for (typed, behind) in [("go\n", false), ("go behind\n", true)] {
+        let world = world();
+        run_on(&world, Some(1), typed, &APPLY).0.unwrap();
+        assert_eq!(world.launches.0.borrow().relaunched, [world.app()]);
+        assert_eq!(world.launches.0.borrow().behind, behind);
+    }
+    // The same when the new build could not be put in place, and this one opens again.
+    let world = world();
+    fs::create_dir_all(world.data().join("Fleet")).unwrap();
+    fs::write(world.data().join("Fleet/fleet.sqlite"), "damaged").unwrap();
+    run_on(&world, Some(1), "go behind\n", &APPLY).0.unwrap_err();
+    assert!(world.launches.0.borrow().behind && world.launches.0.borrow().relaunched.len() == 1);
+}
+
+#[test]
 fn an_update_that_is_not_told_to_go_changes_nothing() {
-    for (quits_after, typed) in [(Some(0), ""), (Some(0), "stop\n"), (None, "go\n")] {
+    for (quits_after, typed) in [(Some(0), ""), (Some(0), "stop\n"), (Some(0), "go on\n"), (None, "go\n")] {
         let world = world();
         let (result, said) = run_on(&world, quits_after, typed, &APPLY);
         assert!(result.unwrap_err().contains("nothing was changed"));

@@ -69,11 +69,21 @@ export function problemSays(p: Problem, v: Pick<UpdateView, 'build' | 'offer'>):
     case 'engineStopped': return 'Marlotte’s Engine didn’t start again. Nothing was changed. Restart Marlotte to go on.'
     case 'engineBusy': return 'Your data is still in use, so nothing was changed. Try again in a moment.'
   }
+  if (p.kind in LET_GO) return LET_GO[p.kind]![1]
   // What happened isn't known, so nothing more is said of it.
   return `That didn’t work. You’re still on ${v.build.label}.`
 }
+// The window was closed on what it asked, which cancelled it (desktop/updates.cjs). The row says so too, until it is read.
+const LET_GO: Record<string, [string, string]> = {
+  notBroughtBack: ['Not brought back', 'You closed the window, so the data set aside wasn’t brought back. It’s still on this Mac.'],
+  notGoneBack: ['Didn’t go back', 'You closed the window, so Marlotte didn’t go back. Nothing was changed.'],
+  notPutBack: ['Not put back', 'You closed the window, so your data wasn’t put back. Nothing was changed.'],
+}
+// What closing the popover puts away. The counting stopped the Engine: closed without a yes, it starts again. Waiting goes on,
+// and the popover opens when there is a question. What was let go has been read by then, and isn't said again.
+const lapses = (v: UpdateView) => v.state === 'counting' || (!!v.leaving && v.state !== 'closing' && v.state !== 'waiting') || (v.state === 'idle' && (v.problem?.kind ?? '') in LET_GO)
 // Something to look at again. Nothing went wrong.
-const CALM = 'writtenSince'
+const calms = (p: Problem) => p.kind === 'writtenSince' || p.kind in LET_GO
 
 // What the row at the foot of the sidebar says. It stands for its state by icon and words, never by colour alone.
 export function strip(v: UpdateView): { mark: Icon; words: string; tone?: 'ready' | 'trouble' } {
@@ -84,8 +94,9 @@ export function strip(v: UpdateView): { mark: Icon; words: string; tone?: 'ready
   if (v.state === 'closing') return { mark: 'running', words: 'Restarting' }
   if (v.state === 'counting') return { mark: 'running', words: 'Checking your data' }
   if (v.leaving) return { mark: 'held', words: 'Waiting for your answer' }
+  if (v.problem && v.problem.kind in LET_GO) return { mark: 'held', words: LET_GO[v.problem.kind]![0] }
   if (v.recovery) return { mark: 'reset', words: `Back on ${v.recovery.label}`, tone: 'trouble' }
-  if (v.problem && v.problem.kind !== CALM) return { mark: 'refused', words: 'Update problem', tone: 'trouble' }
+  if (v.problem && !calms(v.problem)) return { mark: 'refused', words: 'Update problem', tone: 'trouble' }
   // Before a newer build, which comes most days, until it is back.
   if (canTake(v)) return { mark: 'held', words: 'Data set aside' }
   if (v.offer) return { mark: 'update', words: `${v.offer.label} ready`, tone: 'ready' }
@@ -154,7 +165,7 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
 
   function inside(v: UpdateView): HTMLElement[] {
     const h = (text: string) => node('h2', text), p = (text: string) => node('p', text)
-    const problem = v.problem ?? (refused ? { kind: 'unknown' } : null), calm = problem?.kind === CALM
+    const problem = v.problem ?? (refused ? { kind: 'unknown' } : null), calm = !!problem && calms(problem)
     const failed = problem ? [node('p', problemSays(problem, v), calm ? '' : 'failed'), ...(calm || !problem.details ? [] : [closer(problem.details)])] : []
     failed[0]?.setAttribute('role', 'alert')
     if (v.state === 'checking') return [h(v.build.label), p('Looking for a newer build')]
@@ -283,8 +294,7 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
   box.addEventListener('toggle', e => {
     if ((e as ToggleEvent).newState === 'open') { place(); return draw() }
     refused = false
-    // The counting stopped the Engine. Closed without a yes, it starts again. Waiting goes on, and this opens when there is a question.
-    if (view && (view.leaving || view.state === 'counting') && view.state !== 'closing' && view.state !== 'waiting') void act('cancel')
+    if (view && lapses(view)) void act('cancel')
   })
   // Escape closes this, and not the sidebar under it.
   box.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); box.hidePopover() } })

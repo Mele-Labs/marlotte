@@ -32,7 +32,8 @@
 //!     marlotte-update offer --data <dir> --from <dir>       what scripts/offer-build runs, from the build it made
 //!
 //! These take the app's place, so each gets ready while the app is open, says `{"ready":true}` and waits for the line
-//! `go` on standard input. Standard input that ends without it changes nothing. After `go` the app stops its Engine and
+//! `go` on standard input, or `go behind` when the person is in another app, which then stays in front. Standard input that
+//! ends without either changes nothing. After `go` the app stops its Engine and
 //! quits; nothing here ever closes it. If it is still running after a minute, nothing is changed.
 //!
 //!     marlotte-update apply   --data <dir> --app-pid <pid> --tag <tag> [--channel local]
@@ -102,8 +103,10 @@ impl Relaunch for AppOpens {
         Ok(())
     }
 
+    fn behind(&self) {}
+
     fn watch(&self, script: &Path) -> io::Result<()> {
-        OpenNew.watch(script)
+        OpenNew::default().watch(script)
     }
 
     fn exit(&self) {}
@@ -314,7 +317,7 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
             let downloaded = updater.download(build, &mut |bytes, total| say(out, &json!({ "bytes": bytes, "total": total })))?;
             let staged = updater.stage(&downloaded)?;
             let _over = once_quit(&updater, host, pid, input, out)?;
-            reopening(host, &app, updater.switch(&staged, Vec::new()))?;
+            reopening(&updater, &app, updater.switch(&staged, Vec::new()))?;
         }
         "back" => {
             let pid = args.app_pid.ok_or_else(|| needs("--app-pid"))?;
@@ -329,7 +332,7 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
                 return Err(UpdateError::WrittenSince(since).into());
             }
             let _over = once_quit(&updater, host, pid, input, out)?;
-            reopening(host, &app, match args.agreed.filter(|_| with_data) {
+            reopening(&updater, &app, match args.agreed.filter(|_| with_data) {
                 Some(agreed) => updater.revert_with_data(Vec::new(), &AppsOwn, &agreed),
                 None => updater.revert(Vec::new()),
             })?;
@@ -345,7 +348,7 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
             let _over = once_quit(&updater, host, pid, input, out)?;
             let result = updater.bring_back(&name, &AppsOwn, &agreed);
             // The same build opens again either way.
-            let _ = host.parts().relaunch.relaunch(&app);
+            let _ = updater.parts.relaunch.relaunch(&app);
             result?;
         }
         other => return Err(Failure::Usage(format!("{other} is not a command"))),
@@ -358,8 +361,10 @@ fn once_quit<'a>(updater: &'a Updater, host: &dyn Host, pid: u32, input: &mut dy
     say(out, &json!({ "ready": true }));
     let mut line = String::new();
     input.read_line(&mut line).map_err(|error| error.to_string())?;
-    if line.trim_end() != "go" {
-        return Err(Failure::Usage("cancelled; nothing was changed".into()));
+    match line.trim_end() {
+        "go" => {}
+        "go behind" => updater.parts.relaunch.behind(),
+        _ => return Err(Failure::Usage("cancelled; nothing was changed".into())),
     }
     let over = updater.take_over()?;
     let mut waited = Duration::ZERO;
@@ -380,9 +385,9 @@ fn leaving(since: Option<&Since>) -> Value {
 }
 
 /// The app has quit by now, so one that could not be replaced is opened again.
-fn reopening(host: &dyn Host, app: &std::path::Path, result: Result<(), UpdateError>) -> Result<(), UpdateError> {
+fn reopening(updater: &Updater, app: &std::path::Path, result: Result<(), UpdateError>) -> Result<(), UpdateError> {
     if result.is_err() {
-        let _ = host.parts().relaunch.relaunch(app);
+        let _ = updater.parts.relaunch.relaunch(app);
     }
     result
 }

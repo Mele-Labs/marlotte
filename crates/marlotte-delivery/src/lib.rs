@@ -94,7 +94,7 @@ pub struct Parts {
 impl Parts {
     /// The real network, `df`, `codesign`, `open -n` and `marlotte-fleetd rollback`.
     pub fn system() -> Self {
-        Self { http: Box::new(Ureq), disk: Box::new(Df), verify: Box::new(Codesign), relaunch: Box::new(OpenNew), older: Box::new(StepDown) }
+        Self { http: Box::new(Ureq), disk: Box::new(Df), verify: Box::new(Codesign), relaunch: Box::new(OpenNew::default()), older: Box::new(StepDown) }
     }
 }
 

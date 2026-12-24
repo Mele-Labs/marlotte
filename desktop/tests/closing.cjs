@@ -7,7 +7,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { closer } = require('../closing.cjs')
 
-function app({ windows = ['a'], busy = [], ready = () => true, voyage, told } = {}) {
+function app({ windows = ['a'], busy = [], ready = () => true, voyage, told, reveal } = {}) {
   const log = []
   const views = new Set()
   const crew = {
@@ -32,7 +32,7 @@ function app({ windows = ['a'], busy = [], ready = () => true, voyage, told } = 
     return v
   })
   const a = { exit: (code) => log.push(`exit ${code}`) }
-  const c = closer({ app: a, views, windowOf: (v) => views.has(v) ? v.window : null, crew, attention: told && { close: () => log.push('attention.close') }, voyage: voyage?.(log), chat: { close: async () => log.push('chat.close') } })
+  const c = closer({ app: a, views, windowOf: (v) => views.has(v) ? v.window : null, crew, attention: told && { close: () => log.push('attention.close') }, voyage: voyage?.(log), chat: { close: async () => log.push('chat.close') }, reveal: reveal && (() => log.push('reveal')) })
   return { c, log, views, crew, made }
 }
 
@@ -74,6 +74,23 @@ test('quitting with the crew busy asks in the focused window and stops nothing',
   assert.deepEqual(log, [])
   assert.deepEqual(made[1].menu, ['crew-quit'])
   assert.deepEqual(made[0].menu, [])
+})
+
+test('an update closing by itself asks nothing and brings nothing forward when a role has started, and stops nothing', async () => {
+  const early = app({ busy: ['engineer'], reveal: true })
+  assert.equal(await early.c.close([...early.made], true, true), false)
+  assert.deepEqual([early.log, early.made[0].menu], [[], []])
+  // One that starts while the window gets ready.
+  let starts = true
+  const late = app({ reveal: true, ready: (_, crew) => { if (starts) crew.roles = ['engineer']; return true } })
+  assert.equal(await late.c.close([...late.made], true, true), false)
+  assert.deepEqual([late.log, late.made[0].menu], [['prepare a'], ['resume']])
+  // A quit still asks, with the window in front.
+  assert.equal(await late.c.close([...late.made], true), false)
+  assert.deepEqual([late.log.at(-1), late.made[0].menu.at(-1)], ['reveal', 'crew-quit'])
+  starts = false
+  late.crew.roles = []
+  assert.equal(await late.c.close([...late.made], true, true), true)
 })
 
 test('closing the last window with the crew busy asks too', async () => {

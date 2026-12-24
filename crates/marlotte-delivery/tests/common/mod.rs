@@ -95,6 +95,8 @@ impl Verify for AcceptAll {
 #[derive(Default)]
 pub struct Launches {
     pub relaunched: Vec<PathBuf>,
+    /// Whether it was told to leave the app in use in front, before it relaunched anything.
+    pub behind: bool,
     /// Watchdog scripts started, never run.
     pub watched: Vec<PathBuf>,
     pub exits: usize,
@@ -107,6 +109,11 @@ impl Relaunch for FakeRelaunch {
     fn relaunch(&self, app: &Path) -> io::Result<()> {
         self.0.borrow_mut().relaunched.push(app.to_path_buf());
         Ok(())
+    }
+
+    fn behind(&self) {
+        assert!(self.0.borrow().relaunched.is_empty(), "it is told before anything opens");
+        self.0.borrow_mut().behind = true;
     }
 
     fn watch(&self, script: &Path) -> io::Result<()> {

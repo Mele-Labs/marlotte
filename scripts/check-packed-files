@@ -10,13 +10,14 @@ desktop/package.mjs packs, and fails for:
 - a file reached that no build packs, or that one of the owner's two builds lacks, naming who loads it;
 - a require of a file that is neither in desktop/ nor made by package.mjs;
 - a file packed that nothing reaches;
-- a load whose name is worked out as it runs, unless WORKED_OUT says what it can be.
+- a load whose name is worked out as it runs, unless WORKED_OUT says what it can be;
+- a file named by __dirname + '...', by resolve(__dirname, ...) or by new URL(..., import.meta.url), which it can't follow.
 
 The owner's two builds are the one with the crew, which scripts/try-marlotte opens, and the installed app. Every other
 build is held only to this: some build packs the file. A few files belong to those others alone, and ELSEWHERE names
 where the way to them is cut. INSTALLED names the loads that only the installed app takes.
 
-What it cannot see: a name put together from parts in any way but the ones it refuses, a file outside desktop/ and
+What it cannot see: what desktop/package-app.mjs adds beside the app's own code, in Resources and MacOS; a name put together from parts in any way but the ones it refuses, a file outside desktop/ and
 workspace/model, and what only the page loads, which package.mjs bundles itself. A name in a comment, in quotes,
 counts as a load.
 """
@@ -87,10 +88,17 @@ def without_comments(text):
 def packed(text):
     """Each file package.mjs writes into the app: its name, and which of the owner's two builds get it."""
     found, blocks, start = {}, [], 0
+    text = without_comments(text)
+    # A group of files, in a function of its own, is packed only for whoever calls it.
+    groups = {m.group(1): m.span() for m in re.finditer(r"^function (\w+)\(\) \{\n.*?^\}\n", text, re.M | re.S) if re.search(r"^ .*\bemit\(", m.group(0), re.M)}
+    called = {name: set() for name in groups}
     for line in text.split("\n"):
         indent = len(line) - len(line.lstrip())
         while blocks and line.strip() and indent <= blocks[-1][0]:
             blocks.pop()
+        for name in re.findall(r"^\s*(\w+)\(\)$", line):
+            if name in groups:
+                called[name] |= gets_here(blocks)
         # The last condition of an if that goes on for lines is not read, so its block counts as another build's.
         for m in re.finditer(r"\bemit\(", line):
             if re.search(r"const\s+$", line[:m.start()]):
@@ -98,15 +106,21 @@ def packed(text):
             at = start + m.end()
             alone = re.match(r"\s*(?:\} else )?if ?\((.*?)\) emit", line)
             name = text[at:].lstrip().split(",")[0].strip()
-            asked = [b[1] for b in blocks] + ([alone.group(1)] if alone and alone.group(1) != "!bridge" else [])
-            gets = {build for build, own in (("crew", CREW_BLOCKS), ("installed", INSTALLED_BLOCKS)) if set(asked) <= own}
+            group = next((name for name, (since, to) in groups.items() if since <= at < to), None)
+            gets = group or gets_here(blocks, alone.group(1) if alone and alone.group(1) != "!bridge" else None)
             for file in filled(name, text[:at]):
-                found[file] = found.get(file, set()) | gets
+                found.setdefault(file, []).append(gets)
         if line.rstrip().endswith("{") and re.match(r"\s*(\} else |if ?\()", line):
             condition = re.search(r"if ?\((.*)\) \{$", line.rstrip())
             blocks.append((indent, condition.group(1) if condition else "else"))
         start += len(line) + 1
-    return found
+    return {file: set().union(*(called[gets] if isinstance(gets, str) else gets for gets in all)) for file, all in found.items()}
+
+
+def gets_here(blocks, more=None):
+    """Which of the owner's two builds get to a line in these blocks."""
+    asked = {b[1] for b in blocks} | ({more} if more else set())
+    return {build for build, own in (("crew", CREW_BLOCKS), ("installed", INSTALLED_BLOCKS)) if asked <= own}
 
 
 def filled(name, before):
@@ -134,7 +148,7 @@ def loads(name):
     text = without_comments(path.read_text())
     if path.suffix == ".ts":
         return {(f"model/{n}.js", True) for n in re.findall(r"^(?:import|export) (?!type\b).*?from '\./([\w-]+)'", text, re.M)}, set()
-    here, worked = set(), set()
+    here, worked = set(), {m.strip() for m in re.findall(r"\b__dirname\s*\+[^,;)\n]*|\bresolve\(\s*__dirname\b[^)\n]*|\bnew URL\([^)\n]*import\.meta\.url", text)}
     for call, given in re.findall(r"(\brequire|\bimport|\bjoin)\(\s*((?:__dirname\s*,\s*)?[^()]*)", text):
         inside = given.startswith("__dirname")
         given = re.sub(r"^__dirname\s*,\s*", "", given).strip()

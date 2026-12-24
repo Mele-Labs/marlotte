@@ -73,6 +73,24 @@ const SAYS = {
   engineBusy: /Your data is still in use, so nothing was changed\. Try again in a moment\./, engineStopped: /Engine didn’t start again\. Nothing was changed\. Restart Marlotte to go on\./,
   unknown: /That didn’t work\. You’re still on Build 1531\./,
 }
+// The window was closed on the question, which let go of it. It is said until it was read.
+async function letGo(browser, width) {
+  const { page, context } = await open(browser, { width, height: 900, updates: calm })
+  const box = page.locator('[data-updates-pop]'), foot = page.locator('nav [data-updates]'), say = view => page.evaluate(v => window.__press.updates.say(v), view)
+  if (width < 600) { await page.locator('[data-rail-toggle]').click(); await page.waitForTimeout(300) }
+  for (const [kind, row, words] of [['notBroughtBack', 'Not brought back', /You closed the window, so the data set aside wasn’t brought back\./], ['notGoneBack', 'Didn’t go back', /so Marlotte didn’t go back\. Nothing was changed\./], ['notPutBack', 'Not put back', /so your data wasn’t put back\. Nothing was changed\./]]) {
+    await say({ problem: { kind, details: null } }); await page.waitForTimeout(40)
+    check(`${width} ${kind}: the row says so, not as a failure`, (await foot.innerText()).trim() === row && !await foot.getAttribute('data-tone') && !await box.isVisible(), await foot.innerText())
+    await foot.click()
+    check(`${width} ${kind}: and why, with nothing in red`, words.test(await box.innerText()) && !await box.locator('.failed').count(), await box.innerText())
+    if (shots) await page.waitForTimeout(400), await page.screenshot({ path: path.join(shots, `${kind}-${width}.png`) })
+    await page.keyboard.press('Escape'); await page.waitForTimeout(40)
+    check(`${width} ${kind}: read, it is let go`, await page.evaluate(() => JSON.stringify(window.__press.updates.acts.splice(0))) === '[["cancel"]]')
+    await page.evaluate(() => window.__press.updates.answer({ problem: null })); await page.waitForTimeout(40)
+    check(`${width} ${kind}: and the row is as it was`, (await foot.innerText()).trim() === 'Build 1531', await foot.innerText())
+  }
+  await context.close()
+}
 const RAW = 'raw words of the program at /somewhere: 0x01ab'
 async function failures(browser) {
   const kinds = [...fs.readFileSync(path.join(RUST, 'error.rs'), 'utf8').matchAll(/=> "(\w+)",/g)].map(m => m[1])
@@ -324,6 +342,7 @@ async function run(browser, width, height, theme) {
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   try { await run(browser, 1440, 900, 'midnight'); await run(browser, 390, 844, 'fieldnotes'); await unasked(browser, 1440, 'fieldnotes'); await unasked(browser, 1440, 'midnight', true); await unasked(browser, 390, 'fieldnotes')
+    await letGo(browser, 1440); await letGo(browser, 390)
     await failures(browser)
     if (process.env.MARLOTTE_UPDATE) await built(browser, process.env.MARLOTTE_UPDATE); else console.log('Not run: the built updater, as MARLOTTE_UPDATE names none') } finally { await browser.close() }
   require('./ending.cjs').ended(results.length, results.filter(ok => !ok).length)

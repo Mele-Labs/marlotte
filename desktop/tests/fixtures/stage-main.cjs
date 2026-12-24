@@ -17,6 +17,14 @@ dialog.showMessageBox = async (...args) => {
   said({ box: message, detail, buttons, data: app.getPath('userData') })
   return { response: PRESS === 'again' ? 1 : 0 }
 }
+// A crew service that starts and is all there is: what comes after it fails. No bridge is there to start the real one.
+if (process.env.CREW) {
+  const installed = require('./installed.cjs'), real = installed.open
+  installed.open = async (...all) => ({ ...await real(...all), pins: null })
+  require('./setup.cjs').crew = () => ({ state: process.env.CREW })
+  require('./crew-state.cjs').verify = () => {}
+  require('./crew-runtime.cjs').serve = async () => ({ get reports() { throw Error('after the crew') }, async close() { await new Promise(go => setTimeout(go, 200)); said({ crew: fs.readFileSync(process.env.CREW, 'utf8') }) } })
+}
 let front = process.env.FRONT !== 'no'
 app.isActive = () => front
 // macOS would open the app again in the real home.

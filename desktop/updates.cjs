@@ -9,36 +9,93 @@
 // answer to exactly that count is acted on. The Engine starts again on `cancel`. It is never stopped under a crew member
 // that is working: the count waits for them, as an update does.
 //
+// Closing the last window only hides it, and Marlotte can stay for days. So a build that is handed over meanwhile is looked
+// for quietly, only when the folder of offers has changed: that reads this Mac alone, and nothing runs until then. And a
+// hidden window can't ask, so closing it lets go of a count, of its question, and of a yes that would wait with the Engine
+// stopped. The window says so when it is back.
+//
 // What went wrong is `{ kind, details }`. The window has a sentence of its own for each kind that the updater names
 // (UpdateError::kind), and `details` is never one of them.
+const fs = require('node:fs'), path = require('node:path')
 const { spawn } = require('node:child_process')
 
 const NEXT = 1000 // between looks at whether the crew has finished
+const OFFERED = 60_000 // between looks at whether the folder of offers has changed
 
 const trouble = ({ kind, error, needed, free }) => ({ kind: kind ?? 'unknown', details: error, ...(kind === 'noRoom' ? { needed, free } : {}) })
 const as = kind => error => { throw Object.assign(error, { line: { kind } }) }
 
-function updates({ installed, held, quit, relaunch, changed, say, spawn: start = spawn }) {
-  const { data, program, launch } = installed
-  const label = tag => /^(?:local|build)-(\d+)-/.exec(tag ?? '') ? 'Build ' + /-(\d+)-/.exec(tag)[1] : tag
-  let state = 'idle', status, problem = null, progress = null, waits = null, leaving = null, halted = false, child, ready, after, timer, counting, dropped, wake
-  // A new build's first launch.
-  const finished = launch.launch === 'pending'
+const label = tag => /^(?:local|build)-(\d+)-/.exec(tag ?? '') ? 'Build ' + /-(\d+)-/.exec(tag)[1] : tag
+/** What the window is told, from what the updater said last and what goes on. */
+const shows = (status, { state, problem, progress, waits, leaving, counts, finished }) => ({
+  state, problem: problem ?? status?.problem ?? null, progress, held: waits, leaving,
+  waitingFor: state === 'waiting' ? counts ? 'count' : 'restart' : null,
+  build: { tag: status.build, label: status.label }, offer: status.offer ?? null, builds: status.builds, previous: status.previous ?? null,
+  // The update went back already, and its data still has to.
+  returns: !status.previous && !!status.dataGoesBack,
+  // On a new build's first launch.
+  finished: finished ? { label: label(status.build) } : null,
+  recovery: status.recovery ? { kind: 'didNotStart', failed: status.failed, unseen: status.unseen, message: status.recovery, label: status.restored } : null,
+  // Outlives `recovery`: a way back to that data, until it is taken.
+  aside: status.aside ?? null, kept: status.kept, history: status.history,
+})
 
-  const view = () => ({
-    state, problem: problem ?? status?.problem ?? null, progress, held: waits, leaving,
-    waitingFor: state === 'waiting' ? counting ? 'count' : 'restart' : null,
-    build: { tag: status.build, label: status.label }, offer: status.offer ?? null, builds: status.builds, previous: status.previous ?? null,
-    // The update went back already, and its data still has to.
-    returns: !status.previous && !!status.dataGoesBack,
-    finished: finished ? { label: label(status.build) } : null,
-    recovery: status.recovery ? { kind: 'didNotStart', failed: status.failed, unseen: status.unseen, message: status.recovery, label: status.restored } : null,
-    // Outlives `recovery`: a way back to that data, until it is taken.
-    aside: status.aside ?? null, kept: status.kept, history: status.history,
+/** Hears a program that says one JSON object a line. `ended` gets what it said went wrong, if anything did. */
+function hear(child, line, ended) {
+  let rest = '', failed
+  child.stdin.on('error', () => {})
+  child.stdout.setEncoding('utf8').on('data', text => {
+    const lines = (rest + text).split('\n')
+    rest = lines.pop()
+    for (const part of lines) {
+      let said
+      try { said = JSON.parse(part) } catch { continue }
+      line(said)
+      if (said.error) failed = said
+    }
   })
+  child.on('error', error => { failed = { error: error.message, kind: 'unknown' } })
+  child.on('close', () => ended(failed))
+}
+
+/** When something was last put in the folder of offers, or taken out. */
+const offers = data => { try { return fs.statSync(path.join(data[1], 'Updates/offers')).mtimeMs } catch { return 0 } }
+
+// The update already went back, and only its data has not. It is put back once nothing here has the data open, and then the
+// app opens again on it. Refused, it changes nothing, and the offer to do it is still there.
+const putBack = ({ updater, data }, agreed, say, relaunch) => async () => {
+  await updater(['return', ...data, '--agreed', agreed]).catch(error => say('The data was not put back: ' + error.message))
+  relaunch()
+}
+
+function updates({ installed, held, quit, relaunch, changed, say, front = () => true, spawn: start = spawn }) {
+  const { data, program, launch } = installed
+  let state = 'idle', status, problem = null, progress = null, waits = null, leaving = null, halted = false, child, ready, after, timer, counting, dropped, wake, looks = 0, handed, about, away = false
+
+  const view = () => shows(status, { state, problem, progress, waits, leaving, counts: !!counting, finished: launch.launch === 'pending' })
   const tell = () => { if (status) changed(view()) }
   const set = (next, more = {}) => { state = next; ({ progress = null, held: waits = null } = more); tell() }
-  const look = async () => { status = await installed.updater(['status', ...data]) }
+  async function look(quiet) {
+    const mine = ++looks, at = offers(data), found = await installed.updater(['status', ...data])
+    // A press meanwhile, or a later look, has the say.
+    if (quiet && (mine !== looks || state !== 'idle' || leaving)) return
+    handed = at
+    if (!quiet || !found.problem) status = found
+  }
+  async function glance() {
+    if (!status || state !== 'idle' || leaving || offers(data) === handed) return
+    const was = JSON.stringify(status)
+    await look(true).catch(error => say('It could not look for a newer build: ' + error.message))
+    if (JSON.stringify(status) !== was) tell()
+  }
+  async function letGo() {
+    say('The window was closed, so what it asked was cancelled')
+    await own.act('cancel').catch(() => {})
+    // Otherwise the Engine didn't start again, and that is said instead.
+    if (halted) return
+    problem = { kind: about, details: null }
+    tell()
+  }
   const busy = () => { if (state !== 'idle') throw Error('Marlotte is already working on an update') }
 
   async function halt() {
@@ -65,23 +122,12 @@ function updates({ installed, held, quit, relaunch, changed, say, spawn: start =
   /** Gets a replacement ready, then waits for a moment to close. Resolves once it is ready or has failed. */
   function replace(args) {
     return new Promise(done => {
-      let rest = '', failed
       child = start(program, [...args, ...data, '--app-pid', String(process.pid)], { detached: true, stdio: ['pipe', 'pipe', 'ignore'], env: { HOME: require('node:os').userInfo().homedir, PATH: '/usr/bin:/bin' } })
       const mine = child
-      child.stdin.on('error', () => {})
-      child.stdout.setEncoding('utf8').on('data', text => {
-        const lines = (rest + text).split('\n')
-        rest = lines.pop()
-        for (const line of lines) {
-          let said
-          try { said = JSON.parse(line) } catch { continue }
-          if (said.bytes !== undefined) set(said.bytes < said.total ? 'downloading' : 'preparing', { progress: said.bytes < said.total ? { bytes: said.bytes, total: said.total } : null })
-          if (said.ready) { ready = true; done(); void leave() }
-          if (said.error) failed = said
-        }
-      })
-      child.on('error', error => { failed = { error: error.message, kind: 'unknown' } })
-      child.on('close', () => {
+      hear(child, said => {
+        if (said.bytes !== undefined) set(said.bytes < said.total ? 'downloading' : 'preparing', { progress: said.bytes < said.total ? { bytes: said.bytes, total: said.total } : null })
+        if (said.ready) { ready = true; done(); void leave() }
+      }, failed => {
         if (child !== mine) return done()
         child = undefined
         ready = false
@@ -105,6 +151,7 @@ function updates({ installed, held, quit, relaunch, changed, say, spawn: start =
     const now = await held()
     if (!ready) return
     if (now.crew.length || now.words) {
+      if (away && halted) return void letGo()
       if (state !== 'waiting' || JSON.stringify(now) !== JSON.stringify(waits)) set('waiting', { held: now })
       timer = setTimeout(() => void leave(), NEXT)
       return
@@ -117,6 +164,7 @@ function updates({ installed, held, quit, relaunch, changed, say, spawn: start =
   function count(name) {
     busy()
     dropped = false
+    about = name ? 'notBroughtBack' : status.previous ? 'notGoneBack' : 'notPutBack'
     return counting = counted(name).finally(() => { counting = undefined })
   }
   async function counted(name) {
@@ -154,8 +202,7 @@ function updates({ installed, held, quit, relaunch, changed, say, spawn: start =
       mine?.kill()
       leaving = null
       problem = null
-      await resume()
-      set('idle')
+      try { await resume() } finally { set('idle') }
     },
     count: () => count(),
     async back(agreed) {
@@ -166,12 +213,7 @@ function updates({ installed, held, quit, relaunch, changed, say, spawn: start =
         set('preparing')
         return replace(['back', ...(agreed ? ['--agreed', agreed] : [])])
       }
-      // The update already went back, and only its data has not. It is put back once nothing here has the data open, and
-      // then the app opens again on it. Refused, it changes nothing, and the offer to do it is still there.
-      after = async () => {
-        await installed.updater(['return', ...data, '--agreed', agreed]).catch(error => say('The data was not put back: ' + error.message))
-        relaunch()
-      }
+      after = putBack(installed, agreed, say, relaunch)
       ready = true
       await leave()
     },
@@ -186,7 +228,7 @@ function updates({ installed, held, quit, relaunch, changed, say, spawn: start =
     async seen() { await installed.updater(['seen', ...data]); await look(); tell() },
     async dismiss() { await installed.updater(['dismiss', ...data]); await look(); tell() },
   }
-  return {
+  const own = {
     async read() { if (!status) await look(); return view() },
     async act(verb, argument) {
       if (!Object.hasOwn(verbs, verb)) throw Error('Unavailable')
@@ -198,13 +240,30 @@ function updates({ installed, held, quit, relaunch, changed, say, spawn: start =
       }
       return view()
     },
+    /** The last window went out of sight, or one is back. */
+    async hidden() {
+      away = true
+      if (counting || (leaving && state === 'idle') || (halted && state === 'waiting')) await letGo()
+    },
+    shown() { away = false; return glance() },
+    glance,
     /** The app's last act. The updater takes over once this process is gone. */
     go() {
       if (!ready) return Promise.resolve()
       if (after) return after()
-      return new Promise(resolve => { child.stdin.write('go\n', () => { child.unref(); resolve() }) })
+      return new Promise(resolve => { child.stdin.write(front() ? 'go\n' : 'go behind\n', () => { child.unref(); resolve() }) })
     },
   }
+  return own
 }
 
-module.exports = { updates }
+/** As the app runs it: `handle` answers the page, and `broadcast` tells every window. */
+function serve({ handle, broadcast, ...app }) {
+  const own = updates({ ...app, changed: view => broadcast('updates-changed', view) })
+  handle('updates-read', () => own.read())
+  handle('updates-act', (_, verb, argument) => own.act(verb, argument))
+  setInterval(() => void own.glance(), OFFERED).unref()
+  return own
+}
+
+module.exports = { updates, serve }

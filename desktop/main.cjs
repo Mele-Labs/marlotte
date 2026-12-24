@@ -437,7 +437,7 @@ async function start(root) {
   ipcMain.on('ready', (e) => {
     if (!trusted(e) || small?.left) return
     closing.shown(e.sender, (win) => {
-      if (!silent) win.show()
+      if (!silent) (small ?? win).show(win)
       else win.rendered = true
       small?.up()
       up ??= mine?.up().catch((error) => why('The new build was not confirmed', error))
@@ -446,12 +446,8 @@ async function start(root) {
   function reveal(win) { if (win && !silent) { win.show(); app.focus({ steal: true }) } }
   let up
   const unkept = async (list) => (await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))).filter(Boolean)
-  const update = mine && require('./updates.cjs').updates({ installed: mine, say: note, changed: (view) => broadcast('updates-changed', view),
-    held: async () => ({ crew: (crewHost?.busy() ?? []).map((role) => role.name), words: (await unkept([...views])).length > 0 }), quit: () => closing.close([...views], true), relaunch: () => app.relaunch() })
-  if (update) {
-    handle('updates-read', () => update.read())
-    handle('updates-act', (_, verb, argument) => update.act(verb, argument))
-  }
+  const update = mine && require('./updates.cjs').serve({ installed: mine, say: note, handle, broadcast, front: () => app.isActive(),
+    held: async () => ({ crew: (crewHost?.busy() ?? []).map((role) => role.name), words: (await unkept([...views])).length > 0 }), quit: () => closing.close([...views], true, true), relaunch: () => app.relaunch() })
   // Nothing writes any more: the Engine stops, the last copy is made, and an update that waits goes on.
   const end = mine && (async () => { await mine.stop(); await update.go() })
   const closing = require('./closing.cjs').closer({
@@ -524,10 +520,11 @@ async function start(root) {
     v.on('context-menu', (_, params) => editing(win, v, params, crewHost?.reports))
     win.on('close', (e) => {
       e.preventDefault()
-      if (views.size === 1 && attention?.hide(win)) return
+      if (views.size === 1 && attention?.hide(win)) return void update?.hidden()
       void close([v], false)
     })
     v.on('destroyed', () => views.delete(v))
+    if (update) win.on('show', () => void update.shown())
     win.loadURL(url)
     return win
   }
@@ -548,7 +545,7 @@ async function start(root) {
       Menu.buildFromTemplate([
         {
           label: app.name,
-          submenu: [...(mine ? [action('Check for Updates', undefined, 'do:updates')] : []), action(name('settings'), 'Cmd+,', 'settings'), { role: 'quit' }],
+          submenu: [...(mine ? [{ label: 'Check for Updates', click: () => { const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.fromWebContents([...views][0]); reveal(win); win.webContents.send('menu', 'do:updates') } }] : []), action(name('settings'), 'Cmd+,', 'settings'), { role: 'quit' }],
         },
         {
           label: 'File',

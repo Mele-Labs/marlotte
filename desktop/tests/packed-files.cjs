@@ -48,6 +48,28 @@ test('one left out of the installed app alone is named', t => {
   at.change(LIST, "  journalFiles()\n}\nif (installed) {", "  journalFiles()\n  emit('keeper.cjs', read(desktop + '/keeper.cjs'))\n}\nif (installed) {")
   assert.match(at.run().said, /desktop\/keeper\.cjs is loaded by desktop\/keeper-main\.cjs, .* leaves it out of the installed app/)
 })
+test('a line that is commented out packs nothing', t => {
+  const at = copy(t)
+  at.change(LIST, "  emit('quiz.cjs'", "  // emit('quiz.cjs'")
+  assert.match(at.run().said, /desktop\/quiz\.cjs is loaded by .* packs it in no build/)
+})
+test('a whole group that a build doesn’t ask for is missed in that build', t => {
+  for (const [group, file] of [['crewFiles', 'own-messages'], ['journalFiles', 'marks']]) {
+    const installed = copy(t)
+    installed.change(LIST, new RegExp(`(\nif \\(installed\\) \\{[^}]*?)  ${group}\\(\\)\n`), '$1')
+    assert.match(installed.run().said, new RegExp(`desktop/${file}\\.cjs is loaded by .* leaves it out of the installed app`))
+    const crew = copy(t)
+    crew.change(LIST, new RegExp(`\n +${group}\\(\\)\n`), '\n')
+    assert.match(crew.run().said, new RegExp(`desktop/${file}\\.cjs is loaded by .* leaves it out of the build with the crew`))
+  }
+})
+test('a file named in a way it can’t follow is refused', t => {
+  for (const [file, line] of [['desktop/closing.cjs', "const a = require('node:fs').readFileSync(__dirname + '/new.json')"], ['desktop/closing.cjs', "const b = require('node:path').resolve(__dirname, 'new.cjs')"], ['desktop/closing.cjs', "const c = new URL('./new.mjs', import.meta.url)"]]) {
+    const at = copy(t)
+    at.change(file, /$/, '\n' + line + '\n')
+    assert.match(at.run().said, /desktop\/closing\.cjs loads .*worked out as it runs/, line)
+  }
+})
 test('a new file required inside a function is found', t => {
   const at = copy(t)
   at.change('desktop/closing.cjs', /$/, "\nfunction later() { return require('./plan-text-new.cjs').x }\n")

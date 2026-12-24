@@ -1,5 +1,6 @@
 //! The swap: what is written before it, the renames themselves, and what the next launch reads.
 
+use std::cell::Cell;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -199,23 +200,33 @@ impl State {
 pub trait Relaunch {
     /// Starts a new instance of `app`.
     fn relaunch(&self, app: &Path) -> io::Result<()>;
+    /// From here on, `relaunch` leaves the app the person is using in front.
+    fn behind(&self);
     /// Starts the watchdog `script` detached, so it outlives this process. It does not wait for it.
     fn watch(&self, script: &Path) -> io::Result<()>;
     /// Quits this process. The real one does not return.
     fn exit(&self);
 }
 
-/// `open -n <app>`, the watchdog under `/bin/sh` in its own process group, then exits this process.
-pub struct OpenNew;
+/// `open -n <app>`, or `open -g -n <app>` once told to stay behind, the watchdog under `/bin/sh` in its own process group, then exits this process.
+#[derive(Default)]
+pub struct OpenNew {
+    behind: Cell<bool>,
+}
 
 impl Relaunch for OpenNew {
     fn relaunch(&self, app: &Path) -> io::Result<()> {
-        let status = Command::new("open").arg("-n").arg(app).status()?;
+        let how: &[&str] = if self.behind.get() { &["-g", "-n"] } else { &["-n"] };
+        let status = Command::new("open").args(how).arg(app).status()?;
         if status.success() {
             Ok(())
         } else {
             Err(io::Error::other(format!("open -n {} exited with {status}", app.display())))
         }
+    }
+
+    fn behind(&self) {
+        self.behind.set(true);
     }
 
     fn watch(&self, script: &Path) -> io::Result<()> {

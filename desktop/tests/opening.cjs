@@ -55,6 +55,27 @@ test('Quit in the failure window is seen at once, and what was started ends in o
   assert.deepEqual(order, ['finishing', 'crew', 'Engine'])
 })
 
+test('Marlotte’s own window comes up in front, or below the rest when the person is in another app', () => {
+  const { EventEmitter } = require('node:events'), Module = require('node:module'), load = Module._load
+  const app = Object.assign(new EventEmitter(), { name: 'Marlotte' })
+  Module._load = (name, ...rest) => name === 'electron' ? { app, Menu: { setApplicationMenu() {}, buildFromTemplate() {} } } : load(name, ...rest)
+  try {
+    const put = (front, now) => {
+      const did = [], win = { isDestroyed: () => false, show: () => did.push('show'), showInactive: () => did.push('showInactive'), setAlwaysOnTop: (...how) => did.push(how.join()) }
+      app.isActive = () => front
+      const small = opening({ silent: false, now, root: '/nowhere', leave: async () => {} })
+      small.show(win); small.up()
+      return did
+    }
+    assert.deepEqual(put(true), ['show'])
+    assert.deepEqual(put(false, true), ['show'], 'opened by Try again')
+    const did = put(false)
+    assert.deepEqual(did, ['true,normal,-1', 'showInactive'])
+    app.emit('did-become-active')
+    assert.equal(did.at(-1), 'false')
+  } finally { Module._load = load }
+})
+
 test('the crew check asks again only while the Engine says nothing, and a no is never asked into a yes', async () => {
   const { answered } = require('../crew-startup.cjs')
   const asked = async (says, patience = 60_000, scope = () => {}) => { let n = 0; const error = await answered(async () => { const now = says[Math.min(n++, says.length - 1)]; if (now === 'no') throw Error('no'); return now }, scope, patience, 5).catch(error => error); return [n, error] }
@@ -166,6 +187,14 @@ test('a slow Engine is waited for, and what stops it after that is not called sl
   // This folder has no crew record, which is as far as a stand-in goes.
   assert.equal(why.message, 'Marlotte couldn’t open')
   assert.equal(lines.find(line => line.box), undefined, 'one window says it, and no box about a window that isn’t there')
+  whole()
+})
+
+test('when opening fails after the crew has started, the crew ends before its Engine', async () => {
+  const { lines } = await open('0', { CREW: base + '.engines' }), closed = lines.filter(line => line.crew)
+  assert.equal(lines.find(line => line.message)?.message, 'Marlotte couldn’t open')
+  assert.equal(closed.length, 1)
+  assert.match(closed[0].crew, /^start \d+\n$/, 'the Engine was still there')
   whole()
 })
 

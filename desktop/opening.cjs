@@ -127,6 +127,14 @@ function opening({ silent, root, now = false, leave, goes }) {
     get over() { return over },
     /** What is waited for now. `before` is what has to end before the rest, on a quit or a failure from here on. */
     waits(what, before = first) { waits = WAITS[what]; first = before; tell() },
+    /** Puts Marlotte's own window up. When the person has gone to another app meanwhile, as after an update that waited, it
+     *  lies below every other window until they come back to Marlotte. */
+    show(win) {
+      if (over || now || app.isActive()) return win.show()
+      win.setAlwaysOnTop(true, 'normal', -1)
+      app.once('did-become-active', () => { if (!win.isDestroyed()) win.setAlwaysOnTop(false) })
+      win.showInactive()
+    },
     /** Marlotte's own window is on screen. */
     up() { end(); gone() },
     /** Says why, and is true for Try again. Whatever was started has ended by then, so a new try finds nothing in its way. */
