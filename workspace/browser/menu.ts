@@ -40,7 +40,7 @@ export function openMenu(root: HTMLElement, label: string, items: MenuItem[], at
     if (x.on !== undefined) b.setAttribute('aria-checked', String(x.on))
     if (x.keys) b.setAttribute('aria-keyshortcuts', x.keys)
     if (x.risk) b.dataset.risk = ''
-    if (x.wrap) b.dataset.wrap = ''
+    if (x.wrap) { b.dataset.wrap = ''; b.title = x.name }
     b.innerHTML = x.svg ?? (x.icon ? icon(x.icon) : '')
     name.textContent = x.name
     b.append(name)
@@ -220,7 +220,8 @@ export function openMenu(root: HTMLElement, label: string, items: MenuItem[], at
 // A line between the groups that have something in them.
 export const groups = (...all: MenuItem[][]): MenuItem[] => all.filter(g => g.length).flatMap((g, i) => i ? ['-' as const, ...g] : g)
 
-type Row = [name: string, run: () => void, off?: boolean, svg?: string] | MenuItem
+export type MenuRow = [name: string, run: () => void, off?: boolean, svg?: string]
+type Row = MenuRow | MenuItem
 const itemOf = (r: Row): MenuItem => Array.isArray(r) ? { name: r[0], run: r[1], off: r[2], svg: r[3] } : r
 // A small menu at a point, and the same one under the button that opens it.
 export function popMenu(root: HTMLElement, label: string, items: Row[], x: number, y: number, how: Parameters<typeof openMenu>[4] & { top?: number } = {}) {

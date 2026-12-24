@@ -282,4 +282,4 @@ fn holds(arranged: &PageArranged, input: &PageArrange) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

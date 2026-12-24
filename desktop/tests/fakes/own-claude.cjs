@@ -99,6 +99,17 @@ async function edit() {
     return ['Updated', { filePath: file, structuredPatch: [{ oldStart: 1, oldLines: 3, newStart: 1, newLines: 3, lines: [' one', '-two', '+TWO', ' three'] }] }]
   } })
 }
+// From a goal to an accepted result, all through Marlotte's own tools: a Voyage, the Page behind its plan and a
+// go-ahead, then the work in its copy of the project, reported, done over when it is sent back, and closed.
+const use = async (name, input) => JSON.parse(await tool('mcp__marlotte__' + name, input, { free: () => true, run: async () => [await marlotte(name, input)] }))
+async function count(voyage, content) {
+  const file = resolve('count.txt')
+  await use('voyage_step', { voyage, step: 's1', state: 'running' })
+  if (!await tool('Write', { file_path: file, content }, { suggestions: EDITS, free: () => mode === 'acceptEdits', run: () => { fs.writeFileSync(file, content); return ['Written', { type: 'create', filePath: file, content, structuredPatch: [] }] } })) return
+  await use('voyage_report', { voyage, step: 's1', result: `count.txt now says “${content}”.`, checked: ['I counted the lines in notes.txt.'] })
+  await words('It’s ready for you to look at.')
+}
+const lines = () => fs.readFileSync(resolve('notes.txt'), 'utf8').trim().split('\n').length
 async function turn(content) {
   const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : content
   let t = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
@@ -134,6 +145,16 @@ async function turn(content) {
     await tool('Bash', { command, description: 'Make a file' }, { suggestions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'touch made *' }], behavior: 'allow', destination: 'localSettings' }, ...EDITS],
       free: () => rules.has('touch made *'), run: () => { const out = execFileSync('/bin/sh', ['-c', command], { encoding: 'utf8' }).trim(); return [out, { stdout: out }] } })
     if (!stopped) await words('That is all.')
+  } else if (/(^|\n)wait for me$/.test(t)) {
+    // Asks every time, so it stays in this turn until the owner answers.
+    await tool('Bash', { command: 'echo waited', description: 'Wait for you' }, { suggestions: [], free: () => false, run: () => ['waited', { stdout: 'waited' }] })
+    if (!stopped) await words('You are back.')
+  } else if (/(^|\n)work through (\[.*\])$/.test(t)) {
+    // Calls these tools of Marlotte's in turn, one marked false failing, then waits for the owner.
+    for (const [name, input, ok = true] of JSON.parse(/work through (\[.*\])$/.exec(t)[1]))
+      await tool('mcp__marlotte__' + name, input, { free: () => true, run: () => { if (!ok) throw Error('Not recorded'); return ['{}'] } })
+    await tool('Bash', { command: 'echo waited', description: 'Wait for you' }, { suggestions: [], free: () => false, run: () => ['waited', { stdout: 'waited' }] })
+    if (!stopped) await words('You are back.')
   } else if (/^ask me/.test(t)) {
     const out = await tool('AskUserQuestion', { questions: [{ question: 'Who gets a reminder?', header: 'Who', multiSelect: false, options: [{ label: 'Everyone', description: 'Anyone with a class' }, { label: 'Only people who ask', description: 'They turn it on' }] }] },
       { run: input => [Object.entries(input.answers).map(([q, a]) => `"${q}"="${a}"`).join()] })
@@ -141,6 +162,17 @@ async function turn(content) {
   } else if (/^look at the Voyages/.test(t)) {
     await tool('mcp__marlotte__voyages', {}, { free: () => true, run: async () => [await marlotte('voyages', {})] })
     await words('Those are the Voyages.')
+  } else if (/^My goal: /.test(t)) {
+    const { voyage } = await use('voyage_create', { title: 'Count the notes', brief: t.slice(9), steps: [{ title: 'Count them', outcome: 'count.txt has the number.' }] })
+    const { page } = await use('page_make', { title: 'How I’d count them', paragraphs: ['One line is one note.'] })
+    await use('voyage_plan', { voyage, page })
+    await use('quiz_ask', { voyage, questions: [{ question: 'Shall I start?', choices: [{ choice: 'Start' }, { choice: 'Not yet' }] }] })
+    await words(`Here is [the plan](marlotte:voyage/${voyage}).`)
+  } else if (/My answers for “Count the notes”/.test(t)) await count(voyageIn(t), String(lines()))
+  else if (/^I sent back a result\.[\s\S]*Step: Count them\n[\s\S]*in a sentence/m.test(t)) await count(voyageIn(t), `There are ${lines()} notes.`)
+  else if (/^I accepted a result\.[\s\S]*Step: Count them$/m.test(t)) {
+    await use('voyage_step', { voyage: voyageIn(t), step: 's1', state: 'done' })
+    await words('Then that’s done.')
   } else if (/Quiz me on/.test(t)) {
     // The questions are the test's own.
     const input = { voyage: voyageIn(t), questions: JSON.parse(fs.readFileSync(join(process.env.HOME, 'quiz.json'), 'utf8')) }
@@ -192,7 +224,7 @@ async function turn(content) {
   } else if (/^show your environment/.test(t)) {
     await words(JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(HOME|USER|LOGNAME|SHELL|TMPDIR|LANG|SSH_AUTH_SOCK|PATH|ANTHROPIC_\w+|CLAUDE_CODE_\w+)$/.test(k)))))
   } else if (/^show your settings/.test(t)) {
-    await words(arg('--settings'))
+    await words(fs.readFileSync(arg('--settings'), 'utf8'))
   } else if (/^(make|save) a (lost )?Page/.test(t)) {
     const [name, input] = t.startsWith('make') ? ['page_make', { title: 'Plan', paragraphs: [] }] : ['page_save', { page: t.includes('lost') ? 'pg_lost' : 'pg_1', revision: 1, paragraphs: [] }]
     await tool('mcp__marlotte__' + name, input, { free: () => true, run: async () => [await marlotte(name, input)] })

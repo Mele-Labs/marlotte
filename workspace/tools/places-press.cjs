@@ -88,6 +88,7 @@ const dirs = []
       // A Voyage's own Pages, and one made there.
       await (await s.rail('[data-slug=flags], nav [data-journey-row]')).first().click(); await s.own.waitFor()
       check(at + 'a Voyage with no Pages still offers a new one', await s.own.locator('li').count() === 0 && await s.own.locator('[data-new-page]').isVisible())
+      check(at + 'and says it has none', (await s.own.innerText()).includes('No Pages in this Voyage yet.'), await s.own.innerText())
       await s.own.locator('[data-new-page]').click(); await s.page.locator('.pages [aria-label="Page title"]').fill('Flag colors'); const made = await s.saved('Flag colors')
       check(at + 'New Page there makes it in that Voyage', made && s.engine.where(made).place.id === 'flags', made && s.engine.where(made))
       await s.page.locator('.pages [data-back]').click(); await s.own.locator('li', { hasText: 'Flag colors' }).waitFor()

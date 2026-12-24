@@ -51,8 +51,8 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
   const {claim,code}=run('crew','claim','--ship','fixture','--role','first-mate','--provider','synthetic','--harness','test','--label','Test')
   await ok('crew.bind',{claim,code},'bind')
   const mate=['--binding',at('engine/bindings',claim+'.token')]
-  const record=(who,kind,body,more={})=>run(...(who==='first-mate' ? [] : ['--caller',who]),'call','voyage.record','--op-version','2','--idempotency-key',randomUUID(),
-    '--input',JSON.stringify({voyage:'tides',kind,body,level:'recorded',...more}),...(who==='first-mate' ? mate : [])).id
+  const record=(who,kind,body,{voyage='tides',...more}={})=>run(...(who==='first-mate' ? [] : ['--caller',who]),'call','voyage.record','--op-version','2','--idempotency-key',randomUUID(),
+    '--input',JSON.stringify({voyage,kind,body,level:'recorded',...more}),...(who==='first-mate' ? mate : [])).id
 
   // Trusted main's own Pages.
   const host=pages({native,ship:'fixture',hostDir:at('drafts'),submit:write=>write(),check(){},stopped:()=>false})
@@ -71,9 +71,17 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
   record('agent:inspector','verification',{assignment:given,candidate:'4f1c2d9',command:'npm test tides',exit_code:0,run_by:'inspector',independent:true},{refs:[{kind:'file',id:log,sha256:createHash('sha256').update('ok').digest('hex')}]})
   record('first-mate','decision',{question:'How long before high water?',options:['Half an hour','An hour'],recommendation:'An hour',status:'requested',waiting_on:'owner'})
 
+  // Two more that name the Page: one started from it and ended, and one whose plan has let it go since.
+  const names={refs:[{kind:'url',id:'marlotte:page/'+first.page}]}, ended={voyage:'charts'}, gone={voyage:'harbor'}
+  const begun=record('first-mate','voyage',{title:'Print the charts',status:'open'},{...ended,...names})
+  record('first-mate','voyage',{title:'Print the charts',status:'done'},{...ended,supersedes:begun})
+  record('first-mate','voyage',{title:'Paint the harbor',status:'open'},gone)
+  const once=record('first-mate','plan',{revision:1,steps:[step('one','Paint the wall','waiting')]},{...gone,...names})
+  record('first-mate','plan',{revision:2,steps:[step('one','Paint the wall','waiting')]},{...gone,supersedes:once})
+
   // The app's own reader of the journal, and the view it makes of it.
   const binding={cli:marlotte,cliHash:createHash('sha256').update(fs.readFileSync(marlotte)).digest('hex'),home:at('engine'),repo:at('project')}, handlers={}
-  const port=await journal.open({buildPlan:{journal:binding}},(name,fn)=>{ handlers[name]=fn },()=>{},{poll:3600e3})
+  const port=await journal.open({buildPlan:{journal:{...binding,voyage:'tides'}}},(name,fn)=>{ handlers[name]=fn },()=>{},{poll:3600e3})
   t.after(()=>port.close())
   let view
   for (let i=0;i<100 && view?.state!=='ready';i++) { view=(await handlers['operator-read']()).journal; if (view?.state!=='ready') await new Promise(r=>setTimeout(r,50)) }
@@ -86,8 +94,9 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
 
   const browser=await pw.chromium.launch({executablePath:EXE,args:['--disable-background-networking']})
   t.after(()=>browser.close())
+  let naming=page=>handlers['journal-naming']({},page)
   const said=[{kind:'you',text:'Keep it for two weeks.',about:{kind:'Page',id:first.page,name:'How tides are shown'}},{kind:'role',text:'Done. It is in [How tides are shown](marlotte:page/'+first.page+').'}]
-  const {page}=await open(browser,{width:1440,height:900,journal:view,statusOnly:true,own:said,crew:{state:'ready',roles:[{name:'first-mate',title:'First mate',status:'idle',own:true,running:true,thread:[]}]},
+  const {page}=await open(browser,{width:1440,height:900,journal:view,statusOnly:true,naming:page=>naming(page),own:said,crew:{state:'ready',roles:[{name:'first-mate',title:'First mate',status:'idle',own:true,running:true,thread:[]}]},
     pages:(name,...a)=>calls[name]({},...plainly(a)),feedback:(name,...a)=>name.startsWith('deck-') ? under[name.slice(5)]({},...plainly(a)) : notes[name]({},...plainly(a))})
   const side=page.locator('[data-deck]'), title=side.locator('h2'), side1=side.locator('[data-deck-map] > :nth-child(1)'), side2=side.locator('[data-deck-map] > :nth-child(3)')
   const shoot=name=>shots && page.waitForTimeout(400).then(()=>page.screenshot({path:path.join(shots,'real-'+name+'.png')}))
@@ -102,21 +111,22 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
   await part('a Voyage: its goal, who started it, its Page, its steps and its question',async()=>{
     await page.locator('nav').getByText('Tide alerts').first().click()
     await inspect(page.locator('main h1:visible',{hasText:'Tide alerts'}))
-    await is('Tide alerts',/Nobody is caught by the tide/,/First mate started it today at/,/0 of 2 steps accepted/,/A question is open/)
+    await is('Tide alerts',/Nobody is caught by the tide/,/First mate started it today at/,/0 of 2 steps accepted/,/2 waiting for you/)
     assert.match(await side1.innerText(),/How tides are shown\s+Its plan names it/)
     assert.match(await side2.innerText(),/Keep the tide table on this Mac\s+Handed back, not accepted[\s\S]*How long before high water\?\s+Waits for you[\s\S]*Warn an hour before\s+Not started/)
     await shoot('voyage')
   })
   await part('a step: its outcome, its holder among the facts, its check, and what waits for it',async()=>{
     await to(/Keep the tide table/)
-    await is('Keep the tide table on this Mac',/It opens with no connection/,/First mate planned it today at/,/Given to\s+Engineer, Claude/,/Its check passed/,/What was handed back/)
+    await is('Keep the tide table on this Mac',/Handed back, not accepted/,/It opens with no connection/,/First mate planned it today at/,/Given to\s+Engineer, Claude/,/Its check passed/,/What was handed back/)
     assert.doesNotMatch(await side.locator('[data-deck-map]').innerText(),/Engineer/)
-    assert.match(await side2.innerText(),/The table opens with no connection[\s\S]*Warn an hour before\s+Waits for it/)
+    assert.match(await side2.innerText(),/Result of step 1\s+Not accepted yet[\s\S]*Warn an hour before\s+Waits for it/)
+    assert.equal((await side.innerText()).split('The table opens with no connection').length,2,'its report is said once')
     assert.match(await side.locator('[data-deck-diff]').first().innerText(),/Keep the table on this Mac[\s\S]*Keep the tide table on this Mac/)
     await shoot('step')
   })
   await part('what was handed back, and by whom',async()=>{
-    await to(/The table opens/)
+    await to(/Result of step 1/)
     await is('Work on Keep the tide table on this Mac',/Engineer handed it back today at/,/Tested on this Mac/)
     assert.doesNotMatch(await side.innerText(),/doesn’t check/)
     await side.locator('[data-deck-act=raw]').click()
@@ -130,17 +140,35 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
     await to(/How long before/)
     await is('How long before high water?',/First mate recommends: An hour/,/First mate asked it today at/,/Your choices\s+Half an hour\s+An hour/,/Waits for you/)
     // First mate wrote it with their own binding, which the store proves, so nothing is said of the name.
-    await side.locator('[data-deck-changes]').getByRole('button',{name:'First mate',exact:true}).first().click()
+    assert.equal(await side.locator('[data-deck-changes]').count(),0,'being asked is all that happened, and it is said above')
+    await side.getByRole('button',{name:'First mate',exact:true}).first().click()
     await is('First mate'); assert.doesNotMatch(await side.innerText(),/this name/)
     await side.locator('[data-deck-act=back]').click(); await is('How long before high water?')
     assert.equal(await side.locator('[data-record]').count(),0)
     await shoot('question')
     await shut()
   })
-  await part('a crew member: its step and its records, and that nobody recorded where it came from',async()=>{
+  await part('a result waiting for him, from its row and from the Voyage’s menu',async()=>{
+    await page.locator('nav').getByText('Tide alerts').first().click()
+    const row=page.locator('main').getByText('Review step 1, Keep the tide table on this Mac').locator('visible=true').first()
+    await row.click({button:'right'})
+    assert.match(await page.locator('[data-module-menu]').innerText(),/^Work on Keep the tide table on this Mac/)
+    await page.getByRole('menuitem',{name:/Below Deck/}).click()
+    await is('Work on Keep the tide table on this Mac',/Not accepted yet/)
+    await shut()
+    await page.locator('main h1:visible',{hasText:'Tide alerts'}).click({button:'right'})
+    await page.getByRole('menuitem',{name:'Waiting for you, 2'}).hover()
+    await page.getByRole('menuitem',{name:'How long before high water?, Question'}).waitFor()
+    await shoot('waiting')
+    await page.getByRole('menuitem',{name:'Review step 1, Keep the tide table on this Mac, Result'}).click()
+    await page.locator('main [data-view=step]:visible').waitFor()
+    await page.locator('nav').getByText('Tide alerts').first().click()
+  })
+  await part('a crew member: its step and its records',async()=>{
     await inspect(page.locator('main h1:visible',{hasText:'Tide alerts'})); await is('Tide alerts')
     await side.locator('[data-deck-changes]').getByRole('button',{name:'Engineer',exact:true}).first().click()
-    await is('Engineer',/A member of your crew/,/Marlotte records this name but doesn’t check it/,/Where it came from\s+Not recorded\./,/Keep the tide table on this Mac/)
+    await is('Engineer',/A member of your crew/,/Marlotte records this name but doesn’t check it/,/Keep the tide table on this Mac/)
+    assert.doesNotMatch(await side.innerText(),/Not recorded|Nothing recorded/)
     await shoot('crew')
     await shut()
   })
@@ -148,10 +176,26 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
     await page.locator('nav').getByText('How tides are shown').first().click()
     await onText(page.locator('main [aria-label="Page title"]:visible'))
     await is('How tides are shown',/You wrote it today at/,/Version 2, today at/)
+    const joined=async()=>[await side1.innerText(),await side2.innerText()].join('\n'), seen=await joined()
     assert.match(await side2.innerText(),/Tide alerts\s+Its plan names this Page/)
+    assert.match(await side2.innerText(),/Print the charts\s+Named when it started/)
+    assert.doesNotMatch(seen,/Paint the harbor/)
     assert.match(await side.locator('[data-deck-changes]').innerText(),/You changed 1 block and added 1 block[\s\S]*kept for seven days[\s\S]*kept for fourteen days[\s\S]*You wrote the first version/)
     await shoot('page')
     await shut()
+    // The same with another Voyage open.
+    const other=await page.evaluate(()=>{ const p=window.__press, was=p.journal, to=was.voyages.find(v=>v.slug==='harbor'); p.journal={...was,voyage:{...was.voyage,...to},steps:[],decisions:[],earlier:[]}; p.tell('voyage-changed'); return was })
+    await onText(page.locator('main [aria-label="Page title"]:visible')); await is('How tides are shown')
+    assert.equal(await joined(),seen)
+    await shut()
+    // One that can't be read is named, and nothing is said to be missing.
+    naming=async()=>({voyages:[],unread:['Paint the harbor']})
+    await onText(page.locator('main [aria-label="Page title"]:visible')); await is('How tides are shown',/Marlotte couldn’t check “Paint the harbor” for this Page/)
+    assert.doesNotMatch(await side.innerText(),/Nothing recorded after it/)
+    await shoot('page-unread')
+    await shut()
+    naming=page=>handlers['journal-naming']({},page)
+    await page.evaluate(was=>{ window.__press.journal=was; window.__press.tell('voyage-changed') },other)
   })
   await part('a block: its Page, who wrote it and its own changes alone',async()=>{
     const line=page.locator('main [data-page-block]:visible')
@@ -165,16 +209,18 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
     assert.match(await side1.innerText(),/Tide alerts\s+Linked in it/)
     await shut()
   })
-  await part('a message: what it was sent about, what it links to, and that what came of it is not recorded',async()=>{
+  await part('a message: what it was sent about, and what it links to',async()=>{
     await page.locator('nav').getByText('First mate').first().click()
     const line=page.locator('[data-own-item]:visible')
     await line.first().waitFor()
     await inspect(line.first())
-    await is('“Keep it for two weeks.”',/Message from you/,/It was sent about How tides are shown/,/What came of it\s+Not recorded\./)
+    await is('“Keep it for two weeks.”',/Message from you/,/It was sent about How tides are shown/)
+    assert.doesNotMatch(await side.innerText(),/Not recorded/)
     await shoot('message')
     await shut()
     await inspect(line.nth(1))
-    await is('“Done. It is in How tides are shown.”',/Message from First mate/,/Where it came from\s+Not recorded\./)
+    await is('“Done. It is in How tides are shown.”',/Message from First mate/)
+    assert.doesNotMatch(await side.innerText(),/Not recorded/)
     assert.match(await side2.innerText(),/How tides are shown\s+Linked in it/)
     await shut()
   })

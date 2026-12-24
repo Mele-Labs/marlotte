@@ -626,6 +626,8 @@ test('a press made in one build is known to the next, by its own key and words, 
   assert.equal(b.sitting.pressed(mine), true)
   assert.equal(b.sitting.pressed({ ...mine, key: 'desktop-other' }), false, 'another entry with the same words')
   assert.equal(b.sitting.pressed({ ...mine, body: { ...mine.body, resolution: 'Nobody' } }), false, 'other words under its key')
+  assert.equal(b.sitting.pressed({ ...mine, caller: 'agent:engineer' }), false, 'its key and words, recorded by another caller')
+  assert.equal(b.sitting.pressed({ ...mine, supersedes: two.id }), false, 'its key and words, on another question')
 
   // Held by a build that kept no proof, and recorded once the Engine answers a later one.
   j.mode('down'); await press(b, two.id, 'By email')

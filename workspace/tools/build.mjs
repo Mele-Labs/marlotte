@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { tmpdir, loadavg, availableParallelism } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as wait } from 'node:timers/promises'
-import { inputs, bundle } from './guard.mjs'
+import { inputs, bundle, styles } from './guard.mjs'
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)))
 const watching = process.argv.includes('--watch')
@@ -37,7 +37,7 @@ function render(src, rev) {
         'data:image/' + (p.endsWith('.svg') ? 'svg+xml' : 'png') + ';base64,' + data.toString('base64'),
       ]),
   )
-  const css = src.get('design/theme.css').toString()
+  const css = styles(src)
   if (/@import|url\s*\(|<\/style/i.test(css)) throw Error('External or embedded stylesheet input')
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; media-src data:; base-uri 'none'; form-action 'none'"><title>Marlotte · ${rev}</title><style>${css}</style><body><div class="dev">Simulation · ${rev}<span class="grow"></span><button id="profile">Switch example</button><button id="reset">Reset</button><button id="theme">Appearance</button></div><main-host></main-host><script>
  const art=${JSON.stringify(assets)}

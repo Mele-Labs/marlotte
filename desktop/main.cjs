@@ -137,7 +137,8 @@ async function start(root) {
   }
   // Enrollment belongs to the host. No renderer-supplied paths or commands.
   const journal = pkg.buildPlan?.journal
-  const below = deck({ engine: journal && require('./journal.cjs').reader(journal), engineHome: journal?.home, hostDir: journal?.crew?.hostDir, log,
+  let pressed
+  const below = deck({ pressed: x => pressed?.(x) ?? true, engine: journal && require('./journal.cjs').reader(journal), engineHome: journal?.home, hostDir: journal?.crew?.hostDir, log,
     app: { build: pkg.pin, profile: pkg.profile, pid: process.pid, runtime: process.versions.electron, engineHome: journal?.home ?? null, folder: root } })
   for (const [name, fn] of Object.entries(below)) handle('deck-' + name, fn)
   let crewHost, dialogue, externalDialogue
@@ -212,9 +213,11 @@ async function start(root) {
     : pkg.buildPlan?.operator ? await require('./operator.cjs').open(pkg, handle, broadcast)
     : build ? await require('./build.cjs').open(pkg, handle, broadcast)
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
-  crewHost?.join?.(voyage?.quiz)
+  if (voyage?.sitting) pressed = voyage.sitting.pressed
+  crewHost?.join?.(voyage?.quiz, voyage?.rulings)
+  if (crewHost?.projects) voyage?.joinWork?.(crewHost.projects)
   // What a session's Marlotte tools ask of the open app (tools-server.cjs).
-  const stopTools = journal?.crew && voyage ? require('./tools-main.cjs').serve(journal, voyage) : undefined
+  const stopTools = journal?.crew && voyage ? require('./tools-main.cjs').serve(journal, voyage, crewHost?.work) : undefined
   if (dialogue) {
     try {
       crewHost = await require('./voyage-dialogue-host.cjs').serveDialogue({
@@ -363,8 +366,11 @@ async function start(root) {
     if (closing.closing || await closing.close(list, quit) || crewHost?.busy().length) return
     const unkept = await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))
     if (!unkept.some(Boolean)) return
+    // Only how a Voyage is arranged, when no words are at stake.
+    const words = unkept.some(u => u && u !== 'arrangement')
     const { response } = await dialog.showMessageBox({ type: 'warning', buttons: ['Cancel', 'Quit'], defaultId: 0, cancelId: 0,
-      message: 'Quit without your latest words?', detail: 'Marlotte can’t save them. Copy them out first, or they are lost.' })
+      message: words ? 'Quit without your latest words?' : 'Quit without saving how you arranged this Voyage?',
+      detail: words ? 'Marlotte can’t save them. Copy them out first, or they are lost.' : 'It opens as it was saved last.' })
     if (response !== 1) return
     await Promise.allSettled([crewHost?.close(), voyage?.close()])
     app.exit(0)
@@ -388,7 +394,7 @@ async function start(root) {
       minWidth: 360,
       minHeight: 420,
       webPreferences: {
-        additionalArguments: pkg.buildPlan?.journal ? ['--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : []), ...(crewHost?.hasOwn ? ['--own-sessions'] : []), ...(crewHost?.reports ? ['--reports'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
+        additionalArguments: pkg.buildPlan?.journal ? ['--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : []), ...(crewHost?.hasLayouts ? ['--layouts'] : []), ...(crewHost?.hasOwn ? ['--own-sessions'] : []), ...(crewHost?.reports ? ['--reports'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
         session: isolated,
         sandbox: true,
         contextIsolation: true,

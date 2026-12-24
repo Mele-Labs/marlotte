@@ -9,7 +9,7 @@ export type Health = { app: { build: string; profile: string; pid: number; runti
 type About = { model?: string; mode?: string; folder?: string; branch?: string; version?: string }
 type Span = { state: 'ok'; session: string; about: About; size: number; written: string; from: number; to: number; rows: SessionRow[] }
 export type DeckPort = {
-  records(voyage: string): Promise<{ state: 'ok'; entries: Entry[]; partial: boolean } | { state: Trouble }>
+  records(voyage: string): Promise<{ state: 'ok'; entries: Entry[]; partial: boolean; outside?: string[] } | { state: Trouble }>
   engine(): Promise<Health>
   sessions(): Promise<string[]>
   session(role: string, span?: { after?: number; before?: number }): Promise<Span | { state: 'none' } | { state: 'missing' | 'replaced'; session: string }>

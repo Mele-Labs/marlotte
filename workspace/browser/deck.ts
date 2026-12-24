@@ -1,7 +1,7 @@
 import { about as aboutOf, type About, type Message, type Change, type Join, type Known, type Saved, type Words } from '../components/about'
 import type { Entry } from '../components/deck'
 import { icon, type Icon } from '../components/module-menu'
-import { face as roleIcon, when, type JournalView } from '../components/journal'
+import { face as roleIcon, waitingRows, when, type JournalView } from '../components/journal'
 import type { CrewView } from '../components/crew-conversation'
 import type { PagesPort } from '../application/page-editor'
 import { engineLog, pre, sessionLog, trouble, type DeckPort, type Trouble } from './deck-raw'
@@ -11,8 +11,8 @@ import { find, ready, screenOf, thingAt, type Thing } from './things'
 
 export type { DeckPort } from './deck-raw'
 
-// The panel: its widest, its widest over a Page, its tallest, and how far it stands from its thing.
-const WIDE = 760, OVER_PAGE = 680, HIGH = 720, GAP = 30, EDGE = 8, NARROW = 768
+// The panel: its widest, its widest over a Page, its tallest, its lowest under or over its thing, and how far it stands from its thing.
+const WIDE = 760, OVER_PAGE = 680, HIGH = 720, LOW = 320, GAP = 30, EDGE = 8, NARROW = 768
 // A side of the map shows five. The changes show their latest three.
 const JOINS = 5, CHANGES = 3
 // The newest saved versions of a Page that are read. Each one read leaves a receipt in the Engine.
@@ -24,7 +24,7 @@ const narrow = () => innerWidth < NARROW
 
 // What the Engine keeps about one thing, in a panel tied to it. A ring marks the thing and a short neck joins
 // the two. It moves to whatever is pressed in it, and closes when he presses elsewhere unless he keeps it.
-export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalView | null; step(): string | undefined; crew(): CrewView | undefined; page?: PagesPort['read']; pages?: PagesPort['latest']; paragraph?(line: string): string | undefined; line?(paragraph: string): string | undefined; message?(role: string, id: string): Message | undefined; go(key: string): Promise<void>; turned?(open: boolean): void }) {
+export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalView | null; step(): string | undefined; crew(): CrewView | undefined; page?: PagesPort['read']; pages?: PagesPort['latest']; paragraph?(line: string): string | undefined; line?(paragraph: string): string | undefined; message?(role: string, id: string): Message | undefined; go(key: string): Promise<void>; turned?(open: boolean): void; naming?(page: string): Promise<Known['naming']> }) {
   let shut: ((focus?: boolean) => void) | undefined, show: ((key: string) => void) | undefined
   // A saved version never changes, so one is read once.
   const versions = new Map<string, Map<number, Saved>>()
@@ -77,7 +77,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
       return { state: 'ok', about: { says: 'Engine', name: 'The Engine', icon: 'engine', label: 'The Engine', is: [up ? 'It keeps the records of everything in this Ship, and is connected.' : got.state === 'none' ? trouble.none : trouble[got.state]], from: [], parts: [],
         ...(up ? {} : { state: { words: got.state === 'none' ? 'No Engine' : 'Not answering', icon: 'refused' as const, tone: 'failure' as const } }), facts: up ? [['Version', [got.status.version]], ['Storage format', [got.status.schema === undefined ? 'Not recorded' : String(got.status.schema)]]] : [], before: [], after: [], changes: [], raw: [] } }
     }
-    const slugs = ['voyage', 'step', 'decision', 'handback'].includes(kind) ? [a] : ['role', 'page', 'block'].includes(kind) && here ? [here] : []
+    const slugs = ['voyage', 'step', 'decision', 'handback'].includes(kind) ? [a] : kind === 'role' && here ? [here] : []
     const listed = await at.pages?.().catch(() => undefined), pages = listed?.state === 'ok' ? listed.pages : []
     const found = kind === 'page' || kind === 'block' ? await pageKnown(a) : []
     if (found === 'draft') return { state: 'none', why: 'This Page is a draft on this Mac. The Engine has no saved version of it yet.', again: true }
@@ -87,11 +87,13 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
     let short = ''
     for (const slug of slugs) {
       const got = await port.records(slug)
-      if (got.state === 'ok') { records.set(slug, got.entries); told.set(slug, got.entries); if (got.partial) short = `Only the first ${got.entries.length} records were read.` }
+      if (got.state === 'ok') { const out = new Set(got.outside), all = out.size ? got.entries.map(e => out.has(e.id) ? { ...e, outside: true as const } : e) : got.entries; records.set(slug, all); told.set(slug, all); if (got.partial) short = `Only the first ${got.entries.length} records were read.` }
       else if (told.has(slug)) records.set(slug, told.get(slug)!)
-      else if (kind !== 'role' && kind !== 'page' && kind !== 'block') return { state: 'none', why: trouble[got.state], again: true }
+      else if (kind !== 'role') return { state: 'none', why: trouble[got.state], again: true }
     }
-    const known: Known = { records, versions: found, pages, ...(kind === 'message' ? { message: at.message?.(a, b) } : {}), voyages: (view?.voyages ?? []).map(v => ({ slug: v.slug, title: v.title, scope: v.scope, missionTitle: v.missionTitle, missionGoal: v.missionGoal })) }
+    // Every listed Voyage is looked at for a Page, by the look Search and the Page itself share.
+    const naming = kind === 'page' ? await at.naming?.(a).catch(() => undefined) : undefined, onScreen = ready(view)
+    const known: Known = { records, versions: found, pages, ...(naming ? { naming } : {}), ...(onScreen ? { waiting: { slug: onScreen.voyage.slug, count: waitingRows(onScreen).length } } : {}), ...(kind === 'message' ? { message: at.message?.(a, b) } : {}), voyages: (view?.voyages ?? []).map(v => ({ slug: v.slug, title: v.title, scope: v.scope, missionTitle: v.missionTitle, missionGoal: v.missionGoal })) }
     const about = aboutOf(key, known)
     if (!about) return { state: 'none', why: kind === 'block' ? 'This line isn’t in the saved Page yet.' : 'Nothing is recorded about this yet.', again: true }
     if (short) about.short = short
@@ -180,8 +182,9 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
       li.append(faceOf(c.by), inside)
       return li
     }
-    function side(title: string, all: Join[]) {
-      if (!all.length) return node('p', `Nothing recorded ${title.toLowerCase()}`, 'deckNone')
+    function side(title: string, all: Join[], unsure = '') {
+      // Nothing records what came before a crew member, so that is not said of each one.
+      if (!all.length) return node('p', unsure || (key.startsWith('role:') && title === 'Before it' ? '' : `Nothing recorded ${title.toLowerCase()}`), 'deckNone')
       const el = node('div'), ul = node('ul'), some = rest || all.length <= JOINS ? all : all.slice(0, JOINS - 1)
       for (const j of some) {
         const li = node('li'), b = press('', () => go(j.key, j.name)), text = node('span'), why = node('small', j.why)
@@ -198,30 +201,31 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
         li.append(b)
         ul.append(li)
       }
-      el.append(node('h4', title), ul)
+      el.append(node('h4', title), ul, ...(unsure ? [node('p', unsure, 'quiet')] : []))
       return el
     }
     function bodyOf(a: About) {
       const el = node('div', '', 'deckBody'), lead = node('div', '', 'deckLead'), left = node('section'), right = node('section')
       left.append(Object.assign(node('h3', 'What it is'), { className: 'visually-hidden' }), para(a.is, 'deckIs'))
       if (a.from.length) left.append(node('h3', 'Where it came from'), para(a.from))
-      if (key.startsWith('role:') && a.changes.some(c => c.checked === false)) left.append(node('p', a.changes.some(c => c.checked) ? 'Marlotte checked this name on some records, not on all of them.' : 'Marlotte records this name but doesn’t check it.', 'quiet'))
+      // Only what they wrote themselves says whether the name was checked.
+      const wrote = key.startsWith('role:') ? a.changes?.filter(c => c.by?.replace(/@.*$/, '') === 'agent:' + key.slice(5)) ?? [] : []
+      if (wrote.some(c => c.checked === false)) left.append(node('p', wrote.some(c => c.checked) ? 'Marlotte checked this name on some records, not on all of them.' : 'Marlotte records this name but doesn’t check it.', 'quiet'))
       for (const [title, text] of a.parts) left.append(node('h3', title), node('p', text, 'deckText'))
       if (a.facts.length) { const dl = node('dl'); for (const [k, v] of a.facts) { const row = node('div'), dd = node('dd'); dd.append(...words(v)); row.append(node('dt', k), dd); dl.append(row) } right.append(dl) }
       if (a.list) right.append(node('h3', a.list.name), rows(a.list.rows))
       lead.append(left, ...(right.childElementCount ? [right] : []))
       el.append(lead)
-      if (a.before.length + a.after.length) {
+      if (a.before.length + a.after.length || a.unsure) {
         const map = node('div', '', 'deckMap'), self = node('p', '', 'deckSelf')
         self.append(a.face ? portrait(a.face) : glyph(a.icon), node('span', a.label))
-        map.append(side('Before it', a.before), self, side('After it', a.after), document.createElementNS('http://www.w3.org/2000/svg', 'svg'))
+        map.append(side('Before it', a.before), self, side('After it', a.after, a.unsure), document.createElementNS('http://www.w3.org/2000/svg', 'svg'))
         map.lastElementChild!.setAttribute('aria-hidden', 'true')
         const links = part('Connected to', map)
         links.dataset.deckLinks = ''
         el.append(links)
       }
-      if (a.instead) el.append(part(a.instead[0], node('p', a.instead[1])))
-      else if (key !== ENGINE) {
+      if (a.changes && key !== ENGINE) {
         const ol = node('ol', '', 'deckChanges'), some = every ? a.changes : a.changes.slice(0, CHANGES), s = part('What changed it', ...(a.changes.length ? [ol] : [node('p', 'Not recorded.')]))
         ol.append(...some.map(changeLine))
         if (a.changes.length > CHANGES) { const b = act('all', every ? `Show the latest ${CHANGES}` : 'Show all ' + a.changes.length, undefined, () => { every = !every; draw() }); b.setAttribute('aria-expanded', String(every)); s.append(b) }
@@ -332,8 +336,8 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
         y = Math.max(a.top, Math.min(mid - 150, a.bottom - h))
         if (a.right - r.right >= w + GAP) x = r.right + GAP
         else if (r.left - a.left >= w + GAP) x = r.left - GAP - w
-        else if (Math.max(under, over) >= 360 + GAP) {
-          const down = under >= 360 + GAP
+        else if (Math.max(under, over) >= LOW + GAP) {
+          const down = under >= LOW + GAP
           h = Math.min(h, (down ? under : over) - GAP)
           x = page ? a.right - w : Math.max(a.left, Math.min(r.left + 40, a.right - w))
           y = down ? r.bottom + GAP : r.top - GAP - h

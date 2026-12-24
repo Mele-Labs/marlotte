@@ -10,7 +10,7 @@ import type { CrewView } from '../components/crew-conversation'
 import { icon, type Icon } from '../components/module-menu'
 import type { OwnAbout } from '../components/own-session'
 import { groups, openMenu, type MenuItem } from './menu'
-import { thingMenus } from './thing-menus'
+import { asking, thingMenus } from './thing-menus'
 
 // Text that can be written in has the Mac's own menu.
 const outside = 'input,textarea,select,video,[contenteditable=true],[contenteditable=plaintext-only],[data-module-menu],dialog[data-panel],[data-deck],[data-note-pop]'
@@ -28,6 +28,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
   paragraph?(line: string): string | undefined
   line?(paragraph: string): string | undefined
   message?: Parameters<typeof deck>[2]['message']
+  naming?: Parameters<typeof deck>[2]['naming']
   pages?: () => Promise<Map<string, string> | undefined>
   go: (key: string) => Promise<void>
   ask?: (role: string, about: OwnAbout) => void
@@ -56,7 +57,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     root.querySelector('[data-beside-toggle]')!.before(replies, leave)
   }
   const inspect = press('', () => below!.toggle(screenOf(root, read(), currentStep()), inspect))
-  const below = port.deck && deck(root, port.deck, { view: read, step: currentStep, crew: () => port.crew?.(), page: port.page, pages: port.latest, paragraph: port.paragraph, line: port.line, message: port.message, go: port.go, turned: on => inspect.setAttribute('aria-pressed', String(on)) })
+  const below = port.deck && deck(root, port.deck, { view: read, step: currentStep, crew: () => port.crew?.(), page: port.page, pages: port.latest, paragraph: port.paragraph, line: port.line, message: port.message, naming: port.naming, go: port.go, turned: on => inspect.setAttribute('aria-pressed', String(on)) })
   if (below) {
     inspect.dataset.deckStart = ''
     inspect.innerHTML = icon('layers')
@@ -118,8 +119,10 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     ...(custom ? [{ id: 'customize', title: 'Customize', icon: 'settings' as const, also: 'hide show move order size spacing density text layout section', run: () => { const on = custom.here(pointed()); if (on) custom.open(on, back()) } }] : []),
   ]
 
+  const ask = asking({ crew: () => port.crew?.(), ask: (role, about) => port.ask?.(role, about) })
   const does = thingMenus(root, { view: read, step: currentStep, crew: () => port.crew?.(), go: port.go, ask: (role, about) => port.ask?.(role, about), page: id => port.items?.(id) ?? [] })
-  // What every menu ends with: a note on the thing, and what is known of it.
+  // What every menu ends with: a note on the thing, what is known of it, and a report. What is only the app's comes after,
+  // where no thing was pressed.
   function on(hit: Element, thing: Thing = thingAt(hit, root, read(), currentStep()), from?: HTMLElement): MenuItem[] {
     const mine = notes?.on(thing) ?? []
     return [
@@ -128,6 +131,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
         { icon: 'plus' as const, name: mine.length ? 'Add another note' : 'Add a note', run: () => notes.add(hit, from) },
       ] : []),
       ...(below ? [{ icon: 'layers' as const, name: 'Below Deck', keys: '⌥⌘I', run: () => below.open(thing, from) }] : []),
+      ...(report && notes ? [{ icon: 'flag' as const, name: 'Report an issue', keys: '⇧⌘R', run: () => void report.open(notes.aim(hit).place, from) }] : []),
     ]
   }
   function show(hit: Element, at?: { x: number; y: number }) {
@@ -136,7 +140,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
       : hit.closest<HTMLElement>('button,summary,[tabindex]') ?? undefined
     const spot = (hit.closest('button,summary,[role=treeitem]') ?? hit).getBoundingClientRect()
     const items = groups(...does(thing), on(hit, thing, from),
-      [...(custom?.at(hit) ? [{ icon: 'settings' as const, name: 'Customize', run: () => custom.open(hit, from) }] : []), ...(report && notes ? [{ icon: 'note', name: 'Leave several notes', run: () => notes.mode.start() }, { icon: 'flag', name: 'Report an issue', keys: '⇧⌘R', run: () => void report.open(notes.aim(hit).place, from) },
+      !['screen', 'part'].includes(thing.kind) ? [] : [...(custom?.at(hit) ? [{ icon: 'settings' as const, name: 'Customize', run: () => custom.open(hit, from) }] : []), ...(report && notes ? [{ icon: 'note', name: 'Leave several notes', run: () => notes.mode.start() },
         { icon: 'review', name: 'Notes and reports', ...(notes.count() ? { end: String(notes.count()) } : {}), run: () => void feedback(from) }] : []) as MenuItem[]])
     if (items.length) openMenu(root, 'Actions for ' + thing.name, items, at ?? { x: spot.left, y: spot.bottom, top: spot.top }, { head: thing.kind === 'screen' ? '' : thing.message ? 'Message' : thing.name, keys: !at, back: true, from })
   }
@@ -161,5 +165,8 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     if (id === 'note') notes?.add(pointed(), back())
     else below?.open(thingAt(pointed(), root, read(), currentStep()), back())
   }
-  return { commands, on, here, redraw: () => custom?.draw(), unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
+  // A Page's row, wherever it is listed.
+  const row = (el: HTMLElement): MenuItem[][] => { const thing = thingAt(el.querySelector('[data-page]') ?? el, root, read(), currentStep()), id = thing.key.split(':')[1]
+    return [thing.kind === 'page' && id.startsWith('pg_') ? ask({ kind: 'Page', id, name: thing.name }) : [], on(el, thing)] }
+  return { commands, row, here, redraw: () => custom?.draw(), unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
 }

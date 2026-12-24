@@ -8,7 +8,8 @@ const layers = {
   application: ['model'],
   components: ['design', 'application', 'model'],
   fixtures: ['model'],
-  browser: ['application', 'components', 'fixtures'],
+  browser: ['application', 'components', 'fixtures', 'blocks'],
+  blocks: ['application', 'components', 'design', 'browser'],
 }
 const layer = (p) => p.split('/')[0]
 
@@ -23,10 +24,12 @@ export function inputs() {
       stat.isFile() &&
       (/^[\w/-]+\.ts$/.test(p) ||
         p === 'design/theme.css' ||
+        /^blocks\/([a-z-]+\/)?[a-z]+\.css$/.test(p) ||
         /^design\/art\/[\w.-]+\.(png|svg)$/.test(p))
     ) {
       paths.push(p)
-    } else throw Error('Unexpected input or link ' + p)
+    } else if (stat.isFile() && /^blocks\/([a-z-]+\/)?(orders-)?test\.cjs$/.test(p)) return
+    else throw Error('Unexpected input or link ' + p)
   }
   for (const p of paths) if (!fs.lstatSync(p).isFile()) throw Error('Invalid file ' + p)
   for (const dir of Object.keys(layers)) walk(dir)
@@ -72,7 +75,7 @@ function checkSource(p, text) {
   )
     throw Error('Unsupported import, directive or host API in ' + p)
   if (
-    layer(p) !== 'browser' &&
+    !['browser', 'blocks'].includes(layer(p)) &&
     /\b(window|self|frames|location|sessionStorage|localStorage|indexedDB|document|ownerDocument|defaultView|FileReader|FileSystemHandle|caches)\b/.test(
       text,
     )
@@ -83,7 +86,7 @@ function checkSource(p, text) {
 function destination(p, id) {
   const target = path.join(path.dirname(p), id) + '.ts'
   if (
-    !/^(?:\.\.\/|\.\/)[\w/-]+$/.test(id) ||
+    !/^(?:\.\/|(?:\.\.\/)+)[\w/-]+$/.test(id) ||
     (layer(target) !== layer(p) && !layers[layer(p)].includes(layer(target)))
   )
     throw Error(p + ' cannot import ' + id)
@@ -185,15 +188,19 @@ export function bundle(dir, snapshot, desktop = false) {
   }
   add(desktop ? 'browser/development.ts' : 'browser/main.ts')
   if (desktop && [...modules.keys()].some((id) =>
-    id.startsWith('fixtures/') || (id.startsWith('browser/') && !['browser/beside.ts','browser/customize.ts','browser/deck.ts','browser/deck-raw.ts','browser/unfinished.ts','browser/note-mode.ts','browser/notes.ts','browser/reports.ts','browser/thing-menus.ts','browser/things.ts','browser/development.ts','browser/life.ts','browser/menu.ts','browser/module-actions.ts','browser/page-drafts.ts','browser/own-session.ts','browser/page-list.ts','browser/page-places.ts','browser/page-writer.ts','browser/palette.ts','browser/quiz.ts'].includes(id))
+    id.startsWith('fixtures/') || (id.startsWith('browser/') && !['browser/beside.ts','browser/customize.ts','browser/cut-names.ts','browser/deck.ts','browser/deck-raw.ts','browser/unfinished.ts','browser/note-mode.ts','browser/notes.ts','browser/reports.ts','browser/thing-menus.ts','browser/things.ts','browser/development.ts','browser/life.ts','browser/menu.ts','browser/module-actions.ts','browser/page-drafts.ts','browser/own-session.ts','browser/page-list.ts','browser/page-places.ts','browser/page-writer.ts','browser/palette.ts','browser/quiz.ts'].includes(id))
   )) throw Error('Desktop includes a simulation or browser bridge')
   return [...modules.values()].join(',')
 }
 
+// The app's one stylesheet: the theme, then the blocks' own.
+export const styles = (src) =>
+  [...src].filter(([p]) => p === 'design/theme.css').concat([...src].filter(([p]) => /^blocks\/.*\.css$/.test(p))).map(([, css]) => css.toString()).join('\n')
+
 // Adopted sinks only. Extend this scope with each migrated surface.
 export function checkPreferences(src) {
   const settings = src.get('components/settings.ts').toString()
-  const css = src.get('design/theme.css').toString()
+  const css = styles(src)
   const workspace = src.get('components/workspace.ts').toString()
   const talk = src.get('components/turn.ts').toString()
   if (

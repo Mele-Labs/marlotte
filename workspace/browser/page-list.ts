@@ -50,7 +50,7 @@ export function pageStore(host: PagesPort) {
     // Whether the Engine can hold where a Page belongs.
     places: () => !!list?.places,
     hold(from: () => HeldDraft[]) { held = from },
-    listen(tell: (list: PageList) => void) { told.add(tell); if (list) tell(list) } }
+    listen(tell: (list: PageList) => void) { told.add(tell); if (list) tell(list); return () => void told.delete(tell) } }
 }
 
 type Back = { label: string; run(): void }
@@ -126,11 +126,11 @@ export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore
 }
 
 // A Page row's menu, from its button or a right click, wherever the row is.
-export function pageMenu(root: HTMLElement, does: { items(r: Pick<ListRow, 'draft' | 'page'>, row?: HTMLElement): MenuItem[][]; rest?(row: HTMLElement): MenuItem[] }) {
+export function pageMenu(root: HTMLElement, does: { items(r: Pick<ListRow, 'draft' | 'page'>, row?: HTMLElement): MenuItem[][]; rest?(row: HTMLElement): MenuItem[][] }) {
   function show(row: HTMLElement, x: number, y: number, how: { keys?: boolean; top?: number } = {}) {
     const named = row.matches('[data-rail-page]') ? row : row.querySelector<HTMLElement>('[data-draft],[data-page]')!
     const name = wordsOf(row.querySelector('strong,[data-title]')) || 'this Page'
-    openMenu(root, 'Actions for ' + name, groups(...does.items({ draft: named.dataset.draft, page: named.dataset.page }, row), does.rest?.(row) ?? []), { x, y, top: how.top }, { head: name, keys: how.keys })
+    openMenu(root, 'Actions for ' + name, groups(...does.items({ draft: named.dataset.draft, page: named.dataset.page }, row), ...does.rest?.(row) ?? []), { x, y, top: how.top }, { head: name, keys: how.keys })
   }
   const rowOf = (ev: Event) => (ev.target as Element).closest?.<HTMLElement>('li[data-rail-page], [data-page-list] > li')
   // Taken first, so the row's own press and the sidebar's never see it.

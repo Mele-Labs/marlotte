@@ -13,7 +13,15 @@ const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 let engine, app
-const start = async () => { engine = spawn(fleetd, { env, stdio: 'ignore' }); await wait(1500) }
+// Up once it answers, however busy the Mac is.
+const start = async () => {
+  engine = spawn(fleetd, { env, stdio: 'ignore' })
+  for (let i = 0; ; i++) {
+    await wait(250)
+    if (await new Promise(go => require('node:http').get({ socketPath: path.join(home, 'fleet.sock'), path: '/' }, res => { res.resume(); go(true) }).on('error', () => go(false)))) return
+    assert.ok(i < 120, 'the Engine never answered')
+  }
+}
 async function open(stage) {
   const child = spawn(electron, [path.join(base, stage, 'src')], { env: { HOME: base, PATH: '/usr/bin:/bin' }, stdio: ['pipe', 'pipe', 'pipe'] })
   const asked = new Map()
@@ -94,7 +102,9 @@ test('planning', { timeout: 240_000 }, async t => {
   const needs = async rows => { await home(); await me.until(`[...document.querySelectorAll('[data-home-needs] li')].filter(x => x.getClientRects().length).map(x => x.querySelector('p').textContent).join() === ${JSON.stringify(rows.join())}`, 'Home: ' + rows) }
   await me.run('size', [1280, 900])
   await me.run('folder', path.join(base, 'work'))
-  await me.run('answer', 1)
+  // The Ship's folder, once. His own Send starts First mate, and nothing is asked.
+  await me.click('[data-own-folder] [data-own-act=project]')
+  await me.until(`document.querySelector('[data-own-pick=project]')?.innerText.trim() === 'work'`, 'the folder')
 
   // A goal, from the sidebar. First mate starts the Voyage and asks.
   await me.shot('0-home')

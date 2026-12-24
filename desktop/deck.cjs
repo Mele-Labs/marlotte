@@ -72,7 +72,7 @@ function split(data, start) {
 }
 
 // o: engine, the reads of journal.cjs, or nothing; engineHome; hostDir, where the crew's sessions are
-// named; app, the facts of this app; log, what it did lately.
+// named; pressed, whether an entry is a press made in this app; app, the facts of this app; log, what it did lately.
 function deck(o) {
   const homes = o.homes ?? [...new Set([os.userInfo().homedir, process.env.HOME].filter(Boolean))]
   const kept = (role, name) => opened(join(o.hostDir, `${role}.${name}.json`), (fd, st) => {
@@ -105,7 +105,9 @@ function deck(o) {
     async records(_, voyage) {
       if (!o.engine) return { state: 'none' }
       if (typeof voyage !== 'string' || !SLUG.test(voyage)) return { state: 'unavailable' }
-      return o.engine.entries(voyage)
+      const got = await o.engine.entries(voyage)
+      // Under the owner's name, and not pressed in this app.
+      return got.state !== 'ok' || !o.pressed ? got : { ...got, outside: got.entries.filter(x => x.caller.startsWith('person:') && (['acceptance', 'return'].includes(x.kind) || (x.kind === 'decision' && x.supersedes)) && !o.pressed(x)).map(x => x.id) }
     },
     async engine() {
       const from = performance.now()
