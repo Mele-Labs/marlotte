@@ -34,10 +34,10 @@ function quizOf(all) {
   for (const x of all) {
     if (!asks(x) || x.supersedes) { if (/^agent:first-mate(@|$)/.test(x.caller) || rows.some(r => r.chain.includes(x.id))) group++; continue }
     const chain = [x.id]
-    let now = x
-    while (next.has(now.id)) chain.push((now = next.get(now.id)).id)
-    // Withdrawn or asked another way by First mate: no longer this question.
-    if (now === x || now.body.status === 'resolved') rows.push({ asked: x, now, chain, group })
+    let now = x, put = x
+    while (next.has(now.id)) { chain.push((now = next.get(now.id)).id); if (now.body.status === 'requested') put = now }
+    // Withdrawn, or asked another way by anyone: no longer this question, and an answer to that is none to this.
+    if (put === x && (now === x || now.body.status === 'resolved')) rows.push({ asked: x, now, chain, group })
   }
   const last = rows.at(-1)?.group, shown = rows.filter(r => r.group === last || r.now.body.status === 'requested')
   return shown.length ? { id: rows.find(r => r.group === last).asked.id, rows: shown } : undefined

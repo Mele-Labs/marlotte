@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use marlotte_engine::api::{Call, Caller, CallerKind, ControlMessage, Cursor, Event, EngineError, Reply};
 use marlotte_engine::{Engine, ManualClock};
-use marlotte_engine_client::{ClientError, EventStream, EngineClient, Started, StreamItem};
+use marlotte_engine_client::{ClientError, EventStream, EngineClient, Started, StreamItem, START_WAIT};
 use marlotte_engined::{Instance, Server};
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -504,7 +504,7 @@ async fn two_starts_at_once_on_an_empty_home_leave_one_engine_and_the_loser_exit
     };
     let mut engines = vec![spawn(), spawn()];
     let client = EngineClient::at(&home);
-    let deadline = Instant::now() + WAIT;
+    let deadline = Instant::now() + START_WAIT;
     let loser = loop {
         if let Some(index) = engines.iter_mut().position(|engine| engine.try_wait().unwrap().is_some()) {
             break engines.remove(index);
@@ -523,6 +523,22 @@ async fn two_starts_at_once_on_an_empty_home_leave_one_engine_and_the_loser_exit
     assert_eq!(pid_of(client.call(Call::new("fleet.status", json!({}))).await.unwrap()), winner.id());
     let _ = winner.kill();
     let _ = winner.wait();
+}
+
+#[tokio::test]
+async fn an_engine_that_answers_seven_seconds_late_is_waited_for() {
+    let (dir, home) = short_home();
+    let late = dir.path().join("late");
+    std::fs::write(&late, format!("#!/bin/sh\n/bin/sleep 7\nexec '{ENGINED}'\n")).unwrap();
+    std::fs::set_permissions(&late, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let client = EngineClient::at(&home);
+    let began = Instant::now();
+    let started = client.start_if_missing(Some(&late)).await.unwrap();
+    let Started::Spawned { pid } = started else { panic!("{started:?}") };
+    let _daemon = Daemon(pid);
+    assert!(began.elapsed() >= Duration::from_secs(7));
+    let reply = client.call(Call::new("fleet.status", json!({}))).await.unwrap();
+    assert_eq!(reply.result.unwrap()["pid"], json!(pid), "the Engine it waited for, not a second one");
 }
 
 /// Kills an Engine the test started, however the test ends.
