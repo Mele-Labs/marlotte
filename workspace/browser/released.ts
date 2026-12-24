@@ -16,7 +16,8 @@ for (const name of ['pointerup', 'pointercancel', 'contextmenu']) window.addEven
 window.addEventListener('pointermove', e => { if (down && !e.buttons) release() }, true)
 window.addEventListener('keydown', e => { if (e.key === ' ' && !e.repeat && (e.target as Element).closest?.('button, summary, input:is([type=radio], [type=checkbox])')) press() }, true)
 window.addEventListener('keyup', e => { if (e.key === ' ') release() }, true)
-window.addEventListener('click', () => { pressing = false }, true)
+// One with Return, while the mouse is still held on something else, is what they want now. It isn't kept waiting for that.
+window.addEventListener('click', () => { pressing = false; if (down) release() }, true)
 window.addEventListener('blur', free)
 
 /** Once nothing is held down. A press lands only if what it began on is still there at its end, so whatever draws
