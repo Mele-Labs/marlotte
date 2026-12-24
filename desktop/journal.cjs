@@ -631,7 +631,7 @@ async function open(pkg, handle, broadcast, options = {}) {
 
   const quiz = Sitting && require('./quiz.cjs').open({ sitting, changed: () => { if (!closed) broadcast('voyage-changed') },
     now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { view, all: journals.get(view.steps) } : undefined })
-  const rulings = Sitting && require('./rulings.cjs').open({ changed: () => { if (!closed) broadcast('voyage-changed') },
+  const rulings = Sitting && require('./rulings.cjs').open({ pressed: entry => sitting.pressed(entry), changed: () => { if (!closed) broadcast('voyage-changed') },
     now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { slug: view.voyage.slug, title: view.voyage.title, all: journals.get(view.steps) } : undefined,
     read: async voyage => { const { all, partial } = await entries(cfg, voyage); return partial ? undefined : all } })
 

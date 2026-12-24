@@ -56,8 +56,9 @@ type Decision = Source & { entry: string; seq?: number; question: string; recomm
 type AskedPlan = { entry: string; revision?: number; missing?: boolean; current: boolean; changed?: string }
 // One of the owner's answers, as the host holds it. `said` is the owner's own words.
 // What the owner decided outside the quiz, and where it stands with First mate (desktop/rulings.cjs).
-export type Told = { key: string; kind: Sitting['kind']; target: string; name: string
-  how: 'unknown' | 'no' | 'dropped' | 'sending' | 'waiting' | 'held' | 'sent' | 'not-sent' | 'unsure' }
+// `outside` is the words of one recorded under the owner's name by something other than this app.
+export type Told = { outside?: string; key: string; kind: Sitting['kind']; target: string; name: string
+  how: 'unknown' | 'no' | 'dropped' | 'lost' | 'sending' | 'waiting' | 'held' | 'sent' | 'not-sent' | 'unsure' }
 export type Sitting = {
   state: 'sending' | 'held' | 'unknown' | 'unchecked' | 'recorded' | 'refused' | 'stale'
   kind: 'decision' | 'acceptance' | 'return'
@@ -840,15 +841,15 @@ function overtaken(v: Ready, entry: string, p?: Sitting): Over | undefined {
     : '<strong>Your earlier answer was recorded,</strong> but it can’t be read here. This one wasn’t.' }
 }
 
-const standsWithMate: Record<Told['how'], string> = { unknown: 'Checking whether First mate has it…', no: 'First mate doesn’t have it yet.', dropped: 'First mate doesn’t have it yet.',
+const standsWithMate: Record<Told['how'], string> = { unknown: 'Checking whether First mate has it…', no: 'First mate doesn’t have it yet.', dropped: 'First mate doesn’t have it yet.', lost: 'May not have reached First mate.',
   sending: 'Sending it to First mate…', waiting: 'First mate gets it when it finishes what it’s writing.', held: 'First mate gets it with your next message.', sent: 'First mate has it.',
   'not-sent': 'It wasn’t sent to First mate.', unsure: 'Marlotte can’t tell whether First mate has it. Sending again won’t repeat it.' }
-const tellButton = (t: Told) => ['no', 'dropped', 'not-sent', 'unsure'].includes(t.how)
+const tellButton = (t: Told) => ['no', 'dropped', 'lost', 'not-sent', 'unsure'].includes(t.how)
   ? `<button type="button" data-quiz-press="ruling" data-quiz-on="${e(t.key)}" data-tell-ruling aria-label="Send to First mate: ${e(t.name)}">Send to First mate</button>` : ''
 // Anything First mate still hasn't been given, wherever the owner decided it. One they took back isn't listed.
 const ruled: Record<Sitting['kind'], (name: string) => string> = { acceptance: n => `You accepted “${n}”`, return: n => `You sent back “${n}”`, decision: n => `You answered “${n}”` }
-const untold = (v: Ready) => (v.told ?? []).filter(t => ['no', 'not-sent', 'unsure'].includes(t.how)).map(t =>
-  `<section data-quiz-line data-untold><div><p><strong>${ruled[t.kind](e(t.name))}</strong></p><p class="journey-note" role="status">${standsWithMate[t.how]}</p></div>${tellButton(t)}</section>`).join('')
+const untold = (v: Ready) => (v.told ?? []).filter(t => ['no', 'lost', 'not-sent', 'unsure'].includes(t.how)).map(t =>
+  `<section data-quiz-line data-untold><div><p><strong>${ruled[t.kind](e(t.name))}</strong></p>${t.outside === undefined ? '' : `<p class="journey-note">Recorded under your name, but not in this app: “${e(t.outside)}”</p>`}<p class="journey-note" role="status">${standsWithMate[t.how]}</p></div>${tellButton(t)}</section>`).join('')
 
 // What became of an answer. Recorded is all it ever says: a record starts,
 // stops and verifies nothing. `quote` is off when a checked option already shows it.

@@ -128,6 +128,10 @@ async function turn(content) {
     await tool('Bash', { command, description: 'Make a file' }, { suggestions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'touch made *' }], behavior: 'allow', destination: 'localSettings' }, ...EDITS],
       free: () => rules.has('touch made *'), run: () => { const out = execFileSync('/bin/sh', ['-c', command], { encoding: 'utf8' }).trim(); return [out, { stdout: out }] } })
     if (!stopped) await words('That is all.')
+  } else if (/^wait for me/.test(t)) {
+    // Asks every time, so it stays in this turn until the owner answers.
+    await tool('Bash', { command: 'echo waited', description: 'Wait for you' }, { suggestions: [], free: () => false, run: () => ['waited', { stdout: 'waited' }] })
+    if (!stopped) await words('You are back.')
   } else if (/^ask me/.test(t)) {
     const out = await tool('AskUserQuestion', { questions: [{ question: 'Who gets a reminder?', header: 'Who', multiSelect: false, options: [{ label: 'Everyone', description: 'Anyone with a class' }, { label: 'Only people who ask', description: 'They turn it on' }] }] },
       { run: input => [Object.entries(input.answers).map(([q, a]) => `"${q}"="${a}"`).join()] })
@@ -142,8 +146,8 @@ async function turn(content) {
     await use('quiz_ask', { voyage, questions: [{ question: 'Shall I start?', choices: [{ choice: 'Start' }, { choice: 'Not yet' }] }] })
     await words(`Here is [the plan](marlotte:voyage/${voyage}).`)
   } else if (/My answers for “Count the notes”/.test(t)) await count(voyageIn(t), String(lines()))
-  else if (/I sent back the result of “Count them”[\s\S]*in a sentence/.test(t)) await count(voyageIn(t), `There are ${lines()} notes.`)
-  else if (/I accepted the result of “Count them”/.test(t)) {
+  else if (/^I sent back a result\.[\s\S]*Step: Count them\n[\s\S]*in a sentence/m.test(t)) await count(voyageIn(t), `There are ${lines()} notes.`)
+  else if (/^I accepted a result\.[\s\S]*Step: Count them$/m.test(t)) {
     await use('voyage_step', { voyage: voyageIn(t), step: 's1', state: 'done' })
     await words('Then that’s done.')
   } else if (/Quiz me on/.test(t)) {

@@ -233,7 +233,9 @@ export function checkPreferences(src) {
   for (const [, body] of css.matchAll(/(?:animation|transition)\s*:\s*([^;}]+)/g))
     if (
       !['crew-breathe var(--t-crew-signal) steps(9) infinite', 'crew-signal var(--t-crew-signal) steps(9) infinite',
-        'quiz-on var(--t-arrival) var(--ease-enter)', 'quiz-settle var(--t-arrival) var(--ease-enter) backwards'].includes(body.trim()) &&
+        'quiz-on var(--t-arrival) var(--ease-enter)', 'quiz-settle var(--t-arrival) var(--ease-enter) backwards',
+        // The fold (components/fold.ts), on a transition so that it can turn back halfway.
+        'rotate var(--t-standard) var(--ease)', 'block-size var(--t-standard) var(--ease), opacity var(--t-standard) var(--ease), content-visibility var(--t-standard) allow-discrete'].includes(body.trim()) &&
       !/^(none\b|reply-arrival\s+var\(--t-arrival\)|background\s+var\(--t-feedback\)|view-arrival var\(--t-standard\)|menu-arrival var\(--t-fast\))/.test(
         body.trim(),
       )

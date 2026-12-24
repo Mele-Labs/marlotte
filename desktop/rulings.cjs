@@ -2,16 +2,19 @@
 // What the owner decided outside the quiz, taken to First mate: a result accepted or sent back, and an answer
 // to an ordinary decision. Each goes once, as the owner's own message.
 //
-// Only what the owner's own caller recorded goes, and only once the Engine has it. Where each stands is never kept
-// here. The conversation (own-session.cjs) writes a key down with the press that carries it, and that record alone
+// Only what this app's own press recorded goes by itself, and only once the Engine has it. Any program on this Mac
+// can record as the owner, so anything else under that name is shown, and goes when they press Send. Where each stands
+// is never kept here. The conversation (own-session.cjs) writes a key down with the press that carries it, and that record alone
 // says whether First mate has it. The key is made as the quiz's is, of what was asked and the entry that settled it.
 //
-// That record also says when it began. Something decided before then may have been sent by a record since lost, so
-// it never goes by itself.
+// That record also says when it began, and first-mate.own.json says when the first one did. Something decided between
+// the two may have been sent by a record since lost, so it is shown as that and goes only when they press Send.
 const { quizOf } = require('./quiz.cjs')
 const decision = require('./decision-text.cjs')
 
 const OWNER = 'person:owner'
+// A title is somebody else's words. On one line, and no longer than it needs, it can't be read as more of the owner's.
+const line = s => { const all = Array.from(String(s ?? '').replace(/[\p{C}\p{Z}\s]+/gu, ' ').trim()); return all.length > 200 ? all.slice(0, 200).join('') + '…' : all.join('') }
 const first = s => String(s ?? '').split('\n', 1)[0].trim()
 
 // The owner's rulings in one Voyage's whole journal, oldest first. The quiz on show takes its own answers.
@@ -24,7 +27,7 @@ function rulingsOf(all) {
     return plans.flatMap(p => p.body.steps).findLast(s => s.id === id)?.title ?? id ?? 'a step'
   }
   return all.filter(x => x.caller === OWNER && !replaced.has(x.id)).flatMap(x => {
-    const made = (asked, more) => [{ key: asked + ':' + x.id, kind: x.kind, at: x.recorded_at, ...more }]
+    const made = (asked, more) => [{ key: asked + ':' + x.id, kind: x.kind, at: x.recorded_at, entry: x, ...more }]
     if (x.kind === 'acceptance') return made(x.body.assignment, { target: x.body.assignment, name: step(x.body.assignment), words: x.body.judgment })
     if (x.kind === 'return') return made(x.body.handback, { target: x.body.assignment, name: step(x.body.assignment), words: x.body.reason })
     if (x.kind !== 'decision' || x.body.status !== 'resolved' || !byId.has(x.supersedes)) return []
@@ -36,26 +39,32 @@ function rulingsOf(all) {
 }
 // Accept takes no words, and the Engine's record of one needs some (workspace/components/journal.ts sends these).
 const PLAIN = 'Accepted.'
-const message = (r, title) => r.kind === 'acceptance' ? `I accepted the result of “${r.name}” in “${title}”.` + (r.words === PLAIN ? '' : '\n\n' + r.words)
-  : r.kind === 'return' ? `I sent back the result of “${r.name}” in “${title}”. What should change:\n\n${r.words}`
-  : `My answer in “${title}”:\n\n${r.name}\n${r.words}`
+const KIND = { acceptance: ['I accepted a result.', 'Step', 'My words'], return: ['I sent back a result.', 'Step', 'What should change'], decision: ['I answered a question.', 'Question', 'My answer'] }
+// What it is about stands on lines of its own, and the owner's words come last, as they wrote them.
+function message(r, title) {
+  const [did, what, mine] = KIND[r.kind]
+  return `${did}\n\nVoyage: ${line(title)}\n${what}: ${line(r.name)}` + (r.kind === 'acceptance' && r.words === PLAIN ? '' : `\n\n${mine}:\n${r.words}`)
+}
 
 // `now` gives the open Voyage as { slug, title, all }. `read` reads the whole journal of another, or throws.
-// `changed` is told when what is shown changed.
-function open({ now, read, changed }) {
-  // First mate's conversation, once there is one: write(text, about, keys), delivered(), since(), again(key) and load().
+// `changed` is told when what is shown changed. `pressed` says whether an entry is a press made in this app.
+function open({ now, read, changed, pressed }) {
+  // First mate's conversation, once there is one: write(text, about, keys), delivered(), since(), began(), again(key) and load().
   let talk, seen, reading = false
   // The other Voyages, by slug, each as it was at `mark`. Ones tried by themselves since the app opened, by key.
   const others = new Map(), tried = new Set(), unread = new Set()
 
-  // Where each ruling of a Voyage stands. One from before the record began is left out unless the record has it.
+  // Where each ruling of a Voyage stands. One from before the first record is left out unless the record has it. `lost`
+  // is one a record since lost may have sent. `own` is one this app's press recorded.
   function standing(v) {
     if (!talk || !v?.all) return []
     const given = talk.delivered(), since = talk.since(), known = given && since
+    // The Engine may keep whole seconds.
+    const after = (r, at) => Date.parse(r.at) >= Math.floor(Date.parse(at) / 1000) * 1000
     return rulingsOf(v.all).flatMap(r => {
       if (!known) return [{ ...r, how: 'unknown' }]
-      // The Engine may keep whole seconds.
-      return given[r.key] || Date.parse(r.at) >= Math.floor(Date.parse(since) / 1000) * 1000 ? [{ ...r, how: given[r.key] ?? 'no' }] : []
+      const how = given[r.key] ?? (after(r, since) ? 'no' : after(r, talk.began() ?? since) ? 'lost' : undefined)
+      return how ? [{ ...r, how, own: pressed(r.entry) }] : []
     })
   }
   async function write(v, r) {
@@ -67,13 +76,13 @@ function open({ now, read, changed }) {
     if (!talk.delivered()) return talk.load()
     const shown = now()
     for (const v of [shown, ...[...others].filter(([slug]) => slug !== shown?.slug).map(([, v]) => v)]) {
-      for (const r of standing(v)) if (r.how === 'no' && !tried.has(r.key)) {
+      for (const r of standing(v)) if (r.how === 'no' && r.own && !tried.has(r.key)) {
         tried.add(r.key)
         void write(v, r)
       }
     }
   }
-  const view = () => standing(now()).map(({ key, kind, target, name, how }) => ({ key, kind, target, name, how }))
+  const view = () => standing(now()).map(({ key, kind, target, name, how, own, words }) => ({ key, kind, target, name: line(name), how, ...(own ? {} : { outside: words }) }))
   return {
     follow,
     // The Sitting's own view, with where each recorded press stands beside it.
@@ -106,7 +115,7 @@ function open({ now, read, changed }) {
     // The owner's press, on one shown as not sent.
     async send(key) {
       const v = now(), r = standing(v).find(r => r.key === key)
-      if (!['no', 'dropped', 'not-sent', 'unsure'].includes(r?.how)) return false
+      if (!['no', 'dropped', 'lost', 'not-sent', 'unsure'].includes(r?.how)) return false
       return ['not-sent', 'unsure'].includes(r.how) ? talk.again(key) : write(v, r)
     },
     connect(conversation) { talk = conversation; changed(); follow() },

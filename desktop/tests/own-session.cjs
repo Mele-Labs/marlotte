@@ -1063,13 +1063,14 @@ test('an answer changed while its message couldn’t go arrives once, as a first
   assert.deepEqual(owed(w.me), [])
 })
 test('a result sent back goes once through the conversation, and never by itself once this Mac’s record is lost', { timeout: 60_000 }, async () => {
-  const at = new Date().toISOString(), V = { slug: 'v', title: 'Reminders', all: [
+  // A title longer than a message can name still goes.
+  const V = { slug: 'v', title: 'R'.repeat(600), all: [
     { id: 've_1', kind: 'assignment', caller: 'agent:first-mate@marlotte', body: { step: 's1' } }, { id: 've_2', kind: 'handback', caller: 'agent:first-mate@marlotte', body: { assignment: 've_1' } }] }
   let me, rulings
   const start = async (before = () => {}) => {
     if (me) { await me.s.close(); before(boxFile(me)) }
     me = await session('rulings')
-    rulings = require('../rulings.cjs').open({ now: () => V, read: async () => [], changed() {} })
+    rulings = require('../rulings.cjs').open({ now: () => V, read: async () => [], changed() {}, pressed: () => true })
     me.s.join(undefined, rulings)
     await me.act('project')
   }
@@ -1092,16 +1093,21 @@ test('a result sent back goes once through the conversation, and never by itself
   assert.equal(await rulings.send('ve_2:ve_3'), true)
   await until('sent')
   assert.equal(heard(), 1)
-  // The record lost, with one more recorded that nobody can say was sent. The Engine has the first.
-  V.all[2].recorded_at = at
+  // The record lost, with one more recorded that nobody can say was sent. The Engine has the first. The other is
+  // shown, as when the first record began is kept apart, and goes only with their press.
+  const at = V.all[2].recorded_at = new Date().toISOString()
   await wait(1100)
   await start(file => {
     fs.rmSync(file)
     V.all.push({ id: 've_4', kind: 'acceptance', caller: 'person:owner', recorded_at: at, body: { assignment: 've_1', accepted_by: 'owner', judgment: 'Good' } })
   })
-  await until('sent')
+  await until('sent,lost')
+  const accepted = () => me.crew.messages.filter(m => /^I accepted/.test(m.body)).length
   for (let i = 0; i < 3; i++) { rulings.follow(); await wait(50) }
-  assert.deepEqual([heard(), me.crew.messages.filter(m => /^I accepted/.test(m.body)).length], [1, 0])
+  assert.deepEqual([heard(), accepted()], [1, 0])
+  assert.equal(await rulings.send('ve_1:ve_4'), true)
+  await until('sent,sent')
+  assert.deepEqual([heard(), accepted()], [1, 1])
 })
 test('a page can’t say which answers its message carries', { timeout: 60_000 }, async () => {
   const w = await quizzed('quiz-page')

@@ -381,7 +381,17 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.click('form[data-answer] label')
   await me.click('button[data-sitting-action=answer]')
   await back()
-  await me.says('My answer in “Print the posters”:')
+  // His side of the conversation as the Engine has it, word for word.
+  const heard = async words => {
+    let last
+    for (let i = 0; i < 200; i++, await wait(50)) {
+      last = (await said()).findLast(([yours, body]) => yours && !body.startsWith('wait for me'))[1].replace(/\n\n\[(?:Open|Carries): [^]*$/, '')
+      if (last === words) return
+    }
+    assert.equal(last, words)
+  }
+  const inThisApp = async () => (await me.evaluate(`document.querySelector('main').innerText`)).includes('First mate has it')
+  await heard('I answered a question.\n\nVoyage: Print the posters\nQuestion: Which paper should the posters use?\n\nMy answer:\nMatte')
   await idle()
 
   // In both themes, at the size he uses.
@@ -402,11 +412,14 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   const notes = () => marlotte('--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage: N })).entries
   const counted = () => fs.readFileSync(path.join(folder, 'count.txt'), 'utf8')
   const journey = words => me.until(`document.querySelector('.journey')?.getClientRects().length && document.querySelector('main').innerText.includes(${JSON.stringify(words)})`, words)
-  const result = async words => { // what First mate reported, on the step
+  const overview = async () => {
     const row = `[...document.querySelectorAll('[role=treeitem][data-slug="${N}"], [data-journey-row]')].find(x => x.getClientRects().length && x.innerText.includes('Count the notes'))`
     await me.until(row, 'the Voyage in the sidebar')
     await me.evaluate(row + '.click()')
     await me.click('[data-voyage-views] [data-view=overview]')
+  }
+  const result = async words => { // what First mate reported, on the step
+    await overview()
     await me.click('[data-needs] [data-open-handback]')
     await journey(words)
   }
@@ -429,8 +442,13 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await back()
   await me.says('It’s ready for you to look at.')
   await idle()
+  await heard('My answers for “Count the notes”:\n\nShall I start?\nStart')
   const plain = counted()
   assert.match(plain, /^\d+$/)
+  // While First mate is busy his press waits, and nothing says it has it.
+  const busy = async () => { await back(); await say('wait for me'); await me.until(`document.querySelector('[data-own=first-mate] [data-waiting] [data-own-act=allow]')`, 'First mate waiting') }
+  const free = async () => { await back(); await me.click('[data-own-act=allow]') }
+  await busy()
   await result(`count.txt now says “${plain}”.`)
   // What it changed is there to see, as it was when it was reported, and opens on the lines. Nothing asks for words yet.
   const files = () => me.evaluate(`[...document.querySelectorAll('section[data-evidence] > [data-work] [data-change-file] summary')].map(s => s.innerText.replace(/\\s+/g, ' ').trim())`)
@@ -441,35 +459,47 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.click('[data-change-file][data-evidence$="-count.txt"] > summary')
   await me.until(`document.querySelector('[data-change-file][open] [data-line=add]')?.getClientRects().length`, 'the lines')
   await wait(400)
+  // A hidden window moves only once a picture is taken.
+  await me.shot('18b-opened'); await wait(400)
   await me.shot('18b-opened')
   await me.click('[data-return-open]')
   await me.until(`document.activeElement === document.querySelector('[data-accept] textarea')`, 'the box for what should change')
   await me.shot('18c-send-back')
   await me.write('[data-accept] textarea', 'Say it in a sentence')
   await me.click('button[data-sitting-action=return]')
-  await me.says('First mate has it.')
+  await me.says('First mate gets it when it finishes what it’s writing.')
+  assert.equal(await inThisApp(), false)
+  assert.equal(counted(), plain)
   await both('19-sent-back')
-  await back()
-  await me.says('What should change:')
+  await free()
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.state === 'idle' && p.items.filter(i => i.text === 'It’s ready for you to look at.').length === 2)`, 'the second result')
+  await heard('I sent back a result.\n\nVoyage: Count the notes\nStep: Count them\n\nWhat should change:\nSay it in a sentence')
   assert.equal(counted(), `There are ${plain} notes.`)
   // The app closes before the second result is judged. Nothing already said is said again.
   await me.quit()
   me = await open('own')
+  await busy()
   await result(`count.txt now says “There are ${plain} notes.”.`)
   // Under the first result and his words, with only what changed since.
   assert.deepEqual(await files(), ['count.txt +1 −1'])
   assert.match(await me.evaluate(`document.querySelector('section[data-evidence]').innerText`), new RegExp(`First result[^]*says “${plain}”[^]*You sent it back[^]*Say it in a sentence[^]*new result[^]*There are ${plain} notes`))
   await both('20-second-result')
   await me.click('button[data-sitting-action=accept]')
-  await me.says('First mate has it.')
+  await me.says('First mate gets it when it finishes what it’s writing.')
   await me.says('Accepted by you')
-  await both('21-accepted')
-  await back()
+  assert.equal(await inThisApp(), false)
+  await free()
   await me.says('Then that’s done.')
   await idle()
+  await heard('I accepted a result.\n\nVoyage: Count the notes\nStep: Count them')
+  await overview()
+  await me.click('[data-open-step=s1]')
+  await me.says('First mate has it.')
+  await both('21-accepted')
+  await back()
+  await idle()
   await me.shot('22-told')
-  for (const words of ['I sent back the result of “Count them”', 'I accepted the result of “Count them”', 'My answers for “Count the notes”', 'My answer in “Print the posters”']) assert.equal(await mineSaid(words), 1, words)
+  for (const words of ['I sent back a result.', 'I accepted a result.', 'My answers for “Count the notes”', 'I answered a question.']) assert.equal(await mineSaid(words), 1, words)
   const made = notes(), of = kind => made.filter(x => x.kind === kind)
   assert.deepEqual([of('handback').length, of('return').map(x => [x.caller, x.body.reason]), of('acceptance').map(x => [x.caller, x.body.judgment])],
     [2, [['person:owner', 'Say it in a sentence']], [['person:owner', 'Accepted.']]])

@@ -140,6 +140,9 @@ function call(binding, op, input, key) {
 const LOOKUPS = 10
 
 // What the owner may say. Everything else about the record comes from the host.
+// Far more than are ever waiting to go at once.
+const PRESSES = 1000
+const wordsOf = body => digest(String(body.resolution ?? body.judgment ?? body.reason))
 const WORD = { answer: 'answer', accept: 'judgment', return: 'reason' }
 function request(r) {
   // An answer from the card says which option is chosen, by number, or null for none. Beside an
@@ -160,10 +163,14 @@ function open(binding, { read, changed }) {
   check()
   // Whether the file may differ from what is kept here, because a write failed. Any later write puts it right.
   let unsaved = false
-  const save = actions => {
+  // Each press made here, by its key, with a digest of its words. It is written with the press and kept once the press
+  // is settled, so what the Engine holds under the owner's name can be told from what was pressed in this app.
+  let pressed = []
+  const save = (actions, made = pressed) => {
     check()
-    records.writeJson(file, { version: 1, actions })
+    records.writeJson(file, { version: 1, actions, ...(made.length ? { pressed: made } : {}) })
     unsaved = false
+    pressed = made
   }
   // Sent, and may still reach the journal though it no longer counts: found stale, or cut off by a stop.
   const late = a => a.tried && (a.state === 'stale' || a.reason === 'interrupted')
@@ -177,6 +184,7 @@ function open(binding, { read, changed }) {
   try {
     const stored = records.readJson(file)
     need(stored.version === 1 && Array.isArray(stored.actions))
+    if (Array.isArray(stored.pressed)) pressed = stored.pressed.filter(p => Array.isArray(p) && p.length === 2 && p.every(x => typeof x === 'string'))
     const kept = a => !['recorded', 'stale'].includes(a.state)
     actions = stored.actions.filter(a => kept(a) || (late(a) && stored.actions.some(b => b.target === a.target && kept(b))))
       .map(a => ({ ...a, input: permitted(a.input), ...(a.state === 'sending' ? { tried: true } : {}),
@@ -383,7 +391,8 @@ function open(binding, { read, changed }) {
       const action = { key: same?.key ?? 'desktop-' + randomUUID(), target: r.target, input, state: 'sending', at: new Date().toISOString(), ...(same ? { tried: true } : {}),
         ...(shown ? { shown } : {}), ...(handback ? { handback } : {}) }
       // A write can fail once it is on disk. It is taken back, so an answer said to be unsaved isn't found there later.
-      try { save([...next, action]) } catch { try { save(actions) } catch { unsaved = true } throw new Unsaved() }
+      const before = pressed
+      try { save([...next, action], [...pressed.filter(([key]) => key !== action.key), [action.key, wordsOf(input.body)]].slice(-PRESSES)) } catch { try { save(actions, before) } catch { unsaved = true } throw new Unsaved() }
       actions = [...next, action]
       changed()
       void serial(() => deliver(action))
@@ -400,6 +409,8 @@ function open(binding, { read, changed }) {
       return looking ??= sent.then(() => look(view)).finally(() => { looking = undefined })
     },
     idle: () => Promise.all([busy, looking]),
+    // Whether this entry is a press made in this app, word for word. Any program on this Mac can record as the owner.
+    pressed: entry => pressed.some(([key, words]) => key === entry.key && words === wordsOf(entry.body)),
     // What the renderer shows beside `view`, the journal read of one Voyage. Not recorded is never said
     // of a send that journal may hold, until it has been looked up.
     view(view) {

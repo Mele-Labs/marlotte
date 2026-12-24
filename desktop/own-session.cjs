@@ -126,8 +126,8 @@ function open(cfg, o) {
   const event = (r, event, more) => push(r, { ...more, kind: 'event', event })
   function save(r) {
     try {
-      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, open, unanswered, ran, when } = r
-      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, held, readying, renewed, owed, late, open, unanswered, ran, when })
+      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, open, unanswered, ran, when, began } = r
+      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, held, readying, renewed, owed, late, open, unanswered, ran, when, began })
       r.unsaved = false
     } catch {
       if (!r.unsaved) { r.unsaved = true; event(r, 'unsaved') }
@@ -144,7 +144,7 @@ function open(cfg, o) {
       const str = v => typeof v === 'string' ? v : undefined, { held, renewed } = kept
       Object.assign(r, { project: str(kept.project), folder: str(kept.folder), tree: /^[a-z0-9-]+$/.test(kept.tree) ? kept.tree : undefined, direct: kept.direct === true, session: str(kept.session), asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model) },
         held: /^cl_\w+$/.test(held?.claim) && /^rq_\w+$/.test(held.request) ? { claim: held.claim, request: held.request } : undefined,
-        readying: kept.readying === true,
+        readying: kept.readying === true, began: Number.isNaN(Date.parse(kept.began)) ? undefined : kept.began,
         owed: (Array.isArray(kept.owed) ? kept.owed : []).filter(o => o?.who === 'role' && UUID.test(o.id) && typeof o.text === 'string' && !Number.isNaN(Date.parse(o.at))),
         open: (Array.isArray(kept.open) ? kept.open : []).filter(id => UUID.test(id)),
         unanswered: Object.fromEntries(Object.entries(kept.unanswered ?? {}).filter(([id, how]) => UUID.test(id) && ['no', 'asked'].includes(how))),
@@ -988,13 +988,17 @@ function open(cfg, o) {
     const mate = role('first-mate')
     // When this record began. Lost, or written by a build without it, it begins again.
     if (!box(mate).since) put(mate, { ...box(mate), since: now().toISOString() })
+    // When the first one did, kept apart from it, so what a lost record may have sent can still be shown.
+    if (!mate.began) { mate.began = box(mate).since; save(mate) }
     const conversation = {
       thread: () => mate.thread,
       asks: () => !!mate.tools?.includes(TOOL),
       delivered: () => delivered(mate),
       since: () => box(mate).since,
+      began: () => mate.began,
       // Apart from the message box, whose words are the owner's own.
-      write: async (text, about, keys) => { const out = await send(mate, { text, about, keys, apart: true }); return out.ok === true },
+      // What it is about can have a longer name than a message carries.
+      write: async (text, about, keys) => { const out = await send(mate, { text, about: about && { ...about, name: about.name.slice(0, 500).toWellFormed() }, keys, apart: true }); return out.ok === true },
       // The press that carries this answer, once more under its own key.
       again: key => { const a = carried(mate).find(a => a.key === key); return !!a && again(mate, { id: a.press }).ok === true },
       // The press that carries this answer never went, and something else goes in its place.
