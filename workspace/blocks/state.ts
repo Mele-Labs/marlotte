@@ -14,15 +14,17 @@ export type LayoutsPort = {
 }
 // `unsaved` and `conflict` stay until he answers. What he did stays on screen through both.
 export type Standing = 'kept' | 'unsaved' | 'conflict'
-// One change of his, and what others have changed since, block by block.
-type Change = { from: Arrangement; to: Arrangement; since: Set<string> }
+// One change of his, and what others have changed since, block by block. `returned`: he chose the default here.
+// `returns`: he took that back, so doing it again chooses the default again.
+type Change = { from: Arrangement; to: Arrangement; since: Set<string>; returned?: boolean; returns?: boolean }
 type Place = {
   // Without one, it is the Ship's own, which every Voyage he hasn't arranged shows.
   voyage?: string
   // The Engine's number for what it last confirmed here, and the last question asked before that was known.
   number: number; past: number
   read: boolean; newer: boolean
-  // On screen, and whether it is this Voyage's own.
+  // On screen, and whether it is this Voyage's own. One that isn't follows the default. His own never starts to
+  // because the two are alike, only when he chooses the default.
   now: Arrangement; own: boolean
   // His, and not confirmed: on its way, and still to go.
   sent?: { layout: Layout | null }; next?: { layout: Layout | null }
@@ -81,7 +83,7 @@ export function arranging(port: LayoutsPort | undefined, { usual, least, shortes
       p.standing = 'kept'
       if (p === ship) {
         const next = layout ? whole(layout) : usual
-        p.done.push({ from: p.now, to: next, since: new Set() })
+        p.done.push({ from: p.now, to: next, since: new Set(), returns: !p.own })
         p.now = next
         p.own = !!layout
         follow()
@@ -103,19 +105,16 @@ export function arranging(port: LayoutsPort | undefined, { usual, least, shortes
   const shipNewer = () => ship.newer || !readable(ship.theirs?.layout)
   const newer = (p: Place) => p.newer || !readable(p.theirs?.layout)
   const can = () => !!port && !!at?.read && !newer(at) && (at.own || !shipNewer())
-  // While a new default is on its way, what matches the old one is his own, or it would change under him.
-  const layoutOf = (next: Arrangement) => same(next, ship.now) && settledAt(ship) ? null : toLayout(next)
-  function set(next: Arrangement) {
-    const layout = layoutOf(next)
+  function set(next: Arrangement, own = true) {
     at!.now = next
-    at!.own = !!layout
-    save(at!, layout)
+    at!.own = own
+    save(at!, own ? toLayout(next) : null)
   }
   // Reads the Voyage on screen and the Ship. An answer is believed when nothing has been learned or done
   // there since it was asked, and none is while he is moving something.
   async function look() {
     const p = at, mine = ++asked
-    if (!port || !p || !settledAt(p) || holding) return
+    if (!port || !p || !settledAt(p)) return
     const said = await port.list(p.voyage!).catch((): Trouble => ({ state: 'unavailable' }))
     if (said.state !== 'ok' || p === at && holding) return
     for (const x of [ship, p]) {
@@ -131,14 +130,22 @@ export function arranging(port: LayoutsPort | undefined, { usual, least, shortes
   function take(from: Change[], to: Change[]): Undone | undefined {
     const c = can() && !holding ? from.pop() : undefined
     if (!c) return
-    const own = changes(c.from, c.to), now = at!.now, back = hits(own, c.since).length ? undefined : reverse(now, c.from, c.to, least), next = back && settled(back, least, shortest)
-    const blocked = next ? hits(changes(now, next), c.since) : hits(own, c.since)
-    if (!next || blocked.length || !(layoutOf(next) === null || keeps(toLayout(next)))) {
+    const now = at!.now
+    if (c.returns && !c.since.size && !shipNewer()) {
+      to.push({ from: now, to: ship.now, since: new Set(), returned: true })
+      set(ship.now, false)
+      return { state: 'done' }
+    }
+    // Still on the default, nobody has arranged this Voyage since, so his own comes back whole, whatever the default is now.
+    const intact = c.returned && !at!.own, own = changes(c.from, c.to), clash = intact ? [] : hits(own, c.since)
+    const back = intact ? c.from : clash.length || c.returns || c.returned && !own.size && c.since.size ? undefined : reverse(now, c.from, c.to, least), next = back && settled(back, least, shortest)
+    const blocked = intact ? [] : next ? hits(changes(now, next), c.since) : clash
+    if (!next || blocked.length || !keeps(toLayout(next))) {
       // It stays done, so what came before it must leave it alone too.
       for (const x of from) for (const y of own) x.since.add(y)
       return { state: 'theirs', ids: blocked }
     }
-    to.push({ from: now, to: next, since: new Set() })
+    to.push({ from: now, to: next, since: new Set(), returns: c.returned })
     set(next)
     return { state: 'done' }
   }
@@ -171,21 +178,27 @@ export function arranging(port: LayoutsPort | undefined, { usual, least, shortes
     change(wanted: Arrangement, joins = false): boolean {
       const next = settled(wanted, least, shortest)
       if (!at || !can() || same(next, at.now)) return true
-      const layout = layoutOf(next)
-      if (layout && !keeps(layout)) return false
+      if (!keeps(toLayout(next))) return false
       const last = at.done.at(-1)
-      if (joins && last && !last.since.size && same(last.to, at.now)) last.to = next
+      if (joins && last && !last.returned && !last.since.size && same(last.to, at.now)) last.to = next
       else at.done = [...at.done.slice(-49), { from: at.now, to: next, since: new Set() }]
       at.undone = []
       set(next)
       return true
     },
+    // The one way back to following the default.
+    toDefault() {
+      if (!at?.own || !can() || shipNewer()) return
+      at.done = [...at.done.slice(-49), { from: at.now, to: ship.now, since: new Set(), returned: true }]
+      at.undone = []
+      set(ship.now, false)
+    },
     undo: () => at && take(at.done, at.undone),
     redo: () => at && take(at.undone, at.done),
     // What every Voyage he hasn't arranged shows. It changes here once the Engine has it.
     makeDefault(next: Arrangement): boolean {
-      const layout = same(next, usual) ? null : toLayout(next)
-      if (shipNewer() || layout && !keeps(layout)) return false
+      const layout = toLayout(next)
+      if (shipNewer() || !keeps(layout)) return false
       save(ship, layout)
       return true
     },
@@ -193,7 +206,10 @@ export function arranging(port: LayoutsPort | undefined, { usual, least, shortes
     undoDefault(): boolean {
       const c = ship.done.at(-1)
       if (!c || c.since.size || !settledAt(ship) || !same(ship.now, c.to)) return false
-      return this.makeDefault(c.from)
+      // Before it there was none, so there is none again.
+      if (!c.returns) return this.makeDefault(c.from)
+      save(ship, null)
+      return true
     },
     // Two versions, or none saved: his goes again, over what the Engine has now.
     mine(which: 'voyage' | 'ship') {
@@ -214,7 +230,7 @@ export function arranging(port: LayoutsPort | undefined, { usual, least, shortes
       if (p === ship) { confirmed(p, theirs); return follow() }
       p.done = p.undone = []
       confirmed(p, theirs)
-      p.done = same(now, p.now) ? done : [...done.slice(-49), { from: now, to: p.now, since: new Set() }]
+      p.done = same(now, p.now) ? done : [...done.slice(-49), { from: now, to: p.now, since: new Set(), returned: !p.own }]
       if (same(now, p.now)) p.undone = undone
     },
     // Waits for what is on its way, and says whether the Engine now has everything.

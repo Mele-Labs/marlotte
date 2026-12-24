@@ -58,7 +58,7 @@ const parts = {
     check('the handle keeps the keyboard', await s.grip('plan').evaluate(el => el === document.activeElement))
     check('what was done is said at the bottom centre of the workspace', await s.centred(), await s.toast().boundingBox())
     await s.page.keyboard.press('Meta+z'); await s.rest()
-    check('undo takes it back, and the Engine holds the default', await s.order() === usual && s.engine.saved.at(-1).layout === null, [await s.order(), s.engine.saved])
+    check('undo takes it back, and the Engine holds it as his own', await s.order() === usual && s.engine.saved.at(-1).layout?.blocks.some(b => b.kind === 'plan'), [await s.order(), s.engine.saved])
     await s.page.keyboard.press('Meta+Shift+z'); await s.rest(); check('and does it again', (await s.order()).endsWith('|crew,plan'))
     await s.drag('plan', c.x - 300, c.y + 20); await s.page.mouse.move(700, 700); await s.page.waitForTimeout(5600)
     check('and the line leaves by itself', !await s.toast().count())
@@ -230,7 +230,7 @@ const parts = {
     await s.page.evaluate(() => window.__press.setCrew({ state: 'unreachable', roles: [] })); await s.page.waitForTimeout(300); check('and so does losing the Engine', await held())
     await s.page.evaluate(() => window.__press.setCrew({ state: 'none', roles: [] })); await s.page.waitForTimeout(300); check('without First mate it says so', (await s.block('conversation').innerText()).includes('isn’t running in this Ship yet'))
     await s.page.evaluate(c => window.__press.setCrew(c), crew); await s.page.waitForTimeout(400); check('and the same words are there when they are back', await box.inputValue() === 'Half a thought')
-    await s.add('Return to the default'); await s.rest(); check('the default comes back in one step', await s.order() === usual, await s.order())
+    await s.add('Return to the default'); await s.rest(); check('the default comes back in one step, and it follows it again', await s.order() === usual && s.engine.saved.at(-1).layout === null, await s.order())
     await s.close()
   },
   async 'the conversation can’t be shown'({ visit, check }) {

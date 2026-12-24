@@ -184,10 +184,11 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     }
   }
   // One change is one step of undo. A run of the same key on one block is one change.
-  function change(next: Arrangement, words: string, more: { undo?: string; from?: Parameters<typeof slide>[1]; run?: string } = {}) {
+  function change(next: Arrangement, words: string, more: { undo?: string; from?: Parameters<typeof slide>[1]; run?: string; returns?: boolean } = {}) {
     const was = core.now(), joins = !!more.run && run.id === more.run && performance.now() - run.at < 1000
-    if (!can() || same(next, was)) return
-    if (!core.change(next, joins)) {
+    if (!can() || !more.returns && same(next, was)) return
+    if (more.returns) core.toDefault()
+    else if (!core.change(next, joins)) {
       place()
       say('Nothing changed')
       return toast.show('This page can’t hold any more. Remove a block first.', [])
@@ -459,7 +460,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     const more = kinds.filter(k => !(k.once && have.has(k.kind)) && (!k.choose || lent.pages))
     menu(button, 'Add a block', [...more.map(k => [k.name, () => void add(k, after), full, icon(k.icon)] as Parameters<typeof menuUnder>[3][number]),
       ...(after ? [] : [
-        ['Return to the default', () => change(core.start(), 'Back to the default', { undo: 'Back to the default' }), core.shipNewer() || same(core.now(), core.start()), icon('reset')],
+        ['Return to the default', () => change(core.start(), 'Back to the default', { undo: 'Back to the default', returns: true }), core.shipNewer() || !core.own(), icon('reset')],
         // Once this Ship has a default of its own, the design's is still here.
         ...(same(core.start(), usual) ? [] : [['Use Marlotte’s arrangement', () => change(usual, 'Marlotte’s arrangement', { undo: 'Back to Marlotte’s arrangement' }), same(core.now(), usual), icon('reset')]]),
         ['Make this the Ship’s default', () => makeDefault(), core.shipNewer() || same(core.now(), core.start()), icon('check')],

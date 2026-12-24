@@ -68,7 +68,7 @@ async function run(seed, tally = {}, say = () => {}) {
 
   // ---- A window ----
   function open(name, ship) {
-    const w = { name, ship, voyage: 'v1', had: {}, mine: {}, undone: {}, seen: new Set(), sentFrom: {}, holding: false }
+    const w = { name, ship, voyage: 'v1', had: {}, mine: {}, undone: {}, seen: new Set(), chose: new Set(), sentFrom: {}, holding: false }
     const main = layouts({ check() {}, stopped: () => false, submit: go => go(), native: {
       listLayouts: voyage => across(() => ({ state: 'ok', list: { layouts: [undefined, voyage].map(v => ({ voyage: v, x: last(ship, v) })).filter(({ x }) => x.number).map(({ voyage, x }) => ({ voyage, number: x.number, layout: copy(x.layout) })) } }), w, true),
       setLayout: (text, key) => across(() => {
@@ -78,6 +78,7 @@ async function run(seed, tally = {}, say = () => {}) {
         const where = c.voyage ?? ''
         assert.ok(c.layout === null || (w.had[where] ?? []).some(x => same(x, c.layout)), `${name} saved to ${ship} ${where || 'default'} what it never had there`)
         assert.ok(c.layout === null || c.layout.blocks.some(x => x.kind === 'needs-you'), 'saved without Needs you')
+        assert.ok(c.layout || w.chose.has(where), `${name} put ${where || 'the default'} back to following, and he never chose that`)
         // Nor is someone else's put aside before this window showed it, or said that it is there.
         const now = last(ship, c.voyage)
         if (now.number === c.base && now.by !== name && now.number && !same(c.layout, now.layout)) assert.ok(w.seen.has(where + ' ' + now.number), `${name} saved over ${now.by}’s ${where || 'default'} ${now.number}, never shown here`)
@@ -132,6 +133,7 @@ async function run(seed, tally = {}, say = () => {}) {
       }
     }
     const was = (w.last ??= {})[w.voyage]
+    if (was && w.holding && !w.own) assert.ok(same(was, now), `${w.name}’s page moved under him`)
     if (was && !w.own && !same(was, now)) for (const m of [...(w.mine[w.voyage] ?? []), ...(w.undone[w.voyage] ?? [])]) m.since.push(...each(was, now))
     w.last[w.voyage] = now
     w.start = w.of.start()
@@ -150,9 +152,12 @@ async function run(seed, tally = {}, say = () => {}) {
     if (rest[r]) { const n = int(rest[r].length); if (rnd() < .7 && a.roomIn(rest[r], n, block.kind, least)) spot = { in: 'column', row: r, column: n, at: int(rest[r][n].blocks.length + 1) }; else if (a.roomBeside(rest[r], block.kind, least)) spot = { in: 'side', row: r, column: int(rest[r].length + 1) } }
     return [what === 'move' ? a.move(x, id, spot, least) : a.put(x, block, spot, least), { what, id: block.id }]
   }
-  // Undo leaves alone what someone else has done since the change it takes back.
+  // Undo leaves alone what someone else has done since the change it takes back. His own arrangement, given up for the
+  // default, comes back whole, and given up again it is the default.
   function undone(w, m, before) {
     const after = w.of.now()
+    if (m?.gave && !m.own) return assert.ok(same(after, m.gave), `${w.name} didn’t get back what he gave up`)
+    if (m?.again) return assert.ok(same(after, w.of.start()), `${w.name} chose the default again and it isn’t shown`)
     if (same(before, after) || !m) return
     count('undone'); if (m.since.length) count('undone beside someone else’s')
     for (const o of m.since) {
@@ -195,16 +200,28 @@ async function run(seed, tally = {}, say = () => {}) {
       w.did = d
       const took = w.of.change(next)
       if (took === false) { count('refused as full'); assert.ok(refuses(a.toLayout(next)), 'refused what the Engine would keep'); assert.ok(same(w.of.now(), before), 'changed what it said it left'); return }
+      if (same(w.of.now(), before)) return
+      assert.ok(w.of.own(), 'his change isn’t his own')
       w.own = true; say(w.name, w.voyage, d.what, d.id ?? ''); mine(w, d); w.undone[w.voyage] = []
     },
+    follow(w) {
+      if (!w.of.can() || !w.of.own() || w.of.shipNewer()) return
+      const gave = w.of.now()
+      w.did = { what: 'all' }; w.chose.add(w.voyage); w.of.toDefault(); count('back to the default'); say(w.name, w.voyage, 'back to the default')
+      assert.ok(!w.of.own() && same(w.of.now(), w.of.start()), 'chose the default and doesn’t follow it')
+      w.own = true; mine(w, w.did); w.mine[w.voyage].at(-1).gave = gave; w.undone[w.voyage] = []
+    },
     undo(w) {
-      const m = (w.mine[w.voyage] ??= []).at(-1), before = w.of.now()
+      const m = (w.mine[w.voyage] ??= []).at(-1), before = w.of.now(), own = w.of.own()
       w.did = { ...m?.did, what: m?.did.what === 'remove' ? 'add' : m?.did.what === 'add' ? 'remove' : m?.did.what }
       const said = w.of.undo()
       if (!said) return
+      assert.ok(!w.holding, 'undid while he holds a block')
+      if (said.state === 'done') assert.ok(w.of.own(), 'an Undo made it follow the default')
+      if (m) m.own = own
       say(w.name, w.voyage, 'undo', JSON.stringify(said)); w.mine[w.voyage].pop()
       if (said.state === 'theirs') { count('said it was changed since'); assert.ok(same(w.of.now(), before), 'changed what it said it left'); return }
-      w.own = true; undone(w, m, before); (w.undone[w.voyage] ??= []).push({ did: w.did, since: [] })
+      w.own = true; undone(w, m, before); (w.undone[w.voyage] ??= []).push({ did: w.did, since: [], again: !!m?.gave })
     },
     redo(w) {
       const m = (w.undone[w.voyage] ??= []).at(-1), before = w.of.now()
@@ -212,7 +229,7 @@ async function run(seed, tally = {}, say = () => {}) {
       const said = w.of.redo()
       if (!said) return
       say(w.name, w.voyage, 'redo', said.state); w.undone[w.voyage].pop()
-      if (said.state === 'done') { w.own = true; undone(w, m, before); mine(w, w.did) }
+      if (said.state === 'done') { assert.equal(w.of.own(), !m?.again, 'only choosing the default again follows it'); w.own = true; undone(w, m, before); mine(w, w.did); if (m?.again) w.mine[w.voyage].at(-1).gave = before }
     },
     hold(w) { if (w.holding) w.of.release(); else w.of.hold(); w.holding = !w.holding; say(w.name, w.holding ? 'picks up' : 'puts down') },
     focus(w) { say(w.name, 'looks'); void w.of.look() },
@@ -224,15 +241,15 @@ async function run(seed, tally = {}, say = () => {}) {
     },
     undoDefault(w) {
       const m = (w.mine.ship ??= []).at(-1), before = w.of.start()
-      w.did = { what: 'all' }; (w.had[''] ??= []).push(...(w.starts ?? []))
+      w.did = { what: 'all' }; (w.had[''] ??= []).push(...(w.starts ?? [])); w.chose.add('')
       if (!m || !w.of.undoDefault()) return
       say(w.name, 'undoes the default'); count('default undone')
       assert.ok(!m.since.length, `${w.name} undid the default over someone else’s`)
       w.mine.ship = []
     },
-    answer(w) { for (const which of ['voyage', 'ship']) if ((which === 'ship' ? w.of.shipStanding() : w.of.standing()) !== 'kept') { const how = (which === 'ship' ? w.of.shipStanding() : w.of.standing()) === 'unsaved' || rnd() < .5 ? 'mine' : 'others'; w.did = { what: 'all' }; say(w.name, which, how); const was = w.of.now(); w.of[how](which); if (which !== 'ship' && !same(was, w.of.now())) { w.own = true; mine(w, w.did); w.undone[w.voyage] = [] } if (which === 'ship') for (const m of w.mine.ship ?? []) m.since = []; count(how) } },
+    answer(w) { for (const which of ['voyage', 'ship']) if ((which === 'ship' ? w.of.shipStanding() : w.of.standing()) !== 'kept') { const how = (which === 'ship' ? w.of.shipStanding() : w.of.standing()) === 'unsaved' || rnd() < .5 ? 'mine' : 'others'; w.did = { what: 'all' }; say(w.name, which, how); const was = w.of.now(); w.of[how](which); if (which !== 'ship' && !same(was, w.of.now())) { w.own = true; mine(w, w.did); if (!w.of.own()) { w.mine[w.voyage].at(-1).gave = was; w.chose.add(w.voyage) } w.undone[w.voyage] = [] } if (which === 'ship') for (const m of w.mine.ship ?? []) m.since = []; count(how) } },
   }
-  const often = ['change', 'change', 'change', 'change', 'undo', 'undo', 'redo', 'hold', 'focus', 'go', 'default', 'undoDefault', 'answer', 'focus']
+  const often = ['change', 'change', 'change', 'change', 'undo', 'undo', 'redo', 'hold', 'focus', 'go', 'default', 'undoDefault', 'answer', 'focus', 'follow']
   const after = async () => { await tick(); for (const w of windows) { look(w); (w.starts ??= []).push(a.toLayout(w.of.start())) } }
   if (rnd() < .5) agent()
   open('one', 's1'); open('two', rnd() < .8 ? 's1' : 's2')
@@ -275,6 +292,6 @@ test('no order of events loses a change, or saves one anywhere else', { skip: !!
   if (process.env.ALL) { for (const [what, seeds] of Object.entries(found)) console.log(seeds.length, what, 'SEED=' + seeds[0]); assert.deepEqual(Object.keys(found), []) }
   if (process.env.SAY) console.log(tally)
   // And each thing they are about did happen.
-  if (RUNS >= 1000) for (const what of ['conflict', 'lost asks', 'lost replies', 'undone', 'undone beside someone else’s', 'said it was changed since', 'refused as full', 'default undone', 'mine', 'others']) assert.ok(tally[what] > 20, `${what}: ${tally[what]}`)
+  if (RUNS >= 1000) for (const what of ['conflict', 'lost asks', 'lost replies', 'undone', 'undone beside someone else’s', 'said it was changed since', 'refused as full', 'default undone', 'back to the default', 'mine', 'others']) assert.ok(tally[what] > 20, `${what}: ${tally[what]}`)
 })
 test('one seed, said aloud', { skip: !process.env.SEED }, () => run(Number(process.env.SEED), {}, (...x) => console.log(...x)))
