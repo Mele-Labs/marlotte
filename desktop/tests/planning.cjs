@@ -11,6 +11,8 @@ const [electron, fleetd, base, enrollment, shots] = process.argv.slice(2)
 const home = path.join(base, 'fixture')
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
+// What answers for the owner takes no press in the first moment it is there (workspace/browser/settles.ts).
+const ANSWERS = /data-(quiz-(answer|skip)|approve-(yes|send|change)|own-act=(allow|always|answers|deny))/
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 let engine, app
 // Up once it answers, however busy the Mac is.
@@ -53,7 +55,7 @@ async function open(stage) {
   const seen = selector => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.getClientRects().length && !e.disabled)`
   const me = {
     run, evaluate, until,
-    async click(selector) { await until(seen(selector), selector); await run('click', selector) },
+    async click(selector) { await until(seen(selector), selector); if (ANSWERS.test(selector)) await wait(700); await run('click', selector) },
     says: words => until(`document.querySelector('main').innerText.includes(${JSON.stringify(words)})`, JSON.stringify(words)),
     async write(selector, words) { await until(seen(selector), selector); await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`); await run('type', words) },
     shot: async name => { if (shots) await run('shot', path.join(shots, name + '.png')) },
@@ -70,8 +72,8 @@ async function open(stage) {
 const V = 'remind-students-before-class'
 const first = [{ title: 'Show it on the lock screen', outcome: 'A reminder shows on a phone.' }, { title: 'Write the message', outcome: 'You can read the words.' }]
 const next = [{ id: 's1', title: 'Show it on the lock screen', outcome: 'A reminder shows on a phone.' }, { id: 's2', title: 'Write the message in both languages', outcome: 'You can read the words.' }]
-test('planning', { timeout: 240_000 }, async t => {
-  t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
+test.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
+test('planning', { timeout: 240_000 }, async () => {
   fs.writeFileSync(path.join(base, 'quiz.json'), JSON.stringify(quiz))
   fs.writeFileSync(path.join(base, 'plan.json'), JSON.stringify({ first, next }))
   await start()
@@ -111,7 +113,7 @@ test('planning', { timeout: 240_000 }, async t => {
   await me.shot('1-new-voyage')
   await me.run('type', 'Nobody forgets a class.')
   await me.run('key', ['Return'])
-  await me.says('3 questions for you')
+  await me.says('1 of 3')
   await idle()
   await both('2-asked')
   await again()
@@ -196,4 +198,65 @@ test('planning', { timeout: 240_000 }, async t => {
   await voyage()
   await both('16-voyage')
   await mate(); await both('17-conversation')
+})
+// The same, all in the conversation, with nobody scrolling: each question and then the plan are in view when they come.
+// A button that answers takes no press in the first moment it is there (browser/settles.ts), so each is waited for.
+test('planning in the conversation', { timeout: 400_000 * (process.env.PLANNING_TIMES ?? 1) }, async () => {
+  fs.writeFileSync(path.join(base, 'quiz.json'), JSON.stringify(quiz))
+  fs.writeFileSync(path.join(base, 'plan.json'), JSON.stringify({ first, next }))
+  if (!engine) await start()
+  if (app) { app.stdin.end(); await gone(app) }
+  let me = await open('own')
+  await me.run('folder', path.join(base, 'work'))
+  await me.run('answer', 1)
+  const mate = async size => { await me.run('size', size); await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`); await me.click('[data-own-open=first-mate]') }
+  const idle = () => me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.state === 'idle' && !p.items.some(i => i.queued || i.sending || i.running))`, 'its turn to end')
+  const last = selector => `[...document.querySelectorAll('[data-own-thread] ${selector}')].findLast(x => x.checkVisibility())`
+  const heading = words => me.until(`${last('[id$=quiz-title]')}?.textContent === ${JSON.stringify(words)}`, words)
+  const given = () => me.evaluate(`[...document.querySelectorAll('[data-own-item=you]')].map(x => /You (answered|skipped) [^\\n]*/.exec(x.textContent)?.[0].trim()).findLast(Boolean)`)
+  // Where something is, between First mate's name and the message box.
+  const place = selector => me.evaluate(`(() => { const x = ${last('[data-own-plan]')}?.querySelector(${JSON.stringify(selector)}), s = document.querySelector('[data-own-scroll]'); if (!x) return; const r = x.getBoundingClientRect(); return [Math.round(r.top - s.querySelector('[data-own-head]').getBoundingClientRect().bottom), Math.round(s.getBoundingClientRect().bottom - r.bottom)] })()`)
+  const inView = at => !!at && at.every(n => n >= -1)
+  // Every way is walked before any of them fails.
+  const missed = [], check = (what, ok, ...seen) => ok || missed.push([what, ...seen])
+  for (let n = 0; n < Number(process.env.PLANNING_TIMES ?? 1); n++) for (const size of [[1440, 900], [390, 844]]) for (const keys of [false, true]) {
+    const name = `${size[0]}${keys ? ' by keys' : ''}`, skips = keys
+    await mate(size)
+    await me.write('[data-own=first-mate] textarea', 'New Voyage: Nobody forgets a class.'); await me.run('key', ['Return'])
+    await heading(quiz[0].question)
+    await wait(700)
+    for (const i of [0, 1, 2]) {
+      // Only the one that waits has a question open.
+      const on = '[data-own-thread] [data-own-quiz] [data-question]', focus = x => me.evaluate(`document.querySelector('${on} ${x}').focus()`)
+      const press = async x => { await wait(700); if (!keys) return me.click(`${on} ${x}`); await focus(x); await me.run('key', ['Space']) }
+      if (i === 2 && skips) await press('[data-quiz-skip]')
+      else if (keys) { await focus('[data-quiz-choice] input'); await me.run('key', ['Space']); await wait(700); await me.run('key', ['Return', 'meta']) }
+      else { await me.click(on + ' [data-quiz-choice]'); await press('[data-quiz-answer]') }
+      if (i < 2) await heading(quiz[i + 1].question)
+    }
+    await me.until(`${last('[data-own-plan] [data-approve-yes]')} && [...document.querySelectorAll('[data-own-plan] [data-approve-yes]')].length`, 'the plan')
+    await idle(); await wait(1000)
+    const [title, step] = [await place('strong'), await place('ol li')]
+    await me.shot(`talk-${n}-${size[0]}${keys ? '-keys' : ''}`)
+    if (process.env.PLANNING_TIMES) console.log(name, 'title', title, 'step', step, 'below', await me.evaluate(`document.querySelector('[data-own-below]').checkVisibility()`))
+    check(name + ': the plan’s heading and first step are in view', inView(title) && inView(step), n, title, step)
+    check(name + ': nothing is said to be below', !await me.evaluate(`document.querySelector('[data-own-below]').checkVisibility()`))
+    // Its turn is over, and so is what the quiz said of it.
+    const box = await me.evaluate(`${last('[data-own-quiz]')}.innerText.replace(/\\s+/g, ' ').trim()`)
+    check(name + ': its turn over, the quiz folds', (skips ? /^2 answers, 1 skipped/ : /^3 answers/).test(box) && !/changing the plan|writing your plan/.test(box), box)
+    const said = await given()
+    check(name + ': what was answered is counted', said === (skips ? 'You answered 2 questions and skipped 1' : 'You answered 3 questions'), said)
+    const plan = await me.evaluate(`${last('[data-own-plan]')}.innerText`)
+    if (skips) check(name + ': the plan names what was skipped', /You skipped “Which classes should send one first\?” First mate recommended “Weekly classes”\./.test(plan), plan)
+    await me.click('[data-own-thread] [data-own-plan] [data-approve-yes]'); await wait(300)
+    await me.until(`!${last('[data-own-plan] [data-approve-yes]')}`, 'the approval'); await idle()
+    // A question they skipped asks for nothing once the plan made without it is approved.
+    await me.quit(); me = await open('own'); await mate(size); await idle()
+    const later = await given()
+    check(name + ': the same count after a restart', later === said, later)
+    await me.evaluate(`document.querySelector('nav [data-place=home]').click()`); await wait(500)
+    const needs = await me.evaluate(`[...document.querySelectorAll('[data-home-needs] li')].filter(x => x.checkVisibility()).map(x => x.innerText)`)
+    check(name + ': nothing needs them once it is approved', !needs.length, needs)
+  }
+  assert.deepEqual(missed, [])
 })
