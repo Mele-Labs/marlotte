@@ -131,3 +131,6 @@ assert(/^It didn’t run/.test(runState({ code: 1, unrun: 'shell' }).words) && !
 // Words with a line break of an odd kind take no longer than others.
 for (const start of ['# ', '- ', '1. ', '- [x] ']) { const from = Date.now(); messageBody(start + ' '.repeat(100_000) + 'x\u2028', () => ''); assert(Date.now() - from < 500, start) }
 console.log('PASS commands read alike by main and the page, unseen characters shown')
+// A block under a list item, as First mate writes one.
+const listed = markdown('- run this in Terminal:\n  ```\n  git -C /path/to/project merge --no-ff f985251\n  ```\n')
+assert(listed.includes('<pre tabindex="0"><code>git -C /path/to/project merge --no-ff f985251</code></pre>') && !listed.includes('```'), listed)

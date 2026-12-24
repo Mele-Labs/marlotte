@@ -9,6 +9,8 @@ const { spawn, execFile } = require('node:child_process')
 // The commands in a message, as the page draws them (workspace/components/markdown.ts). The page shows a
 // play button only on a block whose text is the same as the one here. One cut short is not a command.
 const SHELLS = /^(bash|sh|zsh|shell)$/i
+// A block that names no language is one when it starts with a program that no sentence or output starts with.
+const PROGRAMS = /^\s*(?:sudo +)?(?:git|gh|npm|npx|pnpm|yarn|bun|node|deno|cargo|rustup|python3?|pip3?|uv|brew|docker|kubectl|curl|ssh|scp|rsync|cd|ls|rm|cp|mv|mkdir|chmod|grep|rg|sed|awk|tar|jq|psql|xcodebuild|xcrun|codesign|launchctl|claude)(?= )(?! *[:=])/
 function commands(text) {
   const lines = text.split(/\r?\n/), out = []
   for (let i = 0; i < lines.length; i++) {
@@ -16,7 +18,8 @@ function commands(text) {
     if (!fence || !/^[\w+.#-]*$/.test(language)) continue
     const from = i + 1
     while (++i < lines.length && !/^[ \t]*```\s*$/.test(lines[i])) { /* its lines */ }
-    if (SHELLS.test(language) && i < lines.length) out.push(lines.slice(from, i).map(l => l.startsWith(fence[1]) ? l.slice(fence[1].length) : l.trimStart()).join('\n'))
+    const own = lines.slice(from, i).map(l => l.startsWith(fence[1]) ? l.slice(fence[1].length) : l.trimStart()).join('\n')
+    if (i < lines.length && (language ? SHELLS.test(language) : PROGRAMS.test(own))) out.push(own)
   }
   return out
 }
