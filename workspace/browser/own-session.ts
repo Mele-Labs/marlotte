@@ -5,6 +5,7 @@ import { MOMENT, renew, settled } from './settles'
 import { ownCards, type CardHost } from './own-cards'
 import { belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
 import { onlyVoyageWords } from '../components/crew-conversation'
+import type { Message } from '../components/about'
 import { ownAboutHTML, ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
 
 // What was sent leaves the box, and nothing else: what he wrote after it stays, with the caret where it was in it.
@@ -254,6 +255,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
         })
         arrive(next.order.filter(id => !known.has(id)))
         put(head, ownHeadHTML(next, el.dataset.view === 'beside'))
+        get('[data-lamp-load]').hidden = !next.reading
         put(get('[data-own-folder]'), ownFolderHTML(next))
         const words = ownNoticeHTML(next)
         put(notice, words)
@@ -903,6 +905,10 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   function say(next?: OwnAbout, from = '') { about = next; given = from; tags(); void keep() }
   return {
     el,
+    message(id: string): Message | undefined {
+      const i = items.get(id)
+      return page && (i?.kind === 'you' || i?.kind === 'role') ? { role: name, title: page.title, at: i.at, mine: i.kind === 'you', text: i.text, ...(i.kind === 'you' && i.about ? { beside: i.about } : {}) } : undefined
+    },
     place(host: HTMLElement, view: 'whole' | 'box' | 'here' | 'beside' | 'block' = 'whole', next?: () => void) {
       then = next
       el.dataset.view = view

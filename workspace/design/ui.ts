@@ -113,8 +113,11 @@ export function roleArt(role: string): string | undefined {
 export const seatCrew = (roles: string[]): boolean =>
   typeof art !== 'undefined' && seatRoles(roles.filter(r => !Object.hasOwn(art, 'art/' + r + '.neutral.png')))
 // A role's face: its monogram, after its own portrait. No role borrows another's.
-// The page's `data-art` says which of the two shows, so changing the setting repaints nothing. One at work nods over its task (browser/life.ts). Any other is still.
-export function roleFace(role: string, monogram: string, attrs = '', atWork = false): string {
+// The page's `data-art` says which of the two shows, so changing the setting repaints nothing. One at work moves over its task, and
+// one that waits for you has a call light on it (browser/life.ts). Any other is still.
+export function roleFace(role: string, monogram: string, attrs = '', at: boolean | 'wait' = false): string {
   const own = roleArt(role)
-  return (own ? `<img class="face" data-face${own.startsWith('data:image/svg') ? ` data-drawn="${escape(role)}"` : ''}${attrs}${atWork ? ' data-loop="nod"' : ''} alt="" src="${own}">` : '') + monogram
+  const kind = own?.startsWith('data:image/svg') ? ` data-drawn="${escape(role)}"` : ''
+  return (!own ? '' : at ? `<picture class="face" data-face${kind}${attrs} data-act="${at === 'wait' ? 'wait' : 'work'}" data-moves="atwork" data-who="${escape(role)}"><img alt="" src="${own}"></picture>`
+    : `<img class="face" data-face${kind}${attrs} alt="" src="${own}">`) + monogram
 }

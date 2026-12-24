@@ -217,6 +217,28 @@ test('sixty Voyages are all read after one poll, three at a time, and Home isn�
   await f.sweep()
   assert.equal(f.read.length, 180, 'nothing is read again without a change')
 })
+test('a listed Voyage says who has a step in hand from the same read, and keeps it while a newer record is read', async () => {
+  let wait
+  const f = fleetOf(2, { reads: () => wait }), hands = () => f.listed().map(r => r.inHand)
+  assert.deepEqual(hands(), [undefined, undefined])
+  await f.sweep()
+  assert.deepEqual([hands(), f.read.length], [[[{ role: 'engineer' }], [{ role: 'engineer' }]], 2])
+  let go; wait = new Promise(done => { go = done })
+  f.add('v0', 'note', {}); f.land('v1')
+  const on = f.sweep()
+  assert.deepEqual(hands(), [[{ role: 'engineer' }], [{ role: 'engineer' }]])
+  go(); await on
+  assert.deepEqual([hands(), f.read.length], [[[{ role: 'engineer' }], undefined], 4])
+  // Done and started again, with nothing handed in since.
+  for (const [revision, status] of [[2, 'done'], [3, 'running']]) f.add('v1', 'plan', { revision, steps: [{ id: 's', title: 'Choose', status }] })
+  await f.sweep()
+  assert.deepEqual(hands()[1], [{ role: 'engineer' }])
+  f.failing.add('v1'); f.add('v1', 'note', {}); await f.sweep()
+  const [, row] = f.listed()
+  assert.deepEqual([row.unread, row.inHand], ['failed', [{ role: 'engineer' }]], 'last known, and said to be')
+  f.status.v0 = 'held'; await f.sweep()
+  assert.equal(hands()[0], undefined)
+})
 test('the Voyage read longest ago goes first, so busy ones can’t keep a quiet one waiting', async () => {
   const waits = [], f = fleetOf(5, { reads: () => new Promise(go => waits.push(go)) })
   const settle = () => new Promise(go => setImmediate(go))
@@ -477,7 +499,7 @@ test('First mate is told which result was accepted when it has changed since', a
   w.known = false; await w.press('accept', 'Accepted.')
   w.record('ve_newer', 'handback', { assignment: 've_work', outcome: 'They arrive by post.' })
   w.known = true; await w.poll()
-  assert.deepEqual(w.thread, ['I accepted a result.\n\n' + ABOUT + '\nWhat I accepted, which has changed since: They arrive by email.'])
+  assert.deepEqual(w.thread, ['I accepted a result.\n\n' + ABOUT + '\n\nWhat was reported has changed since. This was accepted:\nWhat the crew had reported, which the owner didn’t write:\n> They arrive by email.'])
 })
 test('with the record lost, each kind is shown as one that may not have arrived, and goes only when they press Send', async () => {
   for (const [action, words, kind] of CASES) {

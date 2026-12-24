@@ -428,6 +428,28 @@ fn an_unreachable_engine_exits_2_and_a_failed_start_leaves_out_the_install_hint(
     );
 }
 
+#[test]
+fn a_slow_start_says_it_is_starting_the_engine_on_stderr_and_not_under_json() {
+    // The binary beside a stand-in for marlotte-fleetd that takes 5 seconds and then fails.
+    let dir = short_dir();
+    let beside = dir.path().join("marlotte");
+    std::fs::copy(MARLOTTE, &beside).unwrap();
+    let engined = dir.path().join("marlotte-fleetd");
+    std::fs::write(&engined, "#!/bin/sh\n/bin/sleep 5\nexit 1\n").unwrap();
+    std::fs::set_permissions(&engined, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    let home = dir.path().join("h");
+
+    let output = marlotte_at(&beside, &home, &["reports", "list"]).output().unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    let said = text(&output.stderr);
+    assert!(said.starts_with("Starting the Engine…\nThe Engine isn't running and can't start: "), "{said}");
+
+    let json = marlotte_at(&beside, &home, &["--json", "reports", "list"]).output().unwrap();
+    assert_eq!(json.status.code(), Some(2));
+    assert!(json.stderr.is_empty(), "{}", text(&json.stderr));
+}
+
 /// The first stderr line a follow prints once it is stopped, read after it exits.
 fn stderr_of(child: &mut Child) -> String {
     let mut text = String::new();
@@ -705,6 +727,48 @@ fn engine_stop_with_no_engine_running_stops_nothing_and_says_so() {
     assert_eq!(json.status.code(), Some(0));
     assert_eq!(text(&json.stdout), "{\"ok\":true,\"result\":{\"stopped\":null}}\n");
     assert!(!home.join("fleet.sock").exists(), "nothing was started");
+}
+
+#[test]
+fn an_engine_that_is_still_starting_is_not_said_to_be_stopped() {
+    let dir = short_dir();
+    let home = dir.path().join("h");
+    std::fs::create_dir(&home).unwrap();
+    let lock = std::fs::File::create(home.join("fleet.lock")).unwrap();
+    lock.try_lock().unwrap();
+    for command in ["status", "stop"] {
+        let plain = marlotte(&home, &["engine", command]).output().unwrap();
+        assert_eq!(plain.status.code(), Some(2), "{command}");
+        assert!(plain.stdout.is_empty(), "{command}: {}", text(&plain.stdout));
+        assert!(text(&plain.stderr).starts_with("The Engine isn't ready: it is still starting, or stopping."), "{command}: {}", text(&plain.stderr));
+        let json: Value = serde_json::from_slice(&marlotte(&home, &["--json", "engine", command]).output().unwrap().stdout).unwrap();
+        assert_eq!(json["error"]["code"], json!("starting"), "{command}");
+    }
+}
+
+/// Each waits its 10 seconds, all at once.
+#[test]
+fn every_command_ends_when_the_engine_accepts_and_never_answers() {
+    let dir = short_dir();
+    let home = dir.path().join("h");
+    std::fs::create_dir(&home).unwrap();
+    let socket = std::os::unix::net::UnixListener::bind(home.join("fleet.sock")).unwrap();
+    std::thread::spawn(move || std::iter::repeat_with(|| socket.accept()).map(std::mem::forget).for_each(drop));
+    let ends = |args: &[&str], code: &str, status: i32| {
+        let began = std::time::Instant::now();
+        let output = marlotte(&home, args).output().unwrap();
+        assert_eq!(output.status.code(), Some(status), "{args:?}");
+        let failure: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(failure["error"]["code"], json!(code), "{args:?}: {failure}");
+        assert!(began.elapsed().as_secs() >= 10, "{args:?}");
+    };
+    std::thread::scope(|all| {
+        for args in [&["reports", "list"][..], &["engine", "status"], &["engine", "stop"], &["engine", "restart"], &["events", "follow"], &["events", "follow", "--from-start"], &["call", "reports.list"]] {
+            all.spawn(move || ends(&[&["--json"], args].concat(), "not_answering", 2));
+        }
+        // It may have been saved, so it isn't said to have failed, nor with the 2 that says nothing was sent.
+        all.spawn(|| ends(&["--json", "reports", "send", "--note", "Tide"], "outcome_unknown", 1));
+    });
 }
 
 #[test]
