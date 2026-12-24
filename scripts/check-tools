@@ -2,9 +2,10 @@
 # Marlotte's own tools for a crew session (desktop/tools-server.cjs), called as Claude Code calls them,
 # under First mate's own role in a disposable Engine, and seen in the real desktop's hidden window.
 #
-#     scripts/heavy scripts/check-tools /path/to/Electron.app [new folder for pictures]
+#     scripts/check-tools /path/to/Electron.app [new folder for pictures]
 #
 # No provider is called: the test holds First mate's role and speaks MCP itself.
+# It takes the heavy turn for the build alone, and then a turn for the walk (scripts/lane).
 # It needs macOS, Node, tsc and the crates in the Cargo cache. It uses no network.
 #
 # What a pass does not show: a live model choosing these tools, or a packaged and signed app.
@@ -17,16 +18,22 @@ electron=$(cd "$1" && pwd); shots=${2:-}
 base=$(mktemp -d /private/tmp/d21-crew-XXXXXX)
 trap 'rm -rf "$base"' EXIT
 trap 'exit 1' HUP INT TERM
-out="$root/target/conversation"
-"$root/scripts/assemble-desktop" build "$base" marlotte "$out"
-"$root/scripts/assemble-desktop" lay "$base" "$out/addon/debug/examples/desktop-enrollment"
+out="$base/built"
+lane="$root/scripts/lane"
+"$lane" build "$root/scripts/assemble-desktop" build "$base" marlotte "$root/target/conversation" "$out"
+# From here on all is from the copies made in that turn. This worktree may move on.
+root=$out; cd "$root"
+"$root/scripts/assemble-desktop" lay "$base" "$out/desktop-enrollment"
 cp -Rc "$electron" "$base/Electron.app"
 bridge="$base/Electron.app/Contents/Resources/crew_bridge.node"
-cp "$out/addon/debug/libmarlotte_crew_addon.dylib" "$bridge"
+cp "$out/libmarlotte_crew_addon.dylib" "$bridge"
 chmod 600 "$bridge"
-CREW_CLAUDE="$base/launch/claude" CREW_SHIP=marlotte node "$root/desktop/package.mjs" "$base" talk test journal "$out/debug/marlotte" "$base/fixture" "$base/project" >/dev/null
+CREW_CLAUDE="$base/launch/claude" CREW_SHIP=marlotte node "$root/desktop/package.mjs" "$base" talk test journal "$out/marlotte" "$base/fixture" "$base/project" >/dev/null
 stage="$base/talk/src"
 cp "$root/desktop/tests/fixtures/pages-desktop-main.cjs" "$stage/build-test.cjs"
 node -e 'const fs = require("fs"), f = process.argv[1]; fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), main: "build-test.cjs", silent: true }))' "$stage/package.json"
-env -i PATH="$PATH" node "$root/desktop/tests/approval-engine.cjs" "$out/debug/marlotte" "$out/debug/marlotte-fleetd" "$base"
-env -i PATH="$PATH" node "$root/desktop/tests/marlotte-tools.cjs" "$base/Electron.app/Contents/MacOS/Electron" "$out/debug/marlotte-fleetd" "$base" $shots
+export root base out
+"$lane" walk sh -euc '
+env -i PATH="$PATH" node "$root/desktop/tests/approval-engine.cjs" "$out/marlotte" "$out/marlotte-fleetd" "$base"
+env -i PATH="$PATH" node "$root/desktop/tests/marlotte-tools.cjs" "$base/Electron.app/Contents/MacOS/Electron" "$out/marlotte-fleetd" "$base" "$@"
+' walk $shots
