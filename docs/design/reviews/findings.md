@@ -480,3 +480,14 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-note-fixes-4 | Suggestion | Org chart: the button and the page have different names | resolved | `desktop/note-fixes` e237018b | [Second implementation](2026-12-24-note-fixes-second-implementation.md) |
 | UXR-20261224-note-fixes-5 | Minor | Org chart: the first line set makes that card the widest on the page | open | desktop/note-fixes | [Second implementation](2026-12-24-note-fixes-second-implementation.md) |
 | UXR-20261224-note-fixes-6 | Minor | Org chart: at some widths a name breaks in the middle of the word | open | desktop/note-fixes | [Second implementation](2026-12-24-note-fixes-second-implementation.md) |
+| UXR-20261223-result-loop-1 | Blocking | Voyage, Home, sidebar: work that waits on him reads as in progress or not started | open | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-2 | Blocking | Voyage, Home: an accepted Voyage still says Running and never says what he got | open | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-3 | Major | Conversation: "It's ready for you to look at" leads nowhere | open | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-4 | Major | Result page: status lines come first, the result is small, and neither answer leads | open | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-5 | Major | Second result: nothing recalls what he asked for | open | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-6 | Major | A decision that didn't go: Send doesn't look like a button, and trying again changes nothing | open | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-7 | Major | First goal: Start First mate leaves the goal unsent | open | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-8 | Major | Voyage: the plan sits under empty and finished things | open | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-9 | Minor | Sidebar: "First mate" drops to its own line under a Page's title | open | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-10 | Minor | Step page at 390: Settings touches the window's edge | open | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-11 | Minor | Answers: three small untruths and gaps | open | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
