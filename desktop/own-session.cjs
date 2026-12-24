@@ -362,13 +362,14 @@ function open(cfg, o) {
     if (r.whole) { for (const i of items) push(r, i); restate(r) } else {
       if (r.session) env ??= await terminalEnv({ ...process.env, HOME: home })
       const did = r.session ? transcript(env?.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), r.session) : { rows: [] }
-      r.book.place(items.filter(i => i.kind === 'you'), did.rows, { counted: r.counted, conversation: r.conversation, old: { ...r.old, began: r.ran.map(t => t.of) }, after: r.renewed?.after })
+      const unread = r.book.place(items.filter(i => i.kind === 'you'), did.rows, { counted: r.counted, conversation: r.conversation, old: { ...r.old, began: r.ran.map(t => t.of) }, after: r.renewed?.after })
       r.whole = true
       r.thread.unshift(...weave(r, items, did).map(i => touch(r, i)))
       r.placed = true
       restate(r)
       over(r, {})
       unfinished(r)
+      if (unread) event(r, 'unread')
       // Before anything new is said.
       for (const i of r.thread) if (i.unrecorded) void record(r, i)
     }

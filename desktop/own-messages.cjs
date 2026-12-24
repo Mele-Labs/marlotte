@@ -11,10 +11,12 @@
 // Two files, so an app killed between the two can leave them apart:
 // - This one is written first, and wins for what became of a message. The conversation file keeps how often
 //   this one had been written, so a lower count there is only such a kill.
+// - A file that can't be read, or that a newer build wrote, is set aside before anything is written here.
 // - A higher count there means that this file is an older copy, or was lost. What it doesn't settle is "can't tell".
 // - No count there means that a build without this file has saved since, as such a build writes only what it
 //   knows. What it may have sent is "can't tell".
 // A message this file doesn't name was never given, when neither is so.
+const fs = require('node:fs')
 const { createHash } = require('node:crypto')
 const records = require('./private-files.cjs')
 
@@ -68,19 +70,27 @@ function fates(rows) {
 }
 
 function open(file) {
-  let all = {}, count = 0, state = 'none', kept = true
+  let all = {}, count = 0, state = 'none', kept = true, spoiled = false
   try {
     const was = records.readJson(file)
     if (was?.version !== 1 || !Number.isSafeInteger(was.count) || !was.messages || typeof was.messages !== 'object' || !Object.entries(was.messages).every(([id, e]) => UUID.test(id) && sound(e))) throw Error('Damaged')
     ;({ count, messages: all } = was)
     state = 'ok'
-  } catch (error) { if (error.code !== 'ENOENT') state = 'damaged' }
+  } catch (error) { if (error.code !== 'ENOENT') { state = 'damaged'; spoiled = true } }
   const get = id => Object.hasOwn(all, id) ? all[id] : undefined
   const last = id => Object.entries(get(id)?.ids ?? {}).at(-1) ?? []
+  // What couldn't be read is kept beside the new one, for whoever looks into it. A second name, so that the file is
+  // never missing between the two. Without that, nothing is written over it.
+  function aside() {
+    if (!spoiled) return
+    const to = file.replace(/json$/, `unread-${Date.now()}.json`)
+    try { fs.linkSync(file, to) } catch { fs.renameSync(file, to) }
+    spoiled = false
+  }
   // One write for all that changed together. What hasn't happened yet is dropped when it can't be written.
   function set(changes, happened) {
     const next = { ...all, ...changes }
-    try { records.writeJson(file, { version: 1, count: count + 1, messages: next }); count++; kept = true } catch {
+    try { aside(); records.writeJson(file, { version: 1, count: count + 1, messages: next }); count++; kept = true } catch {
       if (!happened) return false
       kept = false
     }
@@ -140,7 +150,8 @@ function open(file) {
       }
       return Object.keys(changes).length ? set(changes, true) : kept
     },
-    // Once, when the app has opened: what the files and Claude Code's own record settle. `counted` is the count in
+    // Once, when the app has opened: what the files and Claude Code's own record settle. True when this file
+    // couldn't be read. `counted` is the count in
     // the conversation file, and `old` what a build without this one left there.
     place(messages, rows, { counted, conversation, old, after = 0 }) {
       const without = conversation && counted === undefined, stale = state === 'damaged' || (counted ?? 0) > count
@@ -159,7 +170,8 @@ function open(file) {
           for (const uuid of ids(id)) if (had.has(uuid) && !e.ids[uuid]) e.ids[uuid] = !was && unanswered[id] ? 'unanswered' : fate(uuid, open.includes(id))
           if (unanswered[id] === 'asked') e.asked = true
           const now = Object.values(e.ids).at(-1)
-          if (Object.keys(e.ids).length === named && (e.removed || !now || ['never', 'refused'].includes(now))) {
+          // A sign-in that failed says that it wasn't read, and not whether the owner took it back since.
+          if ((stale || Object.keys(e.ids).length === named) && (e.removed || !now || ['never', 'refused'].includes(now))) {
             let how
             // A build without this file goes by the Engine: what is unread there goes with the next message.
             if (was) how = stale || m.read && !book.had(id) || open.includes(id) || elsewhere(m) ? 'unsure' : undefined
@@ -173,8 +185,10 @@ function open(file) {
         if (JSON.stringify(e) !== JSON.stringify(was ?? { ids: {} })) changes[id] = e
       }
       count = Math.max(count, counted ?? 0)
-      if (Object.keys(changes).length) set(changes, true)
+      const damaged = state === 'damaged'
+      if (damaged || Object.keys(changes).length) set(changes, true)
       state = 'ok'
+      return damaged
     },
   }
   return book

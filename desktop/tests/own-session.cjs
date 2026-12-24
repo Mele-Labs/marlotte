@@ -57,7 +57,7 @@ async function session(name, picks = project, tools) {
     s, dir, crew, saved, page: () => s.page('first-mate'), say: (text, more) => me.act('send', { text, ...more }), stuck: () => me.order().filter(i => i.stuck).map(i => [i.text, i.stuck]),
     // Send answers once the press is written down. This waits until it has gone, or says it hasn't.
     async act(action, more) { const out = await s.act({ role: 'first-mate', action, ...more }, {}, true); if (['send', 'again', 'repeat'].includes(action)) await me.until('it to go', p => !p.items.some(i => i.sending)); return out },
-    async until(what, test) { for (let i = 0; i < 400; i++) { const p = me.page(); const out = test(p); if (out) return out; await wait(25) } assert.fail('waited for ' + what + ': ' + JSON.stringify(me.page()).slice(-1500)) },
+    async until(what, test) { for (let i = 0; i < 400; i++) { const p = me.page(); const out = test(p); if (out) return out; await wait(25) } assert.fail('waited for ' + what + ', with ' + JSON.stringify(me.page().trouble) + ': ' + JSON.stringify(me.page()).slice(-1500)) },
     idle: () => me.until('its turn to end', p => p.state === 'idle' && !p.items.some(i => i.queued || i.sending) && p),
     read: () => me.until('what was said', p => !p.reading && p),
     order: () => { const p = me.page(); return p.order.map(id => p.items.find(i => i.id === id)) },
@@ -1464,6 +1464,44 @@ test('killed between its two files, or with one lost or older, Marlotte never ta
   }
 })
 
+test('with the record lost, damaged, older or from a newer build, one taken back after a failed sign-in never goes by itself', { timeout: 120_000, skip: real && 'the real one needs a login that expires' }, async () => {
+  const out = path.join(home, 'signed-out'), newer = { version: 2, count: 9, messages: {} }
+  try {
+    for (const [name, spoil, kept] of [
+      ['taken-lost', me => fs.rmSync(bookOf(me))],
+      ['taken-damaged', me => fs.writeFileSync(bookOf(me), '{"version":1,"count":4'), '{"version":1,"count":4'],
+      ['taken-newer', me => fs.writeFileSync(bookOf(me), JSON.stringify(newer)), JSON.stringify(newer)],
+      ['taken-unreadable', me => fs.chmodSync(bookOf(me), 0)],
+      ['taken-older', (me, early) => fs.writeFileSync(bookOf(me), early[0])],
+      // It failed twice, and the older copy has only the first.
+      ['taken-older-twice', (me, early) => fs.writeFileSync(bookOf(me), early[1])],
+    ]) {
+      let me = await session(name)
+      await me.act('project')
+      const early = [fs.existsSync(bookOf(me)) ? fs.readFileSync(bookOf(me)) : '{"version":1,"count":0,"messages":{}}']
+      fs.writeFileSync(out, '')
+      await me.say('Take the gate down'); await me.idle()
+      early.push(fs.readFileSync(bookOf(me)))
+      if (name === 'taken-older-twice') { await me.act('again', { id: one(me, 'Take the gate down') }); await me.idle() }
+      assert.deepEqual(await me.act('drop', { id: one(me, 'Take the gate down') }), { ok: true })
+      fs.rmSync(out)
+      await me.s.close()
+      const was = fs.readFileSync(bookOf(me))
+      spoil(me, early)
+      for (let n = 0; n < 2; n++) {
+        me = await session(name); await me.read()
+        assert.deepEqual(waits(me), ['Take the gate down unsure'], name)
+        const spoiled = ['taken-damaged', 'taken-newer', 'taken-unreadable'].includes(name), aside = fs.readdirSync(me.dir).filter(f => /^first-mate-messages\.own\.unread-\d+\.json$/.test(f))
+        assert.equal(me.order().filter(i => i.event === 'unread').length, spoiled && !n ? 1 : 0, name + ' is said once')
+        assert.equal(aside.length, spoiled ? 1 : 0, name)
+        if (spoiled) { fs.chmodSync(path.join(me.dir, aside[0]), 0o600); assert.equal(fs.readFileSync(path.join(me.dir, aside[0]), 'utf8'), kept ?? was.toString()) }
+        if (n) { await me.say('Hello'); await me.idle(); assert.doesNotMatch(me.last(), /gate/) }
+        await me.s.close()
+      }
+    }
+  } finally { fs.rmSync(out, { force: true }) }
+})
+
 test('after a build without the record has run, only what it may have sent is in doubt', { timeout: 60_000, skip: real && 'stands in for an older build' }, async () => {
   for (const [name, sent, want] of [['older-idle', false, 'waits'], ['older-sent', true, 'unsure']]) {
     let me = await session(name)
@@ -1480,7 +1518,6 @@ test('after a build without the record has run, only what it may have sent is in
   }
 })
 
-// Random orders of what the owner does and what goes wrong. MESSAGES_SEEDS=200 looks further.
 test('a message nobody read waits through a change of the Ship’s folder, and goes once, there', { timeout: 60_000 }, async () => {
   const other = path.join(base, 'moved-to')
   fs.mkdirSync(other, { recursive: true })
@@ -1505,6 +1542,7 @@ test('a message nobody read waits through a change of the Ship’s folder, and g
   assert.equal(me.page().project, fs.realpathSync(other))
 })
 
+// Random orders of what the owner does and what goes wrong. MESSAGES_SEEDS=200 looks further.
 test('whatever the order, no message is lost and none is given twice', { timeout: 900_000, skip: real && 'counts the stand-in’s work' }, async t => {
   const out = path.join(home, 'signed-out'), log = path.join(home, 'acted'), from = Number(process.env.MESSAGES_FROM ?? 1), seeds = Number(process.env.MESSAGES_SEEDS ?? 10)
   // What Claude Code did something about: what went along, and the message itself. Not what it was told to leave.
@@ -1522,7 +1560,7 @@ test('whatever the order, no message is lost and none is given twice', { timeout
     const settle = async () => { for (let quiet = 0, n = 0; quiet < 3 && n < 60; n++) { const p = me.page(); quiet = me.died || !p.items.some(i => i.sending) && (p.state === 'off' || p.state === 'idle' && !p.items.some(i => i.queued)) ? quiet + 1 : 0; await wait(15) } }
     const reopen = async () => { await me.close(); me = await session(name); await me.read() }
     const check = () => {
-      const did = acted(), now = mine(), say = () => `seed ${seed}: ${moves.join(', ')}\n${waits(me).join('\n')}\n${fs.readFileSync(log, 'utf8')}`
+      const did = acted(), now = mine(), say = () => `seed ${seed}: ${moves.join(', ')}\n${waits(me).join('\n')}\n${JSON.stringify(me.page().trouble)}\n${fs.readFileSync(log, 'utf8')}`
       assert.deepEqual(now.map(word).toSorted(), said.toSorted(), 'each is there once, ' + say())
       for (const i of now) {
         const w = word(i), n = times(did, w)
@@ -1568,7 +1606,7 @@ test('whatever the order, no message is lost and none is given twice', { timeout
       if (waiting) await me.act('again', { id: waiting.id })
     }
     await settle(); check()
-    assert.ok(!mine().some(i => i.unsent), `seed ${seed}: ${moves.join(', ')}\n${waits(me).join('\n')}`)
+    assert.ok(!mine().some(i => i.unsent), `seed ${seed}: ${moves.join(', ')}\n${waits(me).join('\n')}\n${JSON.stringify(me.page().trouble)}`)
     await reopen(); check()
     await me.close()
   }
