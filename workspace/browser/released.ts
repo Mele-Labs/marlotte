@@ -15,7 +15,8 @@ window.addEventListener('keyup', e => { if (e.key === ' ') release() }, true)
 window.addEventListener('blur', free)
 window.addEventListener('click', free)
 
-/** Once nothing is held down. A press lands only if what it began on is still there at its end. */
+/** Once nothing is held down. A press lands only if what it began on is still there at its end, so whatever draws
+ * what it has just read waits here first: `await released()`, or `.finally(released)` on the read. */
 export const released = (): Promise<void> | undefined => down ? new Promise(go => waiting.push(go)) : undefined
 
 // A letter half written, such as an accent waiting for the one it goes on. Drawn again under it, a box would lose it.

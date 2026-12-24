@@ -123,7 +123,7 @@ function summary(z: Asked, { slug, title }: Of, notice: string, card?: QuizCard)
   if (card && all && !send && (plan && z.told === 'sent' || given.length === card.fixed?.length)) {
     const more = [z.held?.length ? `On hold: ${z.held.map(e).join(', ')}.` : '', z.behind ? 'First mate hasn’t changed the plan since.' : ''].filter(Boolean).join(' ')
     return `${notice}<details data-own-fold><summary id="${at}quiz-title"><strong>${n ? `${n} answer${n === 1 ? '' : 's'}` : ''}${n && skipped.length ? ', ' : ''}${skipped.length ? `${skipped.length} skipped` : ''}</strong>${icon('chev')}</summary><div>${list}</div></details>${more ? `<p data-quiz-next role="status">${more}</p>` : ''}
-      ${z.approval?.open ? `<div data-quiz-foot><button type="button" data-to-plan="${e(slug)}">Read the plan</button></div>` : ''}`
+      ${z.approval?.open ? `<div data-quiz-foot><button type="button" data-to-plan="${e(slug)}" data-voyage-row="way" data-slug="${e(slug)}">Read the plan</button></div>` : ''}`
   }
   return `<div data-quiz-step>${notice}<h2 id="${at}quiz-title" tabindex="-1">${!n ? 'You skipped every question' : all && !skipped.length && !z.unsent && z.told !== 'unknown' ? 'That’s settled' : 'Your answers'}</h2>
     ${note ? `<p data-quiz-note role="status">${note}</p>` : ''}
