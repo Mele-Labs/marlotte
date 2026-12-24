@@ -296,8 +296,11 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
     if (shots) for (const theme of ['midnight', 'fieldnotes']) for (const [name, a] of Object.entries(states)) {
       if (theme === 'fieldnotes' && !['ask', 'lost', 'given', 'released', 'checking', 'claim', 'interrupted', 'reopened', 'returned'].includes(name)) continue
       await part(`${theme} ${name}`, async () => {
-        const { page, context } = await open(browser, { theme, crew: crewOf(a) })
+        // A role nobody holds has a row only while it is being read.
+        const left = a.status === 'nobody'
+        const { page, context } = await open(browser, { theme, crew: crewOf(left ? states.ready : a) })
         await visit(page, a.name)
+        if (left) { await page.evaluate(v => window.__crew.set(v), crewOf(a)); await page.waitForSelector('section.crew [data-crew-nobody]') }
         await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
         await shoot(page, `${theme}-1440-${name}`)
         if (['ask', 'claim', 'returned', 'held'].includes(name)) for (const width of [390, 360]) {
@@ -444,6 +447,10 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       for (const words of ['Check the lock file too', 'And tell me what is left']) { await field.fill(words); await field.press('Enter') }
       await field.fill('Half a thought')
       check(`${width}: both wait in sight, and the box is free`, (await waits.allInnerTexts()).every(x => /^Sends when this turn ends\s*Take back$/.test(x)) && await waits.count() === 2 && !(await acts()).length, await waits.allInnerTexts())
+      const send = page.locator('button[data-crew-action=send]')
+      await send.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+      const drawn = await send.evaluate(el => { const c = getComputedStyle(el); return [c.color, c.backgroundColor] })
+      check(`${width}: Send is filled once there are words`, drawn[1] !== 'rgba(0, 0, 0, 0)' && drawn[0] !== drawn[1], drawn)
       await shoot(page, `midnight-${width}-held`)
       await waits.nth(1).getByRole('button', { name: 'Take back' }).click()
       check(`${width}: one taken back is in the box, before what was typed since`, await waits.count() === 1 && await field.inputValue() === 'And tell me what is left\n\nHalf a thought' && await field.evaluate(el => el === document.activeElement), await field.inputValue())
