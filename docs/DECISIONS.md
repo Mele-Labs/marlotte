@@ -504,4 +504,6 @@ Measured that day: the button and app tests of one landing take about 24 minutes
 
 **Helpers show in the org chart as temporary crew.** The owner: "I can see subagents showing up under the org chart as kind of like contractors or whatever the themed equivalent of that would be. And they're only temporary and we don't need to manage them, but they're visible." So a helper shows under the crew member who called it, while it works, with no set-up and nothing to manage. Working name: deckhands.
 
+**Work on the other gaps starts now.** 24 December. After agreeing with the analysis and its order, the owner said: "The other gaps need closed as well. Let's get to work on those". First mate reads this as: design all of them now, side by side, and build each once it is reviewed. The version being finished keeps its place at the front of the Mac's queue and takes none of them in. Opening Marlotte to the phone, and any change to how data is stored, still each need the owner's own yes.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
