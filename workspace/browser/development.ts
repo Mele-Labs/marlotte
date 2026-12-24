@@ -46,6 +46,7 @@ import { UNNAMED, type OwnAbout } from '../components/own-session'
 import { ownConversation, sentFrom } from './own-session'
 import type { CardHost } from './own-cards'
 import { attachBeside, besideBounds } from './beside'
+import { footRoom } from './foot-room'
 import { watchWork } from './waits'
 import { shortOf, steadyClock, type Waits, type Work, workHTML, workTitle, working as atWork } from '../components/waits'
 import { attachEdge } from './edge'
@@ -4785,6 +4786,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // Home's part of the crew: First mate's state and composer, and the rest as rows. The
   // composer is there only while Home is, so a role never has two in the document.
   const mateHost = home.querySelector<HTMLElement>('[data-home-mate]'), ask = home.querySelector<HTMLElement>('[data-home-ask]'), here = home.querySelector<HTMLElement>('[data-home-talk]')
+  if (ask) footRoom(main, ask)
   let open = false
   const painted = new Map<HTMLElement, string>()
   // First mate's line on Home opens the conversation under it, and the one message box goes with it.

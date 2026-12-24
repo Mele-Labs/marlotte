@@ -3828,6 +3828,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development main > .home-brief:has(> [data-home-talk]:not([hidden])) { grid-template-rows: auto auto auto 1fr auto; }
 .development [data-home-ask] { position: sticky; bottom: calc(-1 * var(--talk-space-12)); z-index: 3; align-self: end; margin: var(--home-gap) calc(-1 * var(--desk-pad)) calc(-1 * var(--talk-space-12)); padding: var(--talk-space-24) var(--desk-pad) 0; background: linear-gradient(transparent, var(--canvas) var(--talk-space-24)); pointer-events: none; }
 .development [data-home-ask]:empty { display: none; }
+.development [data-home-ask] :is(button, textarea, input, a, [tabindex]) { scroll-margin-bottom: calc(-1 * var(--foot-room, 0px)); }
 .development [data-home-ask][data-home-ask]:not(:has(> [data-own])) { padding-bottom: var(--talk-space-12); }
 .development [data-home-ask] > * { max-width: var(--talk-column); margin-inline: auto; pointer-events: auto; }
 
