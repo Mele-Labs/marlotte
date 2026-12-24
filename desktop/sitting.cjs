@@ -178,10 +178,17 @@ function open(binding, { read, changed }) {
   // from before it still reads the press.
   const shown = new Map(), SAW = '["saw",'
   const seen = (key, handback, step) => shown.set(key, [...(shown.get(key) ?? []), { handback, step }])
+  // What each press was for, by key: the kind of entry and the one it answers. Kept the same way, and since later still.
+  const meant = new Map(), FOR = '["for",'
+  const targetOf = x => x.kind + ' ' + (x.kind === 'decision' ? x.supersedes : x.body.handback ?? x.body.assignment)
   const keep = line => { try { records.append(proofs, JSON.parse(line)) } catch { /* known until the app stops */ } }
   const proof = (key, body) => JSON.stringify([key, wordsOf(body)])
   const prove = a => {
-    const line = proof(a.key, a.input.body)
+    const line = proof(a.key, a.input.body), target = targetOf(a.input)
+    if (meant.get(a.key) !== target) {
+      meant.set(a.key, target)
+      keep(JSON.stringify(['for', a.key, target]))
+    }
     if (a.input.kind === 'acceptance' && a.handback && !shown.get(a.key)?.some(x => x.handback === a.handback && x.step === a.step)) {
       seen(a.key, a.handback, a.step)
       keep(JSON.stringify(['saw', a.key, a.handback, a.step ?? null]))
@@ -191,7 +198,7 @@ function open(binding, { read, changed }) {
   }
   try {
     const kept = records.readText(proofs)
-    for (const line of kept.split('\n')) if (line.startsWith(SAW)) try { const [, key, handback, step] = JSON.parse(line); seen(key, handback, step ?? undefined) } catch { /* cut off */ } else if (line) { pressed.add(line); if (pressed.has(TOLD)) told.add(line) }
+    for (const line of kept.split('\n')) if (line.startsWith(FOR)) try { const [, key, target] = JSON.parse(line); meant.set(key, target) } catch { /* cut off */ } else if (line.startsWith(SAW)) try { const [, key, handback, step] = JSON.parse(line); seen(key, handback, step ?? undefined) } catch { /* cut off */ } else if (line) { pressed.add(line); if (pressed.has(TOLD)) told.add(line) }
     // Cut off by a stop, the last line would spoil the next.
     if (kept && !kept.endsWith('\n')) records.append(proofs, '')
   } catch { /* none yet, or none that can be read */ }
@@ -280,8 +287,10 @@ function open(binding, { read, changed }) {
 
   // An accept of a step, `row`, that says something else now.
   const reworded = (a, row) => !!a.step && !!row?.title && acceptance.asks(row) !== a.step
-  // Whether an entry is a press made in this app, word for word, and what was on show at it.
-  const isPress = entry => pressed.has(proof(entry.key, entry.body)), saw = entry => shown.get(entry.key) ?? []
+  // Whether an entry is a press made in this app, word for word, and what was on show at it. The Engine keeps a key once
+  // for each caller, so anyone else can record under the owner's: it counts only as the owner, and for what it was pressed on.
+  const isPress = entry => entry.caller === CALLER && pressed.has(proof(entry.key, entry.body)) && (!meant.has(entry.key) || meant.get(entry.key) === targetOf(entry))
+  const saw = entry => shown.get(entry.key) ?? []
 
   async function reconcile(action) {
     const { entries } = await call(binding, 'voyage.entries', { voyage: action.input.voyage, key: action.key })

@@ -79,7 +79,7 @@ async function accepted() {
   const choose = async slug => { await port.refresh(); return handlers['journal-choose'](null, slug) }
   // As First mate's conversation joins, with nothing given yet.
   const talk = () => port.rulings.connect({ asking: () => [], delivered: () => undefined, since: () => undefined, load() {} })
-  const w = { talk, choose, record, report, plan, first, work, see, press, start, call, voyage, entries: () => call('app:observer', 'voyage.entries', { voyage }).entries }
+  const w = { talk, choose, record, report, plan, state, first, work, see, press, start, call, voyage, entries: () => call('app:observer', 'voyage.entries', { voyage }).entries }
   assert.equal(await press('accept', { judgment: 'Accepted.', handback: first }), true)
   assert.equal(said(await see()), true)
   return w
@@ -241,15 +241,30 @@ real('nothing a crew member records about the owner is shown as something they d
       () => w.record('acceptance', { assignment: work, accepted_by: 'person:owner', judgment: 'I accept this.' }, { by }),
       () => w.record('decision', { question: 'Post it?', status: 'resolved', resolution: 'Yes', source: 'owner in the desktop' }, { by, supersedes: w.record('decision', { question: 'Post it?', status: 'requested', waiting_on: 'owner', options: ['Yes', 'No'] }) }),
       () => w.call(by, 'voyage.record', { voyage: w.voyage, kind: 'handoff', level: 'recorded', body: { from: 'owner', next: 'Post it.' } }, ['--idempotency-key', randomUUID()]),
+      // The key and the words of the accept they did press, on this step. Only their own caller id may not use it twice.
+      () => {
+        const { key, body } = w.entries().find(x => x.kind === 'acceptance' && x.body.assignment === w.work && x.caller === OWNER)
+        const copy = () => w.record('acceptance', { ...body, assignment: work }, { by, key })
+        if (by === OWNER) assert.throws(copy, /idempotency_key_reused/); else copy()
+      },
+      // The same over a restart, then as kept by a build from before what was on show was, and then from before what it was for was.
+      () => w.start(),
+      ...['["saw",', '["for",'].map(tag => async () => {
+        const file = join(w.state, 'presses-v1.jsonl'), lines = fs.readFileSync(file, 'utf8').split('\n')
+        assert.ok(lines.some(l => l.startsWith(tag)), tag)
+        fs.writeFileSync(file, lines.filter(l => !l.startsWith(tag)).join('\n'))
+        await w.start()
+      }),
     ]
     for (const [i, claim] of claims.entries()) {
-      claim()
+      await claim()
       const { v, html, page } = await step()
       assert.equal(did(page), null, by + ' ' + i)
       assert.equal(page.match(/Accepted by you/g).length, own, by + ' ' + i)
       assert.match(html, /data-sitting-action="accept"/, by + ' ' + i)
       assert.equal(!!v.steps[1].accepted, false)
       assert.equal(said(v), false)
+      assert.doesNotMatch(words(html), /Changed after/)
       if (theirs && i === 1) assert.match(words(html), RegExp((by === ENGINEER ? 'Engineer' : 'First mate') + ' says you accepted this\\. It’s finished and waiting for you\\.'))
     }
     // Their own press still counts, over all of it.
