@@ -57,7 +57,7 @@ test('handing', { timeout: 300_000 }, async t => {
   fs.writeFileSync(path.join(work, 'notes.txt'), 'one\n8:30\nthree\n')
 
   await plan()
-  await me.says('Engineer does it.')
+  await me.says('Engineer starts step 1, “Send the reminder”, when you approve.')
   assert.deepEqual(all('assignment'), [])
   await me.click('[data-approve-yes]')
   await voyage()
