@@ -447,4 +447,6 @@ The owner also wants to see it: "I should also have a place in Marlotte to see t
 
 **The finished pieces of this version may be merged.** 24 December. Told that the notifications merge needed a yes, the owner said: "Yes merge whatever you need". It covers the pieces already planned for this version, notifications among them, once each has passed its review and checks. The graphs, the ship creator, the new app's data folder and the signing key keep their own questions.
 
+**A long Voyage must be shown at its real size.** 24 December. The owner: "At work I tend to work on complex "voyages" that require multiple phases of delivery and have what I discussed with you before about small plans that develop during later phases. There is a lot to keep track of with the system design, phased rollout and stakeholder communication. I want to see an example of a long running voyage like that in the app or prototype". First mate has a prototype made first. Telling people outside the crew is new: no earlier design covers it.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
