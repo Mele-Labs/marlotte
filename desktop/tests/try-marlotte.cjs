@@ -445,6 +445,11 @@ it('0. an answer that has not reached the Engine stops a new build before anythi
     assert.notEqual(code, 0); assert.match(said, /An answer you gave has not reached.*Nothing was changed.*Open Marlotte.*try-marlotte open/s)
     assert.equal(changes(base), was); assert.deepEqual([good(), aside()], [all, []])
   }
+  // Cut off while it was being sent, it waits for him, so he is told which it is and what to press.
+  leave('sending')
+  { const { code, said } = await run('prepare'); assert.notEqual(code, 0); assert.match(said, /“Who\?”, in the Voyage reminders\n.*press Record answer again/) }
+  assert.deepEqual([good(), aside()], [all, []])
+  leave('held')
   // One that can't be read is named, and moving it is enough.
   const sound = fs.readFileSync(file), away = path.join(HOME, 'pending.json')
   for (const bytes of ['', '{"version":1,', '{"version":1}']) {

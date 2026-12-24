@@ -774,7 +774,13 @@ function open(cfg, o) {
   // What the owner is told of a change whose session ended first. One that was finished shows for itself.
   const left = r => r.changing.filter(c => c.child === undefined || c.child !== r.child && c.done !== undefined)
   function unfinished(r) {
-    for (const c of left(r)) if (!c.done && !c.said) { c.said = true; push(r, { kind: 'event', event: 'unfinished', at: c.at, text: c.text }) }
+    for (const c of left(r)) if (!c.done && !c.said) {
+      c.said = true
+      // A message that got no answer says it, beside its own Ask again.
+      const i = r.thread.findLast(i => i.kind === 'you')
+      if (i?.unanswered === 'no') touch(r, Object.assign(i, { half: [...i.half ?? [], c.text ?? ''] }))
+      else push(r, { kind: 'event', event: 'unfinished', at: c.at, text: c.text })
+    }
   }
   function asks(r, { request_id, request }) {
     if (request?.subtype === 'mcp_message') return void serves(r, request_id, request).catch(error => {

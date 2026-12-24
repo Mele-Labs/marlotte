@@ -11,7 +11,7 @@ export type OwnQuestion = { question: string; header?: string; multiSelect?: boo
 type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; why?: string; path?: string; always?: string; said?: string }
 type Input = Record<string, unknown>
 export type OwnItem = { id: string; at: string; rev: number } & (
-  | { kind: 'you'; text: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; unanswered?: 'no' | 'asked'; ran?: number; images?: string[]; pictures?: string[]; missing?: string[] }
+  | { kind: 'you'; text: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; unanswered?: 'no' | 'asked'; ran?: number; half?: string[]; images?: string[]; pictures?: string[]; missing?: string[] }
   | { kind: 'role'; text: string; writing?: boolean; unrecorded?: true | 'refused' }
   | { kind: 'note'; text: string }
   | { kind: 'event'; event: string; text?: string; begun?: boolean }
@@ -148,13 +148,18 @@ function next(i: OwnItem & { kind: 'event' }, title: string, all: readonly OwnIt
   if (i.begun) return since.some(x => x.kind === 'you') ? '' : `tell ${e(title)} to carry on`
   return mine?.kind !== 'you' || mine.sending ? '' : mine.refused ? 'send this again' : mine.unsent ? 'send your next message' : ''
 }
+// What was being changed when it was cut off, by title where it has one.
+const halfMade = (titles: readonly string[]) => {
+  const named = [...new Set(titles.filter(Boolean))].map(t => `“${e(t)}”`)
+  return `${titles.length > 1 ? 'Changes' : 'A change'}${named.length ? ` to ${named.join(' and ')}` : ''} may be half made`
+}
 function eventWords(i: OwnItem & { kind: 'event' }, title: string, all: readonly OwnItem[]): string {
   const t = e(title)
   if (i.event === 'signed-out') {
     const then = next(i, title, all)
     return `Claude Code couldn’t sign in${i.text ? `: ${e(i.text)}` : ''}.${then ? ` ${SIGN_IN}, then ${then}.` : ''}`
   }
-  if (i.event === 'unfinished') return `A change${i.text ? ` to “${e(i.text)}”` : ''} may be half made. Your next message tells ${t} to look before doing it again.`
+  if (i.event === 'unfinished') return `${halfMade([i.text ?? ''])}. Your next message tells ${t} to look before doing it again.`
   if (i.event === 'ignored') return `Marlotte uses only your Claude subscription, so ${t} was started without ${e(i.text ?? '')} from your shell.`
   const words: Record<string, string> = {
     failed: `${t} couldn’t finish that turn.`,
@@ -176,7 +181,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
       + (i.sending ? '<small>Sending</small>' : i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : 'Sending'}</small>` : i.refused ? `<div data-own-stuck>${act('again', 'Send again')}</div>` : i.unsent ? `<small>${e(page.title)} hasn’t read this. It goes with your next message.</small>` : '')
       + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : '')
-      + (i.unanswered === 'asked' ? '<small>No answer. Asked again.</small>' : i.unanswered ? `<small>No answer.${i.ran ? ` ${e(page.title)} may already have done some of it: ${i.ran === 1 ? 'the action' : `the ${i.ran} actions`} below.` : ''}</small><div data-own-stuck>${act('repeat', 'Ask again')}</div>` : ''))
+      + (i.unanswered === 'asked' ? '<small>No answer. Asked again.</small>' : i.unanswered ? `<small>${i.half ? `${halfMade(i.half)}, and this got no answer. Ask again, and ${e(page.title)} looks at what’s there first.` : `No answer.${i.ran ? ` ${e(page.title)} may already have done some of it: ${i.ran === 1 ? 'the action' : `the ${i.ran} actions`} below.` : ''}`}</small><div data-own-stuck>${act('repeat', 'Ask again')}</div>` : ''))
     case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${messageBody(i.text)}</div>${i.unrecorded ? `<small>${i.unrecorded === 'refused' ? 'Not recorded: Marlotte’s Engine refused it. It’s kept on this Mac, and offered again with your next message.' : 'Not recorded yet. Marlotte keeps trying.'}</small>` : ''}`)
     case 'note': return li('note', `<pre tabindex="0">${e(i.text)}</pre>`)
     case 'event': return li('event', eventWords(i, page.title, all))

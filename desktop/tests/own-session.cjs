@@ -989,20 +989,21 @@ test('what is too deep to read is refused with an answer', { timeout: 60_000 }, 
 })
 
 test('closing finishes a change already begun, and what became of it is told', { timeout: 60_000, skip: real && 'needs a call the stand-in makes' }, async () => {
-  for (const [name, limit, kept, said, events] of [['whole', undefined, ['voyage', 'plan', 'decision'], /It was finished/, []], ['half', 1500, ['voyage'], /only partly done/, [['unfinished', 'Reminders']]]]) {
+  for (const [name, limit, kept, said, events] of [['whole', undefined, ['voyage', 'plan', 'decision'], /It was finished/, []], ['half', 200, ['voyage'], /only partly done/, []]]) {
     const e = slowEngine('engine-' + name, name === 'half' ? 1000 : 2000), tools = () => require('../tools-main.cjs').session({ cli: e.cli, home: base }, path.join(base, 'b'), { limit })
     const me = await session('closing-' + name, project, tools)
     await me.act('project')
     await me.say('use voyage_create ' + JSON.stringify(CREATE))
     await me.act('answer', { id: (await me.asks()).id, behavior: 'allow' })
-    if (name === 'half') await wait(800)
-    else await wait(300)
+    const begun = () => name === 'half' ? e.kept().length : JSON.parse(fs.readFileSync(path.join(me.dir, 'first-mate.own.json'))).changing.length
+    for (let i = 0; !begun(); i++) { assert.ok(i < 400); await wait(25) }
     await me.s.close()
     assert.deepEqual(e.kept(), kept)
     const back = await session('closing-' + name, project, tools)
     await back.act('open'); await back.read()
     const shown = () => back.order().filter(i => i.event).map(i => [i.event, i.text])
     assert.deepEqual(shown(), events)
+    assert.deepEqual(back.order().filter(i => i.kind === 'you').map(i => [i.unanswered, i.half]), [['no', name === 'half' ? ['Reminders'] : undefined]])
     await back.say('Hello')
     await back.idle()
     assert.match(back.last(), said); assert.match(back.last(), /voyage_create.*Reminders/s)
@@ -1082,6 +1083,10 @@ test('the page says only what will help with a sign-in, a subscription or a chan
 
   const half = text => plain(c.ownItemHTML({ id: 'u', kind: 'event', event: 'unfinished', text }, page, false))
   assert.equal(half('Reminders'), 'A change to “Reminders” may be half made. Your next message tells First mate to look before doing it again.')
+  const said = more => plain(c.ownItemHTML(you({ unanswered: 'no', ran: 1, ...more }), page, false))
+  assert.equal(said(), 'HelloNo answer. First mate may already have done some of it: the action below.Ask again')
+  assert.equal(said({ half: ['Reminders'] }), 'HelloA change to “Reminders” may be half made, and this got no answer. Ask again, and First mate looks at what’s there first.Ask again')
+  assert.equal(said({ half: ['Reminders', '', 'Tides'] }), 'HelloChanges to “Reminders” and “Tides” may be half made, and this got no answer. Ask again, and First mate looks at what’s there first.Ask again')
   assert.equal(half(undefined), 'A change may be half made. Your next message tells First mate to look before doing it again.')
 })
 
