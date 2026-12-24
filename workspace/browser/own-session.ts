@@ -1,5 +1,5 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
-import { menuUnder } from './page-list'
+import { menuUnder } from './menu'
 import { onlyVoyageWords } from '../components/crew-conversation'
 import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, ownFolderHTML, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
 
@@ -403,7 +403,7 @@ export function ownConversation(port: OwnPort, name: string) {
     }
     if (['allow', 'always', 'deny'].includes(action) && id) return void reply(row!, { action: 'answer', id, behavior: action, message: row!.querySelector<HTMLInputElement>('[data-own-reason]')?.value })
     if (['again', 'drop', 'repeat'].includes(action) && id) return void reply(row!, { action, id })
-    void act({ action }).then(() => { if (action === 'project') field.focus() })
+    void act({ action }).then(() => { if (['project', 'retry'].includes(action)) field.focus() })
   })
   port.changed(() => { if (shown()) void refresh() })
   const show = async () => { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) }
