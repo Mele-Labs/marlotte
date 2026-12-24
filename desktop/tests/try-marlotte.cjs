@@ -137,7 +137,7 @@ test.afterEach(async () => { sweep(); await wait(500); eject() })
 // this Mac. Once it has its turn, scripts/heavy becomes scripts/assemble-desktop.
 const queued = () => {
   const ours = spawnSync('/bin/ps', ['-axo', 'command='], { encoding: 'utf8' }).stdout.split('\n').filter(line => [base, before].some(at => line.includes(`scripts/assemble-desktop build ${at} `)))
-  return ours.some(line => line.includes('scripts/heavy ')) && !ours.some(line => /^\S*sh scripts\/assemble-desktop /.test(line))
+  return ours.some(line => line.includes('scripts/heavy ')) && !ours.some(line => /^\S*sh (\S*\/)?scripts\/assemble-desktop /.test(line))
 }
 // Five minutes for each, not counting that queue: how long it is depends on the other worktrees.
 const LIMIT = 300_000
