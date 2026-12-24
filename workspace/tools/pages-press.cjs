@@ -92,7 +92,8 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       errors: () => page.evaluate(() => [window.__press.errors, window.__hit ?? null]),
       fits: () => page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth,
         wide: [...document.querySelectorAll('section.pages *')].filter(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1).map(x => x.tagName),
-        small: [...document.querySelectorAll('section.pages button')].filter(x => x.getClientRects().length && x.getBoundingClientRect().height < (innerWidth < 768 ? 44 : 28)).map(x => x.innerText) })) }
+        // 44 reads as 43.99997 where a button stands between two pixels.
+        small: [...document.querySelectorAll('section.pages button')].filter(x => x.getClientRects().length && x.getBoundingClientRect().height + .001 < (innerWidth < 768 ? 44 : 28)).map(x => x.innerText) })) }
     return s
   }
   const only = process.env.PAGES_ONLY && RegExp(process.env.PAGES_ONLY)
