@@ -213,7 +213,8 @@ async function fades(s, name, file) {
         // Each thing has one card.
         s.did('voyage_brief', { voyage: NEW, brief: 'More.' }, { voyage: NEW, title: COOL }); await s.show()
         // Folded with the rest of the work, it is in there.
-        for (const what of ['[data-work-all] > summary', '[data-work-groups] summary']) await unfold(thread.locator(what))
+        for (const b of await thread.locator('[data-work-count][aria-expanded=false]').all()) await b.click()
+        await unfold(thread.locator('[data-did-group] > details > summary'))
         check(`${name}: a Voyage changed later has its card there, and a line where it started`, await card.count() === 1 && /Started the Voyage Build something really cool/.test(await text(thread)), await text(thread))
         await finishes(s, name, file)
         await fades(s, name, file)
@@ -754,7 +755,8 @@ async function fades(s, name, file) {
         s.did('voyage_plan', { voyage: HERE, steps }, 'This Voyage isn’t open. Nothing was recorded.', { error: true })
         s.did('=mcp__tracker__create_issue', { team_name: 'Studio', labels: ['one', 'two'], draft: false }, { issue: { id: 'S-1', web_url: 'https://example.com/1' }, ok: true })
         await s.show()
-        for (const what of ['[data-work-all] > summary', '[data-work-groups] summary', '[data-work-list] summary']) await unfold(thread.locator(what))
+        for (const b of await thread.locator('[data-work-count][aria-expanded=false]').all()) await b.click()
+        for (const what of ['[data-did-group] > details > summary', '[data-work-list] summary']) await unfold(thread.locator(what))
         const said = await text(thread)
         check('a failure says why in a sentence', /This Voyage isn’t open/.test(said) && !/Draw three versions/.test(said), said)
         check('another tool’s own words are set as a list, never JSON', /Team name Studio Labels one two Draft No/.test(said) && /Web url https:\/\/example\.com\/1 Ok Yes/.test(said) && !/[{}]/.test(said), said)

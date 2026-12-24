@@ -493,7 +493,7 @@ function open(cfg, o) {
           }
         }
       } else if (row.type === 'user' && blocks.some(b => b.type === 'tool_result')) {
-        for (const b of blocks) if (tools.has(b.tool_use_id)) outcome(r, tools.get(b.tool_use_id), b, row.toolUseResult)
+        for (const b of blocks) if (tools.has(b.tool_use_id)) outcome(r, tools.get(b.tool_use_id), b, row.toolUseResult, row.timestamp)
         const by = row.toolUseResult?.agentId
         if (by) for (const x of helper(by)) each(x, blocks[0].tool_use_id)
       } else if ((row.origin ?? row.attachment?.origin)?.kind === 'task-notification') {
@@ -944,9 +944,9 @@ function open(cfg, o) {
   }
   // As 2.1.351 says that a call was not made, and as Marlotte does.
   const REFUSED = /^(<tool_use_error>|PreToolUse:\S+ hook error|Permission to use \S+ .*has been denied|The owner said no to this\.$)/s
-  function outcome(r, i, b, more) {
+  function outcome(r, i, b, more, at = now().toISOString()) {
     delete i.running
-    i.ended = now().toISOString()
+    i.ended = at
     called.delete(i)
     if (b.is_error) i.error = true
     i.output = cut(typeof b.content === 'string' ? b.content : (b.content ?? []).map(x => x.type === 'text' ? x.text : `[${x.type}]`).join('\n'))

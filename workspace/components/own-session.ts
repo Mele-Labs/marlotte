@@ -14,7 +14,7 @@ import { ownWords, plainWords } from './markdown'
 import type { Approval, PlanStep } from './plan-approval'
 import type { Quiz, Unsaid } from './quiz'
 import { english } from '../model/words'
-
+import type { Action } from '../model/action'
 export type OwnQuestion = { question: string; header?: string; multiSelect?: boolean; options?: Array<{ label: string; description?: string }> }
 // `missing` is how many characters of it aren't here, and `hooked` that a hook of the owner's answered.
 type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn' | 'hooked'; request?: string; changed?: string[]; missing?: number; why?: string; path?: string; real?: string; out?: true; always?: string; keeps?: Array<{ words: string; code?: string; rule?: string; kept: 'folder' | 'project' | 'mac' | 'session' }>; said?: string }
@@ -29,9 +29,9 @@ export type OwnItem = { id: string; at: string; rev: number; ends?: true } & (
   | OwnRun
   | OwnTool)
 export type OwnTool = { id: string; at: string; rev: number; ends?: true; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; finished?: boolean; error?: boolean; did?: 'no' | 'unsure'; parent?: string
-  // `begun` is only started and left running, until its end is told in `came`, where `ended` is one
-  // that doesn’t say how. `exit` is a code the session gave.
-  begun?: true; came?: 'completed' | 'failed' | 'stopped' | 'ended'; exit?: number
+  // `begun` is only started and left running, until its end is told in `came`, where `ended` doesn’t say how. `exit` is a code it gave.
+  // `ended` is when it did, and `action` what it did whichever agent it is, where the agent’s boundary gives that.
+  begun?: true; came?: 'completed' | 'failed' | 'stopped' | 'ended'; exit?: number; ended?: string; action?: Action
   // Only among others: what its command has that one called the same hasn’t, and that the same thing worked after it.
   part?: string; later?: true
   output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string>; card?: OwnCard
@@ -80,7 +80,6 @@ const first = (s: string) => s.trim().split('\n')[0]
 // A button that is only its picture. Its name shows when it is pointed at or reached with the keyboard, with its key, and is always read out.
 const tool = (action: string, picture: Icon, name: string, key = '', primary = false, extra = '') => `<button type="button" data-own-act="${action}" data-own-icon${primary ? ' class="primary"' : ''} aria-label="${e(name)}" data-tip="${e(name)}${key ? '  ' + key : ''}"${extra}>${icon(picture)}</button>`
 const act = (action: string, words: string, primary = false, extra = '') => `<button type="button" data-own-act="${action}"${primary ? ' class="primary"' : ''}${extra}>${words}</button>`
-
 // A path as the owner would say it: from the folder the session works in.
 export function near(path: string, page: Pick<OwnPage, 'folder' | 'project'>): string {
   for (const dir of [page.folder, page.project]) if (dir && path.startsWith(dir + '/')) return path.slice(dir.length + 1)
@@ -207,7 +206,8 @@ function drawn(i: OwnTool, inner: string): string {
   if (mine(i)) return i.error ? `<p>${e(i.output ?? '')}</p>` : ''
   return (i.name === 'Read' ? '' : readable(i.input)) + result(i)
 }
-
+// All there is behind one line.
+export const behind = (i: OwnTool, inner: string) => (i.ask?.state === 'hooked' ? '<p>A hook of yours allowed this, and may have changed it.</p>' : i.ask?.said ? `<p>${outcome[i.ask.state]}: ${e(i.ask.said)}</p>` : '') + body(i, inner)
 const outcome: Record<Ask['state'], string> = { waiting: '', allowed: 'You allowed this', always: 'You always allow this', denied: 'You said no', withdrawn: 'No longer needed', hooked: 'A hook allowed it' }
 export const ownQuestions = (i: OwnTool) => (i.name === 'AskUserQuestion' && Array.isArray(i.input.questions) ? i.input.questions : []) as OwnQuestion[]
 // Something between the call and the request rewrote it. What is shown is what the answer is for.
@@ -482,7 +482,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       if (!waiting && mine(i) && !i.error) return li('tool', `<p data-own-line>${summary}</p>`, i.running ? ' data-running' : '')
       return li(waiting ? 'ask' : 'tool', waiting
         ? `<section data-waiting aria-label="${e(page.title)}’s plan"><p data-own-line>${summary}</p>${revealed(body(i, nested))}</section>`
-        : `<details${opened ? ' open' : ''}><summary>${summary}${icon('chev')}</summary><div>${opened ? (i.ask?.state === 'hooked' ? '<p>A hook of yours allowed this, and may have changed it.</p>' : i.ask?.said ? `<p>${outcome[i.ask.state]}: ${e(i.ask.said)}</p>` : '') + body(i, nested) : ''}</div></details>`, i.running ? ' data-running' : '')
+        : `<details${opened ? ' open' : ''}><summary>${summary}${icon('chev')}</summary><div>${opened ? behind(i, nested) : ''}</div></details>`, i.running ? ' data-running' : '')
     }
   }
 }

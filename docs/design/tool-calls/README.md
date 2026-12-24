@@ -1,12 +1,20 @@
 # Tool calls in a conversation
 
-A proposal with a working prototype. Nothing here is built in the app. The owner asked for a better look, feel and animation for tool calls, learning from the [graphs work](../graphs/README.md) on `claude/graphs-diagrams-704982`.
+The design for tool calls, with a working prototype. The ship is built in the app; the log is not. The owner asked for a better look, feel and animation for tool calls, learning from the [graphs work](../graphs/README.md) on `claude/graphs-diagrams-704982`.
 
 Open [index.html](index.html). It uses the app's own theme, lantern, icons and faces, with invented work, and reads nothing from the network. The long turn has 130 actions over nine minutes, and the Engineer and the Lookout do 26 more inside it.
 
 ## Where it stands
 
-The owner approved the ship at `9498fac2` on 24 December 2026: "Looks great!" It is not built in the app.
+The owner approved the ship at `9498fac2` on 24 December 2026: "Looks great!" It is built in the conversation: [turn-work.ts](../../../workspace/components/turn-work.ts) says what goes where, [ship-card.ts](../../../workspace/components/ship-card.ts) draws it, [actions.ts](../../../workspace/components/actions.ts) turns what an agent did into words, and [browser/ship-card.ts](../../../workspace/browser/ship-card.ts) moves it.
+
+The app differs from the prototype in these ways:
+
+- Crew have no faces or names inside a turn yet, as no session reports which crew member a helper is. Each is "Helper" with what it was asked to do.
+- With only helpers at work, the card says "Waiting for 2 helpers".
+- A turn with no words in its middle has one line when it is done, as a line for its one part would say the same.
+- The whole of a shortened command shows when it is pointed at, or when its line is opened. The keyboard opens it.
+- The time beside the message box is left out while the card has it.
 
 There are two looks, under Drawn as: the ship, approved, and the log, the first one, which the owner found too plain. An independent review of the ship (`docs/design/reviews/2026-12-24-working-card-proposal.md` at `d1f82d00`) asked for eight changes. All eight are made here. The same reviewer looked at `3ab6ea96` and asked for four more, 9 to 12 (`3460de5e`): the whole turn's total, failures that stay on the card, failures that settle, and the work named beside each remark. It approved those at `07285550`, with three small ones, 13 to 15 (`edc462d7`), made since. The review further down is of the log. What the owner turned down on the way is in [product decisions](../../DECISIONS.md).
 
@@ -141,7 +149,7 @@ How each is known: **code**, read in `desktop/own-session.cjs`; **record**, coun
 | The card needs | Claude Code | Codex | When it isn't given |
 |---|---|---|---|
 | That an action began | A `tool_use` (code) | `item/started` (schema) | No card |
-| When it began and ended | Not said. Marlotte notes when each arrives (code) | `startedAtMs`, `completedAtMs` (schema) | When it reached Marlotte. After a restart, no time |
+| When it began and ended | Not said. Marlotte notes when each arrives (code) | `startedAtMs`, `completedAtMs` (schema) | When it reached Marlotte. Claude Code’s own record has both, so a turn read again has its times. A reply from before that has none |
 | What a command is for | Often a `description` (record) | Nothing. The command only (schema) | The command, without its setup, shortened in the middle |
 | Reading and searching | Tools of their own (code) | A command, with a best guess in `commandActions` (schema) | A guess that is all reads or all searches is that kind. Anything mixed is a command |
 | Files changed | One file, with the change (code) | Several files in one action, with the changes (schema) | "Changed a file". The total leaves files out when no action named any |

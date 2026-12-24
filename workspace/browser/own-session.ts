@@ -217,8 +217,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     row.tabIndex = -1
     row.focus({ preventScroll: true })
   }
-  const work = foldedWork({ el, scroller, thread, items, rows, opened, page: () => page, watched: () => !!host()?.work?.(), above, edge, move, moved, draw, letGo() { watched = held = undefined; pinned = false; noted() }, follow() { pinned = true },
-    item: (i, inner) => ownItemHTML(i, page!, opened.has(i.id), inner, x => opened.has(x), [], x => pageNamed(x, pages)) })
+  const work = foldedWork({ el, scroller, thread, items, rows, opened, page: () => page, heard: () => known()?.page?.heard ?? page?.heard, watched: () => !!host()?.work?.(), above, edge, move, moved, draw, letGo() { watched = held = undefined; pinned = false; noted() }, follow() { pinned = true },
+    called: i => pageNamed(i, pages) })
   function draw(id: string) {
     if (work.draw(id)) return
     const i = items.get(id)
@@ -238,7 +238,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     cards.drop(id)
     const inner = i.kind === 'tool' ? [...items.values()].filter(x => above(x) === i) : []
     const t = document.createElement('template'), all = i.kind === 'event' || i.kind === 'you' ? page.order.flatMap(id => items.get(id) ?? []) : []
-    t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x), all, x => pageNamed(x, pages), answeredIn(all, parts))
+    t.innerHTML = work.line(id) ?? ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x), all, x => pageNamed(x, pages), answeredIn(all, parts))
     const next = t.content.firstElementChild as HTMLElement | null
     // What it did for itself isn't shown.
     if (!next) { old?.remove(); return void rows.delete(id) }
@@ -308,9 +308,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
         if (open) cards.said(open.id, !!planned!.after)
         const order = planned?.after && next.order.includes(planned.after) ? next.order.filter(id => id !== planned!.id).flatMap(id => id === planned!.after ? [id, planned!.id] : id) : next.order
         let at: Element | null = thread.firstElementChild
-        for (const id of order) {
-          const row = work.row(id), i = items.get(id)
-          if (!row || above(i)) continue
+        for (const row of order.flatMap(id => work.at(id))) {
           if (row === at) at = at.nextElementSibling
           else thread.insertBefore(row, at)
         }

@@ -143,6 +143,27 @@ const SHOWS = {
   'show me a password': 'Run these:\n\n```sh\nfor i in $(seq 1 400); do echo tick $i; sleep .2; done\n```\n\n```sh\nprintf "Password: "; read -s word; echo; sleep 1\n```\n\n```sh\nprintf "Password: "; read -s -t 3 word; printf "\\nName: "; read name\n```\n\n```sh\nprintf "Password: "; read -s -t 2 word; echo; sleep 3; printf "Name: "; read name; echo "got $name"\n```\n\n```sh\nprintf "Password: "; read -s -t 2 word; echo; sleep 3; printf "Name: "; read -s name; echo "got $name"\n```',
   'show me a long command': 'Run this:\n\n```sh\necho first' + '\n'.repeat(41) + Array.from({ length: 30 }, (_, i) => 'echo step ' + i).join('\n') + '\necho last\n```',
 }
+// A turn as long as real ones: words between the work, a command that fails and works later, and helpers. Told to, it
+// holds on where it runs the tests again, until `go-on` is there.
+async function parts(t) {
+  if (t !== 'work in parts') return
+  const file = resolve('kept.txt'), free = () => true, held = join(process.env.HOME, 'go-on')
+  const read = () => tool('Read', { file_path: file }, { free, run: () => [fs.readFileSync(file, 'utf8')] })
+  const change = line => tool('Edit', { file_path: file, old_string: 'three', new_string: 'three\n' + line }, { free, run: () => { fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('three', 'three\n' + line)); return ['Updated', { filePath: file, structuredPatch: [{ oldStart: 3, oldLines: 1, newStart: 3, newLines: 2, lines: [' three', '+' + line] }] }] } })
+  const tests = run => tool('Bash', { command: 'npx vitest run --config packages/notes/vitest.config.ts --reporter dot 2>&1 | tail -40' }, { free, run })
+  fs.writeFileSync(file, 'three\n')
+  await words('I’ll look at how notes are kept.')
+  for (let i = 0; i < 4; i++) await read()
+  await words('A note is only kept when the window closes, so one that stops early loses it. I’m going to keep each one as it is written.')
+  await change('four'); await change('five'); await change('six')
+  await tests(() => { throw Error('1 test failed') })
+  await words('One test fails, so I’m fixing it.')
+  await change('seven')
+  await tool('Agent', { description: 'Look for other lists', prompt: 'Look for other lists', subagent_type: 'general-purpose' }, { free, run: async (_, id) => { helper = id; await read(); await read(); helper = null; return ['None', { agentId: 'h1' }] } })
+  await tests(async () => { while (!fs.existsSync(held) && !stopped) await sleep(50); return ['ok'] })
+  fs.rmSync(file)
+  return 'Each note is kept as it is written now, and every test passes.'
+}
 async function turn(content) {
   const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : content
   let t = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
@@ -401,7 +422,7 @@ async function turn(content) {
   }
   else if (/^crash/.test(t)) { process.stderr.write('Something broke inside.\n'); process.exit(3) }
   else if (/(^|now says:\]\n)what have I said/.test(t)) await words(heard.map(x => '- ' + x).join('\n'))
-  else await words(Object.entries(SHOWS).find(([say]) => t.startsWith(say))?.[1] ?? `You said **${t}**${pictures ? ` with ${pictures} picture` : ''}`)
+  else await words(await parts(t) ?? Object.entries(SHOWS).find(([say]) => t.startsWith(say))?.[1] ?? `You said **${t}**${pictures ? ` with ${pictures} picture` : ''}`)
   keep(stopped ? { type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } } : { type: 'system', subtype: 'turn_duration', durationMs: 1000 })
   say(row(stopped ? { type: 'result', subtype: 'error_during_execution', is_error: true, usage: {} } : { type: 'result', subtype: 'success', is_error: false, result: '', usage: {} }))
 }

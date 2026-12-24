@@ -1,21 +1,130 @@
-/* What a stretch of work did (components/turn-work.ts). While it works it keeps its height, however much it does. */
-.development [data-own-item=work][data-on] { padding: var(--talk-space-12) var(--talk-space-14); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
-.development [data-live-now] { margin: 0 0 var(--talk-space-8); font-weight: 600; }
-.development :is([data-live-now], [data-work-doing], [data-work-did] li) > span:not([data-signal]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.development [data-live-now] > span { display: block; }
-.development [data-own-item=work] [data-work-did], .development :is([data-work-at], [data-own-work]) > [data-work] [data-work-did] { display: grid; grid-auto-rows: 1.5em; gap: var(--talk-space-4); list-style: none; margin: 0 0 var(--talk-space-8); padding: 0; color: var(--ink-2); }
+/* What a turn did (components/turn-work.ts and ship-card.ts, docs/design/tool-calls/README.md). */
+.development [data-work-doing], .development [data-work] [data-work-doing] { display: flex; min-width: 0; }
+.development :is([data-work-doing], [data-work-did] li) > span:not([data-signal]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development :is([data-work-at], [data-own-work]) > [data-work] [data-work-did] { display: grid; grid-auto-rows: 1.5em; gap: var(--talk-space-4); list-style: none; margin: 0 0 var(--talk-space-8); padding: 0; color: var(--ink-2); }
 .development [data-work] [data-work-doing] + [data-work-did] { margin-top: var(--talk-space-6); }
 .development [data-work-did] li { display: flex; align-items: center; gap: var(--talk-space-8); min-width: 0; }
 .development [data-work-did] li :is(svg, small) { flex: none; }
-.development [data-work] [data-work-doing] { display: flex; min-width: 0; }
-.development [data-work-groups], .development [data-work-failed], .development [data-work-list], .development [data-work-list] > :is(ol, p) { list-style: none; margin: 0; padding: 0; }
-.development [data-work-groups] { padding: var(--talk-space-4) 0 0 var(--talk-space-14); }
-.development [data-work-list] { max-height: 22em; overflow-y: auto; overscroll-behavior: contain; padding: var(--talk-space-4) 0 var(--talk-space-8) var(--talk-space-14); }
-.development [data-work-list] > p { color: var(--ink-2); }
-.development [data-work-list] > [data-work-bad] { margin-bottom: var(--talk-space-8); padding-bottom: var(--talk-space-8); border-bottom: var(--talk-rule) solid var(--divider); }
 .development [data-work-count] > [data-work-all-of] { display: inline-flex; align-items: center; gap: var(--talk-space-6); min-height: var(--desk-row); padding: 0; border: 0; background: none; color: inherit; }
 .development [data-work-count] > [data-work-all-of]:hover { color: var(--ink); }
-.development [data-work-more] { min-height: var(--desk-row); padding: 0; border: 0; background: none; color: var(--ink-2); text-decoration: underline; }
 /* Over the message box: how many there are, with all of them, is on the line just above it. */
 .development [data-own-work] [data-work-count] { display: none; }
 .development [data-own-work] [data-work] code { font-family: var(--mono); font-size: .92em; }
+
+/* At work: the ship, what is being done, and the count. It keeps its height however much is done. */
+.development [data-own-item=work] { --line: 1.5em; --pic: 13.75em; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.development [data-own-item=work][data-on] { container: ship / inline-size; border-radius: var(--r-lg); background: color-mix(in srgb, var(--canvas) 93%, var(--ink)); }
+.development [data-own-item=work] :is([data-ship-foot], [data-ship-text], [data-ship-crew]) button { min-height: var(--line); padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: inherit; text-align: start; font-variant-numeric: inherit; }
+.development [data-own-item=work] button:enabled:hover { background: none; }
+.development [data-ship-scene] { position: relative; overflow: clip; border-radius: var(--r-lg); min-height: calc(4.5em + var(--talk-space-24)); }
+.development [data-ship-picture] { position: absolute; inset: 0 auto 0 0; width: calc(var(--pic) + var(--talk-space-14)); overflow: hidden; -webkit-mask-image: linear-gradient(to right, black 62%, transparent); mask-image: linear-gradient(to right, black 62%, transparent); }
+.development [data-ship-picture] svg { position: absolute; left: 0; width: calc(2.53 * (4.5em + var(--talk-space-24))); height: 100%; }
+.development [data-ship] { transform-box: fill-box; transform-origin: 50% 90%; }
+.development [data-ship-lantern] { position: absolute; left: var(--talk-space-10); bottom: var(--talk-space-12); width: var(--talk-glyph); height: var(--talk-glyph); display: grid; place-items: center; }
+.development [data-ship-lantern]::before { content: ''; position: absolute; inset: calc(-1 * var(--talk-space-24)); background: radial-gradient(closest-side, color-mix(in srgb, var(--lamp-warm) 40%, transparent), transparent); }
+.development [data-ship-lantern] > [data-lamp] { transform: scale(1.5); }
+.development [data-ship-text] { padding: var(--talk-space-12) var(--talk-space-14) calc(var(--line) + var(--talk-space-12)) calc(var(--pic) + var(--talk-space-14)); }
+.development [data-ship-head] { display: flex; align-items: baseline; gap: var(--talk-space-12); }
+.development [data-ship-text] strong { flex: 1; min-width: 0; font-weight: 600; }
+.development [data-ship-text] :is(time, small), .development [data-own-item=work] summary small { white-space: nowrap; }
+.development [data-own-item=work] time { flex: none; color: var(--ink-2); font-size: max(.86em, var(--desk-min-type)); }
+.development [data-ship-text] button { display: flex; align-items: baseline; gap: var(--talk-space-8); width: 100%; color: var(--ink); }
+.development [data-ship-text] button:disabled { color: var(--ink); }
+.development [data-ship-text] button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development :is([data-ship-text] button:enabled:hover > span, [data-ship-foot] [data-work-bad]:hover, [data-ship-hand]:hover b, [data-ship-told]:hover) { text-decoration: underline; text-underline-offset: .2em; }
+.development [data-ship-text] button > small { flex: none; }
+.development [data-own-item=work] [data-past] { color: var(--ink-2); }
+.development [data-own-item] [data-say=fail] { color: var(--failure); }
+.development [data-own-item] :is([data-say=wait], [data-say=unknown], [data-late]) { color: var(--attention); }
+.development [data-ship-text] [data-late] { font-weight: 600; }
+.development [data-own-item=work][data-on] > [data-ship-foot] { position: relative; width: fit-content; margin: calc(-1 * (var(--line) + var(--talk-space-12))) var(--talk-space-14) var(--talk-space-12) calc(var(--pic) + var(--talk-space-14)); }
+.development [data-own-item=work][data-brief] > [data-ship-foot] { margin: 0; padding: var(--talk-space-8) var(--talk-space-14); }
+.development [data-own-item=work][data-on] > [data-work-all] { padding: 0 var(--talk-space-14) var(--talk-space-8); }
+
+/* The card has the clock, so the line over the box leaves it out. */
+.development [data-own]:has([data-own-item=work][data-on]:not([data-brief])) [data-own-now] [data-work-time] { display: none; }
+
+/* The count, and what failed. */
+.development [data-ship-foot] { display: flex; align-items: center; gap: var(--talk-space-12); }
+.development [data-ship-foot] > [data-work-count] { display: flex; align-items: center; gap: var(--talk-space-6); min-width: 0; color: var(--ink-2); }
+.development [data-ship-foot] > [data-work-count]:enabled:hover { color: var(--ink); }
+.development [data-did-done] > [data-ship-foot] > [data-work-count] { color: var(--ink); min-height: var(--talk-glyph); }
+.development [data-ship-foot] svg { flex: none; }
+.development [data-work-count][aria-expanded=true] > svg { transform: rotate(var(--own-open)); }
+.development [data-own-item=work] [data-ship-foot] > [data-work-bad] { flex: none; color: var(--failure); }
+
+/* A command is shortened in its middle. */
+.development :is([data-did-words], [data-ship-text] button > span):has(> [data-cmd]) { display: flex; }
+.development [data-cmd] { display: flex; min-width: 0; line-height: inherit; }
+.development [data-cmd] i { font-style: normal; white-space: pre; }
+.development [data-cmd] i:first-child { min-width: 3em; overflow: hidden; text-overflow: ellipsis; }
+.development [data-cmd] i:last-child { flex: none; }
+
+/* A part of it that is over is one line, level with the words around it. */
+.development [data-own-item=work] :is(ul, ol) { list-style: none; margin: 0; padding: 0; }
+.development [data-own-thread] > [data-did-part] summary { min-height: var(--talk-glyph); }
+.development [data-own] summary > [data-did-line] { display: flex; align-items: baseline; gap: var(--talk-space-10); min-width: 0; }
+.development [data-did-line] > [data-did-words] { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.development [data-did-rest] { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--talk-space-10); min-width: 0; height: var(--line); overflow: hidden; }
+.development [data-did-rest] > span { display: flex; align-items: baseline; gap: var(--talk-space-10); min-width: 0; max-width: 100%; }
+.development [data-did-does] { overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); font-weight: 400; }
+.development [data-own-thread] > [data-did-part] + [data-did-part] { margin-top: calc(-1 * var(--talk-space-16)); }
+
+/* All of it. */
+.development [data-own-item=work] summary > [data-did-mark] { display: grid; flex: none; place-items: center; width: var(--desk-glyph); height: var(--desk-glyph); }
+.development [data-own-item] summary > time { min-width: 0; }
+.development [data-own-item] summary > time:empty { display: none; }
+.development [data-did-group] > details > summary { width: 100%; }
+.development [data-did-group] > details > summary > [data-did-words] { flex: 1; color: var(--ink); }
+.development [data-did-group] > details[open] > summary > [data-did-words] { font-weight: 600; }
+.development [data-own-item=work] [data-work-list] { padding: var(--talk-space-2) 0 var(--talk-space-8) var(--talk-space-14); }
+.development [data-did-group] [data-work-list] { margin-inline-start: var(--talk-rule); border-inline-start: var(--talk-rule) solid var(--divider); }
+.development [data-own-item][data-is=fail] > details > summary > [data-did-mark] { color: var(--failure); }
+.development [data-found] > :is(details > summary, p) { background: var(--selection); }
+.development [data-found] > details > summary { background: var(--selection); }
+
+/* Its helpers, on one row however many they are. */
+.development [data-ship-crew] { display: flex; gap: var(--talk-space-14); padding: var(--talk-space-8) var(--talk-space-14); border-top: var(--talk-rule) solid var(--divider); font-size: max(.86em, var(--desk-min-type)); }
+.development [data-ship-crew] > [data-ship-hand] { flex: 1 1 0; display: flex; align-items: center; gap: var(--talk-space-8); min-width: 0; max-width: 22em; line-height: 1.35; }
+.development [data-ship-hand] > svg { flex: none; width: var(--talk-glyph); height: var(--talk-glyph); padding: var(--talk-space-6); color: var(--ink-2); }
+.development [data-ship-hand] > span { flex: 1; min-width: 0; }
+.development [data-ship-hand] > span > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development [data-ship-hand] > span > span:first-child { display: flex; align-items: baseline; gap: var(--talk-space-6); }
+.development [data-ship-hand] > span > span:last-child:not([data-say]) { color: var(--ink-2); }
+.development [data-ship-hand] [data-cmd] { display: inline; }
+.development [data-ship-crew] b { font-weight: 600; }
+.development [data-ship-crew] > [data-ship-more] { flex: none; align-self: center; color: var(--ink-2); }
+.development [data-ship-crew] > [data-ship-more][data-trouble] { color: var(--attention); }
+.development [data-ship-crew][data-ship-tight] { align-items: center; gap: var(--talk-space-6); }
+.development [data-ship-tight] > [data-ship-hand] { flex: none; }
+.development [data-ship-tight] > [data-ship-hand] > span { display: none; }
+.development [data-ship-crew] > [data-ship-told] { display: block; flex: 1; min-width: 0; min-height: var(--talk-glyph); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.development [data-ship-told] b { color: var(--ink); }
+
+@container ship (max-width: 44em) {
+  .development [data-ship-text] button:has(> [data-late]) { flex-wrap: wrap; row-gap: 0; }
+  .development [data-ship-text] button > small[data-late] { flex: 0 1 auto; white-space: normal; }
+}
+@container ship (max-width: 32em) {
+  .development [data-ship-scene], .development [data-own-item=work][data-on] > [data-ship-foot] { --pic: 4.8em; }
+  .development [data-ship-picture] { width: calc(var(--pic) + var(--talk-space-6)); -webkit-mask-image: linear-gradient(to right, black 78%, transparent); mask-image: linear-gradient(to right, black 78%, transparent); }
+  .development [data-ship-picture] svg { width: 100%; }
+  .development [data-ship-lantern] { left: var(--talk-space-8); bottom: var(--talk-space-8); width: 1.5em; height: 1.5em; }
+  .development [data-ship-lantern] > [data-lamp] { transform: scale(1.1); }
+  .development [data-ship-head] { align-items: flex-start; }
+  /* How it stands goes beside the count, and has a line of its own where it has more to say or something failed. */
+  .development [data-ship-text] button > [data-ship-state] { position: absolute; right: var(--talk-space-14); bottom: var(--talk-space-12); line-height: var(--line); }
+  .development [data-ship-text] button > [data-late], .development [data-on]:has(> [data-ship-foot] > [data-work-bad]) [data-ship-text] button > [data-ship-state] { position: static; }
+  .development [data-on]:has(> [data-ship-foot] > [data-work-bad]) [data-ship-text] button { flex-wrap: wrap; row-gap: 0; }
+}
+@media (max-width: 47.99em) {
+  .development [data-own] summary > [data-did-line] { flex-wrap: wrap; column-gap: var(--talk-space-8); row-gap: 0; }
+  .development [data-did-group] > details > summary { position: relative; flex-wrap: wrap; align-content: center; column-gap: var(--talk-space-10); row-gap: 0; padding-inline-end: var(--talk-space-24); }
+  .development [data-own] [data-did-group] > details > summary > [data-did-words] { flex: 1 1 100%; white-space: normal; }
+  /* What went wrong goes under what was done, and the time beside it, never on a line alone. */
+  .development [data-did-rest] { flex-wrap: nowrap; align-items: flex-end; height: auto; }
+  .development [data-did-rest] > span { flex-wrap: wrap; row-gap: 0; }
+  .development [data-did-rest] > small { line-height: var(--line); }
+  .development [data-did-group] > details > summary > svg { position: absolute; right: 0; top: calc(50% - var(--desk-glyph) / 2); }
+  .development [data-own-item] summary small[data-delta] { display: none; }
+}

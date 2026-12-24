@@ -3,14 +3,14 @@
 // reported it says only how long that has been.
 import { escape as e, icon, roleFace } from '../design/ui'
 import { crewLamp, toolLamp, type Lamp } from './lamp'
-import { actions, among, counted, didHTML, FEW, nowOf, saidOf, type Said } from './turn-work'
+import { actions, among, counted, didHTML, FEW, nowOf, saidOf, type Told } from './turn-work'
 import { failureWords, refused, type OwnItem, type OwnPage, type OwnTool } from './own-session'
 
 type You = Extract<OwnItem, { kind: 'you' }>
 export type Work =
   // `next` is a message it hasn't begun on, while it is on another or on its way there.
   // `from` is the owner's press, and `answers` that what is on its way is answers of theirs.
-  | { now: 'starting' | 'next' | 'on' | 'asks' | 'stopping'; from: string; answers?: true; again?: true; heard?: string; doing?: string; lamp?: Lamp; did: Said[]; count?: number; steps?: string[]; plan?: true; busy?: true }
+  | { now: 'starting' | 'next' | 'on' | 'asks' | 'stopping'; from: string; answers?: true; again?: true; heard?: string; doing?: string; lamp?: Lamp; did: Told[]; count?: number; steps?: string[]; plan?: true; busy?: true }
   | { now: 'over'; how: 'done' | 'cut' | 'failed' | 'closed' | 'off'; took?: number; said?: string; again?: string }
 
 const PLANS = /^mcp__marlotte__(voyage_plan|page_make|page_save)$/
