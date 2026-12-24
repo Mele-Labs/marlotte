@@ -32,7 +32,7 @@ import { attachBeside } from './beside'
 import { conversation, type Conversation } from '../application/turn'
 import type { Question, Snapshot, ComposerDraft } from '../application/turn'
 import { thread, renderThread, inspect, pendingTurn } from '../components/turn'
-import { beside, rail, scale, notices, preferences, type PreferenceHost } from '../application/preferences'
+import { beside, rail, scale, notices, preferences, sends, type PreferenceHost } from '../application/preferences'
 import { settings } from '../components/settings'
 
 type Place = 'home' | 'conversations'
@@ -232,7 +232,7 @@ function focusEditor() {
   if (collapsed) collapsed.querySelector('summary')?.focus()
   else editor.focus()
 }
-const panel = settings(root, p, 'Marlotte Development', focusEditor)
+const panel = settings(root, p, focusEditor)
 let data: State, incoming: State | undefined, saving: Promise<void> | undefined
 let dirty = false,
   blocked = false,
@@ -730,7 +730,7 @@ async function connect() {
     editor.focus()
   }
   editor.onkeydown = (ev) => {
-    if (!page.hidden && ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing &&
+    if (!page.hidden && sends(ev, p.get('send')) &&
         ev.keyCode !== 229 && !composing) {
       ev.preventDefault()
       if (!ev.repeat && (!(connection || (work && !work.fixture)) || ev.isTrusted)) send()
@@ -1294,6 +1294,8 @@ async function start() {
     incoming = undefined
   }
   panel.attach()
+  const { reports } = window.development
+  panel.keepsNotes(reports && { read: reports.keeping, save: reports.hold })
   p.listen(paint)
   paint()
   show()
@@ -3769,13 +3771,14 @@ function voyageComposer(port: CrewPort) {
           }
           field.onkeydown = ev => {
             if (ev.isComposing) return
-            if (ev.repeat && ev.key === 'Enter') { ev.preventDefault(); return }
+            const sending = sends(ev, p.get('send'))
+            if (ev.repeat && sending) { ev.preventDefault(); return }
             if (ev.key === '@' && !field.value && pick && pick.options.length > 1) {
               ev.preventDefault()
               pick.focus()
               try { pick.showPicker() } catch { /* use the native keyboard selection */ }
             }
-            if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); send() }
+            if (sending) { ev.preventDefault(); send() }
           }
           box.querySelector('form')!.onsubmit = ev => ev.preventDefault()
           box.querySelector<HTMLButtonElement>('[data-crew-action=send]')!.onclick = send
@@ -4127,7 +4130,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // The owner's own sessions draw themselves. Each keeps its place and unsent words while the app is open.
   const talks = new Map<string, ReturnType<typeof ownConversation>>()
   const talk = (name: string) => {
-    if (!talks.has(name)) talks.set(name, ownConversation(port!.own!, name))
+    if (!talks.has(name)) talks.set(name, ownConversation(port!.own!, name, () => p.get('send')))
     return talks.get(name)!
   }
   page.addEventListener('click', ev => {
@@ -4594,7 +4597,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       render()
     }, () => { if (action === 'answer') answered = undefined; said.set(name, "That didn't go through. Try again."); render() })
   })
-  // Return sends; Shift-Return starts a new line.
+  // Return sends and Shift-Return starts a new line, or as he has set it.
   if (mateHost) home.addEventListener('click', ev => {
     const b = (ev.target as Element).closest<HTMLButtonElement>('[data-home-hero] button:enabled, [data-home-ask] button:enabled')
     if (b?.dataset.homeRole) return void visit(b.dataset.homeRole)
@@ -4607,7 +4610,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     // A held Return on Hide would go on to press the Show drawn in its place.
     if (ev.repeat && (ev.target as Element).closest?.('[data-crew-reviews] button')) return ev.preventDefault()
     const field = (ev.target as Element).closest?.('textarea[data-crew-composer]')
-    if (!(field instanceof HTMLTextAreaElement) || field.closest('[data-voyage-contact]') || ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || field.disabled) return
+    if (!(field instanceof HTMLTextAreaElement) || field.closest('[data-voyage-contact]') || !sends(ev, p.get('send')) || field.disabled) return
     ev.preventDefault()
     if (!ev.repeat) send(field)
   }

@@ -185,13 +185,14 @@ export function checkPreferences(src) {
   for (const token of [
     'data-control=',
     'data-alias',
-    'data-layer=',
-    'data-info=',
     'operations.rename',
-    'operations[action]',
-    'found.map(row)',
   ])
     if (!settings.includes(token)) throw Error('Missing editor ' + token)
+  // Every preference has a row, so one can't be added that he can't change.
+  const list = src.get('components/settings-list.ts').toString()
+  const fixed = src.get('model/preferences.ts').toString().split('const fixed = {')[1].split('} satisfies')[0]
+  for (const [, id] of fixed.matchAll(/^  (\w+)(?::|,)/gm))
+    if (id !== 'rail' && !list.includes(`{ id: '${id}'`)) throw Error('Missing setting ' + id)
   if (!css.includes('--talk-column:')) throw Error('Missing conversation tokens')
   const region = css
     .slice(css.indexOf('--talk-column:'))

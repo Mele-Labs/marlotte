@@ -31,10 +31,13 @@ function subscribe(name, fn) {
 // A note or a report goes out on his own press, once, with the words its box held then: Return, a press
 // on something else, or the report's button. A script in the page can still change what a box holds
 // before he presses, as it can on a Page.
-let sending, settling
+let sending, settling, holding
 function sends(event) {
   // Resolve and Reopen name their report, and each goes once for each press of its button.
   if (event.type === 'click') settling = event.isTrusted ? event.target.closest?.('button[data-report-resolve]:enabled')?.dataset.reportResolve : undefined
+  // How long answered ones are kept changes on a choice in its own row of Settings, once for each.
+  if (event.type !== 'keydown') holding = event.isTrusted && event.target.closest?.(event.type === 'change' ? 'select' : 'button[data-cfg]') ? event.target.closest('.prefs [data-row^=notes]')?.dataset.row : undefined
+  if (event.type === 'change') return
   if (!event.isTrusted || event.repeat || event.isComposing || (event.type === 'keydown' && event.key !== 'Enter')) return
   const key = event.type === 'keydown', note = document.querySelector('[data-note-mode] textarea')
   const report = event.target.closest?.('dialog[data-panel]')?.querySelector('textarea[data-report-words]')
@@ -48,7 +51,7 @@ function sent(id, words) {
   sending = undefined
   return !!permit && permit.id === id && permit.words === words && performance.now() <= permit.until
 }
-if (process.argv.includes('--reports')) for (const type of ['keydown', 'click']) window.addEventListener(type, sends, true)
+if (process.argv.includes('--reports')) for (const type of ['keydown', 'click', 'change']) window.addEventListener(type, sends, true)
 contextBridge.exposeInMainWorld('development', {
   read: () => ipc.invoke('preferences'),
   commit: (base, edit) => ipc.invoke('commit', base, edit),
@@ -84,6 +87,13 @@ contextBridge.exposeInMainWorld('development', {
       const ok = settling === number + ':' + resolved
       settling = undefined
       return ok ? ipc.invoke('report-resolve', number, resolved) : Promise.resolve({ state: 'failed' })
+    },
+    keeping: () => ipc.invoke('report-keeping'),
+    hold(what, value) {
+      const row = { age: 'notesAge', room: 'notesRoom' }[what]
+      if (!row || holding !== row) return Promise.resolve({ state: 'failed' })
+      holding = undefined
+      return ipc.invoke('report-hold', what, value)
     },
     list: () => ipc.invoke('report-list'),
     show: number => ipc.invoke('report-show', number),

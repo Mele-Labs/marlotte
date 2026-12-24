@@ -329,7 +329,7 @@ export function mount(root: HTMLElement, app: Session, prefs?: Preferences) {
     lastMarkup = renderThread(root, turn, word, prefs, save, lastMarkup, force)
   }
   turn?.listen(() => refresh())
-  const panel = prefs ? settings(root, prefs, ship.profile, focusDraft) : undefined
+  const panel = prefs ? settings(root, prefs, focusDraft) : undefined
   function apply() {
     if (!prefs) return
     s.theme = String(prefs.get('theme'))

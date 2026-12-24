@@ -483,7 +483,7 @@ test('⌘↵ in an answer is one press of its own Record answer, and only a real
 })
 
 test('a note or a report is sent only by his own press, once, with the words its box held then', async () => {
-  const heard = { click: [], keydown: [] }, sent = [], exposed = {}
+  const heard = { click: [], keydown: [], change: [] }, sent = [], exposed = {}
   let now = 0, note, report
   const box = { contains: x => x === note || x === box }, away = { closest: () => null }
   vm.runInNewContext(source, {
@@ -537,6 +537,17 @@ test('a note or a report is sent only by his own press, once, with the words its
   fire('click', { target: end })
   assert.deepEqual([await resolve(3, true), await resolve(3, true)], ['saved', 'failed'])
   assert.deepEqual(sent.splice(4), [['report-resolve', 3, true]])
+  // How long answered ones are kept, each from a choice in its own row.
+  const hold = (what, value) => api.hold(what, value).then(said => said.state), inRow = (row, is) => ({ target: { closest: sel => sel.includes(is) ? { dataset: {} } : sel.includes('data-row') ? { dataset: { row } } : null } })
+  assert.equal(await hold('age', 30), 'failed')
+  assert.equal(await hold('else', 30), 'failed')
+  fire('change', inRow('notesAge', 'select'))
+  assert.deepEqual([await hold('room', 30), await hold('age', 30), await hold('age', 30)], ['failed', 'saved', 'failed'])
+  fire('click', inRow('notesRoom', 'button'))
+  assert.equal(await hold('room', 5), 'saved')
+  fire('change', { ...inRow('notesAge', 'select'), isTrusted: false })
+  assert.equal(await hold('age', 30), 'failed')
+  assert.deepEqual(sent.splice(4), [['report-hold', 'age', 30], ['report-hold', 'room', 5]])
   // Unsent words are only kept here, so they need none.
   await api.keep({})
   await api.drafts()

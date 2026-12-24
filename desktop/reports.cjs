@@ -210,7 +210,12 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
     if (!Number.isSafeInteger(n) || n < 1 || typeof resolved !== 'boolean') return { state: 'failed' }
     return store.resolve(n, resolved).catch(() => ({ state: 'failed' }))
   }
-  return { start, save, picture, note, list, show, resolve, drafts, keep }
+  const keeping = () => store.keeping().catch(() => ({ state: 'unavailable' }))
+  async function hold(_sender, what, value) {
+    if (!['age', 'room'].includes(what) || !Number.isSafeInteger(value) || value < 1) return { state: 'failed' }
+    return store.hold(what, value).catch(() => ({ state: 'failed' }))
+  }
+  return { start, save, picture, note, list, show, resolve, drafts, keep, keeping, hold }
 }
 
 // Which lines of source draw each mark, for sourceOf. The packager writes this beside the page.

@@ -143,19 +143,19 @@ const settled = (browser, renamed, scale) => ({ newContext: async options => {
       await s.page.locator('dialog.prefs [data-filter]').fill('retention')
       check('nor does its filter', !/example/i.test(await s.page.locator('dialog.prefs').innerText()))
       const sections = () => s.page.locator('dialog.prefs [data-section]').allInnerTexts().then(a => a.join())
-      check('no crew: Settings has no Conversation defaults', await sections() === 'Appearance,Labels,Motion,Shortcuts', await sections())
-      await s.page.locator('dialog.prefs [data-filter]').fill('activity for new')
+      check('no crew: Settings has no Conversations', await sections() === 'Appearance,Motion,Shortcuts,Names,What I’ve changed', await sections())
+      await s.page.locator('dialog.prefs [data-filter]').fill('send with')
       check('nor does its filter find one', await s.page.locator('dialog.prefs [data-row]').count() === 0)
       await s.page.locator('dialog.prefs [data-filter]').fill('')
       await s.page.evaluate(c => window.__press.setCrew(c), crew)
       check('a crew brings them back', await s.page.locator('dialog.prefs [data-section=behavior]').waitFor().then(() => true, () => false))
       await s.page.locator('dialog.prefs [data-section=behavior]').click()
       await s.page.evaluate(c => window.__press.setCrew(c), none)
-      check('losing the crew on that page returns to Appearance', await s.page.waitForFunction(() => document.querySelector('dialog.prefs [data-section=appearance]')?.getAttribute('aria-current') === 'true' && document.querySelector('dialog.prefs [data-group=appearance]')).then(() => true, () => false))
+      check('losing the crew on that page returns to Appearance', await s.page.waitForFunction(() => document.querySelector('dialog.prefs [data-section=appearance]')?.getAttribute('aria-current') === 'true' && document.querySelector('dialog.prefs [data-title]')?.textContent === 'Appearance').then(() => true, () => false))
       check('and focus stays in Settings', await s.page.evaluate(() => !!document.activeElement?.closest('dialog.prefs')))
       await s.close()
     })
-    // Settings > Labels lists a word only if renaming it changes what this build shows.
+    // Settings > Names lists a word only if renaming it changes what this build shows.
     for (const [name, view] of [['no crew', none], ['crew', crew]]) await part('labels, ' + name, async () => {
       const s = await visit({ crew: view, renamed: true })
       const seen = new Set(), prefs = s.page.locator('dialog.prefs'), look = async () => { for (const id of await s.page.evaluate(() => {
@@ -174,11 +174,10 @@ const settled = (browser, renamed, scale) => ({ newContext: async options => {
       await s.page.locator('header [data-do=settings]').click()
       for (const section of await prefs.locator('[data-section]').evaluateAll(a => a.map(x => x.dataset.section))) {
         await prefs.locator(`[data-section=${section}]`).click()
-        await prefs.locator('details').evaluateAll(a => a.forEach(x => { x.open = true })); await look()
+        await look()
       }
       await prefs.locator('[data-section=motion]').click()
-      await prefs.locator('[data-row=reduce] summary').click(); await prefs.locator('[data-layer=reduce]').selectOption({ index: 0 }); await look()
-      await prefs.locator('[data-control=press]').selectOption({ index: 1 }); await s.page.waitForFunction(() => document.querySelector('dialog.prefs [role=status]')?.textContent); await look()
+      await prefs.locator('[data-control=press]').click(); await s.page.waitForFunction(() => document.querySelector('dialog.prefs [role=status]')?.textContent); await look()
       await prefs.locator('[data-filter]').fill('barnacle'); await look(); await prefs.locator('[data-filter]').fill('')
       await prefs.locator('[data-section=labels]').click()
       const listed = await prefs.locator('[data-row]').evaluateAll(a => a.map(x => x.dataset.row.slice(5)))

@@ -250,8 +250,20 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
     if (said.state !== 'unknown') settling.delete(what)
     return said.state === 'ok' ? { state: 'ok', resolved: said.now.state === 'resolved' } : { state: said.state }
   }
+  // How long the Engine keeps answered ones. An earlier native part can't say, and then nothing is offered.
+  async function keeping() {
+    if (!native.reportKeeping) return { state: 'unsupported' }
+    const said = await native.reportKeeping()
+    return said?.state === 'ok' ? { state: 'ok', room: said.room, ...(said.age !== null && { age: said.age }) } : { state: said?.state === 'unsupported' ? 'unsupported' : 'unavailable' }
+  }
+  // A lost answer is never sent again: the window reads what holds now.
+  async function hold(what, value) {
+    if (!native.keepReports) return { state: 'unsupported' }
+    const said = await submit(() => native.keepReports(what, value, randomUUID())).catch(() => ({ state: 'unknown' }))
+    return { state: said.state }
+  }
   return {
-    ship, create, list, show, resolve,
+    ship, create, list, show, resolve, keeping, hold,
     picture: async n => (await show(n))?.state === 'ok' ? native.reportPicture(n) : null,
     // What he has not finished writing, of what `ok` accepts.
     drafts(ok) {

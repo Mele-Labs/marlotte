@@ -87,6 +87,12 @@ test('notes and reports through trusted main and native to a disposable Engine',
     assert.deepEqual([waiting, reports.map(r => [r.report, r.note])], [[], [[3, 'Away'], [2, 'Lost'], [1, 'Why is this held?']]])
   })
 
+  await t.test('how long answered notes are kept is read and changed, and what the Engine refuses changes nothing', async () => {
+    assert.deepEqual(await notes.keeping(), { state: 'ok', age: 90, room: 2 * 1024 ** 3 })
+    assert.deepEqual([await notes.hold('age', 30), await notes.hold('room', 1024 ** 3), await notes.hold('age', 40000)], [{ state: 'ok' }, { state: 'ok' }, { state: 'refused' }])
+    assert.deepEqual(await notes.keeping(), { state: 'ok', age: 30, room: 1024 ** 3 })
+  })
+
   await t.test('First mate lists and shows a note with its own binding, and its answer appears on the note', async () => {
     const owner = { 'marlotte-owner': fs.readFileSync(at('engine/private/owner.token'), 'utf8').trim() }
     const ok = async (...args) => { const reply = await call(...args); assert.ok(reply.ok, JSON.stringify(reply.error)); return reply.result }
