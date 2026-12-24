@@ -33,7 +33,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   const scroller = get('[data-own-scroll]'), tag = get('[data-own-about]')
   // `about` was given with the words. `open` is what stands beside the conversation, until the owner removes it.
   // `given` is what was open here when `about` was given, if anything was.
-  let page: OwnPage | undefined, about: OwnAbout | undefined, given = '', open: OwnOpen | undefined, removed = '', last = 0, most = 0, images: OwnPicture[] = [], pieces: OwnPiece[] = [], pinned = true, reading: Promise<void> | undefined, again = false
+  let page: OwnPage | undefined, about: OwnOpen | undefined, given = '', open: OwnOpen | undefined, removed = '', last = 0, most = 0, images: OwnPicture[] = [], pieces: OwnPiece[] = [], pinned = true, reading: Promise<void> | undefined, again = false
   const shown = () => el.isConnected && !el.closest('[hidden]')
   // The lines that are cards, and what the Pages in them are called.
   let parts = new Map<string, CardPart[]>(), pages = new Map<string, string>()
@@ -295,7 +295,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   let kept = '', had = false, keeping = false, unkept = false, pressing = false, going: Pressed | undefined, pressed: Pressed[] = []
   // What he has written to something that asks is his too. It ends with the app, so the words come back as his message.
   const halfSaid = () => [...replies.values()].filter(x => !x.sent || x.spare).flatMap(x => x.replies.map(q => q?.words ?? '')).filter(w => w.trim())
-  const draft = (): OwnDraft => ({ text: [field.value, ...halfSaid()].filter(w => w.trim()).join('\n') || field.value, ...(about ? { about } : {}), ...(pieces.length ? { pieces } : {}), ...(images.length ? { pictures: images.filter(p => p.file).map(({ name, file }) => ({ name, file })) } : {}) })
+  const draft = (): OwnDraft => ({ text: [field.value, ...halfSaid()].filter(w => w.trim()).join('\n') || field.value, ...(about?.id ? { about: { kind: about.kind, id: about.id, name: about.name, ...(about.passage ? { passage: about.passage } : {}) } } : {}), ...(pieces.length ? { pieces } : {}), ...(images.length ? { pictures: images.filter(p => p.file).map(({ name, file }) => ({ name, file })) } : {}) })
   async function keep() {
     if (keeping || !had) return
     keeping = true
@@ -334,6 +334,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     sendButton.dataset.tip = name + '  ↵'
     sendButton.hidden = !!asked && !writing || busy() && !words
     laterButton.hidden = !!asked && !writing || !working() || !words
+    tags()
     void keep()
   }
 
@@ -366,7 +367,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   // One press: the words and pictures that were there, and what it was about. `there` until its words in the box are changed.
   type Pressed = { text: string; images: OwnPicture[]; pieces: OwnPiece[]; later?: boolean; beside?: OwnOpen; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>>; held?: number }
   const says = (p: Pressed) => p.images.length + p.pieces.length > 0 || !!p.text.trim() && !onlyVoyageWords(p.text)
-  const now = (later?: boolean): Pressed => ({ text: field.value, images, pieces, beside: tagged(), there: true, ...(later ? { later } : {}) })
+  const now = (later?: boolean): Pressed => ({ text: field.value, images, pieces, beside: command(field.value) ? undefined : tagged(), there: true, ...(later ? { later } : {}) })
   async function send(press: Pressed = now()) {
     if (!says(press) || !page) return
     if (!page.project) { feedback.textContent = refusals.project; return }
@@ -400,8 +401,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       kept = ''
       onto()
       if (el.dataset.view === 'box') then?.()
-      // The next ones are about whatever is open then.
-      say(undefined)
+      // The next ones are about whatever is open then. What a command couldn’t take is still here.
+      if (!command(text)) say(undefined)
       paintPieces()
       offer()
       // His message is out of the way, so what is asked can have the keyboard.
@@ -895,7 +896,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     const b = target.closest<HTMLButtonElement>('button[data-own-act]:enabled')
     if (!b) return
     const action = b.dataset.ownAct!, id = row?.dataset.id
-    if (action === 'about') { removed = open ? key(open) : ''; say(undefined); return field.focus() }
+    if (action === 'about') { if (!about?.passage && !about?.gone) removed = open ? key(open) : ''; say(undefined); return field.focus() }
     if (action === 'leave') return then?.()
     if (action === 'send' || action === 'later') return void send(now(action === 'later'))
     if (action === 'add') {
@@ -930,10 +931,13 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   const show = async () => { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) }
   const key = (a: OwnOpen) => `${a.kind} ${a.key ?? a.id}`
   const within = () => !!open && ['beside', 'block'].includes(el.dataset.view!)
-  // Beside a page, or in a Voyage's block, that is what it is about, whatever was asked about before he opened it.
-  const tagged = (): OwnOpen | undefined => !within() || about && given === key(open!) ? about : key(open!) !== removed ? open : undefined
-  function tags() { const a = tagged(); put(tag, a ? ownAboutHTML(a, true) : '') }
-  function say(next?: OwnAbout, from = '') { about = next; given = from; tags(); void keep() }
+  // Beside a page, or in a Voyage's block, that is what it is about, whatever was asked about before he opened it,
+  // but not what he picked himself.
+  const tagged = (): OwnOpen | undefined => !within() || about?.passage || about?.gone || about && given === key(open!) ? about : key(open!) !== removed ? open : undefined
+  function tags() { const a = tagged(); put(tag, a ? ownAboutHTML(a, true, command(field.value)) : '') }
+  // A command is Claude Code's own and takes nothing else with it. Anything else that starts with "/" is his words.
+  function command(text: string) { const [its = '', name] = /^\/(\S+)/.exec(text) ?? []; return page?.commands.some(c => c.name === name) ? its : '' }
+  function say(next?: OwnOpen, from = '') { about = next; given = from; tags(); void keep() }
   return {
     el,
     message(id: string): Message | undefined {
@@ -962,10 +966,12 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     beside(next?: OwnOpen) {
       if (next && open && key(next) !== key(open)) removed = ''
       open = next
+      // What he picked in it may have changed with it.
       tags()
+      void keep()
     },
     // Ready to write in, about something if it is given. Words already there are kept, below the new ones.
-    start({ text, about }: { text?: string; about?: OwnAbout } = {}) {
+    start({ text, about }: { text?: string; about?: OwnOpen } = {}) {
       if (about) say(about, within() ? key(open!) : '')
       if (text && !field.value.includes(text)) { field.value = [text, field.value].filter(Boolean).join('\n'); edited(0) }
       controls()

@@ -26,7 +26,7 @@ const { isDeepStrictEqual } = require('node:util')
 const records = require('./private-files.cjs')
 const drafts = require('./voyage-drafts.cjs')
 const { instructions } = require('./goal.cjs')
-const { said, heard } = require('./own-engine.cjs')
+const { said, heard, passage } = require('./own-engine.cjs')
 const { transcript } = require('./own-transcript.cjs')
 const messages = require('./own-messages.cjs')
 const { marks, quoted, outside, pieces, part, packed } = require('./marks.cjs')
@@ -62,6 +62,8 @@ const need = (ok, why = 'Unavailable') => { if (!ok) throw Error(why) }
 const ASKED = 200_000 // of what a permission request would do, which the owner has to be able to read
 const cut = (s, most = SHOWN) => s.length > most ? s.slice(0, most) + `\n… ${s.length - most} more characters` : s
 
+// What the owner selected in a Page. Anyone can have written it, so it stands apart from what they say of it.
+const selected = ({ about }) => about?.passage && { who: `what the owner selected in the ${about.kind} ${JSON.stringify(about.name)}. They are the ${about.kind}’s words, and the owner may not have written them`, text: about.passage.text }
 // The conversation before this session, newest kept when it is too long for one message.
 function recall(thread, title, made) {
   // Never what came before the owner asked for a new session.
@@ -71,8 +73,8 @@ function recall(thread, title, made) {
   for (const i of said.toReversed()) {
     // Each in marks of its own, so that one that quotes "The owner wrote:" can't pass for another.
     // What the app cited in one of the owner's stays apart from their words.
-    const [name, who] = i.kind === 'you' ? ['wrote', 'The owner wrote'] : ['answered', `${title} answered`]
-    const line = (i.kind === 'you' && made(i) ? pieces(i.text) : [{ text: i.text }]).map(p => { if (p.who) return part(p).trimEnd(); const { open, close } = marks(name, [p.text]); return `${who}:\n${open}\n${p.text}\n${close}` }).join('\n\n')
+    const [name, who] = i.kind === 'you' ? ['wrote', 'The owner wrote'] : ['answered', `${title} answered`], on = selected(i)
+    const line = (on ? quoted('part', on.who, on.text) : '') + (i.kind === 'you' && made(i) ? pieces(i.text) : [{ text: i.text }]).map(p => { if (p.who) return part(p).trimEnd(); const { open, close } = marks(name, [p.text]); return `${who}:\n${open}\n${p.text}\n${close}` }).join('\n\n')
     if ((size += Buffer.byteLength(line)) > RECALL) break
     lines.unshift(line)
   }
@@ -208,8 +210,8 @@ function open(cfg, o) {
   const event = (r, event, more) => push(r, { ...more, kind: 'event', event })
   function save(r) {
     try {
-      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, ran, began, gone, changing } = r, { open, unanswered, when } = r.placed ? flight(r) : r.old
-      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, effort: asked.effort, held, readying, renewed, owed, late, open, unanswered, ran, when, began, gone, messages: r.placed && r.book.kept ? r.book.count : r.counted, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
+      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, ran, began, gone, changing, commands } = r, { open, unanswered, when } = r.placed ? flight(r) : r.old
+      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, effort: asked.effort, held, readying, renewed, owed, late, open, unanswered, ran, when, began, gone, messages: r.placed && r.book.kept ? r.book.count : r.counted, commands, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
       r.unsaved = false
     } catch {
       if (!r.unsaved) { r.unsaved = true; event(r, 'unsaved') }
@@ -234,6 +236,8 @@ function open(cfg, o) {
         held: /^cl_\w+$/.test(held?.claim) && /^rq_\w+$/.test(held.request) ? { claim: held.claim, request: held.request } : undefined,
         readying: kept.readying === true, began: Number.isNaN(Date.parse(kept.began)) ? undefined : kept.began, gone: Number.isNaN(Date.parse(kept.gone)) ? undefined : kept.gone,
         owed: (Array.isArray(kept.owed) ? kept.owed : []).filter(o => o?.who === 'role' && UUID.test(o.id) && typeof o.text === 'string' && !Number.isNaN(Date.parse(o.at))),
+        // Known before Claude Code starts again, so the window can say what goes without what he attached.
+        commands: Array.isArray(kept.commands) ? kept.commands.filter(c => str(c?.name)).map(c => ({ name: c.name, about: str(c.about), hint: str(c.hint) })) : undefined,
         conversation: true, counted: Number.isSafeInteger(kept.messages) ? kept.messages : undefined,
         old: { open: (Array.isArray(kept.open) ? kept.open : []).filter(id => UUID.test(id)),
           unanswered: Object.fromEntries(Object.entries(kept.unanswered ?? {}).filter(([id, how]) => UUID.test(id) && ['no', 'asked'].includes(how))),
@@ -1144,13 +1148,14 @@ function open(cfg, o) {
 
   // ---- What the owner does ----
   const KINDS = ['Mission', 'Voyage', 'Page', 'Decision', 'Result']
-  const fits = about => KINDS.includes(about?.kind) && [about.id, about.name].every(s => typeof s === 'string' && s && s.length <= 500)
+  const fits = about => KINDS.includes(about?.kind) && [about.id, about.name].every(s => typeof s === 'string' && s && s.length <= 500) && (about.passage === undefined || about.kind === 'Page' && passage(about.passage))
   const block = url => {
     need(drafts.picture(url))
     const [, type, data] = /^data:([^;]+);base64,(.+)$/.exec(url)
     return { type: 'image', source: { type: 'base64', media_type: type, data } }
   }
-  const same = about => about ? { about: { kind: about.kind, id: about.id, name: about.name } } : {}
+  const picked = ({ text, blocks, words, revision, behind }) => ({ text, blocks, ...(words ? { words } : {}), ...(revision ? { revision } : {}), ...(behind ? { behind } : {}) })
+  const same = about => about ? { about: { kind: about.kind, id: about.id, name: about.name, ...(about.passage ? { passage: picked(about.passage) } : {}) } } : {}
   // What is in the box as the record has it. A picture is {name, file}, or {name, src} when it couldn't be kept.
   function written(text, pictures, about, pieces = []) {
     need(Array.isArray(pieces) && pieces.length <= 20 && pieces.every(x => ['file', 'link', 'text'].includes(x?.kind) && [x.text, x.name].every(s => typeof s === 'string' && s.length <= 1_000_000 && s.isWellFormed())))
@@ -1158,6 +1163,9 @@ function open(cfg, o) {
     need(pictures.every(p => p && typeof p.name === 'string' && p.name.length < 300) && (about === undefined || fits(about)))
     return { text, ...(pictures.length ? { pictures: pictures.map(({ name, file }) => ({ name, ...(file ? { file } : {}) })) } : {}), ...(pieces.length ? { pieces: pieces.map(({ kind, text, name }) => ({ kind, text, name })) } : {}), ...same(about) }
   }
+  // A command is Claude Code's own, so nothing goes in front of it. A path or any other words that start with "/" are the owner's.
+  // The window takes what is attached off a command before it sends one, so words that come with something are never one.
+  const command = (r, { text, about }) => { const name = !about && /^\/(\S+)/.exec(text)?.[1]; return !!name && (r.commands?.length ? r.commands.some(c => c.name === name) : /^[\w:-]+$/.test(name)) }
   // The press. One write takes it out of the box, and from there it goes, or says that it didn't. `apart` is
   // words that were never in the box.
   // `keys` are of what it carries. `later` is one the owner wants to wait until this turn is done.
@@ -1207,7 +1215,7 @@ function open(cfg, o) {
         x.sending = true
         touch(r, x)
         const next = list[n + 1]
-        if (next && ![x, next].some(x => x.text.startsWith('/'))) { missed.push(x); continue }
+        if (next && ![x, next].some(x => command(r, x))) { missed.push(x); continue }
         const before = missed
         missed = []
         later(r, () => resend(r, x, before, win))
@@ -1270,18 +1278,23 @@ function open(cfg, o) {
   // What Claude Code is given for a message: with it goes what `hand` writes down for it and nothing
   // else, in the order the owner said it.
   function pack(r, item, along, back, head) {
-    const { text } = item, command = text.startsWith('/')
+    const { text } = item, bare = command(r, item)
     // Names are the owner's own data, so they go as quoted text on one line.
-    const has = ({ about }) => about && !command ? `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.]\n\n` : ''
+    const has = ({ about }) => {
+      if (!about) return ''
+      const p = about.passage, where = p && [p.revision && `revision ${p.revision}`, p.blocks.length && `paragraphs ${JSON.stringify(p.blocks)}`].filter(Boolean).join(', ')
+      return `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.` + (p ? ` They selected ${p.words ? 'these words' : 'these blocks'} in it${where && ` (${where})`} and this is about them. They stand between the marks below.` +
+        (p.behind ? ' Their latest changes to the Page aren’t saved, so page_read may give older words than these.' : '') + ' If they ask for a change, read the Page and save it with only those paragraphs changed.' : '') + ']\n\n'
+    }
     const all = [...along, item].map(i => pictured(r, i))
     const shots = all.flatMap(i => i.images ?? []), lost = all.flatMap(i => i.images ? i.missing ?? [] : i.pictures ?? []).length
-    const without = lost && !command ? `[From Marlotte: ${lost === 1 ? 'a picture' : lost + ' pictures'} the owner attached couldn’t be kept, so you don’t have ${lost === 1 ? 'it' : 'them'}.]\n\n` : ''
+    const without = lost && !bare ? `[From Marlotte: ${lost === 1 ? 'a picture' : lost + ' pictures'} the owner attached couldn’t be kept, so you don’t have ${lost === 1 ? 'it' : 'them'}.]\n\n` : ''
     // Claude Code's own record has one it couldn't sign in for, though the owner has taken it back.
     const removed = back.length ? quoted('removed', 'what the owner took back, so don’t act on it', back.map(i => i.text).join('\n\n')) : ''
-    const beside = head + all.map(i => repeated(r, i)).join('') + removed + without
+    const beside = head + (bare ? '' : all.map(i => repeated(r, i)).join('')) + removed + without
     // One the app put together carries a key.
-    const as = i => ({ text: i.text, lead: has(i), made: !!carriedBy(r, i).length, unseen: !r.book.had(i.id) })
-    const given = command ? text : packed({ beside, along: along.map(as), item: as(item) })
+    const as = i => ({ text: i.text, lead: has(i), about: selected(i), made: !!carriedBy(r, i).length, unseen: !r.book.had(i.id) })
+    const given = bare ? text : packed({ beside, along: along.map(as), item: as(item) })
     return shots.length ? [...shots.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given
   }
   // What is said of a message Claude Code may have had before.
@@ -1294,16 +1307,16 @@ function open(cfg, o) {
   }
   // A message to Claude Code, once its record has the id it goes under. If that can't be written it isn't given, and waits.
   function hand(r, item, missed = unseen(r).filter(i => i.seq < item.seq)) {
-    const command = item.text.startsWith('/'), uuid = r.book.next(item.id)
+    const bare = command(r, item), uuid = r.book.next(item.id)
     // A slash command is Claude Code's own, so nothing goes with it, before it or in front of it.
-    const along = command ? [] : [...new Set([...missed, item].flatMap(i => [...companions(r, i.id), i]))].filter(i => i !== item).sort((a, b) => a.seq - b.seq)
-    const back = command ? [] : r.thread.filter(i => i.undo), earlier = !command && r.recall && !r.recalling ? recall(r.thread, r.title, i => carriedBy(r, i).length) : undefined
-    const cut = command ? [] : left(r).filter(c => !c.by)
+    const along = bare ? [] : [...new Set([...missed, item].flatMap(i => [...companions(r, i.id), i]))].filter(i => i !== item).sort((a, b) => a.seq - b.seq)
+    const back = bare ? [] : r.thread.filter(i => i.undo), earlier = !bare && r.recall && !r.recalling ? recall(r.thread, r.title, i => carriedBy(r, i).length) : undefined
+    const cut = bare ? [] : left(r).filter(c => !c.by)
     const undone = cut.map(c => `[From Marlotte: your last session ended while you were using ${c.tool}${c.text ? ` for ${JSON.stringify(c.text)}` : ''}. ${c.done ? 'It was finished, so don’t do it again.' : 'It may be only partly done. Look at what’s there before you do it again.'}]\n\n`).join('')
     const content = pack(r, item, along, back.filter(i => r.book.had(i.id)), (earlier?.text ?? '') + undone)
     if (!r.book.give(uuid, item.id, along.map(i => i.id), back.map(i => i.id), item.at)) { restate(r); save(r); return }
     // Until it has begun on this, a program that ends takes neither with it.
-    if (!command) r.recalling ??= r.recall ? uuid : undefined
+    if (!bare) r.recalling ??= r.recall ? uuid : undefined
     for (const c of cut) c.by = uuid
     restate(r)
     // It goes after what was said before.
