@@ -623,7 +623,9 @@ const only = process.argv[2]
     await part({ visit, check }).catch(e => check('it went to its end', false, String(e).slice(0, 400)))
     console.log(`${name}\n  ${lines.join('\n  ')}`)
   }
-  await Promise.all(Object.entries(parts).filter(([name]) => !only || name.includes(only)).map(run))
+  // Four at a time. All at once, a busy Mac can't open each page in its four seconds.
+  const waiting = Object.entries(parts).filter(([name]) => !only || name.includes(only))
+  await Promise.all([1, 2, 3, 4].map(async () => { while (waiting.length) await run(waiting.shift()) }))
   await browser.close(); for (const d of dirs) fs.rmSync(d, { recursive: true, force: true })
   console.log(failed ? failed + ' failed' : 'all passed'); process.exit(failed ? 1 : 0)
 })().catch(e => { console.error(e); process.exit(1) })

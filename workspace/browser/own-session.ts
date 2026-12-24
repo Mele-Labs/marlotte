@@ -1,5 +1,6 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import { menuUnder } from './page-list'
+import { sends } from '../application/preferences'
 import { onlyVoyageWords } from '../components/crew-conversation'
 import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, ownFolderHTML, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
 
@@ -8,7 +9,7 @@ import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTM
 // and the message box stays at the foot. In the `box` view only the message box shows, until something
 // is sent; then what was said takes the space above it and `then` tells the host. In the `beside` view it
 // stands next to what the owner has open, and `then` closes it. In the `block` view it is part of a Voyage's page.
-export function ownConversation(port: OwnPort, name: string) {
+export function ownConversation(port: OwnPort, name: string, how: () => Parameters<typeof sends>[1]) {
   const el = document.createElement('article')
   el.dataset.own = name
   el.innerHTML = ownBoxHTML(name)
@@ -377,7 +378,7 @@ export function ownConversation(port: OwnPort, name: string) {
       if (ev.key === 'Escape') { ev.preventDefault(); found = []; return paintOffers() }
     }
     if (ev.key === 'Escape' && busy()) { ev.preventDefault(); return void act({ action: 'stop' }) }
-    if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return
+    if (!sends(ev, how())) return
     ev.preventDefault()
     if (!ev.repeat) void send()
   })

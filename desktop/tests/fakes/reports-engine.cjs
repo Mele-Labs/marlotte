@@ -6,7 +6,7 @@ function reportsEngine() {
   const reports = [], keys = new Map(), answers = []
   // `ship` is the one the bridge is for: it refuses a report that names only others.
   // `lose` drops the next save's 'request' or its 'reply'. `off` answers for no Engine, `refuse` refuses.
-  const engine = { reports, resolves: true, states: new Map(), ship: 'demo', lose: undefined, off: false, refuse: false, asked: 0,
+  const engine = { reports, keeps: { age: 90, room: 2 * 1024 ** 3 }, resolves: true, states: new Map(), ship: 'demo', lose: undefined, off: false, refuse: false, asked: 0,
     answer(report, text) { answers.push({ report, text, at: '2026-12-23T10:00:00Z', from: 'First mate' }) },
     resolve(n, resolved, by) { engine.states.set(n, { state: resolved ? 'resolved' : 'open', state_by: by, state_at: '2026-12-23T10:30:00Z' }) } }
   const away = { state: 'unavailable' }
@@ -52,6 +52,15 @@ function reportsEngine() {
       engine.keys = [...engine.keys ?? [], key]
       if ((engine.states.get(n)?.state === 'resolved') !== resolved) engine.resolve(n, resolved, 'person:owner')
       return lost ? { state: 'unknown' } : { state: 'ok', now: { report: n, ...engine.states.get(n) } }
+    },
+    async reportKeeping() { return engine.off ? away : { state: 'ok', ...engine.keeps, ...(!engine.resolves && { age: null }) } },
+    async keepReports(what, value, key) {
+      if (engine.off) return away
+      if (engine.refuse) return { state: 'refused', code: 'invalid' }
+      const lost = engine.lose
+      engine.lose = undefined
+      if (lost !== 'request') engine.keeps[what] = value
+      return lost ? { state: 'unknown' } : { state: 'ok' }
     },
     async reportPicture(n) { return reports[n - 1]?.picture ?? null },
     async reportAnswers(cursor) {

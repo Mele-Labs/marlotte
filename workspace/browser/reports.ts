@@ -1,6 +1,7 @@
 import { icon } from '../components/module-menu'
 import { when } from '../components/journal'
 import { called } from '../components/deck'
+import type { NotesPort } from '../components/settings'
 import type { Area, Kind, Place } from './things'
 import type { Drafts, Unfinished } from './unfinished'
 
@@ -19,6 +20,9 @@ export type Report = { type: 'note' | 'issue' | 'report'; id: string; number: nu
 // `moved` names the Page that each draft of one was saved as.
 export type Reports = { state: 'ok' | 'unavailable' | 'unsupported'; resolves?: boolean; unreadable: number; reports: Report[]; moved?: Record<string, string> }
 export type ReportsPort = {
+  // How long the Engine keeps answered ones, as Settings shows it.
+  keeping: NotesPort['read']
+  hold: NotesPort['save']
   start(place: Place, id?: string): Promise<Gathered | { state: 'failed' }>
   save(report: { id: string; words: string; without: Part[] }): Promise<Sent>
   picture(id: string): Promise<boolean>
