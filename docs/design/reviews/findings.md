@@ -658,3 +658,6 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-update-putting-back-5 | Minor | The small window: A screen reader probably hears only the title | open | The self-update build | [Implementation](2026-12-24-update-putting-back-implementation.md) |
 | UXR-20261224-settings-app-5 | Minor | Settings, Notes and reports, with Keep and Delete showing: After a click elsewhere, Escape still closes Settings over the question | open | desktop/settings-land | [Recheck](2026-12-24-settings-app-second-recheck.md) |
 | UXR-20261224-selected-row-1 | Minor | The sidebar, both themes: In Midnight, a selected sidebar row lacks the semibold label it was approved with | open | Below Deck build | [Recheck](2026-12-24-settings-app-second-recheck.md) |
+| UXR-20261224-page-discuss-1 | Major | Page: the handle's menu loses the block | open | `desktop/page-discuss` | [Implementation](2026-12-24-page-discuss-implementation.md) |
+| UXR-20261224-page-discuss-2 | Major | Page: the passage doesn't say how much was given | open | `desktop/page-discuss` | [Implementation](2026-12-24-page-discuss-implementation.md) |
+| UXR-20261224-page-discuss-3 | Minor | Page: discuss from the bar by keyboard loses the way back | open | `desktop/page-discuss` | [Implementation](2026-12-24-page-discuss-implementation.md) |
