@@ -530,3 +530,7 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-settings-11 | Suggestion | Settings: things the owner has asked for that have no place yet | open | design/settings | [Proposal](2026-12-24-settings-proposal.md) |
 | UXR-20261224-result-loop-waiting-1 | Major | Home: a line about Marlotte's own checking changes and moves the page at every start | open | desktop/result-loop-waiting | [Implementation](2026-12-24-result-loop-waiting-implementation.md) |
 | UXR-20261224-result-loop-waiting-2 | Minor | Sidebar: a Voyage with finished work still says only Running | open | desktop/result-loop-waiting | [Implementation](2026-12-24-result-loop-waiting-implementation.md) |
+| UXR-20261224-note-fixes-1 | Major | Org chart: with no reporting lines, it is a list of cards | open | desktop/note-fixes | [Implementation](2026-12-24-note-fixes-implementation.md) |
+| UXR-20261224-note-fixes-2 | Minor | Cut-off names: the full name slices through the line under it | open | desktop/note-fixes | [Implementation](2026-12-24-note-fixes-implementation.md) |
+| UXR-20261224-note-fixes-3 | Suggestion | Cut-off names: a little slow for a list he is scanning | open | desktop/note-fixes | [Implementation](2026-12-24-note-fixes-implementation.md) |
+| UXR-20261224-note-fixes-4 | Suggestion | Org chart: the button and the page have different names | open | desktop/note-fixes | [Implementation](2026-12-24-note-fixes-implementation.md) |
