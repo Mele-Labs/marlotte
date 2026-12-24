@@ -60,7 +60,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       const kind = kindOf(el.dataset.kind!), none = inner.querySelector(':scope > [data-board-empty]')
       none?.remove()
       // One he put there himself says that it is empty.
-      if (kind?.empty && !inner.offsetHeight && !find(usual, id)) inner.append(none ?? make('div', 'boardEmpty', `<h2>${kind.name}</h2><p>${kind.empty}</p>`))
+      if (kind?.empty && !inner.offsetHeight && !inner.hasAttribute('data-away') && !find(usual, id)) inner.append(none ?? make('div', 'boardEmpty', `<h2>${kind.name}</h2><p>${kind.empty}</p>`))
       el.toggleAttribute('data-unseen', !inner.offsetHeight)
       cut(body)
     }

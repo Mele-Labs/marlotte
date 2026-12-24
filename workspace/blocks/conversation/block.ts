@@ -19,7 +19,9 @@ export const conversation: Kind = {
     return {
       draw() {
         const now = host.conversation('first-mate', el)
-        el.toggleAttribute('data-away', now === 'beside')
+        el.toggleAttribute('data-away', now === 'beside' || now === 'apart')
+        // The window has room for one side, and it is the other one.
+        if (now === 'apart') return el.replaceChildren()
         // One already here says for itself that the Engine has gone, and keeps the words in its box.
         if (now === 'here' || now === 'unreachable' && el.querySelector('[data-own]')) return
         // Nobody to talk to is nothing to show: it says so only where he put it himself.

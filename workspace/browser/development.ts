@@ -2555,7 +2555,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       }
       put(rail.querySelector('[data-row]'), here)
       for (const [slug, li] of railItems) put(li.querySelector('button'), slug)
-      for (const card of home.querySelectorAll<HTMLElement>('[data-home-continue], [data-voyage-row]')) put(card, card.dataset.slug ?? here)
+      for (const card of home.querySelectorAll<HTMLElement>(':is([data-home-continue], [data-voyage-row]):has(> [data-voyage-state])')) put(card, card.dataset.slug ?? here)
     }
     const paintRail = (view: JournalView | null, shown: string) => {
       const listed = view?.voyages ?? [], groups = grouped(listed)
@@ -3040,6 +3040,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         if (crew?.own(name)) {
           // Open beside the Voyage, it stays there until it is closed.
           if (root.querySelector('[data-beside]:not([hidden])')) return 'beside'
+          if (root.querySelector('[data-beside-switch]:not([hidden]) [data-side=both][hidden]')) return 'apart'
           if (!pane.hidden) crew.place(name, el, 'block', undefined, open())
           return 'here'
         }
@@ -3453,7 +3454,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       // For the cards in a conversation.
       startVoyage: port.journal && port.followNew ? startVoyage : undefined,
       cards: port.journal ? { quiz: port.quiz, words, ...startingHost, open: slug => void openListed(slug),
-        beside: slug => root.hasAttribute('data-beside-on') && !root.hasAttribute('data-beside-only') && !pane.hidden && place.view === 'overview' && shownSlug() === slug,
+        // Beside the Voyage's own page, or a block of it.
+        beside: slug => !root.hasAttribute('data-beside-only') && (root.hasAttribute('data-beside-on') || !!pane.querySelector('[data-own]')) && !pane.hidden && place.view === 'overview' && shownSlug() === slug,
         voyage: (slug, goal) => {
           const v = lastView?.state === 'ready' ? lastView : null, r = v?.voyages?.find(x => x.slug === slug)
           return r && voyageWide(v!, r, !!v!.sitting && freshRead(v!), goal)

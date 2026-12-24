@@ -139,7 +139,8 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   // Shown again, or made smaller: what came meanwhile is brought up, and what they are asked stays in view.
   new ResizeObserver(() => {
     arrive([])
-    const at = held && cards.waits(held) && asks(held)
+    // What they are writing in stays where it is.
+    const at = held && cards.waits(held) && !thread.contains(document.activeElement) && asks(held)
     if (at) near(at)
     follow()
     paintBelow()

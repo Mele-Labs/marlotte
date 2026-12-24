@@ -3522,7 +3522,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development .pages[data-under] :is([data-back],[data-plan-of]), .development .pages[data-under][data-same-title] [aria-label="Page title"] { display:none; }
 .development .pages[data-under] [data-pages-bar]:not(:has([data-page-state],[data-page-away]:not(:empty))) { display:none; }
 .development .pages[data-under] [data-page-text] { min-height:6em; }
-.development main:has(> .pages[data-under=plan]) [data-plan-page] { display:none; }
+.development main:has(> .pages[data-under=plan]) p[data-plan-page] { display:none; }
 .development main:has(> .pages[data-under]:not([hidden])) [data-journal] [data-place-pages]:not(:has(li))[data-first] { display:none; }
 .development main:has(> .pages[data-under]:not([hidden])) [data-journal] [data-place-pages]:not(:has(li)) h2 { display:none; }
 .development main:has(> .pages[data-under]:not([hidden])) > .journey { flex:none; padding-bottom:0; }
