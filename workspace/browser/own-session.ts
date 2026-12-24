@@ -1,5 +1,6 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import { menuUnder } from './page-list'
+import { byHand, MOMENT, renew, settled } from './settles'
 import { ownCards, type CardHost } from './own-cards'
 import { belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
 import { onlyVoyageWords } from '../components/crew-conversation'
@@ -30,12 +31,12 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   const scroller = get('[data-own-scroll]'), tag = get('[data-own-about]')
   // `about` was given with the words. `open` is what stands beside the conversation, until the owner removes it.
   // `given` is what was open here when `about` was given, if anything was.
-  let page: OwnPage | undefined, about: OwnAbout | undefined, given = '', open: OwnOpen | undefined, removed = '', last = 0, images: OwnPicture[] = [], pieces: OwnPiece[] = [], pinned = true, reading: Promise<void> | undefined, again = false
+  let page: OwnPage | undefined, about: OwnAbout | undefined, given = '', open: OwnOpen | undefined, removed = '', last = 0, drew = 0, images: OwnPicture[] = [], pieces: OwnPiece[] = [], pinned = true, reading: Promise<void> | undefined, again = false
   const shown = () => el.isConnected && !el.closest('[hidden]')
   // The lines that are cards, and what the Pages in them are called.
   let parts = new Map<string, CardPart[]>(), pages = new Map<string, string>()
-  const cards = ownCards(host, { read: () => refresh(), write: () => field.focus(), shown: () => shown() && document.visibilityState === 'visible',
-    steady, near, toPlan })
+  const cards = ownCards(host, { read: () => refresh(), write: () => field.focus(), shown: () => shown() && thread.checkVisibility() && document.visibilityState === 'visible',
+    steady, near, toPlan, onward: () => { held = undefined; pinned = true; last = 0; follow() } })
 
   // The page follows its newest line until the owner scrolls away from it, or First mate asks them something. A new
   // quiz or plan is brought into view, its heading first, and what is said after it doesn't push it away.
@@ -53,13 +54,16 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     below.hidden = !unseen
     if (unseen) put(below, belowHTML(cards.waits(unseen)))
   }
+  // A card that gets shorter as it is drawn moves the page too, and that is no word of theirs. Assistive technology
+  // scrolls with no wheel or key, so a move with nothing drawn just before it is theirs as well.
   scroller.addEventListener('scroll', () => {
     if (!shown()) return
-    // Moved here, and not by them.
     if (Math.abs(scroller.scrollTop - last) > 1) {
       last = scroller.scrollTop
-      held = undefined
-      pinned = last + scroller.clientHeight >= scroller.scrollHeight - 24
+      if (byHand() || performance.now() - drew > 300) {
+        held = undefined
+        pinned = last + scroller.clientHeight >= scroller.scrollHeight - 24
+      }
     }
     paintBelow()
   }, { passive: true })
@@ -93,7 +97,9 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   }
   // Drawn again, what they are looking at stays where it is.
   function steady(draw: () => void) {
-    if (pinned || !shown()) return draw()
+    drew = performance.now()
+    // Where a card that got shorter left the page, read now, as its scroll event can come late.
+    if (pinned || !shown()) { draw(); if (!byHand()) last = scroller.scrollTop; return }
     const { top } = edge(), id = held ?? [...thread.children].find(x => x.getBoundingClientRect().bottom > top)?.getAttribute('data-id')
     const where = () => id ? rows.get(id)?.getBoundingClientRect().top : undefined, was = where()
     draw()
@@ -115,7 +121,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     for (const id of now) seen.add(id)
     if (next && !writing && (pinned || held)) bring(next)
     // At a question, more talk under it can wait. Only another thing that asks is worth a word.
-    else unseen = next ?? unseen ?? (pinned || held ? undefined : fresh.find(id => rows.has(id)))
+    else unseen = next ?? unseen ?? (pinned || held ? undefined : fresh.find(id => rows.has(id) && items.get(id)?.kind !== 'you'))
     paintBelow()
   }
   below.onclick = () => {
@@ -128,11 +134,12 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     if (!pinned || !shown()) return
     held = undefined
     // Nor while they answer a question here, which would move under them.
-    if (thread.contains(document.activeElement) && document.activeElement!.closest('[data-question], [data-approve-form]')) return
+    if (thread.contains(document.activeElement) && document.activeElement!.closest('[data-question], [data-approve-form]')) { if (!byHand()) last = scroller.scrollTop; return }
     // Scrolled up since, though its event hasn't come yet.
-    if (scroller.scrollTop < Math.min(last, scroller.scrollHeight - scroller.clientHeight) - 1) { pinned = false; return }
+    if (scroller.scrollTop < Math.min(last, scroller.scrollHeight - scroller.clientHeight) - 1 && byHand()) { pinned = false; return }
     scroller.scrollTop = scroller.scrollHeight
     last = scroller.scrollTop
+    drew = performance.now()
   }
 
   new ResizeObserver(() => { follow(); paintBelow() }).observe(scroller)
@@ -419,7 +426,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   // `key` is the one request it is for: the same call can be asked about again, with something else in it.
   type Asked = { key: string; id: string; request?: string; n: number; replies: Reply[]; sent?: boolean; spare?: boolean }
   const replies = new Map<string, Asked>()
-  let asked: Asked | undefined, askedAt = 0, stepped = false, writing = false
+  let asked: Asked | undefined, stepped = false, writing = false
   function writes(on: boolean) {
     if (writing === on) return
     writing = on
@@ -429,14 +436,13 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     controls()
   }
   const toEnd = (x: HTMLTextAreaElement) => { x.focus({ preventScroll: true }); x.setSelectionRange(x.value.length, x.value.length) }
-  // A press that was meant for what stood there before must not answer what has only just appeared.
-  const SETTLES = 600
-  const fresh = () => performance.now() - askedAt < SETTLES
-  const looked = () => { askedAt = performance.now(); stepped = false }
+  // A press that was meant for what stood there before must not answer what has only just appeared (settles.ts). Presses on
+  // its buttons are held there, and a Return in the box, which is on none of them, here.
+  const fresh = () => [...askBox.querySelectorAll('button')].some(b => !settled(b, true))
+  const looked = () => { renew(askBox); stepped = false }
   // When what was asked went away under his hands: a Return or an Escape meant for it comes here.
-  let goneAt = -SETTLES
-  const left = () => performance.now() - goneAt < SETTLES
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') looked() })
+  let goneAt = -MOMENT
+  const left = () => performance.now() - goneAt < MOMENT
   const askedItem = () => { const i = asked && items.get(asked.id); return ownAsks(i) ? i : undefined }
   const reply = () => askBox.querySelector<HTMLTextAreaElement>('[data-own-words]')
   const chosen = () => [...askBox.querySelectorAll<HTMLElement>('[data-own-choice][aria-checked=true]')].map(b => b.dataset.ownChoice!)
@@ -853,7 +859,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
       ...(page?.project ? [[`Change this Ship’s folder (${page.name_of_project})`, () => void act({ action: 'project' }), busy()] as [string, () => void, boolean]] : [])])
     if (action === 'read') return then?.()
     // Nor the second press of a double-click, which was for what stood there before.
-    if (action === 'stop' ? ev.detail > 1 : askBox.contains(b) && action !== 'read' && (fresh() || ev.detail > 1)) return
+    if (action === 'stop' ? ev.detail > 1 : askBox.contains(b) && action !== 'read' && ev.detail > 1) return
     if (action === 'whole' && asked) return void act({ action, id: asked.id, request: asked.request })
     if (action === 'back') return step(asked!.n - 1)
     if (action === 'answers' || action === 'instead') return answer()

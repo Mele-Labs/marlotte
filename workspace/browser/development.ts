@@ -22,6 +22,7 @@ import { itemOf, type Talk } from '../components/discussion'
 import { asksIn, freshRead, voyageWide, unsentIn, evidenceView, PLAIN, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, whySentBack, homeHTML, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView, inPlan } from '../components/journal'
 import { keptHTML, quizHTML, quizName, quizOpen, quizWaits, railQuiz } from '../components/quiz'
 import { attachQuiz } from './quiz'
+import { guardAnswers } from './settles'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachCutNames } from './cut-names'
 import { attachRail, expand, railChartHTML, railKey, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
@@ -207,6 +208,7 @@ function sessionActivity(root: HTMLElement, view?: CrewView) {
 declare const art: Record<string, string> | undefined
 const port = window.development
 const root = document.querySelector<HTMLElement>('main-host')!
+guardAnswers()
 life(root)
 // A hidden frame can keep playing. Destroy its browsing context on close
 // or departure without granting the host access to the isolated player.
@@ -1565,8 +1567,8 @@ type Port = {
   // How he arranged a Voyage's overview, kept by the Engine.
   layouts?: LayoutsPort
   // 'too-long' when the owner's words don't fit one record; nothing was sent.
-  answer?(request: Record<string, string | number | null>): Promise<boolean | 'too-long'>
-  quiz?(request: Record<string, unknown>): Promise<boolean | 'too-long' | 'not-saved'>
+  answer?(request: Record<string, string | number | null>): Promise<boolean | 'too-long' | 'not-saved' | 'changed'>
+  quiz?(request: Record<string, unknown>): Promise<boolean | 'too-long' | 'not-saved' | 'changed'>
   // Unsent answers and reasons, kept on this Mac.
   drafts?: { read(): Promise<Unsent>; keep(words: Unsent): Promise<boolean> }
   // Asks the Engine now, rather than waiting for the next look.
@@ -2237,9 +2239,39 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       forget(gone)
       return true
     },
-    said(slug, words) { const key = 'approve-words-' + slug; if (String(drafts.get(key) ?? '').trim() === words.trim()) forget([key]) },
-    kept(slug, unsaid = [], closed) {
+    sending(slug, after) { drafts.set('approve-sent-' + slug, String(after)); void keep() },
+    recorded(slug, said, words) {
+      const sent = 'approve-sent-' + slug, key = 'approve-words-' + slug, after = drafts.get(sent)
+      // Only words sent from here, and only once: the same words again are for another plan.
+      if (after === undefined || said <= Number(after)) return
+      drafts.delete(sent)
+      if (String(drafts.get(key) ?? '').trim() === words.trim()) forget([key])
+      else void keep()
+    },
+    became(quiz) {
+      let moved = false
+      for (const [n, q] of (quiz?.questions ?? []).entries()) {
+        const a = quiz!.answers?.[n]
+        if (!a || !('state' in a) || a.state !== 'recorded' || a.by) continue
+        for (const was of q.was ?? []) {
+          const old = [...drafts].filter(([k]) => k.startsWith(`answer-${was}-`))
+          if (!old.length) continue
+          const text = old.find(([k]) => k === `answer-${was}-text`)?.[1], pick = q.choices.findIndex((_, i) => drafts.get(`answer-${was}-${i}`) === true)
+          for (const [k] of old) drafts.delete(k)
+          // Written on while the answer was being saved, it is a change they haven't sent.
+          if ((typeof text === 'string' && text.trim() !== a.words.trim()) || (pick >= 0 && pick !== a.pick)) {
+            drafts.set(`answer-${q.entry}-text`, text ?? a.words)
+            if (pick >= 0) for (const i of q.choices.keys()) drafts.set(`answer-${q.entry}-${i}`, i === pick)
+          }
+          moved = true
+        }
+      }
+      if (moved) void keep()
+    },
+    kept(slug, unsaid = [], closed, on) {
       const all = unsaid.flatMap(x => x.entries.flatMap(entry => {
+        // In the form on show, it is there already.
+        if (entry === on) return []
         const text = String(drafts.get(`answer-${entry}-text`) ?? '').trim(), pick = x.choices.findIndex((_, i) => drafts.get(`answer-${entry}-${i}`) === true)
         const said = [x.choices[pick], text].filter(Boolean).join('\n')
         // Just what is recorded is nothing they still had to send.
@@ -2248,7 +2280,6 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       })), plan = 'approve-words-' + slug, about = String(drafts.get(plan) ?? '').trim()
       return closed && about ? [...all, { said: about, keys: [plan] }] : all
     },
-    drop(entries) { for (const k of [...drafts.keys()]) if (entries.some(x => k.startsWith(`answer-${x}-`))) drafts.delete(k); void keep() },
   }
   if (port.operator) {
     // An earlier result is in a fold, or in two, which open on it.
@@ -2562,7 +2593,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         sit.setAttribute('aria-disabled', 'true')
         text.readOnly = true
         sit.textContent = { accept: 'Accepting…', return: 'Sending back…', answer: 'Recording…' }[action]
-        const request = { action, target: sit.dataset.sitting!, [{ accept: 'judgment', return: 'reason', answer: 'answer' }[action]]: words, ...(action === 'answer' ? { pick: pick < 0 ? null : pick } : form.dataset.on ? { handback: form.dataset.on } : {}) }
+        const request = { action, target: sit.dataset.sitting!, [{ accept: 'judgment', return: 'reason', answer: 'answer' }[action]]: words, ...(action === 'answer' ? { pick: pick < 0 ? null : pick } : sit.dataset.handback ? { handback: sit.dataset.handback } : {}) }
         if (action === 'answer' && place.view === 'sitting') advancing.add(sit.dataset.sitting!)
         const about = action === 'answer' ? document.getElementById('q-' + sit.dataset.sitting)?.textContent : viewTitle
         // Nothing was recorded or sent: said here, on the same question, and the form given back as it was.
@@ -3059,9 +3090,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // What he wrote is a draft until it is recorded. Then it goes, and what he left on another result stays.
     const settled = new Set<string>()
     const settle = (view: JournalView | null) => {
+      const quiz = view?.state === 'ready' ? view.quiz : undefined
+      words.became(quiz)
       for (const [entry, p] of view?.state === 'ready' ? Object.entries(view.sitting ?? {}) : []) {
         const once = entry + ' ' + (p.handback ?? '')
-        if (p.state !== 'recorded' || settled.has(once)) continue
+        // An answer in the quiz goes on as `became` says, once the journal here has it.
+        if (p.state !== 'recorded' || settled.has(once) || quiz?.questions?.some(q => q.entry === entry)) continue
         settled.add(once)
         for (const k of [...drafts.keys()]) if (k.startsWith(p.kind === 'decision' ? `answer-${entry}-` : `accept-${entry}-${p.handback}-`)) drafts.delete(k)
       }
@@ -3109,7 +3143,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       draw: () => render(lastView), read: () => observe(),
       open: () => go({ view: 'quiz' }), leave: () => void go({ view: 'overview' }),
       converse: () => void crew?.start(),
-      said: words.said,
+      sending: words.sending, recorded: words.recorded,
       openIn: async (slug, there, plan) => {
         if (!(lastView?.state === 'ready' && lastView.voyage.slug === slug)) await choose(slug)
         if (!(lastView?.state === 'ready' && lastView.voyage.slug === slug)) return
@@ -3183,9 +3217,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       placeTabs()
       // Words begun on a question that is gone, on the page that had it.
       if (view?.state === 'ready' && (place.view === 'overview' || place.view === 'quiz')) {
-        const left = keptHTML(words.kept(view.voyage.slug, view.quiz?.unsaid, view.voyage.status !== 'open'))
-        const plan = place.view === 'overview' ? pane.querySelector('[data-plan]') : null
-        if (left) plan ? plan.insertAdjacentHTML('beforebegin', left) : pane.querySelector('[data-journal]')?.insertAdjacentHTML('beforeend', left)
+        const left = keptHTML(words.kept(view.voyage.slug, view.quiz?.unsaid, view.voyage.status !== 'open', place.view === 'quiz' ? view.quiz?.questions?.[quiz.place(view.quiz).at ?? -1]?.entry : undefined))
+        // Above the next question, or the plan.
+        const next = pane.querySelector(place.view === 'quiz' ? '[data-quiz-count], #quiz-title' : '[data-plan]')
+        if (left) next ? next.insertAdjacentHTML('beforebegin', left) : pane.querySelector('[data-journal]')?.insertAdjacentHTML('beforeend', left)
       }
       if (mission && !parentMission && place.view === 'overview') pane.querySelector('[data-journal]')!.insertAdjacentHTML('afterbegin', missionBack(mission, view?.voyages?.find(x => x.slug === (view?.state === 'ready' ? view.voyage.slug : ''))?.missionTitle))
       if (found && place.view === 'overview' && view?.state === 'ready' && view.voyage.slug === found.slug)

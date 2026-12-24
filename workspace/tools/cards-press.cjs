@@ -9,7 +9,7 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
 const home = os.homedir()
 const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
-const { quiz, journal, conversation } = require('../../desktop/tests/fixtures/quiz-journal.cjs')
+const { quiz, journal, conversation, Moved } = require('../../desktop/tests/fixtures/quiz-journal.cjs')
 const ORIGIN = 'https://development.test/', [src, shots] = process.argv.slice(2)
 if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: cards-press.cjs <staged src> [folder]'); process.exit(64) }
 if (shots) fs.mkdirSync(shots, { recursive: true })
@@ -31,6 +31,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
     if (!type) return r.abort()
     r.fulfill({ status: 200, contentType: type + '; charset=utf-8', body: fs.readFileSync(path.join(src, name)) })
   })
+  let slow = 0
   const calls = []
   await context.exposeFunction('__host', async (channel, r) => {
     if (channel !== 'operator-read') calls.push([channel, r])
@@ -44,7 +45,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
     if (r.action === 'tell') return host.send(r.voyage)
     if (r.action === 'ask') return host.startQuiz(r.voyage)
     if (r.action === 'plan') return host.startPlan(r.voyage)
-    try { host.act(r, r.voyage); await app.idle(); rev++; return true } catch { return false }
+    try { host.act(r, r.voyage); await app.idle(); rev++; if (slow) await new Promise(go => setTimeout(go, slow)); return true } catch (error) { return error instanceof Moved ? 'changed' : false }
   })
   await context.exposeFunction('__page', () => (lines.forEach(x => { x.id ??= 'i' + ++n }), { rev, name: 'first-mate', title: 'First mate', state: t.working ? 'working' : 'idle', since: at, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
     copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: lines.map(x => x.id),
@@ -67,13 +68,14 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
     window.__own = () => own?.()
   }, { preload: fs.readFileSync(path.join(src, 'preload.cjs'), 'utf8') })
   page = await context.newPage()
+  require('./patient.cjs')(page)
   page.setDefaultTimeout(5000)
   const errors = []
   page.on('pageerror', e => errors.push(String(e)))
   await page.goto(ORIGIN + 'index.html')
   await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
   const add = x => { const i = { id: 'i' + ++n, at: new Date().toISOString(), ...x }; lines.push(i); rev++; return i }
-  return { kept: () => kept, page, app, j, t, errors, calls, lines, add, here, there,
+  return { kept: () => kept, slow: ms => { slow = ms }, page, app, j, t, errors, calls, lines, add, here, there,
     did: (name, input, output, more) => add({ kind: 'tool', use: 'u' + (n + 1), name: name.startsWith('=') ? name.slice(1) : 'mcp__marlotte__' + name, input, output: typeof output === 'string' ? output : JSON.stringify(output), ...more }),
     show: async () => { await app.idle(); rev++; told(); await page.waitForTimeout(250) },
     away: async on => { lost = on; j.mode(on ? 'down' : ''); rev++; told(); await page.waitForTimeout(250) },
@@ -383,6 +385,132 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       } finally { await s.close() }
     })
 
+    // With no card for the Voyage, as when First mate plans one that is there already, a first plan is new and not changed.
+    for (const n of [0, 1, 3]) await part(`first plan ${n}`, async () => {
+      const s = await start(browser), { page } = s, box = page.locator('[data-own-quiz]'), ask = page.locator('[data-own-plan] [data-approve]')
+      try {
+        await s.talk()
+        if (n) { s.j.ask(NEW, quiz.slice(0, n)); s.did('quiz_ask', { voyage: NEW, questions: quiz.slice(0, n) }, { voyage: NEW, asked: [] }) }
+        else s.add({ kind: 'role', text: 'Here it is.' })
+        await s.show()
+        for (let i = 0; i < n; i++) { await box.locator('[data-quiz-choice]').first().click(); await box.locator('[data-quiz-answer]').click(); await s.show() }
+        s.j.plan(NEW, steps); await s.show()
+        s.did('voyage_plan', { voyage: NEW, steps }, { voyage: NEW, revision: 1 }); await s.show()
+        check(`first plan, ${n} questions and no Voyage card: it asks to approve, and nothing is said to have changed`, /^Approve this plan\?/.test(await text(ask)) && await ask.locator('[data-approve-yes]').count() === 1, await text(ask))
+      } finally { await s.close() }
+    })
+    // Never on show, a plan was never seen.
+    await part('unseen plan', async () => {
+      const s = await start(browser), { page } = s, ask = page.locator('[data-own-plan] [data-approve]')
+      try {
+        s.j.plan(NEW, steps); s.did('voyage_plan', { voyage: NEW, steps }, { voyage: NEW, revision: 1 }); await s.show()
+        const again = [...steps, { title: 'Show it' }]
+        s.j.plan(NEW, again, { over: true }); s.did('voyage_plan', { voyage: NEW, steps: again }, { voyage: NEW, revision: 2 }); await s.show()
+        await s.talk(); await s.show()
+        check('unseen plan: one that changed while another place was open isn’t said to have changed', /^Approve this plan\?/.test(await text(ask.last())), await text(ask.last()))
+      } finally { await s.close() }
+    })
+    // Asked while the Engine is away, and the plan replaced before it was back.
+    for (const how of ['down', 'silent']) await part(`changes unheard ${how}`, async () => {
+      const s = await start(browser), { page } = s, ask = page.locator('[data-own-plan] [data-approve]').last(), WORDS = 'Do the students first', name = `changes unheard, ${how}`
+      try {
+        await s.talk(); s.j.plan(HERE, steps); s.did('voyage_plan', { voyage: HERE, steps }, { voyage: HERE, revision: 1 }); await s.show()
+        await ask.locator('[data-approve-change]').click(); await ask.locator('textarea').fill(WORDS); await page.waitForTimeout(100)
+        s.j.mode(how); await ask.locator('[data-approve-send]').click(); await page.waitForTimeout(300); await s.show()
+        check(`${name}: sent and not recorded, the words are kept`, Object.values(s.kept()).includes(WORDS), s.kept())
+        const again = [...steps, { title: 'Show it' }]
+        s.j.mode(''); s.j.plan(HERE, again, { over: true }); s.did('voyage_plan', { voyage: HERE, steps: again }, { voyage: HERE, revision: 2 }); await s.show(); await s.app.resume(); await s.show()
+        check(`${name}: with the plan replaced, it says their words weren’t recorded, and not that nothing was approved`, /changed before your words were recorded/.test(await text(ask)) && !/nothing was approved/i.test(await text(ask)), await text(ask))
+        await s.shot(`changes-unheard-${how}`)
+        if (await ask.locator('[data-approve-see]').count()) await ask.locator('[data-approve-see]').click()
+        await ask.locator('[data-approve-change]').click()
+        check(`${name}: and they are in the box to send`, await ask.locator('textarea').inputValue() === WORDS, await ask.locator('textarea').inputValue())
+        await ask.locator('[data-approve-send]').click(); await s.show()
+        check(`${name}: sent again, they are recorded once and kept no more`, s.j.entries().filter(x => x.body.resolution?.includes(WORDS)).length === 1 && !Object.values(s.kept()).includes(WORDS), s.kept())
+        check(`${name}: no errors`, !s.errors.length, s.errors)
+      } finally { await s.close() }
+    })
+    // A press that lands on what only just arrived, or moved there, answers nothing.
+    for (const width of [1440, 390]) await part(`too soon ${width}`, async () => {
+      const s = await start(browser, { width }), { page } = s, name = `too soon ${width}`, yes = page.locator('[data-own-plan] [data-approve-yes]'), given = () => s.j.entries().filter(x => x.body.status === 'resolved').length
+      const at = async l => { const b = await l.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2] }
+      const arrives = () => page.waitForFunction(() => { const b = document.querySelector('[data-own-plan] [data-approve-yes]'); return b && b.getBoundingClientRect().bottom < innerHeight })
+      try {
+        await s.talk(); s.did('voyage_create', { title: COOL, brief: 'x' }, { voyage: NEW, title: COOL }); await s.show()
+        s.j.plan(NEW, steps.slice(0, 2)); await s.app.refresh(); s.did('voyage_plan', { voyage: NEW, steps }, { voyage: NEW, revision: 1 })
+        await page.evaluate(() => window.__own()); await arrives()
+        const [x, y] = await at(yes), on = () => page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-approve-yes]'), [x, y]), landed = await on()
+        await page.mouse.click(x, y); await page.waitForTimeout(300)
+        check(`${name}: a press as Approve arrives approves nothing`, landed && given() === 0, [landed, given()])
+        // What is above it grows, so it moves under a pointer that was elsewhere.
+        await yes.evaluate(x => x.scrollIntoView({ block: 'center' })); await page.waitForTimeout(700)
+        await page.evaluate(() => { const x = document.createElement('div'); x.style.height = '60px'; document.querySelector('[data-own-plan]').prepend(x) }); await page.waitForTimeout(60)
+        await page.mouse.click(...await at(yes)); await page.waitForTimeout(300)
+        check(`${name}: nor a press just after it moved`, given() === 0, given())
+        await yes.evaluate(x => x.scrollIntoView({ block: 'center' })); await page.waitForTimeout(700)
+        await page.mouse.click(...await at(yes)); await page.waitForTimeout(400)
+        check(`${name}: once it has stood still, one press approves`, given() === 1, given())
+      } finally { await s.close() }
+    })
+    // Replaced by a newer one while it is on screen, which hasn't heard yet.
+    for (const [what, width] of [['question', 1440], ['plan', 1440], ['question', 390], ['plan', 390]]) await part(`replaced ${what} ${width}`, async () => {
+      const s = await start(browser, { width }), { page } = s, name = `replaced ${what} ${width}`, given = () => s.j.entries().filter(x => x.body.status === 'resolved').length
+      try {
+        await s.talk()
+        if (what === 'plan') { s.j.plan(HERE, steps); s.did('voyage_plan', { voyage: HERE, steps }, { voyage: HERE, revision: 1 }) }
+        else { s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: [] }) }
+        await s.show()
+        await page.evaluate(() => { window.__changed = window.__own = () => {} })
+        if (what === 'plan') { s.j.plan(HERE, [{ title: 'Delete it' }], { over: true }); await s.app.refresh(); await page.locator('[data-own-plan] [data-approve-yes]').click() }
+        else {
+          const x = s.j.entries().find(x => x.voyage === NEW && x.body.question?.startsWith(quiz[0].question))
+          s.j.put([...s.j.entries(), { ...x, id: 've_again', seq: 90, key: 'again', supersedes: x.id }]); await s.app.refresh()
+          await page.locator('[data-own-quiz] input').first().check(); await page.locator('[data-own-quiz] [data-quiz-answer]').click()
+        }
+        await page.waitForTimeout(400)
+        const card = await text(page.locator(what === 'plan' ? '[data-own-plan]' : '[data-own-quiz]').last())
+        check(`${name}: the press records nothing, and says so`, given() === 0 && (what === 'plan' ? card.includes('This changed. Look again.') : card.includes(`First mate took back this question: “${quiz[0].question}”`) && card.includes(quiz[0].choices[0].choice)), [given(), card])
+        await s.shot(`replaced-${what}-${width}`)
+        check(`${name}: no errors`, !s.errors.length, s.errors)
+      } finally { await s.close() }
+    })
+    // The second click of a double-click falls on whatever took the place of the button.
+    for (const gap of [60, 250, 450]) await part(`double skip ${gap}`, async () => {
+      const s = await start(browser), { page } = s, box = page.locator('[data-own-quiz]')
+      try {
+        await s.talk(); s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: [] }); await s.show(); await page.waitForTimeout(700)
+        const b = await box.locator('[data-quiz-skip]').boundingBox(), xy = [b.x + b.width / 2, b.y + b.height / 2]
+        await page.mouse.click(...xy); await page.waitForTimeout(gap); await page.mouse.click(...xy); await page.waitForTimeout(400)
+        check(`double skip, ${gap} ms: one question is skipped, and it stays on the next`, await box.locator('[id$=quiz-title]').textContent() === quiz[1].question && (await text(box)).split('Skipped').length === 2, await text(box))
+      } finally { await s.close() }
+    })
+    // Written on while the answer was being saved.
+    await part('typed while saving', async () => {
+      const s = await start(browser), { page } = s, box = page.locator('[data-own-quiz]')
+      try {
+        await s.talk(); s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: [] }); await s.show()
+        await box.locator('textarea').fill('Students'); s.slow(600); await box.locator('[data-quiz-answer]').click(); await page.waitForTimeout(100)
+        await box.locator('textarea').fill('Students and their parents'); await page.waitForTimeout(900); s.slow(0); await s.show()
+        check('typed while saving: what was sent is recorded', s.j.entries().at(-1).body.resolution.trim() === 'Students', s.j.entries().at(-1).body)
+        check('typed while saving: what was added is kept, and shown', Object.values(s.kept()).includes('Students and their parents') && /Students and their parents/.test(await text(box)), [s.kept(), await text(box)])
+      } finally { await s.close() }
+    })
+    // Taken back and asked again, with an answer half written.
+    for (const later of [false, true]) await part(`asked again ${later}`, async () => {
+      const s = await start(browser), { page } = s, box = page.locator('[data-own-quiz]'), kept = page.locator('[data-own-thread] [data-kept-words]'), HALF = 'Ask the teachers first', name = `asked again${later ? ' later' : ' at once'}`
+      const asks = () => { s.j.ask(NEW, [quiz[0]]); s.did('quiz_ask', { voyage: NEW, questions: [quiz[0]] }, { voyage: NEW, asked: [] }); return s.show() }
+      try {
+        await s.talk(); await asks(); await box.locator('textarea').fill(HALF); await s.show()
+        const [q] = s.j.entries()
+        s.j.put([...s.j.entries(), { ...q, id: 've_back', seq: 2, key: 'back', supersedes: q.id, body: { ...q.body, status: 'withdrawn', waiting_on: undefined } }]); await s.show()
+        if (later) await page.waitForTimeout(1100)
+        await asks()
+        check(`${name}: the words are there once, with why`, await kept.count() === 1 && (await text(kept)).includes(HALF) && /took back/.test(await text(kept)), await kept.allInnerTexts())
+        check(`${name}: above the question that waits, whose answer is empty`, await box.last().locator('textarea').inputValue() === '' && await page.evaluate(() => { const k = document.querySelector('[data-own-thread] [data-kept-words]'), q = [...document.querySelectorAll('[data-own-quiz] [id$=quiz-title]')].at(-1); return !!(k.compareDocumentPosition(q) & 4) }))
+        await s.shot(`asked-again-${later ? 'later' : 'at-once'}`)
+      } finally { await s.close() }
+    })
+
     // A plan that changes under a card says so on whichever card is there now.
     await part('changed plan', async () => {
       const s = await start(browser), { page } = s, plan = page.locator('[data-own-plan]')
@@ -447,6 +575,8 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         s.j.put([...s.j.entries(), { ...one, id: 've_other', seq: 90, key: 'other', caller: 'agent:first-mate@marlotte', supersedes: one.id, body: { ...one.body, status: 'withdrawn', waiting_on: undefined } }])
         await s.show()
         check(`half written, page ${width}: taken back, the words are there with why`, /took back this question[^]*hadn’t sent this:[^]*Only on Mondays/.test(await text(own)) && Object.values(s.kept()).includes('Only on Mondays'), await text(own))
+        const [words, asks] = await Promise.all(['[data-kept-words]', '#quiz-title'].map(x => own.locator(x).boundingBox()))
+        check(`half written, page ${width}: above the next question, and in view with it`, words.y + words.height <= asks.y && asks.y + asks.height <= (width < 500 ? 844 : 900), [words, asks])
         await s.shot(`half-page-${width}`)
         await own.locator('[data-kept-remove]').click()
         check(`half written, page ${width}: Remove takes them away`, !/Only on Mondays/.test(await text(own)) && !Object.values(s.kept()).includes('Only on Mondays'), await text(own))
@@ -491,7 +621,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
     })
     // The app closed after they were recorded and before the box was emptied.
     await part('changes, then closed', async () => {
-      const s = await start(browser, { kept: { ['approve-words-' + HERE]: 'Use both.' } }), { page } = s, card = page.locator('[data-own-plan]')
+      const s = await start(browser, { kept: { ['approve-words-' + HERE]: 'Use both.', ['approve-sent-' + HERE]: '0' } }), { page } = s, card = page.locator('[data-own-plan]')
       try {
         s.j.plan(HERE, steps)
         const ask = s.j.entries().at(-1)

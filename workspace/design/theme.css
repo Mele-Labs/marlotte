@@ -4372,7 +4372,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-menu] i { font-style: normal; font-weight: 400; color: var(--ink-2); }
 .development [data-own] [data-own-menu] button { border-color: transparent; }
 /* What is chosen: a fill, a thin outline and a semibold name. */
-.development [data-own] [data-own-menu] [aria-checked=true] { background: var(--selection); color: var(--ink); outline: var(--talk-rule) solid var(--control-border); outline-offset: calc(-1 * var(--talk-rule)); font-weight: 600; }
+.development [data-own] [data-own-menu] button[aria-checked=true] { background: var(--selection); color: var(--ink); outline: var(--talk-rule) solid var(--control-border); outline-offset: calc(-1 * var(--talk-rule)); font-weight: 600; }
 .development [data-own] [data-own-menu] [aria-checked=true] small { font-weight: 400; }
 .development [data-own] [data-own-levels] { display: flex; flex-wrap: wrap; gap: var(--talk-space-2); padding: 0 var(--talk-space-6) var(--talk-space-6); }
 .development [data-own] [data-own-levels] button { flex: 1 0 auto; width: auto; justify-content: center; padding-inline: var(--talk-space-8); color: var(--ink-2); }

@@ -5,8 +5,9 @@ import { voyageArt } from './life'
 import { planWaits, type Approval } from './plan-approval'
 
 // A question is a decision in the Voyage's journal, named by its entry.
-export type QuizQuestion = { entry: string; question: string; why?: string; reason?: string; choices: { choice: string; about?: string; recommended: boolean }[] }
-export type QuizAnswer = { pick?: number; words: string; state: 'waiting' | 'recorded' | 'refused'; by?: string } | { skipped: true } | null
+// `was` are the entries this one took the place of.
+export type QuizQuestion = { entry: string; was?: string[]; question: string; why?: string; reason?: string; choices: { choice: string; about?: string; recommended: boolean }[] }
+export type QuizAnswer = { pick?: number; words: string; state: 'waiting' | 'recorded' | 'refused'; by?: string } | { skipped: true; passed?: true } | null
 // `covers` names every decision the quiz stands for, so the overview lists none of them twice.
 // `ask` is there only when First mate can be asked for a quiz. `told` is where the finished answers stand with
 // First mate, `unknown` until its conversation has been read. `by` is who gave an answer that isn't the owner's.
@@ -16,7 +17,8 @@ export type QuizAnswer = { pick?: number; words: string; state: 'waiting' | 'rec
 // `working` what First mate is doing for this Voyage now: writing its plan, on these answers, or replying to something else.
 // A question that can't be answered here any more, for the words begun on it (see keptHTML).
 export type Unsaid = { question: string; choices: string[]; entries: string[]; why: 'back' | 'closed' | 'change' | 'by'; by?: string; now?: { pick?: number; words: string } }
-export type Quiz = { unsaid?: Unsaid[]; approval?: Approval; ask?: true; told?: 'unknown' | 'no' | 'sending' | 'waiting' | 'asking' | 'held' | 'sent' | 'changed' | 'late' | 'not-sent' | 'unsure' | 'unproved'; unsent?: true; unrecorded?: number; plans?: ('made' | 'approved' | null)[]; behind?: true; id?: string; questions?: QuizQuestion[]; answers?: QuizAnswer[]; covers?: string[]; planned?: true; held?: string[]; working?: 'plan' | 'answers' | 'replying' }
+// `passed` on a skipped one: they approved a plan made without it, so it waits on them no more. Quiz has their entries.
+export type Quiz = { passed?: string[]; unsaid?: Unsaid[]; approval?: Approval; ask?: true; told?: 'unknown' | 'no' | 'sending' | 'waiting' | 'asking' | 'held' | 'sent' | 'changed' | 'late' | 'not-sent' | 'unsure' | 'unproved'; unsent?: true; unrecorded?: number; plans?: ('made' | 'approved' | null)[]; behind?: true; id?: string; questions?: QuizQuestion[]; answers?: QuizAnswer[]; covers?: string[]; planned?: true; held?: string[]; working?: 'plan' | 'answers' | 'replying' }
 // What the pane adds: the question on show (-1 is the summary), where Change was pressed, what to say above the buttons.
 // `next` is the first question still waiting, once the quiz is there.
 export type QuizPlace = { next?: true; at?: number; from?: number; said?: string; problem?: boolean }
@@ -26,11 +28,12 @@ export const askedQuiz = (q?: Quiz): Asked | undefined => q?.id && q.questions &
 export const firstOpen = (q: Asked) => q.answers.findIndex(a => !a)
 // Whether a question still waits on the owner.
 // A skipped question still does: nothing is recorded for it.
-export const quizOpen = (q?: Quiz) => { const z = askedQuiz(q); return !!z && z.answers.some(a => !answered(a)) }
+export const quizOpen = (q?: Quiz) => { const z = askedQuiz(q); return !!z && z.answers.some(open) }
 // Whether it waits on the owner at all: for an answer, or to reach First mate.
 export const quizWaits = (q?: Quiz) => quizOpen(q) || !!q?.unsent
-export const firstWaiting = (q: Asked) => { const i = firstOpen(q); return i < 0 ? q.answers.findIndex(a => !answered(a)) : i }
+export const firstWaiting = (q: Asked) => { const i = firstOpen(q); return i < 0 ? q.answers.findIndex(open) : i }
 const answered = (a: QuizAnswer): a is Exclude<QuizAnswer, null | { skipped: true }> => !!a && 'state' in a
+const open = (a: QuizAnswer) => !answered(a) && !a?.passed
 const saidOf = (q: QuizQuestion, a: { pick?: number; words: string }) => [a.pick === undefined ? '' : q.choices[a.pick].choice, a.words].filter(Boolean).join('\n')
 type Of = { slug: string; title: string }
 // The same quiz where First mate asked it, in the conversation. `at` starts each of its ids, as the Voyage's own page
@@ -70,9 +73,9 @@ export function quizLine(q: Quiz | undefined, slug: string, asking?: Asking): st
   // While First mate is at a plan, or at something else said of the Voyage, there is nothing to ask for.
   if (!z) return q?.ask && !q.working && asking !== 'planning' ? `<section data-quiz-line><div><p>First mate can ask what it needs to know before it plans.</p>${asking === 'failed' ? '<p class="journey-note" role="status">Not sent. Try again.</p>' : ''}</div>
     <button type="button" data-quiz-press="ask" data-quiz-on="${e(slug)}" data-quiz-ask${asking === 'asking' ? ' aria-disabled="true"' : ''}>${asking === 'asking' ? 'Asking…' : 'Ask for a quiz'}</button></section>` : ''
-  const n = z.questions.length, given = z.answers.filter(answered).length, skipped = z.answers.filter(a => a && !answered(a)).length, open = z.answers.includes(null)
-  const line = (title: string, note: string, button: string) => `<section data-quiz-line${open ? ' data-open' : ''} aria-labelledby="quiz-line"><div><p id="quiz-line">${title}</p><p class="journey-note">${note}</p></div>${button}</section>`
-  if (open) return line(given + skipped ? 'First mate’s quiz' : has(n), given + skipped ? `${given} of ${n} answered${skipped ? ` · ${skipped} skipped` : ''}` : e(z.questions[0].question),
+  const n = z.questions.length, given = z.answers.filter(answered).length, skipped = z.answers.filter(a => a && open(a)).length, unanswered = z.answers.includes(null)
+  const line = (title: string, note: string, button: string) => `<section data-quiz-line${unanswered ? ' data-open' : ''} aria-labelledby="quiz-line"><div><p id="quiz-line">${title}</p><p class="journey-note">${note}</p></div>${button}</section>`
+  if (unanswered) return line(given + skipped ? 'First mate’s quiz' : has(n), given + skipped ? `${given} of ${n} answered${skipped ? ` · ${skipped} skipped` : ''}` : e(z.questions[0].question),
     `<button type="button" id="open-quiz" data-open-quiz class="primary">${given + skipped ? 'Continue' : 'Answer'}</button>`)
   // Kept on this Mac, and never in the journal.
   const lost = z.answers.findIndex(a => answered(a) && a.state === 'refused')
@@ -97,7 +100,7 @@ export type QuizNeed = { left: number; total: number; next?: string; unsent?: tr
 export function quizNeed(q?: Quiz): QuizNeed | undefined {
   const z = askedQuiz(q), plan = planWaits(q?.approval) ? { plan: q!.approval!.open ? 'approve' as const : 'unsent' as const } : {}
   if (!z || !quizWaits(q)) return planWaits(q?.approval) ? { left: 0, total: 0, ...plan } : undefined
-  const left = z.answers.filter(a => !answered(a)).length
+  const left = z.answers.filter(open).length
   return { ...plan, left, total: z.questions.length, ...(left ? { next: z.questions[firstWaiting(z)].question } : {}), ...(q!.unsent ? { unsent: true as const } : {}) }
 }
 export const quizNeedName = (q: QuizNeed) => q.plan ? q.plan === 'approve' ? 'A plan to approve' : 'First mate doesn’t have your answer about the plan'
@@ -149,7 +152,7 @@ function summary(z: Asked, { slug, title }: Of, notice: string, card?: QuizCard)
 }
 
 // The Voyage's view for it, with how many of its questions still wait on the owner.
-const left = (q?: Quiz) => askedQuiz(q)?.answers.filter(a => !answered(a)).length ?? 0
+const left = (q?: Quiz) => askedQuiz(q)?.answers.filter(open).length ?? 0
 export const railQuiz = (q?: Quiz) => icon('sitting') + '<span>Quiz</span>' + (left(q) ? `<span data-count aria-hidden="true">${left(q)}</span>` : '')
 export const quizName = (q?: Quiz) => left(q) ? `Quiz, ${left(q)} open question${left(q) === 1 ? '' : 's'}` : 'Quiz'
 

@@ -276,13 +276,15 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       // Another request in its place, just as he presses.
       s = await start({ width, theme })
       await s.add({ ...permission, ask: { ...permission.ask, request: 'r1' } }); await s.state('waiting'); await s.ripe()
-      const swapped = await s.page.evaluate(async () => {
-        const p = window.__press, i = p.mate.items.at(-1), press = () => document.querySelector('[data-own-ask] [data-own-act=allow]').click()
+      const place = await s.box.locator('[data-own-act=allow]').boundingBox(), count = async () => (await s.own()).length, before = await count()
+      await s.page.evaluate(async () => {
+        const p = window.__press, i = p.mate.items.at(-1)
         Object.assign(i, { input: { command: 'rm -rf everything' }, ask: { ...i.ask, request: 'r2' }, rev: ++p.mate.rev }); p.tell('own')
         while (!document.querySelector('[data-own-ask] pre').textContent.startsWith('rm -rf')) await new Promise(go => requestAnimationFrame(go))
-        const n = p.own.length; press(); await new Promise(go => setTimeout(go, 100)); return p.own.length - n
       })
-      check(`a press that was on its way to the request before it answers nothing, ${s.at}`, swapped === 0, swapped)
+      await s.page.mouse.click(place.x + place.width / 2, place.y + place.height / 2); await s.rest()
+      const swapped = await count() - before, still = await s.box.locator('[data-own-act=allow]').boundingBox()
+      check(`a press that was on its way to the request before it answers nothing, ${s.at}`, swapped === 0 && Math.abs(still.x - place.x) + Math.abs(still.y - place.y) < 8, [swapped, place, still])
       await s.ripe(); await s.box.locator('[data-own-act=allow]').click(); await s.rest(); check(`a moment later it answers the one that is shown, ${s.at}`, (await s.last()).request === 'r2', await s.last())
       await s.close()
 

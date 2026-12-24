@@ -177,6 +177,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'midnight', c
     window.offlineVoyage.crew = permitted(window.offlineVoyage.crew)
   }, { crew, next, reply, delay, chart, preload })
   const page = await context.newPage()
+  require('./patient.cjs')(page)
   page.on('pageerror', e => console.log('page error: ' + e.message))
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')

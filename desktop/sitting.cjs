@@ -156,11 +156,14 @@ const WORD = { answer: 'answer', accept: 'judgment', return: 'reason' }
 function request(r) {
   // An answer from the card says which option is chosen, by number, or null for none. Beside an
   // option, the words may be empty.
+  // Accept and Send back name the handback they were drawn for.
+  const result = ['accept', 'return'].includes(r?.action)
   const picks = r?.action === 'answer' && Object.hasOwn(r, 'pick')
   // An accept or a send-back says which result was on the page, and an answer about a plan which plan.
-  const on = r?.action !== 'answer' && Object.hasOwn(r ?? {}, 'handback'), plan = r?.action === 'answer' && Object.hasOwn(r, 'plan')
-  need(Object.hasOwn(WORD, r?.action) && exactly(r, ['action', 'target', WORD[r.action], ...(picks ? ['pick'] : []), ...(on ? ['handback'] : []), ...(plan ? ['plan'] : [])]))
-  need((!on || id(r.handback)) && (!plan || id(r.plan)))
+  const plan = r?.action === 'answer' && Object.hasOwn(r, 'plan')
+  need(Object.hasOwn(WORD, r?.action) && exactly(r, ['action', 'target', WORD[r.action], ...(picks ? ['pick'] : []), ...(plan ? ['plan'] : []), ...(result ? ['handback'] : [])]))
+  need(!result || id(r.handback))
+  need(!plan || id(r.plan))
   need(!picks || r.pick === null || (Number.isInteger(r.pick) && r.pick >= 0))
   need(id(r.target) && (text(r[WORD[r.action]], WORDS) || (picks && r.pick !== null && r.answer === '')))
   return r
@@ -430,7 +433,7 @@ function open(binding, { read, changed }) {
           body: { question: d.question, status: 'resolved', resolution, source: SOURCE } })
       } else {
         const a = answerable(view, r.target)
-        if (r.handback !== undefined && r.handback !== a?.handback?.entry) throw new Moved()
+        if (a?.handback && r.handback !== a.handback.entry) throw new Moved()
         // Only the owner's own press closes a result to them.
         need(a?.handback && !a.accepted?.own && !a.handback.returned && !(r.action === 'return' && a.final))
         if (r.action === 'accept' && row?.title) step = acceptance.asks(row)

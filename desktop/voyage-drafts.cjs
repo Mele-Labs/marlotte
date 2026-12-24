@@ -80,11 +80,12 @@ function open(parent, { folder: name, none, old, valid: fits } = voyages) {
         throw error
       }
     },
-    // False when they couldn't be kept.
+    // False when they couldn't be kept, as over a file that can't be read.
     keep(kept) {
       if (!valid(kept)) return false
       try {
         if (!ready(parent, folder)) return false
+        try { whole() } catch (error) { if (error.code !== 'ENOENT') return false }
         writeJson(file, { at: Date.now(), ...earlier(), ...kept })
         return true
       } catch { return false }

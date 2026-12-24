@@ -12,6 +12,8 @@ const [electron, fleetd, base, enrollment, shots] = process.argv.slice(2)
 const home = path.join(base, 'fixture')
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
+// What answers for the owner takes no press in the first moment it is there (workspace/browser/settles.ts).
+const ANSWERS = /data-(quiz-(answer|skip)|approve-(yes|send|change)|own-act=(allow|always|answers|deny))/
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 let engine, app
 // Up once it answers, however busy the Mac is.
@@ -63,9 +65,9 @@ async function open(stage) {
   const seen = selector => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.getClientRects().length && !e.disabled)`
   const me = {
     run, evaluate, until,
-    async click(selector) { await until(seen(selector), selector); await run('click', selector) },
+    async click(selector) { await until(seen(selector), selector); if (ANSWERS.test(selector)) await wait(700); await run('click', selector) },
     // A request takes no press until it has been on screen for a moment.
-    async answer(action) { const button = `[data-own-ask] [data-own-act=${action}]`; await until(seen(button), button); await new Promise(go => setTimeout(go, 700)); await run('click', button) },
+    async answer(action) { const button = `[data-own-ask] [data-own-act=${action}]`; await me.click(button) },
     says: words => until(`document.querySelector('main').innerText.includes(${JSON.stringify(words)})`, JSON.stringify(words)),
     async write(selector, words) { await until(seen(selector), selector); await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`); await run('type', words) },
     shot: async name => { if (shots) await run('shot', path.join(shots, name + '.png')) },
@@ -324,7 +326,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await voyage()
   await me.click('[data-quiz-ask]')
   await me.says('Three things would change the plan.')
-  await me.says('3 questions for you')
+  await me.says('1 of 3')
   await me.shot('10-quiz-asked')
   // The same for a Voyage and a decision that waits.
   const [ask] = asked(), linkTo = to => me.click(`[data-own-item=role] [data-in-app="marlotte:${to}"]`), back = async () => {
