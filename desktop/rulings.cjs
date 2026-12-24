@@ -227,7 +227,7 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
       if (round) return
       return round = new Promise(end => {
         const done = new Set()
-        let again = 1, running = 0, got = false, broke = false, wait
+        let again = 1, running = 0, broke = false, wait
         const next = () => {
           const due = elsewhere().filter(v => !done.has(v.slug) && !as(others, v) && !as(fresh, v)).sort((a, b) => (turns.get(a.slug) ?? 0) - (turns.get(b.slug) ?? 0))
           return due.find(v => !as(failed, v)) ?? (again-- > 0 ? due[0] : undefined)
@@ -237,7 +237,6 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
           turns.set(v.slug, ++turn)
           try {
             const all = await read(v.slug)
-            got = true
             if (stopped) { stopped = false; again = Infinity }
             fresh.set(v.slug, { slug: v.slug, title: v.title, through: v.through, all })
           } catch {
@@ -245,16 +244,18 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
             fresh.set(v.slug, { slug: v.slug, through: v.through, broke: true })
           }
         }
+        // A round that didn't end would keep every later one from starting.
+        const tell = () => { try { reveal() } catch (error) { console.error('Voyages not shown:', error.message) } }
         const fill = () => {
           for (let v; running < AT_ONCE && (v = next());) { running++; void one(v).then(() => { running--; fill() }) }
           if (running) return
           clearTimeout(wait)
-          stopped ||= broke || (done.size > 0 && !got)
-          reveal()
+          stopped ||= broke
+          tell()
           end()
         }
         // What is found together is shown together: when the round ends, or sooner when it takes long.
-        const partly = () => { reveal(); wait = setTimeout(partly, LATER); wait.unref() }
+        const partly = () => { tell(); wait = setTimeout(partly, LATER); wait.unref() }
         wait = setTimeout(partly, TOGETHER); wait.unref()
         fill()
       }).then(() => { round = undefined })

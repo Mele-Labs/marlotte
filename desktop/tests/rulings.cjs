@@ -187,7 +187,7 @@ function fleetOf(count, { size = 0, reads = async () => {} } = {}) {
   for (const slug in js) { add(slug, 'plan', { revision: 1, steps: [{ id: 's', title: 'Choose', status: 'running' }] }); add(slug, 'assignment', { step: 's', holder: { role: 'engineer' } }); while (js[slug].length < size) add(slug, 'note', {}) }
   const f = { js, add, read: [], most: 0, asked: 0, status: {}, failing: new Set(), moved: 0 }
   let open = 0
-  f.rulings = require('../rulings.cjs').open({ now: () => ({ slug: 'shown', title: 'Shown', all: [] }), changed: () => { f.moved++ }, pressed: () => { f.asked++; return false }, saw: () => [], told: () => false, blank: false,
+  f.rulings = require('../rulings.cjs').open({ now: () => ({ slug: 'shown', title: 'Shown', all: [] }), changed: () => { f.moved++; f.breaks?.() }, pressed: () => { f.asked++; return false }, saw: () => [], told: () => false, blank: false,
     read: async slug => { f.read.push(slug); f.most = Math.max(f.most, ++open); try { await reads(slug); if (f.failing.has(slug)) throw Error('Unavailable'); return [...js[slug]] } finally { open-- } } })
   f.rows = () => Object.keys(js).map(slug => ({ slug, title: slug, status: f.status[slug] ?? 'open', through: js[slug].length }))
   f.land = (slug, caller) => add(slug, 'handback', { assignment: slug + '_2', outcome: 'Done' }, caller)
@@ -263,6 +263,30 @@ test('once one can be read again after a failure, all that failed are tried in t
   f.failing.add('v0'); f.add('v0', 'note', {})
   await f.sweep(); await f.sweep()
   assert.deepEqual([f.read.length, f.of().unread], [91, 1])
+})
+test('several that stay unreadable aren’t all read again each time another one changes', async () => {
+  const f = fleetOf(41), polls = []
+  for (let i = 0; i < 40; i++) f.failing.add('v' + i)
+  const poll = async () => { const was = f.read.length; await f.sweep(); polls.push(f.read.length - was) }
+  await poll()
+  // The first that works after they failed tries them all, once.
+  f.add('v40', 'note', {}); await poll()
+  for (let i = 0; i < 3; i++) { await poll(); f.add('v40', 'note', {}); await poll() }
+  assert.deepEqual([polls, f.of().unread], [[41, 41, 1, 2, 1, 2, 1, 2], 40])
+})
+test('a round ends though showing what it found fails, partway or at its end, and the next goes on', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+  const said = t.mock.method(console, 'error', () => {}), waits = new Map(), f = fleetOf(2, { reads: slug => new Promise(go => waits.set(slug, go)) })
+  const on = f.sweep()
+  for (const [slug, ms] of [['v0', 1000], ['v1', 0]]) {
+    f.breaks = () => { throw Error('no window') }
+    waits.get(slug)(); await settle(); t.mock.timers.tick(ms)
+  }
+  await on
+  assert.equal(said.mock.callCount(), 2)
+  f.breaks = undefined; f.land('v0')
+  const next = f.sweep(); await settle(); waits.get('v0')(); await next
+  assert.deepEqual([f.read, f.of()], [['v0', 'v1', 'v0'], { finished: 1, unread: 0 }])
 })
 // Lets what is under way get as far as it can.
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
