@@ -19,7 +19,9 @@ async function visit({ theme = 'fieldnotes', width = 1440, reports = [], places 
   const host = pagesHost({ native: engine.native, ship: 'demo', hostDir: root, submit: w => w(), check() {}, stopped: () => false })
   engine.write('What the posters say', 'Large letters, few words.')
   const names = { list: host.list, latest: host.latest, read: host.page, draft: host.draft, keep: host.keep, discard: host.discard, 'use-saved': host.useSaved, save: host.save, arrange: host.arrange, place: host.place }
-  const under = deck({ engine: below.engine, ...below.session(root), log: { read: () => [] }, app: { build: 'abc', profile: 'test', pid: 7, runtime: '45', engineHome: null, folder: '/example' } })
+  // What is recorded of one Voyage there is also what is recorded of the leaflets.
+  const recorded = { ...below.engine, entries: async slug => { const said = await below.engine.entries(slug === 'leaflets' ? 'build' : slug); return { ...said, entries: said.entries.map(x => ({ ...x, voyage: slug })) } } }
+  const under = deck({ engine: recorded, ...below.session(root), log: { read: () => [] }, app: { build: 'abc', profile: 'test', pid: 7, runtime: '45', engineHome: null, folder: '/example' } })
   const said = { list: { state: 'ok', resolves: false, unreadable: 0, moved: {}, reports } }
   // The app asks for the plans a Page explains through its port, which is there before the page is.
   const planned = { newContext: async o => { const c = await browser.newContext(o), add = c.addInitScript.bind(c); c.addInitScript = async (...a) => { await add(...a); await add(() => { window.offlineVoyage.planOf = async () => ['posters'] }) }; return c } }
@@ -52,8 +54,8 @@ const right = (s, selector) => s.page.locator(selector + ' >> visible=true').fir
     for (const theme of ['fieldnotes', 'midnight']) for (const width of [1440, 390]) await part('page', { theme, width }, async s => {
       if (width < 1024) await s.press('[data-rail-toggle]')
       await openPage(s); await s.shoot(`page-${width}-${theme}`)
-      const bar = await s.page.locator('[data-plan-of] button').evaluate(b => ({ wide: b.getBoundingClientRect().width, page: innerWidth, over: document.documentElement.scrollWidth - innerWidth, line: getComputedStyle(b).borderBlockStartWidth }))
-      check(`${width} ${theme}: on a Page, the way to a plan is still a small button`, bar.wide < 330 && bar.over <= 0, bar)
+      const bar = await s.page.locator('[data-plan-of] button').evaluate(b => ({ high: b.getBoundingClientRect().height, page: innerWidth, over: document.documentElement.scrollWidth - innerWidth, line: getComputedStyle(b).borderBlockStartWidth }))
+      check(`${width} ${theme}: on a Page, the way to a plan is still one quiet line`, bar.high <= 44 && bar.line === '0px' && bar.over <= 0, bar)
       const { overlap, cut } = await s.page.evaluate(() => { const b = document.querySelector('[data-plan-of] button'), a = b.getBoundingClientRect(), words = document.createRange(); return { cut: b.scrollWidth - b.clientWidth, overlap: [...document.querySelectorAll('.pages :is([role=status], [data-back], [aria-label="Page title"])')].filter(x => x.checkVisibility() && x.textContent.trim() || x.value).map(x => { words.selectNodeContents(x); const r = x.value ? x.getBoundingClientRect() : words.getBoundingClientRect(); return [x.textContent || x.value, r.left < a.right && a.left < r.right && r.top < a.bottom - 12 && a.top + 12 < r.bottom] }).filter(x => x[1]) } })
       check(`${width} ${theme}: it covers nothing, and is all there`, !overlap.length && cut <= 0, { overlap, cut })
       await s.press('[data-plan-of] button'); await s.opened(`${width} ${theme}: a Page’s way to the plan it explains opens that Voyage`, 'posters')
@@ -79,8 +81,8 @@ const right = (s, selector) => s.page.locator(selector + ' >> visible=true').fir
     })
     for (const way of ['back', 'show']) await part('Below Deck ' + way, {}, async s => {
       await s.press('#rail-mission-studio [data-rail-fold]'); await right(s, '#rail-mission-studio > [data-row]'); await s.item('Below Deck'); await s.press('[data-deck-act=keep]'); await s.press('[data-deck-go="voyage:leaflets"]'); await s.page.waitForTimeout(400)
-      if (way === 'back') await s.press('[data-deck-go^="mission:"]')
-      await s.page.waitForTimeout(400); await s.press('#rail-mission-studio [data-rail-fold]'); await s.press('nav [data-slug=reminders]'); await s.opened(`${way}: he goes to another Voyage`, 'reminders'); await s.press('#rail-mission-studio [data-rail-fold]')
+      if (way === 'back') await s.press('[data-deck-go]:not([data-deck-go^="voyage:"])')
+      await s.page.waitForTimeout(400); await s.press('nav [data-slug=reminders]'); await s.opened(`${way}: he goes to another Voyage`, 'reminders'); await s.press('#rail-mission-studio [data-rail-fold]')
       await s.press(`[data-deck-act=${way}]`); await s.opened(way === 'back' ? 'Back in Below Deck opens the Voyage it goes back to' : 'Show it in Below Deck opens the Voyage it is about', 'leaflets')
     })
   } finally { await browser.close() }
