@@ -1,5 +1,6 @@
 // The commands in one conversation (browser/own-session.ts): which has been played, drawing each in its block, and the
 // presses and keys that play, answer and stop it. command.ts draws one.
+import { released } from './released'
 import { copyText, openRest, paintRun, time, typedKey } from './command'
 import { icon, type OwnRun } from '../components/command'
 import type { OwnItem, OwnPage } from '../components/own-session'
@@ -73,7 +74,7 @@ export function ownPlays({ el, items, rows, opened, shown, watch, act }: PlaysHo
       const ok = copyText(b.dataset.text!)
       b.innerHTML = icon(ok ? 'check' : 'copy')
       feedback.textContent = ok ? 'Copied' : 'It couldn’t be copied. Select it and press ⌘C.'
-      if (ok) setTimeout(() => { b.innerHTML = icon('copy'); if (feedback.textContent === 'Copied') feedback.textContent = '' }, 1500)
+      if (ok) setTimeout(async () => { await released(); b.innerHTML = icon('copy'); if (feedback.textContent === 'Copied') feedback.textContent = '' }, 1500)
       return true
     }
     // The second press of a double click isn't another run.

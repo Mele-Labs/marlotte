@@ -6,11 +6,11 @@ export const MOMENT = 600
 const NEAR = 8
 // Each by its own markup. One that he turned on by choosing or writing is the same one.
 const named = (b: Element) => b.outerHTML.replace(' disabled=""', '').replace(SOON, '')
-// Accept is large and first to hand, so for that moment it looks as unready as it is, from the first time it is drawn.
-const ACCEPT = '[data-sitting-action=accept]'
+// What lets work go on is large and first to hand, so for that moment it looks as unready as it is, from the first time it is drawn.
+const YES = ':is([data-sitting-action=accept], [data-own-act=allow], [data-approve-yes])'
 const SOON = ' aria-disabled="true" data-settling=""'
 function shows(b: Element, soon: boolean) {
-  if (!b.matches(ACCEPT) || soon === b.hasAttribute('data-settling') || (soon && b.ariaDisabled)) return
+  if (!b.matches(YES) || soon === b.hasAttribute('data-settling') || (soon && b.ariaDisabled)) return
   if (soon) { b.setAttribute('aria-disabled', 'true'); b.setAttribute('data-settling', '') }
   else for (const name of ['aria-disabled', 'data-settling']) b.removeAttribute(name)
 }
@@ -65,7 +65,7 @@ export function renew(region: Element) {
 
 export function guardAnswers() {
   // Before it is painted.
-  const drawn = () => { for (const b of document.querySelectorAll(ACCEPT)) if (!spots.has(named(b)) && seen(b)) shows(b, true) }
+  const drawn = () => { for (const b of document.querySelectorAll(YES)) if (!spots.has(named(b)) && seen(b)) shows(b, true) }
   new MutationObserver(() => { drawn(); moved() }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
   for (const type of ['resize', 'load']) window.addEventListener(type, moved, true)
   // On its way up: a listener before the page editor's own would let it see the browser's typing as someone else's edit.

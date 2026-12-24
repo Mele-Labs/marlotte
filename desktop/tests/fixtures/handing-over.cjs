@@ -4,6 +4,7 @@
 const { after } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs'), { tmpdir } = require('node:os'), { join } = require('node:path'), { execFileSync } = require('node:child_process')
+const { today } = require('../../attention.cjs'), { SHUT } = require('../../landing.cjs')
 const { open } = require('../../handover.cjs')
 const { QUESTION } = require('../../plan-approval.cjs')
 const { log } = require('../../merge.cjs')
@@ -78,6 +79,7 @@ function world({ steps = [ONE], project } = {}) {
   w.rest = async (ms = 400) => { const end = Date.now() + ms; while (Date.now() < end) { w.h.look(); await new Promise(go => setTimeout(go, 25)) } w.sound() }
   // Whatever says it waits for an answer of the owner's: what it names is asked of them, at the same moment.
   w.sound = () => {
+    listed(w)
     const asked = w.h.asking().map(a => `“${a.title}”`)
     for (const slug of Object.keys(w.all).filter(s => !w.gone.has(s) && w.planOf(s))) for (const s of w.planOf(slug).body.steps) {
       const h = w.hand(s.id, slug)?.hand
@@ -86,6 +88,24 @@ function world({ steps = [ONE], project } = {}) {
   }
   w.plan(steps); w.start()
   return w
+}
+// Every step that stands still until the owner acts is in the one list of what needs them, with that step's own buttons.
+const STILL = ['ready', 'halted', 'stopped', 'not-sent', 'no-start', 'unsure', 'cannot', 'no-mate', 'nobody', 'unheard', 'still', 'apart', 'clash']
+function listed(w) {
+  const asking = w.h.asking(), row = slug => ({ slug, title: slug, status: 'open' }), rows = Object.keys(w.all).filter(s => w.planOf(s)).map(row)
+  if (!rows.length) return
+  const { needs } = today({ journal: () => ({ state: 'ready', voyage: rows[0], voyages: rows, steps: [], decisions: [], asking }) })(), of = slug => needs.filter(n => n.voyage === slug && n.ask)
+  assert.equal(new Set(needs.map(n => n.id)).size, needs.length, 'one row for each')
+  for (const { slug } of rows.filter(r => !w.gone.has(r.slug))) for (const s of w.planOf(slug).body.steps) {
+    const h = w.hand(s.id, slug)?.hand
+    if (!STILL.includes(h?.state)) continue
+    // Start on one lets those after it start, and one Try again is for all that a shut project keeps out. So one row stands for them.
+    const mine = of(slug).find(n => n.ask.step === s.id) ?? (h.state === 'ready' ? of(slug).find(n => n.ask.kind === 'ready') : SHUT.includes(h.why) ? of(slug).find(n => n.ask.apart?.why === h.why) : undefined)
+    assert.ok(mine, `“${s.title}” waits for the owner (${h.state} ${h.why ?? ''}) and isn’t in the list`)
+    if (mine.ask.step !== s.id) continue
+    assert.deepEqual([mine.count, mine.ask.apart?.leave, mine.ask.apart?.command], [undefined, h.leave, h.command], s.title)
+    if (h.start ?? h.bring) assert.equal(mine.ask.on, h.start ?? h.bring, s.title)
+  }
 }
 const repo = name => {
   const project = join(base, name), copy = join(project, '.claude/worktrees/engineer-1')

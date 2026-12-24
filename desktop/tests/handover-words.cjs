@@ -4,8 +4,12 @@ const { test, after } = require('node:test'), assert = require('node:assert/stri
 const fs = require('node:fs'), { tmpdir } = require('node:os'), { join } = require('node:path'), { execFileSync } = require('node:child_process')
 const out = fs.mkdtempSync(join(tmpdir(), 'handover-words-'))
 after(() => fs.rmSync(out, { recursive: true, force: true }))
-execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/journal.ts', 'workspace/components/own-cards.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-const { journalHTML, homeHTML } = require(join(out, 'components/journal.js')), { ownCardHTML } = require(join(out, 'components/own-cards.js'))
+execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/journal.ts', 'workspace/components/own-cards.ts', 'workspace/application/attention.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
+const { named, KINDS } = require('../step-needs.cjs'), { today } = require('../attention.cjs'), { attention } = require(join(out, 'application/attention.js'))
+const page = require(join(out, 'components/journal.js')), { ownCardHTML } = require(join(out, 'components/own-cards.js'))
+// As the app draws them: what waits is read from the one list, which is made of the same journal.
+const drawn = draw => (v, ...more) => { attention.take({ gone: {}, unchecked: [], settings: {}, ...today({ journal: () => v })() }); try { return draw(v, ...more) } finally { attention.take(undefined) } }
+const journalHTML = drawn(page.journalHTML), homeHTML = drawn(page.homeHTML)
 const plain = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
 const view = (step, asking = []) => ({ state: 'ready', voyage: { slug: 'v', title: 'Tides', status: 'open', through: 3 }, steps: [{ id: 's1', title: 'Send it', outcome: 'It arrives.', role: 'engineer', status: 'waiting', entry: 'p', caller: 'agent:first-mate', ...step }, { id: 's2', title: 'Other', outcome: 'Y', status: 'waiting', entry: 'p', caller: 'agent:first-mate' }],
   revision: 1, earlier: [], decided: [], decisions: [], resolved: [], records: [], conflicts: [], voyages: [{ slug: 'v', title: 'Tides', status: 'open', started: true }], asking })
@@ -61,37 +65,49 @@ test('a step that stands still says why and needs the owner, and one that goes o
   }
 })
 test('Home and the Voyage name the step and open whoever has it, with nothing of theirs drawn as markup', () => {
-  const v = view({ hand: { role: 'engineer', state: 'stopped' } }, [{ role: 'engineer', of: 'engineer', kind: 'stopped', voyage: 'v', step: 's1', title: 'Send <b>it</b>' }])
+  const v = view({ hand: { role: 'engineer', state: 'stopped' } }, [{ role: 'engineer', of: 'engineer', kind: 'stopped', voyage: 'v', step: 's1', title: 'Send <b>it</b>' }].map(named))
   for (const html of [journalHTML(v), homeHTML(v)]) {
     assert.match(html, /Engineer stopped before finishing “Send &lt;b&gt;it&lt;\/b&gt;”/)
-    assert.match(html, /data-open-asker="engineer"/)
+    assert.match(html, /data-open-asker="engineer"|data-notice="still:v:s1-stopped"/)
   }
   // One button in the plan and one under Now, which are never on screen together, bound to the approval it is of.
   const ready = journalHTML(view({ hand: { role: 'engineer', state: 'ready', start: 've_1 s1' } })), now = NOW.exec(ready)[0]
   for (const part of [now, ready.replace(now, '')]) assert.equal(part.match(/data-quiz-press="start" data-quiz-on="ve_1 s1"/g).length, 1)
   // First mate is who the owner asks when a role can't be started.
-  assert.match(journalHTML(view({ hand: { role: 'reviewer', state: 'cannot' } }, [{ role: 'first-mate', of: 'reviewer', kind: 'cannot', voyage: 'v', step: 's1', title: 'Send it' }])), /data-open-asker="first-mate"/)
+  assert.match(journalHTML(view({ hand: { role: 'reviewer', state: 'cannot' } }, [{ role: 'first-mate', of: 'reviewer', kind: 'cannot', voyage: 'v', step: 's1', title: 'Send it' }].map(named))), /data-open-asker="first-mate"/)
 })
 test('each thing that stands still is named under Needs you with the one press that moves it', () => {
-  const ask = (kind, more) => ({ role: 'first-mate', of: 'engineer', kind, voyage: 'v', step: 's1', title: 'Send it', ...more })
+  const ask = (kind, more) => ({ role: 'first-mate', of: 'engineer', kind, voyage: 'v', step: 's1', title: 'Send it', ...more }), seen = new Set()
   for (const [a, words, button] of [
     [ask('no-start', { role: 'engineer', press: 'retry', on: 'k' }), /Engineer couldn’t be started on “Send it”/, /data-quiz-press="retry" data-quiz-on="k"[^>]*>Try again</],
     [ask('ready', { role: 'engineer', press: 'start', on: 'v e s1' }), /Start “Send it”/, /data-quiz-press="start" data-quiz-on="v e s1"[^>]*>Start</],
     [ask('halted', { role: 'engineer', press: 'start', on: 'v e s1' }), /You stopped Engineer before “Send it”/, /data-quiz-press="start"[^>]*>Carry on</],
+    [ask('stopped', { role: 'engineer' }), /Engineer stopped before finishing “Send it”/, /data-open-asker="engineer"[^>]*>Open</],
+    [ask('not-sent', { role: 'engineer' }), /Engineer hasn’t started “Send it”/, /data-open-asker="engineer"/],
+    [ask('unsure', { role: 'engineer' }), /Marlotte can’t tell whether Engineer has “Send it”/, /data-open-asker="engineer"/],
+    [ask('no-mate'), /Start First mate, so Engineer can begin “Send it”/, /data-open-asker="first-mate"/],
+    [ask('still'), /Nobody is working on “Send it”/, /data-open-asker="first-mate"/],
     [ask('nobody'), /Nobody has started “Send it”/, /data-open-asker="first-mate"[^>]*>Open</],
     [ask('unheard'), /First mate hasn’t heard that “Send it” is on hold/, /data-open-asker="first-mate"/],
     [ask('unheard', { bare: true }), /First mate hasn’t heard that “Send it” has no result/, /data-open-asker="first-mate"/],
     [ask('apart', { press: 'bring', on: 've_1', apart: { why: 'dirty' } }), /“Send it” isn’t in the project yet ?The project has changes that aren’t committed/, /data-quiz-press="bring" data-quiz-on="ve_1"[^>]*>Try again</],
     [ask('apart', { press: 'bring', on: 've_1', apart: {} }), /“Send it” isn’t in the project yet/, /data-quiz-press="bring"[^>]*>Put it in</],
-    [ask('apart', { apart: { why: 'filter', on: 'a.bin', branch: 'main', command: 'git merge --no-ff 0123456789ab', leave: 've_1' } }), /yours to merge\. On main, run this in the project: ?git merge --no-ff 0123456789ab/, /data-copy-command="git merge --no-ff 0123456789ab"[^>]*>Copy</],
+    [ask('apart', { apart: { why: 'filter', on: 'a.bin', branch: 'main', command: 'git merge --no-ff 0123456789ab', leave: 've_1' } }), /Merging a\.bin would run a program from your project, so Marlotte leaves it to you\. On main, run this in the project: ?git merge --no-ff 0123456789ab/, /data-copy-command="git merge --no-ff 0123456789ab"[^>]*>Copy</],
     [ask('apart', { press: 'bring', on: 've_1', apart: { why: 'dropped', bring: 've_1', leave: 've_1' } }), /the plan has dropped its step since\. ?Leave it out/, /data-quiz-press="leave" data-quiz-on="ve_1"[^>]*>Leave it out</],
     [ask('apart', { press: 'bring', on: 've_1', apart: { why: 'half', bring: 've_1' } }), /“Send it” is only partly in the project/, /data-quiz-press="bring"[^>]*>Try again</],
     [ask('clash'), /“Send it” clashes with the project, and First mate hasn’t settled it/, /data-open-asker="first-mate"/],
     [ask('cannot'), /Marlotte can’t start Engineer for “Send it”/, /data-open-asker="first-mate"/],
-  ]) for (const html of [homeHTML(view({}, [a])), journalHTML(view({}, [a]))]) { assert.match(plain(html), words); assert.match(html, button) }
+  ]) for (const html of [homeHTML(view({}, [named(a)])), journalHTML(view({}, [named(a)]))]) {
+    seen.add(a.kind)
+    assert.match(plain(html), words)
+    // One with no press of its own opens whose conversation it is, by the list's own way on Home.
+    assert.match(html.replace(`data-notice="still:v:s1-${a.kind}"`, `data-open-asker="${a.role}"`), button)
+    assert.match(html, /<span data-count>1<\/span>/)
+  }
+  assert.deepEqual([...seen].sort(), [...KINDS].sort(), 'every kind there is')
 })
 test('a merge left halfway in that no step can be found for is said on Home, with one press to try again', () => {
-  const html = homeHTML(view({}, [{ role: 'first-mate', of: 'first-mate', kind: 'apart', press: 'bring', on: 'half', apart: { why: 'half', bring: 'half' } }]))
+  const html = homeHTML(view({}, [{ role: 'first-mate', of: 'first-mate', kind: 'apart', press: 'bring', on: 'half', apart: { why: 'half', bring: 'half' } }].map(named)))
   assert.match(plain(html), /A merge is only partly in the project/); assert.match(html, /data-quiz-press="bring" data-quiz-on="half"[^>]*>Try again</)
 })
 test('what a result was made without is said where it is accepted, and First mate only once it was told', () => {

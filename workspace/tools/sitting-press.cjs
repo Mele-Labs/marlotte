@@ -7,7 +7,7 @@
 //   node workspace/tools/sitting-press.cjs $B/stage/src
 //
 // Prints one line per check and exits 1 if any fails.
-const fs = require('node:fs'), path = require('node:path')
+const fs = require('node:fs'), path = require('node:path'), { ended } = require('./ending.cjs')
 const home = require('node:os').homedir()
 const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
@@ -504,6 +504,5 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
       await context.close()
     })
   } finally { await browser.close() }
-  console.log(`${results.filter(Boolean).length}/${results.length} passed`)
-  if (results.some(r => !r)) process.exitCode = 1
+  ended(results.length, results.filter(ok => !ok).length)
 })()

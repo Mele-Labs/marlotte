@@ -4,7 +4,7 @@
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/ways-press.cjs [new folder for pictures]
 //
 // Prints one line per check and exits 1 if any fails.
-const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { ended } = require('./ending.cjs')
 const { open, showing, crewRole, v, pw, EXE } = require('./mission-press.cjs')
 const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs'), { pages: pagesHost } = require('../../desktop/pages-main.cjs')
 const { deck } = require('../../desktop/deck.cjs'), below = require('../../desktop/tests/fixtures/deck.cjs')
@@ -60,6 +60,10 @@ const right = (s, selector) => s.page.locator(selector + ' >> visible=true').fir
       check(`${width} ${theme}: it covers nothing, and is all there`, !overlap.length && cut <= 0, { overlap, cut })
       await s.press('[data-plan-of] button'); await s.opened(`${width} ${theme}: a Page’s way to the plan it explains opens that Voyage`, 'posters')
     })
+    await part('about it', {}, async s => {
+      await openPage(s); await right(s, '[data-plan-of] button'); await s.item('Below Deck'); await s.page.waitForTimeout(400)
+      const about = await s.page.locator('[data-deck] h2').innerText(); check('what is asked or noted there is about the Page, not the Voyage it leads to', about === 'What the posters say', about)
+    })
     await part('page by keyboard', {}, async s => { await openPage(s); await s.page.locator('[data-plan-of] button').focus(); await s.page.keyboard.press('Enter'); await s.opened('and with Return', 'posters') })
     await part('back from a Page', { places: true }, async s => {
       await s.press('nav [data-slug=posters]'); await s.opened('a row opens its Voyage', 'posters')
@@ -86,6 +90,5 @@ const right = (s, selector) => s.page.locator(selector + ' >> visible=true').fir
       await s.press(`[data-deck-act=${way}]`); await s.opened(way === 'back' ? 'Back in Below Deck opens the Voyage it goes back to' : 'Show it in Below Deck opens the Voyage it is about', 'leaflets')
     })
   } finally { await browser.close() }
-  console.log(`${results.filter(Boolean).length}/${results.length} passed`)
-  if (results.some(r => !r)) process.exitCode = 1
+  ended(results.length, results.filter(ok => !ok).length)
 })()

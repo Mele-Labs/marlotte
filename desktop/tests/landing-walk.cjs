@@ -41,6 +41,9 @@ const isIn = async id => { await tab('plan'); await row(id, 'The work is in the 
 const LISTED = `[...document.querySelectorAll('main button:enabled')].filter(b => b.checkVisibility({ visibilityProperty: true }) && b.getClientRects().length && !b.closest('[data-own],[data-own-box],[inert]') && !b.matches('[aria-current],[aria-selected=true],[aria-pressed=true]'))`
 const NAME = `(b => (b.getAttribute('aria-label') || b.innerText).trim().replace(/[\\s]+/g, ' '))`
 const stub = () => me.evaluate(`document.execCommand = () => { window.copied = document.activeElement.value; return true }, 1`)
+// What went wrong. The walk goes on to the parts after it, so that one run shows it all.
+const wrong = []
+const part = async (name, go) => { try { await go() } catch (error) { wrong.push(name + ': ' + error.message.slice(0, 1200)); console.log('# went wrong in ' + name + ': ' + error.stack.slice(0, 2500)); await me.shot('failed-' + name).catch(() => {}) } }
 async function pressAll(where, go, but = 'x-none') {
   await go(); await wait(600); await stub()
   const listed = `${LISTED}.filter(b => !b.matches(${JSON.stringify(but)}))`, names = await me.evaluate(`${listed}.map(${NAME})`), dead = []
@@ -52,7 +55,7 @@ async function pressAll(where, go, but = 'x-none') {
       for (const b of document.querySelectorAll('[data-press-here]')) b.removeAttribute('data-press-here')
       const b = ${listed}.filter(b => ${NAME}(b) === ${JSON.stringify(name)})[${nth}]; if (!b) return false
       b.setAttribute('data-press-here', ''); b.scrollIntoView({ block: 'center' })
-      window.looks = () => [document.body.innerText, [...document.querySelectorAll('textarea,input')].map(x => x.value).join(), document.querySelectorAll('dialog[open],[popover]:popover-open,[role=menu]').length, document.querySelectorAll('main [aria-expanded=true],main details[open]').length, document.activeElement?.id, window.copied].join('|')
+      window.looks = () => [document.body.innerText, [...document.querySelectorAll('textarea,input')].map(x => x.value).join(), document.querySelectorAll('dialog[open],[popover]:popover-open,[role=menu]').length, document.querySelectorAll('main [aria-expanded=true],main details[open]').length, document.activeElement?.id, document.activeElement?.tagName, window.copied].join('|')
       window.pressed = false; window.was = looks(); window.watch?.disconnect()
       window.watch = new MutationObserver(() => { window.pressed = true }); watch.observe(b, { attributes: true, attributeFilter: ['disabled', 'aria-expanded', 'aria-pressed'] })
       return true })()`)
@@ -67,7 +70,7 @@ async function pressAll(where, go, but = 'x-none') {
     await me.run('key', ['Escape'])
   }
   console.log(`# ${where}: pressed ${names.length}: ${names.join(' / ').slice(0, 1500)}`)
-  assert.deepEqual(dead, [], where)
+  if (dead.length) wrong.push(`${where}: nothing happened on ${dead.join(' / ')}`)
 }
 
 // Engineer does all five by itself, each from the one before, and nothing goes in that isn't accepted.
@@ -91,14 +94,16 @@ async function waiting() {
   fs.writeFileSync(path.join(work, 'notes.txt'), 'one\n8:30\nthree\n')
   await accept('s1'); await tab('overview')
   await needs(`“${TITLES[0]}” isn’t in the project yet`); await needs('The project has changes that aren’t committed. Commit them first.')
-  await both('1-waiting'); assert.ok(!there('s1'))
+  await both('1-waiting'); await home_(); await both('1-home'); await tab('plan')
+  for (const [w, h] of [[1440, 900], [390, 844]]) { await me.run('size', [w, h]); await wait(300); await both('1-plan-' + w) }
+  await me.run('size', [1280, 900]); assert.ok(!there('s1'))
   git('commit', '-qam', 'Mine'); await home_(); await me.click('[data-home-needs] [data-quiz-press=bring]'); await isIn('s1')
 }
 // Git runs a program of the owner's to write this one, so Marlotte leaves it to them. The command it gives does it.
 async function byCommand() {
   fs.mkdirSync(path.join(work, '.git/info'), { recursive: true }); fs.writeFileSync(path.join(work, '.git/info/attributes'), 's2.txt filter=mine\n')
   git('config', 'filter.mine.clean', 'cat'); git('config', 'filter.mine.smudge', 'cat')
-  await accept('s2'); await tab('overview'); await needs('Git runs a program of yours to write s2.txt, so this one is yours to merge.')
+  await accept('s2'); await tab('overview'); await needs('Merging s2.txt would run a program from your project, so Marlotte leaves it to you.')
   await both('3-command'); assert.ok(!there('s2'))
   // Copy works from Home too. What it copies stays in the test, off the clipboard of whoever's Mac this is.
   await home_(); await stub()
@@ -136,6 +141,8 @@ async function leftOut() {
   await tab('plan'); await row('s4', 'You said to leave this out.', 'Put it in'); await both('5-left-out')
   git('commit', '-qam', 'Mine again'); await wait(6000); assert.ok(!there('s4'), 'it stays out')
   await tab('plan'); await me.click('article[data-step=s4] [data-quiz-press=bring]'); await isIn('s4')
+}
+async function rewritten() {
   // His own squash drops the merge from the history, so he is asked.
   git('reset', '-q', '--soft', 'HEAD^'); git('commit', '-qm', 'In one'); await tab('overview'); await needs(`Marlotte can’t tell whether “${TITLES[3]}” is still in the project`); await both('6-rewritten')
   await me.click('[data-needs] [data-quiz-press=bring]'); await tab('plan'); await row('s4', 'The work is in the project')
@@ -146,7 +153,9 @@ async function takenOut() {
   git('reset', '-q', '--hard', 'HEAD^'); await tab('plan')
   await row('s5', 'and has been taken out since.'); await both('4-taken-out')
   await wait(6000); assert.ok(!there('s5'), 'it isn’t put back')
-  // All five are accepted, so this is the Voyage once its work is finished.
+}
+// All five are accepted, so this is the Voyage once its work is finished.
+async function finished() {
   await pressAll('Home, all accepted', home_)
   for (const view of ['overview', 'plan', 'results']) await pressAll('Finished, ' + view, () => tab(view))
   await pressAll('An accepted result', async () => { await tab('plan'); await me.click('button[data-open-step=s1]') })
@@ -155,5 +164,7 @@ test('landing', { timeout: 1_500_000 }, async t => {
   t.after(stop)
   fs.writeFileSync(path.join(base, 'handing.json'), '{}')
   await start(); await opened()
-  await made(); await waiting(); await byCommand(); await half(); await leftOut(); await takenOut()
+  await made()
+  for (const [name, go] of Object.entries({ waiting, byCommand, half, leftOut, rewritten, takenOut, finished })) await part(name, go)
+  assert.deepEqual(wrong, [])
 })

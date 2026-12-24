@@ -54,9 +54,19 @@ module.exports = ({ electron, fleetd, base, shots, env, home }) => {
         if (at !== was) { was = at; since = Date.now() }
       }
     }
+    // A press the app took no notice of, with where the button stood each time it moved and when it was pressed, in ms. Pressed
+    // again, so that the walk goes on, and named in what the run says.
+    const answer = async selector => {
+      await evaluate(`(() => { window.press = undefined; window.stood = []; const b = ${seen(selector)}, start = performance.now(), see = () => { const y = Math.round(b.getBoundingClientRect().y); if (window.stood.at(-1)?.[1] !== y) window.stood.push([Math.round(performance.now() - start), y]); if (b.isConnected && performance.now() - start < 3000) requestAnimationFrame(see) }
+        window.addEventListener('pointerdown', () => { window.press = Math.round(performance.now() - start) }, { capture: true, once: true }); window.took = undefined; b.addEventListener('click', () => { window.took = true }, { once: true }); see() })()`)
+      await run('click', selector); await wait(100)
+      if (await evaluate('window.took')) return
+      console.log(`# ignored: ${selector} stood at ${await evaluate('JSON.stringify(window.stood)')}, pressed at ${await evaluate('window.press')}`)
+      if (await evaluate(`!!(${seen(selector)})`)) { await still(selector); await run('click', selector) }
+    }
     const me = {
       run, evaluate, until,
-      async click(selector) { await until(seen(selector), selector); if (ANSWERS.test(selector)) await still(selector); await run('click', selector) },
+      async click(selector) { await until(seen(selector), selector); if (!ANSWERS.test(selector)) return run('click', selector); await still(selector); await answer(selector) },
       still,
       // The only one there is to see. With two on show, which of them they would press is anyone's guess.
       async one(selector) { await until(seen(selector), selector); const n = await evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter(e => e.getClientRects().length).length`); if (n !== 1) throw Error(n + ' on show: ' + selector); await me.click(selector) },

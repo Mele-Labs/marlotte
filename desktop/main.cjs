@@ -55,7 +55,7 @@ if (plan.action === 'exit') {
   process.exit(plan.code)
 } else if (plan.action === 'open') {
   plan.cleanup()
-  if (!silent) app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus())
+  if (!silent) app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.show())
   app.whenReady().then(() => start(plan.root)).catch(async (error) => {
     const reason = why('Marlotte did not open', error)
     if (!silent) await dialog.showMessageBox({ type: 'error', buttons: ['Quit'], message: 'Marlotte couldn’t open', detail: reason }).catch(() => {})
@@ -95,6 +95,22 @@ function refuse(outcome) {
     .then(() => dialog.showMessageBox(startup.notice(outcome)))
     .finally(finish)
 }
+// The menu for where the owner writes.
+async function editing(win, v, params, notes) {
+  if (!params.isEditable) return
+  const turns = await v.executeJavaScript('window.turnsInto()').catch(() => [])
+  const [asks, comments] = await v.executeJavaScript('[window.canDiscuss(), window.canComment()]').catch(() => [])
+  if (win.isDestroyed()) return
+  Menu.buildFromTemplate(editMenu(params, turns, {
+    replace: (word) => v.replaceMisspelling(word),
+    lookUp: () => v.showDefinitionForSelection(),
+    turn: (kind) => v.send('menu', 'turn:' + kind),
+    ...(asks === true ? { discuss: () => v.send('menu', 'discuss') } : {}),
+    ...(comments === true ? { comment: () => v.send('menu', 'comment') } : {}),
+    ...(notes ? { note: () => v.send('menu', 'here:note') } : {}),
+    deck: () => v.send('menu', 'here:deck'),
+  })).popup({ window: win })
+}
 async function start(root) {
   const port = desktop(root, model)
   const views = new Set()
@@ -133,6 +149,7 @@ async function start(root) {
   handle('page-link', (_, address) => !!crewHost?.hasPages && followLink(address, url => shell.openExternal(url)))
   const broadcast = (name, data) => {
     log.note('window told ' + name)
+    if (['voyage-changed', 'own-changed'].includes(name)) attention?.look()
     for (const view of views) if (!view.isDestroyed()) view.send(name, data)
   }
   // Enrollment belongs to the host. No renderer-supplied paths or commands.
@@ -141,7 +158,7 @@ async function start(root) {
   const below = deck({ presses: () => presses, engine: journal && require('./journal.cjs').reader(journal), engineHome: journal?.home, hostDir: journal?.crew?.hostDir, log,
     app: { build: pkg.pin, profile: pkg.profile, pid: process.pid, runtime: process.versions.electron, engineHome: journal?.home ?? null, folder: root } })
   for (const [name, fn] of Object.entries(below)) handle('deck-' + name, fn)
-  let crewHost, dialogue, externalDialogue
+  let crewHost, dialogue, externalDialogue, attention
   if (journal) {
     try {
       // Compiled in by the packager. Null means a build without the native bridge.
@@ -216,6 +233,8 @@ async function start(root) {
   presses = voyage?.sitting
   crewHost?.join?.(voyage?.quiz, voyage?.rulings, voyage?.handover)
   if (crewHost?.projects) voyage?.joinWork?.(crewHost.projects)
+  // The one list, where this app can take the owner's answers and has every conversation. Another would miss what its crew asks.
+  if (voyage?.sitting && crewHost?.hasOwn) attention = require('./attention.cjs').serve({ silent, front: () => !!BrowserWindow.getFocusedWindow(), win: () => BrowserWindow.getAllWindows()[0], reveal, journal: voyage.attention, own: crewHost, record: port.attention, handle, broadcast })
   // What a session's Marlotte tools ask of the open app (tools-server.cjs).
   const stopTools = journal?.crew && voyage ? require('./tools-main.cjs').serve(journal, voyage, crewHost?.work) : undefined
   if (dialogue) {
@@ -373,8 +392,9 @@ async function start(root) {
       else win.rendered = true
     })
   })
+  function reveal(win) { if (win && !silent) { win.show(); app.focus({ steal: true }) } }
   const closing = require('./closing.cjs').closer({
-    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, voyage, work, chat, why,
+    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, attention, voyage, work, chat, why, reveal,
   })
   // Words that can't be kept stop a quit. Only the owner, asked here, can leave them behind.
   async function close(list, quit) {
@@ -387,6 +407,7 @@ async function start(root) {
       message: words ? 'Quit without your latest words?' : `Quit without saving how you arranged ${new Intl.ListFormat('en').format(arranged)}?`,
       detail: words ? 'Marlotte can’t save them. Copy them out first, or they are lost.' : 'What isn’t saved opens as it was saved last.' })
     if (response !== 1) return
+    attention?.close()
     await Promise.allSettled([crewHost?.close(), voyage?.close()])
     app.exit(0)
   }
@@ -409,7 +430,7 @@ async function start(root) {
       minWidth: 360,
       minHeight: 420,
       webPreferences: {
-        additionalArguments: pkg.buildPlan?.journal ? ['--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : []), ...(crewHost?.hasLayouts ? ['--layouts'] : []), ...(crewHost?.hasOwn ? ['--own-sessions'] : []), ...(crewHost?.reports ? ['--reports'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
+        additionalArguments: pkg.buildPlan?.journal ? ['--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : []), ...(crewHost?.hasLayouts ? ['--layouts'] : []), ...(crewHost?.hasOwn ? ['--own-sessions'] : []), ...(attention ? ['--attention'] : []), ...(crewHost?.reports ? ['--reports'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
         session: isolated,
         sandbox: true,
         contextIsolation: true,
@@ -438,23 +459,10 @@ async function start(root) {
     v.setWindowOpenHandler(() => ({ action: 'deny' }))
     v.on('will-navigate', (e) => e.preventDefault())
     v.on('will-attach-webview', (e) => e.preventDefault())
-    v.on('context-menu', async (_, params) => {
-      if (!params.isEditable) return
-      const turns = await v.executeJavaScript('window.turnsInto()').catch(() => [])
-      const [asks, comments] = await v.executeJavaScript('[window.canDiscuss(), window.canComment()]').catch(() => [])
-      if (win.isDestroyed()) return
-      Menu.buildFromTemplate(editMenu(params, turns, {
-        replace: (word) => v.replaceMisspelling(word),
-        lookUp: () => v.showDefinitionForSelection(),
-        turn: (kind) => v.send('menu', 'turn:' + kind),
-        ...(asks === true ? { discuss: () => v.send('menu', 'discuss') } : {}),
-        ...(comments === true ? { comment: () => v.send('menu', 'comment') } : {}),
-        ...(crewHost?.reports ? { note: () => v.send('menu', 'here:note') } : {}),
-        deck: () => v.send('menu', 'here:deck'),
-      })).popup({ window: win })
-    })
+    v.on('context-menu', (_, params) => editing(win, v, params, crewHost?.reports))
     win.on('close', (e) => {
       e.preventDefault()
+      if (views.size === 1 && attention?.hide(win)) return
       void close([v], false)
     })
     v.on('destroyed', () => views.delete(v))
@@ -521,11 +529,12 @@ async function start(root) {
     void close([...views], true)
   })
   app.on('window-all-closed', () => {
-    if (!closing.closing) void Promise.all([crewHost?.close(), voyage?.close() ?? work?.close?.() ?? chat?.close()]).then(() => app.exit(0), (error) => { why('Marlotte did not close cleanly', error); app.exit(1) })
+    if (!closing.closing) void Promise.all([attention?.close(), crewHost?.close(), voyage?.close() ?? work?.close?.() ?? chat?.close()]).then(() => app.exit(0), (error) => { why('Marlotte did not close cleanly', error); app.exit(1) })
   })
   if (!silent)
     app.on('activate', () => {
       if (!views.size) windowForDraft()
+      else if (![...views].some(v => BrowserWindow.fromWebContents(v)?.isVisible())) reveal(BrowserWindow.getAllWindows()[0])
     })
   menu()
   windowForDraft()

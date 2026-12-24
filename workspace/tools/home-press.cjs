@@ -4,7 +4,7 @@
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/home-press.cjs [part] [render folder]
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { chosen, ended } = require('./ending.cjs')
 require('node:module').registerHooks({ resolve: (id, context, next) => next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
 const { open, crewRole, pw, EXE } = require('./mission-press.cjs'), { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs')
 const { pages: host } = require('../../desktop/pages-main.cjs'), { joinDraft } = require('../model/page-join.ts'), { blocked } = require('../model/preferences.ts')
@@ -198,9 +198,9 @@ const parts = {
 }
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true }), dirs = []
-  let failed = 0
-  for (const theme of ['midnight', 'fieldnotes']) for (const [name, part] of Object.entries(parts).filter(([name]) => name.includes(only))) {
-    const lines = [], check = (what, ok, seen) => { if (!ok) failed++; lines.push((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : ' | ' + JSON.stringify(seen))) }
+  let failed = 0, ran = 0
+  for (const theme of ['midnight', 'fieldnotes']) for (const [name, part] of chosen(Object.entries(parts), only)) {
+    const lines = [], check = (what, ok, seen) => { ran++; if (!ok) failed++; lines.push((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : ' | ' + JSON.stringify(seen))) }
     const visit = async ({ width = 1440, height = 900, sections, blocks, layouts, unread } = {}) => {
       const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'home-press-'))), engine = pagesEngine(), sender = {}
       dirs.push(dir)
@@ -223,5 +223,5 @@ const parts = {
     console.log(`${name}, ${theme}\n  ${lines.join('\n  ')}`)
   }
   await browser.close(); for (const d of dirs) fs.rmSync(d, { recursive: true, force: true })
-  console.log(failed ? failed + ' failed' : 'all passed'); process.exit(failed ? 1 : 0)
+  ended(ran, failed)
 })().catch(e => { console.error(e); process.exit(1) })

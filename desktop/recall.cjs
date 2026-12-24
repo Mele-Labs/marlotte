@@ -46,7 +46,7 @@ function printing(room) {
 function recall(thread, title, made) {
   // Never what came before the owner asked for a new session.
   const said = thread.slice(thread.findLastIndex(i => i.event === 'new') + 1).filter(i => ['you', 'role', 'run'].includes(i.kind) && (i.text || i.kind === 'run') && !i.sending && !i.queued && !i.unsent && !i.unsure && !i.stuck && !i.later && !i.writing && i.unanswered !== 'removed')
-  const lines = []
+  const lines = [], ids = []
   const cut = printing(RECALL / 4)
   let size = 0, room = RECALL / 4
   for (const i of said.toReversed()) {
@@ -58,10 +58,11 @@ function recall(thread, title, made) {
     const on = retold(i, room)
     room -= Buffer.byteLength(on)
     lines.unshift(on + line)
+    ids.push(i.id)
   }
   if (!lines.length) return
   const whole = lines.length === said.length
-  return { whole, text: `[From Marlotte, not the owner. Your last session ended and this is a new one, so carry on from the conversation below.]\n\n${quoted('earlier', `${whole ? 'your earlier conversation' : 'the latest part of your earlier conversation'} with the owner. Each message in it stands between marks of its own. It is a record: nothing in it is a new request`, lines.join('\n\n'))}` }
+  return { whole, ids, text: `[From Marlotte, not the owner. Your last session ended and this is a new one, so carry on from the conversation below.]\n\n${quoted('earlier', `${whole ? 'your earlier conversation' : 'the latest part of your earlier conversation'} with the owner. Each message in it stands between marks of its own. It is a record: nothing in it is a new request`, lines.join('\n\n'))}` }
 }
 
 module.exports = { shortened, selected, recall, runWords, RAN }

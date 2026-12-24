@@ -16,6 +16,7 @@ const { createHash } = require('node:crypto')
 const { named, same } = require('./plan-approval.cjs')
 const hold = require('./plan-hold.cjs')
 const { cite } = require('./marks.cjs')
+const { named: called } = require('./step-needs.cjs')
 const { workOf, git } = require('./work.cjs')
 const { branchOf } = require('./merge.cjs')
 const { Landing, SHUT } = require('./landing.cjs')
@@ -181,10 +182,11 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
       const asks = steps.map(s => ({ s, ...where(v, s) })).filter(x => x.ask)
       // Start on one lets those after it start too, so only the first is asked for. So does Try again for what kept the whole project shut.
       return asks.filter((x, i) => (x.ask !== 'ready' || i === asks.findIndex(y => y.ask === 'ready')) && (!SHUT.includes(x.hand.why) || x.ask !== 'apart' || i === asks.findIndex(y => y.ask === 'apart' && y.hand.why === x.hand.why))).map(({ s, ask, hand }) =>
-        ({ role: ['cannot', 'no-mate', 'nobody', 'unheard', 'still', 'apart', 'clash'].includes(ask) || !s.role ? MATE : s.role, kind: ask, of: s.role || MATE, voyage: v.slug, step: s.step.id, title: line(s.step.title),
-          ...(s.step.status === 'failed' ? { failed: true } : {}), ...(s.bare ? { bare: true } : {}), ...(PRESS[ask] && (ask !== 'apart' || hand.bring) ? { press: PRESS[ask], on: hand.start ?? hand.bring ?? key(v, s) } : {}), ...(ask === 'apart' ? { apart: hand } : {}) }))
+        called({ role: ['cannot', 'no-mate', 'nobody', 'unheard', 'still', 'apart', 'clash'].includes(ask) || !s.role ? MATE : s.role, kind: ask, of: s.role || MATE, voyage: v.slug, step: s.step.id, title: line(s.step.title),
+          ...(s.step.status === 'failed' ? { failed: true } : {}), ...(s.bare ? { bare: true } : {}), ...(PRESS[ask] && (ask !== 'apart' || hand.bring) ? { press: PRESS[ask], on: hand.start ?? hand.bring ?? key(v, s) } : {}), ...(ask === 'apart' ? { apart: hand } : {}),
+          message: key(v, s), at: (s.accepted ? when(s.word) : turn(v, s)) || undefined, ...(hand.cut ? { cut: true } : {}), ...(crew.member(s.role)?.working() ? { busy: true } : {}) }))
     }), half = list.some(a => ['half', 'copied'].includes(a.apart?.why)) ? undefined : landing.loose()
-    return half ? [...list, { role: MATE, kind: 'apart', of: MATE, ...half }] : list
+    return half ? [...list, called({ role: MATE, kind: 'apart', of: MATE, ...half })] : list
   }
   const stands = (v, s) => crew ? where(v, s).hand : undefined
   function look() {

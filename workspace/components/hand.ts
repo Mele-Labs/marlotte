@@ -18,7 +18,7 @@ type Stands = 'stopped' | 'not-sent' | 'no-start' | 'unsure' | 'cannot' | 'no-ma
 
 // The other kinds are of a step that stands still until the owner does something, `of` is who has it, and `role` whose conversation says so.
 // `press` and `on` are the button that moves it on, where that is one press.
-export type Ask = { role: string; kind: 'question' | 'permission' | 'ready' | Stands; voyage?: string; step?: string; of?: string; title?: string; failed?: true; bare?: true; press?: 'start' | 'retry' | 'bring'; on?: string; apart?: Apart }
+export type Ask = { role: string; kind: 'question' | 'permission' | 'ready' | Stands; voyage?: string; step?: string; of?: string; title?: string; name?: string; entry?: string; at?: number; failed?: true; bare?: true; press?: 'start' | 'retry' | 'bring'; on?: string; apart?: Apart }
 
 type Step = { title: string; hand?: Hand; lacks?: { of: string[]; told: boolean } }
 const firstLine = (s: string) => s.split('\n', 1)[0].trim()
@@ -42,7 +42,7 @@ export function apartWords({ why, on, to, of, branch, command }: Apart): string 
     case 'attributes': return `It changes ${on}, which says how Git writes your files, ${yours}`
     case 'submodule': return `It changes ${on}, which is a repository of its own, ${yours}`
     case 'capitals': return `It changes only the capitals in the name ${on}, which a Mac can take for the same file, ${yours}`
-    case 'filter': return `Git runs a program of yours to write ${on}, ${yours}`
+    case 'filter': return `Merging ${on} would run a program from your project, so Marlotte leaves it to you.${run}`
     case 'rewritten': return `${branch ?? 'The project'} no longer has its merge in its history, as after a rebase or a squash. Marlotte can’t tell whether the work is still there.`
     case 'unsure': return 'Marlotte was stopped while putting it there, and Git no longer has the history that says whether it got in.'
     case 'dropped': return 'You accepted this, and the plan has dropped its step since.'
@@ -57,7 +57,9 @@ export function apartWords({ why, on, to, of, branch, command }: Apart): string 
 // What else the owner can do about accepted work: the command that merges it, and leaving it out. In a list the command's
 // Copy is the row's own button when no press of the app's would do.
 const copies = (a?: Apart) => a?.command && !a.bring ? a.command : undefined
-export const restHTML = (a: Apart, title = '') => `${a.command ? `<p data-merge-command><code>${e(a.command)}</code>${!title && copies(a) ? '' : `<button type="button" data-copy-command="${e(a.command)}"${title ? ` aria-label="Copy the command for ${e(title)}"` : ''}>Copy</button>`}</p>` : ''}${a.leave ? `<p data-leave-out><button type="button" data-quiz-press="leave" data-quiz-on="${e(a.leave)}"${title ? ` aria-label="Leave ${e(title)} out of the project"` : ''}>Leave it out</button></p>` : ''}`
+const leaveHTML = (a: Apart, title = '') => a.leave ? `<button type="button" data-quiz-press="leave" data-quiz-on="${e(a.leave)}"${title ? ` aria-label="Leave ${e(title)} out of the project"` : ''}>Leave it out</button>` : ''
+const commandHTML = (a: Apart, title = '') => a.command ? `<p data-merge-command><code>${e(a.command)}</code>${!title && copies(a) ? '' : `<button type="button" data-copy-command="${e(a.command)}"${title ? ` aria-label="Copy the command for ${e(title)}"` : ''}>Copy</button>`}</p>` : ''
+export const restHTML = (a: Apart) => commandHTML(a) + (a.leave ? `<p data-leave-out>${leaveHTML(a)}</p>` : '')
 const bringWord = (a?: Apart) => a?.why === 'lost' && a.on ? `Put it in ${a.on}` : a?.why && !['dropped', 'unsure', 'rewritten'].includes(a.why) ? 'Try again' : 'Put it in'
 function handWords(h: Hand): string {
   const who = person(h.role), why = TROUBLE[h.why ?? '']
@@ -91,38 +93,22 @@ export const handHTML = (s: Pick<Step, 'hand'>) => !s.hand ? '' : [handWords(s.h
 // steps after it start too. `on` is what Try again is about, and a step that waits for another leads to that one.
 export function moveHTML(s: Pick<Step, 'title' | 'hand'>, last: boolean, on?: string): string {
   const h = s.hand
-  return h?.start ? `<p data-hand="ready"><button type="button" data-quiz-press="start" data-quiz-on="${e(h.start)}" aria-label="${h.state === 'halted' ? 'Carry on with' : 'Start'} ${e(s.title)}">${h.state === 'halted' ? 'Carry on' : 'Start'}</button></p>${last || h.state !== 'ready' ? '' : '<p data-hand="ready">The steps after it start when it’s their turn.</p>'}`
-    : h?.bring || h?.leave || h?.command ? `${h.bring ? `<p data-hand="ready"><button type="button" data-quiz-press="bring" data-quiz-on="${e(h.bring)}" aria-label="${e(bringWord(h))}: ${e(s.title)}">${e(bringWord(h))}</button></p>` : ''}${restHTML(h, s.title)}`
-    : on ? `<p data-hand="ready"><button type="button" data-quiz-press="retry" data-quiz-on="${e(on)}" aria-label="Try again to start ${e(s.title)}">Try again</button></p>`
-    : h?.stuck && h.at ? `<p data-hand="ready"><button type="button" data-voyage-row data-slug="${e(h.at)}" aria-label="Open ${e(h.in ?? '')}">Open</button></p>` : ''
+  const moves = (buttons: string) => `<div data-moves>${buttons}</div>`
+  const press = (does: string, about: string, word: string, label: string) => `<button type="button" data-quiz-press="${does}" data-quiz-on="${e(about)}" aria-label="${e(label)}">${e(word)}</button>`
+  if (h?.start) return moves(h.state === 'halted' ? press('start', h.start, 'Carry on', 'Carry on with ' + s.title) : press('start', h.start, 'Start', 'Start ' + s.title)) + (last || h.state !== 'ready' ? '' : '<p data-hand="ready">The steps after it start when it’s their turn.</p>')
+  if (h?.bring || h?.leave || h?.command) return commandHTML(h, s.title) + (h.bring || h.leave ? moves((h.bring ? press('bring', h.bring, bringWord(h), bringWord(h) + ': ' + s.title) : '') + leaveHTML(h, s.title)) : '')
+  if (on) return moves(press('retry', on, 'Try again', 'Try again to start ' + s.title))
+  return h?.stuck && h.at ? moves(`<button type="button" data-voyage-row data-slug="${e(h.at)}" aria-label="Open ${e(h.in ?? '')}">Open</button>`) : ''
 }
 // What a result was made without, for the owner to read before they accept it.
 export const lacksWords = (s: Pick<Step, 'lacks'>) => !s.lacks ? '' : `This was made without ${s.lacks.of.length ? `your accepted work on ${new Intl.ListFormat('en').format(s.lacks.of.map(t => `“${t}”`))}` : 'the newest work in the project'}.${s.lacks.told ? ' First mate has been told.' : ''}`
-export const askedFor = (a: Ask) => {
-  const who = person(a.of ?? a.role), what = `“${a.title}”`
-  switch (a.kind) {
-    case 'question': return who + ' has a question for you'
-    case 'permission': return who + ' needs your permission'
-    case 'ready': return `Start ${what}`
-    case 'stopped': return `${who} stopped before finishing ${what}`
-    case 'no-start': return `${who} couldn’t be started on ${what}`
-    case 'halted': return `You stopped ${who} before ${what}`
-    case 'nobody': return `Nobody has started ${what}`
-    case 'unheard': return `First mate hasn’t heard that ${what} ${a.bare ? 'has no result' : a.failed ? 'failed' : 'is on hold'}`
-    case 'apart': return a.apart?.why === 'rewritten' ? `Marlotte can’t tell whether ${what} is still in the project` : a.apart?.why === 'half' || !a.title ? `${a.title ? what : 'A merge'} is only partly in the project` : `${what} isn’t in the project${a.apart?.why === 'unsure' ? '' : ' yet'}`
-    case 'clash': return `${what} clashes with the project, and First mate hasn’t settled it`
-    case 'still': return a.bare ? `${what} was marked done with no result` : `Nobody is working on ${what}`
-    case 'not-sent': return `${who} hasn’t started ${what}`
-    case 'unsure': return `Marlotte can’t tell whether ${who} has ${what}`
-    case 'cannot': return `Marlotte can’t start ${who} for ${what}`
-    case 'no-mate': return `Start First mate, so ${who} can begin ${what}`
-  }
-}
+// `name` is what the app calls it (desktop/step-needs.cjs). What is asked in a conversation has none.
+export const askedFor = (a: Ask) => a.name ?? person(a.role) + (a.kind === 'question' ? ' has a question for you' : ' needs your permission')
 // Each once, however many times it asked.
-export const askers = (list: Ask[]) => list.filter((a, i) => list.findIndex(b => b.role === a.role && b.kind === a.kind && b.voyage === a.voyage && b.title === a.title) === i)
+export const askers = (list: Ask[]) => list.filter((a, i) => list.findIndex(b => b.role === a.role && b.kind === a.kind && b.voyage === a.voyage && b.entry === a.entry) === i)
 // The button of one that asks: the press that moves it on, Copy where he has to run the command himself, or the way to whose conversation it is.
 export const askPress = (a: Ask) => copies(a.apart) ? `data-copy-command="${e(copies(a.apart)!)}"` : a.press ? `data-quiz-press="${a.press}" data-quiz-on="${e(a.on ?? '')}"` : `data-open-asker="${e(a.role)}"`
 export const askWord = (a: Ask) => copies(a.apart) ? 'Copy' : a.press === 'bring' ? bringWord(a.apart) : a.press === 'start' ? a.kind === 'halted' ? 'Carry on' : 'Start' : a.press === 'retry' ? 'Try again' : 'Open'
-// Its row's name. Only one about a step can be done on the row itself.
-export const askEntry = (a: Ask) => a.title ? a.role + '-' + a.step : a.role
 export const askHere = (a: Ask) => !!a.press || !!copies(a.apart)
+// Its row among what waits in its Voyage: done on the row itself, or in the conversation of whoever it is.
+export const askRow = (a: Ask) => ({ key: `still:${a.voyage ?? ''}:${a.entry}`, tab: 'overview' as const, name: askedFor(a), ask: a, ...(askHere(a) ? { focus: 'open-' + a.entry } : { asker: a.role }) })

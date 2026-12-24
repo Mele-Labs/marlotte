@@ -156,6 +156,13 @@ async function handed(t) {
   }
   await words(/reported/.test(t) ? 'There is a file for you to read.' : 'All right.')
 }
+// The usage limit as Claude Code says it.
+function limited(t) {
+  // When the limit ends, then its own words under an error.
+  say(row({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Number(/until (\d+)/.exec(t)?.[1]) || Date.parse('2099-01-01T15:00:00Z') / 1000, rateLimitType: 'five_hour' } }))
+  say(row({ type: 'assistant', parent_tool_use_id: null, error: 'rate_limit', message: { role: 'assistant', content: [{ type: 'text', text: 'You’ve hit your limit' }] } }))
+  say(row({ type: 'result', subtype: 'success', is_error: true, result: 'You’ve hit your limit', usage: {} }))
+}
 const lines = () => fs.readFileSync(resolve('notes.txt'), 'utf8').trim().split('\n').length
 // Messages with commands in them, for a test to play.
 const SHOWS = {
@@ -251,6 +258,10 @@ async function turn(content) {
   } else if (/^change notes/.test(t)) {
     await edit()
     if (!stopped) await words('That is all.')
+  } else if (/^request /.test(t)) {
+    // Any request at all: a tool's name and what it is given.
+    const [name, input] = JSON.parse(t.slice(8).split('\n', 1)[0])
+    await tool(name, input, { run: () => ['Done', {}] })
   } else if (t === 'hooked words') {
     await tool('Bash', { command: 'ls' }, { hook: { command: 'ls', timeout: 'soon', dangerouslyDisableSandbox: 'true' } })
     await tool('mcp__mail__send', { path: '~/x' }, { hook: { path: '/etc/x', run_in_background: true } })
@@ -405,8 +416,7 @@ async function turn(content) {
     await words('That is the list.')
   } else if (/(^|\n)take your time/.test(t)) await words('One thing after another. '.repeat(/take your time over it/.test(t) ? 400 : 40), true)
   else if (/^reach the limit/.test(t)) {
-    await words('You’ve hit your limit')
-    return say(row({ type: 'result', subtype: 'success', is_error: true, result: 'You’ve hit your limit', usage: {} }))
+    return limited(t)
   }
   else if (/^crash/.test(t)) { process.stderr.write('Something broke inside.\n'); process.exit(3) }
   else if (/(^|now says:\]\n)what have I said/.test(t)) await words(heard.map(x => '- ' + x).join('\n'))
@@ -427,6 +437,8 @@ async function next() {
   for (let m; (m = queue.shift());) {
     stopped = false
     say(row({ type: 'command_lifecycle', command_uuid: m.uuid, state: 'started' }))
+    // Dies having begun on it, with nothing of it in its own record.
+    if (/^crash unsaved|<(owner-[0-9a-f]{16})>\ncrash unsaved[^\n]*\n<\/\1>$/.test(m.message.content)) process.exit(3)
     if (m.message.content === '/context') {
       keep({ type: 'user', uuid: m.uuid, message: { role: 'user', content: '<command-name>/context</command-name>\n<command-message>context</command-message>\n<command-args></command-args>' } })
       const { uuid } = assistant({ type: 'text', text: '## Context Usage' }, true)
