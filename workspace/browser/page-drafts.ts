@@ -294,7 +294,7 @@ const STOPPED = 'Marlotte has stopped saving. Copy your text before you quit.'
 export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(): { slug: string; title: string }[]; open(slug: string): boolean; planOf(page: string): Promise<string[]> }, leaving: () => Promise<boolean>, heard: (pages: ListedPage[]) => void, where?: (place: PagePlace) => string) {
   const get = (s: string) => root.querySelector<HTMLElement>(s)!
   const main = get('main'), home = get('.private'), path = get('.current')
-  const others = [get('.private'), get('.page'), ...root.querySelectorAll<HTMLElement>('section.journey, section.crew')]
+  const others = [get('.private'), get('.page'), ...root.querySelectorAll<HTMLElement>('section.journey, section.crew, section.builds')]
   const pane = element('section')
   pane.className = 'pages'
   pane.hidden = true

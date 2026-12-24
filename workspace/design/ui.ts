@@ -40,6 +40,7 @@ const P = {
   open: '<path d="M6.5 3.5h6v6M12.5 3.5 4.5 11.5"/>',
   grip: '<g fill="currentColor" stroke="none"><circle cx="5.5" cy="3.5" r="1.1"/><circle cx="10.5" cy="3.5" r="1.1"/><circle cx="5.5" cy="8" r="1.1"/><circle cx="10.5" cy="8" r="1.1"/><circle cx="5.5" cy="12.5" r="1.1"/><circle cx="10.5" cy="12.5" r="1.1"/></g>',
   check: '<path d="M4 8.5 6.5 11 12 5"/>',
+  update: '<path d="M8 2.8v7.6M4.8 7.2 8 10.4l3.2-3.2M3.5 13.2h9"/>',
   reset: '<path d="M3.2 8a4.8 4.8 0 1 0 1.4-3.4M3.2 2.6v2.6h2.6"/>',
   voyage: '<path d="M2.5 11.5h11l-1.6 2H4.1z"/><path d="M8 2.5v8M8 3.5l4 6H8"/>',
   person: '<circle cx="8" cy="5.5" r="2.5"/><path d="M3 13.5a5 5 0 0 1 10 0"/>',

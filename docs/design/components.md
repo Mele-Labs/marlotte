@@ -70,8 +70,8 @@ Small controls and plumbing the components above share. Use these rather than dr
 
 | Component | Status | Owner |
 |---|---|---|
-| Build strip | In progress | Shared Updater Components Job (paused) |
-| Update popover | In progress | Shared Updater Components Job (paused) |
+| Build strip | Built for the desktop app, awaiting UX review | `workspace/browser/updates.ts`, `strip`: the row at the foot of the sidebar. `workspace/tools/update-press.cjs` presses it |
+| Update popover | Built for the desktop app with Build history, awaiting UX review | `workspace/browser/updates.ts`, over the updater's own states |
 | Shared dropdown (the channel select) | In progress | Shared Updater Components Job (paused) |
 | Preview lifecycle | In progress | Shared Updater Components Job (paused) |
 | Feedback composer | In progress | Shared Updater Components Job (paused) |
@@ -79,7 +79,7 @@ Small controls and plumbing the components above share. Use these rather than dr
 
 The updater components follow [amendment §19 to §21](editorial-restraint-amendment.md#19-application-update-and-preview-experience): Preview build, never Job preview. Their reviewed sketches predate it.
 
-None of these is on a branch yet. Don't build a competing version; ask the owning Job, or the design system owner ([ux-review-workflow.md](ux-review-workflow.md#who-owns-what)).
+The others are not on a branch yet. Don't build a competing version; ask the owning Job, or the design system owner ([ux-review-workflow.md](ux-review-workflow.md#who-owns-what)).
 
 ## Specified, not built
 
