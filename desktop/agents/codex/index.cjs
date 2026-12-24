@@ -1,0 +1,11 @@
+'use strict'
+// Codex, spoken to over `codex app-server`: JSON lines on its own input and output, so nothing listens.
+// Written against 0.174.0 and the schema that version generates. Parts it uses are marked experimental there.
+const { find, launch } = require('./launch.cjs')
+const { connect } = require('./session.cjs')
+
+const about = {
+  id: 'codex', name: 'Codex', provider: 'OpenAI', harness: 'Codex', plan: 'ChatGPT plan',
+  signIn: 'codex login', install: 'https://learn.chatgpt.com/docs/cli',
+}
+module.exports = { about, find, launch, connect }

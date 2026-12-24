@@ -373,7 +373,7 @@ Local `main` is the branch in this Mac's repository. Every worktree shares it, s
 4. Run `git push . HEAD:main` in your worktree. The `.` means this repository, so nothing leaves the Mac. Git refuses if `main` moved meanwhile; go back to step 1. Never force it.
 5. First mate tells the running agents, who merge `main` at their next safe point.
 
-`scripts/check-limits` in step 3 holds files and functions to [limits.json](../limits.json). It takes a few seconds and names each file or function, the limit and what to do. Nothing makes anyone run it, so a landing that skips the step is caught only by CI, when `main` is next published.
+`scripts/check-limits` in step 3 holds files and functions to [limits.json](../limits.json). It takes a few seconds and names each file or function, the limit and what to do. A third rule counts how often product files outside `desktop/agents/<agent>/` name a provider, which starts at what was there on 24 Dec 2026 and may only go down (`scripts/measure-names`). Nothing makes anyone run it, so a landing that skips the step is caught only by CI, when `main` is next published.
 
 - It needs Lizard at the version in `scripts/lizard.txt`: `uv tool install "$(cat scripts/lizard.txt)"`. Without it, or with another version, the check exits 2 and says "could not check". That is never a pass, so don't land on it.
 - After making something smaller, run it with `--record FILE...` and commit the lower cap. A renamed file, or a function moved to another file, carries its cap the same way; name both files at once for a move, even if one is gone. Without files, `--record` lowers every cap in the repository, including room that open branches still need.

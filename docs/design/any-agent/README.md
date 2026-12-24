@@ -2,7 +2,7 @@
 
 Proposed, 24 December 2026. The owner's direction the same day: "Marlotte is multi provider/harness. Absolutely unacceptable." Today every session Marlotte starts is Claude Code. That was never decided. This is how Codex becomes a full second, and how a third joins without touching the rest.
 
-Nothing here is built into the app yet.
+The Codex side is built and tested in `desktop/agents/codex/` (slice 1), and so is the check on names (slice 2). The app doesn't use either yet: every session it starts is still Claude Code.
 
 ## How each claim is known
 
@@ -12,6 +12,8 @@ Nothing here is built into the app yet.
 | **schema** | Read in what `codex app-server generate-json-schema --experimental` wrote |
 | **docs** | Read on learn.chatgpt.com, in the app-server and sign-in pages |
 | **code** | Read in Marlotte's code, which does it with Claude Code today |
+| **stand-in** | Marlotte's side does it against a stand-in that is held to Codex's own schema (`desktop/tests/agent-codex.cjs`). It shows what Marlotte does, and nothing about Codex |
+| **account** | Seen with a real signed-in account. **No row has this yet** |
 | **unknown** | Only a live try can say |
 
 Codex is driven through `codex app-server`: JSON lines over its own input and output, so nothing listens. Its help calls the command experimental. `codex exec` can't be used: it can't ask the person anything. The older Rust reader (`crates/marlotte-engined/examples/execution_host/codex_text.rs`) speaks part of the same protocol, for one text answer with no tools. It names Codex 0.177.4, which is not the version installed.
@@ -30,10 +32,10 @@ Codex is driven through `codex app-server`: JSON lines over its own input and ou
 | Send again after a lost answer | A repeated id is passed over | **A repeated id runs twice.** Marlotte looks for the id in the record first | run |
 | Model | `set_model`, from the list it gives | `model/list`; a change goes with the next turn | run, schema |
 | Thinking level | Not offered in Marlotte | Each model lists its own levels and default | run |
-| What it may do without asking | Four modes | Three settings together: what it may touch, when it asks, and who answers. Marlotte names five useful combinations ([below](#what-it-may-do)) | run, schema |
+| What it may do without asking | Four modes | Three settings together: what it may touch, when it asks, and who answers. Marlotte names four combinations ([below](#what-it-may-do)) | run, schema |
 | Ask before a command | A card, once or always or no | The same. "No" lets it carry on; `cancel` would end the turn | run |
 | Ask before an edit | The same card, with the change | The request has no change in it; the item just before it does. Marlotte joins them by id | run |
-| "Always allow" | A rule in the project's local settings | A command: a rule in the person's own Codex rules, **for every project**. An edit: that file, until the session ends. The button says which | run |
+| "Always allow" | A rule in the project's local settings | Until the session ends is offered first, for that exact command or that file. After it, for a command, a rule in the person's own Codex rules, **for every project**. Each button says which | run |
 | Ask the person a question | Any time | In plan mode. In other modes only with a feature Codex marks "under development", which works when switched on | run |
 | Choose several answers | Yes | No. One choice, or their own words | schema |
 | Plan mode | A mode, then a card to approve the plan | A mode, and the plan comes as an item of its own. There is no approval in the protocol: approving is Marlotte changing the mode and saying so | run |
@@ -47,8 +49,8 @@ Codex is driven through `codex app-server`: JSON lines over its own input and ou
 | A copy of the project to work in | `--worktree` makes one | Doesn't make one over this protocol. Marlotte makes it with Git | schema |
 | Sign-in on the subscription | `claude auth login`; the account names a plan | `codex login`; `account/read` says `chatgpt` and the plan, or `apiKey` | run (signed out), schema (the rest) |
 | Nothing billed apart | Key variables left out, the account checked before a word is sent | The same. A key in the environment didn't become the account. **Never set `forced_login_method`:** when it doesn't match, Codex signs the person out | run, docs |
-| Usage limits | Said only when a turn fails | Read at any time, and pushed as they change: how much is used, when it resets | schema. Live numbers: unknown |
-| Bought credits | Extra usage is set on the account | The account can hold credits that are spent once the plan's limit is reached. Marlotte can see that there are some. Whether it can prevent it: unknown | schema |
+| Usage limits | Said only when a turn fails | Read before each turn, and pushed as they change: how much is used, when it resets. [What Marlotte does with it](#credits) | schema, stand-in. Live numbers: unknown |
+| Bought credits | Extra usage is set on the account | Codex spends them by itself once the plan's limit is reached. [Marlotte can limit that, not rule it out](#credits) | docs, schema |
 | Its own record | A file for each session, found by id | Asked for with `thread/turns/list`: messages with Marlotte's ids, actions and how each turn ended. Its files are never opened | run |
 | After it is killed in a turn | The record can lack the end | The turn reads "interrupted", with the message and no reply | run |
 | Marlotte's own key kept out of reach | Its file tools are refused that folder. Commands are not | macOS refuses every command that folder, except with full access | run |
@@ -61,9 +63,24 @@ Codex is driven through `codex app-server`: JSON lines over its own input and ou
 | Edit freely | `acceptEdits` | Its folder; asks beyond it; the person |
 | Plan | `plan` | Reads, in plan mode; the person |
 | Auto | `auto` | Its folder; asks beyond it; Codex's own reviewer |
-| The person's own settings | Their default | Their Codex default, named as that |
+Codex's four are set by Marlotte, and go with every turn. The person's own Codex default isn't one of them, as it can be full access.
 
-Full access isn't offered for Codex. It is the one setting with which the Engine's key can't be kept from it.
+**Least asking, compared.**
+
+| | Claude Code in Marlotte today (code) | Codex |
+|---|---|---|
+| Modes offered | Ask, accept edits, plan, auto. "Bypass permissions" isn't in the menu, but it is what runs when the person's own settings say so | Ask first, edit freely, plan, auto |
+| Can a command read the Engine's key? | **Yes, in every mode, once the command is allowed, and with no question under auto or bypass.** Only Claude Code's file tools are refused that folder | macOS refuses it, in every mode offered |
+
+So Claude Code has the exposure that keeps full access out for Codex, and has it today.
+
+The least-asking choice on Codex that keeps the key out is a fifth mode, **Work anywhere**: change files anywhere on the Mac and use the network, never ask, with only the key's folder refused. In Codex's terms that is `filesystem={":root"="write", "<key folder>"="deny"}`, the network on, and `approvalPolicy: never`. Tried with `codex sandbox` on 24 December (run): it wrote outside its folder, committed to Git and reached a local server. It could not read the key by its path, by a path with `..`, by a hard link, or by moving the folder or the one above it. It is one more line in `modes.cjs` and one more permission in `launch.cjs`. It isn't built.
+
+What it still lacks against full access, and what closes it:
+
+- Programs that put a sandbox around themselves don't start inside another one. Some build tools and browsers do. Nothing on our side changes that.
+- It holds what Codex runs, and what that starts. It could ask a program outside to act for it, such as launchd or an app that is open. Whether macOS stops that is **not tried**.
+- To give real full access, or to close Claude Code's gap, the key itself has to stop being a file that any program of the same person can read. A Keychain item that only the signed app may open is the likely way. That changes who can speak to the Engine, so it needs its own decision.
 
 A crew member works in a copy that is a Git worktree. Codex lets it change files there but not commit, because the commit is written in the project's own `.git`. Naming that one folder in the permission lets it commit and still keeps the key out of reach (run).
 
@@ -86,16 +103,17 @@ The host starts the program, as it does now, behind the pipe that holds it until
 
 | | |
 |---|---|
-| `open()` | Starts or resumes. Gives the session, its folder and what it `can` do, or why not: `signed-out`, `billed-apart`, `gone`, `too-old`, `didnt-start` |
-| `send({id, text, pictures})` | Starts a turn or joins the one under way. The id is Marlotte's |
+| `open()` | Starts or resumes. Gives the session, its folder and what it `can` do, or why not: `signed-out`, `billed-apart`, `sent-elsewhere`, `still-running`, `gone`, `too-old`, `didnt-start` |
+| `send({id, text, pictures})` | Starts a turn or joins the one under way. The id is Marlotte's. `ok`, `unsure`, or `refused` when nothing was given |
 | `stop()` | Ends the turn and keeps the session |
 | `answer(ask, reply)` | Allow, always, no with a reason, or answers |
 | `choose(what, value)` | `mode`, `model` or `thinking` |
 | `record()` | What it did, in the same rows, whichever agent it is |
+| `fates(ids)` | What became of messages it was given, from its record: how the turn ended, `never` or `unsure` |
 | `limits()` | How much of the plan is used |
 | `line(text)`, `ended()` | The host hands over what the program said, and that it is gone |
 
-**Events:** `began` (it has read message *id*), `writing`, `said`, `doing`, `did`, `asks`, `withdrawn`, `changed` (mode, model), `limits`, `compacted`, `signed-out`, `turn` (answered, stopped, failed, refused).
+**Events:** `began` (it has read message *id*), `writing`, `said`, `doing`, `did`, `asks`, `withdrawn`, `changed` (model), `limits`, `compacted`, `trying`, `note`, `unread` and `unsure` (of a message), `turn` (answered, stopped, failed, signed-out, billed-apart, plan-used-up). The full shapes are at the top of `codex/session.cjs`.
 
 **What an action is,** in place of a tool's name: `read`, `edit`, `run`, `search`, `web`, `helper`, `skill`, `todo`, `plan`, `question`, `ours` (one of Marlotte's), `server` (one of theirs) or `other`. The screen draws from that.
 
@@ -105,14 +123,25 @@ The host starts the program, as it does now, behind the pipe that holds it until
 
 **A third** is one more folder and a line in the list. The shared tests run against every folder's stand-in.
 
+## Credits
+
+The rule is the subscription and nothing else. What Marlotte does (stand-in):
+
+- Reads the plan's limits before each turn. Used up, or not readable on an account that has credits or might: the turn doesn't start, the message is kept, and the reason and the reset time are given.
+- During a turn Codex says how much is used after each request to the model. At 100% with credits on the account, or not known, the turn is stopped.
+
+**A turn already running can still cross into credits.** One turn makes many requests. The one that passes the limit has been sent before Codex reports it, and another may go out before the stop arrives. How much that is, and how quickly the report comes, is unknown.
+
+**Nothing found prevents it short of the account.** OpenAI's [pricing page](https://learn.chatgpt.com/docs/pricing) says eligible requests can use credits automatically once the plan is used, and names no way to turn that off. People have [asked for one](https://github.com/openai/codex/issues/28382). No setting for it was found in Codex. With no credits on the account there is nothing to spend. Automatic reload would buy more, so it should be off too.
+
 ## 3. The order
 
 Sizes are lines moved or written, with tests apart.
 
-| | Slice | Size | Touches shared files |
+| | Slice | Size when planned | Touches shared files |
 |---|---|---|---|
-| 1 | Codex behind the boundary, with a stand-in and tests | 900 new, 700 tests | No. Now |
-| 2 | The check: providers' names outside their folders, capped at today's count | 80 | `limits.json` |
+| 1 | Codex behind the boundary, with a stand-in and tests | 900 new, 700 tests | No. Built |
+| 2 | The check: providers' names outside their folders, capped at today's count | 80 | `limits.json`. Built |
 | 3 | Claude Code: finding, arguments, environment and settings move out | 180 moved | `own-session.cjs` |
 | 4 | Claude Code: reading and writing its lines moves out, and the host hears events | 350 moved | `own-session.cjs` |
 | 5 | The host asks a role which agent it has. Pick, move, go back. The Engine is told the right maker. Marlotte makes the copy for an agent that doesn't | 250 | `own-session.cjs`, `own-role.cjs`, `goal.cjs` |
@@ -125,7 +154,7 @@ Sizes are lines moved or written, with tests apart.
 
 **The smallest part** is 1 and 3 to 6. An Engineer comes with it, because the handover of steps starts every crew member through the same host. Until 7, a Codex action is handed to the screen under the shape it draws now. Until 8, reopening the app shows a Codex conversation's words from the Engine and its actions from Codex's record.
 
-Steps 3 and 4 change no behaviour. Each is checked by the tests that exist, unedited, and by the installed Claude Code run offline as those tests already can.
+Steps 3 and 4 change no behaviour. [What moves where](claude-moves.md) lists them function by function. Each is checked by the tests that exist, unedited, and by the installed Claude Code run offline as those tests already can.
 
 A UX review comes before 6, 7 and 10 land.
 
@@ -133,14 +162,15 @@ A UX review comes before 6, 7 and 10 land.
 
 **The Engine: nothing changes.** Each session is recorded with its `provider` and `harness` already. Those can't be changed on a session that holds a role, so moving to another agent gives the role again, on the owner's press.
 
-**This Mac: one addition, which needs the owner's yes.** `<role>.own.json` keeps the session to go back to. It needs two optional keys: `agent`, the one chosen, and `agents`, the other one's session, folder, mode and model. With neither, it is Claude Code, so nothing is migrated. An older build ignores them, finds its own Claude Code session where it was, and drops them when it saves. No words are lost, as those are the Engine's; the Codex session is then started anew and told what was said.
+**This Mac: one addition, decided by the lead on 24 December under the owner's ruling.** `<role>.own.json` keeps the session to go back to. It needs two optional keys: `agent`, the one chosen, and `agents`, the other one's session, folder, mode and model. With neither, it is Claude Code, so nothing is migrated. An older build ignores them, finds its own Claude Code session where it was, and drops them when it saves. No words are lost, as those are the Engine's; the Codex session is then started anew and told what was said.
 
-Without that yes, the choice lasts until the app closes.
+To be tested with slice 5: an older reader keeps working with the keys there, a file without them behaves as today, and going to the other agent and back finds each one's own session.
 
 ## 5. Not proven
 
 - Anything with a signed-in account: a real reply, limits, credits, an expired sign-in as Codex words it.
 - Whether a project's own Codex settings can send the sign-in elsewhere once the project is trusted. Marlotte names the maker itself, and refuses if Codex answers with another.
-- Commands under Codex's sandbox inside a live turn. The sandbox was tried by itself.
+- Commands under Codex's sandbox inside a turn, and committing from a copy there. The sandbox was tried by itself.
+- Whether an account that is signed in with a plan ever reads limits without saying anything of credits. Marlotte takes that as "might have some", so it could refuse a turn it needn't.
 - The dynamic tools and the questions outside plan mode are marked experimental and may change with an update. Marlotte checks at the start, and says so if they aren't there.
 - A resumed Codex thread keeps the tools it was started with. After an update that adds one, that conversation doesn't have it until a new session.
