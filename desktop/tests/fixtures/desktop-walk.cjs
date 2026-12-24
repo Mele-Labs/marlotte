@@ -47,9 +47,12 @@ module.exports = ({ electron, fleetd, base, shots, env, home }) => {
       throw Error('waited for ' + what + ' | ' + await evaluate('document.querySelector("main").innerText.slice(0, 1500)') + ' | ' + JSON.stringify(await run('questions')))
     }
     const seen = selector => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.getClientRects().length && !e.disabled)`
-    // Until it has stood in one place for longer than that moment, as what loads above it may still push it down.
+    // Until it has stood in one place for longer than that moment, as what loads above it may still push it down. It is scrolled
+    // to first: a script's scrolling moves it as the page's own would, where the owner's wheel doesn't count. This window is
+    // hidden and draws once a second, so the app can see a button that long after it is there.
     const still = async selector => {
-      for (let was, since = Date.now(); Date.now() - since < 800; await wait(50)) {
+      await evaluate(`${seen(selector)}?.scrollIntoView({ block: 'nearest' })`)
+      for (let was, since = Date.now(); Date.now() - since < 1700; await wait(50)) {
         const at = await evaluate(`(b => { const r = b?.getBoundingClientRect(); return r ? r.x + ' ' + r.y + b.outerHTML : '' })(${seen(selector)})`)
         if (at !== was) { was = at; since = Date.now() }
       }
