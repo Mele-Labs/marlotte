@@ -4034,9 +4034,12 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-voyage-head] button { flex: none; display: inline-flex; align-items: center; gap: var(--talk-space-6); min-height: var(--desk-row); padding: 0 var(--talk-space-10); border: var(--talk-rule) solid var(--attention); border-radius: var(--r-md); background: var(--canvas); color: var(--ink); font-weight: 600; }
 .development [data-voyage-head] button:hover { background: var(--selection); }
 .development :is([data-voyage-head], [data-voyage-views]) button svg:first-child { color: var(--attention); }
-.development [data-voyage-views] { position: sticky; top: 0; z-index: 4; display: flex; gap: var(--talk-space-4); margin: 0 calc(-1 * var(--talk-space-10)) var(--talk-space-16); overflow-x: auto; scrollbar-width: none; background: var(--canvas); border-bottom: var(--talk-rule) solid var(--divider); }
+.development [data-voyage-views] { position: sticky; top: calc(-1 * var(--desk-top)); z-index: 4; display: flex; gap: var(--talk-space-4); margin: 0 calc(-1 * var(--talk-space-10)) var(--talk-space-16); overflow-x: auto; scrollbar-width: none; background: var(--canvas); border-bottom: var(--talk-rule) solid var(--divider); }
 .development [data-voyage-views][hidden] { display: none; }
 .development main > [data-voyage-views] { display: none; }
+@media (max-height: 36em) { .development [data-voyage-views] { top: calc(-1 * var(--talk-space-6)); } }
+/* What is scrolled to, or reached with Tab, stops below them. */
+.development main:has(> .journey:not([hidden]) [data-voyage-views]:not([hidden])) { scroll-padding-top: calc(var(--desk-target) + var(--talk-space-8)); }
 .development [data-voyage-views] button { flex: none; position: relative; display: inline-flex; align-items: center; gap: var(--talk-space-6); height: var(--voyage-tab); min-height: 0; padding: 0 var(--talk-space-10); border-radius: var(--r-sm); background: none; color: var(--ink-2); white-space: nowrap; }
 .development [data-voyage-views] button[hidden] { display: none; }
 .development [data-voyage-views] button:hover { color: var(--ink); }
