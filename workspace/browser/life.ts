@@ -87,7 +87,9 @@ export function life(root: HTMLElement) {
     for (const x of all) if (x.isIntersecting) moving.add(x.target); else moving.delete(x.target)
     wind()
   })
-  const see = (el: Element) => { if (el.checkVisibility()) moving.add(el); seen.observe(el) }
+  // Looked at together once all of them are drawn: to ask of each in between lays the page out again every time.
+  let fresh: Element[] = []
+  const look = () => { for (const el of fresh) { if (el.checkVisibility()) moving.add(el); seen.observe(el) } fresh = [] }
   const watched = new WeakMap<Element, string>()
   function fill() {
     for (const host of hosts as HTMLCollectionOf<HTMLElement>) {
@@ -104,12 +106,13 @@ export function life(root: HTMLElement) {
       }
       if (k!.el.parentElement !== host) host.replaceChildren(k!.el)
       sail(k!, host, way)
-      if (!watched.has(host) && k!.el.querySelector('[data-loop]')) see(host)
+      if (!watched.has(host) && k!.el.querySelector('[data-loop]')) fresh.push(host)
       watched.set(host, now)
     }
     let spare = kept.length - KEEP
     if (spare > 0) kept = kept.filter(k => k.el.isConnected || spare-- <= 0)
     light()
+    look()
     for (const el of moving) if (!el.isConnected) { moving.delete(el); seen.unobserve(el) }
     wind()
   }
@@ -142,7 +145,7 @@ export function life(root: HTMLElement) {
           }
         }
       }
-      if (!watched.has(el) && el.querySelector('[data-loop]')) see(el)
+      if (!watched.has(el) && el.querySelector('[data-loop]')) fresh.push(el)
       watched.set(el, now)
     }
   }

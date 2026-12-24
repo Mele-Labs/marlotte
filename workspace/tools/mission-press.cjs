@@ -3082,6 +3082,8 @@ if (require.main === module) (async () => {
         if (await page.waitForSelector('[data-journal=ready] >> visible=true', { timeout: 400 }).then(() => true, () => false)) { homes++; await goHome(page) }
       }
       check('and on a Voyage on Home', homes === 10, homes)
+      await page.evaluate(() => { document.querySelector('#home-continue').dataset.probe = 'same' }); await page.waitForTimeout(400)
+      check('and what stands on Home stays the same while others start work', await page.evaluate(() => document.querySelector('#home-continue').dataset.probe === 'same'))
       const told = () => page.evaluate(() => { const li = [...document.querySelectorAll('[data-voyage-row]')]; return li.filter(x => x.innerText.includes('Activity unknown')).length })
       await page.mouse.move(700, 700); await page.mouse.down(); await page.waitForTimeout(100)
       const held = await told(); await page.waitForTimeout(400)
