@@ -447,7 +447,7 @@ async function start(root) {
   let up
   const unkept = async (list) => (await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))).filter(Boolean)
   const update = mine && require('./updates.cjs').serve({ installed: mine, say: note, handle, broadcast, front: () => app.isActive(), away: () => ![...views].some((v) => BrowserWindow.fromWebContents(v)?.isVisible()),
-    held: async () => ({ crew: (crewHost?.busy() ?? []).map((role) => role.name), words: (await unkept([...views])).length > 0 }), quit: () => closing.close([...views], true, true), relaunch: () => app.relaunch() })
+    held: async () => ({ crew: (crewHost?.busy() ?? []).map((role) => role.name), words: (await unkept([...views])).length > 0 }), quit: (still) => closing.close([...views], true, true, still), relaunch: () => app.relaunch() })
   // Nothing writes any more: the Engine stops, the last copy is made, and an update that waits goes on.
   const end = mine && (async () => { await mine.stop(); await update.go() })
   const closing = require('./closing.cjs').closer({

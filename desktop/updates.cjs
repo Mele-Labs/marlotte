@@ -104,16 +104,16 @@ function updates({ installed, held, quit, relaunch, changed, say, front = () => 
     if (JSON.stringify(status) !== was) tell()
   }
   function hold() {
-    if (!letting && (halted || due) && !trying && !REPLACES.includes(state) && away()) letting = letGo().finally(() => { letting = undefined })
+    if (!letting && (halted || due) && !trying && !REPLACES.includes(state) && away()) void drop('No window is open to ask in, so it was cancelled')
     return letting
   }
-  async function letGo() {
-    say('No window is open to ask in, so it was cancelled')
+  const drop = why => letting ??= letGo(why).finally(() => { letting = undefined })
+  async function letGo(why) {
+    say(why)
     // The updater's own reason, where it has one. It is still the reason when the Engine starts only at a later try.
     if (problem && problem.kind !== 'engineStopped') about = problem
     await own.act('cancel').catch(() => {})
-    // Otherwise the Engine didn't start again, and that is said instead.
-    if (halted) return
+    if (halted) return // the Engine didn't start again, and that is said instead
     problem = about
     tell()
   }
@@ -136,40 +136,45 @@ function updates({ installed, held, quit, relaunch, changed, say, front = () => 
     halted = false
   }
 
+  const free = () => { const mine = child; child = after = undefined; ready = false; clearTimeout(timer); return mine }
+
   /** Gets a replacement ready, then waits for a moment to close. Resolves once it is ready or has failed. */
   function replace(args) {
     return new Promise(done => {
-      child = start(program, [...args, ...data, '--app-pid', String(process.pid)], { detached: true, stdio: ['pipe', 'pipe', 'ignore'], env: { HOME: require('node:os').userInfo().homedir, PATH: '/usr/bin:/bin' } })
-      const mine = child
-      hear(child, said => {
-        if (said.bytes !== undefined) set(said.bytes < said.total ? 'downloading' : 'preparing', { progress: said.bytes < said.total ? { bytes: said.bytes, total: said.total } : null })
-        if (said.ready) { ready = true; done(); void leave() }
-      }, (failed = { error: 'It ended without a word', kind: 'unknown' }) => {
-        if (child !== mine) return done()
-        child = undefined
-        ready = false
-        clearTimeout(timer)
+      const fail = (failed = { error: 'It ended without a word', kind: 'unknown' }) => {
+        free()
         say('An update did not go on: ' + failed.error)
         problem = trouble(failed)
         // Something was written since the count. It is shown anew, to answer again.
         if (failed.state && leaving) leaving = { ...leaving, written: failed.written, state: failed.state, copied: failed.copied ?? null }
         set('idle')
         done()
-      })
+      }
+      try { child = start(program, [...args, ...data, '--app-pid', String(process.pid)], { detached: true, stdio: ['pipe', 'pipe', 'ignore'], env: { HOME: require('node:os').userInfo().homedir, PATH: '/usr/bin:/bin' } }) } catch (error) { return fail({ error: error.message }) }
+      const mine = child
+      hear(child, said => {
+        if (child !== mine) return // it was cancelled, and has nothing more to say
+        if (said.bytes !== undefined) set(said.bytes < said.total ? 'downloading' : 'preparing', { progress: said.bytes < said.total ? { bytes: said.bytes, total: said.total } : null })
+        if (said.ready) { ready = true; done(); void leave() }
+      }, failed => child === mine ? fail(failed) : done())
     })
   }
 
   // Ready. Closes at the first moment nothing is running and no word is unsaved.
-  async function leave() {
+  const leave = () => tryLeave().catch(error => {
+    about = trouble({ error: error.message })
+    if (ready) return drop('Marlotte could not close for the update: ' + error.message)
+  })
+  async function tryLeave() {
     clearTimeout(timer)
     if (!ready) return
     const now = await held()
-    if (!ready) return
+    if (!ready || trying) return
     if (now.crew.length || now.words) return wait(now)
     // Refused before with nothing to say why, it is tried again quietly.
     if (state !== 'waiting' || waits.crew.length || waits.words) set('closing')
     trying = true
-    if (await quit().finally(() => { trying = false })) return
+    if (await quit(() => ready).finally(() => { trying = false })) return
     if (!ready) return void hold()
     // It did not close, so something came up at the last moment. The updater still waits for `go`.
     const then = await held()
@@ -201,6 +206,7 @@ function updates({ installed, held, quit, relaunch, changed, say, front = () => 
     } catch (error) { await resume(); throw error } finally { set('idle') }
   }
 
+  const answers = yes => { busy(); if (!yes) throw Error('Look at what would be left behind first'); problem = null }
   const verbs = {
     async check() { busy(); problem = null; set('checking'); try { await look() } finally { set('idle') } },
     async update(tag) {
@@ -214,10 +220,7 @@ function updates({ installed, held, quit, relaunch, changed, say, front = () => 
       // A count under way is stopping the Engine or reading. It ends first, starts the Engine again, and its answer is dropped.
       if (counting) { dropped = true; wake?.(); return counting.catch(() => {}) }
       // Its input ends without `go`, and that changes nothing.
-      const mine = child
-      child = after = undefined
-      ready = false
-      clearTimeout(timer)
+      const mine = free()
       mine?.stdin.end()
       mine?.kill()
       leaving = null
@@ -226,9 +229,7 @@ function updates({ installed, held, quit, relaunch, changed, say, front = () => 
     },
     count: () => count(),
     async back(agreed) {
-      busy()
-      if (!leaving || leaving.kept || leaving.state !== (agreed ?? null)) throw Error('Look at what would be left behind first')
-      problem = null
+      answers(leaving && !(leaving.kept || leaving.state !== (agreed ?? null)))
       if (status.previous) {
         set('preparing')
         return replace(['back', ...(agreed ? ['--agreed', agreed] : [])])
@@ -239,9 +240,7 @@ function updates({ installed, held, quit, relaunch, changed, say, front = () => 
     },
     countKept: name => count(name),
     async bringBack({ name, state: agreed } = {}) {
-      busy()
-      if (!leaving || leaving.kept !== name || leaving.state !== agreed) throw Error('Look at what would be left behind first')
-      problem = null
+      answers(leaving && !(leaving.kept !== name || leaving.state !== agreed))
       set('preparing')
       await replace(['kept', '--name', name, '--agreed', agreed])
     },
@@ -264,7 +263,8 @@ function updates({ installed, held, quit, relaunch, changed, say, front = () => 
     async window() { await hold(); await glance() },
     /** The app's last act. The updater takes over once this process is gone. */
     go() {
-      if (!ready) return Promise.resolve()
+      // The updater went when this quit couldn't be undone any more. Marlotte closes, so it opens again.
+      if (!ready) return Promise.resolve(trying && relaunch())
       if (after) return after()
       return new Promise(resolve => { child.stdin.write(front() ? 'go\n' : 'go behind\n', () => { child.unref(); resolve() }) })
     },

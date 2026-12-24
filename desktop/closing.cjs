@@ -12,6 +12,7 @@
 // `attention` takes down what the Mac was told, before the crew stops, as app.exit gives nothing a chance to later.
 // `reveal` brings a window forward to ask in: one closed to the Dock can't be seen (attention.cjs).
 // An update that waited closes by itself (`quiet`), so it asks nothing and brings nothing forward: it waits again.
+// `still` says at the last look whether that update is still wanted. After that, closing can't be undone.
 function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why, note, reveal, end }) {
   let closing = false
   let asked = []
@@ -34,7 +35,7 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
     }
     return false
   }
-  async function close(list, quit, quiet) {
+  async function close(list, quit, quiet, still = () => true) {
     if (closing) return false
     const last = quit || list.length === views.size
     if (last && !confirmed && busy().length) return !quiet && ask()
@@ -49,6 +50,7 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
       // quit that asks again or is cancelled leaves it working.
       await voyage?.idle?.()
       if (last && unseen().length) return !quiet && ask()
+      if (!still()) return false
       if (last) attention?.close()
       // Nothing awaits between the check and the stop: an allow can't be
       // sent unseen while the journal closes.
