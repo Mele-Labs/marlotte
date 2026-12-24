@@ -186,7 +186,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.write(box, 'Look at @not')
   await me.until(`document.querySelector('[data-own-offers] li')?.innerText.includes('notes.txt')`, 'the files')
   await me.run('key', ['Return'])
-  assert.equal(await me.evaluate(`document.querySelector('${box}').value`), 'Look at ')
+  assert.equal(await me.evaluate(`document.querySelector('${box}').value`), 'Look at notes.txt ')
   assert.equal(await me.evaluate(`document.querySelector('[data-own-piece]').innerText.trim()`), 'notes.txt')
   await me.click('[data-own-piece-drop]')
   await me.evaluate(`document.querySelector('${box}').value = ''`)
@@ -256,7 +256,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.run('size', [390, 800])
   await me.write(box, 'x')
   await me.shot('5a-narrow')
-  assert.deepEqual(await me.evaluate(`[...document.querySelectorAll('[data-own-picks] button')].filter(b => b.scrollWidth > b.clientWidth || b.querySelector('span')?.scrollWidth > b.querySelector('span')?.clientWidth).length`), 0)
+  assert.deepEqual(await me.evaluate(`[...document.querySelectorAll('[data-own-picks] button')].filter(b => { const r = b.getBoundingClientRect(); return [...b.children].some(x => { const c = x.getBoundingClientRect(); return c.left < r.left || c.right > r.right || x.tagName === 'SPAN' && x.scrollWidth > x.clientWidth }) }).map(b => b.ariaLabel)`), []) // its tip isn't part of it
   await me.evaluate(`document.querySelector('${box}').value = ''`)
   await me.run('size', [1280, 900])
 
