@@ -427,4 +427,14 @@ Asked whether to wait for the prototypes too, the owner answered "Send the first
 
 First mate's reading: the guide is offered in the same place on every pull request, whatever its state, and an answer to a question is marked where it was given, without moving the rest of the screen.
 
+**The first routines a Ship can schedule.** On 24 December 2026, about clearing old build files: "This needs to be part of the routines we talked about, also cleaning up documenation and ensuring the readme is up to date". So the design of routines covers these three first, for any Ship: clearing build files, tidying documentation, and checking that the README still matches the project.
+
+The owner also pointed at Armada Classic: "Like something about "o" files with rust taking up room it didn't realize". What Classic learned, read in its documents, and how Marlotte stood that morning:
+
+- A debug build on macOS keeps its debug information in loose `.o` files in `deps/`. Each incremental rebuild writes new names and nothing removes the old ones. Classic found 110 GiB in one folder, nearly all of it used by no program. Marlotte had 53 GB of loose `.o` files in 61 build folders, not yet sorted into used and unused.
+- Classic reads which `.o` files each built program names (`nm -ap`, the `N_OSO` entries) and removes the rest. It leaves a folder alone while a build holds Cargo's lock, or when a program can't be read.
+- It clears by free space as well as by age: first unused `.o` files, then incremental caches, then whole build folders of merged work.
+- It does not share one build folder between worktrees. That broke builds.
+- A `target` folder can hold more than Cargo's output, so a cleanup removes only the profile folders that hold a `.cargo-lock`.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
