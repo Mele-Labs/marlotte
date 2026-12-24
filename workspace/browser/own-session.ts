@@ -1,5 +1,7 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import { menuUnder } from './page-list'
+import { copyText, paintRun, time, typedKey } from './command'
+import { icon, type OwnRun } from '../components/command'
 import { onlyVoyageWords } from '../components/crew-conversation'
 import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnDraft, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
 
@@ -25,8 +27,19 @@ export function ownConversation(port: OwnPort, name: string) {
 
   // The page follows its newest line until the owner scrolls away from it.
   scroller.addEventListener('scroll', () => { if (shown()) pinned = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 24 }, { passive: true })
+  // Once a command is played it follows that command instead, so its output and its Stop stay in view.
+  let watched: HTMLElement | undefined
+  const watch = (block?: HTMLElement) => { watched = block; if (block) { pinned = false; last = scroller.scrollTop } }
   const follow = () => {
-    if (!pinned || !shown()) return
+    if (!shown()) return
+    if (watched) {
+      if (!watched.isConnected || Math.abs(scroller.scrollTop - last) > 1) { watched = undefined; return }
+      const all = scroller.getBoundingClientRect(), it = watched.getBoundingClientRect()
+      if (it.bottom > all.bottom) scroller.scrollTop += Math.min(it.bottom - all.bottom, it.top - all.top - head.offsetHeight)
+      last = scroller.scrollTop
+      return
+    }
+    if (!pinned) return
     // Scrolled up since, though its event hasn't come yet.
     if (scroller.scrollTop < Math.min(last, scroller.scrollHeight - scroller.clientHeight) - 1) { pinned = false; return }
     scroller.scrollTop = scroller.scrollHeight
@@ -34,13 +47,28 @@ export function ownConversation(port: OwnPort, name: string) {
   }
 
   new ResizeObserver(follow).observe(scroller)
+  // Its title stays at the top, so what the keyboard moves to stops below it.
+  new ResizeObserver(() => { thread.style.setProperty('--own-head', `${head.offsetHeight}px`) }).observe(head)
 
   const put = (host: HTMLElement, html: string) => { if (host.dataset.drawn === html) return; host.dataset.drawn = html; host.innerHTML = html }
   // What a helper does is folded under its line. What waits for the owner never is.
   const above = (i?: OwnItem) => i?.kind === 'tool' && i.parent && i.ask?.state !== 'waiting' ? [...items.values()].find(x => x.kind === 'tool' && x.use === i.parent) : undefined
+  // The last time each command was played, by the message it is in. A run is drawn in that command's block.
+  const runs = new Map<string, OwnRun>(), runKey = (of: string, block: number) => `${of} ${block}`
+  let ticking: ReturnType<typeof setInterval> | undefined
+  const blocks = (row: HTMLElement) => {
+    const i = items.get(row.dataset.id!)
+    return i?.kind !== 'role' ? [] : [...row.querySelectorAll<HTMLElement>('[data-own-block]')].flatMap(block => { const run = runs.get(runKey(i.kept ?? i.id, Number(block.dataset.ownBlock))); return run ? [{ block, run }] : [] })
+  }
+  const paint = (row: HTMLElement) => { for (const { block, run } of blocks(row)) paintRun(block, run, { title: page!.title, open: opened.has(run.id) }) }
+  function tick() {
+    const on = [...runs.values()].some(run => run.running)
+    if (on) ticking ??= setInterval(() => { if (shown()) for (const row of rows.values()) for (const { block, run } of blocks(row)) if (run.running) time(block, run) }, 1000)
+    else { clearInterval(ticking); ticking = undefined }
+  }
   function draw(id: string) {
     const i = items.get(id)
-    if (!i || !page) return
+    if (!i || !page || i.kind === 'run') return
     const inner = i.kind === 'tool' ? [...items.values()].filter(x => above(x) === i) : []
     const t = document.createElement('template')
     t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x))
@@ -48,6 +76,7 @@ export function ownConversation(port: OwnPort, name: string) {
     const held = old?.contains(document.activeElement)
     if (old) old.replaceWith(next)
     rows.set(id, next)
+    paint(next)
     // The line answered is gone from under the keyboard, so the message box takes it.
     if (held && !next.querySelector('[data-waiting]')) field.focus({ preventScroll: true })
   }
@@ -58,20 +87,30 @@ export function ownConversation(port: OwnPort, name: string) {
       do {
         again = false
         const next = await port.page(name, page?.rev ?? 0)
-        const before = page?.state
+        const before = page?.state, worked = page?.works
         page = next
-        const dirty = new Set<string>()
+        const dirty = new Set<string>(), played = new Set<string>()
         for (const i of next.items) {
           items.set(i.id, i)
+          if (i.kind === 'run') {
+            const key = runKey(i.of, i.block), was = runs.get(key)
+            if (!was || was.id === i.id || was.at <= i.at) runs.set(key, i)
+            played.add(i.of)
+            continue
+          }
           const parent = above(i)
           dirty.add(parent?.id ?? i.id)
           if (parent) { rows.get(i.id)?.remove(); rows.delete(i.id) }
         }
         // A message still waiting says what it waits for.
         if (before !== next.state) for (const i of items.values()) if (i.kind === 'you' && i.queued) dirty.add(i.id)
+        // The folder by each button is where it would run now.
+        if (worked !== next.works) for (const i of items.values()) if (i.kind === 'role' && i.commands?.length) dirty.add(i.id)
         const there = new Set(next.order)
         for (const id of [...items.keys()]) if (!there.has(id)) { items.delete(id); rows.get(id)?.remove(); rows.delete(id) }
         for (const id of dirty) draw(id)
+        if (played.size) for (const [id, row] of rows) { const i = items.get(id); if (i?.kind === 'role' && !dirty.has(id) && played.has(i.kept ?? id)) paint(row) }
+        tick()
         let at: Element | null = thread.firstElementChild
         for (const id of next.order) {
           const row = rows.get(id), i = items.get(id)
@@ -121,7 +160,6 @@ export function ownConversation(port: OwnPort, name: string) {
     images = [...was.pictures, ...images]
     if (was.about && !about) say(was.about)
     if (was.text) field.value = [was.text, field.value].filter(Boolean).join('\n')
-    if (was.unread) feedback.textContent = 'Marlotte couldn’t read the words you hadn’t sent. The file is still on this Mac.'
     paintPictures()
     controls()
   }, () => {})
@@ -136,7 +174,7 @@ export function ownConversation(port: OwnPort, name: string) {
     void keep()
   }
 
-  const refusals: Record<string, string> = { project: 'Choose a project first.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '' }
+  const refusals: Record<string, string> = { project: 'Choose a project first.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '', 'no-folder': 'It didn’t run: the folder it works in isn’t there.', unrecorded: 'It didn’t run: Marlotte’s Engine isn’t answering, so it couldn’t be recorded. Try again in a moment.' }
   async function act(request: { action: string; [more: string]: unknown }) {
     let out: Awaited<ReturnType<OwnPort['act']>>
     try { out = await port.act({ role: name, ...request }) } catch { out = false }
@@ -164,6 +202,7 @@ export function ownConversation(port: OwnPort, name: string) {
       if (field.value.startsWith(text)) field.value = field.value.slice(text.length)
       images = images.filter(p => !sent.includes(p))
       kept = ''
+      watch()
       pinned = true
       last = 0
       if (el.dataset.view === 'box') { el.dataset.view = 'whole'; then?.() }
@@ -300,11 +339,30 @@ export function ownConversation(port: OwnPort, name: string) {
     }
   }
 
+  // ---- Commands ----
+  const playing = (block: HTMLElement) => { const i = items.get(block.closest<HTMLElement>('[data-id]')!.dataset.id!); return i?.kind === 'role' ? runs.get(runKey(i.kept ?? i.id, Number(block.dataset.ownBlock))) : undefined }
+  async function play(block: HTMLElement) {
+    const button = block.querySelector<HTMLButtonElement>('[data-own-act=run]')
+    if (!button || button.ariaBusy === 'true') return
+    button.ariaBusy = 'true'
+    watch(block)
+    await act({ action: 'run', id: block.closest<HTMLElement>('[data-id]')!.dataset.id!, block: Number(block.dataset.ownBlock) })
+    button.ariaBusy = null
+  }
+
   // Its own keys and presses: the crew page around it has others for the same names.
   el.addEventListener('keydown', ev => {
     // The window's own: this conversation, and the sidebar.
     if (ev.metaKey && ['j', '\\'].includes(ev.key.toLowerCase())) return
     ev.stopPropagation()
+    const block = (ev.target as Element).closest<HTMLElement>('[data-own-block]'), run = block && playing(block)
+    if (block && !ev.isComposing) {
+      const keys = (ev.target as HTMLElement).dataset.ownType === 'keys' && typedKey(ev), field = ev.target as HTMLInputElement
+      if (ev.key === 'Enter' && ev.metaKey) { ev.preventDefault(); if (!ev.repeat && !run?.running) void play(block); return }
+      if (ev.key === 'c' && ev.ctrlKey && run?.running) { ev.preventDefault(); return void act({ action: 'halt', id: run.id }) }
+      if (keys && run) { ev.preventDefault(); return void act({ action: 'type', id: run.id, text: '', key: keys }) }
+      if (field.dataset.ownType && ev.key === 'Enter' && run) { ev.preventDefault(); const text = field.value; field.value = ''; return void act({ action: 'type', id: run.id, text }) }
+    }
     // Beside a Page, Escape puts the conversation away and leaves the work going.
     if (ev.key === 'Escape' && el.dataset.view === 'beside' && !found.length && !ev.isComposing) { ev.preventDefault(); return then?.() }
     if (ev.target instanceof HTMLInputElement && ev.key === 'Enter' && ev.target.matches('[data-own-reason]')) {
@@ -353,6 +411,17 @@ export function ownConversation(port: OwnPort, name: string) {
     const b = target.closest<HTMLButtonElement>('button[data-own-act]:enabled')
     if (!b) return
     const action = b.dataset.ownAct!, id = row?.dataset.id
+    const block = b.closest<HTMLElement>('[data-own-block]'), run = block && playing(block)
+    if (action === 'copy') {
+      const ok = copyText(b.dataset.text!)
+      b.innerHTML = icon(ok ? 'check' : 'copy')
+      feedback.textContent = ok ? 'Copied' : 'It couldn’t be copied. Select it and press ⌘C.'
+      if (ok) setTimeout(() => { b.innerHTML = icon('copy'); if (feedback.textContent === 'Copied') feedback.textContent = '' }, 1500)
+      return
+    }
+    if (action === 'run' && block) return void play(block)
+    if (action === 'halt' && run) return void act({ action, id: run.id })
+    if (action === 'fold' && block && run) { watch(block); opened.has(run.id) ? opened.delete(run.id) : opened.add(run.id); return paintRun(block, run, { title: page!.title, open: opened.has(run.id) }) }
     if (action === 'about') { removed = open ? key(open) : ''; say(undefined); return field.focus() }
     if (action === 'leave') return then?.()
     if (action === 'send') return void send()
@@ -386,6 +455,7 @@ export function ownConversation(port: OwnPort, name: string) {
       tags()
       if (el.parentElement === host) return
       host.replaceChildren(el)
+      if (watched) { watch(); pinned = true }
       last = 0
       void show()
     },

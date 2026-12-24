@@ -4487,7 +4487,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // Messages pressed while a role was busy, in the order they were sent. Main has written each down. The first
   // goes when the role can take it. If it no longer can, or it would reach someone else, they stay in the
   // conversation as not sent, as any do that an earlier window left.
-  type Held = { id: string; key: string; name: string; to: string; text: string; going?: boolean }
+  type Held = { id: string; key: string; name: string; to: string; text: string; going?: boolean; unsure?: boolean }
   let held: Held[] = []
   // Presses still being written down, and messages that are done with, which a view read before that still lists.
   const holding = new Set<string>(), over = new Set<string>()
@@ -4495,7 +4495,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const mine = held.filter(h => h.name === r.name)
     return [...(r.unsent ?? []).filter(u => !over.has(u.id) && !mine.some(h => h.id === u.id))
       .map(u => ({ kind: 'you' as const, text: u.text, at: u.at, held: u.id, to: u.to, stuck: u.unsure ? 'unsure' as const : 'not-sent' as const })),
-    ...mine.filter(h => h.key === draftKey(r.name)).map(h => ({ kind: 'you' as const, text: h.text, held: h.id }))]
+    ...mine.filter(h => h.key === draftKey(r.name)).map(h => ({ kind: 'you' as const, text: h.text, held: h.id, unsure: h.unsure }))]
   }
   function letGo(all: Held[]) {
     held = held.filter(h => !all.includes(h))
@@ -4545,7 +4545,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   function sendAgain(name: string, id: string) {
     const r = role(name), was = r?.unsent?.find(u => u.id === id)
     if (!r || !was || held.some(h => h.id === id)) return
-    const h: Held = { id, key: draftKey(name), name, to: was.to, text: was.text }
+    const h: Held = { id, key: draftKey(name), name, to: was.to, text: was.text, unsure: was.unsure }
     said.delete(h.key)
     held.push(h)
     if (!r.composer) resend(h)

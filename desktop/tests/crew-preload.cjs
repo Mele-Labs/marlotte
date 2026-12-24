@@ -12,7 +12,7 @@ const { join } = require('node:path')
 
 const source = require('../preload-source.cjs').inspectionPreload()
 
-function load(chart = false, status = false, pages = false) {
+function load(chart = false, status = false, pages = false, own = false) {
   const listeners = { click: [], keydown: [], beforeinput: [], paste: [], cut: [] }, sent = [], timers = []
   const exposed = {}
   const electron = {
@@ -34,8 +34,8 @@ function load(chart = false, status = false, pages = false) {
   } }
   vm.runInNewContext(source, {
     require: id => { assert.equal(id, 'electron'); return electron },
-    process: { argv: ['electron', '.', '--operator-view', '--journal-view', ...(status ? ['--journal-only', '--crew-status'] : []), ...(chart ? ['--crew-structure'] : []), ...(pages ? ['--pages'] : [])] },
-    window, document, CSS: { escape: s => s }, setTimeout: fn => timers.push(fn), performance: { now: () => 0 }, Error, Promise, Number,
+    process: { argv: ['electron', '.', '--operator-view', '--journal-view', ...(status ? ['--journal-only', '--crew-status'] : []), ...(chart ? ['--crew-structure'] : []), ...(pages ? ['--pages'] : []), ...(own ? ['--own-sessions'] : [])] },
+    window, document, navigator: { userActivation: { isActive: true } }, CSS: { escape: s => s }, setTimeout: fn => timers.push(fn), performance: { now: () => 0 }, Error, Promise, Number,
   })
   const fire = (type, event) => listeners[type].forEach(fn => fn(event))
   // A press: the element the click's target is inside, matched by the preload's selector.
@@ -541,4 +541,28 @@ test('a note or a report is sent only by his own press, once, with the words its
   await api.keep({})
   await api.drafts()
   assert.deepEqual(sent.slice(4).map(x => x[0]), ['report-keep', 'report-drafts'])
+})
+
+test('a command plays only from a real press of its own button, or ⌘↵ in it, once', async () => {
+  const p = load(false, false, false, true), { own } = p.crew
+  const block = (id, n) => { const at = { dataset: { ownBlock: String(n) }, closest: sel => sel === '[data-id]' ? { dataset: { id } } : at }; return at }
+  const target = (at, button) => ({ closest: sel => sel === '[data-own-block]' ? at : sel === 'button[data-own-act=run]:enabled' && button ? { closest: () => at } : null })
+  const play = { action: 'run', role: 'first-mate', id: 'm1', block: 1 }
+  assert.equal(await own.act(play), false, 'typing somewhere a moment ago is not a press')
+  p.fire('click', { isTrusted: false, target: target(block('m1', 1), true) })
+  assert.equal(await own.act(play), false)
+  p.fire('click', { isTrusted: true, target: target(block('m1', 1), false) })
+  assert.equal(await own.act(play), false, 'not its button')
+  p.fire('click', { isTrusted: true, target: target(block('m1', 1), true) })
+  assert.equal(await own.act({ ...play, block: 0 }), false, 'another command')
+  assert.equal(await own.act(play), false)
+  p.fire('click', { isTrusted: true, target: target(block('m1', 1), true) })
+  assert.deepEqual(await own.act(play), { ok: true })
+  assert.equal(await own.act(play), false)
+  p.fire('keydown', { isTrusted: true, key: 'Enter', metaKey: true, repeat: true, target: target(block('m1', 1)) })
+  assert.equal(await own.act(play), false, 'a key held down')
+  p.fire('keydown', { isTrusted: true, key: 'Enter', metaKey: true, target: target(block('m1', 1)) })
+  assert.deepEqual(await own.act(play), { ok: true })
+  p.tick()
+  assert.equal(p.sent.filter(x => x[0] === 'own-act').length, 2)
 })

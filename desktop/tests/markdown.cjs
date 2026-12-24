@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'markdown-test-'))
 require('node:child_process').execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs',
-  '--skipLibCheck', '--outDir', temp, 'workspace/components/presentation.ts'],
+  '--skipLibCheck', '--outDir', temp, 'workspace/components/presentation.ts', 'workspace/components/command.ts'],
   {cwd: path.resolve(__dirname, '../..'), stdio:'inherit'})
 const { markdown } = require(path.join(temp,'components/markdown.js'))
 const { messageBody } = require(path.join(temp,'components/presentation.js'))
@@ -93,3 +93,20 @@ console.log('PASS explicit complete previews, inert incomplete blocks and bounde
 
 const oversized = messageBody(preview+'\n'+'x'.repeat(262144)+'End')
 assert(!oversized.includes('<iframe') && oversized.includes('Preview limit exceeded') && oversized.includes('End'))
+
+// What a play button would run is the text the block shows, in both places that read it.
+const { commands } = require('../command-run.cjs')
+const steps = 'Do:\r\n```bash\r\nnpm test\r\n```\n1. Then\n   ``` sh \n   a\n     b\n   ```\n```json\n{}\n```\n```bash title=x\nno\n```\n```zsh\ncut off'
+const drawn = []
+messageBody(steps, (text, language, closed) => { if (/^(bash|sh|zsh|shell)$/i.test(language) && closed) drawn.push(text); return '' })
+assert.deepEqual(drawn, ['npm test', 'a\n  b'])
+assert.deepEqual(commands(steps), drawn)
+assert.equal(commands(malformed).length, 0)
+const { shownCode, codeHTML, outputHTML } = require(path.join(temp,'components/command.js'))
+assert.equal(shownCode('git  status\n\tls'), 'git  status\n\tls')
+assert.equal(shownCode('caf\u00e9 \u041c\u0438\u0440'), 'caf\u00e9 \u041c\u0438\u0440')
+for (const [text, name] of [['rm\u00a0x','U+00A0'],['a\u202eb','U+202E'],['a\u200bb','U+200B'],['a\u001bb','U+001B'],['g\u0456t','U+0456'],['a\u{e0041}','U+E0041'],['\u2800','U+2800']]) assert(shownCode(text).includes(name+'</mark>'), name)
+assert(!codeHTML('<b>', '<i>').includes('data-own-act="run"'))
+assert(!/<[bi]>/.test(codeHTML('<b>', '<i>', { block: 0, folder: '"<b>', place: '<i>' })))
+assert.equal(outputHTML('\x1b[1;31mno <b>\x1b[0m ok'), '<span data-sgr="1 31">no &lt;b&gt;</span> ok')
+console.log('PASS commands read alike by main and the page, unseen characters shown')

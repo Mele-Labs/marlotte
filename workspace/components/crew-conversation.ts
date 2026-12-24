@@ -43,7 +43,7 @@ export function deliveryLabel(d: unknown): string {
 export type CrewItem =
   // `held` was pressed while the role was busy and waits its turn, by its key. `stuck` is one that nothing
   // will send by itself: the app was closed, or the role stopped. `unsure` may have gone.
-  | { kind: 'role' | 'you'; text: string; at?: string; held?: string; stuck?: 'not-sent' | 'unsure'; to?: string; previousSession?: boolean; delivery?: Delivery; topic?: {workKey:string;conversation:number}
+  | { kind: 'role' | 'you'; text: string; at?: string; held?: string; unsure?: boolean; stuck?: 'not-sent' | 'unsure'; to?: string; previousSession?: boolean; delivery?: Delivery; topic?: {workKey:string;conversation:number}
       corrected?: boolean; correctionOf?: number }
   | ({ kind: 'review'; text: string; at?: string } & ReviewSource)
   | { kind: 'tool'; name: string; subject?: string; running?: boolean; at?: string }
@@ -497,7 +497,7 @@ export function crewTarget(role: CrewRole): string {
 // Where a pressed message stands, and what can be done about it. One that may have gone can't be taken back.
 function waits(i: Extract<CrewItem, { kind: 'role' | 'you' }>, role: CrewRole): string {
   const does = (action: string, name: string) => `<button type="button" data-crew-action="${action}" data-crew-role="${e(role.name)}" data-crew-id="${e(i.held!)}">${name}</button>`
-  if (!i.stuck) return (role.composer === 'starting' ? `Sends when ${e(role.title)} is ready` : 'Sends when this turn ends') + does('take-back', 'Take back')
+  if (!i.stuck) return (role.composer === 'starting' ? `Sends when ${e(role.title)} is ready` : 'Sends when this turn ends') + (i.unsure ? '' : does('take-back', 'Take back'))
   const can = !role.providerBlocked && (!role.composer || holdsMessage(role)) && i.to === crewTarget(role)
   return (i.stuck === 'unsure' ? 'May not have been sent' : 'Not sent') + (can ? does('resend', 'Send') : '') + (i.stuck === 'unsure' ? '' : does('take-back', 'Take back'))
 }

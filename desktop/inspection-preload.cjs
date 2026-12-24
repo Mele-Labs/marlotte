@@ -129,11 +129,21 @@ if (process.argv.includes('--operator-view')) {
     }
     // The owner's own Claude Code sessions. A page can read them. Anything that acts needs a real press
     // or keystroke in this window a moment before.
+    // Playing a command needs the press of that command's own button, or ⌘↵ in it, once.
+    let played
+    const play = (event, find) => {
+      const block = event.isTrusted && !event.repeat && find(event.target)
+      played = block ? JSON.stringify([block.closest('[data-id]')?.dataset.id, Number(block.dataset.ownBlock)]) : undefined
+      setTimeout(() => { played = undefined }, 0)
+    }
+    window.addEventListener('click', event => play(event, at => at.closest?.('button[data-own-act=run]:enabled')?.closest('[data-own-block]')), true)
+    window.addEventListener('keydown', event => { if (event.key === 'Enter' && event.metaKey) play(event, at => at.closest?.('[data-own-block]')) }, true)
+    const plays = ({ id, block }) => { const ok = played !== undefined && played === JSON.stringify([id, block]); played = undefined; return ok }
     if (process.argv.includes('--own-sessions')) actions.crew.own = {
       page: (role, since) => ipc.invoke('own-page', role, since),
       files: (role, query) => ipc.invoke('own-files', role, query),
       draft: { read: role => ipc.invoke('own-draft-read', role), keep: (role, draft) => ipc.invoke('own-draft-keep', role, draft), picture: src => ipc.invoke('own-draft-picture', src) },
-      act: request => request?.action === 'open' || navigator.userActivation.isActive ? ipc.invoke('own-act', request) : Promise.resolve(false),
+      act: request => (request?.action === 'run' ? plays(request) : request?.action === 'open' || navigator.userActivation.isActive) ? ipc.invoke('own-act', request) : Promise.resolve(false),
       changed: fn => subscribe('own-changed', fn),
     }
     if (process.argv.includes('--crew-structure')) {

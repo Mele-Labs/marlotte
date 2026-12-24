@@ -31,7 +31,12 @@ function parts(text) {
 // What the owner attached or had open is part of what they said, so it is written under the words.
 const line = (word, value) => `[${word}: ${JSON.stringify(value)}]`
 const said = (text, { pictures, about }) => [text.trim(), [...(pictures?.length ? [line('Attached', pictures)] : []), ...(about ? [line('Open', [about.kind, about.name, about.id])] : [])].join('\n')].filter(Boolean).join('\n\n')
+// The owner ran a command from a crew member's message: which one, and in a reply to that, how it ended and
+// what it printed. `ran.of` is the Engine's id for the message it was in.
+const ran = run => `[Ran: ${JSON.stringify(run)}]`, ended = end => `[Ended: ${JSON.stringify(end)}]`
 function heard(body) {
+  const run = /^\[Ran: (\{(?:[^"}]|"(?:[^"\\]+|\\.)*")*\})\](?:\[Ended: (\{.*\})\])?$/.exec(body)
+  if (run) try { const { of, block, folder, command } = JSON.parse(run[1]); return { kind: 'run', of, block, folder, command, ...(run[2] ? done(JSON.parse(run[2])) : {}) } } catch { /* words like any other */ }
   const out = { text: body }, [, words = '', under] = /^([\s\S]*?)(?:^|\n\n)((?:\[(?:Attached|Open): \[.*\]\]\n?)+)$/.exec(body) ?? []
   if (!under) return out
   try {
@@ -44,6 +49,8 @@ function heard(body) {
   } catch { return { text: body } }
   return out
 }
+
+const done = ({ code, ms, stopped, closed, output }) => ({ code, ms, output: String(output), ...(stopped ? { stopped: true } : {}), ...(closed ? { closed: true } : {}) })
 
 // `cli` and `home` are the packager's. Every answer has a `state`: ok or posted; offline, refused and
 // ended kept nothing; unknown may have been kept, and only the same words under the same key may follow.
@@ -64,11 +71,11 @@ function engine({ cli, home, native, submit }) {
     child.stdin.end(JSON.stringify(input))
   })
   // One message, whatever its length. An outcome nobody saw is asked for again under its own key.
-  async function whole(id, text, post) {
+  async function whole(id, text, post, first) {
     const messages = []
     let thread, seq
     for (const [n, body] of parts(text).entries()) {
-      const once = () => post(body, `${id}-${n + 1}`, messages[0])
+      const once = () => post(body, `${id}-${n + 1}`, first ?? messages[0])
       let out = await once()
       if (out.state === 'unknown') { const again = await once(); if (again.state === 'posted') out = again }
       // With its first part kept, the rest may only follow under the same keys.
@@ -105,7 +112,8 @@ function engine({ cli, home, native, submit }) {
         next = out.next_after
       }
     },
-    tell: (role, id, text) => whole(id, text, (body, key, first) => bridge(() => submit(() => native.postConversation(role, body, key, first)))),
+    // `after` makes it a later part of that message.
+    tell: (role, id, text, after) => whole(id, text, (body, key, first) => bridge(() => submit(() => native.postConversation(role, body, key, first))), after),
     answer: (claim, thread, id, text) => whole(id, text, async (body, key, first) => {
       const out = await run(claim, 'threads.post', { thread, kind: 'message', body, ...(first ? { reply_to: first } : {}) }, key)
       return out.state === 'ok' ? { state: 'posted', thread, message: out.result.message, seq: out.result.seq } : out
@@ -115,4 +123,4 @@ function engine({ cli, home, native, submit }) {
   }
 }
 
-module.exports = { engine, parts, said, heard }
+module.exports = { engine, parts, said, heard, ran, ended }

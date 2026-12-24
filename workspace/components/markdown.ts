@@ -67,7 +67,11 @@ function listItem(text: string) {
 
 const divider = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/
 
-export function markdown(source: string) {
+// How a code block is drawn. `closed` is false for one whose end never came.
+export type Code = (text: string, language: string, closed: boolean) => string
+const plainCode: Code = (text, language) => (language ? '<div class="markdown-language">' + e(language) + '</div>' : '') + '<pre tabindex="0"><code>' + e(text) + '</code></pre>'
+
+export function markdown(source: string, code = plainCode) {
   // Bound presentation work without truncating the canonical response.
   if (source.length > 262144) return '<p>' + e(source) + '</p>'
   const lines = source.split(/\r?\n/)
@@ -80,14 +84,14 @@ export function markdown(source: string) {
   }
   for (let i = 0; i < lines.length;) {
     const line = lines[i++]
-    const fence = line.startsWith('```') && /^([\w+.#-]*)$/.exec(line.slice(3).trim())
-    if (fence) {
+    // One under a list item stands in from the edge, and so do its lines.
+    const fence = /^([ \t]*)```(.*)$/.exec(line), language = fence?.[2].trim() ?? ''
+    if (fence && /^[\w+.#-]*$/.test(language)) {
       flush()
       const start = i
-      while (i < lines.length && !/^```\s*$/.test(lines[i])) i++
-      const code = lines.slice(start, i).join('\n')
-      if (fence[1]) blocks.push('<div class="markdown-language">' + e(fence[1]) + '</div>')
-      blocks.push('<pre tabindex="0"><code>' + e(code) + '</code></pre>')
+      while (i < lines.length && !/^[ \t]*```\s*$/.test(lines[i])) i++
+      const text = lines.slice(start, i).map(l => l.startsWith(fence[1]) ? l.slice(fence[1].length) : l.trimStart()).join('\n')
+      blocks.push(code(text, language, i < lines.length))
       i++
       continue
     }

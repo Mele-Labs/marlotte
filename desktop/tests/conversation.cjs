@@ -12,7 +12,10 @@ const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 let engine, app
-const start = async () => { engine = spawn(fleetd, { env, stdio: 'ignore' }); await wait(1500) }
+const start = async () => { engine = spawn(fleetd, { env, stdio: 'ignore' }); await wait(1500)
+  for (let i = 0; i < 100; i++) { try { await owner('crew.roles', { scope: { ship: 'marlotte' } }); return } catch { await wait(100) } }
+  assert.fail('the Engine never answered')
+}
 async function owner(op, input) {
   const data = JSON.stringify({ op, v: 1, input, idempotency_key: require('node:crypto').randomUUID() })
   const reply = await new Promise((resolve, reject) => require('node:http').request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST',
@@ -114,6 +117,51 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   assert.equal((await idle()).items.find(i => i.name === 'mcp__marlotte__voyages').error, undefined)
   await me.says('Looked at the Voyages')
 
+  // A command in a message: played where First mate works, answered, stopped, and read by First mate next.
+  await say('show me the commands')
+  await me.until(`document.querySelectorAll('[data-own-code]').length === 5 && document.querySelector('[data-own-act=run]')`, 'the commands')
+  await idle()
+  assert.deepEqual(await me.evaluate(`[...document.querySelectorAll('[data-own-code]')].map(b => [...b.querySelectorAll('button:not([hidden])')].map(x => x.dataset.ownAct).join())`), ['copy,run', 'copy', 'copy,run', 'copy,run', 'copy'])
+  const code = n => `[data-own-block="${n}"]`, state = (n, to) => me.until(`document.querySelector('${code(n)} [data-own-run]').dataset.state === '${to}'`, `command ${n} to be ${to}`)
+  await me.shot('1c-ready')
+  // The page asking for it is not a press.
+  assert.equal(await me.evaluate(`window.offlineVoyage.crew.own.act({ action: 'run', role: 'first-mate', id: document.querySelector('${code(0)}').closest('[data-id]').dataset.id, block: 0 })`), false)
+  await me.click(code(0) + ' [data-own-act=run]')
+  await state(0, 'done')
+  assert.deepEqual(await me.evaluate(`[document.querySelector('${code(0)} [data-own-out]').innerText, document.querySelector('${code(0)} [data-sgr="32"]')?.innerText, document.querySelector('${code(0)} [data-own-place]').title]`),
+    ['green\n' + (await page()).folder, 'green', 'Runs in ' + (await page()).folder])
+  await me.says('First mate reads this with your next message.')
+  // From the keyboard, and then to where it asks. It goes on while the owner is elsewhere.
+  await me.evaluate(`document.querySelector('${code(2)} pre').focus()`)
+  await me.run('key', ['Return', 'meta'])
+  await me.until(`document.activeElement === document.querySelector('${code(2)} [data-own-type]')`, 'the line to answer on')
+  await me.shot('1d-asks')
+  await me.evaluate(`document.querySelector('[data-place=home]').click()`)
+  await wait(300)
+  await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
+  await me.click('[data-own-open=first-mate]')
+  await me.evaluate(`document.querySelector('${code(2)} [data-own-type]').focus()`)
+  await me.run('type', 'Sam')
+  await me.run('key', ['Return'])
+  await state(2, 'failed')
+  await me.says('Failed with exit code 3 after')
+  assert.equal(await me.evaluate(`document.querySelector('${code(2)} [data-own-out]').innerText.split('\\n').length`), 12)
+  await me.click(code(2) + ' [data-own-act=fold]')
+  assert.match(await me.evaluate(`document.querySelector('${code(2)} [data-own-out]').innerText`), /^Name: Sam\nhello Sam\n1\n/)
+  await me.shot('1e-failed')
+  await me.click(code(1) + ' [data-own-act=run]')
+  await me.until(`document.querySelector('${code(1)} [data-own-out]').innerText === 'start'`, 'its first line')
+  // It stays where it was pressed, with its Stop, whatever is below it.
+  assert.equal(await me.evaluate(`(() => { const all = document.querySelector('[data-own-scroll]').getBoundingClientRect(), it = document.querySelector('${code(1)}').getBoundingClientRect(); return it.top >= document.querySelector('[data-own-head]').getBoundingClientRect().bottom && it.bottom <= all.bottom + 1 })()`), true)
+  await me.shot('1f-running')
+  await me.click(code(1) + ' [data-own-act=halt]')
+  await state(1, 'stopped')
+  await say('what have I said?')
+  await me.says('pressed play on 3 commands')
+  await me.says('hello Sam')
+  await idle()
+  assert.equal(await me.evaluate(`[...document.querySelectorAll('[data-own-run] small')].filter(s => s.innerText).length`), 0)
+
   // A change waits, shows itself, and goes ahead when allowed.
   await say('change notes')
   await me.until(`document.querySelector('[data-waiting] [data-add]')`, 'the change')
@@ -173,6 +221,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   // One button: Stop, until there are words to send. What waits is last, below the reply being written.
   await say('take your time')
   await me.until(`document.querySelector('[data-own-thread] [aria-busy=true]')`, 'writing')
+  for (let i = 0; i < 100 && await buttons() !== 'stop'; i++) await wait(30) // once main has answered Send
   assert.equal(await buttons(), 'stop')
   await say('Hello again')
   await me.says('First mate reads this next')
@@ -229,12 +278,17 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.write(box, 'And one more thing')
   await paste()
   await wait(300)
-  const lines = p => p.order.map(id => p.items.find(i => i.id === id)).map(i => [i.kind, i.text ?? i.name, i.output, i.unrecorded])
+  // One is still running as the app closes.
+  await me.click(code(1) + ' [data-own-act=run]')
+  await state(1, 'running')
+  await me.until(`document.querySelector('${code(1)} [data-own-out]').innerText === 'start'`, 'its first line')
+  const lines = p => p.order.map(id => p.items.find(i => i.id === id)).map(i => [i.kind, i.text ?? i.name ?? i.command, i.output?.replace('^C', ''), i.unrecorded])
   const before = lines(await page())
   await me.quit()
   me = await open('own')
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.reading)`, 'what was said')
   assert.deepEqual(lines(await page()), before)
+  assert.equal((await page()).items.findLast(i => i.kind === 'run').closed, true)
   await me.evaluate(`document.querySelector('[data-place=home]').click()`)
   await me.until(`document.querySelector('[data-home-ask] textarea')?.value === 'And one more thing'`, 'the unsent words')
   await me.evaluate(`{ const f = document.querySelector('[data-home-ask] textarea'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })) }`)

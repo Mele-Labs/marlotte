@@ -7,13 +7,13 @@ const { parts } = require('../../own-engine.cjs')
 module.exports = function crew() {
   const messages = [], keys = new Map(), log = []
   const me = { messages, log, offline: false, deaf: false, lost: false, says: 'held', asked: 0, seats: 0 }
-  const post = (from, text, id) => {
+  const post = (from, text, id, first) => {
     const ids = []
     for (const [n, body] of parts(text).entries()) {
       const key = `${id}-${n + 1}`
       if (!keys.has(key)) {
         // Whole seconds, as the Engine has them.
-        const m = { message: 'ms_' + randomUUID(), from, body, seq: messages.length + 1, posted_at: new Date().toISOString().replace(/\.\d+/, ''), ...(ids.length ? { reply_to: ids[0] } : {}), states: [{ party: from === 'owner' ? 'role' : 'owner', read_at: null }] }
+        const m = { message: 'ms_' + randomUUID(), from, body, seq: messages.length + 1, posted_at: new Date().toISOString().replace(/\.\d+/, ''), ...(first ?? ids[0] ? { reply_to: first ?? ids[0] } : {}), states: [{ party: from === 'owner' ? 'role' : 'owner', read_at: null }] }
         messages.push(m)
         keys.set(key, m)
       }
@@ -25,7 +25,7 @@ module.exports = function crew() {
   me.engine = {
     read: async (_, after = 0) => down() ?? { state: 'ok', thread: messages.length ? 'th_1' : null, messages: structuredClone(messages.filter(m => m.seq > after)) },
     // `deaf`: kept, and the answer never came.
-    tell: async (_, id, text) => { const out = down() ?? post('owner', text, id); return me.deaf ? { state: 'unknown' } : out },
+    tell: async (_, id, text, after) => { const out = down() ?? post('owner', text, id, after); return me.deaf ? { state: 'unknown' } : out },
     answer: async (claim, _, id, text) => down() ?? (me.mute ? { state: 'unknown' } : me.lost ? { state: 'ended' } : me.refuses ? { state: 'refused', code: 'refused' } : post('role', text, id)),
     seen: async (claim, _, through) => { if (me.unseen) return { state: 'unknown' }; const m = messages.find(m => m.message === through); for (const x of messages) if (x.from === 'owner' && x.seq <= m.seq) x.states[0].read_at = 'now'; return { state: 'ok' } },
   }

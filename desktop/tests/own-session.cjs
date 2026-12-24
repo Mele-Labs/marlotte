@@ -466,7 +466,8 @@ test('a press is out of the box and written down before Send answers, and nothin
   await me.s.close()
   fs.writeFileSync(boxFile(me), '{')
   const back = await session('press')
-  assert.deepEqual(back.s.typed.read('first-mate'), { text: '', pictures: [], unread: true })
+  assert.deepEqual(back.s.typed.read('first-mate'), { text: '', pictures: [] })
+  assert.match(back.s.lost, /drafts-unread-\d+\.json$/) // said once, with a way to it
   assert.ok(fs.readdirSync(folder).some(f => /^drafts-unread-\d+\.json$/.test(f)))
 })
 
@@ -779,4 +780,80 @@ test('what Always allow would save', () => {
   assert.deepEqual(always([{ type: 'setMode', mode: 'acceptEdits' }]).words, 'Allow all edits this session')
   const rule = { type: 'addRules', rules: [{ toolName: 'WebSearch' }] }
   assert.deepEqual(always([{ type: 'setMode', mode: 'acceptEdits' }, rule]), { updates: [rule], words: 'Always allow WebSearch' })
+})
+
+const played = { timeout: 60_000, skip: real && 'the fake’s message' }
+const runsOf = me => me.order().filter(i => i.kind === 'run')
+const ended = me => me.until('the command to end', () => runsOf(me).length && !runsOf(me).some(i => i.running) && runsOf(me).at(-1))
+test('a command in a message runs as it is written, where the crew member works, and its output goes with the next message', played, async () => {
+  const me = await session('run')
+  await me.act('project')
+  await me.say('show me the commands')
+  await me.idle()
+  const said = me.page().items.findLast(i => i.kind === 'role')
+  assert.equal(said.commands.length, 3) // not the json, and not the one cut short
+  // Only a block that is there, once at a time, whatever else is asked for.
+  assert.deepEqual(await me.act('run', { id: said.id, block: 3 }), { refused: 'state' })
+  assert.deepEqual(await Promise.all([me.act('run', { id: said.id, block: 0, command: 'touch other', text: 'touch other' }), me.act('run', { id: said.id, block: 0 })]), [{ ok: true }, { refused: 'state' }])
+  const one = await ended(me)
+  assert.deepEqual([one.command, one.folder, one.code, one.output, one.unsent], [said.commands[0], me.page().folder, 0, `\x1b[32mgreen\x1b[0m\n${me.page().folder}`, true])
+  assert.ok(!fs.existsSync(path.join(one.folder, 'other')))
+  // Answered, failed, and kept in the Engine as one run of that message.
+  await me.act('run', { id: said.id, block: 2 })
+  const asks = await me.until('its question', () => runsOf(me).find(i => i.asks === 'line'))
+  await me.act('type', { id: asks.id, text: 'Sam' })
+  const two = await ended(me)
+  assert.deepEqual([two.code, two.output.startsWith('Name: Sam\nhello Sam\n1\n')], [3, true])
+  await me.until('the Engine to have it', () => me.crew.messages.some(m => m.reply_to === two.id && m.body.startsWith('[Ended: ')))
+  await me.say('what have I said?')
+  await me.idle()
+  assert.match(me.last(), /pressed play on 2 commands[\s\S]*Exit code 0\.[\s\S]*green\n[\s\S]*Exit code 3\.[\s\S]*hello Sam/)
+  assert.ok(!me.last().includes('\x1b'))
+  assert.ok(!runsOf(me).some(i => i.unsent))
+  // Opened again, it is all there, and none of it goes twice.
+  const order = me.order().map(i => i.id)
+  const was = runsOf(me).map(({ rev, at, ...i }) => i)
+  await me.s.close()
+  const back = await session('run')
+  await back.read()
+  assert.deepEqual(runsOf(back).map(({ rev, at, ...i }) => i), was)
+  assert.deepEqual(back.order().filter(i => i.kind !== 'role').map(i => i.id), order.filter(id => me.order().find(i => i.id === id).kind !== 'role'))
+  assert.equal(back.page().items.find(i => i.id === was[0].of).commands.length, 3)
+})
+test('a command the app closed on says so, and one that was never recorded never ran', played, async () => {
+  const me = await session('run-close')
+  await me.act('project')
+  await me.say('show me the commands')
+  await me.idle()
+  const { id } = me.page().items.findLast(i => i.kind === 'role')
+  me.crew.offline = true
+  assert.deepEqual(await me.act('run', { id, block: 0 }), { refused: 'unrecorded' })
+  assert.deepEqual(runsOf(me), [])
+  me.crew.offline = false
+  await me.act('run', { id, block: 1 })
+  await me.until('some output', () => runsOf(me)[0]?.output === 'start')
+  // The Engine is away as it ends, so how it ended waits on this Mac.
+  me.crew.offline = true
+  await me.s.close()
+  me.crew.offline = false
+  const back = await session('run-close')
+  await back.read()
+  const [run] = runsOf(back)
+  assert.deepEqual([run.running, run.closed, run.output.startsWith('start'), run.unsent], [undefined, true, true, true])
+  await back.until('the Engine to have it', () => back.crew.messages.some(m => m.reply_to === run.id))
+  await back.act('open')
+  await back.say('what have I said?')
+  await back.idle()
+  assert.match(back.last(), /Marlotte closed while it ran\. It had printed:\nstart/)
+  // Stop, as in a terminal.
+  const again = back.page().items.findLast(i => i.commands?.length)
+  await back.act('run', { id: again.id, block: 1 })
+  const live = await back.until('it to run', () => runsOf(back).find(i => i.running && i.output === 'start'))
+  // Said while it runs: First mate has what it printed so far, and how it ended goes with the next.
+  await back.say('what have I said?')
+  await back.idle()
+  assert.match(back.last(), /It is still running\. So far it printed:\nstart\n/)
+  assert.deepEqual(await back.act('halt', { id: live.id }), { ok: true })
+  const last = await ended(back)
+  assert.deepEqual([last.stopped, last.unsent], [true, true])
 })

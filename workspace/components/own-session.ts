@@ -4,21 +4,23 @@
 import { escape as e, icon, type Icon } from '../design/ui'
 import { face, type CrewRole } from './crew-conversation'
 import { messageBody } from './presentation'
+import { codeHTML, type OwnRun } from './command'
 
 export type OwnQuestion = { question: string; header?: string; multiSelect?: boolean; options?: Array<{ label: string; description?: string }> }
 type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; why?: string; path?: string; always?: string; said?: string }
 type Input = Record<string, unknown>
 export type OwnItem = { id: string; at: string; rev: number } & (
   | { kind: 'you'; text: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; stuck?: 'not-sent' | 'unsure'; images?: string[]; pictures?: string[]; missing?: string[] }
-  | { kind: 'role'; text: string; writing?: boolean; unrecorded?: true | 'refused' }
+  | { kind: 'role'; text: string; writing?: boolean; unrecorded?: true | 'refused'; kept?: string; commands?: string[] }
   | { kind: 'note'; text: string }
   | { kind: 'event'; event: string; text?: string }
+  | OwnRun
   | OwnTool)
 export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; error?: boolean; parent?: string
   output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string> }
 export type OwnPage = {
   rev: number; name: string; title: string; state: 'off' | 'starting' | 'idle' | 'working' | 'waiting'; since: string; stopping: boolean; sample: boolean
-  project?: string; name_of_project?: string; folder?: string; git?: boolean; direct: boolean; copy: boolean; session: boolean; reading: boolean; unheard: boolean; trouble?: { why: string; said?: string }
+  project?: string; name_of_project?: string; folder?: string; works?: string; git?: boolean; direct: boolean; copy: boolean; session: boolean; reading: boolean; unheard: boolean; trouble?: { why: string; said?: string }
   mode?: string; modes: string[]; model: string; models: Array<{ value: string; name: string; about?: string }>; commands: Array<{ name: string; about?: string; hint?: string }>
   order: string[]; items: OwnItem[]
 }
@@ -31,7 +33,7 @@ export type OwnPort = {
   page(role: string, since?: number): Promise<OwnPage>
   files(role: string, query: string): Promise<string[]>
   // What is in the message box, kept on this Mac until it is sent.
-  draft: { read(role: string): Promise<{ text: string; about?: OwnAbout; pictures: OwnPicture[]; unread?: boolean }>; keep(role: string, draft: OwnDraft): Promise<boolean>
+  draft: { read(role: string): Promise<{ text: string; about?: OwnAbout; pictures: OwnPicture[] }>; keep(role: string, draft: OwnDraft): Promise<boolean>
     // Where it was kept, or false.
     picture(src: string): Promise<string | false> }
   act(request: { action: string; role: string; [more: string]: unknown }): Promise<{ ok?: boolean; refused?: string; why?: string } | false>
@@ -149,6 +151,17 @@ function eventWords(i: { event: string; text?: string }, title: string): string 
   return (words[i.event] ?? '') + (i.text ? `<span data-own-said>${e(i.text)}</span>` : '')
 }
 
+// A crew member's words. Main says which of their commands can be played, and the button is only on a block
+// that shows exactly the text main has.
+function words(i: Extract<OwnItem, { kind: 'role' }>, page: OwnPage): string {
+  let n = 0
+  const name = page.name_of_project ?? '', place = page.works === page.project ? name : `${name}, separate copy`
+  return messageBody(i.text, (text, language, whole) => {
+    const block = /^(bash|sh|zsh|shell)$/i.test(language) && whole ? n++ : -1
+    return codeHTML(text, language, block >= 0 && page.works && text.trim() && i.commands?.[block] === text ? { block, folder: page.works, place } : undefined)
+  })
+}
+
 // One line of the conversation. `opened` says whether the owner opened it, `inner` is what an agent
 // it started did.
 export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: OwnItem[] = [], isOpen: (id: string) => boolean = () => false): string {
@@ -158,7 +171,8 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
       + (i.sending ? '<small>Sending</small>' : i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : 'Sending'}</small>` : i.unsent ? `<small>${e(page.title)} hasn’t read this. It goes with your next message.</small>` : '')
       + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : ''))
-    case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${messageBody(i.text)}</div>${i.unrecorded ? `<small>${i.unrecorded === 'refused' ? 'Not recorded: Marlotte’s Engine refused it. It’s kept on this Mac, and offered again with your next message.' : 'Not recorded yet. Marlotte keeps trying.'}</small>` : ''}`)
+    case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${words(i, page)}</div>${i.unrecorded ? `<small>${i.unrecorded === 'refused' ? 'Not recorded: Marlotte’s Engine refused it. It’s kept on this Mac, and offered again with your next message.' : 'Not recorded yet. Marlotte keeps trying.'}</small>` : ''}`)
+    case 'run': return '' // drawn in its command's own block
     case 'note': return li('note', `<pre tabindex="0">${e(i.text)}</pre>`)
     case 'event': return li('event', eventWords(i, page.title))
     case 'tool': {

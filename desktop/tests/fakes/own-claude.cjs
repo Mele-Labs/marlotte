@@ -119,6 +119,8 @@ async function turn(content) {
     const out = await tool('AskUserQuestion', { questions: [{ question: 'Who gets a reminder?', header: 'Who', multiSelect: false, options: [{ label: 'Everyone', description: 'Anyone with a class' }, { label: 'Only people who ask', description: 'They turn it on' }] }] },
       { run: input => [Object.entries(input.answers).map(([q, a]) => `"${q}"="${a}"`).join()] })
     if (!stopped) await words('You answered ' + (out ?? 'nothing'))
+  } else if (/^show me the commands/.test(t)) {
+    await words('Run these:\n\n```bash\nprintf \'\\033[32mgreen\\033[0m\\n\'; pwd # a note\n```\n\n```json\n{ "a": 1 }\n```\n\n1. Then:\n   ```sh\n   echo start; for i in 1 2 3 4 5 6 7 8 9; do sleep 1; done; echo late\n   ```\n2. And:\n   ```zsh\n   printf "Name: "; read name; echo "hello $name"; seq 1 40; exit 3\n   ```\n\n```sh\necho cut')
   } else if (/^look at the Voyages/.test(t)) {
     await tool('mcp__marlotte__voyages', {}, { free: () => true, run: async () => [await marlotte('voyages', {})] })
     await words('Those are the Voyages.')
@@ -136,7 +138,7 @@ async function turn(content) {
     await words('That is the list.')
   } else if (/^take your time/.test(t)) await words('One thing after another. '.repeat(40), true)
   else if (/^crash/.test(t)) { process.stderr.write('Something broke inside.\n'); process.exit(3) }
-  else if (/^what have I said/.test(t)) await words(heard.map(x => '- ' + x).join('\n'))
+  else if (/(^|now says:\]\n)what have I said/.test(t)) await words(heard.map(x => '- ' + x).join('\n'))
   else await words(`You said **${t}**${pictures ? ` with ${pictures} picture` : ''}`)
   if (stopped) keep({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } })
   say(row(stopped ? { type: 'result', subtype: 'error_during_execution', is_error: true, usage: {} } : { type: 'result', subtype: 'success', is_error: false, result: '', usage: {} }))
