@@ -1,13 +1,13 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import { menuUnder } from './page-list'
 import { onlyVoyageWords } from '../components/crew-conversation'
-import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
+import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, ownFolderHTML, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
 
 // The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
 // `place` moves it there. The host gives it a height and nothing else: what was said scrolls inside,
 // and the message box stays at the foot. In the `box` view only the message box shows, until something
 // is sent; then what was said takes the space above it and `then` tells the host. In the `beside` view it
-// stands next to what the owner has open, and `then` closes it.
+// stands next to what the owner has open, and `then` closes it. In the `block` view it is part of a Voyage's page.
 export function ownConversation(port: OwnPort, name: string) {
   const el = document.createElement('article')
   el.dataset.own = name
@@ -83,6 +83,7 @@ export function ownConversation(port: OwnPort, name: string) {
           else thread.insertBefore(row, at)
         }
         put(head, ownHeadHTML(next, el.dataset.view === 'beside'))
+        put(get('[data-own-folder]'), ownFolderHTML(next))
         const words = ownNoticeHTML(next)
         put(notice, words)
         notice.hidden = !words
@@ -133,14 +134,14 @@ export function ownConversation(port: OwnPort, name: string) {
   const busy = () => !!page && ['starting', 'working', 'waiting'].includes(page.state)
   function controls() {
     const words = !!field.value.trim() || images.length > 0, unsaid = onlyVoyageWords(field.value) && !images.length
-    sendButton.disabled = !words || unsaid || !page
+    sendButton.disabled = !words || unsaid || !page?.project
     // One button: Stop while it works, until there are words to send.
     sendButton.hidden = busy() && !words
     stopButton.hidden = !busy() || words
     void keep()
   }
 
-  const refusals: Record<string, string> = { project: 'Choose a project first.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '' }
+  const refusals: Record<string, string> = { project: 'Choose this Ship’s folder first.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '' }
   async function act(request: { action: string; [more: string]: unknown }) {
     let out: Awaited<ReturnType<OwnPort['act']>>
     try { out = await port.act({ role: name, ...request }) } catch { out = false }
@@ -158,13 +159,15 @@ export function ownConversation(port: OwnPort, name: string) {
     if (on && !(ok && (field.value || images.length)) && [document.body, on].includes(document.activeElement as HTMLElement)) (ok ? field : on).focus({ preventScroll: true })
   }
   // One press: the words and pictures that were there, and what it was about. `there` until its words in the box are changed.
-  type Pressed = { text: string; images: OwnPicture[]; beside?: OwnOpen; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>> }
+  type Pressed = { text: string; images: OwnPicture[]; beside?: OwnOpen; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>>; held?: number }
   const says = (p: Pressed) => p.images.length > 0 || !!p.text.trim() && !onlyVoyageWords(p.text)
   async function send(press: Pressed = { text: field.value, images, beside: tagged(), there: true }) {
     if (!says(press) || !page) return
-    // Pressed again before main has answered the last one: it goes next.
+    if (!page.project) { feedback.textContent = refusals.project; return }
     // First mate reads a Page from the Engine, so what is written there goes first. Asked for in the press itself.
-    press.saved ??= press.beside?.save?.()
+    // The save outlasts the press, so main is told of it by what this gives.
+    if (!press.saved && press.beside?.save) { press.saved = press.beside.save(); press.held = port.hold?.(name) }
+    // Pressed again before main has answered the last one: it goes next.
     if (going) { pressed.push(press); return }
     going = press
     let behind = false
@@ -174,15 +177,9 @@ export function ownConversation(port: OwnPort, name: string) {
       feedback.textContent = press.beside ? '' : 'Not sent: this Page couldn’t be saved, so First mate can’t read it. Your words are still here.'
       if (!press.beside) { going = undefined; pressed = []; return }
     }
-    // Sending is reason enough to ask where. The words wait in the box, and what is there then is what goes.
-    if (!page.project) {
-      const chosen = await act({ action: 'project' })
-      Object.assign(press, { text: field.value, images, there: true })
-      if (!chosen || !says(press)) { going = undefined; pressed = []; return }
-    }
     const { text, images: sent, beside } = press
     pressing = true
-    const ok = await act({ action: 'send', text, pictures: sent.map(({ name, file, src }) => file ? { name, file } : { name, src }), ...(beside ? { about: beside } : {}) })
+    const ok = await act({ action: 'send', text, pictures: sent.map(({ name, file, src }) => file ? { name, file } : { name, src }), ...(beside ? { about: beside } : {}), ...(press.held ? { held: press.held } : {}) })
     pressing = false
     going = undefined
     // It is in the conversation now. What was added meanwhile is the next one's, and words he wrote over it stay whole.
@@ -210,7 +207,8 @@ export function ownConversation(port: OwnPort, name: string) {
   function edited(from: number) {
     for (const p of [going, ...pressed]) if (p && (from < p.text.length || !field.value.startsWith(p.text))) p.there = false
   }
-  field.addEventListener('beforeinput', () => edited(field.selectionStart))
+  // The browser says this of typing that the box doesn't take, too.
+  field.addEventListener('beforeinput', () => { if (!field.readOnly) edited(field.selectionStart) })
 
   // ---- The menus under the box ----
   let menu: { el: HTMLElement; what: string } | undefined
@@ -391,7 +389,7 @@ export function ownConversation(port: OwnPort, name: string) {
     if (action === 'about') { removed = open ? key(open) : ''; say(undefined); return field.focus() }
     if (action === 'leave') return then?.()
     if (action === 'send') return void send()
-    if (action === 'more') return menuUnder(document.querySelector<HTMLElement>('main-host')!, b, 'Conversation', [['New conversation', () => void act({ action: 'new' }), busy()]])
+    if (action === 'more') return menuUnder(document.querySelector<HTMLElement>('main-host')!, b, 'Conversation', [['New conversation', () => void act({ action: 'new' }), busy() || !page?.session]])
     if (action === 'answers' && id) {
       const i = items.get(id), answers: Record<string, string> = {}
       const all = i?.kind === 'tool' && Array.isArray(i.input.questions) ? i.input.questions as Array<{ question: string }> : []
@@ -405,19 +403,19 @@ export function ownConversation(port: OwnPort, name: string) {
     }
     if (['allow', 'always', 'deny'].includes(action) && id) return void reply(row!, { action: 'answer', id, behavior: action, message: row!.querySelector<HTMLInputElement>('[data-own-reason]')?.value })
     if (['again', 'drop', 'repeat'].includes(action) && id) return void reply(row!, { action, id })
-    void act({ action }).then(() => { if (action === 'project') field.focus() })
+    void act({ action }).then(() => { if (['project', 'retry'].includes(action)) field.focus() })
   })
   port.changed(() => { if (shown()) void refresh() })
   const show = async () => { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) }
   const key = (a: OwnOpen) => `${a.kind} ${a.key ?? a.id}`
-  const within = () => !!open && el.dataset.view === 'beside'
-  // Beside a page, that is what it is about, whatever was asked about before he opened it.
+  const within = () => !!open && ['beside', 'block'].includes(el.dataset.view!)
+  // Beside a page, or in a Voyage's block, that is what it is about, whatever was asked about before he opened it.
   const tagged = (): OwnOpen | undefined => !within() || about && given === key(open!) ? about : key(open!) !== removed ? open : undefined
   function tags() { const a = tagged(); put(tag, a ? ownAboutHTML(a, true) : '') }
   function say(next?: OwnAbout, from = '') { about = next; given = from; tags(); void keep() }
   return {
     el,
-    place(host: HTMLElement, view: 'whole' | 'box' | 'beside' = 'whole', next?: () => void) {
+    place(host: HTMLElement, view: 'whole' | 'box' | 'beside' | 'block' = 'whole', next?: () => void) {
       then = next
       el.dataset.view = view
       tags()
@@ -426,7 +424,7 @@ export function ownConversation(port: OwnPort, name: string) {
       last = 0
       void show()
     },
-    // What the owner has open beside it. Another one brings the tag back.
+    // What the owner has open beside it, or the Voyage it is a block of. Another one brings the tag back.
     beside(next?: OwnOpen) {
       if (next && open && key(next) !== key(open)) removed = ''
       open = next

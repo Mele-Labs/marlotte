@@ -329,7 +329,7 @@ export function mount(root: HTMLElement, app: Session, prefs?: Preferences) {
     lastMarkup = renderThread(root, turn, word, prefs, save, lastMarkup, force)
   }
   turn?.listen(() => refresh())
-  const panel = prefs ? settings(root, prefs, ship.profile, focusDraft) : undefined
+  const panel = prefs ? settings(root, prefs, focusDraft) : undefined
   function apply() {
     if (!prefs) return
     s.theme = String(prefs.get('theme'))
@@ -597,7 +597,7 @@ export function mount(root: HTMLElement, app: Session, prefs?: Preferences) {
     if (op === 'settings')
       return show(
         ship.name,
-        `<p>Profile · ${e(ship.profile)}</p>${b('larger', 'Larger text')}${b('smaller', 'Smaller text')}${b('normal', 'Reset text size')}${b('theme', 'Switch to ' + (s.theme === 'midnight' ? 'Fieldnotes' : 'Midnight'))}${b('art', s.art ? 'Use initials' : 'Use Expedition crew')}`,
+        `${b('larger', 'Larger text')}${b('smaller', 'Smaller text')}${b('normal', 'Reset text size')}${b('theme', 'Switch to ' + (s.theme === 'midnight' ? 'Fieldnotes' : 'Midnight'))}${b('art', s.art ? 'Use initials' : 'Use Expedition crew')}`,
       )
     if (op === 'search') {
       show(
