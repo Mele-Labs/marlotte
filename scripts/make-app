@@ -1,0 +1,43 @@
+#!/bin/sh
+# Makes the Marlotte.app that is installed, from this checkout's commit, once the same commit has passed as an app.
+#
+#     D3_INPUTS=<inputs> scripts/heavy scripts/make-app <new folder>
+#
+# It first makes three throwaway builds, signed with a certificate that is gone afterwards, and has desktop/tests/installed.cjs
+# and installed-refusal.cjs open them, update, go back and fail to start, with a real Engine in throwaway folders. Only when
+# all of that passes does <new folder> get Marlotte.app. It installs nothing, opens nothing of a person's, and uses no
+# network. It says how long each step took. scripts/install-app puts the app in place.
+set -eu
+[ $# -eq 1 ] || { sed -n '4p' "$0" >&2; exit 64; }
+: "${D3_INPUTS:?D3_INPUTS is required: see scripts/d3-c2/README.md}"
+export D3_INPUTS
+fail() { echo "make-app: $*" >&2; exit 1; }
+root=$(cd "$(dirname "$0")/.." && pwd)
+[ ! -e "$1" ] || fail "$1 is there already"
+[ -z "$(git -C "$root" status --porcelain --untracked-files=no)" ] || fail "this checkout has changes that are in no commit"
+mkdir -p "$1"
+out=$(cd "$1" && pwd -P)
+cd "$root"
+commit=$(git rev-parse HEAD)
+work=$(mktemp -d /private/tmp/d21-make-XXXXXX)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+since=$(date +%s)
+step() { now=$(date +%s); echo "make-app: $1, $(((now - since + 30) / 60)) min"; since=$now; }
+# The log stays beside where the app would be.
+run() { "$@" >>"$out/log" 2>&1 || { tail -40 "$out/log" >&2; fail "$what failed, so there is no app. All of it is in $out/log"; }; }
+what="building the throwaway apps"
+run node desktop/tests/fixtures/installed-build.cjs "$work/builds"
+step "three throwaway builds"
+what="trying them"
+export INSTALLED_BUILDS="$work/builds"
+run node --test --test-concurrency=1 --test-reporter=spec desktop/tests/installed-refusal.cjs desktop/tests/installed.cjs
+grep -Eq '^ℹ skipped 0$' "$out/log" && grep -Eq '^ℹ fail 0$' "$out/log" || fail "not every test ran: see $out/log"
+step "$(sed -n 's/^ℹ pass //p' "$out/log") tests passed"
+[ "$(git rev-parse HEAD)" = "$commit" ] && [ -z "$(git status --porcelain --untracked-files=no)" ] || fail "this checkout changed meanwhile"
+what="building the app"
+run scripts/package-app "$work/app"
+run codesign --verify --deep --strict "$work/app/Marlotte.app"
+mv "$work/app"/* "$out/"
+step "Marlotte.app"
+echo "make-app: $out/Marlotte.app is of $commit"
