@@ -85,8 +85,7 @@ export function arranging(port: LayoutsPort | undefined, { usual, least, shortes
     p.sent = undefined
     p.past = asked
     p.waits = said.state === 'unavailable'
-    // One that arrived though its answer never did is saved, and not another's.
-    if (said.state === 'saved' || said.state === 'conflict' && same(said.saved.layout, layout)) {
+    if (said.state === 'saved') {
       p.number = said.saved.number
       if (p.next) return void go(p)
       p.standing = 'kept'
