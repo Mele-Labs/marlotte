@@ -39,7 +39,7 @@ const dirs = []
       says: async words => { await page.locator('[data-page-told]', { hasText: words }).waitFor(); return true },
       all: async () => { await (await s.rail('[data-ship-pages]')).click(); await page.locator('.pages h1').waitFor() },
       menu: async t => { await page.locator('.pages [data-page-list] > li', { hasText: t }).locator('[data-page-actions]').click() },
-      pick: name => page.locator('[data-module-menu]').getByRole('button', { name, exact: true }).click(),
+      pick: name => page.locator('[data-module-menu]').getByRole('menuitem', { name: new RegExp('^' + name + '($|,)') }).click(),
       drag: async (t, target, wait = 0) => {
         const from = await page.locator('nav [data-rail-page]', { hasText: t }).boundingBox(), y = from.y + from.height / 2
         await page.mouse.move(from.x + 40, y); await page.mouse.down(); await page.mouse.move(from.x + 50, y - 6, { steps: 4 })
@@ -53,9 +53,9 @@ const dirs = []
       const s = await visit({ width }), at = width + ' '
       // Move to, by keyboard alone once the menu is open.
       await s.all(); await s.menu('Pricing')
-      check(at + 'a Page’s menu can move and archive it', /Move to\s*Archive/.test(await s.page.locator('[data-module-menu]').innerText()), await s.page.locator('[data-module-menu]').innerText())
+      check(at + 'a Page’s menu can move and archive it', /Move to\s*\S.*\s*Archive/.test(await s.page.locator('[data-module-menu]').innerText()), await s.page.locator('[data-module-menu]').innerText())
       await s.pick('Move to')
-      const options = () => s.page.locator('dialog[open] [role=option] strong').allInnerTexts()
+      const options = () => s.page.locator('[data-sub-menu] [role=menuitemradio] > span').allInnerTexts()
       check(at + 'Move to lists the Ship, each Mission with its Voyages, then the rest', JSON.stringify((await options()).slice(1)) === JSON.stringify(['Sea room', 'Harbor charts', 'Far shore', 'Store tiles', 'Signal flags']), await options())
       await s.page.keyboard.type('harb'); await s.page.waitForTimeout(100)
       check(at + 'and finds one by name', (await options()).join() === 'Harbor charts', await options())
@@ -88,6 +88,7 @@ const dirs = []
       // A Voyage's own Pages, and one made there.
       await (await s.rail('[data-slug=flags], nav [data-journey-row]')).first().click(); await s.own.waitFor()
       check(at + 'a Voyage with no Pages still offers a new one', await s.own.locator('li').count() === 0 && await s.own.locator('[data-new-page]').isVisible())
+      check(at + 'and says it has none', (await s.own.innerText()).includes('No Pages in this Voyage yet.'), await s.own.innerText())
       await s.own.locator('[data-new-page]').click(); await s.page.locator('.pages [aria-label="Page title"]').fill('Flag colors'); const made = await s.saved('Flag colors')
       check(at + 'New Page there makes it in that Voyage', made && s.engine.where(made).place.id === 'flags', made && s.engine.where(made))
       await s.page.locator('.pages [data-back]').click(); await s.own.locator('li', { hasText: 'Flag colors' }).waitFor()

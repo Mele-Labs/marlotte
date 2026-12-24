@@ -7,7 +7,9 @@ const { parts } = require('../../own-engine.cjs')
 module.exports = function crew() {
   const messages = [], keys = new Map(), log = []
   const me = { messages, log, offline: false, deaf: false, lost: false, says: 'held', asked: 0, seats: 0 }
-  const post = (from, text, id) => {
+  // Each crew member's conversation is a thread of its own.
+  const threadOf = role => role === 'first-mate' ? 'th_1' : 'th_' + role, on = new Map(), where = m => on.get(m.message) ?? 'th_1'
+  const post = (from, text, id, thread) => {
     const ids = []
     for (const [n, body] of parts(text).entries()) {
       const key = `${id}-${n + 1}`
@@ -16,24 +18,26 @@ module.exports = function crew() {
         const m = { message: 'ms_' + randomUUID(), from, body, seq: messages.length + 1, posted_at: new Date().toISOString().replace(/\.\d+/, ''), ...(ids.length ? { reply_to: ids[0] } : {}), states: [{ party: from === 'owner' ? 'role' : 'owner', read_at: null }] }
         messages.push(m)
         keys.set(key, m)
+        on.set(m.message, thread)
       }
       ids.push(keys.get(key).message)
     }
-    return { state: 'posted', thread: 'th_1', messages: ids, seq: keys.get(`${id}-${ids.length}`).seq }
+    return { state: 'posted', thread, messages: ids, seq: keys.get(`${id}-${ids.length}`).seq }
   }
   const down = () => me.offline ? { state: 'offline' } : undefined
   me.engine = {
-    read: async (_, after = 0) => down() ?? { state: 'ok', thread: messages.length ? 'th_1' : null, messages: structuredClone(messages.filter(m => m.seq > after)) },
+    read: async (role, after = 0) => { const all = messages.filter(m => where(m) === threadOf(role)); return down() ?? { state: 'ok', thread: all.length ? threadOf(role) : null, messages: structuredClone(all.filter(m => m.seq > after)) } },
     // `deaf`: kept, and the answer never came.
-    tell: async (_, id, text) => { const out = down() ?? post('owner', text, id); return me.deaf ? { state: 'unknown' } : out },
-    answer: async (claim, _, id, text) => down() ?? (me.mute ? { state: 'unknown' } : me.lost ? { state: 'ended' } : me.refuses ? { state: 'refused', code: 'refused' } : post('role', text, id)),
-    seen: async (claim, _, through) => { if (me.unseen) return { state: 'unknown' }; const m = messages.find(m => m.message === through); for (const x of messages) if (x.from === 'owner' && x.seq <= m.seq) x.states[0].read_at = 'now'; return { state: 'ok' } },
+    tell: async (role, id, text) => { const out = down() ?? post('owner', text, id, threadOf(role)); return me.deaf ? { state: 'unknown' } : out },
+    answer: async (claim, thread, id, text) => down() ?? (me.mute ? { state: 'unknown' } : me.lost ? { state: 'ended' } : me.refuses ? { state: 'refused', code: 'refused' } : post('role', text, id, thread)),
+    seen: async (claim, _, through) => { if (me.unseen) return { state: 'unknown' }; const m = messages.find(m => m.message === through); for (const x of messages) if (x.from === 'owner' && x.seq <= m.seq && where(x) === where(m)) x.states[0].read_at = 'now'; return { state: 'ok' } },
   }
   me.roles = {
     stop() {},
     async take(name, { win, held, keep }) {
       if (me.offline) return { refused: 'engine' }
       if (!held || me.lost) {
+        if (!win) return { refused: 'declined' }
         me.asked++
         if (me.says === 'no') return { refused: 'declined' }
         keep({ claim: 'cl_' + ++me.seats, request: 'rq_' + me.seats })

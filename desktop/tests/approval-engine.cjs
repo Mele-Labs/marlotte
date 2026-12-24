@@ -131,6 +131,18 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     const w = await voyage(); await fm.use('voyage_plan', { voyage: w, steps: [send, { ...send, id: 's2' }] })
     await fm.refused('voyage_plan', { voyage: w, steps: [bare(send)] }, /id/)
   })
+  await t.test('his “Approve” to a question another agent put in the place of the plan’s approves nothing, and First mate reads it under that question', async () => {
+    const put = (v, id, question, options) => { run('--caller', 'agent:helper', 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', randomUUID(), '--input', JSON.stringify({ voyage: v, kind: 'decision', level: 'recorded', supersedes: id, body: { question, options, status: 'requested', waiting_on: 'owner' } })); look(v) }
+    const last = v => journal(v).findLast(x => x.kind === 'decision'), answer = async (v, words) => { sitting.act({ action: 'answer', target: last(v).id, answer: words }, shown.get(v).view); await settle(v); await settle(v) }
+    const v = await voyage(); await fm.use('voyage_plan', { voyage: v, steps: [send] })
+    put(v, last(v).id, 'What should the button say?', ['Approve', 'Accept']); await answer(v, 'Approve')
+    assert.deepEqual([last(v).body.resolution, sitting.pressed(last(v))], ['Approve', true])
+    await never(v); await never(v, eng)
+    await press(v, 'approve'); await fm.use('voyage_step', { voyage: v, step: 's1', state: 'running' })
+    const w = await voyage(); await fm.use('quiz_ask', { voyage: w, questions: [{ question: 'Keep the backups?', choices: [{ choice: 'Yes' }, { choice: 'No' }] }] })
+    put(w, last(w).id, 'Delete them all?', ['Yes', 'No']); await answer(w, 'Yes')
+    assert.deepEqual((await fm.use('quiz_answers', { voyage: w })).answers.map(x => x.question), ['Delete them all?'])
+  })
   await t.test('a step that was dropped needs his press again when it comes back, whoever dropped it', async () => {
     const write = { id: 's2', title: 'Write it', outcome: 'You can read it.' }
     for (const who of [fm, eng]) for (const back of [fm, eng]) {

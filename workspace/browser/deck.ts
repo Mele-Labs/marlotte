@@ -1,4 +1,4 @@
-import { called, concerning, deckFacts, kindName, lasted, leftOut, linked, size, summary, type Entry, type SessionRow } from '../components/deck'
+import { called, writer, concerning, deckFacts, kindName, lasted, leftOut, linked, size, summary, type Entry, type SessionRow } from '../components/deck'
 import { icon } from '../components/module-menu'
 import { person, when, type JournalView } from '../components/journal'
 import type { CrewView } from '../components/crew-conversation'
@@ -122,7 +122,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
         b.dataset.entry = e.id
         b.append(node('strong', kindName(e.kind)), text)
         const replaced = all.some(x => x.supersedes === e.id)
-        foot.append(node('code', '#' + e.seq), ` ${called(e.caller)} · ${when(e.recorded_at)}${replaced ? ' · replaced' : ''}`)
+        foot.append(node('code', '#' + e.seq), ` ${writer(e.caller)} · ${when(e.recorded_at)}${replaced ? ' · replaced' : ''}`)
         b.toggleAttribute('data-replaced', replaced)
         b.append(foot)
         li.append(b)
@@ -138,7 +138,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
           back.append(trail.length > 1 ? 'Back' : 'All records')
           back.dataset.deckBack = ''
           const { to, from } = linked(entry, all), missing = leftOut(entry), by = all.find(x => x.supersedes === entry.id)
-          parts.push(back, node('h3', `${kindName(entry.kind)} #${entry.seq}`), node('p', summary(entry, all), 'deckWords'), facts([['Written by', called(entry.caller)],
+          parts.push(back, node('h3', `${kindName(entry.kind)} #${entry.seq}`), node('p', summary(entry, all), 'deckWords'), facts([['Written by', writer(entry.caller)],
             ['Written', when(entry.recorded_at)], ...(entry.occurred_at !== entry.recorded_at ? [['Happened', when(entry.occurred_at)] as [string, string]] : []),
             ['Caller', entry.trust === 'authenticated' ? 'Proven to the Engine' : 'As it named itself'], ['Kept as', entry.level],
             ...(by ? [['Replaced by', '#' + by.seq] as [string, string]] : []), ...(missing.length ? [['Not recorded', missing.join(', ')] as [string, string]] : [])]))

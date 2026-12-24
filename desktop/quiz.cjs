@@ -34,10 +34,10 @@ function quizOf(all) {
   for (const x of all) {
     if (!asks(x) || x.supersedes) { if (/^agent:first-mate(@|$)/.test(x.caller) || rows.some(r => r.chain.includes(x.id))) group++; continue }
     const chain = [x.id]
-    let now = x
-    while (next.has(now.id)) chain.push((now = next.get(now.id)).id)
-    // Withdrawn or asked another way by First mate: no longer this question.
-    if (now === x || now.body.status === 'resolved') rows.push({ asked: x, now, chain, group })
+    let now = x, put = x
+    while (next.has(now.id)) { chain.push((now = next.get(now.id)).id); if (now.body.status === 'requested') put = now }
+    // Withdrawn, or asked another way by anyone: no longer this question, and an answer to that is none to this.
+    if (put === x && (now === x || now.body.status === 'resolved')) rows.push({ asked: x, now, chain, group })
   }
   const last = rows.at(-1)?.group, shown = rows.filter(r => r.group === last || r.now.body.status === 'requested')
   return shown.length ? { id: rows.find(r => r.group === last).asked.id, rows: shown } : undefined
@@ -57,6 +57,9 @@ function planned(all, pressed) {
 }
 // How that plan stands to an answer recorded at `seq`: made or approved with it. Nothing when it came first.
 const madeWith = (plan, seq) => !plan ? undefined : plan.approved > seq ? 'approved' : plan.made > seq ? 'made' : undefined
+
+// Whether First mate has read the Voyage for itself since `at`, as its own conversation shows.
+const readBy = (thread, voyage, at, by = ['voyage_read']) => thread.some(i => i.kind === 'tool' && by.some(name => i.name === 'mcp__marlotte__' + name) && i.input?.voyage === voyage && i.output && !i.running && !i.error && i.at > at)
 
 // `now` gives one Voyage, or with no name the one on screen: its `view` as the page has it, and `all`, its
 // journal, once that has been read. `voyages` names every open one. `changed` is told when what is shown changed.
@@ -78,7 +81,7 @@ function open({ sitting, now, voyages, changed: tell }) {
       const p = presses[r.now.id], { body } = r.asked, skip = r.asked.id + ':skipped', reached = key => given[key] && given[key] !== 'dropped', say = (said, state) => ({ ...decision.readAnswer(body.options, said), state })
       const answer = p && !['refused', 'stale'].includes(p.state) ? say(p.said, p.state === 'recorded' ? 'recorded' : 'waiting')
         : p ? say(p.said, 'refused')
-        : r.now.body.status === 'resolved' ? { ...say(r.now.body.resolution, 'recorded'), ...(r.now.caller === OWNER ? {} : { by: named(r.now.caller) }) }
+        : r.now.body.status === 'resolved' ? { ...say(r.now.body.resolution, 'recorded'), ...(sitting.pressed(r.now) ? {} : { by: r.now.caller === OWNER ? 'someone' : named(r.now.caller) }) }
         : skipped.has(r.now.id) || reached(skip) ? { skipped: true } : null
       // Named by the entry an answer now would supersede.
       // Only an answer the journal has, or a skip, is one to give First mate.
@@ -116,13 +119,11 @@ function open({ sitting, now, voyages, changed: tell }) {
   // ---- What First mate was given ----
   function words({ shown, answer: a }) {
     if (a.skipped) return 'Skipped.' + (shown.recommended ? ' You recommended: ' + shown.recommended : '')
-    return (a.by ? `Answered by ${a.by}, not by me: ` : '') + [a.choice, a.words].filter(Boolean).join('\n')
+    return (a.by === 'someone' ? 'Recorded under my name, not pressed in this app: ' : a.by ? `Answered by ${a.by}, not by me: ` : '') + [a.choice, a.words].filter(Boolean).join('\n')
   }
   // The answers First mate hasn't been given. `was` on one is what it was given instead.
   const missing = (z, given) => z.rows.filter(r => !r.key || (!given[r.key] || given[r.key] === 'dropped') && !readOf(z, r))
-  // Or read for itself since it was recorded, as its own conversation shows.
-  const LOOKS = ['quiz_answers', 'voyage_read'].map(name => 'mcp__marlotte__' + name)
-  const readOf = (z, r) => r.now.body.status === 'resolved' && !!talk?.thread().some(i => i.kind === 'tool' && LOOKS.includes(i.name) && i.input?.voyage === z.voyage && i.output && !i.running && !i.error && i.at > r.now.recorded_at)
+  const readOf = (z, r) => r.now.body.status === 'resolved' && !!talk && readBy(talk.thread(), z.voyage, r.now.recorded_at, ['quiz_answers', 'voyage_read'])
   // The key of every answer First mate was given to these questions, replaced since or not.
   const keysOf = (z, given) => Object.keys(given).filter(k => z.plan ? z.all.includes(k) : z.rows.some(r => k.startsWith(r.asked.id + ':')))
   // Whether First mate heard something the owner had said of the plan before, after what they decided last. A message
@@ -153,7 +154,7 @@ function open({ sitting, now, voyages, changed: tell }) {
   const told = (z, how) => how === 'waiting' && talk.waiting() ? 'asking' : ['no', 'late', 'changed'].includes(how) && unproved(z) ? 'unproved' : how
   // Whether what First mate lacks goes by itself: once for each, and never a message the owner took back, one this
   // Mac can't tell was sent, or what only someone else answered.
-  const mine = r => r.answer.skipped || !r.answer.by
+  const mine = r => r.answer.skipped || r.now.caller === OWNER
   // Those of them that go by themselves. One in the owner's name with no proof here of their press (sitting.cjs) was
   // recorded by a build that kept none, or by another program. It stays recorded, waits on nobody, and goes only with Send.
   const proved = r => mine(r) && (r.answer.skipped || sitting.pressed(r.now))
@@ -199,9 +200,9 @@ function open({ sitting, now, voyages, changed: tell }) {
     const last = z.plan && z.rows.at(-1), before = last ? lacks.filter(r => r !== last) : [], rows = last ? [last, ...before] : lacks
     const one = rows.length === 1, first = !keysOf(z, given).some(k => given[k] !== 'dropped')
     const { choice, words: note } = rows[0].answer
-    const text = z.plan ? (choice === APPROVE ? `I approve the plan for “${z.title}”.${z.moved ? '\n\nThe plan has changed since I approved it. I haven’t approved what changed, so don’t start that.' : ''}` : `I’d like changes to the plan for “${z.title}”.`) + (note ? '\n\n' + note : '') +
+    const text = z.plan ? (choice === APPROVE ? `I approve the plan for “${decision.line(z.title)}”.${z.moved ? '\n\nThe plan has changed since I approved it. I haven’t approved what changed, so don’t start that.' : ''}` : `I’d like changes to the plan for “${decision.line(z.title)}”.`) + (note ? '\n\n' + note : '') +
       (before.length ? `\n\nBefore that I had asked for changes, and you didn’t get it:\n\n${before.map(r => r.answer.words).join('\n\n')}` : '')
-      : `${first ? 'My answers' : how === 'late' ? one ? 'I answered a question I had skipped' : 'I answered questions I had skipped' : one ? 'I changed an answer' : 'I changed some answers'} for “${z.title}”:\n\n` +
+      : `${first ? 'My answers' : how === 'late' ? one ? 'I answered a question I had skipped' : 'I answered questions I had skipped' : one ? 'I changed an answer' : 'I changed some answers'} for “${decision.line(z.title)}”:\n\n` +
       rows.map(r => r.shown.question + '\n' + (r.was ? `Before: ${r.was.answer.skipped ? 'skipped' : words({ answer: r.was.answer })}\nNow: ` : '') + words(r)).join('\n\n') + affects(rows)
     sending.add(name(z))
     changed()
@@ -313,7 +314,7 @@ function open({ sitting, now, voyages, changed: tell }) {
     async startQuiz(voyage, sender) {
       const v = now()?.view.voyage
       if (!talk?.asks() || v?.slug !== voyage) return false
-      return await talk.write(`Quiz me on what you need to know before you plan “${v.title}”.${v.goal ? ` The goal: ${v.goal}` : ''}`, { kind: 'Voyage', id: voyage, name: v.title }, [], sender) === true
+      return await talk.write(`Quiz me on what you need to know before you plan “${decision.line(v.title)}”.${v.goal ? ` The goal: ${v.goal}` : ''}`, { kind: 'Voyage', id: voyage, name: v.title }, [], sender) === true
     },
     // What First mate's own call to its tool shows in the conversation, once the Engine took it.
     card(i) {
@@ -359,4 +360,4 @@ function open({ sitting, now, voyages, changed: tell }) {
   }
 }
 
-module.exports = { open, quizOf, TOOL }
+module.exports = { open, quizOf, readBy, TOOL }
