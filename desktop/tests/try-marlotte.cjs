@@ -1296,7 +1296,7 @@ it('First mate reads and answers a note, lists Voyages and writes a Page in the 
     await act({ action: 'send', text: words })
     await until('its reply to ' + words, async () => {
       const p = await page(), waits = p.items.find(i => i.ask?.state === 'waiting')
-      if (waits) { assert.ok(asks, words); asks = false; await act({ action: 'answer', id: waits.id, request: waits.ask.request, behavior: 'allow' }) }
+      if (waits) { assert.ok(asks, words); asks = false; await me.click('[data-own=first-mate] [data-own-act=allow]') }
       return p.state === 'idle' && !p.items.some(i => i.queued || i.sending) && p.items.filter(i => i.kind === 'role').length > done
     })
     done++
@@ -1363,14 +1363,14 @@ it('First mate asks, plans, and starts only what was approved, in the packaged a
   await me.step('type', 'New Voyage: Nobody forgets a class.'); await me.step('key', ['Return'])
   await said('Three things would change the plan.')
   await me.evaluate(`document.querySelector('nav [data-place=home]').click()`)
-  await me.click('[data-home-needs] [data-quiz-open]')
+  await me.click('[data-home-needs] [data-notice^="quiz:"]')
   for (const { question } of quiz) { await heading(question); await me.click('[data-quiz-choice]'); await me.click('[data-quiz-answer]') }
   await said('The plan has two steps.') // the stand-in’s own words
   await act({ action: 'send', text: 'start step' })
   await said('It has to wait for your approval.')
   assert.deepEqual(states(), ['waiting', 'waiting'])
   await me.evaluate(`document.querySelector('nav [data-place=home]').click()`)
-  await me.click('[data-home-needs] [data-quiz-open]')
+  await me.click('[data-home-needs] [data-notice^="plan:"]')
   await me.click('[data-approve-yes]')
   await said('Started: Write the message')
   assert.deepEqual(states(), ['running', 'waiting'])
