@@ -17,4 +17,7 @@ export function noticesSettings(needle = ''): string {
     + off.map(v => row(v.name, `<button type="button" data-told="loud" data-value="${e(v.slug)}" aria-label="Remove ${e(v.name)}">Remove</button>`, 'voyages that send none')).join('')
   return rows && `<section data-group="notices"><h2>Notifications</h2>${rows}</section>`
 }
+// Its keys, beside the others.
+export const noticesKeys = (needle = '') => attention.now() && (!needle || 'shortcuts notifications'.includes(needle))
+  ? '<div class="pref"><div class="pref-line"><strong>Notifications</strong><kbd>⌘⇧N</kbd></div></div>' : ''
 export const macButton = (mac: 'on' | 'unasked' | 'blocked') => `<button type="button" data-allow-notifications>${mac === 'blocked' ? 'Open System Settings' : 'Allow notifications'}</button>`

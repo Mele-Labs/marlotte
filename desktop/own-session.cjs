@@ -138,8 +138,8 @@ function open(cfg, o) {
   const event = (r, event, more) => push(r, { ...more, kind: 'event', event })
   function save(r) {
     try {
-      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, open, unanswered, ran, when, changing } = r
-      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, held, readying, renewed, owed, late, open, unanswered, ran, when, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
+      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, open, unanswered, ran, when, changing, limit } = r
+      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, held, readying, renewed, owed, late, open, unanswered, ran, when, limit, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
       r.unsaved = false
     } catch {
       if (!r.unsaved) { r.unsaved = true; event(r, 'unsaved') }
@@ -164,6 +164,7 @@ function open(cfg, o) {
         when: Object.fromEntries(Object.entries(kept.when ?? {}).filter(([id, at]) => UUID.test(id) && !Number.isNaN(Date.parse(at)))),
         late: Object.fromEntries(Object.entries(kept.late ?? {}).filter(([id, at]) => /^ms_[\w-]+$/.test(id) && !Number.isNaN(Date.parse(at)))),
         changing: (Array.isArray(kept.changing) ? kept.changing : []).filter(c => /^\w{1,60}$/.test(c?.tool) && !Number.isNaN(Date.parse(c.at))).map(c => ({ tool: c.tool, text: str(c.text), at: c.at, done: c.done === true })),
+        limit: UUID.test(kept.limit?.of) ? { of: kept.limit.of, ...(Number.isSafeInteger(kept.limit.until) ? { until: kept.limit.until } : {}) } : undefined,
         renewed: Number.isSafeInteger(renewed?.after) && str(renewed.at) ? { at: renewed.at, after: renewed.after } : undefined })
     }
     r.recall = !r.session
@@ -619,6 +620,12 @@ function open(cfg, o) {
       }
       case 'assistant': return replied(r, row)
       case 'user': return returned(r, row)
+      // Claude's usage limit, with when it ends.
+      case 'rate_limit_event': {
+        const { status, resetsAt } = row.rate_limit_info ?? {}
+        r.resets = status === 'rejected' && Number.isSafeInteger(resetsAt) ? resetsAt * 1000 : undefined
+        return
+      }
       case 'result': return finished(r, row)
     }
   }
@@ -718,6 +725,8 @@ function open(cfg, o) {
     settle(r)
     const words = String(row.result ?? row.errors?.join('\n') ?? ''), signIn = !cutting && failed && r.failing === 'authentication_failed'
     if (signIn) refused(r, words)
+    const last = r.thread.findLast(i => i.kind === 'you' && !i.queued && !i.sending)
+    r.limit = !cutting && failed && r.failing === 'rate_limit' && last ? { of: last.id, ...(r.resets ? { until: r.resets } : {}) } : undefined
     // The line about signing in says how to go on.
     over(r, cutting || !failed || signIn)
     if (cutting) event(r, 'cut')
@@ -1046,7 +1055,7 @@ function open(cfg, o) {
     if (given.title) r.title = given.title
     // Writing to it starts it, so nothing running is only idle.
     const status = { off: r.trouble && !['ended', 'declined'].includes(r.trouble.why) ? 'didnt-start' : 'idle', starting: 'starting', idle: 'idle', working: 'working', waiting: 'waiting' }[r.state]
-    return { name, title: r.title, assignment: given.assignment ?? 'vacant', since: r.since, status, running: r.state !== 'off', busy: working(r), own: true, ...(sample ? { offline: true } : {}),
+    return { name, title: r.title, assignment: given.assignment ?? 'vacant', since: r.since, status, running: r.state !== 'off', busy: working(r), own: true, halted: FOR_WHAT[halted(r)?.why]?.[1], ...(sample ? { offline: true } : {}),
       thread: [...r.thread.filter(i => i.kind === 'role' && !i.writing || i.kind === 'you').slice(-3).map(({ kind, text, at }) => ({ kind, text: text.slice(0, 600), at })),
         ...(r.trouble?.why === 'signed-out' || r.thread.at(-1)?.event === 'signed-out' ? [{ kind: 'event', text: 'Claude Code couldn’t sign in', at: r.thread.at(-1)?.at ?? r.since }] : [])] }
   }
@@ -1062,33 +1071,44 @@ function open(cfg, o) {
   // answer, or the turn ended and what the owner last said has none. A turn the owner stopped isn't one.
   // `reading` while a conversation hasn't been read yet, as nobody knows before that.
   const VERBS = { Edit: 'change', MultiEdit: 'change', Write: 'write', NotebookEdit: 'change', Read: 'read' }
+  const PLAIN = { Bash: 'run a command', WebFetch: 'open a web page', WebSearch: 'search the web', Grep: 'search files', Glob: 'look for files', Skill: 'use a skill', Task: 'start a helper', Agent: 'start a helper' }
   function wants(r, i) {
     const x = i.input ?? {}, short = s => cut(String(s).split('\n', 1)[0].trim(), 120).split('\n')[0]
     if (i.name === 'AskUserQuestion') return short(x.questions?.[0]?.question || `${r.title} has a question for you`)
     if (i.name === 'ExitPlanMode') return `${r.title} has a plan for you to approve`
-    if (i.name === 'Bash' && x.command) return `${r.title} asks to run ${short(x.command)}`
+    // The crew's own words for it. A command stays in the conversation: it is no title, and may name anything.
+    if (short(x.description ?? '')) return `${r.title} asks: ${short(x.description)}`
+    if (PLAIN[i.name]) return `${r.title} asks to ${PLAIN[i.name]}`
     if (VERBS[i.name] && (x.file_path ?? x.notebook_path)) return `${r.title} asks to ${VERBS[i.name]} ${basename(String(x.file_path ?? x.notebook_path))}`
-    return `${r.title} needs your permission`
+    const server = /^mcp__(.+?)__/.exec(i.name)?.[1].replace(/^claude_ai_/, '').replaceAll('_', ' ')
+    return server === 'marlotte' ? `${r.title} asks to change something in Marlotte` : server ? `${r.title} asks to use ${short(server)}` : `${r.title} needs your permission`
+  }
+  // How one ended that the owner is still waiting to hear from, by the last thing they said to it.
+  const FOR_WHAT = { limit: ['reached Claude’s limit', 'Reached Claude’s limit'], signIn: ['couldn’t sign in to Claude Code', 'Couldn’t sign in'], ended: ['stopped before answering you', 'Stopped'] }
+  function halted(r) {
+    const last = r.thread.findLast(i => i.kind === 'you' && !i.sending)
+    // A session that only starts again answers nothing. A message on its way does.
+    if (working(r) || !last || r.thread.some(i => i.sending) || (r.unanswered[last.id] !== 'no' && !last.refused && !(last.unsent && r.trouble))) return
+    if (r.limit?.of === last.id) return { last, why: 'limit', until: r.limit.until }
+    return { last, why: last.refused || ['signed-out', 'no-plan'].includes(r.trouble?.why) ? 'signIn' : 'ended' }
   }
   function stopped() {
     const known = [...new Set([...Object.keys(TITLES), ...roles.keys()])].map(role)
     const all = known.flatMap(r => {
-      const last = r.thread.findLast(i => i.kind === 'you' && !i.sending), of = i => i?.about?.kind === 'Voyage' ? { voyage: i.about.id } : {}
-      const its = { key: 'role:' + r.name, inConversation: true, stuck: [r.title], ...of(last) }
+      const last = r.thread.findLast(i => i.kind === 'you' && !i.sending), about = last?.about?.kind === 'Voyage' ? { voyage: last.about.id } : {}
+      const its = { key: 'role:' + r.name, inConversation: true, stuck: [r.title], ...about }, end = halted(r)
       const asks = [...r.waiting.values()].filter(i => i.ask?.state === 'waiting').map(i => ({ ...its, id: i.id, kind: i.name === 'AskUserQuestion' ? 'question' : 'permission', title: wants(r, i), at: Date.parse(i.at) }))
-      // A session that only starts again answers nothing. A message on its way does.
-      if (asks.length || working(r) || !last || r.thread.some(i => i.sending)) return asks
-      if (r.unanswered[last.id] !== 'no' && !last.refused && !(last.unsent && r.trouble)) return []
-      const signIn = last.refused || r.trouble?.why === 'signed-out' || r.trouble?.why === 'no-plan'
-      return [{ ...its, id: 'stopped:' + last.id, kind: 'stopped', title: signIn ? `${r.title} couldn’t sign in to Claude Code` : `${r.title} stopped before answering you`, at: Date.parse(last.at) }]
+      if (asks.length || !end) return asks
+      // Only time helps at the limit, so nobody waits for the owner.
+      return [{ ...its, id: 'stopped:' + last.id, kind: end.why === 'limit' ? 'limit' : 'stopped', title: `${r.title} ${FOR_WHAT[end.why][0]}`, at: Date.parse(last.at), ...(end.why === 'limit' ? { stuck: [], ...(end.until ? { until: end.until } : {}) } : {}) }]
     })
     return { reading: known.some(r => !r.whole && !r.unheard), all }
   }
-  // How one that is gone ended.
+  // How one that is gone ended, in the conversation's words.
   function settled(id) {
     for (const r of roles.values()) {
-      const i = r.thread.find(i => i.id === id)
-      if (i?.ask) return i.ask.state === 'withdrawn' ? `${r.title} no longer needs it` : 'You answered'
+      const i = r.thread.find(i => i.id === id), asked = i?.name === 'AskUserQuestion'
+      if (i?.ask) return { withdrawn: `${r.title} no longer needs it`, denied: asked ? 'You skipped it' : 'You said no' }[i.ask.state] ?? (asked ? 'You answered' : 'You allowed it')
     }
   }
   async function act(request, win) {

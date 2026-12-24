@@ -1368,7 +1368,7 @@ async function start() {
   const store = host?.journal && host.pages ? pageStore(host.pages) : undefined
   journey = attachJourney(root, canLeave, store)
   crew = attachCrew(root, canLeave)
-  if (host?.attention) attachNotices(root, host.attention, { changed: () => journey?.recount(), go: key => journey?.openNeed(key) })
+  if (host?.attention) attachNotices(root, host.attention, { changed: () => journey?.recount(), say: words => journey?.say(words), go: key => journey?.openNeed(key) })
   if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug), planOf: async (page) => await host.planOf?.(page) ?? [] }, async () => {
     root.querySelector<HTMLElement>('#destinations')!.hidden = true
     root.querySelector('.ship')!.setAttribute('aria-expanded', 'false')
@@ -1821,6 +1821,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   // The record last opened from search, until its Voyage is left, and the way back to the search.
   let found: Found | undefined, foundBack: (() => void) | undefined
   let openFound: ((record: Found) => void) | undefined
+  let sayHere = (_: string) => {}
   let openPlace: { voyage(slug: string): unknown; mission(id: string): unknown; need(key: string): Promise<void> } | undefined
   if (port.journal) {
     const tools = document.createElement('div')
@@ -3189,6 +3190,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     said.setAttribute('aria-live', 'polite')
     root.append(said)
     let quiet = 0, failing = '', until = 0
+    sayHere = say
     // What went wrong stays up longer: it needs reading, and often acting on. What is said
     // while it is still up goes beside it, never in its place.
     function say(text: string, { offScreen = false, failed = false } = {}) {
@@ -3272,7 +3274,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       finds: !!port.journal,
       view: () => lastView, voyages: () => lastView?.voyages ?? [], shownVoyage: shownSlug, relist() { if (lastView) paintRail(lastView, shownSlug()) },
       // The one list changed: every place that reads it is drawn again.
-      recount() { paintBrief(); if (lastView) paintRail(lastView, shownSlug()); render(lastView); library.update(lastView) }, openNeed: (key: string) => openPlace?.need(key), openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
+      recount() { paintBrief(); if (lastView) paintRail(lastView, shownSlug()); render(lastView); library.update(lastView) }, say: (words: string) => sayHere(words), openNeed: (key: string) => openPlace?.need(key), openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
       openRecord(record: Found, back?: () => void) { foundBack = back; openFound?.(record) },
       // What the crew can take decides whether a new Voyage can start from here.
       crewChanged() {
@@ -3531,7 +3533,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     focus: () => pane.focus(),
     inspecting: () => layer.open,
     unkept, close,
-    cards: undefined, needsYou: undefined, finds: false, view: () => null, voyages: () => [], shownVoyage: () => '', relist() {}, recount() {}, openNeed: () => undefined, openVoyage() {}, openMission() {}, openRecord() {}, crewChanged() {},
+    cards: undefined, needsYou: undefined, finds: false, view: () => null, voyages: () => [], shownVoyage: () => '', relist() {}, recount() {}, say() {}, openNeed: () => undefined, openVoyage() {}, openMission() {}, openRecord() {}, crewChanged() {},
   }
 }
 

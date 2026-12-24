@@ -985,7 +985,7 @@ type Card = { entry: string; question: string; note: string; open: string; subje
 // The words and the button of one thing that needs the owner, the same in the list, on Home and in a conversation.
 // One that stopped says so in its own words.
 const stopped = (n: Waiting) => n.stuck.length && n.kind !== 'stopped' ? `${names(n.stuck)} can’t go on` : ''
-export const needNote = (n: Waiting, more = [n.name ?? '', ago(n.at ?? NaN)]) => [stopped(n) && `<strong>${e(stopped(n))}</strong>`, ...more.map(e)].filter(Boolean).join(' · ')
+export const needNote = (n: Waiting, more = [n.more ?? '', n.name ?? '', n.until && n.until > Date.now() ? 'Until ' + when(new Date(n.until).toISOString()) : '', ago(n.at ?? NaN)]) => [stopped(n) && `<strong>${e(stopped(n))}</strong>`, ...more.map(e)].filter(Boolean).join(' · ')
 // The Voyage is named on the button, as only a real press on it may open another one.
 export const needOpens = (n: Waiting) => `data-notice="${e(n.id)}"${n.voyage && !n.inConversation ? ` data-slug="${e(n.voyage)}"` : ''}`
 // A Voyage's own list, in the order of the one list, with what was asked in a conversation about it. A row here

@@ -6,12 +6,14 @@
 // the owner's conversations hold, each time either changes. `today` is the only part that knows where it
 // comes from. When the Engine gives this list itself, it takes that function's place.
 //
-// A source gives { known, on, at, needs, voyages, unchecked }:
+// A source gives { known, heard, on, at, needs, voyages, unchecked, checking }:
 //   known      everything has been read once, so an empty list means nothing waits
+//   heard      the conversations have. What is asked in one is this app's own, so it is current whatever the Engine does
 //   on, at     whether the Engine answers, and when it last did
 //   needs      { id, key, title, kind, voyage?, name?, at?, stuck, count? }. `stuck` names who can't go on
 //              until the owner acts, and only where that is proved. `count` is there for one that stands for several.
-//   unchecked  Voyages where nobody has looked for finished work, by name
+//              A result has one id whichever Voyage is open.
+//   unchecked  Voyages that couldn't be read to look for finished work, by name. `checking` while that takes long
 // and settled(id), how one that is gone ended, when that is known.
 const owner = id => id === 'owner' || String(id).startsWith('person:')
 const line = s => String(s ?? '').split('\n', 1)[0].trim()
@@ -37,7 +39,7 @@ function shown(v) {
     return p.state === 'stale' && (earlier || (p.kind === 'acceptance' && !p.handback))
   }
   const results = v.steps.flatMap((s, n) => [s.again ? undefined : s.assignment, ...(v.earlier ?? []).filter(x => x.step === s.id).map(x => x.assignment)]
-    .filter(a => waits(a) && open(a)).map(a => ({ id: a.entry, key: `handback:${voyage}:${a.entry}`, title: `Review ${a === s.assignment ? '' : 'earlier work for '}step ${n + 1}, ${s.title}`, kind: 'review', voyage, name, at: time(a.handback.at), stuck: [] })))
+    .filter(a => waits(a) && open(a)).map(a => ({ id: `result:${voyage}:${n + 1}${a === s.assignment ? '' : ':' + a.entry}`, entry: a.entry, key: `handback:${voyage}:${a.entry}`, title: `Review ${a === s.assignment ? '' : 'earlier work for '}step ${n + 1}, ${s.title}`, kind: 'review', voyage, name, at: time(a.handback.at), stuck: [] })))
   return [...decisions, ...results]
 }
 
@@ -57,38 +59,49 @@ function listed(r) {
 function quiz(r) {
   const q = r.quiz
   if (!q) return []
-  const has = n => `First mate has ${n === 1 ? 'a question' : n + ' questions'}`
-  const title = q.plan === 'approve' ? 'Approve First mate’s plan' : q.plan ? 'First mate doesn’t have your answer about the plan'
+  const has = n => `First mate has ${n === 1 ? 'a question' : n + ' questions'}`, next = !q.plan && !q.unsent && line(q.next)
+  const title = next ? next : q.plan === 'approve' ? 'Approve First mate’s plan' : q.plan ? 'First mate doesn’t have your answer about the plan'
     : q.unsent ? 'First mate doesn’t have all your answers' : q.left < q.total ? `${q.left} question${q.left === 1 ? '' : 's'} left from First mate` : has(q.left)
-  return [{ id: 'quiz:' + r.slug, key: (q.plan ? 'voyage:' : 'quiz:') + r.slug, title, kind: 'question', voyage: r.slug, name: named(r), stuck: [] }]
+  return [{ id: 'quiz:' + r.slug, key: (q.plan ? 'voyage:' : 'quiz:') + r.slug, title, kind: 'question', voyage: r.slug, name: named(r), at: time(q.at), stuck: [], ...(next && q.left > 1 ? { more: `and ${q.left - 1} more question${q.left === 2 ? '' : 's'}` } : {}) }]
 }
 
 // From today's records. `journal` gives the journal as the page has it, or nothing before its first read.
 // `own` is the owner's conversations (own-session.cjs), when this build has them.
 function today({ journal, own }) {
-  let seen
+  let seen, whole = false
+  // The results last found in each Voyage, for while it is being read again, and the entries they stand on.
+  const found = new Map(), entries = new Map()
+  function inside(v, r) {
+    const mine = r.slug === v.voyage.slug, all = mine ? shown(v) : listed(r), results = all.filter(n => n.kind === 'review')
+    for (const n of results) if (n.entry) entries.set(n.id, n.entry)
+    if (r.status !== 'open' && !mine) found.delete(r.slug)
+    else if (!mine && r.unread && !r.finished && !r.changed) return [...all, ...found.get(r.slug) ?? []]
+    else found.set(r.slug, results)
+    return all
+  }
   const source = () => {
     const v = journal(), talks = own?.stopped() ?? { reading: false, all: [] }
     const ready = v?.state === 'ready', on = (ready || v?.state === 'empty') && !v.lost
     if (ready) {
       const rows = v.voyages?.length ? v.voyages : [v.voyage]
-      seen = { ...v, needs: rows.flatMap(r => [...quiz(r), ...(r.slug === v.voyage.slug ? shown(v) : listed(r))]),
-        voyages: rows.map(r => ({ slug: r.slug, name: named(r) })), unchecked: rows.filter(r => r.unread && r.slug !== v.voyage.slug).map(named) }
-    } else if (v?.state === 'empty') seen = { read: v.read, needs: [], voyages: [], unchecked: [] }
+      seen = { ...v, needs: rows.flatMap(r => [...quiz(r), ...inside(v, r)]),
+        voyages: rows.map(r => ({ slug: r.slug, name: named(r) })), unchecked: rows.filter(r => r.unread === 'failed').map(named), checking: rows.some(r => r.unread === 'slow') }
+      whole ||= !rows.some(r => r.unread === 'reading')
+    } else if (v?.state === 'empty') { seen = { read: v.read, needs: [], voyages: [], unchecked: [] }; whole = true }
     const name = slug => seen?.voyages.find(r => r.slug === slug)?.name
-    return { known: !!seen && !talks.reading, on, at: time(seen?.read), voyages: seen?.voyages ?? [], unchecked: seen?.unchecked ?? [],
+    return { known: whole && !talks.reading, heard: !talks.reading, on, at: time(seen?.read), voyages: seen?.voyages ?? [], unchecked: seen?.unchecked ?? [], checking: !!seen?.checking,
       needs: [...talks.all.map(n => ({ ...n, name: name(n.voyage) })), ...seen?.needs ?? []] }
   }
   const said = { decision: 'You answered', acceptance: 'You accepted it', return: 'You sent it back' }
-  source.settled = id => { const p = seen?.sitting?.[id]; return own?.settled(id) ?? (p?.state === 'recorded' ? said[p.kind] : undefined) }
+  source.settled = id => { const p = seen?.sitting?.[entries.get(id) ?? id]; return own?.settled(id) ?? (p?.state === 'recorded' ? said[p.kind] : undefined) }
   return source
 }
 
-const BLANK = { stuck: true, review: false, badge: true, quiet: [], asked: false, told: [] }
+const BLANK = { stuck: true, review: false, badge: true, quiet: [], asked: false, stayed: false, told: [] }
 const TOLD = 200
 const strings = (x, most) => Array.isArray(x) && x.length <= most && x.every(s => typeof s === 'string' && s.length <= 300)
 const fits = r => !!r && Object.keys(r).sort().join() === Object.keys(BLANK).sort().join() &&
-  ['stuck', 'review', 'badge', 'asked'].every(k => typeof r[k] === 'boolean') && strings(r.quiet, 1000) && strings(r.told, TOLD)
+  ['stuck', 'review', 'badge', 'asked', 'stayed'].every(k => typeof r[k] === 'boolean') && strings(r.quiet, 1000) && strings(r.told, TOLD)
 
 // Whoever has stopped comes first, then whatever has waited longest. One with no time comes after those.
 const inOrder = all => [...all].sort((a, b) => Number(!!b.stuck.length) - Number(!!a.stuck.length) || (a.at ?? Infinity) - (b.at ?? Infinity) || 0)
@@ -104,25 +117,29 @@ function words(list, locked, all) {
 }
 
 // `record` keeps the settings and what the Mac was already told, on this Mac (profile.cjs). `mac` is the Mac:
-//   where()             'in' while a Marlotte window is in front of somebody, else 'away' or 'locked'
+//   where()             'in' while a Marlotte window is in front of somebody, 'near' while they use something else,
+//                       'away' or 'locked'
 //   badge(n)            the Dock count
-//   show(words, id, failed)  puts up the one notification, in place of the last. clear() takes it down.
+//   show(words, id, failed, shown)  puts up the one notification, in place of the last. clear() takes it down.
 //   open(need)          brings Marlotte forward on it
 //   settings()          opens the Mac's own notification settings
 function open({ source, record, mac, changed }) {
-  let view = source(), up, blocked = false, said, badge
+  let view = source(), up, blocked = false, opened = false, due = false, said, badge
   const gone = new Map(), kept = () => record.read(), told = new Set(kept().told)
+  // Seen on screen, and shown to no avail. Neither is being told.
+  const seen = new Set(), tried = new Set()
   const save = next => record.save({ ...kept(), ...next, told: [...told].slice(-TOLD) })
-  const state = () => { const { asked, told: _, ...settings } = kept(); return { ...view, needs: inOrder(view.needs), gone: Object.fromEntries(gone), settings, mac: blocked ? 'blocked' : asked ? 'on' : 'unasked' } }
+  const state = () => { const { asked, stayed: _, told: __, ...settings } = kept(); return { ...view, ...(due ? { stayed: true } : {}), needs: inOrder(view.needs), gone: Object.fromEntries(gone), settings, mac: blocked ? 'blocked' : asked ? 'on' : 'unasked' } }
 
   function tell(moved) {
     const s = state(), where = mac.where()
-    // Nothing new can be known while the Engine is off, and what a list last said is no reason to interrupt.
-    if (!s.known || !s.on) return
+    // While the Engine is off, what it last said is no reason to interrupt. What a conversation asks still is.
+    const live = n => n.inConversation ? s.heard : s.known && s.on
+    if (!s.heard && !s.known) return
     const worth = s.needs.filter(n => !s.settings.quiet.includes(n.voyage) && (n.stuck.length ? s.settings.stuck : s.settings.review && n.kind === 'review'))
     const down = () => { if (up) { up = undefined; mac.clear() } }
-    if (where === 'in' || s.mac !== 'on' || !worth.length) return down()
-    const fresh = worth.filter(n => !told.has(n.id)), still = up?.ids.filter(id => worth.some(n => n.id === id)) ?? []
+    if (where === 'in' || s.mac === 'unasked' || !worth.length) return down()
+    const fresh = worth.filter(n => live(n) && !told.has(n.id) && !tried.has(n.id) && !(where === 'near' && seen.has(n.id))), still = up?.ids.filter(id => worth.some(n => n.id === id)) ?? []
     if (!fresh.length && !still.length) return down()
     // Locked while one is up: it is put up again without the question.
     if (!fresh.length && still.length === up.ids.length && !(moved && where === 'locked' && !up.locked)) return
@@ -130,16 +147,29 @@ function open({ source, record, mac, changed }) {
     up = { ids, locked }
     for (const n of fresh) told.add(n.id)
     if (fresh.length) save({})
-    mac.show(words(list, locked, total(s.needs)), list[0].id, () => { blocked = true; down(); look() })
+    mac.show(words(list, locked, total(s.needs)), list[0].id, () => {
+      // Nobody was told. It is tried again once the owner has moved, and the next one is tried whatever became of this.
+      for (const n of fresh) { told.delete(n.id); tried.add(n.id) }
+      save({})
+      blocked = true; up = undefined
+      look()
+    }, worked)
   }
+  function worked() { if (blocked) { blocked = false; look() } }
   // Something it is made from changed, or where the owner is did.
   function look(moved = false) {
+    if (moved) {
+      tried.clear()
+      // Back from the Mac's settings. What was changed there isn't known, only that it may have been.
+      if (opened && mac.where() === 'in') opened = blocked = false
+    }
     const before = view
     view = source()
     for (const n of before.needs) if (!view.needs.some(x => x.id === n.id)) gone.set(n.id, source.settled?.(n.id) ?? 'Settled')
     for (const n of view.needs) gone.delete(n.id)
     // A list this Mac was told of keeps no more than what is still there.
     if (view.known && view.on) for (const id of told) if (!view.needs.some(n => n.id === id)) told.delete(id)
+    for (const was of [seen, tried]) for (const id of was) if (!view.needs.some(n => n.id === id)) was.delete(id)
     while (gone.size > TOLD) gone.delete(gone.keys().next().value)
     const n = view.known && view.on && kept().badge ? total(view.needs) : 0
     if (n !== badge) mac.badge(badge = n)
@@ -150,13 +180,15 @@ function open({ source, record, mac, changed }) {
   return {
     look,
     read: state,
-    // These were on screen while the owner was here, so the Mac needn't tell them.
+    // These were on screen with Marlotte in front, so the Mac needn't tell somebody still at it.
     saw(ids) {
       if (!strings(ids, 1000) || mac.where() !== 'in') return false
-      const fresh = ids.filter(id => view.needs.some(n => n.id === id) && !told.has(id))
-      for (const id of fresh) told.add(id)
-      return !fresh.length || save({})
+      for (const id of ids) if (view.needs.some(n => n.id === id)) seen.add(id)
+      return true
     },
+    // The last window was closed and Marlotte stays. That is said once on this Mac, when it is next in front.
+    closed() { if (!kept().stayed) { due = true; look() } },
+    saidStayed() { due = false; return save({ stayed: true }) },
     set(next) {
       const only = ['stuck', 'review', 'badge', 'quiet'], to = { ...kept(), ...next, told: [...told].slice(-TOLD) }
       if (!next || typeof next !== 'object' || !Object.keys(next).every(k => only.includes(k)) || !fits(to) || !record.save(to)) return false
@@ -166,9 +198,9 @@ function open({ source, record, mac, changed }) {
     // The owner's press. macOS asks them itself the first time an app shows a notification, so this shows one.
     // Nothing tells the app what they said, only that a notification couldn't be shown.
     allow() {
-      if (blocked) return mac.settings(), true
+      if (blocked) return opened = true, mac.settings(), true
       if (!save({ asked: true })) return false
-      mac.show({ title: 'Marlotte can tell you when work is stuck', body: '' }, undefined, () => { blocked = true; look() })
+      mac.show({ title: 'Marlotte can tell you when work is stuck', body: '' }, undefined, () => { blocked = true; look() }, worked)
       look()
       return true
     },
@@ -183,23 +215,28 @@ function onMac({ silent, front, reach, id = 'marlotte-attention' }) {
   const { app, Notification, powerMonitor, shell } = require('electron')
   const IDLE = 300
   let one, heard, locked = false
-  const where = () => locked ? 'locked' : front() && powerMonitor.getSystemIdleTime() < IDLE ? 'in' : 'away'
+  const where = () => locked ? 'locked' : powerMonitor.getSystemIdleTime() >= IDLE ? 'away' : front() ? 'in' : 'near'
+  const clear = () => { one = undefined; if (!silent) Notification.remove(id) }
   return {
     where,
     badge: n => { if (!silent) app.dock?.setBadge(n ? String(n) : '') },
-    show(said, need, failed) {
+    show(said, need, failed, shown) {
       if (silent) return
       one = new Notification({ id, ...said, silent: true })
       one.on('click', () => heard.pressed(need))
       one.on('failed', failed)
+      one.on('show', shown)
       one.show()
     },
-    clear() { one = undefined; if (!silent) Notification.remove(id) },
+    clear,
     open: reach,
     settings: () => void shell.openExternal('x-apple.systempreferences:com.apple.Notifications-Settings.extension'),
     // Tells the list whenever where the owner is changes. The Mac says nothing when it goes idle, so that is looked at.
     follow(list) {
       heard = list
+      // What an earlier run left up, or this one would, asks for something that ended with it.
+      clear()
+      app.on('will-quit', clear)
       let was = where()
       const moved = () => { const now = where(); if (now !== was) { was = now; list.look(true) } }
       powerMonitor.on('lock-screen', () => { locked = true; moved() })

@@ -8,10 +8,10 @@ const el = (html: string) => { const t = document.createElement('template'); t.i
 
 // The corner mark and the list it opens, over the work (docs/design/notifications/README.md). The list itself is
 // main's. `changed` has every other place that reads it drawn again, and `go` opens what a row is about.
-export function attachNotices(root: HTMLElement, port: AttentionPort, host: { changed(): void; go(key: string): Promise<void> | undefined }) {
+export function attachNotices(root: HTMLElement, port: AttentionPort, host: { changed(): void; say(words: string): void; go(key: string): Promise<void> | undefined }) {
   const mark = el('<button type="button" data-notices aria-haspopup="dialog" aria-expanded="false" aria-keyshortcuts="Meta+Shift+N"></button>')
   root.querySelector<HTMLElement>('header [data-do=settings]')!.before(mark)
-  const panel = el('<section data-notices-panel role="dialog" aria-label="Notifications" hidden></section>')
+  const panel = el('<section data-notices-panel role="dialog" aria-label="Notifications" tabindex="-1" hidden></section>')
   const said = el('<p data-notices-said role="status"></p>')
   root.append(panel, said)
   // What was listed when the panel opened. A row keeps its place until it closes, and new ones join at the end.
@@ -25,7 +25,7 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
   function draw() {
     const is = now()
     if (!is) return
-    const n = attention.count(), sure = attention.current(), checking = is.on && !is.known, nothing = is.unchecked.length ? 'No questions for you' : 'Nothing needs you'
+    const n = attention.count(), sure = attention.current(), checking = is.on && !is.known, nothing = is.unchecked.length || is.checking ? 'No questions for you' : 'Nothing needs you'
     mark.innerHTML = n && sure ? `${diamond}<span>${n}</span>` : icon('diamond') + (sure ? '' : '<span>?</span>')
     mark.toggleAttribute('data-none', !n || !sure)
     mark.setAttribute('aria-label', 'Notifications. ' + (checking ? 'Checking what needs you' : !is.on ? 'The Engine isn’t answering, so Marlotte can’t check what needs you' : n ? `${n === 1 ? '1 thing needs' : n + ' things need'} you` : nothing))
@@ -44,12 +44,12 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
     first ||= rows.length
     const folded = !all && first > SHOWN + 1 ? first - SHOWN : 0
     const old = is.on ? '' : `<p>The Engine isn’t answering.${is.at ? ` This is from ${when(new Date(is.at).toISOString())}.` : ''}</p>`
-    const missing = is.on && is.unchecked.length ? `<p>${is.unchecked.length > 2 ? `Finished work in ${is.unchecked.length} other Voyages isn’t` : `Finished work in ${e(names(is.unchecked))} isn’t`} listed here. Open ${is.unchecked.length === 1 ? 'it' : 'one'} to check.</p>` : ''
+    const missing = !is.on ? '' : (is.unchecked.length ? `<p>Marlotte couldn’t check ${is.unchecked.length > 2 ? `${is.unchecked.length} other Voyages` : e(names(is.unchecked))} for finished work.</p>` : '') + (is.checking ? '<p>Marlotte is still checking other Voyages for finished work.</p>' : '')
     panel.innerHTML = `${rows.length ? `<header><h2>Needs you${n && sure ? ` <span data-count>${n}</span>` : ''}</h2></header>${old}<ul>${rows.filter((_, i) => !folded || i < SHOWN || i >= first).map(row).join('')}</ul>${folded ? `<button type="button" data-more>Show ${folded} more</button>` : ''}`
       : old || `<p>${checking ? 'Checking what needs you.' : nothing + '.'}</p>`}${missing}
       <footer>${is.mac === 'on' ? '' : `<p>${is.mac === 'blocked' ? 'Your Mac didn’t show Marlotte’s notification.' : 'Your Mac can tell you when work is stuck.'}</p>${macButton(is.mac)}`}<button type="button" data-preferences>Notification settings</button></footer>`
     panel.scrollTop = top
-    if (inside) ([...panel.querySelectorAll<HTMLElement>('[data-notice]')].find(x => x.dataset.notice === keep) ?? panel.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true })
+    if (inside && at !== panel) ([...panel.querySelectorAll<HTMLElement>('[data-notice]')].find(x => x.dataset.notice === keep) ?? panel.querySelector<HTMLElement>('[data-notice]') ?? panel).focus({ preventScroll: true })
   }
   // Where the cursor was, when the keys opened it.
   let from: HTMLElement | undefined
@@ -60,7 +60,8 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
     mark.setAttribute('aria-expanded', 'true')
     draw()
     panel.scrollTop = 0
-    ;(panel.querySelector<HTMLElement>('[data-notice]') ?? panel.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true })
+    // Never on what asks the Mac: a stray Return would answer for good.
+    ;(panel.querySelector<HTMLElement>('[data-notice]') ?? panel).focus({ preventScroll: true })
   }
   function hide(back = true) {
     if (panel.hidden) return
@@ -97,6 +98,7 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
   function seeing() {
     if (root.inert || root.querySelector('dialog[open]')) return
     const at = (s: string) => [...root.querySelectorAll<HTMLElement>(s)].some(x => { const r = x.getBoundingClientRect(), top = r.width ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) : null; return !!top && x.contains(top) })
+    for (const id of told) if (!now()?.needs.some(n => n.id === id)) told.delete(id)
     const seen = (now()?.needs ?? []).filter(n => { const id = CSS.escape(n.id), tail = CSS.escape(n.key.split(':').pop()!)
       return !told.has(n.id) && at(`[data-held="${id}"], [data-notice="${id}"], [data-own-item=ask][data-id="${id}"], [data-need="${tail}"], [data-sitting-card][data-decision="${tail}"]`) }).map(n => n.id)
     if (seen.length) void port.saw(seen).then(ok => { if (ok) for (const id of seen) told.add(id) }, () => {})
@@ -111,7 +113,7 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
     if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); return hide() }
     const list = [...panel.querySelectorAll<HTMLElement>('button')], at = list.indexOf(document.activeElement as HTMLElement)
     if (ev.key === 'Tab') {
-      if (at === (ev.shiftKey ? 0 : list.length - 1)) { ev.preventDefault(); list.at(ev.shiftKey ? -1 : 0)?.focus() }
+      if (at < 0 ? ev.shiftKey : at === (ev.shiftKey ? 0 : list.length - 1)) { ev.preventDefault(); list.at(ev.shiftKey ? -1 : 0)?.focus() }
       return
     }
     const by = ev.key === 'ArrowDown' ? 1 : ev.key === 'ArrowUp' ? -1 : 0
@@ -161,6 +163,14 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
   }, true)
   document.addEventListener('pointerdown', ev => { const t = ev.target as Element; if (!panel.hidden && !panel.contains(t) && !mark.contains(t)) hide(false) })
   panel.addEventListener('focusout', ev => { const to = ev.relatedTarget as Element | null; if (to && !panel.contains(to) && !mark.contains(to)) hide(false) })
+  // Said once, when the window is in front again after it was closed.
+  const stayed = () => {
+    if (!now()?.stayed || !document.hasFocus()) return
+    delete now()!.stayed
+    host.say('Marlotte stayed open so your crew can carry on. ⌘Q quits.')
+    void port.stayed()
+  }
+  window.addEventListener('focus', stayed)
   let asked = 0
   const read = async () => {
     const mine = ++asked, next = await port.read().catch(() => undefined)
@@ -169,6 +179,7 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
     draw()
     redrawSettings()
     host.changed()
+    stayed()
   }
   port.changed(() => void read())
   port.opened(n => { hide(false); void host.go(n.key) })

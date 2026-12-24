@@ -10,7 +10,7 @@ import {
   type Scalar,
   type Definition,
 } from '../model/preferences'
-import { noticesSettings, noticesTab } from './attention'
+import { noticesKeys, noticesSettings, noticesTab } from './attention'
 import { attention } from '../application/attention'
 import { english, type Word } from '../model/words'
 import { escape as e, icon, emblem, portrait } from '../design/ui'
@@ -115,9 +115,10 @@ export function settings(root: HTMLElement, p: Preferences, profile: string, dra
               )),
         )
         if (desktop) {
-          if ((!needle && section !== group) || !found.length) return ''
+          const keys = group === 'keys' ? noticesKeys(needle) : ''
+          if ((!needle && section !== group) || !(found.length || keys)) return ''
           return '<section data-group="' + group + '"><h2>' + text(group) + '</h2>' +
-            (group === 'labels' ? button('pick', 'rename') : '') + found.map(row).join('') + '</section>'
+            (group === 'labels' ? button('pick', 'rename') : '') + found.map(row).join('') + keys + '</section>'
         }
         return found.length
           ? `<details data-group="${group}" ${needle || active.has(group) ? 'open' : ''}><summary>${text(group)}</summary>

@@ -227,6 +227,7 @@ async function start(root) {
     handle('attention-read', () => attention.read())
     handle('attention-saw', (_, ids) => attention.saw(ids))
     handle('attention-set', (_, next) => attention.set(next))
+    handle('attention-stayed', () => attention.saidStayed())
     handle('attention-allow', () => attention.allow())
     mac.follow(attention)
     attention.look()
@@ -449,7 +450,7 @@ async function start(root) {
     win.on('close', (e) => {
       e.preventDefault()
       // The last window goes out of sight and Marlotte stays in the Dock, with the crew at work. Quit quits.
-      if (attention && views.size === 1) return void (win.isFullScreen() ? (win.once('leave-full-screen', () => win.hide()), win.setFullScreen(false)) : win.hide())
+      if (attention && views.size === 1) return attention.closed(), void (win.isFullScreen() ? (win.once('leave-full-screen', () => win.hide()), win.setFullScreen(false)) : win.hide())
       void close([v], false)
     })
     v.on('destroyed', () => views.delete(v))

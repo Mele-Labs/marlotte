@@ -6,7 +6,7 @@ export type Need = {
   // Where it is answered: `decision:voyage:entry`, `handback:voyage:entry`, `quiz:voyage`, `voyage:voyage`, `role:name`.
   key: string
   title: string
-  kind: 'question' | 'permission' | 'review' | 'stopped'
+  kind: 'question' | 'permission' | 'review' | 'stopped' | 'limit'
   voyage?: string
   name?: string
   at?: number
@@ -15,6 +15,9 @@ export type Need = {
   // How many it stands for, when their questions haven't been read.
   count?: number
   inConversation?: boolean
+  // What a quiz asks besides, and when a limit ends.
+  more?: string
+  until?: number
 }
 export type AttentionSettings = { stuck: boolean; review: boolean; badge: boolean; quiet: string[] }
 export type Attention = {
@@ -26,8 +29,11 @@ export type Attention = {
   // How each one that has gone ended.
   gone: Record<string, string>
   voyages: { slug: string; name: string }[]
-  // Voyages where nobody has looked for finished work.
+  // Voyages that couldn't be read to look for finished work, and whether others are taking long.
   unchecked: string[]
+  checking?: boolean
+  // Marlotte was closed to the Dock, and nobody has been told yet that it stays.
+  stayed?: boolean
   settings: AttentionSettings
   mac: 'on' | 'unasked' | 'blocked'
 }
@@ -36,6 +42,8 @@ export type AttentionPort = {
   // These were on screen while the owner was here.
   saw(ids: string[]): Promise<boolean>
   set(next: Partial<AttentionSettings>): Promise<boolean>
+  // It has been said that Marlotte stays open.
+  stayed(): Promise<boolean>
   // Asks the Mac, or opens its settings once it has said no. Only a press does.
   allow(): Promise<boolean>
   changed(fn: () => void): unknown

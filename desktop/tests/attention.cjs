@@ -12,9 +12,10 @@ const { today, open, words, BLANK, fits } = require('../attention.cjs')
 const out = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'attention-')))
 after(() => fs.rmSync(out, { recursive: true, force: true }))
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out,
-  'workspace/components/journal.ts', 'workspace/components/attention.ts', 'workspace/components/missions.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
+  'workspace/components/journal.ts', 'workspace/components/attention.ts', 'workspace/components/missions.ts', 'workspace/components/crew-conversation.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
 const page = require(join(out, 'components/journal.js')), { attention } = require(join(out, 'application/attention.js'))
-const { noticesSettings, noticesTab } = require(join(out, 'components/attention.js'))
+const { crewRailRow } = require(join(out, 'components/crew-conversation.js'))
+const { noticesSettings, noticesTab, noticesKeys = () => '' } = require(join(out, 'components/attention.js'))
 
 const at = '2026-12-16T21:30:00Z', by = { level: 'recorded', by: 'first-mate', agent: true, at }
 const ask = (entry, more = {}) => ({ ...by, entry, seq: 1, question: `Question ${entry}?\nWhat it means`, options: ['Yes', 'No'], waiting: 'owner', ...more })
@@ -23,19 +24,20 @@ const view = (more = {}) => ({ state: 'ready', read: at, revision: 1, partial: f
   voyage: { slug: 'maps', title: 'Maps', status: 'open', recorded: at }, voyages: [{ slug: 'maps', title: 'Maps', status: 'open', recorded: at }], ...more })
 const from = (v, own) => today({ journal: () => v, own })()
 const need = (id, more = {}) => ({ id, key: `decision:maps:${id}`, title: `Question ${id}?`, kind: 'question', voyage: 'maps', name: 'Maps', stuck: [], ...more })
-const stuck = (id, more = {}) => need(id, { key: 'role:first-mate', kind: 'permission', stuck: ['First mate'], title: 'First mate asks to run ls', inConversation: true, ...more })
+const stuck = (id, more = {}) => need(id, { key: 'role:first-mate', kind: 'permission', stuck: ['First mate'], title: 'First mate asks: List the files', inConversation: true, ...more })
 
 function mac(needs = [], { settings = {}, where = 'away', known = true, on = true } = {}) {
   let kept = { ...BLANK, asked: true, ...settings }
   const m = { needs, where, known, on, log: [], saves: 0, changes: 0, fail: undefined }
-  const source = () => ({ known: m.known, on: m.on, at: 1, needs: m.needs, voyages: [{ slug: 'maps', name: 'Maps' }], unchecked: [] })
+  const source = () => ({ known: m.known, on: m.on, at: 1, heard: true, needs: m.needs, voyages: [{ slug: 'maps', name: 'Maps' }], unchecked: [] })
   source.settled = () => undefined
   m.list = open({ source, changed: () => m.changes++,
     record: { read: () => structuredClone(kept), save: r => fits(r) && !m.full ? (m.saves++, kept = structuredClone(r), true) : false },
     mac: { where: () => m.where, badge: n => m.log.push('badge ' + n), clear: () => m.log.push('clear'), settings: () => m.log.push('settings'), open: n => m.log.push('open ' + n?.id),
-      show: (said, id, failed) => { m.fail = failed; m.log.push('show ' + [said.title, said.subtitle, said.body].filter(Boolean).join(' / ')) } } })
+      show: (said, id, failed, shown) => { m.fail = failed; m.shown = shown; m.log.push('show ' + [said.title, said.subtitle, said.body].filter(Boolean).join(' / ')) } } })
   m.look = (next, moved) => { if (next) m.needs = next; m.log.length = 0; m.list.look(moved); return m.log.filter(x => !x.startsWith('badge')) }
   m.kept = () => kept
+  m.log.length = 0
   return m
 }
 
@@ -54,7 +56,7 @@ test('the list has what the Voyage’s own page counts, by the same rules', () =
   }
   for (const [name, v] of Object.entries(cases)) {
     const theirs = page.discussed(v).map(s => s.key.replace(/^\w+-/, '')).sort()
-    assert.deepEqual(from(v).needs.map(n => n.id).sort(), theirs, name)
+    assert.deepEqual(from(v).needs.map(n => n.key.split(':').pop()).sort(), theirs, name)
   }
 })
 
@@ -77,23 +79,52 @@ test('when the Engine stops answering the list stays, and says so', () => {
 
 test('a quiz is one thing, its questions are not listed again, and another Voyage is named by what is known', () => {
   const v = view({ decisions: [ask('1'), ask('2')], quiz: { covers: ['1'] }, voyages: [
-    { slug: 'maps', title: 'Maps', status: 'open', quiz: { left: 2, total: 3 }, waiting: 1 },
-    { slug: 'tides', title: 'Tides', displayTitle: 'Tide tables', status: 'open', waiting: 2, oldest: { question: 'Which port?' }, unread: true },
-    { slug: 'buoys', title: 'Buoys', status: 'open', waiting: 1, questions: [{ entry: 've_9', question: 'Red?', at }], unread: true },
+    { slug: 'maps', title: 'Maps', status: 'open', quiz: { left: 2, total: 3, next: 'Which harbor?\nThe one to start from', at }, waiting: 1 },
+    { slug: 'tides', title: 'Tides', displayTitle: 'Tide tables', status: 'open', waiting: 2, oldest: { question: 'Which port?' }, unread: 'failed' },
+    { slug: 'buoys', title: 'Buoys', status: 'open', waiting: 1, questions: [{ entry: 've_9', question: 'Red?', at }], unread: 'slow' },
     { slug: 'old', title: 'Old', status: 'done' }] })
   const { needs, unchecked } = from(v)
-  assert.deepEqual(needs.map(n => [n.key, n.title, n.count ?? 1]), [['quiz:maps', '2 questions left from First mate', 1], ['decision:maps:2', 'Question 2?', 1], ['waiting:tides', '2 decisions', 2], ['decision:buoys:ve_9', 'Red?', 1]])
-  assert.deepEqual(unchecked, ['Tide tables', 'Buoys'])
+  assert.deepEqual(needs.map(n => [n.key, n.title, n.count ?? 1]), [['quiz:maps', 'Which harbor?', 1], ['decision:maps:2', 'Question 2?', 1], ['waiting:tides', '2 decisions', 2], ['decision:buoys:ve_9', 'Red?', 1]])
+  assert.deepEqual(unchecked, ['Tide tables'])
+  assert.deepEqual([needs[0].at, needs[0].more], [Date.parse(at), 'and 1 more question'])
   // Nothing in the Engine says who has stopped for a decision, so nobody is named.
   assert.ok(needs.every(n => !n.stuck.length))
+})
+
+test('opening a Voyage changes no number, and finished work keeps its name', () => {
+  const row = (slug, more = {}) => ({ slug, title: slug, status: 'open', recorded: at, ...more })
+  const step = { id: 'a', title: 'Draw it', status: 'running', ...by, assignment: work('w1') }, finished = [{ n: 1, title: 'Draw it', by: 'engineer' }]
+  const open = (slug, rows, more = {}) => view({ voyage: row(slug), voyages: rows, ...more })
+  let v = open('maps', [row('maps', { finished }), row('kelp')], { steps: [step] })
+  const source = today({ journal: () => v }), ids = () => source().needs.map(n => n.id)
+  const was = ids()
+  assert.equal(was.length, 1)
+  // Left just now, it is being read again as one of the others.
+  v = open('kelp', [row('maps', { unread: 'reading' }), row('kelp')])
+  assert.deepEqual(ids(), was)
+  v = open('kelp', [row('maps', { finished }), row('kelp')])
+  assert.deepEqual(ids(), was)
+  // Read, and nothing waits there now.
+  v = open('kelp', [row('maps'), row('kelp')])
+  assert.deepEqual([ids(), source().unchecked], [[], []])
+})
+
+test('nothing is said to be all until each Voyage has been read once, or is taking long', () => {
+  let unread = 'reading'
+  const source = today({ journal: () => view({ voyages: [{ slug: 'maps', title: 'Maps', status: 'open' }, { slug: 'tides', title: 'Tides', status: 'open', unread }] }) })
+  assert.equal(source().known, false)
+  unread = undefined
+  assert.equal(source().known, true)
+  unread = 'reading'
+  assert.equal(source().known, true)
 })
 
 test('a Mac notification comes for stuck work only, once, and one stands for all', () => {
   const m = mac()
   assert.deepEqual(m.look([need('q'), need('r', { kind: 'review' })]), [])
-  assert.deepEqual(m.look([need('q'), stuck('a')]), ['show First mate can’t go on / Maps / First mate asks to run ls'])
+  assert.deepEqual(m.look([need('q'), stuck('a')]), ['show First mate can’t go on / Maps / First mate asks: List the files'])
   assert.deepEqual(m.look(), [])
-  assert.deepEqual(m.look([stuck('a'), stuck('b', { title: 'First mate asks to run pwd' })]), ['show First mate can’t go on / Maps / First mate asks to run ls 1 more is stuck.'])
+  assert.deepEqual(m.look([stuck('a'), stuck('b', { title: 'First mate asks: Say where it is' })]), ['show First mate can’t go on / Maps / First mate asks: List the files 1 more is stuck.'])
   assert.deepEqual(m.look([]), ['clear'])
   // The same one stuck again later is news again.
   assert.equal(m.look([stuck('a')]).length, 1)
@@ -101,23 +132,69 @@ test('a Mac notification comes for stuck work only, once, and one stands for all
 
 test('nothing is sent while the owner is here, before they allow it, for a quiet Voyage, when off, or while the Engine is off', () => {
   for (const [name, options] of Object.entries({ here: { where: 'in' }, unasked: { settings: { asked: false } }, quiet: { settings: { quiet: ['maps'] } }, off: { settings: { stuck: false } }, lost: { on: false }, unread: { known: false } }))
-    assert.deepEqual(mac([stuck('a')], options).look(), [], name)
+    assert.deepEqual(mac([stuck('a', ['lost', 'unread'].includes(name) ? { inConversation: undefined } : {})], options).look(), [], name)
 })
 
-test('what was on screen while the owner was here is not told again', () => {
-  const m = mac([stuck('a')], { where: 'in' })
-  assert.equal(m.list.saw(['a', 'gone']), true)
-  assert.deepEqual(m.kept().told, ['a'])
-  m.where = 'away'
-  assert.deepEqual(m.look(undefined, true), [])
+test('what was on screen is not told to somebody still at the Mac, and is once they have gone', () => {
+  for (const gone of ['away', 'locked']) {
+    const m = mac([stuck('a')], { where: 'in' })
+    assert.equal(m.list.saw(['a', 'gone']), true)
+    // Being on screen is not being told: they may have left before it came.
+    assert.deepEqual(m.kept().told, [])
+    m.where = 'near'
+    assert.deepEqual(m.look(undefined, true), [])
+    m.where = gone
+    assert.equal(m.look(undefined, true).length, 1, gone)
+    assert.deepEqual(m.look(undefined, true), [])
+    assert.deepEqual(m.kept().told, ['a'])
+  }
+  const m = mac([stuck('a')])
   // The window can't say it was seen when nobody was there.
-  assert.equal(m.list.saw(['b']), false)
+  assert.equal(m.list.saw(['a']), false)
   assert.equal(m.list.saw('a'), false)
 })
 
+test('one notification that failed doesn’t silence the next, nor is it tried over and over', () => {
+  const m = mac([stuck('a')])
+  assert.equal(m.look().length, 1)
+  m.log.length = 0
+  m.fail()
+  assert.equal(m.list.read().mac, 'blocked')
+  assert.deepEqual([m.log.filter(x => x.startsWith('show')), m.kept().told], [[], []])
+  assert.deepEqual(m.look(), [])
+  // Somebody new who is stuck is tried, and so is the first again once the owner has moved.
+  assert.equal(m.look([stuck('a'), stuck('b')]).length, 1)
+  m.fail()
+  assert.equal(m.look(undefined, true).length, 1)
+  m.shown()
+  assert.equal(m.list.read().mac, 'on')
+})
+
+test('back from the Mac’s settings, Marlotte no longer says it was refused until it is again', () => {
+  const m = mac([stuck('a')])
+  m.look(); m.fail(); m.list.allow()
+  m.where = 'in'; m.look(undefined, true)
+  assert.equal(m.list.read().mac, 'on')
+})
+
+test('with the Engine away a request in a conversation is still told, and nothing the Engine said is', () => {
+  const m = mac([stuck('old', { inConversation: undefined }), stuck('new')], { on: false })
+  assert.equal(m.look().length, 1)
+  assert.deepEqual(m.kept().told, ['new'])
+  // It hasn't been reached since Marlotte opened, either.
+  assert.equal(mac([stuck('new')], { on: false, known: false }).look().length, 1)
+  // What is up loses its words when the Mac locks then too.
+  m.where = 'locked'
+  assert.deepEqual(m.look(undefined, true), ['show Something is stuck / Maps'])
+})
+
+test('at Claude’s limit nobody is interrupted, as only time helps', () => {
+  assert.deepEqual(mac([stuck('a', { kind: 'limit', title: 'First mate reached Claude’s limit', stuck: [] })]).look(), [])
+})
+
 test('a locked Mac names the Voyage and never the question', () => {
-  const m = mac([stuck('a', { title: 'First mate asks to run secret' })])
-  assert.match(m.look()[0], /secret/)
+  const m = mac([stuck('a', { title: 'First mate asks: Make a file' })])
+  assert.match(m.look()[0], /Make a file/)
   m.where = 'locked'
   assert.deepEqual(m.look(undefined, true), ['show Something is stuck / Maps'])
   assert.deepEqual(words([need('q', { kind: 'review' }), need('r', { kind: 'review' })], true, 2), { title: '2 things need you', body: 'Maps' })
@@ -134,22 +211,29 @@ test('on the Mac: silent and one at a time, a press comes back, and a silent bui
   const load = Module._load
   Module._load = (id, ...rest) => id === 'electron' ? { app, Notification, powerMonitor, shell: {} } : load(id, ...rest)
   try {
-    const { onMac } = require('../attention.cjs'), front = { on: true }
+    const { onMac } = require('../attention.cjs'), front = { on: true }, shown = []
     const real = onMac({ silent: false, front: () => front.on, reach() {} }), quiet = onMac({ silent: true, front: () => false, reach() {} })
     const told = [], list = { look: m => told.push(['look', m]), pressed: id => told.push(['pressed', id]) }
     real.follow(list)
+    // Whatever an earlier run left up is taken down.
+    assert.deepEqual(log.splice(0), ['remove marlotte-attention'])
     assert.equal(real.where(), 'in')
+    front.on = false
+    assert.equal(real.where(), 'near')
     powerMonitor.idle = 301
     assert.equal(real.where(), 'away')
     powerMonitor.emit('lock-screen')
     assert.equal(real.where(), 'locked')
-    real.show({ title: 'A', body: '' }, 'x', () => told.push('failed')); real.badge(2); real.badge(0); real.clear()
+    real.show({ title: 'A', body: '' }, 'x', () => told.push('failed'), () => shown.push(1)); real.badge(2); real.badge(0); real.clear()
     assert.equal(sent[0].o.silent, true)
-    sent[0].emit('click'); sent[0].emit('failed')
+    sent[0].emit('show'); sent[0].emit('click'); sent[0].emit('failed')
+    assert.equal(shown.length, 1)
     assert.deepEqual(told, [['look', true], ['pressed', 'x'], 'failed'])
     assert.deepEqual(log, ['show', 'badge 2', 'badge ', 'remove marlotte-attention'])
+    app.emit('will-quit')
+    assert.equal(log.at(-1), 'remove marlotte-attention')
     log.length = 0
-    quiet.show({ title: 'A' }, 'x', () => {}); quiet.badge(2); quiet.clear()
+    quiet.follow(list); quiet.show({ title: 'A' }, 'x', () => {}); quiet.badge(2); quiet.clear()
     assert.deepEqual([log, sent.length], [[], 1])
   } finally { Module._load = load }
 })
@@ -192,6 +276,15 @@ test('a press on a notification opens what still waits, or only Marlotte', () =>
   assert.deepEqual(m.log, ['open a', 'open undefined'])
 })
 
+test('that Marlotte stayed open is said once on this Mac', () => {
+  const m = mac()
+  assert.equal(m.list.read().stayed, undefined)
+  m.list.closed()
+  assert.equal(m.list.read().stayed, true)
+  m.list.saidStayed(); m.list.closed()
+  assert.equal(m.list.read().stayed, undefined)
+})
+
 test('whoever has stopped comes first, then the oldest, and one that is gone says how it ended', () => {
   const m = mac([need('new', { at: 9 }), need('undated'), need('old', { at: 1 }), stuck('s', { at: 10 })])
   m.list.look()
@@ -214,7 +307,7 @@ test('Home, the sidebar, a card and the Voyage give the one number', () => {
   assert.match(home, /Needs you<\/span><span data-count>3</)
   assert.match(row, />3 need you</)
   assert.match(voyage, /Needs you<\/span><span data-count>3</)
-  assert.match(voyage, /First mate asks to run ls/)
+  assert.match(voyage, /First mate asks: List the files/)
   assert.equal(page.voyageStands(v, v.voyages[0]).word, 'Needs you')
   // A Voyage only the Engine's count is known for has the number too.
   shown(v, { needs: [need('w', { count: 2, voyage: 'tides' })] })
@@ -246,6 +339,15 @@ test('words from the crew are never markup, and a window with no list reads the 
   attention.take(undefined)
   assert.match(page.homeHTML(view({ decisions: [ask('1')] })), /data-open-sitting="1"/)
   assert.equal(noticesSettings() + noticesTab(true), '')
+})
+
+test('Settings lists the keys, and the sidebar marks whoever has stopped', () => {
+  shown(view())
+  assert.match(noticesKeys(), /Notifications[\s\S]*⌘⇧N/)
+  assert.equal(noticesKeys('zebra'), '')
+  const role = { name: 'first-mate', title: 'First mate', status: 'didnt-start', thread: [], halted: 'Couldn’t sign in' }
+  assert.match(crewRailRow(role), /data-crew-glyph="attention"[\s\S]*Couldn’t sign in/)
+  assert.doesNotMatch(crewRailRow(role), /Didn't start/)
 })
 
 test('Settings searches its rows, and can’t send what the Mac won’t show', () => {

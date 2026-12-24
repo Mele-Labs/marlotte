@@ -43,6 +43,7 @@ if (process.argv.includes('--operator-view')) {
         read: () => ipc.invoke('attention-read'),
         saw: ids => ipc.invoke('attention-saw', ids),
         set: next => ipc.invoke('attention-set', next),
+        stayed: () => ipc.invoke('attention-stayed'),
         allow: () => { const ok = allowing; allowing = false; return ok ? ipc.invoke('attention-allow') : Promise.resolve(false) },
         changed: fn => subscribe('attention-changed', fn),
         // Main sends this for a real press on a Mac notification, so its Voyage may be opened, once.

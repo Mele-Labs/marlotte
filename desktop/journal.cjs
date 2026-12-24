@@ -1225,7 +1225,7 @@ async function open(pkg, handle, broadcast, options = {}) {
         const questions = row && kept?.all && !kept.failed && kept.mark === mark(row) && kept.all
           .filter(x => x.kind === 'decision' && x.body.status === 'requested' && x.body.waiting_on === 'owner' && !kept.all.some(y => y.supersedes === x.id) && !asked?.has(x.body.question))
           .map(x => ({ entry: x.id, question: x.body.question, at: x.occurred_at ?? x.recorded_at }))
-        return { ...r, ...(questions ? { questions } : {}), ...(r.status === 'open' && r.started !== false ? { unread: true } : {}) }
+        return { ...r, ...(questions ? { questions } : {}), ...(r.status === 'open' && r.started !== false ? { unread: 'failed' } : {}) }
       }) }
     },
     dismiss() { forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview() },

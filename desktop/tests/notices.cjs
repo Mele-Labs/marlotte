@@ -80,6 +80,8 @@ test('notices', { timeout: 240_000 }, async t => {
   await me.until(`document.querySelector('${mark}')?.getAttribute('aria-label') === 'Notifications. Nothing needs you'`, 'nothing to need the owner')
   await me.keys()
   await me.until(`document.querySelector('${panel}').innerText.includes('Nothing needs you.')`, 'the empty list')
+  // Return does nothing here: the keys aren't on what asks the Mac.
+  assert.equal(await me.evaluate(`document.activeElement === document.querySelector('${panel}')`), true)
   await me.shot('1-nothing')
   await me.keys()
 
@@ -141,9 +143,17 @@ test('notices', { timeout: 240_000 }, async t => {
   await me.click(mark); await me.click(`${panel} [data-notice]`)
   await me.until(`document.querySelector('[data-own-item=ask] [data-own-act=allow]')?.getClientRects().length`, 'the request, from the list')
   await me.evaluate(`document.querySelector('${box}').focus()`); await me.run('type', 'Not sent yet')
+  await me.run('front', true)
   await me.run('close'); await wait(300)
   assert.equal(await me.run('windows'), 1)
   assert.equal(await me.evaluate(`document.querySelector('${box}').value`), 'Not sent yet')
+
+  // Back in front, it says once that it stayed.
+  await me.evaluate(`{ document.hasFocus = () => true; window.dispatchEvent(new Event('focus')) }`)
+  await me.until(`document.querySelector('[data-shortcut-said]').innerText.includes('Marlotte stayed open')`, 'that it stayed')
+  await me.shot('6-stayed')
+  await me.run('close'); await wait(300)
+  assert.equal(await me.evaluate(`window.offlineVoyage.attention.read().then(a => !!a.stayed)`), false)
 
   // A narrow window.
   await me.run('size', [700, 800]); await me.keys(); await wait(200); await me.shot('7-narrow'); await me.keys(); await me.run('size', [1280, 900])
@@ -167,6 +177,7 @@ test('notices', { timeout: 240_000 }, async t => {
   assert.match(await me.text(panel), /First mate stopped before answering you/)
   // Starting First mate's session again answers nothing, so the number holds through it.
   for (let i = 0; i < 15; i++) { assert.equal((await me.text(mark)), '2'); await wait(100) }
+  await me.until(`document.querySelector('[data-crew-rail=first-mate]').innerText.includes('Stopped')`, 'the sidebar to mark who stopped')
   await me.shot('9-restart')
   await me.keys()
   // The light theme.

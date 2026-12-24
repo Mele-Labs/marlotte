@@ -393,7 +393,7 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
       const plan = plans(voyage), approve = !!plan?.open || !!plan?.unsent
       if (!z && !approve) return
       const how = z && standing(z), rows = z ? z.rows : [], left = rows.filter(r => !r.answer?.state), unsent = (!!how && stuck(z, how)) || rows.some(r => unrecorded(voyage).some(([x]) => x === r.now))
-      if (left.length || unsent || approve) return { left: left.length, total: rows.length, ...(approve ? { plan: plan.open ? 'approve' : 'unsent' } : {}), ...(left.length ? { next: (left.find(r => !r.answer) ?? left[0]).shown.question } : {}), ...(unsent ? { unsent } : {}),
+      if (left.length || unsent || approve) return { left: left.length, total: rows.length, ...(approve ? { plan: plan.open ? 'approve' : 'unsent' } : {}), ...(left.length ? { next: (left.find(r => !r.answer) ?? left[0]).shown.question, at: left.map(r => r.asked.recorded_at).sort()[0] } : {}), ...(unsent ? { unsent } : {}),
         // How many of them the journal still has waiting, and whether a question is one of them.
         waiting: rows.filter(r => r.now.body.status === 'requested').length + (plan?.asked ? 1 : 0), has: question => rows.some(r => r.asked.body.question === question) || (!!plan?.asked && question === QUESTION.question) }
     },

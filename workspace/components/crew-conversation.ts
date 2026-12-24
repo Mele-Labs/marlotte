@@ -69,7 +69,8 @@ export type CrewRole = {
   assignment?: 'unknown' | 'vacant' | { harness: string; label: string }
   // Its place in the order the Ship's roles were registered.
   seat?: number
-  name: string; title: string; since?: string; status: string; notice?: string; composer?: string; local?: boolean; generation?: number
+  // `halted` is why it stopped with the owner still waiting to hear from it.
+  name: string; title: string; since?: string; status: string; halted?: string; notice?: string; composer?: string; local?: boolean; generation?: number
   busy?: boolean; running?: boolean; holding?: string; interruptedAt?: string; resumable?: boolean; resumeBlocked?: boolean; hosted?: boolean; unavailable?: boolean; providerBlocked?: boolean; recoveryChecked?: boolean
   earlier?: boolean; reviews?: CrewReviews
   measures?: { turns: number; failed: number; interrupted: number; permissions: number; incomplete: boolean
@@ -197,8 +198,8 @@ export function seated({ roles }: CrewView): boolean {
 // once, for screen readers.
 // Someone with nothing to say is only a name.
 export function crewRailRow(role: CrewRole): string {
-  const words = inboxLabel(role) ?? heldSession(role) ?? (role.status === 'idle' || role.status === 'nobody' ? '' : crewGlyph(role.status).words)
-  return face(role, 'rail') + `<span>${e(role.title)}</span>` + (words ? roleMark(role)
+  const words = inboxLabel(role) ?? role.halted ?? heldSession(role) ?? (role.status === 'idle' || role.status === 'nobody' ? '' : crewGlyph(role.status).words)
+  return face(role, 'rail') + `<span>${e(role.title)}</span>` + (words ? (role.halted ? mark('waiting') : roleMark(role))
     + `<small data-rail-work><span class="visually-hidden">, </span>${e(words)}</small>` : '')
 }
 // The roster is empty. The host can't say whether this build has no crew or none has started.
