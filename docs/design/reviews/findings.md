@@ -548,3 +548,10 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-message-box-12 | Minor | Message box: First mate’s open line covers the Ship’s name | open | Composer build, desktop/composer | [Implementation](2026-12-24-message-box-implementation.md) |
 | UXR-20261224-slice-interrupted-1 | Major | A change that was cut off still reads as done | open | desktop/slice-interrupted | [Implementation](2026-12-24-slice-interrupted-implementation.md) |
 | UXR-20261224-slice-interrupted-2 | Minor | Two Send again buttons, and the lower one sends both | open | desktop/slice-interrupted | [Implementation](2026-12-24-slice-interrupted-implementation.md) |
+| UXR-20261224-conversation-cards-1 | Major | The plan arrives out of sight, and so does the question at 390 | open | desktop/conversation-cards | [Implementation](2026-12-24-conversation-cards-implementation.md) |
+| UXR-20261224-conversation-cards-2 | Major | At 1440 the Voyage card is the narrowest card in the conversation | open | desktop/conversation-cards | [Implementation](2026-12-24-conversation-cards-implementation.md) |
+| UXR-20261224-conversation-cards-3 | Minor | His answers are shown twice | open | desktop/conversation-cards | [Implementation](2026-12-24-conversation-cards-implementation.md) |
+| UXR-20261224-conversation-cards-4 | Minor | The quiz doesn't fold once the plan is there | open | desktop/conversation-cards | [Implementation](2026-12-24-conversation-cards-implementation.md) |
+| UXR-20261224-conversation-cards-5 | Minor | The card says "Not started" after a step has started | open | desktop/conversation-cards | [Implementation](2026-12-24-conversation-cards-implementation.md) |
+| UXR-20261224-conversation-cards-6 | Minor | A Voyage with no plan offers two ways to begin, and one while the plan is being written | open | desktop/conversation-cards | [Implementation](2026-12-24-conversation-cards-implementation.md) |
+| UXR-20261224-conversation-cards-7 | Minor | Four Voyage tabs break inside words at 390 | open | desktop/conversation-cards | [Implementation](2026-12-24-conversation-cards-implementation.md) |
