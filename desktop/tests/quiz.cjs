@@ -168,7 +168,7 @@ test('answers First mate couldn’t be given are said to be so, and wait for the
   const w = await world(), t = talk(w.app.host, { takes: false })
   w.skip(0); w.skip(1); w.mode('down'); await w.answer(2, 0)
   t.takes = true
-  assert.deepEqual([w.quiz().told, t.thread.length], ['no', 0])
+  assert.deepEqual([w.quiz().told, t.thread.length], [undefined, 0])
   assert.equal(await w.app.host.send(V), false, 'not before the Engine has them')
   w.mode(''); await w.app.resume()
   assert.deepEqual([w.quiz().told, t.thread.length], ['sent', 1], 'recorded, so it went')

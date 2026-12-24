@@ -342,6 +342,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await heading('Your answers')
   await me.click('[data-quiz-go="1"]')
   await heading(quiz[1].question)
+  await me.evaluate(`document.querySelector('[data-quiz-form] textarea').select()`)
   await me.write('[data-quiz-form] textarea', 'By phone')
   await me.click('[data-quiz-answer]')
   await me.says('First mate doesn’t have your change yet.')
@@ -354,7 +355,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await voyage()
   await me.says('Chose Everyone with a class')
   await me.says('Note Not in August')
-  await me.says('Own words By post')
+  await me.says('Own words By phone')
   await me.evaluate(`document.querySelector('[data-decided]').scrollIntoView({ block: 'center' })`)
   await me.shot('14-decided')
   // A link to a Mission opens it, and one to a decision outside the quiz opens it where it is answered.
