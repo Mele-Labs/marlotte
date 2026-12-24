@@ -279,7 +279,9 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
   await part('a result is accepted by itself, and one handed back after it waits again',async()=>{
     const under1=async(...all)=>{ await page.locator('nav').getByText('Tide alerts').first().click(); await inspect(page.locator('main h1:visible',{hasText:'Tide alerts'})); await is('Tide alerts'); await to(/Keep the tide table/); await is('Keep the tide table on this Mac',...all) }
     record('person:owner','acceptance',{assignment:given,accepted_by:'owner',judgment:'It opens'})
-    await under1(/Accepted/,/Accepted it under your name, not pressed here/)
+    // Recorded under his name by a program, so it is told as that and counts for nothing.
+    await under1(/In progress/,/Accepted it under your name, not pressed here/)
+    assert.doesNotMatch(await side.innerText(),/Why it was accepted|Done by/)
     await shut()
     record('agent:engineer','handback',{assignment:given,outcome:'The table opens faster',commits:['5a2d3e1']})
     await under1(/Waiting on you/,/The table opens faster/)

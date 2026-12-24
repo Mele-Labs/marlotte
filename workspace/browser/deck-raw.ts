@@ -1,3 +1,4 @@
+import type { Message, Standing } from '../components/about'
 import { lasted, size, type Entry, type SessionRow } from '../components/deck'
 import { person } from '../components/journal'
 import type { CrewRole } from '../components/crew-conversation'
@@ -9,7 +10,9 @@ export type Health = { app: { build: string; profile: string; pid: number; runti
 type About = { model?: string; mode?: string; folder?: string; branch?: string; version?: string }
 type Span = { state: 'ok'; session: string; about: About; size: number; written: string; from: number; to: number; rows: SessionRow[] }
 export type DeckPort = {
-  records(voyage: string): Promise<{ state: 'ok'; entries: Entry[]; partial: boolean; outside?: string[]; covers?: Record<string, string> } | { state: Trouble }>
+  records(voyage: string): Promise<{ state: 'ok'; entries: Entry[]; partial: boolean; outside?: string[]; covers?: Record<string, string>; steps?: Standing } | { state: Trouble }>
+  // A message as it can be shown: what looks like a secret is taken out.
+  clean(message: Message): Promise<Message | null>
   // `here` asks the Engine nothing, and gives what this app has by itself.
   engine(here?: boolean): Promise<Health | (Omit<Health, 'state' | 'status'> & { state?: undefined })>
   sessions(): Promise<string[]>

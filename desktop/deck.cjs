@@ -24,7 +24,19 @@ const plain = o => o && typeof o === 'object' && !Array.isArray(o)
 // A record as it is shown: what looks like a key, a token, a password or an address is taken out of every
 // text in it, and all that is under a name that says so. A name made of short words stays, and so does a commit or a
 // checksum in the field that holds it.
-const SECRET = /key|token|secret|password|passwd|passcode|authorization|credential|cookie/i
+const SECRET = /key|token|secret|password|passwd|passcode|authorization|credential|cookie/i, SHORT = /(?:^|[_-])(?:pass|pwd|auth)$/i, CAMEL = /[a-z](?:Pass|Pwd|Auth)$/
+const secret = name => SECRET.test(name) || SHORT.test(name) || CAMEL.test(name)
+// In a command given as a list, and in a pair, the value follows its name. Gives which of them are values.
+function follow(list) {
+  const is = (v, name) => typeof v === 'string' && name.test(v), ssh = list.some(v => is(v, /(?:^|\/)sshpass$/)), sql = list.some(v => is(v, /(?:^|\/)(?:mysql\w*|mariadb[\w-]*)$/))
+  return list.map((v, i) => {
+    const was = list[i - 1]
+    if (typeof v !== 'string') return false
+    if ((sql || ssh) && /^-p./.test(v)) return true
+    if (typeof was !== 'string') return false
+    return (/^--?[\w-]+$/.test(was) && secret(was)) || (ssh && was === '-p') || (/^[\w-]+$/.test(was) && secret(was) && ((list.length === 2 && i === 1) || /^set(?:env)?$/.test(list[0])))
+  })
+}
 const HASHED = /^(?:id|commits?|candidate|base|head|revision|hash|digest|\w*sha(?:256)?)$/
 // A name has at most one part that mixes letters and numbers, like the end of a branch.
 const words = s => {
@@ -35,18 +47,29 @@ const words = s => {
 const named = s => words(s) ? s : scrub(s)
 // `under` says that a name over it tells of a secret. A count of tokens is none.
 function clean(x, field = '', under = false) {
-  under ||= SECRET.test(field)
+  under ||= secret(field)
   if (typeof x === 'string') return under ? '[removed]' : HASHED.test(field) && /^(?:sha256:)?[0-9a-f]{7,64}$/.test(x) ? x : named(x)
   if (typeof x === 'number') return under && !/tokens/i.test(field) ? '[removed]' : x
-  if (Array.isArray(x)) return x.map(v => clean(v, field, under))
+  if (Array.isArray(x)) { const after = follow(x); return x.map((v, i) => clean(v, field, under || after[i])) }
   if (!plain(x)) return x
-  const pair = [x.name, x.key, x.header, x.variable].some(n => typeof n === 'string' && SECRET.test(n)), made = {}
+  const pair = [x.name, x.key, x.header, x.variable].some(n => typeof n === 'string' && secret(n)), made = {}
   for (const [k, v] of Object.entries(x)) {
     let name = named(k)
     for (let n = 2; Object.hasOwn(made, name); n++) name = named(k) + ' ' + n
     Object.defineProperty(made, name, { value: clean(v, k, under || (pair && /^val(?:ue)?$/i.test(k))), enumerable: true, configurable: true, writable: true })
   }
   return made
+}
+
+// How each step of the plan stands, from the one answer every screen has (acceptance.cjs), with the work and the result that
+// is about: `accepted` when the owner accepted it and it still holds, `waits` when its result waits for them. With neither, it
+// stands as the plan says.
+function standing(entries, presses) {
+  const work = open(entries, presses), waits = new Set(work.waiting().map(w => w.n))
+  return Object.fromEntries((work.plan?.body.steps ?? []).map((s, i) => {
+    const on = work.deciding(s.id), back = on && work.newest(on.id), how = work.step(s) ? 'accepted' : waits.has(i + 1) ? 'waits' : undefined
+    return [s.id, { ...(how ? { how } : {}), ...(on ? { work: on.id } : {}), ...(back ? { back: back.id } : {}) }]
+  }))
 }
 
 // Runs `read` on a file of the owner's, or gives nothing when there isn't one.
@@ -147,9 +170,12 @@ function deck(o) {
       // no presses to ask, nothing under their name is proved to be theirs.
       const { pressed = () => false, saw } = o.presses?.() ?? {}, work = open(got.entries, { pressed, saw }), { claims } = people(pressed)
       const ruled = x => ['acceptance', 'return'].includes(x.kind) || (x.kind === 'decision' && x.supersedes)
-      return { ...got, entries: clean(got.entries), outside: got.entries.filter(x => x.caller === OWNER && ruled(x) && !pressed(x)).map(x => x.id),
+      // Read in part, how a step stands now isn't known.
+      return { ...got, ...(got.partial ? {} : { steps: standing(got.entries, { pressed, saw }) }), entries: clean(got.entries), outside: got.entries.filter(x => x.caller === OWNER && ruled(x) && !pressed(x)).map(x => x.id),
         covers: Object.fromEntries(got.entries.filter(x => x.kind === 'acceptance' && x.body.assignment && !(claims(x.body.accepted_by, x) && !pressed(x))).flatMap(x => { const on = work.read(x).on; return on ? [[x.id, on.id]] : [] })) }
     },
+    // A message of a conversation is the window's own. It is cleaned as a record is before it is shown as one.
+    clean(_, message) { return plain(message) && JSON.stringify(message).length <= RAW ? clean(message) : null },
     // `here` asks the Engine nothing: each question leaves a receipt there.
     async engine(_, here) {
       const from = performance.now()
@@ -206,4 +232,4 @@ function deck(o) {
     },
   }
 }
-module.exports = { deck, rows }
+module.exports = { deck, rows, standing }

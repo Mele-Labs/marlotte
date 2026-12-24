@@ -119,6 +119,7 @@ contextBridge.exposeInMainWorld('development', {
   // Reads only: the Engine's records, how it is, and a crew member's session.
   deck: {
     records: voyage => ipc.invoke('deck-records', voyage),
+    clean: message => ipc.invoke('deck-clean', message),
     engine: here => ipc.invoke('deck-engine', here),
     sessions: () => ipc.invoke('deck-sessions'),
     session: (role, span) => ipc.invoke('deck-session', role, span),

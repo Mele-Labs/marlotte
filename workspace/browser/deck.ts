@@ -1,4 +1,4 @@
-import { about as aboutOf, takenOut, type About, type Message, type Change, type Join, type Known, type Saved, type Words } from '../components/about'
+import { about as aboutOf, takenOut, type About, type Message, type Change, type Join, type Known, type Saved, type Standing, type Words } from '../components/about'
 import type { Entry } from '../components/deck'
 import { icon, type Icon } from '../components/module-menu'
 import { face as roleIcon, waitingRows, when, type JournalView } from '../components/journal'
@@ -24,7 +24,7 @@ const VERSIONS = 4, MORE = 10
 const RETRY = 10_000
 const ENGINE = 'engine'
 type Read = { state: 'ok'; about: About; again?: true } | { state: 'none'; why: string; again?: true }
-type Held = { entries: readonly Entry[]; mark: string; at: string; cut?: true }
+type Held = { entries: readonly Entry[]; steps?: Standing; mark: string; at: string; cut?: true }
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches || !!document.querySelector('[data-reduce=on]')
 const narrow = () => innerWidth < NARROW
 
@@ -106,7 +106,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
     if (found === 'draft') return { state: 'none', why: 'This Page is a draft on this Mac. The Engine has no saved version of it yet.', again: true }
     if (found === 'gone') return { state: 'none', why: 'The Engine has no saved version of this Page.', again: true }
     if (typeof found === 'string') return { state: 'none', why: trouble[found], again: true }
-    const records = new Map<string, readonly Entry[]>(), cut = new Set<string>()
+    const records = new Map<string, readonly Entry[]>(), steps = new Map<string, Standing>(), cut = new Set<string>()
     let short = '', note = '', again = !pages && !!at.pages, missed = false
     for (const slug of slugs) {
       const mark = markOf(slug), had = told.get(slug)
@@ -114,7 +114,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
         const got = await port.records(slug)
         if (got.state === 'ok') {
           const out = new Set(got.outside)
-          told.set(slug, { mark, at: new Date().toISOString(), entries: got.entries.map(e => ({ ...e, ...(out.has(e.id) ? { outside: true as const } : {}), ...(got.covers?.[e.id] ? { covers: got.covers[e.id] } : {}) })), ...(got.partial ? { cut: true as const } : {}) })
+          told.set(slug, { mark, at: new Date().toISOString(), entries: got.entries.map(e => ({ ...e, ...(out.has(e.id) ? { outside: true as const } : {}), ...(got.covers?.[e.id] ? { covers: got.covers[e.id] } : {}) })), ...(got.steps ? { steps: got.steps } : {}), ...(got.partial ? { cut: true as const } : {}) })
         } else {
           again = true
           if (had) {
@@ -129,11 +129,14 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
       const now = told.get(slug)
       if (!now) continue
       records.set(slug, now.entries)
+      if (now.steps) steps.set(slug, now.steps)
       if (now.cut) { cut.add(slug); short = `Only the first ${now.entries.length.toLocaleString('en-US')} records were read.`; note = `${note} ${short} How anything stands now isn’t known.`.trim() }
     }
     // Every listed Voyage is looked at for a Page, by the look Search and the Page itself share.
     const naming = kind === 'page' ? await at.naming?.(a).catch(() => undefined) : undefined, onScreen = ready(view)
-    const known: Known = { records, cut, versions: found, pages: pages ?? [], ship: at.ship?.() || undefined, ...(pages ? {} : { unlisted: true as const }), ...(missed ? { missed: true as const } : {}), ...(found.length && found[0].version.revision !== 1 ? { unborn: true as const } : {}), ...(naming ? { naming } : {}), ...(onScreen ? { waiting: { slug: onScreen.voyage.slug, count: waitingRows(onScreen).length } } : {}), ...(kind === 'message' ? { message: at.message?.(a, b) } : {}), ...(kind === 'message' || kind === 'block' ? { notes: notesOn(key).map(n => ({ words: n.words, at: n.at, quote: n.quote, ...(n.resolved ? { resolved: true as const } : {}) })) } : {}), voyages: (view?.voyages ?? []).map(v => ({ slug: v.slug, title: v.title, scope: v.scope, missionTitle: v.missionTitle, missionGoal: v.missionGoal })) }
+    const spoken = kind === 'message' ? at.message?.(a, b) : undefined, message = spoken && await port.clean(spoken).catch(() => null)
+    if (spoken && !message) return { state: 'none', why: 'This message couldn’t be read.', again: true }
+    const known: Known = { records, steps, cut, versions: found, pages: pages ?? [], ship: at.ship?.() || undefined, ...(pages ? {} : { unlisted: true as const }), ...(missed ? { missed: true as const } : {}), ...(found.length && found[0].version.revision !== 1 ? { unborn: true as const } : {}), ...(naming ? { naming } : {}), ...(onScreen ? { waiting: { slug: onScreen.voyage.slug, count: waitingRows(onScreen).length } } : {}), ...(message ? { message } : {}), ...(kind === 'message' || kind === 'block' ? { notes: notesOn(key).map(n => ({ words: n.words, at: n.at, quote: n.quote, ...(n.resolved ? { resolved: true as const } : {}) })) } : {}), voyages: (view?.voyages ?? []).map(v => ({ slug: v.slug, title: v.title, scope: v.scope, missionTitle: v.missionTitle, missionGoal: v.missionGoal })) }
     const about = aboutOf(key, known)
     if (!about) return { state: 'none', why: takenOut(key, found, known.ship) ?? 'Nothing is recorded about this.' }
     if (short) about.short = short

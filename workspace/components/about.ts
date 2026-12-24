@@ -38,9 +38,13 @@ export type Message = { role: string; title: string; at: string; mine: boolean; 
 export type Arranger = { by: string; at: string; only?: true }
 // A note left on the thing asked about. `quote` is the block's words then.
 export type Noted = { words: string; at: string; quote: string; resolved?: true }
+// How each step of a Voyage's plan stands, as acceptance.cjs has it, with the work and the result that is about.
+export type Standing = Readonly<Record<string, { how?: 'accepted' | 'waits'; work?: string; back?: string }>>
 export type Known = {
   // A Voyage's entries, by its slug. One that wasn't read isn't here.
   records: ReadonlyMap<string, readonly Entry[]>
+  // How the steps of each stand. Nothing is said to be accepted without it.
+  steps?: ReadonlyMap<string, Standing>
   // Those whose end wasn't read, so how anything in them stands now isn't known.
   cut?: ReadonlySet<string>
   // This Ship. A crew member of another is named as recorded.
@@ -170,7 +174,8 @@ const once = (all: Join[]) => all.filter((x, i) => all.findIndex(y => y.key === 
 
 // One command run again counts once, by its newest run.
 const newestRun = (checks: readonly Entry[]) => [...new Map(checks.map(e => [str(e.body.command), e])).values()]
-const acceptedOf = (back: Entry, all: readonly Entry[]) => all.filter(e => e.kind === 'acceptance' && e.covers === back.id).at(-1)
+// The owner's own acceptance of a result. Anyone else's is only one of the things that happened.
+const acceptedOf = (back: Entry, all: readonly Entry[]) => all.filter(e => e.kind === 'acceptance' && e.covers === back.id && e.caller === 'person:owner' && !e.outside).at(-1)
 // The checks of one result: those of the commits it handed over, and those of none that any result did, made since it and before the next.
 const made = (back: Entry) => [...list(back.body.commits), ...(back.refs ?? []).filter(r => r.kind === 'commit').map(r => r.id)]
 function checksOf(back: Entry, all: readonly Entry[]) {
@@ -181,25 +186,25 @@ function checksOf(back: Entry, all: readonly Entry[]) {
     return of.length ? of.includes(back) : backs.filter(b => b.seq < e.seq).at(-1) === back
   }))
 }
-// The newest work given out for a step, and what came of it.
-function workOn(id: string, all: readonly Entry[]) {
-  const given = [...all].reverse().find(e => e.kind === 'assignment' && e.body.step === id && !following(e, all)), about = (kind: string) => all.filter(e => e.kind === kind && e.body.assignment === given?.id && !following(e, all))
-  const back = given && about('handback').at(-1), returned = back && all.find(e => e.kind === 'return' && e.body.handback === back.id)
-  // An acceptance is of one result. One reported after it isn't accepted by it.
-  const accepted = back && acceptedOf(back, all), checks = back ? checksOf(back, all) : given ? newestRun(about('verification')) : []
-  return { given, back, returned, accepted, checks }
+// The work a step stands on, and what came of it. Whether it is accepted, or waits for the owner, is never worked out here.
+function workOn(id: string, all: readonly Entry[], stands?: Standing) {
+  const now = stands?.[id], given = now ? all.find(e => e.id === now.work) : [...all].reverse().find(e => e.kind === 'assignment' && e.body.step === id && !following(e, all))
+  const about = (kind: string) => all.filter(e => e.kind === kind && e.body.assignment === given?.id && !following(e, all))
+  const back = now ? all.find(e => e.id === now.back) : given && about('handback').at(-1), returned = back && all.find(e => e.kind === 'return' && e.body.handback === back.id)
+  const accepted = now?.how === 'accepted' && back ? acceptedOf(back, all) : undefined, checks = back ? checksOf(back, all) : given ? newestRun(about('verification')) : []
+  return { given, back, returned, accepted, waits: now?.how === 'waits', checks }
 }
 const checked = (checks: readonly Entry[]): Pick<About, 'list'> => {
   const good = checks.filter(e => e.body.exit_code === 0).length
   return checks.length ? { list: { name: good === checks.length ? good === 1 ? 'Its check passed' : `All ${good} checks passed` : `${good} of ${count(checks.length, 'check')} passed`,
     rows: checks.map(e => ({ words: str(e.body.command), icon: e.body.exit_code === 0 ? 'done' : 'refused' })) } } : {}
 }
-const stepState = (id: string, s: Step | undefined, all: readonly Entry[], cut = false): About['state'] => {
+const stepState = (id: string, s: Step | undefined, all: readonly Entry[], stands?: Standing, cut = false): About['state'] => {
   if (cut) return
-  const { back, returned, accepted } = workOn(id, all)
+  const { waits, accepted } = workOn(id, all, stands)
   if (!s) return { words: 'Not in the plan now', icon: 'archive', tone: 'muted' }
   if (accepted) return { words: 'Accepted', icon: 'done', tone: 'muted' }
-  if (back && !returned) return { words: YOURS, icon: 'diamond', tone: 'attention' }
+  if (waits) return { words: YOURS, icon: 'diamond', tone: 'attention' }
   return { words: statusOf(s.status), icon: ({ running: 'running', done: 'done', failed: 'refused', held: 'held' } as Record<string, Icon>)[s.status] ?? 'ring', tone: s.status === 'running' ? 'execution' : s.status === 'failed' ? 'failure' : 'muted' }
 }
 const evidence = (...all: (Entry | undefined)[]): [string, Words[]][] => {
@@ -214,12 +219,12 @@ function voyage(slug: string, known: Known): About | undefined {
   if (!all?.length) return
   const first = all[0], now = all.filter(e => e.kind === 'voyage').at(-1)?.body ?? {}, plan = latest(all), scope = str(first.body.scope) || 'ship'
   const mission = scope.startsWith('mission:') ? scope.slice(8) : '', open = all.filter(e => e.kind === 'decision' && e.body.status === 'requested' && !following(e, all))
-  const cut = !!known.cut?.has(slug), mine = plan ? steps(plan) : [], done = mine.filter(s => workOn(s.id, all).accepted).length, goal = str(now.goal)
-  const holders = [...new Set(mine.flatMap(s => holder(workOn(s.id, all).given) || []))]
-  const waits = known.waiting?.slug === slug ? known.waiting.count : open.filter(e => whom(str(e.body.waiting_on)) === 'you').length + mine.filter(s => { const w = workOn(s.id, all); return w.back && !w.returned && !w.accepted }).length
+  const cut = !!known.cut?.has(slug), mine = plan ? steps(plan) : [], stands = known.steps?.get(slug), done = mine.filter(s => workOn(s.id, all, stands).accepted).length, goal = str(now.goal)
+  const holders = [...new Set(mine.flatMap(s => holder(workOn(s.id, all, stands).given) || []))]
+  const waits = known.waiting?.slug === slug ? known.waiting.count : open.filter(e => whom(str(e.body.waiting_on)) === 'you').length + mine.filter(s => workOn(s.id, all, stands).waits).length
   const state = cut ? undefined : waits ? { words: `${waits} waiting on you`, icon: 'diamond' as const, tone: 'attention' as const } : open.length ? { words: open.length === 1 ? 'A question is open' : `${open.length} questions are open`, icon: 'diamond' as const, tone: 'attention' as const }
     : now.status !== 'open' ? { words: ({ held: 'On hold', done: 'Done', archived: 'Archived' } as Record<string, string>)[str(now.status)] ?? str(now.status), icon: now.status === 'done' ? 'done' as const : now.status === 'held' ? 'held' as const : 'archive' as const, tone: 'muted' as const } : undefined
-  const joins = mine.map((s): Join => { const st = stepState(s.id, s, all, cut); return { key: `step:${slug}:${s.id}`, name: s.title, why: st?.words ?? 'A step of its plan', icon: 'review', ...(st?.tone === 'attention' ? { waits: true as const } : {}) } })
+  const joins = mine.map((s): Join => { const st = stepState(s.id, s, all, stands, cut); return { key: `step:${slug}:${s.id}`, name: s.title, why: st?.words ?? 'A step of its plan', icon: 'review', ...(st?.tone === 'attention' ? { waits: true as const } : {}) } })
   return {
     says: 'Voyage', name: str(now.title) || row?.title || slug, icon: 'voyage', label: 'This Voyage', ...(state ? { state } : {}),
     is: goal ? ['Its goal: ' + ended(goal)] : [mission ? 'A Voyage in a Mission. No goal is recorded.' : 'A Voyage in this Ship. No goal is recorded.'],
@@ -236,19 +241,19 @@ function step(slug: string, id: string, known: Known): About | undefined {
   if (!all) return
   const cut = !!known.cut?.has(slug), plan = latest(all), mine = plan ? steps(plan) : [], now = mine.find(s => s.id === id), told = [...plans(all)].reverse(), s = now ?? told.flatMap(steps).find(x => x.id === id)
   if (!s) return
-  const { given, back, returned, accepted, checks } = workOn(id, all), first = plans(all).find(p => steps(p).some(x => x.id === id))!, title = titleOf(slug, known)
+  const stands = known.steps?.get(slug), { given, back, returned, accepted, waits, checks } = workOn(id, all, stands), first = plans(all).find(p => steps(p).some(x => x.id === id))!, title = titleOf(slug, known)
   const provider = str((given?.body.holder as { provider?: string } | undefined)?.provider), ids = new Set(all.filter(e => e.kind === 'assignment' && e.body.step === id).map(e => e.id))
   const about = all.filter(e => e.kind === 'plan' ? did(e, all, id).length : ids.has(e.id) || ids.has(str(e.body.assignment)))
   const to = (x: Step, why: string): Join => ({ key: `step:${slug}:${x.id}`, name: x.title, why, icon: 'review' })
   return {
-    says: now ? `Step ${mine.indexOf(now) + 1}` : 'Earlier step', name: s.title, icon: 'review', label: 'This step', state: stepState(id, now, all, cut),
+    says: now ? `Step ${mine.indexOf(now) + 1}` : 'Earlier step', name: s.title, icon: 'review', label: 'This step', state: stepState(id, now, all, stands, cut),
     is: ['Part of ', { key: 'voyage:' + slug, name: title }, s.outcome ? '. When it’s done: ' + ended(s.outcome) : '. What it must do is not recorded.'],
     from: [by(first.caller), ` planned it${on(first.occurred_at)}.`],
-    parts: returned ? [['Why it was sent back', str(returned.body.reason)]] : accepted ? [['Why it was accepted', str(accepted.body.judgment)]] : back ? [['What was handed back', str(back.body.outcome)]] : [],
-    facts: [...(given ? [[accepted && !cut ? 'Done by' : 'Given to', [crew(holder(given)), ...(provider ? [`, ${providers.get(provider) ?? provider}`] : [])]] as [string, Words[]]] : cut ? [] : [['Given to', ['Nobody yet']] as [string, Words[]]]), ...evidence(back)],
-    ...checked(checks),
+    parts: cut ? back ? [['What was handed back', str(back.body.outcome)]] : [] : returned ? [['Why it was sent back', str(returned.body.reason)]] : accepted ? [['Why it was accepted', str(accepted.body.judgment)]] : back ? [['What was handed back', str(back.body.outcome)]] : [],
+    facts: [...(given ? [[accepted ? 'Done by' : 'Given to', [crew(holder(given)), ...(provider ? [`, ${providers.get(provider) ?? provider}`] : [])]] as [string, Words[]]] : cut ? [] : [['Given to', ['Nobody yet']] as [string, Words[]]]), ...evidence(back)],
+    ...(cut ? {} : checked(checks)),
     before: once([...(s.needs ?? []).flatMap(n => { const x = mine.find(y => y.id === n); return x ? [to(x, 'Has to be done first')] : [] }), ...named(now ? plan : first, known, 'Its plan names it'), ...named(given, known, 'Named when it was given out')]),
-    after: once([...(back ? [{ key: `handback:${slug}:${back.id}`, name: now ? `Result of step ${mine.indexOf(now) + 1}` : 'Its result', why: cut ? 'What was handed back' : accepted ? 'Accepted' : returned ? 'Sent back' : YOURS, icon: 'file' as const, ...(cut || accepted || returned ? {} : { waits: true as const }) }] : []), ...mine.filter(x => x.needs?.includes(id)).map(x => to(x, 'Waits for it'))]),
+    after: once([...(back ? [{ key: `handback:${slug}:${back.id}`, name: now ? `Result of step ${mine.indexOf(now) + 1}` : 'Its result', why: cut ? 'What was handed back' : accepted ? 'Accepted' : waits ? YOURS : returned ? 'Sent back' : 'What was handed back', icon: 'file' as const, ...(waits ? { waits: true as const } : {}) }] : []), ...mine.filter(x => x.needs?.includes(id)).map(x => to(x, 'Waits for it'))]),
     changes: history(all, about, id), raw: [...about].reverse().map(raw),
   }
 }
@@ -274,12 +279,15 @@ function handback(slug: string, id: string, known: Known): About | undefined {
   const all = known.records.get(slug), e = all?.find(x => x.id === id && x.kind === 'handback')
   if (!all || !e) return
   const work = all.find(x => x.id === e.body.assignment), its = stepOf(work, all), checks = checksOf(e, all), about = all.filter(x => x.id === id || x.body.handback === id || checks.includes(x) || (x.kind === 'acceptance' && x.covers === id)), claims = list(e.body.claims)
-  const accepted = acceptedOf(e, all), back = about.find(x => x.kind === 'return')
+  const back = about.find(x => x.kind === 'return'), now = Object.values(known.steps?.get(slug) ?? {}).find(s => s.back === id)
+  // The one its step stands on says what its step does. An earlier one says what came of it.
+  const how = known.cut?.has(slug) ? '' : following(e, all) ? 'corrected' : now?.how ?? (back ? 'returned' : !now && acceptedOf(e, all) ? 'accepted' : '')
   return {
     says: 'Result', name: its ? 'Work on ' + its.title : 'Work handed back', icon: 'file', label: 'This result',
-    ...(known.cut?.has(slug) ? {} : { state: accepted ? { words: 'Accepted', icon: 'done', tone: 'muted' } : back ? { words: 'Sent back', icon: 'reset', tone: 'muted' } : { words: YOURS, icon: 'diamond', tone: 'attention' } }),
+    ...(how ? { state: ({ accepted: { words: 'Accepted', icon: 'done', tone: 'muted' }, returned: { words: 'Sent back', icon: 'reset', tone: 'muted' }, corrected: { words: 'Corrected since', icon: 'archive', tone: 'muted' },
+      waits: { words: YOURS, icon: 'diamond', tone: 'attention' } } as const)[how] } : {}),
     is: [str(e.body.outcome)], from: [by(e.caller), ` ${same(e.caller, holder(work)) ? 'handed it back' : `recorded it for ${person(holder(work))}`}${on(e.occurred_at)}.`], parts: claims.length ? [['What it claims', claims.join('\n')]] : [],
-    facts: [...(work ? [['Work by', [crew(holder(work))]] as [string, Words[]]] : []), ...evidence(e)], ...checked(checks),
+    facts: [...(work ? [['Work by', [crew(holder(work))]] as [string, Words[]]] : []), ...evidence(e)], ...(known.cut?.has(slug) ? {} : checked(checks)),
     before: its ? [{ key: `step:${slug}:${its.id}`, name: its.title, why: 'The step it is for', icon: 'review' }] : [], after: named(e, known, 'Named in it'),
     changes: history(all, about), raw: [...about].reverse().map(raw),
   }
@@ -393,7 +401,7 @@ function mission(id: string, known: Known): About | undefined {
 // What a crew member did in the Voyages that were read.
 function role(id: string, known: Known): About {
   const cut = (slug: string) => !!known.cut?.has(slug), mine = [...known.records].map(([slug, all]) => ({ slug, all, did: all.filter(e => roleOf(e.caller) === id || (e.kind === 'assignment' && holder(e) === id)) })).filter(x => x.did.length)
-  const work = mine.flatMap(({ slug, all }) => (latest(all) ? steps(latest(all)!) : []).filter(s => holder(workOn(s.id, all).given) === id).map((s): Join => { const st = stepState(s.id, s, all, cut(slug)); return { key: `step:${slug}:${s.id}`, name: s.title, why: st?.words ?? 'Given to them', icon: 'review', ...(st?.tone === 'attention' ? { waits: true as const } : {}) } }))
+  const work = mine.flatMap(({ slug, all }) => (latest(all) ? steps(latest(all)!) : []).filter(s => holder(workOn(s.id, all, known.steps?.get(slug)).given) === id).map((s): Join => { const st = stepState(s.id, s, all, known.steps?.get(slug), cut(slug)); return { key: `step:${slug}:${s.id}`, name: s.title, why: st?.words ?? 'Given to them', icon: 'review', ...(st?.tone === 'attention' ? { waits: true as const } : {}) } }))
   return {
     says: 'Crew member', name: person(id), icon: 'person', face: id, label: person(id), is: ['A member of your crew.'], from: [], parts: [],
     facts: work.length || known.missed ? [['Steps', [work.length ? String(work.length) : 'Couldn’t be read']]] : [], before: [], after: work,
