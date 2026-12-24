@@ -353,5 +353,7 @@ This covers reading pull requests, their checks and their deployments. Merging, 
 - "New Page" lines up with the text in the rows under it.
 - The owner can start chatting from First mate's line on Home.
 - Settings are more complete, and saying where a setting applies is no longer confusing. "Profile · Personal" goes.
+- The org chart shows the whole crew, including anyone who hasn't started yet.
+- The way to the org chart is subtler than a row among the crew.
 
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
