@@ -81,8 +81,8 @@ export function pageRowsHTML(rows: ListRow[], where?: (place: PagePlace) => stri
     r.archived ? `<button type="button" data-restore="${e(r.page!)}" aria-label="Restore ${e(named(r.title))}">Restore</button>` : pageActions(r)}</li>`).join('')
 }
 // A Voyage's or a Mission's own Pages.
-export const placePagesHTML = (rows: ListRow[]) => `<div data-home-head><h2>Pages</h2><button type="button" data-new-page>${newPageHTML}</button></div>`
-  + (rows.length ? `<ul data-page-list>${pageRowsHTML(rows)}</ul>` : '')
+export const placePagesHTML = (rows: ListRow[], none = '') => `<div data-home-head><h2>Pages</h2><button type="button" data-new-page>${newPageHTML}</button></div>`
+  + (rows.length ? `<ul data-page-list>${pageRowsHTML(rows)}</ul>` : none && `<p>${none}</p>`)
 // The Pages put away, under the list, each a press from coming back.
 export const archivedHTML = (rows: ListRow[], where?: (place: PagePlace) => string) => `<summary>Archived <small>${rows.length}</small></summary><ul data-page-list>${pageRowsHTML(rows, where)}</ul>`
 // On an archived Page that is open.

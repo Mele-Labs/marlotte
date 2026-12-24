@@ -3921,10 +3921,11 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 /* The Pages that belong to a Mission or a Voyage. Beside a plan there is only room for a name over its date. */
 .development [data-place-pages] [data-home-head] h2 { margin: 0; }
 .development .journey [data-place-pages] [data-page-list] { margin: 0 calc(-1 * var(--talk-space-10)); padding: 0; list-style: none; }
-.development [data-side] [data-place-pages] { margin-top: var(--home-gap); }
-.development [data-side] [data-page-list] li > button:first-child { grid-template-columns: var(--desk-glyph) minmax(0, 1fr) auto; }
-.development [data-side] [data-page-list] :is([data-edited], [data-note]) { grid-column: 2 / -1; justify-self: start; }
-.development [data-side] [data-page-list] li:is(:hover, :has([data-page-actions]:focus-visible)) [data-edited][data-edited] { visibility: visible; }
+.development [data-board-inner] > [data-place-pages] { margin-top: var(--talk-space-24); }
+.development [data-place-pages] > p { margin: var(--talk-space-8) 0 0; color: var(--ink-2); }
+.development [data-kind=pages] [data-page-list] li > button:first-child { grid-template-columns: var(--desk-glyph) minmax(0, 1fr) auto; }
+.development [data-kind=pages] [data-page-list] :is([data-edited], [data-note]) { grid-column: 2 / -1; justify-self: start; }
+.development [data-kind=pages] [data-page-list] li:is(:hover, :has([data-page-actions]:focus-visible)) [data-edited][data-edited] { visibility: visible; }
 /* Selecting a Mission marks its own row, not everything inside it. */
 [data-theme='fieldnotes'] .development nav [role=treeitem][aria-expanded][aria-current] { outline: 0; }
 .development nav [role=treeitem][aria-expanded][aria-current] > [role=group] { font-weight: 400; }

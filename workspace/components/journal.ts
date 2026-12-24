@@ -1776,7 +1776,8 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
         <p>${e(report.handback!.outcome)}</p>
         <p class="journey-note">Assigned to ${holder(report.holder)} · ${verification(report)}</p>
         ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}${pending ? proposalLink(v,pending) : checks ? checksLink(v,checks) : ''}</section>` : ''}</div>
-      <div data-side><section data-voyage-ask hidden></section><section data-place-pages hidden></section>
+      <section data-place-pages hidden></section>
+      <div data-side><section data-voyage-ask hidden></section>
       ${early ? thread : ''}
       ${!work && v.steps.length > 6 ? planSummary(v) : ''}
       ${pastRecord(v)}

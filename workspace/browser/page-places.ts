@@ -93,7 +93,7 @@ export function pagePlaces(root: HTMLElement, store: PageStore, pages: Pages, pl
   function paintOne(host: HTMLElement) {
     if (!host.isConnected) return
     host.hidden = !store.places()
-    const html = host.hidden ? '' : placePagesHTML(store.rows().filter(r => samePlace(r.place!, at)))
+    const html = host.hidden ? '' : placePagesHTML(store.rows().filter(r => samePlace(r.place!, at)), at.kind === 'voyage' ? 'No Pages in this Voyage yet.' : '')
     if (host.innerHTML === html) return
     const held = host.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined
     const again = held && (held.id ? '#' + held.id : held.dataset.page ? `[data-page="${held.dataset.page}"]` : 'button')
