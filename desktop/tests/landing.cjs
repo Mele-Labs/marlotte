@@ -304,6 +304,20 @@ test('no program the project’s settings name for showing changes or signatures
   // The program does start when asked for, or none of this says anything.
   bare(project, '', 'log', '--format=%H', sha); assert.notEqual(fs.existsSync(ran), false)
 })
+test('whatever the project’s settings say of how Git shows merges and searches, a merge that brought work back counts, and no program starts', async () => {
+  for (const how of ['off', 'remerge']) {
+    const ran = join(base, 'redone-' + how), { w, project } = await ready_('merges-' + how), his = (text, m) => { fs.writeFileSync(join(project, 'b.txt'), text); git(project, 'add', 'b.txt'); git(project, 'commit', '-qm', m) }
+    const state = () => w.hand().hand?.state; w.accept(); await w.until(() => w.hand().hand?.placed); const merge = git(project, 'rev-parse', 'HEAD'), came = fs.readFileSync(join(project, 'b.txt'), 'utf8')
+    for (const [key, value] of [['log.diffMerges', how], ['grep.patternType', 'fixed'], ['merge.his.driver', `echo ran >> '${ran}'; false`]]) git(project, 'config', key, value)
+    git(project, 'revert', '--no-edit', '-m', '1', merge); await w.until(() => state() === 'taken')
+    // Two that clash, and only the merge of them has the file as it came.
+    git(project, 'checkout', '-q', '-b', 'side'); his('side\n', 'Side'); git(project, 'checkout', '-q', 'main'); his('main\n', 'Main'); assert.throws(() => git(project, 'merge', '-q', '--no-ff', 'side'))
+    his(came, 'Both'); his('more\n', 'Edit'); fs.writeFileSync(join(project, '.git/info/attributes'), '*.txt merge=his\n')
+    await w.until(() => w.hand().hand?.changed); assert.deepEqual([state(), w.hand().hand.placed, fs.existsSync(ran)], ['accepted', true, false], how)
+    // The program does start when the merge is redone, or none of this says anything.
+    git(project, 'log', '--remerge-diff', '--format=%H'); assert.equal(fs.existsSync(ran), true)
+  }
+})
 test('a filter the project’s settings came to name since the copy was made isn’t started until the owner has said so', { todo: 'before hosted crew can start, see docs/engineering-notes.md' }, async () => {
   const { project, copy, make } = repo('filter'), ran = join(base, 'filter-ran'); make('b.txt')
   fs.writeFileSync(join(project, '.git/info/attributes'), '*.md filter=his\n'); git(copy, 'config', 'filter.his.clean', `echo ran >> '${ran}'; cat`)

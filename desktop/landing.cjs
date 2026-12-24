@@ -28,14 +28,15 @@ async function broughtBy(dir, sha, tip) {
 // they came with it or as they were just before that commit. Git is only asked so often, and past that nothing is said.
 const FAR = 2000, OFTEN = 100
 async function takenOut(dir, sha, tip, came, files) {
-  const mine = new Set(files), claims = (await git(dir, ['log', '-z', `-${FAR}`, '--grep=^This reverts commit ', '--format=%H%n%B', `${sha}..${tip}`])).split('\0')
+  const mine = new Set(files), claims = (await git(dir, ['log', '-z', `-${FAR}`, '--basic-regexp', '--grep=^This reverts commit ', '--format=%H%n%B', `${sha}..${tip}`])).split('\0')
     .filter(x => [...x.matchAll(/^This reverts commit ([0-9a-f]{7,64})/gm)].some(m => sha.startsWith(m[1]) || came.startsWith(m[1]))).map(x => x.split('\n', 1)[0])
   let asked = 0
   for (const by of claims) {
-    // The commits from there on that changed any of the files, against each parent. Only one of those can have brought them back.
+    // The commits from there on that changed any of the files, against each parent, whatever the project's own settings say:
+    // one of those redoes each merge, with the programs it names. Only one of those can have brought them back.
     const since = [by]
     let seen = 0, at
-    for (const x of (await git(dir, ['log', '-z', `-${FAR}`, '-m', '--name-only', '--no-renames', '--ancestry-path', '--format=%x01%H', `${by}..${tip}`])).split('\0').map(x => x.replace(/^\n/, '')))
+    for (const x of (await git(dir, ['log', '-z', `-${FAR}`, '--diff-merges=separate', '--name-only', '--no-renames', '--ancestry-path', '--format=%x01%H', `${by}..${tip}`])).split('\0').map(x => x.replace(/^\n/, '')))
       if (x[0] === '\x01') { seen++; at = x.slice(1) } else if (mine.has(x) && since.at(-1) !== at) since.push(at)
     if (seen >= FAR) return false
     let back = false

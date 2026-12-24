@@ -6,20 +6,25 @@ export const MOMENT = 600
 const NEAR = 8
 // Each by its own markup. One that he turned on by choosing or writing is the same one.
 const named = (b: Element) => b.outerHTML.replace(' disabled=""', '').replace(SOON, '')
-// Accept is large and first to hand, so for that moment it looks as unready as it is.
+// Accept is large and first to hand, so for that moment it looks as unready as it is, from the first time it is drawn.
+const ACCEPT = '[data-sitting-action=accept]'
 const SOON = ' aria-disabled="true" data-settling=""'
 function shows(b: Element, soon: boolean) {
-  if (!b.matches('[data-sitting-action=accept]') || soon === b.hasAttribute('data-settling') || (soon && b.ariaDisabled)) return
+  if (!b.matches(ACCEPT) || soon === b.hasAttribute('data-settling') || (soon && b.ariaDisabled)) return
   if (soon) { b.setAttribute('aria-disabled', 'true'); b.setAttribute('data-settling', '') }
   else for (const name of ['aria-disabled', 'data-settling']) b.removeAttribute(name)
 }
 
+const seen = (b: Element) => b.checkVisibility({ visibilityProperty: true })
+
 // Each by its own markup, as the page is drawn again around it: where it is, since when, and when it was drawn.
 type Spot = { x: number; y: number; at: number; drawn: number }
-let spots = new Map<string, Spot[]>(), changed = true, scrolled = false, reached = -Infinity, until = 0, frame = 0
+let spots = new Map<string, Spot[]>(), changed = true, scrolled = false, reached = -Infinity, until = 0, soon = false, frame = 0
 function look(pressing = false) {
   const now = performance.now(), next = new Map<string, Spot[]>()
-  for (const b of document.querySelectorAll<HTMLElement>(ANSWERS)) if (b.checkVisibility({ visibilityProperty: true })) {
+  soon = false
+  for (const b of document.querySelectorAll<HTMLElement>(ANSWERS)) {
+    if (!seen(b)) { shows(b, false); continue }
     const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, key = named(b), was = spots.get(key) ?? []
     const same = was.find(s => Math.hypot(s.x - x, s.y - y) <= NEAR), had = same ?? was[0]
     // Moved with nothing drawn since, it was their own scrolling, or it slid there some time ago.
@@ -27,7 +32,9 @@ function look(pressing = false) {
     const spot = same ?? { x, y, at: had && theirs ? had.at : now, drawn: had?.drawn ?? now }
     if (!same && spot.at === now) until = now + MOMENT
     next.set(key, [...next.get(key) ?? [], spot])
-    shows(b, now - spot.at < MOMENT)
+    const early = now - spot.at < MOMENT
+    soon ||= early
+    shows(b, early)
   }
   spots = next
   changed = scrolled = false
@@ -37,7 +44,7 @@ let dragging = false
 const reach = () => { reached = performance.now() }
 export const byHand = () => dragging || performance.now() - reached < 200
 // What was drawn may still slide into place, so it is followed for a moment.
-const follow = () => { frame = 0; look(); if (performance.now() < until) watch() }
+const follow = () => { frame = 0; look(); if (soon || performance.now() < until) watch() }
 const watch = () => { frame ||= requestAnimationFrame(follow) }
 const moved = () => { changed = true; until = performance.now() + MOMENT; watch() }
 
@@ -57,7 +64,9 @@ export function renew(region: Element) {
 }
 
 export function guardAnswers() {
-  new MutationObserver(moved).observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
+  // Before it is painted.
+  const drawn = () => { for (const b of document.querySelectorAll(ACCEPT)) if (!spots.has(named(b)) && seen(b)) shows(b, true) }
+  new MutationObserver(() => { drawn(); moved() }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
   for (const type of ['resize', 'load']) window.addEventListener(type, moved, true)
   // On its way up: a listener before the page editor's own would let it see the browser's typing as someone else's edit.
   window.addEventListener('input', moved)
