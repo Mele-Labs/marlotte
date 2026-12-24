@@ -33,7 +33,7 @@ function inside(resources) {
   return { engine: bin('marlotte-fleetd'), cli: bin('marlotte-cli'), update: bin('marlotte-update'), enrolment: bin('desktop-enrollment'), launcher: path.join(resources, 'launch', 'claude') }
 }
 
-let held, keeper, launch, stopping
+let held, keeper, launch, goes, stopping
 // Stops whatever `open` has started, at any moment of it.
 let stop = async () => true
 const waiting = new Map()
@@ -95,6 +95,8 @@ function begin(pkg, { where, paths, lock }) {
     launch = answer(spawnSync(own.update, ['launch', ...data], updating()))
     // The watchdog was quicker.
     if (!['normal', 'pending'].includes(launch.launch)) { again(); return { action: 'busy', cleanup } }
+    // A build that doesn't open this once isn't tried again. What the next start does then has to be said (opening.cjs).
+    if (launch.launch === 'pending') try { goes = answer(spawnSync(own.update, ['ahead', ...data], updating())).ahead === 'return' ? 'return' : 'back' } catch { goes = 'back' }
     if (!first) { whole(); setup.prepare(it, own.enrolment, held) }
     if (!fs.existsSync(root)) fs.mkdirSync(root, { mode: 0o700 })
     if (!privately(root)) throw Object.assign(new setup.Refused('Marlotte’s folder isn’t private'), { detail: root })
@@ -153,6 +155,7 @@ async function open(pkg, { fork, say, tell, gone, doing }) {
   // False when something may be in no copy. Once, however often it is asked.
   stop = () => stopping ??= (async () => {
     const kept = await ask('stop').catch(error => { say(error.message); return false })
+    if (!kept) say('It stopped without a last copy')
     ending = true
     keeper?.kill()
     return kept
@@ -183,4 +186,4 @@ async function open(pkg, { fork, say, tell, gone, doing }) {
   }
 }
 
-module.exports = { begin, open, leave: () => stop(), inside }
+module.exports = { begin, open, leave: () => stop(), goes: () => goes, inside }

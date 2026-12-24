@@ -4,6 +4,7 @@
 //
 // A folder that is refused has a plain box instead (main.cjs): a window would have Chromium write its own files somewhere.
 // It shows only while Marlotte is the app in front. If the person has gone to another one, it waits until they are back.
+// The folder is checked before any of this: until that is done nothing may be written, so there can be no window yet.
 const fs = require('node:fs'), path = require('node:path')
 const SOON = 2000, LONG = 30_000
 const WAITS = {
@@ -15,14 +16,28 @@ const WAITS = {
 }
 const STILL = 'What you wrote is still on this Mac.'
 
-/** What a failure is to a person: a title, one sentence, and what goes behind the fold. */
-function words(error, log) {
-  const reason = String(error?.message ?? error), more = [reason, log && 'Marlotte’s log: ' + log].filter(Boolean).join('\n\n')
+// What the next start does with a build that didn't open the first time (`ahead` in marlotte-update), whoever presses what.
+const GOES = {
+  back: { title: 'The update didn’t open', to: 'the earlier version' },
+  return: { title: 'Going back didn’t work', to: 'the later version' },
+}
+
+/** What a failure is to a person: a title, one sentence, what goes behind the fold, and what the button does. */
+function words(error, log, goes) {
+  const reason = String(error?.message ?? error), more = [reason, goes && error?.detail, log && 'Marlotte’s log: ' + log].filter(Boolean).join('\n\n')
+  if (goes) return { title: GOES[goes].title, text: `Your work is safe on this Mac. If you quit, Marlotte still goes back to ${GOES[goes].to}, and may open it by itself.`, more, again: 'Go back to ' + GOES[goes].to, going: 'Going back to ' + GOES[goes].to }
+  return { again: 'Try again', going: 'Trying again', ...why(error, log, more) }
+}
+/** The same for a plain box, which has no fold. */
+function box(error, reason, goes) {
+  const { title, text, more, again } = words(error, undefined, goes)
+  return goes ? { message: title, detail: text + '\n\n' + more, again } : { message: error?.detail ? title : 'Marlotte couldn’t open', detail: error?.detail ?? reason, again }
+}
+function why(error, log, more) {
   // The folder's own refusals say what to do, with the path they are about.
   if (error?.detail) return { title: error.message, text: error.detail, more: log && 'Marlotte’s log: ' + log }
   if (error?.slow) return { title: 'Marlotte took too long to open', text: `The Engine didn’t answer in time, so Marlotte stopped waiting. ${STILL} If your Mac is busy, let that finish before you try again.`, more }
   if (error?.plain) return { title: 'Marlotte couldn’t open', text: error.plain, more }
-  if (error?.refused) return { title: 'Marlotte couldn’t open', text: `The Engine answered, but not the way this version of Marlotte needs. ${STILL}`, more }
   return { title: 'Marlotte couldn’t open', text: `Something stopped it on the way. ${STILL} If it happens again, restart your Mac.`, more }
 }
 
@@ -59,20 +74,20 @@ function shownIn(root) {
 
 /**
  * `leave()` stops what has been started, and is done once nothing of it runs. `root` is the profile's folder. `now` shows the
- * window at once, for the app that Try again opened.
+ * window at once, for the app that Try again opened. `goes` is what the next start does if this one fails (GOES).
  */
-function opening({ silent, root, now = false, leave }) {
+function opening({ silent, root, now = false, leave, goes }) {
   const { app, BrowserWindow, Menu } = require('electron'), began = now ? Date.now() - SOON : performance.timeOrigin, theme = shownIn(root)
   let win, loaded, wanted = false, over = false, left = false, first = async () => {}, waits = '', long = false, failing = false
   const run = code => win && loaded.then(() => win?.webContents.executeJavaScript(code)).catch(() => {})
   // With what it waits for comes a way out that can be seen.
-  const tell = () => { if (long && !failing) void run(`(${wait})(${JSON.stringify(waits)})`)?.then(pressed => { if (pressed) app.quit() }) }
+  const tell = () => { if (long && !failing && !left) void run(`(${wait})(${JSON.stringify(waits)})`)?.then(pressed => { if (pressed) app.quit() }) }
   function make() {
     if (win) return
     win = new BrowserWindow({ width: 420, height: 210, useContentSize: true, title: 'Opening Marlotte', titleBarStyle: 'hidden', show: false, minimizable: false, maximizable: false, resizable: false, fullscreenable: false,
       backgroundColor: /#\w+/.exec(THEMES[theme])[0], webPreferences: { sandbox: true, contextIsolation: true, partition: 'opening', enablePreferredSizeMode: true } })
-    // As tall as what it says, also with the fold open.
-    win.webContents.on('preferred-size-changed', (_, { height }) => { if (height > 100) win?.setContentSize(420, Math.min(height, 700)) })
+    // As tall as what it says, also with the fold open. It can still be told once the window has gone.
+    win.webContents.on('preferred-size-changed', (_, { height }) => { if (height > 100 && win && !win.isDestroyed()) win.setContentSize(420, Math.min(height, 700)) })
     win.setWindowButtonVisibility(false)
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', e => e.preventDefault())
@@ -80,19 +95,22 @@ function opening({ silent, root, now = false, leave }) {
     win.on('close', e => { e.preventDefault(); app.quit() })
     loaded = win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(page(theme)))
     tell()
+    if (left) finishing()
   }
+  const finishing = () => run(`(${finish})(${JSON.stringify(goes ? `Then it goes back to ${GOES[goes].to}, and may open it by itself.` : '')})`)
   const front = () => { if (wanted && win && !silent && !win.isVisible() && app.isActive()) win.show() }
   const reveal = () => { make(); wanted = true; void loaded.then(front) }
   const gone = () => { wanted = false; win?.destroy(); win = undefined }
   const soon = setTimeout(reveal, Math.max(0, began + SOON - Date.now())), later = setTimeout(() => { long = true; tell() }, Math.max(0, began + LONG - Date.now()))
   const stop = () => first().then(leave).catch(() => {})
   const none = () => {}, still = () => { clearTimeout(soon); clearTimeout(later) }
-  // Quit at any moment before the window is up. It never leaves the Engine behind.
+  // Quit at any moment before the window is up. It never leaves the Engine behind, and says so when that takes long.
   const quit = e => {
     e.preventDefault()
     if (left) return
     left = true
-    still(); gone()
+    clearTimeout(later)
+    void finishing()
     void stop().then(() => app.exit(0))
   }
   app.on('window-all-closed', none)
@@ -112,13 +130,13 @@ function opening({ silent, root, now = false, leave }) {
     async failed(error, log) {
       if (left) return new Promise(none)
       still(); failing = true
-      const { title, text, more } = words(error, log)
+      const { title, ...said } = words(error, log, goes)
       make()
-      const said = run(`(${ask})(${JSON.stringify({ title, text, more })})`)
+      const answer = run(`(${ask})(${JSON.stringify({ title, ...said })})`)
       win?.setTitle(title)
       reveal()
       if (!silent && !app.isActive()) app.dock?.bounce('informational')
-      const pressed = silent ? 'quit' : await said
+      const pressed = silent ? 'quit' : await answer
       if (left || !pressed) return new Promise(none)
       left = true
       await stop()
@@ -126,7 +144,14 @@ function opening({ silent, root, now = false, leave }) {
     },
   }
 }
-// These two run in the page.
+// These three run in the page.
+function finish(text) {
+  const $ = at => document.querySelector(at)
+  $('main').className = 'going'
+  $('#what').textContent = 'Finishing before it quits'
+  $('#why').textContent = text
+  $('details').hidden = $('nav').hidden = true
+}
 function wait(text) {
   const $ = at => document.querySelector(at), quit = $('[value=quit]')
   $('#why').textContent = text
@@ -134,7 +159,7 @@ function wait(text) {
   $('.first').hidden = true
   return new Promise(go => { quit.onclick = () => { quit.disabled = true; go(true) } })
 }
-function ask({ title, text, more }) {
+function ask({ title, text, more, again, going }) {
   const $ = at => document.querySelector(at)
   $('main').className = ''
   $('main').setAttribute('role', 'alertdialog')
@@ -143,6 +168,7 @@ function ask({ title, text, more }) {
   $('details').hidden = !more
   $('pre').textContent = more ?? ''
   $('nav').hidden = $('.first').hidden = false
+  $('.first').textContent = again
   $('.first').focus()
   $('.copy').onclick = () => {
     getSelection().selectAllChildren($('pre'))
@@ -153,7 +179,7 @@ function ask({ title, text, more }) {
     const pick = value => {
       if (value === 'again') {
         $('main').className = 'going'
-        $('#what').textContent = 'Trying again'
+        $('#what').textContent = going
         $('#why').textContent = ''
         $('details').hidden = $('nav').hidden = true
       }
@@ -163,4 +189,4 @@ function ask({ title, text, more }) {
     addEventListener('keydown', e => { if (e.key === 'Escape') pick('quit') })
   })
 }
-module.exports = { opening, words, page, WAITS }
+module.exports = { opening, words, box, page, WAITS }

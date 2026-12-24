@@ -7,7 +7,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
 const { test } = require('node:test')
 const { spawn, spawnSync } = require('node:child_process')
-const { words, page, WAITS } = require('../opening.cjs')
+const { words, box, page, WAITS } = require('../opening.cjs')
 const setup = require('../setup.cjs')
 
 test('it says in one sentence why it can’t open, and keeps paths and logs behind the fold', () => {
@@ -16,9 +16,8 @@ test('it says in one sentence why it can’t open, and keeps paths and logs behi
   assert.match(slow.text, /still on this Mac/)
   assert.doesNotMatch(slow.title + slow.text, /\/a\/|broken|wrong|couldn’t/)
   assert.match(slow.more, /\/a\/fleet\.log[^]*\/a\/log/)
-  const no = words(Object.assign(Error('Crew Engine unavailable'), { slow: false, refused: true }))
-  assert.match(no.text, /answered, but not/)
-  assert.notEqual(no.title, slow.title)
+  // The crew check says only that it was no yes. It may never have been answered.
+  assert.match(words(Error('Crew Engine unavailable')).text, /^Something stopped it/)
   const raw = words(Error('ENOENT: no such file /a/b'))
   assert.doesNotMatch(raw.title + raw.text, /ENOENT|\/a/)
   assert.equal(words(Object.assign(Error('Quit it. /a'), { plain: 'Quit it.' })).text, 'Quit it.')
@@ -27,17 +26,30 @@ test('it says in one sentence why it can’t open, and keeps paths and logs behi
   for (const line of Object.values(WAITS)) assert.ok(line.length < 70 && line.endsWith('.'))
 })
 
+test('after an update it says what the next start does, for the button and for Quit', () => {
+  for (const [goes, to] of [['back', 'the earlier version'], ['return', 'the later version']]) {
+    const said = words(Object.assign(Error('A folder is gone'), { detail: '/a\nPut it back.' }), '/a/log', goes), plain = box(Error('ENOENT'), 'ENOENT', goes)
+    assert.equal(said.again, 'Go back to ' + to)
+    assert.ok(said.text.includes('If you quit, Marlotte still goes back to ' + to))
+    assert.doesNotMatch(said.title + said.text, /[Tt]ry again|\/a/)
+    assert.match(said.more, /A folder is gone[^]*Put it back[^]*\/a\/log/)
+    assert.deepEqual([plain.message, plain.again], [said.title, said.again])
+    assert.match(plain.detail, /still goes back[^]*ENOENT/)
+  }
+  assert.deepEqual(box(Error('ENOENT'), 'ENOENT'), { message: 'Marlotte couldn’t open', detail: 'ENOENT', again: 'Try again' })
+})
+
 test('the crew check asks again only while the Engine says nothing, and a no is never asked into a yes', async () => {
   const { answered } = require('../crew-startup.cjs')
   const asked = async (says, patience = 60_000, scope = () => {}) => { let n = 0; const error = await answered(async () => { const now = says[Math.min(n++, says.length - 1)]; if (now === 'no') throw Error('no'); return now }, scope, patience, 5).catch(error => error); return [n, error] }
   assert.deepEqual(await asked([false, false, true]), [3, undefined])
   for (const no of ['no', undefined, 1, 'true']) {
     const [n, error] = await asked([false, no, true])
-    assert.deepEqual([n, error.slow, error.refused], [2, false, true], String(no))
+    assert.deepEqual([n, error.slow], [2, false], String(no))
   }
   const [n, error] = await asked([false], 40)
   assert.ok(n > 1)
-  assert.deepEqual([error.slow, error.refused], [true, false])
+  assert.equal(error.slow, true)
   let scopes = 0
   assert.equal((await asked([false, true], 60_000, () => { if (++scopes === 3) throw Error('moved') }))[1].message, 'moved')
 })
@@ -46,11 +58,17 @@ test('a folder check that takes too long is said to be slow, not wrong, and a fi
   const dir = fs.realpathSync(fs.mkdtempSync('/private/tmp/d21-slow-')), tool = path.join(dir, 'tool'), base = path.join(dir, 'base')
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   fs.mkdirSync(path.join(dir, 'repo'))
-  fs.writeFileSync(tool, '#!/bin/sh\nexec sleep 30\n', { mode: 0o700 })
+  const SLEEPS = '#!/bin/sh\nexec sleep 30\n'
+  fs.writeFileSync(tool, SLEEPS, { mode: 0o700 })
   const spec = { base, home: 'Fleet', profile: 'Profile', ship: 'marlotte', repo: path.join(dir, 'repo') }, lock = setup.take(spec)
   const slow = error => /too long/.test(error.message) && /still on this Mac/.test(error.detail)
   assert.throws(() => setup.prepare(spec, tool, lock, undefined, 300), slow)
   assert.ok(!fs.existsSync(path.join(base, 'Fleet')))
+  // Halfway through its own folders.
+  fs.writeFileSync(tool, `#!/bin/sh\n[ $1 = --enroll ] || exit 0\numask 077; mkdir ${base}/Fleet.crew-hosts ${base}/Fleet.crew-hosts/marlotte ${base}/Fleet.crew-hosts/marlotte/claim-attempts-v1-marlotte\nprintf part > ${base}/Fleet.crew-hosts/marlotte/desktop-roots-v2\nexec sleep 30\n`)
+  assert.throws(() => setup.prepare(spec, tool, lock, undefined, 1500), slow)
+  assert.deepEqual(fs.readdirSync(base).filter(name => name.startsWith('Fleet')), [])
+  fs.writeFileSync(tool, SLEEPS)
   for (const at of ['Fleet', 'Fleet.crew-hosts/marlotte', 'Fleet.crew-worktrees/marlotte']) fs.mkdirSync(path.join(base, at), { recursive: true, mode: 0o700 })
   fs.writeFileSync(path.join(base, 'setup.json'), '{"done":true}', { mode: 0o600 })
   assert.throws(() => setup.prepare(spec, tool, lock, undefined, 300), slow)
@@ -70,9 +88,16 @@ const how = fs.readFileSync(base + '.how', 'utf8'), serve = () => { fs.rmSync(ho
 setInterval(() => {}, 1000)
 if (how !== 'never') setTimeout(serve, Number(how))
 `
-const at = require('./fixtures/installed-stage.cjs').staged('opening', inputs, { 'marlotte-fleetd': ENGINE, 'desktop-enrollment': 'exit 0' }, { patience: 5000 })
+// As the real one after an update, when `.update` beside the test's folder says so: this start is the only one the new build has.
+const UPDATE = `f=$3.update
+case $1 in
+ahead) if [ -e "$f.started" ]; then echo "{\\"ahead\\":\\"$(cat "$f")\\"}"; else echo '{"ahead":"clear"}'; fi ;;
+launch) if [ -e "$f" ]; then : > "$f.started"; echo '{"launch":"pending"}'; else echo '{"launch":"normal"}'; fi ;;
+*) echo '{"kept":[]}' ;;
+esac`
+const at = require('./fixtures/installed-stage.cjs').staged('opening', inputs, { 'marlotte-fleetd': ENGINE, 'desktop-enrollment': '[ ! -e "$0.no" ]', 'marlotte-update': UPDATE }, { patience: 5000 })
 const { base, work, electron, stage } = at
-test.after(() => { at.clean(); for (const end of ['.engines', '.how']) fs.rmSync(base + end, { force: true }) })
+test.after(() => { at.clean(); for (const end of ['.engines', '.how', '.update', '.update.started']) fs.rmSync(base + end, { force: true }) })
 let n = 0
 function open(how, { args = [], ...env } = {}) {
   const home = path.join(work, 'home' + ++n), said = path.join(work, 'said' + n)
@@ -138,4 +163,22 @@ for (const [when, ms] of [['before the window', 1200], ['while the Engine starts
   assert.equal(code, 0)
   assert.equal(lines.find(line => line.message), undefined, 'a quit is no failure')
   whole()
+})
+
+test('an update that doesn’t open says that it goes back, in its window and in the plain box', async t => {
+  const update = base + '.update', no = path.join(at.contents, 'MacOS/desktop-enrollment.no')
+  const once = async (goes, how, more) => { fs.writeFileSync(update, goes); fs.rmSync(update + '.started', { force: true }); return (await open(how, more)).lines }
+  t.after(() => { for (const file of [update, update + '.started', no]) fs.rmSync(file, { force: true }) })
+  for (const [goes, to] of [['back', 'the earlier version'], ['return', 'the later version']]) {
+    const lines = await once(goes, 'never', { PRESS: 'again' }), why = lines.find(line => line.message)
+    assert.equal(why.again, 'Go back to ' + to)
+    assert.match(why.text, /work is safe[^]*If you quit, Marlotte still goes back/)
+    assert.match(why.more, /doesn’t answer/)
+    assert.equal(lines.at(-1).relaunch, '--again', 'the next start is what goes back')
+    whole()
+  }
+  fs.writeFileSync(no, '')
+  const boxed = (await once('back', 'never')).find(line => line.box)
+  assert.deepEqual(boxed.buttons, ['Quit', 'Go back to the earlier version'])
+  assert.match(boxed.detail, /isn’t the one it set up/)
 })

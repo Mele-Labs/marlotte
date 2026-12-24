@@ -80,12 +80,12 @@ if (plan.action === 'exit') {
 async function failed(error, asks) {
   const reason = why('Marlotte did not open', error)
   if (small) return small.failed(error, logFile !== undefined && join(pkg.installed.base, 'log'))
-  const said = error?.detail ? { message: error.message, detail: error.detail } : { message: 'Marlotte couldn’t open', detail: reason }
-  const { response } = silent ? {} : await dialog.showMessageBox({ type: 'error', buttons: asks ? ['Quit', 'Try again'] : ['Quit'], defaultId: asks ? 1 : 0, cancelId: 0, ...said }).catch(() => ({}))
+  const { again, ...said } = installed ? require('./opening.cjs').box(error, reason, asks && installed.goes()) : { message: 'Marlotte couldn’t open', detail: reason }
+  const { response } = silent ? {} : await dialog.showMessageBox({ type: 'error', buttons: asks ? ['Quit', again] : ['Quit'], defaultId: asks ? 1 : 0, cancelId: 0, ...said }).catch(() => ({}))
   return response === 1
 }
 function opens(root) {
-  small = require('./opening.cjs').opening({ silent, now: process.argv.includes(AGAIN), root, leave: installed.leave })
+  small = require('./opening.cjs').opening({ silent, now: process.argv.includes(AGAIN), root, leave: installed.leave, goes: installed.goes() })
 }
 // A new start waits until this one has ended, so the folder is free.
 function shut(again) {
@@ -139,13 +139,11 @@ function refuse(outcome) {
 }
 async function start(root) {
   const views = new Set()
-  if (installed) {
-    mine = await installed.open(pkg, {
-      fork: file => utilityProcess.fork(file, [], { serviceName: 'Marlotte Keeper', env: { PATH: '/usr/bin:/bin' }, stdio: 'ignore' }), say: note,
-      tell: ({ title, message }) => { note(title + ' ' + message); if (!silent && small.over) void dialog.showMessageBox({ type: 'error', buttons: ['OK'], message: title, detail: message }).catch(() => {}) },
-      gone: () => { for (const v of views) v.send('menu', 'lost') }, doing: small.waits,
-    })
-  }
+  if (installed) mine = await installed.open(pkg, {
+    fork: file => utilityProcess.fork(file, [], { serviceName: 'Marlotte Keeper', env: { PATH: '/usr/bin:/bin' }, stdio: 'ignore' }), say: note,
+    tell: ({ title, message }) => { note(title + ' ' + message); if (!silent && small.over) void dialog.showMessageBox({ type: 'error', buttons: ['OK'], message: title, detail: message }).catch(() => {}) },
+    gone: () => { for (const v of views) v.send('menu', 'lost') }, doing: small.waits,
+  })
   const port = desktop(root, model)
   const url = 'development://local/index.html'
   const isolated = session.fromPartition('local')
@@ -233,6 +231,7 @@ async function start(root) {
       } else if (journal.crew) {
         require('./crew-state.cjs').verify({ ...journal.crew, home: journal.home, repo: journal.repo, state: journal.state })
         crewHost = await require('./crew-runtime.cjs').serve(journal, handle, broadcast, () => closing.confirm(), key => voyage?.pinMessage(key))
+        small?.waits('crew', () => crewHost.close())
       }
     } catch (error) {
       if (small) throw error

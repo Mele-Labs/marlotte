@@ -23,10 +23,12 @@ async function leftover(engine) {
     .filter(found => found && (found[2] === engine || found[2].startsWith(engine + ' '))).map(([, pid]) => Number(pid))
   for (const signal of ['SIGTERM', 'SIGKILL']) {
     // One that is bringing the store up to date is left to finish.
-    for (const began = Date.now(); pids().length && keep.writing();) {
+    for (const began = Date.now(); pids().length && !quits && keep.writing();) {
       if (Date.now() - began > 180_000) stop('The last Marlotte’s Engine is still changing your data, so it was left to finish. Wait a few minutes, then try again.')
       await keep.wait(200)
     }
+    // A quit doesn't wait for it. The next start does.
+    if (quits && pids().length && keep.writing()) return
     for (const pid of pids()) try { process.kill(pid, signal) } catch { /* gone */ }
     for (let i = 0; i < 100 && pids().length; i++) await keep.wait(100)
   }
@@ -43,6 +45,7 @@ async function begin(spec) {
   for (const name of keep.names(spec.copies)) if (/^\.partial-[0-9a-f-]{36}$/.test(name)) fs.rmSync(path.join(spec.copies, name), { recursive: true, force: true })
   doing('before')
   await leftover(spec.engine)
+  if (quits) return {}
   if (await keep.answers()) stop('Another program is using Marlotte’s data. Quit any other Marlotte, or restart this Mac, then try again.')
   const home = path.join(spec.base, spec.home), store = path.join(home, 'fleet.sqlite')
   const env = { HOME: spec.base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }

@@ -5,15 +5,17 @@ const { app, BrowserWindow, dialog } = require('electron'), fs = require('node:f
 app.setActivationPolicy('prohibited')
 const { SAID, PRESS = 'quit', HOME } = process.env, began = performance.timeOrigin
 const said = value => fs.appendFileSync(SAID, JSON.stringify({ at: Math.round(Date.now() - began), ...value }) + '\n')
+// Electron would put a box on the screen for it, and wait.
+process.on('uncaughtException', error => { said({ thrown: error.stack }); process.exit(8) })
 if (!fs.realpathSync(app.getPath('appData')).startsWith(HOME + '/')) { said({ home: 'not its own' }); process.exit(9) }
 said({ chosen: fs.realpathSync(app.getPath('appData')) + app.getPath('userData').slice(app.getPath('appData').length) })
 // It is never the app in front here, and nothing may come up. That it would have come up is written down.
 dialog.showMessageBox = async (...args) => {
   // Long enough for Electron to write whatever it would.
   await new Promise(go => setTimeout(go, 1500))
-  const { message, buttons } = args.at(-1)
-  said({ box: message, buttons, data: app.getPath('userData') })
-  return { response: PRESS === 'again' ? buttons.indexOf('Try again') : 0 }
+  const { message, detail, buttons } = args.at(-1)
+  said({ box: message, detail, buttons, data: app.getPath('userData') })
+  return { response: PRESS === 'again' ? 1 : 0 }
 }
 let front = process.env.FRONT !== 'no'
 app.isActive = () => front
@@ -27,7 +29,7 @@ app.on('browser-window-created', (_, win) => {
   win.show = () => { up = true; said({ shown: true }) }
   if (!front) setTimeout(() => { said({ front: true }); front = true; app.emit('did-become-active') }, 1000)
   const look = setInterval(async () => {
-    const now = await win.webContents.executeJavaScript(`({ message: document.querySelector('h1').textContent, text: document.querySelector('#why').textContent, more: document.querySelector('pre').textContent, asks: !document.querySelector('nav').hidden })`).catch(() => {})
+    const now = await win.webContents.executeJavaScript(`({ message: document.querySelector('h1').textContent, text: document.querySelector('#why').textContent, more: document.querySelector('pre').textContent, asks: !document.querySelector('.first').hidden && !document.querySelector('nav').hidden, again: document.querySelector('.first').textContent })`).catch(() => {})
     if (!now?.asks || !up) return
     clearInterval(look)
     // Long enough for Electron to write whatever it would.

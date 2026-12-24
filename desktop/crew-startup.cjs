@@ -10,7 +10,7 @@ const need = (ok, cause) => { if (!ok) throw Error('Crew package unavailable', {
 const pin = x => typeof x === 'string' && /^[0-9a-f]{64}$/.test(x)
 class EngineUnavailable extends Error {
   // `slow` when it gave no answer at all, which says nothing against it.
-  constructor(cause, slow = false) { super('Crew Engine unavailable', { cause }); Object.assign(this, { slow, refused: !slow }) }
+  constructor(cause, slow = false) { super('Crew Engine unavailable', { cause }); this.slow = slow }
 }
 
 // Never surface paths, native errors or catalogue contents in the sheet.

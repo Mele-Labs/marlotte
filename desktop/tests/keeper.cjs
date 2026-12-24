@@ -56,3 +56,18 @@ test('one that never answers is stopped, but not while it changes the store', as
   await assert.rejects(starting, /doesn’t answer/)
   db.close()
 })
+
+test('a quit while the Engine changes the store waits for that, and then stops it at once', async t => {
+  // It holds a write for 4 seconds, and only then puts it in.
+  const at = engine(t, `const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(process.env.STORE); process.prependListener('SIGTERM', () => fs.writeFileSync(process.env.STORE + '.told', String(Date.now())))
+db.exec('BEGIN IMMEDIATE; CREATE TABLE a (b); INSERT INTO a VALUES (1)'); setTimeout(() => { db.exec('COMMIT'); fs.writeFileSync(process.env.STORE + '.kept', String(Date.now())) }, 4000); setInterval(() => {}, 1000)`)
+  const store = path.join(at.home, 'fleet.sqlite'), when = end => Number(fs.readFileSync(store + end, 'utf8'))
+  let quit = false
+  setTimeout(() => { quit = true }, 800)
+  await assert.rejects(at.start({ env: { STORE: store }, quits: () => quit }))
+  assert.ok(when('.told') >= when('.kept'), 'told to stop before its write was in')
+  assert.ok(when('.told') - when('.kept') < 2000)
+  const db = new DatabaseSync(store)
+  assert.equal(db.prepare('SELECT b FROM a').get().b, 1)
+  db.close()
+})
