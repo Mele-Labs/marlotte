@@ -215,6 +215,13 @@ test('Undo and doing it again leave a Voyage following when someone else has alr
   await reads(row('', 2, L(theirs)), row('v', 2)); assert.ok(!of.own())
   assert.deepEqual(of.undo(), { state: 'done' }); assert.ok(!of.own()); assert.deepEqual(of.redo(), { state: 'done' }); assert.ok(!of.own()); assert.equal(height(of, 'c'), 400)
 })
+test('what he gave up for the default comes back after he has made another the default, whatever changed in it elsewhere', async () => {
+  const his = tall(full, 'c', 480), { of, saves, reads, sets } = await opened(row('', 1, L(full)), row('v', 5, L(his)))
+  of.toDefault(); await saves(0, 6); await reads(row('', 2, L(tall(full, 'c', 400))), row('v', 6))
+  of.change(tall(of.now(), 'p', 100)); await saves(1, 7); of.makeDefault(of.now()); await sets[2].go(saved(3))
+  assert.deepEqual(of.undo(), { state: 'done' }); assert.deepEqual([height(of, 'p'), height(of, 'c')], [0, 400])
+  assert.deepEqual(of.undo(), { state: 'done' }); assert.ok(of.own()); assert.deepEqual(of.now(), his)
+})
 test('Undo of what he has since made the default gives back what was there, not the new default', async () => {
   const { of, saves, sets } = await opened(row('', 1, L(full)))
   of.change(tall(of.now(), 'p', 100)); await saves(0, 1); of.makeDefault(of.now()); await sets[1].go(saved(2))

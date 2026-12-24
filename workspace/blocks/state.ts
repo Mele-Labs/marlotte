@@ -15,8 +15,9 @@ export type LayoutsPort = {
 // `unsaved` and `conflict` stay until he answers. What he did stays on screen through both.
 export type Standing = 'kept' | 'unsaved' | 'conflict'
 // One change of his, and what others have changed since, block by block. `followed` and `follows`: whether the
-// place followed the default before it, and after it. Undo goes by these and never by whether the two are alike.
-type Change = { from: Arrangement; to: Arrangement; since: Set<string>; followed: boolean; follows: boolean }
+// place followed the default before it, and after it. Undo goes by these and never by whether the two are alike. `arranged`:
+// someone else has arranged the place since, which a new default alone is not.
+type Change = { from: Arrangement; to: Arrangement; since: Set<string>; followed: boolean; follows: boolean; arranged?: boolean }
 type Place = {
   // Without one, it is the Ship's own, which every Voyage he hasn't arranged shows.
   voyage?: string
@@ -58,6 +59,7 @@ export function arranging(port: LayoutsPort | undefined, { usual, least, shortes
     const theirs = changes(p.now, next), ends = [p.done.at(-1), p.undone.at(-1)].filter(c => c?.follows) as Change[]
     if (own && !p.own) for (const c of ends) for (const x of c.since) theirs.add(x)
     for (const c of !own && ends.length ? ends : [...p.done, ...p.undone]) for (const x of theirs) c.since.add(x)
+    if (own && (!p.own || theirs.size)) for (const c of [...p.done, ...p.undone]) c.arranged = true
     p.own = own
     if (!same(p.now, next)) p.now = next
   }
@@ -141,13 +143,14 @@ export function arranging(port: LayoutsPort | undefined, { usual, least, shortes
       set(ship.now, false)
       return { state: 'done' }
     }
-    // Still on the default, nobody has arranged this Voyage since, so his own comes back whole, whatever the default is now.
-    const intact = c.follows && followed, own = changes(c.from, c.to), clash = intact ? [] : hits(own, c.since)
+    // He gave his own up for the default, and nobody else has arranged this Voyage since, so it comes back whole,
+    // whatever the default is now.
+    const intact = c.follows && (followed || !c.arranged), own = changes(c.from, c.to), clash = intact ? [] : hits(own, c.since)
     const back = intact ? c.from : clash.length || !own.size && c.since.size ? undefined : reverse(now, c.from, c.to, least), next = back && settled(back, least, shortest)
     const blocked = intact ? [] : next ? hits(changes(now, next), c.since) : clash
     if (!next || blocked.length || !keeps(toLayout(next))) {
       // It stays done, so what came before it must leave it alone too.
-      for (const x of from) for (const y of own) x.since.add(y)
+      for (const x of from) { x.arranged = true; for (const y of own) x.since.add(y) }
       return { state: 'theirs', ids: blocked }
     }
     to.push({ from: now, to: next, since: new Set(), followed, follows: false })

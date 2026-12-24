@@ -138,6 +138,7 @@ async function run(seed, tally = {}, say = () => {}) {
       // While it follows the default by his own doing, only that learns of it. The rest do once someone else arranges it.
       const all = [w.mine, w.undone].map(x => x[w.voyage] ?? []), ends = all.map(x => x.at(-1)).filter(m => m?.gave), theirs = same(was, now) ? [] : each(was, now)
       if (w.of.own() && w.follows) theirs.push(...ends.flatMap(m => m.since))
+      if (w.of.own() && (w.follows || theirs.length)) for (const m of all.flat()) m.arranged = true
       for (const m of !w.of.own() && ends.length ? ends : all.flat()) for (const x of theirs) if (!m.since.some(y => same(x, y))) m.since.push(x)
     }
     w.last[w.voyage] = now
@@ -163,9 +164,12 @@ async function run(seed, tally = {}, say = () => {}) {
   function undone(w, m, before) {
     const after = w.of.now()
     if (!m) return
-    if (!w.of.own()) return assert.ok(m.followed && same(after, w.of.start()), `${w.name} follows the default, and didn’t before`)
+    if (!w.of.own()) {
+      assert.ok(m.followed && same(after, w.of.start()), `${w.name} follows the default, and didn’t before`)
+      return assert.ok(!m.own || !m.since.length, `${w.name} followed the default over someone else’s ${m.since.map(o => o.what + ' ' + (o.id ?? ''))}`)
+    }
     assert.ok(!m.followed || m.passed || m.since.length || w.of.shipNewer(), `${w.name} followed the default before, and doesn’t now`)
-    if (m.gave && !m.own) return assert.ok(same(after, m.gave), `${w.name} didn’t get back what he gave up`)
+    if (m.gave && !(m.own && m.arranged)) return assert.ok(same(after, m.gave), `${w.name} didn’t get back what he gave up`)
     if (same(before, after) || !m) return
     count('undone'); if (m.since.length) count('undone beside someone else’s')
     for (const o of m.since) {
@@ -228,7 +232,7 @@ async function run(seed, tally = {}, say = () => {}) {
       assert.ok(!w.holding, 'undid while he holds a block')
       if (m) { m.own = own; if (m.followed) w.chose.add(w.voyage) }
       say(w.name, w.voyage, 'undo', JSON.stringify(said)); w.mine[w.voyage].pop()
-      if (said.state === 'theirs') { count('said it was changed since'); assert.ok(same(w.of.now(), before), 'changed what it said it left'); return }
+      if (said.state === 'theirs') { assert.ok(!m?.gave || m.own && m.arranged || refuses(a.toLayout(m.gave)), `${w.name} was refused what he gave up, and nobody else arranged it`); for (const x of w.mine[w.voyage]) x.arranged = true; count('said it was changed since'); assert.ok(same(w.of.now(), before), 'changed what it said it left'); return }
       w.own = true; undone(w, m, before); (w.undone[w.voyage] ??= []).push({ did: w.did, since: [], followed: !own, gave: w.of.own() ? undefined : before })
     },
     redo(w) {
@@ -271,6 +275,8 @@ async function run(seed, tally = {}, say = () => {}) {
     else if (r < .58) agent()
     // The one that is rare by chance: his is kept, someone else's is shown beside it, and he takes his back.
     else if (r < .63) { const w = one(windows); for (const go of [() => acts.change(w), () => agent(w.ship, w.voyage), () => acts.focus(w), () => acts.undo(w), () => rnd() < .5 && acts.redo(w)]) { while (wire.length) { deliver(); await after() } go(); await after() } }
+    // And he gives his own up, the default changes elsewhere, he makes a change of his the default, and takes it all back.
+    else if (r < .65) { const w = one(windows); for (const go of [() => acts.change(w), () => acts.follow(w), () => agent(w.ship), () => acts.focus(w), () => acts.change(w), () => acts.default(w), () => acts.undo(w), () => acts.undo(w)]) { while (wire.length) { deliver(); await after() } go(); await after() } }
     else { const w = one(windows); acts[one(often)](w) }
     await after()
   }
