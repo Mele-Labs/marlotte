@@ -70,7 +70,7 @@ function commandsOf(o) {
       r.started.ids.push(out.messages[0])
       await save(r)
       // Or a kill now would leave a command that ran and that Marlotte says never did.
-      if (r.unsaved || o.closed()) { r.started.ids.pop(); return { refused: 'unkept' } }
+      if (r.unsaved || o.closed()) { r.started.ids = r.started.ids.filter(id => id !== out.messages[0]); return { refused: 'unkept' } }
       const item = push(r, { id: out.messages[0], last: out.messages.at(-1), seq: out.seq, kind: 'run', of, block, folder, command, output: '', running: true, unsent: true })
       const base = shellOf({ ...process.env, HOME: o.home })
       running.set(item, runCommand({ command, folder, env: base, shell: base.SHELL }, { changed: () => touch(r, item), ended: how => commandOver(r, item, how) }))

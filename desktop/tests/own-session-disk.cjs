@@ -215,3 +215,39 @@ test('a message asked again, removed and asked again can’t also be put back', 
     await me.close()
   } finally { fs.rmSync(out, { force: true }) }
 })
+
+test('of two commands played at once, the one that couldn’t be written down takes nothing from the other', { timeout: 60_000, skip: real && 'the fake’s message' }, async () => {
+  const me = await session('two-plays')
+  try {
+    await me.act('project'); await me.say('show me the commands'); await me.idle(); await me.settled()
+    const said = me.page().items.findLast(i => i.kind === 'role'), play = block => me.act('run', { id: said.id, block, folder: me.page().works })
+    const save = holds(me, '"ids":["ms_'), first = play(0)
+    await save.here
+    const second = play(1); await wait(300)
+    save.fail()
+    assert.deepEqual([await first, await second], [{ refused: 'unkept' }, { ok: true }])
+    const [ran, ...more] = me.order().filter(i => i.kind === 'run')
+    assert.deepEqual([ran.block, ran.running, more.length], [1, true, 0])
+    assert.deepEqual(saved(path.join(me.dir, 'first-mate.own.json')).started.ids, [ran.id], 'the one that runs is written down as begun, and only that')
+  } finally { hooks.beforeSaved = undefined; await me.s.close() }
+})
+
+test('killed between that and the start, it isn’t said to have run, and it doesn’t run when Marlotte opens again', { timeout: 60_000, skip: real && 'the fake’s message' }, async () => {
+  const played = path.join(home, 'played')
+  fs.writeFileSync(played, '')
+  let me = await session('killed-play')
+  try {
+    await me.act('project'); await me.say('show me a mark'); await me.idle(); await me.settled()
+    const said = me.page().items.findLast(i => i.kind === 'role')
+    me.dies(1, 'first-mate.own.json')
+    await me.s.act({ role: 'first-mate', action: 'run', id: said.id, block: 0, folder: me.page().works }, {}, true)
+    assert.ok(me.died); await me.close()
+    me = await session('killed-play'); await me.read(); await wait(300)
+    const [one, ...more] = me.order().filter(i => i.kind === 'run')
+    assert.deepEqual([more.length, one.running, one.code, one.unrun], [0, undefined, undefined, undefined])
+    assert.equal(fs.readFileSync(played, 'utf8'), '', 'nothing ran')
+    await me.say('Hello'); await me.idle()
+    assert.match(me.last(), /Marlotte closed while it ran, or just before\./)
+    assert.equal(fs.readFileSync(played, 'utf8'), '', 'nor after that')
+  } finally { fs.rmSync(played, { force: true }); await me.close() }
+})
