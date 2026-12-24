@@ -417,4 +417,14 @@ Asked whether to wait for the prototypes too, the owner answered "Send the first
 
 **A question about steps, not yet decided.** After the Voyage start prototype: "How much should first mate and me be able to configure when a step starts and when its considered done and what kind of evidence should be provided?" And: "What happens when you need more quizzing?" First mate's proposal: First mate fills in when a step starts, when it is done and what evidence it needs, the owner can change each before approving, and a Ship can have its own defaults.
 
+**Pull requests need a permanent home in the Ship, and the guide has to be steady.** After trying the prototypes at 56702519 (the block) and 66df01b8 (the view), on 24 December 2026:
+
+- "Just like decisions, tasks, I think we need a permanent home for ship PRs where I can search through them, create filters and ask first mate to find me a specific set of PRs via natural language".
+- "I should be able to dispatch a review by right clicking on a PR".
+- "The empty state needs some work and ambient illustrations".
+- "Why does the "Guide me through it" only seem to appear in certain situations. Im confused why its not there in every test scenario".
+- "I like the quizzes, but when I answer the UI changes so much I am not sure what I am looking at. Its not immediately obvious what I got "right" or "wrong"".
+
+First mate's reading: the guide is offered in the same place on every pull request, whatever its state, and an answer to a question is marked where it was given, without moving the rest of the screen.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
