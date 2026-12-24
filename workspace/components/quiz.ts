@@ -122,18 +122,20 @@ function summary(z: Asked, { slug, title }: Of, notice: string, card?: QuizCard,
       const rec = z.questions[i].choices.filter(c => c.recommended).map(c => c.choice).join('; ')
       return row(z, i, `<span data-quiz-mark>${icon('pending')}</span>`).replace('Skipped', () => rec ? 'First mate recommended: ' + e(rec) : 'No answer')
     }).join('')}</ul></section>` : '')
-  // In the conversation it folds as soon as the last one is answered: what comes of it has its own card.
-  const stuck = !!z.unrecorded || !!z.unsent || !!unsaved.length || begun || z.told === 'unproved' || given.some(i => (z.answers[i] as { state: string }).state === 'refused')
-  if (card && !stuck) {
+  // In the conversation it folds as soon as the last one is answered: what comes of it has its own card. Not while they
+  // have a change they haven't sent.
+  const stuck = !!z.unrecorded || !!z.unsent || z.told === 'unproved' || given.some(i => (z.answers[i] as { state: string }).state === 'refused')
+  const way = card && z.approval?.open ? `<button type="button" data-to-plan="${e(slug)}" data-voyage-row="way" data-slug="${e(slug)}">Read the plan</button>` : ''
+  if (card && !stuck && !unsaved.length && !begun) {
     const more = [z.held?.length ? `On hold: ${z.held.map(e).join(', ')}.` : '', z.behind ? 'First mate hasn’t changed the plan since.' : ''].filter(Boolean).join(' ')
     return `${notice}<details data-own-fold><summary id="${at}quiz-title"><strong>${n ? mine ? `You answered ${n} question${n === 1 ? '' : 's'}` : `${n} answer${n === 1 ? '' : 's'}` : 'You skipped every question'}${n && skipped.length ? `, ${skipped.length} skipped` : ''}</strong>${icon('chev')}</summary><div>${list}</div></details>${more ? `<p data-quiz-next role="status">${more}</p>` : ''}
-      ${z.approval?.open ? `<div data-quiz-foot><button type="button" data-to-plan="${e(slug)}" data-voyage-row="way" data-slug="${e(slug)}">Read the plan</button></div>` : ''}`
+      ${way ? `<div data-quiz-foot>${way}</div>` : ''}`
   }
   return `<div data-quiz-step>${notice}<h2 id="${at}quiz-title" tabindex="-1">${!n ? 'You skipped every question' : all && !skipped.length && !unsaved.length && !begun && !z.unsent && z.told !== 'unknown' ? 'That’s settled' : 'Your answers'}</h2>
     ${note ? `<p data-quiz-note role="status">${note}</p>` : ''}
     ${next ? `<p data-quiz-next role="status">${next}</p>` : ''}
     ${list}${unsavedHTML(z, unsaved)}
-    ${card && !send ? '' : `<div data-quiz-foot>${send ? `<button type="button" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send to First mate</button>` : ''}${plan && !card ? `<button type="button"${send ? '' : ' class="primary"'} data-quiz-open="${e(slug)}" data-quiz-plan-first>Read the plan</button>` : ''}${talk ? `<button type="button"${z.told === 'held' && !plan ? ' class="primary"' : ''} data-quiz-talk>Continue with First mate</button>` : ''}</div>`}</div>`
+    ${card && !send && !way ? '' : `<div data-quiz-foot>${way}${send ? `<button type="button" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send to First mate</button>` : ''}${plan && !card ? `<button type="button"${send ? '' : ' class="primary"'} data-quiz-open="${e(slug)}" data-quiz-plan-first>Read the plan</button>` : ''}${talk ? `<button type="button"${z.told === 'held' && !plan ? ' class="primary"' : ''} data-quiz-talk>Continue with First mate</button>` : ''}</div>`}</div>`
 }
 
 // The answer that stands when a change to it wasn't saved, by its own words. A long one is under that, the rest of it one press away.
