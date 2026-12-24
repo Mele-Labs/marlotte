@@ -693,7 +693,7 @@ function open(cfg, o) {
   }
   // Undefined once it has gone, or why it hasn't.
   async function give(r, press, win) {
-    const { text, about } = press, { images = [], missing } = r.thread.find(i => i.id === press.id) ?? shotsOf(press)
+    const { text } = press, { images = [], missing } = r.thread.find(i => i.id === press.id) ?? shotsOf(press)
     // Without the role it would answer as nobody.
     if (r.lost && !working(r)) await leave(r)
     if (!r.child || r.starting) { if (!(await start(r, win))) return 'start' }
@@ -719,16 +719,16 @@ function open(cfg, o) {
     const earlier = r.recall && !text.startsWith('/') ? recall(r.thread, r.title) : undefined
     if (!text.startsWith('/')) r.recall = false
     if (earlier) { event(r, earlier.whole ? 'recalled' : 'recalled-part') }
+    // Names are the owner's own data, so they go as quoted text on one line.
+    const has = ({ text, about }) => about && !text.startsWith('/') ? `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.]\n\n` : ''
     // Kept, but never given to Claude Code: its program ended first, or another app posted them.
     const missed = text.startsWith('/') ? [] : r.thread.filter(i => i.kind === 'you' && i.unsent)
     const item = push(r, { ...one, queued: true, ...(missed.length ? { missed } : {}) })
-    const before = missed.length ? `[From Marlotte: the owner also wrote this earlier, and you haven’t seen it.]\n${missed.map(i => i.text).join('\n\n')}\n\n[The owner now says:]\n` : ''
-    // Names are the owner's own data, so they go as quoted text on one line.
-    const beside = about && !text.startsWith('/') ? `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.]\n\n` : ''
+    const before = missed.length ? `[From Marlotte: the owner also wrote this earlier, and you haven’t seen it.]\n${missed.map(i => has(i) + i.text).join('\n\n')}\n\n[The owner now says:]\n` : ''
     const shots = [...missed.flatMap(i => i.images ?? []), ...images]
     const lost = [...missed, one].flatMap(i => i.images ? i.missing ?? [] : i.pictures ?? []).length
     const without = lost && !text.startsWith('/') ? `[From Marlotte: ${lost === 1 ? 'a picture' : lost + ' pictures'} the owner attached couldn’t be kept, so you don’t have ${lost === 1 ? 'it' : 'them'}.]\n\n` : ''
-    const given = (earlier?.text ?? '') + without + before + beside + text
+    const given = (earlier?.text ?? '') + without + before + has(press) + text
     write(r, { type: 'user', uuid: item.id, parent_tool_use_id: null, message: { role: 'user', content: shots.length ? [...shots.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given } })
     if (r.state === 'idle') state(r, 'working')
   }
