@@ -342,9 +342,12 @@ function open(cfg, o) {
       // The call is recorded as it was first made, and what a hook made of it after that (Claude Code 2.1.351).
       if (row.type === 'attachment' && row.attachment?.hookEvent === 'PreToolUse') {
         const i = tools.get(row.attachment.toolUseID)
-        let made
-        try { made = JSON.parse(row.attachment.stdout).hookSpecificOutput?.updatedInput } catch { /* it said something else */ }
-        if (i && made && typeof made === 'object' && !Array.isArray(made)) i.input = bounded(made)
+        let said
+        try { said = JSON.parse(row.attachment.stdout) } catch { /* something else */ }
+        const own = said?.hookSpecificOutput, made = own?.updatedInput
+        // One that refused the call, or came after its end, made nothing of it.
+        const holds = row.attachment.type === 'hook_success' && own?.hookEventName === 'PreToolUse' && own.permissionDecision !== 'deny' && said.decision !== 'block' && said.continue !== false
+        if (i && i.output === undefined && holds && made && typeof made === 'object' && !Array.isArray(made)) i.input = bounded(made)
         return
       }
       if (row.type === 'system' && row.subtype === 'compact_boundary') return add(row, { kind: 'event', event: 'compacted' })
@@ -586,7 +589,7 @@ function open(cfg, o) {
       delete i.running
       // Cut short, it is still what was said. Claude Code keeps no record of it.
       if (i.writing) { delete i.writing; i.text = i.text.trim(); void record(r, i) }
-      if (i.ask?.state === 'waiting') i.ask.state = 'withdrawn'
+      if (i.ask?.state === 'waiting') { i.ask.state = 'withdrawn'; i.did = 'no' }
       touch(r, i)
     }
   }
@@ -656,25 +659,29 @@ function open(cfg, o) {
     } else if (row.subtype === 'compact_boundary') event(r, 'compacted')
   }
   const toolItem = (r, id) => id && r.thread.findLast(i => i.kind === 'tool' && i.use === id)
-  // A part of a call in the owner's words. What the card doesn't show says its value too.
+  // A part of a call in the owner's words. A connector can use the same names for something else, so the words are for
+  // Claude Code's own tools, and only for what they take. Anything else is its name and its value.
   const PARTS = { command: 'the command', description: 'the description', file_path: 'the file', notebook_path: 'the file', path: 'the folder', content: 'what it writes', new_source: 'what it writes', old_string: 'the edit', new_string: 'the edit', edits: 'the edit', url: 'the address', prompt: 'the instructions', questions: 'the questions', plan: 'the plan', pattern: 'what it looks for', query: 'what it looks for' }
-  const DOES = { run_in_background: ['runs in the background', 'doesn’t run in the background'], replace_all: ['changes every match', 'changes only one match'], dangerouslyDisableSandbox: ['runs outside the sandbox', 'runs in the sandbox'] }
-  function partOf(k, v) {
-    if (Object.hasOwn(DOES, k)) return DOES[k][v === true ? 0 : 1]
-    if (k === 'timeout') return v === undefined ? 'no time limit of its own' : `a time limit of ${Math.round(v / 100) / 10} seconds`
-    const words = Object.hasOwn(PARTS, k) ? PARTS[k] : `“${k.replaceAll('_', ' ').slice(0, 60)}”`
-    return v === undefined ? `${words} was taken out` : Object.hasOwn(PARTS, k) || !['number', 'boolean'].includes(typeof v) ? words : `${words} is ${v}`
+  const DOES = { Bash: { run_in_background: ['runs in the background', 'doesn’t run in the background'], dangerouslyDisableSandbox: ['runs outside the sandbox', 'runs in the sandbox'] }, Edit: { replace_all: ['changes every match', 'changes only one match'] } }
+  const FILES = ['Read', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Glob', 'Grep', 'LS'], connector = name => name.startsWith('mcp__')
+  function partOf(name, k, v) {
+    const does = Object.hasOwn(DOES, name) && Object.hasOwn(DOES[name], k) && DOES[name][k]
+    if (does && [true, false, undefined].includes(v)) return does[v ? 0 : 1]
+    if (name === 'Bash' && k === 'timeout' && (v === undefined || Number.isFinite(v) && v > 0)) return v === undefined ? 'no time limit of its own' : `a time limit of ${v / 1000} seconds`
+    if (!connector(name) && Object.hasOwn(PARTS, k)) return v === undefined ? `${PARTS[k]} was taken out` : PARTS[k]
+    const key = `“${k.slice(0, 60)}”`, raw = JSON.stringify(v)
+    return v === undefined ? `${key} was taken out` : `${key} is ${raw.length > 200 ? raw.slice(0, 200) + '…' : raw}`
   }
   // What each call was before its request, until it is settled.
   const called = new WeakMap()
-  // What of it isn't as it was called: a hook of the owner's can rewrite it. Claude Code writes a path out in full, which
-  // changes nothing (2.1.351), and gives a plan with the request.
+  // What of it isn't as it was called: a hook of the owner's can rewrite it. Claude Code writes a path out in full for its own
+  // file tools, which changes nothing (2.1.351), and gives a plan with the request.
   function altered(r, name, call, input) {
     let from = r.folder ?? '/'
     try { from = fs.realpathSync(from) } catch { /* as it is */ }
-    const full = (k, v) => ['file_path', 'notebook_path', 'path'].includes(k) && typeof v === 'string' ? resolve(from, v.replace(/^~(?=\/|$)/, home)) : v
-    return [...new Set([...Object.keys(call ?? {}), ...Object.keys(input ?? {})])].filter(k => !isDeepStrictEqual(full(k, call?.[k]), full(k, input?.[k])) && !(name === 'ExitPlanMode' && call?.[k] === undefined))
-      .slice(0, 20).map(k => partOf(k, input?.[k])).filter((words, n, all) => all.indexOf(words) === n)
+    const full = (k, v) => FILES.includes(name) && ['file_path', 'notebook_path', 'path'].includes(k) && typeof v === 'string' ? resolve(from, v.replace(/^~(?=\/|$)/, home)) : v
+    return [...new Set([...Object.keys(call ?? {}), ...Object.keys(input ?? {})])].filter(k => !isDeepStrictEqual(full(k, call?.[k]), full(k, input?.[k])) && !(name === 'ExitPlanMode' && ['plan', 'planFilePath'].includes(k) && call?.[k] === undefined))
+      .slice(0, 20).map(k => partOf(name, k, input?.[k])).filter((words, n, all) => all.indexOf(words) === n)
   }
   function tool(r, { id, name, input }, parent) {
     const have = toolItem(r, id)
@@ -740,11 +747,15 @@ function open(cfg, o) {
       if (!i.error && /^mcp__marlotte__page_(save|make)$/.test(i.name)) o.pagesChanged?.(/"page":"([^"]+)"/.exec(i.output)?.[1])
     }
   }
+  // As 2.1.351 says that a call was not made, and as Marlotte does.
+  const REFUSED = /^(<tool_use_error>|PreToolUse:\S+ hook error|Permission to use \S+ .*has been denied|The owner said no to this\.$)/s
   function outcome(r, i, b, more) {
     delete i.running
     called.delete(i)
     if (b.is_error) i.error = true
     i.output = cut(typeof b.content === 'string' ? b.content : (b.content ?? []).map(x => x.type === 'text' ? x.text : `[${x.type}]`).join('\n'))
+    // An error can be a refusal or something that half worked. Only Claude Code's own words for its own tools tell which.
+    if (i.error && !(i.name === 'Bash' && /^Exit code \d/.test(i.output))) i.did = !connector(i.name) && REFUSED.test(i.output) ? 'no' : 'unsure'
     if (Array.isArray(more?.structuredPatch) && more.structuredPatch.length) i.patch = cut(more.structuredPatch.map(h => `@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@\n${h.lines.join('\n')}`).join('\n'))
     if (i.name === 'AskUserQuestion' && more?.answers) i.answers = more.answers
     if (i.name === 'TaskCreate' && more?.task?.id) r.tasks.set(String(more.task.id), i.input.subject)
@@ -831,20 +842,24 @@ function open(cfg, o) {
       if (ran) { ran.name = i.name; ran.input = bounded(request.input, 300); save(r) }
     }
     const more = always(request.permission_suggestions)
+    // Asked again about the same call, only the newest can be answered, and the end of an older one ends nothing.
+    for (const [id, x] of r.waiting) if (x === i) r.waiting.delete(id)
     // The exact request is kept beside the item. Only what is shown is shortened.
     r.waiting.set(request_id, i)
     r.requests ??= new WeakMap()
     r.requests.set(i, { id: request_id, input: request.input, updates: more?.updates })
-    i.ask = { state: 'waiting', ...(request.title || request.decision_reason ? { why: String(request.title ?? request.decision_reason).slice(0, 600) } : {}),
+    i.ask = { state: 'waiting', request: request_id, ...(request.title || request.decision_reason ? { why: String(request.title ?? request.decision_reason).slice(0, 600) } : {}),
       ...(request.blocked_path ? { path: request.blocked_path } : {}), ...(changed.length ? { changed } : {}), ...(more ? { always: more.words } : {}) }
     touch(r, i)
     state(r, 'waiting')
   }
   const resumeWork = r => { if (r.state === 'waiting' && !r.waiting.size) state(r, 'working') }
-  function answer(r, { id, behavior, message, answers }) {
+  function answer(r, { id, request, behavior, message, answers }) {
     const i = r.thread.find(i => i.id === id)
     const asked = i && r.requests?.get(i)
     if (!asked || i.ask?.state !== 'waiting' || !r.child) return { refused: 'state' }
+    // The answer is for what the owner was looking at.
+    if (request !== asked.id) return { refused: 'changed' }
     need(['allow', 'always', 'deny'].includes(behavior) && (message === undefined || typeof message === 'string'))
     let response
     if (behavior === 'deny') response = { behavior, message: message?.trim() || 'The owner said no to this.' }

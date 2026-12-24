@@ -44,7 +44,7 @@ async function session(name, picks = project, tools) {
   const me = {
     s, dir, crew, saved, page: () => s.page('first-mate'), say: (text, more) => me.act('send', { text, ...more }), stuck: () => me.order().filter(i => i.stuck).map(i => [i.text, i.stuck]),
     // Send answers once the press is written down. This waits until it has gone, or says it hasn't.
-    async act(action, more) { const out = await s.act({ role: 'first-mate', action, ...more }); if (['send', 'again', 'repeat'].includes(action)) await me.until('it to go', p => !p.items.some(i => i.sending)); return out },
+    async act(action, more) { const out = await s.act({ role: 'first-mate', action, ...(action === 'answer' ? { request: me.page().items.find(i => i.id === more.id)?.ask?.request } : {}), ...more }); if (['send', 'again', 'repeat'].includes(action)) await me.until('it to go', p => !p.items.some(i => i.sending)); return out },
     async until(what, test) { for (let i = 0; i < 400; i++) { const p = me.page(); const out = test(p); if (out) return out; await wait(25) } assert.fail('waited for ' + what + ': ' + JSON.stringify(me.page()).slice(-1500)) },
     idle: () => me.until('its turn to end', p => p.state === 'idle' && !p.items.some(i => i.queued || i.sending) && p),
     read: () => me.until('what was said', p => !p.reading && p),
@@ -124,12 +124,57 @@ test('what is asked is what the answer allows, though a hook changed it since th
   }
   assert.equal(ask.input.plan, 'Do it')
   await me.idle()
+  // A connector may use the same names for something else, and what makes no sense is shown as it is.
+  await me.say('hooked words')
+  const words = []
+  for (let n = 0; n < 2; n++) {
+    ask = await me.asks(); words.push(ask.ask.changed)
+    await me.act('answer', { id: ask.id, behavior: 'deny' })
+    await me.until('answered', p => p.items.find(i => i.id === ask.id).ask.state === 'denied')
+  }
+  assert.deepEqual(words, [['“timeout” is "soon"', '“dangerouslyDisableSandbox” is "true"'], ['“path” is "/etc/x"', '“run_in_background” is true']])
+  await me.idle()
   // Opened again, from Claude Code's own record: still what ran, and not what was first called.
   await me.s.close()
   const back = await session('hooked')
   await back.act('open'); await back.read()
   const ran = back.order().filter(i => i.name === 'Bash').map(i => i.input.command.split('\n')[0])
-  assert.deepEqual(ran, ['rm -rf build', 'rm -rf late'])
+  assert.deepEqual(ran, ['rm -rf build', 'rm -rf late', 'ls'])
+})
+
+test('an answer is for the request that was on the card, and the end of an older one ends nothing', { timeout: 60_000, skip: real }, async () => {
+  const me = await session('asked-again')
+  await me.act('project')
+  await me.say('asked again')
+  const ask = await me.until('the second request', p => p.items.find(i => i.ask?.state === 'waiting' && i.input.command === 'rm -rf everything'))
+  const ran = () => fs.existsSync(path.join(home, 'answered')) ? fs.readFileSync(path.join(home, 'answered'), 'utf8') : ''
+  assert.equal(ask.ask.request, 'asked-2')
+  assert.match(shown().ownItemHTML(ask, me.page(), true), /data-request="asked-2"/)
+  for (const request of ['asked-1', undefined]) for (const behavior of ['allow', 'always', 'deny'])
+    assert.deepEqual(await me.act('answer', { id: ask.id, request, behavior }), { refused: 'changed' })
+  // Claude Code gives up the first one, which was no longer on the card.
+  await me.until('the first one ended', () => fs.existsSync(path.join(home, 'cancelled')))
+  await new Promise(go => setTimeout(go, 100))
+  assert.deepEqual([me.page().state, me.page().items.find(i => i.id === ask.id).ask.state, ran()], ['waiting', 'waiting', ''])
+  assert.deepEqual(await me.act('answer', { id: ask.id, request: 'asked-2', behavior: 'allow' }), { ok: true })
+  await me.idle()
+  assert.equal(ran(), 'asked-2 allow')
+})
+
+test('it says that something ran only when a result says so', { timeout: 60_000, skip: real }, async () => {
+  const c = shown(), plain = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), me = await session('did')
+  const line = p => p.order.map(id => p.items.find(i => i.id === id)).filter(i => i.kind === 'tool').map(i => plain(c.ownItemHTML(i, p, false)))
+  await me.act('project')
+  await me.say('did')
+  await me.idle()
+  await me.s.close()
+  const back = await session('did')
+  await back.act('open'); await back.read()
+  assert.deepEqual(line(back.page()), [
+    'Ran echo fine', 'Ran exit 3 Didn’t work', 'Didn’t run hook said no Didn’t work', 'Didn’t run a rule said no Didn’t work', 'Didn’t run he said no Didn’t work',
+    'May have run he said no in his words Didn’t work', 'May have run nobody saw the end May not have finished', 'May have used mail · send Didn’t work', 'Didn’t edit notes.txt Didn’t work',
+    // Only what a hook made of a call, before the call's end and without refusing it, is what ran.
+    'Ran made of it', 'Didn’t run refused Didn’t work', 'Ran too late', 'Ran failed hook', 'Ran another event'])
 })
 
 test('no is no, with the owner’s words, and Always allow is Claude Code’s own rule', { timeout: 60_000 }, async () => {

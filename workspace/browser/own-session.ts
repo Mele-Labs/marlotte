@@ -140,7 +140,7 @@ export function ownConversation(port: OwnPort, name: string) {
     void keep()
   }
 
-  const refusals: Record<string, string> = { project: 'Choose a project first.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '' }
+  const refusals: Record<string, string> = { project: 'Choose a project first.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', changed: 'This request changed before your answer, so nothing was answered. Look at it again.', cancelled: '' }
   async function act(request: { action: string; [more: string]: unknown }) {
     let out: Awaited<ReturnType<OwnPort['act']>>
     try { out = await port.act({ role: name, ...request }) } catch { out = false }
@@ -343,8 +343,8 @@ export function ownConversation(port: OwnPort, name: string) {
     if (ev.key === 'Escape' && el.dataset.view === 'beside' && !found.length && !ev.isComposing) { ev.preventDefault(); return then?.() }
     if (ev.target instanceof HTMLInputElement && ev.key === 'Enter' && ev.target.matches('[data-own-reason]')) {
       ev.preventDefault()
-      const id = ev.target.closest<HTMLElement>('[data-id]')?.dataset.id, message = ev.target.value
-      if (id && message.trim()) void act({ action: 'answer', id, behavior: 'deny', message })
+      const { id, request } = ev.target.closest<HTMLElement>('[data-id]')?.dataset ?? {}, message = ev.target.value
+      if (id && message.trim()) void act({ action: 'answer', id, request, behavior: 'deny', message })
       return
     }
     if (ev.target !== field) return
@@ -387,7 +387,7 @@ export function ownConversation(port: OwnPort, name: string) {
     if (what) return choose(what as 'project' | 'mode' | 'model')
     const b = target.closest<HTMLButtonElement>('button[data-own-act]:enabled')
     if (!b) return
-    const action = b.dataset.ownAct!, id = row?.dataset.id
+    const action = b.dataset.ownAct!, id = row?.dataset.id, request = row?.dataset.request // what was on the card when it was pressed
     if (action === 'about') { removed = open ? key(open) : ''; say(undefined); return field.focus() }
     if (action === 'leave') return then?.()
     if (action === 'send') return void send()
@@ -401,9 +401,9 @@ export function ownConversation(port: OwnPort, name: string) {
         if (picked.length) answers[all[n].question] = picked.join(', ')
       })
       if (Object.keys(answers).length < all.length) { feedback.textContent = 'Answer each question, or choose Skip.'; return }
-      return void reply(row!, { action: 'answer', id, behavior: 'allow', answers })
+      return void reply(row!, { action: 'answer', id, request, behavior: 'allow', answers })
     }
-    if (['allow', 'always', 'deny'].includes(action) && id) return void reply(row!, { action: 'answer', id, behavior: action, message: row!.querySelector<HTMLInputElement>('[data-own-reason]')?.value })
+    if (['allow', 'always', 'deny'].includes(action) && id) return void reply(row!, { action: 'answer', id, request, behavior: action, message: row!.querySelector<HTMLInputElement>('[data-own-reason]')?.value })
     if (['again', 'drop', 'repeat'].includes(action) && id) return void reply(row!, { action, id })
     void act({ action }).then(() => { if (action === 'project') field.focus() })
   })

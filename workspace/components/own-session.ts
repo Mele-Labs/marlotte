@@ -8,7 +8,7 @@ import { plainWords } from './markdown'
 import { quizCard, type QuizCard } from './quiz'
 
 export type OwnQuestion = { question: string; header?: string; multiSelect?: boolean; options?: Array<{ label: string; description?: string }> }
-type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; why?: string; path?: string; changed?: string[]; always?: string; said?: string }
+type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; request?: string; why?: string; path?: string; changed?: string[]; always?: string; said?: string }
 type Input = Record<string, unknown>
 export type OwnItem = { id: string; at: string; rev: number } & (
   | { kind: 'you'; text: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; unanswered?: 'no' | 'asked'; ran?: number; images?: string[]; pictures?: string[]; missing?: string[] }
@@ -16,7 +16,7 @@ export type OwnItem = { id: string; at: string; rev: number } & (
   | { kind: 'note'; text: string }
   | { kind: 'event'; event: string; text?: string; begun?: boolean }
   | OwnTool)
-export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; error?: boolean; parent?: string
+export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; error?: boolean; did?: 'no' | 'unsure'; parent?: string
   output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string>; quiz?: QuizCard }
 export type OwnPage = {
   rev: number; name: string; title: string; state: 'off' | 'starting' | 'idle' | 'working' | 'waiting'; since: string; stopping: boolean; sample: boolean
@@ -83,25 +83,28 @@ const ours: Record<string, [Icon, doing: string, did: string, to?: (x: Input) =>
 }
 const sum = (diff: string, sign: string) => diff.split('\n').filter(l => l.startsWith(sign)).length
 
+// Whether it was done. Only a result that says so tells, so without one nobody can say.
+const did = (i: OwnTool) => i.running || i.ask?.state === 'waiting' ? 'now' : i.ask?.state === 'denied' ? 'no' : i.did ?? (i.output === undefined ? 'unsure' : 'yes')
 // One line that says what it did, or is doing.
 export function toolLine(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>): { icon: Icon; verb: string; subject: string; code?: boolean } {
-  const x = i.input, path = near(str(x.file_path ?? x.notebook_path ?? x.path), page), on = !!i.running || i.ask?.state === 'waiting'
-  if (i.name === 'Read') return { icon: 'file', verb: on ? 'Reading' : 'Read', subject: path, code: true }
-  if (changes[i.name]) return { icon: 'doc', verb: on ? 'Editing' : i.error ? 'Didn’t edit' : i.name === 'Write' ? 'Wrote' : 'Edited', subject: path, code: true }
-  if (i.name === 'Bash') return str(x.description) ? { icon: 'terminal', verb: on ? 'Running' : 'Ran', subject: str(x.description) } : { icon: 'terminal', verb: on ? 'Running' : 'Ran', subject: first(str(x.command)), code: true }
-  if (i.name === 'Grep' || i.name === 'Glob') return { icon: 'search', verb: on ? 'Searching for' : 'Searched for', subject: str(x.pattern), code: true }
-  if (i.name === 'WebSearch') return { icon: 'search', verb: on ? 'Searching the web for' : 'Searched the web for', subject: str(x.query) }
-  if (i.name === 'WebFetch') return { icon: 'open', verb: on ? 'Opening' : 'Opened', subject: str(x.url) }
-  if (i.name === 'Task' || i.name === 'Agent') return { icon: 'person', verb: on ? 'A helper is working:' : i.error ? 'A helper stopped:' : 'A helper finished:', subject: str(x.description) }
-  if (i.name === 'Skill') return { icon: 'overview', verb: on ? 'Using skill' : 'Used skill', subject: str(x.skill ?? x.command) }
+  const x = i.input, path = near(str(x.file_path ?? x.notebook_path ?? x.path), page), how = did(i), on = how === 'now'
+  const verb = (now: string, done: string, not: string, maybe = done.toLowerCase()) => ({ now, yes: done, no: `Didn’t ${not}`, unsure: `May have ${maybe}` })[how]
+  if (i.name === 'Read') return { icon: 'file', verb: verb('Reading', 'Read', 'read'), subject: path, code: true }
+  if (changes[i.name]) return { icon: 'doc', verb: i.name === 'Write' ? verb('Editing', 'Wrote', 'write', 'written') : verb('Editing', 'Edited', 'edit'), subject: path, code: true }
+  if (i.name === 'Bash') return str(x.description) ? { icon: 'terminal', verb: verb('Running', 'Ran', 'run', 'run'), subject: str(x.description) } : { icon: 'terminal', verb: verb('Running', 'Ran', 'run', 'run'), subject: first(str(x.command)), code: true }
+  if (i.name === 'Grep' || i.name === 'Glob') return { icon: 'search', verb: verb('Searching for', 'Searched for', 'search for'), subject: str(x.pattern), code: true }
+  if (i.name === 'WebSearch') return { icon: 'search', verb: verb('Searching the web for', 'Searched the web for', 'search the web for'), subject: str(x.query) }
+  if (i.name === 'WebFetch') return { icon: 'open', verb: verb('Opening', 'Opened', 'open'), subject: str(x.url) }
+  if (i.name === 'Task' || i.name === 'Agent') return { icon: 'person', verb: on ? 'A helper is working:' : how === 'no' ? 'No helper started:' : i.error ? 'A helper stopped:' : how === 'unsure' ? 'A helper may not have finished:' : 'A helper finished:', subject: str(x.description) }
+  if (i.name === 'Skill') return { icon: 'overview', verb: verb('Using skill', 'Used skill', 'use skill'), subject: str(x.skill ?? x.command) }
   if (i.name === 'TaskCreate') return { icon: 'pending', verb: 'To do', subject: str(x.subject) }
   if (i.name === 'TaskUpdate') return { icon: x.status === 'completed' ? 'done' : 'pending', verb: x.status === 'completed' ? 'Done' : x.status === 'in_progress' ? 'Started' : 'Updated', subject: i.about ?? 'a task' }
   if (i.name === 'ExitPlanMode') return { icon: 'overview', verb: 'Plan', subject: '' }
   const mcp = /^mcp__(.+?)__(.+)$/.exec(i.name)
   const our = mcp?.[1] === 'marlotte' ? ours[mcp[2]] : undefined
-  if (our) return { icon: our[0], verb: on || i.error ? our[1] : our[2], subject: our[3]?.(x) ?? '' }
-  return mcp ? { icon: 'engine', verb: on ? 'Using' : 'Used', subject: `${mcp[1].replace(/^claude_ai_/, '').replaceAll('_', ' ')} · ${mcp[2].replaceAll('_', ' ')}` }
-    : { icon: 'engine', verb: on ? 'Using' : 'Used', subject: i.name }
+  if (our) return { icon: our[0], verb: how === 'yes' ? our[2] : our[1], subject: our[3]?.(x) ?? '' }
+  return mcp ? { icon: 'engine', verb: verb('Using', 'Used', 'use'), subject: `${mcp[1].replace(/^claude_ai_/, '').replaceAll('_', ' ')} · ${mcp[2].replaceAll('_', ' ')}` }
+    : { icon: 'engine', verb: verb('Using', 'Used', 'use'), subject: i.name }
 }
 
 // Git's own line before each part says nothing to the owner. Between two parts it is a gap.
@@ -172,7 +175,8 @@ function eventWords(i: OwnItem & { kind: 'event' }, title: string, all: readonly
 // One line of the conversation. `opened` says whether the owner opened it, `inner` is what an agent
 // it started did, and `all` is the conversation it stands in.
 export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: OwnItem[] = [], isOpen: (id: string) => boolean = () => false, all: readonly OwnItem[] = []): string {
-  const li = (kind: string, html: string, extra = '') => `<li data-own-item="${kind}" data-id="${e(i.id)}"${extra}>${html}</li>`
+  const request = i.kind === 'tool' && i.ask?.state === 'waiting' && i.ask.request ? ` data-request="${e(i.ask.request)}"` : ''
+  const li = (kind: string, html: string, extra = '') => `<li data-own-item="${kind}" data-id="${e(i.id)}"${request}${extra}>${html}</li>`
   switch (i.kind) {
     case 'you': return li('you', `${i.about ? ownAboutHTML(i.about) : ''}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${e(i.text)}</div>`
       + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
@@ -190,7 +194,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       const line = toolLine(i, page), delta = changes[i.name] && !i.error ? changed(i) : ''
       const summary = `${icon(i.error ? 'refused' : line.icon)}<span>${line.verb}${line.subject ? ` ${line.code ? `<code>${e(line.subject)}</code>` : e(line.subject)}` : ''}</span>`
         + (delta ? `<small>+${sum(delta, '+')} −${sum(delta, '-')}</small>` : '')
-        + (i.ask && !waiting ? `<small>${outcome[i.ask.state]}${i.ask.said ? `: ${e(i.ask.said)}` : ''}</small>` : i.error ? '<small>Didn’t work</small>' : i.running && !waiting ? '<small>Now</small>' : '')
+        + (i.ask && !waiting ? `<small>${outcome[i.ask.state]}${i.ask.said ? `: ${e(i.ask.said)}` : ''}</small>` : i.error ? '<small>Didn’t work</small>' : did(i) === 'unsure' ? '<small>May not have finished</small>' : i.running && !waiting ? '<small>Now</small>' : '')
       const nested = inner.map(x => ownItemHTML(x, page, isOpen(x.id))).join('')
       return li(waiting ? 'ask' : 'tool', waiting
         ? `<section data-waiting aria-label="${e(page.title)} needs your answer"><p data-own-line>${summary}</p>${body(i, nested)}${answers(i)}</section>`
