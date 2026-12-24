@@ -90,7 +90,7 @@ const chained = async ({ part, start, check, text, fits }, browser) => {
       const was = await text(crew); await page.waitForTimeout(1200); check(`${name}: and it is drawn the same a second later`, (await text(crew)).replace(/\d+ (s|min)/g, '') === was.replace(/\d+ (s|min)/g, ''), [was, await text(crew)])
       check(`${name}: nothing runs past the edge`, await fits(page)); await s.shot(`parts-${width}-${theme}-2-helpers`)
       does({ kind: 'run', command: 'false' }, 393, { parent: helpers[4].use, error: true, output: 'No' }); await s.show()
-      check(`${name}: one with a failure comes first and says so`, /^Helper .*Failed: /.test(await text(crew)), await text(crew))
+      check(`${name}: one with a failure comes first and says so`, /^Read the docs Failed, /.test(await text(crew)), await text(crew))
       await crew.locator('[data-ship-hand]').first().click(); await page.waitForTimeout(500)
       check(`${name}: and a press goes to it`, await page.locator('[data-found]').evaluate(x => { const r = x.getBoundingClientRect(); return x.contains(document.activeElement) && r.top > 0 && r.top < innerHeight }))
       await card.locator('[data-work-count]').click()
@@ -101,6 +101,38 @@ const chained = async ({ part, start, check, text, fits }, browser) => {
       await done.locator('[data-work-count]').click(); check(`${name}: opened, nothing runs past the edge`, await fits(page), await page.evaluate(() => [...document.querySelectorAll('[data-own-thread] *')].filter(x => !x.closest('svg, [data-life], .sr-only') && x.checkVisibility() && x.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map(x => x.outerHTML.slice(0, 200)))); await s.shot(`parts-${width}-${theme}-3-done`)
       await parts.nth(1).locator('summary').first().click()
       check(`${name}: a part opens to what was done, in words for any agent`, await parts.nth(1).locator('[data-did-words]').allInnerTexts().then(l => ['Edited 3 files', 'Wrote src/new.ts', 'Opened a web page', 'Wanted to: rm -rf tiles'].every(w => l.some(x => x.trim() === w))), await parts.nth(1).locator('[data-did-words]').allInnerTexts())
+      check(`${name}: no errors`, !s.errors.length, s.errors)
+    } finally { await s.close() }
+  })
+}
+const keyed = async ({ part, start, check, text }, browser) => {
+  // Return on what waits goes to the question and answers nothing, and the keyboard is never dropped by something that ends.
+  await part('long turn by keyboard', async () => {
+    const name = 'long turn by keyboard', s = await start(browser, { width: 1440 }), { page } = s, card = page.locator('[data-own-item=work][data-on]'), at = t => new Date(Date.now() - 4e5 + t * 1000).toISOString()
+    const does = (action, t, more = {}) => s.add({ kind: 'tool', use: 'k' + s.lines.length, name: '', input: {}, action, output: 'ok', at: at(t), ended: at(t + 3), ...more }), on = { running: true, output: undefined, ended: undefined }
+    const held = () => page.evaluate(() => !!document.activeElement.closest('[data-own-item=work][data-on]')), sent = () => page.evaluate(() => window.__acts.length)
+    try {
+      await page.evaluate(() => { window.__acts = []; document.addEventListener('click', e => { const b = e.target.closest?.('[data-own-ask] button, [data-own-act=stop]'); if (b) { window.__acts.push(b.outerHTML.slice(0, 80)); e.stopImmediatePropagation() } }, true) })
+      s.add({ kind: 'you', id: 'keys', text: 'Go on', at: at(0) }); s.t.working = true; Object.assign(s.run, { on: ['keys'], began: at(0), heard: at(395) }); await s.talk()
+      for (let i = 0; i < 3; i++) does({ kind: 'read', paths: [`/example/harbor/${i}.ts`] }, 5 + i * 5)
+      const run = does({ kind: 'run', command: 'npm test' }, 30, on); await s.show()
+      check(`${name}: its clock isn’t read aloud each second`, await card.getAttribute('aria-live') === 'off')
+      await card.locator('[data-ship-text] > button').focus(); Object.assign(run, { running: false, error: true, output: 'No', ended: at(40) }); s.add({ kind: 'role', text: 'A longer message that stays a message, as it has more than sixty characters.', at: at(41) }); await s.show()
+      check(`${name}: a message that comes leaves the keyboard on the card`, await held())
+      check(`${name}: a failure is said once, apart from the card`, await page.locator('[role=status]').evaluateAll(l => l.some(x => x.textContent === '1 failed')))
+      await card.locator('[data-work-bad]').focus(); does({ kind: 'run', command: 'npm test' }, 50); await s.show()
+      check(`${name}: and so does a failure put right`, await held() && !await card.locator('[data-work-bad]').count(), await text(card))
+      const helper = does({ kind: 'helper', asked: 'Read the docs' }, 60, on); await s.show(); await card.locator('[data-ship-hand]').focus(); Object.assign(helper, { running: false, output: 'ok', ended: at(70) }); await s.show()
+      check(`${name}: and so does a helper that finishes`, await held())
+      for (const parent of [undefined, does({ kind: 'helper', asked: 'Find slow tests' }, 80, on).use]) {
+        const asks = s.add({ kind: 'tool', use: 'q' + s.lines.length, name: 'Bash', input: { command: 'rm -rf tiles' }, at: at(90), running: true, ask: { state: 'waiting', request: 'q' + s.lines.length }, ...(parent ? { parent } : {}) }); s.run.state = 'waiting'; await s.show()
+        const whose = parent ? 'a helper’s question' : 'First mate’s question', before = await sent()
+        check(`${name}: ${whose} is on the card’s own line`, /Waiting on you/.test(await text(card.locator('[data-ship-text]'))), await text(card))
+        await card.locator('[data-ship-text] > button').focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(300)
+        const on = await page.evaluate(() => document.activeElement.matches('[data-own-ask], [data-own-item]')); await page.keyboard.press('Enter'); await page.waitForTimeout(200)
+        check(`${name}: Return goes to ${whose}, and again does nothing`, on && await sent() === before, [on, await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120))])
+        delete asks.running; asks.ask.state = 'withdrawn'; s.run.state = 'working'; await s.show()
+      }
       check(`${name}: no errors`, !s.errors.length, s.errors)
     } finally { await s.close() }
   })
@@ -188,4 +220,4 @@ const many = async ({ part, start, check }, browser) => {
     } finally { await s.close() }
   })
 }
-exports.long = async (on, browser) => { for (const run of [spoken, chained, opened, onVoyage, many]) await run(on, browser) }
+exports.long = async (on, browser) => { for (const run of [spoken, chained, keyed, opened, onVoyage, many]) await run(on, browser) }

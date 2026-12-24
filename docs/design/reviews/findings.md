@@ -689,3 +689,14 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-toolcalls-15 | Major | On a wide window the page itself scrolls, and Allow once can be off the screen | resolved | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
 | UXR-20261224-toolcalls-16 | Minor | At 390 wide with 150% text the heading loses its last words, and half a line shows | resolved | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
 | UXR-20261224-toolcalls-17 | Minor | At the bottom of an open list, the arriving answer still moves what is read | resolved | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-ship-card-app-1 | Blocking | Return on “Waiting on you” lands on Stop | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-2 | Blocking | The clock ticks inside a live region | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-3 | Major | Helpers can’t be told apart when one is in trouble, and nine crowd the row | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-4 | Major | The keyboard loses its place when a focused part of the card goes | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-5 | Major | A helper’s question doesn’t reach the top of the card | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-6 | Minor | Helper cells are clipped at 360 and 480 | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-7 | Minor | No lantern with only helpers at work | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-8 | Minor | Buttons on the card are 21 points tall and touch | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-9 | Minor | At 390 with a failure standing, the card changes height as actions pass | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-10 | Minor | The helper row is laid out twice when the conversation opens | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-11 | Suggestion | Bad line breaks at 390 | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |

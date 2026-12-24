@@ -7,7 +7,7 @@ const fs = require('node:fs'), path = require('node:path')
 const { spawn, execFileSync } = require('node:child_process')
 const { quiz } = require('./fixtures/quiz-journal.cjs')
 const { write } = require('../decision-text.cjs')
-const commands = require('./fixtures/conversation-commands.cjs'), work = require('./fixtures/conversation-work.cjs')
+const commands = require('./fixtures/conversation-commands.cjs'), turns = require('./fixtures/conversation-work.cjs')
 if (!process.argv[2]) return test('conversation', { skip: 'not run: needs the desktop and Engine that scripts/check-conversation builds' })
 const [electron, fleetd, base, enrollment, shots] = process.argv.slice(2)
 const home = path.join(base, 'fixture')
@@ -283,8 +283,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.run('size', [1280, 900])
 
   // A long turn, and again below once the app was closed.
-  await work.works({ ...walk, home: base })
-  const worked = await work.kept(me)
+  await turns.works({ ...walk, home: base })
+  const worked = await turns.kept(me)
 
   // The app opened again has all of it, and First mate remembers.
   // Unless the Engine has the words, they aren't sent, and the conversation says so.
@@ -336,7 +336,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.says('what have I said?')
   const told = (await idle()).items.at(-1).text
   for (const words of ['Hello', 'change notes', 'ask me']) assert.match(told, new RegExp('^- ' + words + '$', 'm'))
-  await work.kept(me, worked)
+  await turns.kept(me, worked)
   await me.shot('7-again')
   assert.deepEqual(await me.run('questions'), []) // the role is still its own
 

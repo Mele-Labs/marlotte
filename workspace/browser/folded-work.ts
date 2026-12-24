@@ -31,8 +31,10 @@ const brief = (d: Lent) => {
 function put(rows: Lent['rows'], id: string, html: string): HTMLElement {
   const old = rows.get(id)
   if (old?.dataset.drawn === html) return old
-  const next = element(html), row = old ?? next
+  const next = element(html), row = old ?? next, on = old?.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined
   if (old) patch(old, next)
+  // What had the keyboard went, so the keyboard is on the count, which is always there.
+  if (on && !row.contains(document.activeElement)) (row.contains(on) ? on : row.querySelector<HTMLElement>('[data-work-count]'))?.focus({ preventScroll: true })
   row.dataset.drawn = html
   rows.set(id, row)
   return row
@@ -69,7 +71,7 @@ function drawnWork(d: Lent) {
     const first = !row
     if (!row) rows.set(s.id, row = element(`<li data-own-item="work" data-id="${s.id}" data-on></li>`))
     let ship = ships.get(row)
-    if (!ship) ships.set(row, ship = shipCard(row))
+    if (!ship) ships.set(row, ship = shipCard(row, thread))
     const w = s.on ? workOn(now, now.order.flatMap(id => items.get(id) ?? []), 'any') : undefined, on = working(w) ? w : undefined
     put(rows, s.id, liveHTML(s, tools, draws(), { now: Date.now(), heard: d.heard(), doing: on?.plan ? 'Writing the plan' : on?.doing, stopping: now.stopping, brief: s.on && brief(d), over: !s.on, room: n => ship.room(n), held: first ? undefined : ship.held() }))
     ship.drawn(tools.length)
@@ -156,6 +158,15 @@ export function foldedWork(d: Lent) {
   // What they open is what they want to read, so what comes next no longer moves the page, until they are at its end again.
   const letGo = () => { d.moved(); d.letGo() }
   // How long it has been is said each second, while that can be seen.
+  // Said once, as the card itself is read only when they go to it: its clock would be said each second.
+  const aloud = document.createElement('p')
+  aloud.dataset.shipSaid = ''
+  aloud.setAttribute('role', 'status')
+  el.append(aloud)
+  new MutationObserver(() => {
+    const card = thread.querySelector('[data-own-item=work][data-on]'), words = [card?.querySelector('[data-work-bad]')?.textContent, card?.querySelector('[data-late]') ? 'Nothing new for five minutes' : ''].filter(Boolean).join('. ')
+    if (aloud.textContent !== words) aloud.textContent = words
+  }).observe(thread, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-late', 'data-on'] })
   setInterval(() => { if (work.now() && !document.hidden && el.getClientRects().length) work.look() }, 1000)
   new MutationObserver(() => work.look()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
   // Draws a line opened or closed, by itself or in the work it is part of.
@@ -198,7 +209,13 @@ export function foldedWork(d: Lent) {
     const s = work.has(id), i = items.get(id)
     if (!s || i?.kind !== 'tool') return
     letGo()
-    if (stateOf(i) === 'wait') { const at = line(id) ?? el.querySelector<HTMLElement>('[data-own-ask]'); at?.scrollIntoView({ block: 'nearest' }); return void at?.querySelector<HTMLElement>('button:enabled, input, textarea, [tabindex]')?.focus({ preventScroll: true }) }
+    // To the question itself, never to one of its buttons: Return pressed again must not answer it, or stop the work.
+    if (stateOf(i) === 'wait') {
+      const at = el.querySelector<HTMLElement>('[data-own-ask]:not([hidden])') ?? line(id)
+      at?.scrollIntoView({ block: 'nearest' })
+      if (at && !at.hasAttribute('tabindex')) at.tabIndex = -1
+      return void at?.focus({ preventScroll: true })
+    }
     const path: string[] = [id]
     for (let up = i.parent; up;) { const p = [...items.values()].find((x): x is OwnTool => x.kind === 'tool' && x.use === up); if (p) path.unshift(p.id); up = p?.parent }
     const group = groupsOf(s, work.toolsOf(s)).find(g => g.all.some(x => x.id === path[0]))
@@ -244,7 +261,7 @@ export function foldedWork(d: Lent) {
       else if (press && ship && press.matches('[data-work-count], [data-work-open]')) count(ship)
       else if (press && ship && press.matches('[data-work-bad]')) bad(ship)
       else if (press?.dataset.workGo) go(press.dataset.workGo)
-      else if (summary && id && !summary.closest('[data-own-card], [data-own-long]') && (summary.parentElement!.parentElement!.hasAttribute('data-id') || summary.closest('[data-own-quote]'))) turn(summary, id)
+      else if (summary && id && !summary.closest('[data-own-card], [data-own-long]')) turn(summary, id)
       else return false
       return true
     },

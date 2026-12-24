@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process'), fs = require('node:fs'),
 const out = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'turn-work-test-'))
 after(() => fs.rmSync(out, { recursive: true, force: true }))
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/turn-work.ts', 'workspace/components/ship-card.ts'], { cwd: path.resolve(__dirname, '../..'), stdio: 'inherit' })
-const { among, contents, failures, seems, spells, stretches, nowOf, saidOf, didHTML } = require(path.join(out, 'components/turn-work.js')), { toolLine, ownItemHTML } = require(path.join(out, 'components/own-session.js')), { crewHTML, crewOf, doneHTML, fitOf, groupsOf, liveHTML, partHTML, QUIET } = require(path.join(out, 'components/ship-card.js')), { actionOf, plain, saysHTML, stateOf, kindOf } = require(path.join(out, 'components/actions.js')), { briefly, differing, plainly, script } = require(path.join(out, 'components/commands.js'))
+const { among, contents, failures, seems, spells, stretches, nowOf, saidOf, didHTML } = require(path.join(out, 'components/turn-work.js')), { toolLine, ownItemHTML } = require(path.join(out, 'components/own-session.js')), { crewHTML, crewOf, doneHTML, fitOf, groupsOf, liveHTML, partHTML, QUIET, rowHTML } = require(path.join(out, 'components/ship-card.js')), { actionOf, plain, saysHTML, stateOf, kindOf } = require(path.join(out, 'components/actions.js')), { briefly, differing, plainly, script } = require(path.join(out, 'components/commands.js'))
 
 let n = 0
 const at = s => new Date(Date.parse('2026-12-20T10:00:00Z') + s * 1000).toISOString()
@@ -158,12 +158,19 @@ test('it says what is so, and when nothing is known any more it says that', () =
   assert.match(now([...a, on], { stopping: true }), /Stopping/)
 })
 
+test('nothing a hook let through, or that half worked, is said to have been done', () => {
+  const line = more => text(rowHTML(ran('git push', more), 'x', drawn()))
+  assert.match(line({ ask: { state: 'hooked' }, did: 'unsure' }), /^May have run: git push A hook allowed it/)
+  assert.match(line({ ...bad, did: 'unsure' }), /^May have run: git push Didn’t work/)
+  assert.match(line({ ...bad, did: 'no' }), /^Wanted to: git push Didn’t go ahead/)
+})
+
 test('its helpers stand on one row, whoever needs the owner first', () => {
   const start = i => does({ kind: 'helper', asked: 'Job ' + i }, { running: true, output: undefined }), all = [1, 2, 3, 4, 5].map(start), by = new Map([[all[3], [ran('x', bad)]], [all[4], [ran('y', { ask: { state: 'waiting' }, output: undefined })]]]), [s] = spells([you('a', 0), ...all], busy)
   const l = { now: Date.parse(at(n)) + 1000 }, crew = crewOf(s, all, drawn([], i => by.get(all.find(x => x.id === i.id)) ?? []), l)
   assert.deepEqual(crew.map(h => plain(h.does)), ['Job 5', 'Job 4', 'Job 1', 'Job 2', 'Job 3'])
-  assert.match(text(crewHTML(crew, { room: 1, tight: false, wide: true }, l.now)), /Waiting on you 4 more, 1 failed$/)
-  assert.match(text(crewHTML(crew, { room: 5, tight: true, wide: false }, l.now)), /Helper Waiting on you$/)
+  assert.match(text(crewHTML(crew, { room: 1, tight: false, wide: true }, l.now)), /^Job 5 Waiting on you, 1 s 4 more, 1 failed$/)
+  assert.match(text(crewHTML(crew, { room: 5, tight: true, wide: false }, l.now)), /Job 5 Waiting on you$/)
   assert.deepEqual([fitOf(5, 900, 13), fitOf(5, 330, 13), fitOf(9, 180, 13)].map(f => [f.room, f.tight]), [[5, false], [2, false], [1, true]])
   assert.equal(crewOf(s, all, drawn(), { now: l.now + QUIET }).every(h => h.rank === 2), true)
 })

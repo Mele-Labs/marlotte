@@ -105,9 +105,15 @@ function commanded(i: OwnTool, command: string, about: string | undefined, s: St
   if (i.part) { const l = differs(command, { on, left, broke: s === 'fail', part: i.part }); return e([l.verb, l.subject].filter(Boolean).join(' ')) }
   return before + (whole ? (before ? '' : on ? 'Running ' : 'Ran ') + e(whole) : commandHTML(command))
 }
+// A hook that let it through can have changed it, and an error can be half of it done. One that was turned away never began.
+function known(i: OwnTool, s: State): State {
+  if (s !== 'ok' && s !== 'fail') return s
+  if (i.did === 'unsure' && (i.ask?.state === 'hooked' || !['read', 'search', 'web'].includes(actionOf(i).kind))) return 'unknown'
+  return i.did === 'no' && ['run', 'helper'].includes(actionOf(i).kind) ? 'refused' : s
+}
 // The words for it, as markup. Marlotte's own tools and any that has no kind keep the line they have by themselves.
-export function saysHTML(i: OwnTool, page: Where, s: State = stateOf(i)): string {
-  const a = actionOf(i), tell = (say: Said, subject: string) => `${say[s === 'run' || s === 'wait' || s === 'cut' ? 0 : s === 'refused' ? 2 : s === 'unknown' ? 3 : s === 'fail' ? say[4] ? 4 : 1 : 1]} ${subject}`
+export function saysHTML(i: OwnTool, page: Where, stands: State = stateOf(i)): string {
+  const a = actionOf(i), s = known(i, stands), tell = (say: Said, subject: string) => `${say[s === 'run' || s === 'wait' || s === 'cut' ? 0 : s === 'refused' ? 2 : s === 'unknown' ? 3 : s === 'fail' ? say[4] ? 4 : 1 : 1]} ${subject}`
   const of = (paths: string[]) => paths.length > 1 ? `${paths.length} files` : paths[0] ? code(near(paths[0], page)) : 'a file'
   switch (a.kind) {
     case 'read': return tell(SAY.read, of(a.paths))
@@ -127,7 +133,8 @@ export const plain = (html: string) => html.replace(/<[^>]+>/g, '').replace(/&lt
 export const saysNot = (i: OwnTool) => ['read', 'edit'].includes(actionOf(i).kind) || kindOf(i) === 'web'
 // Beside it, where its own words don't say how it went.
 export function standing(i: OwnTool, s: State): string {
-  if (s === 'fail') return saysNot(i) ? '' : i.did === 'no' ? 'Didn’t go ahead' : 'Didn’t work'
+  if (s === 'ok' && i.ask?.state === 'hooked') return 'A hook allowed it'
+  if (s === 'fail') return saysNot(i) && known(i, s) === 'fail' ? '' : i.did === 'no' ? 'Didn’t go ahead' : 'Didn’t work'
   return { refused: 'Not allowed', cut: 'Cut off', unknown: 'Can’t tell if it finished', wait: 'Waiting on you', run: '', ok: '' }[s]
 }
 const ICONS: Partial<Record<Kind, Icon>> = { read: 'file', search: 'search', web: 'link', edit: 'pen', run: 'terminal', helper: 'person' }
