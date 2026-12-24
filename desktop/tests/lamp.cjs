@@ -75,7 +75,8 @@ test('a Voyage’s light says only what its record says', () => {
     assert.equal(lamp({ ...listed, atWork }, true), 'wait')
     assert.equal(lamp({ ...listed, atWork, status: 'held' }), 'held')
   }
-  assert.match(railVoyage({ ...listed, title: 'T', atWork: 'review' }), /, In review</)
+  // Moving and steady read apart, for whoever can't see the difference.
+  for (const [atWork, word] of [['crew', 'Working'], ['review', 'In review'], [undefined, 'Running']]) assert.match(railVoyage({ ...listed, title: 'T', atWork }), new RegExp(`, ${word}<`))
   // A record that couldn't be read whole says nothing about now.
   for (const old of [{ lost: 'x' }, { partial: true }, { omitted: 2 }]) {
     const v = { ...read(step('a', 'running', 'engineer'), step('b', 'running', 'lookout')), ...old }

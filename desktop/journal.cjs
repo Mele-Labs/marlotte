@@ -22,7 +22,7 @@ const CALLER = 'app:observer'
 // which includes `return` entries; version 1 leaves them out.
 const VERSION = { 'voyage.list': 1, 'voyage.brief': 1, 'voyage.entries': 2, 'fleet.status': 1 }
 const PAGE = 500, MAX_ENTRIES = 5000, HASH_LIMIT = 16 * 1024 * 1024
-const POLL = 2500
+const POLL = 2500, SETTLE = 500
 // Every read leaves a receipt. While the Voyage's last entry is unchanged a poll
 // is one voyage.list; the whole record, and its file evidence, is read again at
 // least this often.
@@ -339,10 +339,12 @@ function oldestAsk(v, brief) {
   return said(question) ? { question, ...(said(recommendation) ? { recommendation } : {}) } : null
 }
 
-// Whether someone has a step of a listed Voyage in hand, by the rule the Voyage shown follows: the
-// step is running and its newest open assignment hasn't been handed back. `review` when only a
-// Lookout has. Undefined when no one does, or the brief left out what would say. A brief that
-// can't be read throws. It carries no names, steps or entry IDs.
+// Whether someone has a step of a listed Voyage in hand: the step is running and its newest open
+// assignment hasn't been handed back. `review` when only a Lookout has. Undefined when no one does,
+// or the brief left out what would say. A brief that can't be read throws. It carries no names,
+// steps or entry IDs. The Voyage shown is read whole, so it can be steady where this says someone is
+// at work: the step's outcome changed since it was assigned, a newer assignment of it was accepted
+// while the plan still says running, or no plan named the step when it was assigned.
 function atWork({ plan, assignments, handbacks, omitted }) {
   need(Array.isArray(assignments) && assignments.length <= 256 && Array.isArray(handbacks) && handbacks.length <= 256 &&
     Number.isSafeInteger(omitted?.handbacks) && omitted.handbacks >= 0)
@@ -353,7 +355,7 @@ function atWork({ plan, assignments, handbacks, omitted }) {
   const roles = plan.steps.filter(s => s?.status === 'running').map(s => assignments.find(a => a.step === s.id))
     .filter(a => a && (a.last_kind === 'assignment' || (!omitted.handbacks && !handbacks.some(h => h.assignment === a.entry))))
     .map(a => a.holder.role)
-  return !roles.length ? undefined : roles.every(r => r === 'lookout') ? 'review' : 'crew'
+  return !roles.length ? undefined : !omitted.steps && !omitted.assignments && roles.every(r => r === 'lookout') ? 'review' : 'crew'
 }
 
 // Only main sees this evidence. A readable journal may combine two reads
@@ -837,13 +839,17 @@ async function open(pkg, handle, broadcast, options = {}) {
   async function readJournal(full = false) {
     clearTimeout(timer)
     const ticket = ++generation
-    let next
+    let next, asked = false
     try {
       const read = new Date().toISOString()
       const { all, chosen } = await choose(cfg, wanted)
       // While the shown Voyage has nothing new, a poll is the one list read.
       if (!full && chosen && last?.state === 'ready' && Date.now() - whole < recheck &&
           chosen.slug === last.voyage.slug && chosen.through === last.voyage.through) {
+        if (ticket === generation) {
+          rows = all
+          asked = await settle(chosen.slug)
+        }
         next = { ...last, read, voyages: listed(all, oldest(chosen.slug), work(chosen.slug)) }
       } else {
         next = { ...(await observe(cfg, check, chosen ?? null, proof)), read, voyages: listed(all, oldest(chosen?.slug), work(chosen?.slug)) }
@@ -870,16 +876,17 @@ async function open(pkg, handle, broadcast, options = {}) {
     // Once the Engine answers, held and unknown answers go again, each looked up first.
     if (sitting && !next.lost && next.state === 'ready') void sitting.resume(next)
     timer = setTimeout(refresh, poll)
-    if (!next.lost && next.state === 'ready') void peek()
+    if (!next.lost && next.state === 'ready' && !asked) void peek()
     return true
   }
 
   // After a poll that reached the Engine, at most one brief of another Voyage, and only when
-  // its list row changed since it was last read. The one read longest ago goes first, so a
-  // busy Voyage can't keep the rest waiting, and of those never read, one with a question. It has no timer, never holds up the Voyage
-  // shown, and a failure leaves that Voyage's count standing until the next recheck.
-  async function peek() {
-    if (peeking) return
+  // its list row changed since it was last read. One with a question goes first, then the one
+  // read longest ago, so a busy Voyage can't keep the rest waiting. It has no timer, never holds
+  // up a change to the Voyage shown, and a failure leaves that Voyage's count standing until the
+  // next recheck. True once a brief was asked for.
+  async function look(shown) {
+    if (peeking) return false
     const wanted = rows.filter(v => v.waiting > 0 || underWay(v))
     for (const slug of asks.keys()) if (!wanted.some(v => v.slug === slug)) asks.delete(slug)
     const due = v => {
@@ -887,8 +894,8 @@ async function open(pkg, handle, broadcast, options = {}) {
       return kept?.mark !== mark(v) || (kept.failed && Date.now() - kept.at >= recheck)
     }
     const at = v => asks.get(v.slug)?.at ?? 0
-    const [v] = wanted.filter(v => v.slug !== view.voyage.slug && due(v)).sort((a, b) => at(a) - at(b) || (b.waiting > 0) - (a.waiting > 0))
-    if (!v) return
+    const [v] = wanted.filter(v => v.slug !== shown && due(v)).sort((a, b) => (b.waiting > 0) - (a.waiting > 0) || at(a) - at(b))
+    if (!v) return false
     peeking = true
     const kept = { mark: mark(v), at: Date.now(), ask: null }
     try {
@@ -898,14 +905,29 @@ async function open(pkg, handle, broadcast, options = {}) {
       if (underWay(v)) kept.work = atWork(brief)
     } catch { kept.failed = true }
     peeking = false
-    if (closed) return
     asks.set(v.slug, kept)
+    return true
+  }
+  async function peek() {
+    if (await look(view.voyage.slug)) tell()
+  }
+  function tell() {
     // A view marked lost stays as it was last seen. The next poll that gets through redraws it.
-    if (view.lost || view.state !== 'ready') return
+    if (closed || view.lost || view.state !== 'ready') return
     const voyages = listed(rows, oldest(view.voyage.slug), work(view.voyage.slug))
     if (JSON.stringify(voyages) === JSON.stringify(view.voyages)) return
     last = view = { ...view, voyages }
     broadcast('voyage-changed')
+  }
+  // A Voyage someone was at work on has a new record. Its brief is read before the list is told,
+  // for a moment at most, so its light doesn't go out and come back. True when it asked for one.
+  async function settle(shown) {
+    if (!rows.some(v => v.slug !== shown && asks.get(v.slug)?.work && asks.get(v.slug).mark !== mark(v))) return false
+    let late = false, timer
+    const asked = look(shown).then(read => { if (read && late) tell(); return read })
+    const read = await Promise.race([asked, new Promise(r => { timer = setTimeout(() => { late = true; r(true) }, SETTLE) })])
+    clearTimeout(timer)
+    return read
   }
 
   // A ticket names one saved comparison in one window. It is not approval.

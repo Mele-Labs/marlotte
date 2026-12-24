@@ -638,6 +638,9 @@ test('another Voyage says someone is at work only while its record does', async 
     'a Lookout’s step': [going(v, [run], [held('ve_a', 'a', 'lookout')]), 'review'],
     'a Lookout and an Engineer': [going(v, [run, step('b', 'running')], [held('ve_a', 'a', 'lookout'), held('ve_b', 'b')]), 'crew'],
     'checked, not handed back': [going(v, [run], [held('ve_a', 'a', 'engineer', 'verification')]), 'crew'],
+    'a Lookout, with steps left out': [going(v, [run], [held('ve_a', 'a', 'lookout')], { omitted: { ...brief.omitted, steps: 1 } }), 'crew'],
+    // The brief drops an accepted assignment, so an older one still open is the newest it names.
+    'a newer one accepted, the plan still running': [going(v, [run], [held('ve_old', 'a')]), 'crew'],
     'handed back': [going(v, [run], [held('ve_a', 'a', 'engineer', 'handback')], { handbacks }), undefined],
     'handed back, then checked': [going(v, [run], [held('ve_a', 'a', 'engineer', 'verification')], { handbacks }), undefined],
     'checked, with handbacks left out': [going(v, [run], [held('ve_a', 'a', 'engineer', 'verification')], { omitted: { ...brief.omitted, handbacks: 1 } }), undefined],
@@ -678,6 +681,20 @@ test('a light goes still as soon as its Voyage changes, and each change is read 
   await until('the second read', () => since(from).filter(s => s === 'voyage.brief busy').length === 2)
   await new Promise(r => setTimeout(r, 100))
   assert.equal(atWork(read, 'busy'), undefined)
+})
+
+test('a light stays on through a new record while someone is still at work', async t => {
+  const v = row('busy', 0, { started: true }), set = v => fixture({ voyages: [summary, v], briefs: { 'build-marlotte': brief, busy: going(v, [step('a', 'running')], [held('ve_a', 'a')]) } })
+  set(v); mode('')
+  let read
+  const told = [], port = await journal.open({ buildPlan: { journal: binding() } }, (n, fn) => { if (n === 'operator-read') read = fn }, () => told.push(read && [read().journal.voyages.find(x => x.slug === 'busy').recorded, atWork(read, 'busy')]), { poll: 60 })
+  t.after(() => port.close())
+  await until('at work', () => atWork(read, 'busy'))
+  const later = '2026-12-05T00:00:00Z', from = told.length
+  set({ ...v, through: v.through + 1, last_recorded_at: later })
+  await until('the new record', () => read().journal.voyages.find(x => x.slug === 'busy').recorded === later)
+  await new Promise(r => setTimeout(r, 200))
+  assert.deepEqual(told.slice(from), [[later, 'crew']], 'Told once, still at work')
 })
 
 test('a question is read before who is at work elsewhere, and both come from one brief', async t => {

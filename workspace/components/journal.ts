@@ -1869,7 +1869,7 @@ export const voyageMark = (r: Marked, waits = false, v?: JournalView | null) => 
   return lamp ? voyageLamp(lamp, r.slug) : r.status === 'open' ? '<span data-glyph-slot aria-hidden="true"></span>' : icon(r.status === 'archived' ? 'archive' : 'voyage')
 }
 // What the light adds to the word for a Voyage's state.
-const underWayText: Partial<Record<Lamp, string>> = { review: 'In review', block: 'A step failed' }
+const underWayText: Partial<Record<Lamp, string>> = { go: 'Working', review: 'In review', block: 'A step failed' }
 const stateWord = (r: Marked, v?: JournalView | null) => (r.status === 'open' && r.started && underWayText[underWay(r, v)]) || voyageState(r)
 // How a listed Voyage stands, the same on its card and in Search. The Voyage read whole says what waits
 // from its record, any other from the list. Without `actionable`, a wait isn't called the owner's.
