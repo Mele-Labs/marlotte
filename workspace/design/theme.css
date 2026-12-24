@@ -3316,7 +3316,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-module-menu] button[data-wrap] > span:not([data-face]) { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; white-space:normal; line-height:1.35; }
 .development [data-module-menu] button svg { color:var(--ink-2); flex:none; }
 .development [data-module-menu] button > svg { margin:0 var(--talk-rule); }
-.development [data-module-menu] button > svg:not([width]) { width:var(--desk-glyph); height:var(--desk-glyph); margin:0; }
+.development [data-module-menu] button > svg:not([width]) { width:var(--desk-glyph); height:var(--desk-glyph); }
 .development [data-module-menu] button > :is([data-face],img) { width:var(--menu-mark); height:var(--menu-mark); flex:none; }
 .development [data-module-menu] button > :is(small,kbd) { flex:none; display:inline-flex; align-items:center; gap:var(--talk-space-4); max-width:var(--menu-end); padding:0 0 0 var(--talk-space-12); border:0; background:none; color:var(--ink-2); font:inherit; font-size:max(.86em,var(--desk-min-type)); overflow:hidden; white-space:nowrap; }
 .development [data-module-menu] button > small[data-waits] svg { color:var(--attention); }
