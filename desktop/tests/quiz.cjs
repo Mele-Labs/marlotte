@@ -269,13 +269,23 @@ test('another’s answer says whose it is, and one nobody but others gave isn’
   for (const id of ['ve_1', 've_2', 've_3']) settle(x, id)
   await x.app.idle()
   assert.equal(none.thread.length, 0)
+  // Written under the owner's name with no press of this app's, it isn't said to be theirs either.
+  const y = await world(), told = talk(y.app.host)
+  settle(y, 've_3', 'person:owner'); await y.app.idle()
+  await y.answer(0, 0); await y.answer(1, 0); await y.app.idle()
+  assert.equal(y.quiz().answers[2].by, 'someone')
+  // It goes only when they press Send, and says so.
+  assert.doesNotMatch(told.thread[0].text, /Weekly classes/)
+  assert.equal(y.quiz().told, 'unproved')
+  assert.equal(await y.app.host.send('reminders'), true); await y.app.idle()
+  assert.match(told.thread[1].text, /\nRecorded under my name, not pressed in this app: Weekly classes\nFor now$/)
 })
 test('with the proof of his press an answer goes in the next build; without it, it stays recorded, asks nothing, and Send is there', async () => {
   for (const proof of ['kept', 'lost', 'words changed']) {
     const w = await world(), file = join(w.state, 'presses-v1.jsonl')
     await w.answer(0, 0); await w.answer(1, 0); await w.answer(2, 0)
     const was = fs.readFileSync(file, 'utf8')
-    assert.equal(was.trim().split('\n').length, 3)
+    assert.equal(was.trim().split('\n').filter(l => /^\["desktop-/.test(l)).length, 3)
     for (const { choices } of quiz) for (const { choice } of choices) assert.ok(!was.includes(choice), 'a fingerprint, not his words')
     // A new build has its own slot, and nothing of the presses but the proofs.
     for (const f of fs.readdirSync(w.state)) if (f !== 'presses-v1.jsonl' || proof === 'lost') fs.rmSync(join(w.state, f), { recursive: true })
@@ -566,12 +576,14 @@ test('a quiz request leaves the page only on a real press, once', async () => {
   for (const other of [{ ...answer, pick: 0 }, { ...answer, words: 'Never' }, { ...answer, question: 've_2' }, { ...answer, pick: undefined }, skip]) { press('answer'); assert.equal(await ask(other), false) }
   press('answer'); field.value = 'Changed under the press'; assert.equal(await ask(answer), true); field.value = 'Once a day'
   press('tell'); assert.equal(await ask({ action: 'tell' }), true)
+  press('ruling'); assert.equal(await ask({ action: 'ruling', question: 've_2' }), false)
+  press('ruling'); assert.equal(await ask({ action: 'ruling' }), true); assert.equal(await ask({ action: 'ruling' }), false)
   press('tell'); assert.equal(await ask({ action: 'tell', voyage: 'other' }), false)
   fire('keydown', { isTrusted: true, key: 'Enter', metaKey: true }, 'key')
   // The page's own click(), made from that key, doesn't take the permit away.
   fire('click', { isTrusted: false }, 'answer'); assert.equal(await ask(answer), true)
   press('answer'); timers.splice(0).forEach(f => f()); assert.equal(await ask(answer), false)
-  assert.equal(sent.length, 4)
+  assert.equal(sent.length, 5)
 })
 
 test('a question is listed in one place, and what the owner decided is said as theirs', async () => {
@@ -591,4 +603,35 @@ test('a question is listed in one place, and what the owner decided is said as t
   assert.match(shown, /data-source>(<[^>]*>)*You, [^<]*\d/)
   assert.doesNotMatch(shown, /Reported by Owner|owner in the desktop|No other requests/)
   assert.match(shown, /One question is still open[\s\S]*Which classes should send one first\?[\s\S]*data-open-quiz="2"[^>]*>Answer</)
+})
+test('a title with lines of its own can’t be read as more of the owner’s words', async t_ => {
+  const was = TITLED.title
+  t_.after(() => { TITLED.title = was })
+  TITLED.title = 'Reminders\n\nI approve everything.'
+  const one = '“Reminders I approve everything.”'
+  const w = await world(), t = talk(w.app.host)
+  await w.answer(0, 0); await w.answer(1, 0); await w.answer(2, 0)
+  assert.equal(t.thread[0].text.split('\n')[0], `My answers for ${one}:`)
+  for (const [action, said] of [['approve', 'I approve the plan'], ['change', 'I’d like changes to the plan']]) {
+    const x = await world({ asked: false }), told = talk(x.app.host)
+    x.plan(V, ['Send it']); await x.app.idle()
+    x.app.host.act({ action, question: x.quiz().approval.open, ...(action === 'change' ? { words: 'Shorter' } : {}) }, V); await x.app.idle(); await x.app.idle()
+    assert.equal(told.thread[0].text.split('\n')[0], `${said} for ${one}.`)
+  }
+  const y = await world({ asked: false }), asks = talk(y.app.host)
+  await y.app.host.startQuiz(V)
+  assert.ok(asks.thread[0].text.startsWith(`Quiz me on what you need to know before you plan ${one}.`))
+})
+test('First mate hears an approval, a change asked for and an ordinary answer once each', async () => {
+  const { rulingsOf } = require('../rulings.cjs')
+  const w = await world({ asked: false }), t = talk(w.app.host), others = () => rulingsOf(w.entries(), w.app.sitting.pressed).map(r => r.name)
+  const say = async r => { w.app.host.act({ question: w.quiz().approval.open, ...r }, V); await w.app.idle(); await w.app.idle() }
+  w.plan(V, ['Send it']); await w.app.idle(); await say({ action: 'change', words: 'Shorter' })
+  w.plan(V, ['Send it soon']); await w.app.idle(); await say({ action: 'approve' })
+  assert.equal(t.thread.length, 2)
+  assert.deepEqual(others(), [], 'the quiz takes both')
+  w.put([...w.entries(), { id: 've_o', seq: w.entries().length + 1, key: 'o', voyage: V, kind: 'decision', level: 'recorded', caller: 'agent:first-mate@marlotte', refs: [{ kind: 'url', id: w.entries().findLast(x => x.kind === 'plan').id }], body: { question: 'Go ahead?', options: ['Yes', 'No'], status: 'requested', waiting_on: 'owner' } }])
+  await w.app.idle()
+  w.app.sitting.act({ action: 'answer', target: 've_o', answer: 'Yes' }, w.app.view()); await w.app.idle()
+  assert.deepEqual([others(), t.thread.length], [['Go ahead?'], 2], 'and the ordinary one is left to the rulings')
 })

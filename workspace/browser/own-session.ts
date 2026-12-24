@@ -41,6 +41,13 @@ export function ownConversation(port: OwnPort, name: string) {
   const above = (i?: OwnItem) => i?.kind === 'tool' && i.parent && i.ask?.state !== 'waiting' ? [...items.values()].find(x => x.kind === 'tool' && x.use === i.parent) : undefined
   // The button that comes in place of the one just pressed with the keyboard.
   let turned: { id: string; act: string } | undefined
+  // Where the keyboard goes when its button has gone. Never into something half written, which a second Return would
+  // send: then it stays on the message.
+  function rest(row: HTMLElement) {
+    if (!field.value && !images.length) return field.focus({ preventScroll: true })
+    row.tabIndex = -1
+    row.focus({ preventScroll: true })
+  }
   function draw(id: string) {
     const i = items.get(id)
     if (!i || !page) return
@@ -48,14 +55,14 @@ export function ownConversation(port: OwnPort, name: string) {
     const t = document.createElement('template')
     t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x), i.kind === 'event' || i.kind === 'you' ? page.order.flatMap(id => items.get(id) ?? []) : [])
     const next = t.content.firstElementChild as HTMLElement, old = rows.get(id)
-    const held = old?.contains(document.activeElement), on = held ? (document.activeElement as HTMLElement).dataset.ownAct : undefined
+    const held = old?.contains(document.activeElement), whole = held && document.activeElement === old, on = held ? (document.activeElement as HTMLElement).dataset.ownAct : undefined
     if (old) old.replaceWith(next)
     rows.set(id, next)
     // Remove and Undo take each other's place, and so does the keyboard. A line drawn again keeps it on the same button.
     const button = (act?: string) => act ? next.querySelector<HTMLElement>(`[data-own-act="${act}"]`) : null, other = turned?.id === id ? button(turned.act) : null
     if (other) { turned = undefined; other.focus({ preventScroll: true }) }
-    // The line answered is gone from under the keyboard, so the message box takes it.
-    else if (held && turned?.id !== id && !next.querySelector('[data-waiting]')) (button(on) ?? field).focus({ preventScroll: true })
+    else if (whole) rest(next)
+    else if (held && turned?.id !== id && !next.querySelector('[data-waiting]')) { const same = button(on); if (same) same.focus({ preventScroll: true }); else rest(next) }
   }
   async function refresh() {
     if (reading) { again = true; return }
@@ -75,12 +82,13 @@ export function ownConversation(port: OwnPort, name: string) {
         }
         // A message still waiting says what it waits for.
         if (before !== next.state) for (const i of items.values()) if (i.kind === 'you' && i.queued) dirty.add(i.id)
-        // The last one unread has the button for all.
-        if (next.items.some(i => i.kind === 'you')) for (const i of items.values()) if (i.kind === 'you' && i.unsent) dirty.add(i.id)
+        // The last of several says what goes for all.
+        if (next.items.some(i => i.kind === 'you')) for (const i of items.values()) if (i.kind === 'you' && (i.unsent || i.unsure || i.queued)) dirty.add(i.id)
         // What to do about a failed sign-in goes by what was sent since.
         if (next.items.some(i => i.kind === 'you' || i.kind === 'event')) for (const i of items.values()) if (i.kind === 'event' && i.event === 'signed-out') dirty.add(i.id)
         const there = new Set(next.order)
-        for (const id of [...items.keys()]) if (!there.has(id)) { items.delete(id); rows.get(id)?.remove(); rows.delete(id) }
+        let lost = false
+        for (const id of [...items.keys()]) if (!there.has(id)) { lost ||= !!rows.get(id)?.contains(document.activeElement); items.delete(id); rows.get(id)?.remove(); rows.delete(id) }
         for (const id of dirty) draw(id)
         let at: Element | null = thread.firstElementChild
         for (const id of next.order) {
@@ -89,6 +97,9 @@ export function ownConversation(port: OwnPort, name: string) {
           if (row === at) at = at.nextElementSibling
           else thread.insertBefore(row, at)
         }
+        // Once the Engine has a press, it is a line of its own in place of the one the keyboard was on.
+        const newest = lost && next.order.filter(id => items.get(id)?.kind === 'you').at(-1)
+        if (newest) rest(rows.get(newest)!)
         put(head, ownHeadHTML(next, el.dataset.view === 'beside'))
         put(get('[data-own-folder]'), ownFolderHTML(next))
         const words = ownNoticeHTML(next)
@@ -166,9 +177,11 @@ export function ownConversation(port: OwnPort, name: string) {
     if (ok && stays) return
     turned = undefined
     if (!ok) for (const x of parts) x.disabled = false
-    // Disabled, it loses the keyboard, now or when the page is next drawn. Never into something half
-    // written, which a second Return would send.
-    if (on && !(ok && (field.value || images.length)) && [document.body, on].includes(document.activeElement as HTMLElement)) (ok ? field : on).focus({ preventScroll: true })
+    // Disabled, it loses the keyboard, now or when the page is next drawn.
+    if (!on || ![document.body, on].includes(document.activeElement as HTMLElement)) return
+    if (!ok) return on.focus({ preventScroll: true })
+    const sent = [...items.values()].filter(i => i.kind === 'you').at(-1)
+    rest(rows.get(row.dataset.id!) ?? (sent && rows.get(sent.id)) ?? row)
   }
   // One press: the words and pictures that were there, and what it was about. `there` until its words in the box are changed.
   type Pressed = { text: string; images: OwnPicture[]; beside?: OwnOpen; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>>; held?: number }
@@ -415,7 +428,7 @@ export function ownConversation(port: OwnPort, name: string) {
     }
     if (['allow', 'always', 'deny'].includes(action) && id) return void reply(row!, { action: 'answer', id, behavior: action, message: row!.querySelector<HTMLInputElement>('[data-own-reason]')?.value })
     if (['again', 'drop', 'undo', 'repeat'].includes(action) && id) return void reply(row!, { action, id })
-    void act({ action }).then(() => { if (action === 'project') field.focus() })
+    void act({ action }).then(() => { if (['project', 'retry'].includes(action)) field.focus() })
   })
   port.changed(() => { if (shown()) void refresh() })
   const show = async () => { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) }

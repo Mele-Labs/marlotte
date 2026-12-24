@@ -151,6 +151,14 @@ To close a row, record the replacement revision, exact check and independent res
 
 What went where. Borrowed caller identity: [the crew's Voyage record](crew/voyage-record.md#who-you-are), and enforcement under [read-only access](#read-only-access-to-the-engine-asked-for-versus-enforced). Engine discovery: [find the crew's Engine](crew/voyage-record.md#find-the-crews-engine), and the `discovery` step of the Voyage `first-mate-handoff`. Missing assignment owners and incomplete context (Missions, a finished Voyage, an unpushed branch): its `ownership` and `context` steps, and checks in the Voyage `ship-inspector`. Token use: its `tokens` step, after `context`. The verdict is recorded in the Voyage `shared-voyage-record`. Owner handbacks report a test's consequential findings even when it completed ([brief the owner](crew/first-mate.md#brief-the-owner)).
 
+### Results and the owner's name: what is left to do
+
+Read in the source on 23 Dec 2026. The app says the owner did something only when it holds the press ([acceptance.cjs](../desktop/acceptance.cjs), `people`). In this order:
+
+1. **Home learns of finished work in other Voyages by reading their journals.** `rulings.listed` gives Home the results that wait there. After each poll the app reads every open Voyage whose journal changed, three at a time, the one read longest ago first. A Voyage behind its list row is marked `unread` until it is read. Home names one that couldn't be read, and says so when a read takes more than five seconds. A journal too long to read whole is tried again only when it changes. A Voyage on hold isn't read, so a result in it is said once the Voyage goes on.
+2. **A send-back recorded under the owner's name with no press still takes Accept away.** It no longer says who did it.
+3. **Pages and reports go by the owner's name.** "Also written by you", "You saved another version" and "Resolved by you" are shown for any program that saves or resolves as `person:owner`. No press is kept for either.
+
 ## Findings documented elsewhere
 
 | Finding | Home |

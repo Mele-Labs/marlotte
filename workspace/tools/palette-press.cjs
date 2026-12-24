@@ -42,9 +42,17 @@ const ownSession = () => {
     if (back) { delete i.unanswered; delete i.undo; i.unsent = true } else { delete i.unsent; delete i.unsure; i.unanswered = 'removed'; i.undo = true }
     i.rev = ++pg.rev; heard.forEach(f => f())
   }
+  // Sent again it is on its way, then given. One the Engine didn't have comes back as a line of its own.
+  const go = id => {
+    const i = pg.items.find(i => i.id === id), step = f => { f(); i.rev = ++pg.rev; heard.forEach(f => f()) }
+    window.__again = (window.__again ?? 0) + 1
+    if (i.unanswered) return step(() => { i.unanswered = 'asked' })
+    step(() => { i.sending = true })
+    setTimeout(() => step(() => { for (const k of ['sending', 'unsent', 'unsure', 'refused']) delete i[k]; if (i.stuck) { delete i.stuck; i.id += '-kept' } }), 60)
+  }
   window.offlineVoyage.crew = { ...window.offlineVoyage.crew, own: { draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, files: async () => [], changed: f => { heard.push(f); return () => {} },
     page: async (_, since = 0) => structuredClone({ ...pg, order: pg.items.map(i => i.id), items: pg.items.filter(i => i.rev > since) }),
-    act: async a => { if (a.action === 'send') put({ id: 'y', kind: 'you', text: a.text }, 'working'); if (['drop', 'undo'].includes(a.action)) turn(a.id, a.action === 'undo'); return { ok: true } } } }
+    act: async a => { if (a.action === 'send') put({ id: 'y', kind: 'you', text: a.text }, 'working'); if (['drop', 'undo'].includes(a.action)) turn(a.id, a.action === 'undo'); if (['again', 'repeat'].includes(a.action)) go(a.id); return { ok: true } } } }
 }
 
 ;(async () => {
@@ -195,6 +203,22 @@ const ownSession = () => {
         await s.page.waitForTimeout(150)
         check(label + 'with all removed it still says what to run', /Run claude auth login in Terminal\.$/.test((await signed()).join()), await said())
         await s.shoot('removed-' + width + (words && '-words'))
+        await s.close()
+      }
+      // Sent again or asked again from the keyboard: with words half written it stays on the message, where Return sends nothing.
+      for (const words of ['', 'half a thought']) for (const [what, act, more] of [['unread', 'again', { unsent: true }], ['can’t tell', 'again', { unsure: true }], ['not sent', 'again', { stuck: 'not-sent' }], ['no answer', 'repeat', { unanswered: 'no' }]]) {
+        s = await visit({ width, own: true, crew: { ...team, roles } })
+        const talk = s.page.locator('.crew [data-own-thread]'), box = s.page.locator('.crew [data-own-box] textarea')
+        await s.page.locator('[data-own-box] >> visible=true').locator('textarea').fill('Hello'); await s.page.keyboard.press('Enter'); await talk.waitFor()
+        await s.page.evaluate(more => { window.__reply('Hello.'); window.__put([{ id: 'One', kind: 'you', text: 'One', ...more }]) }, more)
+        await box.fill(words)
+        await talk.locator(`[data-id=One] [data-own-act=${act}]`).focus()
+        await s.page.keyboard.press('Enter'); await s.page.waitForTimeout(250)
+        const on = await s.page.evaluate(() => { const b = document.activeElement; return b.matches('[data-own-box] textarea') ? 'the box' : b.dataset.id ?? b.tagName })
+        const label = `${at}${what}, ${words ? 'with words in the box' : 'with the box empty'}: `
+        check(label + 'the keyboard is ' + (words ? 'on the message' : 'in the box'), on === (words ? 'One' + (more.stuck ? '-kept' : '') : 'the box'), on)
+        await s.page.keyboard.press('Enter'); await s.page.waitForTimeout(100)
+        check(label + 'a second Return sends nothing', await s.page.evaluate(() => window.__again) === 1 && await box.inputValue() === words && await talk.locator('[data-own-item=you]').count() === 2, await talk.innerText())
         await s.close()
       }
     }

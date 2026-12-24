@@ -11,7 +11,7 @@ export type OwnQuestion = { question: string; header?: string; multiSelect?: boo
 type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; why?: string; path?: string; always?: string; said?: string }
 type Input = Record<string, unknown>
 export type OwnItem = { id: string; at: string; rev: number } & (
-  | { kind: 'you'; text: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; unanswered?: 'no' | 'asked' | 'removed'; undo?: boolean; told?: boolean; unsure?: boolean; ran?: number; half?: string[]; images?: string[]; pictures?: string[]; missing?: string[] }
+  | { kind: 'you'; text: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; unanswered?: 'no' | 'asked' | 'removed'; undo?: boolean; doubt?: boolean; told?: boolean; unsure?: boolean; ran?: number; half?: string[]; images?: string[]; pictures?: string[]; missing?: string[] }
   | { kind: 'role'; text: string; writing?: boolean; unrecorded?: true | 'refused' }
   | { kind: 'note'; text: string }
   | { kind: 'event'; event: string; text?: string; begun?: boolean }
@@ -185,8 +185,19 @@ function unread(i: OwnItem & { kind: 'you' }, page: OwnPage, all: readonly OwnIt
   if (more && waits.at(-1)!.id !== i.id) return `<small>${e(page.title)} hasn’t read this.</small><div data-own-stuck>${act('drop', 'Remove')}</div>`
   return `<small>${e(page.title)} hasn’t read ${more ? 'these. They go' : 'this. It goes'} with your next message.</small><div data-own-stuck>${act('again', n > 2 ? `Send all ${n} again` : more ? 'Send both again' : 'Send again')}${act('drop', 'Remove')}</div>`
 }
+// Several that nobody can tell of are each sent by themselves, and what that does is said once.
+function doubted(i: OwnItem & { kind: 'you' }, title: string, all: readonly OwnItem[]): string {
+  const last = all.filter(x => x.kind === 'you' && x.unsure && !x.sending && !x.text.startsWith('/')).at(-1)?.id === i.id
+  return `<small>Marlotte can’t tell whether ${e(title)} has this.${last ? ` Send it again, and ${e(title)} checks what’s done first.` : ''}</small><div data-own-stuck>${act('again', 'Send again')}${act('drop', 'Remove')}</div>`
+}
+// Said once, under the last that waits.
+function upNext(i: OwnItem & { kind: 'you' }, page: OwnPage, all: readonly OwnItem[]): string {
+  if (page.state !== 'working' && page.state !== 'waiting') return '<small>Sending</small>'
+  const waits = all.filter(x => x.kind === 'you' && x.queued && !x.sending)
+  return waits.at(-1)?.id === i.id ? `<small>${e(page.title)} reads ${waits.length > 1 ? 'these' : 'this'} next</small>` : ''
+}
 // One the owner took back.
-const taken = (i: OwnItem & { kind: 'you' }, title: string) => i.undo ? `<small>Removed. It won’t go with your next message.</small><div data-own-stuck>${act('undo', 'Undo')}</div>` : `<small>Removed.${i.told ? ` ${e(title)} was told to leave it.` : ''}</small>`
+const taken = (i: OwnItem & { kind: 'you' }, title: string) => i.undo ? `<small>Removed. ${i.doubt ? `If ${e(title)} has it, your next message says to leave it` : 'It won’t go with your next message'}.</small><div data-own-stuck>${act('undo', 'Undo')}</div>` : `<small>Removed.${i.told ? ` ${e(title)} was told to leave it.` : ''}</small>`
 
 // One line of the conversation. `opened` says whether the owner opened it, `inner` is what an agent
 // it started did, and `all` is the conversation it stands in.
@@ -195,7 +206,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
   switch (i.kind) {
     case 'you': return li('you', `${i.about ? ownAboutHTML(i.about) : ''}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${e(i.text)}</div>`
       + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
-      + (i.sending ? '<small>Sending</small>' : i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : 'Sending'}</small>` : i.unsent ? unread(i, page, all) : i.unsure ? `<small>Marlotte can’t tell whether ${e(page.title)} has this.</small><div data-own-stuck>${act('again', 'Send again')}${act('drop', 'Remove')}</div>` : '')
+      + (i.sending ? '<small>Sending</small>' : i.queued ? upNext(i, page, all) : i.unsent ? unread(i, page, all) : i.unsure ? doubted(i, page.title, all) : '')
       + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : '')
       + (i.unanswered === 'removed' ? taken(i, page.title) : i.unanswered === 'asked' ? '<small>No answer. Asked again.</small>' : i.unanswered ? `<small>${i.half ? `${halfMade(i.half)}, and this got no answer. Ask again, and ${e(page.title)} looks at what’s there first.` : `No answer.${i.ran ? ` ${e(page.title)} may already have done some of it: ${i.ran === 1 ? 'the action' : `the ${i.ran} actions`} below.` : ''}`}</small><div data-own-stuck>${act('repeat', 'Ask again')}</div>` : ''))
     case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${messageBody(i.text)}</div>${i.unrecorded ? `<small>${i.unrecorded === 'refused' ? 'Not recorded: Marlotte’s Engine refused it. It’s kept on this Mac, and offered again with your next message.' : 'Not recorded yet. Marlotte keeps trying.'}</small>` : ''}`)
@@ -206,6 +217,9 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       if (i.quiz) return li('quiz', quizCard(i.quiz))
       if (i.name === 'TodoWrite') return li('todos', todos(i))
       if (i.name === 'AskUserQuestion') return li('ask', `<section aria-label="Question"${waiting ? ' data-waiting' : ''}>${question(i)}</section>`)
+      // What was reported, and the way to it. The rest of the call is Marlotte's own.
+      if (i.name === 'mcp__marlotte__voyage_report' && !i.running && !waiting && !i.error)
+        return li('result', `<section data-quiz-line data-result-card><div><p class="journey-note">Result</p><p>${e(str(i.input.result))}</p></div><button type="button" class="primary" data-in-app="marlotte:result/${e(str(i.input.voyage))}/${e(str(i.input.step))}">See the result</button></section>`)
       const line = toolLine(i, page), delta = changes[i.name] && !i.error ? changed(i) : ''
       const summary = `${icon(i.error ? 'refused' : line.icon)}<span>${line.verb}${line.subject ? ` ${line.code ? `<code>${e(line.subject)}</code>` : e(line.subject)}` : ''}</span>`
         + (delta ? `<small>+${sum(delta, '+')} −${sum(delta, '-')}</small>` : '')
