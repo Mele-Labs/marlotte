@@ -50,7 +50,7 @@ Approved with nonblocking refinements
 
 | Area | Checked | How | Not checked, and why |
 |---|---|---|---|
-| The panel | The source and four pictures | Read | Not pressed by me, and the author’s check wasn’t run |
+| The panel | The source and three of the four pictures | Read | Not pressed by me, and the author’s check wasn’t run |
 | Screen reader | | | Unverified |
 
 ## Resolution

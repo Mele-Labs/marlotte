@@ -184,7 +184,7 @@ One menu module and one style rule replace three menus and nine separate styles.
 
 ## Words and composition
 
-- Every item was read on Home, the sidebar, a Voyage, its step, a question, a Page and Search. Only findings 5 and 6.
+- Every item was read on Home, the sidebar, a Voyage, its step, a question, a Page and Search. Only findings 5 and 6. Below Deck’s own words weren’t read again.
 
 ## Validation coverage
 
