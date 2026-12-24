@@ -598,12 +598,12 @@ test('main is told that Send or Start was pressed only for the press of that one
 })
 
 test('an answer goes only with a real press on that request, for what that button says', async () => {
-  const p = load(false, false, false, true), ask = { dataset: { request: 'r1' }, answers: false, querySelector: () => ask.answers ? {} : null }
+  const p = load(false, false, false, true), ask = { dataset: { request: 'i1 r1' }, answers: false, querySelector: () => ask.answers ? {} : null }
   // A button, a field or an option inside a request.
   const el = (kind, ownAct) => ({ dataset: { ownAct }, matches: s => s.startsWith('[data-own-ask] :is(') && kind !== 'button', closest(s) { return s === '[data-own]' ? { dataset: { own: 'first-mate' } } : s === '[data-own-ask]' ? ask : s.startsWith('[data-own-ask] button') && kind === 'button' ? this : null } })
   const click = (ownAct, more) => p.fire('click', { isTrusted: true, detail: 1, target: el('button', ownAct), ...more }), enter = (kind, more) => p.fire('keydown', { isTrusted: true, key: 'Enter', target: el(kind), ...more })
   // What reached main, or nothing.
-  const answer = async (behavior, id = 'r1', role = 'first-mate') => { const n = p.sent.length; await p.crew.own.act({ role, action: 'answer', id, behavior }); return p.sent.length > n && p.sent.at(-1).at(-1) === true }
+  const answer = async (behavior, id = 'r1', role = 'first-mate') => { const n = p.sent.length; await p.crew.own.act({ role, action: 'answer', id: 'i1', request: id, behavior }); return p.sent.length > n && p.sent.at(-1).at(-1) === true }
   assert.equal(await answer('allow'), false, 'a script, with the owner about')
   for (const [button, says] of [['allow', 'allow'], ['always', 'always'], ['deny', 'deny'], ['instead', 'deny'], ['answers', 'allow']]) { click(button); assert.deepEqual([await answer(says), await answer(says)], [true, false], button) }
   click('allow'); assert.equal(await answer('allow', 'r2'), false, 'another request')

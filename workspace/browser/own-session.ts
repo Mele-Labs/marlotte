@@ -59,10 +59,12 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   scroller.addEventListener('scroll', () => {
     if (!shown()) return
     if (Math.abs(scroller.scrollTop - last) > 1) {
+      const up = scroller.scrollTop < last
       last = scroller.scrollTop
       if (byHand() || performance.now() - drew > 300) {
         held = undefined
-        pinned = last + scroller.clientHeight >= scroller.scrollHeight - 24
+        // The first of a scroll up is only a little way, and a reply being written would pull them back from it.
+        pinned = last + scroller.clientHeight >= scroller.scrollHeight - (up ? 1 : 24)
       }
     }
     paintBelow()

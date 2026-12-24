@@ -13,7 +13,7 @@ const home = path.join(base, 'fixture')
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
 // What answers for the owner takes no press in the first moment it is there (workspace/browser/settles.ts).
-const ANSWERS = /data-(quiz-(answer|skip)|approve-(yes|send|change)|own-act=(allow|always|answers|deny))/
+const ANSWERS = /data-(quiz-(ask|answer|skip|tell)|approve-(yes|send|change)|own-act=(allow|always|answers|deny))/
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 let engine, app
 // Up once it answers, however busy the Mac is.
@@ -86,7 +86,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await start()
   let me = await open('own')
   const page = () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate')`)
-  const box = '[data-own=first-mate] textarea'
+  const box = '[data-own=first-mate] textarea[data-crew-composer]'
   const emptied = () => me.until(`!document.querySelector('${box}').value`, 'the box to empty')
   const say = async words => { await me.write(box, words); await me.run('key', ['Return']); await emptied() }
   const idle = async () => { for (let i = 0; i < 300; i++) { const p = await page(); if (p.state === 'idle' && !p.items.some(i => i.queued || i.sending)) return p; await wait(30) } assert.fail('still working') }
@@ -229,7 +229,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   assert.deepEqual(await me.evaluate(`[...document.querySelectorAll('[data-own-thread] > li')].slice(-2).map(e => e.dataset.ownItem)`), ['role', 'you'])
   await me.shot('5-waiting')
   // Scrolled away, the page stays where it is while the reply comes.
-  await me.evaluate(`document.querySelector('[data-own-scroll]').scrollTop = 0`)
+  await me.run('top', '[data-own-scroll]')
+  await me.until(`document.querySelector('[data-own-scroll]').scrollTop === 0`, 'the top')
   await wait(300)
   assert.equal(await me.evaluate(`document.querySelector('[data-own-scroll]').scrollTop`), 0)
   await me.click('[data-own-act=stop]')

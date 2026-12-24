@@ -4441,6 +4441,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-tight] > :is([data-own-answers], [data-own-choices] ~ [data-own-reply]) { bottom: 0; padding-block: var(--talk-space-4); }
 .development [data-own-box] [data-asking]:has([data-own-least]) textarea[data-crew-composer] { max-height: calc(1lh + var(--talk-space-16)); margin-top: 0; }
 .development [data-own-box] [data-own-least] [data-own-reply] textarea { max-height: calc(1lh + var(--talk-space-16)); padding-block: var(--talk-space-8); }
+.development [data-own-box] [data-own-ask][data-own-least] { gap: 0; }
+.development [data-own-box] [data-own-least] > [data-own-answers] { padding-block: 0; }
 /* Scrolled to the end, the answers still stay under the question and Stop. */
 .development [data-own-tight] > [data-own-answers] { top: var(--own-top, auto); }
 .development [data-own-tight=all][data-own-ask] > [data-own-answers] { bottom: var(--own-said); }
