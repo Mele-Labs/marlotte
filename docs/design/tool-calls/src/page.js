@@ -1,7 +1,7 @@
 // The conversation around the card, and the prototype's own controls.
 const root = document.documentElement, thread = document.querySelector('.thread'), scroll = document.querySelector('.scroll'), box = document.querySelector('.box')
-const set = { show: 'long', speed: '1', by: 'said', theme: 'midnight', reduce: 'off', go: '96', ...Object.fromEntries(new URLSearchParams(location.hash.slice(1))) }
-let turn, card, stick = true, answered
+const set = { show: 'long', speed: '1', by: 'said', theme: 'midnight', reduce: 'off', text: '1', go: '96', ...Object.fromEntries(new URLSearchParams(location.hash.slice(1))) }
+let turn, card, stick = true, answered, draft = ''
 const you = t => $(`<p data-you>${esc(t)}</p>`), role = ps => $(`<div data-role>${ps.map(p => `<p>${esc(p)}</p>`).join('')}</div>`)
 const ASKED = 'Make charts open with no signal. Keep what’s been downloaded for thirty days, and show how old a chart is.'
 
@@ -11,15 +11,21 @@ const follow = () => { if (stick) scroll.scrollTop = scroll.scrollHeight }
 function composer() {
   const ask = turn?.asking, state = ask ? 'ask' : turn?.live ? 'live' : 'idle'
   if (box.dataset.state === state) return
+  const at = box.contains(document.activeElement), field = box.querySelector('[data-composer] textarea')
+  if (field && box.dataset.state !== 'ask') draft = field.value
   box.dataset.state = state
   if (ask) {
-    box.innerHTML = `<section data-ask aria-label="Permission"><strong>Run this command?</strong><p>${esc(ask.of)}</p><pre tabindex="0">${esc(ask.cmd)}</pre><div><button type="button" class="primary" data-act="allow">Allow once</button><button type="button" data-act="deny">Deny</button></div></section>`
+    box.innerHTML = `<section data-ask aria-label="Permission"><header><strong>Run this command?</strong><small>${some(ask.cmd.length, 'character')}</small></header><p>${esc(ask.of)}</p><pre tabindex="0">${esc(ask.cmd)}</pre><div><button type="button" class="primary" data-act="allow">Allow once</button><button type="button" data-act="deny">Deny</button></div><div data-composer><textarea rows="1" aria-label="Say what to do instead" placeholder="Or say what to do instead"></textarea><button type="button" data-act="instead" aria-label="Send" title="Send" disabled>${icon('send')}</button></div>${draft ? '<small>What you were writing is kept, and comes back after this.</small>' : ''}</section>`
   } else box.innerHTML = `<div data-composer><textarea rows="1" aria-label="Message First mate" placeholder="Message First mate"></textarea>${turn?.live ? `<button type="button" data-act="stop" aria-label="Stop" title="Stop">${icon('stop')}</button>` : `<button type="button" aria-label="Send" title="Send" disabled>${icon('send')}</button>`}</div>`
+  const now = box.querySelector('textarea'); if (!ask) now.value = draft
+  if (at) now.focus({ preventScroll: true })
 }
+box.addEventListener('input', () => { const b = box.querySelector('[data-act=instead]'); if (b) b.disabled = !box.querySelector('textarea').value.trim() })
 box.addEventListener('click', e => {
   const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return
   if (act === 'allow') turn.allowed = true
-  if (act === 'deny') turn.deny()
+  if (act === 'instead') turn.asking.refused = box.querySelector('textarea').value.trim()
+  if (act === 'deny' || act === 'instead') turn.deny()
   if (act === 'stop') turn.over = 'stopped'
   if (set.speed === '0' && act !== 'stop') pick('speed', '1')
   draw()
@@ -31,21 +37,21 @@ function draw(first) {
   const few = turn.calls.length < FEW || turn.begun().length < FEW && turn.live
   if (!card || card instanceof Lines !== few) {
     const next = few ? new Lines(turn) : new Card(turn, { by: set.by })
-    if (next instanceof Card) next.reading = () => { stick = false }
-    const was = card?.el; if (was) was.replaceWith(next.el); else thread.append(next.el)
+    if (next instanceof Card) { next.reading = () => { stick = false }; next.following = () => stick }
+    const was = card?.el, h = was?.offsetHeight; if (was) was.replaceWith(next.el); else thread.append(next.el)
     card = next; card.update(true)
-    if (was && !few && !calm()) card.el.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 180 })
+    if (was && !few && !calm()) { const el = card.el; el.style.overflow = 'hidden'; el.animate([{ height: h + 'px', background: 'transparent' }, { height: el.offsetHeight + 'px' }], { duration: 220, easing: EASE }).onfinish = () => { el.style.overflow = '' } }
   } else card.update(first)
   if (!turn.live && !answered) {
-    answered = true
+    answered = true; const mine = turn
     const said = turn.over === 'stopped' ? [] : turn.over === 'lost' ? ['Marlotte closed while I was working. I haven’t run anything again. Tell me to carry on, and I’ll look at what’s there first.']
       : set.show === 'one' ? ['212 charts are kept on the device.'] : turn.calls.some(c => c.denied) ? ['Charts now open with no signal, from what’s kept on the device. I haven’t tried it on a phone, because you said no to that.', ...ANSWER.slice(1)] : ANSWER
-    if (said.length) { const el = role(said); thread.append(el); if (!first && !calm()) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280 }) }
+    if (said.length) setTimeout(() => { if (mine !== turn) return; const el = role(said); thread.append(el); follow(); if (!first && !calm()) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280 }) }, first || calm() || !card.now || card.now.hidden || card.out ? 0 : 290)
   }
   composer(); follow()
 }
 function load(at) {
-  turn = card = undefined; answered = false; stick = true; thread.replaceChildren(); ids = 0
+  draft = ''; delete box.dataset.state; turn = card = undefined; answered = false; stick = true; thread.replaceChildren(); ids = 0
   if (set.show === 'kinds') { kinds(); composer(); scroll.scrollTop = 0; return }
   thread.append(you(set.show === 'one' ? 'How many charts are kept on the device?' : ASKED))
   turn = new Turn(set.show === 'one' ? ONE() : LONG())
@@ -75,6 +81,7 @@ function pick(k, v) {
   const was = set[k]; set[k] = v
   if (k === 'theme') root.dataset.theme = v
   if (k === 'reduce') { root.dataset.reduce = v; if (was !== v && turn && card) { const t = turn; card.el.remove(); const open = card.open?.has('card'); card = undefined; answered = true; const next = thread.children[1]; draw(true); if (next) next.before(card.el); if (open) card.whole(true, true) } else if (was !== v && set.show === 'kinds') load() }
+  if (k === 'text') document.body.style.setProperty('--scale', v)
   if (k === 'by') card?.regroup?.(v)
   if (k === 'show') { if (v === 'one' && set.speed === '0') pick('speed', '1'); load(v === 'long' ? set.go : undefined) }
   if (k === 'go') load(v)
@@ -82,7 +89,7 @@ function pick(k, v) {
   document.querySelector('[data-for=long]').hidden = set.show !== 'long'
 }
 document.querySelector('aside').addEventListener('click', e => { const b = e.target.closest('[data-pick] button'); if (b) pick(b.parentElement.dataset.pick, b.dataset.v) })
-for (const k of ['theme', 'reduce', 'by', 'speed']) pick(k, set[k])
+for (const k of ['theme', 'reduce', 'text', 'by', 'speed']) pick(k, set[k])
 pick('show', set.show)
 
 let last = performance.now()

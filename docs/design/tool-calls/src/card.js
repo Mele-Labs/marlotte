@@ -22,16 +22,18 @@ function words(c, s) {
   const [doing, did] = c.say
   if (c.kind === 'run') return (s === 'unknown' ? 'May have run: ' : s === 'refused' ? 'Wanted to: ' : '') + esc(c.of)
   if (s === 'unknown') return `May have ${{ read: 'read', search: 'searched for', web: 'opened', edit: 'edited' }[c.kind] ?? 'done'} ${subject(c)}`
-  if (s === 'fail' && c.kind === 'edit') return `Didn’t edit ${subject(c)}`
+  if (s === 'fail' && NOT[c.kind]) return `${NOT[c.kind]} ${subject(c)}`
   if (s === 'refused') return `Wanted to ${{ read: 'read', search: 'search for', web: 'open', edit: 'edit' }[c.kind] ?? 'do'} ${subject(c)}`
   return [on(s) || s === 'cut' ? doing : did, subject(c)].join(' ').trim()
 }
 const plain = (c, s) => words(c, s).replace(/<[^>]+>/g, '').replaceAll('&lt;', '<').replaceAll('&quot;', '"').replaceAll('&amp;', '&')
+// These say in their own words that they didn't happen.
+const NOT = { edit: 'Didn’t edit', web: 'Couldn’t open', read: 'Couldn’t read' }
 const SAID = { fail: 'Didn’t work', refused: 'Not allowed', cut: 'Cut off', unknown: 'Can’t tell if it finished', wait: 'Waiting on you' }
 const sum = (d, sign) => d.filter(l => l[0] === sign).length
 const delta = c => c.diff ? `<small data-delta>+${sum(c.diff, '+')} −${sum(c.diff, '-')}</small>` : ''
 const mark = (c, s) => s === 'fail' ? icon('refused') : s === 'refused' ? icon('blocked') : s === 'unknown' ? icon('unknown') : s === 'cut' ? icon('stop') : c.kind === 'crew' ? face(c.who) : icon(ICON[c.kind])
-const line = (c, s, secs) => `<i data-mark>${mark(c, s)}</i><span data-words title="${esc(plain(c, s))}">${words(c, s)}</span>${s === 'ok' ? delta(c) : ''}${SAID[s] && !(s === 'fail' && c.kind === 'edit') ? `<small data-say="${s}">${SAID[s]}</small>` : ''}<time>${took(secs)}</time>`
+const line = (c, s, secs) => `<i data-mark>${mark(c, s)}</i><span data-words title="${esc(plain(c, s))}">${words(c, s)}</span>${s === 'ok' ? delta(c) : ''}${SAID[s] && !(s === 'fail' && NOT[c.kind]) ? `<small data-say="${s}">${SAID[s]}</small>` : ''}<time>${took(secs)}</time>`
 
 // ---- One run of a turn, at a moment
 class Turn {
@@ -57,8 +59,9 @@ class Turn {
   }
 }
 const same = c => c.kind + ' ' + c.of
-// What failed and was never done after.
-const unmended = (turn, calls) => calls.filter(c => turn.state(c) === 'fail' && !mended(turn, c))
+// What failed and was never done after. A page that wouldn't open changed nothing, so it is told in its group only, as
+// components/turn-work.ts on desktop/long-work has it.
+const unmended = (turn, calls) => calls.filter(c => ['run', 'edit', 'marlotte', 'crew'].includes(c.kind) && turn.state(c) === 'fail' && !mended(turn, c))
 
 const mended = (turn, c) => turn.state(c) === 'fail' && turn.begun().some(x => x.at > c.at && same(x) === same(c) && turn.state(x) === 'ok')
 
@@ -72,7 +75,7 @@ function output(c) {
 const diffHTML = d => `<pre tabindex="0" data-diff>${d.filter(l => !l.startsWith('@@')).map(l => `<span${l[0] === '+' ? ' data-add' : l[0] === '-' ? ' data-del' : ''}>${esc(l) || ' '}</span>`).join('')}</pre>`
 function behind(turn, c) {
   const s = turn.state(c)
-  const why = c.refused ? `<p>You said no: “${esc(c.refused)}”</p>` : s === 'unknown' ? '<p>Marlotte closed before this said how it ended. Nothing was run again.</p>' : s === 'cut' ? '<p>You stopped it before it ended.</p>' : ''
+  const why = c.refused ? `<p>You said no: “${esc(c.refused)}”</p>` : c.denied ? '<p>You said no.</p>' : s === 'unknown' ? '<p>Marlotte closed before this said how it ended. Nothing was run again.</p>' : s === 'cut' ? '<p>You stopped it before it ended.</p>' : ''
   if (c.kind === 'run') return why + pre('Command', esc(c.cmd)) + (c.out && (s === 'ok' || s === 'fail') ? output(c) : '')
   if (c.kind === 'edit') return why + diffHTML(c.diff)
   if (c.kind === 'search') return why + `<ul>${c.files.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul>`
@@ -96,8 +99,8 @@ function looked(calls) {
 }
 const KINDS = [['run', n => `Ran ${some(n, 'command')}`], ['edit', (n, of) => `Changed ${some(of, 'file')}`], ['read', (n, of) => `Read ${some(of, 'file')}`], ['search', n => `Searched ${times(n)}`], ['web', n => `Opened ${some(n, 'web page')}`], ['crew', () => 'Handed work to the crew'], ['marlotte', n => `Used Marlotte ${times(n)}`]]
 function troubles(turn, calls) {
-  const n = k => calls.filter(c => turn.state(c) === k).length, m = calls.filter(c => mended(turn, c)).length, f = n('fail') - m, r = n('refused'), u = n('unknown')
-  return (f ? `<small data-say="fail">${f} failed</small>` : '') + (m ? `<small>${m} failed, then worked</small>` : '') + (r ? `<small data-say="refused">${r} not allowed</small>` : '') + (u ? `<small data-say="unknown">${u} unknown</small>` : '')
+  const n = k => calls.filter(c => turn.state(c) === k).length, m = calls.filter(c => mended(turn, c)).length, f = n('fail') - m, r = n('refused'), u = n('unknown'), x = n('cut')
+  return (f ? `<small data-say="fail">${f} failed</small>` : '') + (m ? `<small>${m} failed, then worked</small>` : '') + (r ? `<small data-say="refused">${r} not allowed</small>` : '') + (u ? `<small data-say="unknown">${u} unknown</small>` : '') + (x ? `<small>${x} cut off</small>` : '')
 }
 
 // ---- The trail: one mark for each call, in the order they began. Longer calls are wider. Nothing stands for what is to come.
@@ -149,7 +152,8 @@ class Trail {
     const room = this.el.clientWidth; if (!room) return
     let marks = 0, gaps = 0
     for (const m of this.marks.values()) { marks += m.w; gaps += m.hasAttribute('data-next') ? 7 : 1.5 }
-    const k = FIT.find(k => (marks + gaps) * k <= room) ?? room / (marks + gaps)
+    // While it grows it is fitted in steps, so it seldom moves. Done, it is as wide as the text.
+    const k = this.turn.live ? FIT.find(k => (marks + gaps) * k <= room) ?? room / (marks + gaps) : Math.min(1, room / (marks + gaps))
     if (k !== this.k) { this.k = k; this.el.style.setProperty('--k', k) }
   }
 }
@@ -165,9 +169,9 @@ class Card {
     this.trail = new Trail(turn, this); this.sum.after(this.trail.el)
     this.el.addEventListener('click', e => this.press(e))
     this.el.addEventListener('pointerover', e => { const g = e.target.closest('[data-group]'); if (g !== this.over) { this.over = g; this.trail.light(g?.calls) } })
-    this.el.addEventListener('pointerleave', () => { this.over = undefined; this.trail.light(); if (this.wants) this.update() })
+    this.el.addEventListener('pointerleave', () => { this.over = undefined; this.trail.light() })
   }
-  told(c) { const s = this.turn.state(c), t = took(this.turn.secs(c)); return [plain(c, s), SAID[s] && (mended(this.turn, c) ? 'Didn’t work, then did' : SAID[s]), t].filter(Boolean).join(' · ') }
+  told(c) { const s = this.turn.state(c), t = took(this.turn.secs(c)); return [plain(c, s), mended(this.turn, c) ? 'Didn’t work, then did' : s === 'fail' && NOT[c.kind] ? '' : SAID[s], t].filter(Boolean).join(' · ') }
   count() {
     const { turn } = this, n = turn.begun().length, at = this.trail.at
     const say = at ? this.told(at) : turn.live || !this.done ? some(n, 'action') : `${turn.over === 'stopped' ? 'Stopped after' : turn.over === 'lost' ? 'Cut off after' : 'Worked for'} ${clock(turn.t)} · ${some(n, 'action')}`
@@ -176,11 +180,7 @@ class Card {
   }
   update(first = false) {
     const { turn } = this, calls = turn.begun(), last = calls.at(-1), ask = turn.asking
-    if (!turn.live) {
-      // It settles when nobody is pointing at it.
-      if (!this.done && !first && this.el.matches(':hover')) { this.wants = true; this.trail.draw(); this.freeze(calls); return }
-      return this.settle(first)
-    }
+    if (!turn.live) return this.settle(first)
     const ch = turn.chapters.findLast(c => c.at <= turn.t) ?? turn.chapters[0]
     if (this.ch !== ch) {
       this.ch = ch; this.head.textContent = this.head.title = this.status.textContent = ch.said || 'Working'
@@ -199,14 +199,19 @@ class Card {
     const add = (c, deep) => {
       if (c.kind !== 'crew') return rows.push({ c, deep, html: line(c, 'run', turn.secs(c)) })
       const mine = turn.begun(c), its = mine.findLast(x => turn.state(x) === 'run') ?? mine.at(-1), inner = mine.filter(x => x.kind === 'crew' && turn.state(x) === 'run')
-      rows.push({ c, deep, html: `<i data-mark>${face(c.who)}</i><span data-words title="${esc(c.of)}"><b>${c.name}</b> ${its ? words(its.kind === 'crew' ? c : its, its.kind === 'crew' ? 'wait' : turn.state(its)).replace(c.name + ': ', '') : esc(c.of)}</span>${mine.length ? `<small>${some(mine.length, 'action')}</small>` : ''}<time>${took(turn.secs(c))}</time>` })
+      rows.push({ c, deep, html: `<i data-mark>${face(c.who)}</i><span data-words title="${esc(c.of)}"><b>${c.name}</b> ${its && its.kind !== 'crew' ? words(its, turn.state(its)) : esc(c.of)}</span>${mine.length ? `<small>${some(mine.length, 'action')}</small>` : ''}<time>${took(turn.secs(c))}</time>` })
       for (const x of inner) add(x, deep + 1)
     }
     long.forEach(c => add(c, 0))
     this.pinned = new Set(long)
-    const show = rows.length > 3 ? rows.slice(0, 2) : rows
-    const html = show.map(r => `<li${r.deep ? ` data-deep` : ''}>${r.html}</li>`).join('') + (rows.length > 3 ? `<li><i data-mark></i><span data-words>${rows.length - 2} more under way</span></li>` : '')
-    if (this.sideHTML !== html) { this.sideHTML = html; this.beside.innerHTML = html }
+    const show = rows.length > 3 ? rows.slice(0, 2) : rows, ids = new Set(show.map(r => r.c.id))
+    if (rows.length > 3) { ids.add('more'); show.push({ c: { id: 'more' }, html: `<i data-mark></i><span data-words>${rows.length - 2} more under way</span>` }) }
+    for (const li of [...this.beside.children]) if (!ids.has(li.dataset.on)) li.remove()
+    for (const r of show) {
+      let li = [...this.beside.children].find(x => x.dataset.on === r.c.id)
+      if (!li) { li = $(`<li data-on="${r.c.id}"${r.deep ? ' data-deep' : ''}><button type="button" data-do="${r.c.id === 'more' ? 'card' : 'go'}"></button></li>`); li.firstElementChild.call = r.c; this.beside.append(li) }
+      if (li.html !== r.html) { li.html = r.html; li.firstElementChild.innerHTML = r.html }
+    }
   }
   logs(calls, first) {
     const { turn, log } = this, mine = calls.filter(c => !this.pinned.has(c) && c.kind !== 'crew'), show = mine.slice(-7), before = new Map([...log.children].map(x => [x, x.offsetTop]))
@@ -215,8 +220,8 @@ class Card {
     for (const c of show) {
       let r = this.rows.get(c.id)
       const s = turn.state(c), secs = turn.secs(c), key = s + took(secs)
-      if (!r) { r = $('<li><p></p></li>'); this.rows.set(c.id, r); log.append(r); moved = true }
-      if (r.key !== key) { r.key = key; r.dataset.is = s; r.firstElementChild.innerHTML = line(c, s, secs) }
+      if (!r) { r = $('<li><button type="button" tabindex="-1" data-do="go"></button></li>'); r.firstElementChild.call = c; this.rows.set(c.id, r); log.append(r); moved = true }
+      if (r.key !== key) { r.key = key; r.dataset.is = s; r.firstElementChild.innerHTML = line(c, s, secs).replace(/<small data-say="wait">.*?<\/small>/, '') }
       const peek = c === show.at(-1) ? this.peek(c, s) : ''
       if (r.peek !== peek) { r.peek = peek; const had = r.children[1]; if (!peek) { had?.remove(); moved = true } else if (had) { had.outerHTML = peek } else { r.insertAdjacentHTML('beforeend', peek); moved = true } }
     }
@@ -229,27 +234,38 @@ class Card {
   }
   // Under the newest call, what it is about: the command, then the end of what it printed; the change; what was found.
   peek(c, s) {
+    if (s === 'wait') return ''
     if (c.kind === 'run') return `<pre data-peek>${esc(c.out && (s === 'ok' || s === 'fail') ? c.out.end.filter(Boolean).slice(-3).join('\n') : c.cmd)}</pre>`
     if (c.kind === 'edit') return diffHTML(c.diff.filter(l => '+-'.includes(l[0])).slice(0, 3)).replace('tabindex="0"', 'data-peek')
     if (c.kind === 'search' && s === 'ok') return `<pre data-peek>${esc(c.files.slice(0, c.files.length > 3 ? 2 : 3).join('\n') + (c.files.length > 3 ? `\nand ${c.files.length - 2} more` : ''))}</pre>`
     if (c.kind === 'web' && s !== 'run') return `<p data-peek>${esc(c.title ? c.title + '. ' : '')}${esc(c.text)}</p>`
     return ''
   }
-  freeze(calls) { for (const c of calls) { const r = this.rows.get(c.id); if (r) r.firstElementChild.innerHTML = line(c, this.turn.state(c), this.turn.secs(c)) } }
+  // The turn is over, and it says so at once. The room it worked in closes only where that moves nothing being read:
+  // straight away before the answer is there, and otherwise once it is out of sight or he closes it.
   settle(first) {
     if (this.done) return
-    this.done = true; this.wants = false
-    const { turn, now, el } = this, calls = turn.begun(), h = now.offsetHeight
-    el.removeAttribute('data-asks'); el.setAttribute('data-done', ''); this.trail.held = false; this.trail.draw(first); this.count()
-    this.status.textContent = this.sum.textContent
-    const end = () => { now.hidden = true }
-    if (first || calm() || !h) end(); else now.animate([{ height: h + 'px', opacity: 1 }, { height: 0, opacity: 0 }], { duration: 280, easing: EASE }).onfinish = end
+    this.done = true
+    const { turn, now, el } = this, calls = turn.begun(), lamp = turn.over ? 'off' : 'done'
+    this.light.innerHTML = lampHTML(lamp); this.time.textContent = clock(turn.t)
+    el.removeAttribute('data-asks'); this.trail.draw(first); this.side(calls); if (!first) this.logs(calls, true)
+    this.count(); this.status.textContent = this.sum.textContent
     if (this.open.has('card')) this.groups()
     this.said()
+    if (first) return this.shut(true)
+    if (!this.open.has('card') && !el.matches(':hover, :focus-within') && this.following?.() !== false) return this.shut()
+    this.out = new IntersectionObserver(([x]) => { if (!x.isIntersecting) this.shut(true, x.boundingClientRect.bottom <= x.rootBounds.top) }, { root: el.closest('.scroll') }); this.out.observe(el)
+  }
+  shut(quick, above) {
+    const { now, el } = this, h = now.offsetHeight, end = () => { now.hidden = true }
+    this.out?.disconnect(); if (el.hasAttribute('data-done')) return
+    if (quick || calm() || !h) { const box = above && el.closest('.scroll'), was = el.offsetHeight, top = box?.scrollTop; el.setAttribute('data-done', ''); end(); if (box) box.scrollTop = top - (was - el.offsetHeight); return }
+    el.setAttribute('data-done', '')
+    return new Promise(go => { now.animate([{ height: h + 'px', opacity: 1 }, { height: 0, opacity: 0 }], { duration: 280, easing: EASE }).onfinish = () => { end(); go() } })
   }
   // Beside the count: what failed and was never put right, what isn't known, and which files aren't as they were.
   said() {
-    const { turn } = this, calls = turn.begun(), bad = [...unmended(turn, calls), ...calls.filter(c => turn.state(c) === 'unknown' || turn.state(c) === 'refused')]
+    const { turn } = this, calls = turn.begun(), bad = [...calls.filter(c => turn.state(c) === 'cut' || turn.state(c) === 'unknown'), ...unmended(turn, calls), ...calls.filter(c => turn.state(c) === 'refused')]
     const changed = calls.filter(c => c.kind === 'edit' && turn.state(c) === 'ok'), files = new Set(changed.map(c => c.of)).size
     this.after.replaceChildren()
     if (this.open.has('card')) return
@@ -263,7 +279,7 @@ class Card {
   parts() {
     const { turn } = this, calls = turn.begun()
     // With no words of First mate's to go by, the kinds are all there is.
-    if (this.by === 'kind' || !turn.chapters.some(c => c.said)) return KINDS.map(([k, say]) => { const its = calls.filter(c => c.kind === k); return { key: k, words: its.length ? say(its.length, new Set(its.map(c => c.of)).size) : '', calls: its } }).filter(p => p.calls.length)
+    if (this.by === 'kind' || !turn.chapters.some(c => c.said)) return KINDS.map(([k, say]) => { const its = calls.filter(c => c.kind === k), did = its.filter(c => turn.state(c) !== 'refused' && !(turn.state(c) === 'fail' && NOT[c.kind])); return { key: k, words: did.length ? say(did.length, new Set(did.map(c => c.of)).size) : '', calls: its, kind: true } }).filter(p => p.calls.length)
     return turn.chapters.filter(c => c.at <= turn.t).map(c => ({ key: 'ch' + c.n, words: c.said, calls: calls.filter(x => x.ch === c.n) })).filter(p => p.calls.length)
   }
   groups() {
@@ -273,7 +289,7 @@ class Card {
       const s = this.turn, t0 = Math.min(...p.calls.map(c => c.at)), t1 = Math.max(...p.calls.filter(c => c.kind !== 'crew').map(c => Math.min(c.to, s.t)), t0), working = s.live && p.calls.some(c => on(s.state(c)))
       if (!g) { g = $(`<div data-item data-group><button type="button" data-row data-do="fold" data-key="${p.key}" aria-expanded="false"></button></div>`); this.shown.set(p.key, g); this.list.append(g) }
       g.calls = p.calls
-      const html = `<span data-words>${esc(p.words)}</span>${troubles(s, p.calls)}<small>${some(p.calls.length, 'action')}</small><time>${this.by === 'said' ? took(t1 - t0) : ''}</time>${icon('chev')}`
+      const html = `<span data-words>${esc(p.words)}</span>${troubles(s, p.calls)}${p.kind ? '' : `<small>${some(p.calls.length, 'action')}</small>`}<time>${p.kind ? '' : took(t1 - t0)}</time>${icon('chev')}`
       if (g.html !== html) { g.html = html; g.firstElementChild.innerHTML = html }
       // Looking around is gathered into one line only once that part is over, so nothing being read is taken away.
       g.fill = () => { g.whole = !working && !(s.live && p.key === 'ch' + this.ch?.n); return (g.whole ? runs(s, g.calls) : g.calls.map(c => ({ calls: [c] }))).map(r => r.calls.length > 1 ? this.run(r.calls) : this.call(r.calls[0], p.key)) }
@@ -285,7 +301,8 @@ class Card {
     const body = g.children[1]
     g.calls.forEach(c => {
       const was = body.querySelector(`[data-item="${c.id}"]`), s = this.turn.state(c), sign = s + took(this.turn.secs(c))
-      if (!was) body.append(this.call(c, key)); else if (was.sign !== sign) { was.sign = sign; was.firstElementChild.innerHTML = this.row(c) }
+      if (!was) body.append(this.call(c, key)); else if (was.sign !== sign) { was.sign = sign; was.firstElementChild.innerHTML = this.row(c); was.dataset.is = s }
+      if (was?.children[1]?.sync) was.children[1].sync()
     })
   }
   row(c) { const s = this.turn.state(c); return line(c, s, this.turn.secs(c)) + (c.kind === 'marlotte' ? '' : icon('chev')) }
@@ -293,7 +310,8 @@ class Card {
     const s = this.turn.state(c), has = c.kind !== 'marlotte'
     const el = $(`<div data-item="${c.id}" data-is="${s}"><${has ? `button type="button" data-do="fold" data-key="${key}/${c.id}" aria-expanded="false"` : 'div'} data-row>${this.row(c)}</${has ? 'button' : 'div'}></div>`)
     el.sign = s + took(this.turn.secs(c))
-    el.fill = () => c.kind === 'crew' ? this.crew(c, key) : [$(`<div data-behind>${behind(this.turn, c)}</div>`)]
+    if (c.kind === 'crew') el.live = body => this.crew(c, key, body)
+    el.fill = () => c.kind === 'crew' ? [] : [$(`<div data-behind>${behind(this.turn, c)}</div>`)]
     return el
   }
   run(calls) {
@@ -302,47 +320,61 @@ class Card {
     el.fill = () => calls.map(c => this.call(c, key)); el.has = new Set(calls.map(c => c.id))
     return el
   }
-  // What a crew member was asked, everything they did in the same groups, and what they answered.
-  crew(c, key) {
-    const { turn } = this, mine = turn.begun(c), out = [$(`<div data-behind><p>Asked</p><p data-quote>${esc(c.asked)}</p></div>`)]
-    for (const h of c.chapters.filter(h => h.at <= turn.t)) {
-      const its = mine.filter(x => x.ch === h.n); if (!its.length) continue
-      const g = $(`<div data-item><button type="button" data-row data-do="fold" data-key="${key}/${c.id}/${h.n}" aria-expanded="false"><span data-words>${esc(h.said)}</span>${troubles(turn, its)}<small>${some(its.length, 'action')}</small>${icon('chev')}</button></div>`)
-      g.fill = () => runs(turn, its).map(r => r.calls.length > 1 ? this.run(r.calls) : this.call(r.calls[0], key + c.id)); out.push(g)
+  // What a crew member was asked, everything they did in the same groups, and what they answered. It goes on as they do.
+  crew(c, key, body) {
+    const { turn } = this, groups = new Map()
+    body.append($(`<div data-behind><p>Asked</p><p data-quote>${esc(c.asked)}</p></div>`))
+    const sync = () => {
+      const mine = turn.begun(c)
+      for (const h of c.chapters.filter(h => h.at <= turn.t)) {
+        const its = mine.filter(x => x.ch === h.n); if (!its.length) continue
+        let g = groups.get(h.n)
+        if (!g) { g = $(`<div data-item><button type="button" data-row data-do="fold" data-key="${key}/${c.id}/${h.n}" aria-expanded="false"></button></div>`); groups.set(h.n, g); body.append(g) }
+        g.calls = its; g.has = new Set(its.map(x => x.id))
+        const html = `<span data-words>${esc(h.said)}</span>${troubles(turn, its)}<small>${some(its.length, 'action')}</small>${icon('chev')}`
+        if (g.html !== html) { g.html = html; g.firstElementChild.innerHTML = html }
+        g.fill = () => { g.whole = turn.state(c) !== 'run' || h !== c.chapters.findLast(x => x.at <= turn.t); return (g.whole ? runs(turn, g.calls) : g.calls.map(x => ({ calls: [x] }))).map(r => r.calls.length > 1 ? this.run(r.calls) : this.call(r.calls[0], key + c.id)) }
+        if (g.children[1] && !g.whole) this.grow(g, key + c.id)
+      }
+      if (turn.state(c) === 'ok' && !body.told) { body.told = true; body.append($(`<div data-behind><p>${c.name} answered</p><p data-quote>${esc(c.answer)}</p></div>`)) }
     }
-    if (turn.state(c) === 'ok') out.push($(`<div data-behind><p>${c.name} answered</p><p data-quote>${esc(c.answer)}</p></div>`))
-    return out
+    body.sync = sync; sync()
   }
   // ---- Presses
   fold(item, to, quick) {
     const row = item.firstElementChild, has = item.children[1], open = row.getAttribute('aria-expanded') === 'true'
     if (open === to) return
     row.setAttribute('aria-expanded', to)
-    if (to) { has?.remove(); const b = $('<div data-body></div>'); b.append(...item.fill()); item.append(b); swing(b, true, quick) }
+    if (to) { has?.remove(); const b = $('<div data-body></div>'); b.append(...item.fill()); item.live?.(b); item.append(b); swing(b, true, quick) }
     else swing(has, false, quick, () => has.remove())
   }
   whole(to, quick) {
     if (to === this.open.has('card')) return
     this.sum.setAttribute('aria-expanded', to)
     if (to) { this.open.add('card'); this.list.replaceChildren(); this.shown = undefined; this.list.hidden = false; this.groups(); if (this.done) this.said(); swing(this.list, true, quick) }
-    else { this.open.delete('card'); swing(this.list, false, quick, () => { this.list.hidden = true; this.list.replaceChildren() }); if (this.done) this.said() }
+    else { this.open.delete('card'); swing(this.list, false, quick, () => { this.list.hidden = true; this.list.replaceChildren() }); if (this.done) { this.said(); this.shut() } }
     this.reading?.()
   }
   press(e) {
     const b = e.target.closest('[data-do]'); if (!b) return
     this.reading?.()
     if (b.dataset.do === 'card') this.whole(!this.open.has('card'))
+    if (b.dataset.do === 'go') this.go(b.call)
     if (b.dataset.do === 'fold') this.fold(b.parentElement, b.getAttribute('aria-expanded') !== 'true')
     if (b.dataset.do === 'whole') showAll(this.turn, b)
   }
-  // From a mark straight to its call.
+  // From a mark, or a line at work, straight to its place in the list.
   go(c) {
-    this.whole(true, true)
-    const g = [...this.shown.values()].find(g => g.calls.includes(c)); if (!g) return
-    this.fold(g, true, true)
-    let item = g.querySelector(`[data-item="${c.id}"]`)
-    if (!item) { const r = [...g.querySelectorAll('[data-run]')].find(r => r.has.has(c.id)); this.fold(r, true, true); item = r.querySelector(`[data-item="${c.id}"]`) }
-    if (c.kind !== 'marlotte') this.fold(item, true, true)
+    this.whole(true, true); this.reading?.()
+    const path = []; for (let x = c; x; x = x.by) path.unshift(x)
+    let item, at = [...this.shown.values()].find(g => g.calls.includes(path[0])); if (!at) return
+    this.fold(at, true, true)
+    for (const x of path) {
+      const find = () => at.querySelector(`[data-item="${x.id}"]`)
+      while (!(item = find())) { const next = [...at.querySelectorAll('[data-item]')].find(n => n.has?.has(x.id) && !n.children[1]); if (!next) return; this.fold(next, true, true) }
+      if (x.kind !== 'marlotte') this.fold(item, true, true)
+      at = item
+    }
     item.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' })
     item.firstElementChild.focus?.({ preventScroll: true })
     this.el.querySelector('[data-found]')?.removeAttribute('data-found'); item.setAttribute('data-found', '')

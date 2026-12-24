@@ -672,3 +672,17 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-slice-unsent-7 | Minor | "Can't tell" doesn't say that sending again is safe | open | desktop/slice-unsent | [Second implementation](2026-12-24-slice-unsent-second-implementation.md) |
 | UXR-20261224-slice-unsent-8 | Minor | Removing a "can't tell" message sounds surer than Marlotte is | open | desktop/slice-unsent | [Second implementation](2026-12-24-slice-unsent-second-implementation.md) |
 | UXR-20261224-slice-unsent-9 | Suggestion | Two messages both say "First mate reads this next" | open | desktop/slice-unsent | [Second implementation](2026-12-24-slice-unsent-second-implementation.md) |
+| UXR-20261224-toolcalls-1 | Blocking | The page moves up 245 px under what is being read when the turn ends | open | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-2 | Major | Stopping doesn't say which command was cut off, or that crew were stopped | open | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-3 | Major | In Fieldnotes the lit marks almost disappear | open | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-4 | Major | Group names are squeezed out, and enlarged text is clipped | open | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-5 | Major | The question takes away the words being typed and the keyboard's place | open | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-6 | Minor | A web page that refused leads the finished turn in red | open | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-7 | Minor | Some lines say something was done when it wasn't | open | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-8 | Minor | The lantern still burns after the work is over | open | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-9 | Minor | The trail rescales in jumps as it fills | open | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-10 | Minor | Waiting on you is said twice in the card, and the command is shown twice | open | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-11 | Minor | What it is doing now is cut with dots on a narrow card | open | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-12 | Minor | The lines that are happening can't be pressed | open | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-13 | Minor | The third action makes the page jump 250 px | open | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-14 | Suggestion | Crew portraits are cut to a circle | open | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
