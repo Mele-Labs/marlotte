@@ -10,7 +10,7 @@ import { ownAboutHTML, ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTM
 // and the message box stays at the foot. In the `box` view only the message box shows, until something
 // is sent; then `then` tells the host, which gives it room. In the `here` view it is
 // opened in place, under a line that already says who this is, and in the `beside` view it stands next to what the owner has
-// open. `then` closes both. `things` are what @ can name besides files.
+// open. `then` closes both. In the `block` view it is part of a Voyage's page. `things` are what @ can name besides files.
 export function ownConversation(port: OwnPort, name: string, host: () => CardHost | undefined = () => undefined, things: () => Array<{ href: string; name: string; what: string }> = () => []) {
   const el = document.createElement('article')
   el.dataset.own = name
@@ -136,6 +136,15 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   const above = (i?: OwnItem) => i?.kind === 'tool' && i.parent && i.ask?.state !== 'waiting' ? [...items.values()].find(x => x.kind === 'tool' && x.use === i.parent) : undefined
   // In the message box, not in the conversation: what is asked of the owner now, and what waits its turn.
   const elsewhere = (i?: OwnItem) => ownInBox(i) || i?.kind === 'you' && !!i.later
+  // The button that comes in place of the one just pressed with the keyboard.
+  let turned: { id: string; act: string } | undefined
+  // Where the keyboard goes when its button has gone. Never into something half written, which a second Return would
+  // send: then it stays on the message.
+  function rest(row: HTMLElement) {
+    if (!field.value && !images.length && !pieces.length) return field.focus({ preventScroll: true })
+    row.tabIndex = -1
+    row.focus({ preventScroll: true })
+  }
   function draw(id: string) {
     const i = items.get(id)
     if (!i || !page) return
@@ -154,15 +163,18 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     cards.drop(id)
     const inner = i.kind === 'tool' ? [...items.values()].filter(x => above(x) === i) : []
     const t = document.createElement('template')
-    t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x), i.kind === 'event' ? page.order.flatMap(id => items.get(id) ?? []) : [], x => pageNamed(x, pages))
+    t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x), i.kind === 'event' || i.kind === 'you' ? page.order.flatMap(id => items.get(id) ?? []) : [], x => pageNamed(x, pages))
     const next = t.content.firstElementChild as HTMLElement | null
     // What it did for itself isn't shown.
     if (!next) { old?.remove(); return void rows.delete(id) }
-    const held = old?.contains(document.activeElement)
+    const held = old?.contains(document.activeElement), whole = held && document.activeElement === old, on = held ? (document.activeElement as HTMLElement).dataset.ownAct : undefined
     if (old) old.replaceWith(next)
     rows.set(id, next)
-    // The line answered is gone from under the keyboard, so the message box takes it.
-    if (held && !next.querySelector('[data-waiting]')) field.focus({ preventScroll: true })
+    // Remove and Undo take each other's place, and so does the keyboard. A line drawn again keeps it on the same button.
+    const button = (act?: string) => act ? next.querySelector<HTMLElement>(`[data-own-act="${act}"]`) : null, other = turned?.id === id ? button(turned.act) : null
+    if (other) { turned = undefined; other.focus({ preventScroll: true }) }
+    else if (whole) rest(next)
+    else if (held && turned?.id !== id && !next.querySelector('[data-waiting]')) { const same = button(on); if (same) same.focus({ preventScroll: true }); else rest(next) }
   }
   function refresh(): Promise<void> {
     if (reading) { again = true; return reading }
@@ -183,12 +195,15 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
         }
         // A message still waiting says what it waits for.
         if (before !== next.state) for (const i of items.values()) if (i.kind === 'you' && i.queued) dirty.add(i.id)
+        // The last of several says what goes for all.
+        if (next.items.some(i => i.kind === 'you')) for (const i of items.values()) if (i.kind === 'you' && (i.unsent || i.unsure || i.queued)) dirty.add(i.id)
         // What to do about a failed sign-in goes by what was sent since.
         if (next.items.some(i => i.kind === 'you' || i.kind === 'event')) for (const i of items.values()) if (i.kind === 'event' && i.event === 'signed-out') dirty.add(i.id)
         const all = next.order.flatMap(id => items.get(id) ?? [])
         steady(() => {
         const there = new Set(next.order)
-        for (const id of [...items.keys()]) if (!there.has(id)) { items.delete(id); rows.get(id)?.remove(); rows.delete(id); cards.drop(id) }
+        let lost = false
+        for (const id of [...items.keys()]) if (!there.has(id)) { lost ||= !!rows.get(id)?.contains(document.activeElement); items.delete(id); rows.get(id)?.remove(); rows.delete(id); cards.drop(id) }
         // A line can become a card, or stop being one, because of another.
         const was = parts, named = pages
         parts = cardParts(all)
@@ -202,6 +217,10 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
           if (row === at) at = at.nextElementSibling
           else thread.insertBefore(row, at)
         }
+        // Once the Engine has a press, it is a line of its own in place of the one the keyboard was on.
+        const newest = lost && next.order.filter(id => items.get(id)?.kind === 'you').at(-1)
+        const row = newest && rows.get(newest)
+        if (row) rest(row)
         })
         arrive(next.order.filter(id => !known.has(id)))
         put(head, ownHeadHTML(next, el.dataset.view === 'beside'))
@@ -286,7 +305,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     void keep()
   }
 
-  const refusals: Record<string, string> = { project: 'Choose this Ship’s folder first.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', changed: 'This request changed before your answer, so nothing was answered. Look at it again.', missing: 'Show the rest first.', cancelled: '' }
+  const refusals: Record<string, string> = { project: 'Choose this Ship’s folder first.', unkept: 'Marlotte couldn’t write that down on this Mac, so nothing changed.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', changed: 'This request changed before your answer, so nothing was answered. Look at it again.', missing: 'Show the rest first.', cancelled: '' }
   async function act(request: { action: string; [more: string]: unknown }) {
     let out: Awaited<ReturnType<OwnPort['act']>>
     const was = feedback.textContent
@@ -298,12 +317,19 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   // One press is one try. What was pressed can be again only if it didn't go.
   async function once(row: HTMLElement, request: { action: string; [more: string]: unknown }) {
     const parts = [...row.querySelectorAll('button')], on = parts.find(x => x === document.activeElement)
+    const item = items.get(row.dataset.id ?? ''), turns = ({ drop: 'undo', undo: 'drop' } as Record<string, string>)[request.action]
+    turned = on && turns && item?.kind === 'you' && !item.stuck ? { id: item.id, act: turns } : undefined
+    const stays = !!turned
     for (const x of parts) x.disabled = true
     const ok = await act(request)
+    if (ok && stays) return
+    turned = undefined
     if (!ok) for (const x of parts) x.disabled = false
-    // Disabled, it loses the keyboard, now or when the page is next drawn. Never into something half
-    // written, which a second Return would send.
-    if (on && !(ok && (field.value || images.length || pieces.length)) && [document.body, on].includes(document.activeElement as HTMLElement)) (ok ? field : on).focus({ preventScroll: true })
+    // Disabled, it loses the keyboard, now or when the page is next drawn.
+    if (!on || ![document.body, on].includes(document.activeElement as HTMLElement)) return
+    if (!ok) return on.focus({ preventScroll: true })
+    const sent = [...items.values()].filter(i => i.kind === 'you').at(-1)
+    rest(rows.get(row.dataset.id!) ?? (sent && rows.get(sent.id)) ?? row)
   }
   // One press: the words and pictures that were there, and what it was about. `there` until its words in the box are changed.
   type Pressed = { text: string; images: OwnPicture[]; pieces: OwnPiece[]; later?: boolean; beside?: OwnOpen; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>>; held?: number }
@@ -364,7 +390,8 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   function edited(from: number) {
     for (const p of [going, ...pressed]) if (p && (from < p.text.length || !field.value.startsWith(p.text))) p.there = false
   }
-  field.addEventListener('beforeinput', () => edited(field.selectionStart))
+  // The browser says this of typing that the box doesn't take, too.
+  field.addEventListener('beforeinput', () => { if (!field.readOnly) edited(field.selectionStart) })
   // Taken out of the box, and of every press that hasn't gone.
   function takeOut(x: OwnPicture | OwnPiece) {
     images = images.filter(p => p !== x)
@@ -830,20 +857,20 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
       const words = asked.replies[asked.n]?.words.trim(), told = action === 'deny' && askedItem()?.name !== 'AskUserQuestion'
       return void settle({ action: 'answer', id: asked.id, behavior: action, ...(told && words ? { message: words } : {}) }, !told)
     }
-    if (['again', 'drop', 'repeat'].includes(action) && id) return void once(row!, { action, id })
-    void act({ action }).then(() => { if (action === 'project') field.focus() })
+    if (['again', 'drop', 'undo', 'repeat'].includes(action) && id) return void once(row!, { action, id })
+    void act({ action }).then(() => { if (['project', 'retry'].includes(action)) field.focus() })
   })
   port.changed(() => { if (shown()) void refresh() })
   const show = async () => { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) }
   const key = (a: OwnOpen) => `${a.kind} ${a.key ?? a.id}`
-  const within = () => !!open && el.dataset.view === 'beside'
-  // Beside a page, that is what it is about, whatever was asked about before he opened it.
+  const within = () => !!open && ['beside', 'block'].includes(el.dataset.view!)
+  // Beside a page, or in a Voyage's block, that is what it is about, whatever was asked about before he opened it.
   const tagged = (): OwnOpen | undefined => !within() || about && given === key(open!) ? about : key(open!) !== removed ? open : undefined
   function tags() { const a = tagged(); put(tag, a ? ownAboutHTML(a, true) : '') }
   function say(next?: OwnAbout, from = '') { about = next; given = from; tags(); void keep() }
   return {
     el,
-    place(host: HTMLElement, view: 'whole' | 'box' | 'here' | 'beside' = 'whole', next?: () => void) {
+    place(host: HTMLElement, view: 'whole' | 'box' | 'here' | 'beside' | 'block' = 'whole', next?: () => void) {
       then = next
       el.dataset.view = view
       tags()
@@ -862,7 +889,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     },
     // The Voyages moved, so their cards may have too.
     voyages: () => cards.redraw(),
-    // What the owner has open beside it. Another one brings the tag back.
+    // What the owner has open beside it, or the Voyage it is a block of. Another one brings the tag back.
     beside(next?: OwnOpen) {
       if (next && open && key(next) !== key(open)) removed = ''
       open = next
