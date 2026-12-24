@@ -218,6 +218,7 @@ if (journaling) {
   if (!bridge) emit('crew-pins.cjs', 'module.exports = null\n')
   emit('past-voyages.cjs', read(desktop + '/past-voyages.cjs'))
   emit('decision-text.cjs', read(desktop + '/decision-text.cjs'))
+  emit('plan-hold.cjs', read(desktop + '/plan-hold.cjs'))
   emit('ship-search.cjs', read(desktop + '/ship-search.cjs'))
   emit('journal.cjs', read(desktop + '/journal.cjs'))
   emit('sitting.cjs', read(desktop + '/sitting.cjs'))

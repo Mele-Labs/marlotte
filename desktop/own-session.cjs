@@ -980,14 +980,20 @@ function open(cfg, o) {
   function joinQuiz(given) {
     quiz = given
     const mate = role('first-mate')
+    // The window the owner pressed in, the only place starting it can ask them anything.
+    const pressed = sender => sender && require('electron').BrowserWindow.fromWebContents(sender)
     quiz?.connect({
       thread: () => mate.thread,
-      asks: () => !!mate.tools?.includes(TOOL),
+      // It can be asked for a quiz whenever it can be written to, as writing starts it. Only a session that
+      // came up without the tool says otherwise.
+      asks: () => !!(mate.project && o.tools) && (!mate.tools || mate.tools.includes(TOOL)),
+      // It waits for the owner's answer before it goes on.
+      waiting: () => mate.state === 'waiting',
       delivered: () => delivered(mate),
       // Apart from the message box, whose words are the owner's own.
-      write: async (text, about, keys) => { const out = await send(mate, { text, about, keys, apart: true }); return out.ok === true },
+      write: async (text, about, keys, sender) => { const out = await send(mate, { text, about, keys, apart: true }, pressed(sender)); return out.ok === true },
       // The press that carries this answer, once more under its own key.
-      again: key => { const a = carried(mate).find(a => a.key === key); return !!a && again(mate, { id: a.press }).ok === true },
+      again: (key, sender) => { const a = carried(mate).find(a => a.key === key); return !!a && again(mate, { id: a.press }, pressed(sender)).ok === true },
       // The press that carries this answer never went, and something else goes in its place.
       withdraw: key => { const a = carried(mate).find(a => a.key === key); return !!a && drop(mate, { id: a.press }, true).ok === true },
       // This Mac's record couldn't be read, so what was waiting to go is lost.

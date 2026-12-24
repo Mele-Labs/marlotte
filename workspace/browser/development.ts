@@ -18,7 +18,7 @@ import { messageBody } from '../components/presentation'
 import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView, type CrewItem, type CrewRole } from '../components/crew-conversation'
 import { itemOf, type Talk } from '../components/discussion'
 import { evidenceView, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
-import { quizHTML, quizName, quizOpen, railQuiz } from '../components/quiz'
+import { quizHTML, quizName, quizOpen, quizWaits, railQuiz } from '../components/quiz'
 import { attachQuiz } from './quiz'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
@@ -2150,8 +2150,16 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   // An option and the owner's own words go in one answer, said while there are both. A ticked radio
   // can't be unticked, so this is also the way to answer in words alone.
   const both = (text: HTMLTextAreaElement) => {
-    const line = text.form?.querySelector('[data-both]'), on = !!text.value.trim() && !!text.form!.querySelector('input[type=radio]:checked')
-    if (line && on === !line.firstChild) line.innerHTML = on ? 'Both are recorded together. <button type="button" data-words-only>Only my words</button>' : ''
+    const line = text.form?.querySelector<HTMLElement>('[data-both]')
+    if (!line) return
+    const picked = !!text.form!.querySelector('input[type=radio]:checked'), on = picked && !!text.value.trim()
+    // Whether a choice was made before the next one (see oninput).
+    text.form!.toggleAttribute('data-picked', picked)
+    const says = on ? 'both' : picked && text.form!.hasAttribute('data-own-words') && text.defaultValue.trim() ? 'left' : ''
+    if ((line.dataset.says ?? '') === says) return
+    line.dataset.says = says
+    line.innerHTML = says === 'both' ? 'Your words are added as a note. <button type="button" data-words-only>Only my words</button>'
+      : says ? 'Your earlier words are left out. <button type="button" data-words-back>Keep them as a note</button>' : ''
   }
   const answering = (target: Element) => target.closest<HTMLFormElement>('form')
   // Why an answer wasn't sent, by its text field: said under the field, kept across
@@ -2193,6 +2201,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     if (!form || !field.hasAttribute('data-draft')) return
     const text = form.querySelector('textarea')!
     clear(text)
+    // A choice made over an answer that was only words takes their place, and the words are there to put back.
+    if (field instanceof HTMLInputElement && form.hasAttribute('data-own-words') && !form.hasAttribute('data-picked') && text.value === text.defaultValue) text.value = ''
     both(text)
   }
   if (port.operator) {
@@ -2329,7 +2339,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         // A list count authorizes no answer. Recheck the destination's current
         // journal before opening the Sitting. It may have changed in transit.
         const current = decisions && lastView?.state === 'ready' && !lastView.lost && lastView.voyage.slug === slug
-        const quizzed = current && lastView?.state === 'ready' && quizOpen(lastView.quiz)
+        const quizzed = current && lastView?.state === 'ready' && quizWaits(lastView.quiz)
         await go(current && sittingListed(lastView) ? { view: 'sitting' } : quizzed ? { view: 'quiz' } : { view: 'overview' })
         return
       }
@@ -2439,6 +2449,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (alone) {
         const form = answering(alone)!, text = form.querySelector('textarea')!
         for (const r of form.querySelectorAll<HTMLInputElement>('input[type=radio]')) r.checked = false
+        text.focus()
+        text.dispatchEvent(new Event('input', { bubbles: true }))
+        return
+      }
+      const back = (event.target as Element).closest('button[data-words-back]')
+      if (back) {
+        const text = answering(back)!.querySelector('textarea')!
+        text.value = text.defaultValue
         text.focus()
         text.dispatchEvent(new Event('input', { bubbles: true }))
         return
@@ -2977,9 +2995,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       draw: () => render(lastView), read: () => observe(),
       open: () => go({ view: 'quiz' }), leave: () => void go({ view: 'overview' }),
       converse: () => void crew?.start(),
-      openIn: async slug => {
+      openIn: async (slug, there) => {
         if (!(lastView?.state === 'ready' && lastView.voyage.slug === slug)) await choose(slug)
-        if (lastView?.state === 'ready' && lastView.voyage.slug === slug) await go({ view: 'quiz' })
+        if (!(lastView?.state === 'ready' && lastView.voyage.slug === slug)) return
+        there()
+        // A Voyage no longer open has its answers under Decided.
+        await go({ view: lastView.quiz?.id ? 'quiz' : 'overview' })
       },
     })
     const render = (view: JournalView | null) => {
@@ -2996,7 +3017,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       // The Sitting is listed while a decision waits or an answer is in flight, and while it is shown.
       views.sitting.hidden = !(view?.state === 'ready' && (sittingListed(view) || place.view === 'sitting'))
       const asks = view?.state === 'ready' ? view.quiz : undefined
-      views.quiz.hidden = !(quizOpen(asks) || place.view === 'quiz')
+      views.quiz.hidden = !(quizWaits(asks) || place.view === 'quiz')
       const waits = railQuiz(asks)
       if (waits !== quizItem) views.quiz.innerHTML = quizItem = waits
       views.quiz.setAttribute('aria-label', quizName(asks))

@@ -20,8 +20,8 @@ if (process.argv.includes('--operator-view')) {
     let pressed
     window.addEventListener('click', event => {
       if (!event.isTrusted) return
-      const button = event.target.closest?.('button[data-voyage-row]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled, button[data-visual]:enabled, button[data-open-evidence]:enabled')
-      pressed = button?.dataset?.openEvidence ? 'evidence:' + button.dataset.openEvidence : button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting : 'choose:' + button.dataset.slug) : undefined
+      const button = event.target.closest?.('button[data-voyage-row]:enabled, button[data-quiz-open]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled, button[data-visual]:enabled, button[data-open-evidence]:enabled')
+      pressed = button?.dataset?.openEvidence ? 'evidence:' + button.dataset.openEvidence : button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting : 'choose:' + (button.dataset.slug ?? button.dataset.quizOpen)) : undefined
       setTimeout(() => { pressed = undefined }, 0)
     }, true)
     // ⌘↵ in an answer is a press of that form's own Record answer. The page then clicks the button

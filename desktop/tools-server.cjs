@@ -11,6 +11,7 @@ const { execFile } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
 const sleep = require('node:timers/promises').setTimeout
 const decision = require('./decision-text.cjs')
+const hold = require('./plan-hold.cjs')
 
 const { MARLOTTE_TOOLS_CLI: CLI, MARLOTTE_FLEET_HOME: HOME, MARLOTTE_BINDING_FILE: BINDING, MARLOTTE_TOOLS_FOLDER: FOLDER } = process.env
 const VERSION = { 'voyage.list': 1, 'voyage.entries': 2, 'voyage.record': 2, 'pages.list': 2, 'pages.read': 2, 'pages.save': 1,
@@ -80,10 +81,11 @@ const mission = scope => scope.startsWith('mission:') ? scope.slice(8) : undefin
 const slug = (words, max) => String(words).normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, max).replace(/^-|-$/g, '')
 
 // The next revision takes the place of the one that was read. If another came first, the Engine refuses it.
-async function plan(v, steps) {
-  const old = v.plan
+// `reasons` says why a step is held, by its id.
+async function plan(v, steps, reasons) {
+  const old = v.plan, refs = hold.carry(old?.refs, steps, reasons)
   try {
-    await record({ voyage: v.voyage, kind: 'plan', ...(old ? { supersedes: old.id } : {}), body: { revision: (old?.body.revision ?? 0) + 1, steps } })
+    await record({ voyage: v.voyage, kind: 'plan', ...(old ? { supersedes: old.id } : {}), ...(refs.length ? { refs } : {}), body: { revision: (old?.body.revision ?? 0) + 1, steps } })
   } catch (error) { throw changed(error) }
   const asked = old && v.of('decision').filter(d => d.body.status === 'requested' && d.refs?.some(r => r.id === old.id)).map(d => questionOf(d.body))
   return { voyage: v.voyage, revision: (old?.body.revision ?? 0) + 1, steps,
@@ -190,7 +192,7 @@ const tools = [
     async call({ voyage }) {
       const v = await read(voyage), { title, goal, status } = v.about.body
       const accepted = new Set(v.of('acceptance').map(x => x.body.assignment))
-      return { voyage, title, brief: goal, status, mission: mission(v.scope), plan: v.plan && { revision: v.plan.body.revision, steps: v.plan.body.steps },
+      return { voyage, title, brief: goal, status, mission: mission(v.scope), plan: v.plan && { revision: v.plan.body.revision, steps: v.plan.body.steps.map(s => { const why = s.status === 'held' && hold.why(v.plan, s.id); return why ? { ...s, why } : s }) },
         work: v.of('assignment').map(a => {
           const back = v.of('handback').findLast(h => h.body.assignment === a.id), returned = back && v.of('return').findLast(r => r.body.handback === back.id)
           return { step: a.body.step, with: a.body.holder.role, result: back?.body.outcome, accepted: accepted.has(a.id), sent_back: returned?.body.reason }
@@ -223,15 +225,18 @@ const tools = [
   { name: 'voyage_plan', input: O({ voyage: VOYAGE, steps: { ...L(STEP, 'The whole plan in order, a few short steps. A step you leave out is dropped.'), minItems: 1 } }, ['voyage', 'steps']),
     description: 'Write or change a Voyage’s plan. Put the plan here, then tell the owner in a sentence. Don’t write it out in the chat.',
     async call({ voyage, steps }) { const v = await read(voyage); return plan(v, outline(steps, v.plan?.body.steps)) } },
-  { name: 'voyage_step', input: O({ voyage: VOYAGE, step: S('The step’s id.'), state: S('Where it really stands.', { enum: STATES }) }, ['voyage', 'step', 'state']),
-    description: 'Mark where one step stands. Set running when you start it and done, failed or held when that is true, so the owner sees progress without asking.',
-    async call({ voyage, step, state }) {
+  { name: 'voyage_step', input: O({ voyage: VOYAGE, step: S('The step’s id.'), state: S('Where it really stands.', { enum: STATES }), why: S('For held: why it waits and what would let it go on, in a sentence the owner reads on the step.') }, ['voyage', 'step', 'state']),
+    description: 'Mark where one step stands. Set running when you start it and done, failed or held when that is true, so the owner sees progress without asking. When something changes a plan they approved, hold only the steps it affects, say why on each, and let the rest carry on.',
+    async call({ voyage, step, state, why }) {
       const v = await read(voyage), steps = v.plan?.body.steps ?? []
       const now = steps.find(s => s.id === step)
       if (!now) throw new Said(`The plan has no step ${step}. Its steps: ${steps.map(s => s.id + ' ' + s.title).join('; ') || 'none'}.`)
-      if (now.status === state) return { voyage, step, state }
-      const { steps: _, ...said } = await plan(v, steps.map(s => s === now ? { ...s, status: state } : s))
-      return { ...said, step, state }
+      const held = state === 'held'
+      if (held && !why?.trim()) throw new Said('Say why it is on hold. The owner reads it on the step. Nothing was recorded.')
+      if (held && encodeURIComponent(why.trim()).length > 800) throw new Said('Say why in one short sentence. Nothing was recorded.')
+      if (now.status === state && (!held || hold.why(v.plan, step) === why.trim())) return { voyage, step, state }
+      const { steps: _, ...said } = await plan(v, steps.map(s => s === now ? { ...s, status: state } : s), held ? { [step]: why } : {})
+      return { ...said, step, state, ...(held ? { why: why.trim() } : {}) }
     } },
   { name: 'voyage_report', input: O({ voyage: VOYAGE, step: S('The step’s id.'), result: S('What happened, in plain language the owner can judge.'), checked: L(S('One thing you checked, and what you saw.'), 'Only what you really checked.'), commits: L(S('A commit.'), 'Commits that hold the work.') }, ['voyage', 'step', 'result']),
     description: 'Record the result of a step you worked on. It goes to the owner to accept or send back. Report failures too.',

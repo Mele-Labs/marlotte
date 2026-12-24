@@ -969,10 +969,8 @@ test('a finished quiz reaches First mate once, and a restart asks the conversati
   w.me.crew.offline = false
   await w.until('sent')
   assert.deepEqual([await w.send(), w.mine()], [false, 1])
-  // A change is a new answer, and goes when he sends it.
+  // A change is a new answer, and goes by itself too.
   await w.answer(0, 1)
-  assert.equal(w.told(), 'changed')
-  assert.equal(await w.send(), true)
   await w.until('sent')
   assert.equal(w.me.crew.messages.filter(m => /^I changed an answer/.test(m.body)).length, 1)
 })
@@ -1031,7 +1029,6 @@ test('with the drafts file lost, damaged or written over, the Engine still says 
   for (const i of [0, 1, 2]) await w.answer(i, 0)
   await w.until('sent')
   await w.answer(0, 1)
-  assert.equal(await w.send(), true)
   await w.until('sent')
   const all = () => w.me.crew.messages.filter(m => m.from === 'owner').length, was = all(), file = boxFile(w.me)
   assert.deepEqual(w.me.order().filter(i => i.kind === 'you').map(i => [/Carries/.test(i.text), i.keys]), [[false, undefined], [false, undefined]], 'the keys are not shown')

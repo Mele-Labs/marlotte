@@ -16,6 +16,7 @@ const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const { planOf } = require('./sitting.cjs')
 const decision = require('./decision-text.cjs')
+const hold = require('./plan-hold.cjs')
 
 const READS = new Set(['voyage.list', 'voyage.brief', 'voyage.entries', 'fleet.status'])
 const CALLER = 'app:observer'
@@ -263,7 +264,7 @@ function fold(voyage, brief, journal, check) {
   const steps = planned.map(s => {
     need(text(s.id, 128) && text(s.title, 1024) && maybe(s.outcome, 4096) && maybe(s.role, 128) && list(s.needs, 64) &&
       ['waiting', 'queued', 'running', 'done', 'failed', 'held'].includes(s.status))
-    return { id: s.id, title: s.title, outcome: s.outcome, role: s.role, status: s.status, ...source(planEntry),
+    return { id: s.id, title: s.title, outcome: s.outcome, role: s.role, status: s.status, ...(s.status === 'held' && hold.why(planEntry, s.id) ? { hold: hold.why(planEntry, s.id) } : {}), ...source(planEntry),
       assignment: assignment(deciding(s.id)) }
   })
   // Assignments that decide no step above: the step was retired, changed or assigned again, or
@@ -295,7 +296,7 @@ function fold(voyage, brief, journal, check) {
       const question = journal.partial ? undefined : byId.get(x.supersedes), about = question && planOf(question, journal.all)
       // Which of the question's options was chosen, and the words beside it, when the question offered any.
       const options = decision.optionsOf(x, y => byId.get(y.supersedes)), { choice, words } = decision.readAnswer(options, b.resolution)
-      return { question: b.question, resolution: b.resolution, ...(options ? { answer: { ...(choice ? { choice } : {}), ...(words ? { words } : {}) } } : {}), said: b.source, ...source(x), ...(x.supersedes ? { asked: x.supersedes } : {}), ...(about ? { plan: about } : {}) }
+      return { entry: x.id, question: b.question, resolution: b.resolution, ...(options ? { answer: { ...(choice ? { choice } : {}), ...(words ? { words } : {}) } } : {}), said: b.source, ...source(x), ...(x.supersedes ? { asked: x.supersedes } : {}), ...(about ? { plan: about } : {}) }
     }).reverse()
   let handoff
   if (brief.handoff) {
@@ -618,8 +619,48 @@ async function open(pkg, handle, broadcast, options = {}) {
     changed: state => { if (!closed) { broadcast('voyage-changed'); if (state === 'recorded' || state === 'stale') void readBack() } },
   })
 
+  // The journals a quiz can be in, other than the one on screen: each as it was at its row's `mark`.
+  const others = new Map()
   const quiz = Sitting && require('./quiz.cjs').open({ sitting, changed: () => { if (!closed) broadcast('voyage-changed') },
-    now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { view, all: journals.get(view.steps) } : undefined })
+    voyages: () => view?.state === 'ready' ? [...new Set([view.voyage, ...rows].filter(v => v.status === 'open').map(v => v.slug))] : [],
+    now: slug => {
+      if (view?.state !== 'ready') return
+      if (!slug || slug === view.voyage.slug) return { view, all: journals.get(view.steps) }
+      const row = rows.find(v => v.slug === slug), all = others.get(slug)?.all
+      return row && { all, view: { state: 'ready', voyage: row, steps: [], earlier: [], lost: view.lost, decisions: (all ?? []).filter(x => x.kind === 'decision' && x.body.status === 'requested' && !all.some(y => y.supersedes === x.id))
+        .map(x => ({ entry: x.id, question: x.body.question, options: x.body.options ?? [], waiting: x.body.waiting_on })) } }
+    } })
+  // Reads those that are new here or changed, one at a time and never in the way of the one on screen. The ones
+  // the conversation names go first, open or not. One that couldn't be read waits for the next recheck.
+  let looking = false
+  async function readOthers() {
+    if (!quiz?.joined() || looking || closed) return
+    looking = true
+    const due = () => {
+      if (closed || view?.state !== 'ready' || view.lost) return
+      const named = quiz.named(), first = v => named.has(v.slug) ? 0 : v.waiting ? 1 : 2
+      const wanted = rows.filter(v => v.slug !== view.voyage.slug && (v.status === 'open' || named.has(v.slug)))
+      for (const slug of others.keys()) if (slug !== view.voyage.slug && !wanted.some(v => v.slug === slug)) others.delete(slug)
+      return wanted.filter(v => { const kept = others.get(v.slug); return kept?.mark !== mark(v) || (kept.failed && Date.now() - kept.at >= recheck) }).sort((a, b) => first(a) - first(b))[0]
+    }
+    let read = false
+    try {
+      for (let v; (v = due());) {
+        const kept = { mark: mark(v), at: Date.now(), all: others.get(v.slug)?.all }
+        try { const { all, partial } = await entries(cfg, v.slug); kept.all = partial ? undefined : all } catch { kept.failed = true }
+        others.set(v.slug, kept)
+        read = true
+      }
+    } finally { looking = false }
+    if (read && !closed) { broadcast('voyage-changed'); quiz.follow(); quiz.moved() }
+  }
+  // A listed Voyage as Home and the sidebar show it. A quiz there counts once, however many questions it has.
+  const quizzed = v => {
+    const q = quiz.brief(v.slug)
+    if (!q) return v
+    const { waiting, has, ...shown } = q, { oldest, ...row } = v
+    return { ...row, waiting: Math.max(0, (v.waiting ?? 0) - waiting) + 1, ...(oldest && !has(oldest.question) ? { oldest } : {}), quiz: shown }
+  }
 
   // Main-only selection lifetime. This pins what was observed, never grants
   // an Engine capability or substitutes for the host's workspace lease.
@@ -853,6 +894,9 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (!next.lost && ['ready', 'empty'].includes(next.state)) last = next
     const changed = JSON.stringify({ ...view, read: 0 }) !== JSON.stringify({ ...next, read: 0 }) ||
       !isDeepStrictEqual(eligibility(view), eligibility(next))
+    // What was read of the Voyage that leaves the screen still stands until its row changes.
+    if (view?.state === 'ready' && next.state === 'ready' && view.voyage.slug !== next.voyage.slug && journals.get(view.steps))
+      others.set(view.voyage.slug, { mark: mark(view.voyage), at: Date.now(), all: journals.get(view.steps) })
     view = next
     const withdrawn = !!lastFiles && !isDeepStrictEqual(locateFiles(lastFiles.ticket)?.hashes,lastFiles.hashes)
     if (withdrawn) lastFiles = undefined
@@ -865,7 +909,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (sitting && !next.lost && next.state === 'ready') { void sitting.resume(next); quiz.follow() }
     if (quiz && changed) quiz.moved()
     timer = setTimeout(refresh, poll)
-    if (!next.lost && next.state === 'ready') void peek()
+    if (!next.lost && next.state === 'ready') { void peek(); void readOthers() }
     return true
   }
 
@@ -1003,7 +1047,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     revalidate()
     if (!view) return view
     let journal = sitting && view.state === 'ready'
-      ? { ...view, sitting: sitting.view(view), quiz: quiz.view(view.voyage.slug) } : view
+      ? { ...view, sitting: sitting.view(view), quiz: quiz.view(view.voyage.slug), voyages: view.voyages?.map(quizzed) } : view
     if (journal.state === 'ready') {
       const key=workKey()
       journal = { ...journal, workKey:key, steps: journal.steps.map(row => {
@@ -1066,10 +1110,10 @@ async function open(pkg, handle, broadcast, options = {}) {
     }
     return true
   })
-  if (quiz) handle('quiz-act', async (_, request) => {
+  if (quiz) handle('quiz-act', async (sender, request) => {
     need(view?.state === 'ready' && request && request.voyage === view.voyage.slug)
-    if (request.action === 'ask') return quiz.startQuiz(request.voyage)
-    if (request.action === 'tell') return quiz.send(request.voyage)
+    if (request.action === 'ask') return quiz.startQuiz(request.voyage, sender)
+    if (request.action === 'tell') return quiz.send(request.voyage, sender)
     try { quiz.act(request, request.voyage) } catch (error) {
       if (error instanceof Sitting.TooLong) return 'too-long'
       if (error instanceof Sitting.Unsaved) return 'not-saved'
@@ -1153,7 +1197,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     refresh: () => refresh(true),
     sitting,
     // First mate's conversation joins it with connect(). See quiz.cjs.
-    quiz,
+    quiz: quiz && { ...quiz, connect(conversation) { quiz.connect(conversation); void readOthers() } },
     // Pending journal work finished, the journal still open: a quit can be cancelled.
     idle: () => sitting?.idle(),
     async close() { closed = true; forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await sitting?.idle() },

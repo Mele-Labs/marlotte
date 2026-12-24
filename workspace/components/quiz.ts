@@ -9,16 +9,23 @@ export type QuizAnswer = { pick?: number; words: string; state: 'waiting' | 'rec
 // `covers` names every decision the quiz stands for, so the overview lists none of them twice.
 // `ask` is there only when First mate can be asked for a quiz. `told` is where the finished answers stand with
 // First mate, `unknown` until its conversation has been read. `by` is who gave an answer that isn't the owner's.
-export type Quiz = { ask?: true; told?: 'unknown' | 'no' | 'sending' | 'waiting' | 'held' | 'sent' | 'changed' | 'not-sent' | 'unsure'; id?: string; questions?: QuizQuestion[]; answers?: QuizAnswer[]; covers?: string[] }
+// `unsent` is there when First mate gets them only once the owner does something. `plans` says, for each question,
+// that the plan was made or approved with the answer it has now. `behind` is there when an answer changed after the
+// plan was made, and the plan hasn't changed since.
+export type Quiz = { ask?: true; told?: 'unknown' | 'no' | 'sending' | 'waiting' | 'asking' | 'held' | 'sent' | 'changed' | 'late' | 'not-sent' | 'unsure'; unsent?: true; plans?: ('made' | 'approved' | null)[]; behind?: true; id?: string; questions?: QuizQuestion[]; answers?: QuizAnswer[]; covers?: string[] }
 // What the pane adds: the question on show (-1 is the summary), where Change was pressed, what to say above the buttons.
-export type QuizPlace = { at?: number; from?: number; said?: string; problem?: boolean }
+// `next` is the first question still waiting, once the quiz is there.
+export type QuizPlace = { next?: true; at?: number; from?: number; said?: string; problem?: boolean }
 
-type Asked = { told?: Quiz['told']; id: string; questions: QuizQuestion[]; answers: QuizAnswer[] }
+type Asked = Pick<Quiz, 'told' | 'unsent' | 'plans' | 'behind'> & { id: string; questions: QuizQuestion[]; answers: QuizAnswer[] }
 export const askedQuiz = (q?: Quiz): Asked | undefined => q?.id && q.questions && q.answers ? q as Asked : undefined
 export const firstOpen = (q: Asked) => q.answers.findIndex(a => !a)
 // Whether a question still waits on the owner.
 // A skipped question still does: nothing is recorded for it.
 export const quizOpen = (q?: Quiz) => { const z = askedQuiz(q); return !!z && z.answers.some(a => !answered(a)) }
+// Whether it waits on the owner at all: for an answer, or to reach First mate.
+export const quizWaits = (q?: Quiz) => quizOpen(q) || !!q?.unsent
+export const firstWaiting = (q: Asked) => { const i = firstOpen(q); return i < 0 ? q.answers.findIndex(a => !answered(a)) : i }
 const answered = (a: QuizAnswer): a is Exclude<QuizAnswer, null | { skipped: true }> => !!a && 'state' in a
 const saidOf = (q: QuizQuestion, a: { pick?: number; words: string }) => [a.pick === undefined ? '' : q.choices[a.pick].choice, a.words].filter(Boolean).join('\n')
 type Of = { slug: string; title: string }
@@ -46,22 +53,45 @@ export function quizLine(q: Quiz | undefined, slug: string, asking?: Asking): st
   const z = askedQuiz(q)
   if (!z) return q?.ask ? `<section data-quiz-line><div><p>First mate can ask what it needs to know before it plans.</p>${asking === 'failed' ? '<p class="journey-note" role="status">Not sent. Try again.</p>' : ''}</div>
     <button type="button" data-quiz-press="ask" data-quiz-on="${e(slug)}" data-quiz-ask${asking === 'asking' ? ' aria-disabled="true"' : ''}>${asking === 'asking' ? 'Asking…' : 'Ask for a quiz'}</button></section>` : ''
-  const n = z.questions.length, given = z.answers.filter(Boolean).length, skipped = z.answers.filter(a => a && !answered(a)).length, waiting = z.answers.some(a => answered(a) && a.state !== 'recorded')
-  const open = given < n
-  return `<section data-quiz-line${open ? ' data-open' : ''} aria-labelledby="quiz-line">
-    <div><p id="quiz-line">${open ? given ? 'First mate’s quiz' : `First mate has ${n === 1 ? 'a question' : n + ' questions'}` : skipped ? `${skipped === 1 ? 'A question is' : skipped + ' questions are'} still open` : 'Quiz finished'}</p>
-    <p class="journey-note">${open && !given ? e(z.questions[0].question) : open ? `${given} of ${n} answered or skipped` : `${n - skipped} of ${n} answered`}${waiting ? ' · Not all recorded yet' : ''}</p></div>
-    <button type="button" id="open-quiz" data-open-quiz${!open && skipped ? `="${z.answers.findIndex(a => !answered(a))}"` : ''}${open ? ' class="primary"' : ''}>${open ? given ? 'Continue' : 'Answer' : skipped ? skipped === 1 ? 'Answer it' : 'Answer them' : 'See answers'}</button></section>`
+  const n = z.questions.length, given = z.answers.filter(answered).length, skipped = z.answers.filter(a => a && !answered(a)).length, open = z.answers.includes(null)
+  const line = (title: string, note: string, button: string) => `<section data-quiz-line${open ? ' data-open' : ''} aria-labelledby="quiz-line"><div><p id="quiz-line">${title}</p><p class="journey-note">${note}</p></div>${button}</section>`
+  if (open) return line(given + skipped ? 'First mate’s quiz' : has(n), given + skipped ? `${given} of ${n} answered${skipped ? ` · ${skipped} skipped` : ''}` : e(z.questions[0].question),
+    `<button type="button" id="open-quiz" data-open-quiz class="primary">${given + skipped ? 'Continue' : 'Answer'}</button>`)
+  // What First mate lacks comes before a question that is only still open.
+  if (q!.unsent) return line(z.told === 'unsure' ? 'First mate may not have your answers' : 'First mate doesn’t have ' + lacks(z.told), z.told === 'held' ? 'It gets them with your next message.' : z.told === 'unsure' ? 'Sending again won’t repeat them.' : 'They’re recorded here. Send them so it can work from them.',
+    z.told === 'held' ? '<button type="button" id="open-quiz" class="primary" data-quiz-talk>Continue with First mate</button>' : `<button type="button" id="open-quiz" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button>`)
+  if (skipped) return line(skipped === 1 ? 'One question is still open' : skipped + ' questions are still open', e(z.questions[firstWaiting(z)].question), `<button type="button" id="open-quiz" data-open-quiz="${firstWaiting(z)}">Answer</button>`)
+  // Finished, its answers are with the Voyage's other decisions.
+  if (z.answers.some(a => answered(a) && a.state !== 'recorded')) return line('Your answers aren’t all recorded yet', 'They’re kept on this Mac.', '<button type="button" id="open-quiz" data-open-quiz>See answers</button>')
+  return ''
+}
+const has = (n: number) => `First mate has ${n === 1 ? 'a question' : n + ' questions'}`
+const lacks = (told: Quiz['told']) => told === 'changed' ? 'your change yet' : told === 'late' ? 'your new answer yet' : 'your answers yet'
+
+// One quiz as one row of Home's Needs you, whichever Voyage it is in: what it wants, under it the next question,
+// and the way to that question.
+export type QuizNeed = { left: number; total: number; next?: string; unsent?: true }
+export function quizNeed(q?: Quiz): QuizNeed | undefined {
+  const z = askedQuiz(q)
+  if (!z || !quizWaits(q)) return
+  const left = z.answers.filter(a => !answered(a)).length
+  return { left, total: z.questions.length, ...(left ? { next: z.questions[firstWaiting(z)].question } : {}), ...(q!.unsent ? { unsent: true as const } : {}) }
+}
+export function quizNeedHTML(q: QuizNeed, slug: string, where: string, primary: boolean): string {
+  const id = 'home-quiz-' + e(slug), name = q.unsent ? 'First mate doesn’t have all your answers' : q.left < q.total ? `${q.left} question${q.left === 1 ? '' : 's'} left from First mate` : has(q.left)
+  return `<div><p id="${id}">${name}</p><p data-home-note>${[q.unsent || !q.next ? '' : e(q.next), e(where)].filter(Boolean).join(' · ')}</p></div>
+      <button type="button" data-quiz-open="${e(slug)}"${primary ? ' class="primary"' : ''} aria-describedby="${id}">${q.unsent ? 'Open' : q.left < q.total ? 'Continue' : 'Answer'}</button>`
 }
 
-const standings = { unknown: 'Checking whether First mate has them…', held: 'First mate gets them with your next message.', 'not-sent': 'They weren’t sent to First mate.', unsure: 'Marlotte can’t tell whether First mate has them. Sending again won’t repeat them.', no: 'First mate doesn’t have them yet.', sending: 'Sending them to First mate…', waiting: 'First mate gets them when it finishes what it’s writing.', sent: 'First mate has them.', changed: 'First mate doesn’t have your change yet.' }
+const standings = { unknown: 'Checking whether First mate has them…', held: 'First mate gets them with your next message.', 'not-sent': 'They weren’t sent to First mate.', unsure: 'Marlotte can’t tell whether First mate has them. Sending again won’t repeat them.', no: 'First mate doesn’t have them yet.', sending: 'Sending them to First mate…', waiting: 'First mate gets them when it finishes what it’s writing.', asking: 'First mate gets them once you answer its request.', late: 'First mate doesn’t have your new answer yet.', sent: 'First mate has them.', changed: 'First mate doesn’t have your change yet.' }
 function summary(z: Asked, { slug, title }: Of, notice: string): string {
   const given = z.questions.map((_, i) => i).filter(i => answered(z.answers[i])), skipped = z.questions.map((_, i) => i).filter(i => !answered(z.answers[i]))
   const all = given.every(i => (z.answers[i] as { state: string }).state === 'recorded'), n = given.length, mine = given.every(i => !(z.answers[i] as { by?: string }).by)
   const note = (!all ? 'Some aren’t recorded yet. They’re kept on this Mac.' : n ? `${mine ? n === 1 ? 'Your decision is' : `Your ${n} decisions are` : n === 1 ? 'The decision is' : `The ${n} decisions are`} recorded in ${e(title)}.` : '')
     + (all && z.told ? ' ' + (n ? standings[z.told] : z.told === 'sent' ? 'First mate knows, and plans with what it recommended.' : z.told === 'no' ? 'First mate doesn’t know yet.' : standings[z.told]) : '')
-  const send = all && !!z.told && ['no', 'changed', 'not-sent', 'unsure'].includes(z.told), talk = !!z.told && ['sent', 'waiting', 'held', 'sending'].includes(z.told)
-  return stage(slug, notice, `<h1 id="quiz-title" tabindex="-1">${!n ? 'You skipped every question' : all && !skipped.length ? 'That’s settled' : 'Your answers'}</h1>
+    + (all && z.told === 'sent' && z.behind ? ' It hasn’t changed the plan since.' : '')
+  const send = all && !!z.told && ['no', 'changed', 'late', 'not-sent', 'unsure'].includes(z.told), talk = !!z.told && ['sent', 'waiting', 'asking', 'held', 'sending'].includes(z.told)
+  return stage(slug, notice, `<h1 id="quiz-title" tabindex="-1">${!n ? 'You skipped every question' : all && !skipped.length && !z.unsent && z.told !== 'unknown' ? 'That’s settled' : 'Your answers'}</h1>
     ${note ? `<p data-quiz-note role="status">${note}</p>` : ''}
     ${n ? `<ul data-quiz-heard data-quiz-settled>${given.map(i => row(z, i, `<span data-quiz-mark>${icon((z.answers[i] as { state: string }).state === 'recorded' ? 'done' : 'pending')}</span>`)).join('')}</ul>` : ''}
     ${skipped.length ? `<section data-quiz-group>${n ? '<h2>Skipped, still open</h2>' : ''}<ul data-quiz-heard data-quiz-settled>${skipped.map(i => {
@@ -71,13 +101,14 @@ function summary(z: Asked, { slug, title }: Of, notice: string): string {
     <div data-quiz-foot>${send ? `<button type="button" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send to First mate</button>` : talk ? '<button type="button" class="primary" data-quiz-talk>Continue with First mate</button>' : ''}<button type="button"${send || talk ? '' : ' class="primary"'} data-quiz-done>Open Voyage</button></div>`)
 }
 
-// Where First mate asked, in the conversation.
-export type QuizCard = { voyage: string; questions: number; title?: string; given?: number }
+// Where First mate asked, in the conversation. `given` is there once its Voyage has been read. `closed` is a
+// Voyage no longer open.
+export type QuizCard = { voyage: string; questions: number; title?: string; given?: number; closed?: true; unsent?: true }
 export function quizCard(q: QuizCard): string {
-  const n = q.questions, given = q.given ?? 0, left = given < n
-  const under = [q.title ? e(q.title) : '', given && left ? `${given} of ${n} answered` : ''].filter(Boolean).join(' · ')
-  return `<section data-quiz-line data-quiz-card${left ? ' data-open' : ''}><div><p><strong>${left ? n === 1 ? 'A question for you' : `${n} questions for you` : 'Quiz finished'}</strong></p>${under ? `<p class="journey-note">${under}</p>` : ''}</div>
-    <button type="button"${left ? ' class="primary"' : ''} data-quiz-open="${e(q.voyage)}">${!left ? 'See answers' : given ? 'Continue' : 'Answer'}</button></section>`
+  const n = q.questions, left = q.given === undefined ? 0 : n - q.given, wants = left > 0 || q.unsent
+  const name = q.given === undefined ? 'Questions from First mate' : left ? left < n ? `${left} question${left === 1 ? '' : 's'} left` : n === 1 ? 'A question for you' : `${n} questions for you` : q.unsent ? 'First mate doesn’t have all your answers' : 'Quiz finished'
+  return `<section data-quiz-line data-quiz-card${wants ? ' data-open' : ''}><div><p><strong>${name}</strong></p>${q.title ? `<p class="journey-note">${e(q.title)}</p>` : ''}</div>
+    <button type="button"${wants ? ' class="primary"' : ''} data-quiz-open="${e(q.voyage)}">${q.given === undefined ? 'Open' : left ? left < n ? 'Continue' : 'Answer' : q.unsent ? 'Open' : 'See answers'}</button></section>`
 }
 // The Voyage's view for it, with how many of its questions still wait on the owner.
 const left = (q?: Quiz) => askedQuiz(q)?.answers.filter(a => !answered(a)).length ?? 0
@@ -99,7 +130,7 @@ export function quizHTML(q: Quiz | undefined, place: QuizPlace, of: Of, lost = f
     <span><span data-quiz-name>${e(c.choice)}${c.recommended ? ' <span data-recommended>Recommended</span>' : ''}</span>${c.about ? `<span data-quiz-about>${e(c.about)}</span>` : ''}</span></label>`
   return page(stage(of.slug, notice, `${n > 1 ? `<p data-quiz-count>${track(z, i)}<span>${i + 1} of ${n}</span></p>` : ''}
     <h1 id="quiz-title" tabindex="-1">${e(x.question)}</h1>${x.why ? `<p data-quiz-why>${e(x.why)}</p>` : ''}
-    <form data-quiz-form aria-labelledby="quiz-title">
+    <form data-quiz-form${mine && mine.pick === undefined && mine.words ? ' data-own-words' : ''} aria-labelledby="quiz-title">
       <fieldset><legend class="visually-hidden">Choose one</legend>${x.choices.map(choice).join('')}</fieldset>
       ${recommended && x.reason ? `<p data-quiz-reason><strong>Why First mate recommends this:</strong> ${e(x.reason)}</p>` : ''}
       <label for="${id}-text" data-quiz-label>Add a note, or answer in your words</label>
@@ -108,6 +139,7 @@ export function quizHTML(q: Quiz | undefined, place: QuizPlace, of: Of, lost = f
     </form>
     <div data-quiz-foot>
       <p id="quiz-said" role="status" tabindex="-1"${place.problem ? ' data-problem' : ''}>${e(place.said ?? '')}</p>
+      ${changing && z.plans?.[i] ? `<p data-quiz-plan>${z.plans[i] === 'approved' ? 'You approved the plan' : 'The plan was made'} ${mine ? 'with your old answer' : 'without this answer'}. First mate will check which steps ${mine ? 'a change' : 'it'} affects.</p>` : ''}
       <button type="button" class="primary" data-quiz-press="answer" data-quiz-on="${e(x.entry)}" data-quiz-answer aria-keyshortcuts="Meta+Enter">${changing ? 'Save' : last ? 'Finish' : 'Next'}${keycap}</button>
       ${changing ? '<button type="button" data-quiz-cancel>Cancel</button>' : `${i ? `<button type="button" data-quiz-back>${icon('back')}Back</button>` : ''}${mine ? '' : `<button type="button" data-quiz-press="skip" data-quiz-on="${e(x.entry)}" data-quiz-skip>Skip</button>`}`}
     </div>`, earlier.length ? `<section data-quiz-earlier aria-labelledby="quiz-earlier"><h2 id="quiz-earlier">So far</h2><ul data-quiz-heard>${earlier.map(k => row(z, k)).join('')}</ul></section>` : ''), ` data-question="${i}"`)
