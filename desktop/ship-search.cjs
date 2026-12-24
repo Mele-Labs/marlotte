@@ -9,7 +9,8 @@ const { detail, history, line } = require('./past-voyages.cjs')
 
 const AT_ONCE = 3
 // The Page a plan names among its refs, by the app's own link to it. tools-server.cjs writes it.
-const planPage = plan => plan?.refs?.map(r => r.kind === 'url' && /^marlotte:page\/([^/]+)$/.exec(r.id)?.[1]).find(Boolean) || undefined
+const pagesOf = x => (x?.refs ?? []).flatMap(r => (r.kind === 'url' && /^marlotte:page\/([^/]+)$/.exec(r.id)?.[1]) || [])
+const planPage = plan => pagesOf(plan)[0]
 
 // A record's own id and a whole hash mean nothing in a result. Of a path to a file on this
 // Mac, its name is enough, unless the text says that name again: "~/a/x.md, not ~/b/x.md"
@@ -39,7 +40,10 @@ function open({ list, read, mark, offline }) {
     try {
       const all = await read(row.slug), found = detail(row.slug, all)
       const { partial, stale, complete, held, expected, reasons } = found.record
-      Object.assign(voyage, { title: titled(found.title), status: found.status, records: records(found), held, expected, page: planPage(all.pages.flatMap(p => p.entries).find(x => x.id === all.brief.plan?.entry)),
+      const entries = all.pages.flatMap(p => p.entries), plan = entries.find(x => x.id === all.brief.plan?.entry)
+      Object.assign(voyage, { title: titled(found.title), status: found.status, records: records(found), held, expected, page: planPage(plan),
+        // Every Page the newest plan names, and those the Voyage was started from.
+        names: { plan: pagesOf(plan), start: pagesOf(entries.find(x => x.kind === 'voyage')) },
         state: complete ? 'whole' : partial ? 'partial' : stale ? 'changing' : 'conflicting' })
       // A whole reading is kept, and so is one cut short by the limit: reading it again
       // would stop at the same place. Anything else is asked for again.

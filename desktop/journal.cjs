@@ -1148,6 +1148,15 @@ async function open(pkg, handle, broadcast, options = {}) {
     need(!closed && text(page, 128))
     try { return (await search()).filter(v => v.page === page).map(v => v.slug) } catch { return [] }
   })
+  // Every listed Voyage that names this Page, open or ended, for Below Deck, and those that couldn't be read whole.
+  handle('journal-naming', async (_, page) => {
+    need(!closed && text(page, 128))
+    try {
+      const all = await search()
+      return { voyages: all.flatMap(({ slug, title, names }) => names && [...names.plan, ...names.start].includes(page) ? [{ slug, title, plan: names.plan.includes(page) }] : []),
+        unread: all.filter(v => v.state !== 'whole').map(v => v.title) }
+    } catch { return null }
+  })
   // Unsent words, with the other drafts of this Ship. The slot's own folder is made new with each build.
   if (sitting) {
     const drafts = require('./voyage-drafts.cjs').open(cfg.crew?.hostDir ?? cfg.state)
