@@ -38,25 +38,30 @@ function find(env, home) {
   }
 }
 
-// `dir` is Marlotte's own folder for its sessions. The settings are written there, for this start alone.
+// `dir` is Marlotte's own folder for its sessions. What each one is started with is written here, while it runs. The
+// owner's headers can hold a secret, and what is on a command line can be read by any program.
+const own = dir => join(dir, 'own-settings')
+// As the app opens. One that is here then was left by an app that was killed.
+const sweep = dir => fs.rmSync(own(dir), { recursive: true, force: true })
+
 // `copy` is the name of a copy of the project to work in, which Claude Code makes.
-function launch({ env, home, dir, keep, session, copy, instructions, tools, mode, model }) {
+async function launch({ env, home, dir, keep, session, copy, instructions, mode, model, thinking }) {
   const ignored = [...PAID, ...HANDED].filter(name => env[name])
   // With its login expired, Claude Code would go on by itself with a Claude Console sign-in and say
   // nothing of it. That is kept in the folder this names, and there is none here.
   const noConsole = { ANTHROPIC_CONFIG_DIR: join(dir, 'no-console') }, plan = { ...env, ...noConsole }
   for (const name of ignored) delete plan[name]
-  const given = join(dir, 'own-settings'), settings = join(given, randomUUID() + '.json')
+  const given = own(dir), settings = join(given, randomUUID() + '.json')
   fs.mkdirSync(given, { recursive: true, mode: 0o700 })
-  records.writeJson(settings, { apiKeyHelper: '', env: { ...Object.fromEntries(PAID.map(name => [name, ''])), ...way(env, home), ...noConsole }, permissions: { ask: NAMES_PROGRAMS, deny: ['Read', 'Edit'].flatMap(tool => [...kept(keep), given].map(dir => `${tool}(/${dir}/**)`)) } })
+  await records.saveJson(settings, { apiKeyHelper: '', env: { ...Object.fromEntries(PAID.map(name => [name, ''])), ...way(env, home), ...noConsole }, permissions: { ask: NAMES_PROGRAMS, deny: ['Read', 'Edit'].flatMap(tool => [...kept(keep), given].map(dir => `${tool}(/${dir}/**)`)) } })
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages',
     '--permission-prompt-tool', 'stdio', '--append-system-prompt', instructions,
     '--settings', settings,
     ...(session ? ['--resume', session] : copy ? ['--worktree', copy] : []),
-    // Beside the owner's own servers, never instead of them.
-    ...(tools ? ['--mcp-config', JSON.stringify({ mcpServers: tools.mcpServers })] : []),
-    ...(mode ? ['--permission-mode', mode] : []), ...(model ? ['--model', model] : [])]
-  return { args, env: plan, ignored, forget: () => fs.rmSync(settings, { force: true }) }
+    ...(mode ? ['--permission-mode', mode] : []), ...(model ? ['--model', model] : []), ...(thinking ? ['--effort', thinking] : [])]
+  // Beside the owner's own servers, never instead of them.
+  const toolArgs = tools => ['--mcp-config', JSON.stringify({ mcpServers: tools.mcpServers })]
+  return { args, toolArgs, env: plan, ignored, forget: () => fs.rmSync(settings, { force: true }) }
 }
 
-module.exports = { find, launch }
+module.exports = { find, launch, sweep }

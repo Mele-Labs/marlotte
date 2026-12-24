@@ -57,7 +57,7 @@ function launch({ env, keep, ...at }) {
   }
   const plan = { ...env }
   for (const name of PAID) delete plan[name]
-  return { args: ['app-server', ...Object.entries(settings).flatMap(([name, value]) => ['-c', `${name}=${value}`])], env: plan, ignored: PAID.filter(name => env[name]), permissions: { read, work, profiles }, forget() {} }
+  return { args: ['app-server', ...Object.entries(settings).flatMap(([name, value]) => ['-c', `${name}=${value}`])], toolArgs: () => [], env: plan, ignored: PAID.filter(name => env[name]), permissions: { read, work, profiles }, forget() {} }
 }
 
 module.exports = { find, launch }

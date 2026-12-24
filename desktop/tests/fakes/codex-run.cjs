@@ -20,8 +20,8 @@ const place = world => {
 }
 async function start(at, { agent = 'codex', env = {}, launch = {}, ...more } = {}) {
   const options = { folder: at.folder, keep: [path.join(at.dir, 'engine')], instructions: 'YOU-ARE-THE-ENGINEER', ...more }
-  const how = agents[agent].launch({ env: { PATH: process.env.PATH, HOME: at.dir, CODEX_HOME: at.home, ...env }, home: at.dir, dir: path.join(at.dir, 'marlotte'), ...options, ...launch })
-  const child = spawn(programs[agent], how.args, { cwd: at.folder, env: how.env, stdio: ['pipe', 'pipe', 'pipe'] })
+  const how = await agents[agent].launch({ env: { PATH: process.env.PATH, HOME: at.dir, CODEX_HOME: at.home, ...env }, home: at.dir, dir: path.join(at.dir, 'marlotte'), ...options, ...launch })
+  const child = spawn(programs[agent], [...how.args, ...options.tools ? how.toolArgs(options.tools) : []], { cwd: at.folder, env: how.env, stdio: ['pipe', 'pipe', 'pipe'] })
   running.add(child)
   const events = []
   let errors = '', seen = 0

@@ -1,8 +1,10 @@
 'use strict'
 // What every agent gives and says, as data: the contract tests (tests/agents.cjs) hold each one to it.
 //
-// `launch(options)` starts nothing. Options are { env, home, dir, keep, git, copy, folder, programs, session, instructions, tools, mode, model, thinking }
-// and each agent uses what it needs. It gives { args, env, ignored, forget }: `forget` takes away what it wrote to start.
+// `launch(options)` starts nothing. Options are { env, home, dir, keep, git, copy, folder, programs, session, instructions, mode, model, thinking }
+// and each agent uses what it needs. It gives { args, toolArgs, env, ignored, forget }: `forget` takes away what it wrote to start,
+// and `toolArgs(tools)` is what comes after `args` when there are tools. Those belong to a role, which is taken once this has worked.
+// It may answer at once or later, and an error means that nothing was left behind.
 // Paths can be given through a link or in other letters.
 // `connect(options)` is given the same, with write(text), on(event) and `launched`, which is what `launch` gave. It says nothing to the program before `open`.
 //   open()                      { session?, folder?, can } or { refused, said, programs }. For `asks-first` the person is asked about

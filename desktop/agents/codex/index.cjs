@@ -10,4 +10,6 @@ const about = {
   without: 'In Marlotte, Codex doesn’t use a project’s own Codex model, hooks or command rules, even ones you approved.',
   signIn: 'codex login', install: 'https://learn.chatgpt.com/docs/cli',
 }
-module.exports = { about, find, launch, connect }
+// Starting it writes nothing.
+const sweep = () => {}
+module.exports = { about, find, launch, sweep, connect }

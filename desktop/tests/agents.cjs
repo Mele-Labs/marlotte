@@ -193,13 +193,24 @@ for (const [agent, side] of Object.entries(SIDES)) {
     }
   })
 
-  all('what would bill apart is left out of its environment, and named', () => {
+  all('what would bill apart is left out of its environment, and named', async () => {
     const env = { PATH: '/bin', KEPT: 'yes', ...Object.fromEntries(side.paid.map(name => [name, 'sk-test'])) }, where = at()
-    const how = agents[agent].launch({ env, home: where.dir, dir: path.join(where.dir, 'marlotte'), instructions: '', folder: where.folder, keep: [path.join(where.dir, 'engine')] })
+    const how = await agents[agent].launch({ env, home: where.dir, dir: path.join(where.dir, 'marlotte'), instructions: '', folder: where.folder, keep: [path.join(where.dir, 'engine')] })
     assert.deepEqual(how.ignored.toSorted(), side.paid.toSorted())
     assert.ok(side.paid.every(name => !(name in how.env)) && how.env.KEPT === 'yes')
     assert.ok(!how.args.join().includes('sk-test'))
     how.forget()
+  })
+
+  all('what a start wrote is gone with it, or as the app opens after it was killed', async () => {
+    const where = at(), dir = path.join(where.dir, 'marlotte'), left = () => fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter(f => f.isFile()) : []
+    const begin = () => agents[agent].launch({ env: {}, home: where.dir, dir, instructions: '', folder: where.folder, keep: [path.join(where.dir, 'engine')] })
+    const how = await begin()
+    how.forget()
+    assert.deepEqual(left(), [])
+    await begin()
+    agents[agent].sweep(dir)
+    assert.deepEqual(left(), [])
   })
 
   all('a sign-in that ran out during a turn, and a turn that failed, are told apart', async () => {
