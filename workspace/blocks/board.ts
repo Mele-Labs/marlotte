@@ -597,8 +597,8 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     const block = find(core.now(), id)!, kind = kindOf(block.kind), name = called(id)
     if (stays(block)) { const why = `${name} ${words.stays[0].toLowerCase()}${words.stays.slice(1)}`; say(why); return toast.show(why, []) }
     const order = all(stacked(core.now())).filter(b => !unseen(b.id)), next = order[order.findIndex(b => b.id === id) + 1] ?? order.at(-2)
-    // The last of a kind the page begins with can go back where it stood.
-    if (all(usual).some(b => b.kind === block.kind) && all(core.now()).filter(b => b.kind === block.kind).length < 2) left?.(slug, block.kind, core.now())
+    // The last of a kind there is one of can go back where it stood.
+    if (kind?.once && all(core.now()).filter(b => b.kind === block.kind).length < 2) left?.(slug, block.kind, core.now())
     change(remove(core.now(), id), kind?.once ? `${name} hidden` : `${name} removed`, { undo: kind?.once ? `Hid “${name}”` : `Removed “${name}”` })
     if (next) items.get(next.id)?.handle.focus({ preventScroll: true })
   }
@@ -813,7 +813,9 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     toast.hide()
   }
 
-  new ResizeObserver(() => { if (!drawn || !fits()) return; held?.cancel(); pulling?.(); place() }).observe(grid)
+  const fitting = new ResizeObserver(() => { if (!drawn || !fits()) return; held?.cancel(); pulling?.(); place() })
+  // What scrolls stands over every block, so one that changes with it is still seen in the same frame.
+  fitting.observe(scroller)
   window.addEventListener('focus', () => { if (grid.isConnected) void core.look() })
   latest.add({ turn: again => grid.getClientRects().length ? core.turn(again) : 0, take: undo })
   // Home and other places can take the conversation while this is out of sight.

@@ -645,6 +645,14 @@ const parts = {
       await s.grip('conversation').focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('a block can go' + at, !(await s.order()).includes('conversation'), await s.order())
       await s.add('First mate conversation'); await s.page.waitForTimeout(500); check('and one can come, into view, with the keyboard on it' + at, (await s.order()).includes('conversation') && await over() === width && await s.block('conversation').evaluate(el => { const b = el.getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect(); return b.top >= m.top && b.top < m.bottom - 80 && el.contains(document.activeElement) }), await s.order())
       const order = await s.order(); await s.page.setViewportSize({ width: 1440, height: 800 }); await s.rest()
+      // Wide enough for First mate beside it, the page is the narrower for that, and is one column still.
+      if (await s.page.locator('[data-beside]').isVisible()) {
+        check('with First mate beside it at 1440, it is one column in the same order' + at, await s.order() === order && await s.page.locator('[data-journal] [data-board-split] >> visible=true').count() === 0 && await over() === 1440, await s.order())
+        const words = s.page.locator('[data-beside] textarea'); await words.fill('Half a'); await s.page.locator('[data-beside-toggle]').click(); await s.rest()
+        check('closing it gives the page its columns, and the block his words' + at, (await s.order()).includes('|') && await s.block('conversation').locator('textarea').inputValue() === 'Half a', await s.order())
+        await s.page.locator('[data-beside-toggle]').click(); await s.rest(); check('and opening it goes back to one' + at, !(await s.order()).includes('|'), await s.order())
+        await s.page.locator('[data-beside-toggle]').click(); await s.rest()
+      }
       check('the wide page still has its two columns' + at, (await s.order()).includes('|') || (await s.order()).startsWith('needs-you,plan'), await s.order())
       await s.page.setViewportSize({ width, height }); await s.rest(); check('and his order is there on the way back' + at, await s.order() === order, [order, await s.order()])
       await s.close()
