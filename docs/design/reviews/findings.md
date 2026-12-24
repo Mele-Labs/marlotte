@@ -528,3 +528,5 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-settings-9 | Minor | Settings: some names need a second read | open | design/settings | [Proposal](2026-12-24-settings-proposal.md) |
 | UXR-20261224-settings-10 | Minor | Settings: the way to make one Ship different is hidden until pointed at | open | design/settings | [Proposal](2026-12-24-settings-proposal.md) |
 | UXR-20261224-settings-11 | Suggestion | Settings: things the owner has asked for that have no place yet | open | design/settings | [Proposal](2026-12-24-settings-proposal.md) |
+| UXR-20261224-result-loop-waiting-1 | Major | Home: a line about Marlotte's own checking changes and moves the page at every start | open | desktop/result-loop-waiting | [Implementation](2026-12-24-result-loop-waiting-implementation.md) |
+| UXR-20261224-result-loop-waiting-2 | Minor | Sidebar: a Voyage with finished work still says only Running | open | desktop/result-loop-waiting | [Implementation](2026-12-24-result-loop-waiting-implementation.md) |
