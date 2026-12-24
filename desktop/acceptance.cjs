@@ -75,7 +75,15 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
       !failing(works, work, got.back)
   }
 
-  return { of, read, newest, step, plan, accepted: () => !!plan?.body.steps.length && plan.body.steps.every(step) }
+  // The steps of the plan whose newest result waits, after an earlier one of the same work was accepted.
+  const changed = () => (plan?.body.steps ?? []).flatMap((s, i) => {
+    const works = all.filter(x => x.kind === 'assignment' && x.body.step === s.id && stands(x)), work = works.at(-1), back = work && newest(work.id)
+    if (!back || sentBack(back)) return []
+    const got = of(work.id), was = got ? got.covers ? undefined : got : works.slice(0, -1).map(a => of(a.id)).findLast(g => g?.on)
+    return was ? [{ n: i + 1, title: s.title, ...(was.own ? {} : { outside: true }) }] : []
+  })
+
+  return { of, read, newest, step, plan, changed, accepted: () => !!plan?.body.steps.length && plan.body.steps.every(step) }
 }
 
 module.exports = { open, asks, OWNER }

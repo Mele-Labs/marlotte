@@ -57,7 +57,7 @@ function stepFacts(v: Ready, id: string, rows: Row[]) {
   if (h) {
     rows.push(['Handback', h.seq === undefined ? h.entry : `${h.entry} (seq ${h.seq})`],
       ['Handback contents', `${h.claims.length} claims, ${h.commits.length} commits, ${h.refs.length} refs`], ['Handback source', source(h)])
-    if (h.returned) rows.push(['Handback returned', source(h.returned)])
+    if (h.returned) rows.push(['Handback returned', (h.returned.outside ? 'As the owner, with no press here, ' : '') + source(h.returned)])
   } else rows.push(['Handback', 'None'])
   const checks = a.checks
   if (checks.length) {

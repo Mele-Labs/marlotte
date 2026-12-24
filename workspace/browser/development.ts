@@ -2232,9 +2232,13 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       }
       const button = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
       if (!button) return
-      const { mission, openSitting, openHandback, openAsker } = button.dataset
+      const { mission, openSitting, openHandback, openAsker, recordsSeen } = button.dataset
+      if (recordsSeen !== undefined && lastView?.state === 'ready') return void port.quiz?.({ action: 'records-seen', voyage: lastView.voyage.slug }).catch(() => false).then(ok => {
+        if (ok !== true) say('Not dismissed. Try again.', { failed: true })
+        return observe()
+      })
       if (openAsker) return void crew?.visit(openAsker)
-      if (button.dataset.slug) return void choose(button.dataset.slug, !!button.closest('[data-home-needs]') && !button.id.startsWith('open-home-unsent'))
+      if (button.dataset.slug) return void choose(button.dataset.slug, !!button.closest('[data-home-needs]') && !/^open-home-(unsent|changed)/.test(button.id))
       if (mission) return void go({ view: 'mission', mission })
       if (button.dataset.routeStep) return void go({ view: 'step', step: button.dataset.routeStep })
       if (openSitting) return void go({ view: 'sitting', chosen: openSitting })

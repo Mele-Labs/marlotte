@@ -61,8 +61,14 @@ const STUCK = ['no', 'lost', 'not-sent', 'unsure']
 
 // `now` gives the open Voyage as { slug, title, all }. `read` reads the whole journal of another, or throws.
 // `changed` is told when what is shown changed. `pressed` says whether an entry is a press made in this app, and `saw` what was on show at it.
-function open({ now, read, changed, pressed, saw, told }) {
-  const accepted = all => !!all && acceptance.open(all, { pressed, saw }).accepted()
+// `blank` says no press was on record when the app opened.
+function open({ now, read, changed, pressed, saw, told, blank }) {
+  // What a Voyage's list row says of its results.
+  const results = all => {
+    if (!all) return {}
+    const work = acceptance.open(all, { pressed, saw }), changed = work.changed()
+    return { ...(work.accepted() ? { accepted: true } : {}), ...(changed.length ? { changed } : {}) }
+  }
   // First mate's conversation, once there is one: write(text, about, keys), delivered(), since(), began(), again(key) and load().
   let talk, seen, reading = false
   const going = new Set(), pressedAt = new Map()
@@ -109,8 +115,16 @@ function open({ now, read, changed, pressed, saw, told }) {
   const view = (v, why = talk?.trouble?.()) => standing(v).map(({ key, kind, target, name, how, own, words, over }) => ({ key, kind, target, name: line(name),
     // About to go by itself, or on its way.
     how: how === 'no' && (going.has(key) || own && !over && !tried.has(key)) ? 'sending' : how, ...(pressedAt.has(key) ? { again: pressedAt.get(key) } : {}), ...(why ? { why } : {}), ...(own ? {} : { outside: words }), ...(over ? { over, words } : {}) }))
+  const every = () => [now(), ...[...others.values()].filter(v => v.slug !== now()?.slug)].filter(v => v?.all)
+  // Every record of what First mate was given is missing. How many answers are from before then, that the Engine
+  // doesn't show it was given.
+  function gone() {
+    const at = talk?.gone?.(), given = at && talk.delivered()
+    const count = given ? every().flatMap(v => rulingsOf(v.all, pressed)).filter(r => !given[r.key] && Date.parse(r.at) < Date.parse(at)).length : 0
+    return count ? { gone: { at, count } } : {}
+  }
   // What waits for the owner's press in every open Voyage.
-  const unsent = () => [now(), ...[...others.values()].filter(v => v.slug !== now()?.slug)].flatMap(v =>
+  const unsent = () => every().flatMap(v =>
     view(v).filter(t => STUCK.includes(t.how)).map(({ kind, name, how, outside }) => ({ voyage: v.slug, kind, name, how, ...(outside === undefined ? {} : { outside: true }) })))
   return {
     follow,
@@ -119,16 +133,16 @@ function open({ now, read, changed, pressed, saw, told }) {
     beside(sitting) {
       const told = view(now())
       for (const t of told) if (t.outside === undefined && sitting[t.target]?.state === 'recorded' && sitting[t.target].kind === t.kind) sitting[t.target].told = t
-      return { sitting, told, asking: talk?.asking() ?? [], unsent: unsent() }
+      return { sitting, told, asking: talk?.asking() ?? [], unsent: unsent(), ...gone() }
     },
-    // The listed Voyages, each with whether all its work was accepted, where its journal has been read.
+    // The listed Voyages, each with whether all its work was accepted, and what changed after it was, where its journal has been read.
     listed(rows) {
       const shown = now()
-      return rows?.map(r => accepted(r.slug === shown?.slug ? shown.all : others.get(r.slug)?.all) ? { ...r, accepted: true } : r)
+      return rows?.map(r => ({ ...r, ...results(r.slug === shown?.slug ? shown.all : others.get(r.slug)?.all) }))
     },
     // The conversation moved, so what is said of it here may have too.
     look() {
-      const next = JSON.stringify([view(now()), unsent(), talk?.asking()])
+      const next = JSON.stringify([view(now()), unsent(), talk?.asking(), gone()])
       if (next !== seen) { seen = next; changed() }
       follow()
     },
@@ -143,10 +157,10 @@ function open({ now, read, changed, pressed, saw, told }) {
       if (!v) return
       reading = true
       unread.delete(v.slug)
-      const was = accepted(others.get(v.slug)?.all)
+      const was = JSON.stringify([results(others.get(v.slug)?.all), gone()])
       try {
         others.set(v.slug, { slug: v.slug, title: v.title, through: v.through, all: await read(v.slug) })
-        if (accepted(others.get(v.slug).all) !== was) changed()
+        if (JSON.stringify([results(others.get(v.slug).all), gone()]) !== was) changed()
       }
       catch { unread.add(v.slug) } finally { reading = false }
       follow()
@@ -160,7 +174,14 @@ function open({ now, read, changed, pressed, saw, told }) {
     },
     // Taken back: First mate isn't given it, and it isn't offered again.
     leave: key => standing(now()).some(r => r.key === key && ['no', 'lost', 'not-sent'].includes(r.how)) && talk.leave(key),
-    connect(conversation) { talk = conversation; changed(); follow() },
+    // The owner has read that the records are missing.
+    seenGone: () => !!talk?.forgot(false),
+    connect(conversation) {
+      talk = conversation
+      if (blank && talk.blank?.()) talk.forgot(true)
+      changed()
+      follow()
+    },
   }
 }
 

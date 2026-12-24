@@ -558,7 +558,6 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await overview()
   await me.until(`/Changed after you accepted it/.test(document.querySelector('[data-needs]')?.innerText ?? '') && !document.querySelector('[data-accepted-work]')`, 'the Voyage no longer accepted')
   assert.equal(await me.evaluate(`[...document.querySelectorAll('[data-rail-work]')].some(x => x.innerText === 'Accepted')`), false)
-  const narrow = async name => { for (const [w, h] of [[1024, 768], [390, 844]]) { await me.run('size', [w, h]); await wait(300); await me.shot(`${name}-${w}`) } await me.run('size', [1280, 900]) }
   await both('22a-changed'); await narrow('22a-changed')
   await result(newer)
   await me.says('Accepted work can’t be sent back. To have it changed, tell First mate.')
@@ -598,7 +597,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.quit()
   await reopen()
   // An answer that can't go says why, on the Voyage and on Home. Send tries again, and says it did.
-  const ask = (key, question) => {
+  const question = (key, question) => {
     record('agent:engineer', key, { kind: 'decision', body: { question, options: ['Yes', 'No'], status: 'requested', waiting_on: 'owner' } })
     return marlotte('--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage: 'posters' })).entries.findLast(x => x.kind === 'decision')
   }
@@ -606,7 +605,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
     const row = `[...document.querySelectorAll('[role=treeitem][data-slug=posters], [data-journey-row]')].find(x => x.getClientRects().length && x.innerText.includes('Print the posters'))`
     await me.until(row, 'the posters in the sidebar'); await me.evaluate(row + '.click()'); await me.click('[data-voyage-views] [data-view=overview]')
   }
-  ask('posters-2', 'Should they fold?')
+  question('posters-2', 'Should they fold?')
   await posters()
   await me.click('[data-needs] [data-open-sitting]')
   await me.click('form[data-answer] label')

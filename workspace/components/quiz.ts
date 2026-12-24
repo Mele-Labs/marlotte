@@ -19,6 +19,8 @@ export const firstOpen = (q: Asked) => q.answers.findIndex(a => !a)
 // Whether a question still waits on the owner.
 // A skipped question still does: nothing is recorded for it.
 export const quizOpen = (q?: Quiz) => { const z = askedQuiz(q); return !!z && z.answers.some(a => !answered(a)) }
+// Nothing in it waits on the owner, or for their press to go to First mate.
+export const quizSettled = (q?: Quiz) => { const z = askedQuiz(q); return !!z && z.answers.every(a => answered(a) && a.state === 'recorded') && !['no', 'changed', 'not-sent', 'unsure'].includes(z.told ?? '') }
 const answered = (a: QuizAnswer): a is Exclude<QuizAnswer, null | { skipped: true }> => !!a && 'state' in a
 const saidOf = (q: QuizQuestion, a: { pick?: number; words: string }) => [a.pick === undefined ? '' : q.choices[a.pick].choice, a.words].filter(Boolean).join('\n')
 type Of = { slug: string; title: string }

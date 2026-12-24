@@ -50,7 +50,7 @@ test('the overview: the title as h1 with no label over it, that focus can land o
   // The markup runs in the stacked order; at 1200 pt and up the plan takes the right column.
   const order = ['<div data-columns>', 'data-waiting', '<div data-plan-column>', 'data-handoff', 'data-decided']
   order.reduce((last, s) => { const i = html.indexOf(s); assert.ok(i > last, s); return i }, -1)
-  assert.match(html, /<h2 id="journal-plan">Plan<\/h2>\s*<p class="journey-note" data-plan-count>1 step · Revision 1<\/p>/)
+  assert.match(html, /<h2 id="journal-plan">Plan<\/h2>\s*<p class="journey-note" data-plan-count>1 step<\/p>/)
   // No Underway list and no Outcomes so far: the Engine records neither yet.
   assert.doesNotMatch(html, /Underway|Outcomes so far|data-briefing/)
   // Every page's h1 takes focus after Open.

@@ -196,7 +196,7 @@ function fold(voyage, brief, journal, check) {
     if (returned) need(text(returned.body.reason))
     return { entry: back.id, seq: back.seq, outcome: back.body.outcome, claims: back.body.claims ?? [], commits: back.body.commits ?? [],
       refs: refs((back.refs ?? []).filter(r => !workOf([r])), check), ...media(back), ...(work ? { work } : {}), ...source(back),
-      ...(returned ? { returned: { reason: returned.body.reason, ...source(returned) } } : {}) }
+      ...(returned ? { returned: { reason: returned.body.reason, ...source(returned), ...(returned.caller === acceptance.OWNER && !check.pressed?.(returned) ? { outside: true } : {}) } } : {}) }
   }
 
   function assignment(id, deciding) {
@@ -650,7 +650,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   if (sitting) Object.assign(check, { pressed: sitting.pressed, saw: sitting.saw })
   const quiz = Sitting && require('./quiz.cjs').open({ sitting, changed: () => { if (!closed) broadcast('voyage-changed') },
     now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { view, all: journals.get(view.steps) } : undefined })
-  const rulings = Sitting && require('./rulings.cjs').open({ pressed: sitting.pressed, saw: sitting.saw, told: entry => sitting.told(entry), changed: () => { if (!closed) broadcast('voyage-changed') },
+  const rulings = Sitting && require('./rulings.cjs').open({ pressed: sitting.pressed, saw: sitting.saw, told: entry => sitting.told(entry), blank: sitting.blank, changed: () => { if (!closed) broadcast('voyage-changed') },
     now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { slug: view.voyage.slug, title: view.voyage.title, all: journals.get(view.steps) } : undefined,
     read: async voyage => { const { all, partial } = await entries(cfg, voyage); return partial ? undefined : all } })
 
@@ -1112,6 +1112,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (request.action === 'tell') return quiz.send(request.voyage)
     if (request.action === 'ruling') return rulings.send(request.question)
     if (request.action === 'ruling-back') return rulings.leave(request.question)
+    if (request.action === 'records-seen') return rulings.seenGone()
     try { quiz.act(request, request.voyage) } catch (error) {
       if (error instanceof Sitting.TooLong) return 'too-long'
       if (error instanceof Sitting.Unsaved) return 'not-saved'

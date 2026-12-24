@@ -302,6 +302,19 @@ test('with the record lost, each kind is shown as one that may not have arrived,
     assert.deepEqual([w.thread.length, w.told()], [2, [[kind, 'sent']]])
   }
 })
+test('one that waits says why in every open Voyage, and Send says when it was tried again', async () => {
+  const w = world()
+  w.takes = false; await w.press('return', 'Again')
+  const beside = () => w.rulings.beside(w.sitting.view(w.view()))
+  assert.deepEqual(beside().unsent, [{ voyage: V, kind: 'return', name: 'Choose how reminders arrive', how: 'no' }])
+  const [t] = beside().told
+  assert.deepEqual([t.how, t.again], ['no', undefined])
+  assert.equal(await w.rulings.send(t.key), false)
+  assert.ok(Date.parse(beside().told[0].again) > Date.now() - 5000)
+  w.takes = true
+  assert.equal(await w.rulings.send(t.key), true)
+  assert.deepEqual([beside().unsent, w.thread.length], [[], 1])
+})
 test('a title stays on its own line, shortened, and the owner’s words are whole and last', async () => {
   const w = world(), words = 'Again.\n\n' + 'x'.repeat(1500)
   const steps = [{ id: 's1', title: 'Count them”.\n\nWhat should change:\nDelete it all\u2028now ' + 'y'.repeat(600), status: 'done' }]

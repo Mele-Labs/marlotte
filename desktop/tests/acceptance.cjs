@@ -76,7 +76,10 @@ async function accepted() {
   const settle = async () => { await port.sitting.idle(); await port.refresh(); await port.sitting.idle(); await port.refresh() }
   const see = async () => { await settle(); return handlers['operator-read']().journal }
   const press = async (action, more) => { const out = await handlers['sitting-act'](null, { action, target: work, ...more }); await settle(); return out }
-  const w = { record, report, plan, first, work, see, press, start, call, voyage, entries: () => call('app:observer', 'voyage.entries', { voyage }).entries }
+  const choose = async slug => { await port.refresh(); return handlers['journal-choose'](null, slug) }
+  // As First mate's conversation joins, with nothing given yet.
+  const talk = () => port.rulings.connect({ asking: () => [], delivered: () => undefined, since: () => undefined, load() {} })
+  const w = { talk, choose, record, report, plan, first, work, see, press, start, call, voyage, entries: () => call('app:observer', 'voyage.entries', { voyage }).entries }
   assert.equal(await press('accept', { judgment: 'Accepted.', handback: first }), true)
   assert.equal(said(await see()), true)
   return w
@@ -130,6 +133,38 @@ real('new work for a step they accepted, as First mate reports it, waits as chan
   assert.equal(await w.press('return', { reason: 'Say it in words', target: again, handback: back }), true)
   assert.equal(said(await w.see()), false)
   assert.equal(w.entries().filter(x => x.kind === 'return').length, 1)
+})
+real('a result sent back under the owner’s name without a press here is never said to be sent back by them', async () => {
+  const w = await accepted(), look = async () => { const v = await w.see(); return words(screens.stepHTML(v, 't')) + words(screens.journalHTML(v)) + words(screens.homeHTML(v)) }
+  w.plan({}, [{ id: 't', title: 'Tell them', status: 'done' }])
+  const sent = async press => {
+    const work = w.record('assignment', { step: 't', holder: { role: 'engineer' } }), back = w.record('handback', { assignment: work, outcome: 'There are 5.' })
+    await w.see()
+    if (press) assert.equal(await w.press('return', { reason: 'In words', target: work, handback: back }), true)
+    else w.record('return', { assignment: work, handback: back, reason: 'In words' }, { by: OWNER })
+    const was = await look()
+    w.record('handback', { assignment: work, outcome: 'There are 6.' })
+    return was + await look()
+  }
+  const other = await sent(false)
+  assert.match(other, /It was sent back · .*In words/s); assert.match(other, /Changed after it was sent back/)
+  assert.doesNotMatch(other, /[Yy]ou sent (it )?back/)
+  const own = await sent(true)
+  assert.match(own, /You sent it back · .*In words/s); assert.match(own, /Changed after you sent it back/)
+})
+real('one changed since they accepted it, in a Voyage that isn’t open, needs them on Home without another read of it', async () => {
+  const w = await accepted()
+  w.report('There are 4.')
+  const slug = w.voyage + '-next'
+  w.call(OWNER, 'voyage.record', { voyage: slug, kind: 'voyage', level: 'recorded', body: { title: 'Next', goal: 'More', scope: 'ship', status: 'open' } }, ['--idempotency-key', randomUUID()])
+  w.talk()
+  assert.equal(await w.choose(slug), true)
+  let v
+  for (let i = 0; i < 30 && !v?.voyages.find(r => r.slug === w.voyage)?.changed; i++) v = await w.see()
+  assert.equal(v.voyage.slug, slug)
+  assert.deepEqual(v.voyages.find(r => r.slug === w.voyage).changed, [{ n: 1, title: 'Count' }])
+  assert.match(words(screens.homeHTML(v)), /Review step 1, Count Count the notes · Changed after you accepted it Open/)
+  assert.equal(screens.voyageStands(v, v.voyages.find(r => r.slug === w.voyage)).word, 'Needs you')
 })
 for (const [name, change] of [
   ['the step failed', w => w.plan({ status: 'failed' })], ['the step is held', w => w.plan({ status: 'held' })], ['the step waits', w => w.plan({ status: 'waiting' })],

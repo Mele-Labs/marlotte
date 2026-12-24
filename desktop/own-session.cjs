@@ -126,8 +126,8 @@ function open(cfg, o) {
   const event = (r, event, more) => push(r, { ...more, kind: 'event', event })
   function save(r) {
     try {
-      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, open, unanswered, ran, when, began } = r
-      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, held, readying, renewed, owed, late, open, unanswered, ran, when, began })
+      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, open, unanswered, ran, when, began, gone } = r
+      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, held, readying, renewed, owed, late, open, unanswered, ran, when, began, gone })
       r.unsaved = false
     } catch {
       if (!r.unsaved) { r.unsaved = true; event(r, 'unsaved') }
@@ -140,11 +140,12 @@ function open(cfg, o) {
     roles.set(name, r)
     let kept
     try { kept = records.readJson(file(name)) } catch { /* nothing to go back to */ }
+    r.blank = !kept && !known.has(name)
     if (kept?.version === 1) {
       const str = v => typeof v === 'string' ? v : undefined, { held, renewed } = kept
       Object.assign(r, { project: str(kept.project), folder: str(kept.folder), tree: /^[a-z0-9-]+$/.test(kept.tree) ? kept.tree : undefined, direct: kept.direct === true, session: str(kept.session), asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model) },
         held: /^cl_\w+$/.test(held?.claim) && /^rq_\w+$/.test(held.request) ? { claim: held.claim, request: held.request } : undefined,
-        readying: kept.readying === true, began: Number.isNaN(Date.parse(kept.began)) ? undefined : kept.began,
+        readying: kept.readying === true, began: Number.isNaN(Date.parse(kept.began)) ? undefined : kept.began, gone: Number.isNaN(Date.parse(kept.gone)) ? undefined : kept.gone,
         owed: (Array.isArray(kept.owed) ? kept.owed : []).filter(o => o?.who === 'role' && UUID.test(o.id) && typeof o.text === 'string' && !Number.isNaN(Date.parse(o.at))),
         open: (Array.isArray(kept.open) ? kept.open : []).filter(id => UUID.test(id)),
         unanswered: Object.fromEntries(Object.entries(kept.unanswered ?? {}).filter(([id, how]) => UUID.test(id) && ['no', 'asked'].includes(how))),
@@ -165,6 +166,8 @@ function open(cfg, o) {
   const store = drafts.open(cfg.dir, drafts.conversations), shots = drafts.pictures(cfg.dir)
   let boxes = {}, unread = false, shut = false
   try { boxes = store.read() } catch { unread = true; shut = !store.aside() }
+  // The crew members with nothing kept in it when the app opened.
+  const known = new Set(Object.keys(boxes))
   const named = all => new Set(Object.values(all).flatMap(b => [b, ...(b.sent ?? [])]).flatMap(x => x.pictures ?? []).map(p => p.file))
   if (!store.spoiled) shots.sweep(named(boxes))
   const box = r => boxes[r.name] ?? { text: '' }
@@ -1026,6 +1029,11 @@ function open(cfg, o) {
       delivered: () => delivered(mate),
       since: () => box(mate).since,
       began: () => mate.began,
+      // Neither of this Mac's records of it was there when the app opened. `forgot` keeps that until the owner has seen it.
+      blank: () => mate.blank,
+      forgot: gone => { mate.gone = gone ? box(mate).since : undefined; mate.blank = false; save(mate); changed(); return !mate.unsaved },
+      // When what was kept before went missing. Known only by what the Engine has from the owner before then.
+      gone: () => mate.gone && mate.whole && mate.thread.some(i => i.kind === 'you' && Date.parse(i.at) < Date.parse(mate.gone)) ? mate.gone : undefined,
       // Apart from the message box, whose words are the owner's own.
       // What it is about can have a longer name than a message carries.
       write: async (text, about, keys) => { const out = await send(mate, { text, about: about && { ...about, name: about.name.slice(0, 500).toWellFormed() }, keys, apart: true }); return out.ok === true },

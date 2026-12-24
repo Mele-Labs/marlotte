@@ -698,10 +698,12 @@ test('a handback sent back reads as sent back, with the newest reason and who se
   const { read } = await opened()
   const v = read().journal
   const a = v.steps.find(s => s.assignment?.entry === d1.id).assignment
-  assert.deepEqual(a.handback.returned, { reason: 'Screens and tests missing.', level: 'recorded', by: 'owner', agent: false, at })
+  assert.deepEqual(a.handback.returned, { reason: 'Screens and tests missing.', level: 'recorded', by: 'owner', agent: false, at, outside: true })
   assert.equal(a.accepted, undefined, 'Sent back is not accepted')
   const html = whole(v)
-  assert.match(html, /You sent it back[^]*?Screens and tests missing\.<\/p>/)
+  // No press made in this app is known here, so it doesn't say who.
+  assert.doesNotMatch(html, /You sent it back/)
+  assert.match(html, /It was sent back[^]*?Screens and tests missing\.<\/p>/)
   assert.doesNotMatch(html, /Screens missing\./, 'The superseded reason is not shown')
   assert.match(stepHTML(v, 'd1'), /data-stands><span>Sent back\. The next result will show here\./)
   // An accepted assignment's handback isn't called sent back, and a return of an older handback says nothing of the newest.
@@ -794,7 +796,7 @@ test('what First mate hasn’t been given is said on the overview, with Send onl
   // A crew member's words in its place stand under the owner's own, with both ways on.
   const over = row({ words: 'Bigger <type>', over: { by: 'first-mate', words: 'Moved on' } })
   assert.match(text(over), /You sent back “Say &lt;when&gt;”.*“Bigger &lt;type&gt;”.*First mate has replaced it since: “Moved on”.*It wasn’t sent to First mate\./s)
-  assert.match(over, /data-quiz-press="ruling" data-quiz-on="ve_a:ve_b".*data-quiz-press="ruling-back" data-quiz-on="ve_a:ve_b"/s)
+  assert.match(over, /data-quiz-press="ruling-back" data-quiz-on="ve_a:ve_b".*data-quiz-press="ruling" data-quiz-on="ve_a:ve_b"/s)
 })
 // A Voyage whose plan was revised. Assignments name only a step ID, so which outcome a check
 // was for is read from the plan in force when its assignment was recorded.

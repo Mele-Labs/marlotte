@@ -409,6 +409,34 @@ test('a press the app closed on is shown as not sent, and can be sent again or r
   assert.deepEqual(await back.act('again', { id: first.id }), { refused: 'state' })
 })
 
+test('Start sends what was waiting for it, once and in order, and nothing from before the app was closed', { timeout: 60_000 }, async () => {
+  let me = await session('goal')
+  me.crew.says = 'no'
+  await me.act('project')
+  await me.say('Count the notes')
+  await me.say('In the morning')
+  assert.deepEqual([me.stuck(), me.crew.messages], [[['Count the notes', 'not-sent'], ['In the morning', 'not-sent']], []])
+  // Refused again, they stay as they are.
+  assert.deepEqual(await me.act('retry'), { refused: 'start' })
+  assert.deepEqual([me.stuck().length, me.crew.messages], [2, []])
+  me.crew.says = 'held'
+  assert.deepEqual(await me.act('retry'), { ok: true })
+  await me.until('them to go', p => !p.items.some(i => i.sending || i.stuck))
+  await me.idle()
+  const sent = () => me.crew.messages.filter(m => m.from === 'owner').map(m => m.body)
+  assert.deepEqual(sent(), ['Count the notes', 'In the morning'])
+  await me.act('retry'); await me.idle()
+  assert.equal(sent().length, 2)
+  // One left from before the app was closed waits for its own Send.
+  me.crew.offline = true
+  await me.say('Later')
+  await me.s.close()
+  me = await session('goal')
+  me.crew.offline = false
+  await me.read(); await me.act('retry')
+  assert.deepEqual([me.stuck(), sent().length], [[['Later', 'not-sent']], 2])
+})
+
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 test('the pictures and the words are one record, until Claude Code has them', { timeout: 60_000 }, async () => {
   const me = await session('pictures'), files = () => fs.readdirSync(path.join(me.dir, 'own-pictures-v1')).length
@@ -1108,6 +1136,41 @@ test('a result sent back goes once through the conversation, and never by itself
   assert.equal(await rulings.send('ve_1:ve_4'), true)
   await until('sent,sent')
   assert.deepEqual([heard(), accepted()], [1, 1])
+})
+test('with every record on this Mac gone, it says how many answers may not have arrived until the owner has read it, and never otherwise', { timeout: 60_000 }, async () => {
+  const at = new Date(Date.now() - 60_000).toISOString(), OWNER = 'person:owner'
+  const V = { slug: 'v', title: 'Reminders', all: [
+    { id: 've_1', kind: 'assignment', caller: 'agent:first-mate@marlotte', body: { step: 's1' } }, { id: 've_2', kind: 'handback', caller: 'agent:first-mate@marlotte', body: { assignment: 've_1' } },
+    { id: 've_3', kind: 'return', caller: OWNER, recorded_at: at, body: { assignment: 've_1', handback: 've_2', reason: 'Again' } }] }
+  let me, rulings
+  const start = async (name, { blank, before = () => {} }) => {
+    if (me) { await me.s.close(); before(me.dir) }
+    me = await session(name)
+    rulings = require('../rulings.cjs').open({ now: () => V, read: async () => [], changed() {}, pressed: () => false, told: () => false, blank })
+    me.s.join(undefined, rulings)
+    await me.read()
+  }
+  const gone = () => rulings.beside({}).gone?.count, wipe = dir => { fs.rmSync(path.join(dir, 'own-drafts-v1'), { recursive: true, force: true }); fs.rmSync(path.join(dir, 'first-mate.own.json'), { force: true }) }
+  // A first install, on a Ship with answers already in it, that never sent First mate anything.
+  await start('gone', { blank: true })
+  assert.equal(gone(), undefined)
+  await me.act('project'); await me.say('Hello'); await me.idle()
+  assert.equal(gone(), undefined)
+  // The next start, and an update from a build that kept no presses.
+  for (const blank of [false, true]) { await start('gone', { blank }); assert.equal(gone(), undefined) }
+  // Its own two records gone and the presses still there is not all of it.
+  await wait(1100)
+  await start('gone', { blank: false, before: wipe })
+  assert.equal(gone(), undefined)
+  await start('gone', { blank: true, before: wipe })
+  assert.equal(gone(), 1)
+  assert.deepEqual(rulings.beside({}).told, [], 'none is offered to send again')
+  await start('gone', { blank: false })
+  assert.equal(gone(), 1, 'still said after a restart')
+  assert.equal(rulings.seenGone(), true)
+  assert.equal(gone(), undefined)
+  await start('gone', { blank: false })
+  assert.equal(gone(), undefined)
 })
 test('what waits on the owner names the Voyage and step it was on when it asked', { timeout: 60_000 }, async () => {
   const me = await session('asking')

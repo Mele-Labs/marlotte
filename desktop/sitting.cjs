@@ -195,6 +195,8 @@ function open(binding, { read, changed }) {
     // Cut off by a stop, the last line would spoil the next.
     if (kept && !kept.endsWith('\n')) records.append(proofs, '')
   } catch { /* none yet, or none that can be read */ }
+  // Nothing pressed here was on record when the app opened.
+  const blank = !pressed.size
   if (!pressed.has(TOLD)) try { records.append(proofs, JSON.parse(TOLD)) } catch { /* the next start tries again */ }
   const save = actions => {
     check()
@@ -450,6 +452,7 @@ function open(binding, { read, changed }) {
     // Whether this entry is a press made in this app, word for word. Any program on this Mac can record as the owner.
     pressed: isPress,
     saw,
+    blank,
     // Whether it was made in a build that would have told First mate.
     told: entry => told.has(proof(entry.key, entry.body)),
     // What the renderer shows beside `view`, the journal read of one Voyage. Not recorded is never said
