@@ -86,6 +86,7 @@ const LEFT = [
     'desktop-roots-v2', // which folders these are, made again with each new live folder
     'sitting-[A-Za-z0-9]{6}/pending\\.json', // answers not sent yet, in a folder each build names for itself: see unsent()
     'tools/.+', // questions from a running tool, emptied at each start
+    'own-settings/.+', // what a running session was started with, emptied at each start
     '[a-z0-9-]+\\.lock', // held by a running session
     // Of a session the app hosts itself. The launcher here starts none, and the Engine has what was said.
     'crew-events\\.jsonl', '[a-z0-9-]+\\.(?:session|hosted-session|claim|interrupted)\\.json',

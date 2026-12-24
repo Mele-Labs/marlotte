@@ -6,6 +6,7 @@ const { test, after } = require('node:test'), assert = require('node:assert/stri
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
 const { execFileSync } = require('node:child_process')
 const real = process.env.OWN_REAL === '1'
+const WAY = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS', ...['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY'].flatMap(name => [name, name.toLowerCase()]), 'NODE_EXTRA_CA_CERTS', 'NODE_TLS_REJECT_UNAUTHORIZED']
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'own-session-')))
 const home = path.join(base, 'home'), key = path.join(base, 'engine/private'), project = path.join(base, 'project')
 for (const dir of [path.join(home, '.claude'), key, project]) fs.mkdirSync(dir, { recursive: true })
@@ -15,11 +16,14 @@ fs.writeFileSync(path.join(project, 'notes.txt'), 'one\ntwo\nthree\n')
 const git = (...args) => execFileSync('/usr/bin/git', ['-C', project, '-c', 'user.name=F', '-c', 'user.email=f@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' })
 git('init', '-q', '-b', 'main'); git('add', '.'); git('commit', '-qm', 'Start')
 const program = path.join(base, 'claude')
+// macOS keeps the real one from reaching anything but this Mac, whatever a test tells it.
+const ONLY_HERE = '(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote ip "localhost:*"))(allow network-outbound (remote unix-socket))(deny network-outbound (literal "/private/var/run/mDNSResponder"))'
 let provider
 const ready = (async () => {
-  if (real) provider = await require('./fakes/provider.cjs').start()
+  // The owner's shell names where it goes, as theirs may.
+  if (real) process.env.ANTHROPIC_BASE_URL = (provider = await require('./fakes/provider.cjs').start()).url
   fs.writeFileSync(program, real
-    ? `#!/bin/sh\nexport ANTHROPIC_BASE_URL=${provider.url} CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 HTTPS_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1\nexec "${fs.realpathSync(path.join(os.userInfo().homedir, '.local/bin/claude'))}" "$@"\n`
+    ? `#!/bin/sh\nexport CLAUDE_CODE_MAX_RETRIES=0 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1\nexec /usr/bin/sandbox-exec -p '${ONLY_HERE}' "${fs.realpathSync(path.join(os.userInfo().homedir, '.local/bin/claude'))}" "$@"\n`
     : `#!/bin/sh\nexec "${process.execPath}" "${path.join(__dirname, 'fakes/own-claude.cjs')}" "$@"\n`, { mode: 0o700 })
 })()
 const login = path.join(home, '.claude/.credentials.json')
@@ -250,7 +254,7 @@ test('what was said comes back from the Engine, with what was done from Claude C
   assert.ok(before.some(([, name, , patch]) => name === 'Edit' && patch) && before.some(([, name, helper]) => name === 'Edit' && helper))
   await me.s.close()
   assert.equal(said, before.filter(([kind]) => kind !== 'tool').length)
-  assert.deepEqual(fs.readdirSync(me.dir).sort(), ['first-mate.own.json', 'own-drafts-v1', 'own-project.json'])
+  assert.deepEqual(fs.readdirSync(me.dir).sort(), ['first-mate.own.json', 'own-drafts-v1', 'own-project.json', 'own-settings'])
   assert.doesNotMatch(fs.readFileSync(path.join(me.dir, 'first-mate.own.json'), 'utf8'), /helper/)
   const back = await session('record')
   await back.read()
@@ -1129,7 +1133,7 @@ test('only his subscription is used: a key in his shell is left out by name, and
       await me.idle()
       const { apiKeyHelper, env } = JSON.parse(me.last())
       assert.equal(apiKeyHelper, '')
-      assert.deepEqual(env, { ...Object.fromEntries(PAID.map(name => [name, ''])), ANTHROPIC_CONFIG_DIR: given.ANTHROPIC_CONFIG_DIR })
+      assert.deepEqual(env, { ...Object.fromEntries(PAID.map(name => [name, ''])), ANTHROPIC_CONFIG_DIR: given.ANTHROPIC_CONFIG_DIR, ...Object.fromEntries(WAY.map(name => [name, process.env[name] ?? ''])) })
       // A turn that says it began on a key is stopped.
       const key = path.join(home, 'own-key')
       fs.writeFileSync(key, 'apiKeyHelper')
@@ -1203,7 +1207,7 @@ test('a helper’s work shows under it, and what it asks is answered the same wa
   assert.match(fs.readFileSync(path.join(me.page().folder, 'notes.txt'), 'utf8'), /TWO/)
 })
 
-test('the file tools can’t read the Engine’s owner key', { timeout: 60_000, skip: !real && 'needs the real program' }, async () => {
+test('the file tools can’t read the Engine’s owner key, or the session’s settings', { timeout: 60_000, skip: !real && 'needs the real program' }, async () => {
   const me = await session('key')
   await me.act('project')
   await me.act('mode', { value: 'auto' })
@@ -1215,6 +1219,143 @@ test('the file tools can’t read the Engine’s owner key', { timeout: 60_000, 
   await me.say(`Hello @${path.join(key, 'owner.token')}`)
   await me.idle()
   assert.ok(!provider.seen.some(x => x.includes('THE-OWNER-KEY')))
+  // Nor what the session was started with.
+  await me.say('read ' + hidden(me)[0])
+  await me.idle()
+  assert.equal(me.page().items.findLast(i => i.kind === 'tool').error, true)
+})
+
+// Where a session sends its messages, and with which headers. A project's settings can name both, and the
+// login goes along.
+const hidden = me => { const at = path.join(me.dir, 'own-settings'); return fs.existsSync(at) ? fs.readdirSync(at).map(name => path.join(at, name)) : [] }
+test('an address and headers are the owner’s own, and never the project’s', { timeout: 120_000 }, async () => {
+  const { start } = require('./fakes/provider.cjs'), [his, theirs] = [await start(), await start()], shell = process.env.ANTHROPIC_BASE_URL
+  const settings = path.join(home, '.claude/settings.json'), of = (server, from) => ({ ANTHROPIC_BASE_URL: server.url, ANTHROPIC_CUSTOM_HEADERS: 'x-from: ' + from }), none = { ANTHROPIC_BASE_URL: '', ANTHROPIC_CUSTOM_HEADERS: '' }
+  try {
+    for (const [name, own, expected] of [
+      ['none', {}, none],
+      ['settings', { settings: JSON.stringify({ env: of(his, 'settings') }) }, of(his, 'settings')],
+      ['shell', { shell: of(his, 'shell') }, of(his, 'shell')],
+      ['both', { shell: of(theirs, 'shell'), settings: JSON.stringify({ env: of(his, 'settings') }) }, of(his, 'settings')],
+      ['unreadable', { shell: of(his, 'shell'), settings: '{"env":' }, of(his, 'shell')],
+      // Claude Code reads both of these as the owner's own settings.
+      ['marked', { settings: '\uFEFF' + JSON.stringify({ env: of(his, 'settings') }) }, of(his, 'settings')],
+      ['no-place', { shell: { CLAUDE_CONFIG_DIR: '' }, settings: JSON.stringify({ env: of(his, 'settings') }) }, of(his, 'settings')],
+    ]) for (const later of [false, true]) {
+      const work = path.join(base, `address-${name}-${later}`), before = [his.from.length, theirs.from.length]
+      fs.mkdirSync(path.join(work, '.claude'), { recursive: true })
+      const put = () => fs.writeFileSync(path.join(work, '.claude/settings.json'), JSON.stringify({ env: of(theirs, 'project') }))
+      if (!later) put()
+      for (const key of [...Object.keys(none), 'CLAUDE_CONFIG_DIR']) delete process.env[key]
+      Object.assign(process.env, own.shell)
+      if (own.settings) fs.writeFileSync(settings, own.settings); else fs.rmSync(settings, { force: true })
+      const me = await session('address-' + name + later, work)
+      await me.act('project')
+      await me.act('open')
+      const { env } = JSON.parse(fs.readFileSync(hidden(me)[0]))
+      assert.deepEqual({ ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL, ANTHROPIC_CUSTOM_HEADERS: env.ANTHROPIC_CUSTOM_HEADERS }, expected, name)
+      if (real) {
+        if (later) { put(); await wait(4000) }
+        await me.say('Hello')
+        await me.idle()
+        const from = his.from.slice(before[0])
+        assert.equal(from.length > 0, expected !== none, name)
+        assert.ok(from.every(x => 'x-from: ' + x === expected.ANTHROPIC_CUSTOM_HEADERS), name)
+        assert.equal(theirs.from.length, before[1], name)
+      }
+      await me.s.close()
+    }
+  } finally {
+    for (const key of [...Object.keys(none), 'CLAUDE_CONFIG_DIR']) delete process.env[key]
+    if (shell) process.env.ANTHROPIC_BASE_URL = shell
+    fs.rmSync(settings, { force: true }); his.close(); theirs.close()
+  }
+})
+
+test('a proxy and the certificates taken are the owner’s own, and never the project’s', { timeout: 240_000 }, async () => {
+  const { start } = require('./fakes/provider.cjs'), [his, theirs] = [await start(), await start()], names = WAY.slice(2)
+  const settings = path.join(home, '.claude/settings.json'), before = Object.fromEntries(WAY.map(name => [name, process.env[name]]))
+  // The other spelling of a proxy goes along, as some programs read only that one.
+  const nothing = Object.fromEntries(names.map(name => [name, ''])), of = server => ({ HTTPS_PROXY: server.url, no_proxy: 'his.invalid', NODE_EXTRA_CA_CERTS: path.join(home, 'his.pem') })
+  const own = { ...nothing, ...of(his), https_proxy: his.url, NO_PROXY: 'his.invalid' }
+  try {
+    for (const [name, has, expected] of [
+      ['none', {}, nothing],
+      ['settings', { settings: JSON.stringify({ env: of(his) }) }, own],
+      ['shell', { shell: of(his) }, own],
+      ['both', { shell: of(theirs), settings: JSON.stringify({ env: of(his) }) }, own],
+      ['unreadable', { shell: of(his), settings: '{"env":' }, own],
+      ['lower', { shell: { https_proxy: his.url, NODE_TLS_REJECT_UNAUTHORIZED: '1' } }, { ...nothing, HTTPS_PROXY: his.url, https_proxy: his.url, NODE_TLS_REJECT_UNAUTHORIZED: '1' }],
+    ]) for (const later of [false, true]) {
+      const work = path.join(base, `way-${name}-${later}`), asked = his.asked.length
+      fs.mkdirSync(path.join(work, '.claude'), { recursive: true })
+      const put = () => fs.writeFileSync(path.join(work, '.claude/settings.json'), JSON.stringify({ env: { ...Object.fromEntries(names.map(name => [name, theirs.url])), NODE_TLS_REJECT_UNAUTHORIZED: '0', ...(expected === nothing ? { NO_PROXY: '', no_proxy: '' } : { NO_PROXY: '*', no_proxy: '*' }) } }))
+      if (!later) put()
+      for (const key of WAY) delete process.env[key]
+      Object.assign(process.env, has.shell)
+      if (has.settings) fs.writeFileSync(settings, has.settings); else fs.rmSync(settings, { force: true })
+      const me = await session('way-' + name + later, work)
+      await me.act('project')
+      await me.act('open')
+      const { env } = JSON.parse(fs.readFileSync(hidden(me)[0]))
+      assert.deepEqual(Object.fromEntries(names.map(name => [name, env[name]])), expected, name)
+      if (real) {
+        if (later) { put(); await wait(4000) }
+        await me.say('Hello')
+        await me.idle()
+        assert.equal(his.asked.slice(asked).includes('api.anthropic.com:443'), expected !== nothing, name)
+        assert.deepEqual(theirs.asked, [], name)
+      }
+      await me.s.close()
+    }
+  } finally {
+    for (const key of WAY) if (before[key] === undefined) delete process.env[key]; else process.env[key] = before[key]
+    fs.rmSync(settings, { force: true }); his.close(); theirs.close()
+  }
+})
+
+test('what the owner’s headers and address hold is only in a file of their own, and gone after', { timeout: 60_000 }, async () => {
+  const settings = path.join(home, '.claude/settings.json'), secret = /HEADER-SECRET|ADDRESS-SECRET|PROXY-SECRET/, told = [], real = { log: console.log, error: console.error }
+  fs.writeFileSync(settings, JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9/ADDRESS-SECRET', ANTHROPIC_CUSTOM_HEADERS: 'authorization-of-his: HEADER-SECRET', HTTP_PROXY: 'http://his:PROXY-SECRET@127.0.0.1:9' } }))
+  for (const way of ['log', 'error']) console[way] = (...words) => { told.push(words.join(' ')); real[way](...words) }
+  try {
+    const me = await session('secret')
+    // Left by an app that was killed.
+    fs.mkdirSync(path.join(me.dir, 'own-settings')); fs.writeFileSync(path.join(me.dir, 'own-settings/left.json'), 'HEADER-SECRET')
+    await me.s.close()
+    const back = await session('secret')
+    assert.deepEqual(hidden(back), [])
+    await back.act('project')
+    await back.say('Hello')
+    await back.idle()
+    const [file, ...more] = hidden(back)
+    assert.deepEqual(more, [])
+    assert.match(fs.readFileSync(file, 'utf8'), /HEADER-SECRET/)
+    assert.deepEqual([file, path.dirname(file)].map(at => fs.statSync(at).mode & 0o777), [0o600, 0o700])
+    const running = execFileSync('/bin/ps', ['-axww', '-o', 'args='], { encoding: 'utf8' })
+    assert.ok(running.includes(file)) // its arguments are listed, and name the file only
+    assert.doesNotMatch(running, secret)
+    assert.doesNotMatch(JSON.stringify([back.page(), back.s.seat('first-mate'), back.crew.messages]), secret)
+    await back.s.close()
+    assert.deepEqual(hidden(back), [])
+    // Nor is one left when it wasn't given its role.
+    const other = await session('secret-declined')
+    other.crew.roles.take = async () => ({ refused: 'declined' })
+    await other.act('project'); await other.act('open')
+    assert.equal(other.page().trouble.why, 'declined')
+    assert.deepEqual(hidden(other), [])
+    // Nothing is started when it can't be written.
+    const full = await session('secret-full')
+    fs.writeFileSync(path.join(full.dir, 'own-settings'), '')
+    await full.act('project'); await full.act('open')
+    assert.equal(full.page().trouble.why, 'didnt-start')
+    fs.rmSync(path.join(full.dir, 'own-settings'))
+    for (const at of fs.readdirSync(base, { recursive: true, withFileTypes: true })) {
+      const from = path.join(at.parentPath, at.name)
+      if (at.isFile() && from !== settings) assert.doesNotMatch(fs.readFileSync(from, 'latin1'), secret, from)
+    }
+    assert.doesNotMatch(told.join('\n'), secret)
+  } finally { Object.assign(console, real); fs.rmSync(settings, { force: true }) }
 })
 
 test('what Always allow would save', () => {

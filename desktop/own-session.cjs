@@ -82,6 +82,19 @@ function terminalEnv(base) {
 const PAID = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_PROFILE', 'ANTHROPIC_FEDERATION_RULE_ID', 'ANTHROPIC_ORGANIZATION_ID',
   'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD', 'CLAUDE_CODE_USE_GATEWAY']
 const HANDED = ['CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR', 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR']
+// Where a session sends what is said, by which proxy, with which headers, and whose certificate it takes for
+// the server's. The login goes along, so these are the owner's own, from their settings and then their shell
+// as in a terminal, and never a project's. These are the ones that Claude Code 2.1.351 follows from a project.
+const PROXIES = ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY'].flatMap(name => [name, name.toLowerCase()])
+const WAY = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS', ...PROXIES, 'NODE_EXTRA_CA_CERTS', 'NODE_TLS_REJECT_UNAUTHORIZED']
+function way(env, home) {
+  let own
+  try { own = JSON.parse(fs.readFileSync(join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'settings.json'), 'utf8').replace(/^\uFEFF/, '')).env } catch { /* none, or Claude Code can't read it either */ }
+  const his = Object.fromEntries(WAY.map(name => [name, own?.[name] ?? env[name] ?? '']))
+  // A command that Claude Code runs can take an empty https_proxy to mean none, whatever HTTPS_PROXY says.
+  for (const name of PROXIES) his[name] ||= his[name.toUpperCase()] || his[name.toLowerCase()]
+  return his
+}
 // The first thing Claude Code said, without its own lead-in or what to press in its own window. A bare
 // error code says nothing to the owner.
 const brief = words => {
@@ -122,6 +135,10 @@ function open(cfg, o) {
   const shared = join(cfg.dir, 'own-project.json')
   // First mate's quiz (quiz.cjs), once the journal has joined.
   let quiz
+  // What each session is started with, while it runs. The owner's headers can hold a secret, and what is on
+  // a command line can be read by any program. One that is here now was left by an app that was killed.
+  const given = join(cfg.dir, 'own-settings')
+  fs.rmSync(given, { recursive: true, force: true })
   let env, closed = false, revision = 0, painting
 
   function changed() { painting ??= setTimeout(() => { painting = undefined; if (!closed) { o.changed(); quiz?.look() } }, 50) }
@@ -464,15 +481,20 @@ function open(cfg, o) {
     // One copy until a session of its own is asked for: opened and never used, or lost by Claude Code, it
     // is the same copy next time.
     if (tree && !r.tree) { r.tree = `${r.name}-${randomUUID().slice(0, 8)}`; save(r) }
+    const settings = join(given, randomUUID() + '.json'), forget = () => fs.rmSync(settings, { force: true })
+    try {
+      fs.mkdirSync(given, { recursive: true, mode: 0o700 })
+      records.writeJson(settings, { apiKeyHelper: '', env: { ...Object.fromEntries(PAID.map(name => [name, ''])), ...way(env, home), ...noConsole }, permissions: { deny: ['Read', 'Edit'].flatMap(tool => [cfg.key, given].map(dir => `${tool}(/${dir}/**)`)) } })
+    } catch { return failed('didnt-start', { said: 'Marlotte couldn’t write its settings on this Mac.' }) }
     const seat = await o.roles.take(r.name, { win, held: r.held, keep: held => { r.held = held; save(r) }, readying: r.readying, mark: on => { r.readying = on || undefined; save(r) } })
-    if (seat.refused) return failed(seat.refused)
+    if (seat.refused) { forget(); return failed(seat.refused) }
     // A reply offered under the claim before this one may have said so meanwhile.
     r.lost = r.toolless = false
     r.trouble = undefined
     const tools = r.tools = o.tools?.(seat.claim)
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages',
       '--permission-prompt-tool', 'stdio', '--append-system-prompt', instructions(r.name, r.title),
-      '--settings', JSON.stringify({ apiKeyHelper: '', env: { ...Object.fromEntries(PAID.map(name => [name, ''])), ...noConsole }, permissions: { deny: ['Read', 'Edit'].map(tool => `${tool}(/${cfg.key}/**)`) } }),
+      '--settings', settings,
       ...(r.session ? ['--resume', r.session] : tree ? ['--worktree', r.tree] : []),
       // Beside the owner's own servers, never instead of them.
       ...(tools ? ['--mcp-config', JSON.stringify({ mcpServers: tools.mcpServers })] : []),
@@ -489,6 +511,7 @@ function open(cfg, o) {
     const end = Promise.withResolvers()
     r.ended = end.promise
     const over = async () => {
+      forget()
       await seat.end().catch(error => console.error('Crew role not settled:', error.message))
       end.resolve(ended(r, child, said))
     }
