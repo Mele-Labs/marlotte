@@ -88,9 +88,10 @@ export function pagePlaces(root: HTMLElement, store: PageStore, pages: Pages, pl
   })
 
   // A Voyage's or a Mission's own Pages, where it has room for them.
-  let host: HTMLElement | null = null, at: PagePlace = { kind: 'ship' }
-  function paint() {
-    if (!host?.isConnected) return
+  let hosts: HTMLElement[] = [], at: PagePlace = { kind: 'ship' }
+  const paint = () => hosts.forEach(paintOne)
+  function paintOne(host: HTMLElement) {
+    if (!host.isConnected) return
     host.hidden = !store.places()
     const html = host.hidden ? '' : placePagesHTML(store.rows().filter(r => samePlace(r.place!, at)))
     if (host.innerHTML === html) return
@@ -99,11 +100,10 @@ export function pagePlaces(root: HTMLElement, store: PageStore, pages: Pages, pl
     host.innerHTML = html
     if (again) (host.querySelector<HTMLElement>(again) ?? host.querySelector('button'))?.focus({ preventScroll: true })
   }
-  function fill(into: HTMLElement | null, place: PagePlace) {
-    host = into
+  function fill(into: Iterable<HTMLElement>, place: PagePlace) {
+    hosts = [...into]
     at = place
-    if (!host) return
-    host.onclick = ev => {
+    for (const host of hosts) host.onclick = ev => {
       const b = (ev.target as Element).closest<HTMLElement>('button'), back = { label: name(place), run: () => places.open(place) }
       if (!b || b.dataset.pageActions !== undefined) return
       ev.stopPropagation()

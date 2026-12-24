@@ -107,63 +107,68 @@ function vacantMate(view?: CrewView) {
 
 
 // Only presentation state. Never put a search or a status filter in the journal.
+type PlanSearch = { query: string; filter: string }
 function planExplorer() {
-  let scope = '', query = '', filter = ''
+  let scope = ''
+  // Each view of the plan has its own.
+  const kept = new Map<string, PlanSearch>()
   return (pane: HTMLElement, view: JournalView | null) => {
     if (view?.state !== 'ready') return
     const key = JSON.stringify([view.voyage.slug, view.revision])
-    if (scope !== key) { scope = key; query = filter = '' }
-    const plan = pane.querySelector<HTMLElement>('[data-plan]')
-    const input = plan?.querySelector<HTMLInputElement>('#plan-search')
-    const select = plan?.querySelector<HTMLSelectElement>('#plan-filter')
-    if (!plan || !input || !select) return
-    const result = plan.querySelector<HTMLElement>('[data-plan-result]')!
-    const clear = plan.querySelector<HTMLButtonElement>('[data-plan-clear]')!
-    const reason = plan.querySelector<HTMLElement>('[data-plan-pause]')
-    const rows = Array.from(plan.querySelectorAll<HTMLElement>('article[data-step]'), (el, i) => {
-      const s = view.steps[i]
-      const status = el.querySelector('.phase')!.textContent!.trim()
-      const words = [s.title, s.outcome, s.role, s.assignment?.holder.role, el.querySelector('[data-assignment]')?.textContent, status]
-      return { el, status, number: String(i + 1), text: words.join(' ').toLowerCase() }
-    })
-    const states = new Set(rows.map(x => x.status))
-    if (filter) states.add(filter)
-    for (const name of states) select.add(new Option(name, name))
-    input.value = query
-    select.value = filter
-    const apply = () => {
-      query = input.value
-      filter = select.value
-      const terms = query.trim().toLowerCase().split(/\s+/)
-      let count = 0, held
-      for (const row of rows) {
-        row.el.hidden = !!(filter && row.status !== filter) || !terms.every(term =>
-          /^#?\d+$/.test(term) ? term.replace('#','') === row.number : row.text.includes(term))
-        if (row.el.hidden) continue
-        count++
-        if (!held && row.el.dataset.status === 'held') held = row.el
-      }
-      if (reason) {
-        reason.hidden = !held
-        if (held && held.previousElementSibling !== reason) held.before(reason)
-      }
-      clear.hidden = result.hidden = !query && !filter
-      result.textContent = count ? count + ' of ' + rows.length + ' steps' : 'No matching steps'
-    }
-    input.oninput = select.onchange = apply
-    clear.onclick = () => { input.value = select.value = ''; apply(); input.focus() }
-    plan.querySelectorAll<HTMLButtonElement>('[data-plan-jump]').forEach(jump => {
-      jump.onclick = () => { input.value = select.value = ''; apply() }
-    })
-    apply()
+    if (scope !== key) { scope = key; kept.clear() }
+    for (const plan of pane.querySelectorAll<HTMLElement>('[data-plan]')) searchable(plan, view, kept)
   }
+}
+function searchable(plan: HTMLElement, view: Extract<JournalView, { state: 'ready' }>, kept: Map<string, PlanSearch>) {
+  const input = plan.querySelector<HTMLInputElement>('[data-plan-tools] input')
+  const select = plan.querySelector<HTMLSelectElement>('[data-plan-tools] select')
+  if (!input || !select) return
+  const had = kept.get(input.id) ?? { query: '', filter: '' }
+  const result = plan.querySelector<HTMLElement>('[data-plan-result]')!
+  const clear = plan.querySelector<HTMLButtonElement>('[data-plan-clear]')!
+  const reason = plan.querySelector<HTMLElement>('[data-plan-pause]')
+  const rows = Array.from(plan.querySelectorAll<HTMLElement>('article[data-step]'), (el, i) => {
+    const s = view.steps[i]
+    const status = el.querySelector('.phase')!.textContent!.trim()
+    const words = [s.title, s.outcome, s.role, s.assignment?.holder.role, el.querySelector('[data-assignment]')?.textContent, status]
+    return { el, status, number: String(i + 1), text: words.join(' ').toLowerCase() }
+  })
+  const states = new Set(rows.map(x => x.status))
+  if (had.filter) states.add(had.filter)
+  for (const name of states) if (![...select.options].some(o => o.value === name)) select.add(new Option(name, name))
+  input.value = had.query
+  select.value = had.filter
+  const apply = () => {
+    const query = input.value, filter = select.value
+    kept.set(input.id, { query, filter })
+    const terms = query.trim().toLowerCase().split(/\s+/)
+    let count = 0, held
+    for (const row of rows) {
+      row.el.hidden = !!(filter && row.status !== filter) || !terms.every(term =>
+        /^#?\d+$/.test(term) ? term.replace('#','') === row.number : row.text.includes(term))
+      if (row.el.hidden) continue
+      count++
+      if (!held && row.el.dataset.status === 'held') held = row.el
+    }
+    if (reason) {
+      reason.hidden = !held
+      if (held && held.previousElementSibling !== reason) held.before(reason)
+    }
+    clear.hidden = result.hidden = !query && !filter
+    result.textContent = count ? count + ' of ' + rows.length + ' steps' : 'No matching steps'
+  }
+  input.oninput = select.onchange = apply
+  clear.onclick = () => { input.value = select.value = ''; apply(); input.focus() }
+  plan.querySelectorAll<HTMLButtonElement>('[data-plan-jump]').forEach(jump => {
+    jump.onclick = () => { input.value = select.value = ''; apply() }
+  })
+  apply()
 }
 
 
 // Overlay local session activity without redrawing the plan, polling or moving focus.
 function sessionActivity(root: HTMLElement, view?: CrewView) {
-  const saved = root.querySelector<HTMLElement>('[data-saved-review]')
-  if (saved) {
+  for (const saved of root.querySelectorAll<HTMLElement>('[data-saved-review]')) {
     const html = saved.closest('[hidden]:not([data-saved-review])') ? '' : savedVoyageReview(view, saved.dataset.savedReview!)
     if (!html) { saved.replaceChildren(); saved.hidden = true }
     else {
@@ -184,13 +189,13 @@ function sessionActivity(root: HTMLElement, view?: CrewView) {
   // Home's scoped chat and a Voyage's share this selector; only the one in view is drawn.
   const contacts = [...root.querySelectorAll<HTMLElement>('[data-voyage-contact]')].find(el => !el.closest('[hidden]'))
   if (contacts && view) crew?.voyage(contacts, view)
-  const output = root.querySelector<HTMLElement>('[data-session-readout]')
-  if (!output) return
+  const outputs = root.querySelectorAll<HTMLElement>('[data-session-readout]')
+  if (!outputs.length) return
   const names = new Set(Array.from(root.querySelectorAll<HTMLElement>('[data-running-role]'), row => row.dataset.runningRole))
   const roles = view?.state === 'ready' ? view.roles.filter(r => names.has(r.name)) : []
   const sessions = roles.filter(r => roles.filter(x => x.name === r.name).length === 1).map(roleSession).join('')
   const html = sessions ? '<h2>Role sessions across Voyages</h2>' + sessions : ''
-  if (output.innerHTML !== html) output.innerHTML = html
+  for (const output of outputs) if (output.innerHTML !== html) output.innerHTML = html
 }
 declare const art: Record<string, string> | undefined
 const port = window.development
@@ -2035,7 +2040,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   let scroll = 0, voyageTitle = 'Voyage', viewTitle = 'Overview'
   function closePlayer(){
     pane.querySelector<HTMLDialogElement>('dialog[data-thread-reader][open]')?.close()
-    const player=pane.querySelector<HTMLDialogElement>('dialog[data-player]')
+    const player=pane.querySelector<HTMLDialogElement>('dialog[data-player][open]')
     player?.querySelector('video')?.pause()
     player?.close()
   }
@@ -2046,8 +2051,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     if (!pane.hidden) scroll = main.scrollTop
     pane.hidden = tabs.hidden = true
     found = undefined
-    const saved = pane.querySelector<HTMLElement>('[data-saved-review]')
-    if (saved) { saved.replaceChildren(); saved.hidden = true }
+    for (const saved of pane.querySelectorAll<HTMLElement>('[data-saved-review]')) { saved.replaceChildren(); saved.hidden = true }
     const chat = pane.querySelector('[data-voyage-contact]')
     chat?.replaceChildren()
     chat?.removeAttribute('data-options')
@@ -2298,13 +2302,13 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (port.journal) {
         const button = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
         if (button?.matches('[data-read-thread],[data-close-thread]')) {
-          const reader = pane.querySelector<HTMLDialogElement>('dialog[data-thread-reader]')
+          const reader = (button.closest('[data-side]') ?? pane).querySelector<HTMLDialogElement>('dialog[data-thread-reader]')
           if (button.hasAttribute('data-close-thread')) reader?.close()
           else reader?.showModal()
           return
         }
         if (button?.dataset.visual && port.visual && place.view==='overview' && lastView?.state==='ready') {
-          const player=pane.querySelector<HTMLDialogElement>('dialog[data-player]')
+          const player=(button.closest('[data-side]') ?? pane).querySelector<HTMLDialogElement>('dialog[data-player]')
           const item=lastView.visuals?.find(v=>v.ticket===button.dataset.visual)
           if (!player || !item || player.open) return
           const slot=player.querySelector('div')!
@@ -2365,7 +2369,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       }
       const jump = (event.target as Element).closest<HTMLButtonElement>('button[data-plan-jump]')
       if (jump) {
-        const target = openers('openStep', jump.dataset.planJump!).find(el => el.closest('article[data-step]'))
+        const rows = openers('openStep', jump.dataset.planJump!).filter(el => el.closest('article[data-step]')), target = rows.find(el => viewOf(el) === viewOf(jump)) ?? rows[0]
         target?.scrollIntoView({block:'center'})
         target?.focus({preventScroll:true})
         return
@@ -2616,10 +2620,17 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // this view only. Nothing here sends, answers or changes what the Engine counts.
     // The revision acted on is the one the host last read, not the one the markup was drawn from.
     const subjectOf = (key: string | undefined) => discussed(lastView).find(s => s.key === key)
+    const talks = () => [...pane.querySelectorAll<HTMLTextAreaElement | HTMLSelectElement>('[data-talk-field], [data-talk-about]')]
+    // Every view of the same item has the same words.
+    const alike = (from: HTMLTextAreaElement | HTMLSelectElement) => {
+      const of = ({ dataset: d }: HTMLElement) => [d.talkField, d.talkFor, d.talkAbout].join(' ')
+      for (const x of talks()) if (x !== from && of(x) === of(from) && x.value !== from.value) x.value = from.value
+    }
     const discuss = (button: HTMLButtonElement) => {
       const key = button.dataset.talkKey!, act = button.dataset.talk!
       const subject = subjectOf(key)
-      const at = (id: string) => document.getElementById(id)
+      // Pressed in a second view of Needs you, it opens and is followed there.
+      const view = button.id.slice(0, button.id.indexOf('talk-')), at = (id: string) => document.getElementById(view + id) ?? document.getElementById(id)
       if (!subject) return
       const item = itemOf(subject)
       if (act === 'more') return menuUnder(root, button, 'More', [['Dismiss', () => {
@@ -2675,13 +2686,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
           talk.drafts.set(id, { revision: s.revision, passage: s.passage, text: '', edited: false, about: now.about, topic })
         else talk.drafts.set(id, before?.edited ? { ...before, text: field.value }
           : { revision: s.revision, passage: s.passage, facts: s.facts, text: field.value, edited: true, about: now.about, topic })
+        alike(field)
       })
       // Choosing what to ask about redrafts the request only while it is untouched. Either way the
       // choice is kept, by place and by name, through a refresh.
       pane.addEventListener('change', ev => {
         const pick = (ev.target as Element).closest<HTMLSelectElement>('select[data-talk-about]')
         const s = pick ? subjectOf(pick.dataset.talkAbout) : undefined
-        const field = s && document.getElementById('talk-field-clarify-' + s.key)
+        const field = pick?.closest('[data-talk-panel]')?.querySelector('textarea')
         if (!pick || !s || !(field instanceof HTMLTextAreaElement)) return
         const about = Number(pick.value), list = templates(s, 'clarify'), id = draftOf(s, 'clarify')
         if (!list[about]) return
@@ -2691,6 +2703,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
           talk.drafts.set(id, { revision: s.revision, passage: s.passage, text: '', edited: false, about, topic: list[about].label })
           field.value = list[about].draft
         }
+        alike(pick)
+        alike(field)
       })
     }
     // Overview → step → Back: where the owner was reading the selected crew snapshot, what they
@@ -2700,9 +2714,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     type Opener = { attr: 'openStep' | 'openHandback'; value: string; n: number }
     type Return = { key: string; top: number; read: ReturnType<typeof reading>; opener?: Opener }
     let returning: Return | undefined
+    // The block something is in, as there can be two of the same.
+    const viewOf = (el: Element) => el.closest<HTMLElement>('[data-board-block]')?.dataset.boardBlock
     // A read-only plan has no verified conversation selection. Remember only
     // the tapped row and its viewport position, never disclosures or messages.
-    type PlanSpot = { slug: string; revision: number; id: string; y: number }
+    type PlanSpot = { slug: string; revision: number; id: string; y: number; view?: string }
     let planSpot: PlanSpot | undefined
     const samePlan = (v: JournalView | null, spot: PlanSpot) =>
       v?.state === 'ready' && !v.workKey && !v.lost && !v.partial && !v.omitted &&
@@ -2749,7 +2765,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       planSpot = undefined
       if (from.view === 'overview' && next.view === 'step' && next.step && row?.closest('[data-plan] article[data-step]') &&
           lastView?.state === 'ready' && typeof lastView.revision === 'number') {
-        const tapped = { slug: lastView.voyage.slug, revision: lastView.revision, id: next.step, y: row.getBoundingClientRect().top }
+        const tapped = { slug: lastView.voyage.slug, revision: lastView.revision, id: next.step, y: row.getBoundingClientRect().top, view: viewOf(row) }
         if (samePlan(lastView, tapped)) planSpot = tapped
       }
       const kept = back && from.view === 'step' && next.view === 'overview' ? returning : undefined
@@ -2765,7 +2781,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (pane.hidden) return
       if (kept && restore(kept, field)) return
       if (spot && place.view === 'overview' && samePlan(lastView, spot) && !editing()) {
-        const button = openers('openStep', spot.id).find(el => el.closest('[data-plan] article[data-step]'))
+        const rows = openers('openStep', spot.id).filter(el => el.closest('[data-plan] article[data-step]')), button = rows.find(el => viewOf(el) === spot.view) ?? rows[0]
         if (button?.getClientRects().length) {
           main.scrollTop += button.getBoundingClientRect().top - spot.y
           button.focus({ preventScroll: true })
@@ -2982,6 +2998,15 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     }
     // Draws the journal for where the pane is, keeping disclosures, drafts, focus and scroll.
     const explore = planExplorer()
+    // What the rest of the app puts in the drawn page: its Pages, the way to ask First mate, the plan's search and who is
+    // at work. Again when a block is added between two reads.
+    const dress = (view: JournalView | null) => {
+      placing?.fill(pane.querySelectorAll('[data-place-pages]'), place.view === 'mission' ? { kind: 'mission', id: place.mission } : { kind: 'voyage', id: shownSlug() })
+      if (place.view === 'mission') crew?.askAbout(pane, { kind: 'Mission', id: place.mission, name: viewTitle.slice(0, 200) })
+      else if (view?.state === 'ready') crew?.askAbout(pane, { kind: 'Voyage', id: view.voyage.slug, name: view.voyage.title.slice(0, 200) })
+      explore(pane, view)
+      if (place.view === 'overview' || place.view === 'step') sessionActivity(pane, crew?.snapshot())
+    }
     // The overview's blocks. A block asks for the conversation only while the overview is on screen.
     const overview = board(root, pane, {
       conversation(name, el) {
@@ -2998,6 +3023,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         rows: store.rows, read: (page: string) => store.port.read(page), changed: store.listen,
         open: (page: string, paragraph?: string) => void pages?.openPage(page).then(() => { if (paragraph) pages?.goTo(paragraph) }),
       } } : {}),
+      dress() {
+        dress(lastView)
+        // Words written since the last read, in a view made from it.
+        for (const x of talks().filter(x => x.id.startsWith('talk-'))) alike(x)
+      },
     }, port.layouts)
     undo = overview.undo
     crewSeen = overview.refresh
@@ -3057,11 +3087,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         : place.view === 'review' ? reviewHTML(view)
         : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk), place.view === 'overview' && view?.state === 'ready' ? view.voyage.slug : undefined)
       placeTabs()
-      placing?.fill(pane.querySelector('[data-place-pages]'), place.view === 'mission' ? { kind: 'mission', id: place.mission } : { kind: 'voyage', id: shownSlug() })
-      if (place.view === 'mission') crew?.askAbout(pane, { kind: 'Mission', id: place.mission, name: viewTitle.slice(0, 200) })
-      else if (view?.state === 'ready') crew?.askAbout(pane, { kind: 'Voyage', id: view.voyage.slug, name: view.voyage.title.slice(0, 200) })
-      explore(pane, view)
-      if (place.view === 'overview' || place.view === 'step') sessionActivity(pane, crew?.snapshot())
+      dress(view)
       if (mission && !parentMission && place.view === 'overview') pane.querySelector('[data-journal]')!.insertAdjacentHTML('afterbegin', missionBack(mission, view?.voyages?.find(x => x.slug === (view?.state === 'ready' ? view.voyage.slug : ''))?.missionTitle))
       if (found && place.view === 'overview' && view?.state === 'ready' && view.voyage.slug === found.slug)
         pane.querySelector('[data-journal]')?.insertAdjacentHTML('afterbegin', foundHTML(found, !pane.querySelector('#past-entry-' + found.seq)))
@@ -3987,8 +4013,8 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const request = port.act({action:'check-review',role:firstMate,id})
     const cancel = () => { void port.cancelCheck(id).catch(() => {}) }
     const observer = new MutationObserver(() => {
-      const current = root.querySelector<HTMLDetailsElement>('[data-saved-review] details[open]')
-      if (current?.dataset.savedShowing !== showing || current.closest('[hidden]')) {
+      const open = [...root.querySelectorAll<HTMLDetailsElement>('[data-saved-review] details[open]')]
+      if (!open.some(x => x.dataset.savedShowing === showing && !x.closest('[hidden]'))) {
         observer.disconnect()
         cancel()
       }
@@ -4744,14 +4770,16 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const askAbout = (page: HTMLElement, about: OwnAbout) => {
     offer = () => {
       const mate = role(firstMate), own = ownRole(firstMate)
-      const put = (host: HTMLElement | null, on: boolean, html: () => string, run: () => void) => {
-        if (!host || host.hidden === !on) return
-        host.hidden = !on
-        host.innerHTML = on ? html() : ''
-        if (on) host.querySelector('button')!.onclick = run
+      const put = (at: string, on: boolean, html: () => string, run: () => void) => {
+        for (const host of page.querySelectorAll<HTMLElement>(at)) {
+          if (host.hidden === !on) continue
+          host.hidden = !on
+          host.innerHTML = on ? html() : ''
+          if (on) host.querySelector('button')!.onclick = run
+        }
       }
-      put(page.querySelector('[data-voyage-ask]'), !!mate && own, () => crewAskHTML(mate!, about.kind), () => void startConversation(firstMate, { about }))
-      put(page.querySelector('[data-mission-start]'), canStart(view), missionVoyageHTML,
+      put('[data-voyage-ask]', !!mate && own, () => crewAskHTML(mate!, about.kind), () => void startConversation(firstMate, { about }))
+      put('[data-mission-start]', canStart(view), missionVoyageHTML,
         () => void (own ? startConversation(firstMate, { text: voyageWords(), about }) : newVoyage('', about.name)))
     }
     offer()

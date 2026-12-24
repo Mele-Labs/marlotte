@@ -18,7 +18,7 @@ export type Kind = {
   height: { least: number; first: number }
   // One to a page. It leaves the Add menu while it is there.
   once?: true
-  // He can move it and never remove it.
+  // He can move it and never remove the last of it.
   stays?: true
   // Said in a block he added himself while it has nothing to show. The design's own take no room then.
   empty?: string
@@ -38,6 +38,8 @@ export type Kind = {
 export type Host = {
   // A section of the Voyage as `journalHTML` draws it now, by its `data-` name.
   part(name: string): Element | undefined
+  // The same as it came, before anything was done in it, for a second view.
+  again(name: string): Element | undefined
   pages?: {
     rows(): ListRow[]
     read(page: string): Promise<PageFound>
@@ -48,20 +50,35 @@ export type Host = {
   // Puts the one conversation with a crew member in `el`, or says why it can't.
   conversation(role: string, el: HTMLElement): 'here' | 'beside' | 'loading' | 'none' | 'unreachable'
 }
-// A section of the Voyage as it is already drawn. Only one block can hold it, so a second view of the
-// same section shows a copy, taken again whenever the section changes.
-export const part = (name: string): Kind['show'] => (el, host) => {
-  let copied = ''
+// Names a second view's elements after its block, so nothing in the page is named twice. The end of each name stays
+// as it was, for what is named from it.
+function rename(copy: HTMLElement, block: string) {
+  for (const x of [copy, ...copy.querySelectorAll<HTMLElement>('*')]) {
+    for (const a of ['id', 'for', 'aria-labelledby', 'aria-describedby', 'aria-controls']) {
+      const was = x.getAttribute(a)
+      if (was) x.setAttribute(a, was.split(/\s+/).map(name => block + '-' + name).join(' '))
+    }
+    // What he opened is kept by this name, so each view has its own.
+    if (x.dataset.evidence) x.dataset.evidence = block + '-' + x.dataset.evidence
+  }
+}
+// A section of the Voyage as it is already drawn. Only one block can hold it, so a second view is drawn again from the
+// same Voyage, with its own names, and stays as it is until the section says something new. `fit` takes out what
+// there can only be one of.
+export const part = (name: string, fit?: (copy: HTMLElement) => void): Kind['show'] => (el, host) => {
+  let from: Element | undefined
   return { draw() {
     const now = host.part(name), holder = now?.closest('[data-board-inner]')
     if (now && holder && holder !== el && holder.isConnected) {
-      if (copied === now.outerHTML) return
-      copied = now.outerHTML
-      const copy = now.cloneNode(true) as HTMLElement
-      for (const x of [copy, ...copy.querySelectorAll('*')]) for (const a of ['id', 'aria-labelledby']) if (x.hasAttribute(a)) x.setAttribute(a, x.getAttribute(a) + '-' + el.closest<HTMLElement>('[data-board-block]')!.dataset.boardBlock)
+      const again = host.again(name)!
+      if (from?.isEqualNode(again)) return
+      from = again
+      const copy = again.cloneNode(true) as HTMLElement
+      rename(copy, el.closest<HTMLElement>('[data-board-block]')!.dataset.boardBlock!)
+      fit?.(copy)
       return el.replaceChildren(copy)
     }
-    copied = ''
+    from = undefined
     // The same section again stays put, with the caret and what is open in it.
     if (now ? now.parentElement !== el : el.firstChild) el.replaceChildren(...(now ? [now] : []))
   } }

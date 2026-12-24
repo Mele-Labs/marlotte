@@ -25,7 +25,7 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, what: string, html 
 }
 type Item = { el: HTMLElement; body: HTMLElement; inner: HTMLElement; handle: HTMLButtonElement; given: string; shows: ReturnType<Kind['show']> }
 
-export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'part'>, port?: LayoutsPort) {
+export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'part' | 'again'> & { dress(): void }, port?: LayoutsPort) {
   const grid = make('div', 'board'), line = make('div', 'boardLine'), said = make('p', 'boardSaid'), note = make('p', 'boardNote'), tools = make('div', 'boardTools')
   const plus = make('button', 'boardAdd', icon('plus') + '<span>Add a block</span>')
   grid.dataset.columns = ''
@@ -41,8 +41,10 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   // How it is arranged, and everything that can happen to that, is state.ts. This draws it.
   const core = arranging(port, { usual, least, shortest, stays: kinds.filter(k => k.stays).map(k => k.kind) }, what => told(what))
   let drawn: Arrangement | undefined
-  let slug = '', parts: Element[] = [], held: Drag | undefined, pulling: (() => void) | undefined, run = { id: '', at: 0 }, last = ''
-  const host: Host = { ...lent, part: name => parts.find(el => el.hasAttribute('data-' + name)) }
+  let slug = '', parts: Element[] = [], came = '', pristine: Element[] | undefined, drawing = false, held: Drag | undefined, pulling: (() => void) | undefined, run = { id: '', at: 0 }, last = ''
+  const named = (all: Element[], name: string) => all.find(el => el.hasAttribute('data-' + name))
+  const sections = (html: string) => { const t = document.createElement('template'); t.innerHTML = html; return [...t.content.querySelector('[data-columns]')!.children] }
+  const host: Host = { ...lent, part: name => named(parts, name), again: name => named(pristine ??= sections(came), name) }
   const say = (words: string) => { said.textContent = words }
   // What a newer version arranged is shown as the default, and isn't arranged from here.
   const newer = () => core.newer() ? 'A newer version of Marlotte arranged this page. Update Marlotte to see it that way, or to change it.'
@@ -158,6 +160,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       ;[...rowEl.children].slice(shown[r].length).forEach(el => el.remove())
     })
     for (const it of fresh) it.shows.draw()
+    if (fresh.length && !drawing) lent.dress()
     mark()
     return fresh
   }
@@ -399,9 +402,10 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   }
 
   // ---- Adding and removing ----
+  const stays = (b: Placed) => !!kindOf(b.kind)?.stays && all(core.now()).filter(x => x.kind === b.kind).length < 2
   function drop(id: string) {
     const block = find(core.now(), id)!, kind = kindOf(block.kind), name = called(id)
-    if (kind?.stays) return say(`${name} can move, and always stays on the page`)
+    if (stays(block)) return say(`${name} can move, and always stays on the page`)
     const order = all(stacked(core.now())).filter(b => !unseen(b.id)), next = order[order.findIndex(b => b.id === id) + 1] ?? order.at(-2)
     change(remove(core.now(), id), `${name} removed`, { undo: `Removed “${name}”` })
     if (next) items.get(next.id)?.handle.focus({ preventScroll: true })
@@ -470,7 +474,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       ['Add below', () => adding(it.handle, id), false, icon('plus')],
       ['Fit its contents', () => change(tall(core.now(), id, 0), `${name} fits its contents`), !block.height, block.height ? BLANK : icon('check')],
       ...HEIGHTS.map(([label, height]) => [label, () => change(tall(core.now(), id, height), `${name}, ${label}`), height < shortest(block.kind) || block.height === height, block.height === height ? icon('check') : BLANK] as Parameters<typeof menuUnder>[3][number]),
-      ...(kind?.stays ? [] : [['Remove', () => drop(id), false, icon('close')] as Parameters<typeof menuUnder>[3][number]]),
+      ...(stays(block) ? [] : [['Remove', () => drop(id), false, icon('close')] as Parameters<typeof menuUnder>[3][number]]),
     ], id)
   }
 
@@ -565,6 +569,9 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
         return pane.replaceChildren(t.content)
       }
       parts = [...columns.children]
+      came = html
+      pristine = undefined
+      drawing = true
       const now = grid.parentElement
       if (now && grid.isConnected && slug === voyage) {
         // The blocks never leave the page, so a caret in one stays.
@@ -584,6 +591,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       open(voyage)
       const fresh = new Set(place())
       for (const it of items.values()) if (!fresh.has(it)) it.shows.draw()
+      drawing = false
       mark()
     },
   }

@@ -7,6 +7,7 @@
   --board-pill: 40px;
   --board-edge: 48px;
   --board-line: 2px;
+  --board-chevron: 1.5px;
   --board-lift: 220px;
   --board-lift-wide: 240px;
   --board-fade: 48px;
@@ -35,6 +36,16 @@
 .development [data-board-inner] { display: flow-root; min-width: 0; }
 .development [data-board] [data-board-inner] > div > section > h2, .development [data-board] [data-board-inner] > section > h2, .development [data-board-inner] > h2 { margin-block: var(--talk-space-24) var(--talk-space-8); }
 .development [data-board] [data-needs-you=none]:has(> [data-nothing]:only-child):not(:focus-within) { position: absolute; clip-path: inset(50%); }
+
+/* A fold in a block has Marlotte's chevron after its words, never the browser's triangle. One that says "Show all", and
+   the conversation's, have their own. */
+.development [data-board-inner] summary { list-style: none; }
+.development [data-board-inner] summary::-webkit-details-marker { display: none; }
+.development [data-board-inner] details:not([data-said], [data-own] *) > summary::after {
+  content: ''; display: inline-block; box-sizing: border-box; width: .5em; height: .5em; margin-inline-start: .6em; vertical-align: .1em;
+  border: solid currentColor; border-width: 0 var(--board-chevron) var(--board-chevron) 0; rotate: -.125turn;
+}
+.development [data-board-inner] details[open]:not([data-said], [data-own] *) > summary::after { rotate: .125turn; vertical-align: .25em; }
 
 .development [data-board-note] { margin: var(--talk-space-16) 0 0; color: var(--ink-2); }
 

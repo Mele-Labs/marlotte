@@ -132,11 +132,43 @@ const parts = {
     await s.grip('decided').first().focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('removing one leaves the other, whole', (await s.block('decided').allInnerTexts()).join().includes('Sixty days.') && await s.block('decided').count() === 1, await s.block('decided').allInnerTexts())
     await s.page.evaluate(d => { const p = window.__press; p.change({ ...p.journal, revision: 61, decided: d }) }, journal.decided); await s.page.waitForTimeout(400); check('and still live', (await s.block('decided').innerText()).includes('Thirty days.'))
     await s.page.keyboard.press('Meta+z'); await s.page.keyboard.press('Meta+z'); await s.page.keyboard.press('Meta+z'); await s.rest(); check('a copy is one step of undo', await s.order() === usual, await s.order())
-    await s.page.keyboard.down('Alt'); await s.drag('needs-you', ...to, false); check('a block that can’t be copied says so before it is let go', await tag() === 'Can’t be copied' && !await s.page.locator('[data-board-line]').isVisible(), await tag())
-    const sets = s.engine.sets.length; await s.page.mouse.up(); await s.page.keyboard.up('Alt'); await s.rest(); check('and nothing changes', await s.order() === usual && s.engine.sets.length === sets && (await s.said()).includes('Can’t be copied'), [await s.order(), await s.said()])
+    await s.add('First mate conversation'); await s.page.waitForTimeout(400); const talking = await s.order()
+    await s.page.keyboard.down('Alt'); await s.drag('conversation', ...to, false); check('a block that can’t be copied says so before it is let go', await tag() === 'Can’t be copied' && !await s.page.locator('[data-board-line]').isVisible(), await tag())
+    const sets = s.engine.sets.length; await s.page.mouse.up(); await s.page.keyboard.up('Alt'); await s.rest(); check('and nothing changes', await s.order() === talking && s.engine.sets.length === sets && (await s.said()).includes('Can’t be copied'), [await s.order(), await s.said()])
+    await s.grip('conversation').focus(); await s.page.keyboard.press('Delete'); await s.rest()
     await s.grip('decided').focus(); await s.page.keyboard.press('Alt+Space'); const heard = await s.said(); await s.page.keyboard.press('ArrowRight'); await s.page.keyboard.press('Space'); await s.rest()
     check('Option and Space picks up a copy', heard.includes('copy picked up') && await s.block('decided').count() === 2 && (await s.order()).split('|')[1].includes('decided') && await s.grip('decided').last().evaluate(el => el === document.activeElement), [heard, await s.order()])
     await s.close()
+  },
+  async 'a second Plan, Crew and Needs you'({ visit, check }) {
+    const steps = Array.from({ length: 8 }, (_, i) => ({ id: 's' + i, title: 'Step number ' + i, status: 'queued', ...by })), s = await visit({ height: 1600, journal: { ...journal, steps } })
+    const twice = async kind => { await s.grip(kind).first().focus(); await s.page.keyboard.press('Alt+Space'); await s.page.keyboard.press('ArrowDown'); await s.page.keyboard.press('Space'); await s.rest(); return [s.block(kind).first(), s.block(kind).last()] }
+    const ids = () => s.page.evaluate(() => { const all = [...document.querySelectorAll('[data-board] [id]')].map(x => x.id), lost = [...document.querySelectorAll('[data-board] :is([aria-labelledby], [aria-describedby], label[for])')].filter(x => !(x.getAttribute('aria-labelledby') ?? x.getAttribute('aria-describedby') ?? x.htmlFor).split(' ').every(id => document.getElementById(id))); return new Set(all).size === all.length && !lost.length })
+    const rows = b => b.locator('article[data-step] >> visible=true').count()
+    const [p1, p2] = await twice('plan'); check('a second Plan is all there', await s.block('plan').count() === 2 && await rows(p2) === 8 && await ids(), [await s.block('plan').count(), await rows(p2)])
+    await p2.locator('input[type=search]').fill('number 3'); check('each is searched on its own', await rows(p2) === 1 && await rows(p1) === 8, [await rows(p1), await rows(p2)])
+    await s.page.evaluate(() => { const p = window.__press; p.change({ ...p.journal, revision: p.journal.revision, decided: [] }) }); await s.page.waitForTimeout(400); check('and stays so through a read', await rows(p2) === 1 && await rows(p1) === 8 && await p2.locator('input[type=search]').inputValue() === 'number 3', [await rows(p1), await rows(p2)])
+    await p2.locator('[data-plan-clear]').click(); check('until it is cleared, with the caret there', await rows(p2) === 8 && await p2.locator('input[type=search]').evaluate(el => el === document.activeElement))
+    const [c1, c2] = await twice('crew'); check('a second Crew offers First mate too', (await c2.innerText()).includes('Ask First mate') && await c1.innerText() === await c2.innerText() && await ids(), [await c1.innerText(), await c2.innerText()])
+    const [n1, n2] = await twice('needs-you'); check('and Needs you can be in two places', await n2.innerText() === await n1.innerText() && await ids(), await n2.innerText())
+    await n2.locator('button[data-talk=more]').click(); await s.page.locator('[data-module-menu] button', { hasText: 'Dismiss' }).click(); await s.rest()
+    check('one put off in the second is put off in both, with the keyboard still there', await s.page.locator('[data-board] [data-talk=reopen]').count() === 2 && await n2.locator('[data-talk=reopen]').evaluate(el => el === document.activeElement))
+    await s.page.keyboard.press('Enter'); await s.rest(); check('and opened again', !await s.page.locator('[data-board] [data-talk=reopen]').count() && await n2.locator('[data-talk=more]').evaluate(el => el === document.activeElement))
+    await s.grip('needs-you').last().focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('one of two Needs you can go', await s.block('needs-you').count() === 1)
+    await s.grip('needs-you').focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('and the last always stays', await s.block('needs-you').count() === 1 && (await s.said()).includes('always stays'), await s.said())
+    await s.block('plan').last().locator('button[data-open-step=s5]').click(); await s.page.waitForTimeout(500); check('a step opens from the second Plan', (await s.page.locator('#step-title').innerText()).includes('Step number 5')); await s.close()
+    // Without First mate to ask, a question is written where it was opened.
+    const t = await visit({ height: 1600, own: false, crew: { state: 'none', roles: [] }, engine: keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 12), B('m', 'needs-you', 0, 1, 12)]) }]) }), [m1, m2] = [t.block('needs-you').first(), t.block('needs-you').last()], field = b => b.locator('textarea[data-talk-field]')
+    await m2.locator('[data-talk=discuss]').click(); await t.rest(); check('Discuss in the second opens there, and in the first', await field(m2).evaluate(el => el === document.activeElement) && await field(m1).count() === 1)
+    await t.page.keyboard.type('Which buoy?'); check('with the same words', (await field(m1).inputValue()).includes('Which buoy?') && await field(m1).inputValue() === await field(m2).inputValue(), await field(m1).inputValue())
+    await t.page.evaluate(() => { const p = window.__press; p.change({ ...p.journal, revision: 90 }) }); await t.page.waitForTimeout(400); check('and the caret stays through a read', await field(m2).evaluate(el => el === document.activeElement && el.value.includes('Which buoy?')))
+    await t.page.keyboard.press('Escape'); await t.rest(); check('Escape closes it, back to its button', !await t.page.locator('[data-board] textarea[data-talk-field]').count() && await m2.locator('[data-talk=discuss]').evaluate(el => el === document.activeElement)); await t.close()
+  },
+  async 'folds'({ visit, check }) {
+    const s = await visit({ journal: { ...journal, decided: Array.from({ length: 6 }, (_, i) => ({ ...journal.decided[0], entry: 'e' + i, id: 'e' + i })) } }), folds = s.page.locator('[data-board] summary')
+    const seen = await folds.evaluateAll(els => els.map(el => [getComputedStyle(el).listStyleType, getComputedStyle(el, '::-webkit-details-marker').display, getComputedStyle(el, '::after').width !== 'auto']))
+    check('a fold in a block has no triangle of the browser’s, and Marlotte’s chevron', seen.length > 0 && seen.every(([type, , mark]) => type === 'none' && mark), seen)
+    const turn = () => folds.first().evaluate(el => getComputedStyle(el, '::after').rotate), was = await turn(); await folds.first().click(); check('which turns when it opens', await turn() !== was, [was, await turn()]); await s.close()
   },
   async 'a block made shorter'({ visit, check }) {
     const steps = Array.from({ length: 6 }, (_, i) => ({ id: 's' + i, title: 'Step number ' + i, status: 'queued', ...by }))
