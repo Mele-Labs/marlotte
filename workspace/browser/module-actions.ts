@@ -1,5 +1,4 @@
 import type { JournalView } from '../components/journal'
-import { customizing } from './customize'
 import { deck, type DeckPort } from './deck'
 import { noting } from './notes'
 import { unfinished } from './unfinished'
@@ -21,9 +20,12 @@ export type Command = { id: string; title: string; icon: Icon; keys?: string; al
 export function moduleActions(root: HTMLElement, read: () => JournalView | null, currentStep: () => string | undefined, port: {
   reports?: ReportsPort
   deck?: DeckPort
-  // What another part of the app can do with what was pressed, such as “Move or size” and “Add a block”.
+  // The page of blocks that is on screen, and the one under the pointer, with what a right-click on it offers.
+  blocks?: (hit: Element) => { customize: string; add(): void; adds(at?: { x: number; y: number }): MenuItem[] } | undefined
+  // Opens the sidebar's own menu.
+  sidebar?: () => void
+  // What another part of the app can do with what was pressed, such as pinning it.
   adds?: (hit: Element, thing: Thing) => MenuItem[]
-  sections?: Parameters<typeof customizing>[1]
   crew?: () => CrewView | undefined
   page?: PagesPort['read']
   latest?: PagesPort['latest']
@@ -71,7 +73,6 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     inspect.setAttribute('aria-keyshortcuts', 'Alt+Meta+I')
     root.querySelector('[data-beside-toggle]')!.before(inspect)
   }
-  const custom = port.sections && customizing(root, port.sections)
   let shown: (() => void) | undefined
   all?.changed(() => void notes!.load().then(() => shown?.()))
 
@@ -112,6 +113,8 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     return (under && pointer ? sceneAt(under, pointer.x, pointer.y) : undefined) ?? (held && root.contains(held) && !held.closest('dialog,[popover],[data-deck]') ? held : root)
   }
   const back = () => document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : undefined
+  // The page of blocks on screen.
+  const arranged = () => { const on = [...root.querySelector('main')?.children ?? []].find(x => x.checkVisibility() && port.blocks!(x)); return on && port.blocks!(on) }
   // For the Mac's menus, the keyboard and the command palette alike.
   const commands: Command[] = [
     ...(report && notes ? [
@@ -120,7 +123,8 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
       { id: 'feedback', title: 'Notes and reports', icon: 'review' as const, also: 'annotations comments issues bugs feedback list crew replies', run: () => void feedback(back()) },
     ] : []),
     ...(below ? [{ id: 'deck', title: 'Below Deck', icon: 'layers' as const, keys: '⌥⌘I', also: 'inspect records raw session tool calls logs engine health debug', run: () => below.toggle(thingAt(pointed(), root, read(), currentStep()), back()) }] : []),
-    ...(custom ? [{ id: 'customize', title: 'Customize', icon: 'settings' as const, also: 'hide show move order size spacing density text layout section', run: () => { const on = custom.here(pointed()); if (on) custom.open(on, back()) } }] : []),
+    ...(port.blocks ? [{ id: 'customize', get title() { return arranged()?.customize ?? 'Customize Home' }, icon: 'grip' as const, also: 'add a block hide show move order size layout section arrange', run: () => arranged()?.add() }] : []),
+    ...(port.sidebar ? [{ id: 'sidebar', title: 'Customize sidebar', icon: 'sidebar' as const, also: 'pin hide show move order section arrange how many', run: () => port.sidebar!() }] : []),
   ]
 
   const ask = asking({ crew: () => port.crew?.(), ask: (role, about) => port.ask?.(role, about) })
@@ -143,7 +147,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     const from = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement
       : hit.closest<HTMLElement>('button,summary,[tabindex]') ?? undefined
     const spot = (hit.closest('button,summary,[role=treeitem]') ?? hit).getBoundingClientRect()
-    const items = groups(...does(thing), port.adds?.(hit, thing) ?? [], on(hit, thing, from),
+    const items = groups(...does(thing), port.adds?.(hit, thing) ?? [], port.blocks?.(hit)?.adds(at) ?? [], on(hit, thing, from),
       !['screen', 'part'].includes(thing.kind) ? [] : (report && notes ? [{ icon: 'note', name: 'Leave several notes', run: () => notes.mode.start() },
         { icon: 'review', name: 'Notes and reports', ...(notes.count() ? { end: String(notes.count()) } : {}), run: () => void feedback(from) }] : []) as MenuItem[])
     // Search closes before anything that would happen behind it.
@@ -171,5 +175,5 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     if (id === 'note') notes?.add(pointed(), back())
     else below?.open(thingAt(pointed(), root, read(), currentStep()), back())
   }
-  return { commands, on, ask, here, redraw: () => custom?.draw(), unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
+  return { commands, on, ask, here, unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
 }

@@ -295,9 +295,24 @@ async function start(root) {
   })
   handle('preferences', () => port.preferences.snapshot())
   handle('sections', () => port.sections.read())
-  handle('sections-save', (sender, text) => {
-    const ok = port.sections.save(text)
-    if (ok) for (const v of views) if (v !== sender) v.send('sections-changed', text)
+  handle('sidebar', () => port.sidebar.read())
+  handle('sidebar-unread', () => port.sidebar.unread())
+  handle('sidebar-save', (sender, text) => {
+    const ok = port.sidebar.save(text)
+    if (ok) for (const v of views) if (v !== sender) v.send('sidebar-changed', text)
+    return ok
+  })
+  handle('blocks', () => port.blocks.read())
+  handle('blocks-unread', () => port.blocks.unread())
+  handle('blocks-save', (sender, text) => {
+    const ok = port.blocks.save(text)
+    if (ok) for (const v of views) if (v !== sender) v.send('blocks-changed', text)
+    return ok
+  })
+  handle('away', () => port.away.read())
+  handle('away-save', (sender, text) => {
+    const ok = port.away.save(text)
+    if (ok) for (const v of views) if (v !== sender) v.send('away-changed', text)
     return ok
   })
   handle('beside', () => port.beside.read())
@@ -366,11 +381,11 @@ async function start(root) {
     if (closing.closing || await closing.close(list, quit) || crewHost?.busy().length) return
     const unkept = await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))
     if (!unkept.some(Boolean)) return
-    // Only how a Voyage is arranged, when no words are at stake.
-    const words = unkept.some(u => u && u !== 'arrangement')
+    // Only how something is arranged, when no words are at stake.
+    const words = unkept.some(u => u && !Array.isArray(u)), arranged = [...new Set(unkept.flatMap(u => Array.isArray(u) ? u : []))]
     const { response } = await dialog.showMessageBox({ type: 'warning', buttons: ['Cancel', 'Quit'], defaultId: 0, cancelId: 0,
-      message: words ? 'Quit without your latest words?' : 'Quit without saving how you arranged this Voyage?',
-      detail: words ? 'Marlotte can’t save them. Copy them out first, or they are lost.' : 'It opens as it was saved last.' })
+      message: words ? 'Quit without your latest words?' : `Quit without saving how you arranged ${new Intl.ListFormat('en').format(arranged)}?`,
+      detail: words ? 'Marlotte can’t save them. Copy them out first, or they are lost.' : 'What isn’t saved opens as it was saved last.' })
     if (response !== 1) return
     await Promise.allSettled([crewHost?.close(), voyage?.close()])
     app.exit(0)
