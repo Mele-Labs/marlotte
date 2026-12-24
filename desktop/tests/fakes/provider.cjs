@@ -1,7 +1,7 @@
 'use strict'
 // Stands in for the provider, on this Mac only, so the real Claude Code can run a turn with no network,
 // login or cost. It answers the same words own-claude.cjs does with the tool calls a model would make.
-const http = require('node:http'), { join } = require('node:path')
+const http = require('node:http'), { existsSync } = require('node:fs'), { join } = require('node:path')
 exports.start = async () => {
   const seen = [], from = [], asked = []
   const server = http.createServer(async (req, res) => {
@@ -10,12 +10,14 @@ exports.start = async () => {
     if (!/^\/v1\/messages(\?|$)/.test(req.url)) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"input_tokens":1}') }
     const body = JSON.parse(Buffer.concat(parts))
     const said = m => typeof m.content === 'string' ? [m.content] : m.content.filter(b => b.type === 'text').map(b => b.text)
-    const own = body.messages.filter(m => m.role === 'user').flatMap(said).map(t => (/<(owner-[0-9a-f]{16})>\n([^]*)\n<\/\1>$/.exec(t)?.[2] ?? t).replace(/^\[From Marlotte: this is the owner’s earlier message again[\s\S]*?\]\n\n/, '')).filter(t => /^(Hello|look at the Voyages|change notes|make a file|ask me|take your time|what have I said|send a helper|make a Page|save a (?:lost )?Page|read |cat )/.test(t))
+    const own = body.messages.filter(m => m.role === 'user').flatMap(said).map(t => (/<(owner-[0-9a-f]{16})>\n([^]*)\n<\/\1>$/.exec(t)?.[2] ?? t).replace(/^\[From Marlotte: this is the owner’s earlier message again[\s\S]*?\]\n\n/, '')).filter(t => /^(Hello|look at the Voyages|change notes|make a file|ask me|take your time|what have I said|send a helper|wait for me|request |From a script|And now\?|Mend the gate|make a Page|save a (?:lost )?Page|read |cat )/.test(t))
     const t = (own.at(-1) ?? '').trim(), last = body.messages.findLast(m => m.role === 'user')
     const results = Array.isArray(last.content) ? last.content.filter(b => b.type === 'tool_result') : []
     const system = JSON.stringify(body.system), cwd = /Primary working directory: ([^\\"]+)/.exec(system + JSON.stringify(body.messages))?.[1] ?? process.cwd()
     seen.push(JSON.stringify(body))
     from.push(req.headers['x-from'])
+    // Its sign-in has run out. own-claude.cjs goes by the same file.
+    if (existsSync(join(process.env.HOME, 'signed-out'))) { res.writeHead(401, { 'content-type': 'application/json' }); return res.end('{"type":"error","error":{"type":"authentication_error","message":"OAuth token has expired."}}') }
     const file = join(cwd, 'notes.txt'), words = text => [{ type: 'text', text }], use = (name, input) => [{ type: 'tool_use', id: 'toolu_' + seen.length, name, input }]
     const steps = body.messages.slice(body.messages.findLastIndex(m => m.role === 'user' && said(m).some(x => x.includes(t)))).filter(m => m.role === 'assistant').length
     const answer = results.map(b => typeof b.content === 'string' ? b.content : JSON.stringify(b.content)).join()
@@ -23,6 +25,8 @@ exports.start = async () => {
     if (!body.tools?.length) content = words('ok')
     else if (t.startsWith('change notes')) content = [use('Read', { file_path: file }), use('Edit', { file_path: file, old_string: 'two', new_string: 'TWO' })][steps] ?? words('That is all.')
     else if (t.startsWith('make a file')) content = steps ? words('That is all.') : use('Bash', { command: 'touch made && echo made it', description: 'Make a file' })
+    else if (t === 'wait for me') content = steps ? words('You are back.') : use('Bash', { command: 'touch waited', description: 'Wait for you' })
+    else if (t.startsWith('request ')) content = steps ? words('That is all.') : use(...JSON.parse(t.slice(8)))
     else if (/^(make|save) a (lost )?Page/.test(t)) content = steps ? words('That is the Page.') : t.startsWith('make') ? use('mcp__marlotte__page_make', { title: 'Plan', paragraphs: [] }) : use('mcp__marlotte__page_save', { page: t.includes('lost') ? 'pg_lost' : 'pg_1', revision: 1, paragraphs: [] })
     else if (t.startsWith('look at the Voyages')) content = steps ? words('Those are the Voyages.') : use('mcp__marlotte__voyages', {})
     else if (t.startsWith('ask me')) content = steps ? words('You answered ' + answer) : use('AskUserQuestion', { questions: [{ question: 'Who gets a reminder?', header: 'Who', multiSelect: false, options: [{ label: 'Everyone', description: 'Anyone with a class' }, { label: 'Only people who ask', description: 'They turn it on' }] }] })

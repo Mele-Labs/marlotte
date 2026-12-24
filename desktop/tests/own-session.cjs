@@ -207,6 +207,8 @@ test('no is no, with the owner’s words, and Always allow is Claude Code’s ow
   await me.say('make a file')
   await me.until('no more asking', p => p.state === 'idle' && p.items.filter(i => i.name === 'Bash' && !i.running).length === 3)
   assert.equal(me.page().items.findLast(i => i.name === 'Bash').ask, undefined)
+  // The real one keeps that rule in the project, and the tests after this one are to be asked.
+  fs.rmSync(path.join(project, '.claude/settings.local.json'), { force: true })
 })
 
 test('a question is answered in place', { timeout: 60_000 }, async () => {
@@ -534,7 +536,7 @@ test('only a press gives it a role it doesn’t hold', { timeout: 60_000 }, asyn
 
 test('the folder is the Ship’s: one for the whole crew, there again next time', { timeout: 60_000 }, async () => {
   const other = path.join(base, 'ship-folder')
-  fs.mkdirSync(other)
+  fs.mkdirSync(other); fs.writeFileSync(path.join(other, 'notes.txt'), 'one\ntwo\nthree\n')
   // Put there before the app first opens, as scripts/try-marlotte does.
   const dir = path.join(base, 'host-ship')
   fs.mkdirSync(dir, { mode: 0o700 })
@@ -2958,7 +2960,7 @@ test('with every record on this Mac gone, it says how many answers may not have 
   await start('gone', { blank: false })
   assert.equal(gone(), undefined)
 })
-test('what waits on the owner names the Voyage and step it was on when it asked', { timeout: 60_000 }, async () => {
+test('what waits on the owner names the Voyage it was on when it asked', { timeout: 60_000 }, async () => {
   const me = await session('asking')
   let host
   me.s.join(undefined, { connect: talk => { host = talk }, look() {}, follow() {} })
@@ -2972,6 +2974,13 @@ test('what waits on the owner names the Voyage and step it was on when it asked'
   await me.say('wait for me', { about: { kind: 'Voyage', id: 'reminders', name: 'Reminders' } }); await me.asks()
   assert.deepEqual(host.asking(), [{ role: 'first-mate', kind: 'permission', voyage: 'reminders' }])
   await answer()
+})
+test('it names the step a crew member said it started, and never one it only looked at', { timeout: 60_000, skip: real && 'the calls are the stand-in’s own' }, async () => {
+  const me = await session('asking-step')
+  let host
+  me.s.join(undefined, { connect: talk => { host = talk }, look() {}, follow() {} })
+  await me.act('project')
+  const answer = async () => { const i = await me.asks(); await me.act('answer', { id: i.id, behavior: 'allow' }); await me.idle() }
   // The step it is on is the one it said it started. What it only looked at, finished or couldn't start is never named.
   const a = { voyage: 'a', step: 's1' }, b = { voyage: 'b', step: 's9' }, on = (at, state) => ['voyage_step', { ...at, state }], read = v => ['voyage_read', { voyage: v }], about = { about: { kind: 'Voyage', id: 'a', name: 'A' } }
   for (const [calls, more, where] of [
