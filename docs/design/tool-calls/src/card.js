@@ -79,7 +79,7 @@ class Turn {
     this.to -= by
   }
 }
-// Where First mate's words go. Three facts decide: how long the text is, whether a tool call comes with it in the same reply,
+// Where First mate's words go. Three facts decide: how long the text is, whether the next thing the agent does is an action,
 // and whether it ends the turn. What it means is never guessed at. Either way it stays in the conversation, whole.
 const HEADS = 60
 const heads = (text, called, ends) => called && !ends && text.length <= HEADS && !text.includes('\n')
@@ -229,7 +229,9 @@ class Card {
     this.el.addEventListener('click', e => { this.tip(); this.press(e) })
     // The command itself, on pointing and on keyboard focus.
     const what = e => e.target.closest('[data-say]:is(button), [data-hand], [data-row]')
-    this.el.addEventListener('pointerover', e => { const b = what(e); if (b === this.on) return; this.tip(); this.on = b; if (b) this.soon = setTimeout(() => this.tip(b), 350) })
+    // A pointer that hasn't moved points at nothing new, though the list may have moved under it.
+    this.el.addEventListener('pointermove', e => { const at = e.clientX + ' ' + e.clientY; if (at === this.xy) return; this.xy = at; const b = what(e); if (b === this.on) return; this.tip(); this.on = b; if (b) this.soon = setTimeout(() => this.tip(b), 350) })
+    this.el.addEventListener('pointerover', e => { if (what(e) !== this.on) { this.tip(); this.on = undefined } })
     this.el.addEventListener('pointerleave', () => { this.on = undefined; this.tip() })
     this.el.addEventListener('focusin', e => { const b = what(e); if (b?.matches(':focus-visible')) this.tip(b) })
     this.el.addEventListener('focusout', () => this.tip())
@@ -252,13 +254,15 @@ class Card {
     const span = this.sum.firstElementChild
     this.sum.toggleAttribute('data-none', !n)
     if (this.bad) {
-      const calls = turn.begun(), bad = unmended(turn, calls).length, files = new Set(calls.filter(c => c.kind === 'edit' && turn.state(c) === 'ok').flatMap(c => c.paths ?? c.of)).size, is = k => calls.filter(c => turn.state(c) === k).length
+      const calls = turn.begun(), bad = unmended(turn, calls).length, changed = its => new Set(its.filter(c => c.kind === 'edit' && turn.state(c) === 'ok').flatMap(c => c.paths ?? c.of)).size, files = changed(calls), is = k => calls.filter(c => turn.state(c) === k).length
       this.bad.hidden = !bad; if (this.bad.n !== bad) { this.bad.n = bad; this.bad.textContent = `${bad} failed`; this.bad.setAttribute('aria-label', `${bad} failed. Go to ${bad > 1 ? 'the next one' : 'it'}`) }
-      const all = turn.live || !this.done ? some(n, 'action') : [turn.over === 'stopped' ? 'Stopped' : turn.over === 'lost' ? 'Cut off' : '', `${some(n, 'action')}, ${clock(turn.t)}`, files ? `Changed ${some(files, 'file')}` : '', is('refused') ? `${is('refused')} not allowed` : '', is('unknown') ? `${is('unknown')} unknown` : ''].filter(Boolean).join('. ')
+      // What the crew did, apart from what First mate did. Helpers with no name are helpers.
+      const crew = turn.all().filter(c => c.by && c.at <= turn.t), theirs = changed(crew), sent = turn.all().filter(c => c.kind === 'crew' && c.at <= turn.t), by = [sent.some(c => c.who) && 'the crew', sent.some(c => !c.who) && 'helpers'].filter(Boolean).join(' and ')
+      const all = turn.live || !this.done ? some(n, 'action') : [turn.over === 'stopped' ? 'Stopped' : turn.over === 'lost' ? 'Cut off' : '', `${some(n, 'action')}${crew.length ? `, and ${crew.length} by ${by}` : ''}, ${clock(turn.t)}`, files || theirs ? `Changed ${some(files, 'file')}${theirs ? `, and ${theirs} by ${by}` : ''}` : '', is('refused') ? `${is('refused')} not allowed` : '', is('unknown') ? `${is('unknown')} unknown` : ''].filter(Boolean).join('. ')
       if (span.html !== all) { span.html = all; span.textContent = all } return
     }
     if (turn.whole && this.done && !at) {
-      const calls = turn.begun(), does = contents(turn, calls, turn.said || troubles(turn, calls) ? 2 : 3), html = `${turn.said ? `<span data-words>${esc(turn.said)}</span>` : ''}<span data-does>${esc(does)}</span>${troubles(turn, calls)}<small>${took(Math.max(...calls.map(c => c.kind === 'crew' ? c.at : Math.min(c.to, turn.t))) - calls[0].at)}</small>`
+      const calls = turn.begun(), does = contents(turn, calls, turn.said || troubles(turn, calls) ? 2 : 3), html = `${turn.said ? `<span data-words>${esc(turn.said)}</span>` : ''}<span data-rest><span><span data-does>${esc(does)}</span>${troubles(turn, calls)}</span><small>${took(Math.max(...calls.map(c => c.kind === 'crew' ? c.at : Math.min(c.to, turn.t))) - calls[0].at)}</small></span>`
       if (span.html !== html) { span.html = html; span.innerHTML = html } return
     }
     const bad = !at && turn.live ? unmended(turn, turn.begun()).length : 0, html = esc(say) + (bad ? ` <small data-say="fail">${bad} failed</small>` : '')
@@ -442,9 +446,11 @@ class Card {
   whole(to, quick, going) {
     if (to === this.open.has('card')) return
     this.sum.setAttribute('aria-expanded', to)
-    if (to) { this.open.add('card'); this.list.replaceChildren(); this.shown = undefined; this.list.hidden = false; this.groups(); if (this.done) this.said(); swing(this.list, true, quick)
+    if (to) { this.open.add('card'); this.list.replaceChildren(); this.shown = undefined; this.list.hidden = false; this.groups(); if (this.done) this.said()
       // With no words to choose by, the newest part is what he most likely came for.
-      const p = this.parts_.at(-1), g = (p?.when || turnOne(this)) && !going && this.shown.get(p.key); if (g) { this.fold(g, true, true); setTimeout(() => g.scrollIntoView({ block: 'end' }), quick || calm() ? 0 : 260) } }
+      const p = this.parts_.at(-1), g = (p?.when || turnOne(this)) && !going && this.shown.get(p.key); if (g) this.fold(g, true, true)
+      // Only once it has unfolded is there anywhere to go. While the turn goes on, the page then stays with the newest until he moves.
+      swing(this.list, true, quick, () => { if (!g || !this.open.has('card')) return; const box = this.el.closest('.scroll'); if (box && this.turn.live) { box.scrollTop = box.scrollHeight; this.stay?.() } else g.scrollIntoView({ block: 'end' }) }) }
     else { this.open.delete('card'); swing(this.list, false, quick, () => { this.list.hidden = true; this.list.replaceChildren() }); if (this.done) { this.said(); this.shut() } }
     this.reading?.()
   }

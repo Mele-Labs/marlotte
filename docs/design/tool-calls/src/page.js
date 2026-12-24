@@ -7,7 +7,7 @@ const ASKED = 'Make charts open with no signal. Keep what’s been downloaded fo
 
 scroll.addEventListener('scroll', () => { stick = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 40 })
 // With the list open he is reading, so nothing takes the page to its end.
-const follow = () => { if (stick && !card?.open?.has('card')) scroll.scrollTop = scroll.scrollHeight }
+const follow = () => { if (stick) scroll.scrollTop = scroll.scrollHeight }
 
 function composer() {
   const ask = turn?.asking, state = ask ? 'ask' : turn?.live ? 'live' : 'idle'
@@ -39,7 +39,7 @@ function chained(first) {
   if (!card) {
     if (!turn.begun().length) return
     if (v[0].tell) thread.append(role(v[0].tell))
-    card = new Card(turn, { by: set.by, look: 'sail' }); card.at = 0; card.reading = () => { stick = false }; card.following = () => stick; thread.append(card.el)
+    card = new Card(turn, { by: set.by, look: 'sail' }); card.at = 0; card.reading = () => { stick = false }; card.stay = () => { stick = true }; card.following = () => stick; thread.append(card.el)
   }
   const y = card.el.offsetTop, put = [], add = el => { put.push(el); card.el.before(el) }
   // Work under a remark keeps the remark as its name. One or two actions under a message are shown as themselves.
@@ -61,7 +61,7 @@ function draw(first) {
   const few = turn.calls.length < FEW || turn.begun().length < FEW && turn.live
   if (!card || card instanceof Lines !== few) {
     const next = few ? new Lines(turn) : new Card(turn, { by: set.by, look: set.look })
-    if (next instanceof Card) { next.reading = () => { stick = false }; next.following = () => stick }
+    if (next instanceof Card) { next.reading = () => { stick = false }; next.stay = () => { stick = true }; next.following = () => stick }
     const was = card?.el, h = was?.offsetHeight; if (was) was.replaceWith(next.el); else thread.append(next.el)
     card = next; card.update(true)
     if (was && !few && !calm()) { const el = card.el; el.style.overflow = 'hidden'; el.animate([{ height: h + 'px', background: 'transparent' }, { height: el.offsetHeight + 'px' }], { duration: 220, easing: EASE }).onfinish = () => { el.style.overflow = '' } }
@@ -79,13 +79,13 @@ function load(at) {
   draft = ''; delete box.dataset.state; turn = card = undefined; answered = false; stick = true; thread.replaceChildren(); ids = 0
   if (set.show === 'kinds') { kinds(); composer(); scroll.scrollTop = 0; return }
   thread.append(you(set.show === 'one' ? 'How many charts are kept on the device?' : ASKED))
-  turn = new Turn(set.show === 'one' ? ONE() : at === 'many' ? many() : at?.startsWith?.('chain') ? chain() : at === 'weighty' ? weighty() : at === 'chatty' || at === 'old' ? chatty(at === 'old') : /^(five|nine)$/.test(at) ? crowd(LONG(), at === 'five' ? 5 : 9) : LONG())
+  turn = new Turn(set.show === 'one' ? ONE() : at === 'many' ? many() : at?.startsWith?.('chain') ? chain() : at === 'weighty' ? weighty() : /^(chatty|old|oldend)$/.test(at) ? chatty(at !== 'chatty') : /^(five|nine)$/.test(at) ? crowd(LONG(), at === 'five' ? 5 : 9) : LONG())
   if (set.says === 'less') terse(turn)
   if (at === 'quiet') { turn.chapters = [{ n: 0, said: '', at: 0 }]; for (const c of turn.calls) c.ch = 0 }
   const crew = turn.calls.find(c => c.who === 'engineer') ?? {}, asks = turn.calls.find(c => c.asks)
   const hard = { hang, silence, trouble }[at]?.(turn)
   if (set.look === 'sail' && set.show !== 'one' && turn.chapters.some(c => c.said || c.tell)) partsOf(turn)
-  if (at === 'weighty' || at === 'chatty' || at === 'old') turn.t = turn.to - 6; else if (at === 'many') turn.t = turn.calls.at(-9).at + 2; else if (at !== undefined) {
+  if (at === 'oldend') turn.t = turn.to; else if (at === 'weighty' || at === 'chatty' || at === 'old') turn.t = turn.to - 6; else if (at === 'many') turn.t = turn.calls.at(-9).at + 2; else if (at !== undefined) {
     const inner = crew.calls.find(c => c.calls), test = turn.calls.find(c => c.cmd === TESTS)
     turn.allowed = ['end', 'trouble', 'chain', 'chainend'].includes(at)
     turn.t = { chain0: 0, chain: turn.chapters.findLast(c => c.tell)?.at - 42, chainend: turn.to, hang: hard?.at + 1290, silence: hard?.to + 190, trouble: hard, five: inner.at + 20, nine: inner.at + 20, lookout: inner.at + 20, test: test.at + 31, quiet: test.at + 31, ask: asks.at, end: turn.to, stopped: 231, lost: inner.at + 24 }[at] ?? Number(at)

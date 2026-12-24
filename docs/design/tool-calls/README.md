@@ -2,11 +2,11 @@
 
 A proposal with a working prototype. Nothing here is built in the app. The owner asked for a better look, feel and animation for tool calls, learning from the [graphs work](../graphs/README.md) on `claude/graphs-diagrams-704982`.
 
-Open [index.html](index.html). It uses the app's own theme, lantern, icons and faces, with invented work, and reads nothing from the network. The long turn has 130 actions over nine minutes, and the Engineer and the Lookout do 24 more inside it.
+Open [index.html](index.html). It uses the app's own theme, lantern, icons and faces, with invented work, and reads nothing from the network. The long turn has 130 actions over nine minutes, and the Engineer and the Lookout do 26 more inside it.
 
 ## Where it stands
 
-There are two looks, under Drawn as: the ship, proposed, and the log, the first one, which the owner found too plain. An independent review of the ship (`docs/design/reviews/2026-12-24-working-card-proposal.md` at `d1f82d00`) asked for eight changes. All eight are made here. The same reviewer looked at `3ab6ea96` and asked for four more, 9 to 12 (`3460de5e`): the whole turn's total, failures that stay on the card, failures that settle, and the work named beside each remark. Those are made here too, and have not been looked at again. The review further down is of the log. What the owner turned down on the way is in [product decisions](../../DECISIONS.md).
+There are two looks, under Drawn as: the ship, proposed, and the log, the first one, which the owner found too plain. An independent review of the ship (`docs/design/reviews/2026-12-24-working-card-proposal.md` at `d1f82d00`) asked for eight changes. All eight are made here. The same reviewer looked at `3ab6ea96` and asked for four more, 9 to 12 (`3460de5e`): the whole turn's total, failures that stay on the card, failures that settle, and the work named beside each remark. It approved those at `07285550`, with three small ones, 13 to 15 (`edc462d7`), made since. The review further down is of the log. What the owner turned down on the way is in [product decisions](../../DECISIONS.md).
 
 ## The ship
 
@@ -52,12 +52,12 @@ First mate often says something, works, says something else, and works again. Th
 
 | The text | How it is set |
 |---|---|
-| Sixty characters or fewer on one line, with a tool call in the same reply | Heads the card while that work runs. When the next text comes, the work folds to one line under those same words, in the ink of a message |
+| Sixty characters or fewer on one line, and the next thing First mate does is an action | Heads the card while that work runs. When the next text comes, the work folds to one line under those same words, in the ink of a message |
 | Longer, or on more than one line | A message, with the work after it |
-| No tool call in the same reply | A message, however short |
+| The next thing isn't an action, or nothing has come yet | A message, however short |
 | Ends the turn | A message, however short |
 
-A text is known to come with a call only when the call arrives. Until then it is a message. If the call comes, the words move into the card's heading. That moment isn't drawn here: in the prototype both arrive together.
+It goes by order and not by which reply an action belongs to, because Codex doesn't say that. What comes next is known only when it comes. Until then a text is a message. If an action follows, the words move into the card's heading. That moment isn't drawn here: in the prototype both arrive together.
 
 Sixty characters fit whole in the heading at every width. There is a cost: an agent that remarks on every action leaves a line for each. That is "A remark before every action".
 
@@ -67,10 +67,13 @@ Sixty characters fit whole in the heading at every width. There is a cost: an ag
 - **It is put right when the same command works later in the turn**, in any part. Then it is gray, "1 failed, then worked". A page or a file that wouldn't open is always gray, "1 didn't open".
 - **Beside a remark is what was done under it**, in gray: "Fixed. Changed 1 file". Remarks in a row stand 28 points apart.
 - **The card goes on below**, with the same ship, clock and crew. Until the next action it says "Thinking".
-- **Done,** the last work folds like the rest, and the card becomes one line above the answer: "132 actions, 9:43. Changed 24 files. 1 not allowed". It opens every part and the files. It counts First mate's own actions. What the crew did is inside the action that sent them.
-- Nothing moves under someone reading higher up. A list left open goes with the work it lists.
+- **Done,** the last work folds like the rest, and the card becomes one line above the answer: "132 actions, and 26 by the crew, 9:43. Changed 24 files, and 6 by the crew. 1 not allowed". It opens every part and the files. With no crew it leaves them out. Helpers with no name are "by helpers".
+- **Done, with a failure that was never put right,** "1 failed" stands in red beside that line and one press goes to the action: "19 actions, 1:27. Changed 3 files", then "1 failed". The answer below may not mention it, so the line does.
+- **Opened while the turn goes on,** the list is at the newest work and stays with it. Scrolling up or pressing something in it stops that.
+- On a phone a line's time is left out when it would stand alone.
+- Nothing moves under someone reading higher up.
 
-Under Go to: "Messages between work", "The same, done", "Six words that matter", "A remark before every action" and "A failure ten remarks ago". The log look keeps the older grouping.
+Under Go to: "Messages between work", "Messages, done", "Six words that matter", "A remark before every action", "A failure ten remarks ago" and the same when done. The log look keeps the older grouping.
 
 ## The log
 
@@ -131,16 +134,26 @@ The card is drawn from what an action is, and from no agent's name or tool. The 
 
 What Codex gives was read in the schema that the installed 0.174.0 writes, offline. No turn of it was run for this.
 
-| The card shows | Claude Code | Codex | Where it is missing |
+How each is known: **code**, read in `desktop/own-session.cjs`; **record**, counted in one Claude Code session's own record on this Mac, 491 replies; **schema**, as above; **unknown**, only a live turn can say.
+
+| The card needs | Claude Code | Codex | When it isn't given |
 |---|---|---|---|
-| What a command is for | Often a description | The command only | The command itself, cut to one line |
-| Reading and searching | Tools of their own | Commands, with a best guess at what each does | A guess that is one read or one search is that kind. Anything mixed is a command |
-| A change | One file | Several files in one action | "Edited 3 files" |
-| Start and end | When each arrives | Times of its own | |
-| Failed, refused | Yes | Failed, declined | |
-| Cut off, unknown | Marlotte knows, having stopped it or restarted | The same | |
-| Helpers it starts itself | Nested under their line | A thread for each | "Helper", with no face, and what it was asked in place of what it is doing, so that five can be told apart. Marlotte's own crew keep name and face on any agent, as Marlotte gives them |
-| Words before an action | Text between actions | Messages between actions | "Working" |
+| That an action began | A `tool_use` (code) | `item/started` (schema) | No card |
+| When it began and ended | Not said. Marlotte notes when each arrives (code) | `startedAtMs`, `completedAtMs` (schema) | When it reached Marlotte. After a restart, no time |
+| What a command is for | Often a `description` (record) | Nothing. The command only (schema) | The command, without its setup, shortened in the middle |
+| Reading and searching | Tools of their own (code) | A command, with a best guess in `commandActions` (schema) | A guess that is all reads or all searches is that kind. Anything mixed is a command |
+| Files changed | One file, with the change (code) | Several files in one action, with the changes (schema) | "Changed a file". The total leaves files out when no action named any |
+| That a command failed | `is_error` on its result (code) | `status: failed`. `exitCode` can be missing (schema) | "Finished". No failure is guessed from the output |
+| That it only found nothing | It says so apart, in `returnCodeInterpretation`, and it isn't an error (record: the field is there) | Only the exit code. Whether a search with no match counts as failed is **unknown** | A command that is all searches, ended with 1 and printed nothing is "Found nothing", gray. Not drawn here |
+| That it worked in the end | The same command again, not an error | The same, `status: completed` | It stays "1 failed" |
+| Not allowed | Marlotte gave the answer, so it knows. The result reads as an error too, so the answer goes first (code) | `status: declined` (schema) | As failed |
+| Output while it runs | No, only at the end (code) | It can send it (schema). Not used | The time alone |
+| Cut off | Marlotte stopped it (code) | The same, and the turn reads `interrupted` (schema) | "Can't tell if it finished" |
+| Words before an action | Text, then the `tool_use` (record: 142 of 491 replies had both) | `agentMessage`, then the action (schema) | "Working" |
+| That words end the turn | The turn's `result` comes after them (code) | `phase: final_answer`, which it says is not always given, and the turn's end (schema) | A message |
+| That a page wouldn't open | `is_error` (code) | A web search has no status (schema) | Shown as opened, with no claim that it worked |
+| A helper and what it does | Its actions name the call that sent it (code) | A thread of its own, and `prompt` (schema) | "Helper", with what it was asked. If its actions can't be read, the total leaves out "by helpers" and never counts them as First mate's |
+| Marlotte's crew | Name and face from Marlotte, on any agent | The same | |
 
 "Says less" under The agent shows the long turn with a command's words, helpers' names and web pages missing. **Not known until a live turn:** how often Codex writes a sentence between actions. Where it seldom does, the groups are named by what is in them.
 

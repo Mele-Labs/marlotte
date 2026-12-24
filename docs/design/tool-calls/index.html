@@ -276,7 +276,9 @@ button[data-row] { width: calc(100% + 16px); margin-inline: -8px; padding-inline
 [data-sum][data-none] { visibility: hidden; }
 /* Work between two messages is one quiet line, level with the words around it. */
 [data-part][data-done] > [data-sum] [data-words] { color: var(--ink); white-space: normal; } [data-part][data-done] > [data-list] > [data-group]:only-child > [data-row]:first-child { display: none; }
-[data-does] { color: var(--ink-2); } [data-part][data-done] > [data-sum] [data-words] { flex: none; max-width: 100%; }
+[data-does] { color: var(--ink-2); }
+/* One line of what was done. The time is the last to fit, and goes when it can't. */
+[data-rest] { display: flex; flex-wrap: wrap; column-gap: 10px; min-width: 0; height: calc(var(--text) * 1.5); line-height: calc(var(--text) * 1.5); overflow: hidden; } [data-rest] > span { display: flex; gap: 10px; min-width: 0; max-width: 100%; align-items: baseline; } [data-rest] [data-does] { overflow: hidden; text-overflow: ellipsis; } [data-part][data-done] > [data-sum] [data-words] { flex: none; max-width: 100%; }
 /* Remarks one after another are a list. */
 [data-part][data-done] + [data-part][data-done] { margin-top: -20px; }
 [data-card]:is([data-part], [data-look])[data-done] { margin-inline: 0; padding: 0; } [data-look] [data-trail] { display: none; } [data-part] [data-trail] { display: none; } [data-part][data-done] > [data-sum] { gap: 8px; } [data-part][data-done] > [data-sum] > span { display: flex; gap: 10px; align-items: baseline; } [data-part][data-done] > [data-sum] > span > span { text-overflow: ellipsis; } [data-part][data-done] > [data-sum] small { flex: none; }
@@ -305,7 +307,7 @@ button[data-row] { width: calc(100% + 16px); margin-inline: -8px; padding-inline
 <aside aria-label="Prototype">
   <h1>Tool calls</h1><p>A prototype with invented work. This side isn’t part of the app.</p>
   <div data-pick="show"><button data-v="long">A long turn</button><button data-v="one">One short call</button><button data-v="kinds">Every kind and state</button></div>
-  <section data-for="long"><h2>Go to</h2><div data-pick="go"><button data-v="4">The start</button><button data-v="96">Crew at work</button><button data-v="lookout">Crew inside crew</button><button data-v="five">Five crew at once</button><button data-v="nine">Nine crew at once</button><button data-v="test">A long test run</button><button data-v="chain">Messages between work</button><button data-v="chainend">The same, done</button><button data-v="weighty">Six words that matter</button><button data-v="chatty">A remark before every action</button><button data-v="old">A failure ten remarks ago</button><button data-v="hang">A command for 21 minutes</button><button data-v="silence">Nothing for 3 minutes</button><button data-v="trouble">Trouble among nine crew</button><button data-v="many">150 long commands</button><button data-v="ask">Waiting on you</button><button data-v="quiet">No words between actions</button><button data-v="end">Done</button><button data-v="stopped">Stopped</button><button data-v="lost">After a restart</button></div>
+  <section data-for="long"><h2>Go to</h2><div data-pick="go"><button data-v="4">The start</button><button data-v="96">Crew at work</button><button data-v="lookout">Crew inside crew</button><button data-v="five">Five crew at once</button><button data-v="nine">Nine crew at once</button><button data-v="test">A long test run</button><button data-v="chain">Messages between work</button><button data-v="chainend">Messages, done</button><button data-v="weighty">Six words that matter</button><button data-v="chatty">A remark before every action</button><button data-v="old">A failure ten remarks ago</button><button data-v="oldend">The same, done</button><button data-v="hang">A command for 21 minutes</button><button data-v="silence">Nothing for 3 minutes</button><button data-v="trouble">Trouble among nine crew</button><button data-v="many">150 long commands</button><button data-v="ask">Waiting on you</button><button data-v="quiet">No words between actions</button><button data-v="end">Done</button><button data-v="stopped">Stopped</button><button data-v="lost">After a restart</button></div>
   <h2>Speed</h2><div class="seg" data-pick="speed"><button data-v="0">Pause</button><button data-v="1">1×</button><button data-v="4">4×</button><button data-v="20">20×</button></div>
   <h2>Whose ship</h2><div data-pick="whose"><button data-v="offline">A Voyage</button><button data-v="tides">Another Voyage</button><button data-v="space">A Voyage in Space</button><button data-v="forest">A Voyage in the Forest</button><button data-v="ship">The Ship, outside a Voyage</button></div>
   <h2>The agent</h2><div class="seg" data-pick="says"><button data-v="more">Describes its work</button><button data-v="less">Says less</button></div>
@@ -2521,7 +2523,7 @@ class Turn {
     this.to -= by
   }
 }
-// Where First mate's words go. Three facts decide: how long the text is, whether a tool call comes with it in the same reply,
+// Where First mate's words go. Three facts decide: how long the text is, whether the next thing the agent does is an action,
 // and whether it ends the turn. What it means is never guessed at. Either way it stays in the conversation, whole.
 const HEADS = 60
 const heads = (text, called, ends) => called && !ends && text.length <= HEADS && !text.includes('\n')
@@ -2671,7 +2673,9 @@ class Card {
     this.el.addEventListener('click', e => { this.tip(); this.press(e) })
     // The command itself, on pointing and on keyboard focus.
     const what = e => e.target.closest('[data-say]:is(button), [data-hand], [data-row]')
-    this.el.addEventListener('pointerover', e => { const b = what(e); if (b === this.on) return; this.tip(); this.on = b; if (b) this.soon = setTimeout(() => this.tip(b), 350) })
+    // A pointer that hasn't moved points at nothing new, though the list may have moved under it.
+    this.el.addEventListener('pointermove', e => { const at = e.clientX + ' ' + e.clientY; if (at === this.xy) return; this.xy = at; const b = what(e); if (b === this.on) return; this.tip(); this.on = b; if (b) this.soon = setTimeout(() => this.tip(b), 350) })
+    this.el.addEventListener('pointerover', e => { if (what(e) !== this.on) { this.tip(); this.on = undefined } })
     this.el.addEventListener('pointerleave', () => { this.on = undefined; this.tip() })
     this.el.addEventListener('focusin', e => { const b = what(e); if (b?.matches(':focus-visible')) this.tip(b) })
     this.el.addEventListener('focusout', () => this.tip())
@@ -2694,13 +2698,15 @@ class Card {
     const span = this.sum.firstElementChild
     this.sum.toggleAttribute('data-none', !n)
     if (this.bad) {
-      const calls = turn.begun(), bad = unmended(turn, calls).length, files = new Set(calls.filter(c => c.kind === 'edit' && turn.state(c) === 'ok').flatMap(c => c.paths ?? c.of)).size, is = k => calls.filter(c => turn.state(c) === k).length
+      const calls = turn.begun(), bad = unmended(turn, calls).length, changed = its => new Set(its.filter(c => c.kind === 'edit' && turn.state(c) === 'ok').flatMap(c => c.paths ?? c.of)).size, files = changed(calls), is = k => calls.filter(c => turn.state(c) === k).length
       this.bad.hidden = !bad; if (this.bad.n !== bad) { this.bad.n = bad; this.bad.textContent = `${bad} failed`; this.bad.setAttribute('aria-label', `${bad} failed. Go to ${bad > 1 ? 'the next one' : 'it'}`) }
-      const all = turn.live || !this.done ? some(n, 'action') : [turn.over === 'stopped' ? 'Stopped' : turn.over === 'lost' ? 'Cut off' : '', `${some(n, 'action')}, ${clock(turn.t)}`, files ? `Changed ${some(files, 'file')}` : '', is('refused') ? `${is('refused')} not allowed` : '', is('unknown') ? `${is('unknown')} unknown` : ''].filter(Boolean).join('. ')
+      // What the crew did, apart from what First mate did. Helpers with no name are helpers.
+      const crew = turn.all().filter(c => c.by && c.at <= turn.t), theirs = changed(crew), sent = turn.all().filter(c => c.kind === 'crew' && c.at <= turn.t), by = [sent.some(c => c.who) && 'the crew', sent.some(c => !c.who) && 'helpers'].filter(Boolean).join(' and ')
+      const all = turn.live || !this.done ? some(n, 'action') : [turn.over === 'stopped' ? 'Stopped' : turn.over === 'lost' ? 'Cut off' : '', `${some(n, 'action')}${crew.length ? `, and ${crew.length} by ${by}` : ''}, ${clock(turn.t)}`, files || theirs ? `Changed ${some(files, 'file')}${theirs ? `, and ${theirs} by ${by}` : ''}` : '', is('refused') ? `${is('refused')} not allowed` : '', is('unknown') ? `${is('unknown')} unknown` : ''].filter(Boolean).join('. ')
       if (span.html !== all) { span.html = all; span.textContent = all } return
     }
     if (turn.whole && this.done && !at) {
-      const calls = turn.begun(), does = contents(turn, calls, turn.said || troubles(turn, calls) ? 2 : 3), html = `${turn.said ? `<span data-words>${esc(turn.said)}</span>` : ''}<span data-does>${esc(does)}</span>${troubles(turn, calls)}<small>${took(Math.max(...calls.map(c => c.kind === 'crew' ? c.at : Math.min(c.to, turn.t))) - calls[0].at)}</small>`
+      const calls = turn.begun(), does = contents(turn, calls, turn.said || troubles(turn, calls) ? 2 : 3), html = `${turn.said ? `<span data-words>${esc(turn.said)}</span>` : ''}<span data-rest><span><span data-does>${esc(does)}</span>${troubles(turn, calls)}</span><small>${took(Math.max(...calls.map(c => c.kind === 'crew' ? c.at : Math.min(c.to, turn.t))) - calls[0].at)}</small></span>`
       if (span.html !== html) { span.html = html; span.innerHTML = html } return
     }
     const bad = !at && turn.live ? unmended(turn, turn.begun()).length : 0, html = esc(say) + (bad ? ` <small data-say="fail">${bad} failed</small>` : '')
@@ -2884,9 +2890,11 @@ class Card {
   whole(to, quick, going) {
     if (to === this.open.has('card')) return
     this.sum.setAttribute('aria-expanded', to)
-    if (to) { this.open.add('card'); this.list.replaceChildren(); this.shown = undefined; this.list.hidden = false; this.groups(); if (this.done) this.said(); swing(this.list, true, quick)
+    if (to) { this.open.add('card'); this.list.replaceChildren(); this.shown = undefined; this.list.hidden = false; this.groups(); if (this.done) this.said()
       // With no words to choose by, the newest part is what he most likely came for.
-      const p = this.parts_.at(-1), g = (p?.when || turnOne(this)) && !going && this.shown.get(p.key); if (g) { this.fold(g, true, true); setTimeout(() => g.scrollIntoView({ block: 'end' }), quick || calm() ? 0 : 260) } }
+      const p = this.parts_.at(-1), g = (p?.when || turnOne(this)) && !going && this.shown.get(p.key); if (g) this.fold(g, true, true)
+      // Only once it has unfolded is there anywhere to go. While the turn goes on, the page then stays with the newest until he moves.
+      swing(this.list, true, quick, () => { if (!g || !this.open.has('card')) return; const box = this.el.closest('.scroll'); if (box && this.turn.live) { box.scrollTop = box.scrollHeight; this.stay?.() } else g.scrollIntoView({ block: 'end' }) }) }
     else { this.open.delete('card'); swing(this.list, false, quick, () => { this.list.hidden = true; this.list.replaceChildren() }); if (this.done) { this.said(); this.shut() } }
     this.reading?.()
   }
@@ -3071,7 +3079,7 @@ const ASKED = 'Make charts open with no signal. Keep what’s been downloaded fo
 
 scroll.addEventListener('scroll', () => { stick = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 40 })
 // With the list open he is reading, so nothing takes the page to its end.
-const follow = () => { if (stick && !card?.open?.has('card')) scroll.scrollTop = scroll.scrollHeight }
+const follow = () => { if (stick) scroll.scrollTop = scroll.scrollHeight }
 
 function composer() {
   const ask = turn?.asking, state = ask ? 'ask' : turn?.live ? 'live' : 'idle'
@@ -3103,7 +3111,7 @@ function chained(first) {
   if (!card) {
     if (!turn.begun().length) return
     if (v[0].tell) thread.append(role(v[0].tell))
-    card = new Card(turn, { by: set.by, look: 'sail' }); card.at = 0; card.reading = () => { stick = false }; card.following = () => stick; thread.append(card.el)
+    card = new Card(turn, { by: set.by, look: 'sail' }); card.at = 0; card.reading = () => { stick = false }; card.stay = () => { stick = true }; card.following = () => stick; thread.append(card.el)
   }
   const y = card.el.offsetTop, put = [], add = el => { put.push(el); card.el.before(el) }
   // Work under a remark keeps the remark as its name. One or two actions under a message are shown as themselves.
@@ -3125,7 +3133,7 @@ function draw(first) {
   const few = turn.calls.length < FEW || turn.begun().length < FEW && turn.live
   if (!card || card instanceof Lines !== few) {
     const next = few ? new Lines(turn) : new Card(turn, { by: set.by, look: set.look })
-    if (next instanceof Card) { next.reading = () => { stick = false }; next.following = () => stick }
+    if (next instanceof Card) { next.reading = () => { stick = false }; next.stay = () => { stick = true }; next.following = () => stick }
     const was = card?.el, h = was?.offsetHeight; if (was) was.replaceWith(next.el); else thread.append(next.el)
     card = next; card.update(true)
     if (was && !few && !calm()) { const el = card.el; el.style.overflow = 'hidden'; el.animate([{ height: h + 'px', background: 'transparent' }, { height: el.offsetHeight + 'px' }], { duration: 220, easing: EASE }).onfinish = () => { el.style.overflow = '' } }
@@ -3143,13 +3151,13 @@ function load(at) {
   draft = ''; delete box.dataset.state; turn = card = undefined; answered = false; stick = true; thread.replaceChildren(); ids = 0
   if (set.show === 'kinds') { kinds(); composer(); scroll.scrollTop = 0; return }
   thread.append(you(set.show === 'one' ? 'How many charts are kept on the device?' : ASKED))
-  turn = new Turn(set.show === 'one' ? ONE() : at === 'many' ? many() : at?.startsWith?.('chain') ? chain() : at === 'weighty' ? weighty() : at === 'chatty' || at === 'old' ? chatty(at === 'old') : /^(five|nine)$/.test(at) ? crowd(LONG(), at === 'five' ? 5 : 9) : LONG())
+  turn = new Turn(set.show === 'one' ? ONE() : at === 'many' ? many() : at?.startsWith?.('chain') ? chain() : at === 'weighty' ? weighty() : /^(chatty|old|oldend)$/.test(at) ? chatty(at !== 'chatty') : /^(five|nine)$/.test(at) ? crowd(LONG(), at === 'five' ? 5 : 9) : LONG())
   if (set.says === 'less') terse(turn)
   if (at === 'quiet') { turn.chapters = [{ n: 0, said: '', at: 0 }]; for (const c of turn.calls) c.ch = 0 }
   const crew = turn.calls.find(c => c.who === 'engineer') ?? {}, asks = turn.calls.find(c => c.asks)
   const hard = { hang, silence, trouble }[at]?.(turn)
   if (set.look === 'sail' && set.show !== 'one' && turn.chapters.some(c => c.said || c.tell)) partsOf(turn)
-  if (at === 'weighty' || at === 'chatty' || at === 'old') turn.t = turn.to - 6; else if (at === 'many') turn.t = turn.calls.at(-9).at + 2; else if (at !== undefined) {
+  if (at === 'oldend') turn.t = turn.to; else if (at === 'weighty' || at === 'chatty' || at === 'old') turn.t = turn.to - 6; else if (at === 'many') turn.t = turn.calls.at(-9).at + 2; else if (at !== undefined) {
     const inner = crew.calls.find(c => c.calls), test = turn.calls.find(c => c.cmd === TESTS)
     turn.allowed = ['end', 'trouble', 'chain', 'chainend'].includes(at)
     turn.t = { chain0: 0, chain: turn.chapters.findLast(c => c.tell)?.at - 42, chainend: turn.to, hang: hard?.at + 1290, silence: hard?.to + 190, trouble: hard, five: inner.at + 20, nine: inner.at + 20, lookout: inner.at + 20, test: test.at + 31, quiet: test.at + 31, ask: asks.at, end: turn.to, stopped: 231, lost: inner.at + 24 }[at] ?? Number(at)
