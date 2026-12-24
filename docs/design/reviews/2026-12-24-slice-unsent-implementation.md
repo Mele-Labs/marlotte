@@ -158,7 +158,7 @@ The page was staged from the commit and run in a hidden browser, joined to the c
 
 | Area | Checked | How | Not checked, and why |
 |---|---|---|---|
-| Themes | Both | Pressed in Midnight at 1440 and Fieldnotes at 390; the author's pictures for the other two | |
+| Themes | Both | Midnight at 1440 and Fieldnotes at 390, pressed, and the author's pictures of the same two | Fieldnotes at 1440 and Midnight at 390 |
 | Widths | 1440 by 900, 390 by 844 | The same | Between them |
 | Interaction states | A real cut-off, three unread, one removed, put back, all removed, sent with one left out | Pressed over the session host | Pictures or a command among the unread; quitting between Remove and Undo, which the branch's tests do |
 | Visible copy | All of it | Read | |
