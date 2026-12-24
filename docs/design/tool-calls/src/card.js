@@ -258,7 +258,7 @@ class Card {
       this.bad.hidden = !bad; if (this.bad.n !== bad) { this.bad.n = bad; this.bad.textContent = `${bad} failed`; this.bad.setAttribute('aria-label', `${bad} failed. Go to ${bad > 1 ? 'the next one' : 'it'}`) }
       // What the crew did, apart from what First mate did. Helpers with no name are helpers.
       const crew = turn.all().filter(c => c.by && c.at <= turn.t), theirs = changed(crew), sent = turn.all().filter(c => c.kind === 'crew' && c.at <= turn.t), by = [sent.some(c => c.who) && 'the crew', sent.some(c => !c.who) && 'helpers'].filter(Boolean).join(' and ')
-      const all = turn.live || !this.done ? some(n, 'action') : [turn.over === 'stopped' ? 'Stopped' : turn.over === 'lost' ? 'Cut off' : '', `${some(n, 'action')}${crew.length ? `, and ${crew.length} by ${by}` : ''}, ${clock(turn.t)}`, files || theirs ? `Changed ${some(files, 'file')}${theirs ? `, and ${theirs} by ${by}` : ''}` : '', is('refused') ? `${is('refused')} not allowed` : '', is('unknown') ? `${is('unknown')} unknown` : ''].filter(Boolean).join('. ')
+      const all = !this.el.hasAttribute('data-done') ? some(n, 'action') : [turn.over === 'stopped' ? 'Stopped' : turn.over === 'lost' ? 'Cut off' : '', `${some(n, 'action')}${crew.length ? `, and ${crew.length} by ${by}` : ''}, ${clock(turn.t)}`, files || theirs ? `Changed ${some(files, 'file')}${theirs ? `, and ${theirs} by ${by}` : ''}` : '', is('refused') ? `${is('refused')} not allowed` : '', is('unknown') ? `${is('unknown')} unknown` : ''].filter(Boolean).join('. ')
       if (span.html !== all) { span.html = all; span.textContent = all } return
     }
     if (turn.whole && this.done && !at) {
@@ -344,14 +344,14 @@ class Card {
     if (this.open.has('card')) this.groups()
     this.said()
     if (first) return this.shut(true)
-    if (!this.open.has('card') && !el.matches(':hover, :focus-within') && this.following?.() !== false) return this.shut()
+    if (!this.open.has('card') && !el.matches(':hover') && !el.querySelector(':focus-visible') && this.following?.() !== false) return this.shut()
     this.out = new IntersectionObserver(([x]) => { if (!x.isIntersecting) this.shut(true, x.boundingClientRect.bottom <= x.rootBounds.top) }, { root: el.closest('.scroll') }); this.out.observe(el)
   }
   shut(quick, above) {
     const { now, el } = this, h = now.offsetHeight, end = () => { now.hidden = true }
     this.out?.disconnect(); if (el.hasAttribute('data-done')) return
-    if (quick || calm() || !h) { const box = above && el.closest('.scroll'), was = el.offsetHeight, top = box?.scrollTop; el.setAttribute('data-done', ''); end(); if (box) box.scrollTop = top - (was - el.offsetHeight); return }
-    el.setAttribute('data-done', '')
+    if (quick || calm() || !h) { const box = above && el.closest('.scroll'), was = el.offsetHeight, top = box?.scrollTop; el.setAttribute('data-done', ''); this.count(); end(); if (box) box.scrollTop = top - (was - el.offsetHeight); return }
+    el.setAttribute('data-done', ''); this.count(); this.status.textContent = this.sum.textContent
     return new Promise(go => { now.animate([{ height: h + 'px', opacity: 1 }, { height: 0, opacity: 0 }], { duration: 280, easing: EASE }).onfinish = () => { end(); go() } })
   }
   // Beside the count: what failed and was never put right, what isn't known, and which files aren't as they were.
