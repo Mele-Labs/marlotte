@@ -344,16 +344,18 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await linkTo(`decision/${V}/${ask.id}`); await me.until(`document.querySelector('#quiz-title')?.getClientRects().length`, 'the question, in its quiz'); await back()
   assert.deepEqual(asked().map(x => [x.caller, x.body.question, x.body.options, x.body.waiting_on]), quiz.map(q => ['agent:first-mate@marlotte', write(q).question, write(q).options, 'owner']))
   assert.equal(waiting(), 3)
+  // The Voyage's page keeps the same question, out of sight, once a link has been there and back.
+  const here = '[data-own=first-mate] '
   // The first is answered right where it was asked, and the rest on the Voyage.
   const heading = words => me.until(`[...document.querySelectorAll('[id$=quiz-title]')].some(x => x.getClientRects().length && x.textContent === ${JSON.stringify(words)})`, words)
   await heading(quiz[0].question)
-  await me.click('[data-quiz-choice]')
-  await me.write('[data-quiz-form] textarea', 'Not in August')
+  await me.click(here + '[data-quiz-choice]')
+  await me.write(here + '[data-quiz-form] textarea', 'Not in August')
   await me.shot('11-quiz')
-  await me.click('[data-quiz-answer]')
+  await me.click(here + '[data-quiz-answer]')
   await heading(quiz[1].question)
   // What is typed is a draft on this Mac, never an answer, and it is still there after a restart.
-  await me.write('[data-quiz-form] textarea', 'By post')
+  await me.write(here + '[data-quiz-form] textarea', 'By post')
   await wait(1200)
   await me.quit()
   assert.equal(given().length, 1)
@@ -540,6 +542,13 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await overview()
   await me.until(`document.querySelector('[data-needs] [data-open-asker=first-mate]') && [...document.querySelectorAll('article[data-step=s1]')].some(x => x.innerText.includes('Waiting on you'))`, 'the Voyage and its step need him')
   assert.match(await me.evaluate(`[...document.querySelectorAll('[role=treeitem]')].find(x => x.innerText.includes('Count the notes')).innerText`), /Waiting on you/)
+  await both('17a-asks'); await narrow('17a-asks')
+  // The conversation as a block on the page, which is there once he adds it and closes the one beside it.
+  await me.click('[data-beside] [data-own-act=leave]')
+  await me.click('[data-journal] [data-board-add]')
+  const block = `[...document.querySelectorAll('[data-module-menu] button')].find(b => b.innerText.trim() === 'First mate conversation')`
+  await me.until(block, 'the conversation among the blocks'); await me.evaluate(block + '.click()')
+  await me.until(`document.querySelector('[data-kind=conversation] [data-own-keeps]')?.getClientRects().length`, 'the conversation on the page')
   await me.until(`(() => { const r = x => document.querySelector('[data-kind=conversation] ' + x).getBoundingClientRect(), scroll = r('[data-own-scroll]'), head = r('[data-own-head]'); return head.top >= scroll.top - 1 && head.bottom <= scroll.bottom + 1 })()`, 'its name is whole above what it asks')
   await me.until(`(() => { const n = document.querySelector('[data-kind=conversation] [data-own-keeps]'); return n.scrollHeight <= n.clientHeight + 1 })()`, 'all of what he would allow is in view')
   // Nothing of the conversation shows in between, at any width and in both themes.
@@ -564,7 +573,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   }
   assert.deepEqual(between, [], 'nothing shows between the name and the box')
   await me.run('size', [1280, 900])
-  await both('17a-asks'); await narrow('17a-asks')
+  await me.evaluate(`document.querySelector('[data-kind=conversation] [data-board-handle]').focus()`); await me.run('key', ['Delete'])
+  await me.until(`!document.querySelector('[data-journal] [data-kind=conversation]')`, 'the block to go')
   await home()
   await me.until(`/First mate needs your permission\\s+Count the notes/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
   assert.doesNotMatch(await me.evaluate(`document.querySelector('[data-home-work]').innerText`), /Count the notes\s+Not started/)
