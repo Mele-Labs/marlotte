@@ -53,7 +53,7 @@ const part = (name, fn) => scenarios.push(async () => { try { await fn() } catch
 
 // A Ship that keeps no conversation on its Voyages: there, a Voyage has the way to ask First mate instead.
 const noTalk = async what => what === 'list' ? { state: 'ok', layouts: [{ number: 1, layout: { v: 1, blocks: [['needs-you', 0, 0, 7], ['plan', 0, 1, 7], ['crew', 1, 0, 5]].map(([kind, column, order, width], i) => ({ id: 'q' + i, kind, shows: {}, column, order, width, height: 0 })) } }] } : { state: 'unavailable' }
-async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, feedback, sections, blocks, side, away, kept, own = false, unread, unsent, naming } = {}) {
+async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, feedback, sections, blocks, side, away, kept, own = false, unread, late, unsent, naming } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -69,7 +69,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
   // What is in First mate's box, kept where every window can read it.
   if (unsent) await context.exposeFunction('unsentHost', (what, now) => what === 'read' ? { pictures: [], ...unsent.now } : (unsent.now = now, true))
   if (sendDraft) await context.exposeFunction('sendDialogueDraft', sendDraft)
-  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, layouts, feedback, sections, blocks, side, away, kept, own, unread }) => {
+  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, layouts, feedback, sections, blocks, side, away, kept, own, unread, late }) => {
     // The real preload stands between the page and the fake host, so a press here
     // passes the same one-use permit the app's does.
     const permitted = host => {
@@ -94,7 +94,8 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       read: async () => ({ profile }), commit: async () => ({ profile: structuredClone(profile) }), subscribe: sub('changed'),
       sections: { read: async () => sections ?? '' },
       blocks: { unread: async () => !!unread && !p.kept, read: async () => p.kept ?? blocks ?? '', save: async text => { if (p.unkept) return false; p.kept = text; return true }, changed: sub('blocks-changed') },
-      sidebar: { unread: async () => !!unread && !p.side, read: async () => p.side ?? side ?? '', save: async text => { if (p.unkept) return false; p.side = text; return true }, changed: sub('sidebar-changed') },
+      sidebar: { unread: async () => !!unread && !p.side, read: async () => { if (late) await new Promise(f => { p.arrive = f }); return p.side ?? side ?? '' }, save: async text => { if (p.unkept) return false; p.side = text; return true }, changed: sub('sidebar-changed') },
+      beside: { read: async () => p.beside, save: async width => { p.beside = width; return true }, changed: sub('beside-changed') },
       away: { read: async () => p.away ?? away ?? '', save: async text => { if (p.unkept) return false; p.away = text; return true }, changed: sub('away-changed') },
       draft: async () => ({ profile: draft }), displayed: async () => {}, save: async () => ({ profile: draft }),
       follow: sub('saved'), menu: sub('menu'),
@@ -135,7 +136,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
         page: async () => ({ rev, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
           copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }) }
     }
-  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, layouts: !!layouts, feedback: !!feedback, sections, blocks, side, away, kept, own, unread })
+  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, layouts: !!layouts, feedback: !!feedback, sections, blocks, side, away, kept, own, unread, late })
   const page = await context.newPage()
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')
@@ -1415,7 +1416,7 @@ if (require.main === module) (async () => {
       const kept = { ...by, acceptedBy: 'owner', own: true, judgment: 'Looks right.' }
       const wraps = 'Chart the channel with a title long enough to wrap across several lines on a phone'
       const steps = [
-        st('m1', 'Survey the harbor', 'done', { assignment: as('m1', { handback, checks: [pass], accepted: kept }) }),
+        st('m1', 'Survey the harbor', 'done', { accepted: true, assignment: as('m1', { handback, checks: [pass], accepted: kept }) }),
         st('m2', 'Sound the bay', 'done'),
         st('m3', wraps, 'running', { assignment: as('m3', { handback }) }),
         st('m4', 'Mark the shoals', 'running', { assignment: as('m4') }),
@@ -1498,7 +1499,7 @@ if (require.main === module) (async () => {
       const fit = await fits()
       check(at_ + 'the plan fits the screen', fit.over <= 0 && !fit.wide.length && seen.every(r => !r.wide), fit)
       if (phone) {
-        const expected = ['1 of 11 verified', '1 needs you', '1 failed', '1 failed verification', '1 may be out of date', '1 in progress', '1 queued', '1 step on hold', '3 reported done', '2 not started']
+        const expected = ['1 of 11 accepted', '1 needs you', '1 failed', '1 failed verification', '1 may be out of date', '1 in progress', '1 queued', '1 step on hold', '3 reported done', '2 not started']
         check(at_ + 'a status breakdown sits directly under Plan, in the rows\' own words', await shows('#journal-plan + [data-plan-status]') === 1 && (await tally()).join() === expected.join(), await tally())
         check(at_ + 'the breakdown is said once: no second count line, bar, toggle, chip or percentage',
           await shows('[data-plan] [data-progress-label], [data-plan] [data-progress-track], [data-plan-summary] [data-home-tally]') === 0 &&
@@ -1516,14 +1517,14 @@ if (require.main === module) (async () => {
         check(at_ + 'every row opens its step from its state, its middle or its title, at full size', seen.every(r => r.taps && r.height >= 44), seen.filter(r => !r.taps || r.height < 44).map(r => r.id + '/' + r.height))
         const lines = await texts(page, '[data-plan] [data-verification]')
         check(at_ + 'routine source and verification lines leave the rows; problems stay', await shows('[data-plan] [data-source]') === 0 &&
-          await page.locator('[data-plan] [data-verification]:not([data-problem])').count() === 2 && await shows('[data-plan] [data-verification]:not([data-problem])') === 0 &&
+          await page.locator('[data-plan] [data-verification]:not([data-problem])').count() === 1 && await shows('[data-plan] [data-verification]:not([data-problem])') === 0 &&
           lines.length === 3 && lines[0].startsWith('Verification failed') && lines[1].startsWith('Verification failed') && lines[2].startsWith('Evidence may be out of date') &&
           await shows('[data-plan] [data-holder]') === 6, lines)
         check(at_ + 'a failed check reads as a failure on its row', await page.evaluate(() => getComputedStyle(document.querySelector('[data-step=m6] [data-verification]')).color ===
           getComputedStyle(document.querySelector('[data-step=m5] .phase')).color))
       } else {
         check(at_ + 'the desktop keeps its rows and summary, with no phone breakdown', await page.locator('[data-plan] > [data-plan-status]').count() === 1 && await shows('[data-plan-status]') === 0 &&
-          await shows('[data-plan] [data-progress-label]') === 1 && (await texts(page, '[data-plan] [data-verification]')).length === 5 &&
+          await shows('[data-plan] [data-progress-label]') === 1 && (await texts(page, '[data-plan] [data-verification]')).length === 4 &&
           await page.evaluate(() => { const r = document.querySelector('[data-step=m1]'), p = r.querySelector('.phase').getBoundingClientRect(), b = r.querySelector('[data-open-step]').getBoundingClientRect()
             return p.left > b.right && Math.abs(p.top - b.top) <= 4 }))
       }
@@ -1540,7 +1541,7 @@ if (require.main === module) (async () => {
       await page.locator('[data-holds]').waitFor()
       if (phone) {
         await page.waitForFunction(() => [...document.querySelectorAll('[data-plan-status] > li')].some(li => li.innerText.includes('waiting for review')))
-        const expected = ['1 of 11 verified', '1 needs you', '1 failed', '1 failed verification', '1 may be out of date', '1 queued', '1 waiting for review', '3 reported done', '3 not started']
+        const expected = ['1 of 11 accepted', '1 needs you', '1 failed', '1 failed verification', '1 may be out of date', '1 queued', '1 waiting for review', '3 reported done', '3 not started']
         check(at_ + 'under a review note the breakdown stays directly under Plan', await shows('[data-holds]') === 1 && await shows('#journal-plan + [data-plan-status]') === 1 &&
           (await tally()).join() === expected.join(), await tally())
         check(at_ + 'held work under review never reads as a wait', (await texts(page, '[data-step=m8] .phase')).join() === 'On hold' && (await texts(page, '[data-holds] h2')).join() === 'Waiting for review')
@@ -1552,7 +1553,7 @@ if (require.main === module) (async () => {
       // A read that is not complete says so before its counts, as Home does (ux-contracts PAUSE bars "Last known").
       await change(page, { ...plan, partial: true, read: '2026-12-16T21:32:00Z' })
       await page.waitForFunction(() => [...document.querySelectorAll('section.journey[data-journal] [data-meta]')].some(x => x.textContent.includes('Latest entries not read')))
-      if (phone) check(at_ + 'a partial read says Update incomplete before its counts', (await tally())[0] === 'Update incomplete · 1 of 11 verified' && (await tally()).includes('1 step on hold') &&
+      if (phone) check(at_ + 'a partial read says Update incomplete before its counts', (await tally())[0] === 'Update incomplete · 1 of 11 accepted' && (await tally()).includes('1 step on hold') &&
         await shows('[data-plan-summary] [data-home-tally]') === 0, await tally())
       else check(at_ + 'a partial read says so in the desktop summary, with no counts', (await texts(page, '[data-plan-summary] [data-home-note]')).join() === 'Activity update incomplete.' &&
         await shows('[data-plan-summary] [data-home-tally]') === 0 && await shows('[data-plan-status]') === 0, await texts(page, '[data-plan-summary]'))
@@ -2999,7 +3000,7 @@ if (require.main === module) (async () => {
     const engineer = (status, more = {}) => ({ state: 'ready', login: 'shared', roles: [crewRole('engineer', 'Engineer', status, { running: status === 'working', busy: status === 'working', ...more })] })
     const plan = [inHand('s1', 'Mend the sail'), ...['Coil the rope', 'Oil the winch', 'Paint the hull', 'Stow the oars', 'Trim the lamp', 'Tar the seams'].map((title, i) => ({ id: 's' + (i + 2), title, status: 'waiting', ...by }))]
     part('Lights under focus', async () => {
-      const { page, context } = await open(browser, { theme: 'midnight', crew: engineer('working'), journal: showing(mixed, 'alpha-one', { decisions: [], steps: plan, omitted: 1, reconciled: true }) })
+      const { page, context } = await openFull(browser, { theme: 'midnight', crew: engineer('working'), journal: showing(mixed, 'alpha-one', { decisions: [], steps: plan, omitted: 1, reconciled: true }) })
       await page.evaluate(() => window.__press.setArt(true))
       await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       const summary = page.locator('[data-home-underway] button').first()
@@ -3054,7 +3055,7 @@ if (require.main === module) (async () => {
     })
     part('Pressing while a long list loads', async () => {
       const many = [mixed[0], ...Array.from({ length: 200 }, (_, i) => v('load-' + i, 'Loading Voyage ' + i, 'ship', { started: true }))]
-      const { page, context } = await open(browser, { crew: engineer('working'), journal: showing(many, 'alpha-one', { decisions: [], steps: plan }) })
+      const { page, context } = await openFull(browser, { crew: engineer('working'), journal: showing(many, 'alpha-one', { decisions: [], steps: plan }) })
       await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       // Each Voyage in turn says who has a step of it, then no one, 35 ms apart.
       await page.evaluate(() => { let i = 0

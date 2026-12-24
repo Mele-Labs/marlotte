@@ -55,7 +55,7 @@ test('the open Voyage and its steps follow the session, and say in words why a l
     const off = drawn(crew(role('engineer', status, more)))
     assert.deepEqual([off.lamp, off.word], ['lit', word], status)
     assert(!moves(off.all), status)
-    assert.match(railWork(show(crew(role('engineer', status, more)), read(steps))), new RegExp('>' + word + ' · 0/7 verified<'))
+    assert.match(railWork(show(crew(role('engineer', status, more)), read(steps))), new RegExp('>' + word + ' · 0/7 accepted<'))
     assert.match(journalHTML(read(steps)), new RegExp('data-assignment>[^\\n]*' + word), 'The step says it too')
   }
 })
@@ -102,7 +102,7 @@ test('one session holding work in several places moves none it can’t be placed
   // Two steps of one Voyage: the Voyage is being worked on, and which step isn't known.
   v = show(working, read([step('a', ENGINEER), step('b', ENGINEER)]))
   assert.equal(lamp(v), 'go')
-  assert.match(railWork(v), />Engineer · 0\/2 verified</)
+  assert.match(railWork(v), />Engineer · 0\/2 accepted</)
   assert.doesNotMatch(journalHTML(v), /data-step="[ab]"(?:(?!<\/article>)[^])*data-lamp="go"/)
 })
 
@@ -113,7 +113,7 @@ test('whoever stopped to ask the owner calls from their Voyage and its step', ()
   assert.equal(voyageStands(v, v.voyages[0]).calls, true)
   assert.match(journalHTML(v), /data-step="a"(?:(?!<\/article>)[^])*class="phase" data-tone="attention"><span data-lamp="wait"[^>]*><\/span><span>Waiting on you</)
   assert.match(homeHTML(v), /data-voyage-state data-asks><span data-lamp="wait"[^>]*><\/span><span>Waiting on you</)
-  assert.match(railWork(v), />Waiting on you · 0\/1 verified</)
+  assert.match(railWork(v), />Waiting on you · 0\/1 accepted</)
   // Said over whoever else is at work there, and gone once it is answered.
   assert.equal(lamp(at('waiting', [step('a', ENGINEER), step('b', { role: 'lookout' })])), 'wait')
   assert.equal(lamp(at('working', [step('a', ENGINEER)])), 'go')

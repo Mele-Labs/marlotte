@@ -65,6 +65,11 @@ for (const width of [1440, 390]) part('Tabs ' + width, async browser => {
   check(w + 'the Overview is lit, and is Needs you, Now, then Decided', await s.lit() === 'overview' && (await page.locator('[data-journal] h2 >> visible=true').allInnerTexts()).map(t => t.split('\n')[0]).join() === 'Needs you,Now,Decided', await page.locator('[data-journal] h2 >> visible=true').allInnerTexts())
   check(w + 'Decided has the latest three', await page.locator('[data-kind=decided] article:visible, [data-kind=decided] li:visible').count() === 3, await page.locator('[data-kind=decided]').innerText())
   check(w + 'a running step shows no amount', !/%|\bminutes?\b/.test(await s.text('[data-kind=now]')))
+  await s.tab('plan')
+  const bar = await page.locator('[data-plan] [data-segment]').evaluateAll(all => all.map(x => x.dataset.segment)), looks = await page.locator('[data-plan] [data-segment]').evaluateAll(all => all.map(x => { const c = getComputedStyle(x); return c.backgroundColor + c.boxShadow }))
+  if (width > 500) check(w + 'the plan leads with how many are accepted, and its bar tells accepted, waiting and running apart', /^1 of 4 accepted/.test(await s.text('[data-plan] [data-progress-label]')) && bar.join() === 'accepted,review,running,queued' && new Set(looks).size === 4, [await s.text('[data-plan]'), bar, looks])
+  check(w + 'no row says who reported it or that it awaits verification', !/reported by|Awaiting verification/i.test(await s.text('[data-plan]')), await s.text('[data-plan]'))
+  await s.tab('overview')
   await page.locator('#voyage-waiting').click()
   const menu = await page.locator('[data-module-menu] button').allInnerTexts()
   check(w + '“3 waiting” first offers to go through them, then names each', await s.text('#voyage-waiting') === '3 waiting' && menu.join() === 'Go through them,' + [harbor.question, old.question, steps[1].title].join(), menu)
@@ -281,6 +286,19 @@ part('Beside First mate', async browser => {
   await s.waiting('Go through them'); await until(page, 'sitting-title'); await page.keyboard.press('Escape')
   const same = await page.evaluate(() => window.__kept.filter(el => !el.isConnected).length)
   check('Going through the tabs and a Sitting never draws the conversation again', same === 0, same)
+  // The line between them, by pointer and by key, and kept.
+  const line = page.getByRole('separator', { name: 'Conversation width' }), wide = () => page.locator('[data-beside]').evaluate(el => Math.round(el.getBoundingClientRect().width)), kept = () => page.evaluate(() => window.__press.beside)
+  const drag = async by => { const r = await line.boundingBox(), y = r.y + r.height / 2; await page.mouse.move(r.x + r.width / 2, y); await page.mouse.down(); await page.mouse.move(r.x + r.width / 2 + by, y, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(150) }
+  const from = await wide(); await drag(-60)
+  check('The line between the work and First mate drags', await wide() === from + 60 && await kept() === from + 60, [from, await wide(), await kept()])
+  await drag(-2000); const most = await wide(); await drag(2000); const least = await wide()
+  check('and stops with room for both', most > least && least === +await line.getAttribute('aria-valuemin') && most === +await line.getAttribute('aria-valuemax'), [least, most])
+  await line.focus(); await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(150); const one = await wide()
+  await page.keyboard.press('ArrowRight'); await page.waitForTimeout(150); const back1 = await wide()
+  await page.keyboard.press('End'); await page.waitForTimeout(150); const ends = [await wide()]; await page.keyboard.press('Home'); await page.waitForTimeout(150); ends.push(await wide())
+  check('the arrow keys size it, and Home and End take it to its ends', one > least && back1 === least && Math.max(...ends) === most && Math.min(...ends) === least, [one, back1, ends])
+  await drag(-40); const mine = await wide(); await s.tab('plan'); await page.locator('nav [data-place=home], nav [data-rail-home]').first().click(); await page.waitForTimeout(200); await page.locator('nav [data-journey-row]').click(); await until(page, 'journal-title')
+  check('and it is as it was left on coming back', await wide() === mine && await kept() === mine, [mine, await wide()])
   check('and what was being written in it is still there', await words.evaluate(el => (el.value ?? el.textContent)) === 'Half a message')
   await s.close()
 })
@@ -298,6 +316,34 @@ part('What isn’t in a Sitting', async browser => {
   await s.waiting('needs your permission')
   await page.waitForTimeout(400)
   check('and the crew member’s name opens its conversation', await page.locator('main [data-own-box]').isVisible() && !await page.locator('#journal-title:visible').count())
+  await s.close()
+})
+
+// The head's count, its menu and the list under Needs you are one list.
+for (const width of [1440, 390]) part('Needs you is what the head counts ' + width, async browser => {
+  const told = { key: 'as-s1:ve_60', kind: 'acceptance', target: 'as-s1', name: steps[0].title, how: 'no' }
+  const cases = { 'the quiz alone': { ...base, steps: unstarted, decisions: [], quiz }, 'the quiz and the rest': { ...base, quiz }, 'a plan to approve': { ...base, steps: unstarted, decisions: [], quiz: { approval: plan } },
+    'the crew, a question and an answer not given': { ...base, steps: unstarted, decisions: [harbor], asking: [{ role: 'first-mate', kind: 'permission', voyage: 'harbor' }], told: [told] } }
+  for (const [name, journal] of Object.entries(cases)) {
+    const s = await voyage(browser, { width, journal, theme: width === 390 ? 'midnight' : 'fieldnotes' }), { page } = s, w = `${width}, ${name}: `
+    const head = parseInt(await s.text('#voyage-waiting')), count = +await s.text('[data-kind=needs-you] [data-count]'), rows = await page.locator('[data-needs] > li >> visible=true').count()
+    await page.locator('#voyage-waiting').click(); const menu = (await page.locator('[data-module-menu] button').allInnerTexts()).filter(x => x !== 'Go through them').length; await page.keyboard.press('Escape')
+    check(w + 'the head, its menu and the list say the same', head > 0 && head === count && head === rows && head === menu, [head, count, rows, menu])
+    check(w + 'one thing leads', await page.locator('[data-needs] .primary >> visible=true').count() === 1, await s.text('[data-needs]'))
+    check(w + 'nothing is wider than the window', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    if (journal.quiz === quiz) {
+      const first = page.locator('[data-needs] > li').first()
+      check(w + 'the quiz is first, in Home’s words', /First mate has 2 questions/.test(await first.innerText()) && (await first.innerText()).includes(quiz.questions[0].question), await first.innerText())
+      await first.locator('button').click(); await page.waitForTimeout(300)
+      check(w + 'and it opens in Questions', await s.lit() === 'questions' && await s.focus() === 'quiz-title', [await s.lit(), await s.focus()])
+    }
+    check(w + 'no page errors', !(await s.errors()).length, await s.errors()); await s.close()
+  }
+})
+
+part('The sidebar counts what the plan counts', async browser => {
+  const s = await voyage(browser, { journal: { ...base, decisions: [], steps: [steps[0], ...unstarted.slice(1, 2), ...steps.slice(2)] } }), nav = await s.text('nav')
+  check('With nothing waiting, the sidebar, the tab and the plan all count what is accepted', /1\/4 accepted/.test(nav) && (await s.tabs()).includes('Plan 1 of 4 accepted'), [nav, await s.tabs()])
   await s.close()
 })
 

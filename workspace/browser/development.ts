@@ -2479,6 +2479,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (talking && port.journal && place.view !== 'mission') return void discuss(talking)
       const asker = (event.target as Element).closest<HTMLButtonElement>('button[data-open-asker]')
       if (asker) return void crew?.visit(asker.dataset.openAsker!)
+      const waiting = (event.target as Element).closest<HTMLButtonElement>('button[data-open-waiting]'), w = waiting && waitingIn(lastView).find(w => w.key === waiting.dataset.openWaiting)
+      if (waiting) return void (w && showWaiting(w))
       // A handback's Open, in Needs you or the Sitting, opens its step, where it is judged.
       const named = (event.target as Element).closest<HTMLButtonElement>('button[data-open-handback]')
       if (named && port.journal) {

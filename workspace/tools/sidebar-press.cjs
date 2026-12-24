@@ -61,6 +61,12 @@ const parts = {
     check('and keeps it, with a way back', JSON.parse(await u.kept()).ship.counts.pages === 5 && (await u.toast().innerText()).includes('Sized “Pages”')); await u.page.keyboard.press('Meta+z'); await u.rest(); check('undone', await u.rows('pages') === 8, await u.rows('pages'))
     await u.close(); await s.close()
   },
+  async 'before it is read'({ visit, check }) {
+    const kept = arranged({ hidden: ['pages'] }), s = await visit({ side: kept, late: true })
+    await s.grip('voyages').focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('a key pressed before his arrangement is read saves nothing over it', await s.kept() === undefined, await s.kept())
+    await s.page.evaluate(() => window.__press.arrive()); await s.rest(); check('and his arrangement is there once it is', await s.order() === 'missions,voyages,other,crew', await s.order())
+    await s.grip('voyages').focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('where the key then works, and keeps what was hidden before', JSON.parse(await s.kept()).ship.hidden.join() === 'pages,voyages', await s.kept()); await s.close()
+  },
   async 'hidden'({ visit, check, shoot }) {
     const s = await visit(); await s.choose('pages', 'Hide'); check('it goes', await s.order() === 'missions,voyages,other,crew', await s.order()); check('and says so', (await s.toast().innerText()).includes('Hid “Pages”'))
     await s.choose('missions', 'Hide'); await shoot(s, 'waits'); check('a Mission that needs him still shows, alone', (await s.order()).includes('missions') && await s.rows('missions') === 1, [await s.order(), await s.rows('missions')])
@@ -188,14 +194,14 @@ const parts = {
   let failed = 0
   for (const theme of ['midnight', 'fieldnotes']) for (const [name, part] of Object.entries(parts).filter(([name]) => name.includes(only))) {
     const lines = [], check = (what, ok, seen) => { if (!ok) failed++; lines.push((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : ' | ' + JSON.stringify(seen))) }
-    const visit = async ({ width = 1440, height = 1000, side, journal, crew, pages = 3 } = {}) => {
+    const visit = async ({ width = 1440, height = 1000, side, late, journal, crew, pages = 3 } = {}) => {
       const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sidebar-press-'))), engine = pagesEngine('demo', 9, true), sender = {}
       dirs.push(dir)
       for (let i = pages; i > 3; i--) engine.write('Chart ' + i, 'First line')
       for (const title of ['Offline charts', 'Tide tables', 'Harbor notes']) engine.write(title, 'First line', 'Second line')
       const h = host({ native: engine.native, ship: 'demo', hostDir: dir, submit: write => write(), check() {}, stopped: () => false, join: joinDraft })
       const names = { list: h.list, latest: h.latest, read: h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save, arrange: h.arrange, link: () => true }
-      const { page, context } = await open(browser, { width, height, theme, side, ...(journal && { journal }), own: true, crew: { state: 'ready', roles: [{ ...crewRole('first-mate', 'First mate'), own: true, status: 'idle' }, ...(crew ?? [])] }, pages: (n, ...a) => names[n](sender, ...a.map(x => x ?? undefined)) })
+      const { page, context } = await open(browser, { width, height, theme, side, late, ...(journal && { journal }), own: true, crew: { state: 'ready', roles: [{ ...crewRole('first-mate', 'First mate'), own: true, status: 'idle' }, ...(crew ?? [])] }, pages: (n, ...a) => names[n](sender, ...a.map(x => x ?? undefined)) })
       const s = { page, head: id => page.locator('nav [data-rail-label]', { has: page.locator('#rail-' + id) }), grip: id => s.head(id).locator('[data-rail-grip]'),
         order: () => page.evaluate(() => [...document.querySelectorAll('nav [data-rail-label]')].filter(x => x.checkVisibility() && !x.matches('[data-rail-lift]')).map(x => x.firstElementChild.id.slice(5)).join()),
         rows: id => page.evaluate(id => { let n = 0; for (let x = document.getElementById('rail-' + id).parentElement.nextElementSibling; x && !x.matches('[data-rail-label]'); x = x.nextElementSibling) if (x.checkVisibility() && !x.matches('[data-ship-pages], [data-rail-more], [data-rail-size], [data-rail-line]')) n++; return n }, id),

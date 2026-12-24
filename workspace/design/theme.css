@@ -2368,7 +2368,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
   .development [data-journal] [data-plan][data-long] article[data-status=done] .phase[data-reported] > svg { color: var(--muted); }
   .development [data-journal] [data-plan][data-long] article[data-status=held] .phase { color: var(--ink); }
   .development [data-journal] [data-plan-status] > li:first-child { flex-basis: 100%; color: var(--ink); font-weight: 600; }
-  .development [data-journal] [data-plan-status] > [data-tone=verified] > svg { color: var(--success); }
+  .development [data-journal] [data-plan-status] > [data-tone=accepted] > svg { color: var(--success); }
   .development [data-journal] [data-plan-status] > [data-tone=quiet] > svg { color: var(--muted); }
   .development [data-journal] [data-plan-status] > [data-tone=attention] { color: var(--attention); }
   .development [data-journal] [data-plan-status] > [data-tone=failure] { color: var(--failure); }
@@ -2533,8 +2533,10 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-progress-track] { display: flex; gap: var(--talk-space-4); margin-block: var(--talk-space-10) var(--talk-space-16); overflow: hidden; }
 .development [data-segment] { flex: 1; height: var(--talk-space-4); background: var(--divider); border-radius: var(--r-md); }
 .development [data-progress-track]:empty { display: none; }
-/* Only what is verified fills it: the label over it counts nothing else. */
-.development [data-segment=verified] { background: var(--ink); }
+/* What is accepted fills it, as the label over it counts, and what is under way is only outlined. */
+.development [data-segment=accepted] { background: var(--success); }
+.development [data-segment=running] { background: none; box-shadow: inset 0 0 0 var(--board-chevron, var(--talk-rule)) var(--execution); }
+.development [data-segment=review] { background: var(--attention); }
 .development [data-segment=failed] { background: var(--failure); }
 .development [data-session-readout] { width: 100%; }
 .development [data-session-readout]:empty { display: none; }

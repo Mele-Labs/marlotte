@@ -52,7 +52,8 @@ function flush(dir) {
     fs.closeSync(fd)
   }
 }
-function write(dir, name, obj) {
+// `last` runs once the whole of it is on disk, right before it takes its place.
+function write(dir, name, obj, last) {
   const data = JSON.stringify(obj)
   valid(Buffer.byteLength(data) <= bound)
   const file = path.join(dir, 'pending')
@@ -63,6 +64,7 @@ function write(dir, name, obj) {
   } finally {
     fs.closeSync(fd)
   }
+  last?.()
   fs.renameSync(file, path.join(dir, name))
   flush(dir)
 }
@@ -496,10 +498,12 @@ function apart(dir, name, none, fits) {
       if (!fits(next)) return false
       try {
         directory(dir)
-        if (aside) fs.renameSync(file, `${file}-unread-${Date.now()}`)
-        aside = false
         fs.rmSync(path.join(dir, 'pending'), { force: true })
-        write(dir, name, { schema: 1, [name]: next })
+        // A save that fails leaves the old file where it is, so the next launch still says it can't be read.
+        write(dir, name, { schema: 1, [name]: next }, () => {
+          if (aside) fs.renameSync(file, `${file}-unread-${Date.now()}`)
+          aside = false
+        })
         value = next
         return true
       } catch {
