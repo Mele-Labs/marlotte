@@ -112,7 +112,7 @@ async function last({ check, text, quiz, NEW, HERE, own, name, at, width, using,
   })
   await using(2, async (s, page) => {
     await s.field.fill('Only once a day'); await page.waitForTimeout(700); const saved = s.hold(); await press(page); await page.keyboard.type(' or twice', { delay: 30 }); saved(); await page.waitForTimeout(400); await page.keyboard.type(', please')
-    check(`${name}: written on in the last one’s own box, it all stays there, with the keyboard`, await s.value() === 'Only once a day or twice, please' && await s.here(), [await s.value(), await text(s.box)])
+    check(`${name}: written on in the last one’s own box, it all stays there, with the keyboard`, await s.value() === 'Only once a day or twice, please' && await s.here() && await text(s.box.locator('[id$=quiz-said]')) === 'Saved. What you’ve changed since isn’t.', [await s.value(), await text(s.box)])
     check(`${name}: what was sent is what was there then`, /Only once a day$/.test(s.given().at(-1)) && s.given().length === 3, s.given())
     await s.shot(`write-on-${at}-${width}-last`)
     s.slow(0); await page.waitForTimeout(700); await press(page); await page.waitForTimeout(500)

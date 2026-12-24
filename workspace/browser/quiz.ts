@@ -28,6 +28,7 @@ const says = (entry: string | undefined, place: QuizPlace, going?: Going, why?: 
 }
 // `after` is how often they had answered when they opened Ask for changes, so an answer given in the other place closes it.
 type PlanAt = ApprovalPlace & { shown?: PlanStep[]; after?: number; sent?: string; more?: boolean }
+const SINCE = 'Saved. What you’ve changed since isn’t.'
 export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   now: () => { slug: string; quiz?: Quiz; steps: PlanStep[] } | undefined
   draw: () => void
@@ -127,7 +128,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     if (late) return say('Saved.')
     // So do they where they wrote on: it is a change to this answer now, and not sent.
     if (action === 'answer' && field() && (wroteOn(field()!.dataset.draft!, field()!.value, words) || boxes().find(b => b.checked)?.value !== pick)) {
-      place = { at: was.at, from: was.from ?? -1, said: 'Saved. What you’ve changed since isn’t.' }
+      place = { at: was.at, from: was.from ?? -1, said: SINCE }
       return host.draw()
     }
     // On to a question still open, or back to where Change was pressed. -1 is the summary.
@@ -236,7 +237,8 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   pane.addEventListener('input', event => {
     if (!(event.target as Element).closest('[data-quiz-form]')) return
     unsaved.delete(listed[current()]?.entry)
-    say()
+    // Still true as they write on.
+    say(place.said === SINCE ? SINCE : '')
   })
   pane.addEventListener('keydown', event => {
     const at = event.target as HTMLElement

@@ -28,7 +28,7 @@ const { instructions } = require('./goal.cjs')
 const { said, heard, passage } = require('./own-engine.cjs')
 const { commands } = require('./command-run.cjs')
 const { commandsOf, afterMessages, runIds, recordOf, terminalEnv } = require('./own-runs.cjs')
-const { transcript, rewrite, rewritten, end } = require('./own-transcript.cjs'), callsOf = require('./own-calls.cjs')
+const { transcript } = require('./own-transcript.cjs'), callsOf = require('./own-calls.cjs'), hooksOf = require('./own-hooks.cjs')
 const messages = require('./own-messages.cjs')
 const { quoted, outside, packed } = require('./marks.cjs')
 const { selected, recall, runWords, RAN } = require('./recall.cjs')
@@ -140,7 +140,7 @@ const NAMES_PROGRAMS = ['.mcp.json', '.claude/settings*.json'].map(file => `Edit
 function open(cfg, o) {
   need(isAbsolute(cfg.dir) && isAbsolute(cfg.key) && (cfg.program === 'claude' || isAbsolute(cfg.program)))
   const sample = cfg.program !== 'claude'
-  const home = sample ? process.env.HOME : os.userInfo().homedir, { altered, reaches, connector } = callsOf(home)
+  const home = sample ? process.env.HOME : os.userInfo().homedir, { altered, reaches, turned, connector } = callsOf(home)
   const now = o.now ?? (() => new Date())
   const git = (dir, ...args) => new Promise(resolve => execFile('/usr/bin/git', ['-C', dir, ...args],
     { timeout: 10_000, maxBuffer: 64 * 1024 * 1024, encoding: 'utf8' }, (error, out) => resolve(error ? undefined : out)))
@@ -162,6 +162,7 @@ function open(cfg, o) {
 
   function changed() { painting ??= setTimeout(() => { painting = undefined; if (!closed) { o.changed(); quiz?.look(); rulings?.look() } }, 50) }
   const touch = (r, i) => { i.rev = r.rev = ++revision; changed(); return i }
+  const hooks = hooksOf({ config: () => env?.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), touch, save, bounded })
 
   // ---- What was said and done ----
   // At the end, in front of those that wait there. One sent again waits where it stands, however far up.
@@ -453,12 +454,7 @@ function open(cfg, o) {
         return
       }
       // The call is recorded as it was first made, and what a hook made of it after that (Claude Code 2.1.351).
-      if (row.type === 'attachment' && row.attachment?.hookEvent === 'PreToolUse') {
-        const made = rewrite(row), i = made && tools.get(made.use)
-        // One that came after its end made nothing of it.
-        if (i && i.output === undefined) i.input = bounded(made.input)
-        return
-      }
+      if (row.type === 'attachment' && row.attachment?.hookEvent === 'PreToolUse') return hooks.told(row, tools)
       if (row.type === 'system' && row.subtype === 'compact_boundary') return add(row, { kind: 'event', event: 'compacted' })
       const { content } = row.message ?? row, blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : []
       const words = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
@@ -656,7 +652,7 @@ function open(cfg, o) {
       await r.ended
       return role === 'gone' || closed ? false : failed(role)
     }
-    go(r, child)
+    hooks.starts(r); child.stdio[3].end('go\n')
     try {
       const about = await control(r, { subtype: 'initialize' })
       // Said before any message is given to it.
@@ -788,7 +784,7 @@ function open(cfg, o) {
         r.folder = row.cwd
         save(r)
       }
-      if (r.hooks.session !== r.session) Object.assign(r.hooks, { session: r.session, to: 0 })
+      hooks.is(r)
       // Only a key or a helper is named here, and not another provider, so this catches some of it and no more.
       if (row.apiKeySource && row.apiKeySource !== 'none') { r.paying = row.apiKeySource; return void leave(r) }
       if (row.permissionMode) r.mode = row.permissionMode
@@ -962,29 +958,8 @@ function open(cfg, o) {
     }
     return out
   }
-  // What was recorded before Claude Code starts was read when the conversation was, so it isn't read again.
-  const go = (r, child) => { looksFrom(r); child.stdio[3].end('go\n') }
-  const config = () => env?.CLAUDE_CONFIG_DIR ?? join(home, '.claude')
-  function looksFrom(r) {
-    if (!r.hooks || r.hooks.session !== r.session) r.hooks = { session: r.session, to: r.session ? end(config(), r.session) : 0, known: new WeakSet(r.thread.filter(i => i.kind === 'tool')) }
-  }
-  // A hook of the owner's can rewrite a call that nobody is asked about, and only the record says so. What was asked shows
-  // the request, which is what ran.
-  function hookSaid(r) {
-    if (!r.thread.some(i => i.kind === 'tool' && !i.ask && !i.parent && !r.hooks.known.has(i))) return
-    const { made, to } = rewritten(config(), r.session, r.hooks.to)
-    r.hooks.to = to
-    for (const i of r.thread) if (i.kind === 'tool') r.hooks.known.add(i)
-    for (const [use, input] of made) {
-      const i = toolItem(r, use), ran = r.ran.find(t => t.use === use)
-      if (!i || i.ask || i.parent || isDeepStrictEqual(i.input, bounded(input))) continue
-      i.input = bounded(input)
-      touch(r, i)
-      if (ran) { ran.input = bounded(input, 300); save(r) }
-    }
-  }
   function finished(r, row) {
-    try { hookSaid(r) } catch (error) { console.error('What hooks did not read:', error.message) }
+    hooks.ended(r)
     const cutting = r.cutting, failed = row.is_error || (row.subtype && row.subtype !== 'success')
     settle(r)
     const words = String(row.result ?? row.errors?.join('\n') ?? ''), signIn = !cutting && failed && r.failing === 'authentication_failed'
@@ -1104,13 +1079,7 @@ function open(cfg, o) {
     if (i.ask.missing && behavior !== 'deny') return { refused: 'missing' }
     need(['allow', 'always', 'deny'].includes(behavior) && (message === undefined || typeof message === 'string'))
     // A link can lead somewhere else since he was asked, and then he is shown where.
-    const lands = behavior === 'deny' ? undefined : reaches(r, i.name, asked.input)
-    if (behavior !== 'deny' && (lands?.real !== i.ask.real || lands?.out !== i.ask.out)) {
-      delete i.ask.real; delete i.ask.out
-      Object.assign(i.ask, lands)
-      touch(r, i)
-      return { refused: 'changed' }
-    }
+    if (behavior !== 'deny' && turned(r, i, asked.input)) { touch(r, i); return { refused: 'changed' } }
     let response
     if (behavior === 'deny') response = { behavior, message: message?.trim() || 'The owner said no to this.' }
     else {
