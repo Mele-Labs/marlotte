@@ -140,7 +140,7 @@ Pictures were taken from the prototype in a hidden browser at 1440 by 800, 1024 
 |---|---|---|---|---|---|---|---|
 | DC-A01 | Pass | Table, board, row Page | All | Both | Labels, counts | None | None |
 | DC-A02 | Pass | Sidebar and toolbar | 1440 | Both | Rows | None | None |
-| DC-A03 | Pass | Live fields, source away | 1440 | Both | Status | None | None |
+| DC-A03 | Not tested | | | | | | |
 | DC-A05 | Fail | Table | 1440 with Below Deck, 1024, 390 | Both | Fields, view names | 5 | Show there is more |
 | DC-A06 | Pass | Page, Voyage | 1440 | Both | Order | None | None |
 | DC-A10 | Fail | Below Deck closed by key | 1440 | Midnight | Focus | 7 | Return it |
@@ -149,6 +149,8 @@ Pictures were taken from the prototype in a hidden browser at 1440 by 800, 1024 
 | DC-A08 | Not tested | | | | | | |
 | DC-A09 | Not tested | | | | | | |
 | DC-A11 | This review | | | | | | |
+
+Corrected 2026-12-24. DC-A03 held a pass for live fields, but it checks the status of crew. No finding's severity and no verdict changed.
 
 ## Shared component assessment
 
