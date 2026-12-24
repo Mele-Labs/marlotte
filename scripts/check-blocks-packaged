@@ -6,7 +6,7 @@
 # D3_INPUTS is the verified offline seed (scripts/d3-c2/README.md), or the `packaging` folder that
 # scripts/try-marlotte made from one, which is copied and never changed. It needs macOS, Node, tsc,
 # python3 and the crates in the Cargo cache. It uses no network and starts no provider. It waits for
-# scripts/heavy by itself. Everything is made in one new /private/tmp folder, and removed with it.
+# scripts/heavy by itself. Everything is made in one new /private/tmp folder and one beside it, and removed with them.
 #
 # It covers what is arranged by keyboard and menu across a quit; a quit right after a change; a
 # second window's host arranging at the same time, with both answers; an Engine stopped while arranging;
@@ -23,11 +23,12 @@ cd "$(dirname "$0")/.."
 shots=${1:-}
 [ -z "$shots" ] || { mkdir "$shots"; shots=$(cd "$shots" && pwd); }
 base=$(mktemp -d /private/tmp/d21-crew-blocks-XXXXXX)
-trap 'rm -rf "$base"' EXIT
+parts="$base-parts"
+trap 'rm -rf "$base" "$parts"' EXIT
 trap 'exit 1' HUP INT TERM
-out="$PWD/target/pages-desktop"
-scripts/heavy scripts/assemble-desktop build "$base" fixture "$out"
-scripts/assemble-desktop lay "$base" "$out/addon/debug/examples/desktop-enrollment"
+# Copied out while the lock is held: the next build in this checkout seals the bridge to a folder of its own.
+scripts/heavy scripts/assemble-desktop build "$base" fixture "$PWD/target/pages-desktop" "$parts"
+scripts/assemble-desktop lay "$base" "$parts/desktop-enrollment"
 export PACK_TOOLS="$base/tools"
 STOCK_ZIP=$(python3 -B -c 'import sys,os;sys.path.insert(0,"scripts/d3-c2");from inputs import STOCK,DIGEST;print(os.path.join(os.environ["D3_INPUTS"],DIGEST,STOCK))')
 export STOCK_ZIP
@@ -35,10 +36,10 @@ if [ -d "$D3_INPUTS/tools" ]; then cp -Rc "$D3_INPUTS/tools" "$PACK_TOOLS"; else
     python3 -B -c 'import sys;sys.path.insert(0,"scripts/d3-c2");import inputs;from pathlib import Path;inputs.materialize(Path(sys.argv[1]),Path(sys.argv[2]))' "$D3_INPUTS" "$PACK_TOOLS"
 fi
 bridge="$base/crew_bridge.node"
-cp "$out/addon/debug/libmarlotte_crew_addon.dylib" "$bridge"
+cp "$parts/crew_bridge.node" "$bridge"
 chmod 700 "$bridge"
 CREW_CLAUDE="$base/launch/claude" CREW_OWN=claude CREW_SHIP=fixture CREW_BRIDGE="$bridge" CREW_BRIDGE_SHA256=$(shasum -a 256 "$bridge" | cut -d' ' -f1) \
-    node desktop/package.mjs "$base" real test journal "$out/debug/marlotte" "$base/fixture" "$base/project" harbor >/dev/null
+    node desktop/package.mjs "$base" real test journal "$parts/marlotte" "$base/fixture" "$base/project" harbor >/dev/null
 node desktop/tests/fixtures/hidden-bundle.mjs "$base"
 # Nothing inherited reaches Node: NODE_OPTIONS alone can drop every test and still pass.
-env -i PATH="$PATH" node desktop/tests/blocks-packaged.cjs "$base/hidden/Marlotte Development.app" "$bridge" "$out/debug/marlotte" "$out/debug/marlotte-fleetd" "$base" $shots
+env -i PATH="$PATH" node desktop/tests/blocks-packaged.cjs "$base/hidden/Marlotte Development.app" "$bridge" "$parts/marlotte" "$parts/marlotte-fleetd" "$base" $shots

@@ -217,8 +217,7 @@ test('A Voyage’s blocks in the packaged desktop', { timeout: 600_000 }, async 
   })
 
   await step('the conversation in a block is Home’s own, on one unsent message', async () => {
-    await me.click('[data-board-add]')
-    await me.press('First mate conversation')
+    // Every Voyage has it from the start.
     const box = '[data-board-block][data-kind=conversation] textarea'
     await me.click(box)
     await me.run('type', 'Is the channel deep enough')
