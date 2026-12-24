@@ -657,6 +657,22 @@ test('it works in the project itself when the owner chooses that', { timeout: 60
   await assert.rejects(me.act('place', { value: 'elsewhere' }))
 })
 
+test('a step in the owner’s session’s hands reads at work only during a turn: crashed, stopped, or closed with the app', { timeout: 60_000, skip: real && 'needs the fake' }, async () => {
+  const { asRead, doing } = await import('../../workspace/components/at-work.ts')
+  const now = me => { asRead.crew = { state: 'ready', roles: [me.s.seat('first-mate')] }; return doing({ role: 'first-mate' }) }
+  const me = await session('hands')
+  await me.act('project')
+  const turn = async () => { await me.say('take your time'); await me.until('writing', p => p.items.some(i => i.writing)); assert.equal(now(me), 'work') }
+  await turn()
+  await me.act('stop'); await me.idle()
+  assert.equal(now(me), 'rest')
+  await me.say('crash'); await me.until('the end', p => p.trouble)
+  assert.equal(now(me), 'rest')
+  await turn()
+  await me.s.close()
+  assert.equal(now(await session('hands')), 'rest')
+})
+
 test('a start or a session that fails says why, and the next message carries on', { timeout: 60_000 }, async () => {
   const me = await session('trouble')
   await me.act('project')

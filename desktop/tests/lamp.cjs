@@ -7,6 +7,7 @@ require('node:module').registerHooks({ resolve: (id, context, next) =>
 global.art = { 'art/first-mate.neutral.png': 'data:image/png;base64,AA' }
 const { lampArt, loadingArt, lampLoops, toolLamp, rig } = require('../../workspace/components/lamp.ts')
 const { voyageMark, railVoyage, railWork, journalHTML } = require('../../workspace/components/journal.ts')
+const { asRead } = require('../../workspace/components/at-work.ts')
 const { crewRailRow } = require('../../workspace/components/crew-conversation.ts')
 const { ownHeadHTML } = require('../../workspace/components/own-session.ts')
 const { roleFace, roleArt } = require('../../workspace/design/ui.ts')
@@ -44,10 +45,11 @@ test('every movement is whole and ends where it starts, so it repeats without a 
 
 test('a Voyage’s light says only what its record says', () => {
   const lamp = (v, ...more) => voyageMark({ slug: 's', ...v }, ...more).match(/data-lamp="(\w+)"/)?.[1]
+  // Both are in a turn throughout: at-work.cjs has what a light does when they aren't.
+  asRead.crew = { roles: ['engineer', 'lookout'].map(name => ({ name, status: 'working', running: true })) }
   // Started, with no word on whether anyone is at it: lit, and still.
   assert.equal(lamp({ status: 'open', started: true }), 'lit')
-  assert.equal(lamp({ status: 'open', started: true, activity: { running: 1, done: 0, total: 2, held: 0 } }), 'go')
-  assert.equal(lamp({ status: 'open', started: true, activity: { running: 3, done: 0, total: 2, held: 0 } }), 'lit', 'A report that can’t be true')
+  assert.equal(lamp({ status: 'open', started: true, activity: { running: 1, done: 0, total: 2, held: 0 } }), 'lit', 'A report is not a session')
   assert.equal(lamp({ status: 'open', started: false }), 'off')
   assert.equal(lamp({ status: 'open' }), undefined)
   assert.equal(lamp({ status: 'open', started: true }, true), 'wait')
@@ -69,15 +71,15 @@ test('a Voyage’s light says only what its record says', () => {
   assert.equal(lamp({ ...open, slug: 'other' }, false, read(step('a', 'failed'))), 'lit')
   // Another Voyage, from the list: moving only while its record and the connection are current.
   const listed = { slug: 'other', status: 'open', started: true }
-  for (const [atWork, state] of [['crew', 'go'], ['review', 'review'], [undefined, 'lit']]) {
-    assert.equal(lamp({ ...listed, atWork }), state)
-    assert.equal(lamp({ ...listed, atWork }, false, read(step('a', 'failed'))), state)
-    assert.equal(lamp({ ...listed, atWork }, false, { ...read(step('a', 'running', 'engineer')), lost: 'unreachable' }), 'lit')
-    assert.equal(lamp({ ...listed, atWork }, true), 'wait')
-    assert.equal(lamp({ ...listed, atWork, status: 'held' }), 'held')
+  for (const [inHand, state] of [[[{ role: 'engineer' }], 'go'], [[{ role: 'lookout' }], 'review'], [undefined, 'lit']]) {
+    assert.equal(lamp({ ...listed, inHand }), state)
+    assert.equal(lamp({ ...listed, inHand }, false, read(step('a', 'failed'))), state)
+    assert.equal(lamp({ ...listed, inHand }, false, { ...read(step('a', 'running', 'engineer')), lost: 'unreachable' }), 'lit')
+    assert.equal(lamp({ ...listed, inHand }, true), 'wait')
+    assert.equal(lamp({ ...listed, inHand, status: 'held' }), 'held')
   }
   // Moving and steady read apart, for whoever can't see the difference.
-  for (const [atWork, word] of [['crew', 'Working'], ['review', 'In review'], [undefined, 'Running']]) assert.match(railVoyage({ ...listed, title: 'T', atWork }), new RegExp(`, ${word}<`))
+  for (const [inHand, word] of [[[{ role: 'engineer' }], 'Working'], [[{ role: 'lookout' }], 'In review'], [undefined, 'Running']]) assert.match(railVoyage({ ...listed, title: 'T', inHand }), new RegExp(`, ${word}<`))
   // A record that couldn't be read whole says nothing about now.
   for (const old of [{ lost: 'x' }, { partial: true }, { omitted: 2 }]) {
     const v = { ...read(step('a', 'running', 'engineer'), step('b', 'running', 'lookout')), ...old }

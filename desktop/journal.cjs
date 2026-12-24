@@ -311,12 +311,12 @@ async function choose(binding, slug = binding.voyage) {
   return { all, chosen: all.find(v => v.slug === slug) ?? all.find(v => v.status === 'open') ?? all[0] }
 }
 
-// `oldest` and `atWork` are only for a Voyage not shown; the one shown has its record in full.
+// `oldest` and `inHand` are only for a Voyage not shown; the one shown has its record in full.
 const listed = (all, oldest = () => null, work = () => undefined) => all.map(v => ({ slug: v.slug, title: v.title, scope: v.scope, status: v.status, recorded: v.recorded,
   ...(v.waiting === undefined ? {} : { waiting: v.waiting }),
   ...(v.started === undefined ? {} : { started: v.started }),
   ...(oldest(v) ? { oldest: oldest(v) } : {}),
-  ...(work(v) ? { atWork: work(v) } : {}) }))
+  ...(work(v)?.length ? { inHand: work(v) } : {}) }))
 
 // What a list row and a brief must agree on to be the same record of the same Voyage.
 const mark = v => JSON.stringify([v.slug, v.scope, v.through, v.recorded, v.waiting])
@@ -339,23 +339,25 @@ function oldestAsk(v, brief) {
   return said(question) ? { question, ...(said(recommendation) ? { recommendation } : {}) } : null
 }
 
-// Whether someone has a step of a listed Voyage in hand: the step is running and its newest open
-// assignment hasn't been handed back. `review` when only a Lookout has. Undefined when no one does,
-// or the brief left out what would say. A brief that can't be read throws. It carries no names,
-// steps or entry IDs. The Voyage shown is read whole, so it can be steady where this says someone is
-// at work: the step's outcome changed since it was assigned, a newer assignment of it was accepted
-// while the plan still says running, or no plan named the step when it was assigned.
-function atWork({ plan, assignments, handbacks, omitted }) {
+// Who has a step of a listed Voyage in hand: the step is running and its newest open assignment
+// hasn't been handed back. Whether they are at work on it is for the app to say, which sees their
+// sessions. A nameless holder stands for what the brief left out. A brief that can't be read throws.
+// It carries no steps or entry IDs. The Voyage shown is read whole, so it can name no one where this
+// does: the step's outcome changed since it was assigned, a newer assignment of it was accepted while
+// the plan still says running, or no plan named the step when it was assigned.
+function inHand({ plan, assignments, handbacks, omitted }) {
   need(Array.isArray(assignments) && assignments.length <= 256 && Array.isArray(handbacks) && handbacks.length <= 256 &&
-    Number.isSafeInteger(omitted?.handbacks) && omitted.handbacks >= 0)
-  if (!plan) return undefined
+    ['steps', 'assignments', 'handbacks'].every(k => Number.isSafeInteger(omitted?.[k]) && omitted[k] >= 0))
+  if (!plan) return []
   need(Array.isArray(plan.steps) && plan.steps.length <= 256)
-  for (const a of assignments) need(a && text(a.entry, 128) && text(a.step, 4096) && text(a.holder?.role, 128) && text(a.last_kind, 32))
+  for (const a of assignments) need(a && text(a.entry, 128) && text(a.step, 4096) && text(a.last_kind, 32) &&
+    text(a.holder?.role, 128) && maybe(a.holder.alias, 128) && maybe(a.holder.provider, 128))
   for (const h of handbacks) need(h && text(h.assignment, 128))
-  const roles = plan.steps.filter(s => s?.status === 'running').map(s => assignments.find(a => a.step === s.id))
+  const all = plan.steps.filter(s => s?.status === 'running').map(s => assignments.find(a => a.step === s.id))
     .filter(a => a && (a.last_kind === 'assignment' || (!omitted.handbacks && !handbacks.some(h => h.assignment === a.entry))))
-    .map(a => a.holder.role)
-  return !roles.length ? undefined : !omitted.steps && !omitted.assignments && roles.every(r => r === 'lookout') ? 'review' : 'crew'
+    .map(({ holder: { role, alias, provider } }) => ({ role, ...(alias === undefined ? {} : { alias }), ...(provider === undefined ? {} : { provider }) }))
+  if (all.length && (omitted.steps || omitted.assignments)) all.push({ role: '' })
+  return [...new Map(all.map(h => [JSON.stringify(h), h])).values()]
 }
 
 // Only main sees this evidence. A readable journal may combine two reads
@@ -610,7 +612,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     return !!current && (key===current || (view.steps.length>1 &&
       view.steps.some(row=>key===stepKey(current,row.id))))
   }
-  // The oldest question in each other Voyage, and whether anyone is at work on it, kept in memory while its list row is unchanged.
+  // The oldest question in each other Voyage, and who has a step of it in hand, kept in memory while its list row is unchanged.
   let rows = [], peeking = false
   const asks = new Map()
   const oldest = shown => v => {
@@ -880,7 +882,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     return true
   }
 
-  // After a poll that reached the Engine, at most one brief of another Voyage, and only when
+  // After a poll that reached the Engine, one brief of another Voyage at a time, and only when
   // its list row changed since it was last read. One with a question goes first, then the one
   // read longest ago, so a busy Voyage can't keep the rest waiting. It has no timer, never holds
   // up a change to the Voyage shown, and a failure leaves that Voyage's count standing until the
@@ -902,14 +904,23 @@ async function open(pkg, handle, broadcast, options = {}) {
       const brief = await send(cfg, 'voyage.brief', { voyage: v.slug })
       need(brief.voyage && mark(summary(brief.voyage)) === mark(v))
       if (v.waiting > 0) kept.ask = oldestAsk(v, brief)
-      if (underWay(v)) kept.work = atWork(brief)
+      if (underWay(v)) kept.work = inHand(brief)
     } catch { kept.failed = true }
     peeking = false
     asks.set(v.slug, kept)
     return true
   }
+  // Voyages never read are read one after another, not one a poll, so a long list isn't still for its
+  // first minute. Each is read once either way. A read that fails leaves the rest to the polls.
   async function peek() {
-    if (await look(view.voyage.slug)) tell()
+    let first
+    do {
+      const known = new Set(asks.keys())
+      if (view.lost || view.state !== 'ready' || !(await look(view.voyage.slug))) return
+      tell()
+      first = [...asks].some(([slug, kept]) => !known.has(slug) && !kept.failed) &&
+        rows.some(v => v.slug !== view.voyage.slug && (v.waiting > 0 || underWay(v)) && !asks.has(v.slug))
+    } while (first && !closed)
   }
   function tell() {
     // A view marked lost stays as it was last seen. The next poll that gets through redraws it.
@@ -919,10 +930,10 @@ async function open(pkg, handle, broadcast, options = {}) {
     last = view = { ...view, voyages }
     broadcast('voyage-changed')
   }
-  // A Voyage someone was at work on has a new record. Its brief is read before the list is told,
+  // A Voyage someone had in hand has a new record. Its brief is read before the list is told,
   // for a moment at most, so its light doesn't go out and come back. True when it asked for one.
   async function settle(shown) {
-    if (!rows.some(v => v.slug !== shown && asks.get(v.slug)?.work && asks.get(v.slug).mark !== mark(v))) return false
+    if (!rows.some(v => v.slug !== shown && asks.get(v.slug)?.work?.length && asks.get(v.slug).mark !== mark(v))) return false
     let late = false, timer
     const asked = look(shown).then(read => { if (read && late) tell(); return read })
     const read = await Promise.race([asked, new Promise(r => { timer = setTimeout(() => { late = true; r(true) }, SETTLE) })])

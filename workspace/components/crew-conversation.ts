@@ -7,6 +7,7 @@ import { crewLamp, loading, toolLamp, type Lamp } from './lamp'
 import { escape as e, icon, roleFace, seatCrew, type Icon } from '../design/ui'
 export { roleArt } from '../design/ui'
 import { when } from './journal'
+import { working } from './at-work'
 import { emptyPlace } from './life'
 
 // A field of the tool's input as the host shows it: exact, with hidden and
@@ -98,8 +99,7 @@ export function turnUsage(role: CrewRole): string {
   return `<div data-turn-usage><span>${contextLine || 'Context unavailable'}</span>${tokens.length ? '<span>Last turn · ' + tokens.join(' · ') + ' tokens</span>' : ''}</div>`
 }
 
-// A messaging-only role is a bound inbox, not a running agent: it never reports activity.
-export const working = (r: CrewRole) => !!r.running && !r.messagingOnly && r.status === 'working' && !r.notice && !r.unavailable
+export { working }
 // Use only host-observed activity. Never infer a task from the role's plan,
 // repeat command text, or present the count as a percentage complete.
 export function activityLamp(r: CrewRole): string {

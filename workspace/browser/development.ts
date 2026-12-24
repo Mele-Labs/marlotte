@@ -16,9 +16,10 @@ import { loading } from '../components/lamp'
 import { life } from './life'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
+import { asRead } from '../components/at-work'
 import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activityLamp, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewItem, type CrewRole, type CrewView } from '../components/crew-conversation'
 import { draftOf, drafted, itemOf, panels, templates, type Draft as TalkDraft, type Talk } from '../components/discussion'
-import { crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
+import { handsNow, lastRead, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
 import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
@@ -2465,7 +2466,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (!button || !head || !port.act) return
       void port.act(button.dataset.operatorAction!, Number(head)).catch(() => void observe())
     }
-    let generation = 0
+    let generation = 0, handsWas = ''
     // The rail's rows by Voyage, kept across refreshes so focus and folds stay where they are.
     const railItems = new Map<string, HTMLLIElement>()
     // The current Ship window knows the details of one Voyage at a time.
@@ -2510,7 +2511,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
             railItems.set(v.slug, li)
           }
           const button = li.querySelector('button')!
-          draw(button, railVoyage(view?.lost ? { ...v, atWork: undefined } : v, v.waiting && !view?.lost ? 'listed' : previous(v) || v.waiting ? 'previous' : false))
+          draw(button, railVoyage(v, v.waiting && !view?.lost ? 'listed' : previous(v) || v.waiting ? 'previous' : false))
           if (described) button.setAttribute('aria-describedby', described)
           else button.removeAttribute('aria-describedby')
           return li
@@ -2795,7 +2796,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
           if (!pane.hidden && place.view === 'step' && place.step === prior.step)
             say('Assignment changed. The previous private review is hidden.', { offScreen: true })
         } else if (!next || next.entry !== reassigned?.entry) reassigned = undefined
-        lastView = view
+        lastView = lastRead.view = view
+        asRead.crew = crew?.snapshot()
+        handsWas = handsNow()
         homeScope = scopeOf(view)
         crew?.home()
         voyageTitle = journalTitle(view)
@@ -2974,6 +2977,19 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     }
     // Draws the journal for where the pane is, keeping disclosures, drafts, focus and scroll.
     const explore = planExplorer()
+    const pageHTML = (view: JournalView | null) => place.view === 'mission' ? missionHTML(view, place.mission)
+        : place.view === 'sitting' ? sittingHTML(view, place.chosen, unfolded, talk)
+        : place.view === 'review' ? reviewHTML(view)
+        : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk)
+    // Who is at work, where the page shows it. Nothing else is drawn again, so a place being read, a draft and
+    // focus stay as they are.
+    const paintHands = (view: JournalView | null) => {
+      const next = document.createElement('template'), parts = '.phase, [data-holder], [data-home-underway], [data-voyage-state]'
+      next.innerHTML = pageHTML(view)
+      const was = pane.querySelectorAll(parts), now = next.content.querySelectorAll(parts)
+      if (was.length !== now.length) return render(view)
+      was.forEach((el, i) => { if (el.innerHTML !== now[i].innerHTML && !el.contains(document.activeElement)) el.innerHTML = now[i].innerHTML })
+    }
     const render = (view: JournalView | null) => {
       if (!port.journal) return
       // A step no longer in the plan falls back to the overview; the Sitting keeps a decision chosen.
@@ -3024,10 +3040,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       reviewShown = crewReviewKey(view)
       closePlayer()
       placeTabs(true)
-      pane.innerHTML = place.view === 'mission' ? missionHTML(view, place.mission)
-        : place.view === 'sitting' ? sittingHTML(view, place.chosen, unfolded, talk)
-        : place.view === 'review' ? reviewHTML(view)
-        : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk)
+      pane.innerHTML = pageHTML(view)
       placeTabs()
       placing?.fill(pane.querySelector('[data-place-pages]'), place.view === 'mission' ? { kind: 'mission', id: place.mission } : { kind: 'voyage', id: shownSlug() })
       if (place.view === 'mission') crew?.askAbout(pane, { kind: 'Mission', id: place.mission, name: viewTitle.slice(0, 200) })
@@ -3202,7 +3215,16 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       openRecord(record: Found, back?: () => void) { foundBack = back; openFound?.(record) },
       // What the crew can take decides whether a new Voyage can start from here.
       crewChanged() {
+        asRead.crew = crew?.snapshot()
         paintBrief()
+        // A session that starts, ends or is lost says who is at work, wherever a light shows it.
+        const now = handsNow()
+        if (now !== handsWas && lastView) {
+          handsWas = now
+          paintRail(lastView, shownSlug())
+          if (!pane.hidden) paintHands(lastView)
+          finder?.changed()
+        }
         const view = crew?.snapshot()
         for (const add of tree.querySelectorAll<HTMLElement>('[data-rail-add=voyage]')) add.hidden = !view || !canStart(view)
       } }

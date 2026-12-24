@@ -510,6 +510,12 @@ const until = async (what, ok) => {
 const since = from => calls().slice(from).map(c => c.argv[4] + ' ' + (JSON.parse(c.argv[c.argv.indexOf('--input') + 1]).voyage ?? '')).map(s => s.trim())
 const oldest = (read, slug) => read().journal.voyages.find(v => v.slug === slug).oldest
 
+const step = (id, status) => ({ id, title: 'private title', status })
+const held = (id, on, role = 'engineer', last_kind = 'assignment') => ({ entry: id, step: on, holder: { role }, level: 'recorded', last_kind, last_recorded_at: at })
+const going = (v, steps, assignments, more = {}) => ({ ...briefOf(v, []), plan: { entry: 've_plan', revision: 1, steps }, assignments, ...more })
+const back = assignment => ({ entry: 've_back', assignment, outcome: 'private outcome' })
+const hands = (read, slug) => read().journal.voyages.find(v => v.slug === slug).inHand
+
 test('another Voyage shows its oldest owner question and nothing that could answer it', async t => {
   const shown = { ...summary, waiting: 1 }, asked = row('asked', 2)
   fixture({ voyages: [shown, asked, row('clear', 0), row('unknown', undefined)], briefs: { 'build-marlotte': { ...brief, voyage: shown },
@@ -529,23 +535,34 @@ test('another Voyage shows its oldest owner question and nothing that could answ
   assert(sent.filter(s => s.startsWith('voyage.entries')).every(s => s === 'voyage.entries build-marlotte'), 'No other Voyage’s entries')
 })
 
-test('one other Voyage is read a poll, then an unchanged poll is one list again', async t => {
-  const others = ['a', 'b', 'c'].map(s => row(s, 1))
-  const briefs = Object.fromEntries(others.map(v => [v.voyage, briefOf(v, [ask('Ask ' + v.voyage + '?')])]))
+test('Voyages never read are read once each, one at a time, before the next poll; then an unchanged poll is one list', async t => {
+  const others = ['a', 'b', 'c', 'd', 'e'].map((s, i) => row(s, i % 2, { started: true }))
+  const briefs = Object.fromEntries(others.map(v => [v.voyage, going(v, [step('a', 'running')], [held('ve_a', 'a')], { decisions: v.waiting ? [ask('Ask ' + v.voyage + '?')] : [] })]))
   fixture({ voyages: [summary, ...others], briefs: { 'build-marlotte': brief, ...briefs } }); mode('')
   let read
-  const port = await journal.open({ buildPlan: { journal: binding() } }, (n, fn) => { if (n === 'operator-read') read = fn }, () => {}, { poll: 150 })
-  t.after(() => port.close())
   const from = calls().length
-  await until('all three', () => others.every(v => oldest(read, v.voyage)))
-  await port.refresh(); await new Promise(r => setTimeout(r, 200))
+  const port = await journal.open({ buildPlan: { journal: binding() } }, (n, fn) => { if (n === 'operator-read') read = fn }, () => {}, { poll: 1500 })
+  t.after(() => port.close())
+  await until('all five', () => others.every(v => hands(read, v.voyage)))
   const log = since(from)
-  for (let i = 1; i < log.length; i++) assert(!(/brief [abc]$/.test(log[i]) && /brief [abc]$/.test(log[i - 1])), log.join())
-  assert.equal(log.filter(s => /brief [abc]$/.test(s)).length <= 3, true, log.join())
+  assert.deepEqual(log.filter(s => /brief [a-e]$/.test(s)), ['b', 'd', 'a', 'c', 'e'].map(s => 'voyage.brief ' + s), 'Questions first, and each once')
+  assert.equal(log.filter(s => s === 'voyage.list').length, 1, log.join())
   const quiet = calls().length
-  await new Promise(r => setTimeout(r, 700))
+  await new Promise(r => setTimeout(r, 3300))
   const after = since(quiet)
   assert(after.length >= 2 && after.every(s => s === 'voyage.list'), after.join())
+})
+
+test('a first read that fails leaves the rest to the polls', async t => {
+  const others = ['a', 'b'].map(s => row(s, 0, { started: true }))
+  fixture({ voyages: [summary, ...others], briefs: { 'build-marlotte': brief, b: going(others[1], [step('a', 'running')], [held('ve_a', 'a')]) }, fail: { a: 'unreachable' } }); mode('')
+  const from = calls().length, { port, read } = await opened()
+  t.after(() => port.close())
+  await until('the failure', () => since(from).includes('voyage.brief a'))
+  await new Promise(r => setTimeout(r, 200))
+  assert.equal(since(from).includes('voyage.brief b'), false)
+  await port.refresh()
+  await until('the other', () => hands(read, 'b'))
 })
 
 test('a question the brief can’t establish leaves the count alone, and isn’t asked for again', async t => {
@@ -625,22 +642,16 @@ test('a failed read is tried again after the recheck, and choosing the Voyage dr
   assert.equal(oldest(handlers['operator-read'], 'asked'), undefined, 'Its decisions are shown in full instead')
 })
 
-const step = (id, status) => ({ id, title: 'private title', status })
-const held = (id, on, role = 'engineer', last_kind = 'assignment') => ({ entry: id, step: on, holder: { role }, level: 'recorded', last_kind, last_recorded_at: at })
-const going = (v, steps, assignments, more = {}) => ({ ...briefOf(v, []), plan: { entry: 've_plan', revision: 1, steps }, assignments, ...more })
-const back = assignment => ({ entry: 've_back', assignment, outcome: 'private outcome' })
-const atWork = (read, slug) => read().journal.voyages.find(v => v.slug === slug).atWork
-
-test('another Voyage says someone is at work only while its record does', async t => {
-  const v = row('busy', 0, { started: true }), run = step('a', 'running'), handbacks = [back('ve_a')]
+test('another Voyage says who has a step in hand, and only while its record does', async t => {
+  const v = row('busy', 0, { started: true }), run = step('a', 'running'), handbacks = [back('ve_a')], E = { role: 'engineer' }, L = { role: 'lookout' }
   const cases = {
-    'a step in hand': [going(v, [run], [held('ve_a', 'a')]), 'crew'],
-    'a Lookout’s step': [going(v, [run], [held('ve_a', 'a', 'lookout')]), 'review'],
-    'a Lookout and an Engineer': [going(v, [run, step('b', 'running')], [held('ve_a', 'a', 'lookout'), held('ve_b', 'b')]), 'crew'],
-    'checked, not handed back': [going(v, [run], [held('ve_a', 'a', 'engineer', 'verification')]), 'crew'],
-    'a Lookout, with steps left out': [going(v, [run], [held('ve_a', 'a', 'lookout')], { omitted: { ...brief.omitted, steps: 1 } }), 'crew'],
+    'a step in hand': [going(v, [run], [held('ve_a', 'a')]), [E]],
+    'a Lookout’s step': [going(v, [run], [held('ve_a', 'a', 'lookout')]), [L]],
+    'a Lookout and an Engineer': [going(v, [run, step('b', 'running')], [held('ve_a', 'a', 'lookout'), held('ve_b', 'b')]), [L, E]],
+    'checked, not handed back': [going(v, [run], [held('ve_a', 'a', 'engineer', 'verification')]), [E]],
+    'a Lookout, with steps left out': [going(v, [run], [held('ve_a', 'a', 'lookout')], { omitted: { ...brief.omitted, steps: 1 } }), [L, { role: '' }]],
     // The brief drops an accepted assignment, so an older one still open is the newest it names.
-    'a newer one accepted, the plan still running': [going(v, [run], [held('ve_old', 'a')]), 'crew'],
+    'a newer one accepted, the plan still running': [going(v, [run], [held('ve_old', 'a')]), [E]],
     'handed back': [going(v, [run], [held('ve_a', 'a', 'engineer', 'handback')], { handbacks }), undefined],
     'handed back, then checked': [going(v, [run], [held('ve_a', 'a', 'engineer', 'verification')], { handbacks }), undefined],
     'checked, with handbacks left out': [going(v, [run], [held('ve_a', 'a', 'engineer', 'verification')], { omitted: { ...brief.omitted, handbacks: 1 } }), undefined],
@@ -657,9 +668,9 @@ test('another Voyage says someone is at work only while its record does', async 
     const from = calls().length
     const { port, read } = await opened()
     await until('the read', () => since(from).includes('voyage.brief busy'))
-    if (wanted) await until('the answer', () => atWork(read, 'busy'))
+    if (wanted) await until('the answer', () => hands(read, 'busy'))
     else await new Promise(r => setTimeout(r, 150))
-    assert.equal(atWork(read, 'busy'), wanted)
+    assert.deepEqual(hands(read, 'busy'), wanted)
     assert(!/private|ve_/.test(JSON.stringify(read().journal.voyages)), 'No step, outcome or entry crosses')
     await port.close()
   })
@@ -671,30 +682,30 @@ test('a light goes still as soon as its Voyage changes, and each change is read 
   const from = calls().length
   const { port, read } = await opened()
   t.after(() => port.close())
-  await until('at work', () => atWork(read, 'busy') === 'crew')
+  await until('at work', () => hands(read, 'busy'))
   await port.refresh(); await port.refresh(); await new Promise(r => setTimeout(r, 100))
   assert.deepEqual(since(from).filter(s => /brief/.test(s) && !/build-marlotte/.test(s)), ['voyage.brief busy'], 'Only a Voyage under way, and once')
   const next = { ...v, through: v.through + 1 }
   set(next, going(next, [step('a', 'running')], [held('ve_a', 'a', 'engineer', 'handback')], { handbacks: [back('ve_a')] }))
   await port.refresh()
-  assert.equal(atWork(read, 'busy'), undefined)
+  assert.equal(hands(read, 'busy'), undefined)
   await until('the second read', () => since(from).filter(s => s === 'voyage.brief busy').length === 2)
   await new Promise(r => setTimeout(r, 100))
-  assert.equal(atWork(read, 'busy'), undefined)
+  assert.equal(hands(read, 'busy'), undefined)
 })
 
 test('a light stays on through a new record while someone is still at work', async t => {
   const v = row('busy', 0, { started: true }), set = v => fixture({ voyages: [summary, v], briefs: { 'build-marlotte': brief, busy: going(v, [step('a', 'running')], [held('ve_a', 'a')]) } })
   set(v); mode('')
   let read
-  const told = [], port = await journal.open({ buildPlan: { journal: binding() } }, (n, fn) => { if (n === 'operator-read') read = fn }, () => told.push(read && [read().journal.voyages.find(x => x.slug === 'busy').recorded, atWork(read, 'busy')]), { poll: 60 })
+  const told = [], port = await journal.open({ buildPlan: { journal: binding() } }, (n, fn) => { if (n === 'operator-read') read = fn }, () => told.push(read && [read().journal.voyages.find(x => x.slug === 'busy').recorded, hands(read, 'busy')]), { poll: 60 })
   t.after(() => port.close())
-  await until('at work', () => atWork(read, 'busy'))
+  await until('at work', () => hands(read, 'busy'))
   const later = '2026-12-05T00:00:00Z', from = told.length
   set({ ...v, through: v.through + 1, last_recorded_at: later })
   await until('the new record', () => read().journal.voyages.find(x => x.slug === 'busy').recorded === later)
   await new Promise(r => setTimeout(r, 200))
-  assert.deepEqual(told.slice(from), [[later, 'crew']], 'Told once, still at work')
+  assert.deepEqual(told.slice(from), [[later, [{ role: 'engineer' }]]], 'Told once, still at work')
 })
 
 test('a question is read before who is at work elsewhere, and both come from one brief', async t => {
@@ -705,9 +716,9 @@ test('a question is read before who is at work elsewhere, and both come from one
   const { port, read } = await opened()
   t.after(() => port.close())
   await until('the question', () => oldest(read, 'both'))
-  assert.equal(atWork(read, 'both'), 'crew')
+  assert.deepEqual(hands(read, 'both'), [{ role: 'engineer' }])
   await port.refresh()
-  await until('the other', () => atWork(read, 'busy'))
+  await until('the other', () => hands(read, 'busy'))
   assert.deepEqual(since(from).filter(s => /brief (busy|both)/.test(s)), ['voyage.brief both', 'voyage.brief busy'])
 })
 

@@ -1455,7 +1455,15 @@ if (require.main === module) (async () => {
       await page.emulateMedia({reducedMotion:'no-preference'})
       await page.locator('[data-step=m4]').scrollIntoViewIfNeeded()
       await page.waitForTimeout(200)
-      check(at_+'current plan activity has motion',await moving()>0)
+      // The record gives the step to someone. Only their session says whether they are at it.
+      const session = status => page.evaluate(role => { const p = window.__press; p.setCrew({ ...p.crew, roles: [...p.crew.roles.filter(r => r.name !== role.name), role] }) }, crewRole('example-role', 'Example role', status, { running: status === 'working', busy: status === 'working' }))
+      const holds = page.locator('[data-step=m4] [data-assignment]')
+      check(at_+'a step whose holder can’t be seen stands still and says so', await moving()===0 && (await holds.innerText()).includes('Activity unknown'))
+      await session('working'); await page.waitForTimeout(200)
+      check(at_+'current plan activity has motion',await moving()>0 && !/unknown|Not working/.test(await holds.innerText()))
+      await session('stopped'); await page.waitForTimeout(200)
+      check(at_+'it stops with the session, in the same row', await moving()===0 && (await holds.innerText()).includes('Not working') && await filter.inputValue()==='In progress')
+      await session('working'); await page.waitForTimeout(200)
       await page.emulateMedia({reducedMotion:'reduce'})
       await page.waitForTimeout(100)
       check(at_+'reduced motion leaves a static state',await moving()===0)
@@ -2326,7 +2334,7 @@ if (require.main === module) (async () => {
       check(at + 'it opens on its own place', await pane.locator('> [data-life=mission] svg').count() > 3)
       const row = slug => pane.locator('#group-voyage-' + slug), said = slug => row(slug).evaluate(x => [...x.querySelectorAll('strong,[data-voyage-state],[data-home-report]')].map(y => y.textContent.replace(/\s+/g, ' ').trim()))
       const cards = JSON.stringify([await said('map-routes'), await said('sign-berths'), await said('brief-crew'), await said('old-map')])
-      check(at + 'each Voyage says how it stands and only what its report holds', cards === JSON.stringify([['Map the routes', 'Working', '1 running · 2 of 5 steps reported done'],
+      check(at + 'each Voyage says how it stands and only what its report holds', cards === JSON.stringify([['Map the routes', 'Activity unknown', '1 running · 2 of 5 steps reported done'],
         ['Sign the berths', 'Needs you', '1 of 4 steps reported done'], ['Brief the crew', 'Not started'], ['Retire the old map', 'Done', '3 of 3 steps reported done']]), cards)
       check(at + 'another Mission\'s work never shows here', !(await pane.innerText()).includes('Not this Mission') && !(await pane.innerText()).includes('4 running'))
       await page.keyboard.press('Tab')
