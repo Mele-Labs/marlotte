@@ -378,4 +378,6 @@ Asked whether to wait for the prototypes too, the owner answered "Send the first
 
 **Tasks look good, and need people and a way to talk about them.** After trying the prototype at 1c9be8bd on `design/databases`: "Tasks looks good, I should be able to tag assignees or an agent should somehow. So a task could tag me or a crew member. then it shows who needs to perform that item." And: "i also need a quick way to start discussing a task with whoever created it or the first mate. I should also be able to request changes to it or ask for an update". Still open: whether naming a crew member on a task also starts them on it. The design proposes an answer.
 
+**Below Deck is the floating panel, with some polish to come.** After trying 3e66a4e8 on `design/inspect-menus-tabs`: "Below deck is much closer to what I wanted. That is great. I think the panel could use a bit of a touch up". The panel joined to the thing being inspected stays, and its finish is refined before it is built.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
