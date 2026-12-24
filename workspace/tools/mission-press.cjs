@@ -2284,6 +2284,16 @@ if (require.main === module) (async () => {
       check('and a Mission says it for a Voyage inside', await folded('example-beta') && !await folded('example-alpha'))
       await context.close()
     })
+    part('Three results and four', async () => {
+      const results = n => showing([v('here', 'Example Voyage', 'ship', { started: true }), ...Array.from({ length: n }, (_, i) => v('r' + i, 'Result ' + i, 'ship', { started: true, finished: [{ n: 1, title: 'Print it', by: 'engineer' }] }))], 'here', { decisions: [], steps: [] })
+      for (const [n, height, shown] of [[3, 900, 3], [4, 900, 3], [3, 760, 2]]) {
+        const { page, context } = await open(browser, { height, journal: results(n) }), more = page.locator('[data-needs-all]'), rows = page.locator('[data-home-needs] li:visible')
+        const seen = [await rows.count(), await more.isVisible()]
+        check(`${n} results in a window ${height} high: the rest are offered only when some are hidden`, seen[0] === shown && seen[1] === shown < n, seen)
+        if (seen[1]) { await more.click(); check('and then all of them show', await rows.count() === n && !await more.isVisible()) }
+        await context.close()
+      }
+    })
     part('No Missions', async () => {
       const { page, context } = await open(browser, { journal: showing(mixed.filter(x => x.scope === 'ship'), 'ship-one') })
       const heads = await texts(page, 'nav [data-rail-label]')

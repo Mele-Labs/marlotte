@@ -171,7 +171,7 @@ for (const [how, change, title] of [['changed', w => w.report('There are 4.'), '
   assert.match(words(screens.homeHTML(v)), RegExp(`Review step 1, ${title} Count the notes · Changed after you accepted it Open`))
   assert.equal(screens.voyageStands(v, v.voyages.find(r => r.slug === w.voyage)).word, 'Needs you')
 })
-real('a finished result in a Voyage that isn’t open needs them, and until it is read Home says it hasn’t been checked', async () => {
+real('a finished result in a Voyage that isn’t open needs them, until it is sent back, whether or not First mate’s conversation has joined', async () => {
   const w = await accepted()
   w.plan({}, [{ id: 't', title: 'Tell the harbour', status: 'done' }])
   const work = w.record('assignment', { step: 't', holder: { role: 'engineer' } }), back = w.record('handback', { assignment: work, outcome: 'It is written.' })
@@ -179,16 +179,11 @@ real('a finished result in a Voyage that isn’t open needs them, and until it i
   w.call(OWNER, 'voyage.record', { voyage: slug, kind: 'voyage', level: 'recorded', body: { title: 'Next', goal: 'More', scope: 'ship', status: 'open' } }, ['--idempotency-key', randomUUID()])
   assert.equal(await w.choose(slug), true)
   const row = v => v.voyages.find(r => r.slug === w.voyage), look = async n => { let v; for (let i = 0; i < 30 && (!v || row(v).unread || row(v).finished?.length !== n); i++) v = await w.see(); return v }
-  // Nothing reads the others before First mate's conversation joins.
-  const blind = await w.see()
-  assert.equal(row(blind).unread, true); assert.equal(row(blind).finished, undefined)
-  assert.match(words(screens.homeHTML(blind)), /Marlotte hasn’t checked .* for finished work yet\./)
-  assert.doesNotMatch(words(screens.homeHTML(blind)), /Tell the harbour/)
-  w.talk()
   const v = await look(1), home = words(screens.homeHTML(v))
   assert.deepEqual(row(v).finished, [{ n: 2, title: 'Tell the harbour', by: 'engineer' }])
   assert.match(home, /Review step 2, Tell the harbour Count the notes · Engineer handed it back Open/)
   assert.equal(screens.voyageStands(v, row(v)).word, 'Needs you')
+  w.talk()
   // Sent back, it waits for the crew. Handed in again, for them.
   w.record('return', { assignment: work, handback: back, reason: 'Shorter' }, { by: OWNER })
   assert.doesNotMatch(words(screens.homeHTML(await look(undefined))), /Tell the harbour/)
@@ -263,7 +258,9 @@ real('once a step is given out again, its older results are history: read, and n
   const old = give(), drafts = hand(old, 'It counts drafts too.')
   await w.see()
   const now = give()
-  const look = async () => { const v = await w.see(), html = screens.stepHTML(v, 't'); return { v, html, step: words(html), rest: words(screens.journalHTML(v)) + words(screens.homeHTML(v)) + words(screens.reviewHTML(v)) } }
+  // The other tests' Voyages, on the same Engine, have results waiting on Home too.
+  const mine = v => ({ ...v, voyages: v.voyages.filter(r => r.slug === w.voyage) })
+  const look = async () => { const v = await w.see(), html = screens.stepHTML(v, 't'); return { v, html, step: words(html), rest: words(screens.journalHTML(v)) + words(screens.homeHTML(mine(v))) + words(screens.reviewHTML(v)) } }
   const forms = html => [...html.matchAll(/data-sitting="([^"]+)" data-sitting-action="accept"/g)].map(m => m[1])
   // Nothing new yet: the old one is there to read, with what came after it, and nothing waits for them.
   let at = await look()

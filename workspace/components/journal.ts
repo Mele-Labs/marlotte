@@ -114,7 +114,7 @@ export type Listed = {
   // Results nobody has accepted yet, the same way.
   finished?: { n: number; title: string; by: string }[]
   // Its journal hasn't been read as it is now, so nobody can say what waits there: one is on its way, that is slow, or it failed.
-  unread?: 'reading' | 'slow' | 'failed'
+  unread?: 'reading' | 'slow' | 'failed'; place?: number
   // First mate's quiz there, counted once in `waiting`.
   quiz?: QuizNeed }
 // A resolved decision. `said` is the record's own free-text claim of how it was made.
@@ -137,6 +137,8 @@ export type JournalView =
       revision?: number
       told?: Told[]
       asking?: Ask[]
+      // Another Voyage is taking long to read.
+      checking?: true
       // In every open Voyage, what waits for the owner's press to go to First mate.
       unsent?: { voyage: string; kind: Sitting['kind']; name: string; how: Told['how']; outside?: true }[]
       // How many answers are from before every record of what First mate was given went missing, and when that was found.
@@ -2268,7 +2270,8 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
   }).join('')
   // Results in the Voyages that aren't the one read whole, and which of those can't be said to be looked through.
   const elsewhereOpen = !actionable ? [] : (v.voyages ?? []).filter(r => r.slug !== v.voyage.slug && r.status === 'open')
-  const again = elsewhereOpen.flatMap(r => resultsIn(r).map(c => ({ r, c }))), blind = elsewhereOpen.filter(r => r.unread === 'failed')
+  // One found later goes below those already showing.
+  const again = [...elsewhereOpen].sort((a, b) => (a.place ?? Infinity) - (b.place ?? Infinity) || 0).flatMap(r => resultsIn(r).map(c => ({ r, c }))), blind = elsewhereOpen.filter(r => r.unread === 'failed')
   const redo = again.map(({ r, c }, i) => {
     const id = `home-result-${e(r.slug)}-${c.n}`
     return `<li>${diamond}<div><p id="${id}">Review step ${c.n}, ${e(c.title)}</p><p data-home-note>${meta([e(named(r)), e(c.why)])}</p></div>
@@ -2280,7 +2283,7 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
   // Never a list that looks whole when it isn't. The moment a read takes isn't said.
   const which = blind.length > 3 ? blind.length + ' other Voyages' : new Intl.ListFormat('en').format(blind.map(r => `“${e(named(r))}”`))
   const unlooked = (blind.length ? `<p data-home-note data-home-unread>Marlotte couldn’t check ${which} for finished work.</p>` : '') +
-    (elsewhereOpen.some(r => r.unread === 'slow') ? '<p data-home-note data-home-unread>Marlotte is still checking other Voyages for finished work.</p>' : '')
+    (actionable && v.checking ? '<p data-home-note data-home-unread>Marlotte is still checking other Voyages for finished work.</p>' : '')
   const total = crew.length + late.length + again.length + (gone ? 1 : 0) + (actionable ? own.length + (quiz ? 1 : 0) + others.reduce((n,r) => n + r.waiting!,0) : 0)
   const rows = crew.length + late.length + again.length + (gone ? 1 : 0) + (actionable ? own.length + (quiz ? 1 : 0) + others.reduce((n, r) => n + (r.quiz ? r.waiting! > 1 ? 2 : 1 : 1), 0) : 0)
   const needsYou = (total ? `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span><span data-count>${total}</span></h2><ul>${crewAsks}${asks}${elsewhere}${redo}${unsent}${gone}</ul>${rows > 2 ? `<button type="button" data-needs-all="${rows}">Show all ${total}</button>` : ''}</section>` : '') + unlooked

@@ -196,7 +196,10 @@ test('Home names a Voyage it couldn’t check for finished work, and says nothin
   assert.match(home(at('failed', 'b', 'c')), /^Marlotte couldn’t check “Voyage b” and “Voyage c” for finished work\./)
   // Where none can be read it is still one line.
   assert.match(home(at('failed', 'b', 'c', 'd', 'f')), /^Marlotte couldn’t check 4 other Voyages for finished work\./)
-  assert.equal(home(at('slow', 'b', 'c')).match(/Marlotte is still checking other Voyages for finished work\./g).length, 1)
+  assert.equal(home(at('slow', 'b', 'c'), { checking: true }).match(/Marlotte is still checking other Voyages for finished work\./g).length, 1)
+  // What was found later stands below what already showed.
+  const steps = rows => [...home(rows).matchAll(/Review step (\d)/g)].map(m => m[1]).join(''), at1 = (slug, n, place) => v(slug, 'ship', { finished: [{ n, title: 'T', by: 'engineer' }], place })
+  assert.equal(steps([at1('b', 1, 3), at1('c', 2, 1), at1('d', 3, 2)]), '231')
   // One that is over has nothing to check, and a stale read claims nothing.
   assert.doesNotMatch(home([v('b', 'ship', { status: 'done', unread: 'failed', finished: done.finished })]), /check|Count/)
   assert.doesNotMatch(home([done, ...at('failed', 'c')], { lost: 'unreachable' }), /Count &lt;them|check/)
@@ -216,6 +219,10 @@ test('more waiting than Home shows: it offers the rest by their full count', () 
   // A low window shows two, so three can have more to show too.
   assert.match(waiting(3), /<button type="button" data-needs-all="3">Show all 6<\/button>/)
   assert.match(waiting(4), /<button type="button" data-needs-all="4">Show all 8<\/button>/)
+  // It names how many rows there are, whatever they are, as a tall window hides none of three.
+  const results = n => homeHTML(ready([v('a', 'ship'), ...Array.from({ length: n }, (_, i) => v('b' + i, 'ship', { finished: [{ n: 1, title: 'Print', by: 'engineer' }] }))], 'a'))
+  assert.match(results(3), /data-needs-all="3">Show all 3</)
+  assert.match(results(4), /data-needs-all="4">Show all 4</)
 })
 
 test('Home gives another Voyage its oldest question when read, and its count when not', () => {

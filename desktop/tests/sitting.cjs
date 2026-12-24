@@ -79,6 +79,8 @@ let result
 if (op === 'voyage.list') result = { voyages: data.voyages }
 else if (op === 'voyage.brief') result = data.briefs[input.voyage]
 else if (op === 'voyage.entries' && input.key !== undefined) result = { entries: data.recorded.filter(e => e.key === input.key && e.caller === caller && seen(e)) }
+// One Voyage's journal can fail while the rest of the Engine answers.
+else if (op === 'voyage.entries' && data.fail?.includes(input.voyage)) { console.log('{"ok":false,"error":{"code":"unavailable"}}'); process.exit(1) }
 else if (op === 'voyage.entries') result = { entries: data.entries[input.voyage].filter(x => (input.after === undefined || x.seq > input.after) && seen(x)) }
 else if (op === 'voyage.record') {
   if (mode === 'superseded') {
@@ -946,12 +948,47 @@ test('a send-back is written down with its key, recorded once as the owner, and 
 test('accepting a handback already sent back elsewhere records nothing', async () => {
   const s = setup()
   const h = await host(s)
+  assert.equal(h.read().voyages[0].finished.length, 1)
   edit(s, (_, all) => all.push(e('build-marlotte', 'return', { assignment: s.assigned.id, handback: back(s), reason: 'Elsewhere.' })))
   await h.act({ action: 'accept', target: s.assigned.id, judgment: 'Fine.' })
   await h.port.sitting.idle()
   assert.equal(s.records().length, 0)
   assert.equal(h.read().sitting[s.assigned.id].state, 'stale')
   assert.match(pages(h.read()), /Not recorded\.<\/strong> This was already accepted or sent back, or is no longer open\./)
+  await h.settle()
+  assert.equal(h.read().voyages[0].finished, undefined, 'and Home no longer asks for it')
+})
+
+test('through the host, Home names the Voyages it couldn’t check, and one accepted isn’t once its newer work can’t be read', async () => {
+  const s = setup(), names = ['a', 'b', 'c', 'd'], every = ['build-marlotte', ...names]
+  edit(s, d => {
+    for (const v of names) {
+      const given = e(v, 'assignment', { step: 's', holder: { role: 'engineer' } })
+      d.entries[v] = [e(v, 'plan', { revision: 1, steps: [{ id: 's', title: 'Build ' + v, status: 'running' }] }), given]
+      d.voyages.push({ voyage: v, scope: 'ship', title: 'Voyage ' + v, status: 'open', level: 'recorded', entries: 2, through: n, last_recorded_at: at })
+    }
+    for (const v of [d.voyages[1], d.briefs['second-voyage'].voyage]) v.status = 'open'
+  })
+  const first = await host(s)
+  await first.act({ action: 'accept', target: s.assigned.id, judgment: 'Fine.' }); await first.settle(); first.port.close()
+  // The next time it opens on another Voyage.
+  const h = await host({ ...s, binding: { ...s.binding, voyage: 'second-voyage' } }), { homeHTML } = require(join(out, 'components/journal.js'))
+  const row = slug => h.read().voyages.find(v => v.slug === slug), until = async (what, holds) => { for (let i = 0; !holds(); i++) { assert(i < 600, what + JSON.stringify(h.read().voyages)); await new Promise(r => setTimeout(r, 25)) } }
+  await until('each is read', () => every.every(v => row(v) && !row(v).unread) && row('build-marlotte').accepted)
+  assert(!('through' in row('a')), 'the list itself doesn’t say how far a journal goes')
+  // Each gets a result that can't be read.
+  edit(s, d => {
+    d.fail = every
+    for (const v of every) { d.entries[v].push(e(v, 'handback', { assignment: d.entries[v].find(x => x.kind === 'assignment').id, outcome: 'Built.', commits: [], claims: [] }, { caller: 'agent:engineer' })); d.voyages.find(x => x.voyage === v).through = n }
+  })
+  await h.port.refresh()
+  await until('each is said', () => every.every(v => row(v).unread === 'failed'))
+  assert(!row('build-marlotte').accepted)
+  assert.match(homeHTML(h.read()), /couldn’t check 5 other Voyages for finished work/)
+  edit(s, d => { d.fail = ['b', 'c'] })
+  await h.port.refresh()
+  await until('the rest are back', () => ['a', 'd'].every(v => row(v).finished) && row('build-marlotte').changed)
+  assert.match(homeHTML(h.read()), /couldn’t check “Voyage b” and “Voyage c” for finished work/)
 })
 
 test('a send-back is stale when the work was accepted, sent back, or handed back again since it was shown', async () => {
