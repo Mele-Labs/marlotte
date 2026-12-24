@@ -1004,6 +1004,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     return true
   }
 
+  // Every saved Page as last heard of, whether or not the list of them was ever opened.
+  let lastHeard: ListedPage[] | undefined
   // The newest revision of each Page heard of, and who has just saved one, for a moment.
   let known: Map<string, number> | undefined
   // The newest saved from here, which an answer on its way may not have yet.
@@ -1041,6 +1043,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     known = now
     // Where one belongs can change with no new revision.
     if (list?.state === 'ok') list = { ...list, pages }
+    lastHeard = pages
     heard(pages)
     if (!shown && !pane.hidden) drawRows()
     const mine = (p: ListedPage) => p.by === 'person:owner' && [...live.values()].some((w) => w.sending)
@@ -1407,6 +1410,9 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     },
     // The Page on screen, and every one whose words aren't all saved.
     at: () => shown && { id: shown.id, page: shown.page }, held: unsaved,
+    // A line of it by the Engine's own name for its paragraph, and the other way round. A line not saved yet has none.
+    paragraph: (key: string) => shown?.doc.blocks.find((b) => b.key === key)?.id ?? undefined,
+    line: (paragraph: string) => shown?.doc.blocks.find((b) => b.id === paragraph)?.key,
     // The Page shown. `save` is for the press of Send beside it.
     open() {
       const w = pane.hidden ? undefined : shown
@@ -1426,6 +1432,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
         return { about: w.page ? about() : undefined, behind: dirty(w) && (w.saved === saved || trouble(w) || !!w.asks) }
       } }
     },
+    // The saved Pages as they were last heard of.
+    listed: () => lastHeard,
     turns: () => (steps && !covered() ? steps.turns() : []),
     turn: (kind: string) => { if (steps && !covered()) steps.turn(kind) },
     // Nothing typed after the last keep can be lost to a quit.

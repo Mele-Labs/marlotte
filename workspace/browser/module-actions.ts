@@ -3,7 +3,7 @@ import { deck, type DeckPort } from './deck'
 import { noting } from './notes'
 import { unfinished } from './unfinished'
 import { node, press, REPORT, reporting, sidePanel, type ReportsPort } from './reports'
-import { sceneAt, thingAt, type Thing } from './things'
+import { sceneAt, screenOf, thingAt, type Thing } from './things'
 import type { PagesPort } from '../application/page-editor'
 import type { CrewView } from '../components/crew-conversation'
 import { icon, type Icon } from '../components/module-menu'
@@ -28,6 +28,13 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
   adds?: (hit: Element, thing: Thing) => MenuItem[]
   crew?: () => CrewView | undefined
   page?: PagesPort['read']
+  latest?: PagesPort['latest']
+  listed?: Parameters<typeof deck>[2]['listed']
+  ship?: () => string
+  paragraph?(line: string): string | undefined
+  line?(paragraph: string): string | undefined
+  message?: Parameters<typeof deck>[2]['message']
+  naming?: Parameters<typeof deck>[2]['naming']
   pages?: () => Promise<Map<string, string> | undefined>
   go: (key: string) => Promise<void>
   ask?: (role: string, about: OwnAbout) => void
@@ -55,7 +62,17 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     told(0)
     root.querySelector('[data-beside-toggle]')!.before(replies, leave)
   }
-  const below = port.deck && deck(root, port.deck, { view: read, step: currentStep, crew: port.crew ?? (() => undefined), page: port.page })
+  const inspect = press('', () => below!.toggle(screenOf(root, read(), currentStep()), inspect))
+  const below = port.deck && deck(root, port.deck, { view: read, step: currentStep, crew: () => port.crew?.(), page: port.page, pages: port.latest, listed: port.listed, ship: port.ship, paragraph: port.paragraph, line: port.line, message: port.message, naming: port.naming, notes: () => notes?.all() ?? [], go: port.go, turned: on => inspect.setAttribute('aria-pressed', String(on)) })
+  if (below) {
+    inspect.dataset.deckStart = ''
+    inspect.innerHTML = icon('layers')
+    inspect.title = 'Below Deck (⌥⌘I)'
+    inspect.setAttribute('aria-label', 'Below Deck')
+    inspect.setAttribute('aria-pressed', 'false')
+    inspect.setAttribute('aria-keyshortcuts', 'Alt+Meta+I')
+    root.querySelector('[data-beside-toggle]')!.before(inspect)
+  }
   let shown: (() => void) | undefined
   all?.changed(() => void notes!.load().then(() => shown?.()))
 
@@ -150,5 +167,13 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
       show(e.target)
     }
   }, true)
-  return { commands, on, ask, unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
+  // Chosen from the Mac's own menu, which opened at a point the pointer has left since.
+  let asked: typeof pointer
+  root.addEventListener('contextmenu', e => { asked = { x: e.clientX, y: e.clientY } }, true)
+  const here = (id: 'note' | 'deck') => {
+    pointer = asked
+    if (id === 'note') notes?.add(pointed(), back())
+    else below?.open(thingAt(pointed(), root, read(), currentStep()), back())
+  }
+  return { commands, on, ask, here, unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
 }

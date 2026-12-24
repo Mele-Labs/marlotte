@@ -46,6 +46,7 @@ pub enum ListedPages {
 pub struct PageFound {
     pub version: PageVersion,
     pub saved_by: Option<String>,
+    pub saved_at: Option<String>,
 }
 
 impl From<PageShown> for PageFound {
@@ -59,6 +60,7 @@ impl From<PageShown> for PageFound {
                 paragraphs: shown.paragraphs,
             },
             saved_by: Some(shown.saved_by),
+            saved_at: Some(shown.saved_at),
         }
     }
 }
@@ -130,6 +132,7 @@ impl DesktopHost {
             Err(PageError::Unsupported) => PageFound {
                 version: self.read_page_op::<PagesRead>(input).await?,
                 saved_by: None,
+                saved_at: None,
             },
             said => said?.into(),
         };

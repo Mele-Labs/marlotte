@@ -1560,6 +1560,7 @@ async function start() {
     if (id === 'crew-quit') return void crew?.quit()
     // Notes go on whatever is showing, a dialog too.
     if (id === 'do:note') return actions?.commands.find(c => c.id === 'note')?.run()
+    if (id.startsWith('here:')) return actions?.here(id.slice(5) as 'note' | 'deck')
     const size = ['larger', 'smaller', 'normal'].includes(id)
     if ((dialog.open && !size) || scope.open || journey?.inspecting() || composing || frozen) return
     if (id === 'search' && finder) return finder.toggle()
@@ -1608,6 +1609,8 @@ type Port = {
   records?(): Promise<ShipRecords>
   // The Voyages whose plan names a Page.
   planOf?(page: string): Promise<string[]>
+  // The Voyages that name a Page in their newest plan or when they started, and those that couldn't be read whole.
+  naming?(page: string): Promise<{ voyages: { slug: string; title: string; plan: boolean }[]; unread: string[] } | null>
   pages?: PagesPort
   // How he arranged a Voyage's overview, kept by the Engine.
   layouts?: LayoutsPort
@@ -2757,7 +2760,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       actions = moduleActions(root,()=>lastView,()=>place.step,{ reports: window.development.reports, deck: window.development.deck,
         blocks: hit => side?.at(hit) ?? homeBlocks?.at(hit) ?? blocks?.at(hit),
         sidebar: () => side?.customize(), adds: (_, thing) => /^(voyage|mission):/.test(thing.key) ? side?.pin(thing.key) ?? [] : [],
-        crew: () => crew?.snapshot(), page: port.pages && ((id, at) => port.pages!.read(id, at)),
+        crew: () => crew?.snapshot(), page: port.pages && ((id, at) => port.pages!.read(id, at)), latest: port.pages && (() => port.pages!.latest()), listed: () => pages?.listed(), ship: () => shipId,
+        paragraph: key => pages?.paragraph(key), line: id => pages?.line(id), message: (role, id) => crew?.message(role, id),
+        naming: port.naming && (async page => await port.naming!(page) ?? undefined),
         // Every Page and draft by id, or nothing when the Engine can't say.
         pages: port.pages && (async () => {
           const all = await port.pages!.list()
@@ -5020,7 +5025,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     let was = side.host.hidden
     new MutationObserver(() => { if (was !== side.host.hidden) { was = side.host.hidden; journey?.crewChanged?.() } }).observe(side.host, { attributes: true, attributeFilter: ['hidden'] })
   }
-  return { beside: () => side?.toggle(), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, snapshot: () => view, place, start, own: ownRole, askAbout }
+  return { message: (role: string, id: string) => talks.get(role)?.message(id), beside: () => side?.toggle(), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, snapshot: () => view, place, start, own: ownRole, askAbout }
 }
 
 // Crew structure editor.

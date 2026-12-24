@@ -36,7 +36,8 @@ pub enum EngineStart {
 pub enum EngineRestart {
     /// No switch changed `marlotte-fleetd` since the last call, so the Engine was left alone.
     Unchanged,
-    /// No Engine could be asked for its pid, so nothing was stopped. The next client to start the Engine starts the new one.
+    /// No Engine could be asked for its pid, so nothing was stopped. With none running, the next
+    /// client to start the Engine starts the new one. One that runs and isn't answering is left running; the text says which.
     Unreachable(String),
     /// The old Engine was stopped and the new one started.
     Restarted,

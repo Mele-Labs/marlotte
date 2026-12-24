@@ -24,6 +24,7 @@ mod reports;
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use marlotte_engine_api::{parse_caller_header, Call, Catalogue, CatalogueList, Cursor, EngineError, Operation, Reply};
@@ -35,6 +36,8 @@ use crate::out::Style;
 
 /// Exit status for a command that was wrong before anything was sent, as sysexits' `EX_USAGE`.
 const USAGE: u8 = 64;
+/// How long a start runs before the command says what it is waiting for.
+const SAY_STARTING_AFTER: Duration = Duration::from_secs(3);
 
 #[derive(Parser)]
 #[command(
@@ -424,10 +427,22 @@ impl Ctx {
         })
     }
 
-    /// [`Ctx::client`], starting `marlotte-fleetd` when no Engine answers.
+    /// [`Ctx::client`], starting `marlotte-fleetd` when no Engine answers. A start that takes a while says so on stderr,
+    /// except under `--json`, where stderr stays empty.
     pub async fn connect(&self) -> Result<EngineClient, Failure> {
         let client = self.client()?;
-        client.start_if_missing(find_engined().as_deref()).await?;
+        let engined = find_engined();
+        let notice = async {
+            tokio::time::sleep(SAY_STARTING_AFTER).await;
+            if !self.json {
+                eprintln!("Starting the Engine…");
+            }
+            std::future::pending().await
+        };
+        tokio::select! {
+            started = client.start_if_missing(engined.as_deref()) => started?,
+            never = notice => never,
+        };
         Ok(client)
     }
 
@@ -469,6 +484,10 @@ pub enum Failure {
     NoHome(String),
     /// The Engine was started and has not answered yet; it was left to finish. Exit 2.
     Starting(String),
+    /// The Engine accepts connections and gave no answer in time; it was left as it is. Exit 2.
+    NotAnswering(String),
+    /// No answer came to a call that can change something, so whether it was done isn't known. Exit 1.
+    OutcomeUnknown(String),
     /// The command was wrong; nothing was sent. Exit 64.
     Usage(String),
     /// A stream ended because Engine went away, under `--json`; its last cursor, if it read any
@@ -486,6 +505,8 @@ impl From<ClientError> for Failure {
             ClientError::NoHome => Failure::NoHome(e.to_string()),
             ClientError::Unreachable(message) => Failure::Unreachable(message),
             ClientError::Starting(message) => Failure::Starting(message),
+            ClientError::NotAnswering(message) => Failure::NotAnswering(message),
+            ClientError::OutcomeUnknown(message) => Failure::OutcomeUnknown(message),
             ClientError::Rejected { error, .. } => Failure::Rejected(error),
             other => Failure::Client(other.to_string()),
         }
@@ -525,6 +546,9 @@ impl Failure {
             Failure::Failed(message) => say("failed", &message, 1),
             Failure::Unreachable(message) | Failure::NoHome(message) => say("unreachable", &message, 2),
             Failure::Starting(message) => say("starting", &message, 2),
+            Failure::NotAnswering(message) => say("not_answering", &message, 2),
+            // Not 2, which the app and scripts take to mean that nothing was sent.
+            Failure::OutcomeUnknown(message) => say("outcome_unknown", &message, 1),
             Failure::Usage(message) => say("usage", &message, USAGE),
             Failure::Ended(message, cursor) => {
                 out::line(&failure_json("unreachable", &message, Some(cursor.map(|cursor| cursor.to_string()))));
