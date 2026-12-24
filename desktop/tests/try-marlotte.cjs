@@ -5,10 +5,10 @@
 //
 // The folder is `packaging` in the kept folder of any earlier prepare (`~/Marlotte Trial/<name>`). It is
 // copied and never changed. Without one, set D3_INPUTS to the seed that scripts/d3-c2/README.md makes.
-// With neither, nothing here runs, and it says so. It also needs `cargo` and `tsc` on PATH.
+// With neither, nothing here runs, and it says so. scripts/check-trial runs all of it in groups, side by side. It also needs `cargo` and `tsc` on PATH.
 // It builds the Engine and the crew bridge, and needs macOS. The full disk is a small image of its own.
 // The alert itself is not shown here: a hidden run writes its words to the log.
-const test = require('node:test'), assert = require('node:assert/strict')
+const test = require('node:test'), assert = require('node:assert/strict'), turn = require('./fixtures/groups.cjs')
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
 const { spawn, spawnSync, execFileSync } = require('node:child_process')
 const { DatabaseSync } = require('node:sqlite')
@@ -18,7 +18,7 @@ if (!TRY_PACKAGING && !D3_INPUTS) {
   return test('try-marlotte: NOT RUN', { skip: 'needs TRY_PACKAGING or D3_INPUTS' })
 }
 
-const name = 'trytest' + process.pid, root = path.join(__dirname, '../..')
+const name = 'trytest' + String(process.pid).padStart(6, '0'), root = path.join(__dirname, '../..') // always as long, so no other run's name begins with it
 let script = path.join(root, 'scripts/try-marlotte')
 // Everything is under /private/tmp. The script puts it there itself when HOME is not the owner's, so
 // nothing here is ever beside theirs, in ~/.marlotte-trial.
@@ -141,7 +141,7 @@ const queued = () => {
 }
 // Five minutes for each, not counting that queue: how long it is depends on the other worktrees.
 const LIMIT = 300_000
-const it = (what, body) => test(what, async t => {
+const it = (what, body) => turn() && test(what, async t => {
   let used = 0, waited = 0, at = Date.now(), clock
   const late = new Promise((_, stop) => {
     clock = setInterval(() => {
@@ -868,10 +868,10 @@ it('restore puts an earlier copy back, and what was there stays in copies', asyn
 
 // Used through the script itself, with only its folder changed, so this is a home really laid there.
 async function atOldPath(use) {
-  const at = path.join(root, 'scripts', '.' + name), text = fs.readFileSync(script, 'utf8')
-  fs.writeFileSync(at, text.replace(/^const base = .*$/m, `const base = ${JSON.stringify(before)}`))
-  script = at
-  try { await does('prepare'); const me = await open(); await use(me); assert.equal(await me.quit(), 0) } finally { script = path.join(root, 'scripts/try-marlotte'); fs.rmSync(at) }
+  const at = path.join(HOME, 'at-old-path') /* not in the checkout, which then counts as changed */, text = fs.readFileSync(script, 'utf8').replace(/__dirname/g, JSON.stringify(path.join(root, 'scripts'))).replace(/'(\.\.\/desktop\/[^']+)'/g, (_, file) => JSON.stringify(path.join(root, 'scripts', file)))
+  fs.writeFileSync(script = at, text.replace(/^const base = .*$/m, `const base = ${JSON.stringify(before)}`))
+  const programs = require('./fixtures/programs.cjs')(path.join(kept, 'parts'), HOME)
+  try { programs('old', 'new'); await does('prepare'); const me = await open(); await use(me); assert.equal(await me.quit(), 0) } finally { script = path.join(root, 'scripts/try-marlotte'); fs.rmSync(at); programs('new', 'old') }
 }
 const afresh = () => { for (const at of [base, copies]) fs.rmSync(at, { recursive: true, force: true }) }
 // Another Engine's store: two Voyages, one in a Mission, with something said there too. What it was made in

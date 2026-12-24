@@ -97,14 +97,9 @@ async function build() {
   if (text(path.join(parts, 'source')) === wanted) return
   console.log('Building. This can take a few minutes, and waits for any other heavy command on this Mac.')
   const out = path.join(root, 'target/pages-desktop')
-  await tied('scripts/heavy', ['scripts/assemble-desktop', 'build', base, SHIP, out], {}, 'inherit')
   const made = parts + '-' + randomUUID()
-  fs.mkdirSync(made)
-  for (const [from, to] of [['debug/marlotte-fleetd', 'marlotte-fleetd'], ['debug/marlotte', 'marlotte'],
-    ['addon/debug/examples/desktop-enrollment', 'desktop-enrollment'], ['addon/debug/libmarlotte_crew_addon.dylib', 'crew_bridge.node']]) {
-    fs.copyFileSync(path.join(out, from), path.join(made, to), fs.constants.COPYFILE_FICLONE)
-    fs.chmodSync(path.join(made, to), 0o700)
-  }
+  // Copied out while it still has the lock: the bridge there is sealed to one folder, and the next build's to another.
+  await tied('scripts/heavy', ['scripts/assemble-desktop', 'build', base, SHIP, out, made], {}, 'inherit')
   write(path.join(made, 'source'), wanted)
   fs.rmSync(parts, { recursive: true, force: true })
   fs.renameSync(made, parts)
