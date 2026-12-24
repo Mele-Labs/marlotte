@@ -397,7 +397,8 @@ if (require.main !== module) return
       await w.page.locator('nav [data-journey-row]').evaluate(x => x.click()); await w.page.waitForTimeout(400)
       const own = w.page.locator('.pages[data-under] [data-page-text]')
       if (await own.count()) {
-        await own.click(); await w.page.keyboard.type('Ask the students first'); const top = () => w.page.evaluate(() => Math.round(document.activeElement.getBoundingClientRect().top)), was = await top()
+        // More than a window of it, so the plan comes out of sight above.
+        await own.click(); for (let i = 0; i < 40; i++) { await w.page.keyboard.type('Ask student ' + i); await w.page.keyboard.press('Enter') }; await w.page.keyboard.type('Ask the students first'); await w.page.waitForTimeout(200); const top = () => w.page.evaluate(() => Math.round(document.activeElement.getBoundingClientRect().top)), was = await top()
         w.j.plan(HERE, Array.from({ length: 8 }, (_, i) => ({ ...steps[i % 3], title: 'Step ' + (i + 1) })), {}); await w.show(); await w.page.waitForTimeout(700)
         check(at + 'a plan that arrives leaves the line he writes where it was', Math.abs(await top() - was) <= 2, [was, await top()])
         const here = w.page.locator('[data-plan-here] button >> visible=true'), told = await here.count(); check(at + 'and says so, with a press that goes to it', told === 1)

@@ -33,7 +33,7 @@ const { transcript } = require('./own-transcript.cjs'), callsOf = require('./own
 const messages = require('./own-messages.cjs')
 const { quoted, outside, toldApart, mineIn, packed } = require('./marks.cjs')
 const { selected, recall, runWords, RAN } = require('./recall.cjs')
-const { TOOL } = require('./quiz.cjs')
+const { TOOL, voyageOf } = require('./quiz.cjs')
 const kept = require('./work.cjs')
 
 const NAME = /^[a-z][a-z0-9-]{0,63}$/
@@ -568,7 +568,7 @@ function open(cfg, o) {
 
   // ---- The program ----
   const working = r => ['working', 'waiting'].includes(r.state)
-  const { stopped, settled, ending, why } = require('./own-stopped.cjs')({ known: () => [...new Set([...Object.keys(TITLES), ...roles.keys()])].map(role), working, carried, workingOn: (r, i) => workingOn(r, i), command: (r, i) => command(r, i), changed: () => changed() })
+  const { stopped, planless, settled, ending, why } = require('./own-stopped.cjs')({ known: () => [...new Set([...Object.keys(TITLES), ...roles.keys()])].map(role), working, carried, workingOn: (r, i) => workingOn(r, i), on, command: (r, i) => command(r, i), changed: () => changed() })
   function state(r, next) {
     if (next === 'working' && !working(r)) r.turnBegan = r.heard = now().toISOString()
     if (r.state !== next) { r.state = next; r.since = now().toISOString() }
@@ -1512,8 +1512,8 @@ function open(cfg, o) {
     need(NAME.test(name) && Number.isSafeInteger(since))
     const r = role(name)
     const lines = i => {
-      const { last, seq, keys, read, stands, ended, lost, ...rest } = i, card = quiz?.card(i), answers = quiz?.given(i)
-      return { ...rest, ...runs.now(i), ...toldApart(i, carriedBy(r, i)), ...(card ? { card } : {}), ...(answers ? { answers } : {}), ...(i.kind === 'role' && !i.writing && i.text.includes('```') ? { commands: commands(i.text) } : {}) }
+      const { last, seq, keys, read, stands, ended, lost, ...rest } = i, card = quiz?.card(i), given = quiz?.given(i)
+      return { ...rest, ...runs.now(i), ...toldApart(i, carriedBy(r, i)), ...(card ? { card } : {}), ...given, ...(i.kind === 'role' && !i.writing && i.text.includes('```') ? { commands: commands(i.text) } : {}) }
     }
     return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting,
       ...(working(r) ? { began: r.turnBegan, heard: r.heard, on: on(r), ...(r.making ? { making: r.making } : {}) } : {}), ...(r.lastTurn ? { ended: r.lastTurn } : {}), sample, project: r.project, works: runs.where(r), read: notes.read(r), name_of_project: r.project && basename(r.project), folder: r.folder,
@@ -1666,7 +1666,7 @@ function open(cfg, o) {
   // Keeps what a role has changed in its copy, for the result it is about to report (work.cjs).
   const work = async name => { const r = role(name); return { work: await kept.keep(r.folder, r.project) } }
   const projects = () => [...new Set([...roles.values()].map(r => r.project).filter(Boolean))]
-  return { join: joinQuiz, work, projects, typed, stopped, settled, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
+  return { join: joinQuiz, work, projects, typed, stopped, planless, settled, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
     busy: () => [...roles.values()].filter(working).map(r => ({ name: r.name })), names: () => [...new Set([...Object.keys(TITLES), ...roles.keys()])] }
 }
 

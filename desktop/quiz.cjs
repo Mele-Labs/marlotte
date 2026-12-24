@@ -19,7 +19,13 @@ const { cite, mine: asMine, plain } = require('./marks.cjs')
 const { planPage } = require('./ship-search.cjs')
 const { APPROVE, CHANGES, QUESTION, approvalOf, approves, begun, dropped, still: same } = require('./plan-approval.cjs')
 
-const OURS = 'mcp__marlotte__', TOOL = OURS + 'quiz_ask'
+const OURS = 'mcp__marlotte__', TOOL = OURS + 'quiz_ask', MADE = OURS + 'voyage_create'
+// The Voyage a call to one of Marlotte's tools is about.
+const voyageOf = i => {
+  if (i.kind !== 'tool' || !i.name.startsWith(OURS)) return
+  const slug = i.name === MADE ? !i.error && /"voyage":"([a-z0-9-]{1,64})"/.exec(i.output)?.[1] : i.input?.voyage
+  return typeof slug === 'string' ? slug : undefined
+}
 const WORDS = 2000
 const OWNER = 'person:owner'
 const need = condition => { if (!condition) throw Error('Refused') }
@@ -308,12 +314,7 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
   }
 
   // ---- What the conversation shows of First mate's calls ----
-  const MADE = OURS + 'voyage_create', PLAN = OURS + 'voyage_plan', reads = [TOOL, PLAN, OURS + 'voyage_step']
-  const voyageOf = i => {
-    if (i.kind !== 'tool' || !i.name.startsWith(OURS)) return
-    const slug = i.name === MADE ? !i.error && /"voyage":"([a-z0-9-]{1,64})"/.exec(i.output)?.[1] : i.input?.voyage
-    return typeof slug === 'string' ? slug : undefined
-  }
+  const PLAN = OURS + 'voyage_plan', reads = [TOOL, PLAN, OURS + 'voyage_step']
   // Where each question of one call stands: with the quiz, settled before it, or taken back. The one it asked is
   // the first recorded since the call, or one that was already waiting.
   const textsOf = i => i.input.questions.flatMap(q => { try { return [decision.read(decision.write(q)).question] } catch { return [] } })
@@ -429,15 +430,16 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
       if (!talk?.asks() || v?.slug !== voyage) return false
       return await talk.write(`Please propose a plan for “${decision.line(v.title)}”.`, { kind: 'Voyage', id: voyage, name: v.title }, ['plan-me:' + randomUUID()], sender) === true
     },
-    // A message that only carries what the owner answered in a quiz themself, in a few words: the quiz has it all.
+    // A message that only carries what the owner answered in a quiz themself, in a few words. `of` is the questions it
+    // answers, for the card that has them. A change has none: only the message still says what it was before.
     given(i) {
       if (i.kind !== 'you') return
       const all = now(i.about?.id)?.all, keys = [...new Set(talk?.carries(i) ?? [])], of = k => k.split(':')[0]
       if (!all || !keys.length || !keys.every(k => all.some(x => x.id === of(k) && asks(x)) && (k.endsWith(':skipped') || sitting.pressed(all.find(x => x.id === k.split(':')[1]) ?? {})))) return
       const before = talk.thread().slice(0, talk.thread().indexOf(i)).flatMap(x => x.kind === 'you' ? talk.carries(x).map(of) : [])
       const skipped = keys.filter(k => k.endsWith(':skipped')).length, n = keys.length - skipped, many = n => n === 1 ? 'a question' : n + ' questions'
-      if (keys.some(k => before.includes(of(k)))) return n === 1 ? 'You changed an answer' : 'You changed your answers'
-      return n ? `You answered ${many(n)}${skipped ? ` and skipped ${skipped}` : ''}` : `You skipped ${many(skipped)}`
+      if (keys.some(k => before.includes(of(k)))) return { answers: n === 1 ? 'You changed an answer' : 'You changed your answers' }
+      return { answers: n ? `You answered ${many(n)}${skipped ? ` and skipped ${skipped}` : ''}` : `You skipped ${many(skipped)}`, of: [...new Set(keys.map(of))] }
     },
     // What the conversation shows of a Voyage that one of First mate's own calls was about, as the Voyage stands now.
     card,
@@ -478,4 +480,4 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
   }
 }
 
-module.exports = { open, quizOf, inForce, readBy, TOOL }
+module.exports = { open, quizOf, inForce, readBy, voyageOf, TOOL }

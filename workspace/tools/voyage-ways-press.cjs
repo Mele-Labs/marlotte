@@ -97,6 +97,23 @@ async function counted(scene, at) {
     await s.mate('working'); const row = (await page.locator('nav [role=treeitem]', { hasText: COOL }).allTextContents()).join(' | ')
     check(at + 'the sidebar keeps the list’s count while First mate is at work', /1 needs you/.test(row) && !/on it|Being planned|No Voyage yet/.test(row), row)
   }, { list })
+  await scene('left without a plan, with the one list', async ({ s, page, fresh, home, create, side }) => {
+    const says = async needs => { list.needs = needs; await page.evaluate(() => window.__listed()); await page.waitForTimeout(250) }
+    await says([]); await fresh('Build something really cool. Now.'); await s.mate('working'); await create(); await s.mate('idle'); await s.show()
+    await says([need('planless:' + NEW + ':m1', 'voyage:' + NEW, 'First mate finished without a plan', { kind: 'stopped', voyage: NEW, name: COOL })])
+    await side('page')
+    const here = await text(page.locator('.journey').first()), row = (await page.locator('nav [role=treeitem]', { hasText: COOL }).allTextContents()).join(' | ')
+    check(at + 'left without a plan: its page counts it, once, on First mate’s own card', (await text(page.locator('#voyage-waiting'))) === '1 needs you' && here.split('First mate finished without a plan').length === 2 && !/Nothing needs you/.test(here) && await page.locator('.journey [data-work=over] button').count() === 1, here)
+    check(at + 'and so does the sidebar', /1 needs you/.test(row), row)
+    await s.shot(at.slice(0, -2) + '-left')
+    const onCard = () => page.evaluate(() => { const x = document.activeElement?.closest('[data-work=over]'), r = x?.getBoundingClientRect(); return !!r && r.top >= 0 && r.bottom <= innerHeight })
+    await page.locator('#voyage-waiting').click(); await page.locator('[role=menuitem]', { hasText: 'without a plan' }).click(); await page.waitForTimeout(400)
+    check(at + 'what waits leads to the card', await onCard(), await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160)))
+    const quiet = await home(); check(at + 'Home has it under what needs him', /Needs you 1 .*First mate finished without a plan/.test(quiet), quiet)
+    await s.shot(at.slice(0, -2) + '-home-left')
+    await page.locator('[data-home-needs] button', { hasText: 'Open' }).first().click(); await page.waitForTimeout(600); await side('page')
+    check(at + 'and Open goes to the card', await onCard(), await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160)))
+  }, { list })
 }
 
 ;(async () => {

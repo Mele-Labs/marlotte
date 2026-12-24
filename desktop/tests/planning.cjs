@@ -113,12 +113,19 @@ test('planning', { timeout: 240_000 }, async () => {
   await me.run('folder', path.join(base, 'work'))
   // The Ship's folder, once. His own Send starts First mate, and nothing is asked.
   await me.click('[data-own-folder] [data-own-act=project]')
-  await me.until(`document.querySelector('[data-own-pick=project]')?.innerText.trim() === 'work'`, 'the folder')
+  await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.name_of_project === 'work')`, 'the folder')
+  await me.until(`!document.querySelector('[data-own-folder] button')`, 'the question to go')
+  // From then on its folder is in the conversation's menu, where it can be changed.
+  await mate()
+  await me.click('[data-own=first-mate] [data-own-act=more]')
+  await me.until(`[...document.querySelectorAll('[role=menuitem]')].some(x => x.checkVisibility() && x.textContent.includes('Change this Ship’s folder (work)'))`, 'the folder in the menu')
+  await me.run('key', ['Escape'])
+  await home()
 
   // A goal, from the sidebar. First mate starts the Voyage and asks.
   await me.shot('0-home')
   await me.click('[data-rail-add=voyage]')
-  await me.until(`document.activeElement?.value?.startsWith('New Voyage: ')`, 'the box')
+  await me.until(`document.activeElement?.matches('textarea[data-crew-composer]') && document.activeElement.closest('form').innerText.includes('New Voyage')`, 'the box')
   await me.shot('1-new-voyage')
   await me.run('type', 'Nobody forgets a class.')
   await me.run('key', ['Return'])
@@ -221,7 +228,7 @@ test('planning in the conversation', { timeout: 400_000 * (process.env.PLANNING_
   const idle = () => me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.state === 'idle' && !p.items.some(i => i.queued || i.sending || i.running))`, 'its turn to end')
   const last = selector => `[...document.querySelectorAll('[data-own-thread] ${selector}')].findLast(x => x.checkVisibility())`
   const heading = words => me.until(`${last('[id$=quiz-title]')}?.textContent === ${JSON.stringify(words)}`, words)
-  const given = () => me.evaluate(`[...document.querySelectorAll('[data-own-item=you]')].map(x => /You (answered|skipped) [^\\n]*/.exec(x.textContent)?.[0].trim()).findLast(Boolean)`)
+  const given = () => me.evaluate(`[...document.querySelectorAll('[data-own-item=you], [data-own-quiz]')].filter(x => x.checkVisibility()).map(x => /You (?:answered|skipped) \\w+ questions?(?:, \\d+ skipped| and skipped \\d+)?/.exec(x.textContent)?.[0]).filter(Boolean).join(' | ')`)
   // Where something is, between First mate's name and the message box.
   const place = selector => me.evaluate(`(() => { const x = ${last('[data-own-plan]')}?.querySelector(${JSON.stringify(selector)}), s = document.querySelector('[data-own-scroll]'); if (!x) return; const r = x.getBoundingClientRect(); return [Math.round(r.top - s.querySelector('[data-own-head]').getBoundingClientRect().bottom), Math.round(s.getBoundingClientRect().bottom - r.bottom)] })()`)
   const inView = at => !!at && at.every(n => n >= -1)
@@ -251,9 +258,9 @@ test('planning in the conversation', { timeout: 400_000 * (process.env.PLANNING_
     check(name + ': nothing is said to be below', !await me.evaluate(`document.querySelector('[data-own-below]').checkVisibility()`))
     // Its turn is over, and so is what the quiz said of it.
     const box = await me.evaluate(`${last('[data-own-quiz]')}.innerText.replace(/\\s+/g, ' ').trim()`)
-    check(name + ': its turn over, the quiz folds', (skips ? /^2 answers, 1 skipped/ : /^3 answers/).test(box) && !/changing the plan|writing your plan/.test(box), box)
+    check(name + ': its turn over, the quiz folds', (skips ? /^You answered 2 questions, 1 skipped/ : /^You answered 3 questions/).test(box) && !/changing the plan|writing your plan/.test(box), box)
     const said = await given()
-    check(name + ': what was answered is counted', said === (skips ? 'You answered 2 questions and skipped 1' : 'You answered 3 questions'), said)
+    check(name + ': what was answered is counted', said.split(' | ').at(-1) === (skips ? 'You answered 2 questions, 1 skipped' : 'You answered 3 questions'), said)
     const plan = await me.evaluate(`${last('[data-own-plan]')}.innerText`)
     if (skips) check(name + ': the plan names what was skipped', /You skipped “Which classes should send one first\?” First mate recommended “Weekly classes”\./.test(plan), plan)
     await me.click('[data-own-thread] [data-own-plan] [data-approve-yes]'); await wait(300)

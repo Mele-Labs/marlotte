@@ -22,7 +22,7 @@ type Input = Record<string, unknown>
 // `ends` is the last line of a turn.
 export type OwnItem = { id: string; at: string; rev: number; ends?: true } & (
   // `press` is the owner's own press it came from, and `repeats` the message it asks again.
-  | { kind: 'you'; text: string; parts?: OwnPart[]; unsplit?: boolean; press?: string; repeats?: string; answers?: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; later?: boolean | 'held'; unanswered?: 'no' | 'stopped' | 'asked' | 'removed'; undo?: boolean; doubt?: boolean; told?: boolean; unsure?: boolean; ran?: number; half?: string[]; images?: string[]; pictures?: string[]; missing?: string[] }
+  | { kind: 'you'; text: string; parts?: OwnPart[]; unsplit?: boolean; press?: string; repeats?: string; answers?: string; of?: string[]; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; later?: boolean | 'held'; unanswered?: 'no' | 'stopped' | 'asked' | 'removed'; undo?: boolean; doubt?: boolean; told?: boolean; unsure?: boolean; ran?: number; half?: string[]; images?: string[]; pictures?: string[]; missing?: string[] }
   | { kind: 'role'; text: string; writing?: boolean; unrecorded?: true | 'refused'; kept?: string; commands?: string[] }
   | { kind: 'note'; text: string }
   | { kind: 'event'; event: string; text?: string; begun?: boolean }
@@ -450,11 +450,11 @@ const taken = (i: OwnItem & { kind: 'you' }, title: string) => i.undo ? `<small>
 const trouble = (i: OwnItem & { kind: 'you' }) => !!(i.unsent || i.unsure || i.stuck || i.later || i.unanswered || i.missing)
 // One line of the conversation. `opened` says whether the owner opened it, `inner` is what an agent
 // it started did, and `all` is the conversation it stands in.
-export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: OwnItem[] = [], isOpen: (id: string) => boolean = () => false, all: readonly OwnItem[] = [], named: (i: OwnTool) => string | undefined = () => undefined): string {
+export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: OwnItem[] = [], isOpen: (id: string) => boolean = () => false, all: readonly OwnItem[] = [], named: (i: OwnTool) => string | undefined = () => undefined, answered: (of: readonly string[]) => boolean = () => false): string {
   const li = (kind: string, html: string, extra = '') => `<li data-own-item="${kind}" data-id="${e(i.id)}"${extra}>${html}</li>`
   switch (i.kind) {
-    // The answers are in the quiz's card, so they are said again only when something is wrong with the message.
-    case 'you': return li('you', i.answers && !trouble(i) && all.some(x => x.kind === 'tool' && x.name === 'mcp__marlotte__quiz_ask' && !!x.card && x.card.voyage === i.about?.id) ? '' : `${aboutHTML(i.about)}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${i.answers ? `<details${opened ? ' open' : ''}><summary><span>${e(i.answers)}</span>${icon('chev')}</summary><div>${opened ? i.parts || i.unsplit ? said(i, isOpen) : `<p>${e(i.text)}</p>` : ''}</div></details>` : said(i, isOpen)}</div>`
+    // With the answers in a quiz's card, they are said again only when something is wrong with the message.
+    case 'you': return li('you', i.of && !trouble(i) && answered(i.of) ? '' : `${aboutHTML(i.about)}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${i.answers ? `<details${opened ? ' open' : ''}><summary><span>${e(i.answers)}</span>${icon('chev')}</summary><div>${opened ? i.parts || i.unsplit ? said(i, isOpen) : `<p>${e(i.text)}</p>` : ''}</div></details>` : said(i, isOpen)}</div>`
       + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
       + (i.sending ? `<small>${crewLamp('send')}Sending</small>` : i.queued ? upNext(i, page, all) : i.unsent ? unread(i, page, all) : i.unsure ? doubted(i, page.title, all) : '')
       + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : '')

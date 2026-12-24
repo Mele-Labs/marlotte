@@ -5,12 +5,10 @@
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
 const { execFileSync } = require('node:child_process')
-const world = require('./fakes/own-world.cjs'), { real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, wait, all, session, waits, bookOf, saved, became, killed, part, parts, lines, inside } = world
+const world = require('./fakes/own-world.cjs'), { real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, wait, all, session, waits, bookOf, saved, became, killed, part, parts, lines, inside, went } = world
 const { uuidOf } = require('../own-messages.cjs')
 const { drawing, plain } = require('./fixtures/drawn.cjs')
 const runsOf = me => me.order().filter(i => i.kind === 'run')
-// A message that is taken says which one it is.
-const went = ({ id, ...said }) => { assert.match(id, /^[0-9a-f-]{36}$/); return said }
 
 test('it runs on the owner’s own setup, in its own copy of the project they picked', { timeout: 60_000 }, async () => {
   const me = await session('start')

@@ -1446,8 +1446,8 @@ const otherDecisions = (v: Ready, shared: string) => {
 // saying what became of it, until he leaves the tab: `kept` are those. `quiz` is there while the quiz is.
 export function questionsHTML(v: JournalView | null, kept: string[] = [], quiz = '', talk?: Talk): string {
   if (v?.state !== 'ready') return journalHTML(v)
-  // The quiz lists its own answers, except while one of them is being changed.
-  const its = quiz && !quiz.includes('data-quiz-cancel') ? v.quiz?.questions?.map(q => q.entry) ?? [] : []
+  // What the quiz itself shows now: the ones it lists, and the one it is at. While one is being changed, none.
+  const its = quiz.includes('data-quiz-cancel') ? [] : [...quiz.matchAll(/ data-(?:quiz-go|question)="(\d+)"/g)].map(m => v.quiz?.questions?.[+m[1]]?.entry)
   const entries = [...new Set([...kept, ...sittingRows(v).map(r => r.d.entry), ...lostAnswers(v)])], shared = sharedSource(records(v))
   return voyagePage(v, 'questions', `${readOnly(v)}${v.voyage.status === 'open' && !v.steps.length ? '<div data-work-at="plan"></div>' : ''}${quiz}
     ${entries.map(entry => sittingCard(v, entry, talk)).join('')}
@@ -2045,7 +2045,8 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
   // What the crew has asked in its conversations comes first: that work stands still until it is answered.
   const asks = asksIn(v, v.voyage.slug)
   // One row for each thing the Voyage's head counts, in its order, so the two never differ.
-  const waits = needsHim(v), next = quizNeed(v.quiz)?.next
+  // What First mate left with no plan stands on its own card, under Now.
+  const counted = needsHim(v), waits = counted.filter(w => w.focus !== 'work-over'), next = quizNeed(v.quiz)?.next
   const owed = waits.map((w): Card => {
     if (w.asker) return { entry: w.asker, question: w.name, note: w.need ? needNote(w.need) : '', open: 'data-open-asker' }
     const told = w.focus && v.told?.find(t => 'told:' + t.key === w.key)
@@ -2062,9 +2063,9 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
   const report = review?.files && review.handback && !review.accepted && !review.handback.returned ? review : undefined
   const inline = report && !sitting && owed.length === 1 && open.length === 1 && 'a' in open[0] && open[0].a === review
   const quietNeeds = quiet(v) && !owed.length, late = unsentIn(v, v.voyage.slug).length > 0
-  const requests = (!freshRead(v) || late) && quietNeeds ? '' : needsYou(owed, [...settled.map(x => ({ ...card(x), open: '' })), ...gone.map(([k, p]) =>
+  const requests = (!freshRead(v) || late || counted.length > waits.length) && quietNeeds ? '' : needsYou(owed, [...settled.map(x => ({ ...card(x), open: '' })), ...gone.map(([k, p]) =>
         ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: 'data-open-sitting', note: stood(k, p) }))], talk,
-        pending ? 'The proposed change above waits for your review.' : late ? '' : undefined, viewOnly)
+        pending ? 'The proposed change above waits for your review.' : late || counted.length > waits.length ? '' : undefined, viewOnly)
   // A long plan's briefing leads with First mate's note; the goal moves to the full Plan.
   const note = briefing(v)
   // The selected crew discussion opens in its reader. Before held work whenever held work is listed above the plan.

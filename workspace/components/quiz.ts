@@ -142,7 +142,8 @@ export function quizHTML(q: Quiz | undefined, place: QuizPlace, of: Of, lost = f
   if (i < 0) return page(summary(z, of, notice, card))
   const x = z.questions[i], a = z.answers[i], n = z.questions.length, key = 'answer-' + e(x.entry), id = on + key
   const mine = answered(a) ? a : undefined, changing = place.from !== undefined
-  const earlier = changing ? [] : z.questions.map((_, k) => k).filter(k => k < i && z.answers[k])
+  // Every other answer of theirs, whichever order they were given in. On a Voyage's page they are under Answered while one is changed.
+  const earlier = changing && !card ? [] : z.questions.map((_, k) => k).filter(k => k !== i && (k < i ? z.answers[k] : answered(z.answers[k])))
   const last = z.answers.every((v, k) => v || k === i), recommended = x.choices.some(c => c.recommended)
   const choice = (c: QuizQuestion['choices'][number], k: number) => `<label data-quiz-choice><input type="radio" name="${id}" id="${id}-${k}" value="${k}" data-draft="${key}-${k}"${mine?.pick === k ? ' checked' : ''}>
     <span><span data-quiz-name>${e(c.choice)}${c.recommended ? ' <span data-recommended>Recommended</span>' : ''}</span>${c.about ? `<span data-quiz-about>${e(c.about)}</span>` : ''}</span></label>`
