@@ -67,7 +67,8 @@ export function problemSays(p: Problem, v: Pick<UpdateView, 'build' | 'offer'>):
     case 'underWay': return 'Another update is under way. Try again once it’s finished.'
     case 'engineBusy': return 'Your data is still in use, so nothing was changed. Try again in a moment.'
   }
-  return `That didn’t work, and nothing was changed. You’re still on ${v.build.label}.`
+  // What happened isn't known, so nothing more is said of it.
+  return `That didn’t work. You’re still on ${v.build.label}.`
 }
 // Something to look at again. Nothing went wrong.
 const CALM = 'writtenSince'
@@ -190,8 +191,8 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
       ? [h('Bring back the data set aside' + (at ? ` ${when(at)}` : '') + '?'), ...failed, ...(lines.length ? [p('This takes its place, and is set aside instead:'), bullets(lines)] : [p('Nothing you have now is missing from it.')]),
         row(does('Keep what’s here', () => void act('cancel'), 'cancel'), does('Bring it back and restart', () => void act('bringBack', { name: kept, state }), 'primary', true))]
       : [h(to ? `Go back to ${to}?` : 'Put your data back?'), ...failed,
-        p(copied ? `Nothing you wrote is deleted. Your data goes back to how it was ${when(copied)}.` + (lines.length ? ' What changed since is set aside on this Mac:' : ' Nothing was written since.')
-          : lines.length ? `Nothing you wrote is deleted. ${to ?? v.build.label} can’t open these, so they’re set aside on this Mac:` : 'Everything you wrote stays.'),
+        p(copied ? `None of your work is deleted. Your data goes back to how it was ${when(copied)}.` + (lines.length ? ' What changed since is set aside on this Mac:' : ' Nothing was written since.')
+          : lines.length ? `None of your work is deleted. ${to ?? v.build.label} can’t open these, so they’re set aside on this Mac:` : 'Everything you wrote stays.'),
         ...(lines.length ? [bullets(lines)] : []), ...(lines.length && !copied ? [p('Everything else stays.')] : []),
         // Going back skips this build for good, and the older one can't open what is set aside.
         ...(to || lines.length ? [p([to ? `${v.build.label} won’t be offered again.` : '', lines.length ? 'What’s set aside stays on this Mac until a newer build can open it.' : ''].filter(Boolean).join(' '))] : []),
@@ -279,8 +280,8 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
   box.addEventListener('toggle', e => {
     if ((e as ToggleEvent).newState === 'open') { place(); return draw() }
     refused = false
-    // The counting stopped the Engine. Closed without a yes, it starts again.
-    if (view && (view.leaving || view.state === 'counting' || view.state === 'waiting' && view.waitingFor === 'count') && view.state !== 'closing' && !(view.state === 'waiting' && view.waitingFor !== 'count')) void act('cancel')
+    // The counting stopped the Engine. Closed without a yes, it starts again. Waiting goes on, and the row says when there is a question.
+    if (view && (view.leaving || view.state === 'counting') && view.state !== 'closing' && view.state !== 'waiting') void act('cancel')
   })
   // Escape closes this, and not the sidebar under it.
   box.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); box.hidePopover() } })
@@ -313,7 +314,10 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
   function unasked() {
     if (said || !view?.recovery?.unseen || view.state !== 'idle' || view.leaving) return
     said = true
+    // Whoever is typing keeps the keyboard.
+    box.autofocus = !document.activeElement?.matches('input, textarea, [contenteditable]')
     show()
+    box.autofocus = true
     void port.act('seen').catch(() => {})
   }
   port.watch(v => { view = v; draw(); unasked() })
