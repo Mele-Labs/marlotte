@@ -52,8 +52,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     opening(text)
     field.focus()
   }
-  // Words already there are kept, below the new ones.
-  function opening(text?: string) { if (text && !field.value.includes(text)) { field.value = [text, field.value].filter(Boolean).join('\n'); edited(0) } }
+  // Words already there are kept, below the new ones. The app's own start of a Voyage, with nothing after it, isn't.
+  function opening(text?: string) { if (text && !field.value.includes(text)) { field.value = [text, onlyVoyageWords(field.value) ? '' : field.value].filter(Boolean).join('\n'); edited(0) } }
 
   // The page follows its newest line until the owner scrolls away from it, or First mate asks them something. A new
   // quiz or plan is brought into view, its heading first, and what is said after it doesn't push it away.

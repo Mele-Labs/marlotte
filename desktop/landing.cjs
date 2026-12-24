@@ -109,7 +109,7 @@ class Landing {
     const sha = workOf(s.back.refs), at = this.placed.get(sha), last = this.came(s)
     if (!at) return { has: 'over' }
     const hand = { role: who(s.back.caller), state: 'accepted', placed: !!at.in, ...(at.on ? { branch: at.on } : {}), ...(at.changed ? { changed: true } : {}), ...(last?.skipped ? { skipped: last.skipped } : {}), ...(at.also ? { also: at.also } : {}) }
-    const id = s.word.id, about = `“${name(s.step.title)}”`, bring = at.kept ? { discuss: at.asks ? `The merge that brought ${about} into the project was reverted in ${at.kept.slice(0, 12)}. Is its work still there? If not, can you bring it back?` : `${about} was taken out of the project in ${at.kept.slice(0, 12)}. Can you bring it back?` } : { bring: id }, leave = { leave: id }
+    const id = s.word.id, about = `“${name(s.step.title)}”`, bring = at.kept ? { discuss: at.asks ? `The merge that brought ${about} into the project was reverted by commit ${at.kept.slice(0, 7)}. Is its work still there? If not, can you bring it back?` : `${about} was taken out of the project by commit ${at.kept.slice(0, 7)}. Can you bring it back?` } : { bring: id }, leave = { leave: id }
     const ask = (why, more) => ({ has: 'nobody', ask: 'apart', hand: { ...hand, state: 'apart', why, ...more } })
     if (this.coming === id) return { has: 'crew', hand: { ...hand, state: 'coming' } }
     if (this.wondered(s)) return ask(at.kept ? 'reverted' : 'rewritten', { there: id, ...bring, ...leave })

@@ -152,7 +152,7 @@ test('work he took out again is said to be out, with what can still bring it bac
     await w.until(() => w.hand().hand?.state === 'taken')
     // Git would do nothing with the same commit after a revert, so that is First mate's to undo.
     const gone = git(project, 'rev-parse', 'HEAD'), out = () => { const { branch, bring, discuss } = w.hand().hand; return [branch, !!bring, discuss] }
-    const shows = ['main', how === 'reset', how === 'reset' ? undefined : `“Send the reminder” was taken out of the project in ${gone.slice(0, 12)}. Can you bring it back?`]
+    const shows = ['main', how === 'reset', how === 'reset' ? undefined : `“Send the reminder” was taken out of the project by commit ${gone.slice(0, 7)}. Can you bring it back?`]
     assert.deepEqual([out(), row()], [shows, undefined], how)
     w.start(); await w.until(() => w.hand().hand?.state === 'taken'); await w.rest()
     assert.equal(put('b.txt'), false, how)

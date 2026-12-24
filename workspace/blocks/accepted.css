@@ -8,6 +8,17 @@
 .development [data-journal] [data-moves] { display: flex; flex-wrap: wrap; gap: var(--talk-space-8); margin-block: var(--talk-space-8); }
 .development [data-journal] :is([data-moves], [data-merge-command]) button[type] { min-height: var(--home-open); padding: 0 var(--talk-space-12); border: var(--talk-rule) solid var(--control-border); }
 .development [data-journal] :is([data-moves], [data-merge-command]) button[type]:hover { background: var(--selection); text-decoration: none; }
+@media (max-width: 47.99em) {
+  .development [data-journal] :is([data-moves], [data-merge-command]) button[type] { min-height: var(--desk-target); }
+  /* What the owner can answer about it stands together, under the words. */
+  .development :is([data-needs], [data-home-needs]) li:has([data-leave-out]) { row-gap: 0; align-items: start; }
+  .development :is([data-needs], [data-home-needs]) li:has([data-leave-out]) > div:not([data-talk-actions]) { display: contents; }
+  .development :is([data-needs], [data-home-needs]) li:has([data-leave-out]) > div > * { grid-column: 2 / -1; }
+  .development :is([data-needs], [data-home-needs]) li:has([data-leave-out]) [data-leave-out] { order: 1; }
+  .development :is([data-needs], [data-home-needs]) li:has([data-leave-out]) > button { order: 1; grid-column: 2 / -1; justify-self: start; }
+  .development [data-journal] [data-needs] li:has([data-leave-out]) > :is([data-diamond], [data-talk-actions]) { padding-top: 0; }
+  .development [data-needs] li:has([data-leave-out]) > [data-talk-actions] { order: 1; }
+}
 /* The rest of what a result says, a step the plan dropped, and a step handed over in a conversation. */
 .development [data-journal] [data-outcome-more] { display: grid; gap: var(--talk-space-8); margin-block: 0 var(--talk-space-16); padding-inline-start: var(--talk-space-16); color: var(--ink-2); }
 .development [data-dropped] h3 { font: inherit; color: var(--ink-2); }

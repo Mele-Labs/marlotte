@@ -77,7 +77,7 @@ function handWords(h: Hand): string {
     case 'taken': return `The work was in ${h.branch ?? 'the project'}, and has been taken out since.`
     case 'under': return h.why === 'half' ? `This waits for ${h.of?.[0]}, which is only partly in the project.` : h.why === 'asked' ? `The work goes into the project once you’ve decided about ${new Intl.ListFormat('en').format(h.of ?? [])}.` : h.why === 'dropped' ? `The work goes into the project once you’ve decided about ${new Intl.ListFormat('en').format(h.of ?? [])}, which the plan has dropped.` : `The work goes into the project once you’ve accepted ${new Intl.ListFormat('en').format(h.of ?? [])} too.`
     case 'clash': return 'The work clashes with what’s in the project. First mate settles that, and you see it before it goes in.'
-    case 'accepted': return h.placed ? `The work is in the project${h.branch ? `, on ${h.branch}` : ''}.${h.also ? ` This also put in ${new Intl.ListFormat('en').format(h.also)}.` : ''}${h.changed ? ' Its files have changed since.' : ''}${h.skipped ? ` Git’s post-merge hook wasn’t run: ${h.skipped}` : ''}` : `The work is still in ${who}’s copy.`
+    case 'accepted': return h.placed ? `The work is in the project${h.branch ? `, on ${h.branch}` : ''}.${h.also ? ` Merging it also brought in ${new Intl.ListFormat('en').format(h.also)}.` : ''}${h.changed ? ' Its files have changed since.' : ''}${h.skipped ? ` Git’s post-merge hook wasn’t run: ${h.skipped}` : ''}` : `The work is still in ${who}’s copy.`
   }
   return ''
 }

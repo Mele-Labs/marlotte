@@ -42,7 +42,17 @@ async function reverted(visit, step) {
     check(`After a revert, without First mate there is no Discuss, at ${width}`, await of() === 'It’s there,Leave it out', await of())
     await page.evaluate(() => document.querySelector('.development').setAttribute('data-mate-talk', ''))
     check(`and with it there is, at ${width}`, await of() === 'Discuss with First mate,It’s there,Leave it out' && await li.evaluate(x => x.scrollWidth <= x.clientWidth + 1), await of())
+    await page.waitForFunction(() => !document.querySelector('[data-settling]'))
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/reverted-${width}.png` })
+    const drawn = at => page.locator(at).evaluate(li => { const box = x => x.getBoundingClientRect(), all = [...li.querySelectorAll('button')].filter(b => b.getClientRects().length && !b.closest('[data-talk-actions]')), under = Math.max(...[...li.querySelectorAll('p:not([data-leave-out])')].map(p => box(p).bottom))
+      return { filled: li.querySelectorAll('.primary').length, off: all.filter(b => b.disabled).length, tall: Math.min(...all.map(b => box(b).height)), under: all.every(b => box(b).top >= under), n: all.length } })
+    const well = x => x.n === 3 && !x.filled && !x.off && (width > 390 || x.under && x.tall >= 44), home = await drawn('[data-home-needs] li')
+    check(`None of the three is the filled one, each can be pressed${width > 390 ? '' : ', and all are under the words and 44 high'}, at ${width}`, well(home), home)
+    await page.locator('nav [role=treeitem]', { hasText: 'Harbor map' }).evaluate(x => x.click())
+    await page.waitForSelector('[data-needs] li button >> visible=true'); await page.waitForFunction(() => !document.querySelector('[data-settling]'))
+    const inIt = await drawn('[data-needs] li[data-need]')
+    check(`and so in the Voyage, at ${width}`, well(inIt), inIt)
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/reverted-voyage-${width}.png` })
     await context.close()
   }
 }
