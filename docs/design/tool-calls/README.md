@@ -6,26 +6,25 @@ Open [index.html](index.html). It uses the app's own theme, lantern, icons and f
 
 ## Where it stands
 
-There are two looks, under Drawn as. The owner found the first, the log, too plain: "i was expecting something a bit more unique to marlotte". The second, the passage, is "on the right track", but its first path, a thin line with flags and ticks, was turned down ([product decisions](../../DECISIONS.md)). Three other paths are there to choose from. **The passage has had no independent review yet.** The review below is of the log.
+There are two looks, under Drawn as: the sea, proposed, and the log, the first one, which the owner found too plain. **The sea has had no independent review yet.** The review below is of the log. What the owner turned down on the way is in [product decisions](../../DECISIONS.md): every version that drew each action as a mark on a chart.
 
-## The passage
+## The sea
 
-The turn is a course on a chart. The lantern is at its head, with what First mate is doing beside it.
+The upper part of the card is the project's own painting ([hero-0.12](../art-direction/references/hero-0.12.png), the open water clear of its words and rocks), with Marlotte's sails and the lantern.
 
-- The course goes on by one action at a time, and turns when First mate says it is on to something else.
-- Crew leave on a course of their own, with their portrait at its head, and come back to it. Crew inside crew leave from theirs.
-- Recent work is warm and older work has cooled. What failed is red.
-- Under the chart are First mate's words, and the last command, change or page.
-- When the turn is done the lantern goes out, and the chart draws back until the whole passage is in sight.
-- Pointing at a place names the action there. A press opens it in the list, which is the same list in both looks.
-
-| Path | What it is |
+| What really happened | What moves |
 |---|---|
-| Lights | Each action leaves a light on the water, larger for heavier work |
-| Ribbon | One band, thicker where the work was heavier. Only what failed, was refused or was cut off is marked on it |
-| Stars | Changes and commands are stars joined in a figure for each part. Looking around is dust between them |
+| First mate begins an action | The sea goes by one stroke and the boat rides it, once |
+| An action is running | The lantern, in the way that goes with that kind of work |
+| Crew are sent | Their boat puts out from First mate's |
+| Crew begin an action | Their boat rides once |
+| Crew are done | Their boat comes back |
+| It waits on the owner | Nothing. The lantern changes, and the words say so |
+| The turn ends | The scene closes, leaving the count, what went wrong and the files changed |
 
-Heavier means a change, or a command that took longer. The principles say the sea should not turn the app into a ship simulator, so nothing on the chart moves unless work does, and no boat or wave is drawn.
+What First mate is doing is written in the sky, and each crew member's beside their boat. Pressing a boat or the words opens that work in the list. No action has a mark of its own: the count and the list have them all. Under the scene are First mate's own words, and the last command, change or page.
+
+**Against the principles.** [Principles](../principles.md) say to avoid "ocean backgrounds throughout working surfaces", and that crew artwork is mostly still. This is one scene, on the card that is working, for as long as it works. Whether that is within the rule is the owner's to say before it is built. The same dusk painting is used in Fieldnotes, because there is no daytime one.
 
 ## The log
 
@@ -90,6 +89,6 @@ Whether the trail stays when a turn is done. Recommended: yes. It is one thin li
 
 ## Checks
 
-`node build.mjs`, then `node check.cjs` presses every control in the log, and `node passage.cjs` the passage. The review is [here](../reviews/2026-12-24-tool-calls-proposal.md).
+`node build.mjs`, then `node check.cjs` presses every control in the log, and `node scene.cjs` the sea. The review is [here](../reviews/2026-12-24-tool-calls-proposal.md).
 
 Not checked: the app's own window, a screen reader, a trackpad, and real calls from a live session.

@@ -1,6 +1,6 @@
 // The conversation around the card, and the prototype's own controls.
 const root = document.documentElement, thread = document.querySelector('.thread'), scroll = document.querySelector('.scroll'), box = document.querySelector('.box')
-const set = { show: 'long', look: 'passage', path: 'lights', speed: '1', by: 'said', theme: 'midnight', reduce: 'off', text: '1', go: '96', ...Object.fromEntries(new URLSearchParams(location.hash.slice(1))) }
+const set = { show: 'long', look: 'sail', speed: '1', by: 'said', theme: 'midnight', reduce: 'off', text: '1', go: '96', ...Object.fromEntries(new URLSearchParams(location.hash.slice(1))) }
 let turn, card, stick = true, answered, draft = ''
 const you = t => $(`<p data-you>${esc(t)}</p>`), role = ps => $(`<div data-role>${ps.map(p => `<p>${esc(p)}</p>`).join('')}</div>`)
 const ASKED = 'Make charts open with no signal. Keep what’s been downloaded for thirty days, and show how old a chart is.'
@@ -37,7 +37,7 @@ function draw(first) {
   // Two calls are two lines. With the third they become the card.
   const few = turn.calls.length < FEW || turn.begun().length < FEW && turn.live
   if (!card || card instanceof Lines !== few) {
-    const next = few ? new Lines(turn) : new Card(turn, { by: set.by, look: set.look, path: set.path })
+    const next = few ? new Lines(turn) : new Card(turn, { by: set.by, look: set.look })
     if (next instanceof Card) { next.reading = () => { stick = false }; next.following = () => stick }
     const was = card?.el, h = was?.offsetHeight; if (was) was.replaceWith(next.el); else thread.append(next.el)
     card = next; card.update(true)
@@ -83,7 +83,7 @@ function pick(k, v) {
   if (k === 'theme') root.dataset.theme = v
   if (k === 'reduce') { root.dataset.reduce = v; if (was !== v && turn && card) { const t = turn; card.el.remove(); const open = card.open?.has('card'); card = undefined; answered = true; const next = thread.children[1]; draw(true); if (next) next.before(card.el); if (open) card.whole(true, true) } else if (was !== v && set.show === 'kinds') load() }
   if (k === 'text') document.body.style.setProperty('--scale', v)
-  if ((k === 'look' || k === 'path') && was !== v && turn) load(set.show === 'long' ? set.go : undefined)
+  if (k === 'look' && was !== v && turn) load(set.show === 'long' ? set.go : undefined)
   if (k === 'by') card?.regroup?.(v)
   if (k === 'show') { if (v === 'one' && set.speed === '0') pick('speed', '1'); load(v === 'long' ? set.go : undefined) }
   if (k === 'go') load(v)
@@ -91,7 +91,7 @@ function pick(k, v) {
   document.querySelector('[data-for=long]').hidden = set.show !== 'long'
 }
 document.querySelector('aside').addEventListener('click', e => { const b = e.target.closest('[data-pick] button'); if (b) pick(b.parentElement.dataset.pick, b.dataset.v) })
-for (const k of ['theme', 'reduce', 'text', 'look', 'path', 'by', 'speed']) pick(k, set[k])
+for (const k of ['theme', 'reduce', 'text', 'look', 'by', 'speed']) pick(k, set[k])
 pick('show', set.show)
 
 let last = performance.now()
