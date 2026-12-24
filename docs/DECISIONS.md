@@ -571,4 +571,11 @@ Nick, on the clip of "who to talk to" on a pull request: "I don't like The Who t
 - An existing conversation with Engineer carries on under the new name. Nothing stored changes.
 - First mate's reading: the names arrive together with the whole crew, after the version being finished now.
 
+**Every deckhand gets a face of its own.** Owner, 24 December: "I think we can do better with the deckhand UI. We have the character creator that lets us just randomize a character so we could use that for deckhands and design a deckhand with a bunch of combinations of hair styles and stuff to make each one unique so we don't burn tokens doing it in real time when they start up".
+
+- This replaces the row of words and a dot for a deckhand in `design/whole-crew`.
+- One deckhand is designed and drawn once, with hair, headwear, clothing and colours that combine. The app picks the combination from the deckhand's own id, so no agent is asked, it costs no tokens, and the same deckhand looks the same after a restart.
+- The creator already works this way: a seed and a table of traits give the same drawing every time (`docs/design/prototypes/voyage-creators/core.js` on `desktop/life`).
+- First mate's reading: this covers using the creator's drawing for deckhands, in the version that brings the whole crew. The creator's own screens still wait for the owner's yes.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
