@@ -14,6 +14,13 @@ function hostedFiles(plan) { return profileFor(plan, false) }
 // This is separate from the CLI path and is never a fallback for it.
 function offlineWorkerFiles(plan) { return profileFor(plan, true) }
 
+// Every folder that holds one of these, but the root.
+function above(paths) {
+  const found = new Set()
+  for (let path of paths) while ((path = dirname(path)) !== dirname(path)) found.add(path)
+  return [...found]
+}
+
 function profileFor(plan, offline) {
   if (process.platform !== 'darwin') throw Error('Hosted filesystem unavailable')
   const { fleetHome, hostDir, locks, token, files, writeProtected } = plan
@@ -29,6 +36,7 @@ function profileFor(plan, offline) {
       return '(' + filter + ' (param "' + key + '"))'
     }).join(' ')
   }
+  const over = above([...hidden, ...writeProtected])
   const readable = files.map(f => f.file)
   if (offline) {
     if (readable.some(path => dirname(path) !== hostDir || path === token)) throw Error('Unsafe worker file')
@@ -40,6 +48,11 @@ function profileFor(plan, offline) {
     ...(readable.length ? ['(allow file-read-data ' + rules(readable, 'literal') + ')'] : []),
     ...(offline ? ['(deny network-outbound)'] : []),
     '(deny file-write* ' + rules([...hidden, ...writeProtected], 'subpath') + ')',
+    // macOS matches these rules by where a file is now. Moving a folder above one would take it out from
+    // under them, and a disk mounted there would stand in for it, so neither is allowed. What is in those
+    // folders can still be made, moved and removed.
+    '(deny file-write-unlink ' + rules(over, 'literal') + ')',
+    '(deny file-mount ' + rules([...hidden, ...writeProtected], 'subpath') + ' ' + rules(over, 'literal') + ')',
   ].join('\n')
   return { binary: '/usr/bin/sandbox-exec', argv: [...args, '-p', profile, plan.binary, ...plan.argv] }
 }
