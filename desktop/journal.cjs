@@ -371,7 +371,6 @@ const listed = (all, oldest = () => null) => all.map(v => ({ slug: v.slug, title
 
 // What a list row and a brief must agree on to be the same record of the same Voyage.
 const mark = v => JSON.stringify([v.slug, v.scope, v.through, v.recorded, v.waiting])
-const said = s => typeof s === 'string' && /[^\s.…]/.test(s.replace(/\[redacted\]/gi, ''))
 
 // The oldest question waiting on the owner in a listed Voyage, in the brief's own words.
 // The brief lists open decisions newest first and leaves out the oldest first, so once it
@@ -387,7 +386,7 @@ function oldestAsk(v, brief) {
   const mine = decisions.filter(d => d.waiting_on === 'owner')
   need(mine.length === v.waiting)
   const { question, recommendation } = mine.at(-1)
-  return said(question) ? { question, ...(said(recommendation) ? { recommendation } : {}) } : null
+  return decision.legible(question) ? { question, ...(decision.legible(recommendation) ? { recommendation } : {}) } : null
 }
 
 // Only main sees this evidence. A readable journal may combine two reads

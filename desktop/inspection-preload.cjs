@@ -40,16 +40,8 @@ if (process.argv.includes('--operator-view')) {
       return ok
     }
     if (process.argv.includes('--journal-only') && process.argv.includes('--crew-status')) {
-      let checking = false
-      window.addEventListener('click', event => {
-        checking = !!(event.isTrusted && event.target.closest?.('button[data-check-roster]:enabled'))
-        setTimeout(() => { checking = false }, 0)
-      }, true)
-      actions.roster = () => {
-        if (!checking) return Promise.resolve(null)
-        checking = false
-        return ipc.invoke('journal-roster')
-      }
+      const checked = pressOf('button[data-check-roster]:enabled')
+      actions.roster = () => checked() ? ipc.invoke('journal-roster') : Promise.resolve(null)
     }
     actions.visual = ticket => typeof ticket==='string' && consume('visual:' + ticket)
       ? ipc.invoke('journal-visual',ticket) : Promise.resolve(null)

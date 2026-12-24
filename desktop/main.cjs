@@ -95,6 +95,22 @@ function refuse(outcome) {
     .then(() => dialog.showMessageBox(startup.notice(outcome)))
     .finally(finish)
 }
+// The menu for where the owner writes.
+async function editing(win, v, params, notes) {
+  if (!params.isEditable) return
+  const turns = await v.executeJavaScript('window.turnsInto()').catch(() => [])
+  const [asks, comments] = await v.executeJavaScript('[window.canDiscuss(), window.canComment()]').catch(() => [])
+  if (win.isDestroyed()) return
+  Menu.buildFromTemplate(editMenu(params, turns, {
+    replace: (word) => v.replaceMisspelling(word),
+    lookUp: () => v.showDefinitionForSelection(),
+    turn: (kind) => v.send('menu', 'turn:' + kind),
+    ...(asks === true ? { discuss: () => v.send('menu', 'discuss') } : {}),
+    ...(comments === true ? { comment: () => v.send('menu', 'comment') } : {}),
+    ...(notes ? { note: () => v.send('menu', 'here:note') } : {}),
+    deck: () => v.send('menu', 'here:deck'),
+  })).popup({ window: win })
+}
 async function start(root) {
   const port = desktop(root, model)
   const views = new Set()
@@ -443,21 +459,7 @@ async function start(root) {
     v.setWindowOpenHandler(() => ({ action: 'deny' }))
     v.on('will-navigate', (e) => e.preventDefault())
     v.on('will-attach-webview', (e) => e.preventDefault())
-    v.on('context-menu', async (_, params) => {
-      if (!params.isEditable) return
-      const turns = await v.executeJavaScript('window.turnsInto()').catch(() => [])
-      const [asks, comments] = await v.executeJavaScript('[window.canDiscuss(), window.canComment()]').catch(() => [])
-      if (win.isDestroyed()) return
-      Menu.buildFromTemplate(editMenu(params, turns, {
-        replace: (word) => v.replaceMisspelling(word),
-        lookUp: () => v.showDefinitionForSelection(),
-        turn: (kind) => v.send('menu', 'turn:' + kind),
-        ...(asks === true ? { discuss: () => v.send('menu', 'discuss') } : {}),
-        ...(comments === true ? { comment: () => v.send('menu', 'comment') } : {}),
-        ...(crewHost?.reports ? { note: () => v.send('menu', 'here:note') } : {}),
-        deck: () => v.send('menu', 'here:deck'),
-      })).popup({ window: win })
-    })
+    v.on('context-menu', (_, params) => editing(win, v, params, crewHost?.reports))
     win.on('close', (e) => {
       e.preventDefault()
       if (views.size === 1 && attention?.hide(win)) return
