@@ -13,6 +13,7 @@ const sleep = require('node:timers/promises').setTimeout
 const decision = require('./decision-text.cjs')
 const { planPage } = require('./ship-search.cjs')
 const { refTo } = require('./work.cjs')
+const acceptance = require('./acceptance.cjs')
 
 const { MARLOTTE_TOOLS_CLI: CLI, MARLOTTE_FLEET_HOME: HOME, MARLOTTE_BINDING_FILE: BINDING, MARLOTTE_TOOLS_FOLDER: FOLDER } = process.env
 const VERSION = { 'voyage.list': 1, 'voyage.entries': 2, 'voyage.record': 2, 'pages.list': 2, 'pages.read': 2, 'pages.save': 1,
@@ -193,11 +194,11 @@ const tools = [
   { name: 'voyage_read', reads: true, input: O({ voyage: VOYAGE }, ['voyage']), description: 'Read one Voyage: its brief, plan, results, open questions, decisions and handoff. Read it before you work on it or change it.' + link('decision/VOYAGE/ID') ,
     async call({ voyage }) {
       const v = await read(voyage), { title, goal, status } = v.about.body
-      const accepted = new Set(v.of('acceptance').map(x => x.body.assignment))
+      const work = acceptance.open(v.all)
       return { voyage, title, brief: goal, status, mission: mission(v.scope), plan: v.plan && { revision: v.plan.body.revision, steps: v.plan.body.steps, page: planPage(v.plan) },
         work: v.of('assignment').map(a => {
           const back = v.of('handback').findLast(h => h.body.assignment === a.id), returned = back && v.of('return').findLast(r => r.body.handback === back.id)
-          return { step: a.body.step, with: a.body.holder.role, result: back?.body.outcome, accepted: accepted.has(a.id), sent_back: returned?.body.reason }
+          return { step: a.body.step, with: a.body.holder.role, result: back?.body.outcome, accepted: !!work.of(a.id)?.covers, changed_since_accepted: work.of(a.id)?.covers === false || undefined, sent_back: returned?.body.reason }
         }),
         open_questions: v.of('decision').filter(d => d.body.status === 'requested').map(d => ({ id: d.id, question: questionOf(d.body), waiting_on: d.body.waiting_on })),
         decided: v.of('decision').filter(d => d.body.status === 'resolved').map(d => ({ id: d.id, question: questionOf(d.body), ...answerOf(v, d), by: d.caller, on: d.recorded_at })),

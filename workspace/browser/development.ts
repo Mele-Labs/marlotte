@@ -2526,7 +2526,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         sit.setAttribute('aria-disabled', 'true')
         text.readOnly = true
         sit.textContent = { accept: 'Accepting…', return: 'Sending back…', answer: 'Recording…' }[action]
-        const request = { action, target: sit.dataset.sitting!, [{ accept: 'judgment', return: 'reason', answer: 'answer' }[action]]: words, ...(action === 'answer' ? { pick: pick < 0 ? null : pick } : {}) }
+        const request = { action, target: sit.dataset.sitting!, [{ accept: 'judgment', return: 'reason', answer: 'answer' }[action]]: words, ...(action === 'answer' ? { pick: pick < 0 ? null : pick } : form.dataset.on ? { handback: form.dataset.on } : {}) }
         if (action === 'answer' && place.view === 'sitting') advancing.add(sit.dataset.sitting!)
         const about = action === 'answer' ? document.getElementById('q-' + sit.dataset.sitting)?.textContent : viewTitle
         // Nothing was recorded or sent: said here, on the same question, and the form given back as it was.
@@ -2537,7 +2537,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
           text.readOnly = false
           sit.innerHTML = label
           if (why === 'too-long') invalid.set(text.id, 'Too long to record. Shorten it.')
-          else failed.set(text.id, why === 'not-saved' ? 'This Mac couldn’t save your answer. Try again.' : 'Try again.')
+          else failed.set(text.id, why === 'not-saved' ? 'This Mac couldn’t save your answer. Try again.' : why === 'changed' ? 'This result just changed. Read it again first.' : 'Try again.')
           // The journal may have been drawn again since the press.
           const now = document.getElementById(text.id) as HTMLTextAreaElement | null
           if (now) explain(now)

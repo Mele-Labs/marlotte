@@ -87,8 +87,9 @@ test('once the owner has accepted all of it, every place says so and the Voyage 
   const work = (by, more) => ({ entry: 've_' + by, holder: { role: 'engineer' }, checks: [], level: 'recorded', by: 'first-mate', agent: true, at: late,
     handback: { entry: 've_h', outcome: 'There are <3> notes.', claims: [], commits: [], refs: [], level: 'recorded', by: 'engineer', agent: true, at: late },
     accepted: { acceptedBy: 'owner', judgment: 'Accepted.', level: 'recorded', by, agent: by !== 'owner', at: late }, ...more })
+  // The host says it, from the whole journal (acceptance.cjs), and no screen works it out again.
   const one = (assignment, accepted) => ready([v('a', 'ship', { started: true, ...(accepted ? { accepted } : {}) })], 'a',
-    { steps: [{ id: 's1', title: 'Count them', status: 'running', level: 'recorded', at: late, assignment }] })
+    { steps: [{ id: 's1', title: 'Count them', status: 'running', level: 'recorded', at: late, assignment, ...(accepted ? { accepted } : {}) }] })
   const view = one(work('owner'), true), page = journalHTML(view)
   assert.equal(voyageStands(view, view.voyages[0]).word, 'Accepted')
   assert.match(railVoyage(view.voyages[0]), /<small data-rail-work>Accepted<\/small>$/)
@@ -96,7 +97,7 @@ test('once the owner has accepted all of it, every place says so and the Voyage 
   assert.match(words(page), /Accepted There are &lt;3&gt; notes\. Accepted by you · \S/)
   assert.doesNotMatch(words(page + homeHTML(view)), /Running|In progress/)
   // Said by a crew member, or of work that has changed since, it isn't the owner's.
-  for (const a of [work('first-mate'), work('owner', { changed: true })]) assert.doesNotMatch(journalHTML(one(a)), /data-accepted-work/)
+  for (const a of [work('first-mate'), work('owner'), work('owner', { changed: true })]) assert.doesNotMatch(journalHTML(one(a)), /data-accepted-work/)
 })
 
 test('a Mission gone from the list, a list not read and a lost connection each say so', () => {

@@ -66,7 +66,7 @@ function stepFacts(v: Ready, id: string, rows: Row[]) {
     const by = [...new Set(checks.map(c => called(c.ranBy)))].join(', ')
     rows.push(['Verification', `${checks.length} checks, ${passed} passed, ${checks.length - passed} failed, ${indep} independent`], ['Checked by', by])
   } else rows.push(['Verification', 'No checks'])
-  rows.push(['Accepted', a.accepted ? `By ${called(a.accepted.acceptedBy)}, ${source(a.accepted)}` : 'Not accepted'])
+  rows.push(['Accepted', a.accepted?.outside ? `As the owner, with no press here, ${source(a.accepted)}` : a.accepted ? `By ${called(a.accepted.acceptedBy)}, ${source(a.accepted)}` : 'Not accepted'])
   const refs: Ref[] = [...(h?.refs ?? []), ...checks.flatMap(c => c.refs)]
   if (refs.length) rows.push(['Evidence', refCounts(refs)])
 }

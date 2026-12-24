@@ -24,6 +24,7 @@ const { join } = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const decisionText = require('./decision-text.cjs')
+const acceptance = require('./acceptance.cjs')
 
 const CALLER = 'person:owner'
 const SOURCE = 'owner in the desktop'
@@ -79,6 +80,8 @@ class Offline extends Error {}
 class Unknown extends Error {}
 // The owner's words don't fit in one record. Nothing was written down or sent.
 class TooLong extends Error { constructor() { super('Too long') } }
+// The result pressed on isn't the one there is now, so nothing was taken.
+class Moved extends Error {}
 // An answer that couldn't be written down, so it wasn't taken.
 class Unsaved extends Error {}
 // The journal is longer than the desktop reads, so whether a target is still open can't be checked, now or later.
@@ -146,7 +149,10 @@ function request(r) {
   // An answer from the card says which option is chosen, by number, or null for none. Beside an
   // option, the words may be empty.
   const picks = r?.action === 'answer' && Object.hasOwn(r, 'pick')
-  need(Object.hasOwn(WORD, r?.action) && exactly(r, ['action', 'target', WORD[r.action], ...(picks ? ['pick'] : [])]))
+  // An accept or a send-back says which result was on the page.
+  const on = r?.action !== 'answer' && Object.hasOwn(r ?? {}, 'handback')
+  need(Object.hasOwn(WORD, r?.action) && exactly(r, ['action', 'target', WORD[r.action], ...(picks ? ['pick'] : []), ...(on ? ['handback'] : [])]))
+  need(!on || id(r.handback))
   need(!picks || r.pick === null || (Number.isInteger(r.pick) && r.pick >= 0))
   need(id(r.target) && (text(r[WORD[r.action]], WORDS) || (picks && r.pick !== null && r.answer === '')))
   return r
@@ -168,14 +174,24 @@ function open(binding, { read, changed }) {
   const proofs = join(binding.crew?.hostDir ?? binding.state, 'presses-v1.jsonl'), pressed = new Set()
   // Those made since the app began giving First mate what was decided. This line in the file says from where.
   const TOLD = '["told"]', told = new Set()
+  // What was on show at each accept, by key: the result, and what its step asked for. A line of its own, so a build
+  // from before it still reads the press.
+  const shown = new Map(), SAW = '["saw",'
+  const seen = (key, handback, step) => shown.set(key, [...(shown.get(key) ?? []), { handback, step }])
+  const keep = line => { try { records.append(proofs, JSON.parse(line)) } catch { /* known until the app stops */ } }
   const proof = (key, body) => JSON.stringify([key, wordsOf(body)])
   const prove = a => {
     const line = proof(a.key, a.input.body)
-    if (!pressed.has(line)) try { pressed.add(line); told.add(line); records.append(proofs, JSON.parse(line)) } catch { /* known until the app stops */ }
+    if (a.input.kind === 'acceptance' && a.handback && !shown.get(a.key)?.some(x => x.handback === a.handback && x.step === a.step)) {
+      seen(a.key, a.handback, a.step)
+      keep(JSON.stringify(['saw', a.key, a.handback, a.step ?? null]))
+    }
+    // One an older build held goes from this one, so it counts from here, even when that build kept its proof.
+    if (!told.has(line)) { pressed.add(line); told.add(line); keep(line) }
   }
   try {
     const kept = records.readText(proofs)
-    for (const line of kept.split('\n')) if (line) { pressed.add(line); if (pressed.has(TOLD)) told.add(line) }
+    for (const line of kept.split('\n')) if (line.startsWith(SAW)) try { const [, key, handback, step] = JSON.parse(line); seen(key, handback, step ?? undefined) } catch { /* cut off */ } else if (line) { pressed.add(line); if (pressed.has(TOLD)) told.add(line) }
     // Cut off by a stop, the last line would spoil the next.
     if (kept && !kept.endsWith('\n')) records.append(proofs, '')
   } catch { /* none yet, or none that can be read */ }
@@ -231,8 +247,8 @@ function open(binding, { read, changed }) {
 
   // Whether the target still waits on the owner, from a fresh read of the whole
   // journal. A journal too long to read whole can't be checked.
-  // A handback waits on the owner while it is its assignment's newest, nothing
-  // live accepted the assignment and nothing sent that handback back. An accept or
+  // A handback waits on the owner while it is its assignment's newest, no acceptance
+  // covers it (acceptance.cjs) and nothing sent that handback back. An accept or
   // a send-back applies only to the handback the owner was shown: a newer one,
   // which they never saw, makes it stale. An answer about a plan applies only
   // while that plan is in force, and `reason` says when that alone made it stale.
@@ -253,10 +269,15 @@ function open(binding, { read, changed }) {
     const live = y => !all.some(z => z.supersedes === y.id)
     const back = all.filter(y => y.kind === 'handback' && y.body?.assignment === t && live(y)).at(-1)
     const waiting = x.kind === 'assignment' && back &&
-      !all.some(y => y.kind === 'acceptance' && y.body?.assignment === t && live(y)) &&
+      // The Engine takes no send-back once anything of the assignment was accepted.
+      (action.input.kind === 'return' ? !all.some(y => y.kind === 'acceptance' && y.body?.assignment === t && live(y))
+        : !acceptance.open(all, { pressed: isPress, saw }).of(t)?.covers) &&
       !all.some(y => y.kind === 'return' && y.body?.handback === back.id && live(y))
     return { waits: !!waiting && back.id === action.handback }
   }
+
+  // Whether an entry is a press made in this app, word for word, and what was on show at it.
+  const isPress = entry => pressed.has(proof(entry.key, entry.body)), saw = entry => shown.get(entry.key) ?? []
 
   async function reconcile(action) {
     const { entries } = await call(binding, 'voyage.entries', { voyage: action.input.voyage, key: action.key })
@@ -361,17 +382,17 @@ function open(binding, { read, changed }) {
   return {
     // The owner's request. One action per target at a time: a second press while
     // one is sending, held or unknown sends nothing and returns the first.
-    // Accepting and sending back share their target, the assignment. A return
+    // Accepting and sending back share their target, the assignment. One
     // recorded for an earlier handback no longer holds it once a newer one is shown.
     act(raw, view) {
       const r = request(raw)
       const shownBack = answerable(view, r.target)?.handback?.entry
       const first = actions.find(a => a.target === r.target && !['refused', 'stale'].includes(a.state) &&
-        !(a.state === 'recorded' && a.input.kind === 'return' && a.handback !== shownBack))
+        !(a.state === 'recorded' && a.input.kind !== 'decision' && a.handback !== shownBack))
       if (first) return first.key
       need(view?.state === 'ready')
       // The decision as it was shown, so its card keeps its shape once answered.
-      let input, shown, handback
+      let input, shown, handback, step
       if (r.action === 'answer') {
         const d = view.decisions.find(x => x.entry === r.target)
         need(d && owner(d.waiting))
@@ -386,7 +407,10 @@ function open(binding, { read, changed }) {
           body: { question: d.question, status: 'resolved', resolution, source: SOURCE } })
       } else {
         const a = answerable(view, r.target)
-        need(a?.handback && !a.accepted && !a.handback.returned)
+        if (r.handback !== undefined && r.handback !== a?.handback?.entry) throw new Moved()
+        need(a?.handback && !a.accepted && !a.handback.returned && !(r.action === 'return' && a.acceptedBefore?.final))
+        const row = view.steps.find(s => s.assignment === a)
+        if (r.action === 'accept' && row?.title) step = acceptance.asks(row)
         // The handback shown, kept here for an accept too, though its record names only the assignment.
         handback = a.handback.entry
         input = fit(r.action === 'accept'
@@ -403,7 +427,7 @@ function open(binding, { read, changed }) {
       const same = kept.find(a => a.target === r.target && JSON.stringify(a.input) === JSON.stringify(input))
       const next = kept.filter(a => a !== same)
       const action = { key: same?.key ?? 'desktop-' + randomUUID(), target: r.target, input, state: 'sending', at: new Date().toISOString(), ...(same ? { tried: true } : {}),
-        ...(shown ? { shown } : {}), ...(handback ? { handback } : {}) }
+        ...(shown ? { shown } : {}), ...(handback ? { handback } : {}), ...(step ? { step } : {}) }
       // A write can fail once it is on disk. It is taken back, so an answer said to be unsaved isn't found there later.
       try { save([...next, action]) } catch { try { save(actions) } catch { unsaved = true } throw new Unsaved() }
       actions = [...next, action]
@@ -424,7 +448,8 @@ function open(binding, { read, changed }) {
     },
     idle: () => Promise.all([busy, looking]),
     // Whether this entry is a press made in this app, word for word. Any program on this Mac can record as the owner.
-    pressed: entry => pressed.has(proof(entry.key, entry.body)),
+    pressed: isPress,
+    saw,
     // Whether it was made in a build that would have told First mate.
     told: entry => told.has(proof(entry.key, entry.body)),
     // What the renderer shows beside `view`, the journal read of one Voyage. Not recorded is never said
@@ -444,4 +469,4 @@ function open(binding, { read, changed }) {
   }
 }
 
-module.exports = { open, planOf, permitted, request, fit, call, SOURCE, Offline, Refusal, TooLong, Unsaved }
+module.exports = { open, planOf, permitted, request, fit, call, SOURCE, Offline, Refusal, TooLong, Unsaved, Moved }

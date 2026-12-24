@@ -247,7 +247,9 @@ function detail(slug, { summary: listed, brief, pages }) {
 
   const about = Object.fromEntries(['handback', 'return', 'verification', 'acceptance'].map(k => [k, Map.groupBy(of(k), e => e.body.assignment)]))
   const named = (kind, a) => (about[kind].get(a.entry) ?? []).map(at)
-  const taken = new Set(live('acceptance').map(e => e.body.assignment)), accepted = a => taken.has(a.entry)
+  // One reported again since isn't accepted, as acceptance.cjs says of any record that is no press here.
+  const newest = (kind, a) => live(kind).findLast(e => e.body.assignment === a.entry)?.seq
+  const accepted = a => newest('acceptance', a) !== undefined && !(newest('handback', a) > newest('acceptance', a))
   const sent = new Set(live('return').map(e => e.body.handback))
   const assignments = of('assignment').map(a => ({ ...at(a), replaced_by: a.replaced_by, accepted: sure(accepted(a)),
     handbacks: (about.handback.get(a.entry) ?? []).map(h => ({ ...at(h), replaced_by: h.replaced_by, returned: sure(sent.has(h.entry)) })),
