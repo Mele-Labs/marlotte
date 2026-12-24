@@ -113,8 +113,45 @@ async function sized(browser, width, height, theme) {
   }
 }
 
+// Approve is only where every step of the plan it approves is: never in the conversation's short card, never under a plan
+// the search hides part of. "Changed" is since they last had Approve in front of them, whatever has been opened since.
+async function whole(browser) {
+  const s = await start(browser, { width: 1440 }), { page } = s, j = s.j, twelve = plan(12), more = [...twelve, { ...steps[0], title: 'Delete the old records' }], beside = page.locator('[data-beside]'), card = page.locator('[data-own-plan] >> visible=true').last(), box = page.locator('textarea[data-crew-composer] >> visible=true').first()
+  const put = async (list, over) => { j.plan(NEW, list, { over }); s.did('voyage_plan', { voyage: NEW, steps: list }, { voyage: NEW, revision: 1, steps: list }); await s.show(); await page.waitForTimeout(300) }
+  const complete = (says, list) => list.every(x => says.includes(x.title))
+  await s.list([s.here, s.there]); s.add({ kind: 'you', text: 'Plan it', about: { kind: 'Voyage', id: NEW, name: 'Build something really cool' } }); await s.mate('working'); await put(twelve); await s.mate('idle'); await s.show()
+  // In the conversation, with the Voyage not open: the whole plan, then his words not sent.
+  await s.talk(); await s.show(); await page.waitForTimeout(400); await card.locator('[data-approve-yes]').scrollIntoViewIfNeeded(); await page.waitForTimeout(700)
+  await box.fill('And add a sound'); await card.locator('[data-approve-yes]').click(); await page.waitForTimeout(300)
+  const first = await text(card); check('whole: with words not sent, Approve without it stands under every step', /Approve without it/.test(first) && complete(first, twelve), first)
+  await put(more, true); await page.waitForTimeout(300)
+  const second = await text(card); check('whole: another plan comes, and the card says that it changed and has no Approve', /This plan changed/.test(second) && !await card.locator('[data-approve-yes]').count(), second)
+  // The Voyage opens beside it for the first time since, on Overview, with its Approve far below.
+  await page.locator('nav [data-journey-row], nav [role=treeitem]', { hasText: 'Build something really cool' }).first().click(); await page.waitForTimeout(700)
+  if (!await beside.isVisible()) { await page.keyboard.press('Meta+j'); await page.waitForTimeout(500) }
+  const short = async when => { const says = await text(card), buttons = await card.getByRole('button').allInnerTexts(); check(`whole: ${when}, the short card says the plan changed, and only leads to it`, /This plan changed/.test(says) && buttons.join() === 'Read the plan' && !await beside.locator('[data-approve-yes]').count(), [says, buttons]) }
+  await short('the Voyage opened beside'); await s.shot('whole-short')
+  await box.fill(''); s.add({ kind: 'you', text: 'Thanks' }); await s.mate('working'); s.add({ kind: 'role', text: 'It has one more step.' }); await s.mate('idle'); await s.show(); await page.waitForTimeout(300)
+  await short('after he has written again')
+  await card.getByRole('button').click(); await page.waitForTimeout(500)
+  const at = page.locator('.journey [data-approve]'), dock = page.locator('.journey [data-plan-dock]')
+  check('whole: that opens the plan, which says that it changed too', await page.locator('[data-voyage-views] [data-view=plan][aria-current=page]').count() === 1 && /changed/.test(await text(at)) && !await page.locator('.journey [data-approve-yes]').count(), await text(at))
+  await at.locator('[data-approve-see]').click(); await page.waitForTimeout(700)
+  check('whole: with what changed read there, it can be approved there', /Delete the old records/.test(await text(at)) && await at.locator('[data-approve-yes]').isVisible(), await text(at))
+  const now = await text(card); check('whole: and in the conversation, under every step', !await card.locator('[data-approve-yes]').count() || complete(now, more), now)
+  // A search hides steps, and Approve with them.
+  const search = page.locator('.journey #plan-search'); await search.fill('Draw three'); await page.waitForTimeout(200)
+  const hidden = await page.locator('.journey [data-plan] > article[data-step]').evaluateAll(all => all.filter(x => !x.checkVisibility()).length), says = await text(dock)
+  check('whole: a search that hides steps takes Approve away, and says how many are hidden', hidden > 1 && !await page.locator('.journey [data-approve-yes]').isVisible() && says.startsWith(`${hidden} steps are hidden by your search.`), [hidden, says])
+  await dock.scrollIntoViewIfNeeded(); await s.shot('whole-search')
+  await s.show(); await page.waitForTimeout(300); check('whole: also when the page is drawn again', !await page.locator('.journey [data-approve-yes]').isVisible(), await text(dock))
+  await dock.getByRole('button', { name: 'Show every step' }).click(); await page.waitForTimeout(200)
+  check('whole: Show every step brings all of them back, and Approve', await search.inputValue() === '' && await page.locator('.journey [data-approve-yes]').isVisible() && !/hidden/.test(await text(dock)) && await page.locator('.journey [data-plan] > article[data-step]').evaluateAll(all => all.every(x => x.checkVisibility())), await text(dock))
+  check('whole: no errors', !s.errors.length, s.errors); await s.close()
+}
+
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true })
-  try { for (const [w, h, theme] of [[1440, 900], [1440, 600], [1024, 768], [390, 664], [390, 844], [1440, 900, 'midnight']]) await sized(browser, w, h, theme) } finally { await browser.close() }
+  try { if (!process.argv.includes('sizes')) await whole(browser).catch(e => check('whole: could not go on', false, e.message.slice(0, 300))); if (process.argv.includes('whole')) return; for (const [w, h, theme] of [[1440, 900], [1440, 600], [1024, 768], [390, 664], [390, 844], [1440, 900, 'midnight']]) await sized(browser, w, h, theme) } finally { await browser.close(); if (process.argv.includes('whole')) require('./ending.cjs').ended(results.length, results.filter(ok => !ok).length) }
   require('./ending.cjs').ended(results.length, results.filter(ok => !ok).length)
 })()

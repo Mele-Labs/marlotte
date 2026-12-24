@@ -10,7 +10,6 @@ import { voyageLamp } from '../components/lamp'
 import { doingText } from '../components/at-work'
 import { quizOpen } from '../components/quiz'
 import { UNNAMED } from '../components/own-session'
-import type { PlanStep } from '../components/plan-approval'
 import type { watchWork } from './waits'
 
 // Where in the Voyage the pane is: a tab, one step, opened from `from`, or the Sitting. `quiz` keeps the quiz on show
@@ -36,7 +35,6 @@ export interface Desk {
   show(place: Place): void // the Voyage just read, from its top
   followNew(slug: string): Promise<boolean | undefined>
   observe(): Promise<unknown>
-  planShown(slug: string): PlanStep[] | undefined
   under(at?: { voyage: string; title: string; page?: string }): void
   editing(): Element | null | undefined
   select(): void; paintBrief(): void; paintRail(view: JournalView | null, slug: string): void; placeTabs(away?: boolean): void; keep(): Promise<void>
@@ -299,7 +297,6 @@ function startHost(d: Desk, goals: Goals, page: StartPage, now: Now, arrives: Pl
     },
     waits: (slug: string, plan: boolean) => d.view?.state === 'ready' && d.view.voyage.slug === slug ? now.waitsFor(d.view, plan) : plan ? 'plan' as const : 'reply' as const,
     work() { const on = now.nowOn(); return on && atWork(on.w) ? { html: workHTML(on.w, on.waits, Date.now()), next: on.w.now === 'next' } : undefined },
-    planRead: (slug: string) => d.planShown(slug),
     awaited: () => !!s.starting?.sent && d.place.view === 'new' && !pane.hidden,
   }
 }

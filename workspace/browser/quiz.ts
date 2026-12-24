@@ -49,7 +49,10 @@ const said = (el: HTMLElement, now: ReturnType<typeof says>) => {
   if (!now.more) el.parentElement!.querySelector(':scope > [data-said]')?.remove()
 }
 // `after` is how often they had answered when they opened Ask for changes, so an answer given in the other place closes it.
-type PlanAt = ApprovalPlace & { shown?: PlanStep[]; after?: number; sent?: string; more?: boolean }
+// Each Voyage's plan as it was when they last had its Approve in front of them, in a card or on a page. A change since is
+// never approved unseen, whichever of them it is approved in.
+const faced = new Map<string, PlanStep[]>()
+type PlanAt = ApprovalPlace & { after?: number; sent?: string; more?: boolean }
 const SINCE = 'Saved. What you’ve changed since isn’t.'
 // The way back to what wasn't saved, clear of the buttons that stay at the bottom of a narrow window.
 const reveal = (pane: HTMLElement) => {
@@ -85,11 +88,9 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   near?: (el: Element) => void
   // The last question is answered, so what comes of it is what they follow next.
   onward?: () => void
-  // The plan as it was last on show here, by Voyage. A conversation's cards have it together: the next card is about
+  // What they were doing about each Voyage's plan. A conversation's cards have it together: the next card is about
   // the same plan.
   plans?: Map<string, PlanAt>
-  // The plan as they last read it whole somewhere else, which is where they read what changed.
-  readThere?(slug: string): PlanStep[] | undefined
   // What the owner has written to First mate about this Voyage that it hasn't got, and the way to it.
   unsaid?: (slug: string) => { what: Unsent; go(): unknown } | undefined
   // What they ask to change stays theirs until the journal has it: `sending` as it goes, after so many answers of theirs,
@@ -191,8 +192,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     if (along && to.at! < 0) host.onward?.()
   }
 
-  // The plan's approval, by Voyage: the plan as it was last on show with its Approve, so that a change to it is never
-  // approved unseen.
+  // The plan's approval, by Voyage.
   const plans = host.plans ?? new Map<string, PlanAt>()
   const planPlace = () => { const slug = host.now()?.slug; if (!slug) return; if (!plans.has(slug)) plans.set(slug, {}); return plans.get(slug)! }
   // Whether they wrote on in the box after its words were sent, or still may while they're being saved. Out of sight until
@@ -203,6 +203,19 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     return at.sent !== undefined && (sending || !!at.more)
   }
   const answered = () => host.now()?.quiz?.approval?.said ?? 0
+  // A plan counts as shown once its Approve is on screen with nothing over it, not when the page that has it is drawn.
+  let looking = false
+  const look = () => {
+    const now = host.now(), at = planPlace(), b = pane.querySelector<HTMLElement>('[data-approve-yes]'), r = b?.getBoundingClientRect()
+    if (!b || !r || !at || !pane.isConnected || b.dataset.quizOn !== (now!.quiz?.approval?.open ?? now!.quiz?.approval?.anyway)) return stop()
+    if (document.visibilityState !== 'visible' || !b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) return
+    faced.set(now!.slug, now!.steps)
+    stop()
+  }
+  const signs = ['scroll', 'resize', 'visibilitychange'] as const
+  const stop = () => { looking = false; for (const s of signs) removeEventListener(s, look, true) }
+  // Drawn after this is asked, so it looks then, and again as they scroll to it.
+  const looks = () => { if (looking) return void setTimeout(look); looking = true; for (const s of signs) addEventListener(s, look, { capture: true, passive: true }); setTimeout(look) }
   async function settle(action: 'approve' | 'change', question: string) {
     const now = host.now(), at = planPlace(), text = pane.querySelector<HTMLTextAreaElement>('[data-approve-form] textarea'), words = text?.value.trim() ?? ''
     if (!now || !at || !port.quiz || sending) return
@@ -214,7 +227,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     let result: Awaited<ReturnType<Send>> = false
     try { result = await port.quiz({ action, voyage: now.slug, question, ...(action === 'change' ? { words } : {}) }) } catch {}
     sending = false
-    if (result === true) Object.assign(at, { changing: more(at), said: undefined, from: undefined, shown: undefined })
+    if (result === true) Object.assign(at, { changing: more(at), said: undefined, from: undefined }), faced.delete(now.slug)
     else at.sent = undefined, at.said = result === 'too-long' ? 'Not sent. It’s too long, so shorten it.' : result === 'changed' ? action === 'approve' ? UNAPPROVED : CHANGED : 'Not recorded. Look at the plan and try again.'
     await read()
     host.draw()
@@ -261,13 +274,19 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
         host.draw()
         return void host.unsaid?.(slug)?.go()
       }
+      if (d.approveYes !== undefined) faced.set(host.now()!.slug, host.now()!.steps)
       if (d.approveYes !== undefined && d.approveAnyway === undefined && (at.unsaid = host.unsaid?.(host.now()!.slug)?.what)) {
         host.draw()
         return pane.querySelector<HTMLElement>('[data-approve-first-send]')?.focus({ preventScroll: true })
       }
       at.unsaid = undefined
       if (d.approveYes !== undefined || d.approveSend !== undefined) return void settle(d.approveYes !== undefined ? 'approve' : 'change', d.quizOn!)
-      if (d.approveSee !== undefined) { at.from = at.shown; at.shown = undefined }
+      if (d.approveSee !== undefined) {
+        // Seen in a card since this was drawn, nothing is left to compare it with.
+        const now = host.now()!, was = faced.get(now.slug)
+        at.from = was && !samePlan(was, now.steps) ? was : undefined
+        faced.set(now.slug, now.steps)
+      }
       else { at.changing = d.approveChange !== undefined; at.after = answered(); at.sent = undefined }
       at.said = undefined
       host.draw()
@@ -353,13 +372,12 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       if (said && words) host.recorded?.(now!.slug, said, words)
       if (at?.changing && !more(at) && ((answer && !planAsks(now?.quiz?.approval)) || at.after !== answered())) at.changing = false
       if (!now || !at || !planAsks(now.quiz?.approval)) return at
-      const { shown: was, after: _, sent: _sent, more: _more, ...kept } = at, rest = { ...kept, written: host.written?.(now.slug) }
-      const there = host.readThere?.(now.slug)
-      if (was && !samePlan(was, now.steps) && !(there && samePlan(there, now.steps))) return { ...rest, seen: was }
-      if (visible) at.shown = now.steps
+      const { after: _, sent: _sent, more: _more, ...kept } = at, rest = { ...kept, written: host.written?.(now.slug) }
+      const was = faced.get(now.slug)
+      if (was && !samePlan(was, now.steps)) return { ...rest, seen: was }
+      if (visible) looks()
       return rest
     },
-    shown: (slug: string) => plans.get(slug)?.shown,
     asking: (slug: string) => asked?.slug === slug ? asked.now : undefined,
   }
 }

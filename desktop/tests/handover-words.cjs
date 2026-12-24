@@ -144,6 +144,10 @@ test('the conversation’s plan card has Approve only under every step of that p
     if (at > 0) for (const t of titles) assert.ok(html.indexOf(t) > 0 && html.indexOf(t) < at, named + ' ' + t)
   }
 })
+test('the line for a plan names its Voyage, not the Page it links', () => {
+  const { pageNamed } = require(join(out, 'components/own-cards.js')), names = new Map([['pg_1', 'Why this plan']]), i = name => ({ kind: 'tool', id: 't', name: 'mcp__marlotte__' + name, input: { page: 'pg_1' } })
+  assert.deepEqual(['voyage_plan', 'voyage_brief', 'quiz_ask', 'page_read', 'page_save'].map(name => pageNamed(i(name), names)), [undefined, undefined, undefined, 'Why this plan', 'Why this plan'])
+})
 test('Now and the folded plan say who is on a step, only while their session says so', () => {
   const step = { id: 's1', title: 'Send it', outcome: 'It arrives.', role: 'engineer', status: 'queued' }
   const folded = (hand, lost) => plain(ownCardHTML({ kind: 'tool', id: 't', name: 'mcp__marlotte__voyage_plan', input: {}, card: { voyage: 'v', title: 'Tides', state: 'open', ...(lost ? { lost } : {}),

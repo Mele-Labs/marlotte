@@ -4449,6 +4449,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-plan] [data-own-link] { justify-self: start; }
 .development [data-own-brief] > p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--talk-space-2) var(--talk-space-12); }
 .development [data-own-brief] small { color: var(--ink-2); }
+.development [data-own-brief] > button { justify-self: start; width: auto; }
 .development [data-own-plan] [data-approve] { margin: 0; padding: var(--talk-space-12) 0 0; border-width: var(--talk-rule) 0 0; border-radius: 0; }
 .development [data-own-card] > button[data-own-page][data-in-app] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--talk-space-12); justify-self: start; width: 24em; max-width: 100%; padding: var(--talk-space-10) var(--talk-space-14); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); background: none; color: var(--ink); text-align: start; text-decoration: none; }
 .development [data-own-card] > button[data-own-page][data-in-app]:hover { background: var(--selection); }
