@@ -12,13 +12,14 @@ const { spawn, spawnSync, execFileSync } = require('node:child_process')
 const { createHash } = require('node:crypto')
 const { DatabaseSync } = require('node:sqlite')
 const { keeper } = require('../keeper.cjs')
-const { bringer } = require('../bring-work.cjs')
+const { bringer, hold } = require('../bring-work.cjs')
 
 const builds = process.env.INSTALLED_BUILDS
 const engine = process.env.BRING_ENGINE ?? (builds && path.join(builds, JSON.parse(fs.readFileSync(path.join(builds, 'builds.json'))).builds[0].tag, 'Marlotte.app/Contents/MacOS/marlotte-fleetd'))
 if (!engine) return test('bring-work: NOT RUN', { skip: 'needs INSTALLED_BUILDS or BRING_ENGINE' })
 
 const name = 'bring' + process.pid, dir = `/private/tmp/d21-${name}`, trial = `/private/tmp/d21-crew-${name}-live`, app = path.join(dir, 'Marlotte.app'), moved = path.join(dir, 'Marlotte Trial', name, 'moved')
+const ASAR = path.join(trial, 'real/Marlotte Development.app/Contents/Resources/app.asar')
 const HOSTS = 'fixture.crew-hosts/marlotte', PAGE = '11111111-2222-4333-8444-555555555555', PICTURE = Buffer.from('a picture')
 const put = (at, files) => { for (const [file, bytes] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(at, file)), { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(at, file), bytes, { mode: 0o600 }) } }
 const sql = (at, ...lines) => { const db = new DatabaseSync(path.join(at, 'fixture/fleet.sqlite')); try { for (const line of lines) db.exec(line) } finally { db.close() } }
@@ -55,11 +56,12 @@ test.before(async () => {
   const template = path.join(dir, 'template')
   fs.mkdirSync(template, { mode: 0o700 })
   await ran(template)
-  put(template, { 'setup.json': '{"done":true}', 'crew.json': '{"sitting":"sitting-abc123"}', lock: '', [HOSTS + '/desktop-roots-v2']: 'which folders these are', [HOSTS + '/own-project.json']: '{"project":"/here"}', 'Profile/records/preferences/theme': 'light' })
+  put(template, { 'setup.json': '{"done":true}', 'crew.json': '{"sitting":"sitting-abc123"}', lock: '', [HOSTS + '/desktop-roots-v2']: 'which folders these are', [HOSTS + '/own-project.json']: '{"project":"/here"}', [HOSTS + '/presses-v1.jsonl']: '["told"]\n', [HOSTS + '/own-drafts-v1/drafts.json']: '{"first-mate":{"text":"","since":"2026-12-24T10:00:00.000Z"},"at":1}', 'Profile/records/preferences/theme': 'light' })
   for (const at of ['sitting-abc123', 'claim-attempts-v1-marlotte', 'thread-posts-v1-marlotte']) fs.mkdirSync(path.join(template, HOSTS, at), { mode: 0o700 })
   await ran(trial)
   fs.mkdirSync(path.dirname(moved), { recursive: true })
   put(trial, {
+    'real/Marlotte Development.app/Contents/Resources/app.asar': 'a build that reads MARLOTTE_MOVED', [HOSTS + '/presses-v1.jsonl']: '["told"]\n["key","proof"]\n',
     ready: '', [`fixture/reports/1/picture.png`]: PICTURE, [HOSTS + '/desktop-roots-v2']: 'other folders', [HOSTS + '/own-project.json']: '{"project":"/the/project"}',
     [HOSTS + '/first-mate.own.json']: '{"version":1,"session":"a-session","folder":"/the/project/.claude/worktrees/x"}', [`${HOSTS}/page-drafts-v1/${PAGE}.json`]: '{"text":"not saved yet"}',
     [HOSTS + '/own-drafts-v1/drafts.json']: '{"first-mate":"not sent yet"}', [HOSTS + '/sitting-xyz789/pending.json']: '{"actions":[{"state":"waiting","input":"an answer"}]}',
@@ -127,7 +129,7 @@ test('it changes nothing when something of the owner’s is there, or something 
   const refused = (base, says, args) => { const before = state(base), out = run(base, args); assert.equal(out.status, 1, out.stdout); assert.match(out.stderr, says); assert.deepEqual(state(base), before); assert.ok(!fs.existsSync(path.join(base, 'bringing'))) }
   const paged = fresh(), typed = fresh(), talked = fresh(), damaged = fresh()
   sql(paged, `INSERT INTO page_version VALUES ('marlotte','mine',1,'{}','person:owner',1)`)
-  refused(paged, /already has something of yours\n.*a Page/)
+  refused(paged, /already has something of yours\.\n.*a Page/)
   put(typed, { [HOSTS + '/own-drafts-v1/drafts.json']: '{"first-mate":"half a sentence"}' })
   refused(typed, /aren’t sent or saved yet/)
   put(talked, { [HOSTS + '/first-mate.own.json']: '{"session":"s"}' })
@@ -146,17 +148,138 @@ test('it changes nothing when something of the owner’s is there, or something 
   refused(unset, /Open the installed Marlotte once/)
 })
 
-test('while either one is open, it changes nothing', async () => {
+const refuses = (base, says, args = []) => {
+  const before = state(base), told = fs.existsSync(moved), out = run(base, args)
+  assert.equal(out.status, 1, out.stdout)
+  assert.match(out.stderr, says)
+  assert.deepEqual(state(base), before)
+  assert.ok(!fs.existsSync(path.join(base, 'bringing')))
+  assert.equal(fs.existsSync(moved), told)
+}
+const lock = path.join(path.dirname(moved), 'lock'), { O_RDWR, O_CREAT } = fs.constants
+const held = async (at, during) => {
+  const child = spawn(engine, [], { env: { HOME: at, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: path.join(at, 'fixture') }, stdio: 'ignore' }), over = new Promise(go => child.once('exit', go))
+  for (let i = 0; i < 300 && !fs.existsSync(path.join(at, 'fixture/fleet.sock')); i++) await new Promise(go => setTimeout(go, 100))
+  try { during() } finally { child.kill('SIGTERM'); await over }
+}
+const locked = (file, during) => { const fd = hold(file, O_RDWR | O_CREAT); assert.ok(fd); try { during() } finally { fs.closeSync(fd) } }
+// Both ends of a copy: SQL that adds a Page to a made-up trial and takes it out, as its own triggers won't.
+const TRIGGER = `CREATE TRIGGER page_version_never_goes BEFORE DELETE ON page_version BEGIN SELECT RAISE(ABORT, 'Page revisions are append-only.'); END`
+const without = page => sql(trial, 'DROP TRIGGER page_version_never_goes', `DELETE FROM page_version WHERE page = '${page}'`, TRIGGER)
+const page = (at, name) => sql(at, `INSERT INTO page_version VALUES ('marlotte','${name}',1,'{"title":"${name}"}','person:owner',9)`)
+
+test('while either one is open, or only its lock is held, nothing is changed in either direction, and it says which one to quit', async () => {
   const base = fresh()
-  for (const at of [trial, base]) {
-    const child = spawn(engine, [], { env: { HOME: at, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: path.join(at, 'fixture') }, stdio: 'ignore' }), over = new Promise(go => child.once('exit', go))
-    for (let i = 0; i < 300 && !fs.existsSync(path.join(at, 'fixture/fleet.sock')); i++) await new Promise(go => setTimeout(go, 100))
-    const out = run(base)
-    child.kill('SIGTERM')
-    await over
-    assert.equal(out.status, 1)
-    assert.match(out.stderr, at === trial ? /Quit the other Marlotte/ : /Quit the installed Marlotte/)
+  const both = args => async () => {
+    await held(trial, () => refuses(base, /Quit the trial Marlotte/, args))
+    locked(lock, () => refuses(base, /Quit the trial Marlotte/, args))
+    await held(base, () => refuses(base, /Quit the installed Marlotte/, args))
+    locked(path.join(base, 'lock'), () => refuses(base, /Quit the installed Marlotte/, args))
   }
+  fs.rmSync(moved, { force: true })
+  await both([])()
+  well(run(base))
+  await both(['--back'])()
+  well(run(base, ['--back']))
+  await both(['--back'])()
+  // `try-marlotte stop` ends whatever has the number that is noted there for an open window.
+  assert.match(fs.readFileSync(lock, 'utf8'), /^bring \d+$/)
+})
+
+test('only what the app writes by itself as it opens is not the owner’s: a press is, and a line of a kind nobody here knows', () => {
+  for (const line of ['["key","proof"]', '["go","a","b"]', '["something-new"]', 'not a line']) {
+    const base = fresh()
+    fs.appendFileSync(path.join(base, HOSTS, 'presses-v1.jsonl'), line + '\n')
+    refuses(base, /answers you gave/)
+  }
+})
+
+test('a trial that can’t say that the work has moved is to be updated first', t => {
+  const base = fresh(), was = fs.readFileSync(ASAR)
+  t.after(() => fs.writeFileSync(ASAR, was))
+  fs.writeFileSync(ASAR, 'an older build')
+  refuses(base, /Update the trial first[^]*scripts\/try-marlotte prepare --name bring/)
+  fs.writeFileSync(ASAR, was)
+  well(run(base))
+  well(run(base, ['--back']))
+  fs.writeFileSync(ASAR, 'an older build')
+  refuses(base, /Update the trial first/, ['--back'])
+})
+
+test('cut off before the trial was told, nothing has changed, whatever is written in the trial after that', () => {
+  const base = fresh(), before = state(base), at = spec(base)
+  fs.rmSync(moved, { force: true })
+  assert.equal(run(base, [], { BRING_STOP: '4' }).signal, 'SIGKILL')
+  assert.match(fs.readFileSync(path.join(base, 'bringing'), 'utf8'), /"copy"/)
+  assert.ok(!fs.existsSync(moved))
+  assert.equal(bringer(at, keeper(at)).finish(), false)
+  assert.deepEqual(state(base), before)
+  assert.ok(!fs.existsSync(moved))
+})
+
+test('cut off once the trial was told, the next open waits for the trial to be closed, says so, and then goes on', () => {
+  for (const stop of ['5', '6', '9']) {
+    const base = fresh(), at = spec(base)
+    fs.rmSync(moved, { force: true })
+    assert.equal(run(base, [], { BRING_STOP: stop }).signal, 'SIGKILL')
+    assert.ok(fs.existsSync(moved))
+    // Half of a copy that the kill left is taken away meanwhile.
+    const all = () => every(base).filter(([file]) => !file.endsWith('/lock') && !file.includes('/.partial-')), cut = all()
+    locked(lock, () => {
+      assert.throws(() => bringer(at, keeper(at)).finish(), /Quit the trial Marlotte, then open this one again/)
+      assert.match(run(base).stderr, /Quit the trial Marlotte/)
+    })
+    assert.deepEqual(all(), cut)
+    assert.equal(bringer(at, keeper(at)).finish(), true)
+    came(base)
+    assert.ok(fs.existsSync(moved))
+  }
+})
+
+test('what was written since on the side that would be left out is named, with where it is and the way to it', t => {
+  const base = fresh()
+  fs.rmSync(moved, { force: true })
+  well(run(base))
+  page(base, 'new-here')
+  const wrote = state(base)
+  well(run(base, ['--back']))
+  refuses(base, /before you went back\.\nThat was a Page\. It is kept in .*copy-\d+.*\n.*scripts\/bring-work --back\n.*--anyway/)
+  // As it says.
+  well(run(base, ['--back']))
+  assert.deepEqual(state(base), wrote)
+  well(run(base, ['--back']))
+  page(trial, 'new-there')
+  t.after(() => without('new-there'))
+  refuses(base, /in the trial since you went back[^]*a Page[^]*scripts\/bring-work\n[^]*--back --anyway/, ['--back'])
+  well(run(base, ['--back', '--anyway']))
+  assert.deepEqual(state(base), wrote)
+  well(run(base, ['--back']))
+  well(run(base, ['--anyway']))
+  const db = new DatabaseSync(path.join(base, 'fixture/fleet.sqlite'), { readOnly: true })
+  try { assert.deepEqual(db.prepare('SELECT page FROM page_version ORDER BY page').all().map(row => row.page), [PAGE, 'new-there', 'other']) } finally { db.close() }
+})
+
+test('a full disk says so, and that nothing was changed only when that is so', () => {
+  const base = fresh(), before = state(base), copies = fs.readdirSync(path.join(base, 'fixture'))
+  fs.rmSync(moved, { force: true })
+  for (const full of ['0', '2', '4']) {
+    const out = run(base, [], { BRING_FULL: full })
+    assert.equal(out.status, 1)
+    assert.equal(out.stderr.trim(), 'There isn’t enough space on this Mac.\nNothing was changed.')
+    assert.deepEqual(state(base), before)
+    assert.ok(!fs.existsSync(moved) && !fs.existsSync(path.join(base, 'bringing')))
+  }
+  assert.ok(copies.length)
+  assert.match(run(base, [], { BRING_FULL: '9' }).stderr, /isn’t enough space on this Mac\.\nIt was cut off halfway, and nothing is lost/)
+  well(run(base))
+  came(base)
+})
+
+test('a draft that is a link to a file that isn’t there is named', t => {
+  const base = fresh(), draft = path.join(trial, HOSTS, 'page-drafts-v1/99999999-2222-4333-8444-555555555555.json')
+  t.after(() => fs.rmSync(draft))
+  fs.symlinkSync('/nowhere/at/all', draft)
+  refuses(base, /link to a file that isn’t there[^]*99999999-2222/)
 })
 
 for (const back of [false, true]) test(`killed at any step of ${back ? 'going back' : 'bringing'}, it is all there or as it was, once the app opens or it is run again`, t => {
@@ -168,9 +291,13 @@ for (const back of [false, true]) test(`killed at any step of ${back ? 'going ba
     const before = state(base), told = fs.existsSync(moved), out = run(base, back ? ['--back'] : [], { BRING_STOP: String(n) })
     if (out.status === 0) break
     assert.equal(out.signal, 'SIGKILL', out.stderr)
-    // As the app does as it opens.
+    // The trial never looks usable once anything here has changed, or it could be written in and not come along.
+    if (!back && JSON.stringify(fs.existsSync(path.join(base, 'fixture/fleet.sqlite')) ? state(base) : 0) !== JSON.stringify(before)) assert.ok(fs.existsSync(moved))
+    // As the app does as it opens, or by the command again.
     const at = spec(base)
-    const ended = bringer(at, keeper(at)).finish(), now = state(base)
+    const byCommand = n % 2 && bringer(at, keeper(at)).halfway()
+    if (byCommand) assert.match(well(run(base, back ? ['--back'] : [])), /was cut off, and is done now/)
+    const ended = byCommand || bringer(at, keeper(at)).finish(), now = state(base)
     assert.ok(!fs.existsSync(path.join(base, 'bringing')))
     if (ended) { whole++; back ? assert.notDeepEqual(now, before) : came(base); assert.equal(fs.existsSync(moved), !told) }
     // Either nothing had begun, or all of it was in place already.

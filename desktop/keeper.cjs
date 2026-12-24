@@ -126,10 +126,11 @@ const rowsIn = file => { const db = new DatabaseSync(file, { readOnly: true }); 
 // A store as one file, with what was only in its log.
 const whole = (from, to) => { const db = new DatabaseSync(from); try { db.prepare('VACUUM INTO ?').run(to) } finally { db.close() } }
 // The files beside a store: those listed above, and what its reports attach.
-const words = from => Object.fromEntries(WRITING.flatMap(([dir, wanted]) => names(path.join(from, dir)).filter(file => wanted.test(file)).flatMap(file => {
+const wordFiles = from => WRITING.flatMap(([dir, wanted]) => names(path.join(from, dir)).filter(file => wanted.test(file)).map(file => path.join(dir, file)))
+const words = from => Object.fromEntries(wordFiles(from).flatMap(file => {
   // One that the app removes meanwhile is gone.
-  try { return [[path.join(dir, file), fs.readFileSync(path.join(from, dir, file))]] } catch (error) { if (error.code === 'ENOENT') return []; throw error }
-})))
+  try { return [[file, fs.readFileSync(path.join(from, file))]] } catch (error) { if (error.code === 'ENOENT') return []; throw error }
+}))
 // Answers the owner gave that the Engine hasn't recorded. A new build has a folder of its own for them.
 const unsent = from => {
   const crew = path.join(from, `${HOME}.crew-hosts/${ship}`)
@@ -182,8 +183,8 @@ function fill(to, files, like) {
 }
 const manifest = copy => JSON.parse(fs.readFileSync(path.join(copies, copy, 'manifest.json')))
 const inCopy = (copy, file = 'fleet.sqlite') => path.join(copies, copy, file)
-// In a copy that stays until the owner deletes it: from before other work was brought here (bring-work.cjs).
-const stays = copy => fs.existsSync(inCopy(copy, 'before-bring'))
+// Copies that stay until the owner deletes them: of what was brought here, and of what was there before (bring-work.cjs).
+const stays = copy => ['before-bring', 'brought'].some(name => fs.existsSync(inCopy(copy, name)))
 // What a copy lists beside its store.
 const listed = copy => Object.fromEntries(Object.keys(manifest(copy).files).filter(file => file !== 'fleet.sqlite').map(file => [file, fs.readFileSync(inCopy(copy, file))]))
 // Numbered, so whatever the clock does the last is the newest.
@@ -376,7 +377,7 @@ async function supervise({ engine: file, env, every = 60_000, say, tell, gone, b
     },
   }
 }
-return { rowsIn, whole, sha, wait, names, text, sync, saved, recorded, lost, words, unsent, unknown, attached, digest, write, fill, manifest, inCopy, listed, all, good, newest, trouble, moved, behind, put, copyNow, answers, writing, asOwner, supervise }
+return { rowsIn, whole, sha, wait, names, text, sync, saved, recorded, lost, wordFiles, words, unsent, unknown, attached, digest, write, fill, manifest, inCopy, listed, all, good, newest, trouble, moved, behind, put, copyNow, answers, writing, asOwner, supervise }
 }
 
 module.exports = { keeper }
