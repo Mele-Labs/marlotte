@@ -156,7 +156,6 @@ const WORD = { answer: 'answer', accept: 'judgment', return: 'reason' }
 function request(r) {
   // An answer from the card says which option is chosen, by number, or null for none. Beside an
   // option, the words may be empty.
-  // Accept and Send back name the handback they were drawn for.
   const result = ['accept', 'return'].includes(r?.action)
   const picks = r?.action === 'answer' && Object.hasOwn(r, 'pick')
   // An accept or a send-back says which result was on the page, and an answer about a plan which plan.
