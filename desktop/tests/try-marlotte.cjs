@@ -773,12 +773,15 @@ async function atOldPath(use) {
   try { await does('prepare'); const me = await open(); await use(me); assert.equal(await me.quit(), 0) } finally { script = path.join(root, 'scripts/try-marlotte'); fs.rmSync(at) }
 }
 const afresh = () => { for (const at of [base, copies]) fs.rmSync(at, { recursive: true, force: true }) }
-it('bring adds the Voyages of another store beside what is here, once, and restore undoes it', async () => {
-  const from = path.join(HOME, 'other.sqlite'), all = at => { const db = new DatabaseSync(at, { readOnly: true }); try { return db.prepare('SELECT * FROM voyage_entries ORDER BY seq').all().map(row => ({ ...row })) } finally { db.close() } }
-  const bare = list => list.map(({ seq, ...row }) => row), rest = 'SELECT (SELECT count(*) FROM events) || (SELECT count(*) FROM receipts) || (SELECT count(*) FROM crew_message) AS x'
-  // Another Engine's store: two Voyages, one in a Mission, with something said there too.
-  await does('bring', from).then(() => assert.fail(), error => assert.match(String(error), /There is no store/))
-  let me = await open(); await me.list()
+// Another Engine's store: two Voyages, one in a Mission, with something said there too. What it was made in
+// is removed, and what is here then has the same places in its record as theirs.
+const entries = at => { const db = new DatabaseSync(at, { readOnly: true }); try { return db.prepare('SELECT * FROM voyage_entries ORDER BY seq').all().map(row => ({ ...row })) } finally { db.close() } }
+const bare = list => list.map(({ seq, ...row }) => row)
+const change = (at, sql) => { const db = new DatabaseSync(at); db.exec('DROP TRIGGER IF EXISTS voyage_entries_never_change; ' + sql); db.close() }
+const from = path.join(HOME, 'theirs.sqlite'), other = path.join(HOME, 'other.sqlite')
+async function theirs() {
+  if (fs.existsSync(from)) return
+  const me = await open(); await me.list()
   record('person:owner', { voyage: 'tides', kind: 'voyage', body: { title: 'Tides', scope: 'mission:coast', status: 'open' } })
   const asked = record('agent:first-mate', { voyage: 'tides', kind: 'decision', refs: [{ kind: 'commit', id: '0123abc' }], body: { question: 'Which bay?', options: ['North', 'South'], status: 'requested', waiting_on: 'owner' } })
   record('person:owner', { voyage: 'winds', kind: 'voyage', body: { title: 'Winds', scope: 'ship', status: 'open' } })
@@ -787,43 +790,91 @@ it('bring adds the Voyages of another store beside what is here, once, and resto
   await owner('threads.open', { with: [{ ship: 'marlotte', role: 'first-mate' }], subject: 'Not to be brought', scope })
   assert.equal(await me.quit(), 0)
   fs.copyFileSync(store, from)
-  const theirs = all(from)
-  // Theirs has the same places in its record as the one here.
   await does('stop'); for (const at of [base, copies]) fs.rmSync(at, { recursive: true, force: true })
   await does('prepare')
-  me = await open()
+}
+// What is here: a saved Page, a draft and a Voyage.
+async function ours() {
+  await theirs()
+  const me = await open()
   await me.write('Mine', 'My words'); await me.save(); await me.write('Not sent', 'Draft words')
   record('person:owner', { voyage: 'reminders', kind: 'voyage', body: { title: 'Reminders', scope: 'mission:home', status: 'open' } })
+  return me
+}
+const undo = said => /restore (copy-\S+)/.exec(said)?.[1]
+
+it('bring adds the Voyages of another store beside what is here, once', async () => {
+  const rest = 'SELECT (SELECT count(*) FROM events) || (SELECT count(*) FROM receipts) || (SELECT count(*) FROM crew_message) AS x'
+  let me = await ours()
   let no = await run('bring', from)
   assert.equal(no.code, 1); assert.match(no.said, /Marlotte is open/)
   // Its Engine alone, left behind, is not ended for this.
   await me.kill(); no = await run('bring', from)
   assert.equal(no.code, 1); assert.match(no.said, /Marlotte is open/)
   await does('stop')
-  const mine = all(store), others = held(store, rest), draft = names(drafts).map(file => fs.readFileSync(path.join(drafts, file), 'utf8'))
+  const words = () => names(drafts).map(file => fs.readFileSync(path.join(drafts, file), 'utf8'))
+  const mine = entries(store), others = held(store, rest), draft = words()
+  no = await run('bring', path.join(HOME, 'nothing')); assert.equal(no.code, 1); assert.match(no.said, /There is no store/)
   // The same Voyage with something else in it stops it before anything is written.
-  const other = path.join(HOME, 'other-tides.sqlite'); fs.copyFileSync(from, other)
-  const change = (at, sql) => { const db = new DatabaseSync(at); db.exec('DROP TRIGGER IF EXISTS voyage_entries_never_change; ' + sql); db.close() }
-  change(other, `UPDATE voyage_entries SET voyage = 'reminders' WHERE voyage = 'winds'`)
+  fs.copyFileSync(from, other); change(other, `UPDATE voyage_entries SET voyage = 'reminders' WHERE voyage = 'winds'`)
   no = await run('bring', other)
-  assert.equal(no.code, 1); assert.match(no.said, /The Voyage reminders is here already, and is not the same/); assert.deepEqual(all(store), mine)
+  assert.equal(no.code, 1); assert.match(no.said, /The Voyage reminders is here already, and is not the same/); assert.deepEqual(entries(store), mine)
   assert.match(await does('bring', from), /Added 2 Voyages and 1 Mission, 4 entries in all\..*all that was here is as it was/s)
-  assert.deepEqual(all(store).slice(0, mine.length), mine)
-  assert.deepEqual(bare(all(store).slice(mine.length)), bare(theirs))
-  assert.deepEqual([held(store, rest), revisions(store), names(drafts).map(file => fs.readFileSync(path.join(drafts, file), 'utf8'))], [others, ['Mine'], draft])
-  const whole = all(store)
-  assert.match(await does('bring', from), /Nothing was added/); assert.deepEqual(all(store), whole)
-  change(other, `UPDATE voyage_entries SET voyage = 'winds' WHERE voyage = 'reminders'; UPDATE voyage_entries SET body = replace(body, 'North', 'South') WHERE id = '${theirs.at(-1).id}'`)
+  assert.deepEqual(entries(store).slice(0, mine.length), mine)
+  assert.deepEqual(bare(entries(store).slice(mine.length)), bare(entries(from)))
+  assert.deepEqual([held(store, rest), revisions(store), words()], [others, ['Mine'], draft])
+  const whole = entries(store)
+  assert.match(await does('bring', from), /Nothing was added/); assert.deepEqual(entries(store), whole)
+  fs.copyFileSync(from, other); change(other, `UPDATE voyage_entries SET body = replace(body, 'North', 'South') WHERE id = '${entries(from).at(-1).id}'`)
   no = await run('bring', other)
-  assert.equal(no.code, 1); assert.match(no.said, /The Voyage tides is here already, and is not the same/); assert.deepEqual(all(store), whole)
+  assert.equal(no.code, 1); assert.match(no.said, /The Voyage tides is here already, and is not the same/); assert.deepEqual(entries(store), whole)
   // The Engine reads them, goes on from them, and a second run after that still adds nothing.
   me = await open()
   record('person:owner', { voyage: 'tides', kind: 'voyage', body: { title: 'Tides, done', status: 'done' } })
   assert.equal(await me.quit(), 0)
   assert.match(await does('bring', from), /Nothing was added/)
-  const before = good().find(copy => all(path.join(copies, copy, 'fleet.sqlite')).length === mine.length)
-  await does('restore', before)
-  assert.deepEqual(bare(all(store)), bare(mine)); assert.equal(names(drafts).length, draft.length)
+})
+it('bring: the copy from before it stays, however many are made after it, and a second run names it again', async () => {
+  assert.equal(await (await ours()).quit(), 0)
+  const mine = entries(store), before = undo(await does('bring', from)), many = 40
+  assert.deepEqual(entries(path.join(copies, before, 'fleet.sqlite')), mine)
+  const me = await open(); record('person:owner', { voyage: 'reminders', kind: 'voyage', body: { title: 'More', status: 'open' } }); assert.equal(await me.quit(), 0)
+  const last = good().at(-1), later = n => `copy-${String(Number(last.slice(5, 11)) + n).padStart(6, '0')}${last.slice(11)}`
+  for (let i = 1; i < many; i++) fs.cpSync(path.join(copies, last), path.join(copies, later(i)), { recursive: true })
+  const again = await open(); record('person:owner', { voyage: 'reminders', kind: 'voyage', body: { title: 'And more', status: 'open' } }); assert.equal(await again.quit(), 0)
+  assert.ok(!good().includes(last), 'copies are still cleared away')
+  assert.ok(good().includes(before), 'the copy from before is there')
+  const said = await does('bring', from)
+  assert.match(said, /Nothing was added/); assert.equal(undo(said), before)
+  assert.match(await does('copies'), new RegExp(before + '.*from before Voyages were added'))
+  // Another store that adds nothing has no copy to name.
+  fs.copyFileSync(from, other); change(other, `DROP TRIGGER voyage_entries_never_go; DELETE FROM voyage_entries WHERE voyage = 'winds'`)
+  assert.equal(undo(await does('bring', other)), undefined)
+})
+it('bring: an entry that the Engine can’t read stops it, and nothing is left behind', async () => {
+  assert.equal(await (await ours()).quit(), 0)
+  const mine = entries(store)
+  for (const wrong of [`body = '{'`, `body = '{"title":7}'`, `refs = 'x'`]) {
+    fs.copyFileSync(from, other); change(other, `UPDATE voyage_entries SET ${wrong} WHERE voyage = 'winds'`)
+    const { code, said } = await run('bring', other)
+    assert.deepEqual(entries(store), mine, wrong)
+    assert.equal(code, 1); assert.match(said, /can’t read the Voyage winds[^]*No Voyage was added/)
+  }
+  // Nor does a copy stay for one that added nothing.
+  assert.doesNotMatch(await does('copies'), /from before/)
+  assert.ok(!fs.existsSync(path.join(base, 'bring')))
+})
+it('going back to a copy needs no build when the app here can read it', async () => {
+  assert.equal(await (await ours()).quit(), 0)
+  const mine = entries(store), draft = names(drafts), app = path.join(base, 'hidden/src/page.js'), made = fs.readFileSync(app)
+  const before = undo(await does('bring', from))
+  // The code here is no longer what the app was built from.
+  fs.writeFileSync(path.join(kept, 'parts/source'), 'other code')
+  const said = await does('restore', before)
+  assert.doesNotMatch(said, /Building/); assert.match(said, /Put back/)
+  assert.deepEqual([entries(store), names(drafts)], [mine, draft]); assert.deepEqual(fs.readFileSync(app), made)
+  const me = await open(); assert.match(await me.rows(), /Mine/); assert.equal(await me.quit(), 0)
+  assert.match(await does('bring', from), /Added 2 Voyages/)
 })
 it('a home at the first version’s path is left alone: passed over when empty, refused when it holds words', async () => {
   const refuses = async () => {
