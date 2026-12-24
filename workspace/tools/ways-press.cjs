@@ -60,6 +60,10 @@ const right = (s, selector) => s.page.locator(selector + ' >> visible=true').fir
       check(`${width} ${theme}: it covers nothing, and is all there`, !overlap.length && cut <= 0, { overlap, cut })
       await s.press('[data-plan-of] button'); await s.opened(`${width} ${theme}: a Page’s way to the plan it explains opens that Voyage`, 'posters')
     })
+    await part('about it', {}, async s => {
+      await openPage(s); await right(s, '[data-plan-of] button'); await s.item('Below Deck'); await s.page.waitForTimeout(400)
+      const about = await s.page.locator('[data-deck] h2').innerText(); check('what is asked or noted there is about the Page, not the Voyage it leads to', about === 'What the posters say', about)
+    })
     await part('page by keyboard', {}, async s => { await openPage(s); await s.page.locator('[data-plan-of] button').focus(); await s.page.keyboard.press('Enter'); await s.opened('and with Return', 'posters') })
     await part('back from a Page', { places: true }, async s => {
       await s.press('nav [data-slug=posters]'); await s.opened('a row opens its Voyage', 'posters')
