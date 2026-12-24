@@ -19,7 +19,12 @@ const at = '2026-12-23T15:00:00Z', HERE = 'reminders', NEW = 'build-something-re
 
 // What goes wrong on purpose: `stuck` is a message that isn't sent, `shut` a new Voyage that can't be opened.
 const X = {}
-async function start(browser, { width = 1440, theme = 'fieldnotes', reduced } = {}) {
+async function withList(context, list) {
+  await context.exposeFunction('__list', () => list)
+  await context.addInitScript(() => { window.offlineVoyage.attention = { read: () => window.__list(), changed: fn => { window.__listed = fn; return () => {} }, saw: async () => true, set: async () => true, stayed: async () => true, allow: async () => true, opened: () => () => {} } })
+}
+// `list` is the one list of what needs the owner (desktop/attention.cjs), for a scene that has it.
+async function start(browser, { width = 1440, theme = 'fieldnotes', reduced, list } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voyage-press-')), j = journal(dir)
   delete X.kept
   let page, lost = false, rev = 1, n = 0
@@ -103,7 +108,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', reduced } = 
     window.__changed = () => on['voyage-changed']?.forEach(f => f())
     window.__own = () => own.forEach(f => f())
   }, { preload: fs.readFileSync(path.join(src, 'preload.cjs'), 'utf8') })
-  page = await context.newPage()
+  if (list) await withList(context, list); page = await context.newPage()
   require('./patient.cjs')(page)
   page.setDefaultTimeout(5000)
   const errors = []
@@ -129,10 +134,12 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', reduced } = 
     close: async () => { await context.close(); for (const a of apps.values()) await a.idle(); fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(kept, { recursive: true, force: true }) } }
 }
 const text = l => l.evaluate(x => x.innerText.replace(/\s+/g, ' ').trim())
+// Whether what `sel` finds has the colour it lies on, so no patch shows behind it.
+const blends = (page, sel) => page.locator(sel).last().evaluate(x => { const of = el => getComputedStyle(el).backgroundColor, own = of(x); let p = x.parentElement; while (p && of(p) === 'rgba(0, 0, 0, 0)') p = p.parentElement; return [own === 'rgba(0, 0, 0, 0)' || own === of(p), own, p && of(p)] })
 const lit = page => page.evaluate(() => document.querySelector('[data-voyage-views] [aria-current=page]')?.dataset.view)
 const steps = [{ title: 'Draw three versions', outcome: 'You can compare three drawings side by side.', role: 'design' }, { title: 'Build the one you pick', outcome: 'You can open it and press everything in it.', role: 'engineer' }, { title: 'Try it with two students', outcome: 'You can read what they said.' }]
 
-module.exports = { pw, EXE, X, NEW, COOL, HERE, quiz, steps, start, text, lit, check, results }
+module.exports = { pw, EXE, X, NEW, COOL, HERE, quiz, steps, start, text, lit, blends, check, results }
 if (require.main !== module) return
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
@@ -173,7 +180,7 @@ if (require.main !== module) return
       check(at + 'once recorded, the Voyage takes its place', s.on() === NEW && await page.locator('#journal-title').innerText() === COOL, s.on())
       check(at + 'and with nothing in it yet it shows no tabs', !await page.locator('[data-voyage-views] button >> visible=true').count(), await page.locator('[data-voyage-views]').innerText().catch(() => ''))
       s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: quiz.map(q => q.question) }); await s.mate('idle'); await s.show()
-      if (one) check(at + 'on a narrow window the page says First mate waits, and what to press', await until(() => [...document.querySelectorAll('.journey button')].some(b => b.checkVisibility() && /^Answer 3 questions$/.test(b.innerText.trim())) && /waiting/.test(document.querySelector('#voyage-waiting')?.innerText ?? '')), await page.locator('.journey').first().innerText())
+      if (one) check(at + 'on a narrow window the page says First mate waits, and what to press', await until(() => [...document.querySelectorAll('.journey button')].some(b => b.checkVisibility() && /^Answer 3 questions$/.test(b.innerText.trim())) && /needs you/.test(document.querySelector('#voyage-waiting')?.innerText ?? '')), await page.locator('.journey').first().innerText())
       await side('talk')
       const asked = page.locator('[data-own-quiz]').last()
       const askedInView = () => asked.locator('[data-quiz-choice]').first().evaluate(x => { const r = x.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!at && (x === at || x.contains(at) || !!at.closest('label')?.contains(x) || !!x.closest('li, label, fieldset')?.contains(at)) })
@@ -189,6 +196,7 @@ if (require.main !== module) return
       await asked.scrollIntoViewIfNeeded()
       for (let i = 0; i < 4; i++) s.lines.pop()
       await s.show()
+      const foot = await blends(page, '[data-beside] [data-own-quiz] [data-quiz-foot]'); check(at + 'Next and Skip lie on the card’s own colour', foot[0], foot)
       if (shots) await s.shot(width + '-asked')
       await page.setViewportSize({ width, height: 667 }); await page.waitForTimeout(150)
       const seen = await page.evaluate(() => { const q = [...document.querySelectorAll('[data-own-quiz]')].at(-1), top = q.closest('[data-own-scroll]').getBoundingClientRect(), r = x => q.querySelector(x).getBoundingClientRect(); return [r('h2, h3').top - top.top, top.bottom - r('[data-quiz-answer]').bottom] })
@@ -268,7 +276,7 @@ if (require.main !== module) return
       check(at + 'no line says where the conversation is', !/Open beside this Voyage/.test(await page.locator('.journey').first().innerText()))
       await s.mate('working')
       const names = [await page.locator('.journey').first().innerText(), await page.locator('nav [data-journey-row]').first().textContent(), await page.locator('#voyage-waiting').innerText()]
-      check(at + 'it is a plan to approve everywhere, while First mate finishes its reply', /Approve this plan/.test(names[0]) && /Plan to approve/.test(names[1]) && names[2].trim() === '1 waiting' && !names.some(x => /Being planned|Not started|Waiting on you/.test(x)), names)
+      check(at + 'it is a plan to approve everywhere, while First mate finishes its reply', /Approve this plan/.test(names[0]) && /Plan to approve/.test(names[1]) && names[2].trim() === '1 needs you' && !names.some(x => /Being planned|Not started|Waiting on you/.test(x)), names)
       await s.mate('idle')
       check(at + 'his own words are kept under it', (await own.innerText()).includes('Only for the winter.') && await page.locator('p[data-plan-page] >> visible=true').count() === 1)
 
@@ -399,7 +407,5 @@ if (require.main !== module) return
       await w.close()
     }
   } finally { await browser.close() }
-  const failed = results.filter(ok => !ok).length
-  console.log(`${results.length - failed} passed, ${failed} failed`)
-  process.exit(failed ? 1 : 0)
+  require('./ending.cjs').ended(results.length, results.filter(ok => !ok).length)
 })()

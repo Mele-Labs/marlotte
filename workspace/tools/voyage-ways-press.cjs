@@ -4,7 +4,7 @@
 //   node workspace/tools/voyage-ways-press.cjs <staged src> [folder for pictures]
 //
 // Prints one line per check and exits 1 if any fails.
-const { pw, EXE, X, NEW, COOL, HERE, quiz, steps, start, text, lit, check, results } = require('./voyage-press.cjs')
+const { pw, EXE, X, NEW, COOL, HERE, quiz, steps, start, text, lit, blends, check, results } = require('./voyage-press.cjs')
 
 // The wait itself: left and come back to, cut off, answered on the page, and the plan it ends in.
 async function waiting(scene, at, one) {
@@ -42,6 +42,7 @@ async function waiting(scene, at, one) {
     await page.locator('.journey [data-open-quiz]').click(); await page.waitForTimeout(300)
     for (let i = 0; i < 3; i++) { await page.locator('.journey [data-quiz-choice]').first().click(); await page.locator('.journey [data-quiz-answer]').click(); await page.waitForTimeout(350) }
     check(at + 'the last answer given in Questions, the same card is there, counting', await lit(page) === 'questions' && await card.count() === 1 && /Sending your answers to First mate/.test(await text(card)) && await card.locator('[data-work-time]').isVisible(), await here())
+    const sent = await here(); check(at + 'nothing says First mate has them yet, and each answer is there once', !/First mate has them/.test(sent) && quiz.every(q => sent.split(q.question).length === 2), sent)
     await s.mate('working'); const now = await here()
     check(at + 'with its lantern, Stop and that he can leave', await card.locator('[data-lamp]').count() === 1 && await card.locator('[data-work-stop]').isVisible() && /You can leave/.test(now) && !/reading your answers now/.test(now), now)
     check(at + 'and the card is on screen', await card.evaluate(x => { const r = x.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }))
@@ -50,6 +51,20 @@ async function waiting(scene, at, one) {
     s.j.plan(NEW, steps); s.did('voyage_plan', { voyage: NEW, steps }, { voyage: NEW, revision: 1, steps }); await s.mate('idle'); await s.show(); await page.waitForTimeout(300)
     check(at + 'and the plan opens in its tab when it comes', await lit(page) === 'plan' && await page.locator('.journey [data-approve-yes]').isVisible(), [await lit(page), await here()])
     await s.shot(at.slice(0, -2) + '-plan-came')
+    await side('talk'); const way = await blends(page, '[data-beside] [data-own-quiz] [data-quiz-foot]'); check(at + '“Read the plan” in the conversation lies on the card’s own colour', way[0], way)
+  })
+  await scene('stopped before First mate has begun', async ({ s, page, fresh, side, here }) => {
+    s.run.state = 'starting'; await fresh('Build something really cool. Now.'); const card = page.locator('.journey [data-work]'), stop = card.locator('[data-work-stop]')
+    check(at + 'while First mate starts, its card has Stop', /^Starting First mate/.test(await text(card)) && await stop.isVisible(), await here())
+    await s.shot(at.slice(0, -2) + '-starting'); await stop.click(); await page.waitForTimeout(200)
+    check(at + 'which stops it', s.calls.filter(c => c[0] === 'own' && c[1].action === 'stop').length === 1, s.calls.slice(-3))
+  })
+  await scene('a long plan nobody has approved', async ({ s, page, fresh, create, side, here }) => {
+    await fresh('Build something really cool. Now.'); await s.mate('working'); await create(); await side('page')
+    check(at + 'on the plan already, nothing offers a quiz', await page.locator('.journey [data-work]').count() === 1 && !await page.locator('.journey [data-quiz-line] >> visible=true').count(), await here())
+    s.j.plan(NEW, Array.from({ length: 7 }, (_, i) => ({ ...steps[i % 3], title: 'Step ' + (i + 1) }))); await s.mate('idle'); await s.show(); await page.waitForTimeout(300); await side('page')
+    const tab = await text(page.locator('[data-voyage-views] [data-view=plan]')), all = await here()
+    check(at + 'it says 7 steps, and counts none as accepted or not started', /7 steps/.test(all) && !/0 of 7|not started/i.test(all + tab), [tab, all])
   })
   await scene('what a step waits for', async ({ s, page, fresh, create, side, here }) => {
     await fresh('Build something really cool. Now.'); await s.mate('working'); await create()
@@ -63,6 +78,26 @@ async function waiting(scene, at, one) {
     await s.shot(at.slice(0, -2) + '-step-freed')
   })
 }
+// With the one list of what needs the owner (desktop/attention.cjs), it alone counts, and nothing is said twice.
+async function counted(scene, at) {
+  const need = (id, key, title, more) => ({ id, key, title, kind: 'question', stuck: [], ...more })
+  const list = { known: true, on: true, needs: [], gone: {}, voyages: [], unchecked: [], settings: { stuck: true, review: false, badge: true, quiet: [] }, mac: 'unasked' }
+  await scene('with the one list', async ({ s, page, fresh, home, create }) => {
+    const says = async needs => { list.needs = needs; await page.evaluate(() => window.__listed()); await page.waitForTimeout(250) }
+    await fresh('Build something really cool. Now.'); await s.mate('working'); await s.mate('idle')
+    const quiet = await home(); check(at + 'a goal that ended without a Voyage is on Home, and isn’t counted', /No Voyage yet.*First mate finished without starting a Voyage/.test(quiet) && !/Needs you/.test(quiet), quiet)
+    await s.shot(at.slice(0, -2) + '-home-goal-listed')
+    await says([need('ve_1', 'decision:' + HERE + ':ve_1', 'Which day?', { voyage: HERE, name: 'Remind students before class' })])
+    const both = await home(); check(at + 'under what needs him, where something does', /Needs you 1 .*Which day\?.*No Voyage yet.*without starting a Voyage/.test(both), both)
+    const id = s.lines.find(i => i.kind === 'you').id
+    await says([need('stopped:' + id, 'role:first-mate', 'First mate stopped before answering you', { kind: 'stopped', stuck: ['First mate'], inConversation: true })])
+    const once = await home(); check(at + 'and only once when the list has it', /stopped before answering you/.test(once) && !/without starting a Voyage/.test(once), once)
+    await says([]); s.add({ kind: 'you', text: 'Go on', about: { kind: 'New Voyage', id: 'ship', name: COOL } }); await s.mate('working'); await create()
+    s.j.plan(NEW, steps); await s.mate('idle'); await s.show(); await says([need('plan:' + NEW, 'voyage:' + NEW, 'Approve First mate’s plan', { voyage: NEW, name: COOL })])
+    await s.mate('working'); const row = await page.locator('nav [role=treeitem]', { hasText: COOL }).first().textContent()
+    check(at + 'the sidebar keeps the list’s count while First mate is at work', /1 needs you/.test(row) && !/on it|Being planned/.test(row), row)
+  }, { list })
+}
 
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
@@ -70,9 +105,9 @@ async function waiting(scene, at, one) {
     // A goal that wasn't sent, was taken back, was cut off, or can't be told from another
     for (const width of [1440, 390]) {
       const at = `${width}: `, one = width < 950
-      const scene = async (name, run) => {
+      const scene = async (name, run, more) => {
         for (const k in X) delete X[k]
-        const s = await start(browser, { width }), { page } = s, box = page.locator('[data-beside] textarea[data-crew-composer]')
+        const s = await start(browser, { width, ...more }), { page } = s, box = page.locator('[data-beside] textarea[data-crew-composer]')
         const side = async n => { if (one) { await page.locator(`[data-side=${n}]`).click(); await page.waitForTimeout(200) } }
         const fresh = async words => { await page.evaluate(() => document.querySelector('[data-new-voyage]').click()); await page.waitForTimeout(400); await side('talk'); await box.fill(words); await box.press('Enter'); await page.waitForTimeout(250); await side('page') }
         const here = () => text(page.locator('.journey').first()), home = async () => { await s.go('home'); await page.waitForTimeout(300); return text(page.locator('main')) }
@@ -124,9 +159,8 @@ async function waiting(scene, at, one) {
         check(at + 'told more in the conversation, no “No Voyage yet” is left once it has one', !(await rows()).length && !/without starting a Voyage/.test(await home()), [await rows(), await home()])
       })
       await waiting(scene, at, one)
+      await counted(scene, at)
     }
   } finally { await browser.close() }
-  const failed = results.filter(ok => !ok).length
-  console.log(`${results.length - failed} passed, ${failed} failed`)
-  process.exit(failed ? 1 : 0)
+  require('./ending.cjs').ended(results.length, results.filter(ok => !ok).length)
 })()

@@ -2781,6 +2781,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development :is([data-home-brief], [data-notices-panel]) [data-count] { display: inline-grid; place-content: center; min-width: var(--talk-space-24); height: var(--talk-space-24); padding-inline: var(--talk-space-6); border-radius: var(--talk-space-12); background: var(--elevated); border: var(--talk-rule) solid var(--divider); color: var(--ink-2); }
 .development [data-home-needs] ul { border: var(--talk-rule) solid var(--divider); border-radius: var(--r-md); background: var(--elevated); }
 .development [data-home-needs] li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--talk-space-12); align-items: center; padding: var(--talk-space-12) var(--talk-space-16); }
+.development [data-home-needs] [data-home-goals] { margin: var(--talk-space-16) 0 var(--talk-space-8); }
 .development [data-home-needs] li + li { border-top: var(--talk-rule) solid var(--divider); }
 .development [data-home-needs] li button:not(.primary), .development [data-home-continue]:not(.primary) { border: var(--talk-rule) solid var(--control-border); }
 .development [data-home-needs] li > p, .development [data-home-needs] li p:first-child { font-weight: 600; }
@@ -4427,7 +4428,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-quiz] h3 { color: var(--ink-2); font: var(--desk-label); }
 .development [data-own-quiz] :is([data-quiz-form], [data-quiz-foot]) { margin-top: var(--talk-space-16); }
 .development [data-own-quiz] { isolation: isolate; }
-.development [data-own-quiz] [data-quiz-foot] { position: static; padding-bottom: 0; }
+.development [data-own-quiz] [data-quiz-foot] { position: static; padding-bottom: 0; background: var(--canvas); }
 .development [data-own-quiz] [data-question] [data-quiz-foot] { position: sticky; margin-bottom: calc(-1 * var(--talk-space-16)); padding-bottom: var(--talk-space-16); }
 .development [data-own-quiz]:has([data-kept-words]) [data-quiz-foot] { margin-top: var(--talk-space-8); }
 .development [data-own-plan] ol { display: grid; gap: var(--talk-space-10); counter-reset: step; }
@@ -4527,7 +4528,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-now] :is(strong, [data-work-quiet]) { white-space: normal; }
 .development [data-work-time] { flex: none; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 /* First mate at work on what is waited for, where it will appear (components/waits.ts). */
-.development [data-work-at]:not(:empty) + [data-work-else], .development [data-work-at]:not(:empty) ~ [data-quiz] [data-quiz-next] { display: none; }
+.development [data-work-at]:not(:empty) + [data-work-else], .development [data-work-at]:not(:empty) ~ [data-quiz] :is([data-quiz-next], [data-quiz-told]), .development [data-work-at]:has(> [data-work]:not([data-work=over])) ~ [data-quiz-line] { display: none; }
 .development [data-new-acts]:not(:empty) { display: flex; flex-wrap: wrap; gap: var(--talk-space-8); margin-top: var(--talk-space-12); }
 .development [data-new-name] { display: none; margin: 0; color: var(--ink-2); }
 .development [data-new-title]:focus + [data-new-name]:not(:empty) { display: block; }

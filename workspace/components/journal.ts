@@ -264,6 +264,8 @@ export function face(role: string, atWork = false): string {
 const sceneOf = (v: Ready) => voyageArt({ slug: v.voyage.slug,
   ...(freshRead(v) && !v.partial ? { steps: v.steps.length, done: acceptedIn(v) } : {}) })
 // The steps whose result he accepted and nobody started again since.
+// Until work begins on a plan put to the owner there is nothing to count but its steps.
+const unbegun = (v: Ready) => !!v.quiz?.approval && v.steps.every(s => s.status === 'waiting')
 const acceptedIn = (v: Ready) => v.steps.filter(s => s.accepted).length
 
 // A meta line breaks only between segments and never starts with the separator.
@@ -1340,7 +1342,7 @@ export function tabsIn(v: JournalView | null, pages = 0, stay?: Tab): { tab: Tab
   return (Object.keys(tabNames) as Tab[]).filter(t => there[t] || t === stay).map(tab => {
     const n = waits.filter(w => w.tab === tab).length
     const mark = n ? `<small data-waits>${diamond}${stale() ? '' : n}<span class="visually-hidden"> ${needing(v, n).replace(/^\d+ /, '')}</span></small>`
-      : tab === 'plan' ? `<small>${acceptedIn(v)} of ${v.steps.length}<span class="visually-hidden"> accepted</span></small>` : tab === 'pages' ? `<small>${pages}</small>` : ''
+      : tab === 'plan' ? unbegun(v) ? `<small>${v.steps.length}<span class="visually-hidden"> step${v.steps.length === 1 ? '' : 's'}</span></small>` : `<small>${acceptedIn(v)} of ${v.steps.length}<span class="visually-hidden"> accepted</span></small>` : tab === 'pages' ? `<small>${pages}</small>` : ''
     return { tab, html: `<span>${tabNames[tab]}</span>${mark}` }
   })
 }
@@ -1444,11 +1446,13 @@ const otherDecisions = (v: Ready, shared: string) => {
 // saying what became of it, until he leaves the tab: `kept` are those. `quiz` is there while the quiz is.
 export function questionsHTML(v: JournalView | null, kept: string[] = [], quiz = '', talk?: Talk): string {
   if (v?.state !== 'ready') return journalHTML(v)
+  // The quiz lists its own answers, except while one of them is being changed.
+  const its = quiz && !quiz.includes('data-quiz-cancel') ? v.quiz?.questions?.map(q => q.entry) ?? [] : []
   const entries = [...new Set([...kept, ...sittingRows(v).map(r => r.d.entry), ...lostAnswers(v)])], shared = sharedSource(records(v))
   return voyagePage(v, 'questions', `${readOnly(v)}${v.voyage.status === 'open' && !v.steps.length ? '<div data-work-at="plan"></div>' : ''}${quiz}
     ${entries.map(entry => sittingCard(v, entry, talk)).join('')}
     ${otherDecisions(v, shared)}
-    ${decided(rulings(v).filter(d => !d.entry || !entries.includes(d.entry)), shared, v.quiz, 'Answered', 10)}`)
+    ${decided(rulings(v).filter(d => !d.entry || ![...entries, ...its].includes(d.entry)), shared, v.quiz, 'Answered', 10)}`)
 }
 export const questionsShown = (v: JournalView | null) => v?.state === 'ready' ? sittingRows(v).map(r => r.d.entry) : []
 
@@ -1934,8 +1938,8 @@ function planStanding(v: Ready) {
   const steps = v.steps.length
   const active = v.steps.filter(s => underway(s))
   const complete = !v.lost && !v.partial && !v.omitted && v.voyage.status === 'open'
-  // Until work begins on a plan put to the owner there is nothing to count, so approving it moves nothing.
-  const progress = complete && steps > 1 && !(v.quiz?.approval && v.steps.every(s => s.status === 'waiting')) ? v.steps.map(s => s.accepted ? 'accepted' : inReview(s) ? 'review'
+  // Approving a plan moves nothing.
+  const progress = complete && steps > 1 && !unbegun(v) ? v.steps.map(s => s.accepted ? 'accepted' : inReview(s) ? 'review'
     : status(s).text === 'Done' ? 'verified' : s.status === 'done' ? 'reported' : s.status) : []
   // How many are accepted, as the tab and the sidebar count them, and what failed. The bar has the rest.
   const said = [['accepted', ' of ' + steps + ' accepted'], ['verified', ' checked'], ['reported', ' reported done'], ['review', ' in review'], ['running', ' in progress'], ['failed', ' failed']]
@@ -1963,7 +1967,7 @@ function planColumn(v: Ready, approving?: ApprovalPlace): string {
   return `<div data-plan-column>
         <section data-plan${complete ? ' data-current-plan' : ''}${steps > 6 ? ' data-long' : ''} aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>
           ${v.page ? `<p data-plan-page><button type="button" data-in-app="marlotte:page/${e(v.page)}">Read the plan’s Page</button></p>` : ''}
-          ${steps > 6 ? planStatus(v, !!paused) : ''}
+          ${steps > 6 && !unbegun(v) ? planStatus(v, !!paused) : ''}
           ${note && v.voyage.goal ? '<p data-plan-goal>' + e(v.voyage.goal) + '</p>' : ''}
           ${work || steps <= 6 ? track : ''}
           ${steps && !track ? `<p class="journey-note" data-plan-count>${steps} step${steps === 1 ? '' : 's'}</p>` : ''}
@@ -2351,12 +2355,14 @@ function homePhase(s: Step, actionable: boolean, fresh: boolean, asked = false):
 }
 
 // `start` is the way to a new Voyage, or what is missing before one can start.
+// The one list says what needs him, and how much. A goal it has nothing of is still said on Home, and not counted.
+const withGoals = (needs: string, rows: string) => !rows ? needs : needs ? needs.replace(/<\/section>$/, () => `<h3 data-home-goals>No Voyage yet</h3><ul>${rows}</ul></section>`)
+  : `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>No Voyage yet</span></h2><ul>${rows}</ul></section>`
 export type GoalNeed = { key: string; title: string; words: string }
 export function homeHTML(v: JournalView | null, mission?: string, ownerActions = true, shipHome = false, start = '', goals: readonly GoalNeed[] = []): string {
-  const goalRows = goals.map((g, i) => `<li>${diamond}<div><p id="home-goal-${i}">${e(g.words)}</p><p data-home-note>${e(g.title)}</p></div>
+  const goalRows = goals.map((g, i) => `<li>${attention.now() ? voyageLamp('off') : diamond}<div><p id="home-goal-${i}">${e(g.words)}</p><p data-home-note>${e(g.title)}</p></div>
       <button type="button" id="open-home-goal-${i}" data-open-goal="${e(g.key)}" aria-describedby="home-goal-${i}">Open</button></li>`).join('')
-  // The one list says what needs him. A goal it has nothing of is still said, and not counted.
-  const first = attention.now() ? homeNeeds(v?.state === 'ready' ? v.voyage.slug : undefined) + (goals.length ? `<section data-home-needs data-home-goals aria-labelledby="home-goals"><h2 id="home-goals">No Voyage yet</h2><ul>${goalRows}</ul></section>` : '') : ''
+  const first = attention.now() ? withGoals(homeNeeds(v?.state === 'ready' ? v.voyage.slug : undefined), goalRows) : ''
   if (v?.state !== 'ready' && goals.length && !attention.now()) return `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span><span data-count>${goals.length}</span></h2><ul>${goalRows}</ul></section>` + homeHTML(v, mission, ownerActions, shipHome, start)
   if (v?.state === 'empty' && start) return `${first}<section data-home-work aria-labelledby="home-work"><h2 id="home-work" class="visually-hidden">Voyages</h2>
     <div data-empty-place>${emptyPlace('voyages')}<div>${start.startsWith('<button') ? '<p>Tell First mate what you want to make. It plans the first Voyage with you.</p>' : ''}${start}</div></div></section>`
