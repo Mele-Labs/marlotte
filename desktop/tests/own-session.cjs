@@ -2277,7 +2277,7 @@ test('what a sign-in failed with is not shown when it is only a code', { timeout
 })
 
 test('the page says only what will help with a sign-in, a subscription or a change left half made', () => {
-  const c = drawing()
+  const c = shown()
   const page = { name: 'first-mate', title: 'First mate', state: 'idle', project: '/work' }
   const line = (all, n) => plain(c.ownItemHTML(all[n], page, false, [], () => false, all))
   const you = more => ({ id: 'y', kind: 'you', text: 'Hello', ...more }), out1 = more => ({ id: 'e', kind: 'event', event: 'signed-out', text: 'your login expired', ...more })
