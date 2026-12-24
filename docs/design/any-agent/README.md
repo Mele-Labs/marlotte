@@ -131,7 +131,7 @@ A UX review comes before 6, 7 and 10 land.
 
 ## 4. Stored records
 
-**The Engine: nothing changes.** Each session is recorded with its `provider` and `harness` already. Those can't be changed on a session that holds a role, so moving to another agent gives the role again, to the same person's press.
+**The Engine: nothing changes.** Each session is recorded with its `provider` and `harness` already. Those can't be changed on a session that holds a role, so moving to another agent gives the role again, on the owner's press.
 
 **This Mac: one addition, which needs the owner's yes.** `<role>.own.json` keeps the session to go back to. It needs two optional keys: `agent`, the one chosen, and `agents`, the other one's session, folder, mode and model. With neither, it is Claude Code, so nothing is migrated. An older build ignores them, finds its own Claude Code session where it was, and drops them when it saves. No words are lost, as those are the Engine's; the Codex session is then started anew and told what was said.
 
