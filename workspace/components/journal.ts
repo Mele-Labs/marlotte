@@ -6,7 +6,7 @@ import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { talkActions, talkCollapsed, talkState, type Subject, type Talk } from './discussion'
 import { askedQuiz, quizLine, quizNeed, quizNeedHTML, quizNeedName, quizOpen, quizWaits, type Asking, type Quiz, type QuizNeed } from './quiz'
 import { person, providers } from './person'
-import { approvalHTML, needsHTML, planAsks, planSettled, planWaits, type ApprovalPlace } from './plan-approval'
+import { approvalHTML, needsHTML, planAsks, planGist, planSettled, planWaits, type ApprovalPlace } from './plan-approval'
 import { attention, type Need as ListedNeed } from '../application/attention'
 import { homeNeeds, inListOrder, needNote, stale } from './needs'
 import { diamond } from './diamond'
@@ -2051,7 +2051,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
     const told = w.focus && v.told?.find(t => 'told:' + t.key === w.key)
     if (told) return { entry: w.key, question: w.name, note: '', open: '', told }
     const x = open.find(x => w.entry === ('decision' in x ? x.decision.entry : x.a.entry))
-    const row: Card = x ? asked(x) : { entry: w.key, question: w.name, note: w.key === 'quiz' && next ? e(next) : '', open: 'data-open-waiting' }
+    const row: Card = x ? asked(x) : { entry: w.key, question: w.name, note: w.key === 'quiz' && next ? e(next) : w.key === 'plan' && v.quiz?.approval?.open && !v.quiz.approval.revised ? planGist(v.steps) : '', open: 'data-open-waiting' }
     return w.need?.stuck.length ? { ...row, note: [needNote(w.need, []), row.note].filter(Boolean).join(' · ') } : row
   })
   const done = acceptedHTML(v)

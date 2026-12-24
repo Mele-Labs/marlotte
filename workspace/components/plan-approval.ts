@@ -3,7 +3,7 @@
 import { escape as e, icon } from '../design/ui'
 import { person } from './person'
 
-export type PlanStep = { id: string; title: string; outcome?: string; role?: string; requires?: string[]; needs?: string[] }
+export type PlanStep = { id: string; title: string; outcome?: string; role?: string; requires?: string[]; needs?: string[]; status?: string }
 type Told = 'unknown' | 'no' | 'sending' | 'waiting' | 'asking' | 'held' | 'sent' | 'changed' | 'late' | 'not-sent' | 'unsure' | 'unproved'
 // `said` is how many answers they gave to this Voyage's plans, and `words` what the last one said. `asked` while the journal has the question open. `open` names the plan they can answer, always the one in force.
 // `anyway` names it too, after they asked for changes, as they can still approve it as it is.
@@ -57,15 +57,15 @@ function changes(from: PlanStep[], to: PlanStep[]): string[] {
 // What an approval is of, said with every press of it: how many steps and where they start, or what changed.
 const quoted = (s: { title: string }) => `“${e(s.title)}”`
 const count = (steps: PlanStep[]) => `${steps.length} step${steps.length === 1 ? '' : 's'}`
-export const planGist = (steps: PlanStep[]) => steps.length === 1 ? `1 step, ${quoted(steps[0])}.` : `${count(steps)}. The first is ${quoted(steps[0])}.`
+export const planGist = (steps: PlanStep[]) => steps.length === 1 ? `1 step, ${quoted(steps[0])}` : `${count(steps)}, starting with ${quoted(steps[0])}`
 const changedHTML = (from: PlanStep[], steps: PlanStep[], revised?: boolean) => `<p class="journey-note">${revised ? 'You approved an earlier version. This is what’s different:' : 'What changed:'}</p><ul data-approve-changes>${changes(from, steps).join('')}</ul>`
 // What starts once it is approved. Later on, the step that is next.
 function startsHTML(a: Approval, steps: PlanStep[], changed: boolean): string {
   const f = a.first, line = (words: string) => `<p data-approve-first>${words}</p>`
-  if (a.begun || changed) return f ? line(`${changed ? '' : count(steps) + '. '}Next is step ${f.n}, ${quoted(f)}. ${does(f.role)}`) : changed ? '' : line(planGist(steps))
-  if (!f) return line(planGist(steps) + ' Nothing starts until you approve.')
+  if (a.begun || changed) return f ? line(`${changed ? '' : count(steps) + '. '}Next is step ${f.n}, ${quoted(f)}. ${does(f.role)}`) : changed ? '' : line(planGist(steps) + '.')
+  if (!f) return line(planGist(steps) + '. Nothing starts until you approve.')
   const who = f.role ? e(person(f.role)) : ''
-  return line(steps.length === 1 ? `${planGist(steps)} ${who ? who + ' starts it' : 'It starts'} when you approve.` : `${count(steps)}. ${who ? `${who} starts step ${f.n}, ${quoted(f)},` : `Step ${f.n}, ${quoted(f)}, starts`} when you approve.`)
+  return line(steps.length === 1 ? `${planGist(steps)}. ${who ? who + ' starts it' : 'It starts'} when you approve.` : `${count(steps)}. ${who ? `${who} starts step ${f.n}, ${quoted(f)},` : `Step ${f.n}, ${quoted(f)}, starts`} when you approve.`)
 }
 
 const reached = { unknown: 'Checking whether First mate has it.', no: 'First mate doesn’t have it yet.', changed: 'First mate doesn’t have it yet.', late: 'First mate doesn’t have it yet.', sending: 'Sending it to First mate.',
@@ -77,7 +77,7 @@ export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: s
   const key = 'approve-words-' + e(slug), id = at + key
   const form = (label: string) => `<form data-approve-form><label for="${id}">${label}</label><textarea id="${id}" rows="2" data-draft="${key}"></textarea></form>`
   // The plan as it was, where this one differs: the one they answered, or what they last had on show.
-  const was = a.from ?? place.from ?? place.seen, gist = was ? `<div data-approve-more tabindex="0">${changedHTML(was, steps, a.revised)}</div>` : `<p data-approve-first>${planGist(steps)}</p>`
+  const was = a.from ?? place.from ?? place.seen, gist = was ? `<div data-approve-more tabindex="0">${changedHTML(was, steps, a.revised)}</div>` : `<p data-approve-first>${planGist(steps)}.</p>`
   const said = a.answer, note = (text: string) => `<p class="journey-note" role="status">${text}</p>`
   if (said) {
     const yes = said.choice === 'Approve'
@@ -107,7 +107,7 @@ export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: s
   const from = a.from ?? place.from, changed = !!a.revised && !!from
   // Everything there is to know before the press, then the press. Both stay at the foot of the page (theme.css).
   const more = `${from ? changedHTML(from, steps, a.revised) : ''}${missed ? note(missed) : ''}
-      ${a.begun ? `<p class="journey-note">Already started without your approval: ${a.begun.map(e).join(', ')}.</p>` : a.revised ? `<p class="journey-note">None of this has started.${from && steps.some(s => from.some(f => f.id === s.id && work(f) === work(s))) ? ' The other steps carry on.' : ''}</p>` : ''}
+      ${a.begun ? `<p class="journey-note">Already started without your approval: ${a.begun.map(e).join(', ')}.</p>` : a.revised ? `<p class="journey-note">None of this has started.${from && steps.some(s => ['running', 'queued'].includes(s.status ?? '') && from.some(f => f.id === s.id && work(f) === work(s))) ? ' The other steps carry on.' : ''}</p>` : ''}
       ${a.undecided ? `<p data-approve-undecided>Still open: ${a.undecided.map(q => `“${e(q)}”`).join(', ')} The plan was made without your answer${a.undecided.length > 1 ? 's' : ''}.</p>` : ''}
       ${a.skipped ? `<p data-approve-undecided>${a.skipped.map(q => `You skipped “${e(q.question)}”${q.recommended ? ` First mate recommended “${e(q.recommended)}”.` : ''}`).join(' ')}</p>` : ''}
       ${a.unsent ? `<p class="journey-note">First mate doesn’t have your last answer yet. <button type="button" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button></p>` : ''}${written}`.trim()

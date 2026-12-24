@@ -28,7 +28,12 @@ export function planArrives(d: Desk) {
   main.prepend(planHere)
   const planTop = () => pane.querySelector<HTMLElement>('[data-plan] > h2')
   planHere.onclick = () => { const at = planTop(); planHere.hidden = true; if (d.place.view !== 'plan') return void d.go({ view: 'plan' }, 'journal-plan'); if (!at) return; at.tabIndex = -1; at.scrollIntoView({ block: 'start' }); at.focus({ preventScroll: true }) }
-  main.addEventListener('scroll', () => { if (!planHere.hidden && d.place.view === 'plan' && !above(planTop())) planHere.hidden = true }, { passive: true })
+  // With the plan, its Approve or its row under Needs you on screen, there is nothing to be shown the way to.
+  const planSeen = () => {
+    const top = main.getBoundingClientRect().top, foot = top + main.clientHeight
+    return [...pane.querySelectorAll('[data-plan] > :is(h2, [data-step]), [data-plan-dock] [data-approve], [data-open-waiting=plan]')].some(x => { const r = x.getBoundingClientRect(); return r.height > 0 && Math.min(r.bottom, foot) - Math.max(r.top, top) >= Math.min(r.height, 24) })
+  }
+  main.addEventListener('scroll', () => { if (!planHere.hidden && planSeen()) planHere.hidden = true }, { passive: true })
   const above = (at: Element | null) => !!at && at.getBoundingClientRect().top < main.getBoundingClientRect().top
   const beneathPlan = (pointer: boolean) => {
     const plan = ['overview', 'plan'].includes(d.place.view) ? pane.querySelector('[data-plan], [data-now]') : null, end = plan?.getBoundingClientRect().bottom
@@ -54,13 +59,19 @@ export function planArrives(d: Desk) {
     const v = on && !pane.hidden && d.view?.state === 'ready' ? d.view : undefined
     d.under(v?.voyage.status === 'open' && v.past === undefined ? { voyage: v.voyage.slug, title: v.voyage.title, page: v.page } : undefined)
   }
-  return { approveSeen: () => approveSeen, beneathPlan, beneath, ...comes(d, { planHere, planTop, above, watchApprove }) }
+  return { approveSeen: () => approveSeen, beneathPlan, beneath, ...comes(d, { planHere, planSeen, watchApprove }) }
 }
 
-function comes(d: Desk, { planHere, planTop, above, watchApprove }: { planHere: HTMLElement; planTop(): HTMLElement | null; above(at: Element | null): boolean; watchApprove(): void }) {
+function comes(d: Desk, { planHere, planSeen, watchApprove }: { planHere: HTMLElement; planSeen(): boolean; watchApprove(): void }) {
   const { main, pane } = d
   // The plan last put to the owner here, and the Voyage that had none yet.
   let planKey = '', planless = ''
+  // What gets shorter as he presses it, at the end of the page, keeps its room, so nothing under his pointer moves.
+  // Scrolling up takes that room away, and so does going to another tab.
+  let room = 0, base = 0, was = ''
+  const dock = () => pane.querySelector<HTMLElement>('[data-plan-dock]')
+  const hold = (px: number) => { room = Math.max(0, px); const at = dock(); if (at) at.style.minHeight = room ? base + room + 'px' : '' }
+  main.addEventListener('scroll', () => { const past = main.scrollHeight - main.clientHeight - main.scrollTop; if (room && past >= 1) hold(room - past) }, { passive: true })
   return {
     // Before the page is drawn: whether this read brings the plan. `settle` is for after, with where the page was and what
     // keeps its place.
@@ -72,15 +83,17 @@ function comes(d: Desk, { planHere, planTop, above, watchApprove }: { planHere: 
       if (view?.state === 'ready') planless = view.steps.length ? '' : view.voyage.slug
       return { came, settle(top: number, stays?: () => void) {
         planKey = plansNow
-        // What gets shorter as he presses it, at the end of the page, keeps its room, so nothing under his pointer moves.
-        const short = pane.hidden || came ? 0 : top - main.scrollTop, dock = pane.querySelector<HTMLElement>('[data-plan-dock]')
-        if (short > 0 && dock) { dock.style.minHeight = dock.offsetHeight + short + 'px'; main.scrollTop = top }
+        const here = d.slug() + ' ' + d.place.view, stay = here === was && !came && !pane.hidden
+        hold(0)
+        base = dock()?.offsetHeight ?? 0
+        was = here
+        if (stay && base && top > main.scrollTop) { hold(top - main.scrollTop); main.scrollTop = top }
         // The Page under the plan is put right in a moment of its own, before anything is painted.
         if (!pane.hidden && stays) { stays(); requestAnimationFrame(stays) }
         // Where its start is out of sight, the way to it is said.
-        if (came) planHere.hidden = d.place.view === 'plan' && !above(planTop())
+        if (came) planHere.hidden = planSeen()
         // Answered, or somewhere else, there is nothing left to be shown the way to.
-        else if (!planKey || planKey.endsWith(' ') || planKey.split(' ', 1)[0] !== plans.split(' ', 1)[0] || d.place.view === 'plan' && !above(planTop()) || !['overview', 'questions', 'plan'].includes(d.place.view)) planHere.hidden = true
+        else if (!planKey || planKey.endsWith(' ') || planKey.split(' ', 1)[0] !== plans.split(' ', 1)[0] || planSeen() || !['overview', 'questions', 'plan'].includes(d.place.view)) planHere.hidden = true
         watchApprove()
       } }
     },
