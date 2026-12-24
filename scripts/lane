@@ -3,6 +3,7 @@
 #
 #     scripts/lane build <command> [args...]   the one heavy turn, or at once if it already has it
 #     scripts/lane walk <command> [args...]    at once if there is room, or in its turn
+#     scripts/lane held                        whether this already has the heavy turn
 #
 # A walk is a hidden window, or a browser, that mostly waits, so several fit beside a build. While memory
 # isn't short, one may always run. Another starts when scripts/room says there are two cores to spare.
@@ -14,17 +15,18 @@
 # WALK_WAIT is the longest wait for a place in seconds (default 7200). Then it stops with 75. In CI both
 # run at once. Like scripts/heavy it is advisory, and it uses /usr/bin/lockf, or flock(1) where there is none.
 set -eu
-[ $# -gt 1 ] || { echo "usage: scripts/lane build|walk <command> [args...]" >&2; exit 64; }
+[ $# -gt 1 ] || [ "${1:-}" = held ] || { echo "usage: scripts/lane build|walk <command> [args...] | held" >&2; exit 64; }
 kind=$1; shift
-case $kind in build | walk) ;; *) echo "lane: build or walk, not $kind" >&2; exit 64 ;; esac
+case $kind in build | walk | held) ;; *) echo "lane: build or walk, not $kind" >&2; exit 64 ;; esac
 [ "$kind" = walk ] || [ -z "${WALK_HELD:-}" ] || { echo "lane: build before the walk, not in it" >&2; exit 64; }
 # scripts/heavy waits on itself when it is run inside itself, so look for its lock above this one.
 # A lockf that has started something holds its lock. A shell can have the same words in its text.
 above=$PPID
 while [ "${above:-0}" -gt 1 ]; do
-    case $(ps -ww -o command= -p "$above") in /usr/bin/lockf\ *marlotte-heavy.lock\ *|flock\ *marlotte-heavy.lock\ *) exec "$@" ;; esac
+    case $(ps -ww -o command= -p "$above") in /usr/bin/lockf\ *marlotte-heavy.lock\ *|flock\ *marlotte-heavy.lock\ *) [ "$kind" != held ] || exit 0; exec "$@" ;; esac
     above=$(ps -o ppid= -p "$above" | tr -d ' ')
 done
+[ "$kind" != held ] || exit 1
 [ "$kind" = walk ] || exec "$(dirname "$0")/heavy" "$@"
 [ -z "${CI:-}${WALK_HELD:-}" ] || exec "$@"
 export WALK_HELD=1
