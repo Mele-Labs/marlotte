@@ -23,6 +23,9 @@ const fs = require('node:fs')
 const { join } = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
+const decisionText = require('./decision-text.cjs')
+const presses = require('./presses.cjs')
+const { QUESTION, still } = require('./plan-approval.cjs')
 
 const CALLER = 'person:owner'
 const SOURCE = 'owner in the desktop'
@@ -56,14 +59,21 @@ function planOf(decision, all) {
   return { entry: named.id, revision: named.body.revision, current, ...(changed ? { changed } : {}) }
 }
 
+const sameWork = (all, entry) => {
+  const live = all.filter(x => x.kind === 'plan' && !all.some(y => y.supersedes === x.id)).reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined)
+  return !!live && still(all, all.find(x => x.id === entry), live)
+}
+
 // The only three records this app may write, field for field.
 function permitted(input) {
-  need(exactly(input, input?.kind === 'decision' ? ['voyage', 'kind', 'level', 'supersedes', 'body'] : ['voyage', 'kind', 'level', 'body']))
+  need(exactly(input, input?.kind === 'decision' ? ['voyage', 'kind', 'level', 'supersedes', ...(input.refs ? ['refs'] : []), 'body'] : ['voyage', 'kind', 'level', 'body']))
   need(/^[a-z0-9-]{1,64}$/.test(input.voyage) && input.level === 'recorded')
   const b = input.body
   if (input.kind === 'decision') {
     need(id(input.supersedes) && exactly(b, ['question', 'status', 'resolution', 'source']) &&
       text(b.question) && b.status === 'resolved' && text(b.resolution) && b.source === SOURCE)
+    // Only the word on a plan names anything else: the plan it is about.
+    need(!input.refs || (b.question === QUESTION.question && input.refs.length === 1 && exactly(input.refs[0], ['kind', 'id']) && input.refs[0].kind === 'url' && id(input.refs[0].id)))
   } else if (input.kind === 'return') {
     need(exactly(b, ['assignment', 'handback', 'reason']) && id(b.assignment) && id(b.handback) && text(b.reason))
   } else {
@@ -141,8 +151,14 @@ const LOOKUPS = 10
 // What the owner may say. Everything else about the record comes from the host.
 const WORD = { answer: 'answer', accept: 'judgment', return: 'reason' }
 function request(r) {
-  need(Object.hasOwn(WORD, r?.action) && exactly(r, ['action', 'target', WORD[r.action]]))
-  need(id(r.target) && text(r[WORD[r.action]], WORDS))
+  // An answer from the card says which option is chosen, by number, or null for none. Beside an
+  // option, the words may be empty.
+  const picks = r?.action === 'answer' && Object.hasOwn(r, 'pick')
+  const plan = r?.action === 'answer' && Object.hasOwn(r, 'plan')
+  need(Object.hasOwn(WORD, r?.action) && exactly(r, ['action', 'target', WORD[r.action], ...(picks ? ['pick'] : []), ...(plan ? ['plan'] : [])]))
+  need(!plan || id(r.plan))
+  need(!picks || r.pick === null || (Number.isInteger(r.pick) && r.pick >= 0))
+  need(id(r.target) && (text(r[WORD[r.action]], WORDS) || (picks && r.pick !== null && r.answer === '')))
   return r
 }
 
@@ -155,6 +171,20 @@ function open(binding, { read, changed }) {
   check()
   // Whether the file may differ from what is kept here, because a write failed. Any later write puts it right.
   let unsaved = false
+  // Each press made here (presses.cjs). It is kept beside the crew's conversations, which every build of the app reads,
+  // as a press made in one can go to First mate from the next. Lines are only added, so two builds open at once lose
+  // none. One that couldn't be written costs their press on Send, or on Approve again.
+  const proofs = presses.fileIn(binding.crew?.hostDir ?? binding.state), pressed = new Set()
+  const prove = a => {
+    const line = presses.proof({ key: a.key, body: a.input.body })
+    if (!pressed.has(line)) try { pressed.add(line); records.append(proofs, JSON.parse(line)) } catch { /* known until the app stops */ }
+  }
+  try {
+    const kept = records.readText(proofs)
+    for (const line of kept.split('\n')) if (line) pressed.add(line)
+    // Cut off by a stop, the last line would spoil the next.
+    if (kept && !kept.endsWith('\n')) records.append(proofs, '')
+  } catch { /* none yet, or none that can be read */ }
   const save = actions => {
     check()
     records.writeJson(file, { version: 1, actions })
@@ -179,7 +209,25 @@ function open(binding, { read, changed }) {
         ...(a.input?.kind === 'return' ? { handback: a.input.body.handback } : {}) }))
   } catch (e) { if (e.code !== 'ENOENT') throw e }
   for (const a of actions) if (a.state === 'sending') cut.add(a)
+  // An answer that never reached the journal from another build of the app, which kept it in a slot of its own. It is
+  // shown here as not recorded and never goes by itself. It keeps its key, so it is looked up, and the same words
+  // sent again are recorded once. That build's own file is left as it is. Accepting work and
+  // sending it back stay behind for now: they need the result's own screen to be shown on.
+  if (binding.crew) {
+    const left = []
+    for (const slot of fs.readdirSync(binding.crew.hostDir).filter(x => /^sitting-[a-zA-Z0-9]{6}$/.test(x))) {
+      const other = join(binding.crew.hostDir, slot, 'pending.json')
+      if (other !== file) try {
+        const { version, actions: theirs } = records.readJson(other)
+        for (const a of version === 1 ? theirs : []) if (a.input?.kind === 'decision' && !['recorded', 'stale'].includes(a.state) && id(a.key) && id(a.target)) left.push({ ...a, input: permitted(a.input) })
+      } catch { /* that slot has none, or none that can be read */ }
+    }
+    for (const a of left.sort((a, b) => a.at < b.at ? 1 : -1)) if (!actions.some(x => x.target === a.target || x.key === a.key))
+      actions.push({ ...a, state: 'refused', reason: 'interrupted', tried: true, final: undefined })
+  }
   save(actions)
+  // Held by a build that kept no proof, they were still pressed here.
+  for (const a of actions) prove(a)
   let busy = Promise.resolve(), looking
   // How often each was looked up, and what had settled its target, in which journal by its newest entry, when each was last checked.
   const looked = new WeakMap(), checked = new WeakMap()
@@ -217,8 +265,13 @@ function open(binding, { read, changed }) {
     const x = all.find(y => y.id === t)
     if (!x || all.some(y => y.supersedes === t)) return { waits: false }
     if (action.input.kind === 'decision') {
-      if (x.kind !== 'decision' || x.body?.status !== 'requested' || !owner(x.body.waiting_on)) return { waits: false }
-      const plan = planOf(x, all)
+      // A quiz answer can be changed, so the owner's own answer from this app can be answered again.
+      // So can whatever stands in the owner's name on a plan, once the plan is another.
+      const theirs = x.body?.status === 'resolved' && x.caller === CALLER && (x.body.source === SOURCE || !!action.input.refs)
+      if (x.kind !== 'decision' || !(theirs || (x.body?.status === 'requested' && owner(x.body.waiting_on)))) return { waits: false }
+      const plan = planOf(action.input.refs ? action.input : x, all)
+      // An answer about a plan is about its words. A step that only moved on since doesn't change them.
+      if (action.input.refs && plan && !plan.missing && !plan.current && sameWork(all, plan.entry)) return { waits: true }
       return plan?.current === false ? { waits: false, reason: plan.missing ? 'plan_missing' : 'plan_replaced' } : { waits: true }
     }
     const live = y => !all.some(z => z.supersedes === y.id)
@@ -346,11 +399,15 @@ function open(binding, { read, changed }) {
       if (r.action === 'answer') {
         const d = view.decisions.find(x => x.entry === r.target)
         need(d && owner(d.waiting))
+        need(!Number.isInteger(r.pick) || r.pick < d.options.length)
+        // Without `pick` the answer is already as decision-text.cjs writes it, and an empty first line means no option.
+        const resolution = Object.hasOwn(r, 'pick')
+          ? decisionText.answer(d.options, r.pick === null ? '' : decisionText.split(d.options[r.pick])[0], r.answer) : r.answer.trimEnd()
         // Its plan's standing is of the moment, so it isn't kept.
         const { plan, ...asked } = d
         shown = asked
-        input = fit({ voyage: view.voyage.slug, kind: 'decision', level: 'recorded', supersedes: d.entry,
-          body: { question: d.question, status: 'resolved', resolution: r.answer.trim(), source: SOURCE } })
+        input = fit({ voyage: view.voyage.slug, kind: 'decision', level: 'recorded', supersedes: d.entry, ...(r.plan ? { refs: [{ kind: 'url', id: r.plan }] } : {}),
+          body: { question: d.question, status: 'resolved', resolution, source: SOURCE } })
       } else {
         const a = answerable(view, r.target)
         need(a?.handback && !a.accepted && !a.handback.returned)
@@ -374,6 +431,7 @@ function open(binding, { read, changed }) {
       // A write can fail once it is on disk. It is taken back, so an answer said to be unsaved isn't found there later.
       try { save([...next, action]) } catch { try { save(actions) } catch { unsaved = true } throw new Unsaved() }
       actions = [...next, action]
+      prove(action)
       changed()
       void serial(() => deliver(action))
       return action.key
@@ -389,6 +447,8 @@ function open(binding, { read, changed }) {
       return looking ??= sent.then(() => look(view)).finally(() => { looking = undefined })
     },
     idle: () => Promise.all([busy, looking]),
+    // Whether this entry is a press made in this app, word for word. Any program on this Mac can record as the owner.
+    pressed: entry => pressed.has(presses.proof(entry)),
     // What the renderer shows beside `view`, the journal read of one Voyage. Not recorded is never said
     // of a send that journal may hold, until it has been looked up.
     view(view) {
@@ -399,11 +459,11 @@ function open(binding, { read, changed }) {
         // Nothing is being checked until the connection is back, and the card says so.
         ...(stands(a) === 'unknown' && view.lost === 'unreachable' ? { offline: true } : {}),
         said: { decision: a.input.body.resolution, acceptance: a.input.body.judgment, return: a.input.body.reason }[a.input.kind],
-        ...(a.handback ? { handback: a.handback } : {}),
+        ...(a.handback ? { handback: a.handback } : {}), ...(a.input.refs ? { plan: a.input.refs[0].id } : {}),
         question: a.input.body.question, ...(a.reason ? { reason: a.reason } : {}), ...(a.final ? { final: true } : {}), ...(a.state === 'stale' ? { at: a.at } : {}), ...(a.shown ? { decision: a.shown } : {}),
       }]))
     },
   }
 }
 
-module.exports = { open, planOf, permitted, request, fit, SOURCE, Offline, TooLong, Unsaved }
+module.exports = { open, planOf, permitted, request, fit, call, SOURCE, Offline, Refusal, TooLong, Unsaved }

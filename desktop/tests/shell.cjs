@@ -512,6 +512,10 @@ test('Sitting list: oldest first, one tab stop, the chosen row current, each sta
   // The fold row names the count, not the question the card's heading already asks.
   assert.match(html, /<div data-sitting-columns="2"><div data-sitting-side><button type="button" id="sitting-fold" data-sitting-fold aria-expanded="false" aria-controls="sitting-list"><svg[^>]*>.*?<\/svg><span>2 open decisions<\/span><\/button>/s)
   assert.match(sittingHTML(view({ sitting: {}, decisions: [d1] })), /<span>1 open decision<\/span><\/button>/)
+  assert.match(sittingHTML(view({ sitting: {}, decisions: [] })), /Nothing needs you/)
+  // While a plan waits it never says so, whoever changed the plan and whether or not it was asked about.
+  const plan = sittingHTML(view({ sitting: {}, decisions: [], quiz: { approval: { covers: [], open: 'p2' } } }))
+  assert.match(plan, /data-quiz-plan-first>A plan to approve<\/button>/); assert.doesNotMatch(plan, /Nothing needs you/)
   assert.match(sittingHTML(view({ sitting: { d1: pressed('sending') }, decisions: [d1] })), /<span>Recording your answer<\/span><\/button>/)
   assert.match(html, /<div data-sitting-main><article data-decision="d3" data-sitting-card aria-labelledby="q-d3">\s*<h2 id="q-d3" tabindex="-1">C\?<\/h2>/)
   assert.match(sittingHTML(v, 'd3', true), /<ol id="sitting-list" data-sitting-list aria-label="Open decisions" data-unfolded>/)
@@ -527,7 +531,7 @@ test('Sitting card: full-width options and Record answer with its keycap; read o
   const d = { ...decision('d1', 'Ship it?', ['Yes', 'No']), recommendation: 'Ship it after review' }
   const html = sittingHTML(view({ sitting: {}, decisions: [d] }))
   assert.match(html, /<form data-answer="d1" aria-labelledby="q-d1">/)
-  assert.match(html, /<label><input type="radio" name="answer-d1" id="answer-d1-0" value="Yes" data-draft> Yes<\/label>/)
+  assert.match(html, /<label><input type="radio" name="answer-d1" id="answer-d1-0" value="Yes" data-draft> <span>Yes<\/span><\/label>/)
   assert.match(html, /aria-keyshortcuts="Meta\+Enter">Record answer <kbd data-keycap aria-hidden="true">⌘↵<\/kbd><\/button>/)
   assert.match(html, /<p data-recommendation>Recommended: Ship it after review<\/p>/)
   assert.match(html, /data-asserted/)
@@ -545,7 +549,7 @@ test('refused: the card opens again with the option sent still chosen, and says 
   const html = sittingHTML(v)
   assert.match(list(html), /data-choose="d1" data-row-state="refused"/)
   assert.match(html, /<form data-answer="d1"/)
-  assert.match(html, /id="answer-d1-1" value="No" data-draft checked> No/)
+  assert.match(html, /id="answer-d1-1" value="No" data-draft checked> <span>No/)
   assert.doesNotMatch(html, /id="answer-d1-0" value="Yes" data-draft checked/)
   assert.match(html, /data-sitting-state="refused"[^>]*>.*Not recorded\.<\/strong> The Engine refused it/)
   // Focus stays on the refused decision: it is still the next open one.
@@ -565,7 +569,7 @@ test('offline hold: the answer is held, not counted, listed as not recorded yet,
     assert.match(html, /<p data-lost role="status"><strong>Connection lost\.<\/strong>/)
     assert.match(list(html), /data-row-state="held"/)
     // The held card: the chosen option kept, the form closed, no second send.
-    assert.match(html, /<fieldset aria-labelledby="q-d1" disabled>.*value="Yes" checked> Yes/s)
+    assert.match(html, /<fieldset aria-labelledby="q-d1" disabled>.*value="Yes" checked> <span>Yes/s)
     assert.doesNotMatch(html, /<form|data-sitting-action|Review and submit/)
     assert.equal(sittingNext(v), undefined)
     assert.equal(sittingFocus(v, 'd1'), 'sitting-nothing')
@@ -573,7 +577,7 @@ test('offline hold: the answer is held, not counted, listed as not recorded yet,
   assert.match(sittingHTML(view({ sitting: { d1: pressed('held') }, decisions: [d] })), /Not recorded yet\.<\/strong> It will be sent when the connection is back/)
   // Refused: the outcome sits just above Record answer, beside the press it answers.
   assert.match(sittingHTML(view({ sitting: { d1: pressed('refused', 'Yes', { reason: 'not_found' }) }, decisions: [d] })),
-    /<\/fieldset>\s*<label for="answer-d1-text">[\s\S]*<\/textarea>\s*<p data-replaced role="status"><\/p>\s*<p data-sitting-state="refused"[^>]*><strong>Not recorded\.<\/strong>[^<]*<\/p>\s*<button type="button" data-sitting="d1" data-sitting-action="answer"/)
+    /<\/fieldset>\s*<label for="answer-d1-text">[\s\S]*<\/textarea>\s*<p data-both role="status"><\/p>\s*<p data-sitting-state="refused"[^>]*><strong>Not recorded\.<\/strong>[^<]*<\/p>\s*<button type="button" data-sitting="d1" data-sitting-action="answer"/)
   // Unchecked for good: listed as not recorded, and can't be sent again.
   const final = view({ sitting: { d1: pressed('unchecked', 'Yes', { final: true }) }, decisions: [d] })
   assert.match(list(sittingHTML(final)), /data-row-state="refused"/)

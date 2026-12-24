@@ -1,22 +1,27 @@
 import { escape as e } from '../design/ui'
 
 // Presentation only. Match the original text once. Never reparse generated
-// markup or let provider input supply a tag, attribute or navigation target.
+// markup or let provider input supply a tag, attribute or navigation target, but for a link to
+// something in Marlotte: a fixed form that holds only an id, and opens here when the owner presses it.
+const TOKEN = /`([^`\n]+)`|(?<![\w*])\*\*(?!\s)([^*\n]+)(?<!\s)\*\*(?![\w*])|(?<![\w*])\*(?!\s)([^*\n]+)(?<!\s)\*(?![\w*])|(?<!!)\[([^\[\]\n]+)\]\((https?:\/\/[^\s()<>"']+|marlotte:(?:page\/pg_[0-9A-HJKMNP-TV-Z]{26}|(?:voyage|mission)\/[a-z0-9][a-z0-9-]*|decision\/[a-z0-9][a-z0-9-]*\/ve_[0-9A-Za-z]+))\)/g
 function inline(text: string) {
-  const token = /`([^`\n]+)`|(?<![\w*])\*\*(?!\s)([^*\n]+)(?<!\s)\*\*(?![\w*])|(?<![\w*])\*(?!\s)([^*\n]+)(?<!\s)\*(?![\w*])|(?<!!)\[([^\[\]\n]+)\]\((https?:\/\/[^\s()<>"']+)\)/g
   let result = '', start = 0
-  for (const match of text.matchAll(token)) {
+  for (const match of text.matchAll(TOKEN)) {
     const [raw, code, bold, italic, label, url] = match
     result += e(text.slice(start, match.index))
     if (code) result += '<code>' + e(code) + '</code>'
-    else if (bold) result += '<strong>' + e(bold) + '</strong>'
+    else if (bold) result += '<strong>' + inline(bold) + '</strong>'
     else if (italic) result += '<em>' + e(italic) + '</em>'
+    else if (url.startsWith('marlotte:')) result += '<button type="button" data-in-app="' + e(url) + '">' + e(label) + '</button>'
     // Display both label and copyable destination. No automatic link preview.
     else result += e(label) + ' (<bdi>' + e(url) + '</bdi>)'
     start = match.index + raw.length
   }
   return result + e(text.slice(start))
 }
+
+// One line of it as words, for a row that opens the whole: a link keeps its name, and marks go.
+export const plainWords = (source: string) => source.replace(/\[([^\[\]\n]+)\]\([^()\s]+\)/g, '$1').replace(/[*`#]+/g, '').replace(/\s+/g, ' ').trim()
 
 // Split only structural pipes. Leave an incomplete or oversized row for the
 // ordinary block reader rather than padding it or clipping unexpected cells.
@@ -42,19 +47,22 @@ function table(lines: string[], index: number) {
   const headers = cells(lines[index])
   if (headers.length !== rule.length || headers.some(cell => !cell)) return
   const render = (cell: string) => inline(cell.replaceAll('\\|', '|'))
-  const head = headers.map(cell => '<th scope="col">' + render(cell) + '</th>').join('')
-  const rows: string[] = []
+  const rows: string[][] = []
   let next = index + 2
   while (next < lines.length) {
     const row = cells(lines[next])
     if (row.length !== headers.length) break
-    rows.push('<tr>' + row.map(cell => '<td>' + render(cell) + '</td>').join('') + '</tr>')
+    rows.push(row)
     next++
   }
+  // A column whose cells are all a word or two takes only their width.
+  const long = headers.map((_, i) => [headers, ...rows].some(row => row[i].length > 16) ? ' data-long' : '')
+  const head = headers.map((cell, i) => `<th scope="col"${long[i]}>` + render(cell) + '</th>').join('')
+  const body = rows.map(row => '<tr>' + row.map((cell, i) => `<td${long[i]}>` + render(cell) + '</td>').join('') + '</tr>').join('')
   return {
     next,
     html: '<div class="markdown-table" role="region" aria-label="Table" tabindex="0">' +
-      '<table><thead><tr>' + head + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>',
+      '<table><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>',
   }
 }
 

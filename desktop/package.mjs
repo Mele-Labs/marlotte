@@ -218,11 +218,16 @@ if (journaling) {
   if (!bridge) emit('crew-pins.cjs', 'module.exports = null\n')
   emit('past-voyages.cjs', read(desktop + '/past-voyages.cjs'))
   emit('decision-text.cjs', read(desktop + '/decision-text.cjs'))
+  emit('plan-hold.cjs', read(desktop + '/plan-hold.cjs'))
+  emit('presses.cjs', read(desktop + '/presses.cjs'))
+  emit('plan-approval.cjs', read(desktop + '/plan-approval.cjs'))
   emit('ship-search.cjs', read(desktop + '/ship-search.cjs'))
   emit('journal.cjs', read(desktop + '/journal.cjs'))
   emit('sitting.cjs', read(desktop + '/sitting.cjs'))
+  emit('quiz.cjs', read(desktop + '/quiz.cjs'))
   emit('voyage-drafts.cjs', read(desktop + '/voyage-drafts.cjs'))
   emit('result-media.cjs', read(desktop + '/result-media.cjs'))
+  emit('evidence-files.cjs', read(desktop + '/evidence-files.cjs'))
 }
 if (building) {
   const engine = process.argv[6]

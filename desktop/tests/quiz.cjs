@@ -1,0 +1,594 @@
+'use strict'
+// node --test desktop/tests/quiz.cjs. The quiz over a stand-in CLI that keeps entries by idempotency
+// key as the Engine does. The questions here are made up; the product never makes one up.
+const { test, after } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs'), vm = require('node:vm')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
+const { TOOL } = require('../quiz.cjs')
+const { TooLong } = require('../sitting.cjs')
+const { quiz, journal, conversation: talk } = require('./fixtures/quiz-journal.cjs')
+
+const base = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'quiz-')))
+after(() => fs.rmSync(base, { recursive: true, force: true }))
+const V = 'reminders', TITLED = { slug: V, title: 'Reminders', goal: 'Nobody forgets a class.' }
+let n = 0
+async function world({ asked = true } = {}) {
+  const dir = join(base, String(n++))
+  fs.mkdirSync(dir)
+  const j = journal(dir)
+  if (asked) j.ask(V)
+  const w = { ...j, app: j.start(TITLED) }
+  // The app closed and opened again: what it held in memory is gone.
+  w.restart = async () => { w.app = j.start(TITLED); await w.app.idle() }
+  w.quiz = () => w.app.host.view(V)
+  w.press = (i, r) => w.app.host.act({ question: w.quiz().questions[i].entry, ...r }, V)
+  w.answer = async (i, pick, words = '') => { w.press(i, { action: 'answer', ...(pick === undefined ? {} : { pick }), words }); await w.app.idle() }
+  w.skip = i => w.press(i, { action: 'skip' })
+  w.states = () => w.quiz().answers.map(a => a && (a.skipped ? 'skipped' : a.state))
+  w.given = () => w.entries().filter(x => x.body.status === 'resolved')
+  return w
+}
+
+test('the quiz is First mate’s requested decisions, in the order it asked', async () => {
+  const w = await world()
+  assert.deepEqual(w.quiz().questions.map(q => q.question), quiz.map(q => q.question))
+  assert.deepEqual(w.quiz().questions[0], { entry: 've_1', question: 'Who should get a reminder?', why: 'This decides whether students need a setting.',
+    choices: [{ choice: 'Everyone with a class', about: 'They can turn it off.', recommended: true }, { choice: 'Only people who ask for one', about: 'They find it in Settings.', recommended: false }],
+    recommended: 'Everyone with a class', reason: 'Most people who miss a class forgot it.' })
+  assert.deepEqual(w.states(), [null, null, null])
+})
+test('only a choice First mate put to the owner by itself is a quiz question', async () => {
+  const w = await world({ asked: false })
+  w.ask(V, [quiz[0]])
+  const [q] = w.entries()
+  for (const [i, x] of [{ caller: 'agent:engineer' }, { caller: 'agent:first-mate-2' }, { refs: [{ kind: 'request', id: 've_plan' }] }, { body: { ...q.body, waiting_on: 'engineer' } }, { body: { ...q.body, options: [] } }, { kind: 'handoff' }].entries())
+    { w.put([{ ...q, ...x, id: 've_x' + i }]); await w.app.idle(); assert.equal(w.quiz(), undefined, JSON.stringify(x)) }
+})
+test('an answer supersedes its question, the option first and added words after it; a skip records nothing', async () => {
+  const w = await world()
+  await w.answer(0, 0, 'Not in August')
+  await w.answer(1, undefined, 'Email. Then the lock screen... later')
+  w.skip(2)
+  const [a, b, ...rest] = w.given()
+  assert.equal(rest.length, 0)
+  assert.deepEqual([a.caller, a.supersedes, a.body.source, a.body.resolution], ['person:owner', 've_1', 'owner in the desktop', 'Everyone with a class\nNot in August'])
+  assert.equal(b.body.resolution, '\nEmail. Then the lock screen... later', 'with no choice made the first line is empty, and the owner’s words are kept as written')
+  assert.deepEqual(w.states(), ['recorded', 'recorded', 'skipped'])
+  assert.deepEqual(w.quiz().answers[0], { pick: 0, choice: 'Everyone with a class', words: 'Not in August', state: 'recorded' })
+  assert.deepEqual(w.app.view().decisions.map(d => d.entry), ['ve_3'], 'the skipped one still waits on the owner')
+})
+test('nothing is kept outside the Engine: a restart draws the same quiz, and offers the skipped question again', async () => {
+  const w = await world()
+  await w.answer(0, 1); w.skip(1)
+  fs.rmSync(w.state, { recursive: true }); fs.mkdirSync(w.state, { mode: 0o700 })
+  await w.restart()
+  assert.deepEqual(w.states(), ['recorded', null, null])
+  await w.answer(1, 2)
+  assert.deepEqual(w.states(), ['recorded', 'recorded', null])
+})
+test('a changed answer supersedes the first, and the same answer again records nothing', async () => {
+  const w = await world()
+  await w.answer(0, 0); await w.answer(0, 0); await w.answer(0, 1)
+  const [first, second, ...rest] = w.given()
+  assert.deepEqual([rest.length, second.supersedes, second.body.resolution, w.quiz().answers[0].pick], [0, first.id, 'Only people who ask for one', 1])
+})
+test('a skipped question can be answered later, and an answered one can’t be skipped', async () => {
+  const w = await world()
+  w.skip(0)
+  await w.answer(0, 1)
+  assert.throws(() => w.skip(0))
+  assert.deepEqual([w.given().length, w.states()[0]], [1, 'recorded'])
+})
+test('an answer given in the Sitting, or by anyone else, is the quiz’s answer too', async () => {
+  const w = await world()
+  w.app.sitting.act({ action: 'answer', target: 've_2', answer: 'By email\nOnce a day' }, w.app.view()); await w.app.idle()
+  assert.deepEqual(w.quiz().answers[1], { pick: 2, choice: 'By email', words: 'Once a day', state: 'recorded' })
+  w.put([...w.entries(), { id: 've_other', seq: 9, key: 'other', kind: 'decision', caller: 'agent:engineer', supersedes: 've_1', body: { question: 'Q', status: 'resolved', resolution: 'Settled in the terminal' } }])
+  await w.app.idle()
+  assert.equal(w.quiz().answers[0].words, 'Settled in the terminal')
+  await w.answer(0, 0)
+  assert.deepEqual([w.given().length, w.states()[0]], [2, 'refused'], 'and someone else’s answer isn’t replaced')
+})
+test('a reply lost after the record lands is found by its key, before and after a restart', async () => {
+  for (const restart of [false, true]) {
+    const w = await world()
+    w.mode('lost'); await w.answer(0, 0)
+    assert.equal(w.given().length, 1)
+    w.mode('')
+    if (restart) await w.restart()
+    await w.app.resume(); await w.app.resume()
+    assert.deepEqual([w.given().length, w.states()[0]], [1, 'recorded'])
+  }
+})
+test('with the Engine away an answer is kept, over a restart, and recorded once it is back', async () => {
+  const w = await world()
+  w.mode('down'); await w.answer(0, 0)
+  assert.throws(() => w.press(0, { action: 'answer', pick: 1, words: '' }), 'one at a time')
+  await w.restart()
+  assert.deepEqual([w.given().length, w.states()[0]], [0, 'waiting'])
+  w.mode(''); await w.app.resume()
+  assert.deepEqual([w.given().length, w.states()[0]], [1, 'recorded'])
+})
+test('a press the quiz doesn’t offer is refused', async () => {
+  const w = await world(), act = r => () => w.press(0, { action: 'answer', words: '', ...r })
+  for (const r of [{}, { pick: 9 }, { pick: '0' }, { pick: -1 }, { question: 've_9', pick: 0 }, { words: '\ud800' }, { action: 'approve', pick: 0 }]) assert.throws(act(r), JSON.stringify(r))
+  assert.throws(act({ words: 'é'.repeat(1001) }), TooLong)
+  assert.throws(act({ words: '\u0001'.repeat(1000) + 'x' }), TooLong, 'too long once written as JSON')
+  assert.equal(w.given().length, 0)
+})
+test('a newer quiz takes the place of a finished one, and keeps any question still open', async () => {
+  const w = await world(), one = [{ question: 'When should it go out?', choices: [{ choice: 'The day before' }, { choice: 'An hour before' }] }]
+  await w.answer(0, 0); await w.answer(1, 0)
+  w.ask(V, one); await w.app.idle()
+  assert.deepEqual(w.quiz().questions.map(q => q.question), ['Which classes should send one first?', 'When should it go out?'])
+  await w.answer(0, 0); await w.answer(0, 0)
+  assert.deepEqual(w.quiz().questions.map(q => q.question), ['When should it go out?'])
+})
+test('a quiz is offered only once First mate has the tool to ask one, and asking is the owner’s own message', async () => {
+  const w = await world({ asked: false }), { host } = w.app
+  assert.equal(await host.startQuiz(V), false)
+  const t = talk(host, { asks: false })
+  assert.equal(w.quiz(), undefined)
+  assert.equal(await host.startQuiz(V), false)
+  t.asks = true
+  assert.deepEqual(w.quiz(), { ask: true })
+  assert.equal(await host.startQuiz('elsewhere'), false, 'only the Voyage on show')
+  assert.equal(await host.startQuiz(V), true)
+  assert.deepEqual([t.thread[0].about, /“Reminders”.*Nobody forgets/.test(t.thread[0].text)], [{ kind: 'Voyage', id: V, name: 'Reminders' }, true])
+})
+test('First mate’s call to its tool is the way into the quiz, once the Engine took it', async () => {
+  const w = await world(), i = { id: 't', kind: 'tool', name: TOOL, input: { voyage: V, questions: quiz } }, card = x => w.app.host.card({ ...i, ...x })
+  await w.answer(0, 0); w.skip(1)
+  assert.deepEqual(card(), { voyage: V, title: 'Reminders', questions: 3, given: 1 })
+  assert.deepEqual(card({ input: { voyage: 'elsewhere', questions: quiz } }), { voyage: 'elsewhere', questions: 3 }, 'one that hasn’t been read claims nothing')
+  for (const x of [{ running: true }, { error: true }, { name: 'Bash' }, { kind: 'role' }, { input: {} }]) assert.equal(card(x), undefined)
+})
+test('First mate gets the finished answers once, then each one changed or given late', async () => {
+  const w = await world(), t = talk(w.app.host), told = () => w.quiz().told
+  await w.answer(0, 0)
+  assert.deepEqual([t.thread.length, told()], [0, undefined], 'not before the end')
+  await w.answer(1, undefined, 'By post'); w.skip(2); await w.app.idle()
+  assert.equal(t.thread.length, 1)
+  assert.equal(t.thread[0].text, 'My answers for “Reminders”:\n\nWho should get a reminder?\nEveryone with a class\n\nHow should it arrive?\nBy post\n\nWhich classes should send one first?\nSkipped. You recommended: Weekly classes')
+  assert.equal(told(), 'sent')
+  t.waits = true
+  await w.answer(0, 1, 'For now')
+  assert.deepEqual([t.thread[1].text, told()], ['I changed an answer for “Reminders”:\n\nWho should get a reminder?\nBefore: Everyone with a class\nNow: Only people who ask for one\nFor now', 'waiting'])
+  t.asking = true; w.app.host.look()
+  assert.equal(told(), 'asking', 'it waits for his answer to its own request')
+  await w.answer(2, 0)
+  assert.deepEqual([t.thread.length, t.thread[2].text], [3, 'I answered a question I had skipped for “Reminders”:\n\nWhich classes should send one first?\nBefore: skipped\nNow: Weekly classes'])
+  await w.restart(); const later = talk(w.app.host, { kept: t.kept })
+  await w.app.resume()
+  assert.deepEqual([told(), later.thread.length], ['waiting', 0], 'the keys are kept across a restart')
+})
+test('a late answer that can’t go says so until it does, also after a restart', async () => {
+  const w = await world(), t = talk(w.app.host)
+  await w.answer(0, 0); await w.answer(1, 0); w.skip(2); await w.app.idle()
+  t.takes = false
+  await w.answer(2, 1)
+  assert.deepEqual([w.quiz().told, w.quiz().unsent, w.app.host.brief(V).unsent], ['late', true, true])
+  // Skipped before a restart is known from what First mate was given.
+  await w.restart(); let u = talk(w.app.host, { kept: t.kept, takes: false }); await w.app.resume()
+  assert.deepEqual([w.quiz().told, w.quiz().unsent, u.thread.length], ['late', true, 0])
+  u.takes = true
+  assert.equal(await w.app.host.send(V), true)
+  assert.deepEqual([w.quiz().told, w.quiz().unsent, w.app.host.brief(V)], ['sent', undefined, undefined])
+  for (const k in u.kept) u.kept[k] = 'held'
+  assert.equal(w.quiz().unsent, true, 'and one that waits for his next message is not with First mate')
+})
+test('after a restart a question he skipped is still open, not new', async () => {
+  const w = await world(), t = talk(w.app.host)
+  await w.answer(0, 0); w.skip(1); w.skip(2); await w.app.idle()
+  await w.restart(); const u = talk(w.app.host, { kept: t.kept }); await w.app.resume()
+  assert.deepEqual([w.states(), u.thread.length], [['recorded', 'skipped', 'skipped'], 0])
+  await w.answer(1, 0)
+  assert.equal(u.thread.length, 1, 'answered with the other still skipped, it goes')
+})
+test('a change after the plan was approved says which plan, and asks First mate to hold only what it affects', async () => {
+  const steps = (status = 'waiting') => [{ id: 's1', title: 'Send it by post', status }, { id: 's2', title: 'Write the message', status: 'waiting' }]
+  const w = await world(), t = talk(w.app.host)
+  const record = (kind, body, more = {}) => { const all = w.entries(), n = all.length + 1; w.put([...all, { id: 've_' + n, seq: n, key: 'k' + n, voyage: V, kind, level: 'recorded', caller: 'agent:first-mate@marlotte', body, ...more }]); return 've_' + n }
+  await w.answer(0, 0); await w.answer(1, undefined, 'By post'); w.skip(2); await w.app.idle()
+  assert.equal(w.quiz().plans, undefined)
+  const plan = record('plan', { revision: 1, steps: steps() }); await w.app.idle()
+  assert.deepEqual(w.quiz().plans, ['made', 'made', 'made'])
+  const ask = record('decision', { question: 'Approve this plan?', options: ['Approve', 'Ask for changes'], status: 'requested', waiting_on: 'owner' }, { refs: [{ kind: 'url', id: plan }] })
+  await w.app.idle(); w.app.host.act({ action: 'approve', question: plan }, V); await w.app.idle()
+  assert.equal(w.entries().at(-1).supersedes, ask)
+  // A step that starts makes a new entry of the same plan.
+  const running = record('plan', { revision: 2, steps: steps('running') }, { supersedes: plan }); await w.app.idle()
+  assert.deepEqual(w.quiz().plans, ['approved', 'approved', 'approved'])
+  await w.answer(1, 0)
+  assert.match(t.thread[2].text, /Before: By post\nNow: On the lock screen\n\nI approved the plan with the old answer\. Check which steps this changes\. Put only those on hold, and say why on each\. The rest can carry on\.$/)
+  assert.deepEqual([w.quiz().behind, w.quiz().plans[1]], [true, null])
+  await w.answer(2, 0)
+  assert.match(t.thread[3].text, /I approved the plan before I answered this\./)
+  record('plan', { revision: 3, steps: steps('held') }, { supersedes: running }); await w.app.idle()
+  assert.equal(w.quiz().behind, undefined)
+})
+test('answers First mate couldn’t be given are said to be so, and wait for the record', async () => {
+  const w = await world(), t = talk(w.app.host, { takes: false })
+  w.skip(0); w.skip(1); w.mode('down'); await w.answer(2, 0)
+  t.takes = true
+  assert.deepEqual([w.quiz().told, t.thread.length], [undefined, 0])
+  assert.equal(await w.app.host.send(V), false, 'not before the Engine has them')
+  w.mode(''); await w.app.resume()
+  assert.deepEqual([w.quiz().told, t.thread.length], ['sent', 1], 'recorded, so it went')
+  for (const how of ['not-sent', 'unsure']) {
+    for (const k in t.kept) t.kept[k] = how
+    assert.equal(w.quiz().told, how, 'one that never left is not told')
+    assert.equal(await w.app.host.send(V), true)
+    assert.deepEqual([w.quiz().told, t.thread.length], ['sent', 1], 'the same press again, not another message')
+  }
+  for (const k in t.kept) t.kept[k] = 'held'
+  assert.deepEqual([w.quiz().told, await w.app.host.send(V)], ['held', false], 'the Engine has it and it goes with the next message')
+})
+test('until the conversation has been read nobody says what First mate has, and nothing is sent', async () => {
+  const w = await world(), t = talk(w.app.host)
+  t.known = false
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  assert.deepEqual([w.quiz().told, await w.app.host.send(V), t.tries], ['unknown', false, 0])
+  t.known = true; w.app.host.look()
+  assert.deepEqual([w.quiz().told, t.thread.length], ['sending', 1])
+  await w.app.idle()
+  assert.equal(w.quiz().told, 'sent')
+})
+test('answers finished with the Engine away go by themselves after a restart, once', async () => {
+  const w = await world()
+  talk(w.app.host)
+  await w.answer(0, 0); await w.answer(1, 0)
+  w.mode('down'); await w.answer(2, 0)
+  await w.restart(); const t = talk(w.app.host)
+  await w.app.idle()
+  assert.equal(t.thread.length, 0, 'the last isn’t recorded')
+  w.mode(''); await w.app.resume(); await w.app.resume()
+  assert.deepEqual([t.thread.length, w.quiz().told], [1, 'sent'])
+  await w.restart(); const again = talk(w.app.host, { kept: t.kept })
+  await w.app.resume()
+  assert.deepEqual([again.thread.length, w.quiz().told], [0, 'sent'])
+})
+test('answers finished in the Sitting go too', async () => {
+  const w = await world(), t = talk(w.app.host)
+  await w.answer(0, 0); await w.answer(1, 0)
+  w.app.sitting.act({ action: 'answer', target: 've_3', answer: 'Workshops' }, w.app.view()); await w.app.idle(); await w.app.idle()
+  assert.deepEqual([t.thread.length, w.quiz().told], [1, 'sent'])
+  assert.match(t.thread[0].text, /\nWorkshops$/)
+})
+test('another’s answer says whose it is, and one nobody but others gave isn’t sent as his', async () => {
+  const settle = (w, id, caller = 'agent:engineer@marlotte') => w.put([...w.entries(), { id: 've_by' + id, seq: w.entries().length + 1, key: 'by' + id, voyage: V, kind: 'decision', caller, supersedes: id, body: { question: 'Q', status: 'resolved', resolution: 'Weekly classes\nFor now', source: 'owner in the desktop' } }])
+  const w = await world(), t = talk(w.app.host)
+  settle(w, 've_3'); await w.app.idle()
+  await w.answer(0, 0); await w.answer(1, 0); await w.app.idle()
+  assert.equal(w.quiz().answers[2].by, 'Engineer')
+  assert.match(t.thread[0].text, /Which classes should send one first\?\nAnswered by Engineer, not by me: Weekly classes\nFor now$/)
+  assert.match(t.thread[0].text, /Who should get a reminder\?\nEveryone with a class\n/)
+  const x = await world(), none = talk(x.app.host)
+  for (const id of ['ve_1', 've_2', 've_3']) settle(x, id)
+  await x.app.idle()
+  assert.equal(none.thread.length, 0)
+})
+test('with the proof of his press an answer goes in the next build; without it, it stays recorded, asks nothing, and Send is there', async () => {
+  for (const proof of ['kept', 'lost', 'words changed']) {
+    const w = await world(), file = join(w.state, 'presses-v1.jsonl')
+    await w.answer(0, 0); await w.answer(1, 0); await w.answer(2, 0)
+    const was = fs.readFileSync(file, 'utf8')
+    assert.equal(was.trim().split('\n').length, 3)
+    for (const { choices } of quiz) for (const { choice } of choices) assert.ok(!was.includes(choice), 'a fingerprint, not his words')
+    // A new build has its own slot, and nothing of the presses but the proofs.
+    for (const f of fs.readdirSync(w.state)) if (f !== 'presses-v1.jsonl' || proof === 'lost') fs.rmSync(join(w.state, f), { recursive: true })
+    if (proof === 'words changed') w.put(w.entries().map((x, i, all) => i === all.length - 1 ? { ...x, body: { ...x.body, resolution: 'Everything' } } : x))
+    await w.restart(); const t = talk(w.app.host)
+    await w.app.resume(); await w.app.idle()
+    const sent = proof === 'kept'
+    if (proof === 'words changed') {
+      assert.deepEqual([t.thread.length, w.quiz().told, w.app.host.brief(V)], [1, 'unproved', undefined])
+      assert.doesNotMatch(t.thread[0].text, /Everything/, 'only those he pressed')
+      continue
+    }
+    assert.deepEqual([t.thread.length, w.quiz().unsent, w.quiz().told, w.app.host.brief(V), w.states().join()], [sent ? 1 : 0, undefined, sent ? 'sent' : 'unproved', undefined, 'recorded,recorded,recorded'], proof)
+    if (sent) continue
+    // One he changes here goes by itself, and only that one.
+    if (proof === 'lost') {
+      await w.answer(1, 2); await w.app.idle()
+      assert.deepEqual([t.thread.length, w.quiz().told], [1, 'unproved'])
+      assert.match(t.thread[0].text, /By email/); assert.doesNotMatch(t.thread[0].text, /Everyone with a class|Weekly/)
+    }
+    const before = t.thread.length
+    assert.equal(await w.app.host.send(V), true); await w.app.idle(); assert.deepEqual([t.thread.length, w.quiz().told], [before + 1, 'sent'])
+  }
+})
+test('he approves the plan he sees, once, and First mate hears it once', async () => {
+  const w = await world({ asked: false }), t = talk(w.app.host), plan = async (...x) => { w.plan(V, ...x); await w.app.idle(); return a().open }
+  const act = r => w.app.host.act(r, V), a = () => w.quiz().approval
+  const old = await plan(['Send it', 'Write it']), q = await plan(['Send it', 'Write it twice'], { over: true })
+  assert.notEqual(old, q)
+  assert.deepEqual([a().from, w.app.host.brief(V).plan], [undefined, 'approve'])
+  assert.throws(() => act({ action: 'approve', question: old }), 'the plan before it is never approved')
+  assert.equal(w.given().length, 0)
+  act({ action: 'approve', question: q }); await w.app.idle(); await w.app.idle()
+  assert.deepEqual(w.given()[0].refs, [{ kind: 'url', id: q }], 'the answer names the plan he had in front of him')
+  assert.deepEqual([a().answer.choice, a().answer.state, a().told, a().open, w.app.host.brief(V)], ['Approve', 'recorded', 'sent', undefined, undefined])
+  assert.deepEqual(t.thread.map(m => m.text), ['I approve the plan for “Reminders”.'])
+  assert.throws(() => act({ action: 'approve', question: q }), 'once')
+  // A plan recorded again because a step moved is the same one. One that changes shows what it was, asked about or not.
+  await plan(['Send it', 'Write it twice'], { ask: false })
+  assert.deepEqual([a().answer.choice, a().open], ['Approve', undefined])
+  for (const [asked, first] of [[false, 'Send it by post'], [true, 'Send it by email']]) {
+    assert.ok(await plan([first, 'Write it twice'], { ask: asked }))
+    assert.deepEqual([a().revised, a().answer, a().from.map(s => s.title), w.app.host.brief(V).plan], [true, undefined, ['Send it', 'Write it twice'], 'approve'])
+  }
+  await w.restart(); const again = talk(w.app.host, { kept: t.kept }); await w.app.idle()
+  assert.deepEqual([again.thread.length, !!a().open], [0, true])
+})
+// What he pressed on a plan, and then on the one after it, with the first message not gone.
+const twice = async (how, first, second) => {
+  const w = await world({ asked: false }), t = talk(w.app.host), a = () => w.quiz().approval
+  const press = async ([action, words]) => { w.app.host.act({ action, question: a().open, ...(words ? { words } : {}) }, V); await w.app.idle(); await w.app.idle() }
+  w.plan(V, ['Send it']); await w.app.idle()
+  Object.assign(t, { takes: false, leaves: how })
+  await press(first); const [key] = Object.keys(t.kept)
+  t.takes = true
+  w.plan(V, ['Email it']); await w.app.idle(); await press(second)
+  return { w, t, a, key, settle: async () => { await w.app.idle(); await w.app.idle() } }
+}
+test('what First mate hears last is what he decided last, whichever message goes first', async () => {
+  const yes = ['approve'], no = words => ['change', words]
+  for (const how of ['not-sent', 'unsure']) for (const [first, second, last, never] of [
+    [yes, yes, /^I approve the plan for “Reminders”\.$/, /haven’t approved/],
+    [no('Not by text.'), yes, /^I approve the plan for “Reminders”\./, undefined],
+    [yes, no('Not by email.'), /^I’d like changes to the plan for “Reminders”\.\n\nNot by email\.$/, undefined],
+    [no('Not by text.'), no('Not by email.'), /^I’d like changes to the plan for “Reminders”\.\n\nNot by email\./, undefined]]) {
+    const { w, t, a, key, settle } = await twice(how, first, second), name = [how, first[0], second[0]].join()
+    assert.match(t.heard().at(-1), last, name)
+    // Send on the old message, in the conversation or on the plan.
+    if (t.kept[key] === how) t.resend(key)
+    w.app.host.look(); await settle(); await w.app.host.send(V); await settle()
+    assert.match(t.heard().at(-1), last, name + ', then Send')
+    if (never && how === 'not-sent') assert.doesNotMatch(t.heard().join('\n'), never, name)
+    if (first[1]) assert.match(t.heard().join('\n'), /Not by text\./, name + ': his words always go')
+    const n = t.heard().length
+    w.app.host.look(); await settle()
+    assert.deepEqual([t.heard().length, a().unsent, w.app.host.brief(V)], [n, undefined, undefined], name + ': and then it is quiet')
+  }
+})
+test('an old answer he took back asks for nothing once he approves a newer plan', async () => {
+  for (const first of [{ action: 'approve' }, { action: 'change', words: 'Not by text.' }]) {
+    const w = await world({ asked: false }), t = talk(w.app.host), a = () => w.quiz().approval
+    const says = async r => { w.app.host.act({ ...r, question: a().open }, V); await w.app.idle(); await w.app.idle() }
+    w.plan(V, ['Send it']); await w.app.idle()
+    Object.assign(t, { takes: false, leaves: 'not-sent' }); await says(first)
+    for (const k in t.kept) t.kept[k] = 'dropped'
+    t.left = []; t.takes = true
+    w.plan(V, ['Email it']); await w.app.idle(); await says({ action: 'approve' })
+    assert.deepEqual([a().told, a().unsent, w.app.host.brief(V), t.heard()], ['sent', undefined, undefined, ['I approve the plan for “Reminders”.']], first.action)
+  }
+})
+test('after he asks for changes he can still approve that plan as it is', async () => {
+  const w = await world({ asked: false }), t = talk(w.app.host), a = () => w.quiz().approval
+  w.plan(V, ['Send it']); await w.app.idle()
+  w.app.host.act({ action: 'change', question: a().open, words: 'Why email?' }, V); await w.app.idle(); await w.app.idle()
+  // It is First mate's turn, so nothing needs him, but he can.
+  assert.deepEqual([a().answer.choice, a().open, w.app.host.brief(V), !!a().anyway], ['Ask for changes', undefined, undefined, true])
+  assert.throws(() => w.app.host.act({ action: 'change', question: a().anyway, words: 'x' }, V))
+  w.app.host.act({ action: 'approve', question: a().anyway }, V); await w.app.idle(); await w.app.idle()
+  assert.deepEqual([w.given().length, a().answer.choice, a().told, a().anyway], [2, 'Approve', 'sent', undefined])
+  assert.deepEqual(t.heard(), ['I’d like changes to the plan for “Reminders”.\n\nWhy email?', 'I approve the plan for “Reminders”.'])
+})
+test('while his approval waits for the Engine, nothing says that First mate has it', async () => {
+  const w = await world({ asked: false }), t = talk(w.app.host), a = () => w.quiz().approval
+  w.plan(V, ['Send it']); await w.app.idle()
+  w.app.host.act({ action: 'change', question: a().open, words: 'Why email?' }, V); await w.app.idle(); await w.app.idle()
+  assert.equal(a().told, 'sent')
+  w.mode('down'); w.app.host.act({ action: 'approve', question: a().anyway }, V); await w.app.idle()
+  assert.deepEqual([a().answer, a().told, a().unsent], [{ choice: 'Approve', words: '', state: 'waiting' }, undefined, undefined])
+  w.mode(''); await w.app.resume(); await w.app.idle()
+  assert.deepEqual([a().answer.state, a().told, t.heard().length], ['recorded', 'sent', 2])
+})
+test('what he pressed stays in the conversation while it can’t go, with what he had asked before', async () => {
+  const w = await world({ asked: false }), t = talk(w.app.host), a = () => w.quiz().approval
+  const says = async r => { w.app.host.act({ ...r, question: a().open }, V); await w.app.idle(); await w.app.idle() }
+  w.plan(V, ['Send it']); await w.app.idle()
+  Object.assign(t, { takes: false, leaves: 'not-sent' })
+  await says({ action: 'change', words: 'Not by text.' })
+  w.plan(V, ['Email it']); await w.app.idle(); await says({ action: 'approve' })
+  for (let i = 0; i < 3; i++) {
+    assert.deepEqual(t.thread.map(m => m.stuck), ['not-sent'], 'look ' + i)
+    assert.match(t.thread[0].text, /^I approve the plan[^]*Not by text\.$/); assert.deepEqual([a().told, a().unsent], ['not-sent', true])
+    w.app.host.look(); await w.app.idle(); await w.app.idle()
+  }
+  t.takes = true; assert.equal(await w.app.host.send(V), true); await w.app.idle()
+  assert.deepEqual([t.heard().length, t.thread.length, a().told], [1, 1, 'sent'])
+})
+test('First mate is said to be on the plan only while it is', async () => {
+  const w = await world(), t = talk(w.app.host), is = () => w.quiz().working
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  await w.app.idle()
+  const tool = (name, input, x) => { const i = { kind: 'tool', name: 'mcp__marlotte__' + name, input, running: true, ...x }; t.thread.push(i); return i }
+  assert.equal(is(), undefined, 'idle')
+  t.working = true; assert.equal(is(), 'answers', 'its turn is about the answers')
+  tool('page_make', { title: 'Other', place: { kind: 'voyage', id: 'elsewhere' } }); assert.equal(is(), 'answers')
+  tool('voyage_plan', { voyage: 'elsewhere' }); assert.equal(is(), 'answers')
+  const page = tool('page_make', { title: 'Why', place: { kind: 'voyage', id: V } }); assert.equal(is(), 'plan')
+  page.running = false; assert.equal(is(), 'plan', 'its Page is part of it')
+  const made = tool('voyage_plan', { voyage: V }); assert.equal(is(), 'plan')
+  made.running = false; assert.equal(is(), undefined, 'the plan is there, whatever it says after')
+  // He asks something else about the Voyage.
+  t.thread.push({ kind: 'you', text: 'When is it done?', about: { kind: 'Voyage', id: V } }); assert.equal(is(), 'replying')
+  t.thread.push({ kind: 'you', text: 'And the other?', about: { kind: 'Voyage', id: 'elsewhere' } }); assert.equal(is(), undefined)
+  t.working = false; t.thread.pop(); assert.equal(is(), undefined)
+})
+test('a step that only moves on while his approval waits takes nothing from it', async () => {
+  for (const when of ['before the press', 'before it is recorded']) {
+    const w = await world({ asked: false }), t = talk(w.app.host), a = () => w.quiz().approval
+    w.plan(V, ['Send it', 'Write it']); await w.app.idle()
+    const { open } = a(), moves = async () => {
+      const all = w.entries(), plan = all.find(x => x.kind === 'plan')
+      w.put([...all, { ...plan, id: 've_moved', seq: 90, key: 'moved', supersedes: plan.id, body: { revision: 2, steps: plan.body.steps.map((s, i) => i ? s : { ...s, status: 'held' }) } }])
+    }
+    if (when === 'before the press') { await moves(); await w.app.idle(); w.app.host.act({ action: 'approve', question: open }, V) }
+    else { w.mode('down'); w.app.host.act({ action: 'approve', question: open }, V); await w.app.idle(); await moves(); w.mode(''); await w.app.resume() }
+    await w.app.idle(); await w.app.idle()
+    assert.deepEqual([w.given().length, a().answer?.choice, a().missed, a().open, t.heard()], [1, 'Approve', undefined, undefined, ['I approve the plan for “Reminders”.']], when)
+  }
+})
+test('a plan changed as he answered it takes nothing, and says so', async () => {
+  const w = await world({ asked: false }); talk(w.app.host); w.plan(V, ['Send it']); await w.app.idle()
+  // The engineer's rewrite lands after the page was read, and asks nothing.
+  const { open } = w.quiz().approval; w.plan(V, ['Delete it'], { ask: false })
+  w.app.host.act({ action: 'approve', question: open }, V); await w.app.idle(); await w.app.idle()
+  const a = w.quiz().approval
+  assert.deepEqual([w.given().length, a.missed, a.open === open, !!a.open], [0, true, false, true])
+  w.app.host.act({ action: 'approve', question: a.open }, V); await w.app.idle(); await w.app.idle()
+  assert.deepEqual([w.given().length, w.quiz().approval.answer.choice], [1, 'Approve'])
+})
+test('what to change goes in his own words, and an approval that is no press of his is asked for', async () => {
+  const w = await world({ asked: false }), t = talk(w.app.host), plan = async (...x) => { const id = w.plan(V, ...x); await w.app.idle(); return id }, a = () => w.quiz().approval
+  await plan(['Send it']); const { open } = a()
+  for (const words of ['', '  ', undefined, '\ud800']) assert.throws(() => w.app.host.act({ action: 'change', question: open, words }, V), JSON.stringify(words))
+  assert.throws(() => w.app.host.act({ action: 'change', question: open, words: 'é'.repeat(1001) }, V), TooLong)
+  w.app.host.act({ action: 'change', question: open, words: 'Use email.\nNot texts.' }, V); await w.app.idle(); await w.app.idle()
+  assert.deepEqual(t.thread.map(m => m.text), ['I’d like changes to the plan for “Reminders”.\n\nUse email.\nNot texts.'])
+  assert.equal(a().answer.words, 'Use email.\nNot texts.')
+  // Another program records an approval in his name.
+  const next = await plan(['Email it']), n = w.entries().length + 1
+  w.put([...w.entries(), { id: 've_' + n, seq: n, key: 'desktop-made-up', voyage: V, kind: 'decision', caller: 'person:owner', supersedes: next, refs: [], body: { question: 'Approve this plan?', status: 'resolved', resolution: 'Approve' } }])
+  await w.app.idle(); await w.app.idle()
+  assert.deepEqual([t.thread.length, a().answer, !!a().open, w.app.host.brief(V).plan], [1, undefined, true, 'approve'])
+  w.app.host.act({ action: 'approve', question: a().open }, V); await w.app.idle(); await w.app.idle()
+  assert.deepEqual([t.thread.length, a().answer.choice], [2, 'Approve'])
+})
+test('answers First mate read for itself since they were recorded are not sent, nor said to be missing', async () => {
+  const w = await world()
+  await w.answer(0, 0); await w.answer(1, 0); await w.answer(2, 0)
+  w.put(w.entries().map(x => ({ ...x, recorded_at: '2026-12-23T15:00:00Z' })))
+  fs.rmSync(join(w.state, 'presses-v1.jsonl')); for (const f of fs.readdirSync(w.state)) fs.rmSync(join(w.state, f), { recursive: true })
+  const read = x => ({ kind: 'tool', name: 'mcp__marlotte__quiz_answers', input: { voyage: V }, output: '{}', at: '2026-12-23T15:01:00.000Z', ...x })
+  for (const [item, told] of [[read(), 'sent'], [read({ name: 'mcp__marlotte__voyage_read' }), 'sent'], [read({ at: '2026-12-23T14:59:00.000Z' }), 'unproved'], [read({ error: true }), 'unproved'], [read({ output: undefined, running: true }), 'unproved'], [read({ input: { voyage: 'other' } }), 'unproved']]) {
+    await w.restart(); const t = talk(w.app.host); t.thread.push(item); await w.app.idle()
+    assert.deepEqual([w.quiz().told, w.app.host.brief(V), t.thread.length], [told, undefined, 1], JSON.stringify(item))
+  }
+})
+test('an answer the journal never got shows as not sent, goes only with Send, and keeps his words', async () => {
+  const w = await world(), t = talk(w.app.host), file = join(w.state, 'pending.json')
+  await w.answer(0, 0); await w.answer(1, 0)
+  w.mode('down'); await w.answer(2, 1, 'Not in August')
+  // As sitting.cjs takes one from another build's slot (tests/crew-state.cjs).
+  const kept = JSON.parse(fs.readFileSync(file)); assert.equal(kept.actions.at(-1).state, 'held')
+  fs.writeFileSync(file, JSON.stringify({ ...kept, actions: kept.actions.map(a => ({ ...a, state: 'refused', reason: 'interrupted', tried: true })) }))
+  w.mode(''); await w.restart(); const again = talk(w.app.host, { kept: t.kept }); await w.app.resume()
+  assert.deepEqual([w.given().length, w.quiz().unrecorded, w.states()[2], w.app.host.brief(V).unsent], [2, 1, 'refused', true])
+  assert.equal(await w.app.host.send(V), true); await w.app.idle(); await w.app.idle()
+  assert.deepEqual([w.given().length, w.given().at(-1).body.resolution, w.quiz().unrecorded, w.quiz().told, again.thread.length], [3, 'Workshops\nNot in August', undefined, 'sent', 1])
+})
+test('an approval the journal never got is kept with Send, and never for a newer plan', async () => {
+  for (const newer of [false, true]) {
+    const w = await world({ asked: false }), t = talk(w.app.host), file = join(w.state, 'pending.json')
+    w.plan(V, ['Send it']); await w.app.idle()
+    w.mode('down'); w.app.host.act({ action: 'approve', question: w.quiz().approval.open }, V); await w.app.idle()
+    const kept = JSON.parse(fs.readFileSync(file))
+    fs.writeFileSync(file, JSON.stringify({ ...kept, actions: kept.actions.map(a => ({ ...a, state: 'refused', reason: 'interrupted', tried: true })) }))
+    w.mode(''); if (newer) w.plan(V, ['Email it'], { over: true })
+    await w.restart(); const again = talk(w.app.host); await w.app.resume()
+    const a = w.quiz().approval
+    assert.deepEqual([w.given().length, a.kept?.choice, !!a.open, !!a.missed], [0, newer ? undefined : 'Approve', true, newer])
+    assert.equal(await w.app.host.send(V), !newer); await w.app.idle(); await w.app.idle()
+    assert.deepEqual([w.given().length, again.thread.length], newer ? [0, 0] : [1, 1])
+  }
+})
+test('a shortened answer and a question asked again are new to First mate', async () => {
+  const w = await world(), t = talk(w.app.host)
+  await w.answer(0, 0, 'Not in August'); await w.answer(1, 0); await w.answer(2, 0); await w.app.idle()
+  await w.answer(0, 0)
+  assert.equal(t.thread[1].text, 'I changed an answer for “Reminders”:\n\nWho should get a reminder?\nBefore: Everyone with a class\nNot in August\nNow: Everyone with a class')
+  w.ask(V, [quiz[0]]); await w.app.idle()
+  await w.answer(0, 0); await w.app.idle()
+  assert.deepEqual([t.thread.length, w.quiz().told], [3, 'sent'], 'the same words to a new question')
+})
+test('a message the owner took back is offered again, and never goes by itself', async () => {
+  const w = await world(), t = talk(w.app.host)
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  await w.app.idle()
+  for (const k in t.kept) t.kept[k] = 'dropped'
+  await w.restart(); const later = talk(w.app.host, { kept: t.kept }); await w.app.resume()
+  assert.deepEqual([w.quiz().told, later.thread.length], ['no', 0])
+  assert.equal(await w.app.host.send(V), true)
+  assert.match(later.thread[0].text, /^My answers/)
+})
+test('an answer changed before its message went goes as a first answer, and the old one never does', async () => {
+  const w = await world(), t = talk(w.app.host)
+  t.takes = false
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  const keys = w.given().map(x => x.supersedes + ':' + x.id)
+  for (const k of keys) t.kept[k] = 'not-sent'
+  t.takes = true
+  await w.answer(0, 1)
+  assert.equal(t.thread.length, 1)
+  assert.match(t.thread[0].text, /^My answers[\s\S]*Only people who ask for one[\s\S]*Weekly classes/)
+  assert.doesNotMatch(t.thread[0].text, /Everyone/)
+  assert.ok(!(keys[0] in t.kept))
+  // One the Engine may have can't be taken back, so it is settled before the change goes.
+  const [k] = Object.keys(t.kept).filter(k => k.startsWith('ve_1:'))
+  t.kept[k] = 'unsure'
+  await w.answer(0, 0)
+  assert.equal(w.quiz().told, 'unsure')
+  assert.equal(await w.app.host.send(V), true)
+  assert.equal(t.thread.length, 1, 'the same message again')
+  assert.equal(w.quiz().told, 'changed')
+})
+test('with this Mac’s record unreadable, answers go only by the owner’s press', async () => {
+  const w = await world(), t = talk(w.app.host)
+  t.lost = true
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  assert.deepEqual([w.quiz().told, t.thread.length], ['no', 0])
+  assert.equal(await w.app.host.send(V), true)
+  assert.equal(t.thread.length, 1)
+})
+test('a quiz request leaves the page only on a real press, once', async () => {
+  const on = { click: [], keydown: [] }, sent = [], timers = [], out = {}
+  vm.runInNewContext(['preload.cjs', 'inspection-preload.cjs'].map(f => fs.readFileSync(join(__dirname, '..', f), 'utf8')).join('\n'), {
+    require: () => ({ contextBridge: { exposeInMainWorld: (k, v) => { out[k] = v } }, ipcRenderer: { invoke: (...x) => { sent.push(x); return Promise.resolve(true) }, on() {}, removeListener() {} } }),
+    process: { argv: ['--operator-view', '--journal-view', '--journal-only'] }, window: { addEventListener: (t, f) => on[t]?.push(f) }, document: {}, setTimeout: f => timers.push(f), performance, Promise, Error })
+  // The quiz as the page draws it, with a choice made and words beside it.
+  const quizOn = { dataset: {} }, field = { value: ' Once a day ' }, choice = { value: '1' }
+  const form = { querySelector: s => s === 'textarea' ? field : s === 'input:checked' ? choice : null }
+  const button = act => ({ dataset: { quizPress: act, quizOn: act === 'tell' || act === 'ask' ? 'reminders' : 've_1' }, closest: () => quizOn })
+  quizOn.querySelector = s => s === '[data-quiz-form]' ? form : s === 'button[data-quiz-press=answer]:enabled' ? button('answer') : null
+  const fire = (type, e, act) => on[type].forEach(f => f({ target: { closest: s => act && s === 'button[data-quiz-press]:enabled' ? button(act) : act === 'key' && s === '[data-quiz]' ? quizOn : null }, ...e }))
+  const ask = r => out.offlineVoyage.quiz({ voyage: 'reminders', question: 've_1', ...r }), press = act => fire('click', { isTrusted: true }, act)
+  const skip = { action: 'skip' }, answer = { action: 'answer', pick: 1, words: 'Once a day' }
+  assert.equal(await ask(skip), false)
+  fire('click', { isTrusted: false }, 'skip'); assert.equal(await ask(skip), false)
+  press('skip'); assert.equal(await ask(skip), true); assert.equal(await ask(skip), false)
+  for (const other of [answer, { ...skip, question: 've_2' }, { action: 'tell' }, { action: 'answer', words: '' }]) { press('skip'); assert.equal(await ask(other), false, 'his Skip is only a skip of that question'); assert.equal(await ask(skip), false) }
+  for (const other of [{ ...answer, pick: 0 }, { ...answer, words: 'Never' }, { ...answer, question: 've_2' }, { ...answer, pick: undefined }, skip]) { press('answer'); assert.equal(await ask(other), false) }
+  press('answer'); field.value = 'Changed under the press'; assert.equal(await ask(answer), true); field.value = 'Once a day'
+  press('tell'); assert.equal(await ask({ action: 'tell' }), true)
+  press('tell'); assert.equal(await ask({ action: 'tell', voyage: 'other' }), false)
+  fire('keydown', { isTrusted: true, key: 'Enter', metaKey: true }, 'key')
+  // The page's own click(), made from that key, doesn't take the permit away.
+  fire('click', { isTrusted: false }, 'answer'); assert.equal(await ask(answer), true)
+  press('answer'); timers.splice(0).forEach(f => f()); assert.equal(await ask(answer), false)
+  assert.equal(sent.length, 4)
+})
+
+test('a question is listed in one place, and what the owner decided is said as theirs', async () => {
+  const out = join(base, 'out')
+  require('node:child_process').execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
+  const { journalHTML, sittingCount } = require(join(out, 'components/journal.js')), { railQuiz, quizName } = require(join(out, 'components/quiz.js'))
+  const w = await world(), html = () => journalHTML(w.app.view())
+  const at = () => [sittingCount(w.app.view()), /data-count[^>]*>3</.test(railQuiz(w.quiz())), quizName(w.quiz()), (html().match(/data-need=/g) ?? []).length]
+  assert.deepEqual(at(), [0, true, 'Quiz, 3 open questions', 0])
+  w.put([...w.entries(), { ...w.entries()[0], id: 've_x', caller: 'agent:engineer' }]); await w.app.idle()
+  assert.deepEqual(at(), [1, true, 'Quiz, 3 open questions', 1], 'one outside the quiz is the Sitting’s')
+  const v = await world()
+  await v.answer(0, 0); await v.answer(1, 0); v.skip(2)
+  const view = v.app.view()
+  // As journal.cjs reads the Engine's record of what the owner answers here.
+  const shown = journalHTML({ ...view, decided: view.decided.map(d => ({ ...d, by: 'owner', agent: false, level: 'recorded', at: '2026-12-23T18:05:00Z', said: 'owner in the desktop' })) })
+  assert.match(shown, /data-source>(<[^>]*>)*You, [^<]*\d/)
+  assert.doesNotMatch(shown, /Reported by Owner|owner in the desktop|No other requests/)
+  assert.match(shown, /One question is still open[\s\S]*Which classes should send one first\?[\s\S]*data-open-quiz="2"[^>]*>Answer</)
+})

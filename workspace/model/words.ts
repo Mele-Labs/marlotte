@@ -47,7 +47,7 @@ export const english = {
   feedback: 'Button feedback',
   press: 'Button press',
   answer: 'Reply arrival',
-  identity: 'Activity arrival',
+  identity: 'Crew and water movement',
   underway: 'Voyages under way',
   atwork: 'Crew at work',
   sending: 'Messages on their way',

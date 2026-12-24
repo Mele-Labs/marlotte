@@ -8,6 +8,8 @@
 const { detail, history, line } = require('./past-voyages.cjs')
 
 const AT_ONCE = 3
+// The Page a plan names among its refs, by the app's own link to it. tools-server.cjs writes it.
+const planPage = plan => plan?.refs?.map(r => r.kind === 'url' && /^marlotte:page\/([^/]+)$/.exec(r.id)?.[1]).find(Boolean) || undefined
 
 // A record's own id and a whole hash mean nothing in a result. Of a path to a file on this
 // Mac, its name is enough, unless the text says that name again: "~/a/x.md, not ~/b/x.md"
@@ -35,9 +37,9 @@ function open({ list, read, mark, offline }) {
     if (kept.get(row.slug)?.at === at) return kept.get(row.slug).voyage
     const voyage = { slug: row.slug, title: titled(row.title), status: row.status, state: 'unreadable', records: [] }
     try {
-      const found = detail(row.slug, await read(row.slug))
+      const all = await read(row.slug), found = detail(row.slug, all)
       const { partial, stale, complete, held, expected, reasons } = found.record
-      Object.assign(voyage, { title: titled(found.title), status: found.status, records: records(found), held, expected,
+      Object.assign(voyage, { title: titled(found.title), status: found.status, records: records(found), held, expected, page: planPage(all.pages.flatMap(p => p.entries).find(x => x.id === all.brief.plan?.entry)),
         state: complete ? 'whole' : partial ? 'partial' : stale ? 'changing' : 'conflicting' })
       // A whole reading is kept, and so is one cut short by the limit: reading it again
       // would stop at the same place. Anything else is asked for again.
@@ -58,4 +60,4 @@ function open({ list, read, mark, offline }) {
   }
 }
 
-module.exports = { open, records }
+module.exports = { open, records, planPage }
