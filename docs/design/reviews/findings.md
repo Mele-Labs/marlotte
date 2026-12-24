@@ -570,3 +570,9 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-voyage-tabs-9 | Minor | Menus: a question's name is cut off in “3 waiting” | open | Below Deck and menus builder, a2d10c7e845698fd5 | [Proposal](2026-12-24-voyage-tabs-below-deck-proposal.md) |
 | UXR-20261224-voyage-tabs-10 | Major | Below Deck: below Deck can say more than the records hold | open | Below Deck and menus builder, a2d10c7e845698fd5 | [Proposal](2026-12-24-voyage-tabs-below-deck-proposal.md) |
 | UXR-20261224-voyage-tabs-11 | Minor | Below Deck: engineer stands under “After it” | open | Below Deck and menus builder, a2d10c7e845698fd5 | [Proposal](2026-12-24-voyage-tabs-below-deck-proposal.md) |
+| UXR-20261224-voyage-tabs-12 | Minor | Plan tab: after Ask for changes the plan is gone | open | Tabs builder, a0426edcfb0006826 | [Second look](2026-12-24-voyage-tabs-below-deck-proposal-2.md) |
+| UXR-20261224-voyage-tabs-13 | Minor | Sitting: accepting inside a step opened from Sitting leaves him there | open | Tabs builder, a0426edcfb0006826 | [Second look](2026-12-24-voyage-tabs-below-deck-proposal-2.md) |
+| UXR-20261224-voyage-tabs-14 | Minor | Sitting: an answer being recorded holds up Sitting | open | Tabs builder, a0426edcfb0006826 | [Second look](2026-12-24-voyage-tabs-below-deck-proposal-2.md) |
+| UXR-20261224-voyage-tabs-15 | Minor | Questions: try again also sends words typed since | open | Tabs builder, a0426edcfb0006826 | [Second look](2026-12-24-voyage-tabs-below-deck-proposal-2.md) |
+| UXR-20261224-voyage-tabs-16 | Minor | Questions: the quiz’s choices don’t answer to the arrow keys | open | Tabs builder, a0426edcfb0006826 | [Second look](2026-12-24-voyage-tabs-below-deck-proposal-2.md) |
+| UXR-20261224-voyage-tabs-17 | Minor | Plan and Results: words sent to First mate are sent with “Save” | open | Tabs builder, a0426edcfb0006826 | [Second look](2026-12-24-voyage-tabs-below-deck-proposal-2.md) |
