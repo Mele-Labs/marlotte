@@ -1,6 +1,7 @@
 // The cards in a conversation (components/own-cards.ts). Each one is kept while the conversation is drawn again
 // around it, so an answer half written, and the keyboard, stay where they are.
 import { ownCardHTML, type CardPart } from '../components/own-cards'
+import { planAsks } from '../components/plan-approval'
 import type { OwnTool } from '../components/own-session'
 import type { KeptWords, Unsaid } from '../components/quiz'
 import { attachQuiz } from './quiz'
@@ -9,7 +10,7 @@ import { attachQuiz } from './quiz'
 export type CardHost = {
   quiz?: (request: Record<string, unknown>) => Promise<boolean | 'too-long' | 'not-saved'>
   // Home's card for a Voyage, if it is listed, and the way to it.
-  voyage(slug: string): string | undefined
+  voyage(slug: string, goal?: string): string | undefined
   open(slug: string): void
   // The owner's unsent words, the same here as on the Voyage's own page.
   words: { capture(from: HTMLElement): void; restore(to: HTMLElement): void; typed(from: HTMLElement, field: HTMLElement): void; pressed(target: Element): boolean; drop(entries: string[]): void; said(slug: string, words: string): void
@@ -18,12 +19,12 @@ export type CardHost = {
 }
 type Card = { el: HTMLElement; i: OwnTool; parts: readonly CardPart[]; page?: string; html: string; quiz: ReturnType<typeof attachQuiz>; asked: Map<string, string> }
 
-export function ownCards(host: () => CardHost | undefined, talk: { read(): Promise<void>; write(): void; shown(): boolean }) {
+export function ownCards(host: () => CardHost | undefined, talk: { read(): Promise<void>; write(): void; shown(): boolean; steady(draw: () => void): void; near(el: Element): void; toPlan(slug: string): boolean }) {
   const cards = new Map<string, Card>(), plans: NonNullable<Parameters<typeof attachQuiz>[2]['plans']> = new Map()
   // `pressed` is by a press in it, which may have changed what is written there.
   function draw(c: Card, pressed = false) {
     const at = `own-${c.i.id}-`, k = c.i.card, theirs = host()
-    const html = ownCardHTML(c.i, c.parts, { at, voyage: k && theirs?.voyage(k.voyage), page: c.page, quiz: c.quiz.place(k?.quiz), plan: c.quiz.approving(talk.shown()), kept: k && theirs?.words.kept(k.voyage, k.unsaid, k.state === 'closed') })
+    const html = ownCardHTML(c.i, c.parts, { at, voyage: k && theirs?.voyage(k.voyage, k.goal), page: c.page, quiz: c.quiz.place(k?.quiz), plan: c.quiz.approving(talk.shown()), kept: k && theirs?.words.kept(k.voyage, k.unsaid, k.state === 'closed') })
     if (html === c.html) { if (!c.el.contains(document.activeElement)) theirs?.words.restore(c.el); return }
     c.html = html
     // An answer of theirs has its own entry, so what was typed for the one before it is done with. A question that is
@@ -55,12 +56,14 @@ export function ownCards(host: () => CardHost | undefined, talk: { read(): Promi
     el.addEventListener('input', event => host()?.words.typed(el, event.target as HTMLElement))
     el.addEventListener('click', event => {
       const target = event.target as Element, to = target.closest<HTMLElement>('button[data-voyage-row]')?.dataset.slug
+      const plan = target.closest<HTMLElement>('button[data-to-plan]')?.dataset.toPlan
       if (to) host()?.open(to)
-      else if (host()?.words.pressed(target) && target.closest('[data-kept-remove]')) draw(c)
+      else if (plan) { if (!talk.toPlan(plan)) host()?.open(plan) }
+      else if (host()?.words.pressed(target) && target.closest('[data-kept-remove]')) talk.steady(() => draw(c))
     })
     c.quiz = attachQuiz(el, { quiz: r => host()?.quiz?.(r) ?? Promise.resolve(false) }, {
       now: () => c.i.card && { slug: c.i.card.voyage, quiz: c.i.card.quiz ?? { approval: c.i.card.plan?.approval }, steps: c.i.card.plan?.steps ?? [] },
-      draw: () => draw(c, true), read: talk.read, converse: talk.write, near: true, plans, said: (slug, words) => host()?.words.said(slug, words),
+      draw: () => talk.steady(() => draw(c, true)), read: talk.read, converse: talk.write, near: talk.near, plans, said: (slug, words) => host()?.words.said(slug, words),
     })
     return c
   }
@@ -75,6 +78,12 @@ export function ownCards(host: () => CardHost | undefined, talk: { read(): Promi
     },
     drop: (id: string) => cards.delete(id),
     // The Voyages moved.
-    redraw() { for (const c of cards.values()) draw(c) },
+    redraw() { talk.steady(() => { for (const c of cards.values()) draw(c) }) },
+    // What of a line waits on the owner: a quiz with a question open, or a plan to approve.
+    waits(id: string): 'quiz' | 'plan' | undefined {
+      const c = cards.get(id), k = c?.i.card
+      if (!k || k.state !== 'open') return
+      return c.parts.includes('plan') && planAsks(k.plan?.approval) ? 'plan' : c.parts.includes('quiz') && k.quiz?.answers?.includes(null) ? 'quiz' : undefined
+    },
   }
 }

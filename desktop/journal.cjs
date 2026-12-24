@@ -16,7 +16,8 @@ const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const { planOf } = require('./sitting.cjs')
 const { planPage } = require('./ship-search.cjs')
-const { asks, still } = require('./plan-approval.cjs')
+const { inForce } = require('./quiz.cjs')
+const { asks, begun, still } = require('./plan-approval.cjs')
 const decision = require('./decision-text.cjs')
 const hold = require('./plan-hold.cjs')
 
@@ -669,6 +670,8 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (read && !closed) { broadcast('voyage-changed'); quiz.follow(); quiz.moved() }
   }
   // A listed Voyage as Home and the sidebar show it. A quiz there counts once, however many questions it has.
+  // One is running as soon as any of its steps is, whether or not the Engine has given that step to anyone.
+  const going = v => v.started || !(v.slug === view.voyage.slug ? view.steps : inForce(others.get(v.slug)?.all ?? [])?.body.steps ?? []).some(begun) ? v : { ...v, started: true }
   const quizzed = v => {
     const q = quiz.brief(v.slug)
     if (!q) return v
@@ -1061,7 +1064,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     revalidate()
     if (!view) return view
     let journal = sitting && view.state === 'ready'
-      ? { ...view, sitting: sitting.view(view), quiz: quiz.view(view.voyage.slug), voyages: view.voyages?.map(quizzed) } : view
+      ? { ...view, sitting: sitting.view(view), quiz: quiz.view(view.voyage.slug), voyages: view.voyages?.map(going).map(quizzed) } : view
     if (journal.state === 'ready') {
       const key=workKey()
       journal = { ...journal, workKey:key, steps: journal.steps.map(row => {
@@ -1133,6 +1136,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     // The conversation shows quizzes and plans of other Voyages than the one on screen. The press names which.
     need(view?.state === 'ready' && request && typeof request.voyage === 'string' && quiz.answers(request.voyage))
     if (request.action === 'ask') return quiz.startQuiz(request.voyage, sender)
+    if (request.action === 'plan') return quiz.startPlan(request.voyage, sender)
     if (request.action === 'tell') return quiz.send(request.voyage, sender)
     try { quiz.act(request, request.voyage) } catch (error) {
       if (error instanceof Sitting.TooLong) return 'too-long'

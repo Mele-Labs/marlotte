@@ -1053,7 +1053,7 @@ function open(cfg, o) {
   function page(name, since = 0) {
     need(NAME.test(name) && Number.isSafeInteger(since))
     const r = role(name)
-    const lines = i => { const { missed, last, seq, keys, given, as, ended, ...shown } = i, card = quiz?.card(i); return card ? { ...shown, card } : shown }
+    const lines = i => { const { missed, last, seq, keys, given, as, ended, ...shown } = i, card = quiz?.card(i), answers = quiz?.given(i); return { ...shown, ...(card ? { card } : {}), ...(answers ? { answers } : {}) } }
     return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting, sample, project: r.project, name_of_project: r.project && basename(r.project), folder: r.folder,
       git: r.git, direct: !!r.direct, reading: !r.whole && !r.unheard, unheard: !!r.unheard, copy: !!r.folder && r.folder !== r.project, session: !!r.session, trouble: r.trouble, mode: r.mode ?? r.asked.mode, modes: r.modes ?? MODES, model: r.model ?? r.asked.model ?? 'default', models: r.models ?? [], commands: r.commands ?? [],
       order: r.thread.map(i => i.id), items: r.thread.filter(i => i.rev > since).map(lines) }
@@ -1124,7 +1124,7 @@ function open(cfg, o) {
       lost: () => unread,
       // One that couldn't be read yet, tried again.
       load: () => { if (!mate.whole && !mate.loading) mate.loading = gather(mate).finally(() => { mate.loading = undefined }) },
-      changed: () => { for (const i of mate.thread) if (quiz.card(i)) touch(mate, i) },
+      changed: () => { for (const i of mate.thread) if (quiz.card(i) || quiz.given(i)) touch(mate, i) },
     })
   }
   // The message box as it was left, and as it is now. True once it is on disk.

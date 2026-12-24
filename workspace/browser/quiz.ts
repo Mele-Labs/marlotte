@@ -17,7 +17,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   // Only the Voyage pane has it: every card's way there goes through that one.
   openIn?: (slug: string, there: () => void, plan?: boolean) => Promise<void>
   // In the conversation, which moves only as far as the next question needs.
-  near?: boolean
+  near?: (el: Element) => void
   // The plan as it was last on show here, by Voyage. A conversation's cards have it together: the next card is about
   // the same plan.
   plans?: Map<string, PlanAt>
@@ -35,7 +35,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     host.draw()
     const quiz = pane.querySelector<HTMLElement>('[data-quiz]')
     if (quiz) quiz.dataset.step = step
-    pane.querySelector('[data-quiz]')?.scrollIntoView({ block: host.near ? 'nearest' : 'start' })
+    if (quiz) host.near ? host.near(quiz) : quiz.scrollIntoView({ block: 'start' })
     title()?.focus({ preventScroll: true })
   }
   // Said in the place, so the pane drawn again still says it.
@@ -108,14 +108,15 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       place = d.openQuiz ? { at: Number(d.openQuiz), from: -1 } : {}
       return void host.open?.()
     }
-    if (d.quizAsk !== undefined) {
+    if (d.quizAsk !== undefined || d.quizPress === 'plan') {
       const slug = host.now()?.slug
-      if (!slug || !port.quiz || asked?.now === 'asking') return
-      asked = { slug, now: 'asking' }
+      if (!slug || !port.quiz || asked?.now === 'asking' || asked?.now === 'planning') return
+      const plan = d.quizPress === 'plan'
+      asked = { slug, now: plan ? 'planning' : 'asking' }
       host.draw()
       // It goes as the owner's own message, so the conversation is where the answer comes.
-      void port.quiz({ action: 'ask', voyage: slug }).catch(() => false).then(ok => {
-        asked = ok === true ? undefined : { slug, now: 'failed' }
+      void port.quiz({ action: plan ? 'plan' : 'ask', voyage: slug }).catch(() => false).then(ok => {
+        asked = ok === true ? undefined : { slug, now: plan ? 'plan-failed' : 'failed' }
         host.draw()
         if (ok === true) host.converse()
       })
@@ -133,7 +134,8 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       at.said = undefined
       host.draw()
       pane.querySelector<HTMLElement>(at.changing ? '[data-approve-form] textarea' : d.approveSee !== undefined ? '[id$=approve-title]' : '[data-approve-change]')?.focus({ preventScroll: true })
-      return pane.querySelector('[data-approve]')?.scrollIntoView({ block: 'nearest' })
+      const box = pane.querySelector('[data-approve]')
+      return void (box && (host.near ? host.near(box) : box.scrollIntoView({ block: 'nearest' })))
     }
     if (!b.closest('[data-quiz]')) return
     if (d.quizAnswer !== undefined) void send('answer')

@@ -4015,6 +4015,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .journey [data-voyage-views] { margin: 0 0 var(--talk-space-16); width: fit-content; }
 .development [data-voyage-views]:is([hidden], :not(:has(button:not([hidden]) ~ button:not([hidden])))) { display: none; }
 .development [data-voyage-views] button { display: inline-flex; align-items: center; gap: var(--talk-space-6); height: calc(var(--home-views) - var(--talk-space-4)); min-height: 0; padding: 0 var(--talk-space-10); border-radius: var(--r-sm); color: var(--ink-2); }
+.development [data-voyage-views] button { white-space: nowrap; }
+@media (max-width: 47.99em) { .development [data-voyage-views] button > svg { display: none; } }
 .development [data-voyage-views] button[hidden] { display: none; }
 .development [data-voyage-views] button:hover { color: var(--ink); }
 .development [data-voyage-views] [aria-current] { color: var(--ink); background: var(--selection); }
@@ -4138,7 +4140,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development main:has(> section.crew:not([hidden]) > [data-own]) { overflow: hidden; padding-block: 0; }
 .development section.crew:has(> [data-own]) { box-sizing: border-box; height: 100%; max-width: none; margin: 0; padding: 0; }
 .development [data-own] { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; min-height: 0; border: 0; padding: 0; width: 100%; min-width: 0; }
-.development [data-own-scroll] { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; margin-inline: calc(-1 * var(--talk-space-16)); padding-inline: var(--talk-space-16); }
+.development [data-own-scroll] { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; display: flex; flex-direction: column; margin-inline: calc(-1 * var(--talk-space-16)); padding-inline: var(--talk-space-16); }
 .development [data-own-scroll] > *, .development [data-own-box] { box-sizing: border-box; width: 100%; max-width: var(--talk-column); margin-inline: auto; }
 .development [data-own-scroll] > [data-own-head] { padding-top: var(--talk-space-24); }
 .development [data-own][data-view=box] { height: auto; }
@@ -4251,6 +4253,23 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-card]:focus { outline: 0; }
 .development [data-own-card] ul, .development [data-own-card] ol { list-style: none; margin: 0; padding: 0; }
 .development [data-own-note] { color: var(--ink-2); }
+/* The Voyage's is Home's wide card, as wide as what is asked about it. */
+.development [data-own-card] { container: briefing / inline-size; }
+.development [data-own-card] [data-focus-copy] { display: grid; justify-items: start; gap: var(--talk-space-8); }
+.development [data-own-card] [data-focus-copy] :is(p, h2) { margin: 0; }
+.development [data-own-card] [data-focus-copy] h2 { font-family: var(--font-display); font-size: 1.7em; line-height: 1.15; text-wrap: balance; overflow-wrap: anywhere; }
+.development [data-own-card] [data-voyage-state] { display: flex; align-items: center; }
+.development [data-own-card] [data-voyage-state] > :is(svg, [data-diamond]) { margin-inline-end: var(--talk-space-6); }
+.development [data-own-card] [data-focus-copy] [data-focus-goal] { color: var(--ink); font-weight: 400; overflow-wrap: anywhere; }
+.development [data-own] [data-ship-focus] [data-home-continue] { margin: 0; padding: 0; border: 0; color: var(--primary); }
+.development [data-own] [data-ship-focus] [data-home-continue]:enabled:hover { background: none; }
+/* What came while they were reading or answering further up. */
+.development [data-own-below] { flex: none; display: flex; justify-content: center; padding-block: var(--talk-space-6); }
+.development [data-own-below][hidden], .development [data-own][data-view=box] [data-own-below] { display: none; }
+.development [data-own-below] button { display: flex; align-items: center; gap: var(--talk-space-6); background: var(--elevated); }
+.development [data-own-item=you] > div:has(> details) { padding-block: 0; }
+@media (min-width: 48em) { .development [data-own-below] button { min-height: var(--desk-row); } .development [data-own-item=you] summary { min-height: var(--home-views); } }
+.development [data-own-item=you] details > div { padding: 0 0 var(--talk-space-10); }
 .development :is([data-own-quiz], [data-own-plan]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--talk-space-12); padding: var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
 .development :is([data-own-quiz], [data-own-plan]) p { margin: 0; }
 .development [data-own-quiz] [data-quiz] { scroll-margin-block: calc(var(--crew-face-sheet) + 2 * var(--talk-space-16)) var(--talk-space-16); }

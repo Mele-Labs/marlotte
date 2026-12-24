@@ -325,7 +325,7 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
     const at = now(voyage), about = at?.view.voyage, all = at?.all
     if (!at) return { voyage, state: gone(voyage, i.ended ?? i.at) ? 'gone' : 'reading' }
     const plan = all && inForce(all), open = about.status === 'open'
-    const shown = { voyage, title: about.title, state: !open ? 'closed' : 'open', ...(at.view.lost ? { lost: true } : {}), ...(all ? {} : { unread: true }) }
+    const shown = { voyage, title: about.title, ...(about.goal ? { goal: about.goal } : {}), state: !open ? 'closed' : 'open', ...(at.view.lost ? { lost: true } : {}), ...(all ? {} : { unread: true }) }
     if (i.name === OURS + 'voyage_step') return { ...shown, step: plan?.body.steps.find(s => s.id === i.input.step)?.title }
     if (i.running || i.error || !all) return shown
     if ((i.name === PLAN || i.name === MADE) && plan) {
@@ -399,6 +399,22 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
       if (!talk?.asks() || v?.slug !== voyage) return false
       return await talk.write(`Quiz me on what you need to know before you plan “${v.title}”.${v.goal ? ` The goal: ${v.goal}` : ''}`, { kind: 'Voyage', id: voyage, name: v.title }, [], sender) === true
     },
+    // Asks First mate for a plan, the same way.
+    async startPlan(voyage, sender) {
+      const v = now()?.view.voyage
+      if (!talk?.asks() || v?.slug !== voyage) return false
+      return await talk.write(`Please propose a plan for “${v.title}”.`, { kind: 'Voyage', id: voyage, name: v.title }, [], sender) === true
+    },
+    // A message that only carries what the owner answered in a quiz, in a few words: the quiz has it all.
+    given(i) {
+      if (i.kind !== 'you') return
+      const all = now(i.about?.id)?.all, keys = talk?.carries(i) ?? [], of = k => k.split(':')[0]
+      if (!all || !keys.length || !keys.every(k => all.some(x => x.id === of(k) && asks(x)))) return
+      const before = talk.thread().slice(0, talk.thread().indexOf(i)).flatMap(x => x.kind === 'you' ? talk.carries(x).map(of) : [])
+      const skipped = keys.filter(k => k.endsWith(':skipped')).length, n = keys.length - skipped, many = n => n === 1 ? 'a question' : n + ' questions'
+      if (keys.some(k => before.includes(of(k)))) return n === 1 ? 'You changed an answer' : 'You changed your answers'
+      return n ? `You answered ${many(n)}${skipped ? ` and skipped ${skipped}` : ''}` : `You skipped ${many(skipped)}`
+    },
     // What the conversation shows of a Voyage that one of First mate's own calls was about, as the Voyage stands now.
     card,
     // The Voyages whose journals those calls need, and whether there is a conversation to have made any.
@@ -433,4 +449,4 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
   }
 }
 
-module.exports = { open, quizOf, TOOL }
+module.exports = { open, quizOf, inForce, TOOL }

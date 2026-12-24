@@ -17,7 +17,7 @@ import { confirmed, descendants, editRole, validateChart, type Chart, type Chang
 import { messageBody } from '../components/presentation'
 import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView, type CrewItem, type CrewRole } from '../components/crew-conversation'
 import { itemOf, type Talk } from '../components/discussion'
-import { evidenceView, freshRead, voyageCard, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, inPlan, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
+import { evidenceView, freshRead, voyageWide, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, inPlan, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { keptHTML, quizHTML, quizName, quizOpen, quizWaits, railQuiz } from '../components/quiz'
 import { attachQuiz } from './quiz'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
@@ -2450,7 +2450,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       }
       // Explain, Discuss, Clarify, Dismiss and Reopen under Needs you, and on the Sitting's chosen
       // decision, act in place, with one state for both. None of them records an answer.
-      if ((event.target as Element).closest('button[data-ask-plan]') && lastView?.state === 'ready')
+      if ((event.target as Element).closest('button[data-ask-plan]:not([data-quiz-press])') && lastView?.state === 'ready')
         return void crew?.start(firstMate, { about: { kind: 'Voyage', id: lastView.voyage.slug, name: lastView.voyage.title }, text: 'Please propose a plan for this Voyage.' })
       const talking = (event.target as Element).closest<HTMLButtonElement>('button[data-talk]')
       if (talking && port.journal && (place.view === 'overview' || place.view === 'sitting')) return void discuss(talking)
@@ -3108,7 +3108,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       placeTabs(true)
       pane.innerHTML = place.view === 'mission' ? missionHTML(view, place.mission)
         : place.view === 'sitting' ? sittingHTML(view, place.chosen, unfolded, talk)
-        : place.view === 'review' ? reviewHTML(view)
+        : place.view === 'review' ? reviewHTML(view, quiz.asking(shownSlug()))
         : place.view === 'quiz' && view?.state === 'ready' ? quizHTML(view.quiz, quiz.place(view.quiz), view.voyage, !!view.lost)
         : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk, quiz.asking(shownSlug()), quiz.approving(!pane.hidden && document.visibilityState === 'visible'))
       placeTabs()
@@ -3286,9 +3286,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     return { select, leave, menu, open, needsYou: port.journal ? needsYou : undefined, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false, unkept, close,
       // For the cards in a conversation.
       cards: port.journal ? { quiz: port.quiz, words, open: slug => void openListed(slug),
-        voyage: slug => {
+        voyage: (slug, goal) => {
           const v = lastView?.state === 'ready' ? lastView : null, r = v?.voyages?.find(x => x.slug === slug)
-          return r && voyageCard(v, r, !!v!.sitting && freshRead(v!), `data-voyage-row data-slug="${slug}"`)
+          return r && voyageWide(v!, r, !!v!.sitting && freshRead(v!), goal)
         } } satisfies CardHost : undefined,
       // For the palette and the crew: what is listed, and the ways in.
       finds: !!port.journal,

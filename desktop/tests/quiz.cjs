@@ -138,6 +138,21 @@ test('a quiz is offered only once First mate has the tool to ask one, and asking
   assert.equal(await host.startQuiz(V), true)
   assert.deepEqual([t.thread[0].about, /“Reminders”.*Nobody forgets/.test(t.thread[0].text)], [{ kind: 'Voyage', id: V, name: 'Reminders' }, true])
 })
+test('a plan is asked for the same way, once, and only of the Voyage on show', async () => {
+  const w = await world({ asked: false }), { host } = w.app, t = talk(host)
+  assert.equal(await host.startPlan('elsewhere'), false)
+  assert.equal(await host.startPlan(V), true)
+  assert.deepEqual(t.thread.map(i => [i.about.id, i.text]), [[V, 'Please propose a plan for “Reminders”.']])
+  assert.equal(host.given(t.thread[0]), undefined, 'their own words are never put another way')
+})
+test('a message that only carries answers is known by what was answered', async () => {
+  const w = await world(), { host } = w.app, t = talk(host)
+  await w.answer(0, 0); await w.answer(1, 0); host.act({ action: 'skip', question: w.quiz().questions[2].entry }, V); await w.app.idle()
+  assert.deepEqual(t.thread.map(host.given), ['You answered 2 questions and skipped 1'])
+  await w.answer(0, 1); await w.app.idle()
+  assert.equal(host.given(t.thread.at(-1)), 'You changed an answer')
+  assert.equal(host.given({ kind: 'you', text: 'Hello', about: { id: V } }), undefined)
+})
 const OTHER = 'really-cool', ELSE = { slug: OTHER, title: 'Something cool', status: 'open' }
 const call = (name, input, more) => ({ id: 't', kind: 'tool', at: '2020-01-01T00:00:00Z', name: 'mcp__marlotte__' + name, input, ...more })
 // First mate's Voyage on screen and another it works on, as its conversation has both.

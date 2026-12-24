@@ -12,19 +12,19 @@ export type OwnQuestion = { question: string; header?: string; multiSelect?: boo
 type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; why?: string; path?: string; always?: string; said?: string }
 type Input = Record<string, unknown>
 export type OwnItem = { id: string; at: string; rev: number } & (
-  | { kind: 'you'; text: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; unanswered?: 'no' | 'asked'; ran?: number; images?: string[]; pictures?: string[]; missing?: string[] }
+  | { kind: 'you'; text: string; answers?: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; unanswered?: 'no' | 'asked'; ran?: number; images?: string[]; pictures?: string[]; missing?: string[] }
   | { kind: 'role'; text: string; writing?: boolean; unrecorded?: true | 'refused' }
   | { kind: 'note'; text: string }
   | { kind: 'event'; event: string; text?: string; begun?: boolean }
   | OwnTool)
-export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; error?: boolean; parent?: string
+export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; finished?: boolean; error?: boolean; parent?: string
   output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string>; card?: OwnCard }
 type Step = PlanStep & { status?: string }
 // The Voyage one call was about, as it stands now. `reading` is one the app hasn't seen listed yet, `gone` one that was
 // looked for since and isn't there. `unread` says its journal isn't here yet, and `lost` that the Engine is away.
 // Of a quiz, `back` are the questions First mate took back, `left` those a Voyage closed on, and `fixed` the answers
 // that can't be changed here any more.
-export type OwnCard = { voyage: string; title?: string; state: 'open' | 'closed' | 'reading' | 'gone'; lost?: true; unread?: true; step?: string
+export type OwnCard = { voyage: string; title?: string; goal?: string; state: 'open' | 'closed' | 'reading' | 'gone'; lost?: true; unread?: true; step?: string
   quiz?: Quiz; unsaid?: Unsaid[]; back?: string[]; left?: string[]; fixed?: number[]; plan?: { steps: Step[]; page?: string; approval?: Approval } }
 export type OwnPage = {
   rev: number; name: string; title: string; state: 'off' | 'starting' | 'idle' | 'working' | 'waiting'; since: string; stopping: boolean; sample: boolean
@@ -107,9 +107,13 @@ const printed = new Set(['TaskOutput', 'BashOutput'])
 const broke = (i: OwnTool) => !!i.error || (printed.has(i.name) && (/<exit_code>\s*(-?\d+)/.exec(i.output ?? '')?.[1] ?? (/^\s*(?:Error: )?(?:Exit code -?[1-9]|FAIL(?:ED|URE)?\b)/.test(i.output ?? '') ? '1' : '0')) !== '0')
 const sum = (diff: string, sign: string) => diff.split('\n').filter(l => l.startsWith(sign)).length
 
+// An action that ended has what came of it, even if that is nothing. One without never said how it ended, unless it is
+// known to have (`finished`).
+export const cutOff = (i: OwnTool) => i.output === undefined && !i.finished && !i.running && !i.error && i.ask?.state !== 'waiting'
+
 // One line that says what it did, or is doing.
 export function toolLine(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, name = i.card?.title): { icon: Icon; verb: string; subject: string; code?: boolean } {
-  const x = i.input, path = near(str(x.file_path ?? x.notebook_path ?? x.path), page), on = !!i.running || i.ask?.state === 'waiting'
+  const x = i.input, path = near(str(x.file_path ?? x.notebook_path ?? x.path), page), cut = cutOff(i), on = !!i.running || i.ask?.state === 'waiting' || cut
   if (i.name === 'Read') return { icon: 'file', verb: on ? 'Reading' : 'Read', subject: path, code: true }
   if (changes[i.name]) return { icon: 'doc', verb: on ? 'Editing' : i.error ? 'Didn’t edit' : i.name === 'Write' ? 'Wrote' : 'Edited', subject: path, code: true }
   if (i.name === 'Bash') return str(x.description) ? { icon: 'terminal', verb: '', subject: str(x.description) } : { icon: 'terminal', verb: on ? 'Running' : 'Ran', subject: first(str(x.command)), code: true }
@@ -117,10 +121,10 @@ export function toolLine(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, 
   if (i.name === 'Grep' || i.name === 'Glob') return { icon: 'search', verb: on ? 'Searching for' : 'Searched for', subject: str(x.pattern), code: true }
   if (i.name === 'WebSearch') return { icon: 'search', verb: on ? 'Searching the web for' : 'Searched the web for', subject: str(x.query) }
   if (i.name === 'WebFetch') return { icon: 'open', verb: on ? 'Opening' : 'Opened', subject: str(x.url) }
-  if (i.name === 'Task' || i.name === 'Agent') return { icon: 'person', verb: on ? 'A helper is working:' : i.error ? 'A helper stopped:' : 'A helper finished:', subject: str(x.description) }
+  if (i.name === 'Task' || i.name === 'Agent') return { icon: 'person', verb: cut ? 'A helper was working:' : on ? 'A helper is working:' : i.error ? 'A helper stopped:' : 'A helper finished:', subject: str(x.description) }
   if (i.name === 'Skill') return { icon: 'overview', verb: on ? 'Using skill' : 'Used skill', subject: str(x.skill ?? x.command) }
   if (i.name === 'TaskCreate') return { icon: 'pending', verb: 'To do', subject: str(x.subject) }
-  if (i.name === 'TaskUpdate') return { icon: x.status === 'completed' ? 'done' : 'pending', verb: x.status === 'completed' ? 'Done' : x.status === 'in_progress' ? 'Started' : 'Updated', subject: i.about ?? 'a task' }
+  if (i.name === 'TaskUpdate') return { icon: x.status === 'completed' && !cut ? 'done' : 'pending', verb: cut ? 'Updating' : x.status === 'completed' ? 'Done' : x.status === 'in_progress' ? 'Started' : 'Updated', subject: i.about ?? 'a task' }
   if (i.name === 'ExitPlanMode') return { icon: 'overview', verb: 'Plan', subject: '' }
   const mcp = /^mcp__(.+?)__(.+)$/.exec(i.name), our = mine(i)
   if (our) {
@@ -220,7 +224,7 @@ function eventWords(i: OwnItem & { kind: 'event' }, title: string, all: readonly
 export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: OwnItem[] = [], isOpen: (id: string) => boolean = () => false, all: readonly OwnItem[] = [], named: (i: OwnTool) => string | undefined = () => undefined): string {
   const li = (kind: string, html: string, extra = '') => `<li data-own-item="${kind}" data-id="${e(i.id)}"${extra}>${html}</li>`
   switch (i.kind) {
-    case 'you': return li('you', `${i.about ? ownAboutHTML(i.about) : ''}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${e(i.text)}</div>`
+    case 'you': return li('you', `${i.about ? ownAboutHTML(i.about) : ''}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${i.answers ? `<details${opened ? ' open' : ''}><summary><span>${e(i.answers)}</span>${icon('chev')}</summary><div>${opened ? `<p>${e(i.text)}</p>` : ''}</div></details>` : e(i.text)}</div>`
       + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
       + (i.sending ? '<small>Sending</small>' : i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : 'Sending'}</small>` : i.refused ? `<div data-own-stuck>${act('again', 'Send again')}</div>` : i.unsent ? `<small>${e(page.title)} hasn’t read this. It goes with your next message.</small>` : '')
       + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : '')
@@ -230,13 +234,13 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
     case 'event': return li('event', eventWords(i, page.title, all))
     case 'tool': {
       const waiting = i.ask?.state === 'waiting'
-      if (chores.has(i.name) && !waiting && !i.error) return ''
+      if (chores.has(i.name) && !waiting && !i.error && !cutOff(i)) return ''
       if (i.name === 'TodoWrite') return li('todos', todos(i))
       if (i.name === 'AskUserQuestion') return li('ask', `<section aria-label="Question"${waiting ? ' data-waiting' : ''}>${question(i)}</section>`)
       const line = toolLine(i, page, named(i) ?? i.card?.title), failed = broke(i), delta = changes[i.name] && !i.error ? changed(i) : ''
       const summary = `${icon(failed ? 'refused' : line.icon)}<span>${line.verb}${line.subject ? `${line.verb && ' '}${line.code ? `<code>${e(line.subject)}</code>` : e(line.subject)}` : ''}</span>`
         + (delta ? `<small>+${sum(delta, '+')} −${sum(delta, '-')}</small>` : '')
-        + (i.ask && !waiting ? `<small>${outcome[i.ask.state]}${i.ask.said ? `: ${e(i.ask.said)}` : ''}</small>` : failed ? '<small>Didn’t work</small>' : i.running && !waiting ? '<small>Now</small>' : '')
+        + (i.ask && !waiting ? `<small>${outcome[i.ask.state]}${i.ask.said ? `: ${e(i.ask.said)}` : ''}</small>` : failed ? '<small>Didn’t work</small>' : i.running && !waiting ? '<small>Now</small>' : cutOff(i) ? '<small>Cut off</small>' : '')
       const nested = inner.map(x => ownItemHTML(x, page, isOpen(x.id), [], isOpen, all, named)).join('')
       if (!waiting && mine(i) && !i.error) return li('tool', `<p data-own-line>${summary}</p>`, i.running ? ' data-running' : '')
       return li(waiting ? 'ask' : 'tool', waiting

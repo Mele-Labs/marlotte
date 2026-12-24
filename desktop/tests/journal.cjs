@@ -472,6 +472,15 @@ test('an unchanged Voyage costs one read a poll, and a new entry brings the whol
   assert(ops().slice(from).filter(op => op === 'voyage.brief').length >= 2)
 })
 
+test('a Voyage with a step under way is running, given to someone or not', async () => {
+  const p = e('plan', { revision: 1, steps: [{ id: 'one', title: 'One', status: 'running' }, { id: 'two', title: 'Two', status: 'waiting' }] })
+  fixture({ voyages: [{ ...summary, started: false }], brief: { ...brief, plan: { entry: p.id, revision: 1, steps: p.body.steps }, assignments: [], decisions: [], handbacks: [], handoff: null }, entries: [p] }); mode('')
+  const state = fs.mkdtempSync(join(home, 'going-'))
+  const { port, read } = await opened({ state })
+  assert.equal(read().journal.voyages[0].started, true)
+  await port.close()
+})
+
 test('voyage.list says whether an open Voyage has started; absent stays absent', async () => {
   const later = { ...summary, voyage: 'later', title: 'Later', started: false }
   const going = { ...summary, voyage: 'going', title: 'Going', started: true }

@@ -1105,6 +1105,10 @@ test('what a tool did is one plain line, and never Marlotte’s own field names 
   assert.doesNotMatch(ours('voyage_plan', { voyage: 'v', steps: [{ title: 'Draw it' }] }, { error: true, output: 'No' }), /Draw it|steps/i)
   assert.equal(said('ToolSearch', { query: 'x' }), '')
   assert.notEqual(said('ToolSearch', { query: 'x' }, { ask: { state: 'waiting' } }), '', 'one that waits for a yes is always shown')
+  // One that never said how it ended isn't said to be done.
+  assert.match(ours('voyage_create', { title: 'Reminders' }, { output: undefined }), /^Starting the Voyage Reminders Cut off/)
+  assert.match(ours('voyage_create', { title: 'Reminders' }, { output: undefined, finished: true }), /^Started the Voyage Reminders$/)
+  assert.match(said('ToolSearch', {}, { output: undefined }), /Cut off/)
   // Only a lookup that worked says nothing. What a program printed is always a line, marked when it failed.
   for (const name of ['ToolSearch', 'TaskList', 'TaskGet']) assert.match(said(name, {}, { error: true, output: 'No such tool' }), /Didn’t work.*No such tool/, name)
   for (const name of ['TaskOutput', 'BashOutput']) {

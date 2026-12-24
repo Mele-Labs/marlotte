@@ -1,7 +1,7 @@
 // What First mate made or asked with Marlotte's own tools, where it happened in the conversation: the Voyage's
 // card, the quiz to answer, the plan to approve and the Page. Main says how each stands now (desktop/quiz.cjs).
 import { escape as e, icon } from '../design/ui'
-import type { OwnCard, OwnItem, OwnTool } from './own-session'
+import { cutOff, type OwnCard, type OwnItem, type OwnTool } from './own-session'
 import { person } from './person'
 import { approvalHTML, planSettled, type ApprovalPlace } from './plan-approval'
 import { keptHTML, quizHTML, type KeptWords, type QuizPlace } from './quiz'
@@ -29,7 +29,7 @@ export const pageNamed = (i: OwnTool, names: Map<string, string>) => names.get(p
 // Which lines are cards. Each thing has one, where it was made or changed last. An earlier one is a line.
 export function cardParts(all: readonly OwnItem[]): Map<string, CardPart[]> {
   const last = new Map<string, [string, CardPart]>(), put = (key: string, i: OwnTool, part: CardPart) => { last.delete(key); last.set(key, [i.id, part]) }
-  for (const i of all) if (i.kind === 'tool' && !i.parent && !i.running && !i.error && i.ask?.state !== 'waiting') {
+  for (const i of all) if (i.kind === 'tool' && !i.parent && !i.running && !i.error && !cutOff(i) && i.ask?.state !== 'waiting') {
     const name = own(i), of = i.card?.voyage
     if (of && (name === 'voyage_create' || name === 'voyage_brief')) put('voyage ' + of, i, 'voyage')
     if (of && (name === 'voyage_plan' || (name === 'voyage_create' && Array.isArray(i.input.steps) && i.input.steps.length))) put('plan ' + of, i, 'plan')
@@ -70,12 +70,15 @@ function quiz(c: OwnCard, at: string, place: QuizPlace, kept: KeptWords[] = []):
     ${c.quiz || c.back || c.left ? '' : note('First mate’s questions aren’t in this Voyage.')}</section>`
 }
 
+// What is under the last line they can see, and the way to it.
+export const belowHTML = (what?: 'quiz' | 'plan') => `<button type="button">${what === 'quiz' ? 'First mate has questions' : what === 'plan' ? 'Your plan is ready' : 'New below'}${icon('chevd')}</button>`
+
 export type CardPlace = { at: string; voyage?: string; quiz: QuizPlace; plan?: ApprovalPlace; page?: string; kept?: KeptWords[] }
-// `voyage` is Home's own card of it.
+// `voyage` is Home's wide card of it.
 export function ownCardHTML(i: OwnTool, parts: readonly CardPart[], { at, voyage, quiz: on, plan: by, page, kept }: CardPlace): string {
   const c = i.card, body = (part: CardPart) => {
     if (part === 'page') return `<button type="button" data-own-page data-in-app="marlotte:page/${e(pageOf(i))}">${icon('page')}<span><strong>${e(page ?? 'Page')}</strong><small>${own(i) === 'page_make' ? 'New Page' : 'Page changed'}</small></span>${icon('chev')}</button>`
-    if (part === 'voyage' && voyage) return `<div data-home-work><ul>${voyage}</ul></div>${away(c!)}`
+    if (part === 'voyage' && voyage) return voyage + away(c!)
     if (part === 'voyage' && c!.state !== 'gone') return note(named(c!, i) ? `Voyage <strong>${e(named(c!, i)!)}</strong>` : 'A Voyage') + note(c!.lost ? 'Marlotte’s Engine isn’t answering.' : 'Getting it from the Engine')
     if (c!.state === 'gone') return gone({ ...c!, title: named(c!, i) })
     if (c!.unread || c!.state === 'reading') return note(c!.lost ? 'This can’t be shown until Marlotte’s Engine answers.' : part === 'quiz' ? 'Getting First mate’s questions' : 'Getting the plan')

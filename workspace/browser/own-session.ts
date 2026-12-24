@@ -1,7 +1,7 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import { menuUnder } from './page-list'
 import { ownCards, type CardHost } from './own-cards'
-import { cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
+import { belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
 import { onlyVoyageWords } from '../components/crew-conversation'
 import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
 
@@ -27,12 +27,99 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   const shown = () => el.isConnected && !el.closest('[hidden]')
   // The lines that are cards, and what the Pages in them are called.
   let parts = new Map<string, CardPart[]>(), pages = new Map<string, string>()
-  const cards = ownCards(host, { read: () => refresh(), write: () => field.focus(), shown: () => shown() && document.visibilityState === 'visible' })
+  const cards = ownCards(host, { read: () => refresh(), write: () => field.focus(), shown: () => shown() && document.visibilityState === 'visible',
+    steady, near, toPlan })
 
-  // The page follows its newest line until the owner scrolls away from it.
-  scroller.addEventListener('scroll', () => { if (shown()) pinned = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 24 }, { passive: true })
+  // The page follows its newest line until the owner scrolls away from it, or First mate asks them something. A new
+  // quiz or plan is brought into view, its heading first, and what is said after it doesn't push it away.
+  // `held` is that line, and `seen` those brought up before. What they can't see yet has a button, `below`.
+  let held: string | undefined, seen = new Set<string>(), waiting = new Set<string>(), unseen: string | undefined
+  const below = document.createElement('div')
+  below.dataset.ownBelow = ''
+  below.hidden = true
+  scroller.after(below)
+  const edge = () => { const top = scroller.getBoundingClientRect().top; return { top: top + head.offsetHeight + 16, foot: top + scroller.clientHeight - 16 } }
+  const move = (by: number) => { scroller.scrollTop += by; last = scroller.scrollTop }
+  const paintBelow = () => {
+    const row = unseen && rows.get(unseen)
+    if (!row || row.getBoundingClientRect().top < edge().foot - 24) unseen = undefined
+    below.hidden = !unseen
+    if (unseen) put(below, belowHTML(cards.waits(unseen)))
+  }
+  scroller.addEventListener('scroll', () => {
+    if (!shown()) return
+    // Moved here, and not by them.
+    if (Math.abs(scroller.scrollTop - last) > 1) {
+      last = scroller.scrollTop
+      held = undefined
+      pinned = last + scroller.clientHeight >= scroller.scrollHeight - 24
+    }
+    paintBelow()
+  }, { passive: true })
+  // The part of a line that asks, at the top of the view. A press on it needs the keyboard there too.
+  const asks = (id: string) => rows.get(id)?.querySelector<HTMLElement>(cards.waits(id) === 'plan' ? '[data-own-plan]' : '[data-own-quiz]') ?? rows.get(id)
+  function bring(id: string) {
+    const at = asks(id)
+    if (!at) return
+    move(at.getBoundingClientRect().top - edge().top)
+    held = id
+    pinned = false
+  }
+  // Only as far as it takes to see all of it, or its start.
+  function near(at: Element) {
+    // The answers settled follow the conversation, as what comes next is under them.
+    if (!shown() || (pinned && at.matches('[data-quiz]:not([data-question])'))) return
+    const r = at.getBoundingClientRect(), { top, foot } = edge()
+    if (r.top < top || r.bottom > foot) move(r.top < top || r.height > foot - top ? r.top - top : r.bottom - foot)
+    held = at.closest<HTMLElement>('[data-own-item]')?.dataset.id
+    pinned = false
+    paintBelow()
+  }
+  // The plan's card, where First mate made it.
+  function toPlan(slug: string): boolean {
+    const id = [...parts].find(([id, p]) => { const i = items.get(id); return p.includes('plan') && i?.kind === 'tool' && i.card?.voyage === slug })?.[0], at = id && asks(id)
+    if (!at) return false
+    bring(id)
+    paintBelow()
+    at.querySelector<HTMLElement>('[id$=approve-title]')?.focus({ preventScroll: true })
+    return true
+  }
+  // Drawn again, what they are looking at stays where it is.
+  function steady(draw: () => void) {
+    if (pinned || !shown()) return draw()
+    const { top } = edge(), id = held ?? [...thread.children].find(x => x.getBoundingClientRect().bottom > top)?.getAttribute('data-id')
+    const where = () => id ? rows.get(id)?.getBoundingClientRect().top : undefined, was = where()
+    draw()
+    const now = where()
+    move(was === undefined || now === undefined ? 0 : now - was)
+    paintBelow()
+  }
+  // What the last change brought.
+  function arrive(fresh: string[]) {
+    if (!shown() || !scroller.clientHeight || !page) return
+    const on = document.activeElement, writing = thread.contains(on) && !!on!.closest('[data-question], [data-approve-form], section[data-waiting]')
+    const now = new Set(page.order.filter(id => cards.waits(id)))
+    // Answered: what comes of it is what they want to see next.
+    if ([...waiting].some(id => !now.has(id) && (held === id || rows.get(id)?.contains(on)))) { held = undefined; pinned = true; last = 0 }
+    waiting = now
+    // One they have written past is one they have left.
+    const said = page.order.map(id => { const i = items.get(id); return i?.kind === 'you' && !i.answers }).lastIndexOf(true)
+    const next = page.order.slice(said + 1).filter(id => now.has(id) && !seen.has(id)).at(-1)
+    for (const id of now) seen.add(id)
+    if (next && !writing && (pinned || held)) bring(next)
+    // At a question, more talk under it can wait. Only another thing that asks is worth a word.
+    else unseen = next ?? unseen ?? (pinned || held ? undefined : fresh.find(id => rows.has(id)))
+    paintBelow()
+  }
+  below.onclick = () => {
+    const id = unseen
+    if (id && cards.waits(id)) { bring(id); asks(id)?.querySelector<HTMLElement>(':is([id$=quiz-title], [id$=approve-title])')?.focus({ preventScroll: true }) }
+    else { held = undefined; pinned = true; last = 0; field.focus({ preventScroll: true }); follow() }
+    paintBelow()
+  }
   const follow = () => {
     if (!pinned || !shown()) return
+    held = undefined
     // Nor while they answer a question here, which would move under them.
     if (thread.contains(document.activeElement) && document.activeElement!.closest('[data-question], [data-approve-form]')) return
     // Scrolled up since, though its event hasn't come yet.
@@ -41,7 +128,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     last = scroller.scrollTop
   }
 
-  new ResizeObserver(follow).observe(scroller)
+  new ResizeObserver(() => { follow(); paintBelow() }).observe(scroller)
 
   const put = (host: HTMLElement, html: string) => { if (host.dataset.drawn === html) return; host.dataset.drawn = html; host.innerHTML = html }
   // What a helper does is folded under its line. What waits for the owner never is.
@@ -83,7 +170,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
         const next = await port.page(name, page?.rev ?? 0)
         const before = page?.state
         page = next
-        const dirty = new Set<string>()
+        const dirty = new Set<string>(), known = new Set(items.keys())
         for (const i of next.items) {
           items.set(i.id, i)
           const parent = above(i)
@@ -94,6 +181,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
         if (before !== next.state) for (const i of items.values()) if (i.kind === 'you' && i.queued) dirty.add(i.id)
         // What to do about a failed sign-in goes by what was sent since.
         if (next.items.some(i => i.kind === 'you' || i.kind === 'event')) for (const i of items.values()) if (i.kind === 'event' && i.event === 'signed-out') dirty.add(i.id)
+        steady(() => {
         const there = new Set(next.order)
         for (const id of [...items.keys()]) if (!there.has(id)) { items.delete(id); rows.get(id)?.remove(); rows.delete(id); cards.drop(id) }
         // A line can become a card, or stop being one, because of another.
@@ -109,6 +197,8 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
           if (row === at) at = at.nextElementSibling
           else thread.insertBefore(row, at)
         }
+        })
+        arrive(next.order.filter(id => !known.has(id)))
         put(head, ownHeadHTML(next, el.dataset.view === 'beside'))
         const words = ownNoticeHTML(next)
         put(notice, words)
