@@ -51,6 +51,8 @@ async function tool(name, input, { suggestions, run, free, hook, late }) {
   const id = `toolu_${randomUUID()}`, call = { type: 'tool_use', id, name, input }
   if (!late) assistant(call)
   input = hook ?? input
+  const hooked = () => hook && keep({ type: 'attachment', attachment: { type: 'hook_success', hookEvent: 'PreToolUse', toolUseID: id, stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: hook } }) + '\n' } }, helper)
+  if (!late) hooked()
   const result = (content, more, error) => {
     const message = { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(error ? { is_error: true } : {}) }] }
     keep({ type: 'user', message, toolUseResult: more ?? content }, helper)
@@ -60,7 +62,7 @@ async function tool(name, input, { suggestions, run, free, hook, late }) {
     const request_id = randomUUID()
     const answer = new Promise(go => asked.set(request_id, go))
     say({ type: 'control_request', request_id, request: { subtype: 'can_use_tool', tool_name: name, input, tool_use_id: id, ...(suggestions ? { permission_suggestions: suggestions } : {}) } })
-    if (late) assistant(call)
+    if (late) { assistant(call); hooked() }
     const out = await answer
     if (!out || out.behavior === 'deny') { result(out?.message ?? 'Stopped', undefined, true); return }
     input = out.updatedInput

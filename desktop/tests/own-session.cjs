@@ -124,6 +124,12 @@ test('what is asked is what the answer allows, though a hook changed it since th
   }
   assert.equal(ask.input.plan, 'Do it')
   await me.idle()
+  // Opened again, from Claude Code's own record: still what ran, and not what was first called.
+  await me.s.close()
+  const back = await session('hooked')
+  await back.act('open'); await back.read()
+  const ran = back.order().filter(i => i.name === 'Bash').map(i => i.input.command.split('\n')[0])
+  assert.deepEqual(ran, ['rm -rf build', 'rm -rf late'])
 })
 
 test('no is no, with the owner’s words, and Always allow is Claude Code’s own rule', { timeout: 60_000 }, async () => {

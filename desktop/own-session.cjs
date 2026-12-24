@@ -339,6 +339,14 @@ function open(cfg, o) {
     let mine = false, asked, asking = []
     const answered = new Set()
     function each(row, parent) {
+      // The call is recorded as it was first made, and what a hook made of it after that (Claude Code 2.1.351).
+      if (row.type === 'attachment' && row.attachment?.hookEvent === 'PreToolUse') {
+        const i = tools.get(row.attachment.toolUseID)
+        let made
+        try { made = JSON.parse(row.attachment.stdout).hookSpecificOutput?.updatedInput } catch { /* it said something else */ }
+        if (i && made && typeof made === 'object' && !Array.isArray(made)) i.input = bounded(made)
+        return
+      }
       if (row.type === 'system' && row.subtype === 'compact_boundary') return add(row, { kind: 'event', event: 'compacted' })
       const { content } = row.message ?? row, blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : []
       const words = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
