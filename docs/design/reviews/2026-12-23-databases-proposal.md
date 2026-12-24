@@ -15,7 +15,7 @@ Where data is live this is better than Notion: a value shows where it came from,
 
 ## Verdict
 
-Changes required
+Changes required at 11a26071. Approved at 619615b4 (see Resolution)
 
 ## Findings
 
@@ -202,3 +202,18 @@ A subagent of the coordinating session, with its own context. It pressed the pro
 
 ## Resolution
 
+Rechecked at 619615b4 on 23 December 2026, on a clean copy, at 1440 and 390.
+
+| Finding | Result |
+|---|---|
+| 1 | Resolved. The README says what reads nothing today, what has to be built and what needs his yes, and points to the same limit in the adapting-Voyages proposal |
+| 2 | Resolved. Under Rebuild it says who writes, in whose session, and what stays |
+| 3 | Resolved, by the builder's check: the rebuilt one is said to be on the Page, and Undo brings his words back |
+| 4 | Resolved, by the builder's check: versions are about one requirement, a new line is added, and he can keep both |
+| 5 | Resolved. At 390 each row is its name with two fields under it, and views are one menu. Beside Below Deck the edge says "1 more field" |
+| 6 | Resolved. Names from a source carry the sign |
+| 7 | Resolved, by the builder's check for the keyboard returning to what opened Below Deck. Requirement shows in the first view on a Voyage |
+
+Nothing moved under the pointer: 58 controls on pull requests and 68 on requirements held still, and no row moved in 12 and 15 seconds of live changes. The builder's `check.cjs` was run on the copy: 93 checks held and none failed.
+
+Tasks, new at this commit, have [their own record](2026-12-23-database-tasks-proposal.md).
