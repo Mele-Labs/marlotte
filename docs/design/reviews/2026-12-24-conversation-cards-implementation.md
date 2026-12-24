@@ -144,7 +144,9 @@ Pictures were taken from the staged pages in a hidden browser and from the real 
 | DC-A08 | not tested | Not kept | 1440, 390 | Both | conversation, Voyage | Not looked at on its own. |  |
 | DC-A09 | not tested | Not kept | 1440, 390 | Both | conversation, Voyage | Not looked at on its own. |  |
 | DC-A10 | pass | Not kept | 1440, 390 | Both | conversation, Voyage | Both themes, by keyboard and with Reduce Motion. |  |
-| DC-A11 | pass | Not kept | 1440, 390 | Both | conversation, Voyage | Reviewed on the running pages. Findings are recorded above. |  |
+| DC-A11 | this review | Not kept | 1440, 390 | Both | conversation, Voyage |  |  |
+
+Corrected 2026-12-24. DC-A11 said pass, but its pass condition is that Major findings are fixed or answered, and they are open. No finding's severity and no verdict changed.
 
 ## Shared component assessment
 
