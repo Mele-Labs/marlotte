@@ -119,7 +119,7 @@ async function handed(t) {
   const [, voyage] = /^Voyage: .*, id (\S+)$/m.exec(t), step = /^Step: \d+, id (\S+)$/m.exec(t)?.[1], { ask, busy } = JSON.parse(fs.readFileSync(HANDING, 'utf8'))
   if (/\nTo do: /.test(t)) {
     await use('voyage_step', { voyage, step, state: 'running' })
-    if (step === ask && !/First mate’s note/.test(t)) {
+    if (step === ask && !/First mate’s note/i.test(t)) {
       await use('voyage_step', { voyage, step, state: 'held', why: 'Which phone should it reach?' })
       return words('I asked First mate which phone.')
     }
