@@ -318,4 +318,6 @@ This covers reading pull requests, their checks and their deployments. Merging, 
 
 **Big graphs need a better answer than a list.** After trying the graphs prototype on `claude/graphs-diagrams-704982`: "Everything in harbor, the big chart is terrible. [...] We need to find a better solution for those big complex charts". The list with arrows, used above 24 parts, is turned down. Also: "On charts with no signal i can't drag the first big chart on the page".
 
+**An idea to think through: routines.** Raised by the owner after a video, as "something i saw and wanted to put out there": "Marlotte should support scheduling common routines in a ship", for "tedious tasks we often forget about", with clean-up, "digging through the app for issues" and optimizations as examples. No design is chosen. The proposal on `design/role-setup` lets a crew member start a review when a step finishes or a pull request opens. It has no moment set by the clock.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
