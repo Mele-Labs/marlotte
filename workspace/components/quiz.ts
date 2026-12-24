@@ -54,7 +54,7 @@ export function quizLine(q: Quiz | undefined, slug: string, asking?: Asking): st
     <button type="button" id="open-quiz" data-open-quiz${!open && skipped ? `="${z.answers.findIndex(a => !answered(a))}"` : ''}${open ? ' class="primary"' : ''}>${open ? given ? 'Continue' : 'Answer' : skipped ? skipped === 1 ? 'Answer it' : 'Answer them' : 'See answers'}</button></section>`
 }
 
-const standings = { unknown: 'Checking whether First mate has them…', held: 'First mate gets them with your next message.', 'not-sent': 'They weren’t sent to First mate.', unsure: 'Marlotte can’t tell whether First mate has them. Sending again won’t repeat them.', no: 'First mate doesn’t have them yet.', sending: 'Sending them to First mate…', waiting: 'First mate gets them when it finishes what it’s writing.', sent: 'First mate has them.', changed: 'First mate doesn’t have your change yet.' }
+const standings = { unknown: 'Checking whether First mate has them…', held: 'First mate gets them with your next message.', 'not-sent': 'They weren’t sent to First mate.', unsure: 'Marlotte can’t tell whether First mate has them. Sending again won’t repeat them.', no: 'First mate doesn’t have them yet.', sending: 'Sending them to First mate…', waiting: 'First mate gets them when it’s free.', sent: 'First mate has them.', changed: 'First mate doesn’t have your change yet.' }
 function summary(z: Asked, { slug, title }: Of, notice: string): string {
   const given = z.questions.map((_, i) => i).filter(i => answered(z.answers[i])), skipped = z.questions.map((_, i) => i).filter(i => !answered(z.answers[i]))
   const all = given.every(i => (z.answers[i] as { state: string }).state === 'recorded'), n = given.length, mine = given.every(i => !(z.answers[i] as { by?: string }).by)

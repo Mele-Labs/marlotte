@@ -634,11 +634,11 @@ test('plan rows open their step; the step holds the evidence, the handback and A
   const plan = html.slice(html.indexOf('data-plan-column'))
   assert.doesNotMatch(plan, /data-evidence|data-accept|data-sitting-action/)
   const step = stepHTML(v, 's1')
-  assert.match(step, /<section class="journey" data-journal="ready" data-view="step"[^>]*>\s*<h1 id="step-title" tabindex="-1">Build the rail<\/h1>/)
+  assert.match(step, /<section class="journey" data-journal="ready" data-view="step"[^>]*>[\s\S]*?<h1 id="step-title" tabindex="-1">Build the rail<\/h1>/)
   // The evidence is the page's content: shown, never folded behind a disclosure.
   assert.doesNotMatch(step, /<details data-evidence/)
-  assert.match(step, /<section data-evidence="as-s1" aria-labelledby="evidence-as-s1"><h2 id="evidence-as-s1" tabindex="-1">What the crew reported<\/h2>[\s\S]*Done\.[\s\S]*<div data-accept="as-s1">[\s\S]*data-sitting-action="accept">Accept<\/button>[\s\S]*data-sitting-action="return">Send back<\/button>/)
-  assert.match(step, /Step 1/)
+  assert.match(step, /<section data-evidence="as-s1" aria-labelledby="evidence-as-s1">[\s\S]*?<h2 id="evidence-as-s1" tabindex="-1">[^<]*’s result<\/h2>[\s\S]*Done\.[\s\S]*<div data-accept="as-s1">[\s\S]*data-sitting-action="accept">Accept<\/button>[\s\S]*data-sitting-action="return">Send back<\/button>/)
+  assert.match(step, /data-stands data-waits>[\s\S]*finished and waiting for you\./)
   // A step with no assignment says there is nothing to show; an unknown step is the overview.
   const bare = stepHTML(view({ sitting: {}, steps: [{ level: 'recorded', at, id: 's2', title: 'Plan', status: 'pending' }] }), 's2')
   assert.match(bare, /<p class="journey-note" data-no-evidence>No evidence recorded yet\.<\/p>/)
@@ -646,7 +646,7 @@ test('plan rows open their step; the step holds the evidence, the handback and A
   assert.equal(stepHTML(v, 'missing'), journalHTML(v))
   // Read only: the evidence, no Accept.
   const readonly = stepHTML(view({ steps: [s] }), 's1')
-  assert.match(readonly, /data-acceptance>Awaiting acceptance/)
+  assert.match(readonly, /finished and waiting to be accepted\./)
   assert.doesNotMatch(readonly, /data-accept(?:=|\s|>)|data-sitting-action|<form/)
 })
 
@@ -657,7 +657,7 @@ test('Review: each step with evidence, its receipts, a button to the step; Accep
   assert.match(html, /<section class="journey" data-journal="ready" data-view="review"[^>]*aria-labelledby="review-title">/)
   assert.equal(html.match(/<article data-review=/g).length, 1, 'only steps with something recorded')
   assert.match(html, /<article data-review="as-s1">[\s\S]*<h2><button type="button" data-open-step="s1"><span class="visually-hidden">Step 1, <\/span>Build the rail<\/button><\/h2>/)
-  assert.match(html, /<div data-receipts><h3>What the crew reported<\/h3>[\s\S]*Done\./)
+  assert.match(html, /<div data-receipts><p data-outcome>Done\.<\/p>/)
   assert.doesNotMatch(html, /data-accept|data-sitting-action|Not started/)
   // The window's title-bar rule styles every <header> in the app, so the card's head is a div.
   assert.doesNotMatch(html, /<header/)

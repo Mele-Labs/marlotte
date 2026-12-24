@@ -2182,8 +2182,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       p.tabIndex = -1
       p.innerHTML = '<strong>Not recorded.</strong> ' + lost
     } else p.textContent = said!
-    // Under the buttons, so it never moves one under the pointer.
-    if (!note) text.closest('[data-accept]') ? text.form!.append(p) : (text.form?.querySelector('[data-sitting-actions]') ?? text).after(p)
+    // Under the buttons, so it never moves one under the pointer. What the box still needs is said at the box.
+    if (!note) text.closest('[data-send-back]:not([hidden])') ? text.after(p) : text.closest('[data-accept]') ? text.form!.append(p) : (text.form?.querySelector('[data-sitting-actions]') ?? text).after(p)
     if (!lost) text.setAttribute('aria-invalid', 'true')
     text.setAttribute('aria-describedby', p.id)
   }
@@ -2191,7 +2191,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   const sendingBack = new Map<string, boolean>()
   const showReturn = (form: Element) => {
     const text = form.querySelector('textarea')!, on = sendingBack.get(text.id) ?? !!text.value.trim()
-    form.querySelector<HTMLElement>('[data-return]')!.hidden = !on
+    form.querySelector<HTMLElement>('[data-send-back]')!.hidden = !on
     form.querySelector<HTMLElement>('[data-judge]')!.hidden = on
     form.querySelector('[data-return-open]')!.setAttribute('aria-expanded', String(on))
   }
@@ -3105,7 +3105,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       for (const text of pane.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft]')) {
         if (invalid.has(text.id) || failed.has(text.id)) explain(text)
         both(text)
-        if (text.closest('[data-return]')) showReturn(text.form!)
+        if (text.closest('[data-send-back]')) showReturn(text.form!)
         // Words begun on an earlier result never become this one's. They stay to be read.
         const of = text.closest<HTMLElement>('[data-accept]')?.dataset.accept
         const earlier = of && [...drafts].reverse().find(([k, x]) => k.startsWith(`accept-${of}-`) && k !== text.id && typeof x === 'string' && x.trim())?.[1]

@@ -629,10 +629,10 @@ test('every answer form and option group is named by its question, and each Acce
     assert.equal(new Set(named).size, named.length, 'No two forms on a page share a name')
   }
   // Accept follows the handback, in the step's evidence, shown without a disclosure.
-  assert.match(html, /<section data-evidence="[^"]+" aria-labelledby="[^"]+"><h2[^>]*>What the crew reported<\/h2>.*data-outcome>Sitting built\.<\/p>.*<div data-accept=.*<button[^>]*data-sitting-action="accept">Accept<\/button>\s*<button[^>]*data-sitting-action="return">Send back<\/button>.*<\/section>/s)
-  // The field is the owner's reason either way, and both buttons share one row the error line sits under.
-  assert.match(html, /<label for="accept-[^"]+-text">Your reason<\/label>/)
-  assert.match(html, /<div data-sitting-actions>\s*<button[^>]*data-sitting-action="accept">Accept<\/button>\s*<button[^>]*data-sitting-action="return">Send back<\/button>\s*<\/div>/)
+  assert.match(html, /<section data-evidence="[^"]+" aria-labelledby="[^"]+">.*<h2[^>]*>[^<]*’s result<\/h2>.*data-outcome>Sitting built\.<\/p>.*<div data-accept=.*<button[^>]*data-sitting-action="accept">Accept<\/button>.*<button[^>]*data-sitting-action="return">Send back<\/button>.*<\/section>/s)
+  // Accept takes no words. Send back's box is there when it is pressed.
+  assert.match(html, /<div data-send-back hidden>\s*<label for="accept-[^"]+-text">What should change\?<\/label>/)
+  assert.match(html, /<div data-sitting-actions data-judge>\s*<button[^>]*data-sitting-action="accept">Accept<\/button>\s*<button[^>]*data-return-open[^>]*>Send back<\/button>\s*<\/div>/)
 })
 
 test('Needs you lists the handback waiting for an answer, pointing at its step, until it is answered', async () => {
@@ -931,8 +931,8 @@ test('a send-back is written down with its key, recorded once as the owner, and 
   assert.equal(a.handback.returned.reason, 'Tests are missing.', 'Read back from the journal at entries v2')
   assert.equal(a.accepted, undefined)
   const html = pages(v)
-  assert.match(html, /<strong>Recorded\.<\/strong> This doesn’t start the work again\.<\/p>/)
-  assert.match(html, /<h3>Sent back by you<\/h3>\s*<p data-outcome>Tests are missing\.<\/p>/)
+  assert.match(html, /<strong>Recorded\.<\/strong><\/p>/)
+  assert.match(html, /You sent it back[^<]*<\/small><p data-outcome>Tests are missing\.<\/p>/)
   assert.equal(html.split('Tests are missing.').length - 1, 1, 'The reason once, from the journal')
   // Sent back is no longer waiting to be verified, nor on the owner.
   assert.match(html, /<p data-verification data-problem="returned"><span>Sent back<\/span><\/p>/)

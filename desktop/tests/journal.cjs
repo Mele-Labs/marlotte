@@ -196,7 +196,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(stepHTML(multi,'d1'),/a{161}/)
   for(const [state,label] of [['failed','Failed'],['held','On hold']]){
     multi.steps[1].status=state
-    assert.match(stepHTML(multi,'d1'),new RegExp(label+'.*In review','s'))
+    assert.match(stepHTML(multi,'d1'),new RegExp(`data-stands[^>]*>[^]*?<span>${label}\\. Its result is waiting for you\\.`,'s'))
     assert.ok(journalHTML(multi).includes(label+' · Needs you'))
   }
   const sitting = sittingHTML(v)
@@ -224,25 +224,27 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
     checks: [{ ...r.assignment.checks[0], candidate: 'revision-b', independent: false, exit: 1 }, ...r.assignment.checks] } }] }
   for (const page of [reviewHTML(revised), stepHTML(revised, 'r1')]) {
     assert.doesNotMatch(page, /Verified by/)
-    assert.match(page, /Awaiting verification.*Awaiting acceptance.*1 check failed.*Other or unconfirmed revision/s)
+    assert.match(page, /waiting for you\. Nobody else has checked it yet\..*1 check failed.*Other or unconfirmed revision/s)
   }
   assert.match(reviewHTML(revised), /data-review-action data-open-step="r1">Review step 1/)
   assert.doesNotMatch(reviewHTML({ ...revised, sitting: undefined }), /data-review-action/)
-  assert.match(stepHTML(revised, 'r1'), /To send it back, say what should change/)
+  assert.match(stepHTML(revised, 'r1'), /<div data-send-back hidden>\s*<label [^>]*>What should change\?<\/label>/)
   const delayed = { ...v, steps: [{ ...r, assignment: { ...r.assignment, accepted: undefined,
     handback: { ...r.assignment.handback, seq: 7, commits: [], outcome: 'Updated report' },
     checks: [{ ...r.assignment.checks[0], seq: 8 }] } }] }
   for (const page of [reviewHTML(delayed), stepHTML(delayed, 'r1')]) {
     assert.doesNotMatch(page, /Verified by|1 check passed/)
-    assert.match(page, /Awaiting verification.*Updated report.*Other or unconfirmed revision.*b1407f4c0ffee/s)
+    assert.match(page, /Nobody else has checked it yet\..*Updated report.*Other or unconfirmed revision.*b1407f4c0ffee/s)
   }
   const mixedChecks = stepHTML({ ...v, steps: [{ ...r, assignment: { ...r.assignment,
     checks: [...r.assignment.checks, { ...r.assignment.checks[0], exit: 1 }] } }] }, 'r1')
-  assert.match(mixedChecks, /1 of 2 checks failed.*<summary>Inspect evidence<\/summary>.*Crew notes.*Four ops/s)
+  // The checks and what they saw are in plain sight.
+  for (const seen of [/1 of 2 checks failed.*<ul data-checks>/s, /<h3>What [^<]* checked<\/h3>.*Four ops/s]) assert.match(mixedChecks, seen)
+  assert.doesNotMatch(mixedChecks, /<summary>Inspect evidence/)
   assert.match(text(r1html), /Evidence changed.*Evidence missing.*Evidence not checked/s)
-  assert.match(d1html, /data-proof-summary>.*1 check passed.*<details data-checks[^>]*><summary>Inspect evidence/s)
+  assert.match(d1html, /data-proof-summary>.*1 check passed.*<ul data-checks>/s)
   assert.match(r1html, /<li>Commit <code data-short title="b1407f4c0ffee">b1407f4c0ffee<\/code><\/li>/)
-  assert.equal(r1html.match(/Branch <code>engine\/r1-voyage-journal<\/code>/g).length, 1, 'The branch is listed once, in the disclosure')
+  assert.equal(r1html.match(/Branch <code>engine\/r1-voyage-journal<\/code>/g).length, 1, 'The branch is listed once')
   assert.doesNotMatch(html, /data-evidence/, 'The overview lists the plan; the evidence is in each step')
   assert.doesNotMatch(html, /data-assignment>[^<]*<code>|as reported/)
   // A check flagged independent by its own holder is not verification.
@@ -317,7 +319,7 @@ test('done is only done when an independent check passed', async () => {
   assert.match(states, /data-tone="quiet"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>On hold</s)
   // Without a handback the step's evidence is headed as the evidence alone.
   const bare = { ...v, steps: v.steps.map(s => s.id === 'd1' ? { ...s, assignment: { ...s.assignment, handback: undefined } } : s) }
-  assert.match(stepHTML(bare, 'd1'), /<section data-evidence="[^"]+" aria-labelledby="[^"]+"><h2 id="[^"]+" tabindex="-1">Evidence<\/h2>/)
+  assert.match(stepHTML(bare, 'd1'), /<section data-evidence="[^"]+" aria-labelledby="[^"]+"[^]*?<h2 id="[^"]+" tabindex="-1">Evidence<\/h2>/)
   assert.match(text(journalHTML({ ...v, voyage: { ...v.voyage, status: 'held' } })), /journey-note">On hold · Read only/)
 })
 
@@ -699,9 +701,9 @@ test('a handback sent back reads as sent back, with the newest reason and who se
   assert.deepEqual(a.handback.returned, { reason: 'Screens and tests missing.', level: 'recorded', by: 'owner', agent: false, at })
   assert.equal(a.accepted, undefined, 'Sent back is not accepted')
   const html = whole(v)
-  assert.match(html, /<h3>Sent back by you<\/h3>\s*<p data-outcome>Screens and tests missing\.<\/p>/)
+  assert.match(html, /You sent it back[^]*?Screens and tests missing\.<\/p>/)
   assert.doesNotMatch(html, /Screens missing\./, 'The superseded reason is not shown')
-  assert.match(text(html.match(/<article data-step="d1".*?<p data-verification>.*?<\/p>/s)[0]), /Sent back/)
+  assert.match(stepHTML(v, 'd1'), /data-stands><span>Sent back\. The next result will show here\./)
   // An accepted assignment's handback isn't called sent back, and a return of an older handback says nothing of the newest.
   const later = e('handback', { assignment: d1.id, outcome: 'Screens added.', commits: [], claims: [] }, { caller: 'agent:desktop-implementer' })
   fixture({ entries: [...entries, first, second, later] })
@@ -797,8 +799,7 @@ test('a check of an earlier required outcome doesn’t verify a new one, and sta
   const v = await revised([p1, a, back, pass, ok, p2, late])
   for (const html of [stepHTML(v, 's'), reviewHTML(v), journalHTML(v)]) assert.doesNotMatch(text(html), /Verified by/)
   const step = text(stepHTML(v, 's'))
-  assert.match(step, /Reported done/)
-  assert.match(step, /Assigned before this step changed/)
+  assert.match(step, /This step changed after the work was assigned/)
   assert.match(step, /Accepted by/)
   assert.match(step, /Search built\./)
   assert.equal((step.match(/npm test /g) ?? []).length, 2)
@@ -810,7 +811,7 @@ test('a check of an earlier required outcome doesn’t verify a new one, and sta
   assert.equal(next.steps[0].assignment.entry, a2.id)
   assert.match(text(stepHTML(next, 's')), /Verified by Reviewer/)
   assert.match(reviewHTML(next), new RegExp(`data-review="${a.id}"`))
-  assert.match(text(reviewHTML(next)), /Assigned before this step changed/)
+  assert.match(text(reviewHTML(next)), /This step changed after the work was assigned/)
 })
 
 test('a revision that keeps the outcome keeps its evidence', async () => {
@@ -852,9 +853,8 @@ test('the newest independent check decides, a failure included', async () => {
 // Evidence whose step can't be established: not verified, not counted, still readable.
 const uncertain = (v, a) => {
   const step = stepHTML(v, 's')
-  assert.doesNotMatch(text(step) + text(reviewHTML(v)) + text(journalHTML(v)), /Verified by|Assigned before this step changed/)
-  assert.match(text(step), /Reported done/)
-  assert.match(text(step), /Evidence may be out of date/)
+  assert.doesNotMatch(text(step) + text(reviewHTML(v)) + text(journalHTML(v)), /Verified by|Assigned before this step changed|This step changed after/)
+  assert.match(text(step), /Its evidence may be out of date/)
   assert.equal((step.match(/data-command/g) ?? []).length, 1)
   assert.match(text(step), /Search built\./)
   assert.match(text(step), /Accepted by/)
@@ -879,7 +879,7 @@ test('a handback waiting on the owner is still offered after its step changed', 
   const v = await revised([p1, a, back, pass, planned(2, ['s', 'Finds by body'])], [a])
   const step = stepHTML({ ...v, sitting: {} }, 's')
   assert.match(step, /data-accept="/)
-  assert.match(text(step), /Assigned before this step changed/)
+  assert.match(text(step), /This step changed after the work was assigned/)
 })
 
 test('without the plan’s entry, a cut outcome matches nothing, whatever its lost suffix', async () => {
@@ -911,7 +911,7 @@ test('a journal read only in part verifies nothing, as a newer failure may be un
 test('a newer failure outweighs an older pass, whoever ran it, until a newer independent pass', async () => {
   const p1 = planned(1, ['s', 'Finds by title']), a = assigned(), back = handed(a), pass = checked(a)
   const own = checked(a, 1, { run_by: 'builder', independent: false }), ownPass = checked(a, 0, { run_by: 'builder', independent: false }), again = checked(a)
-  for (const [list, wanted] of [[[pass, own], /Verification failed · Builder/], [[pass, own, ownPass], /Verification failed · Builder/],
+  for (const [list, wanted] of [[[pass, own], /Verification failed, Builder/], [[pass, own, ownPass], /Verification failed, Builder/],
     [[pass, own, again], /Verified by Reviewer/], [[pass, ownPass], /Verified by Reviewer/]]) {
     const v = await revised([p1, a, back, ...list])
     assert.match(text(stepHTML(v, 's')), wanted)
@@ -927,9 +927,9 @@ test('the newest assignment decides its step, and an older waiting handback stay
   assert.match(railWork(v), /0\/1 verified/)
   const step = stepHTML({ ...v, sitting: {} }, 's'), [now, before] = step.split('data-prior')
   assert.match(text(now), /Reported done/)
-  assert.doesNotMatch(text(now), /Verified by|Awaiting acceptance|Search built/)
+  assert.doesNotMatch(text(now), /Verified by|waiting for you|Search built/)
   // The older one keeps its own holder, checks and answer, under its own heading.
-  assert.match(text(before), /Earlier result.*Builder.*Verified by Reviewer.*Awaiting acceptance.*Search built/s)
+  assert.match(text(before), /Builder’s earlier result.*finished and waiting for you\. Verified by Reviewer.*Search built/s)
   assert.deepEqual([...step.matchAll(/data-accept="([^"]+)"/g)].map(m => m[1]), [a.id])
   assert.equal(handbackStep(v, a.id)?.id, 's')
   assert.match(text(journalHTML({ ...v, sitting: {} })), /Review earlier work for step 1, Search/)
@@ -953,7 +953,7 @@ test('the newest assignment decides its step, and an older waiting handback stay
   // A handback for an outcome that has since changed says so and stays answerable.
   const p2 = planned(2, ['s', 'Finds by body']), c = assigned()
   const changed = stepHTML({ ...await revised([p1, a, back, pass, p2, c], [c, a]), sitting: {} }, 's').split('data-prior')
-  assert.match(text(changed[1]), /Assigned before this step changed/)
+  assert.match(text(changed[1]), /This step changed after the work was assigned/)
   assert.match(changed[1], new RegExp(`data-accept="${a.id}"`))
   // A newer assignment the record can't place still comes before an older one it can.
   const gone = planned(2, ['t', 'Else']), lost = assigned(), again = planned(3, ['s', 'Finds by title'])
@@ -969,8 +969,8 @@ test('a failure of one assignment outweighs a pass of another for the same outco
   const v = await revised([p1, a, back, pass, b, fail], [b, a])
   assert.equal(v.steps[0].assignment.entry, b.id)
   const [now, before] = stepHTML({ ...v, sitting: {} }, 's').split('data-prior')
-  assert.match(text(now), /Verification failed · Reviewer/)
-  assert.match(text(before), /Another assignment failed verification · Reviewer/)
+  assert.match(text(now), /Verification failed, Reviewer/)
+  assert.match(text(before), /Another assignment failed verification, Reviewer/)
   assert.match(railWork(v), /0\/1 verified/)
 
   // Only a pass of the newest assignment verifies the step.
@@ -978,7 +978,7 @@ test('a failure of one assignment outweighs a pass of another for the same outco
   assert.match(railWork(await revised([p1, a, back, pass, b, fail, checked(b)], [b, a])), /1\/1 verified/)
   // An earlier assignment's own later failure shows on it, too.
   const own = await revised([p1, a, back, pass, checked(a, 1, { run_by: 'builder', independent: false }), b], [b, a])
-  assert.match(text(stepHTML(own, 's').split('data-prior')[1]), /Verification failed · Builder/)
+  assert.match(text(stepHTML(own, 's').split('data-prior')[1]), /Verification failed, Builder/)
   // A late failure of older work counts against the newer assignment shown, too.
   const late1 = await revised([p1, a, back, b, checked(b), checked(a, 1)], [b])
   assert.equal(late1.steps[0].assignment.entry, b.id)

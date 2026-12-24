@@ -401,7 +401,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
     for (const value of ['fieldnotes', 'midnight']) {
       await me.evaluate(`development.read().then(r => development.commit(r.profile.revision, { scope: 'application', id: 'theme', value: '${value}' })).then(() => 1)`)
       await me.until(`document.documentElement.dataset.theme === '${value}'`, value)
-      await wait(400)
+      // A Page fades in only once a hidden window's picture is taken, so the second one is kept.
+      await me.shot(name + '-' + value); await wait(400)
       await me.shot(name + '-' + value)
     }
     await me.run('size', [1280, 900])
@@ -467,7 +468,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.shot('18c-send-back')
   await me.write('[data-accept] textarea', 'Say it in a sentence')
   await me.click('button[data-sitting-action=return]')
-  await me.says('First mate gets it when it finishes what it’s writing.')
+  await me.says('First mate gets it when it’s free.')
   assert.equal(await inThisApp(), false)
   assert.equal(counted(), plain)
   await both('19-sent-back')
@@ -485,7 +486,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   assert.match(await me.evaluate(`document.querySelector('section[data-evidence]').innerText`), new RegExp(`First result[^]*says “${plain}”[^]*You sent it back[^]*Say it in a sentence[^]*new result[^]*There are ${plain} notes`))
   await both('20-second-result')
   await me.click('button[data-sitting-action=accept]')
-  await me.says('First mate gets it when it finishes what it’s writing.')
+  await me.says('First mate gets it when it’s free.')
   await me.says('Accepted by you')
   assert.equal(await inThisApp(), false)
   await free()
