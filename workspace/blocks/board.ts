@@ -601,8 +601,9 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     const old = kind.once && all(core.now()).find(b => b.kind === kind.kind), base = old ? remove(core.now(), old.id) : core.now()
     // One he took off goes back where it was, unless he asked for it somewhere or nothing that stood with it is left.
     const was = after || at !== undefined || all(base).some(b => b.kind === kind.kind) ? undefined : stood?.(slug, kind.kind), own = was && all(was).some(b => find(base, b.id)) ? all(was).find(b => b.kind === kind.kind) : undefined
-    // Its own id again, unless another block has that by now.
-    const id = own && !find(base, own.id) ? own.id : stood && find(usual, kind.kind) && !find(base, kind.kind) ? kind.kind : newId(core.now()), beside = after ?? looking?.id, under = beside && find(base, beside) ? beside : undefined
+    // Its own id again, unless another block has that by now. The design's own take no room on a Voyage with nothing to
+    // show, and one he asks for says so instead, so there it is his.
+    const id = own && !find(base, own.id) && !(left && kind.empty && find(usual, own.id)) ? own.id : !left && stood && find(usual, kind.kind) && !find(base, kind.kind) ? kind.kind : newId(core.now()), beside = after ?? looking?.id, under = beside && find(base, beside) ? beside : undefined
     let next: Arrangement
     if (was && own) next = restore(base, was.map(row => row.map(c => ({ ...c, blocks: c.blocks.map(b => b === own ? { ...b, id } : b) }))), id, least, share)
     else {
