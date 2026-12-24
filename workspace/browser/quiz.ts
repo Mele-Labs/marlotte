@@ -6,7 +6,7 @@ import { askedQuiz, firstOpen, firstWaiting, type Asking, type Quiz, type QuizPl
 
 type Send = (request: Record<string, unknown>) => Promise<boolean | 'too-long' | 'not-saved' | 'changed'>
 // `after` is how often they had answered when they opened Ask for changes, so an answer given in the other place closes it.
-type PlanAt = ApprovalPlace & { shown?: PlanStep[]; after?: number; sent?: string }
+type PlanAt = ApprovalPlace & { shown?: PlanStep[]; after?: number; sent?: string; more?: boolean }
 export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   now: () => { slug: string; quiz?: Quiz; steps: PlanStep[] } | undefined
   draw: () => void
@@ -89,10 +89,12 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   // approved unseen.
   const plans = host.plans ?? new Map<string, PlanAt>()
   const planPlace = () => { const slug = host.now()?.slug; if (!slug) return; if (!plans.has(slug)) plans.set(slug, {}); return plans.get(slug)! }
-  // Whether they wrote on in the box after its words were sent, or still may while they're being saved. A box out of sight until they look at a new plan still has them.
+  // Whether they wrote on in the box after its words were sent, or still may while they're being saved. Out of sight until
+  // they look at a new plan, the box is as it was.
   const wroteOn = (at: PlanAt) => {
     const box = pane.querySelector<HTMLTextAreaElement>('[data-approve-form] textarea')
-    return at.sent !== undefined && (sending || !box || (box.value !== '' && box.value !== at.sent))
+    if (box) at.more = box.value !== '' && box.value !== at.sent
+    return at.sent !== undefined && (sending || !!at.more)
   }
   const answered = () => host.now()?.quiz?.approval?.said ?? 0
   async function settle(action: 'approve' | 'change', question: string) {
@@ -100,7 +102,9 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     if (!now || !at || !port.quiz || sending) return
     if (action === 'change' && !words) { at.said = 'Say what should change.'; host.draw(); return pane.querySelector<HTMLElement>('[data-approve-form] textarea')?.focus() }
     sending = true
-    if (action === 'change') { at.sent = text!.value; host.sending?.(now.slug, answered()) }
+    at.sent = action === 'change' ? text!.value : undefined
+    at.more = false
+    if (action === 'change') host.sending?.(now.slug, answered())
     let result: Awaited<ReturnType<Send>> = false
     try { result = await port.quiz({ action, voyage: now.slug, question, ...(action === 'change' ? { words } : {}) }) } catch {}
     sending = false
@@ -231,7 +235,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       if (said && words) host.recorded?.(now!.slug, said, words)
       if (at?.changing && !wroteOn(at) && ((answer && !planAsks(now?.quiz?.approval)) || at.after !== answered())) at.changing = false
       if (!now || !at || !planAsks(now.quiz?.approval)) return at
-      const { shown: was, after: _, sent: _sent, ...rest } = at
+      const { shown: was, after: _, sent: _sent, more: _more, ...rest } = at
       const there = host.readThere?.(now.slug)
       if (was && !samePlan(was, now.steps) && !(there && samePlan(there, now.steps))) return { ...rest, seen: was }
       if (visible) at.shown = now.steps

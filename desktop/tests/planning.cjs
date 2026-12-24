@@ -251,7 +251,8 @@ test('planning in the conversation', { timeout: 400_000 * (process.env.PLANNING_
     const plan = await me.evaluate(`${last('[data-own-plan]')}.innerText`)
     if (skips) check(name + ': the plan names what was skipped', /You skipped “Which classes should send one first\?” First mate recommended “Weekly classes”\./.test(plan), plan)
     await me.click('[data-own-thread] [data-own-plan] [data-approve-yes]'); await wait(300)
-    await me.until(`!${last('[data-own-plan] [data-approve-yes]')}`, 'the approval'); await idle()
+    // Closed before First mate has the approval, the app rightly says after it opens that it hasn't.
+    await me.until(`!${last('[data-own-plan] [data-approve]')}`, 'First mate to have the approval'); await idle()
     // A question they skipped asks for nothing once the plan made without it is approved.
     await me.quit(); me = await open('own'); await mate(size); await idle()
     const later = await given()
