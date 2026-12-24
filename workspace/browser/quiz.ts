@@ -1,6 +1,6 @@
 // The quiz in the Voyage pane: which question is on show, the owner's press and the keys.
 // The pane draws it with quizHTML and keeps what is typed, as it does for every [data-draft] field.
-import { CHANGED, planAsks, samePlan, type ApprovalPlace, type PlanStep } from '../components/plan-approval'
+import { CHANGED, UNAPPROVED, planAsks, samePlan, type ApprovalPlace, type PlanStep } from '../components/plan-approval'
 import { settled } from './settles'
 import { askedQuiz, firstOpen, firstWaiting, type Asking, type Quiz, type QuizPlace } from '../components/quiz'
 
@@ -42,6 +42,13 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     if (quiz) quiz.dataset.step = step
     if (quiz) host.near ? host.near(quiz) : quiz.scrollIntoView({ block: 'start' })
     title()?.focus({ preventScroll: true })
+  }
+  // The question they were at is gone, so in the conversation the next one comes into view, down to its buttons.
+  const next = () => {
+    const quiz = pane.querySelector<HTMLElement>('[data-question]')
+    if (!quiz || !host.near) return
+    host.near(quiz)
+    if (!pane.contains(document.activeElement)) title()?.focus({ preventScroll: true })
   }
   // Said in the place, so the pane drawn again still says it.
   const say = (text: string, problem = false) => {
@@ -105,7 +112,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     try { result = await port.quiz({ action, voyage: now.slug, question, ...(action === 'change' ? { words } : {}) }) } catch {}
     sending = false
     if (result === true) Object.assign(at, { changing: wroteOn(at), said: undefined, from: undefined, shown: undefined })
-    else at.sent = undefined, at.said = result === 'too-long' ? 'Not sent. It’s too long, so shorten it.' : result === 'changed' ? CHANGED : 'Not recorded. Look at the plan and try again.'
+    else at.sent = undefined, at.said = result === 'too-long' ? 'Not sent. It’s too long, so shorten it.' : result === 'changed' ? action === 'approve' ? UNAPPROVED : CHANGED : 'Not recorded. Look at the plan and try again.'
     await host.read()
     host.draw()
   }
@@ -199,7 +206,8 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   })
   return {
     place(q: Quiz | undefined): QuizPlace {
-      const z = askedQuiz(q)
+      const z = askedQuiz(q), were = place.at === undefined || place.at < 0 ? undefined : listed[place.at]
+      if (z && were && !z.questions.some(x => x.entry === were.entry) && (sending || pane.contains(document.activeElement))) queueMicrotask(next)
       // Another quiz took this one's place: from its start.
       if (z?.id !== shown) { shown = z?.id; place = place.next ? place : {} }
       if (place.next) { const i = z ? firstWaiting(z) : -1; place = i < 0 ? {} : z!.answers[i] ? { at: i, from: -1 } : { at: i } }

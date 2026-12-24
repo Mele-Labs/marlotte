@@ -18,7 +18,7 @@ export type Approval = { covers: string[]; said?: number; words?: string; asked?
 export type ApprovalPlace = { seen?: PlanStep[]; from?: PlanStep[]; changing?: boolean; said?: string }
 
 // Said when what was pressed is no longer what is there.
-export const CHANGED = 'This changed. Look again.'
+export const CHANGED = 'This changed. Look again.', UNAPPROVED = 'The plan changed first, so nothing was approved.'
 export const planAsks = (a?: Approval) => !!a?.open
 // Whether it waits on the owner at all: for an answer, or to reach First mate.
 // Approved, and First mate has it: nothing is left to say in the plan, and Decided has it.
@@ -64,7 +64,7 @@ export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: s
       ${a.kept.words ? `<p data-approve-words>${e(a.kept.words)}</p>` : ''}</div>
     <div data-approve-foot><button type="button" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button>${a.kept.choice === 'Approve' ? '<button type="button" data-approve-change>Ask for changes</button>' : `<button type="button" data-quiz-press="approve" data-quiz-on="${e(a.open)}" data-approve-yes>Approve instead</button>`}</div>`, ' data-open')
   // Nothing can be approved unseen: what changed is opened first.
-  if (place.seen) return box(`<p id="${at}approve-title">${missed || (place.said === CHANGED ? CHANGED : 'This plan changed since you last looked.')}</p><button type="button" class="primary" data-approve-see>See what changed</button>`, ' data-open')
+  if (place.seen) return box(`<p id="${at}approve-title">${missed || (place.said === CHANGED || place.said === UNAPPROVED ? place.said : 'This plan changed since you last looked.')}</p><button type="button" class="primary" data-approve-see>See what changed</button>`, ' data-open')
   const from = a.from ?? place.from
   return box(`<div><p id="${at}approve-title" tabindex="-1"><strong>${a.revised ? 'Approve these changes?' : 'Approve this plan?'}</strong></p>
       ${from ? `<p class="journey-note">${a.revised ? 'You approved an earlier version. This is what’s different:' : 'What changed:'}</p><ul data-approve-changes>${changes(from, steps).join('')}</ul>` : ''}${missed ? note(missed) : ''}

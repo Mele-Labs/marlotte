@@ -256,6 +256,11 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         check(`${name}: they go to First mate as written, once`, s.talk.thread.length === 1 && s.talk.thread[0].text.endsWith('\n\nUse both.') && given()[0]?.body.resolution === 'Ask for changes\nUse both.', s.talk.thread)
         await s.shot(file + '-5-asked')
         s.j.plan(V, ['Send it by email', 'Write the message in both languages']); await redraw()
+        // A press meant for what stood there before.
+        const early = await page.locator('[data-approve-yes]').boundingBox(), spot = [early.x + early.width / 2, early.y + early.height / 2]
+        const landed = await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-approve-yes]'), spot)
+        await page.mouse.click(...spot); await page.waitForTimeout(150)
+        check(`${name}: a press as Approve arrives on the Voyage’s own page approves nothing`, landed && given().length === 1, [landed, given().length])
         await page.locator('[data-approve-yes]').click()
         await page.waitForFunction(() => /You approved this plan/.test(document.querySelector('[data-decided]')?.textContent))
         const page_ = async () => (await page.locator('main').innerText())
