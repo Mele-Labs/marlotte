@@ -9,6 +9,7 @@
 /* The board keeps his place while it grows, by what he is on. The browser would go by what is highest in the window. */
 .development main:has([data-kind=conversation] [data-own]) { overflow-anchor: none; }
 /* While it asks something it is as tall as that needs. */
+.development [data-kind=conversation] [data-own-scroll] > [data-own-head]::after { content: ''; position: absolute; inset: 100% 0 auto; height: var(--own-gap, 0); background: inherit; }
 .development [data-kind=conversation] [data-board-body][style*=asks-for] { max-height: var(--asks-for) !important; }
 /* Nobody to talk to takes no room, and open beside the Voyage it leaves one line here. */
 .development [data-kind=conversation] [data-board-inner]:empty { display: none; }

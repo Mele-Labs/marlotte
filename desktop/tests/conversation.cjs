@@ -337,7 +337,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.shot('10-quiz-asked')
   // The same for a Voyage and a decision that waits.
   const [ask] = asked(), linkTo = to => me.click(`[data-own-item=role] [data-in-app="marlotte:${to}"]`), back = async () => {
-    await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`); await me.click('[data-own-open=first-mate]') }
+    await me.until(`document.querySelector('[data-own-open=first-mate]')?.getClientRects().length || (document.querySelector('[data-link=conversations], [data-place=conversations]')?.click(), false)`, 'the conversations'); await me.click('[data-own-open=first-mate]') }
   await say(`[Voyage](marlotte:voyage/${V}) [Question](marlotte:decision/${V}/${ask.id})`); await idle()
   await linkTo('voyage/' + V); await me.says('First mate has 3 questions'); await back()
   await linkTo(`decision/${V}/${ask.id}`); await me.until(`document.querySelector('#quiz-title')?.getClientRects().length`, 'the question, in its quiz'); await back()
@@ -541,6 +541,28 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   assert.match(await me.evaluate(`[...document.querySelectorAll('[role=treeitem]')].find(x => x.innerText.includes('Count the notes')).innerText`), /Waiting on you/)
   await me.until(`(() => { const r = x => document.querySelector('[data-kind=conversation] ' + x).getBoundingClientRect(), scroll = r('[data-own-scroll]'), head = r('[data-own-head]'); return head.top >= scroll.top - 1 && head.bottom <= scroll.bottom + 1 })()`, 'its name is whole above what it asks')
   await me.until(`(() => { const n = document.querySelector('[data-kind=conversation] [data-own-keeps]'); return n.scrollHeight <= n.clientHeight + 1 })()`, 'all of what he would allow is in view')
+  // Nothing of the conversation shows in between, at any width and in both themes.
+  const between = []
+  for (const theme of ['fieldnotes', 'midnight']) {
+    await me.evaluate(`development.read().then(r => development.commit(r.profile.revision, { scope: 'application', id: 'theme', value: '${theme}' })).then(() => 1)`)
+    await me.until(`document.documentElement.dataset.theme === '${theme}'`, theme)
+    for (const width of [390, 480, 600, 768, 900, 1024, 1280]) {
+      await me.run('size', [width, 900])
+      // A window out of sight draws about once a second.
+      let seen
+      for (let i = 0; i < 20; i++) {
+        await wait(300)
+        seen = await me.evaluate(`(() => { const all = x => document.querySelector('[data-kind=conversation] ' + x); all('[data-own-head]').scrollIntoView({ block: 'center' })
+        const head = all('[data-own-head]').getBoundingClientRect(), box = all('[data-own-frame]').getBoundingClientRect(), found = []
+        for (let y = head.bottom + .5; y < box.top; y++) for (const part of [.1, .5, .9]) found.push(document.elementFromPoint(head.left + head.width * part, y))
+        return { looked: found.length, shows: found.filter(x => !x || all('[data-own-thread]').contains(x)).length, gap: Math.round(box.top - head.bottom), sizes: all('[data-own]').getAttribute('style') + ' | ' + all('[data-board-body]').getAttribute('style'), behind: getComputedStyle(all('[data-own-head]'), '::after').backgroundColor === getComputedStyle(all('[data-own-head]')).backgroundColor } })()`)
+        if (seen.looked && !seen.shows && seen.behind) break
+      }
+      if (!seen.looked || seen.shows || !seen.behind) { between.push([theme, width, seen]); await me.shot(`between-${theme}-${width}`) }
+    }
+  }
+  assert.deepEqual(between, [], 'nothing shows between the name and the box')
+  await me.run('size', [1280, 900])
   await both('17a-asks'); await narrow('17a-asks')
   await home()
   await me.until(`/First mate needs your permission\\s+Count the notes/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')

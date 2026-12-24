@@ -469,22 +469,31 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   // in view. What is long gives way first, then the space between. Where that isn't enough the rest scrolls between Stop
   // and the answers.
   function fit() {
+    size()
+    // Too little of what was said to read is not shown: what is behind the name goes on to the box.
+    const gap = asked && el.dataset.view === 'block' ? get('[data-own-scroll]').getBoundingClientRect().bottom - get('[data-own-head]').getBoundingClientRect().bottom : 0
+    if (gap > 0 && gap < 48) el.style.setProperty('--own-gap', gap + 'px')
+  }
+  function size() {
     const main = el.closest('main'), view = el.dataset.view!, long = askBox.querySelector<HTMLElement>(':is([data-own-detail], [data-own-choices])'), keeps = askBox.querySelector<HTMLElement>('[data-own-keeps]')
     const set = (name: string, px?: number) => px === undefined ? el.style.removeProperty(name) : el.style.setProperty(name, Math.max(0, Math.floor(px)) + 'px'), at = askBox.scrollTop
     for (const name of ['data-own-tight', 'data-own-least']) askBox.removeAttribute(name)
     const block = view === 'block' ? el.closest<HTMLElement>('[data-board-body]') : null
     block?.style.removeProperty('--asks-for')
+    set('--own-gap')
     if (!asked || !main || !shown()) { for (const name of ['--own-room', '--own-long', '--own-keeps', '--own-ask', '--own-said', '--own-top']) set(name); return }
-    // Until he sizes the block, it makes room for its name and for all of what he would allow.
+    // Until he sizes the block, it is as tall as its name and all of what he would allow, with nothing between them.
     // What counts is how tall the block may be, and not how tall what is in it happens to be now.
     let grows = 0
     if (block?.style.maxHeight) {
       for (const name of ['--own-long', '--own-keeps', '--own-ask', '--own-said', '--own-top']) set(name)
       // Everything below what was said, with the space around the box.
       const foot = el.getBoundingClientRect().bottom - get('[data-own-scroll]').getBoundingClientRect().bottom
-      const lead = el.getBoundingClientRect().top - block.getBoundingClientRect().top, most = parseFloat(block.style.maxHeight), wants = Math.ceil(lead + get('[data-own-head]').offsetHeight + foot - Math.max(0, (long?.offsetHeight ?? 0) - 120) + 4)
-      if (wants > most) block.style.setProperty('--asks-for', wants + 'px')
-      grows = Math.max(most, wants) - lead - (foot - get('[data-own-box]').offsetHeight)
+      const lead = el.getBoundingClientRect().top - block.getBoundingClientRect().top, all = Math.ceil(lead + get('[data-own-head]').offsetHeight + foot + 4)
+      // What is long may scroll, though not below a few lines.
+      const tall = Math.max(Math.min(all, parseFloat(block.style.maxHeight)), all - Math.max(0, (long?.offsetHeight ?? 0) - 120))
+      block.style.setProperty('--asks-for', tall + 'px')
+      grows = tall - lead - (foot - get('[data-own-box]').offsetHeight)
     }
     const line = view === 'box' ? main.querySelector('[data-home-mate]') : undefined, inside = ['box', 'here'].includes(view) ? main.getBoundingClientRect() : el.getBoundingClientRect()
     // On a Voyage who asks is named above the box, whole, unless the block is made too low for both.
@@ -515,6 +524,15 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     askBox.scrollTop = at
   }
   addEventListener('resize', () => { if (asked) fit() })
+  // The board may lay its block out again after the window has changed, and another theme has other letters.
+  let fitted = '', fitting = 0
+  const laid = new ResizeObserver(() => {
+    const now = [el.offsetWidth, head.offsetHeight].join()
+    if (now === fitted) return
+    fitted = now
+    if (asked) fitting ||= requestAnimationFrame(() => { fitting = 0; if (asked) fit() })
+  })
+  laid.observe(el); laid.observe(head)
   function drawAsks(all: readonly OwnItem[]) {
     const keyOf = (x: OwnTool) => x.id + ' ' + (x.ask?.request ?? ''), waits = all.filter(ownAsks), i = waits.find(x => x.id === asked?.id) ?? waits[0], had = asked?.key
     const from = document.activeElement, here = askBox.contains(from), typing = from === field
