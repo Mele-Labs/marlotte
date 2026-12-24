@@ -3062,6 +3062,7 @@ if (require.main === module) (async () => {
         window.__load = setInterval(() => { const p = window.__press, n = i++, at = 1 + n % 200
           p.change({ ...p.journal, voyages: p.journal.voyages.map((v, j) => j === at ? { ...v, inHand: Math.floor(n / 200) % 2 ? undefined : [{ role: 'crew-' + n }] } : v) }) }, 35) })
       const press = async (sel, hold = 70) => { const [x, y] = await page.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }, sel); await page.mouse.move(x, y); await page.mouse.down(); await page.waitForTimeout(hold); await page.mouse.up() }
+      await page.waitForSelector('[data-open-step=s2] >> visible=true')
       let landed = 0
       for (let i = 0; i < 20; i++) {
         await press('[data-open-step=s2]')

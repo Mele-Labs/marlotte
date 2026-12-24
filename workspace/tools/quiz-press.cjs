@@ -162,7 +162,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         check(`${name}: one he skipped is still open there`, /Skipped, still open[^]*Which classes[^]*Answer/.test(await skipped.textContent()), await skipped.textContent())
         await tab(page, 'overview')
         const left = await waiting(page)
-        check(`${name}: and the Voyage says that one is left, once`, left.join() === 'Go through them,1 question left from First mate' && await page.locator('[data-need]').count() === 0, left)
+        check(`${name}: and the Voyage says that one is left, once`, left.join() === 'Go through them,1 question left from First mate' && await page.locator('[data-need]').evaluateAll(a => a.map(x => x.dataset.need).join()) === 'quiz', left)
         const under = (a, b) => page.evaluate(([a, b]) => { const [x, y] = [a, b].map(q => document.querySelector(q)?.getBoundingClientRect()); return !!x && !!y && y.top >= x.bottom - 1 }, [a, b])
         check(`${name}: Decided puts what a question says more under it`, await under('[data-ruling]:has([data-about]) strong', '[data-ruling] [data-about]'))
         await s.shot(file + '-6-open')

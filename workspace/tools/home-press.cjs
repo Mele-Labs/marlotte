@@ -100,7 +100,7 @@ const parts = {
     check('and offers Undo', /Hid “Missions/.test(await s.toast().innerText()), await s.toast().innerText())
     const next = await visit({ blocks: await s.kept() }); await next.page.locator(next.board + '[data-board-add]').click(); await shoot(next, 'add')
     const list = await next.page.locator('[data-module-menu] button').allInnerTexts()
-    check('Add a block lists it, and only what Home can show', list.join() === 'Missions,Page,Put Home back,Point at a block to move, size or hide it.', list)
+    check('Add a block lists it, and only what Home can show', list.join() === 'Missions,One Page,Put Home back,Point at a block to move, size or hide it.', list)
     await next.page.getByRole('menuitem', { name: 'Missions', exact: true }).click(); await next.rest()
     check('it goes back where it was, after a restart too', await next.order() === usual, await next.order())
     await next.choose('needs', undefined); const words = await next.page.locator('[data-module-menu] button').allInnerTexts(); await shoot(next, 'menu')
@@ -115,7 +115,7 @@ const parts = {
       const s = await visit({ height, width: by === 'narrow' ? 390 : 1440 }), at = ` (${by}, ${height})`, add = s.page.locator(s.board + '[data-board-add]')
       if (by === 'right-click') { await s.page.locator('.home-brief [data-home-work] h2').click({ button: 'right' }); await s.page.locator('[data-module-menu] button', { hasText: 'Add a block' }).click() }
       else if (by === 'keys') { await add.focus(); await s.page.keyboard.press('Enter') } else await add.click()
-      await s.page.locator('[data-module-menu] button', { hasText: /^\s*Page$/ }).click(); await s.page.locator('[data-choose-part] [data-page]').first().click()
+      await s.page.locator('[data-module-menu] button', { hasText: /^\s*One Page$/ }).click(); await s.page.locator('[data-choose-part] [data-page]').first().click()
       await s.page.locator('[data-at="0"]').click(); await s.page.locator('[data-choose-part] [data-add]').click(); await s.page.waitForTimeout(700)
       const seen = await s.block('page').evaluate(el => { const b = el.getBoundingClientRect(), a = document.querySelector('[data-home-ask]').getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect(); return { top: b.top, bottom: b.bottom, low: a.top, high: m.top, on: el.contains(document.activeElement) } })
       check('an added block is in view, clear of the message box' + at, seen.top >= seen.high && seen.bottom <= seen.low + 1, seen)

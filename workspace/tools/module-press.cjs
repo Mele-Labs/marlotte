@@ -518,7 +518,7 @@ async function menus(browser,width,theme){
       })
     await part('A Page in Search has a Page’s menu, and a draft its own',async()=>{
       const names=()=>box().locator('[role=menuitem] > span:not([data-face])').allInnerTexts()
-      for (const [words,first] of [['Harbor pilots',['Open','Discuss with First mate','Rename']],['lantern',['Open','Discuss with First mate','Rename']],['Night ideas',['Open','Rename','Discard draft']]]) {
+      for (const [words,first] of [['Harbor pilots',['Open','Discuss with First mate','Rename','Pin to sidebar']],['lantern',['Open','Discuss with First mate','Rename','Pin to sidebar']],['Night ideas',['Open','Rename','Discard draft']]]) {
         await find(words); assert.deepEqual(await names(),[...first,'Add a note','Below Deck','Report an issue'],words); await shoot('search-page'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
       }
     })
@@ -552,7 +552,7 @@ async function menus(browser,width,theme){
       for (const [words,head] of [['Which tide table?','Which tide table?'],['Review step 1','Work on Resume after restart']]) {
         const row=rows.filter({hasText:words})
         await row.locator('p').first().click({button:'right'}); await box().waitFor()
-        assert.deepEqual(await names.allInnerTexts(),['Open','Discuss with First mate','Add a note','Below Deck','Report an issue'],words)
+        assert.deepEqual(await names.allInnerTexts(),['Open','Discuss with First mate','Move or size “Needs you”','Add a block','Add a note','Below Deck','Report an issue'],words)
         assert.ok((await box().innerText()).startsWith(head),words); await shoot('home-'+words.slice(0,6).trim())
         await item(/^Below Deck/).click(); await page.waitForFunction(h=>document.querySelector('[data-deck] h2')?.textContent===h,head); await settle(); await shoot('home-deck-'+words.slice(0,6).trim())
         // The ring is around the whole row.
