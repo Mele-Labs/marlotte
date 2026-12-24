@@ -473,7 +473,7 @@ async function start(root) {
           submenu: model.commands.map((id) =>
             action(
               value('word.' + model.catalog[id].label),
-              'Cmd+' + (value(id) === '+' ? 'Plus' : value(id)),
+              (value(id).startsWith('⇧') ? 'Shift+Cmd+' : 'Cmd+') + value(id).replace('⇧', '').replace('+', 'Plus'),
               id,
             ),
           ),

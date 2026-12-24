@@ -96,6 +96,9 @@ export const english = {
   conflict: 'Already assigned to',
   editLabel: 'Rename',
   restore: 'Return to revision',
+  sendWith: 'Send with',
+  returnKey: 'Return',
+  commandReturn: '⌘Return',
 } as const
 export type Word = keyof typeof english
 // Keep existing data-do and focus identifiers compatible with the old trial.

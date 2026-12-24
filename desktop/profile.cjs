@@ -222,7 +222,7 @@ function desktop(root, model) {
   }
   const port = open(dir, model, undefined, legacy ? '' : history || 'invalid', first)
   if (!history || port.draft.snapshot().problem) ship = undefined
-  return { ...port, first, history, ship, sections: apart(dir, 'sections', '', model.arranged), beside: apart(dir, 'beside', undefined, model.besideWidth) }
+  return { ...port, preferences: withChoices(port.preferences, apart(dir, 'choices', { revision: 0, set: {} }, model.choices), model), first, history, ship, sections: apart(dir, 'sections', '', model.arranged), beside: apart(dir, 'beside', undefined, model.besideWidth) }
 }
 // Profile identity. A write-once record named `profile` at the root states
 // the profile's kind and data schema. It is assessed before anything in the
@@ -444,6 +444,27 @@ function attemptIdentity(root, expected, inject, revalidate) {
     a = assess(root, expected)
   }
   return { verdict: a.verdict, identity: a.identity }
+}
+
+// The first preferences and what was chosen since, as one. Each save writes one of the two files.
+function withChoices(kept, own, model) {
+  const all = () => model.together(kept.snapshot().profile, own.read())
+  const over = r => ({ ...r, profile: all() })
+  return {
+    snapshot: () => over(kept.snapshot()),
+    save(revision, edit) {
+      const { profile, problem } = kept.snapshot()
+      if (problem) return over({ problem })
+      const now = all(), next = model.change(now, revision, edit)
+      if (next.problem || next.profile.revision === now.revision) return next
+      const choices = own.read()
+      // A key can be free here and still be another's in the first file, which an older copy would refuse.
+      if (!Object.hasOwn(choices.set, edit.id) && model.first(edit) && !model.change(profile, profile.revision, edit).problem)
+        return over(kept.save(profile.revision, edit))
+      const set = { ...choices.set, [edit.id]: edit.value ?? null }
+      return over(own.save({ revision: choices.revision + 1, set }) ? {} : { problem: 'uncertain' })
+    },
+  }
 }
 
 // A choice an older build doesn't know would send that build into preferences recovery. So it is a file of
