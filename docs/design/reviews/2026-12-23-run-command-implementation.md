@@ -119,17 +119,19 @@ Pictures were taken from the staged app in a hidden window at 1440 by 800 and 39
 
 | ID | Result | Screenshot | Viewport | Theme | Component | Finding | Correction |
 |---|---|---|---|---|---|---|---|
-| DC-A01 | pass | Not kept | 1440, 390 | Both | Command block | The block follows the message column. |  |
-| DC-A02 | fail | Not kept | 1440, 390 | Both | Command block | The answer box moves Stop. | Finding 1 |
-| DC-A03 | pass | Not kept | 1440, 390 | Both | Command block | Header, command, output and result keep one order. |  |
-| DC-A04 | pass | Not kept | 1440, 390 | Both | Command block | Long content stays inside the block. No sideways scroll. |  |
+| DC-A01 | not tested | Not kept | 1440, 390 | Both | Command block | Not looked at on its own. |  |
+| DC-A02 | not tested | Not kept | 1440, 390 | Both | Command block | Not looked at on its own. |  |
+| DC-A03 | not tested | Not kept | 1440, 390 | Both | Command block | Not looked at on its own. |  |
+| DC-A04 | not tested | Not kept | 1440, 390 | Both | Command block | Not looked at on its own. |  |
 | DC-A05 | fail | Not kept | 1440, 390 | Both | Command block | The end of long output is hidden at 390. | Finding 2 |
 | DC-A06 | fail | Not kept | 1440, 390 | Both | Command block | A repeated sentence. | Finding 4 |
 | DC-A07 | not tested | Not kept | 1440, 390 | Both | Command block | Not a separate concern on this surface, or not looked at. |  |
 | DC-A08 | not tested | Not kept | 1440, 390 | Both | Command block | Not a separate concern on this surface, or not looked at. |  |
 | DC-A09 | not tested | Not kept | 1440, 390 | Both | Command block | Not a separate concern on this surface, or not looked at. |  |
 | DC-A10 | not tested | Not kept | 1440, 390 | Both | Command block | Not a separate concern on this surface, or not looked at. |  |
-| DC-A11 | not tested | Not kept | 1440, 390 | Both | Command block | Not a separate concern on this surface, or not looked at. |  |
+| DC-A11 | this review | Not kept | 1440, 390 | Both | Command block |  |  |
+
+Corrected 2026-12-24. DC-A01 held a remark about alignment, but it checks for decorative capitals and code type. DC-A02 failed for Stop moving in a command block, but it checks navigation. Finding 1 stands, outside this table. DC-A03 and DC-A04 held remarks about order and long content. They belong to DC-A06 and DC-A05, which already failed. DC-A11 said not tested, though this review is that check. No finding's severity and no verdict changed.
 
 ## Shared component assessment
 
