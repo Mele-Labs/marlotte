@@ -61,18 +61,32 @@ function begin(pkg, { where, paths, lock }) {
     const first = !setup.done(base)
     if (first) { whole(); setup.prepare(it, own.enrolment, held) }
     // Before the check, so that a damaged update is still put back.
+    // Once, for each time a person opens it. A record that never gets settled would have it do so forever.
+    const reopened = path.join(base, 'reopened')
     const data = ['--data', base], again = () => {
       fs.closeSync(held)
+      try { fs.closeSync(fs.openSync(reopened, 'wx', 0o600)) } catch (error) {
+        if (error.code !== 'EEXIST') throw error
+        fs.unlinkSync(reopened)
+        throw Object.assign(new setup.Refused('Marlotte couldn’t finish an update'), { detail: 'It opened again by itself, and still wasn’t done. Your work is still on this Mac. Open Marlotte again to try once more.' })
+      }
       // A new one, as this one still runs. If that build is open already, the new one brings it forward.
       execFileSync('/usr/bin/open', ['-n', path.resolve(process.resourcesPath, '../..')], { stdio: 'ignore' })
     }
     const { ahead } = answer(spawnSync(own.update, ['ahead', ...data], updating()))
-    if (ahead !== 'clear') return { action: 'back', ahead, cleanup, async settle() {
+    if (ahead !== 'clear') return { action: 'back', ahead, cleanup, async settle(patience = 180_000) {
+      const look = async () => (await updater(own.update, ['ahead', ...data])).ahead
       try {
         let now = ahead
-        for (; now === 'busy'; ({ ahead: now } = await updater(own.update, ['ahead', ...data]))) await new Promise(go => setTimeout(go, 250))
+        for (const since = Date.now(); now === 'busy'; now = await look()) {
+          // Another program is at it, and may never end. Nothing is stopped, so what it does stays whole.
+          if (Date.now() - since > patience) throw Object.assign(new setup.Refused('Marlotte is still finishing an update'), { detail: 'It’s taking longer than it should, so Marlotte will quit. Your work is still on this Mac. Wait a few minutes, then open Marlotte again. If this comes back, restart your Mac.' })
+          await new Promise(go => setTimeout(go, 250))
+        }
         if (now !== 'clear') await updater(own.update, ['launch', ...data])
-      } catch (error) { throw Object.assign(error, { unsettled: true }) }
+        // The build that is installed by now may have its data to put back. This is that build's own updater.
+        if (now !== 'clear' && await look().catch(() => 'clear') === 'return') await updater(own.update, ['launch', ...data])
+      } catch (error) { throw error instanceof setup.Refused ? error : Object.assign(error, { unsettled: true }) }
       again()
     } }
     launch = answer(spawnSync(own.update, ['launch', ...data], updating()))
@@ -81,6 +95,7 @@ function begin(pkg, { where, paths, lock }) {
     if (!first) { whole(); setup.prepare(it, own.enrolment, held) }
     if (!fs.existsSync(root)) fs.mkdirSync(root, { mode: 0o700 })
     if (!privately(root)) throw Object.assign(new setup.Refused('Marlotte’s folder isn’t private'), { detail: root })
+    fs.rmSync(reopened, { force: true })
   } catch (error) { return { action: 'problem', error, cleanup } }
   paths(root)
   // The folder is this app's already. This has a second press on its icon bring the window forward.
