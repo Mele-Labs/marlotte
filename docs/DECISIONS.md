@@ -308,4 +308,10 @@ This covers reading pull requests, their checks and their deployments. Merging, 
 
 **Pausing a Voyage** was answered in an Armada Classic quiz: "Yes, its crew stops at the next turn and pace skips it". Carried over here for the sidebar's Pause. It isn't offered in the app until the crew's work really stops.
 
+**The pull request guide has to guide him.** After trying the reworked prototype: "The guide needs a lot of work. I dont feel guided at all". Also: "I need to see what happens when the reviewers find something".
+
+**Tasks show on Home and in a Mission.** After trying the tasks prototype: "Surprised to see nothing on the Home for tasks or in the missions view".
+
+**The decisions design is approved.** After its rework: "Looks good." His one larger thought: "by area makes me think that we should have a view of areas of a ship." A view of a Ship's areas is to be designed. What an area is, and who names it, is open until he has seen that design.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
