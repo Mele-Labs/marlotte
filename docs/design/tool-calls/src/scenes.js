@@ -40,15 +40,20 @@ class Sail {
     for (const g of this.pic.querySelectorAll('[data-goes]')) { const by = { far: 9, mid: 26, near: 34 }[g.dataset.goes], x = this.home ? this.n % 2 * 9 : -(this.n * by % 4800); g.style.transition = still || x > (g.x ?? 0) && !this.home ? 'none' : ''; g.x = x; g.style.transform = `translateX(${x}px)` }
   }
   update(calls, first) {
+    // Beside messages the card is one part's, and the ship and the crew are the whole turn's.
+    const part = this.card.turn.whole && this.card.turn, fresh = part && !calls.length; if (part) calls = this.turn.begun()
     const { turn } = this, ask = turn.asking, own = calls.filter(c => c.kind !== 'crew'), now = ask ?? own.findLast(c => turn.state(c) === 'run') ?? own.at(-1), s = turn.state(now)
     if (this.seen !== own.length) { const was = this.seen; this.seen = own.length; if (was === undefined) { this.n = 0; this.goes(true) } const ship = this.pic.querySelector('[data-ship]'); if (!first && was !== undefined && !calm() && rested(this)) { this.n++; this.goes(); ship?.animate([{ rotate: '0deg' }, { rotate: '-1.6deg', offset: .35 }, { rotate: '0deg' }], { duration: 900, easing: 'ease-in-out' }) } }
     const lamp = ask ? 'wait' : s === 'run' ? (LAMP[now.kind] ?? 'think') : 'think'; if (this.lamp !== lamp) { this.lamp = lamp; this.lantern.innerHTML = `<span data-lamp="${lamp}" aria-hidden="true">${lampArt(lamp, worldOf())}</span>`; lampsIn(this.lantern) }
     this.say.call = now; if (this.card.tipped === this.say && this.card.tipOf !== now) this.card.tip(this.say)
     // Whether it is still going, and since when. What is counted is from the last thing the session reported.
-    const last = heard(turn, own), quiet = turn.t - last, going = s === 'run', late = s !== 'wait' && quiet >= LONG_QUIET, ended = going || s === 'wait' ? '' : SAID[s] && !(s === 'fail' && NOT[now.kind]) ? SAID[s] : now.kind === 'run' && s === 'ok' ? 'Finished' : ''
+    const last = heard(turn, own, part?.tell ? part.from : 0), quiet = turn.t - last, going = s === 'run', late = s !== 'wait' && quiet >= LONG_QUIET, ended = going || s === 'wait' ? '' : SAID[s] && !(s === 'fail' && NOT[now.kind]) ? SAID[s] : now.kind === 'run' && s === 'ok' ? 'Finished' : ''
     const told = s === 'wait' ? '' : going ? `${late ? 'Still running, ' : now.kind === 'run' ? 'Running, ' : ''}${turn.secs(now) >= 1 ? ago(turn.secs(now)) : ''}`.replace(/, $/, '') : quiet < 10 ? '' : `Thinking, ${ago(quiet)}`
     const state = [ended && `<span${s === 'fail' ? ' data-say="fail"' : ''}>${ended}</span>`, told].filter(Boolean).join('. ') + (late ? `. Nothing new since ${oclock(last)}` : '')
-    const html = `<span${now.kind === 'run' ? '' : ` title="${esc(plain(now, s))}"`}${going || s === 'wait' ? '' : ' data-past'}>${words(now, s)}</span><small data-state${late ? ' data-late' : ''}>${state}</small>`; if (this.html !== html) { this.html = html; this.say.innerHTML = html }
+    const html = `<span${now.kind === 'run' ? '' : ` title="${esc(plain(now, s))}"`}${going || s === 'wait' ? '' : ' data-past'}>${words(now, s)}</span><small data-state${late ? ' data-late' : ''}>${state}</small>`
+    // Just after a message, and before the next action, there is only that.
+    const shown = fresh && !ask ? `<span data-past>Thinking</span><small data-state${late ? ' data-late' : ''}>${ago(quiet)}${late ? `. Nothing new since ${oclock(last)}` : ''}</small>` : html
+    if (this.html !== shown) { this.html = shown; this.say.innerHTML = shown }
     this.hands(calls, first)
   }
   // Everyone at work now, crew of crew included. Whoever waits on him is first, then what failed, then the longest without

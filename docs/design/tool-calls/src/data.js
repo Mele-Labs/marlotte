@@ -84,7 +84,7 @@ function plan(parts, from = 0, think = 1.8, by) {
       })
       t = end + think * (.6 + (b * 7 + c * 3) % 5 / 4)
     })
-    return { n: c, said: p.said, at: start }
+    return { n: c, said: p.said, tell: p.tell, at: start }
   })
   return { chapters, calls, to: Math.max(t, ...left.map(x => x.to)) }
 }
@@ -146,4 +146,20 @@ function many() {
   const t = plan([{ said: '', beats }]); hold(t, t.calls[70].to, 85)
   const from = t.calls.find((c, i) => i > 96 && c.kind === 'run' && t.calls[i - 1].kind === 'run').at + .1, helper = (i, of) => { const at = from + i * .1, c = { kind: 'crew', who: '', name: 'Helper', of, asked: of + '.', answer: 'Done.', id: 'c' + ++ids, ch: 0, at, s: 0 }; Object.assign(c, plan([{ said: of + '.', beats: Array.from({ length: 30 }, (_, n) => { const [cmd, s] = FORMS[(n + i) % 6](n + i * 40); return [Run('', cmd, { n: 0, end: ['Done'] }, s)] }) }], at + 1, 5, c)); return c }
   t.calls.push(...['Find every use of the old store', 'Measure tiles on an old phone', 'Read the map library’s notes', 'List what the tests miss'].map((of, i) => helper(i, of))); t.calls.sort((a, b) => a.at - b.at); t.to = Math.max(t.to, ...t.calls.map(c => c.to)); return t
+}
+
+// The same work with messages in it, some long, two almost together, and short remarks between them as well.
+function chain() {
+  const [look, lib, store, age, fix, phone, check] = TURN, cut = (c, n, tell, said = '') => [{ said: '', tell, beats: c.beats.slice(0, n) }, { ...c, said: said || c.said, beats: c.beats.slice(n) }]
+  return plan([
+    look,
+    ...cut(lib, 2, ['Charts come straight from the network and live in memory, so they’re gone when the app closes. The disk also holds 611 MB of old tiles that nothing reads.', 'I’ll keep tiles on disk for thirty days. First I’m checking what the map library allows.'], 'It can read tiles from disk, so I’m looking at where to keep them.'),
+    store,
+    ...cut(age, 2, ['Tiles are now kept on disk for thirty days, and pinned charts stay for good. The Engineer is still on the download queue.']),
+    { said: '', tell: ['One thing I noticed: the settings screen shows how much space charts take, and it was counting the old folder too.'], beats: [[Read('src/app/settings.ts', 188)]] },
+    { said: '', tell: ['It’s a one-line fix, so I’ve included it. Now I’m running every test.'], beats: [[Edit('src/app/settings.ts', D.view)], fix.beats[0]] },
+    { ...fix, beats: fix.beats.slice(1) },
+    ...cut(phone, 1, ['All 1,848 tests pass. Both failures came from the same place: the age rule was reading the time in seconds, and tiles are saved in milliseconds.', 'Next is a real phone with no signal.'], 'It opened. Now timing it.'),
+    ...cut(check, 2, ['Chart 12 opened in 41 ms with no signal, and it says it’s 3 days old.']),
+  ])
 }

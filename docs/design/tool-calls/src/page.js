@@ -32,8 +32,27 @@ box.addEventListener('click', e => {
   draw()
 })
 
+// One card stays at the foot for as long as the turn goes on. When First mate writes a message, the work before it folds to
+// one line above it, and the card goes on below.
+function chained(first) {
+  const v = turn.views, now = v.findLastIndex(x => x.from <= turn.t)
+  if (!card) { if (!turn.begun().length) return; card = new Card(v[0], { by: set.by, look: 'sail' }); card.scene.turn = turn; card.part = 0; card.reading = () => { stick = false }; card.following = () => stick; thread.append(card.el) }
+  while (card.part < now) {
+    const was = v[card.part], next = v[++card.part], y = card.el.offsetTop, few = was.begun().length < FEW, old = few ? new Lines(was) : new Card(was, { by: set.by, look: 'log' }), said = role(next.tell), open = card.open.has('card')
+    card.el.before(old.el, said); old.update(true)
+    if (!few) { turn.cards.push(old); old.reading = card.reading; old.el.dataset.part = '' }
+    card.turn = card.trail.turn = next; card.ch = undefined; card.trail.marks.clear(); card.trail.el.replaceChildren()
+    // A list he has open goes with the work it lists.
+    if (open) { card.whole(false, true); if (!few) old.whole(true, true) }
+    if (!first && !calm()) { said.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280 }); old.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280 }); card.el.animate([{ transform: `translateY(${y - card.el.offsetTop}px)` }, { transform: 'none' }], { duration: 280, easing: EASE }) }
+  }
+  if (!turn.live) card.el.dataset.part = ''
+  for (const c of turn.cards) c.count()
+  card.update(first); if (!turn.cards.includes(card)) turn.cards.push(card)
+}
 function draw(first) {
   if (!turn) return
+  if (turn.views) chained(first); else {
   // Two calls are two lines. With the third they become the card.
   const few = turn.calls.length < FEW || turn.begun().length < FEW && turn.live
   if (!card || card instanceof Lines !== few) {
@@ -43,6 +62,7 @@ function draw(first) {
     card = next; card.update(true)
     if (was && !few && !calm()) { const el = card.el; el.style.overflow = 'hidden'; el.animate([{ height: h + 'px', background: 'transparent' }, { height: el.offsetHeight + 'px' }], { duration: 220, easing: EASE }).onfinish = () => { el.style.overflow = '' } }
   } else card.update(first)
+  }
   if (!turn.live && !answered) {
     answered = true; const mine = turn
     const said = turn.over === 'stopped' ? [] : turn.over === 'lost' ? ['Marlotte closed while I was working. I haven’t run anything again. Tell me to carry on, and I’ll look at what’s there first.']
@@ -55,15 +75,16 @@ function load(at) {
   draft = ''; delete box.dataset.state; turn = card = undefined; answered = false; stick = true; thread.replaceChildren(); ids = 0
   if (set.show === 'kinds') { kinds(); composer(); scroll.scrollTop = 0; return }
   thread.append(you(set.show === 'one' ? 'How many charts are kept on the device?' : ASKED))
-  turn = new Turn(set.show === 'one' ? ONE() : at === 'many' ? many() : /^(five|nine)$/.test(at) ? crowd(LONG(), at === 'five' ? 5 : 9) : LONG())
+  turn = new Turn(set.show === 'one' ? ONE() : at === 'many' ? many() : at?.startsWith?.('chain') ? chain() : /^(five|nine)$/.test(at) ? crowd(LONG(), at === 'five' ? 5 : 9) : LONG())
   if (set.says === 'less') terse(turn)
   if (at === 'quiet') { turn.chapters = [{ n: 0, said: '', at: 0 }]; for (const c of turn.calls) c.ch = 0 }
   const crew = turn.calls.find(c => c.who === 'engineer'), asks = turn.calls.find(c => c.asks)
+  if (at?.startsWith?.('chain')) partsOf(turn)
   const hard = { hang, silence, trouble }[at]?.(turn)
   if (at === 'many') turn.t = turn.calls.at(-9).at + 2; else if (at !== undefined) {
     const inner = crew.calls.find(c => c.calls), test = turn.calls.find(c => c.cmd === TESTS)
-    turn.allowed = ['end', 'trouble'].includes(at)
-    turn.t = { hang: hard?.at + 1290, silence: hard?.to + 190, trouble: hard, five: inner.at + 20, nine: inner.at + 20, lookout: inner.at + 20, test: test.at + 31, quiet: test.at + 31, ask: asks.at, end: turn.to, stopped: 231, lost: inner.at + 24 }[at] ?? Number(at)
+    turn.allowed = ['end', 'trouble', 'chain', 'chainend'].includes(at)
+    turn.t = { chain0: 0, chain: turn.chapters.findLast(c => c.tell)?.at - 42, chainend: turn.to, hang: hard?.at + 1290, silence: hard?.to + 190, trouble: hard, five: inner.at + 20, nine: inner.at + 20, lookout: inner.at + 20, test: test.at + 31, quiet: test.at + 31, ask: asks.at, end: turn.to, stopped: 231, lost: inner.at + 24 }[at] ?? Number(at)
     if (at === 'stopped' || at === 'lost') turn.over = at
   }
   draw(true)
@@ -83,7 +104,7 @@ function kinds() {
 function pick(k, v) {
   const was = set[k]; set[k] = v
   if (k === 'theme') { root.dataset.theme = v; card?.scene?.paint() }
-  if (k === 'reduce') { root.dataset.reduce = v; if (was !== v && turn && card) { const t = turn; card.el.remove(); const open = card.open?.has('card'); card = undefined; answered = true; const next = thread.children[1]; draw(true); if (next) next.before(card.el); if (open) card.whole(true, true) } else if (was !== v && set.show === 'kinds') load() }
+  if (k === 'reduce') { root.dataset.reduce = v; if (was !== v && turn?.views) load(set.go); else if (was !== v && turn && card) { const t = turn; card.el.remove(); const open = card.open?.has('card'); card = undefined; answered = true; const next = thread.children[1]; draw(true); if (next) next.before(card.el); if (open) card.whole(true, true) } else if (was !== v && set.show === 'kinds') load() }
   if (k === 'text') document.body.style.setProperty('--scale', v)
   if (k === 'says' && was !== v && turn) load(set.show === 'long' ? set.go : undefined)
   if (k === 'whose' && was !== v && turn) load(set.show === 'long' ? set.go : undefined)

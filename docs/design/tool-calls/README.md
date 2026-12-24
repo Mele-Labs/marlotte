@@ -44,6 +44,20 @@ The ship never moves along: in a Voyage, where it stands says how far the Voyage
 
 **Against the principles.** [Principles](../principles.md) say to avoid "ocean backgrounds throughout working surfaces". This is a small picture on the card that is working, for as long as it works.
 
+## Messages between work
+
+First mate often writes a message, works, writes another, and works again. There is one ship card in a turn, and it stays at the foot for as long as the turn goes on.
+
+- **A message stays a message.** It is in the conversation in full, where it was said. A short remark, one sentence said on the way into the next action, is still the card's heading.
+- **The work before it folds to one line** above it, "Changed 12 files, ran 2 commands, read 9 files, 1:09". Failures stay on that line. Pressing it opens that work and no other. One or two actions are shown as themselves.
+- **The card goes on below**, with the same ship, clock and crew. Its count begins again. Until the next action it says "Thinking".
+- **Done,** the card becomes a line too, with the answer after it.
+- Nothing moves under someone reading higher up. A list left open goes with the work it lists.
+
+What makes a message and what makes a remark is chosen by hand in this prototype. The app needs a rule: a message is more than one sentence, or is followed by a pause. That rule is untested on real turns.
+
+Under Go to: "Messages between work", and "The same, done".
+
 ## The log
 
 One card for a stretch of work. It improves the work card on `desktop/long-work` and keeps its count, its time and its rule for what failed. A web page that wouldn't open is told in its group only.

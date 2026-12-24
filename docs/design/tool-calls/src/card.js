@@ -79,12 +79,22 @@ class Turn {
     this.to -= by
   }
 }
+// A message of First mate's stays in the conversation, and parts the work before it from the work after. Each part sees only its own.
+function partsOf(turn) {
+  const starts = turn.chapters.filter((h, i) => !i || h.tell)
+  turn.views = starts.map((h, i) => {
+    const until = starts[i + 1]?.n ?? Infinity, view = Object.create(turn), mine = n => n >= h.n && n < until
+    Object.defineProperties(view, { live: { get: () => turn.live && !(starts[i + 1]?.at <= turn.t) }, calls: { value: turn.calls.filter(c => mine(c.ch)) }, chapters: { value: turn.chapters.filter(x => mine(x.n)) } })
+    return Object.assign(view, { whole: turn, from: h.at, tell: h.tell, last: i === starts.length - 1 })
+  })
+  turn.cards = []
+}
 const same = c => c.kind + ' ' + (c.of || c.cmd)
 // What failed and was never done after. A page that wouldn't open changed nothing, so it is told in its group only, as
 // components/turn-work.ts on desktop/long-work has it.
 const unmended = (turn, calls) => calls.filter(c => ['run', 'edit', 'marlotte', 'crew'].includes(c.kind) && turn.state(c) === 'fail' && !mended(turn, c))
 
-const mended = (turn, c) => turn.state(c) === 'fail' && turn.begun().some(x => x.at > c.at && same(x) === same(c) && turn.state(x) === 'ok')
+const mended = (turn, c) => turn.state(c) === 'fail' && (turn.whole ?? turn).begun().some(x => x.at > c.at && same(x) === same(c) && turn.state(x) === 'ok')
 
 // ---- What is behind a call
 const pre = (label, text, more = '') => `<p>${label}</p><pre tabindex="0"${more}>${text}</pre>`
@@ -129,8 +139,8 @@ function stretches(calls) {
   }
   return out
 }
-function contents(turn, calls) {
-  const said = ['edit', 'run', 'crew', 'read', 'search', 'web', 'marlotte', 'other'].flatMap(k => { const its = calls.filter(c => c.kind === k && turn.state(c) !== 'refused'); return its.length ? [KINDS.find(x => x[0] === k)[1](its.length, new Set(its.flatMap(c => c.paths ?? c.of)).size, its)] : [] }).slice(0, 3)
+function contents(turn, calls, most = 3) {
+  const said = ['edit', 'run', 'crew', 'read', 'search', 'web', 'marlotte', 'other'].flatMap(k => { const its = calls.filter(c => c.kind === k && turn.state(c) !== 'refused'); return its.length ? [KINDS.find(x => x[0] === k)[1](its.length, new Set(its.flatMap(c => c.paths ?? c.of)).size, its)] : [] }).slice(0, most)
   return said.map((s, i) => i ? s[0].toLowerCase() + s.slice(1) : s).join(', ') || 'Wanted to do something'
 }
 function troubles(turn, calls) {
@@ -227,6 +237,11 @@ class Card {
     const { turn } = this, n = turn.begun().length, at = this.trail.at
     const say = at ? this.told(at) : turn.live || !this.done ? some(n, 'action') : `${turn.over === 'stopped' ? 'Stopped after' : turn.over === 'lost' ? 'Cut off after' : 'Worked for'} ${clock(turn.t)} · ${some(n, 'action')}`
     const span = this.sum.firstElementChild
+    this.sum.toggleAttribute('data-none', !n)
+    if (turn.whole && this.done && !at) {
+      const calls = turn.begun(), html = `<span>${esc(contents(turn, calls, troubles(turn, calls) ? 2 : 3))}</span>${troubles(turn, calls)}<small>${took(Math.max(...calls.map(c => c.kind === 'crew' ? c.at : Math.min(c.to, turn.t))) - calls[0].at)}</small>`
+      if (span.html !== html) { span.html = html; span.innerHTML = html } return
+    }
     const bad = !at && turn.live ? unmended(turn, turn.begun()).length : 0, html = esc(say) + (bad ? ` <small data-say="fail">${bad} failed</small>` : '')
     if (span.html !== html) { span.html = html; span.innerHTML = html }
   }
@@ -318,7 +333,8 @@ class Card {
   }
   // Beside the count: what failed and was never put right, what isn't known, and which files aren't as they were.
   said() {
-    const { turn } = this, calls = turn.begun(), bad = [...calls.filter(c => turn.state(c) === 'cut' || turn.state(c) === 'unknown'), ...unmended(turn, calls), ...calls.filter(c => turn.state(c) === 'refused')]
+    if (this.turn.whole && !this.turn.last && !this.turn.over) return
+    const turn = this.turn.whole ?? this.turn, calls = turn.begun(), bad = [...calls.filter(c => turn.state(c) === 'cut' || turn.state(c) === 'unknown'), ...unmended(turn, calls), ...calls.filter(c => turn.state(c) === 'refused')]
     const changed = calls.filter(c => c.kind === 'edit' && turn.state(c) === 'ok'), files = new Set(changed.flatMap(c => c.paths ?? c.of)).size
     this.after.replaceChildren()
     if (this.open.has('card')) return
@@ -333,7 +349,7 @@ class Card {
     const { turn } = this, calls = turn.begun()
     if (this.by !== 'kind' && !turn.chapters.some(c => c.said)) return stretches(calls).map(its => ({ key: 'at' + its[0].id, words: contents(turn, its), calls: its, when: oclock(its[0].at) }))
     if (this.by === 'kind') return KINDS.map(([k, say]) => { const its = calls.filter(c => c.kind === k), did = its.filter(c => turn.state(c) !== 'refused' && !(turn.state(c) === 'fail' && NOT[c.kind])); return { key: k, words: did.length ? say(did.length, new Set(did.flatMap(c => c.paths ?? c.of)).size, did) : '', calls: its, kind: true } }).filter(p => p.calls.length)
-    return turn.chapters.filter(c => c.at <= turn.t).map(c => ({ key: 'ch' + c.n, words: c.said, calls: calls.filter(x => x.ch === c.n) })).filter(p => p.calls.length)
+    return turn.chapters.filter(c => c.at <= turn.t).map(c => ({ key: 'ch' + c.n, calls: calls.filter(x => x.ch === c.n), said: c.said })).map(p => ({ ...p, words: p.said || contents(turn, p.calls) })).filter(p => p.calls.length)
   }
   groups() {
     this.shown ??= new Map()
@@ -406,7 +422,7 @@ class Card {
     this.sum.setAttribute('aria-expanded', to)
     if (to) { this.open.add('card'); this.list.replaceChildren(); this.shown = undefined; this.list.hidden = false; this.groups(); if (this.done) this.said(); swing(this.list, true, quick)
       // With no words to choose by, the newest part is what he most likely came for.
-      const p = this.parts_.at(-1), g = p?.when && !going && this.shown.get(p.key); if (g) { this.fold(g, true, true); setTimeout(() => g.scrollIntoView({ block: 'end' }), quick || calm() ? 0 : 260) } }
+      const p = this.parts_.at(-1), g = (p?.when || turnOne(this)) && !going && this.shown.get(p.key); if (g) { this.fold(g, true, true); setTimeout(() => g.scrollIntoView({ block: 'end' }), quick || calm() ? 0 : 260) } }
     else { this.open.delete('card'); swing(this.list, false, quick, () => { this.list.hidden = true; this.list.replaceChildren() }); if (this.done) { this.said(); this.shut() } }
     this.reading?.()
   }
@@ -420,6 +436,8 @@ class Card {
   }
   // From a mark, or a line at work, straight to its place in the list.
   go(c) {
+    let top = c; while (top.by) top = top.by
+    if (!this.turn.calls.includes(top)) return this.turn.whole?.cards.find(k => k.turn.calls.includes(top))?.go(c)
     this.whole(true, true, true); this.reading?.()
     const path = []; for (let x = c; x; x = x.by) path.unshift(x)
     let item, at = [...this.shown.values()].find(g => g.calls.includes(path[0])); if (!at) return
@@ -447,6 +465,8 @@ function swing(el, to, quick, then) {
   const a = el.animate([{ height: 0, opacity: 0 }, { height: h + 'px', opacity: 1 }], { duration: 200, easing: EASE, direction: to ? 'normal' : 'reverse' })
   a.onfinish = () => { el.style.overflow = ''; then?.() }
 }
+
+const turnOne = card => card.turn.whole && card.parts_.length === 1
 
 // One or two calls are lines of their own. There is nothing to gather.
 class Lines {
