@@ -239,7 +239,9 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.deepEqual(await result(), [true, undefined, undefined])
   await fm.use('voyage_plan', titled('Choose how every reminder arrives', { state: 'waiting' }))
   assert.deepEqual(await result(), [false, undefined, true])
-  await fm.use('voyage_plan', titled(steps.find(s => s.id === 's1').title))
+  // Put back, the words are the ones the owner approved, so it can be marked done without asking again.
+  await fm.use('voyage_plan', titled(steps.find(s => s.id === 's1').title, { state: 'waiting' }))
+  await fm.use('voyage_step', { voyage, step: 's1', state: 'done' })
   assert.deepEqual(await result(), [true, undefined, undefined])
   // Reported again after it was accepted, the step has newer work, and only that counts.
   await fm.use('voyage_report', { voyage, step: 's1', result: 'Reminders arrive on the lock screen, an hour before.' })
