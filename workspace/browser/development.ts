@@ -5070,7 +5070,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     else opened.delete(chosen)
   }, true)
 
-  // Quitting with the crew busy: the sheet lists who a quit would stop, Cancel first.
+  // Quitting with the crew busy, or a command he ran still going: the sheet lists what a quit would stop, Cancel first.
   const sheet = document.createElement('dialog')
   sheet.className = 'crew-quit'
   sheet.setAttribute('aria-labelledby', 'crew-quit-title')
@@ -5082,13 +5082,13 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (target.closest('[data-crew-quit-cancel]')) return sheet.close()
     const confirm = target.closest<HTMLButtonElement>('button[data-crew-quit-confirm]')
     if (!confirm || confirm.disabled) return
-    const task = port.quit()
+    const task = port.quit(), label = confirm.textContent
     confirm.disabled = true
-    confirm.textContent = 'Stopping the crew…'
+    confirm.textContent = 'Stopping…'
     void task.then(out => {
       if (out !== false) return
       confirm.disabled = false
-      confirm.textContent = 'Stop crew and quit'
+      confirm.textContent = label
     })
   })
   sheet.addEventListener('close', () => {

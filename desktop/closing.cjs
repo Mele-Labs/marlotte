@@ -1,6 +1,6 @@
 'use strict'
 // Closing windows and quitting. Quitting, or closing the last window, with the
-// crew busy asks first in the window's quit sheet; its "Stop crew and quit"
+// crew busy, or a command the owner played still running, asks first in the window's quit sheet; its "Stop crew and quit"
 // confirms the roles that sheet was opened for. Every window being closed gets
 // ready first, and the crew stops only once all of them are, and only when the
 // app goes: closing one window of several leaves the crew running. A window
@@ -17,11 +17,12 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
   let confirmed = false
   const busy = () => (crew ? crew.busy() : [])
   // What the sheet would say now that it didn't when it was confirmed: a role
-  // it didn't name, or an allow of a named role now sending or sent.
+  // it didn't name, an allow of a named role now sending or sent, or a command
+  // the owner has played since.
   const unseen = () =>
     busy().filter((x) => {
       const a = confirmed && asked.find((y) => y.name === x.name)
-      return !a || (x.sending && !a.sending) || (x.granted && !a.granted)
+      return !a || (x.sending && !a.sending) || (x.granted && !a.granted) || x.runs?.some((id) => !a.runs?.includes(id))
     })
   function ask() {
     asked = busy()

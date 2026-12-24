@@ -127,6 +127,27 @@ test('a role that got busy while windows readied is asked about before anything 
   assert.deepEqual(log, ['prepare a', 'crew.quit', 'destroy a', 'chat.close', 'exit 0'])
 })
 
+test('a command he ran since the sheet showed is asked about before it is stopped', async () => {
+  const mate = (...runs) => ({ name: 'first-mate', runs })
+  const { c, log, made } = app({ busy: [mate('a')], ready: (_, crew) => { crew.roles = [mate('a', 'b')]; return true } })
+  await c.close([...made], true)
+  assert.deepEqual([log, made[0].menu], [[], ['crew-quit']])
+  assert.equal(await c.confirm(), false)
+  assert.deepEqual(log, ['prepare a'])
+  assert.equal(await c.confirm(), true)
+})
+
+test('the quit sheet names the commands he ran that still go on, alone and beside the crew', () => {
+  require('node:module').registerHooks({ resolve: (id, context, next) => next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
+  const { crewQuitHTML } = require('../../workspace/components/crew-conversation.ts'), role = (more) => ({ name: 'first-mate', title: 'First mate', status: 'idle', since: '2026-12-24T09:00:00Z', thread: [], ...more })
+  const text = (html) => html.replace(/<[^>]+>/g, ''), one = crewQuitHTML([role({ runs: ['npm test <b>'] })])
+  assert.match(text(one), /A command you ran is still going\. Quitting stops it now\./)
+  assert.match(one, /<code>npm test &lt;b&gt;<\/code>[^]*>Stop command and quit</)
+  const both = crewQuitHTML([role({ busy: true, status: 'working', runs: ['one', 'two'] })])
+  assert.match(text(both), /1 of the crew is busy, and 2 commands you ran are still going\. Quitting stops them now; you can resume the crew when/)
+  assert.match(both, />Stop all and quit</)
+})
+
 test('with the crew idle, the last window closes the crew without asking, after the window is ready', async () => {
   const { c, log, made } = app()
   assert.equal(await c.close([made[0]], false), true)

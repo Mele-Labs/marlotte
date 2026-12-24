@@ -122,4 +122,7 @@ function commandsOf(o) {
   return { began, act, pay, lived, now: shown, where, close }
 }
 
-module.exports = { commandsOf, afterMessages, runIds, recordOf, terminalEnv }
+// Those of a role that still go on.
+const played = r => r.thread.filter(i => i.kind === 'run' && i.running)
+
+module.exports = { played, commandsOf, afterMessages, runIds, recordOf, terminalEnv }
