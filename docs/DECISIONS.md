@@ -362,4 +362,6 @@ This covers reading pull requests, their checks and their deployments. Merging, 
 
 **Comments on Pages, and discussing them with First mate.** "On pages, I seem to have no way to select one or multiple blocks and leave a comment or have the option to discuss with first mate". In a Page, one or several blocks, or some words, can be selected, and then commented on or taken into a conversation with First mate.
 
+**One version to try, when it is ready.** "This is a lot. the app is looking better but ill be ready to try it out once all this is ready". The owner listed feedback, updates, combining the Engines' data, notifications, graphs and diagrams, ambient animations, the feature work, and planning with quizzes. Smaller updates are not sent to the owner before that. Work still lands in main as it is finished.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
