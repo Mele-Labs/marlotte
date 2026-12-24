@@ -620,6 +620,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     return last ? [last, last.length] : [words, 0]
   }
   // Selects a place, and brings its caret into view unless told to hold still.
+  let placing = false
   function select(at: Place, still = false) {
     if (!at.anchor.key) {
       title.focus({ preventScroll: still })
@@ -628,7 +629,9 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     const spot = ({ key, at }: Point): [Node, number] => {
       return letter((shown.get(key) ?? [...shown.values()][0]).words, at)
     }
+    placing = true
     if (document.activeElement !== body) body.focus({ preventScroll: true })
+    placing = false
     const to = spot(at.focus)
     document.getSelection()!.setBaseAndExtent(...spot(at.anchor), ...to)
     if (!still) reveal()
@@ -1236,6 +1239,8 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
   const turnsOf = (range: [number, number]) => TURNS.map(({ kind, name, icon }): Item => ({ name, icon, on: now().blocks.slice(range[0], range[1] + 1).every((b) => b.kind === kind), act() { shut(); turn(range, kind); focus(0, true) } }))
   function blockMenu(key: string, at = grip.getBoundingClientRect()) {
     const range = chosen(key), all = family(now(), range), [i, j] = all, { blocks } = now(), picked = blocks.slice(range[0], range[1] + 1)
+    // They stay selected when the menu goes.
+    if (!picks) pick(blocks[range[0]].key, blocks[range[1]].key)
     const act = (does: () => void) => () => { shut(); does() }
     shut()
     held = key
@@ -1271,6 +1276,8 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     if (!text.trim()) return
     unpick()
     hideBar()
+    // Where he comes back to.
+    if (at) select(at, true)
     discuss.start({ text, keys: all.map((b) => b.key), ...(words ? { words } : {}) })
   }
 
@@ -2031,6 +2038,11 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     overWords()
   }
   body.addEventListener('focus', () => document.addEventListener('selectionchange', chose))
+  // Coming back without a press, he goes on where he was. The browser would start at the top.
+  body.addEventListener('focus', () => {
+    const at = left
+    if (at && !pressing && !placing) queueMicrotask(() => { if (document.activeElement === body && [at.anchor, at.focus].every((p) => index(now(), p.key) >= 0)) select(at, true) })
+  })
   body.addEventListener('blur', (e) => {
     document.removeEventListener('selectionchange', chose)
     left = place()

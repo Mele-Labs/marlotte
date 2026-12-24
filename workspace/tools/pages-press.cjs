@@ -1629,6 +1629,9 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await mouse.move(grip.x + 8, grip.y + 12); await mouse.down(); await mouse.move(first.x, first.y - 4, { steps: 8 }); await mouse.up(); await is('a drag by the handle moves them together', [...SHOWN.slice(2, 4), ...SHOWN.slice(0, 2), ...SHOWN.slice(4)]); await has('still selected', '0,1'); await s.undo(); await is('in one step of undo', SHOWN)
       await s.click(2, 1); await keys.down('Shift'); await s.click(4, 1); await keys.up('Shift'); await bar.getByRole('button', { name: 'Turn into' }).click(); await s.pane.getByRole('menuitemradio', { name: 'Quote' }).click()
       await is('Turn into turns them all', SHOWN.with(2, 'Quote:Rope').with(3, 'Quote:Lamp oil').with(4, 'Quote:Count the lamps')); await has('and they stay selected', '2,3,4'); await s.undo()
+      // Its handle selects it, and Escape leaves it so.
+      await s.click(6, 1); await s.block.nth(2).hover(); await s.pane.locator('[data-block-grip]').click(); await s.pane.getByRole('menu', { name: 'Block' }).waitFor(); await keys.press('Escape'); await has('a press on its handle selects a block', '2'); check('with its bar', await bar.waitFor({ timeout: 2000 }).then(() => true, () => false))
+      await keys.press('Shift+ArrowDown'); await has('and Shift goes on from it', '2,3'); await keys.press('Escape'); await has('until Escape', '')
       await s.click(2, 1); await keys.press('Escape'); await s.title.click(); await has('a press elsewhere lets go', ''); await sound('whole blocks', s); await s.close()
     })
 
@@ -1638,12 +1641,14 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const quoted = () => tag.innerText().then(x => x.replace(/\s+/g, ' ').trim()), closed = async () => { await talk.locator('[data-own-head] button').last().click(); await talk.waitFor({ state: 'hidden' }) }
       const shift = async (i, j) => { await s.click(i, 1); await keys.down('Shift'); await s.click(j, 1); await keys.up('Shift') }
       await shift(2, 4); await s.shoot(`discuss-blocks-${width}`); await bar.getByRole('button', { name: 'Discuss with First mate' }).click(); await field.waitFor()
-      check(n('it opens beside the Page with the blocks attached'), await quoted() === 'Page Harbor notes Rope Lamp oil Count the lamps', await quoted()); check(n('ready to write'), await field.evaluate(x => x === document.activeElement)); check(n('and nothing is sent'), !(await sent()).length)
+      check(n('it opens beside the Page with the blocks attached'), await quoted() === 'Page Harbor notes · 3 blocks Rope Lamp oil Count the lamps', await quoted()); check(n('ready to write'), await field.evaluate(x => x === document.activeElement)); check(n('and nothing is sent'), !(await sent()).length)
       await s.shoot(`discuss-attached-${width}`); await sound(n('the attached blocks'), s)
       await keys.type('Is this all?'); await keys.press('Enter'); await page.waitForFunction(() => window.__press.own.some(r => r.action === 'send'))
       const ids = i => s.stored().slice(...i).map(p => p.id); let [about] = await sent()
       check(n('First mate gets the Page, its revision, the blocks and the words'), JSON.stringify(about) === JSON.stringify({ kind: 'Page', id: s.at0, name: 'Harbor notes', passage: { text: '- Rope\n- Lamp oil\n- [ ] Count the lamps', blocks: ids([2, 5]), revision: 1 } }), about)
       check(n('and what comes next is about the Page alone'), await quoted() === 'Page Harbor notes', await quoted()); await closed()
+      // There and back by the keys.
+      await shift(2, 4); await keys.press('Tab'); await keys.press('Enter'); await field.waitFor(); await keys.press('Escape'); await talk.waitFor({ state: 'hidden' }); check(n('Escape comes back to the text'), (await s.at())?.startsWith('To-do 5,') && await page.evaluate(() => document.activeElement.matches('[data-page-text]')), await s.at())
       // Words, by the keys.
       await s.click(1, 0); for (let i = 0; i < 5; i++) await keys.press('Shift+ArrowRight'); await keys.press('Shift+Meta+j'); await field.waitFor()
       check(n('some words go by a key'), await quoted() === 'Page Harbor notes Buoys', await quoted())

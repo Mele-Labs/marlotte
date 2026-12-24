@@ -27,8 +27,8 @@ export type OwnPage = {
 // What the owner has open beside the conversation. First mate is told its name and id.
 export type OwnAbout = { kind: 'Mission' | 'Voyage' | 'Page' | 'Decision' | 'Result'; id: string; name: string; passage?: OwnPassage }
 // What he picked in a Page, as he saw it: whole blocks, or only some `words` in them. `blocks` are the Engine's ids for
-// them at `revision`. `behind` says the Page has changes that aren't saved.
-export type OwnPassage = { text: string; blocks: string[]; words?: true; revision?: number; behind?: true }
+// them at `revision`, and `count` is how many there are before new ones have theirs. `behind` says the Page has changes that aren't saved.
+export type OwnPassage = { text: string; blocks: string[]; count?: number; words?: true; revision?: number; behind?: true }
 // What stands beside the conversation. `save` puts what the owner has written there in the Engine first, and says
 // what it is called there, if it is there, and whether the Engine's is `behind`. `key` is the same before and after.
 export type OwnOpen = OwnAbout & { key?: string; save?(): Promise<{ about?: OwnAbout; behind: boolean }> }
@@ -279,7 +279,8 @@ export function ownListHTML(roles: readonly CrewRole[]): string {
 // The page before anything is read: where each part goes.
 // A passage as it reads, without the marks it is saved with.
 const read = (text: string) => text.split('\n').map(x => plainWords(x.replace(/^\s*(?:[-*+>]|\d+[.)])\s+(?:\[[ x]\]\s+)?/i, ''))).filter(x => x && !/^-+$/.test(x)).join('\n')
-export const ownAboutHTML = (a: OwnAbout, remove = false) => `<span data-about${a.passage ? ' data-passage' : ''}><span>${e(a.kind)} <b>${e(a.name)}</b></span>${a.passage ? `<q>${e(read(a.passage.text))}</q>` : ''}${remove ? `<button type="button" data-own-act="about" aria-label="${a.passage ? 'Remove what you selected' : `Don’t mention ${e(a.name)}`}">${icon('close')}</button>` : ''}</span>`
+const many = (p?: OwnPassage) => { const n = p && !p.words ? p.count ?? p.blocks.length : 0; return n > 1 ? `<span>· ${n} blocks</span>` : '' }
+export const ownAboutHTML = (a: OwnAbout, remove = false) => `<span data-about${a.passage ? ' data-passage' : ''}><span>${e(a.kind)} <b>${e(a.name)}</b>${many(a.passage)}</span>${a.passage ? `<q>${e(read(a.passage.text))}</q>` : ''}${remove ? `<button type="button" data-own-act="about" aria-label="${a.passage ? 'Remove what you selected' : `Don’t mention ${e(a.name)}`}">${icon('close')}</button>` : ''}</span>`
 export const ownBoxHTML = (name: string) => '<div data-own-scroll><div data-own-head></div><ol data-own-thread role="log" aria-label="Conversation"></ol><section data-own-notice hidden></section></div>'
   + `<form data-own-box><ul data-own-offers role="listbox" id="own-offers-${e(name)}" aria-label="Suggestions" hidden></ul><div data-own-folder></div><div data-own-about></div><div data-own-pictures></div>`
   + `<textarea rows="1" data-crew-composer="${e(name)}" aria-controls="own-offers-${e(name)}" aria-autocomplete="list"></textarea>`

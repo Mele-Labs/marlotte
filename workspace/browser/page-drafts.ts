@@ -1420,7 +1420,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       const now = new Map(w.doc.blocks.map((b) => [b.key, b.id]))
       return { text, blocks: keys.flatMap((k) => now.get(k) ?? was.get(k) ?? []), ...(words ? { words } : {}), ...(w.base ? { revision: w.base } : {}) }
     }
-    return { ...own, passage: passage(), async save() {
+    return { ...own, passage: { ...passage(), count: keys.length }, async save() {
       const { about, behind } = await own.save()
       return { about: about && { ...about, passage: { ...passage(), ...(behind ? { behind } : {}) } }, behind }
     } }
