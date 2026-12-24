@@ -3489,7 +3489,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development .pages[data-under] :is([data-back],[data-plan-of]), .development .pages[data-under][data-same-title] [aria-label="Page title"] { display:none; }
 .development .pages[data-under] [data-pages-bar]:not(:has([data-page-state],[data-page-away]:not(:empty))) { display:none; }
 .development .pages[data-under] [data-page-text] { min-height:6em; }
-.development main:has(> .pages[data-under=plan]) p[data-plan-page] { display:none; }
+.development main:has(> .pages[data-under=plan]):not(:has([data-plan-dock] [data-approve][data-open])) p[data-plan-page] { display:none; }
 .development main:has(> .pages[data-under]:not([hidden])) [data-journal] [data-place-pages]:not(:has(li))[data-first] { display:none; }
 .development main:has(> .pages[data-under]:not([hidden])) [data-journal] [data-place-pages]:not(:has(li)) h2 { display:none; }
 .development main:has(> .pages[data-under]:not([hidden])) > .journey { flex:none; padding-bottom:0; }
@@ -4534,8 +4534,10 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-new-name] { display: none; margin: 0; color: var(--ink-2); }
 .development [data-new-title]:focus + [data-new-name]:not(:empty) { display: block; }
 /* Under the steps, but in view while the owner reads them: what they asked for is being done. */
-/* The owner's word on the plan, and what is being done about it, at the foot of the page while the plan is on it. */
-.development [data-journal] [data-plan-dock]:has([data-approve], [data-work]) { position: sticky; bottom: calc(-1 * var(--talk-space-12)); z-index: 2; margin-block: var(--talk-space-16); padding-block: var(--talk-space-12) var(--talk-space-16); border-top: var(--talk-rule) solid var(--divider); background: var(--canvas); }
+/* The owner's word on the plan, and what is being done about it. It stays at the foot of the Plan tab, where there is room
+   for steps above it. In a short window, and under other things on Overview, it comes after the steps. */
+@media (min-height: 52em) { .development .journey[data-view=plan] [data-plan-dock] { position: sticky; } .development .journey[data-view=plan] [data-plan-dock] :is(button, textarea) { scroll-margin-bottom: calc(-1 * var(--dock-room)); } }
+.development [data-journal] [data-plan-dock]:has([data-approve], [data-work]) { bottom: calc(-1 * var(--talk-space-12)); z-index: 2; margin-block: var(--talk-space-16); padding-block: var(--talk-space-12) var(--talk-space-16); border-top: var(--talk-rule) solid var(--divider); background: var(--canvas); }
 .development [data-plan-dock] [data-approve] { margin: 0; padding: 0; border: 0; background: none; }
 .development [data-plan-dock] [data-approve] + [data-work-at]:not(:empty) { margin-top: var(--talk-space-12); }
 .development [data-approve-says] { flex: 1 1 16em; min-width: 0; }
@@ -4545,7 +4547,6 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development { --dock-room: calc(8 * var(--talk-space-16)); }
 .development main:has(> .journey:not([hidden]) > [data-journal=ready]) { scroll-padding-bottom: var(--dock-room); }
 /* What stands in that room is in view already: going to it by the keyboard moves nothing. */
-.development [data-plan-dock] :is(button, textarea) { scroll-margin-bottom: calc(-1 * var(--dock-room)); }
 .development [data-plan-here] { position: sticky; top: var(--talk-space-12); z-index: 3; flex: none; height: 0; display: flex; justify-content: center; }
 .development [data-plan-here][hidden] { display: none; }
 .development [data-plan-here] button { display: flex; align-items: center; gap: var(--talk-space-6); height: var(--desk-row); padding-inline: var(--talk-space-14); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: var(--elevated); color: var(--ink); }
@@ -4667,6 +4668,8 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-box] [data-own-reply] textarea { flex: 1; width: auto; min-width: 0; padding: var(--own-pad, var(--talk-space-10)) 0; max-height: max(3em, min(8em, var(--own-room, 40em) * .2)); }
 .development [data-own-answers] [data-own-act=read] { display: none; }
 .development [data-view=box] [data-own-answers] [data-own-act=read] { display: inline-block; }
+/* Without the conversation the plan can’t be read here, so it can’t be approved here. */
+.development [data-view=box] [data-own-answers]:has([data-own-act=read]) [data-own-act=allow] { display: none; }
 .development [data-own-feedback] { margin: var(--talk-space-6) var(--talk-space-14) 0; color: var(--ink-2); }
 .development :is([data-own-feedback], [data-own-unread]):empty { display: none; }
 .development [data-own-pieces] { display: flex; flex-wrap: wrap; gap: var(--talk-space-6); padding: var(--talk-space-10) var(--talk-space-12) 0; }
