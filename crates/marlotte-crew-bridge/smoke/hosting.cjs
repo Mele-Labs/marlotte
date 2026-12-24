@@ -89,7 +89,8 @@ function open(how) {
   Object.assign(process.env, { STRUCTURE_SMOKE_BASE: base, STRUCTURE_SMOKE_OPEN: how })
   const lib = { exports: {} }
   process.dlopen(lib, addon)
-  main('crew-startup.cjs').checkAddon(lib.exports)
+  // The test addon is built with the owner's dialogue.
+  main('crew-startup.cjs').checkAddon(lib.exports, true)
   const native = lib.exports.takeDesktop()
   assert.throws(() => lib.exports.takeDesktop(), 'one opener, once')
 
@@ -100,7 +101,10 @@ function open(how) {
   const shown = []
   let press = () => 0
   const show = async (_, options) => { shown.push(options); return { response: press(options) } }
-  const runtime = main('crew-runtime.cjs').connect(journal, native, show)
+  // An offline rehearsal, as in desktop/tests/crew-state.cjs: every program here is `sleep`, and no provider is reached.
+  // What the app saved for its crew is still checked at each act, as without a rehearsal.
+  const rehearsal = { offlineReview: true, checkPlan() { main('crew-state.cjs').verify({ ...journal.crew, ...place, state: journal.state }) }, checkLaunch() {} }
+  const runtime = main('crew-runtime.cjs').connect(journal, native, show, rehearsal)
   const items = runtime.menu(() => win).submenu
   // One click, as the owner makes it. Returns the last thing the menu said.
   async function click(label, answer = () => 1) {
