@@ -1,13 +1,13 @@
 'use strict'
 // What became of each message the owner sent a crew member, once the Engine has it: one saved record for
 // each, by its own id. Everything the page says of a message and everything sent comes from here (own-session.cjs).
-// A command the owner played has two, under ids made from its own: that it runs, and how it ended.
+// A comment on a Page has one, by its own id too. A command the owner played has two, under ids made from its own: that it runs, and how it ended.
 // It is <role>-messages.own.json, beside the conversation file, <role>.own.json.
 //
 // `ids` is every id the message was given to Claude Code under, in order, and what became of each. `went` is
 // which of those were another message's, that it went along with. `removed` says the owner took it back, and
 // `left` which message went after that, with word of it where First mate had it. `repeats` is the message that
-// this one asks again. `at` is when the owner said it: the Engine's times are whole seconds. `lost` says that Claude
+// this one asks again, and `comment` the comment on a Page that it asks about. `at` is when the owner said it: the Engine's times are whole seconds. `lost` says that Claude
 // Code began on it and doesn't have it in its own record, so a session that goes on from that never heard it.
 //
 // Two files, so an app killed between the two can leave them apart:
@@ -40,7 +40,7 @@ const ids = id => [id, ...Array.from({ length: 20 }, (_, n) => againOf(id, n + 1
 function sound(e) {
   return e && typeof e === 'object' && !Array.isArray(e) && e.ids && typeof e.ids === 'object' && !Array.isArray(e.ids) && Object.entries(e.ids).every(([id, how]) => UUID.test(id) && HOW.includes(how))
     && (e.went === undefined || Array.isArray(e.went) && e.went.every(id => Object.hasOwn(e.ids, id))) && ['removed', 'asked'].every(k => e[k] === undefined || e[k] === true)
-    && ['left', 'repeats'].every(k => e[k] === undefined || UUID.test(e[k])) && (e.at === undefined || !Number.isNaN(Date.parse(e.at)))
+    && ['left', 'repeats', 'comment'].every(k => e[k] === undefined || UUID.test(e[k])) && (e.at === undefined || !Number.isNaN(Date.parse(e.at)))
 }
 
 // What Claude Code's own record says of each id it has: answered, refused, begun when it shows something done and no
@@ -127,6 +127,14 @@ function open(file) {
     undoable: id => { const e = get(id); return !!e?.removed && (!e.left || ['never', 'refused'].includes(how(e.left) ?? 'never')) },
     // First mate had it, and was told to leave it.
     told: id => { const e = get(id); return !!e?.removed && !!e.left && ['taken', 'answered', 'unanswered', 'stopped', 'ended'].includes(how(e.left)) && book.had(id) },
+    // What only ever went along with messages: comments on Pages, and commands.
+    along: () => Object.keys(all).filter(id => Object.keys(all[id].ids).every(uuid => all[id].went?.includes(uuid))),
+    // A new session begins, and doesn't have these.
+    before(ids) {
+      const changes = {}
+      for (const id of ids) { const [uuid, how] = book.last(id); if (HAD.includes(how)) changes[id] = { ...get(id), ids: { ...get(id).ids, [uuid]: 'before' } } }
+      if (Object.keys(changes).length) set(changes, true)
+    },
     // Every id that stands so, in the order given.
     all: want => [...new Set(Object.values(all).flatMap(e => Object.entries(e.ids).filter(([, how]) => how === want).map(([uuid]) => uuid)))],
     // The id it goes under next. One it had is never used twice.
@@ -138,9 +146,9 @@ function open(file) {
     },
     // Before Claude Code is handed a message: it, what goes along with it, and what the owner took back before it.
     // False when that can't be written, and then it isn't handed over.
-    give(uuid, id, along, left, at) {
+    give(uuid, id, along, left, at, comment) {
       const changes = {}
-      for (const x of [...along, id]) { const e = get(x) ?? { ids: {} }; changes[x] = { ...e, ...(x === id ? { at: e.at ?? at } : {}), ids: { ...e.ids, [uuid]: 'given' }, ...(x === id ? {} : { went: [...e.went ?? [], uuid] }) } }
+      for (const x of [...along, id]) { const e = get(x) ?? { ids: {} }; changes[x] = { ...e, ...(x === id ? { at: e.at ?? at, ...(comment ? { comment } : {}) } : {}), ids: { ...e.ids, [uuid]: 'given' }, ...(x === id ? {} : { went: [...e.went ?? [], uuid] }) } }
       for (const x of left) changes[x] = { ...get(x), left: uuid }
       return set(changes)
     },

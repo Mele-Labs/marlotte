@@ -56,6 +56,7 @@ const part = p => quoted('part', p.who, p.text)
 //   made     the app put it together from what the owner pressed, so it is marked even when it goes alone
 //   record   not a message but a record, such as a command that was run: finishes "Between … is"
 //   unseen   the crew member certainly never had it
+//   marked   it stands in marks already, such as a comment on a Page
 function packed({ beside = '', along = [], item }) {
   let before = '', run = []
   const wrote = (text, unseen) => quoted('before', `what the owner also wrote earlier${unseen ? ', and you haven’t seen it' : ''}`, text)
@@ -70,9 +71,9 @@ function packed({ beside = '', along = [], item }) {
   const first = m => (m.lead ?? '') + (m.about ? part(m.about) : '')
   const split = m => m.made ? pieces(m.text) : [{ text: m.text }]
   for (const m of along) {
-    if (!m.record && !m.from && !m.about && !split(m).some(p => p.who)) { run.push(m); continue }
+    if (!m.marked && !m.record && !m.from && !m.about && !split(m).some(p => p.who)) { run.push(m); continue }
     flush()
-    before += m.record ? quoted('ran', m.record, m.text) : m.from ? sent(m) : first(m) + split(m).map(p => p.who ? part(p) : wrote(p.text, m.unseen)).join('')
+    before += m.marked ?? (m.record ? quoted('ran', m.record, m.text) : m.from ? sent(m) : first(m) + split(m).map(p => p.who ? part(p) : wrote(p.text, m.unseen)).join(''))
   }
   flush()
   const lead = first(item)

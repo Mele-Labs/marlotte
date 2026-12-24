@@ -16,7 +16,7 @@ export type Answer = { text: string; at: string; from: string }
 export type Report = { type: 'note' | 'issue' | 'report'; id: string; number: number | null; words: string; at: string; refused: boolean; page: boolean; answers: Answer[]; draft?: true
   // Who resolved it and when, or null while it is open.
   resolved?: { by: string; at: string } | null
-  kind: Kind | null; key: string; name: string; quote: string; was: string; part: string; path: string; screen: string; area?: Area | null; blocks?: string[]; revision?: string }
+  kind: Kind | null; key: string; name: string; quote: string; was: string; part: string; path: string; screen: string; area?: Area | null; blocks?: string[]; revision?: string; nth?: [number, number] }
 // `resolves` when this Engine can resolve one and open it again.
 // `moved` names the Page that each draft of one was saved as.
 export type Reports = { state: 'ok' | 'unavailable' | 'unsupported'; resolves?: boolean; unreadable: number; reports: Report[]; moved?: Record<string, string>; age?: number }
@@ -254,7 +254,7 @@ export const numbered = (r: Report) => kindOf(r) + ' ' + r.number
 export const kept = (days: number) => `Kept for ${say.days(days)}`
 // All on one block, one after another as they were said, where the newest of them is.
 function together(all: Report[]) {
-  const on = (r: Report) => comments(r) ? r.key + ' ' + r.blocks![0] + !r.resolved : undefined, done = new Set<string>()
+  const on = (r: Report) => comments(r) ? [r.key, r.blocks![0], r.quote, r.nth?.[0], !r.resolved].join('\n') : undefined, done = new Set<string>()
   return all.flatMap(r => {
     const block = on(r)
     if (!block) return [r]
