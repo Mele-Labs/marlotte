@@ -6,7 +6,7 @@ import { boxOf, noteMode, outline } from './note-mode'
 import { find, insideOf, marksOf, partAt, ready, saying, sceneAt, screenOf, short, shown, standing, thingAt, type Area, type Box, type Kind, type Place, type Thing } from './things'
 
 type Note = Report & { kind: Kind }
-type Where = { view: () => JournalView | null; step: () => string | undefined; pages?: () => Promise<Map<string, string> | undefined>; go?: (key: string) => Promise<void>; replies?: (n: number) => void }
+type Where = { view: () => JournalView | null; step: () => string | undefined; pages?: () => Promise<Map<string, string> | undefined>; go?: (key: string) => Promise<void>; replies?: (n: number) => void; leaving?: (on: boolean) => void }
 
 // Notes on things, as the Engine keeps them. While he leaves notes, a marker sits by each thing that has
 // one. At any other time nothing is drawn over the app but the outline of the one he has open.
@@ -160,7 +160,8 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
   window.addEventListener('resize', draw)
   new ResizeObserver(draw).observe(root.querySelector('main')!)
 
-  type Aimed = { el: Element; name: string; id: string; place: Place }
+  // `now` is the place as it was measured for the picture.
+  type Aimed = { el: Element; name: string; id: string; place: Place; now?: Place }
   // What a press on `hit` is about, with all that goes with a note or a report on it.
   function aim(hit: Element): Aimed {
     const thing = thingAt(hit, root, at.view(), at.step()), whole = locate({ key: thing.key, quote: thing.quote ?? '' }), part = partAt(hit, root), v = ready(at.view())
@@ -171,14 +172,21 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
       screen: screenOf(root, at.view(), at.step()).name, marks: marksOf(hit, root), width: innerWidth, height: innerHeight,
       theme: document.documentElement.dataset.theme ?? '', voyage: v ? { title: v.voyage.title, slug: v.voyage.slug } : null } }
   }
+  const top = (x: number, y: number) => sceneAt(document.elementsFromPoint(x, y).find(e => !e.closest('[data-note-marks],[data-note-mode]') && root.contains(e)) ?? root, x, y)
+  function measured(el: Element, area: DOMRect, inside = insideOf(root, area, top)): Area {
+    const whole = (r: DOMRect): Box => ({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) })
+    return { box: whole(area), around: whole(el.getBoundingClientRect()), inside: inside.slice(0, 12).map(({ name, path }) => ({ name, path })) }
+  }
+  // Words he goes on with may have been left in a window of another size.
+  const today = ({ el, name, place }: Aimed): Place => ({ ...place, width: innerWidth, height: innerHeight, theme: document.documentElement.dataset.theme ?? '',
+    ...(place.area ? { area: measured(el, outline({ el, name, place }, root)) } : {}) })
   // The same for an area. It belongs to the smallest thing that holds all it takes in.
   function across(area: DOMRect): Aimed {
-    const top = (x: number, y: number) => sceneAt(document.elementsFromPoint(x, y).find(e => !e.closest('[data-note-marks],[data-note-mode]') && root.contains(e)) ?? root, x, y)
     const inside = insideOf(root, area, top)
     let over = inside[0]?.el ?? top(area.x + area.width / 2, area.y + area.height / 2)
     for (const { el } of inside) while (!over.contains(el)) over = over.parentElement!
-    const to = aim(over), whole = (r: DOMRect): Box => ({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) })
-    to.place.area = { box: whole(area), around: whole(to.el.getBoundingClientRect()), inside: inside.slice(0, 12).map(({ name, path }) => ({ name, path })) }
+    const to = aim(over)
+    to.place.area = measured(to.el, area, inside)
     return to
   }
   let boxed: Aimed | undefined
@@ -191,10 +199,12 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
       const b = hit.closest('[data-note-marks] button'), g = b && groups.find(g => marks.get(g.spots[0]) === b)
       return g ? () => show(g.notes[0], g) : undefined
     },
+    knows: () => notes.some(n => !n.draft),
     // At once, so no marker is in the picture that goes with a note.
-    turn: place,
-    picture: to => port.picture(idOf(to)),
-    keep: (to, words) => port.note(idOf(to), words, to.place),
+    turn() { place(); at.leaving?.(true) },
+    picture(to) { to.now = today(to); return port.picture(idOf(to)) },
+    // Its own key: a Page saved meanwhile has another name.
+    keep: (to, words) => port.note(idOf(to), words, { ...to.now ?? to.place, key: to.place.key }),
     words(to) { boxed = to; return drafts.words(spotNow(to)) },
     wrote: (to, words) => drafts.set(spotNow(to), words, to.place, to.id),
     sent(to, words, kept) {
@@ -206,7 +216,7 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
       return { rest, next: boxed }
     },
     id: idOf,
-    done() { boxed = undefined; merge(); place() },
+    done() { boxed = undefined; merge(); place(); at.leaving?.(false) },
   })
   const add = (hit: Element, back?: HTMLElement) => mode.start(aim(hit), back)
   // Goes on with one he left, on the same thing and with the same place.

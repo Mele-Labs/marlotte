@@ -25,7 +25,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
   go: (key: string) => Promise<void>
 }) {
   const all = port.reports, drafts = all && unfinished(all), report = all && reporting(root, all, drafts!, back => void feedback(back))
-  const notes = all && noting(root, all, drafts!, { view: read, step: currentStep, pages: port.pages, go: port.go, replies: n => told(n) })
+  const notes = all && noting(root, all, drafts!, { view: read, step: currentStep, pages: port.pages, go: port.go, replies: n => told(n), leaving: on => leave.setAttribute('aria-pressed', String(on)) })
   // The way in, always in sight, and beside it what the crew answered since he looked.
   const leave = press('', () => notes!.mode.start()), replies = press('', () => void feedback(leave))
   function told(n: number) {
@@ -39,6 +39,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     leave.innerHTML = icon('note')
     leave.title = 'Leave notes (⌥⌘N)'
     leave.setAttribute('aria-label', 'Leave notes')
+    leave.setAttribute('aria-pressed', 'false')
     leave.setAttribute('aria-keyshortcuts', 'Alt+Meta+N')
     replies.dataset.noteReplies = ''
     replies.title = 'New from your crew, on your notes'

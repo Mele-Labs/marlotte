@@ -32,6 +32,25 @@ export function boxOf(el: Element): DOMRect {
   return right > x && low > y ? new DOMRect(x, y, right - x, low - y) : all
 }
 
+// Whether its name can be read on it already.
+function says(el: Element, name: string): boolean {
+  let all = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : ''
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  while (walk.nextNode()) if (walk.currentNode.parentElement!.checkVisibility({ visibilityProperty: true }) && !walk.currentNode.parentElement!.closest('.visually-hidden')) all += ' ' + walk.currentNode.textContent
+  const plain = (text: string) => text.replace(/\s+/g, '')
+  return plain(all).includes(plain(name.replace(/…$/, '')))
+}
+
+// A press whose mode ended while it was down is over once it is let go and its click has passed.
+function letGo() {
+  const off = new AbortController(), on = { capture: true, signal: off.signal }, end = () => setTimeout(() => off.abort())
+  for (const name of ['pointerup', 'mousedown', 'mouseup', 'click', 'auxclick', 'contextmenu', 'dragstart']) window.addEventListener(name, e => { e.preventDefault(); e.stopImmediatePropagation() }, on)
+  for (const name of ['pointerup', 'pointercancel']) window.addEventListener(name, end, on)
+  // Let go outside the window, with nothing to say so.
+  window.addEventListener('pointermove', e => { if (!e.buttons) off.abort() }, on)
+  window.addEventListener('pointerdown', () => off.abort(), on)
+}
+
 // A press that moves less than this is a click.
 const DRAG = 12
 // Point and click, or drag across an area, then type and press Return. It works over anything the app shows, and nothing under it hears a press.
@@ -40,6 +59,8 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
   across(area: DOMRect): T
   // What a press does on a note he left, or on the button he came by. It ends this.
   mark(hit: Element): (() => void) | undefined
+  // Whether he has left a note before, and knows how.
+  knows(): boolean
   // He is choosing, or writing, or done.
   turn(): void
   picture(at: T): Promise<unknown>
@@ -70,11 +91,13 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
     box.append(field, hint)
     box.hidden = true
     bar.hidden = !!only
-    bar.textContent = 'Drag across an area, or click anything. Esc when you’re done.'
+    bar.textContent = port.knows() ? 'Esc when you’re done.' : 'Drag across an area, or click anything. Esc when you’re done.'
     layer.append(ring, tag, box, bar)
     let at: T | undefined, writing = false, done = false, saving = false, over = false
     // The press that may become a drag, the area it has drawn, and a click that only ends one.
     let from: { x: number; y: number } | undefined, area: DOMRect | undefined, spent = false
+    // A button is down, what a right click does once it is up, and the thing the tag was last asked about.
+    let down = false, rest = 0, later: (() => void) | undefined, asked: T | undefined, told = false
     const turn = () => { document.documentElement.dataset.noting = writing || only ? 'write' : 'choose'; port.turn() }
 
     // An open dialog makes all else unreachable, so this goes inside it.
@@ -91,7 +114,9 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
       const r = area ?? (at?.el.isConnected ? outline(at, root) : undefined), drawn = !!area || !!at?.place.area, out = drawn ? 0 : 3
       ring.hidden = !r
       ring.toggleAttribute('data-area', drawn)
-      tag.hidden = !r || writing || drawn
+      if (at && (at.el !== asked?.el || at.name !== asked.name)) told = says(at.el, at.name)
+      asked = at
+      tag.hidden = !r || writing || drawn || told
       if (!r) return
       // Kept inside the window, so a whole screen shows its outline too.
       const x = Math.max(2, r.left - out), y = Math.max(2, r.top - out), right = Math.min(innerWidth - 2, r.right + out), low = Math.min(innerHeight - 2, r.bottom + out)
@@ -161,7 +186,7 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
         return draw()
       }
       again(kept.state === 'waiting' ? how : '')
-      bar.textContent = how + ' Drag or click for the next, or press Esc.'
+      bar.textContent = how + ' Esc when you’re done.'
       then?.()
     }
     const again = (late = '') => {
@@ -189,10 +214,22 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
     const typing = (e: Event) => box.contains(e.target as Node)
     const swallow = (e: Event) => { if (typing(e)) return false; e.preventDefault(); e.stopImmediatePropagation(); return true }
     const off = new AbortController(), on = { capture: true, signal: off.signal }
-    for (const name of ['mousedown', 'mouseup', 'dblclick', 'auxclick', 'contextmenu', 'dragstart']) window.addEventListener(name, swallow, on)
+    for (const name of ['mousedown', 'mouseup', 'dblclick', 'auxclick', 'dragstart']) window.addEventListener(name, swallow, on)
     // Presses in the box go no further than the box: a menu under it would take them for a press outside.
     for (const name of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'keydown']) box.addEventListener(name, e => e.stopPropagation())
+    // What a click does, and a right click, on `hit`. A press on a marker or on the button ends this, and keeps his words unsent.
+    function press(hit: EventTarget | null, x: number, y: number, drawn?: DOMRect) {
+      const shows = !drawn && hit instanceof Element && port.mark(hit)
+      if (shows) { stop?.(); return shows() }
+      const next = () => { if (over || only) return; if (drawn) return take(drawn); point(x, y); void write() }
+      if (!writing) return next()
+      // A press elsewhere keeps what he wrote and goes on to that thing.
+      if (!box.hidden) void save(next)
+    }
     window.addEventListener('pointerdown', e => {
+      clearTimeout(rest)
+      down = true
+      later = undefined
       // Words he selects in the box can end outside it. That is no press elsewhere.
       spent = typing(e)
       area = undefined
@@ -200,29 +237,35 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
     }, on)
     window.addEventListener('pointerup', e => {
       swallow(e)
-      const drawn = from && area
-      from = undefined
+      const drawn = from && area, run = later
+      from = later = undefined
+      // Not before its click has passed.
+      rest = window.setTimeout(() => { down = false; if (!over) run?.() })
       // While he writes, the click that follows keeps his words first.
       if (drawn && !writing) { area = undefined; spent = true; take(drawn) }
     }, on)
     const cancel = () => { spent = !!from; from = area = undefined; draw() }
-    window.addEventListener('pointercancel', cancel, on)
+    window.addEventListener('pointercancel', () => { down = false; later = undefined; cancel() }, on)
+    window.addEventListener('contextmenu', e => {
+      if (!swallow(e) || e.button !== 2 && !e.ctrlKey) return
+      const run = () => press(e.target, e.clientX, e.clientY)
+      from = area = undefined
+      // The Mac asks for the menu as the button goes down. A note that opened then would close as it comes up.
+      if (down) { spent = true; later = run } else run()
+    }, on)
     window.addEventListener('click', e => {
-      const shows = !writing && !spent && e.target instanceof Element && port.mark(e.target)
       if (!swallow(e)) return
-      if (shows) { stop?.(); return shows() }
+      down = false
       const drawn = area
       area = undefined
       if (spent) { spent = false; return draw() }
-      const next = () => { if (over || only) return; if (drawn) return take(drawn); point(e.clientX, e.clientY); void write() }
-      if (!writing) return next()
-      // A press elsewhere keeps what he wrote and goes on to that thing.
-      if (!box.hidden) void save(next)
+      press(e.target, e.clientX, e.clientY, drawn)
     }, on)
     window.addEventListener('pointermove', e => {
       attach()
       // Let go outside the window, with nothing to say so.
       if (from && !(e.buttons & 1)) cancel()
+      if (!e.buttons) { down = false; later = undefined }
       if (from) { area = between(from, e); if (area || writing) return draw() }
       if (writing || only) return
       if (e.target instanceof Element && port.mark(e.target)) { at = undefined; return draw() }
@@ -232,7 +275,7 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
     window.addEventListener('keydown', e => {
       if (e.isComposing) return
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); return area ? cancel() : stop?.() }
-      if (e.key === 'Enter' && !writing && e.target instanceof Element && port.mark(e.target)) return
+      if ((e.key === 'Enter' || e.key === ' ') && (!writing || !box.hidden) && e.target instanceof Element && port.mark(e.target)) return
       if (e.key === 'Enter' && !e.shiftKey && !e.repeat && (writing ? typing(e) : at)) { e.preventDefault(); e.stopImmediatePropagation(); return void (writing ? save() : write()) }
       if (typing(e) || (e.key === 'Tab' && !writing)) return
       // What he types before the box is up goes in it.
@@ -252,6 +295,7 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
     stop = () => {
       over = true
       off.abort()
+      if (down) letGo()
       watch.disconnect()
       const mine = layer.contains(document.activeElement) || document.activeElement === document.body
       layer.remove()

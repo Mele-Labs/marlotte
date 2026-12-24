@@ -183,7 +183,7 @@ export function reporting(root: HTMLElement, port: ReportsPort, drafts: Unfinish
     if (got.state === 'failed') return into.append(node('p', 'Marlotte couldn’t read your notes and reports.', 'failed'), press('Try again', again))
     if (got.state === 'unsupported') into.append(node('p', 'This Engine can’t keep notes and reports.', 'failed'))
     else if (got.state !== 'ok') into.append(node('p', 'Marlotte can’t reach the Engine, so some may be missing.', 'failed'), press('Try again', again))
-    else if (!got.reports.length) into.append(node('p', 'Nothing here yet. Right-click anything to leave a note.', 'quiet'))
+    else if (!got.reports.length) into.append(node('p', 'Nothing here yet. Right-click anything, or press the note button and drag.', 'quiet'))
     if (got.unreadable) into.append(node('p', got.unreadable === 1 ? 'One that wasn’t sent can’t be read.' : got.unreadable + ' that weren’t sent can’t be read.', 'failed'))
     const lists = [false, true].map(() => node('ul', '', 'reportList'))
     for (const r of got.reports) {

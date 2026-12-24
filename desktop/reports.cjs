@@ -190,11 +190,14 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
 
   const counts = k => plain(k) && Object.keys(k).join() === 'seen' && plain(k.seen) && Object.entries(k.seen).every(([n, c]) => /^\d{1,15}$/.test(n) && Number.isSafeInteger(c) && c > 0)
   const looked = store.seen(counts)
-  const seen = () => looked.read().seen
+  // One that can't be read is put aside, so what he sees from now on is kept.
+  function seen() {
+    try { return looked.read().seen } catch (error) { if (!looked.aside()) throw error; return {} }
+  }
   // Another window may have seen more, so a count never goes down.
   function see(_sender, all) {
     if (!counts({ seen: all })) return false
-    const now = { ...looked.read().seen }
+    const now = { ...seen() }
     for (const [n, c] of Object.entries(all)) now[n] = Math.max(c, now[n] ?? 0)
     return looked.keep({ seen: now })
   }

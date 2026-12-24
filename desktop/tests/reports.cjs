@@ -78,6 +78,19 @@ test('which answers he has seen is kept, and a count never goes down', t => {
   assert.deepEqual(make(t, first.engine, first.root).host.seen(), { 1: 2, 3: 1, 4: 1 })
 })
 
+test('a damaged record of what he has seen is put aside, and a fresh one is kept', t => {
+  for (const early of [true, false]) {
+    const { host, root, engine } = make(t), folder = path.join(root, 'report-seen-v1'), file = path.join(folder, 'drafts.json')
+    assert.equal(host.see({}, { 1: 1 }), true)
+    fs.writeFileSync(file, '{"seen":{"1":')
+    if (early) assert.deepEqual(host.seen(), {})
+    assert.equal(host.see({}, { 1: 2 }), true)
+    assert.deepEqual(make(t, engine, root).host.seen(), { 1: 2 })
+    const aside = fs.readdirSync(folder).filter(f => /^drafts-unread-\d+\.json$/.test(f))
+    assert.deepEqual(aside.map(f => fs.readFileSync(path.join(folder, f), 'utf8')), ['{"seen":{"1":'])
+  }
+})
+
 test('with no Engine a note is kept, said to be unsent, and sent once with the same key', async t => {
   const engine = reportsEngine(), first = make(t, engine), id = randomUUID()
   engine.off = true
