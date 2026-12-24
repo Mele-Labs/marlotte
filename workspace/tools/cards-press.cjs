@@ -10,6 +10,7 @@ const home = os.homedir()
 const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
 const { typing, saving, apart, writingOn } = require('./cards-typing-press.cjs')
+const { scrolling } = require('./cards-scroll-press.cjs')
 const { quiz, journal, conversation, Moved } = require('../../desktop/tests/fixtures/quiz-journal.cjs')
 const ORIGIN = 'https://development.test/', [src, shots] = process.argv.slice(2)
 if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: cards-press.cjs <staged src> [folder]'); process.exit(64) }
@@ -113,7 +114,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
   const only = process.env.CARDS_ONLY && new RegExp(process.env.CARDS_ONLY)
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   const names = [], part = async (name, fn) => { names.push(name); if (only && !only.test(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
-  const tools = { part, start, check, text, title, steps, quiz, NEW, HERE }
+  const tools = { part, start, check, text, title, steps, quiz, NEW, HERE, src }
   try {
     for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) await part(`${width} ${theme}`, async () => {
       const name = `${width} ${theme}`, file = `${width}-${theme}`, s = await start(browser, { width, theme }), { page } = s
@@ -570,7 +571,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         check(`double skip, ${gap} ms: one question is skipped, and it stays on the next`, await box.locator('[id$=quiz-title]').textContent() === quiz[1].question && (await text(box)).split('Skipped').length === 2, await text(box))
       } finally { await s.close() }
     })
-    await saving(tools, browser); await apart(tools, browser); await writingOn(tools, browser)
+    await saving(tools, browser); await apart(tools, browser); await writingOn(tools, browser); await scrolling(tools, browser)
     // Taken back and asked again, with an answer half written.
     for (const later of [false, true]) await part(`asked again ${later}`, async () => {
       const s = await start(browser), { page } = s, box = page.locator('[data-own-quiz]'), kept = page.locator('[data-own-thread] [data-kept-words]'), HALF = 'Ask the teachers first', name = `asked again${later ? ' later' : ' at once'}`
