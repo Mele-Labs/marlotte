@@ -40,7 +40,8 @@ export function life(root: HTMLElement) {
   const page = document.documentElement
   const theme = () => page.dataset.theme === 'fieldnotes' ? 'fieldnotes' as const : 'midnight' as const
   const asked = matchMedia('(prefers-reduced-motion: reduce)')
-  const still = () => 'noIdentity' in root.dataset || root.dataset.reduce === 'on' || (asked.matches && root.dataset.reduce !== 'off')
+  const calm = () => root.dataset.reduce === 'on' || (asked.matches && root.dataset.reduce !== 'off')
+  const still = () => 'noIdentity' in root.dataset || calm()
 
   // Pictures are kept, so a redrawn page gets back the picture it had, ship and all. Two hosts of the
   // same subject have one each.
@@ -119,26 +120,25 @@ export function life(root: HTMLElement) {
   const busy = new Map<string, number>(), DONE = 2600
   function light() {
     for (const el of root.querySelectorAll<HTMLElement>(LIT)) {
-      const { lamp, lampWho: who, act, who: role } = el.dataset, now = lamp ?? act ?? ''
+      const { lamp, lampWho: who, lampTurn: turn, act, who: role } = el.dataset, now = `${lamp ?? act} ${turn}`
       if (watched.get(el) === now) continue
       if (act) {
         const face = el.querySelector('img')!
         el.insertAdjacentHTML('beforeend', rig(role!, face.src))
       } else el.innerHTML = lamp ? lampArt(lamp as Lamp, world) : loadingArt(world)
       if (who) {
-        if (lamp !== 'lit') busy.set(who, ['think', 'read', 'write', 'run', 'review', 'hand', 'report'].includes(lamp!) ? 0 : -DONE)
-        else {
+        if (lamp !== 'lit') busy.set(who, turn === 'on' ? 0 : -DONE)
+        else if (turn === 'done') {
           if (busy.get(who) === 0) busy.set(who, performance.now())
           const since = performance.now() - (busy.get(who) ?? -DONE)
           // A turn that ends shows its tick for a moment, wherever that crew member is drawn.
-          if (since < DONE && !quiet(el)) {
+          if (since < DONE) {
             const tick = document.createElement('b')
             tick.dataset.finished = ''
             tick.innerHTML = lampArt('done', world)
             el.append(tick)
-            const a = tick.animate([{ opacity: 1 }, { opacity: 1, offset: .8 }, { opacity: 0 }], { duration: DONE })
-            a.currentTime = since
-            a.onfinish = () => tick.remove()
+            if (!quiet(el)) tick.animate([{ opacity: 1 }, { opacity: 1, offset: .8 }, { opacity: 0 }], { duration: DONE }).currentTime = since
+            setTimeout(() => tick.remove(), DONE - since)
           }
         }
       }
@@ -147,14 +147,14 @@ export function life(root: HTMLElement) {
     }
   }
   /** Whether what is in this host stands still: everything does, or it is of a kind someone has stopped. */
-  const quiet = (el: HTMLElement) => still() || 'no' + el.dataset.moves![0].toUpperCase() + el.dataset.moves!.slice(1) in root.dataset
+  const quiet = (el: HTMLElement) => calm() || 'no' + el.dataset.moves![0].toUpperCase() + el.dataset.moves!.slice(1) in root.dataset
 
   // Every loop counts from one start, so a piece keeps its place when the page is drawn again. One that
   // can't be seen has no animation at all: the page would run a frame for it each time the display does.
   const going = new Map<Element, Animation>()
   function wind() {
-    const run = !document.hidden && !still()
-    const rests = (el: Element) => el.matches(LIT) && quiet(el as HTMLElement)
+    const run = !document.hidden
+    const rests = (el: Element) => el.matches(LIT) ? quiet(el as HTMLElement) : still()
     const hostOf = (piece: Element) => piece.closest('.life') ?? piece.closest(LIT)
     for (const [piece, a] of going)
       if (!run || !piece.isConnected || !moving.has(hostOf(piece)!) || rests(hostOf(piece)!)) { a.cancel(); going.delete(piece) }

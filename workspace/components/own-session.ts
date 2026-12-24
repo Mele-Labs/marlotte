@@ -157,7 +157,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
   switch (i.kind) {
     case 'you': return li('you', `${i.about ? ownAboutHTML(i.about) : ''}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${e(i.text)}</div>`
       + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
-      + (i.sending ? `<small data-on-way>${crewLamp('send')}Sending</small>` : i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : crewLamp('send') + 'Sending'}</small>` : i.unsent ? `<small>${e(page.title)} hasn’t read this. It goes with your next message.</small>` : '')
+      + (i.sending ? `<small>${crewLamp('send')}Sending</small>` : i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : crewLamp('send') + 'Sending'}</small>` : i.unsent ? `<small>${e(page.title)} hasn’t read this. It goes with your next message.</small>` : '')
       + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : ''))
     case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${messageBody(i.text)}</div>${i.unrecorded ? `<small>${i.unrecorded === 'refused' ? 'Not recorded: Marlotte’s Engine refused it. It’s kept on this Mac, and offered again with your next message.' : 'Not recorded yet. Marlotte keeps trying.'}</small>` : ''}`)
     case 'note': return li('note', `<pre tabindex="0">${e(i.text)}</pre>`)
@@ -202,7 +202,7 @@ function ownLamp(p: OwnPage, items: readonly OwnItem[]): Lamp {
 }
 export function ownHeadHTML(p: OwnPage, beside = false, items: readonly OwnItem[] = p.items): string {
   const h = beside ? 'h2' : 'h1', still = p.state === 'working' || p.state === 'waiting' ? ' disabled' : ''
-  return `${face({ name: p.name, title: p.title, status: p.state, running: p.state === 'working', thread: [] }, 'page')}<div><${h} tabindex="-1">${e(p.title)}</${h}><p data-state="${p.state}" role="status">${crewLamp(ownLamp(p, items), p.name)}${ownStateWords(p)}</p></div>`
+  return `${face({ name: p.name, title: p.title, status: p.state, running: p.state === 'working', thread: [] }, 'page')}<div><${h} tabindex="-1">${e(p.title)}</${h}><p data-state="${p.state}" role="status">${crewLamp(ownLamp(p, items), p.name, p.state === 'working' ? 'on' : p.state === 'idle' && items.at(-1)?.kind === 'role' ? 'done' : undefined)}${ownStateWords(p)}</p></div>`
     + (p.session ? beside ? act('new', icon('plus'), false, ` aria-label="New conversation" title="New conversation"${still}`) : act('more', icon('more'), false, ' aria-haspopup="menu" aria-label="More" title="More"') : '')
     + (beside ? `<button type="button" data-own-act="leave" aria-label="Close" title="Close (⌘J)">${icon('close')}</button>` : '')
 }

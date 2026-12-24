@@ -313,13 +313,13 @@ const stepGlyph = new Map<string, Icon>([['waiting', 'ring'], ['queued', 'ring']
   ['done', 'done'], ['held', 'held'], ['failed', 'refused']])
 // A finished step whose handback waits on the owner's acceptance takes the diamond and
 // "Needs you", the only plan words in --attention.
-function phase(s: Step): string {
+function phase(s: Step, fresh: boolean): string {
   if (s.assignment && standing(s.assignment).waiting) {
     const issue = s.status === 'failed' || s.status === 'held' ? status(s).text + ' · ' : ''
     return `<span class="phase" data-tone="attention">${diamond}<span>${issue}Needs you</span></span>`
   }
-  const shown = status(s), mark = shown.text === 'Reported done' ? 'reported' : stepGlyph.get(s.status)
-  return `<span class="phase"${shown.text === 'Reported done' ? ' data-reported' : ''}${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${mark ? s.status === 'running' ? voyageLamp(stepLamp(s)) : icon(mark) : ''}<span>${shown.text}</span></span>`
+  const shown = status(s), mark = shown.text === 'Reported done' ? 'reported' : stepGlyph.get(s.status), lamp = stepLamp(s, fresh)
+  return `<span class="phase"${shown.text === 'Reported done' ? ' data-reported' : ''}${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${mark ? s.status === 'running' ? voyageLamp(lamp) : icon(mark) : ''}<span>${s.status === 'running' && lamp === 'review' ? 'In review' : shown.text}</span></span>`
 }
 
 // A step's evidence, shown as the page's own content whatever the step's state. `then`
@@ -640,7 +640,7 @@ function holdHTML(v: Ready, s: Step, outcome = true): string {
 
 // A plan row opens its step, where the step's evidence, its handback and Accept are.
 // `hold` is the held step's own lines, given only where no list above already names it.
-function row(s: Step, index: number, shared: string, hold = '', actionable = true, now?: string): string {
+function row(s: Step, index: number, shared: string, hold = '', actionable = true, now?: string, fresh = true): string {
   const a = s.assignment
   const from = source(a ?? s)
   const issue = a ? problem(a) : ''
@@ -655,7 +655,7 @@ function row(s: Step, index: number, shared: string, hold = '', actionable = tru
       ${state ? `<p data-verification${issue ? ` data-problem="${issue}"` : ''}>${state}</p>` : ''}
       ${now ?? ''}
     </div>
-    ${homePhase(s, actionable)}
+    ${homePhase(s, actionable, fresh)}
   </article>`
 }
 
@@ -1799,7 +1799,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
           </div>` : ''}
           ${steps ? v.steps.map((s, i) =>
             (s === paused ? '<p data-plan-pause>' + e(v.holdNote!) + '</p>' : '') +
-            row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '', !!sitting && freshRead(v) && (!s.assignment || standing(s.assignment, sitting).open), now(s))).join('') : '<p>No plan recorded.</p>'}
+            row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '', !!sitting && freshRead(v) && (!s.assignment || standing(s.assignment, sitting).open), now(s), freshRead(v))).join('') : '<p>No plan recorded.</p>'}
         </section>
         ${others.length ? '<section data-decisions aria-labelledby="journal-decisions"><h2 id="journal-decisions">Other open decisions</h2>' + others.map(d => decision(d, shared)).join('') + '</section>' : ''}
       </div>
@@ -1854,13 +1854,14 @@ export function voyageState(v: { status: string; started?: boolean }): string {
 // or Not started only once voyage.list says whether it started. Until then it has no glyph,
 // no words beyond its title, and the empty slot keeps the titles aligned.
 // The rail shows a cut-off title whole on hover and focus (attachRailTitles).
-// A started Voyage's light moves, unless the record says that nobody has a step of it in hand.
+// A started Voyage's light only moves where a current record says that someone has a step of it in hand.
 type Marked = { slug?: string; status: string; started?: boolean; activity?: Listed['activity'] }
 const settledLamp = new Map<string, Lamp>([['held', 'held'], ['done', 'done']])
 function underWay(r: Marked, v?: JournalView | null): Lamp {
-  if (v?.state !== 'ready' || v.voyage.slug !== r.slug || !freshRead(v)) return r.activity?.running === 0 ? 'lit' : 'go'
+  if (v?.state !== 'ready' || v.voyage.slug !== r.slug) return r.activity?.running ? 'go' : 'lit'
+  if (!freshRead(v)) return 'lit'
   const now = v.steps.filter(inHand)
-  return !now.length ? v.steps.some(s => s.status === 'failed') ? 'block' : 'lit' : now.every(s => stepLamp(s) === 'review') ? 'review' : 'go'
+  return !now.length ? v.steps.some(s => s.status === 'failed') ? 'block' : 'lit' : now.every(s => stepLamp(s, true) === 'review') ? 'review' : 'go'
 }
 export const voyageMark = (r: Marked, waits = false, v?: JournalView | null) => {
   const lamp = waits ? 'wait' : r.status === 'open' ? typeof r.started !== 'boolean' ? undefined : r.started ? underWay(r, v) : 'off' : settledLamp.get(r.status)
@@ -1878,7 +1879,8 @@ export function voyageStands(v: JournalView | null, r: Listed, actionable = v?.s
 export function railVoyage(v: Marked & { title: string; waiting?: number }, waits: boolean | 'previous' | 'listed' = false, view?: JournalView | null): string {
   const status = stateWord(v, view)
   const words = [status, waits === true ? 'Needs you' : ''].filter(Boolean).join(', ')
-  const prior = waits === 'listed' ? `<small data-rail-work>${decisionCount(v.waiting!)}</small>` : waits === 'previous' ? '<small data-rail-work>Needed you when last viewed</small>' : ''
+  const prior = waits === 'listed' ? `<small data-rail-work>${decisionCount(v.waiting!)}</small>` : waits === 'previous' ? '<small data-rail-work>Needed you when last viewed</small>'
+    : v.status === 'held' && !waits && view?.state !== 'ready' ? '<small data-rail-work aria-hidden="true">On hold</small>' : ''
   return voyageMark(v, !!waits, view) + `<span>${e(v.title)}</span>` + prior + (words ? `<span class="visually-hidden">, ${words}</span>` : '')
 }
 
@@ -1894,7 +1896,8 @@ export function railWork(v: JournalView | null): string {
   const complete = v.steps.filter(s => status(s).text === 'Done').length
   const assigned = active.length === 1 ? active[0].assignment?.holder : undefined
   const who = assigned?.alias || assigned?.role
-  const label = active.length ? (who ? person(who) : active.length + ' active') : ''
+  const label = v.voyage.status === 'held' ? 'On hold' : active.length ? (who ? person(who) : active.length + ' active')
+    : underWay({ ...v.voyage, started: true }, v) === 'block' ? underWayText.block! : ''
   return `<small data-rail-work>${e(label)}${label ? ' · ' : ''}${complete}/${v.steps.length} verified</small>`
 }
 
@@ -1921,7 +1924,7 @@ function planSummary(v: Ready): string {
 export const freshRead = (v: Ready) => !v.lost && !v.partial && (!v.omitted || v.reconciled === true)
 // A running step's current assignment, while its holder hasn't handed back or been accepted.
 /** A Lookout's step is a review. */
-const stepLamp = (s: Step): Lamp => !inHand(s) ? 'lit' : s.assignment!.holder.role === 'lookout' ? 'review' : 'go'
+const stepLamp = (s: Step, fresh: boolean): Lamp => !fresh || !inHand(s) ? 'lit' : s.assignment!.holder.role === 'lookout' ? 'review' : 'go'
 function inHand(s: Step): Assignment | undefined {
   const a = s.assignment
   return s.status === 'running' && a && !a.unknown && !a.changed && !a.handback && !a.accepted ? a : undefined
@@ -1982,8 +1985,8 @@ function waitsHTML(v: Ready, owed: Need[], others: Listed[], home = true, compac
 
 // A plan stop's state on Home. A waiting handback the owner can't act on from here says it waits
 // on their review, without the Needs you accent.
-function homePhase(s: Step, actionable: boolean): string {
-  if (actionable || !(s.assignment && standing(s.assignment).waiting)) return phase(s)
+function homePhase(s: Step, actionable: boolean, fresh: boolean): string {
+  if (actionable || !(s.assignment && standing(s.assignment).waiting)) return phase(s, fresh)
   const issue = s.status === 'failed' || s.status === 'held' ? status(s).text + ' · ' : ''
   return `<span class="phase" data-tone="quiet"><span>${issue}Submitted for review</span></span>`
 }

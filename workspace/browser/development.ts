@@ -3855,8 +3855,10 @@ function voyageComposer(port: CrewPort) {
     const live = !draft?.changed && !r.messagingOnly && activity(r)
     const status = draft?.changed ? 'Disconnected' : pinned ? '' : inboxLabel(r) ?? (r.offline ? 'Test chat · ' : 'Ship chat · ') + (r.status === 'waiting' ? 'Needs a decision' : live || (busy ? 'Unavailable' : 'Available'))
     const state = host.querySelector<HTMLElement>('[data-availability]')!
-    if (state.textContent !== status) {
-      state.innerHTML = live ? activityLamp(r) : ''
+    const lamp = live ? activityLamp(r) : ''
+    if (state.textContent !== status || state.dataset.lit !== lamp) {
+      state.dataset.lit = lamp
+      state.innerHTML = lamp
       state.append(status)
     }
     const exchange = host.querySelector<HTMLElement>('[data-exchange]')!
@@ -4076,7 +4078,12 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       el.hidden = !html
       if (id) document.getElementById(id)?.focus({ preventScroll: true })
     }
-    const mate = role(firstMate)
+    const mate = role(firstMate), portrait = home.querySelector<HTMLElement>('[data-home-portrait]')
+    const act = mate && working(mate) ? 'work' : mate?.status === 'waiting' && !mate.messagingOnly ? 'wait' : ''
+    if (portrait && (portrait.dataset.act ?? '') !== act) {
+      const img = portrait instanceof HTMLImageElement ? portrait : portrait.querySelector('img')!, src = img.src
+      portrait.outerHTML = act ? `<picture data-home-portrait data-act="${act}" data-moves="atwork" data-who="${firstMate}"><img alt="" src="${src}"></picture>` : `<img data-home-portrait alt="" src="${src}">`
+    }
     let prev = ask.firstElementChild
     if (home.hidden || !pane.hidden || !mate || (mate.status === 'nobody' && !mate.own)) return ask.replaceChildren()
     // The conversation's own box. What is sent from here is answered there.

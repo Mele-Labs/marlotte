@@ -333,7 +333,7 @@ test('rail Voyage rows: the Engine’s status in the app’s words, a glyph only
   for (const [status, name] of Object.entries(glyphs))
     assert.ok(railVoyage({ title: 'T', status }).startsWith(icon(name) + '<span>T</span>'), status)
   const open = started => railVoyage({ title: 'T', status: 'open', started })
-  lamp(open(true), 'go')
+  lamp(open(true), 'lit')
   lamp(open(false), 'off')
   // No record of starting: no running mark, an empty slot that keeps the title in line.
   assert.ok(open(undefined).startsWith('<span data-glyph-slot aria-hidden="true"></span><span>T</span>'))

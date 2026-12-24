@@ -23,6 +23,7 @@
   --failure: #d98282;
   --lamp-warm: #ffd98a;
   --lamp-call: #f5a93f;
+  --lamp-call-edge: #f5a93f;
   --lamp-frame: #d8b07a;
   --lamp-dark: #46413e;
   --lamp-flame: #fffbea;
@@ -67,6 +68,7 @@
   --failure: #9b3f2d;
   --lamp-warm: #f5b83f;
   --lamp-call: #e08a16;
+  --lamp-call-edge: #8a5218;
   --lamp-frame: #6d4a2d;
   --lamp-dark: #e6dcc9;
   --lamp-flame: #fffbea;
@@ -3960,7 +3962,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-lamp] .words { fill: var(--muted); opacity: .45; }
 .development [data-lamp]:is([data-lamp=off], [data-lamp=held], [data-lamp=block]) { --glass: var(--lamp-dark); --frame: var(--muted); --mark: var(--ink-2); }
 .development [data-lamp][data-lamp=block] { --frame: var(--failure); --mark: var(--failure); }
-.development [data-lamp][data-lamp=wait] { --lamp: 23px; --glass: var(--lamp-call); --frame: var(--lamp-call); }
+.development [data-lamp][data-lamp=wait] { --lamp: 23px; --glass: var(--lamp-call); --frame: var(--lamp-call-edge); --mark: var(--lamp-line); }
 .development [data-lamp][data-lamp=done], .development [data-finished] { --glass: var(--primary); --frame: var(--lamp-frame); --mark: var(--canvas); }
 .development [data-lamp] [data-halo] { border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--glass) 62%, transparent), color-mix(in srgb, var(--glass) 20%, transparent) 55%, transparent); scale: 1.5; }
 .development [data-lamp][data-lamp=wait] [data-halo] { scale: 1.75; }
@@ -3972,10 +3974,11 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-lamp][data-lamp=review] [data-lantern] { font-size: .84em; translate: -.18em .06em; }
 .development [data-lamp][data-lamp=review] { margin-inline-end: var(--talk-space-8); }
 .development [data-beam] { clip-path: polygon(0 42%, 100% 4%, 100% 96%, 0 58%); background: linear-gradient(to right, var(--lamp-warm), color-mix(in srgb, var(--lamp-warm) 60%, transparent) 40%, transparent); transform-origin: 0 50%; translate: .38em .06em; }
-.development [data-lamp] [data-ember] { width: .16em; height: .16em; margin: -.55em 0 0 .42em; border-radius: 50%; background: var(--lamp-warm); }
+.development [data-lamp] [data-ember] { width: .16em; height: .16em; margin: -.55em 0 0 .42em; border-radius: 50%; background: var(--lamp-warm); transform: translate(.2em, -.22em); }
+.development [data-lamp] [data-ember] + [data-ember] { transform: translate(-.12em, -.04em) scale(.8); }
 /* A lantern and what its light falls on. */
 .development [data-lamp]:is([data-lamp=read], [data-lamp=write], [data-lamp=run]) { width: calc(var(--desk-glyph) + 1.15em); }
-.development :is([data-own-head], [data-crew-state]) [data-lamp] { margin-inline-end: var(--talk-space-6); }
+.development :is([data-own-head], [data-crew-state], [data-home-mate], .phase, [data-voyage-state]) [data-lamp] { margin-inline-end: var(--talk-space-6); }
 .development [data-lamp] > [data-lines] { left: 1.1em; overflow: hidden; }
 .development [data-lines] > i { position: absolute; }
 .development [data-pass] { left: 0; width: .5em; height: .13em; border-radius: 1em; background: linear-gradient(to right, transparent, var(--lamp-warm), transparent); }
@@ -3998,11 +4001,11 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 @keyframes lamp-late { from { opacity: 0; } }
 .development [data-lamp-load] [data-lamp] { --lamp: 44px; width: 1em; height: 1em; }
 .development [data-lamp-load] [data-lamp] > * { margin-inline: 0; }
-.development [data-lit] { position: relative; overflow: hidden; width: 16em; height: var(--lit-height); }
+.development [data-lit] { position: relative; overflow: hidden; width: 18em; padding-left: 2em; margin-left: -2em; height: var(--lit-height); }
 .development [data-lit] u { display: block; height: .5em; margin-bottom: .6em; border-radius: 1em; background: var(--divider); }
-.development [data-lit] > div { position: absolute; inset: .2em 0 0; }
+.development [data-lit] > div { position: absolute; inset: .2em 0 0 2em; }
 .development [data-lit] u:nth-child(1) { width: 6em; } .development [data-lit] u:nth-child(2) { width: 13.5em; } .development [data-lit] u:nth-child(3) { width: 11em; } .development [data-lit] u:nth-child(4) { width: 15.5em; }
-.development [data-lit] [data-pool] { --wide: 4.4em; --tall: 1.7em; inset: auto; left: calc(-1 * var(--wide)); top: calc(.2em - var(--tall)); width: calc(var(--wide) * 2); height: calc(var(--tall) * 2); mask: radial-gradient(closest-side, black 20%, transparent); background: color-mix(in srgb, var(--lamp-warm) 22%, transparent); }
+.development [data-lit] [data-pool] { --wide: 4.4em; --tall: 1.7em; inset: auto; left: calc(2em - var(--wide)); top: calc(.2em - var(--tall)); width: calc(var(--wide) * 2); height: calc(var(--tall) * 2); mask: radial-gradient(closest-side, black 20%, transparent); background: color-mix(in srgb, var(--lamp-warm) 22%, transparent); }
 .development [data-lit] [data-pool]:is([data-pool^=orbit], [data-pool^=firefly]) { --wide: 2.4em; --tall: 1.3em; }
 .development [data-pool] > div { position: absolute; left: var(--wide); top: var(--tall); width: 16em; }
 .development [data-pool] u { background: var(--lamp-warm); }

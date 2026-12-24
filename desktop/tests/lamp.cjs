@@ -6,8 +6,9 @@ require('node:module').registerHooks({ resolve: (id, context, next) =>
   next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
 global.art = { 'art/first-mate.neutral.png': 'data:image/png;base64,AA' }
 const { lampArt, loadingArt, lampLoops, toolLamp, rig } = require('../../workspace/components/lamp.ts')
-const { voyageMark, railVoyage } = require('../../workspace/components/journal.ts')
+const { voyageMark, railVoyage, railWork, journalHTML } = require('../../workspace/components/journal.ts')
 const { crewRailRow } = require('../../workspace/components/crew-conversation.ts')
+const { ownHeadHTML } = require('../../workspace/components/own-session.ts')
 const { roleFace, roleArt } = require('../../workspace/design/ui.ts')
 
 const STATES = ['off', 'lit', 'go', 'wait', 'held', 'block', 'review', 'done', 'think', 'read', 'write', 'run', 'send', 'hand', 'report'], WORLDS = ['nautical', 'space', 'forest']
@@ -43,7 +44,9 @@ test('every movement is whole and ends where it starts, so it repeats without a 
 
 test('a Voyage’s light says only what its record says', () => {
   const lamp = (v, ...more) => voyageMark({ slug: 's', ...v }, ...more).match(/data-lamp="(\w+)"/)?.[1]
-  assert.equal(lamp({ status: 'open', started: true }), 'go')
+  // Started, with no word on whether anyone is at it: lit, and still.
+  assert.equal(lamp({ status: 'open', started: true }), 'lit')
+  assert.equal(lamp({ status: 'open', started: true, activity: { running: 1 } }), 'go')
   assert.equal(lamp({ status: 'open', started: false }), 'off')
   assert.equal(lamp({ status: 'open' }), undefined)
   assert.equal(lamp({ status: 'open', started: true }, true), 'wait')
@@ -52,7 +55,7 @@ test('a Voyage’s light says only what its record says', () => {
   assert.equal(lamp({ status: 'archived' }), undefined)
   assert.equal(lamp({ status: 'open', started: true, activity: { running: 0 } }), 'lit')
   const at = new Date().toISOString(), step = (id, status, role) => ({ id, title: id, status, level: 'recorded', at, ...(role ? { assignment: { entry: 'a' + id, step: id, level: 'recorded', at, holder: { role }, checks: [] } } : {}) })
-  const read = (...steps) => ({ state: 'ready', read: at, voyage: { slug: 's', title: 'T', status: 'open', recorded: at }, voyages: [], decisions: [], steps, notes: [], omitted: 0 })
+  const read = (...steps) => ({ state: 'ready', read: at, voyage: { slug: 's', title: 'T', status: 'open', recorded: at }, voyages: [], decisions: [], decided: [], earlier: [], steps, notes: [], omitted: 0 })
   const open = { status: 'open', started: true }
   assert.equal(lamp(open, false, read(step('a', 'running', 'engineer'))), 'go')
   assert.equal(lamp(open, false, read(step('a', 'running', 'lookout'))), 'review')
@@ -62,7 +65,18 @@ test('a Voyage’s light says only what its record says', () => {
   // What the light adds is said in words too.
   assert.match(railVoyage({ title: 'T', slug: 's', ...open }, false, read(step('a', 'running', 'lookout'))), /visually-hidden">, In review</)
   // Another Voyage's steps say nothing about this one.
-  assert.equal(lamp({ ...open, slug: 'other' }, false, read(step('a', 'failed'))), 'go')
+  assert.equal(lamp({ ...open, slug: 'other' }, false, read(step('a', 'failed'))), 'lit')
+  // A record that couldn't be read whole says nothing about now.
+  for (const old of [{ lost: 'x' }, { partial: true }, { omitted: 2 }]) {
+    const v = { ...read(step('a', 'running', 'engineer'), step('b', 'running', 'lookout')), ...old }
+    assert.equal(lamp(open, false, v), 'lit')
+    const plan = journalHTML(v)
+    assert.doesNotMatch(plan, /data-lamp="(go|review)"/)
+  }
+  assert.match(journalHTML(read(step('b', 'running', 'lookout'))), /data-lamp="review"[^>]*><\/span><span>In review</)
+  // A failure and a hold can be read without the drawing.
+  assert.match(railWork(read(step('a', 'failed'))), />A step failed · 0\/1 verified</)
+  assert.match(railVoyage({ title: 'T', status: 'held' }), /<small[^>]*>On hold</)
 })
 
 test('a crew member’s light follows the tool in use', () => {
@@ -72,6 +86,18 @@ test('a crew member’s light follows the tool in use', () => {
   assert.equal(row('working', [{ kind: 'tool', name: 'Bash' }]), 'think')
   assert.equal(row('waiting'), 'wait')
   assert.equal(row('stopped'), 'off')
+})
+
+test('a finished tick is only for a turn that ended whole', () => {
+  const turn = (status, thread, more = {}) => crewRailRow({ name: 'engineer', title: 'Engineer', status, since: '2026-12-01T00:00:00Z', holding: 'x', running: true, busy: status === 'working', thread, ...more }).match(/data-lamp-turn="(\w+)"/)?.[1]
+  const reply = { kind: 'role', text: 'Done.' }
+  assert.equal(turn('working', []), 'on')
+  for (const status of ['starting', 'checking', 'stopping', 'waiting', 'stopped', 'interrupted']) assert.equal(turn(status, [reply]), undefined, status)
+  assert.equal(turn('idle', [reply]), 'done')
+  for (const thread of [[], [reply, { kind: 'event', event: 'stopped-by-you' }], [{ kind: 'you', text: 'Go.' }], [reply, { kind: 'tool', name: 'Bash' }]]) assert.equal(turn('idle', thread), undefined)
+  const own = (state, last) => ownHeadHTML({ name: 'first-mate', title: 'First mate', state, items: [reply, ...(last ? [last] : [])], models: [], modes: [], commands: [] }).match(/data-lamp-turn="(\w+)"/)?.[1]
+  assert.deepEqual([own('working'), own('idle'), own('starting')], ['on', 'done', undefined])
+  for (const event of ['cut', 'failed', 'signed-out']) assert.equal(own('idle', { kind: 'event', event }), undefined)
 })
 
 test('a portrait is only taken apart for one at work or waiting, and every role can be', () => {

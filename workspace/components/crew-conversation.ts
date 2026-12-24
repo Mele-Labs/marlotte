@@ -104,7 +104,7 @@ export const working = (r: CrewRole) => !!r.running && !r.messagingOnly && r.sta
 // repeat command text, or present the count as a percentage complete.
 export function activityLamp(r: CrewRole): string {
   const tool = r.thread.filter(i => i.kind === 'tool' && i.running).at(-1)
-  return crewLamp(tool?.kind === 'tool' ? toolLamp(tool.name, r.name) : 'think', r.name)
+  return crewLamp(tool?.kind === 'tool' ? toolLamp(tool.name, r.name) : 'think', r.name, 'on')
 }
 export function activity(r: CrewRole): string | undefined {
   if (!working(r)) return
@@ -175,7 +175,9 @@ export function inboxLabel(r: Pick<CrewRole, 'messagingOnly' | 'offline'>): stri
   return r.messagingOnly ? (r.offline ? 'Test inbox' : 'Message inbox') : undefined
 }
 const inboxMark = `<span data-crew-glyph="muted">${icon('conversation')}</span>`
-const roleMark = (r: CrewRole) => r.messagingOnly ? inboxMark : working(r) ? activityLamp(r) : mark(r.status, r.name)
+// A turn ended whole when the last thing in the conversation is the reply, and nothing says that it was cut or failed.
+const roleMark = (r: CrewRole) => r.messagingOnly ? inboxMark : working(r) ? activityLamp(r)
+  : r.status === 'idle' ? crewLamp('lit', r.name, r.thread.at(-1)?.kind === 'role' && !r.interruptedAt ? 'done' : undefined) : mark(r.status, r.name)
 
 // Two letters for the portrait: the first two words' initials, a short
 // capitalised word ("UX") as written, or one word's first two letters.
@@ -207,7 +209,7 @@ export function seated({ roles }: CrewView): boolean {
 export function crewRailRow(role: CrewRole): string {
   const words = inboxLabel(role) ?? heldSession(role) ?? (role.status === 'idle' || role.status === 'nobody' ? '' : crewGlyph(role.status).words)
   return face(role, 'rail') + `<span>${e(role.title)}</span>` + (words ? roleMark(role)
-    + `<small data-rail-work><span class="visually-hidden">, </span>${e(words)}</small>` : role.status === 'idle' ? mark('idle', role.name) : '')
+    + `<small data-rail-work><span class="visually-hidden">, </span>${e(words)}</small>` : role.status === 'idle' ? roleMark(role) : '')
 }
 // The roster is empty. The host can't say whether this build has no crew or none has started.
 export const noCrew = (view: CrewView) => !view.roles.length && (view.state === 'none' || view.state === 'ready')

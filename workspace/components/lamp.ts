@@ -12,8 +12,9 @@ type Group = 'underway' | 'atwork' | 'sending'
 const host = (state: Lamp, group: Group, of = '') => `<span data-lamp="${state}" data-lamp-of="${escape(of)}" data-moves="${group}" aria-hidden="true"></span>`
 /** How a Voyage stands, in the world it was given. */
 export const voyageLamp = (state: Lamp, slug = '') => host(state, 'underway', slug)
-/** What a crew member is doing, in the Ship's world. */
-export const crewLamp = (state: Lamp, who = '') => host(state, state === 'send' || state === 'hand' || state === 'report' ? 'sending' : 'atwork').replace('></span>', (who ? ` data-lamp-who="${escape(who)}"` : '') + '></span>')
+/** What a crew member is doing, in the Ship's world. `turn` is `on` during a turn, and `done` where the last one ended whole. */
+export const crewLamp = (state: Lamp, who = '', turn?: 'on' | 'done') => host(state, state === 'send' || state === 'hand' || state === 'report' ? 'sending' : 'atwork')
+  .replace('></span>', (who ? ` data-lamp-who="${escape(who)}"` : '') + (turn ? ` data-lamp-turn="${turn}"` : '') + '></span>')
 /** Lines that lamplight passes over until what they stand for is read. It shows no share of the way. */
 export const loading = () => '<div data-lamp-load data-moves="loading" aria-hidden="true"></div>'
 
@@ -113,7 +114,7 @@ const heads: Record<string, [number, (t: number) => [number, number?, number?]]>
 }
 export const lampLoops: Loops = {
   ...Object.fromEntries(Object.entries(heads).map(([who, [s, f]]) => ['head-' + who, [s, (t: number) => { const [a, x = 0, y = 0] = f(t); return { transform: `translate(${x}%, ${y}%) rotate(${a}deg)` } }]])),
-  blink: [6, t => ({ opacity: (t > .3 && t < .325) || (t > .8 && t < .825) ? 1 : 0 })],
+  blink: [6, t => ({ opacity: (t > .3 && t < .325) || (t > .8 && t < .825) ? 1 : 0, easing: 'step-end' })],
   'ear-1': [6.8, t => ({ transform: `rotate(${wave(t + .06) * 3}deg)` })],
   'ear-2': [6.8, t => ({ transform: `rotate(${wave(t + .1) * 3 - turn((t * 2 + .4) % 1, .04, .02) * 7}deg)` })],
   'lamp-sway': [3.4, t => ({ transform: `rotate(${wave(t) * 8}deg)` })],
@@ -123,7 +124,7 @@ export const lampLoops: Loops = {
   'lamp-call': [3.6, t => { const k = Math.max(at(t, .05, .045, .05), at(t, .24, .045, .07)); return { opacity: .4 + k * .6, transform: `scale(${.86 + k * .24})` } }],
   'lamp-beam': [4.2, t => ({ transform: `rotate(${wave(t) * 30}deg)` })],
   'lamp-morse': [2.4, t => ({ opacity: [[0, .07], [.14, .21], [.28, .5], [.6, .67]].some(([a, b]) => t >= a && t < b) ? 1 : .22 })],
-  ...Object.fromEntries([1, 2].map(n => ['lamp-ember-' + n, [3.2, (t: number) => { const u = (t + n / 2) % 1; return { transform: `translate(${wave(u) * .1}em, ${-u * .4}em) scale(${.5 + u * .6})`, opacity: fade(u) } }]])),
+  ...Object.fromEntries([1, 2].map(n => ['lamp-ember-' + n, [3.2, (t: number) => { const u = (t + n / 2) % 1; return { transform: `translate(${wave(u) * .1}em, ${-u * .25}em) scale(${.5 + u * .6})`, opacity: fade(u) } }]])),
   ...Object.fromEntries([1, 2, 3].map(n => ['lamp-read-' + n, [2.7, pass(n - 1)]])),
   // It writes a line, then the next. There is no last line to reach.
   'lamp-pen': [2.6, t => { const u = t * 2 % 1; return { transform: `translate(${u * .85}em, ${(t < .5 ? 0 : .25) + wave(t, 12) * .02}em)`, opacity: Math.min(1, fade(u) * 4) } }],

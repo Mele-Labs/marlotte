@@ -51,7 +51,7 @@ export const english = {
   underway: 'Voyages under way',
   atwork: 'Crew at work',
   sending: 'Messages on their way',
-  loading: 'Loading',
+  loading: 'Loading light',
   open: 'Quick open shortcut',
   larger: 'Larger text',
   smaller: 'Smaller text',
