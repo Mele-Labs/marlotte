@@ -88,7 +88,9 @@ const { pw, EXE, X, NEW, COOL, HERE, quiz, steps, start, text, lit, check, resul
         await s.mate('working'); check(at + 'and the keyboard is on Stop', await page.evaluate(() => document.activeElement.matches('.journey [data-work-stop]')), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120)))
         await page.keyboard.press('Enter'); await page.waitForTimeout(400)
         check(at + 'and, stopped, on Ask again', await page.evaluate(() => document.activeElement.matches('.journey [data-work-again]')), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120)))
-        await side('talk'); check(at + 'which the conversation calls the same', !/Send again/.test(await page.locator('[data-own-thread]').first().textContent()) && /Ask again/.test(await page.locator('[data-own-thread]').first().textContent()))
+        // Opened again on a narrow window, the conversation is put away.
+        const away = page.locator('[data-beside-toggle] >> visible=true'); if (one && await away.count()) { await away.click(); await page.waitForTimeout(300) } else await side('talk')
+        check(at + 'which the conversation calls the same', !/Send again/.test(await page.locator('[data-own-thread]').first().textContent()) && /Ask again/.test(await page.locator('[data-own-thread]').first().textContent()))
       })
       await scene('answered on the page', async ({ s, page, fresh, create, side, here }) => {
         const card = page.locator('.journey [data-work]')
