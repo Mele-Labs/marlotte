@@ -445,4 +445,6 @@ The owner also wants to see it: "I should also have a place in Marlotte to see t
 
 **Tool calls in conversations get their own design.** 24 December. The owner: "Can we solicit the help of [the ambient animations session] to improve the look/feel/animation of tool calls in conversations and learn from some of what [the graphs session] did". It starts from work at its real size, builds on the work card and the lanterns, and the owner sees a prototype before anything is built.
 
+**The finished pieces of this version may be merged.** 24 December. Told that the notifications merge needed a yes, the owner said: "Yes merge whatever you need". It covers the pieces already planned for this version, notifications among them, once each has passed its review and checks. The graphs, the ship creator, the new app's data folder and the signing key keep their own questions.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
